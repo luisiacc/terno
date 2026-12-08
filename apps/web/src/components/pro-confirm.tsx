@@ -34,7 +34,7 @@ const PRO_VIA: CodeVia = { send: (email) => sendCode(email), verify: (code, emai
  * Plan 320 §3.4: with `other` (a restore), the person may give another address first: a Terno account whose mailbox
  * isn't this Mac's owner's, its code read wherever that mail is.
  */
-export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCancel }: { reason: ConfirmReason; email: string; other?: boolean; via?: CodeVia; /** plan 320: a step-up the person can leave (Cancel at the end of its buttons) */ onCancel?: () => void }) {
+export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCancel, body: why }: { reason: ConfirmReason; email: string; other?: boolean; via?: CodeVia; /** plan 320: a step-up the person can leave (Cancel at the end of its buttons) */ onCancel?: () => void; /** plan 320 §4.7: what the code is for, in place of the reason's own line (this Mac joining) */ body?: string }) {
   /** plan 320: the address typed instead of `email` (null: `email`) */
   const [address, setAddress] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -114,7 +114,7 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
   return (
     <div className="py-3" data-testid="pro-confirm" data-reason={reason}>
       <p className="text-sm font-medium">{t(TITLE[reason])}</p>
-      {body && <p className="mt-0.5 text-xs text-muted-foreground">{t(body)}</p>}
+      {(why ?? body) && <p className="mt-0.5 text-xs text-muted-foreground">{why ?? t(body)}</p>}
       <p id={hint} className="mt-0.5 text-xs text-muted-foreground" data-testid="pro-confirm-hint">
         {sentTo ? t("pro.confirm.sent", { email: sentTo }) : address !== null ? t("pro.confirm.other.hint") : t("pro.confirm.to", { email })}
         {sentTo && watching ? ` ${t("pro.confirm.watching")}` : ""}

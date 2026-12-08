@@ -1,4 +1,4 @@
-import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, MAX_CUSTOM_THEMES, NOT_NEWSLETTERS_MAX, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type PairingView } from "@terno/core";
+import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, MAX_CUSTOM_THEMES, NOT_NEWSLETTERS_MAX, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type JoiningView, type PairingView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@terno/ui/components/alert-dialog";
 import { Button } from "@terno/ui/components/button";
@@ -8,9 +8,9 @@ import { Spinner } from "@terno/ui/components/spinner";
 import { Switch } from "@terno/ui/components/switch";
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  addDevice,
   cancelPairing,
-  joinDevices,
+  enterCode,
+  joinAgain,
   listDevicesNow,
   readDevices,
   removeDevice,
@@ -19,19 +19,24 @@ import {
   setDevicesSwitch,
   signOutOtherDevices,
   startOver,
+  switchToCode,
+  useDevicesAsk,
   verifyStepUpCode,
   type DevicesOutcome,
 } from "~/lib/devices";
 import { calendarDay, dayDate } from "~/lib/format";
 import { snack } from "~/lib/snack";
 import { useApp } from "~/state/app";
+import { DevicesNotices } from "../devices-notices";
 import { ProConfirm, type CodeVia } from "../pro-confirm";
 import { SettingsGroup, SettingsNote, SettingsRow } from "./parts";
 
 /**
- * Plan 320 §3.5, §4.3–4.4, §12 (plan 348 §3, §6): Settings → My Account → Devices. Under Pro (and once Pro ended, to
- * say syncing stopped); nothing shows without a Terno account or Pro, where Pro's card above says what to do. The
- * backend holds every step: this draws its state and asks it to act, a code to the Terno account first when it asks.
+ * Plan 320 §3.5, §4.3–4.4, §4.7, §12 (plan 348 §3, §6): Settings → My Account → Devices. Under Pro (and once Pro ended,
+ * to say syncing stopped); nothing shows without a Terno account or Pro, where Pro's card above says what to do. A list,
+ * never a place to add one: a device signed in to the account joins by itself (§4.7), and what that asks of this Mac
+ * (its own join's steps, the code prompt, "{device} was added") shows here. The backend holds every step: this draws
+ * its state and asks it to act, a code to the Terno account first when it asks.
  */
 
 /** plan 348 §5: what a first join's union past a limit left out, said per record kind (a kind with no line says nothing) */
@@ -49,9 +54,6 @@ const NOT_ADDED: Readonly<Record<string, (count: number) => string>> = {
 /** where the group shows at all */
 const SHOWN: ReadonlySet<DevicesStatus> = new Set(["off", "paired", "lapsed", "gone", "setUpElsewhere", "removed"]);
 export const devicesShown = (state: DevicesState): boolean => SHOWN.has(state.status);
-
-/** "482 913": the code as it's read out and typed */
-const grouped = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
 
 function seenLine(seenAt: number | null): string {
   if (seenAt === null) return t("devices.seen.never");
@@ -79,24 +81,14 @@ function Devices({ state }: { state: DevicesState }) {
   const [error, setError] = useState<string | null>(null);
   /** the action a code to the Terno account comes before (asked again once the code checks out) */
   const [stepUp, setStepUp] = useState<(() => Promise<unknown>) | null>(null);
-  const [joining, setJoining] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<DeviceView | null>(null);
+  /** Remove's confirm, and whether It was lost or stolen starts chosen (Not you?) */
+  const [removing, setRemoving] = useState<{ device: DeviceView; lost: boolean } | null>(null);
   const [startingOver, setStartingOver] = useState(false);
-  /** Add a device found the account already set up elsewhere: Start over is offered here too */
+  /** a code refused because the account was set up elsewhere: Start over is offered here too */
   const [offerStartOver, setOfferStartOver] = useState(false);
-  /** where focus goes once what held it is gone (a panel's Cancel or Done, a form closed): the button that opened it */
-  const [refocus, setRefocus] = useState(false);
-  useEffect(() => {
-    if (!refocus) return;
-    setRefocus(false);
-    const group = document.querySelector('[data-testid="devices-group"]');
-    (group?.querySelector<HTMLElement>('[data-testid="devices-add"]') ?? group?.querySelector<HTMLElement>('[data-testid="devices-add-this"]'))?.focus();
-  }, [refocus]);
 
-  const { status, pairing } = state;
-  const opener = pairing?.role === "opener" ? pairing : null;
-  const joinOpen = joining || pairing?.role === "joiner";
+  const { status, pairing, joining } = state;
 
   /**
    * runs an action; a refusal is said under the group, or asks for a code first and then runs it again (`again`: what
@@ -127,7 +119,6 @@ function Devices({ state }: { state: DevicesState }) {
     },
   };
 
-  const add = () => void act("add", addDevice);
   /** this Mac is one of the account's devices (it reads their list with no code) */
   const member = status === "paired" || status === "lapsed";
   /**
@@ -148,16 +139,6 @@ function Devices({ state }: { state: DevicesState }) {
     if (!member && (state.stepUpUntil === null || state.stepUpUntil <= Date.now())) setStepUp(() => confirmStartOver);
     else void confirmStartOver();
   };
-  const openJoin = () => {
-    setError(null);
-    setJoining(true);
-  };
-  const closeJoin = () => {
-    setJoining(false);
-    if (pairing?.role === "joiner") void cancelPairing().then(() => setRefocus(true));
-    else setRefocus(true);
-  };
-  const endPairing = () => void cancelPairing().then(() => setRefocus(true));
   const signOutOthers = async () => {
     setBusy("signOutOthers");
     setError(null);
@@ -165,10 +146,27 @@ function Devices({ state }: { state: DevicesState }) {
     setBusy(null);
     if (done.ok) {
       snack(t("devices.signedOutOthers", { count: done.ended }));
-      void cancelPairing();
+      useDevicesAsk.setState({ notMe: false });
+      if (state.pairing?.role === "opener") void cancelPairing();
     } else if (done.stepUp) setStepUp(() => signOutOthers);
     else setError(done.error);
   };
+  /** Remove's confirm for a device on the list, or one only a notice names yet (its record not read) */
+  const openRemove = (installId: string, lost: boolean) => {
+    const notice = state.added.find((a) => a.installId === installId);
+    const device = state.devices.find((d) => d.installId === installId) ?? { installId, name: notice?.name ?? null, addedAt: notice?.at ?? 0, seenAt: null, self: false };
+    setRemoving({ device, lost });
+  };
+
+  // §4.7 item 7: what the main window's notices handed here (Not you?, Sign out all other devices), done once
+  const ask = useDevicesAsk((s) => s.ask);
+  useEffect(() => {
+    if (!ask) return;
+    useDevicesAsk.setState({ ask: null });
+    document.querySelector('[data-testid="devices-group"]')?.scrollIntoView({ block: "nearest" });
+    if ("remove" in ask) openRemove(ask.remove, true);
+    else void signOutOthers();
+  }, [ask]);
 
   const errorLine = error && (
     <p role="alert" className="py-2.5 text-xs text-destructive-ink" data-testid="devices-error">
@@ -176,69 +174,42 @@ function Devices({ state }: { state: DevicesState }) {
     </p>
   );
 
-  /** what the person is in the middle of, in place of the rows that lead to it */
-  const action = stepUp ? (
+  /** a code to the Terno account, in place, before what asked for it */
+  const stepUpPanel = stepUp && (
     <div data-testid="devices-step-up">
       <ProConfirm reason="stepUp" email={state.account ?? ""} via={via} onCancel={() => setStepUp(null)} />
     </div>
-  ) : joinOpen ? (
-    <JoinPanel pairing={pairing?.role === "joiner" ? pairing : null} onClose={closeJoin} />
-  ) : opener ? (
-    <OpenerPanel pairing={opener} busy={busy} onEnd={endPairing} onAgain={add} onSignOutOthers={() => void signOutOthers()} />
-  ) : null;
+  );
 
-  const footer = t("devices.footer");
+  /** this Mac joining by itself (§4.7), or with a code (item 5) */
+  const joiningPanel = !stepUp && (joining || pairing?.role === "joiner") && <Joining joining={joining} pairing={pairing?.role === "joiner" ? pairing : null} account={state.account ?? ""} busy={busy} act={act} />;
+
   const stopped = status === "lapsed" || status === "gone";
+  const joinRanOut = joining?.phase === "failed" && joining.failure !== "mailbox";
 
   return (
     <>
-      <SettingsGroup find="myAccount.devices" title={t("devices.title")} testId="devices-group" footer={footer}>
+      <SettingsGroup find="myAccount.devices" title={t("devices.title")} testId="devices-group" footer={t("devices.footer")}>
+        {/* the banners at the top of the group too, their icon and text on the rows' content line */}
+        <DevicesNotices className="-mx-2.5 my-2" onNotYou={(notice) => openRemove(notice.installId, true)} onSignOutOthers={() => void signOutOthers()} onError={setError} signingOut={busy === "signOutOthers"} />
         {stopped && <SettingsNote testId="devices-stopped">{t("devices.stopped")}</SettingsNote>}
 
-        {status === "off" &&
-          (action ?? (
-            <div className="flex min-h-11 items-center gap-4 py-2.5" data-testid="devices-off">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{t("devices.off.title")}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{t("devices.off.hint")}</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <Button variant="outline" size="sm" onClick={openJoin} data-testid="devices-add-this">
-                  {t("devices.addThis")}
-                </Button>
-                <Button variant="outline" size="sm" loading={busy === "add"} onClick={add} data-testid="devices-add">
-                  {t("devices.add")}
-                </Button>
-              </div>
-            </div>
-          ))}
-
-        {(status === "setUpElsewhere" || status === "removed") &&
-          (action ?? (
-            <div className="flex min-h-11 items-center gap-4 py-2.5" data-testid="devices-stopped-here" data-status={status}>
-              <p className="min-w-0 flex-1 text-sm">{t(status === "removed" ? "devices.removed" : "devices.setUpElsewhere")}</p>
-              <Button variant="outline" size="sm" onClick={openJoin} data-testid="devices-add-this">
-                {t("devices.addThis")}
-              </Button>
-            </div>
-          ))}
-
-        {member && (
-          <>
-            <DeviceList state={state} onRemove={setRemoving} />
-            {status === "paired" &&
-              (action ?? (
-                <div className="flex min-h-11 items-center gap-4 py-2.5">
-                  <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t("devices.add.hint")}</p>
-                  <Button variant="outline" size="sm" loading={busy === "add"} onClick={add} data-testid="devices-add">
-                    {t("devices.add")}
-                  </Button>
-                </div>
-              ))}
-            {/* Pro ended here: removing a lost device and Start over still work (security), the step-up in place */}
-            {status === "lapsed" && action}
-          </>
+        {status === "off" && !joining && !stepUp && (
+          <div className="min-h-11 py-2.5" data-testid="devices-off">
+            <p className="text-sm font-medium">{t("devices.off.title")}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{t("devices.off.hint")}</p>
+          </div>
         )}
+
+        {(status === "setUpElsewhere" || status === "removed") && (
+          <div className="flex min-h-11 items-center py-2.5" data-testid="devices-stopped-here" data-status={status}>
+            <p className="min-w-0 flex-1 text-sm">{t(status === "removed" ? "devices.removed" : "devices.setUpElsewhere")}</p>
+          </div>
+        )}
+
+        {member && <DeviceList state={state} onRemove={(device) => setRemoving({ device, lost: false })} />}
+        {joiningPanel}
+        {stepUpPanel}
         {errorLine}
 
         {status === "paired" && (
@@ -267,7 +238,7 @@ function Devices({ state }: { state: DevicesState }) {
           </>
         )}
 
-        {(member || status === "setUpElsewhere" || status === "removed" || (status === "off" && offerStartOver)) && !action && (
+        {(member || status === "setUpElsewhere" || status === "removed" || joinRanOut || (status === "off" && offerStartOver)) && !stepUp && (
           <div className="flex min-h-11 items-center gap-4 py-2.5">
             <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t("devices.startOver.hint")}</p>
             <Button variant="link-secondary" size="sm" className="text-xs" loading={busy === "startOver"} onClick={beginStartOver} data-testid="devices-start-over">
@@ -278,7 +249,7 @@ function Devices({ state }: { state: DevicesState }) {
       </SettingsGroup>
 
       <RemoveConfirm
-        device={removing}
+        asked={removing}
         onClose={() => setRemoving(null)}
         onConfirm={(device, lostOrStolen) => void act("remove", () => removeDevice(device.installId!, lostOrStolen))}
       />
@@ -332,110 +303,83 @@ function DeviceList({ state, onRemove }: { state: DevicesState; onRemove: (devic
   });
 }
 
-/** Add a device, on this Mac: the code to type on the other one, then each step, then Added or why not (§4.3) */
-function OpenerPanel({ pairing, busy, onEnd, onAgain, onSignOutOthers }: { pairing: PairingView; busy: string | null; onEnd: () => void; onAgain: () => void; onSignOutOthers: () => void }) {
-  const panel = useRef<HTMLDivElement>(null);
-  // the code replaced the button that asked for it: focus goes with it (no ring: not a Tab)
-  useEffect(() => panel.current?.focus(), []);
-  const { phase } = pairing;
-  let body: React.ReactNode;
-  if (phase === "showing" && pairing.code) {
-    const code = grouped(pairing.code);
-    body = (
-      <div className="flex items-start gap-4 py-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-2xl font-semibold tracking-display tabular" aria-label={t("devices.code.label", { code })} data-testid="devices-code">
-            {code}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">{t("devices.code.howTo", { code })}</p>
-          <p className="mt-1.5 text-xs text-muted-foreground" data-testid="devices-code-warning">
-            {t("devices.code.warning")}
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={onEnd} data-testid="devices-pairing-cancel">
-          {t("common.cancel")}
-        </Button>
-      </div>
-    );
-  } else if (phase === "added") {
-    body = (
-      <div className="flex min-h-11 items-center gap-4 py-2.5">
+/**
+ * §4.7 item 7, this Mac joining the account's devices by itself (N): adding, waiting for one of the others (Use a code
+ * instead after 2 minutes), a code to the account first, or why it stopped (Try again, or a code); item 5: the code
+ * shown on another device, typed here, then This device is synced.
+ */
+function Joining({ joining, pairing, account, busy, act }: { joining: JoiningView | null; pairing: PairingView | null; account: string; busy: string | null; act: (name: string, work: () => Promise<DevicesOutcome>) => Promise<DevicesOutcome> }) {
+  if (pairing?.phase === "added")
+    return (
+      <div className="flex min-h-11 items-center gap-4 py-2.5" data-testid="devices-join" data-phase="added">
         <p role="status" className="min-w-0 flex-1 text-sm">
-          {pairing.added ? t("devices.added", { device: pairing.added }) : t("devices.added", { device: t("devices.otherDevice") })}
+          {t("devices.joining.done")}
         </p>
-        <Button variant="outline" size="sm" onClick={onEnd} data-testid="devices-pairing-done">
+        <Button variant="outline" size="sm" onClick={() => void cancelPairing()} data-testid="devices-join-done">
           {t("devices.done")}
         </Button>
       </div>
     );
-  } else if (phase === "failed") {
-    const failure = pairing.failure;
-    const line =
-      failure === "mismatch"
-        ? t("errors.devices.mismatch")
-        : failure === "tryFailed"
-          ? t("errors.devices.tryFailed")
-          : failure === "busy"
-            ? t("errors.devices.busy")
-            : failure === "unreachable"
-              ? t("errors.cloud.unreachable")
-              : failure === "tooLarge"
-                ? t("errors.devices.tooLarge")
-                : t("devices.code.expired");
-    body = (
-      <div className="py-3">
-        <p role="alert" className="text-xs text-destructive-ink" data-testid="devices-pairing-failed" data-failure={failure ?? undefined}>
-          {line}
-        </p>
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          {failure === "tryFailed" ? (
-            <Button variant="outline" size="sm" loading={busy === "signOutOthers"} onClick={onSignOutOthers} data-testid="devices-sign-out-others">
-              {t("devices.signOutOthers")}
-            </Button>
-          ) : (
-            failure !== "busy" && (
-              <Button variant="outline" size="sm" loading={busy === "add"} onClick={onAgain} data-testid="devices-new-code">
-                {t("devices.newCode")}
-              </Button>
-            )
-          )}
-          <Button variant="link-secondary" size="sm" className="text-xs" onClick={onEnd} data-testid="devices-pairing-done">
-            {t("devices.done")}
-          </Button>
-        </div>
-      </div>
-    );
-  } else {
-    // entering, adding, waiting (a minute at most for the new device's own record; Devices opening looks again)
-    body = (
-      <div className="flex min-h-11 items-center gap-4 py-2.5">
-        <p role="status" className="min-w-0 flex-1 text-sm">
-          {t(phase === "entering" ? "devices.entering" : "devices.adding")}
-        </p>
-        {/* at the end, so the line keeps its neighbours' content edge */}
-        <Spinner className="size-3.5 text-muted-foreground" />
-        {phase === "entering" && (
-          <Button variant="outline" size="sm" onClick={onEnd} data-testid="devices-pairing-cancel">
-            {t("common.cancel")}
-          </Button>
-        )}
-        {phase === "waiting" && (
-          <Button variant="link-secondary" size="sm" className="text-xs" onClick={onEnd} data-testid="devices-pairing-done">
-            {t("devices.done")}
-          </Button>
-        )}
+  if (pairing || joining?.phase === "code") return <CodeField pairing={pairing} codeShowing={joining?.codeShowing ?? true} />;
+  if (!joining) return null;
+
+  const codeInstead = joining.offerCode && (
+    <Button variant="outline" size="sm" loading={busy === "useCode"} onClick={() => void act("useCode", switchToCode)} data-testid="devices-use-code">
+      {t("devices.joining.useCode")}
+    </Button>
+  );
+
+  if (joining.phase === "stepUp") {
+    // the join was refused for an older sign-in: a code to the account, then the join asks again
+    const via: CodeVia = {
+      send: () => sendStepUpCode(),
+      verify: async (code) => {
+        const why = await verifyStepUpCode(code);
+        if (!why) void act("joinAgain", joinAgain);
+        return why;
+      },
+    };
+    return (
+      <div data-testid="devices-joining" data-phase="stepUp">
+        <ProConfirm reason="stepUp" email={account} via={via} body={t("devices.joining.stepUp.body")} />
       </div>
     );
   }
+
+  if (joining.phase === "failed") {
+    const mailbox = joining.failure === "mailbox";
+    return (
+      <div className="py-3" data-testid="devices-joining" data-phase="failed" data-failure={joining.failure ?? undefined}>
+        <p role="alert" className="text-sm">
+          {t(mailbox ? "devices.joining.mailbox" : "devices.joining.expired")}
+        </p>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          {!mailbox && (
+            <Button variant="outline" size="sm" loading={busy === "joinAgain"} onClick={() => void act("joinAgain", joinAgain)} data-testid="devices-join-again">
+              {t("devices.joining.tryAgain")}
+            </Button>
+          )}
+          {codeInstead}
+        </div>
+      </div>
+    );
+  }
+
+  // adding (the key is here) or waiting for one of the other devices
   return (
-    <div ref={panel} tabIndex={-1} className="outline-none" data-testid="devices-pairing" data-phase={phase}>
-      {body}
+    <div className="flex min-h-11 items-center gap-4 py-2.5" data-testid="devices-joining" data-phase={joining.phase}>
+      <p role="status" className="min-w-0 flex-1 text-sm">
+        {t(joining.phase === "adding" ? "devices.joining.adding" : "devices.joining.waiting")}
+      </p>
+      {/* at the end, so the line keeps its neighbours' content edge */}
+      {!codeInstead && <Spinner aria-hidden className="size-3.5 text-muted-foreground" />}
+      {codeInstead}
     </div>
   );
 }
 
-/** Add this device: the code shown on the other one, one field, sent as the sixth digit is typed (§4.3) */
-function JoinPanel({ pairing, onClose }: { pairing: PairingView | null; onClose: () => void }) {
+/** §4.7 item 5, on N: the code shown on the other device, one field, sent as the sixth digit is typed (§4.3) */
+function CodeField({ pairing, codeShowing }: { pairing: PairingView | null; codeShowing: boolean }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -449,7 +393,7 @@ function JoinPanel({ pairing, onClose }: { pairing: PairingView | null; onClose:
     if (sending) return;
     setSending(true);
     setError(null);
-    const done = await joinDevices(digits);
+    const done = await enterCode(digits);
     setSending(false);
     if (done.ok) return;
     // the code is spent on both devices: the other shows a new one
@@ -458,31 +402,18 @@ function JoinPanel({ pairing, onClose }: { pairing: PairingView | null; onClose:
     requestAnimationFrame(() => field.current?.focus());
   };
 
-  if (pairing?.phase === "added")
-    return (
-      <div className="flex min-h-11 items-center gap-4 py-2.5" data-testid="devices-join" data-phase="added">
-        <p role="status" className="min-w-0 flex-1 text-sm">
-          {t("devices.addedThis")}
-        </p>
-        <Button variant="outline" size="sm" autoFocus onClick={onClose} data-testid="devices-join-done">
-          {t("devices.done")}
-        </Button>
-      </div>
-    );
-
   return (
     <div className="py-3" data-testid="devices-join" data-phase={working ? "joining" : "code"}>
       <p id={label} className="text-sm font-medium">
         {t("devices.join.label")}
       </p>
       <p id={hint} className="mt-0.5 text-xs text-muted-foreground">
-        {t("devices.join.hint")}
+        {/* no other device shows it yet: where to make one show it */}
+        {codeShowing ? t("devices.join.hint") : `${t("devices.join.hint")} ${t("devices.join.hintNoMailbox")}`}
       </p>
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         <Input
           ref={field}
-          // the code is the next thing to do: typed or pasted straight in
-          autoFocus
           inputMode="numeric"
           autoComplete="one-time-code"
           aria-labelledby={label}
@@ -500,13 +431,10 @@ function JoinPanel({ pairing, onClose }: { pairing: PairingView | null; onClose:
         />
         {working && (
           <span role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Spinner className="size-3.5" />
+            <Spinner aria-hidden className="size-3.5" />
             {t("devices.joining")}
           </span>
         )}
-        <Button variant="link-secondary" size="sm" className="text-xs" onClick={onClose} data-testid="devices-join-cancel">
-          {t("common.cancel")}
-        </Button>
       </div>
       {error && (
         <p id={errorId} role="alert" className="mt-2 text-xs text-destructive-ink" data-testid="devices-join-error">
@@ -546,26 +474,26 @@ function Confirm({ open, onOpenChange, title, body, confirm, onConfirm, testId, 
   );
 }
 
-/** Remove another device (§4.4); "It was lost or stolen" also changes the key */
-function RemoveConfirm({ device, onClose, onConfirm }: { device: DeviceView | null; onClose: () => void; onConfirm: (device: DeviceView, lostOrStolen: boolean) => void }) {
+/** Remove another device (§4.4); "It was lost or stolen" also changes the key (chosen already from Not you?, §4.7 item 7) */
+function RemoveConfirm({ asked, onClose, onConfirm }: { asked: { device: DeviceView; lost: boolean } | null; onClose: () => void; onConfirm: (device: DeviceView, lostOrStolen: boolean) => void }) {
   const [lost, setLost] = useState(false);
   const hint = useId();
   // the device stays named while the dialog closes
-  const [shown, setShown] = useState<DeviceView | null>(device);
-  if (device && device !== shown) {
-    setShown(device);
-    setLost(false);
+  const [shown, setShown] = useState(asked);
+  if (asked && asked !== shown) {
+    setShown(asked);
+    setLost(asked.lost);
   }
-  const name = shown ? nameOf(shown) : "";
+  const name = shown ? nameOf(shown.device) : "";
   return (
     <Confirm
-      open={device !== null}
+      open={asked !== null}
       onOpenChange={(open) => !open && onClose()}
       testId="devices-remove-confirm"
       title={t("devices.remove.title", { device: name })}
       body={t("devices.remove.body")}
       confirm={t("devices.remove")}
-      onConfirm={() => shown && onConfirm(shown, lost)}
+      onConfirm={() => shown && onConfirm(shown.device, lost)}
     >
       <label className="flex items-start gap-2.5">
         <Checkbox className="mt-0.5" checked={lost} onCheckedChange={(on) => setLost(on === true)} aria-describedby={hint} data-testid="devices-remove-lost" />

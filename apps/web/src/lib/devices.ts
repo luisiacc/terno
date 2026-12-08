@@ -1,5 +1,7 @@
 import type { DevicesState } from "@terno/core";
+import { create } from "zustand";
 import { client } from "~/rpc/connection";
+import { openSettings } from "~/lib/settings-place";
 import { setApp } from "~/state/app";
 
 /**
@@ -30,10 +32,23 @@ async function run(work: () => Promise<DevicesState>): Promise<DevicesOutcome> {
 export const readDevices = () => run(() => client.call("devices.state", {}));
 /** Start over's confirm: the account's devices as the server lists them now, or why not (a code first, unreachable) */
 export const listDevicesNow = () => run(() => client.call("devices.list", {}));
-export const addDevice = () => run(() => client.call("devices.add", {}));
 export const cancelPairing = () => run(() => client.call("devices.cancelPairing", {}));
-/** resolves once this Mac is added, or why not (the steps meanwhile come as `devices` events) */
-export const joinDevices = (code: string) => run(() => client.call("devices.join", { code }));
+/** §4.7 item 5, this Mac joining with a code: resolves once it's added, or why not (the steps meanwhile come as `devices` events) */
+export const enterCode = (code: string) => run(() => client.call("devices.enterCode", { code }));
+/** §4.7: "Use a code instead", while this Mac waits for its other devices */
+export const switchToCode = () => run(() => client.call("devices.useCode", {}));
+/** §4.7: "Try again", after this Mac's join ran out */
+export const joinAgain = () => run(() => client.call("devices.joinAgain", {}));
+/** §4.7 item 5: "Show code here", for the joining device whose code another device shows */
+export const showCodeHere = () => run(() => client.call("devices.showCodeHere", {}));
+/** §4.7 item 7: "That's not me" on the code prompt: the join ends, and Sign out all other devices is offered */
+export async function notMe(): Promise<DevicesOutcome> {
+  const done = await run(() => client.call("devices.notMe", {}));
+  if (done.ok) useDevicesAsk.setState({ notMe: true });
+  return done;
+}
+/** §4.7 item 7: "{device} was added" dismissed */
+export const dismissAdded = (installId: string) => run(() => client.call("devices.dismissAdded", { installId }));
 export const removeDevice = (installId: string, lostOrStolen: boolean) => run(() => client.call("devices.remove", { installId, lostOrStolen }));
 export const startOver = () => run(() => client.call("devices.startOver", {}));
 export const setDevicesSwitch = (name: "shareAiWork" | "syncSettings", on: boolean) => run(() => client.call("devices.setSwitch", { switch: name, on }));
@@ -60,4 +75,24 @@ export async function signOutOtherDevices(): Promise<{ ok: true; ended: number }
   } catch (error) {
     return refusal(error);
   }
+}
+
+/**
+ * §4.7 item 7, what the main window's notices hand to Devices: an act that may need a code to the Terno account first
+ * (Not you?'s Remove, with It was lost or stolen chosen; Sign out all other devices) runs where that code is asked, in
+ * Settings → My Account → Devices. `notMe`: the code prompt was answered That's not me, so Sign out all other devices is
+ * offered until it's done or dismissed (in either place).
+ */
+export const useDevicesAsk = create<{ ask: { remove: string } | { signOutOthers: true } | null; notMe: boolean }>(() => ({ ask: null, notMe: false }));
+
+/** Not you? on the main window's notice: Devices opens with that device's Remove confirm, It was lost or stolen chosen */
+export function askRemove(installId: string): void {
+  useDevicesAsk.setState({ ask: { remove: installId } });
+  openSettings("account");
+}
+
+/** Sign out all other devices, from the main window: run in Devices, where a code to the account can be asked first */
+export function askSignOutOthers(): void {
+  useDevicesAsk.setState({ ask: { signOutOthers: true } });
+  openSettings("account");
 }

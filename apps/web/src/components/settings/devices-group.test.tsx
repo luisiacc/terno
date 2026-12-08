@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-/** Plan 320 §3.5, §4.3–4.4, §12 (plan 348 §3, §6): Settings → My Account → Devices, drawn from the backend's state. */
-import { DEVICES_UNAVAILABLE, type DevicesState, type PairingView } from "@terno/core";
+/** Plan 320 §3.5, §4.3–4.4, §4.7, §12 (plan 348 §3, §6): Settings → My Account → Devices, drawn from the backend's state. */
+import { DEVICES_UNAVAILABLE, type DevicesState, type JoiningView, type PairingView } from "@terno/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+// jsdom lays nothing out: Devices brought into view for the main window's Not you?
+Element.prototype.scrollIntoView = () => {};
 
 /** what each method answers (a state, or a refusal thrown as the RPC client throws it) */
 const answers = new Map<string, (params: unknown) => unknown>();
@@ -22,6 +24,8 @@ const snack = vi.fn();
 vi.mock("~/lib/snack", () => ({ snack: Object.assign(snack, { success: snack, error: snack }) }));
 
 const { DevicesGroup } = await import("./devices-group");
+const { MainDevicesNotices } = await import("../devices-notices");
+const { useDevicesAsk } = await import("~/lib/devices");
 const { useApp } = await import("~/state/app");
 
 const refusal = (message: string, details: Record<string, unknown>) => Object.assign(new Error(message), { details });
@@ -40,6 +44,7 @@ const PAIRED: DevicesState = {
   ],
 };
 const opening = (p: Partial<PairingView>): PairingView => ({ role: "opener", phase: "showing", code: null, until: null, added: null, failure: null, ...p });
+const joiningAs = (p: Partial<JoiningView>): JoiningView => ({ phase: "waiting", offerCode: false, codeShowing: false, failure: null, ...p });
 
 /** the state as the backend has it: what `devices.state` answers as the group opens */
 let shown: DevicesState = OFF;
@@ -53,11 +58,11 @@ const click = (id: string) => act(async () => q(id)!.click());
 const calls = (method: string) => call.mock.calls.filter(([m]) => m === method).map(([, p]) => p);
 const settle = () => act(async () => {});
 
-async function show(state: DevicesState) {
+async function show(state: DevicesState, what: React.ReactNode = <DevicesGroup />) {
   shown = state;
   await act(async () => {
     useApp.setState({ devices: state });
-    root.render(<DevicesGroup />);
+    root.render(what);
   });
 }
 /** the backend moved on (a `devices` event) */
@@ -80,71 +85,48 @@ beforeEach(async () => {
   call.mockClear();
   snack.mockClear();
   answers.clear();
+  useDevicesAsk.setState({ ask: null, notMe: false });
   await act(async () => root.render(null));
 });
 
 describe("plan 320: Devices in My Account", () => {
-  it("shows only under Pro, or to say syncing stopped; asks the backend as it opens", async () => {
+  it("shows only under Pro, or to say syncing stopped; asks the backend as it opens; a list, never a place to add a device", async () => {
     for (const status of ["unavailable", "signedOut", "notPro"] as const) {
       await show({ ...OFF, status });
       expect(q("devices-group")).toBeNull();
     }
     await show(OFF);
     expect(calls("devices.state").length).toBeGreaterThan(0);
-    expect(q("devices-group")!.textContent).toContain("Terno can’t read it, but it does see when your devices use it and how many mail accounts they share.");
-    expect(q("devices-add-this")!.textContent).toBe("Add this device");
-    expect(q("devices-add")!.textContent).toBe("Add a device");
+    expect(q("devices-group")!.textContent).toContain("Terno can’t read it, but it does see when your devices use it and how many mail accounts they share. A device you sign in on joins through your own mailbox");
+    expect(text("devices-off")).toBe("Only this MacSign in to your Terno account on another device and it joins by itself.");
+    expect(q("devices-group")!.querySelectorAll("button")).toHaveLength(0);
     await show({ ...PAIRED, status: "lapsed" });
     expect(text("devices-stopped")).toBe("Syncing stopped because Pro ended. Each device keeps what it has.");
-    expect(q("devices-add")).toBeNull();
   });
 
-  it("Add a device: a code to the Terno account first, then the action again, then the code grouped with what to do and what it allows", async () => {
-    let first = true;
-    answers.set("devices.add", () => {
-      if (first) {
-        first = false;
-        throw refusal("Confirm it’s you first.", { share: "stepUp", stepUp: true });
-      }
-      return { ...OFF, pairing: opening({ code: "482913", until: NOW + 300_000 }) };
-    });
-    answers.set("devices.sendCode", () => ({ email: "ana@gmail.com" }));
-    answers.set("devices.verifyCode", () => ({ ...OFF, stepUpUntil: NOW + 600_000 }));
-    await show(OFF);
-    await click("devices-add");
-    expect(q("devices-step-up")!.textContent).toContain("ana@gmail.com");
-    await click("pro-confirm-send");
-    expect(calls("devices.sendCode")).toHaveLength(1);
-    expect(calls("plan.sendCode")).toHaveLength(0);
-    await type("pro-confirm-code", "123456");
-    await click("pro-confirm-submit");
-    await settle();
-    expect(calls("devices.verifyCode")).toEqual([{ code: "123456" }]);
-    expect(calls("devices.add")).toHaveLength(2);
-    expect(q("devices-step-up")).toBeNull();
+  it("§4.7 item 5: the code prompt shows by itself, then the pairing's steps; Cancel ends this Mac's side; a failed try offers to sign out every other device", async () => {
+    await show(PAIRED);
+    await hear({ ...PAIRED, pairing: opening({ code: "482913", until: NOW + 300_000 }) });
+    const prompt = q("devices-pairing", q("devices-group")!)!;
+    expect(prompt.getAttribute("role")).toBe("group");
+    expect(prompt.textContent).toContain("A new device wants to sync with your Terno account. On it, type 482 913. This code works for 5 minutes.");
     expect(text("devices-code")).toBe("482 913");
-    expect(q("devices-pairing")!.textContent).toContain("On your other device, open Settings → My Account → Devices and type 482 913. This code works for 5 minutes.");
     expect(text("devices-code-warning")).toBe("A device you add can read AI results for the mail accounts on all your devices, and change your settings, categories and filters.");
-  });
-
-  it("follows the pairing's steps; Cancel ends this Mac's side; a failed try offers to sign out every other device", async () => {
-    await show({ ...OFF, pairing: opening({ code: "482913" }) });
-    await hear({ ...OFF, pairing: opening({ phase: "entering" }) });
+    await hear({ ...PAIRED, pairing: opening({ phase: "entering" }) });
     expect(q("devices-pairing")!.textContent).toContain("A device is entering the code…");
-    answers.set("devices.cancelPairing", () => OFF);
+    answers.set("devices.cancelPairing", () => PAIRED);
     await click("devices-pairing-cancel");
     expect(calls("devices.cancelPairing")).toHaveLength(1);
     expect(q("devices-pairing")).toBeNull();
-    expect(document.activeElement).toBe(q("devices-add"));
 
     await hear({ ...PAIRED, pairing: opening({ phase: "added", added: "Laptop" }) });
     expect(q("devices-pairing")!.textContent).toContain("Laptop was added.");
 
-    await hear({ ...OFF, pairing: opening({ phase: "failed", failure: "mismatch" }) });
+    await hear({ ...PAIRED, pairing: opening({ phase: "failed", failure: "mismatch" }) });
     expect(text("devices-pairing-failed")).toBe("That code didn’t match. Try again on your other device.");
-    expect(q("devices-new-code")).not.toBeNull();
+    expect(q("devices-sign-out-others")).toBeNull();
 
-    await hear({ ...OFF, pairing: opening({ phase: "failed", failure: "tryFailed" }) });
+    await hear({ ...PAIRED, pairing: opening({ phase: "failed", failure: "tryFailed" }) });
     expect(text("devices-pairing-failed")).toBe("That didn’t work. If you didn’t just type this code on your other device, someone else may be signed in to your Terno account.");
     answers.set("devices.signOutOthers", () => ({ ended: 2 }));
     await click("devices-sign-out-others");
@@ -153,26 +135,117 @@ describe("plan 320: Devices in My Account", () => {
     expect(snack).toHaveBeenCalledWith("2 other devices were signed out. Each needs a code to sign in again.");
   });
 
-  it("Add this device: one field, sent at the sixth digit; a refusal is said and the field cleared; then This Mac was added", async () => {
-    await show(OFF);
-    await click("devices-add-this");
-    expect(document.activeElement).toBe(q("devices-join-code"));
-    answers.set("devices.join", () => {
+  it("§4.7 item 7: That's not me ends the join and offers Sign out all other devices, a code to the account first when asked", async () => {
+    await show({ ...PAIRED, pairing: opening({ code: "482913" }) });
+    answers.set("devices.notMe", () => PAIRED);
+    await click("devices-not-me-button");
+    await settle();
+    expect(calls("devices.notMe")).toHaveLength(1);
+    expect(q("devices-pairing")).toBeNull();
+    expect(text("devices-not-me")).toContain("The new device wasn’t added. If someone else signed in to your Terno account, sign out all other devices.");
+    let first = true;
+    answers.set("devices.signOutOthers", () => {
+      if (first) {
+        first = false;
+        throw refusal("Confirm it’s you first.", { share: "stepUp", stepUp: true });
+      }
+      return { ended: 1 };
+    });
+    answers.set("devices.sendCode", () => ({ email: "ana@gmail.com" }));
+    answers.set("devices.verifyCode", () => ({ ...PAIRED, stepUpUntil: NOW + 600_000 }));
+    await click("devices-sign-out-others");
+    await settle();
+    expect(q("devices-step-up")).not.toBeNull();
+    await click("pro-confirm-send");
+    await type("pro-confirm-code", "123456");
+    await click("pro-confirm-submit");
+    await settle();
+    expect(calls("devices.signOutOthers")).toHaveLength(2);
+    expect(snack).toHaveBeenCalledWith("1 other device was signed out. It needs a code to sign in again.");
+    expect(q("devices-not-me")).toBeNull();
+  });
+
+  it("§4.7 item 5: the code showing on another device, with Show code here; a join that couldn't be confirmed warns with Sign out all other devices", async () => {
+    await show({ ...PAIRED, codeShownOn: { installId: "inst_lap00001", name: null } });
+    // named from the account's list while its own notice has no name
+    expect(text("devices-code-shown-on")).toContain("The code is showing on Laptop.");
+    answers.set("devices.showCodeHere", () => ({ ...PAIRED, pairing: opening({ code: "771204" }) }));
+    await click("devices-show-code-here");
+    await settle();
+    expect(calls("devices.showCodeHere")).toHaveLength(1);
+    expect(text("devices-code")).toBe("771 204");
+    expect(q("devices-code-shown-on")).toBeNull();
+    await hear({ ...PAIRED, codeShownOn: { installId: "inst_gone0001", name: null } });
+    expect(text("devices-code-shown-on")).toContain("The code is showing on another of your devices.");
+
+    await hear({ ...PAIRED, suspected: true });
+    expect(text("devices-suspected")).toContain("A device asked to join your Terno account, but Terno couldn’t confirm it.");
+    answers.set("devices.signOutOthers", () => ({ ended: 2 }));
+    await click("devices-suspected-sign-out");
+    await settle();
+    expect(calls("devices.signOutOthers")).toHaveLength(1);
+  });
+
+  it("§4.7 item 7: this Mac joining by itself: adding, waiting with Use a code instead after a while, a code to the account first, or why it stopped", async () => {
+    await show({ ...OFF, joining: joiningAs({ phase: "adding" }) });
+    expect(q("devices-off")).toBeNull();
+    expect(text("devices-joining")).toBe("Adding this device to your Terno account…");
+    await hear({ ...OFF, joining: joiningAs({ phase: "waiting" }) });
+    expect(text("devices-joining")).toBe("Waiting for one of your other devices. It needs to be on, with Terno open.");
+    expect(q("devices-use-code")).toBeNull();
+    await hear({ ...OFF, joining: joiningAs({ phase: "waiting", offerCode: true }) });
+    answers.set("devices.useCode", () => ({ ...OFF, joining: joiningAs({ phase: "code" }) }));
+    await click("devices-use-code");
+    expect(calls("devices.useCode")).toHaveLength(1);
+    expect(q("devices-join")).not.toBeNull();
+
+    // refused for an older sign-in: a code to the account, then the join asks again
+    await hear({ ...OFF, joining: joiningAs({ phase: "stepUp" }) });
+    expect(q("devices-joining")!.textContent).toContain("Adding this device needs a code sent to your Terno account’s address.");
+    answers.set("devices.sendCode", () => ({ email: "ana@gmail.com" }));
+    answers.set("devices.verifyCode", () => ({ ...OFF, joining: joiningAs({ phase: "stepUp" }), stepUpUntil: NOW + 600_000 }));
+    answers.set("devices.joinAgain", () => ({ ...OFF, joining: joiningAs({ phase: "waiting" }) }));
+    await click("pro-confirm-send");
+    await type("pro-confirm-code", "123456");
+    await click("pro-confirm-submit");
+    await settle();
+    expect(calls("devices.joinAgain")).toHaveLength(1);
+    expect(q("devices-joining")!.getAttribute("data-phase")).toBe("waiting");
+
+    // a day without an answer: Try again, and Start over
+    await hear({ ...OFF, joining: joiningAs({ phase: "failed", offerCode: true, failure: "expired" }) });
+    expect(q("devices-joining")!.textContent).toContain("Your other devices didn’t answer.");
+    expect(q("devices-start-over")).not.toBeNull();
+    await click("devices-join-again");
+    expect(calls("devices.joinAgain")).toHaveLength(2);
+    // couldn't be confirmed through the mailbox: a code, never the mailbox again
+    await hear({ ...OFF, joining: joiningAs({ phase: "failed", offerCode: true, failure: "mailbox" }) });
+    expect(q("devices-joining")!.textContent).toContain("Terno couldn’t add this device through your mailbox. Use a code instead.");
+    expect(q("devices-join-again")).toBeNull();
+    expect(q("devices-use-code")).not.toBeNull();
+  });
+
+  it("§4.7 item 5, this Mac with a code: one field, sent at the sixth digit; a refusal is said and the field cleared; then This device is synced", async () => {
+    await show({ ...OFF, joining: joiningAs({ phase: "code", codeShowing: false }) });
+    expect(q("devices-join")!.textContent).toContain("Type the code shown on your other device. If it isn’t showing, open Terno there and go to Settings → My Account → Devices.");
+    await hear({ ...OFF, joining: joiningAs({ phase: "code", codeShowing: true }) });
+    expect(q("devices-join")!.textContent).not.toContain("If it isn’t showing");
+    answers.set("devices.enterCode", () => {
       throw refusal("That code didn’t match. Try again on your other device.", { pairing: "mismatch" });
     });
     await type("devices-join-code", "48 29a1");
     expect(q<HTMLInputElement>("devices-join-code")!.value).toBe("48291");
-    expect(calls("devices.join")).toHaveLength(0);
+    expect(calls("devices.enterCode")).toHaveLength(0);
     await type("devices-join-code", "482913");
     await settle();
-    expect(calls("devices.join")).toEqual([{ code: "482913" }]);
+    expect(calls("devices.enterCode")).toEqual([{ code: "482913" }]);
     expect(text("devices-join-error")).toBe("That code didn’t match. Try again on your other device.");
     expect(q<HTMLInputElement>("devices-join-code")!.value).toBe("");
 
-    answers.set("devices.join", () => ({ ...PAIRED, pairing: { role: "joiner", phase: "added", code: null, until: null, added: "Studio", failure: null } }));
+    answers.set("devices.enterCode", () => ({ ...PAIRED, pairing: { role: "joiner", phase: "added", code: null, until: null, added: "Studio", failure: null } }));
     await type("devices-join-code", "771204");
     await settle();
-    expect(q("devices-join")!.textContent).toContain("This Mac was added.");
+    expect(q("devices-join")!.textContent).toContain("This device is synced with your other devices.");
     answers.set("devices.cancelPairing", () => PAIRED);
     await click("devices-join-done");
     expect(q("devices-join")).toBeNull();
@@ -205,7 +278,9 @@ describe("plan 320: Devices in My Account", () => {
     await act(async () => removes[1]!.click());
     const confirm = q("devices-remove-confirm")!;
     expect(confirm.textContent).toContain("Remove Laptop?");
-    expect(confirm.textContent).toContain("This also changes the key, so your other devices will ask to be added again. Everything already on them stays.");
+    expect(confirm.textContent).toContain("Removing it stops it getting anything new. What it already has stays on it.");
+    expect(confirm.textContent).toContain("This also changes the key; your other devices rejoin by themselves.");
+    expect(q("devices-remove-lost")!.getAttribute("aria-checked")).toBe("false");
     expect(calls("devices.remove")).toHaveLength(0);
     await click("devices-remove-lost");
     answers.set("devices.remove", () => PAIRED);
@@ -215,7 +290,7 @@ describe("plan 320: Devices in My Account", () => {
 
     await click("devices-start-over");
     const over = q("devices-start-over-confirm")!;
-    expect(over.textContent).toContain("Your other devices will need to be added again. Nothing on them is deleted.");
+    expect(over.textContent).toContain("Your other devices will sign in again and join with a code shown here. Nothing on them is deleted.");
     expect([...q("devices-start-over-list")!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["AirNot seen since it was added", "LaptopLast seen today"]);
     answers.set("devices.startOver", () => PAIRED);
     await click("devices-start-over-confirm-confirm");
@@ -223,21 +298,55 @@ describe("plan 320: Devices in My Account", () => {
     expect(calls("devices.startOver")).toHaveLength(1);
   });
 
-  it("set up again elsewhere, or removed: says so and offers Add this device; a refused add from an account set up elsewhere offers Start over", async () => {
-    await show({ ...OFF, status: "setUpElsewhere" });
-    expect(q("devices-stopped-here")!.textContent).toContain("Sharing was set up again on another device.");
-    expect(q("devices-add-this")).not.toBeNull();
-    await show({ ...OFF, status: "removed" });
-    expect(q("devices-stopped-here")!.textContent).toContain("This Mac isn’t one of your devices any more.");
+  it("§4.7 item 7: each device added is a banner until dismissed; Not you? opens Remove with It was lost or stolen chosen", async () => {
+    const added = [
+      { installId: "inst_lap00001", name: "Laptop", at: NOW },
+      { installId: "inst_new00001", name: null, at: NOW },
+    ];
+    await show({ ...PAIRED, added });
+    const notices = [...q("devices-group")!.querySelectorAll('[data-testid="devices-added"]')];
+    expect(notices.map((n) => n.querySelector("p")?.textContent)).toEqual(["Laptop was added to your Terno account.", "A device was added to your Terno account."]);
+    expect(notices[0]!.querySelector('[data-testid="devices-added-dismiss"]')!.getAttribute("aria-label")).toBe("Dismiss");
+    answers.set("devices.dismissAdded", () => ({ ...PAIRED, added: added.slice(1) }));
+    await act(async () => notices[0]!.querySelector<HTMLElement>('[data-testid="devices-added-dismiss"]')!.click());
+    expect(calls("devices.dismissAdded")).toEqual([{ installId: "inst_lap00001" }]);
+    expect(document.querySelectorAll('[data-testid="devices-added"]')).toHaveLength(1);
 
-    answers.set("devices.add", () => {
-      throw refusal("Your Terno account already has devices.", { share: "alreadyInitialized" });
-    });
-    await show(OFF);
-    expect(q("devices-start-over")).toBeNull();
-    await click("devices-add");
-    expect(text("devices-error")).toBe("Your Terno account already has devices.");
+    // one not on the list yet (its name record not read): Remove still names it as a device
+    await click("devices-added-not-you");
+    const confirm = q("devices-remove-confirm")!;
+    expect(confirm.textContent).toContain("Remove Another device?");
+    expect(q("devices-remove-lost")!.getAttribute("aria-checked")).toBe("true");
+    answers.set("devices.remove", () => PAIRED);
+    await click("devices-remove-confirm-confirm");
+    await settle();
+    expect(calls("devices.remove")).toEqual([{ installId: "inst_new00001", lostOrStolen: true }]);
+  });
+
+  it("§4.7 item 7, the main window's banners: Not you? opens Settings → My Account, where Devices opens Remove with It was lost or stolen chosen", async () => {
+    await show({ ...PAIRED, added: [{ installId: "inst_lap00001", name: "Laptop", at: NOW }] }, <MainDevicesNotices />);
+    expect(text("devices-added")).toContain("Laptop was added to your Terno account.");
+    await click("devices-added-not-you");
+    expect(useApp.getState().dialog).toBe("settings");
+    expect(useApp.getState().settingsTab).toBe("account");
+    expect(useDevicesAsk.getState().ask).toEqual({ remove: "inst_lap00001" });
+    await act(async () => root.render(<DevicesGroup />));
+    expect(useDevicesAsk.getState().ask).toBeNull();
+    expect(q("devices-remove-confirm")!.textContent).toContain("Remove Laptop?");
+    expect(q("devices-remove-lost")!.getAttribute("aria-checked")).toBe("true");
+    await act(async () => useApp.setState({ dialog: null }));
+
+    // nothing to say: nothing drawn
+    await show(PAIRED, <MainDevicesNotices />);
+    expect(host.childElementCount).toBe(0);
+  });
+
+  it("set up again elsewhere, or removed: says so, with no way to add from here; Start over is offered", async () => {
+    await show({ ...OFF, status: "setUpElsewhere" });
+    expect(q("devices-stopped-here")!.textContent).toBe("Sharing was set up again on another device.");
     expect(q("devices-start-over")).not.toBeNull();
+    await show({ ...OFF, status: "removed" });
+    expect(q("devices-stopped-here")!.textContent).toBe("This Mac isn’t one of your devices any more.");
   });
 
   it("Start over on a Mac that isn't a member: the code first, then the account's devices read and listed in the confirm; a code asked again comes back to the confirm, never straight to Start over", async () => {
@@ -245,19 +354,15 @@ describe("plan 320: Devices in My Account", () => {
       { installId: null, name: null, addedAt: NOV_12, seenAt: NOW, self: false },
       { installId: null, name: null, addedAt: NOV_12, seenAt: null, self: false },
     ];
-    answers.set("devices.add", () => {
-      throw refusal("Your Terno account already has devices.", { share: "alreadyInitialized" });
-    });
     answers.set("devices.sendCode", () => ({ email: "ana@gmail.com" }));
-    answers.set("devices.verifyCode", () => ({ ...OFF, stepUpUntil: NOW + 600_000 }));
-    await show(OFF);
-    await click("devices-add");
+    answers.set("devices.verifyCode", () => ({ ...OFF, status: "removed", stepUpUntil: NOW + 600_000 }));
+    await show({ ...OFF, status: "removed" });
     const reads = calls("devices.list").length;
     await click("devices-start-over");
     expect(q("devices-start-over-confirm")).toBeNull();
     expect(q("devices-step-up")).not.toBeNull();
     // the backend lists the account's devices for a Mac that isn't a member once its code checked out
-    answers.set("devices.list", () => ({ ...OFF, stepUpUntil: NOW + 600_000, devices: OTHERS }));
+    answers.set("devices.list", () => ({ ...OFF, status: "removed", stepUpUntil: NOW + 600_000, devices: OTHERS }));
     await click("pro-confirm-send");
     await type("pro-confirm-code", "123456");
     await click("pro-confirm-submit");
@@ -281,19 +386,14 @@ describe("plan 320: Devices in My Account", () => {
   });
 
   it("plan 348's review A15, G13: Start over's confirm opens only over a list read just now; a code that has run out is asked for again", async () => {
-    answers.set("devices.add", () => {
-      throw refusal("Your Terno account already has devices.", { share: "alreadyInitialized" });
-    });
     // a code checked out earlier, run out by now
-    await show({ ...OFF, stepUpUntil: NOW - 1_000 });
-    await click("devices-add");
+    await show({ ...OFF, status: "removed", stepUpUntil: NOW - 1_000 });
     await click("devices-start-over");
     expect(q("devices-step-up")).not.toBeNull();
     expect(calls("devices.list")).toHaveLength(0);
     // with a code that counts, the list couldn't be read: said, and no confirm over an older list
     await act(async () => root.render(null));
-    await show({ ...OFF, stepUpUntil: NOW + 600_000 });
-    await click("devices-add");
+    await show({ ...OFF, status: "removed", stepUpUntil: NOW + 600_000 });
     answers.set("devices.list", () => {
       throw refusal("Terno’s servers can’t be reached.", { share: "unreachable" });
     });
@@ -302,7 +402,7 @@ describe("plan 320: Devices in My Account", () => {
     expect(calls("devices.list")).toHaveLength(1);
     expect(text("devices-error")).toBe("Terno’s servers can’t be reached.");
     expect(q("devices-start-over-confirm")).toBeNull();
-    answers.set("devices.list", () => ({ ...OFF, stepUpUntil: NOW + 600_000, devices: [{ installId: null, name: null, addedAt: NOV_12, seenAt: NOW, self: false }] }));
+    answers.set("devices.list", () => ({ ...OFF, status: "removed", stepUpUntil: NOW + 600_000, devices: [{ installId: null, name: null, addedAt: NOV_12, seenAt: NOW, self: false }] }));
     await click("devices-start-over");
     await settle();
     expect(q("devices-start-over-confirm")).not.toBeNull();
@@ -312,6 +412,5 @@ describe("plan 320: Devices in My Account", () => {
     await show({ ...PAIRED, status: "lapsed" });
     expect(document.querySelectorAll('[data-testid="devices-remove"]')).toHaveLength(2);
     expect(q("devices-start-over")).not.toBeNull();
-    expect(q("devices-add")).toBeNull();
   });
 });
