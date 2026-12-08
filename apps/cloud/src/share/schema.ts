@@ -27,6 +27,8 @@ const STEPS: readonly string[][] = [
   // 3: each home's revision (the object's `homes_rev`, rising with every change to any home), so a device orders what it
   // hears (plan 321's final review, G1: a pull begun before a move never undoes it)
   ["ALTER TABLE homes ADD COLUMN rev INTEGER NOT NULL DEFAULT 0"],
+  // 4: §4.7's joins (JSON the object checks: ek, the pointer, proof, the claim, the answer; ~4.5 KB, so a rowid table)
+  ["CREATE TABLE joins (id TEXT PRIMARY KEY, install_id TEXT NOT NULL, json TEXT NOT NULL, until INTEGER NOT NULL)", "CREATE INDEX joins_install ON joins(install_id)"],
 ];
 export const SCHEMA_VERSION = STEPS.length;
 

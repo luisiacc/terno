@@ -5,11 +5,12 @@
  * is signed under the key it registers, checked before any of this runs (`AccountShare.verify`, the post-quantum
  * review's A4): a key its sender can't sign with would leave the epoch with no device able to write.
  */
-import { DEVICES_MAX } from "@terno/cloud-protocol";
+import { DEVICES_MAX, RECOVERY_LOCK_MS } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 import { dropLeases } from "./calls";
 import { epochOf, initialized, isMember, notMember, ok, requireMember, requireStepUp, stale, type Core, type ShareCall, type ShareReply } from "./core";
 import { releaseHomesOf, rekeyHomes } from "./homes";
+import { endAllJoins } from "./joins";
 import { endPairingsOf } from "./pairing";
 
 interface DeviceRow extends Record<string, SqlStorageValue> {
@@ -42,7 +43,7 @@ export function removeDevice(core: Core, call: ShareCall): ShareReply {
   if (body.lostOrStolen && repeatOf(core, call.installId, body.lostOrStolen)) return ok(core);
   requireMember(core, call.installId);
   if (body.installId === call.installId) throw new Refusal("bad_request", 400);
-  if (body.lostOrStolen) return startEpoch(core, call.installId, body.lostOrStolen);
+  if (body.lostOrStolen) return startEpoch(core, call.installId, body.lostOrStolen, { removed: body.installId });
   core.storage.transactionSync(() => {
     core.sql.exec("DELETE FROM devices WHERE install_id = ?", body.installId);
     leave(core, body.installId);
@@ -50,19 +51,33 @@ export function removeDevice(core: Core, call: ShareCall): ShareReply {
   return ok(core);
 }
 
-/** A member, or a non-member with step-up (a stolen session can't get the code): a new epoch with this device alone. */
+/**
+ * A member, or a non-member with step-up (a stolen session can't get the code): a new epoch with this device alone. Not
+ * a non-member while the recovery lock holds (§4.7 item 8, the design review's A2): a removed Mac that still reads the
+ * mailbox can't take the next root and have honest devices rejoin under it. The Worker ends every other session.
+ */
 export function startOver(core: Core, call: ShareCall): ShareReply {
   requireStepUp(call);
-  return startEpoch(core, call.installId, call.body as NewEpoch);
+  const e = call.body as NewEpoch;
+  const lock = core.meta.num("lock_until");
+  if (!repeatOf(core, call.installId, e) && !isMember(core, call.installId) && lock > core.now()) throw new Refusal("locked", 403, lock);
+  return startEpoch(core, call.installId, e, null);
 }
 
 const repeatOf = (core: Core, installId: string, e: NewEpoch) => e.epoch === epochOf(core) && core.meta.get("verify_key") === e.verifyKey && isMember(core, installId);
 
-function startEpoch(core: Core, installId: string, e: NewEpoch): ShareReply {
+/**
+ * `lostOrStolen` (the device removed): the previous epoch's other members rejoin through the mailbox during the lock;
+ * null (Start over): no one is exempt (§4.7 item 8).
+ */
+function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { removed: string } | null): ShareReply {
   if (repeatOf(core, installId, e)) return ok(core);
   // the device names the epoch it starts (and stored its key under that name before the call)
   if (e.epoch !== epochOf(core) + 1) throw stale();
   const now = core.now();
+  const previous = lostOrStolen
+    ? core.sql.exec<{ install_id: string }>("SELECT install_id FROM devices WHERE epoch = ? AND install_id NOT IN (?, ?) LIMIT ?", epochOf(core), installId, lostOrStolen.removed, DEVICES_MAX).toArray().map((r) => r.install_id)
+    : [];
   core.storage.transactionSync(() => {
     // record ids are keyed by the old `R`: none could be opened or matched again
     core.sql.exec("DELETE FROM records");
@@ -72,7 +87,9 @@ function startEpoch(core: Core, installId: string, e: NewEpoch): ShareReply {
     core.sql.exec("DELETE FROM devices");
     core.sql.exec("INSERT INTO devices (install_id, epoch, added_at, seen_at) VALUES (?, ?, ?, ?)", installId, e.epoch, now, now);
     rekeyHomes(core, e.homes ?? []);
-    for (const [k, v] of [["records", 0], ["record_bytes", 0], ["answer_bytes", 0], ["epoch", e.epoch], ["verify_key", e.verifyKey], ["initialized", 1]] as const) core.meta.set(k, v);
+    endAllJoins(core);
+    for (const [k, v] of [["records", 0], ["record_bytes", 0], ["answer_bytes", 0], ["epoch", e.epoch], ["verify_key", e.verifyKey], ["initialized", 1], ["lock_until", now + RECOVERY_LOCK_MS], ["prev_members", JSON.stringify(previous)]] as const) core.meta.set(k, v);
+    core.meta.set("devices_rev", core.meta.num("devices_rev") + 1);
   });
   // whoever waited on an answer or a pairing hears it's gone
   core.answers.wakeAll(null);

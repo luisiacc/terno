@@ -83,7 +83,13 @@ export const claimStatusResponse = z.object({ state: z.enum(CLAIM_STATES), claim
  * account the purchase made, and its entitlement.
  */
 export const claimStartRequest = claimRequest.extend({ email: z.string().max(320).optional() });
-export const claimStartResponse = z.object({ session: z.string().min(32).max(128), accountId: id, token: z.string().max(4096).nullable() });
+/**
+ * Plan 320 §4.7 items 1–2 (the design review, A12, G3): `others`, how many other installs of the account hold a live
+ * session (none: this device is alone and joins nothing); `codeFrom`, the address sign-in codes come from, so a device
+ * that never asked for one (the Mac that bought Pro) still knows the knock. Absent from an older server.
+ */
+export const joinHints = { others: z.number().int().nonnegative().optional(), codeFrom: z.string().max(320).optional() };
+export const claimStartResponse = z.object({ session: z.string().min(32).max(128), accountId: id, token: z.string().max(4096).nullable(), codeFrom: joinHints.codeFrom });
 export type ClaimStartResponse = z.infer<typeof claimStartResponse>;
 /** Plan 344: the address an unproven account holds until a code proves one (RFC 2606's .invalid: never deliverable) */
 export const UNPROVEN_DOMAIN = "unproven.invalid";
@@ -92,11 +98,11 @@ export type ClaimStatus = z.infer<typeof claimStatusResponse>;
 export const codeRequest = z.object({ email });
 export const codeVerifyRequest = z.object({ email, code: z.string().regex(/^\d{6}$/) });
 export const idTokenRequest = z.object({ idToken: z.string().min(20).max(8192) });
-export const sessionResponse = z.object({ session: z.string().min(32).max(128), accountId: id, email });
+export const sessionResponse = z.object({ session: z.string().min(32).max(128), accountId: id, email, ...joinHints });
 export type SessionResponse = z.infer<typeof sessionResponse>;
 
 /** The signed entitlement (entitlement.ts), or none: the account has no Pro to give. */
-export const entitlementResponse = z.object({ token: z.string().max(4096).nullable() });
+export const entitlementResponse = z.object({ token: z.string().max(4096).nullable(), ...joinHints });
 export type EntitlementResponse = z.infer<typeof entitlementResponse>;
 
 export const portalResponse = z.object({ url: z.string().url().max(2048) });
@@ -153,6 +159,16 @@ export const CLOUD_ERRORS = [
   "pairing_gone",
   /** plan 321 §5: the forward home is still confirming: it can be taken over at `until` */
   "home_active",
+  /** plan 320 §4.7: the join ended, expired or isn't this install's */
+  "join_gone",
+  /** plan 320 §4.7: the proof of reading the join's request didn't match */
+  "bad_proof",
+  /** plan 320 §4.7 item 8: the recovery lock holds until `until`: only a code adds a device */
+  "code_only",
+  /** plan 320 §4.7 item 8: the recovery lock holds until `until`: only a member may start over */
+  "locked",
+  /** plan 320 §4.7 item 5: another device shows the code for this join (`opener`), or another join's pairing is live (`until`) */
+  "pairing_busy",
 ] as const;
 export type CloudError = (typeof CLOUD_ERRORS)[number];
 /**
@@ -161,7 +177,14 @@ export type CloudError = (typeof CLOUD_ERRORS)[number];
  * plan 320's `clock`. `epoch`: the account's current epoch, on `not_member`, so a device tells "removed" (its own epoch)
  * from "set up again elsewhere" (a newer one).
  */
-export const errorResponse = z.object({ error: z.enum(CLOUD_ERRORS), until: z.number().int().optional(), time: z.number().int().optional(), epoch: z.number().int().nonnegative().optional() });
+export const errorResponse = z.object({
+  error: z.enum(CLOUD_ERRORS),
+  until: z.number().int().optional(),
+  time: z.number().int().optional(),
+  epoch: z.number().int().nonnegative().optional(),
+  /** plan 320 §4.7 item 5: on `pairing_busy`, the install showing the code */
+  opener: z.string().max(64).optional(),
+});
 
 /** Plan 298 §3: the AI relay, one path per upstream, under which the SDK's own path follows. */
 export const RELAY_PATHS = { anthropic: "/v1/ai/anthropic", openai: "/v1/ai/openai/v1", jev: "/v1/ai/jev" } as const;

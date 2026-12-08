@@ -5,6 +5,7 @@
  * `410 share_gone` without waking one. The object checks membership, step-up and signatures itself.
  */
 import {
+  bootstrapRequest,
   callsClaimRequest,
   callsLookupRequest,
   callsPutRequest,
@@ -13,6 +14,14 @@ import {
   devicesListRequest,
   devicesRemoveRequest,
   homesSetRequest,
+  joinAnswerRequest,
+  joinAskRequest,
+  joinCancelRequest,
+  joinDeclineRequest,
+  joinDoneRequest,
+  joinPendingRequest,
+  joinWaitRequest,
+  KNOCK_WINDOW_MS,
   pairCancelRequest,
   pairCommitRequest,
   pairJoinRequest,
@@ -63,6 +72,14 @@ const REQUESTS: Readonly<Record<ShareRoute, Schema>> = {
   "pair/wait": pairWaitRequest,
   "pair/commit": pairCommitRequest,
   "pair/cancel": pairCancelRequest,
+  "join/ask": joinAskRequest,
+  "join/pending": joinPendingRequest,
+  "join/wait": joinWaitRequest,
+  "join/answer": joinAnswerRequest,
+  "join/decline": joinDeclineRequest,
+  "join/done": joinDoneRequest,
+  "join/cancel": joinCancelRequest,
+  bootstrap: bootstrapRequest,
 };
 
 /**
@@ -70,7 +87,7 @@ const REQUESTS: Readonly<Record<ShareRoute, Schema>> = {
  * confirming or letting go (plan 321 §5: a Pro lapse changes nothing for forwards, the home keeps its hour; taking or
  * moving one stays Pro's)
  */
-const FREE: ReadonlySet<ShareRoute> = new Set(["calls/lookup", "calls/release", "clear", "records/pull", "devices/list", "devices/remove", "start-over", "pair/cancel"]);
+const FREE: ReadonlySet<ShareRoute> = new Set(["calls/lookup", "calls/release", "clear", "records/pull", "devices/list", "devices/remove", "start-over", "pair/cancel", "join/cancel"]);
 const FREE_HOME_OPS: ReadonlySet<string> = new Set(["confirm", "release"]);
 const needsPro = (route: ShareRoute, body: unknown) => !FREE.has(route) && !(route === "homes/set" && FREE_HOME_OPS.has((body as { op: string }).op));
 
@@ -136,12 +153,16 @@ export async function share(c: Ctx, route: ShareRoute): Promise<Response> {
   const s = await shareSession(c);
   const { raw, body } = await readBody(c, route);
   if (needsPro(route, body) && !s.pro) throw new Refusal("not_pro", 403);
-  const bootstrap = route === "pair/open" && (body as { bootstrap?: boolean }).bootstrap === true;
+  // the calls that may make the account's object: a bootstrap, and a join (§4.7: `join/ask` creates the row)
+  const makes = (route === "pair/open" && (body as { bootstrap?: boolean }).bootstrap === true) || route === "bootstrap" || route === "join/ask";
   const db = c.env.DB;
+  const knockUntil = route === "join/pending" ? await knockUntilOf(db, s.accountId, c.now) : undefined;
   if (s.proSeenAt === null) {
     // nothing set up yet (or deleted after Pro ended): Devices hears so, anything else is gone, and no object wakes
     if (route === "devices/list") return json({ time: c.now, gen: 0, seq: 0, epoch: 0, member: false, initialized: false, devices: [] });
-    if (!bootstrap) throw new Refusal("share_gone", 410);
+    // §4.7 item 1 (the design review, A7): a knock before any join made the object: nothing yet, ask again till `until`
+    if (route === "join/pending") return json({ time: c.now, gen: 0, seq: 0, epoch: 0, pending: [], ...(knockUntil ? { until: knockUntil } : {}) });
+    if (!makes) throw new Refusal("share_gone", 410);
     if (!s.stepUp) throw new Refusal("step_up_required", 403);
     // the row first: an object without one would never be cleaned up
     await db.prepare("INSERT INTO share_objects (account_id, created_at, pro_seen_at) VALUES (?1, ?2, ?2) ON CONFLICT(account_id) DO NOTHING").bind(s.accountId, c.now).run();
@@ -149,11 +170,29 @@ export async function share(c: Ctx, route: ShareRoute): Promise<Response> {
     // the last use under Pro, at most daily; records are kept 180 days past it
     c.exec.waitUntil(db.prepare("UPDATE share_objects SET pro_seen_at = ? WHERE account_id = ?").bind(c.now, s.accountId).run());
   }
-  const call: ShareCall = { route, installId: s.installId, stepUp: s.stepUp, body, ...(SIGNED.has(route) ? { raw, sig: c.req.headers.get(SHARE_SIG_HEADER) } : {}) };
+  const call: ShareCall = { route, installId: s.installId, stepUp: s.stepUp, body, ...(SIGNED.has(route) ? { raw, sig: c.req.headers.get(SHARE_SIG_HEADER) } : {}), ...(knockUntil ? { knockUntil } : {}) };
   const reply = (await shareObject(c.env, s.accountId).call(call)) as ShareReply;
   // Remove another device also ends that install's sessions of this account and their AI credentials
   if (route === "devices/remove" && reply.status === 200) await endSessions(db, s.accountId, { installId: (body as { installId: string }).installId });
+  // §4.7 item 8 (the design review, G2): Start over ends every other session of the account
+  if (route === "start-over" && reply.status === 200) await endSessions(db, s.accountId, { except: s.tokenHash });
   return json(reply.body, reply.status);
+}
+
+/**
+ * §4.7 item 1: until when a knock's `join/pending` may hold: a sign-in or step-up code for the account's address (its
+ * claimed one while unproven, the design review's G3) still outstanding, or used in the last KNOCK_WINDOW_MS. 0: none.
+ */
+async function knockUntilOf(db: D1Database, accountId: string, now: number): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT MAX(CASE WHEN used_at IS NULL THEN expires_at ELSE used_at + ?3 END) AS until FROM email_challenges
+       WHERE email = (SELECT CASE WHEN started_by IS NOT NULL AND adopted_at IS NULL THEN claimed_email ELSE email END FROM accounts WHERE id = ?1)
+         AND ((used_at IS NULL AND expires_at > ?2) OR used_at > ?2 - ?3)`,
+    )
+    .bind(accountId, now, KNOCK_WINDOW_MS)
+    .first<{ until: number | null }>();
+  return row?.until && row.until > now ? row.until : 0;
 }
 
 /** Ends an account's sessions (an install's, or every one but this) and deletes their AI credentials; how many ended. */

@@ -31,6 +31,20 @@ async function retryAt(c: Ctx, email: string, installId: string): Promise<number
   return until || c.now + HOUR;
 }
 
+/**
+ * Plan 320 §4.7 items 1–2: `others`, how many other installs of the account hold a live session (none: the device is
+ * alone and joins nothing), and `codeFrom`, the address codes are mailed from where they're mailed at all, so every
+ * device recognises the sign-in mail that knocks without having asked for a code itself (the design review, G3).
+ */
+export async function joinHints(c: Ctx, accountId: string, installId: string): Promise<{ others: number; codeFrom?: string }> {
+  const row = await c.env.DB.prepare("SELECT COUNT(DISTINCT install_id) AS n FROM sessions WHERE account_id = ? AND install_id != ? AND revoked_at IS NULL AND expires_at > ?")
+    .bind(accountId, installId, c.now)
+    .first<{ n: number }>();
+  return { others: row?.n ?? 0, ...codeFromOf(c) };
+}
+
+export const codeFromOf = (c: Ctx): { codeFrom?: string } => ((c.env.ENVIRONMENT === "staging" || c.env.ENVIRONMENT === "production") && c.env.MAIL_FROM ? { codeFrom: c.env.MAIL_FROM } : {});
+
 /** plan 349: no code goes to, or is taken for, an address under `.invalid` (an unproven account's stand-in, RFC 2606) */
 export const isStandIn = (email: string) => email.endsWith(".invalid");
 
@@ -150,8 +164,9 @@ export async function verifyCode(c: Ctx): Promise<Response> {
     db.prepare(`INSERT INTO accounts (id, email, created_at) SELECT ?5, ?4, ?1 WHERE ${ours} ON CONFLICT(email) DO NOTHING`).bind(c.now, challenge.id, mark, email, randomId("acct")),
     db
       .prepare(
-        `INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at)
-         SELECT ?5, a.id, ?6, ?1, ?1, ?7 FROM accounts a
+        // plan 320 §4.7 item 2: a fresh sign-in counts as step-up (the code just proved the mailbox)
+        `INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at, step_up_at)
+         SELECT ?5, a.id, ?6, ?1, ?1, ?7, ?1 FROM accounts a
          WHERE a.email = ?4 AND ${ours}
          RETURNING account_id`,
       )
@@ -160,7 +175,7 @@ export async function verifyCode(c: Ctx): Promise<Response> {
   if (used?.meta.changes !== 1) throw new Refusal("code_invalid", 400);
   const accountId = (made?.results[0] as { account_id?: string } | undefined)?.account_id;
   if (!accountId) throw new Error("session missing after sign-in");
-  return json({ session, accountId, email } satisfies SessionResponse);
+  return json({ session, accountId, email, ...(await joinHints(c, accountId, installId)) } satisfies SessionResponse);
 }
 
 /**
@@ -208,7 +223,7 @@ export async function stepUpVerify(c: Ctx): Promise<Response> {
     db.prepare("UPDATE sessions SET step_up_at = ?1 WHERE token_hash = ?2 AND EXISTS (SELECT 1 FROM email_challenges WHERE id = ?3 AND used_by = ?4)").bind(c.now, session.tokenHash, challenge.id, mark),
   ]);
   if (used?.meta.changes !== 1) throw new Refusal("code_invalid", 400);
-  return json({ until: c.now + STEP_UP_MS } satisfies z.infer<typeof stepUpVerifyResponse>);
+  return json({ until: c.now + STEP_UP_MS, ...(await joinHints(c, session.accountId, session.installId)) } satisfies z.infer<typeof stepUpVerifyResponse>);
 }
 
 /** Plan 320 §3.4, `POST /v1/auth/signout-others` (session, step-up): every other session of the account ends, with its AI credentials. */

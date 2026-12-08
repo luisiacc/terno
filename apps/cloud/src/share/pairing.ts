@@ -6,7 +6,8 @@
  */
 import { PAIR_STEP_SENDER, PAIR_STEPS, PAIR_TTL_MS, SHARE_BOUNDS, WAIT_MS, type PairMsg, type PairStep } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
-import { busy, DAY, initialized, isMember, ok, pairingGone, requireEpoch, requireMember, requireStepUp, type Core, type ShareCall, type ShareReply } from "./core";
+import { busy, DAY, initialized, ok, pairingGone, requireEpoch, requireMember, requireStepUp, type Core, type ShareCall, type ShareReply } from "./core";
+import { admit, codeJoin, joinCommitted } from "./joins";
 
 interface Pairing {
   opener: string;
@@ -16,6 +17,10 @@ interface Pairing {
   msgs: PairMsg[];
   state: "open" | "joined" | "committed" | "ended";
   commit?: { epoch: number; sealed: string };
+  /** §4.7 item 5: the code-mode join it serves (only that join's install may join it) */
+  joinId?: string;
+  /** §4.7 item 4: the account's first device's key, registered only at the commit */
+  boot?: string;
 }
 type Stored = { id: string; p: Pairing; until: number };
 
@@ -29,19 +34,21 @@ const save = (core: Core, s: Stored) =>
 
 const live = (p: Pairing) => p.state === "open" || p.state === "joined";
 
-/** a day's failed pairings, in `meta` (they must outlast the object's sleep) */
-function failures(core: Core, now: number): { start: number; count: number } {
+/** a day's failed pairings and joins, in `meta` (they must outlast the object's sleep) */
+export function failuresToday(core: Core, now: number): { start: number; count: number } {
   const [start, count] = (core.meta.get("pair_failed") ?? "0:0").split(":").map(Number) as [number, number];
   return now - start >= DAY ? { start: now, count: 0 } : { start, count };
+}
+
+export function countFailure(core: Core): void {
+  const f = failuresToday(core, core.now());
+  core.meta.set("pair_failed", `${f.start}:${f.count + 1}`);
 }
 
 /** Ends a pairing; one a joiner had bound counts as a failed try. Wakes both sides. */
 function end(core: Core, s: Stored): void {
   if (!live(s.p)) return;
-  if (s.p.joiner !== undefined) {
-    const f = failures(core, core.now());
-    core.meta.set("pair_failed", `${f.start}:${f.count + 1}`);
-  }
+  if (s.p.joiner !== undefined) countFailure(core);
   s.p.state = "ended";
   save(core, s);
   core.pairs.wake(s.id, null);
@@ -66,49 +73,74 @@ function active(core: Core): Stored | null {
 const roleOf = (p: Pairing, installId: string): "opener" | "joiner" | null => (p.opener === installId ? "opener" : p.joiner === installId ? "joiner" : null);
 
 /**
- * Signed. A member opens a pairing; the first time (`bootstrap`, with step-up, signed by its own key) the same call sets
- * the account up at epoch 1 with this device its only member. A repeat with the same key succeeds; another is refused.
+ * Signed. A member opens a pairing, for a code-mode join (`joinId`, §4.7 item 5) or, as before, for none. One opener per
+ * join (the design review, A9): another member's open for a join that has one is `409 pairing_busy` naming the opener,
+ * unless `takeOver` ("Show code here"), which ends that one; while a pairing for another join is live, a join waits its
+ * turn (`pairing_busy`). The first time (`bootstrap`, with step-up, signed by its own key) the account is set up only at
+ * the commit (§4.7 item 4), so a stolen session racing to open first gets nothing but the one pairing until it expires.
  */
 export function open(core: Core, call: ShareCall): ShareReply {
-  const body = call.body as { epoch?: number; bootstrap?: true; verifyKey?: string; pairingId: string; nO: string };
+  const body = call.body as { epoch?: number; bootstrap?: true; verifyKey?: string; pairingId: string; nO: string; joinId?: string; takeOver?: true };
   const now = core.now();
   if (body.bootstrap) {
     requireStepUp(call);
-    if (!initialized(core)) {
-      core.storage.transactionSync(() => {
-        for (const [k, v] of [["initialized", 1], ["epoch", 1], ["verify_key", body.verifyKey!]] as const) core.meta.set(k, v);
-        core.sql.exec("INSERT INTO devices (install_id, epoch, added_at, seen_at) VALUES (?, 1, ?, ?) ON CONFLICT(install_id) DO UPDATE SET epoch = 1", call.installId, now, now);
-      });
-    } else if (core.meta.get("verify_key") !== body.verifyKey || !isMember(core, call.installId)) throw new Refusal("already_initialized", 409);
+    if (initialized(core)) throw new Refusal("already_initialized", 409);
   } else {
     requireMember(core, call.installId);
     requireEpoch(core, body.epoch!);
   }
+  if (body.joinId !== undefined && !codeJoin(core, body.joinId)) throw new Refusal("join_gone", 404);
+  if (body.joinId !== undefined && codeJoin(core, body.joinId)!.installN === call.installId) throw new Refusal("bad_request", 400);
   const same = current(core, body.pairingId);
   if (same) {
     // a resend whose answer was lost
     if (same.p.opener === call.installId && live(same.p)) return ok(core, { until: same.until });
     throw pairingGone(409);
   }
-  const f = failures(core, now);
+  const f = failuresToday(core, now);
   if (f.count >= SHARE_BOUNDS.failedPairingsPerDay) throw busy(f.start + DAY);
+  const last = active(core);
+  if (last && body.joinId !== undefined) {
+    if (last.p.joinId === body.joinId && last.p.opener === call.installId && live(last.p)) return ok(core, { until: last.until, pairingId: last.id });
+    if (last.p.joinId !== body.joinId || !body.takeOver) throw new Refusal("pairing_busy", 409, last.until, undefined, undefined, { opener: last.p.opener });
+  }
   const until = now + PAIR_TTL_MS;
   core.storage.transactionSync(() => {
     // one open pairing per account: a new one ends the last
-    const last = active(core);
     if (last) end(core, last);
     core.sql.exec("DELETE FROM pairings WHERE until <= ? OR json ->> '$.state' = 'ended'", now);
-    save(core, { id: body.pairingId, p: { opener: call.installId, nO: body.nO, msgs: [], state: "open" }, until });
+    const p: Pairing = { opener: call.installId, nO: body.nO, msgs: [], state: "open", ...(body.joinId !== undefined ? { joinId: body.joinId } : {}), ...(body.bootstrap ? { boot: body.verifyKey! } : {}) };
+    save(core, { id: body.pairingId, p, until });
   });
   core.armAlarm();
+  core.joinWaiters.wake(body.joinId ?? "", null);
   return ok(core, { until });
+}
+
+/** the key a bootstrap pairing's commit is signed under (null: not one) */
+export function bootKeyOf(core: Core, pairingId: string): string | null {
+  return load(core, pairingId)?.p.boot ?? null;
+}
+
+/** whether a code-mode join has a pairing open for it now */
+export function pairingForJoin(core: Core, joinId: string): boolean {
+  const s = active(core);
+  return !!s && s.p.joinId === joinId;
+}
+
+/** a code-mode join ended: its pairing ends too */
+export function endPairingForJoin(core: Core, joinId: string): void {
+  const s = active(core);
+  if (s && s.p.joinId === joinId) end(core, s);
 }
 
 /** Any signed-in install of the account joins the one open pairing, which binds it to that install (one joiner per code). */
 export function join(core: Core, call: ShareCall): ShareReply {
-  const { nN } = call.body as { nN: string };
+  const { nN, joinId } = call.body as { nN: string; joinId?: string };
   const s = active(core);
   if (!s || s.p.opener === call.installId) throw pairingGone();
+  // a code-mode join's pairing takes only that join's install (§4.7 item 5)
+  if (s.p.joinId !== undefined && (s.p.joinId !== joinId || codeJoin(core, s.p.joinId)?.installN !== call.installId)) throw pairingGone();
   if (s.p.joiner !== undefined && (s.p.joiner !== call.installId || s.p.nN !== nN)) throw pairingGone();
   if (s.p.joiner === undefined) {
     s.p = { ...s.p, joiner: call.installId, nN, state: "joined" };
@@ -171,20 +203,28 @@ export function wait(core: Core, call: ShareCall): ShareReply | Promise<ShareRep
 /** Signed, by the opener, after N's confirmation: adds N to the epoch's devices (an upsert) and keeps the sealed key for it. */
 export function commit(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { epoch: number; pairingId: string; installN: string; sealed: string };
-  requireMember(core, call.installId);
-  requireEpoch(core, body.epoch);
   const s = current(core, body.pairingId);
   if (!s || s.p.opener !== call.installId) throw pairingGone();
   if (s.p.state === "committed" && s.p.joiner === body.installN && s.p.commit?.sealed === body.sealed) return ok(core);
+  // the bootstrap's commit (signed under the key it registers, §4.7 item 4) sets the account up; another's needs a member
+  if (s.p.boot) {
+    if (body.epoch !== 1) throw new Refusal("bad_signature", 403);
+    if (initialized(core)) throw new Refusal("already_initialized", 409);
+  } else {
+    requireMember(core, call.installId);
+    requireEpoch(core, body.epoch);
+  }
   if (s.p.state !== "joined" || s.p.msgs.length !== PAIR_STEPS.length || s.p.joiner !== body.installN) throw pairingGone(409);
   const now = core.now();
   core.storage.transactionSync(() => {
-    core.sql.exec(
-      "INSERT INTO devices (install_id, epoch, added_at, seen_at) VALUES (?, ?, ?, NULL) ON CONFLICT(install_id) DO UPDATE SET epoch = excluded.epoch, added_at = excluded.added_at, seen_at = NULL",
-      body.installN,
-      body.epoch,
-      now,
-    );
+    if (s.p.boot) {
+      for (const [k, v] of [["initialized", 1], ["epoch", 1], ["verify_key", s.p.boot]] as const) core.meta.set(k, v);
+      admit(core, call.installId, 1, now);
+    }
+    admit(core, body.installN, body.epoch, now);
+    // a brand-new device hasn't been seen at work yet
+    core.sql.exec("UPDATE devices SET seen_at = NULL WHERE install_id = ?", body.installN);
+    if (s.p.joinId !== undefined) joinCommitted(core, s.p.joinId);
     s.p.state = "committed";
     s.p.commit = { epoch: body.epoch, sealed: body.sealed };
     save(core, s);

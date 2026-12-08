@@ -8,14 +8,16 @@ import { homePage, languageOf, returnPage, type ReturnState, type TierWords } fr
 import { CreemError, isCreemPage } from "./creem";
 import { randomToken, sha256 } from "./crypto";
 import { json, readCapped, Refusal } from "./http";
+import { joinHints } from "./codes";
 import { mint, proFor } from "./pro";
 
 /** `POST /v1/entitlement` (session): the signed token while the account is Pro, or `{ token: null }`. */
 export async function entitlement(c: Ctx): Promise<Response> {
-  const { accountId } = await requireSession(c);
+  const { accountId, installId } = await requireSession(c);
   await readCapped(c.req, 16_384);
   const pro = await proFor(c, accountId);
-  return json({ token: pro ? await mint(c, accountId, pro) : null } satisfies EntitlementResponse);
+  // plan 320 §4.7 item 2 (the design review, A12): an updated device learns here whether it's alone, with no code mailed
+  return json({ token: pro ? await mint(c, accountId, pro) : null, ...(await joinHints(c, accountId, installId)) } satisfies EntitlementResponse);
 }
 
 /** `POST /v1/portal` (session): Creem's billing portal for the account's customer, opened in the browser. */

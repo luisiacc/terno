@@ -1,0 +1,337 @@
+/**
+ * Plan 320 §4.7: joining by signing in, in the account's share object through the real Worker (Miniflare), with the
+ * handover's real cryptography: the whole state machine, its lost responses, its attackers (a hostile first responder, a
+ * stolen session with and without a step-up window, a stolen member session), the soft claim, code mode's one opener,
+ * the recovery lock, the added notice's `devicesRev`, and `others` from sign-in and the entitlement.
+ */
+import { fromBase64Url, joinPendingResponse, joinWaitResponse, RECOVERY_LOCK_MS, toBase64Url, type JoinView } from "@terno/cloud-protocol";
+import { deriveShareKeys, newRoot, openHandover, requestBind, sealHandover, type ShareKeys } from "@terno/sync";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { install, lastCode, proAccount, signIn, startWorker, type Harness } from "./harness";
+import { advance, another, askJoin, bootstrapped, DAY, Device, email, exchange, nonce, objectSql, pid, rand, shared, type Shared } from "./share-kit";
+
+let h: Harness;
+beforeAll(async () => {
+  h = await startWorker();
+});
+afterAll(() => h.dispose());
+
+const b = (s: string) => fromBase64Url(s)!;
+type Asked = Awaited<ReturnType<typeof askJoin>>;
+
+/** O's half: what `join/pending` gave it, sealed and answered (`answerId` fixed so a retry is the same) */
+async function answerAs(O: Device, keys: ShareKeys, root: Uint8Array, view: JoinView, asked: Asked, o: { answerId?: string; epoch?: number; proof?: string } = {}) {
+  const nO = nonce();
+  const m = crypto.getRandomValues(new Uint8Array(32));
+  const epoch = o.epoch ?? 1;
+  const bindN = requestBind(O.accountId, view.installN, b(view.joinId), b(view.nN), b(view.ek!));
+  const sealed = await sealHandover({ accountId: O.accountId, installO: O.id, installN: view.installN, joinId: b(view.joinId), epoch, nN: b(view.nN), nO: b(nO), ek: b(view.ek!) }, { cN: asked.cN, bindN, m, root });
+  const body = { epoch, joinId: view.joinId, answerId: o.answerId ?? nonce(), nO, ct: toBase64Url(sealed.ct), ptr: { kind: "gmail", id: `m_${rand(8)}` }, proof: o.proof ?? asked.proof, sealed: toBase64Url(sealed.sealed) };
+  return { body, m, bindO: sealed.bindO, res: await O.share("join/answer", body, { keys }) };
+}
+
+/** N's half: the answer from `join/wait`, opened with its seed and the mailbox's M, then `join/done` signed under R's key */
+async function finish(N: Device, asked: Asked, m: Uint8Array, bindO: Uint8Array): Promise<{ keys: ShareKeys; root: Uint8Array; epoch: number }> {
+  const waited = joinWaitResponse.parse((await N.share("join/wait", { joinId: asked.joinId })).body);
+  expect(waited.state).toBe("answered");
+  const a = waited.answer!;
+  const opened = await openHandover(
+    { accountId: N.accountId, installO: a.installO, installN: N.id, joinId: b(asked.joinId), epoch: a.epoch, nN: b(asked.nN), nO: b(a.nO), ek: b(asked.ek), ct: b(a.ct) },
+    { seed: asked.seed, cN: asked.cN, m, bindO, sealed: b(a.sealed) },
+  );
+  const keys = await deriveShareKeys(opened.root);
+  // N checks R against the verify key the object holds (a lying server fails here)
+  expect(toBase64Url(keys.verifyKey)).toBe(a.verifyKey);
+  const done = await N.share("join/done", { epoch: a.epoch, joinId: asked.joinId }, { keys });
+  expect(done.status).toBe(200);
+  return { keys, root: opened.root, epoch: a.epoch };
+}
+
+const pendingOf = async (O: Device) => joinPendingResponse.parse((await O.share("join/pending", {})).body);
+
+/** two members of epoch 1, and O's root (the kit's `shared` keeps only O's keys) */
+async function members(tag: string): Promise<Shared & { root: Uint8Array }> {
+  const address = email(tag);
+  const pro = await proAccount(h, address);
+  const O = new Device(h, pro.ins, pro.session, pro.accountId);
+  const root = newRoot();
+  const keys = await deriveShareKeys(root);
+  const verifyKey = toBase64Url(keys.verifyKey);
+  const N = await another(h, O, address);
+  const asked = await askJoin(N);
+  expect((await O.share("bootstrap", { joinId: asked.joinId, proof: asked.proof, verifyKey }, { keys })).status).toBe(200);
+  const [view] = (await pendingOf(O)).pending;
+  const answered = await answerAs(O, keys, root, view!, asked);
+  await finish(N, asked, answered.m, answered.bindO);
+  return { email: address, O, N, keys, verifyKey, root };
+}
+
+describe("plan 320 §4.7: joining through the mailbox", () => {
+  it("the first device bootstraps for another install's join, answers it, and N's own join/done is what adds it; devicesRev rises", async () => {
+    const address = email("join");
+    const pro = await proAccount(h, address);
+    const O = new Device(h, pro.ins, pro.session, pro.accountId);
+    const N = await another(h, O, address);
+    const asked = await askJoin(N);
+    expect(asked.res.status).toBe(200);
+    // a lost answer: the same ask again is the same success
+    expect((await N.share("join/ask", { mode: "mailbox", joinId: asked.joinId, nN: asked.nN, ek: asked.ek, ptr: { kind: "gmail", id: "m_other" }, proof: asked.proof })).status).toBe(409);
+    // before the account is set up, any session sees the join (the first device), never its proof (A3)
+    const before = await O.share("join/pending", {});
+    expect(JSON.stringify(before.body)).not.toContain(asked.proof);
+    const view = joinPendingResponse.parse(before.body).pending[0]!;
+    expect(view).toMatchObject({ joinId: asked.joinId, installN: N.id, mode: "mailbox", ek: asked.ek });
+    const root = newRoot();
+    const keys = await deriveShareKeys(root);
+    const boot = await O.share("bootstrap", { joinId: asked.joinId, proof: asked.proof, verifyKey: toBase64Url(keys.verifyKey) }, { keys });
+    expect(boot.body).toMatchObject({ epoch: 1, devicesRev: 1, joins: 1 });
+    const answered = await answerAs(O, keys, root, view, asked);
+    expect(answered.res.body).toMatchObject({ won: true });
+    // a lost answer's retry with the same answerId: the same success, nothing new written (A6)
+    expect((await O.share("join/answer", answered.body, { keys })).body).toMatchObject({ won: true });
+    // N isn't in before its own done
+    expect((await O.share("devices/list", {})).body.devices).toHaveLength(1);
+    const got = await finish(N, asked, answered.m, answered.bindO);
+    expect(got.root).toEqual(root);
+    const list = await O.share("devices/list", {});
+    expect(list.body).toMatchObject({ devicesRev: 2, joins: 0 });
+    expect(list.body.devices.map((d: { installId: string }) => d.installId).sort()).toEqual([O.id, N.id].sort());
+    // a lost done's retry: the same success; the join is gone
+    expect((await N.share("join/done", { epoch: 1, joinId: asked.joinId }, { keys: got.keys })).status).toBe(200);
+    expect(await objectSql(h, O.accountId, "SELECT id FROM joins")).toEqual([]);
+    // N is a member now: it pushes as one
+    expect((await N.share("records/pull", { kinds: ["setting"], cursors: [{ holds: "", after: 0 }] })).status).toBe(200);
+  });
+
+  it("no response ever carries the proof (A3); a hostile first responder that didn't read the mailbox is refused, the join left live", async () => {
+    const address = email("hostile");
+    const pro = await proAccount(h, address);
+    const O = new Device(h, pro.ins, pro.session, pro.accountId);
+    const N = await another(h, O, address);
+    const asked = await askJoin(N);
+    expect(JSON.stringify((await O.share("join/pending", {})).body)).not.toContain(asked.proof);
+    const keys = await deriveShareKeys(newRoot());
+    const wrong = await O.share("bootstrap", { joinId: asked.joinId, proof: rand(), verifyKey: toBase64Url(keys.verifyKey) }, { keys });
+    expect(wrong).toMatchObject({ status: 403, body: { error: "bad_proof" } });
+    expect((await O.share("devices/list", {})).body).toMatchObject({ initialized: false });
+    // a stolen session inside its step-up window (a fresh sign-in): it can ask, but has no proof to bootstrap with
+    const stolen = await another(h, O, address);
+    const own = await askJoin(stolen);
+    expect(own.res.status).toBe(200);
+    expect(await stolen.share("bootstrap", { joinId: asked.joinId, proof: rand(), verifyKey: toBase64Url(keys.verifyKey) }, { keys })).toMatchObject({ status: 403, body: { error: "bad_proof" } });
+    // its own join from its own install can't set the account up (the join must be another install's)
+    expect(await stolen.share("bootstrap", { joinId: own.joinId, proof: own.proof, verifyKey: toBase64Url(keys.verifyKey) }, { keys })).toMatchObject({ status: 404, body: { error: "join_gone" } });
+    // without step-up it can't even ask
+    await stolen.noStepUp();
+    expect((await askJoin(stolen)).res).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    // the real join is untouched: still answerable
+    expect((await objectSql(h, O.accountId, "SELECT json ->> '$.state' AS state FROM joins WHERE id = ?", asked.joinId))[0]).toEqual({ state: "open" });
+  });
+
+  it("a member's answer needs N's proof (counted, join live) and its signature; a stolen member session can't answer, decline or cancel", async () => {
+    const s = await members("member-attacks");
+    const N2 = await another(h, s.O, s.email);
+    const asked = await askJoin(N2);
+    const [view] = (await pendingOf(s.O)).pending;
+    const wrong = await answerAs(s.O, s.keys, s.root, view!, asked, { proof: rand() });
+    expect(wrong.res).toMatchObject({ status: 403, body: { error: "bad_proof" } });
+    // a stolen member session holds no R: nothing it sends is signed
+    for (const [route, body] of [["join/answer", wrong.body], ["join/decline", { epoch: 1, joinId: asked.joinId }], ["join/cancel", { epoch: 1, joinId: asked.joinId, suspect: true }]] as const) {
+      expect(await s.N.share(route, body)).toMatchObject({ status: 403, body: { error: "bad_signature" } });
+    }
+    const right = await answerAs(s.O, s.keys, s.root, view!, asked);
+    expect(right.res.body).toMatchObject({ won: true });
+    // a second member's answer once one stands: not the winner; it deletes only its own message
+    expect((await answerAs(s.N, (await deriveShareKeys(s.root)), s.root, view!, asked)).res.body).toMatchObject({ won: false });
+    await finish(N2, asked, right.m, right.bindO);
+  });
+
+  it("the soft claim hands a join to one member at a time for 15 s (G9); a decline reaches N (G8); N's own unsigned cancel ends it", async () => {
+    const s = await members("claim");
+    const N2 = await another(h, s.O, s.email);
+    const asked = await askJoin(N2);
+    expect((await pendingOf(s.O)).pending).toHaveLength(1);
+    expect((await pendingOf(s.N)).pending).toHaveLength(0);
+    expect((await pendingOf(s.O)).pending).toHaveLength(1);
+    await advance(h, s.O.accountId, 16_000);
+    expect((await pendingOf(s.N)).pending).toHaveLength(1);
+    expect((await s.N.share("join/decline", { epoch: 1, joinId: asked.joinId }, { keys: await deriveShareKeys(s.root) })).status).toBe(200);
+    expect(joinWaitResponse.parse((await N2.share("join/wait", { joinId: asked.joinId })).body)).toMatchObject({ state: "waiting", declined: true });
+    expect((await N2.share("join/cancel", { joinId: asked.joinId })).status).toBe(200);
+    expect(await N2.share("join/wait", { joinId: asked.joinId })).toMatchObject({ status: 404, body: { error: "join_gone" } });
+  });
+
+  it("two new devices at once: two joins, each answered and done; at most 3 live", async () => {
+    const s = await members("two");
+    const [A, B] = [await another(h, s.O, s.email), await another(h, s.O, s.email)];
+    const [ja, jb] = [await askJoin(A), await askJoin(B)];
+    const views = (await pendingOf(s.O)).pending;
+    expect(views.map((v) => v.installN).sort()).toEqual([A.id, B.id].sort());
+    for (const [dev, j] of [[A, ja], [B, jb]] as const) {
+      const ans = await answerAs(s.O, s.keys, s.root, views.find((v) => v.installN === dev.id)!, j);
+      await finish(dev, j, ans.m, ans.bindO);
+    }
+    const list = await s.O.share("devices/list", {});
+    expect(list.body.devices).toHaveLength(4);
+    expect(list.body.devicesRev).toBe(4);
+    // members asking again (a key repair each, with step-up): three live, the fourth is refused
+    for (const d of [s.N, A, B]) {
+      await d.stepUp();
+      expect((await askJoin(d)).res.status).toBe(200);
+    }
+    await s.O.stepUp();
+    expect((await askJoin(s.O)).res).toMatchObject({ status: 429, body: { error: "share_busy" } });
+  });
+
+  it("a member that lost its key joins again with step-up only (A8, G6), keeping its row", async () => {
+    const s = await members("repair");
+    await s.N.noStepUp();
+    expect((await askJoin(s.N)).res).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    await s.N.stepUp();
+    const asked = await askJoin(s.N);
+    const [view] = (await pendingOf(s.O)).pending;
+    const ans = await answerAs(s.O, s.keys, s.root, view!, asked);
+    await finish(s.N, asked, ans.m, ans.bindO);
+    expect((await s.O.share("devices/list", {})).body.devices).toHaveLength(2);
+  });
+
+  it("a knock before any join made the object answers nothing yet and when to ask again (A7); a held pending wakes on the ask", async () => {
+    const address = email("knock");
+    const pro = await proAccount(h, address);
+    const O = new Device(h, pro.ins, pro.session, pro.accountId);
+    const ins = await install(h);
+    await h.post("/v1/auth/code", { email: address }, ins.auth);
+    const early = await O.share("join/pending", { wait: true });
+    expect(early.body).toMatchObject({ epoch: 0, pending: [] });
+    expect(early.body.until).toBeGreaterThan(Date.now());
+    const res = await h.post("/v1/auth/code/verify", { email: address, code: await lastCode(h, address) }, ins.auth);
+    const N = new Device(h, ins, ((await res.json()) as { session: string }).session, O.accountId);
+    const first = await askJoin(N);
+    // the object exists now: a held pending wakes when a join is asked
+    const held = O.share("join/pending", { wait: true });
+    await new Promise((r) => setTimeout(r, 300));
+    const second = await askJoin(await another(h, O, address));
+    const got = joinPendingResponse.parse((await held).body).pending.map((j) => j.joinId);
+    expect(got).toContain(first.joinId);
+    expect(second.res.status).toBe(200);
+  });
+});
+
+describe("plan 320 §4.7 item 5: code mode, one opener per join", () => {
+  it("a member opens the join's pairing; another member is told who shows it, and Show code here takes over; only the join's install joins it; the commit adds N", async () => {
+    const s = await members("code");
+    const nKeys = await deriveShareKeys(s.root);
+    const N2 = await another(h, s.O, s.email);
+    const joinId = nonce();
+    expect((await N2.share("join/ask", { mode: "code", joinId, nN: nonce() })).status).toBe(200);
+    const view = (await pendingOf(s.O)).pending.find((j) => j.joinId === joinId)!;
+    expect(view).toMatchObject({ mode: "code", installN: N2.id });
+    expect(view.ek).toBeUndefined();
+    const p1 = pid();
+    expect((await s.O.share("pair/open", { epoch: 1, pairingId: p1, nO: nonce(), joinId }, { keys: s.keys })).status).toBe(200);
+    expect(joinWaitResponse.parse((await N2.share("join/wait", { joinId })).body)).toMatchObject({ pairing: true });
+    const busy = await s.N.share("pair/open", { epoch: 1, pairingId: pid(), nO: nonce(), joinId }, { keys: nKeys });
+    expect(busy).toMatchObject({ status: 409, body: { error: "pairing_busy", opener: s.O.id } });
+    const p2 = pid();
+    expect((await s.N.share("pair/open", { epoch: 1, pairingId: p2, nO: nonce(), joinId, takeOver: true }, { keys: nKeys })).status).toBe(200);
+    // a stranger can't take the join's pairing; the join's own install can
+    const stranger = await another(h, s.O, s.email);
+    expect((await stranger.share("pair/join", { nN: nonce(), joinId })).status).toBe(404);
+    expect((await N2.share("pair/join", { nN: nonce(), joinId })).body).toMatchObject({ pairingId: p2, installO: s.N.id });
+    await exchange(s.N, N2, p2);
+    const commit = await s.N.share("pair/commit", { epoch: 1, pairingId: p2, installN: N2.id, sealed: rand(80) }, { keys: nKeys });
+    expect(commit.body).toMatchObject({ devicesRev: 3, joins: 0 });
+    expect(await N2.share("join/wait", { joinId })).toMatchObject({ status: 404 });
+  });
+
+  it("the first device in code mode sets the account up only at its commit (§4.7 item 4), both devices in one transaction", async () => {
+    const address = email("code-boot");
+    const pro = await proAccount(h, address);
+    const O = new Device(h, pro.ins, pro.session, pro.accountId);
+    const N = await another(h, O, address);
+    const joinId = nonce();
+    expect((await N.share("join/ask", { mode: "code", joinId, nN: nonce() })).status).toBe(200);
+    const keys = await deriveShareKeys(newRoot());
+    const pairingId = pid();
+    expect((await O.share("pair/open", { bootstrap: true, verifyKey: toBase64Url(keys.verifyKey), pairingId, nO: nonce(), joinId }, { keys })).status).toBe(200);
+    expect((await O.share("devices/list", {})).body).toMatchObject({ initialized: false });
+    await N.share("pair/join", { nN: nonce(), joinId });
+    await exchange(O, N, pairingId);
+    // signed under the key it registers, not a member's (there's none yet)
+    const other = await deriveShareKeys(newRoot());
+    expect(await O.share("pair/commit", { epoch: 1, pairingId, installN: N.id, sealed: rand(80) }, { keys: other })).toMatchObject({ status: 403, body: { error: "bad_signature" } });
+    expect((await O.share("pair/commit", { epoch: 1, pairingId, installN: N.id, sealed: rand(80) }, { keys })).body).toMatchObject({ epoch: 1, devicesRev: 2 });
+    expect((await O.share("devices/list", {})).body.devices.map((d: { installId: string }) => d.installId).sort()).toEqual([O.id, N.id].sort());
+  });
+});
+
+describe("plan 320 §4.7 item 8: the recovery lock", () => {
+  const newEpoch = async (epoch: number) => {
+    const keys = await deriveShareKeys(newRoot());
+    return { keys, body: { epoch, verifyKey: toBase64Url(keys.verifyKey) } };
+  };
+
+  it("after a lost-or-stolen removal: mailbox joins are code-only for 7 days but for the previous epoch's other members; no non-member Start over", async () => {
+    const s = await members("lock-lost");
+    const C = await another(h, s.O, s.email);
+    const cj = await askJoin(C);
+    const [cv] = (await pendingOf(s.O)).pending;
+    const ca = await answerAs(s.O, s.keys, s.root, cv!, cj);
+    await finish(C, cj, ca.m, ca.bindO);
+    await s.O.stepUp();
+    const next = await newEpoch(2);
+    expect((await s.O.share("devices/remove", { installId: s.N.id, lostOrStolen: next.body }, { keys: next.keys, sigRoute: "devices/remove", epoch: 2 })).status).toBe(200);
+    // the removed Mac signs in again under a fresh install: its mailbox join is refused, a code join isn't
+    const thief = new Device(h, await install(h), "", s.O.accountId);
+    thief.session = (await signIn(h, thief.ins, s.email)).session;
+    expect((await askJoin(thief)).res).toMatchObject({ status: 403, body: { error: "code_only" } });
+    expect((await thief.share("join/ask", { mode: "code", joinId: nonce(), nN: nonce() })).status).toBe(200);
+    // nor can it take the next root
+    const theirs = await newEpoch(3);
+    expect(await thief.share("start-over", theirs.body, { keys: theirs.keys, sigRoute: "start-over", epoch: 3 })).toMatchObject({ status: 403, body: { error: "locked" } });
+    // C, a member of the previous epoch that wasn't removed, rejoins through the mailbox with no step-up
+    await C.noStepUp();
+    expect((await askJoin(C)).res.status).toBe(200);
+    // 7 days on, the lock is over
+    await advance(h, s.O.accountId, RECOVERY_LOCK_MS + 1000);
+    const later = new Device(h, await install(h), "", s.O.accountId);
+    later.session = (await signIn(h, later.ins, s.email)).session;
+    expect((await askJoin(later)).res.status).toBe(200);
+    await advance(h, s.O.accountId, -(RECOVERY_LOCK_MS + 1000));
+  });
+
+  it("after a Start over, no previous member is exempt", async () => {
+    const s = await members("lock-over");
+    await s.O.stepUp();
+    const next = await newEpoch(2);
+    expect((await s.O.share("start-over", next.body, { keys: next.keys, sigRoute: "start-over", epoch: 2 })).status).toBe(200);
+    // N's session ended with the Start over; signed in again (a fresh sign-in, step-up), it's held to a code
+    s.N.session = (await signIn(h, s.N.ins, s.email)).session;
+    expect((await askJoin(s.N)).res).toMatchObject({ status: 403, body: { error: "code_only" } });
+    expect((await (await objectSql(h, s.O.accountId, "SELECT v FROM meta WHERE k = 'prev_members'"))[0]!.v)).toBe("[]");
+    expect(Number((await objectSql(h, s.O.accountId, "SELECT v FROM meta WHERE k = 'lock_until'"))[0]!.v)).toBeGreaterThan(Date.now() + RECOVERY_LOCK_MS - DAY);
+  });
+});
+
+describe("plan 320 §4.7 item 2: who joins", () => {
+  it("a fresh sign-in counts as step-up and says how many other installs are signed in; so does the entitlement, with no code mailed", async () => {
+    const address = email("others");
+    const pro = await proAccount(h, address);
+    const ins = await install(h);
+    await h.post("/v1/auth/code", { email: address }, ins.auth);
+    const res = await h.post("/v1/auth/code/verify", { email: address, code: await lastCode(h, address) }, ins.auth);
+    const signed = (await res.json()) as { session: string; others: number };
+    expect(signed.others).toBe(1);
+    expect(await h.db.prepare("SELECT step_up_at IS NOT NULL AS up FROM sessions WHERE install_id = ?").bind(ins.id).first()).toEqual({ up: 1 });
+    const mails = await h.db.prepare("SELECT COUNT(*) AS n FROM dev_outbox WHERE to_email = ?").bind(address).first<{ n: number }>();
+    const ent = (await (await h.post("/v1/entitlement", {}, `Session ${pro.session}`)).json()) as { others: number };
+    expect(ent.others).toBe(1);
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM dev_outbox WHERE to_email = ?").bind(address).first()).toEqual(mails);
+  });
+
+  it("the kit's own bootstrap still makes a member with its pairing open", async () => {
+    const k = await bootstrapped(h, "kit");
+    expect((await k.O.share("devices/list", {})).body).toMatchObject({ member: true, devicesRev: 1 });
+    expect((await shared(h, "kit2")).N.id).toBeTruthy();
+  });
+});

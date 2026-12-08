@@ -16,6 +16,8 @@ export class Refusal extends Error {
     readonly time?: number,
     /** plan 320 §4.4: the account's current epoch, on `not_member` */
     readonly epoch?: number,
+    /** plan 320 §4.7 item 5: on `pairing_busy`, the install showing the code */
+    readonly extra?: { opener: string },
   ) {
     super(error);
     this.name = "Refusal";
@@ -26,8 +28,8 @@ export class Refusal extends Error {
   }
 
   /** errorResponse's shape */
-  body(): { error: CloudError; until?: number; time?: number; epoch?: number } {
-    return { error: this.error, ...(this.until === undefined ? {} : { until: this.until }), ...(this.time === undefined ? {} : { time: this.time }), ...(this.epoch === undefined ? {} : { epoch: this.epoch }) };
+  body(): { error: CloudError; until?: number; time?: number; epoch?: number; opener?: string } {
+    return { error: this.error, ...(this.until === undefined ? {} : { until: this.until }), ...(this.time === undefined ? {} : { time: this.time }), ...(this.epoch === undefined ? {} : { epoch: this.epoch }), ...(this.extra ?? {}) };
   }
 }
 

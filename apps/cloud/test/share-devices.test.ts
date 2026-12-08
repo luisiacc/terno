@@ -3,7 +3,7 @@ import { devicesRemoveResponse, pairCancelResponse, pairCommitResponse, pairMsgR
 import { deriveShareKeys, newRoot } from "@terno/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { signIn, startWorker, type Harness } from "./harness";
-import { advance, alarmOf, another, bootstrapped, DAY, exchange, HOUR, nonce, objectSql, pid, rand, record, shared } from "./share-kit";
+import { advance, alarmOf, another, askJoin, bootstrapped, DAY, exchange, HOUR, nonce, objectSql, pid, rand, record, shared } from "./share-kit";
 
 let h: Harness;
 beforeAll(async () => {
@@ -17,14 +17,14 @@ describe("plan 320: pairing", () => {
   it("the bootstrap needs step-up; a repeat with the same key succeeds, another key is refused", async () => {
     const b = await bootstrapped(h, "boot");
     expect((await b.O.share("devices/list", {})).body).toMatchObject({ member: true, initialized: true, epoch: 1, devices: [{ installId: b.O.id }] });
-    // the same key again (a lost answer): success, its pairing as it was
-    const again = await b.O.share("pair/open", { bootstrap: true, verifyKey: b.verifyKey, pairingId: b.pairingId, nO: b.nO }, { keys: b.keys });
-    expect(again.status).toBe(200);
+    const join = await askJoin(await another(h, b.O, b.email));
+    // the same key again (a lost answer): success
+    expect((await b.O.share("bootstrap", { joinId: join.joinId, proof: join.proof, verifyKey: b.verifyKey }, { keys: b.keys })).status).toBe(200);
     const other = await deriveShareKeys(newRoot());
-    const refused = await b.O.share("pair/open", { bootstrap: true, verifyKey: toBase64Url(other.verifyKey), pairingId: pid(), nO: nonce() }, { keys: other });
+    const refused = await b.O.share("bootstrap", { joinId: join.joinId, proof: join.proof, verifyKey: toBase64Url(other.verifyKey) }, { keys: other });
     expect(refused).toMatchObject({ status: 409, body: { error: "already_initialized" } });
     // signed by another key than the one it registers
-    const forged = await b.O.share("pair/open", { bootstrap: true, verifyKey: b.verifyKey, pairingId: pid(), nO: nonce() }, { keys: other });
+    const forged = await b.O.share("bootstrap", { joinId: join.joinId, proof: join.proof, verifyKey: b.verifyKey }, { keys: other });
     expect(forged).toMatchObject({ status: 403, body: { error: "bad_signature" } });
   });
 
@@ -32,13 +32,16 @@ describe("plan 320: pairing", () => {
     const s = await shared(h, "boot-order");
     const stranger = await another(h, s.O, s.email);
     const other = await deriveShareKeys(newRoot());
-    const body = { bootstrap: true, verifyKey: toBase64Url(other.verifyKey), pairingId: pid(), nO: nonce() };
+    const body = { joinId: nonce(), proof: rand(), verifyKey: toBase64Url(other.verifyKey) };
     // a stolen session (no step-up), its signature not even looked at
-    expect(await stranger.share("pair/open", body, { sig: "x" })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    await stranger.noStepUp();
+    expect(await stranger.share("bootstrap", body, { sig: "x" })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
     await stranger.stepUp();
-    expect(await stranger.share("pair/open", body, { sig: "x" })).toMatchObject({ status: 409, body: { error: "already_initialized" } });
+    expect(await stranger.share("bootstrap", body, { sig: "x" })).toMatchObject({ status: 409, body: { error: "already_initialized" } });
     // the account's own key from a non-member isn't the repeat either
-    expect(await stranger.share("pair/open", { ...body, verifyKey: s.verifyKey }, { sig: "x" })).toMatchObject({ status: 409, body: { error: "already_initialized" } });
+    expect(await stranger.share("bootstrap", { ...body, verifyKey: s.verifyKey }, { sig: "x" })).toMatchObject({ status: 409, body: { error: "already_initialized" } });
+    // nor is a code-mode bootstrap's open
+    expect(await stranger.share("pair/open", { bootstrap: true, verifyKey: toBase64Url(other.verifyKey), pairingId: pid(), nO: nonce(), joinId: nonce() }, { sig: "x" })).toMatchObject({ status: 409, body: { error: "already_initialized" } });
   });
 
   it("no step-up, no bootstrap; with no object yet, Devices says so and every other route is gone (410)", async () => {
@@ -47,9 +50,11 @@ describe("plan 320: pairing", () => {
     const address = email("noboot");
     const pro = await proAccount(h, address);
     const O = new Device(h, pro.ins, pro.session, pro.accountId);
+    await O.noStepUp();
     const keys = await deriveShareKeys(newRoot());
-    const body = { bootstrap: true, verifyKey: toBase64Url(keys.verifyKey), pairingId: pid(), nO: nonce() };
-    expect(await O.share("pair/open", body, { keys })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    const body = { joinId: nonce(), proof: rand(), verifyKey: toBase64Url(keys.verifyKey) };
+    expect(await O.share("bootstrap", body, { keys })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    expect(await O.share("join/ask", { mode: "code", joinId: nonce(), nN: nonce() })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
     expect(await O.share("devices/list", {})).toMatchObject({ status: 200, body: { member: false, initialized: false, devices: [] } });
     expect(await O.share("records/pull", pullAll)).toMatchObject({ status: 410, body: { error: "share_gone" } });
     expect(await O.share("pair/join", { nN: nonce() })).toMatchObject({ status: 410, body: { error: "share_gone" } });
@@ -164,6 +169,7 @@ describe("plan 320: devices and epochs", () => {
   it("a member sees every device; a non-member with step-up only when each was added and last seen; without, nothing", async () => {
     const s = await shared(h, "list");
     const stranger = await another(h, s.O, s.email);
+    await stranger.noStepUp();
     const list = await s.O.share("devices/list", {});
     expect(list.body.devices.map((d: { installId: string }) => d.installId).sort()).toEqual([s.O.id, s.N.id].sort());
     expect(await stranger.share("devices/list", {})).toMatchObject({ status: 403, body: { error: "not_member" } });
@@ -234,6 +240,7 @@ describe("plan 320: devices and epochs", () => {
   it("Start over: a non-member with step-up starts a new epoch alone; without step-up it can't", async () => {
     const s = await shared(h, "over");
     const fresh = await another(h, s.O, s.email);
+    await fresh.noStepUp();
     const next = await deriveShareKeys(newRoot());
     const body = { epoch: 2, verifyKey: toBase64Url(next.verifyKey) };
     const signed = { keys: next, sigRoute: "start-over" as const };
@@ -242,6 +249,9 @@ describe("plan 320: devices and epochs", () => {
     expect(startOverResponse.parse((await fresh.share("start-over", body, signed)).body)).toMatchObject({ epoch: 2 });
     expect((await fresh.share("start-over", body, signed)).status).toBe(200);
     expect((await fresh.share("devices/list", {})).body.devices.map((d: { installId: string }) => d.installId)).toEqual([fresh.id]);
+    // §4.7 item 8 (the design review, G2): every other session ended; signed in again, O is told it was set up elsewhere
+    expect((await s.O.share("records/pull", pullAll)).status).toBe(401);
+    s.O.session = (await signIn(h, s.O.ins, s.email)).session;
     expect(await s.O.share("records/pull", pullAll)).toMatchObject({ status: 403, body: { error: "not_member", epoch: 2 } });
   });
 });

@@ -1,6 +1,6 @@
 /** Plan 320: devices of one Terno account talking to its share object through the real Worker, signing as the app does. */
 import { formatHlc, toBase64Url, type ShareSigRoute } from "@terno/cloud-protocol";
-import { deriveShareKeys, newRoot, signRequest, type ShareKeys } from "@terno/sync";
+import { deriveShareKeys, joinProof, joinPublicKey, newRoot, signRequest, type ShareKeys } from "@terno/sync";
 import { install, proAccount, signIn, type Harness, type Install } from "./harness";
 
 const utf8 = new TextEncoder();
@@ -53,7 +53,28 @@ export class Device {
   async stepUp(at = Date.now()): Promise<void> {
     await this.h.db.prepare("UPDATE sessions SET step_up_at = ? WHERE install_id = ? AND account_id = ?").bind(at, this.id, this.accountId).run();
   }
+
+  /** no step-up: a session signed in long enough ago (a fresh sign-in counts as step-up, §4.7 item 2) */
+  async noStepUp(): Promise<void> {
+    await this.h.db.prepare("UPDATE sessions SET step_up_at = NULL WHERE install_id = ? AND account_id = ?").bind(this.id, this.accountId).run();
+  }
 }
+
+const bytes = (n: number, v: number) => new Uint8Array(n).fill(v);
+
+/** a mailbox-mode join as N asks it (§4.7 item 3), with the proof only its mailbox secret gives */
+export async function askJoin(N: Device, o: { cN?: Uint8Array; seed?: Uint8Array } = {}): Promise<{ joinId: string; proof: string; nN: string; ek: string; cN: Uint8Array; seed: Uint8Array; res: Answer }> {
+  const seed = o.seed ?? crypto.getRandomValues(new Uint8Array(32));
+  const cN = o.cN ?? crypto.getRandomValues(new Uint8Array(32));
+  const joinIdBytes = crypto.getRandomValues(new Uint8Array(16));
+  const joinId = toBase64Url(joinIdBytes);
+  const proof = toBase64Url(joinProof(cN, joinIdBytes));
+  const nN = nonce();
+  const ek = toBase64Url(joinPublicKey(seed));
+  const res = await N.share("join/ask", { mode: "mailbox", joinId, nN, ek, ptr: { kind: "gmail", id: `m_${rand(8)}` }, proof });
+  return { joinId, proof, nN, ek, cN, seed, res };
+}
+export { bytes };
 
 /** another install signed in to the same Terno account (Pro is the account's) */
 export async function another(h: Harness, of: Device, email: string): Promise<Device> {
@@ -73,7 +94,10 @@ export interface Shared {
 let n = 0;
 export const email = (tag: string) => `${tag}-${Date.now()}-${n++}@example.com`;
 
-/** A Pro account whose first device bootstrapped sharing (step-up, epoch 1) and has its pairing open. */
+/**
+ * A Pro account whose first device bootstrapped sharing (§4.7 item 4: for another install's mailbox join, whose proof it
+ * read; that join then withdrawn) and has a pairing open, as a member.
+ */
 export async function bootstrapped(h: Harness, tag: string): Promise<{ email: string; O: Device; keys: ShareKeys; verifyKey: string; pairingId: string; nO: string }> {
   const address = email(tag);
   const pro = await proAccount(h, address);
@@ -81,10 +105,16 @@ export async function bootstrapped(h: Harness, tag: string): Promise<{ email: st
   await O.stepUp();
   const keys = await deriveShareKeys(newRoot());
   const verifyKey = toBase64Url(keys.verifyKey);
+  const first = await another(h, O, address);
+  const join = await askJoin(first);
+  if (join.res.status !== 200) throw new Error(`join: ${join.res.status} ${JSON.stringify(join.res.body)}`);
+  const boot = await O.share("bootstrap", { joinId: join.joinId, proof: join.proof, verifyKey }, { keys });
+  if (boot.status !== 200) throw new Error(`bootstrap: ${boot.status} ${JSON.stringify(boot.body)}`);
+  await first.share("join/cancel", { joinId: join.joinId });
   const pairingId = pid();
   const nO = nonce();
-  const res = await O.share("pair/open", { bootstrap: true, verifyKey, pairingId, nO }, { keys });
-  if (res.status !== 200) throw new Error(`bootstrap: ${res.status} ${JSON.stringify(res.body)}`);
+  const res = await O.share("pair/open", { epoch: 1, pairingId, nO }, { keys });
+  if (res.status !== 200) throw new Error(`open: ${res.status} ${JSON.stringify(res.body)}`);
   return { email: address, O, keys, verifyKey, pairingId, nO };
 }
 

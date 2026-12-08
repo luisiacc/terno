@@ -12,6 +12,7 @@ import * as calls from "./calls";
 import { DAY, HOUR, initialized, isMember, Meta, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
 import * as devices from "./devices";
 import { setHome } from "./homes";
+import * as joins from "./joins";
 import * as pairing from "./pairing";
 import { pull, push } from "./records";
 import { migrate } from "./schema";
@@ -37,6 +38,14 @@ const ROUTES: Readonly<Record<ShareRoute, Handler>> = {
   "pair/wait": pairing.wait,
   "pair/commit": pairing.commit,
   "pair/cancel": pairing.cancel,
+  "join/ask": joins.ask,
+  "join/pending": joins.pending,
+  "join/wait": joins.wait,
+  "join/answer": joins.answer,
+  "join/decline": joins.decline,
+  "join/done": joins.done,
+  "join/cancel": joins.cancel,
+  bootstrap: joins.bootstrap,
 };
 
 const SIGNED: ReadonlySet<string> = new Set([...SHARE_SIGNED_ROUTES, ...SHARE_NEW_KEY_ROUTES]);
@@ -51,6 +60,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
   readonly waiting = { n: 0 };
   readonly answers = new Waiters<{ ct: string }>(this.waiting);
   readonly pairs = new Waiters<true>(this.waiting);
+  readonly joinWaiters = new Waiters<true>(this.waiting);
   readonly limits = { calls: new Window(SHARE_BOUNDS.callsPerHour, HOUR), puts: new Window(SHARE_BOUNDS.putsPerDay, DAY) };
   /** when the alarm is set for (null: none), read once on wake */
   private alarmAt: number | null = null;
@@ -112,14 +122,33 @@ export class AccountShare extends DurableObject<Env> implements Core {
 
   /** the key a call is signed under and the epoch it names, once the caller may make it; null: a call that isn't signed */
   private signer(call: ShareCall): { key: string | null; epoch: number } | null {
-    const body = call.body as { epoch?: number; bootstrap?: true; verifyKey?: string; lostOrStolen?: { epoch: number; verifyKey: string } };
+    const body = call.body as { epoch?: number; bootstrap?: true; verifyKey?: string; lostOrStolen?: { epoch: number; verifyKey: string }; pairingId?: string };
     switch (call.route) {
       case "pair/open":
         if (!body.bootstrap) break;
         requireStepUp(call);
+        // §4.7 item 4: a code-mode bootstrap sets up nothing before its commit; an account set up already is refused
+        if (initialized(this)) throw new Refusal("already_initialized", 409);
+        return { key: body.verifyKey!, epoch: 1 };
+      case "pair/commit": {
+        // the bootstrap's commit is signed under the key it registers (the pairing kept it), not a member's
+        const boot = pairing.bootKeyOf(this, body.pairingId!);
+        if (boot === null) break;
+        if (initialized(this)) throw new Refusal("already_initialized", 409);
+        return { key: boot, epoch: 1 };
+      }
+      case "bootstrap":
+        requireStepUp(call);
         // set up already: only the same key from a member (a repeat whose answer was lost) goes on to be verified
         if (initialized(this) && (this.meta.get("verify_key") !== body.verifyKey || !isMember(this, call.installId))) throw new Refusal("already_initialized", 409);
         return { key: body.verifyKey!, epoch: 1 };
+      case "join/done":
+        // the joiner isn't a member yet: it signs under the epoch's key it was handed (proof it holds R)
+        return { key: this.meta.get("verify_key"), epoch: body.epoch! };
+      case "join/cancel":
+        // the joiner cancels its own unsigned; a member's is signed (the design review, G6)
+        if (joins.cancelIsOwn(this, call)) return null;
+        break;
       case "start-over":
         requireStepUp(call);
         return { key: body.verifyKey!, epoch: body.epoch! };
@@ -143,6 +172,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
   async wipe(): Promise<void> {
     this.answers.wakeAll(null);
     this.pairs.wakeAll(null);
+    this.joinWaiters.wakeAll(null);
     await this.storage.deleteAlarm();
     await this.storage.deleteAll();
     this.alarmAt = null;
@@ -172,6 +202,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
         this.meta.set("record_bytes", Math.max(0, this.meta.num("record_bytes") - recordRows.reduce((s, r) => s + r.n, 0)));
       }
       pairing.sweepPairings(this, now);
+      joins.sweepJoins(this, now);
     });
     if (full || this.expiring()) {
       this.alarmAt = Date.now() + (full ? 1_000 : DAY);
@@ -184,7 +215,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
     return (
       this.sql.exec(
         `SELECT EXISTS (SELECT 1 FROM calls WHERE state = 1) OR EXISTS (SELECT 1 FROM calls WHERE state = 0)
-           OR EXISTS (SELECT 1 FROM records WHERE expires IS NOT NULL) OR EXISTS (SELECT 1 FROM pairings) AS any`,
+           OR EXISTS (SELECT 1 FROM records WHERE expires IS NOT NULL) OR EXISTS (SELECT 1 FROM pairings) OR EXISTS (SELECT 1 FROM joins) AS any`,
       ).one().any === 1
     );
   }

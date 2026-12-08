@@ -7,6 +7,7 @@ import type { Ctx } from "./context";
 import { CreemError, isCreemPage } from "./creem";
 import { randomId, randomToken, sameText, sha256 } from "./crypto";
 import { json, readJson, Refusal } from "./http";
+import { codeFromOf } from "./codes";
 import { mint, proFor } from "./pro";
 import { networkKey, throttle } from "./throttle";
 
@@ -222,5 +223,6 @@ export async function start(c: Ctx): Promise<Response> {
     .first<{ account_id: string }>();
   if (!made) throw new Refusal("claim_used", 409);
   const pro = await proFor(c, made.account_id);
-  return json({ session, accountId: made.account_id, token: pro ? await mint(c, made.account_id, pro) : null } satisfies ClaimStartResponse);
+  // plan 320 §4.7 item 1 (G3): the Mac that bought Pro never asked for a code, so it hears here who codes come from
+  return json({ session, accountId: made.account_id, token: pro ? await mint(c, made.account_id, pro) : null, ...codeFromOf(c) } satisfies ClaimStartResponse);
 }

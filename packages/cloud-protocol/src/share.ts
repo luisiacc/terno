@@ -32,6 +32,14 @@ export const CLOCK_SKEW_MAX_MS = 5 * 60_000;
 export const PAIR_TTL_MS = 5 * 60_000;
 /** a sign-in code verified for this session counts as step-up this long */
 export const STEP_UP_MS = 10 * 60_000;
+/** §4.7: a join lives a day; at most this many live per account; one member at a time holds it this long (the soft claim) */
+export const JOIN_TTL_MS = 24 * 60 * 60_000;
+export const JOINS_MAX = 3;
+export const JOIN_CLAIM_MS = 15_000;
+/** §4.7 item 8: the recovery lock after a lost-or-stolen removal or a Start over */
+export const RECOVERY_LOCK_MS = 7 * 24 * 60 * 60_000;
+/** §4.7 item 1: a knock's `join/pending` holds while a code went out or was used this recently */
+export const KNOCK_WINDOW_MS = 2 * 60_000;
 /** a pull answers at most this many records, and stops adding them past this many bytes of ciphertext */
 export const PULL_PAGE_RECORDS = 1_000;
 export const PULL_PAGE_BYTES = 4 * 1024 * 1024;
@@ -102,19 +110,20 @@ export const SHARE_ROUTES = [
   "calls/lookup", "calls/claim", "calls/wait", "calls/put", "calls/release", "clear",
   "records/pull", "records/push", "homes/set", "devices/list", "devices/remove", "start-over",
   "pair/open", "pair/join", "pair/msg", "pair/wait", "pair/commit", "pair/cancel",
+  "join/ask", "join/pending", "join/wait", "join/answer", "join/decline", "join/done", "join/cancel", "bootstrap",
 ] as const;
 export type ShareRoute = (typeof SHARE_ROUTES)[number];
 export const sharePath = (route: ShareRoute) => `/v1/share/${route}` as const;
 
 /** §4.2: every write that could destroy something carries a signature under the epoch's key */
-export const SHARE_SIGNED_ROUTES = ["calls/put", "clear", "records/push", "homes/set", "pair/open", "pair/commit"] as const satisfies readonly ShareRoute[];
+export const SHARE_SIGNED_ROUTES = ["calls/put", "clear", "records/push", "homes/set", "pair/open", "pair/commit", "join/answer", "join/decline", "join/done", "join/cancel"] as const satisfies readonly ShareRoute[];
 export type ShareSignedRoute = (typeof SHARE_SIGNED_ROUTES)[number];
 /**
  * §4.4 (the post-quantum review, A4): a request that starts an epoch (Start over, a lost-or-stolen removal) is signed
  * under the verify key it registers, over the same message with the new epoch: proof that the caller holds that key, as
  * the bootstrap's is. Step-up is still what allows it; a plain removal starts nothing and isn't signed.
  */
-export const SHARE_NEW_KEY_ROUTES = ["start-over", "devices/remove"] as const satisfies readonly ShareRoute[];
+export const SHARE_NEW_KEY_ROUTES = ["start-over", "devices/remove", "bootstrap"] as const satisfies readonly ShareRoute[];
 export type ShareNewKeyRoute = (typeof SHARE_NEW_KEY_ROUTES)[number];
 /** every route a signature can name */
 export type ShareSigRoute = ShareSignedRoute | ShareNewKeyRoute;
@@ -212,7 +221,16 @@ export const holdsSchema = z.union([b32, z.literal("")]);
 export const hlcSchema = z.string().max(87).regex(HLC_RE);
 
 /** §2.1: every share response carries the object's time (the clock's offset), the cache generation, the records `seq` and the epoch */
-export const shareMeta = z.object({ time: ms, gen: z.number().int().nonnegative(), seq: z.number().int().nonnegative(), epoch: z.number().int().nonnegative() });
+export const shareMeta = z.object({
+  time: ms,
+  gen: z.number().int().nonnegative(),
+  seq: z.number().int().nonnegative(),
+  epoch: z.number().int().nonnegative(),
+  /** §4.7 item 7: raised whenever a device is added; a member that sees it rise reads the list (absent: an older server) */
+  devicesRev: z.number().int().nonnegative().optional(),
+  /** §4.7 item 1: live joins no member has answered */
+  joins: z.number().int().nonnegative().optional(),
+});
 export type ShareMeta = z.infer<typeof shareMeta>;
 
 // ---- the call cache (§2.1) ----
@@ -400,13 +418,15 @@ export const PAIR_STEP_SENDER: Readonly<Record<PairStep, "opener" | "joiner">> =
  * another is `409 already_initialized`). Never the code.
  */
 export const pairOpenRequest = z.union([
-  z.strictObject({ epoch, pairingId: id, nO: nonce }),
-  z.strictObject({ bootstrap: z.literal(true), verifyKey: verifyKeyB64, pairingId: id, nO: nonce }),
+  // §4.7 item 5: for a code-mode join (`joinId`); `takeOver`: "Show code here" ends another member's pairing for it
+  z.strictObject({ epoch, pairingId: id, nO: nonce, joinId: nonce.optional(), takeOver: z.literal(true).optional() }),
+  // §4.7 item 4: the account's first device, for a code-mode join; set up only at the commit
+  z.strictObject({ bootstrap: z.literal(true), verifyKey: verifyKeyB64, pairingId: id, nO: nonce, joinId: nonce }),
 ]);
 export const pairOpenResponse = shareMeta.and(z.object({ until: ms }));
 
-/** any signed-in install of the account joins the one open pairing, which binds it to that install */
-export const pairJoinRequest = z.strictObject({ nN: nonce });
+/** the install bound to a code-mode join joins that join's pairing (`joinId`), which binds it to that install */
+export const pairJoinRequest = z.strictObject({ nN: nonce, joinId: nonce.optional() });
 export const pairJoinResponse = shareMeta.and(z.object({ pairingId: id, nO: nonce, installO: id, until: ms }));
 export type PairJoinResponse = z.infer<typeof pairJoinResponse>;
 
@@ -444,11 +464,86 @@ export const pairCommitResponse = shareMeta;
 export const pairCancelRequest = z.strictObject({ pairingId: id });
 export const pairCancelResponse = shareMeta;
 
+// ---- joining by signing in (§4.7) ----
+
+/** §4.7 item 3: a hidden message's place, as the writer's connection names it (kind, then the provider's own id) */
+export const joinPointer = z.strictObject({ kind: z.enum(["gmail", "imap", "graph"]), id: z.string().min(1).max(1024) });
+export type JoinPointerWire = z.infer<typeof joinPointer>;
+const ekB64 = z.string().length(Math.ceil((1216 * 4) / 3)).regex(/^[A-Za-z0-9_-]*$/);
+const ctB64 = z.string().length(Math.ceil((1120 * 4) / 3)).regex(/^[A-Za-z0-9_-]*$/);
+/** `iv ‖ frame(epoch, R) sealed ‖ tag`: well under this */
+const sealedB64 = b64(128);
+
+/**
+ * Step-up (any install, a member without its key included), or a member of the previous epoch not removed after a
+ * lost-or-stolen removal. `mailbox`: N's X-Wing key, its nonce, where its request is, and `proof` (kept by the object,
+ * never sent back); `code`: none of those. Idempotent on `joinId`. While the recovery lock holds, `mailbox` is
+ * `403 code_only` (with `until`) but for those previous members.
+ */
+export const joinAskRequest = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("mailbox"), joinId: nonce, nN: nonce, ek: ekB64, ptr: joinPointer, proof: b32 }),
+  z.strictObject({ mode: z.literal("code"), joinId: nonce, nN: nonce }),
+]);
+export const joinAskResponse = shareMeta.and(z.object({ until: ms }));
+
+/** what a member sees of a join: never `proof` (A3) */
+export const joinView = z.object({ joinId: nonce, installN: id, mode: z.enum(["mailbox", "code"]), nN: nonce, ek: ekB64.optional(), ptr: joinPointer.optional(), until: ms });
+export type JoinView = z.infer<typeof joinView>;
+/**
+ * A member's (or, before the account is set up, any session's) look at live joins, each handed to one caller at a time
+ * for JOIN_CLAIM_MS (the soft claim). `wait`: held up to WAIT_MS while a code for the account's address went out or was
+ * used in the last KNOCK_WINDOW_MS. `until`: while that holds, when it ends (ask again till then).
+ */
+export const joinPendingRequest = z.strictObject({ wait: z.boolean().optional() });
+export const joinPendingResponse = shareMeta.and(z.object({ pending: z.array(joinView).max(JOINS_MAX), until: ms.optional() }));
+export type JoinPendingResponse = z.infer<typeof joinPendingResponse>;
+
+/**
+ * The join's install: held up to WAIT_MS for the answer, the end, or a change from what it already `knows` (a decline,
+ * a pairing opened or gone), so it never spins on what it has heard.
+ */
+export const joinWaitRequest = z.strictObject({ joinId: nonce, knows: z.strictObject({ declined: z.boolean(), pairing: z.boolean() }).optional() });
+export const joinWaitResponse = shareMeta.and(
+  z.object({
+    state: z.enum(["waiting", "answered", "ended"]),
+    /** a member said it can't read the request (another kind of connection) */
+    declined: z.boolean().optional(),
+    /** code mode: a member shows the code now */
+    pairing: z.boolean().optional(),
+    answer: z.object({ installO: id, nO: nonce, ct: ctB64, ptr: joinPointer, sealed: sealedB64, epoch, verifyKey: verifyKeyB64 }).optional(),
+    until: ms,
+  }),
+);
+export type JoinWaitResponse = z.infer<typeof joinWaitResponse>;
+
+/**
+ * Signed under the epoch's key, by a member (or the install that bootstrapped for this join), with N's `proof`. Once per
+ * join: the same `answerId` again is the same success; another once one stands is `won: false` (that member deletes only
+ * its own message).
+ */
+export const joinAnswerRequest = z.strictObject({ epoch, joinId: nonce, answerId: nonce, nO: nonce, ct: ctB64, ptr: joinPointer, proof: b32, sealed: sealedB64 });
+export const joinAnswerResponse = shareMeta.and(z.object({ won: z.boolean() }));
+/** signed, by a member that can't read the request at its pointer */
+export const joinDeclineRequest = z.strictObject({ epoch, joinId: nonce });
+/** signed by the joiner under the epoch's key (it holds `R`): adds it to `devices`; idempotent */
+export const joinDoneRequest = z.strictObject({ epoch, joinId: nonce });
+/**
+ * The joiner, unsigned (its own join); a member, signed (`epoch`): "That's not me", or a binding that failed (`suspect`,
+ * counted as a failed join).
+ */
+export const joinCancelRequest = z.strictObject({ joinId: nonce, epoch: epoch.optional(), suspect: z.boolean().optional() });
+/**
+ * §4.7 item 4: the account's first device, with step-up, signed under the key it registers (epoch 1), for a live
+ * mailbox-mode join from another install whose `proof` it read. Sets the account up with this device its only member
+ * and binds that join's answer to it; a repeat with the same key is a success.
+ */
+export const bootstrapRequest = z.strictObject({ joinId: nonce, proof: b32, verifyKey: verifyKeyB64 });
+
 // ---- auth (§3.4) ----
 
 /** verifies a sign-in code for the calling session (step-up), without minting or rotating a session */
 export const stepUpVerifyRequest = z.strictObject({ code: z.string().regex(/^\d{6}$/) });
-export const stepUpVerifyResponse = z.object({ until: ms });
+export const stepUpVerifyResponse = z.object({ until: ms, others: z.number().int().nonnegative().optional(), codeFrom: z.string().max(320).optional() });
 /** `unpair`: the object also removes this device (and releases its homes) */
 export const signOutRequest = z.strictObject({ unpair: z.boolean().optional() });
 /** step-up: ends every other session of the account */

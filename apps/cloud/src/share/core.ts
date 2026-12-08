@@ -15,6 +15,8 @@ export interface ShareCall {
   /** a signed route's exact body bytes and its signature header */
   raw?: Uint8Array;
   sig?: string | null;
+  /** `join/pending` (§4.7 item 1): until when a code for the account's address counts as just sent or used (D1) */
+  knockUntil?: number;
 }
 
 /** an answer the Worker sends as is */
@@ -111,6 +113,8 @@ export interface Core {
   armAlarm(): void;
   readonly answers: Waiters<{ ct: string }>;
   readonly pairs: Waiters<true>;
+  /** §4.7: a join's changes (by its id) and new joins ("~pending") */
+  readonly joinWaiters: Waiters<true>;
   readonly waiting: { n: number };
   readonly limits: { calls: Window; puts: Window };
 }
@@ -135,9 +139,11 @@ export const epochOf = (core: Core): number => core.meta.num("epoch");
 
 /** every share response's own part (§2.1) */
 export function shareMeta(core: Core): ShareMeta {
-  const rows = core.sql.exec<{ k: string; v: string }>("SELECT k, v FROM meta WHERE k IN ('gen', 'seq', 'epoch')").toArray();
+  const rows = core.sql.exec<{ k: string; v: string }>("SELECT k, v FROM meta WHERE k IN ('gen', 'seq', 'epoch', 'devices_rev')").toArray();
   const of = (k: string) => Number(rows.find((r) => r.k === k)?.v ?? 0);
-  return { time: core.now(), gen: of("gen"), seq: of("seq"), epoch: of("epoch") };
+  // §4.7 items 1 and 7: a device added (members read the list) and live joins no one answered
+  const joins = core.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM joins WHERE until > ? AND json ->> '$.state' = 'open'", core.now()).one().n;
+  return { time: core.now(), gen: of("gen"), seq: of("seq"), epoch: of("epoch"), devicesRev: of("devices_rev"), joins };
 }
 
 export const ok = (core: Core, extra: object = {}): ShareReply => ({ status: 200, body: { ...shareMeta(core), ...extra } });
