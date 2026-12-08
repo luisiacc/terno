@@ -4,23 +4,26 @@ import type { BackendCore } from "../../core";
 import type { SyncedWords } from "../../preferences";
 import { readSpaces, writeSyncedFavorites, writeSyncedSettings } from "../../settings";
 import { updateAccountSettings } from "../../settings-commands";
+import { IMAGES_KEY, readImages, readSignatures, SIGNATURES_KEY } from "../../signatures";
 import { listSnippets, readList, SNIPPETS_KEY, writeSyncedSnippets } from "../../snippets";
 import { PREFS_KEY, readPrefs } from "../../writing";
 import type { KindAdapter } from "../kinds";
 import { ACCT_KIND, accountKinds, applyAccountRecords, writingEdits } from "./accounts";
 import { SyncRecorder, type RecordEdit } from "./recorder";
 import { appEdits, FAV_KIND, favKey, InvalidRecord, parseJson, refusedAsInvalid, SET_KIND, settingsKinds, SETTINGS_FAMILY, type SyncedSpace } from "./settings";
+import { signatureEdits, signatureImageEdits, signatureKinds } from "./signatures";
 import { snippetEdits, snippetKind } from "./snippets";
 
 export const WORDS_KIND = "words";
 const WORDS_KEY = "words";
 
 /** what plan 348's kinds act through: the backend's own commands */
-type Core = Pick<BackendCore, "store" | "devices" | "settingsCommands" | "writeFavorites" | "writeSpaces" | "words" | "writing" | "log">;
+type Core = Pick<BackendCore, "store" | "devices" | "settingsCommands" | "writeFavorites" | "writeSpaces" | "words" | "writing" | "signatures" | "log">;
 
 /**
  * Plan 348: the person's settings and choices on every device (the `settings` family): the general settings, custom
- * themes, favourites, each account's settings, the writing preferences, What matters in your words and snippets. Local
+ * themes, favourites, each account's settings, the writing preferences, What matters in your words, snippets and plan
+ * 351's signatures with their pictures. Local
  * commands record their changes through `writes` (in their own transaction); pulled records apply through the same
  * commands in remote mode (`adapters`).
  */
@@ -48,6 +51,8 @@ export class PersonalSync {
   private async editsOf(key: string, before: unknown, after: unknown): Promise<readonly RecordEdit[]> {
     if (key === "app") return appEdits({ accounts: () => this.accounts(), mirrored: (k, s) => this.mirrored(k, s) }, before, after);
     if (key === SNIPPETS_KEY) return snippetEdits(readList(before), readList(after));
+    if (key === SIGNATURES_KEY) return signatureEdits({ image: (h) => this.b.signatures.image(h), mirrored: (k, s) => this.mirrored(k, s) }, readSignatures(before), readSignatures(after));
+    if (key === IMAGES_KEY) return signatureImageEdits({ mirrored: (k, s) => this.mirrored(k, s) }, readImages(before), readImages(after));
     if (key === PREFS_KEY) return writingEdits(await this.accounts(), before, after);
     return [];
   }
@@ -95,6 +100,13 @@ export class PersonalSync {
         applyWritingGlobal: (global) => b.writing.applySyncedPrefs({ global }),
       }),
       snippetKind({ snippets: () => listSnippets(b.store), applySnippets: (changes) => writeSyncedSnippets(b.store, changes) }),
+      ...signatureKinds({
+        signatures: () => b.signatures.list(),
+        applySignatures: (changes) => b.signatures.applySynced(changes),
+        namedImages: () => b.signatures.namedSignatureImages(),
+        hasImage: async (hash) => (await b.signatures.image(hash)) !== null,
+        putImage: (hash, img) => b.signatures.putSyncedImage(hash, img),
+      }),
       words,
     ];
   }

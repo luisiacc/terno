@@ -22,17 +22,24 @@ import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { lineHtml } from "@terno/richtext/quote";
 import type { MailStore } from "@terno/store";
+import type { SyncedWrite } from "./settings";
 import { settingsList, type SaveItem } from "./settings-list";
+import { accountEdits } from "./sync/kinds/accounts";
+import type { SyncRecorder } from "./sync/kinds/recorder";
 
 /**
  * Plan 351: signatures, one list for every account under the settings key
  * "signatures" (plan 93's settings-list), their pictures apart under
  * "signature-images" (content-addressed), and each account's defaults in its
- * preferences. `SignatureBook` is what the rest of the backend reads.
+ * preferences. `SignatureBook` is what the rest of the backend reads. Plan 348
+ * syncs the person's own changes of all three (`sync/kinds/signatures.ts`).
  */
 
+export const SIGNATURES_KEY = "signatures";
+export const IMAGES_KEY = "signature-images";
+
 const list = settingsList<Signature, SignatureFields>({
-  key: "signatures",
+  key: SIGNATURES_KEY,
   schema: signatureSchema,
   max: SIGNATURES_MAX,
   bytesMax: SIGNATURES_BYTES_MAX,
@@ -42,7 +49,8 @@ const list = settingsList<Signature, SignatureFields>({
   build: (id, f, createdAt, updatedAt) => ({ id, name: f.name, html: f.html, text: f.text, createdAt, updatedAt }),
 });
 
-const IMAGES_KEY = "signature-images";
+/** What is stored, keeping only valid signatures. */
+export const readSignatures = (raw: unknown): Signature[] => list.readList(raw);
 
 type Store = Pick<MailStore, "settings" | "accounts" | "drafts" | "attachments">;
 export type Kind = "new" | "reply";
@@ -73,7 +81,7 @@ export function legacyId(email: string): string {
   return `g_legacy_${h.toString(16).padStart(8, "0")}`;
 }
 
-function readImages(raw: unknown): Record<string, SignatureImage> {
+export function readImages(raw: unknown): Record<string, SignatureImage> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: Record<string, SignatureImage> = {};
   for (const [hash, value] of Object.entries(raw as Record<string, unknown>)) {
@@ -84,6 +92,12 @@ function readImages(raw: unknown): Record<string, SignatureImage> {
 }
 const imageBytes = (img: SignatureImage) => Math.floor((img.data.length * 3) / 4);
 
+/** without a recorder: the store's own unit */
+const plainWrite: SyncedWrite = { update: (store, key, fallback, fn) => store.settings.update(key, fallback, fn) };
+
+/** Plan 348: the recorder the person's own changes go through (records in the change's own unit). */
+export type SignatureSync = Pick<SyncRecorder, "update" | "change" | "written">;
+
 export class SignatureBook {
   private cached: Signature[] | null = null;
   private images: Record<string, SignatureImage> | null = null;
@@ -92,7 +106,17 @@ export class SignatureBook {
     private readonly store: Store,
     /** told after every change of the list (the `signatures` event) or of an account's defaults (`accounts`) */
     private readonly changed: { signatures(list: Signature[]): void; accounts(): Promise<void> },
+    /** plan 348: the person's own changes are recorded for their other devices; another device's never are */
+    private readonly sync: () => SignatureSync | undefined = () => undefined,
   ) {}
+
+  /** An account's defaults as the person set them (recorded as its `acct` fields). */
+  async setDefaults(account: Account, patch: Pick<AccountPatch, "signatureNew" | "signatureReply">): Promise<void> {
+    const sync = this.sync();
+    const change = sync ? await sync.change(accountEdits(account, patch)) : null;
+    await this.store.accounts.update(account.id, patch, change);
+    sync?.written(change);
+  }
 
   async list(): Promise<Signature[]> {
     this.cached ??= await list.list(this.store);
@@ -119,7 +143,7 @@ export class SignatureBook {
   async save(p: SignatureFields & SaveItem, now: number, o: { restore?: boolean; forAccount?: number } = {}): Promise<Signature> {
     const missing = await this.missingImages(p.html);
     if (missing) throw new RpcError("BAD_REQUEST", L("signatures.error.imageMissing"));
-    const r = await list.save(this.store, p, now);
+    const r = await list.save(this.store, p, now, this.sync());
     await this.put(r.list);
     // §2.2: who a new one is the default of. An Undo's puts back its own slots (Codex code review 1); an import's is
     // its account's, where empty (11); else the first one made is every account's with none
@@ -131,7 +155,7 @@ export class SignatureBook {
         if (!a.signatureNew) patch.signatureNew = r.item.id;
         if (!a.signatureReply) patch.signatureReply = r.item.id;
         if (!Object.keys(patch).length) continue;
-        await this.store.accounts.update(a.id, patch);
+        await this.setDefaults(a, patch);
         touched = true;
       }
       if (touched) await this.changed.accounts();
@@ -141,14 +165,14 @@ export class SignatureBook {
 
   /** Deletes one and clears it from the defaults that named it (what Undo puts back). */
   async remove(id: string): Promise<DefaultsCleared> {
-    await list.remove(this.store, id);
+    await list.remove(this.store, id, this.sync());
     this.cached = null;
     this.changed.signatures(await this.list());
     const cleared: DefaultsCleared = [];
     for (const a of await this.store.accounts.list()) {
       for (const kind of ["new", "reply"] as const) {
         if (defaultOf(a, kind) !== id) continue;
-        await this.store.accounts.update(a.id, patchOf(kind, null));
+        await this.setDefaults(a, patchOf(kind, null));
         cleared.push({ accountId: a.id, kind });
       }
     }
@@ -157,10 +181,19 @@ export class SignatureBook {
   }
 
   async importItems(items: readonly Signature[]): Promise<number> {
-    const added = await list.importItems(this.store, items);
+    const added = await list.importItems(this.store, items, this.sync());
     this.cached = null;
     if (added) this.changed.signatures(await this.list());
     return added;
+  }
+
+  /**
+   * Plan 348: signatures as another device has them (each by its id; null: deleted there), in remote mode: no defaults
+   * change here (another device's are its `acct` records; a default naming one deleted resolves to none), and this Mac's
+   * limits hold.
+   */
+  async applySynced(changes: readonly { id: string; item: Signature | null }[]): Promise<void> {
+    await this.put(await list.writeSynced(this.store, changes));
   }
 
   /** Whether a default may name this id (null always may). */
@@ -196,7 +229,8 @@ export class SignatureBook {
     const fits = (images: Record<string, SignatureImage>) => Object.values(images).reduce((n, img) => n + imageBytes(img), 0) + bytes.length <= SIGNATURE_IMAGES_BYTES_MAX;
     const have = await this.allImages();
     const named = have[hash] || fits(have) ? null : await this.namedImages();
-    this.images = await this.store.settings.update<unknown, Record<string, SignatureImage>>(IMAGES_KEY, {}, (raw) => {
+    // plan 348: what the drop takes off goes off the account too (`signatureImageEdits`)
+    this.images = await (this.sync() ?? plainWrite).update<unknown, Record<string, SignatureImage>>(this.store, IMAGES_KEY, {}, (raw) => {
       let images = readImages(raw);
       if (images[hash]) return { value: images, result: images };
       if (!fits(images) && named) images = Object.fromEntries(Object.entries(images).filter(([h]) => named.has(h)));
@@ -216,6 +250,36 @@ export class SignatureBook {
       if (sig?.html) for (const h of signatureImages(sig.html)) named.add(h);
     }
     return named;
+  }
+
+  /** Plan 348: this Mac's pictures a signature names (what its other devices get). */
+  async namedSignatureImages(): Promise<Map<string, SignatureImage>> {
+    const have = await this.allImages();
+    const out = new Map<string, SignatureImage>();
+    for (const s of await this.list()) for (const h of signatureImages(s.html)) if (have[h]) out.set(h, have[h]);
+    return out;
+  }
+
+  /**
+   * Plan 348: a picture another device sent (remote mode, nothing recorded): kept only when its bytes are its hash's and
+   * a picture's type; one that wouldn't fit first drops the pictures nothing here names, as `putImage` does.
+   */
+  async putSyncedImage(hash: string, img: SignatureImage): Promise<void> {
+    const bytes = base64Bytes(img.data, SIGNATURE_IMAGE_MAX);
+    if ((await hashOf(bytes)) !== hash || sniffImage(bytes) !== img.mime) throw new RpcError("BAD_REQUEST", L("signatures.error.imageType"));
+    const fits = (images: Record<string, SignatureImage>) => Object.values(images).reduce((n, i) => n + imageBytes(i), 0) + bytes.length <= SIGNATURE_IMAGES_BYTES_MAX;
+    const have = await this.allImages();
+    const named = have[hash] || fits(have) ? null : await this.namedImages();
+    this.images = await this.store.settings.update<unknown, Record<string, SignatureImage>>(IMAGES_KEY, {}, (raw) => {
+      let images = readImages(raw);
+      if (images[hash]) return { value: images, result: images };
+      if (!fits(images) && named) images = Object.fromEntries(Object.entries(images).filter(([h]) => named.has(h)));
+      if (!fits(images)) throw new RpcError("BAD_REQUEST", L("signatures.error.imagesFull"));
+      const next = { ...images, [hash]: { mime: img.mime, data: bytesBase64(bytes) } };
+      return { value: next, result: next };
+    });
+    // the windows draw the signatures again, now with this picture
+    this.changed.signatures(await this.list());
   }
 
   async image(hash: string): Promise<SignatureImage | null> {

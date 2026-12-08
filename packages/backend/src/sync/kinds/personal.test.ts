@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PREFERENCES_COMPILER_VERSION } from "@terno/ai";
-import { NO_PREFERENCES, SNIPPETS_MAX, type Snippet } from "@terno/core";
+import { bytesBase64, NO_PREFERENCES, signatureImageCid, SNIPPETS_MAX, type Snippet } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { IdbMailStore } from "@terno/idb";
 import { demoRegistry } from "@terno/mail";
@@ -21,6 +21,7 @@ import { FakeShare } from "../testing/fake-share";
 import { ACCOUNT, access, shareKeys, yieldTurn } from "../testing/fixtures";
 import { ShareTransport, TimeSync } from "../transport";
 import { acctKey } from "./accounts";
+import { partKey, SIG_IMAGE_KIND, SIGNATURE_KIND } from "./signatures";
 import { DEVICE_ONLY, SYNCED_SETTINGS } from "./settings";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -197,18 +198,20 @@ describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one
   it("favourites per account; account settings by address, kept for an account a Mac doesn't hold and applied when it's added; removal pushes nothing", async () => {
     const { A, B } = await pair({ a: [ANA, WORK], b: [ANA] });
     await A.client.call("folders.favorite", { accountId: A.accounts[0]!.id, folder: null, view: "archive", on: true });
-    await A.client.call("accounts.update", { id: A.accounts[0]!.id, signature: "Ana", followups: false });
+    // plan 351: the first signature made is every account's default for new mail and replies; Ana's replies take none
+    const sig = await A.client.call("signatures.save", { id: "g_anasignature", base: null, name: "Ana", html: "<div>Ana</div>", text: "Ana" });
+    await A.client.call("accounts.update", { id: A.accounts[0]!.id, signatureReply: null, followups: false });
     await A.client.call("accounts.update", { id: A.accounts[1]!.id, displayName: "Work" });
     await A.flush();
     await B.engine.pull();
     expect((await readSettings(B.store)).favoriteFolders).toEqual([{ accountId: B.accounts[0]!.id, folder: null, view: "archive" }]);
     const ana = (await B.store.accounts.get(B.accounts[0]!.id))!;
-    expect([ana.signature, ana.followups]).toEqual(["Ana", false]);
+    expect([ana.signatureNew, ana.signatureReply, ana.followups]).toEqual([sig.id, null, false]);
     expect(JSON.parse((await B.store.syncRecords.get(ACCOUNT, "acct", acctKey(WORK, "displayName")))!.value)).toBe("Work");
     // the work account added on B: it takes what A set for that address
     const { account: work } = await B.store.accounts.create({ kind: "imap", email: WORK, displayName: "work", color: "brown", now: 0 });
     await B.backend.personal.accountAdded(work);
-    expect((await B.store.accounts.get(work.id))!.displayName).toBe("Work");
+    expect((await B.store.accounts.get(work.id))!).toMatchObject({ displayName: "Work", signatureNew: sig.id, signatureReply: sig.id });
     // removing the work account on A changes nothing elsewhere
     await A.client.call("accounts.remove", { id: A.accounts[1]!.id });
     expect(await A.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
@@ -236,6 +239,38 @@ describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one
     await B.engine.pull();
     expect(await listSnippets(B.store)).toEqual([]);
     expect((await B.store.syncRecords.get(ACCOUNT, "snippet", saved.id))!.deleted).toBe(true);
+  });
+
+  it("signatures (plan 351): one with a picture arrives whole, the picture in parts; a deletion clears the defaults on both and leaves the picture; a forged picture is never kept", async () => {
+    const { A, B } = await pair();
+    // a 150 KB "PNG" (the store checks its first bytes): three parts
+    const bytes = new Uint8Array(150_000).map((_, i) => (i * 7919) % 251);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const { hash } = await A.client.call("signatures.putImage", { dataBase64: bytesBase64(bytes) });
+    const sig = await A.client.call("signatures.save", { id: "g_anasignature", base: null, name: "Ana", html: `<div>Ana</div><img src="cid:${signatureImageCid(hash)}">`, text: "Ana" });
+    await A.flush();
+    expect((await A.store.syncRecords.listByKind(ACCOUNT, SIG_IMAGE_KIND, null, 10)).map((r) => r.key)).toEqual([partKey(hash, 0), partKey(hash, 1), partKey(hash, 2)]);
+    await B.engine.pull();
+    expect(await B.backend.signatures.list()).toEqual([sig]);
+    expect(await B.backend.signatures.image(hash)).toEqual(await A.backend.signatures.image(hash));
+    expect((await B.store.accounts.get(B.accounts[0]!.id))!).toMatchObject({ signatureNew: sig.id, signatureReply: sig.id });
+    // another save of it sends the signature again, never its picture
+    await A.client.call("signatures.save", { id: sig.id, base: sig.updatedAt, name: "Ana B", html: sig.html, text: sig.text });
+    expect((await A.store.syncRecords.outbox.next(ACCOUNT, 10)).map((e) => e.kind)).toEqual([SIGNATURE_KIND]);
+    await A.flush();
+    await A.client.call("signatures.delete", { id: sig.id });
+    await A.flush();
+    await B.engine.pull();
+    expect(await B.backend.signatures.list()).toEqual([]);
+    expect((await B.store.accounts.get(B.accounts[0]!.id))!).toMatchObject({ signatureNew: null, signatureReply: null });
+    expect(await B.backend.signatures.image(hash)).not.toBeNull();
+    expect(await B.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
+    // a picture whose bytes aren't its hash's
+    const forged = "0".repeat(32);
+    await A.engine.writeLocal(SIG_IMAGE_KIND, partKey(forged, 0), { value: { mime: "image/png", n: 1, data: bytesBase64(bytes.subarray(0, 1_000)) } });
+    await A.flush();
+    await B.engine.pull();
+    expect(await B.backend.signatures.image(forged)).toBeNull();
   });
 
   it("the words apply with their rules and no AI call; only a newer compiler here compiles again (once) and pushes", async () => {

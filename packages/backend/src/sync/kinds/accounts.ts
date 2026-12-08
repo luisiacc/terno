@@ -16,8 +16,11 @@ export const ACCT_KIND = "acct";
 export const WRITING_KIND = "writingPrefs";
 const WRITING_KEY = "global";
 
-/** an account's synced fields; `writing` is its writing preferences (instructions, Reply ready…) */
-export const ACCT_FIELDS = ["displayName", "color", "senderName", "signature", "separateTabs", "followups", "ai", "feed", "unified", "writing"] as const;
+/**
+ * an account's synced fields; `writing` is its writing preferences (instructions, Reply ready…); `signatureNew` and
+ * `signatureReply` its default signatures (plan 351: ids in the one list, null for none)
+ */
+export const ACCT_FIELDS = ["displayName", "color", "senderName", "signatureNew", "signatureReply", "separateTabs", "followups", "ai", "feed", "unified", "writing"] as const;
 export type AcctField = (typeof ACCT_FIELDS)[number];
 type PatchField = Exclude<AcctField, "writing">;
 const FIELDS: ReadonlySet<string> = new Set(ACCT_FIELDS);
@@ -25,6 +28,8 @@ const FIELDS: ReadonlySet<string> = new Set(ACCT_FIELDS);
 const ON_BY_DEFAULT: ReadonlySet<string> = new Set(["separateTabs", "followups", "ai", "feed", "unified"]);
 /** plan 211's per-account AI switches: at a first join an explicit "off" on either side wins (only tightens) */
 const AI_FIELDS: ReadonlySet<string> = new Set(["ai", "followups", "feed"]);
+/** the fields whose value may be null (none): the default signatures */
+const NULLABLE: ReadonlySet<string> = new Set(["signatureNew", "signatureReply"]);
 /**
  * The writing permissions that only tighten at a first join, field by field (plan 348's code review, A1/G4): drafting
  * itself and learning from sent mail, and per account learning from its sent mail and preparing its replies. An explicit
@@ -116,7 +121,7 @@ function differs(key: string, value: string): boolean {
   const k = splitKey(key);
   if (!k) return true;
   if (ON_BY_DEFAULT.has(k.field)) return value !== "true";
-  if (k.field === "signature") return value !== '""';
+  if (NULLABLE.has(k.field)) return value !== "null";
   if (k.field === "writing") return value !== "{}";
   return true;
 }
@@ -126,7 +131,7 @@ export function accountKinds(host: AccountKindsHost): KindAdapter[] {
     const k = splitKey(c.key);
     if (!k) return;
     const value = c.deleted ? null : decodeField(k.field, parseJson(c.value));
-    if (value === undefined || (value === null && k.field !== "writing")) throw new InvalidRecord();
+    if (value === undefined || (value === null && k.field !== "writing" && !(NULLABLE.has(k.field) && !c.deleted))) throw new InvalidRecord();
     // every account here at that address (one mailbox may be here twice); none: kept for when it's added
     for (const a of (await host.accounts()).filter((x) => addressOf(x.email) === k.address)) {
       if (k.field === "writing") await refusedAsInvalid(() => host.applyAccountWriting(a.id, value as WritingAccountPrefs | null));

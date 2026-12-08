@@ -205,7 +205,7 @@ async function importSignatures(b: Backend, file: ExportFile, items: readonly Si
   for (const a of await b.store.accounts.list()) {
     const w = wanted.get(a.email.toLowerCase());
     if (!w || a.signatureNew || a.signatureReply || (!w.new && !w.reply)) continue;
-    await b.store.accounts.update(a.id, { signatureNew: w.new, signatureReply: w.reply });
+    await b.signatures.setDefaults(a, { signatureNew: w.new, signatureReply: w.reply });
     touched = true;
   }
   if (touched) await b.emitAccounts();

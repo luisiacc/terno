@@ -581,7 +581,7 @@ export class BackendCore {
     this.signatures = new SignatureBook(this.store, {
       signatures: (list) => this.server.emit("signatures", list, { origins: ["renderer", "dev"] }),
       accounts: () => (this.store.isOpen ? this.emitAccounts() : Promise.resolve()),
-    });
+    }, () => this.personal.writes);
     // plan 320 §6: made after the workers (its records name their rows), read when they act
     const acts = () => this.aiActs;
     this.followups = new FollowupWorker({
