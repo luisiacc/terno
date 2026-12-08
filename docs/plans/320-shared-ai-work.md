@@ -1079,3 +1079,25 @@ Three dev windows on throwaway profiles against staging, with a throwaway Gmail 
 - Perf: none (one request at connect).
 
 **Out of scope:** the code on every device, and one code for a device without the Pro mailbox (the owner's other two decisions; designed next).
+
+**Revisions after Codex's critique (all taken):**
+1. **The Microsoft address comes from Microsoft's own mailbox domains only.** A personal account's `email` counts only on Outlook.com, Hotmail, Live or MSN. A work or school tenant, or an outside alias, gets `{ pro: false }`, even with `xms_edov`.
+2. **The Google address must be a mailbox Google hosts.** `email_verified` alone isn't enough: the address must be `gmail.com`/`googlemail.com`, or a Workspace domain Google names in `hd`.
+3. **The token is bound to the install by a nonce.** The app asks `POST /v1/auth/provider/nonce` before the Google or Microsoft sign-in opens and puts the value in it. The server spends that nonce once, for that install. There's no re-check from refresh tokens, which carry no nonce, and so no daily re-check.
+4. **Exact audiences per deployment.** The Worker reads `GOOGLE_AUDIENCES` and `MICROSOFT_AUDIENCES` from the deploy: production gets the shipped desktop clients, staging also the dev ones. It checks `azp` and Microsoft keys' tenant issuer.
+5. **Pro first, nothing written otherwise.** An existing account signs in only if `proFor` says Pro now. A pre-proof purchase is adopted only if it gives Pro now. No account is made otherwise.
+6. **No purchase redeemed by it.** Unattached claims stay with the purchase flow.
+7. **The privacy page says what the check sends and keeps,** in English and Spanish.
+8. **Throttles run before any token is read**, per install (20 a day) and per network (60 an hour). Every address without Pro gets the same `{ pro: false }`.
+9. **The connect results carry the ID token;** the check runs after the account is stored, in the background.
+10. **A sign-out sticks** (`signedOutOf`), until a sign-in by hand.
+11. **The mail-reading sign-in is for password (IMAP) mailboxes only.**
+12. No daily re-check (see 3).
+
+### The real-mailbox run, Outlook (2026-12-08)
+
+- **Mail-reading couldn't find the code on Outlook.** D's sign-in code mail never reached Terno's store on either Mac, so the sign-in that reads it from the mailbox found nothing. This is why the ID-token design replaced it for OAuth accounts.
+- **Passed:** E, a fresh install connecting the same Outlook.com account, had Pro with nothing typed, through the ID token.
+- **Found: nothing told D that E was waiting.** A sign-in with the account's own proof mails nothing to knock with. Outlook's hidden join folder isn't listed by a pass, so D never heard E's request until it was asked by hand. Brought to the front, D found it, set the account up and answered: E joined through Graph's hidden folder.
+  - **First fix tried, dropped:** a knock each time the window came to the front. It broke Decision 7, because a lone device must send nothing.
+  - **Final fix:** a pass of the Pro mailbox on Outlook looks at the hidden folder's newest message, at most once a minute, and knocks when it's new.
