@@ -64,5 +64,8 @@ describe("join messages' header (plan 320 §4.7 item 6)", () => {
     // delivered, not written: a request mailed in (a spoofed From, then filed to Trash by a rule) is never read as one
     const delivered = new Uint8Array([...new TextEncoder().encode("Received: from mx.example.net by mail.example.com\r\n"), ...raw]);
     expect(readJoinMessage(delivered, me)).toBeNull();
+    // a provider's own stamp on a message it was handed (Gmail's API) isn't a delivery
+    const stamped = new Uint8Array([...new TextEncoder().encode("Received: by 2002:a05:6a10:1 with HTTPREST; Tue, 8 Dec 2026 09:30:00 -0800\r\n"), ...raw]);
+    expect(readJoinMessage(stamped, me)?.kind).toBe("request");
   });
 });
