@@ -6,7 +6,8 @@
   "type": "module",
   "description": "Plan 320 §4–5: the account key, tokens and record ids, sealing, signing, the hybrid clock and CPace pairing; platform-neutral (WebCrypto and @noble only)",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./ml-dsa-worker": "./src/ml-dsa-worker.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

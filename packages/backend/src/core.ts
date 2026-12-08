@@ -84,6 +84,7 @@ import { SettingsCommands } from "./settings-commands";
 import { sinkChanges } from "./sync/changes";
 import { choicesKinds } from "./sync/kinds/choices";
 import { Originals, type OriginalRead } from "./originals";
+import type { SignerPort } from "@terno/sync";
 
 class FlagConnectionError extends ProviderError {
   constructor() { super(L("errors.mail.flagConnection"), false); }
@@ -121,6 +122,11 @@ export interface BackendCoreOptions {
   providers: ProviderRegistry;
   /** Lazy host worker; only a lifetime-fenced run capability reaches providers. */
   incomingProcessor?: IncomingProcessor;
+  /**
+   * Plan 320 (the post-quantum review, A5): a dedicated worker that signs ML-DSA-65 where WebCrypto has none (the web
+   * build), made the first time an epoch's key needs it; the desktop signs through Electron's WebCrypto and sets none.
+   */
+  signingWorker?: () => SignerPort;
   aiFactory?: AiFactory;
   /** offer the offline demo model in Settings (dev, demo and test hosts) */
   demoAi?: boolean;
@@ -532,6 +538,7 @@ export class BackendCore {
       sharingSettled: () => void this.callShare.resume().catch(() => {}),
       now: () => this.now(),
       yieldTurn: () => this.platform.yield(),
+      ...(options.signingWorker ? { signingWorker: options.signingWorker } : {}),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     this.callShare = new CallShareClient({

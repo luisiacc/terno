@@ -1,6 +1,6 @@
 import { fromBase64Url, toBase64Url } from "@terno/cloud-protocol";
 import type { MailStore } from "@terno/store";
-import { deriveShareKeys, newRoot, ROOT_BYTES, type ShareKeys } from "@terno/sync";
+import { deriveShareKeys, MlDsaWorker, newRoot, ROOT_BYTES, type ShareKeys, type SignerPort } from "@terno/sync";
 import type { SecretAccess } from "../secret-access";
 
 /**
@@ -13,14 +13,41 @@ import type { SecretAccess } from "../secret-access";
 const PREFIX = "share:root:";
 export const rootName = (accountId: string, epoch: number) => `${PREFIX}${accountId}:${epoch}`;
 
+export interface KeyringHost {
+  /**
+   * the host's dedicated signing worker (the web build), made the first time a key needs it: ML-DSA signs there where
+   * WebCrypto has no ML-DSA, never on the backend's loop (the post-quantum review, A5)
+   */
+  signingWorker?(): SignerPort;
+  log?(level: "info" | "warn", message: string, extra?: unknown): void;
+}
+
+/** said once a run: a key that signs ML-DSA on the backend's own loop (noble's ~10 ms, tail past 60 ms) */
+let fellBack = false;
+
 export class ShareKeyring {
   /** derived keys by secret name: HKDF, Ed25519 and ML-DSA-65 (its keygen ~2 ms) once per epoch, not per request */
   private readonly derived = new Map<string, Promise<ShareKeys>>();
+  private worker: MlDsaWorker | null = null;
 
   constructor(
     private readonly secrets: SecretAccess,
     private readonly store: Pick<MailStore, "secrets">,
+    private readonly host: KeyringHost = {},
   ) {}
+
+  /** derives an epoch's keys; on the desktop WebCrypto signs ML-DSA (Electron's Node 24), and a fall back to noble is said once (G7) */
+  private derive(root: Uint8Array): Promise<ShareKeys> {
+    const make = this.host.signingWorker;
+    const worker = make ? () => (this.worker ??= new MlDsaWorker(make())) : null;
+    return deriveShareKeys(root, { worker }).then((keys) => {
+      if ("noble" in keys.signingKey.mlDsa && !fellBack) {
+        fellBack = true;
+        this.host.log?.("warn", "sync.keys: ML-DSA signs on the backend's loop (no WebCrypto ML-DSA, no signing worker)", { node: typeof process === "undefined" ? null : (process.versions?.node ?? null) });
+      }
+      return keys;
+    });
+  }
 
   /** The epoch's keys, or null when this Mac doesn't hold its `R` (never paired into it, or signed out). */
   async keys(accountId: string, epoch: number): Promise<ShareKeys | null> {
@@ -31,7 +58,7 @@ export class ShareKeyring {
     if (!blob) return null;
     const root = fromBase64Url(await this.secrets.open(name, blob, "other"));
     if (!root || root.length !== ROOT_BYTES) return null;
-    const keys = deriveShareKeys(root);
+    const keys = this.derive(root);
     root.fill(0);
     this.derived.set(name, keys);
     keys.catch(() => this.derived.delete(name));
@@ -47,7 +74,7 @@ export class ShareKeyring {
   async keep(accountId: string, epoch: number, root: Uint8Array): Promise<ShareKeys> {
     const name = rootName(accountId, epoch);
     await this.secrets.put(name, toBase64Url(root), "other");
-    const keys = deriveShareKeys(root);
+    const keys = this.derive(root);
     this.derived.set(name, keys);
     return keys;
   }

@@ -30,6 +30,7 @@
     "@terno/mock-data": "workspace:*",
     "@terno/richtext": "workspace:*",
     "@terno/store": "workspace:*",
+    "@terno/sync": "workspace:*",
     "@terno/ui": "workspace:*",
     "cmdk": "^1.1.1",
     "dompurify": "^3.4.16",

@@ -450,6 +450,9 @@ importers:
       '@terno/store':
         specifier: workspace:*
         version: link:../../packages/store
+      '@terno/sync':
+        specifier: workspace:*
+        version: link:../../packages/sync
       '@terno/ui':
         specifier: workspace:*
         version: link:../../packages/ui

@@ -1,4 +1,4 @@
-import { addressToken, holdsToken, ROOT_BYTES, type ShareKeys } from "@terno/sync";
+import { addressToken, holdsToken, ROOT_BYTES, type ShareKeys, type SignerPort } from "@terno/sync";
 import { devicesListResponse, devicesRemoveResponse, fromBase64Url, signOutOthersResponse, startOverResponse, stepUpVerifyResponse, toBase64Url, type DevicesListResponse, type HomeView, type ShareMeta } from "@terno/cloud-protocol";
 import { DEVICES_UNAVAILABLE, type DevicesState, type DevicesStatus, type DeviceView, type PairingFailure, type PairingView } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
@@ -97,6 +97,8 @@ export interface DevicesHost {
   now(): number;
   yieldTurn(): Promise<void>;
   budget?: SliceBudget;
+  /** the web build's signing worker (`BackendCoreOptions.signingWorker`) */
+  signingWorker?(): SignerPort;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
 
@@ -140,7 +142,7 @@ export class DevicesService {
   private noting: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly host: DevicesHost) {
-    this.keyring = new ShareKeyring(host.secrets, host.store);
+    this.keyring = new ShareKeyring(host.secrets, host.store, { ...(host.signingWorker ? { signingWorker: () => host.signingWorker!() } : {}), log: (level, message, extra) => host.log(level, message, extra) });
   }
 
   // ───────────────────────────── what other parts call ─────────────────────────────

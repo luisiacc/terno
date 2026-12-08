@@ -15,6 +15,7 @@ import type { MailStore, Platform } from "@terno/store";
 import type { PageToWorker, WorkerInit, WorkerToPage } from "../protocol";
 import { webCipher } from "./cipher";
 import { createBrowserIncomingProcessor } from "./incoming-runtime";
+import { webSigningWorker } from "./signing";
 import { migrateLegacyFiles, migrateLegacyIdb, migrateLegacyPool } from "./legacy-storage";
 import { opfsFiles, webPlatform } from "./platform";
 import { webRegistry } from "./providers";
@@ -182,6 +183,7 @@ async function start(init: WorkerInit): Promise<void> {
     cipher,
     providers: webRegistry(),
     incomingProcessor: createBrowserIncomingProcessor(),
+    signingWorker: webSigningWorker,
     host: WEB_HOST,
     // a web commit costs 3–7 ms (OPFS, IndexedDB): 20 ms slices keep imports moving, interactions still interleave
     sliceBudgetMs: 20,

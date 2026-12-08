@@ -1,5 +1,6 @@
+import { Worker } from "node:worker_threads";
 import { recordsPushResponse, SEED_PUSH_MAX_BYTES, toBase64Url, type WireRecord } from "@terno/cloud-protocol";
-import { recordId, sealRecord } from "@terno/sync";
+import { deriveShareKeys, MlDsaWorker, newRoot, recordId, sealRecord, type ShareKeys } from "@terno/sync";
 import { expect, it } from "vitest";
 import { watchLoop } from "../../../db/src/test/timing";
 import { CloudClient } from "../cloud/client";
@@ -61,6 +62,26 @@ it("seals and signs a maximum-size seed push without blocking the event loop pas
 it("signs 200 pushes without blocking the event loop past a slice's budget (ML-DSA off the loop)", async () => {
   const keys = await shareKeys();
   expect("webCrypto" in keys.signingKey.mlDsa).toBe(true);
+  await twoHundredPushes(keys, "WebCrypto");
+});
+
+/**
+ * The post-quantum review, A5: where WebCrypto has no ML-DSA (the web build) noble signs in the host's signing worker,
+ * forced here with a real worker thread, and the backend's loop stays as free as with WebCrypto.
+ */
+it("with WebCrypto's ML-DSA forced off, signs 200 pushes in the signing worker without blocking the event loop", async () => {
+  const thread = new Worker(new URL("./testing/signing-worker.fixture.ts", import.meta.url));
+  try {
+    const worker = new MlDsaWorker({ postMessage: (value) => thread.postMessage(value), addEventListener: (_type, listener) => thread.on("message", (data) => listener({ data })) });
+    const keys = await deriveShareKeys(newRoot(), { webCrypto: false, worker: () => worker });
+    expect("worker" in keys.signingKey.mlDsa).toBe(true);
+    await twoHundredPushes(keys, "the signing worker");
+  } finally {
+    await thread.terminate();
+  }
+});
+
+async function twoHundredPushes(keys: ShareKeys, where: string): Promise<void> {
   const answer = () => new Response(JSON.stringify(META), { status: 200, headers: { "content-type": "application/json" } });
   const client = new CloudClient("https://share.test", async () => answer());
   const transport = new ShareTransport({ client, accountId: ACCOUNT, email: EMAIL, installId: "inst_aaaaaaaa", session: "sess", pro: true }, new TimeSync(), () => {});
@@ -73,6 +94,6 @@ it("signs 200 pushes without blocking the event loop past a slice's budget (ML-D
     }
     stalls.push(loop.stop().stall);
   }
-  process.stderr.write(`[sync] 200 signed pushes: longest stall ${stalls.map((s) => s.toFixed(1)).join(", ")} ms\n`);
+  process.stderr.write(`[sync] 200 signed pushes (ML-DSA in ${where}): longest stall ${stalls.map((s) => s.toFixed(1)).join(", ")} ms\n`);
   expect(Math.min(...stalls)).toBeLessThan(BUDGET_MS);
-});
+}
