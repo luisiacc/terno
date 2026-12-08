@@ -103,3 +103,5 @@ Seven findings. All were fixed, each with a test that fails without the fix:
 7. **The update smoke didn't check the size offered.** It now does: the arm64 zip's, with the one-byte Intel decoy listed first.
 
 Under Rosetta, a fresh copy of the Intel app took 93 s to show its first mail on a loaded machine, because Rosetta translates Electron on first run. The packaged smoke waits longer when it runs translated (`translated`); the checks themselves are the same.
+
+The plan 21 restart test closed the app before Chromium had written localStorage to disk, which took seconds under Rosetta. It now waits until the width is on disk, on both architectures. With that, the packaged smoke passes on the Intel app under Rosetta except for two tests that fail on Apple silicon too, from other plans on main: "Lumen by default" (plan 358 made Atelier the default) and the storage inventory (`terno:shortcut-nudges` isn't in its list).

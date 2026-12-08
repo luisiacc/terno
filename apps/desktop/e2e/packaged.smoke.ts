@@ -6,7 +6,7 @@
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron, expect as baseExpect, test, type ElectronApplication, type Page } from "@playwright/test";
@@ -390,6 +390,16 @@ test("the app carries Terno's icon: the macOS 26 asset catalog and the grid-draw
   expect(renditions).toMatch(/"Name" : "Icon"/);
 });
 
+/** what the profile's localStorage holds on disk (Chromium's LevelDB: keys and short ASCII values are readable as is) */
+function localStorageOnDisk(): string {
+  const dir = join(userData, "Local Storage/leveldb");
+  if (!existsSync(dir)) return "";
+  return readdirSync(dir)
+    .filter((f) => /\.(log|ldb)$/.test(f))
+    .map((f) => readFileSync(join(dir, f), "latin1"))
+    .join("\n");
+}
+
 test("plan 21: More's state and the panes' widths survive a real restart on app://; the edges are never a window drag area", async () => {
   const handle = page.getByTestId("pane-handle-sidebar");
   // the boundary's top runs through the title band (the sidebar's drag region): there it's the handle's, and no-drag
@@ -401,12 +411,15 @@ test("plan 21: More's state and the panes' widths survive a real restart on app:
   await expect(handle).toHaveAttribute("aria-valuenow", "360");
   await page.getByTestId("nav-more").click();
   await expect(page.getByTestId("nav-trash")).toBeVisible();
+  // on disk before the quit: closePackaged stops the helpers right after main quits, and Chromium writes localStorage
+  // a moment after the page does (seconds, for the Intel app under Rosetta: plan 359)
+  await expect.poll(() => localStorageOnDisk().includes('"sidebar":360'), { timeout: translated ? 60_000 : 10_000 }).toBe(true);
   await closePackaged(app);
   const env = { ...process.env, TERNO_DEMO: "1", TERNO_TEST_LANGUAGES: "en-US", TERNO_USER_DATA: userData };
   delete env.ELECTRON_RUN_AS_NODE;
   app = await electron.launch({ executablePath: join(appPath, "Contents/MacOS/Terno"), env });
   page = await app.firstWindow();
-  await page.locator("[data-testid=thread-row]").first().waitFor({ timeout: 30_000 });
+  await page.locator("[data-testid=thread-row]").first().waitFor({ timeout: translated ? 180_000 : 30_000 });
   await expect(page.getByTestId("pane-handle-sidebar")).toHaveAttribute("aria-valuenow", "360");
   expect((await page.getByTestId("sidebar").boundingBox())!.width).toBeCloseTo(360, 0);
   await expect(page.getByTestId("nav-more")).toHaveAttribute("aria-expanded", "true");
