@@ -77,6 +77,8 @@ html[data-design="midnight"] .mn-hero::after {
   -webkit-mask-image: radial-gradient(60% 60% at 50% 30%, #000 10%, transparent 75%);
 }
 html[data-design="midnight"] .mn-hero > * { position: relative; z-index: 1; }
+/* plan 359: the part whose Mac downloads are open paints above the window after it */
+html[data-design="midnight"] .mn-hero > *:has(.site-mac-menu[open]) { z-index: 2; }
 
 html[data-design="midnight"] .mn-title {
   background: linear-gradient(180deg, var(--mn-fg) 30%, color-mix(in srgb, var(--mn-fg) 62%, var(--mn-bg)));

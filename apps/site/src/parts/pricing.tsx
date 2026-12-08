@@ -59,7 +59,7 @@ export interface PlanButtons {
  */
 export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanButtons }) {
   const p = copy.pricing;
-  const button = "site-plan-button mx-3 mt-6 h-12 justify-center gap-2 rounded-full text-[0.95rem]";
+  const button = "site-plan-button h-12 justify-center gap-2 rounded-full text-[0.95rem]";
   return (
     // side by side, the two cards share their rows (subgrid), so each one's button and the lines under it start level
     // whatever their words' lengths (the thirteenth round, Codex review)
@@ -166,13 +166,15 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
  */
 function GetButton({ copy, className, label }: { copy: SiteCopy; className: string; label: string }) {
   const p = copy.pricing.pro;
+  // its place in the card: the chooser holds it and its button fills it, as the link does
+  const place = "mx-3 mt-6";
   return (
     <>
-      <MacChooser copy={copy} summaryClassName={className} block get testId="plan-mac-menu">
+      <MacChooser copy={copy} className={place} summaryClassName={className} block get testId="plan-mac-menu">
         <Download size="1.15em" />
         {label}
       </MacChooser>
-      <a href={linuxHref(copy)} className={className} data-get="primary" data-linux={linuxHref(copy)} hidden>
+      <a href={linuxHref(copy)} className={`${place} ${className}`} data-get="primary" data-linux={linuxHref(copy)} hidden>
         <Download size="1.15em" />
         {label}
       </a>

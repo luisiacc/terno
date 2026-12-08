@@ -84,8 +84,14 @@ for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-nearest]"))
   });
 }
 
-// a header menu (<details data-menu>) works without this; with it, Esc and a click anywhere else close it too
+// a menu (<details data-menu>: a header's, the Mac's downloads) works without this; with it, Esc and a click anywhere
+// else close it, and so does Tab leaving it (plan 359: an open panel would hide what focus moved to under it)
 const menus = [...document.querySelectorAll<HTMLDetailsElement>("details[data-menu]")];
+for (const menu of menus)
+  menu.addEventListener("focusout", (e) => {
+    const next = (e as FocusEvent).relatedTarget as Node | null;
+    if (menu.open && next && !menu.contains(next)) menu.open = false;
+  });
 document.addEventListener("click", (e) => {
   for (const menu of menus) if (menu.open && !menu.contains(e.target as Node)) menu.open = false;
 });

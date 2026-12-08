@@ -155,10 +155,13 @@ html:not(.js) .site-phone-copy { display: none; }
 .site-mac-option-icon { flex: none; margin-left: auto; color: var(--menu-muted); transition: color 100ms ease; }
 .site-mac-option:hover .site-mac-option-icon, .site-mac-option:focus-visible .site-mac-option-icon { color: var(--menu-fg); }
 .site-mac-hint { margin: 0.25rem 0 0; padding: 0.625rem 0.75rem 0.5rem 0.875rem; border-top: 1px solid var(--menu-line); font-size: 13px; line-height: 1.45; color: var(--menu-muted); text-wrap: pretty; }
-/* a plan's: the button fills the card as its link did, and the panel lines up with it */
-.site-mac-block > summary { display: flex; }
-.site-mac-block > .site-mac-panel { left: 0.75rem; right: 0.75rem; width: auto; }
-/* centred layouts (Lumen, Midnight) keep the panel under the button's middle */
+/* a plan's: the button fills the card as its link did (the details holds its margins), and the panel lines up with it */
+.site-mac-block > summary { width: 100%; }
+.site-mac-block > .site-mac-panel { left: 0; right: 0; width: auto; }
+/* with no script nothing closes it when Tab moves on, so it opens in the flow, never over what comes next */
+html:not(.js) .site-mac-panel { position: relative; top: auto; left: auto; right: auto; translate: none; margin-top: 0.5rem; }
+/* centred layouts (Lumen, Midnight) keep the panel under the button's middle; open, the chooser paints above what follows */
+.site-mac-menu[open] { z-index: 60; }
 .site-mac-center > .site-mac-panel { left: 50%; translate: -50% 0; }
 /* the designs' tokens: Letter (every page) and Lumen read their own, Midnight its own */
 html:is([data-design="letter"], [data-design="lumen"]) {

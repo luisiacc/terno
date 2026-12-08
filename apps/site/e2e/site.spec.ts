@@ -519,23 +519,33 @@ test("the Mac download opens a choice of Apple chip or Intel, by mouse and keybo
     await expect(menu).not.toHaveAttribute("open");
     await expect(summary).toBeFocused();
   }
+  // Tab past the last download closes it, so nothing it covered (pricing's "Also for Linux") is focused under it
+  await page.goto("/");
+  const plan = page.locator("[data-testid=plan-free] [data-testid=plan-mac-menu]");
+  await plan.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+  await expect(page.locator(":focus")).toHaveAttribute("data-get", "other");
+  await expect(plan).not.toHaveAttribute("open");
   // Spanish: each download in the page's language
   await page.goto("/es/");
   await page.locator("#download [data-testid=mac-menu] summary").click();
   await expect(page.locator("#download [data-testid=mac-intel]")).toHaveAttribute("href", "/download/mac-intel?lang=es");
   // low in a card, the panel shows whole and its links can be clicked (pricing; Midnight's closing card)
-  for (const [path, where] of [["/", "[data-testid=plan-pro] [data-testid=plan-mac-menu]"], ["/designs/midnight/", ".mn-closing [data-testid=mac-menu]"]] as const) {
+  for (const [path, where] of [["/", "[data-testid=plan-pro] [data-testid=plan-mac-menu]"], ["/designs/midnight/", ".mn-closing [data-testid=mac-menu]"], ["/designs/midnight/", "#download [data-testid=mac-menu]"], ["/designs/lumen/", "#download [data-testid=mac-menu]"], ["/designs/lumen/", "[data-testid=plan-free] [data-testid=plan-mac-menu]"]] as const) {
     await page.goto(path);
     const chooser = page.locator(where);
     await chooser.locator("summary").scrollIntoViewIfNeeded();
     await chooser.locator("summary").click();
     const intel = chooser.getByTestId("mac-intel");
     await expect(intel, path).toBeVisible();
-    // nothing over it: the point a click lands on is the link
-    expect(await intel.evaluate((a) => {
-      const r = a.getBoundingClientRect();
-      return a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-    }), path).toBe(true);
+    // nothing over it, the hint at its foot included (Midnight's hero window, Codex code review): the point a click
+    // lands on is the link, and the hint's last line is the hint's
+    for (const target of [intel, chooser.locator(".site-mac-hint")])
+      expect(await target.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 4));
+      }), `${path} ${where}`).toBe(true);
   }
 });
 
