@@ -16,7 +16,7 @@
 import { app, autoUpdater as squirrel, session } from "electron";
 import { CancellationToken, MacUpdater } from "electron-updater";
 import type { UpdateChannel } from "@terno/core/updates";
-import { inboundHeaders, outboundHeaders, zipForArch, type FeedConfig } from "./policy";
+import { inboundHeaders, offerFor, outboundHeaders, type FeedConfig } from "./policy";
 
 export const UPDATER_PARTITION = "persist:terno-updater";
 
@@ -82,13 +82,9 @@ export function createEngine(o: { feed: FeedConfig; allowed(url: string): boolea
       updater.allowDowngrade = false;
       updater.allowPrerelease = channel === "nightly";
       const result = await updater.checkForUpdates();
-      // the channel file keeps keys electron-updater doesn't know (release.mjs writes minimumVersion there)
-      const minimum = (result?.updateInfo as { minimumVersion?: unknown } | undefined)?.minimumVersion ?? null;
-      if (!result?.isUpdateAvailable) return { update: null, minimum };
-      const info = result.updateInfo;
-      // plan 359: this Mac's own zip (Apple silicon or Intel), the one MacUpdater will download
-      const file = zipForArch(info.files, process.arch === "arm64" || app.runningUnderARM64Translation === true);
-      return { update: { version: info.version, releaseNotes: info.releaseNotes ?? null, releaseDate: info.releaseDate ?? null, size: typeof file?.size === "number" ? file.size : null }, minimum };
+      // the channel file keeps keys electron-updater doesn't know (release.mjs writes minimumVersion there); plan 359:
+      // what's offered is this Mac's own zip (Apple silicon or Intel), the one MacUpdater will download, or nothing
+      return offerFor(result?.updateInfo, result?.isUpdateAvailable === true, process.arch === "arm64" || app.runningUnderARM64Translation === true);
     },
     async download() {
       token = new CancellationToken();

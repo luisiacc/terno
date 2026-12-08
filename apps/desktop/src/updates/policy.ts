@@ -181,6 +181,28 @@ export function zipForArch<F extends { url: string }>(files: readonly F[] | unde
   return own[0] ?? null;
 }
 
+/** The parts of a channel file a check reads (electron-updater's UpdateInfo, and release.mjs's minimumVersion). */
+export interface FeedInfo {
+  version: string;
+  releaseNotes?: unknown;
+  releaseDate?: string | null;
+  files?: readonly { url: string; size?: number }[];
+  minimumVersion?: unknown;
+}
+
+/**
+ * What a check offers this Mac (plan 359): the update with its own zip's size, and the feed's required version. A feed
+ * that lists files but none this Mac can install (an Intel Mac and an Apple-silicon-only release) offers nothing and
+ * requires nothing: no download that MacUpdater would refuse, no "Update Terno" that can't be done.
+ */
+export function offerFor(info: FeedInfo | null | undefined, available: boolean, arm64Mac: boolean): { update: { version: string; releaseNotes: unknown; releaseDate: string | null; size: number | null } | null; minimum: unknown } {
+  const minimum = info?.minimumVersion ?? null;
+  if (!info || !available) return { update: null, minimum };
+  const file = zipForArch(info.files, arm64Mac);
+  if (info.files?.length && !file) return { update: null, minimum: null };
+  return { update: { version: info.version, releaseNotes: info.releaseNotes ?? null, releaseDate: info.releaseDate ?? null, size: typeof file?.size === "number" ? file.size : null }, minimum };
+}
+
 // ───────────────────────────── errors ─────────────────────────────
 
 /**

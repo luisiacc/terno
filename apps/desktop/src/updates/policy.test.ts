@@ -14,6 +14,7 @@ import {
   signedFromCodesign,
   unsupportedReason,
   updateRequestAllowed,
+  offerFor,
   zipForArch,
   type LocationProbe,
 } from "./policy";
@@ -172,5 +173,16 @@ describe("updates: each Mac's own zip (plan 359)", () => {
     expect(zipForArch([arm], false)).toBeNull();
     expect(zipForArch([intel], true)).toBe(intel);
     expect(zipForArch(undefined, true)).toBeNull();
+  });
+
+  it("offers an update with this Mac's zip's size, and never one it can't install: no download, nothing required", () => {
+    const feed = { version: "1.2.0", releaseDate: "2026-12-07", files: [intel, arm], minimumVersion: "1.2.0" };
+    expect(offerFor(feed, true, true)).toEqual({ update: { version: "1.2.0", releaseNotes: null, releaseDate: "2026-12-07", size: 120 }, minimum: "1.2.0" });
+    expect(offerFor(feed, true, false).update?.size).toBe(130);
+    // an Apple-silicon-only release, checked from an Intel Mac
+    expect(offerFor({ ...feed, files: [arm] }, true, false)).toEqual({ update: null, minimum: null });
+    // nothing new: the feed's minimum still reads (plan 95), and no feed at all is nothing
+    expect(offerFor(feed, false, false)).toEqual({ update: null, minimum: "1.2.0" });
+    expect(offerFor(null, false, true)).toEqual({ update: null, minimum: null });
   });
 });
