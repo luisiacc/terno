@@ -814,7 +814,12 @@ export class ForwardHomes {
       // removed (or another device started over): this Mac isn't the home any more, whatever it knew; sharing gone where
       // it can't show it was the last home: what it queued as the home never goes (A1)
       const home = isHome(this.known.get(address));
-      if (home && (standing === "removed" || standing === "setUpElsewhere" || (standing === "gone" && !(await this.lastHome(address))))) await this.forget(address, a.id);
+      if (home && (standing === "removed" || standing === "setUpElsewhere" || (standing === "gone" && !(await this.lastHome(address))))) {
+        await this.forget(address, a.id);
+        // what it knew is this Mac's own word, not a newer view: added again, the object's next view is taken whatever its
+        // revision (one naming this Mac, unchanged since, would otherwise leave it the home that thinks it isn't)
+        if (this.revs.delete(address)) managedChanged = true;
+      }
       if (!(await this.isManaged(a.id, address))) {
         this.allowed.delete(a.id);
         continue;

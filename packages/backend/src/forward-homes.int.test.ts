@@ -322,6 +322,26 @@ describe("plan 321 §5: a forward's home, on one Mac", () => {
     expect(t.backend.forwardHomes.nextAt).toBeNull();
   });
 
+  it("another device starting over stops this home; pairing into that epoch, where the object still names this Mac, it's the home again (the staging run)", async () => {
+    const t = await homed();
+    t.engine.pull({ rev: 5 });
+    await t.backend.forwardHomes.refresh();
+    expect(t.backend.forwardHomes.home(ADDRESS)?.self).toBe(true);
+    // set up again elsewhere: this Mac stops being the home, whatever it knew
+    const records = vi.spyOn(t.backend.devices, "records").mockReturnValue(null);
+    const standing = vi.spyOn(t.backend.devices, "standing").mockReturnValue("setUpElsewhere");
+    t.backend.forwardHomes.standingChanged();
+    await settle();
+    expect(t.backend.forwardHomes.home(ADDRESS)?.self).toBe(false);
+    // added to that epoch: its pull names this Mac the home at the revision it had heard before
+    records.mockReturnValue(t.engine as never);
+    standing.mockReturnValue("paired");
+    t.backend.forwardHomes.standingChanged();
+    await t.backend.forwardHomes.refresh();
+    expect(t.backend.forwardHomes.home(ADDRESS)?.self).toBe(true);
+    expect(await t.backend.forwardHomes.mayForward(t.accountId)).toBe(true);
+  });
+
   it("without a synced forward, or once sharing is gone where it was the home, forwarding is plan 116's", async () => {
     const t = await homed({ synced: false, paired: false });
     const id = await arrive(t, "Factura 7");
