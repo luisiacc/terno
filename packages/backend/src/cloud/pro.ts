@@ -1,5 +1,5 @@
 import { aiCredentialResponse, changeResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
-import { BUILT_IN_PRO, checkoutUrlAllowed, NO_PRO_OFFER, PRO_TIER_ID, type OfferTier, type Plan, type PlanState, type Price, type ProOffer, type Purchase } from "@terno/core";
+import { BUILT_IN_PRO, checkoutUrlAllowed, dateStyle, fullDateFormat, NO_PRO_OFFER, PRO_TIER_ID, type OfferTier, type Plan, type PlanState, type Price, type ProOffer, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { getLocale, L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
@@ -94,6 +94,13 @@ export interface ProHost {
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
 
+/** when a limit ends, in this Mac's words: the time on the same day, else the date and time */
+function retryTime(until: number): string {
+  const style = dateStyle(getLocale());
+  const sameDay = new Date(until).toDateString() === new Date().toDateString();
+  return sameDay ? new Intl.DateTimeFormat(style.tag, style.time).format(until) : fullDateFormat(getLocale()).format(until);
+}
+
 /** A refusal from Terno's server as the user reads it: what happened and what to do, never the server's words. */
 export function cloudRpcError(error: unknown): RpcError {
   if (error instanceof RpcError) return error;
@@ -113,7 +120,8 @@ export function cloudRpcError(error: unknown): RpcError {
     case "code_expired":
       return new RpcError("BAD_REQUEST", L("errors.cloud.codeExpired"), details);
     case "too_many_tries":
-      return new RpcError("BAD_REQUEST", L("errors.cloud.tooManyTries"), details);
+      // a limit on codes asked for says when one can be sent again (plan 320's staging run); a code's own tries don't
+      return new RpcError("BAD_REQUEST", error.until && error.until > Date.now() ? L("errors.cloud.tooManyCodes", { time: retryTime(error.until) }) : L("errors.cloud.tooManyTries"), details);
     case "portal_shared":
       return new RpcError("BAD_REQUEST", L("errors.cloud.portalShared"), details);
     case "already_processed":

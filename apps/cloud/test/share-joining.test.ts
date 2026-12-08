@@ -198,7 +198,8 @@ describe("plan 320 §4.7 items 3 and 5: several at once, mixed connections", () 
     O.devices.knock({ wait: false });
     await vi.waitFor(async () => expect((await kept(N, N.accountId))?.declinedAt).toBeTypeOf("number"), SLOW);
     expect([...O.net.heard, ...M.net.heard].filter((r) => r.route === "join/decline").map((r) => r.status)).toContain(200);
-    expect(N.last().joining).toMatchObject({ phase: "waiting" });
+    // its first minute reads as adding (the staging run: the wait line flashed before joins that worked)
+    expect(N.last().joining).toMatchObject({ phase: "adding" });
     // the grace (60 s, past the 40 s polls) runs out on N's clock: its mailbox join ends, a code join takes its place
     N.clock.skew = 61_000;
     await vi.waitFor(async () => expect(await kept(N, N.accountId)).toMatchObject({ mode: "code", phase: "waiting" }), SLOW);

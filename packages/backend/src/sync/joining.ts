@@ -90,6 +90,12 @@ const READ_STEP_MS = 3_000;
 const DECLINE_GRACE_MS = 60_000;
 /** "Use a code instead" after this long without an answer */
 const OFFER_CODE_MS = 2 * 60_000;
+/**
+ * A mailbox join reads as "Adding this device…" this long before "Waiting for one of your other devices…": most are
+ * answered in seconds, past Gmail's and Outlook's 40 s polls at most (the staging run: the wait line flashed before
+ * every join that worked)
+ */
+const ADDING_GRACE_MS = 60_000;
 /** a knock before any join exists is asked again this often, while the Worker says a code is fresh (A7) */
 const KNOCK_RETRY_MS = 10_000;
 /** a burst of held waits after the person's sign-in, a start or the window to the front */
@@ -177,6 +183,8 @@ export class Joiner {
   private codeShowing = false;
   private failure: JoinStanding["failure"] = null;
   private typing = 0;
+  /** one timer while a new mailbox join reads as adding: its end changes what's said */
+  private graceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly host: JoiningHost) {}
 
@@ -184,7 +192,8 @@ export class Joiner {
   standing(): JoinStanding | null {
     const k = this.kept;
     if (!k) return this.failure ? { phase: "failed", offerCode: true, codeShowing: false, failure: this.failure } : null;
-    const phase: JoinPhase = k.phase === "stepUp" ? "stepUp" : k.mode === "code" ? "code" : k.phase === "staged" ? "adding" : "waiting";
+    const fresh = k.mode === "mailbox" && this.host.now() - k.startedAt < ADDING_GRACE_MS;
+    const phase: JoinPhase = k.phase === "stepUp" ? "stepUp" : k.mode === "code" ? "code" : k.phase === "staged" || fresh ? "adding" : "waiting";
     return { phase, offerCode: k.mode === "mailbox" && this.host.now() - k.startedAt >= OFFER_CODE_MS, codeShowing: this.codeShowing, failure: this.failure };
   }
 
@@ -250,12 +259,25 @@ export class Joiner {
       throw error;
     }
     if (!this.kept) return;
+    this.armGrace(this.kept);
     this.burstUntil = this.host.now() + WAIT_BURST_MS;
     this.running ??= this.run(s, this.runCtl.signal).finally(() => {
       this.running = null;
       // the burst's end changes what's offered ("Use a code instead" after 2 minutes, G14)
       this.host.changed();
     });
+  }
+
+  /** a new mailbox join's "adding" ends: what's said changes then, once */
+  private armGrace(k: Kept): void {
+    if (this.graceTimer) clearTimeout(this.graceTimer);
+    this.graceTimer = null;
+    const left = k.startedAt + ADDING_GRACE_MS - this.host.now();
+    if (k.mode !== "mailbox" || left <= 0) return;
+    this.graceTimer = setTimeout(() => {
+      this.graceTimer = null;
+      this.host.changed();
+    }, left);
   }
 
   /** the run under way stops (its waits aborted) before something replaces the join (A9); never awaited from a run */
@@ -407,7 +429,9 @@ export class Joiner {
       this.codeShowing = w.pairing ?? false;
       this.host.changed();
     }
-    if (w.state === "ended") return this.end(s, k, "gone");
+    // a member's "That's not me" (or a request it couldn't confirm): no other join by itself, so the members aren't
+    // prompted again for a device the person said wasn't theirs (the staging run)
+    if (w.state === "ended") return this.end(s, k, w.refused ? "refused" : "gone");
     if (w.state === "answered" && w.answer) return this.open(s, k, w.answer, signal);
     if (w.declined && k.declinedAt === undefined) await this.apply(s, k, { ...k, declinedAt: this.host.now() });
     else if (k.declinedAt !== undefined && this.host.now() - k.declinedAt >= DECLINE_GRACE_MS) await this.switchToCode(s, k);
@@ -520,9 +544,13 @@ export class Joiner {
    * The join ended without this Mac in: a mailbox one is tried once more by itself, then a code; a code one again only
    * while this Mac hasn't started RESTARTS_MAX by itself (A7: no loop at a full quota or a member's "That's not me").
    */
-  private async end(s: JoinScope, k: Kept, why: "gone" | "expired"): Promise<void> {
+  private async end(s: JoinScope, k: Kept, why: "gone" | "expired" | "refused"): Promise<void> {
     await this.clear(s, k);
     if (k.mode === "code" && this.typing > 0) return;
+    if (why === "refused") {
+      this.failure = "ended";
+      return this.host.changed();
+    }
     if (why === "expired") {
       this.failure = "expired";
       return this.host.changed();
@@ -583,6 +611,8 @@ export class Joiner {
   stop(): void {
     this.runCtl.abort();
     this.runCtl = new AbortController();
+    if (this.graceTimer) clearTimeout(this.graceTimer);
+    this.graceTimer = null;
   }
 }
 

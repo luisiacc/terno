@@ -37,7 +37,7 @@ beforeEach(() => call.mockClear());
 describe("plan 320: the Terno account in My Account", () => {
   it("names the account signed in (its mailbox may not be here); Sign out asks first, then leaves it", async () => {
     await show({ account: "ana@gmail.com" });
-    expect(q("plan-account")!.textContent).toBe("Terno account: ana@gmail.com");
+    expect(q("plan-account")!.textContent).toBe("Signed in to Pro as ana@gmail.com");
     await click("plan-sign-out");
     expect(q("plan-sign-out-confirm")!.textContent).toContain("This Mac stops using Pro until you sign in again. Your mail stays here.");
     expect(call.mock.calls.some(([m]) => m === "plan.signOut")).toBe(false);
@@ -47,6 +47,18 @@ describe("plan 320: the Terno account in My Account", () => {
     // the plan the backend answered is applied: no account, nothing to sign out of
     expect(useApp.getState().plan.purchase?.account).toBeNull();
     expect(q("plan-sign-out")).toBeNull();
+  });
+
+  it("the staging run: signed in as the owner's own address, one card names the account, with Sign out beside Change…", async () => {
+    await show({ account: "Ana@Example.com" });
+    expect(q("plan-terno-account")).toBeNull();
+    expect(q("owner-card")!.textContent).toContain("ana@example.com");
+    expect(document.querySelectorAll('[data-testid="plan-sign-out"]')).toHaveLength(1);
+    expect(q("owner-card")!.contains(q("plan-sign-out"))).toBe(true);
+    await click("plan-sign-out");
+    await click("plan-sign-out-confirm-confirm");
+    await act(async () => {});
+    expect(call.mock.calls.filter(([m]) => m === "plan.signOut")).toHaveLength(1);
   });
 
   it("asked to sign in again, the code goes to the account's address, not the owner's", async () => {

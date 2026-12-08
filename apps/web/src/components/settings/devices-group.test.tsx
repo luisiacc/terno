@@ -43,6 +43,8 @@ const PAIRED: DevicesState = {
     { installId: "inst_air00001", name: "Air", addedAt: NOV_12, seenAt: null, self: false },
   ],
 };
+/** a time as the banners say it ("today at 3:04 PM") */
+const clock = (ms: number) => new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(ms);
 const opening = (p: Partial<PairingView>): PairingView => ({ role: "opener", phase: "showing", code: null, until: null, added: null, failure: null, ...p });
 const joiningAs = (p: Partial<JoiningView>): JoiningView => ({ phase: "waiting", offerCode: false, codeShowing: false, failure: null, ...p });
 
@@ -109,8 +111,13 @@ describe("plan 320: Devices in My Account", () => {
     await hear({ ...PAIRED, pairing: opening({ code: "482913", until: NOW + 300_000 }) });
     const prompt = q("devices-pairing", q("devices-group")!)!;
     expect(prompt.getAttribute("role")).toBe("group");
-    expect(prompt.textContent).toContain("A new device wants to sync with your Terno account. On it, type 482 913. This code works for 5 minutes.");
+    // the code once, in large type (the staging run: it was in the sentence too)
+    expect(prompt.textContent).toContain("A new device wants to sync with your Terno account. Type this code on it within 5 minutes.");
+    expect(prompt.textContent!.split("482 913")).toHaveLength(2);
     expect(text("devices-code")).toBe("482 913");
+    // a join that says when it asked: the prompt names that sign-in, so a person can tell it's theirs
+    await hear({ ...PAIRED, pairing: opening({ code: "482913", until: NOW + 300_000, asked: NOW - 60_000 }) });
+    expect(q("devices-pairing")!.textContent).toContain(`A device that signed in today at ${clock(NOW - 60_000)} wants to sync with your Terno account. Type this code on it within 5 minutes.`);
     expect(text("devices-code-warning")).toBe("A device you add can read AI results for the mail accounts on all your devices, and change your settings, categories and filters.");
     await hear({ ...PAIRED, pairing: opening({ phase: "entering" }) });
     expect(q("devices-pairing")!.textContent).toContain("A device is entering the code…");
@@ -298,19 +305,34 @@ describe("plan 320: Devices in My Account", () => {
     expect(calls("devices.startOver")).toHaveLength(1);
   });
 
-  it("§4.7 item 7: each device added is a banner until dismissed; Not you? opens Remove with It was lost or stolen chosen", async () => {
+  it("§4.7 item 7 (the staging run): one device added is a banner saying when; several are one banner, each marked New on the list; Not you? opens Remove with It was lost or stolen chosen", async () => {
     const added = [
       { installId: "inst_lap00001", name: "Laptop", at: NOW },
       { installId: "inst_new00001", name: null, at: NOW },
     ];
     await show({ ...PAIRED, added });
+    expect(q("devices-added")).toBeNull();
+    const many = q("devices-added-many", q("devices-group")!)!;
+    expect(many.textContent).toContain("2 devices were added to your Terno account.");
+    expect(many.textContent).toContain("They’re marked New below. If one wasn’t you, remove it.");
+    // the list is just below: no Review here
+    expect(q("devices-added-review")).toBeNull();
+    const rows = [...document.querySelectorAll('[data-testid="devices-row"]')].map((r) => r.textContent);
+    expect(rows).toContain("LaptopNew · Added Nov 12 · Last seen todayRemove");
+    // Remove on a device marked New is Not you?'s: It was lost or stolen chosen
+    await act(async () => document.querySelector<HTMLElement>('[aria-label="Remove Laptop"]')!.click());
+    expect(q("devices-remove-lost")!.getAttribute("aria-checked")).toBe("true");
+    await act(async () => q("devices-remove-confirm")!.querySelector<HTMLElement>("button")!.click());
+    // closing the one banner dismisses each
+    answers.set("devices.dismissAdded", (p) => ({ ...PAIRED, added: added.filter((a) => a.installId !== (p as { installId: string }).installId && calls("devices.dismissAdded").length < 2) }));
+    await act(async () => many.querySelector<HTMLElement>('[data-testid="devices-added-dismiss"]')!.click());
+    await settle();
+    expect(calls("devices.dismissAdded")).toEqual([{ installId: "inst_lap00001" }, { installId: "inst_new00001" }]);
+
+    await show({ ...PAIRED, added: added.slice(1) });
     const notices = [...q("devices-group")!.querySelectorAll('[data-testid="devices-added"]')];
-    expect(notices.map((n) => n.querySelector("p")?.textContent)).toEqual(["Laptop was added to your Terno account.", "A device was added to your Terno account."]);
+    expect(notices.map((n) => n.querySelector("p")?.textContent)).toEqual([`A device was added to your Terno account today at ${clock(NOW)}.`]);
     expect(notices[0]!.querySelector('[data-testid="devices-added-dismiss"]')!.getAttribute("aria-label")).toBe("Dismiss");
-    answers.set("devices.dismissAdded", () => ({ ...PAIRED, added: added.slice(1) }));
-    await act(async () => notices[0]!.querySelector<HTMLElement>('[data-testid="devices-added-dismiss"]')!.click());
-    expect(calls("devices.dismissAdded")).toEqual([{ installId: "inst_lap00001" }]);
-    expect(document.querySelectorAll('[data-testid="devices-added"]')).toHaveLength(1);
 
     // one not on the list yet (its name record not read): Remove still names it as a device
     await click("devices-added-not-you");
@@ -325,7 +347,7 @@ describe("plan 320: Devices in My Account", () => {
 
   it("§4.7 item 7, the main window's banners: Not you? opens Settings → My Account, where Devices opens Remove with It was lost or stolen chosen", async () => {
     await show({ ...PAIRED, added: [{ installId: "inst_lap00001", name: "Laptop", at: NOW }] }, <MainDevicesNotices />);
-    expect(text("devices-added")).toContain("Laptop was added to your Terno account.");
+    expect(text("devices-added")).toContain(`Laptop was added to your Terno account today at ${clock(NOW)}.`);
     await click("devices-added-not-you");
     expect(useApp.getState().dialog).toBe("settings");
     expect(useApp.getState().settingsTab).toBe("account");
@@ -339,6 +361,36 @@ describe("plan 320: Devices in My Account", () => {
     // nothing to say: nothing drawn
     await show(PAIRED, <MainDevicesNotices />);
     expect(host.childElementCount).toBe(0);
+  });
+
+  it("the staging run: the main window's several added devices are one banner whose Review opens Devices; two Macs of one name say when each was added", async () => {
+    const twins: DevicesState = {
+      ...PAIRED,
+      devices: [
+        { installId: "inst_self0001", name: "Studio", addedAt: NOV_12, seenAt: NOW, self: true },
+        { installId: "inst_mac00001", name: "Studio", addedAt: NOW - 60_000, seenAt: NOW, self: false },
+        { installId: "inst_mac00002", name: "Studio", addedAt: NOW, seenAt: NOW, self: false },
+      ],
+      added: [
+        { installId: "inst_mac00001", name: "Studio", at: NOW - 60_000 },
+        { installId: "inst_mac00002", name: "Studio", at: NOW },
+      ],
+    };
+    await show(twins, <MainDevicesNotices />);
+    expect(document.querySelectorAll('[data-testid="devices-added-many"]')).toHaveLength(1);
+    await click("devices-added-review");
+    expect(useApp.getState().dialog).toBe("settings");
+    expect(useApp.getState().settingsTab).toBe("account");
+    await act(async () => root.render(<DevicesGroup />));
+    expect(useDevicesAsk.getState().ask).toBeNull();
+    const rows = [...document.querySelectorAll('[data-testid="devices-row"]')].map((r) => r.textContent);
+    // This Mac is one of the three of that name too
+    expect(rows).toEqual([
+      `This MacStudio · Added on Nov 12 at ${clock(NOV_12)}`,
+      `StudioNew · Added today at ${clock(NOW - 60_000)} · Last seen todayRemove`,
+      `StudioNew · Added today at ${clock(NOW)} · Last seen todayRemove`,
+    ]);
+    await act(async () => useApp.setState({ dialog: null }));
   });
 
   it("the code review, G12: the code shown elsewhere and the unconfirmed join can be dismissed; the main window says when this Mac's own join needs the person, opening Devices", async () => {

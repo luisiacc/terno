@@ -49,6 +49,16 @@ export async function notMe(): Promise<DevicesOutcome> {
 }
 /** §4.7 item 7: "{device} was added" dismissed */
 export const dismissAdded = (installId: string) => run(() => client.call("devices.dismissAdded", { installId }));
+
+/** the one banner for several added devices, closed: each of their notices goes, one at a time */
+export async function dismissAllAdded(installIds: readonly string[]): Promise<DevicesOutcome> {
+  let done: DevicesOutcome = { ok: true };
+  for (const id of installIds) {
+    done = await dismissAdded(id);
+    if (!done.ok) return done;
+  }
+  return done;
+}
 /** §4.7 items 5 and 7 (the code review, G12): "Terno couldn't confirm" or "The code is showing on {device}" dismissed */
 export const dismissNotice = (notice: "suspected" | "codeShownOn") => run(() => client.call("devices.dismissNotice", { notice }));
 export const removeDevice = (installId: string, lostOrStolen: boolean) => run(() => client.call("devices.remove", { installId, lostOrStolen }));
@@ -85,11 +95,17 @@ export async function signOutOtherDevices(): Promise<{ ok: true; ended: number }
  * Settings → My Account → Devices. `notMe`: the code prompt was answered That's not me, so Sign out all other devices is
  * offered until it's done or dismissed (in either place).
  */
-export const useDevicesAsk = create<{ ask: { remove: string } | { signOutOthers: true } | null; notMe: boolean }>(() => ({ ask: null, notMe: false }));
+export const useDevicesAsk = create<{ ask: { remove: string } | { signOutOthers: true } | { review: true } | null; notMe: boolean }>(() => ({ ask: null, notMe: false }));
 
 /** Not you? on the main window's notice: Devices opens with that device's Remove confirm, It was lost or stolen chosen */
 export function askRemove(installId: string): void {
   useDevicesAsk.setState({ ask: { remove: installId } });
+  openSettings("account");
+}
+
+/** Review on the main window's "N devices were added": Devices opens on its list, where each is marked New */
+export function askReview(): void {
+  useDevicesAsk.setState({ ask: { review: true } });
   openSettings("account");
 }
 

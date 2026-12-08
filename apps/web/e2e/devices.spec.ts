@@ -114,7 +114,7 @@ test.describe("Devices", () => {
     // §4.7 item 5: a device joins with a code: the prompt shows by itself, at the top of the main window
     say({ ...paired, pairing: opener({ code: "482913", until: E2E_NOW + 300_000 }) });
     const prompt = list.getByTestId("devices-pairing");
-    await expect(prompt).toContainText("A new device wants to sync with your Terno account. On it, type 482 913. This code works for 5 minutes.");
+    await expect(prompt).toContainText("A new device wants to sync with your Terno account. Type this code on it within 5 minutes.");
     await expect(prompt.getByTestId("devices-code")).toHaveText("482 913");
     if (SHOTS) await list.screenshot({ path: `${SHOTS}/code-prompt-light.png` });
     await axeBothModes(page, "[data-testid=thread-list] [data-testid=devices-pairing]");
@@ -127,7 +127,7 @@ test.describe("Devices", () => {
     const added: DevicesState = { ...paired, added: [{ installId: "inst_laptop01", name: "Laptop", at: E2E_NOW }] };
     say(added);
     const banner = list.getByTestId("devices-added");
-    await expect(banner).toContainText("Laptop was added to your Terno account.");
+    await expect(banner).toContainText("Laptop was added to your Terno account ");
     if (SHOTS) {
       await list.screenshot({ path: `${SHOTS}/added-banner-light.png` });
       await page.emulateMedia({ colorScheme: "dark" });
@@ -144,7 +144,7 @@ test.describe("Devices", () => {
     await page.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
     // the banner at the top of Devices too
-    await expect(group.getByTestId("devices-added")).toContainText("Laptop was added to your Terno account.");
+    await expect(group.getByTestId("devices-added")).toContainText("Laptop was added to your Terno account ");
     if (SHOTS) {
       await group.screenshot({ path: `${SHOTS}/devices-group-banner-light.png` });
       await page.emulateMedia({ colorScheme: "dark" });
@@ -161,6 +161,35 @@ test.describe("Devices", () => {
     await group.getByTestId("devices-added-dismiss").click();
     await expect(group.getByTestId("devices-added")).toHaveCount(0);
     await expect(list.getByTestId("devices-added")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+
+    // the staging run: several added at once are one banner; Review opens Devices, where each is marked New
+    const two: DevicesState = { ...paired, added: [{ installId: "inst_laptop01", name: "Laptop", at: E2E_NOW }, { installId: "inst_air00001", name: "Air", at: E2E_NOW }] };
+    say(two);
+    const many = list.getByTestId("devices-added-many");
+    await expect(many).toContainText("2 devices were added to your Terno account.");
+    await expect(list.getByTestId("devices-added")).toHaveCount(0);
+    if (SHOTS) {
+      await list.screenshot({ path: `${SHOTS}/added-many-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await list.screenshot({ path: `${SHOTS}/added-many-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    await axeBothModes(page, "[data-testid=thread-list] [data-testid=devices-added-many]");
+    await many.getByTestId("devices-added-review").click();
+    await expect(settings).toBeVisible();
+    await expect(group.getByTestId("devices-added-many")).toContainText("They’re marked New below.");
+    await expect(group.getByTestId("devices-added-review")).toHaveCount(0);
+    if (SHOTS) {
+      await group.screenshot({ path: `${SHOTS}/devices-group-many-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await group.screenshot({ path: `${SHOTS}/devices-group-many-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    say(paired);
     await page.keyboard.press("Escape");
     await expect(settings).toHaveCount(0);
 

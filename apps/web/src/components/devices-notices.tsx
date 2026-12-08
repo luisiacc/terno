@@ -5,14 +5,23 @@ import { Announcement } from "@terno/ui/components/announcement";
 import { Button } from "@terno/ui/components/button";
 import { Spinner } from "@terno/ui/components/spinner";
 import { CircleAlert, Laptop } from "@terno/ui/icons";
-import { askRemove, askSignOutOthers, cancelPairing, dismissAdded, dismissNotice, notMe, showCodeHere, useDevicesAsk, type DevicesOutcome } from "~/lib/devices";
+import { askRemove, askReview, askSignOutOthers, cancelPairing, dismissAdded, dismissAllAdded, dismissNotice, notMe, showCodeHere, useDevicesAsk, type DevicesOutcome } from "~/lib/devices";
+import { calendarDay } from "~/lib/format";
 import { openSettings } from "~/lib/settings-place";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { setApp, useApp } from "~/state/app";
+import { reminderTime } from "~/lib/when";
 
 /** "482 913": the code as it's read out and typed */
 export const groupedCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
+
+/** "today at 10:42", "yesterday at 9:05", "on Dec 6 at 4:30 PM": when a device asked to join or was added (the staging run) */
+export function deviceWhen(ms: number): string {
+  const time = reminderTime(ms);
+  const day = calendarDay(ms);
+  return "day" in day ? t(day.day === "today" ? "devices.when.today" : "devices.when.yesterday", { time }) : t("devices.when.on", { date: day.date, time });
+}
 
 /** a device as the notices name it: its own record's name, else the account's list's, else null */
 const named = (state: DevicesState, installId: string, name: string | null) => name ?? state.devices.find((d) => d.installId === installId)?.name ?? null;
@@ -22,6 +31,8 @@ export interface DevicesNoticeActs {
   onNotYou: (notice: AddedNotice) => void;
   /** Sign out all other devices (after That's not me, or a failed try) */
   onSignOutOthers: () => void;
+  /** Review on "N devices were added" (the main window's: Devices opens); none where the list is just below */
+  onReview?: () => void;
   /** a refusal, said where the notices are */
   onError: (message: string) => void;
   signingOut?: boolean;
@@ -33,10 +44,11 @@ export interface DevicesNoticeActs {
  * Plan 320 §4.7 items 5 and 7: what another device's joining asks of this one, as banners, the same at the top of the
  * main window and of Settings → My Account → Devices: the code prompt shown by itself (a member, its window in front,
  * for a device joining with a code), "The code is showing on {device}" with Show code here, That's not me's offer to
- * sign out every other device, a join that couldn't be confirmed (the same offer), and each "{device} was added" until
- * dismissed, with Not you?.
+ * sign out every other device, a join that couldn't be confirmed (the same offer), and "{device} was added" until
+ * dismissed, with Not you?; several added at once are one banner, "N devices were added", with Review (the staging run:
+ * one banner each crowded the list, and same-named Macs read alike).
  */
-export function DevicesNotices({ onNotYou, onSignOutOthers, onError, signingOut = false, className }: DevicesNoticeActs) {
+export function DevicesNotices({ onNotYou, onSignOutOthers, onReview, onError, signingOut = false, className }: DevicesNoticeActs) {
   const state = useApp((s) => s.devices);
   const afterNotMe = useDevicesAsk((s) => s.notMe);
   const said = (done: DevicesOutcome) => {
@@ -98,28 +110,50 @@ export function DevicesNotices({ onNotYou, onSignOutOthers, onError, signingOut 
           closeProps={{ "data-testid": "devices-suspected-dismiss" }}
         />
       )}
-      {state.added.map((notice) => {
-        const name = named(state, notice.installId, notice.name);
-        return (
-          <Announcement
-            key={notice.installId}
-            role="group"
-            className={className}
-            data-testid="devices-added"
-            data-install={notice.installId}
-            icon={<Laptop />}
-            title={name ? t("devices.addedNotice", { device: name }) : t("devices.addedNotice.unnamed")}
-            actions={
-              <Button size="xs" variant="outline" data-testid="devices-added-not-you" onClick={() => onNotYou(notice)}>
-                {t("devices.addedNotice.notYou")}
+      {state.added.length > 1 && (
+        <Announcement
+          role="group"
+          className={className}
+          data-testid="devices-added-many"
+          icon={<Laptop />}
+          title={t("devices.addedMany", { count: state.added.length })}
+          description={onReview ? undefined : t("devices.addedMany.below")}
+          actions={
+            onReview && (
+              <Button size="xs" variant="outline" data-testid="devices-added-review" onClick={onReview}>
+                {t("devices.addedMany.review")}
               </Button>
-            }
-            onClose={() => void dismissAdded(notice.installId).then(said)}
-            closeLabel={t("devices.addedNotice.dismiss")}
-            closeProps={{ "data-testid": "devices-added-dismiss" }}
-          />
-        );
-      })}
+            )
+          }
+          onClose={() => void dismissAllAdded(state.added.map((a) => a.installId)).then(said)}
+          closeLabel={t("devices.addedNotice.dismiss")}
+          closeProps={{ "data-testid": "devices-added-dismiss" }}
+        />
+      )}
+      {state.added.length === 1 &&
+        state.added.map((notice) => {
+          const name = named(state, notice.installId, notice.name);
+          const when = deviceWhen(notice.at);
+          return (
+            <Announcement
+              key={notice.installId}
+              role="group"
+              className={className}
+              data-testid="devices-added"
+              data-install={notice.installId}
+              icon={<Laptop />}
+              title={name ? t("devices.addedNotice", { device: name, when }) : t("devices.addedNotice.unnamed", { when })}
+              actions={
+                <Button size="xs" variant="outline" data-testid="devices-added-not-you" onClick={() => onNotYou(notice)}>
+                  {t("devices.addedNotice.notYou")}
+                </Button>
+              }
+              onClose={() => void dismissAdded(notice.installId).then(said)}
+              closeLabel={t("devices.addedNotice.dismiss")}
+              closeProps={{ "data-testid": "devices-added-dismiss" }}
+            />
+          );
+        })}
     </>
   );
 }
@@ -138,7 +172,8 @@ function CodePrompt({ pairing, onSaid, onSignOutOthers, signingOut, className }:
       <Announcement
         {...common}
         icon={<Laptop />}
-        title={t("devices.code.howTo", { code })}
+        // the code once, in large type below; when that device signed in tells one join from another (the staging run)
+        title={pairing.asked !== undefined ? t("devices.code.asked", { when: deviceWhen(pairing.asked) }) : t("devices.code.howTo")}
         description={
           <>
             <span className="mt-1 block text-2xl font-semibold tracking-display text-foreground tabular" data-testid="devices-code">
@@ -269,7 +304,7 @@ export function MainDevicesNotices() {
           }
         />
       )}
-      <DevicesNotices onNotYou={(notice) => askRemove(notice.installId)} onSignOutOthers={askSignOutOthers} onError={(message) => snack.error(message)} />
+      <DevicesNotices onNotYou={(notice) => askRemove(notice.installId)} onSignOutOthers={askSignOutOthers} onReview={askReview} onError={(message) => snack.error(message)} />
     </>
   );
 }

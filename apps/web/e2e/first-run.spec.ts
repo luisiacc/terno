@@ -612,7 +612,10 @@ test.describe("first-run setup: Pro's offer", () => {
     await page.getByTestId("tab-account").click();
     await expect(page.getByTestId("plan-current")).toHaveAttribute("data-tier", "pro");
     await expect(page.getByTestId("plan-current")).toContainText("Pro · renews November 21");
-    await expect(page.getByTestId("plan-account")).toHaveText("Terno account: ana@icloud.com");
+    // signed in as the owner's own address: the account card says it, with Sign out (plan 320's staging run)
+    await expect(page.getByTestId("plan-terno-account")).toHaveCount(0);
+    await expect(page.getByTestId("owner-card").getByTestId("owner-email")).toHaveText("ana@icloud.com");
+    await expect(page.getByTestId("owner-card").getByTestId("plan-sign-out")).toBeVisible();
     await expect(page.getByTestId("plan-offer")).toHaveCount(0);
     await axeBothModes(page, "[data-testid=settings-dialog]");
     await page.getByTestId("plan-manage").click();

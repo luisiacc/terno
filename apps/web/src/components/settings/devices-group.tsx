@@ -27,7 +27,7 @@ import {
 import { calendarDay, dayDate } from "~/lib/format";
 import { snack } from "~/lib/snack";
 import { useApp } from "~/state/app";
-import { DevicesNotices } from "../devices-notices";
+import { deviceWhen, DevicesNotices } from "../devices-notices";
 import { ProConfirm, type CodeVia } from "../pro-confirm";
 import { SettingsGroup, SettingsNote, SettingsRow } from "./parts";
 
@@ -165,7 +165,7 @@ function Devices({ state }: { state: DevicesState }) {
     useDevicesAsk.setState({ ask: null });
     document.querySelector('[data-testid="devices-group"]')?.scrollIntoView({ block: "nearest" });
     if ("remove" in ask) openRemove(ask.remove, true);
-    else void signOutOthers();
+    else if ("signOutOthers" in ask) void signOutOthers();
   }, [ask]);
 
   const errorLine = error && (
@@ -207,7 +207,8 @@ function Devices({ state }: { state: DevicesState }) {
           </div>
         )}
 
-        {member && <DeviceList state={state} onRemove={(device) => setRemoving({ device, lost: false })} />}
+        {/* a device just added (marked New) is removed as Not you? would: It was lost or stolen chosen */}
+        {member && <DeviceList state={state} onRemove={(device) => setRemoving({ device, lost: state.added.some((a) => a.installId === device.installId) })} />}
         {joiningPanel}
         {stepUpPanel}
         {errorLine}
@@ -279,14 +280,24 @@ function Devices({ state }: { state: DevicesState }) {
   );
 }
 
-/** "This Mac" first, then the others with when each was added and last seen, each with Remove */
+/**
+ * "This Mac" first, then the others with when each was added and last seen, each with Remove. One just added (a notice
+ * not dismissed) is marked New; two with the same computer name say the time each was added (the staging run).
+ */
 function DeviceList({ state, onRemove }: { state: DevicesState; onRemove: (device: DeviceView) => void }) {
   const listed = ordered(state.devices);
   // the server's list not read yet (or unreachable): this Mac still shows
   const rows: DeviceView[] = listed.some((d) => d.self) ? listed : [{ installId: state.self.installId, name: state.self.name, addedAt: 0, seenAt: null, self: true }, ...listed];
+  const computer = (d: DeviceView) => (d.self ? state.self.name : d.name) || null;
+  const names = rows.map(computer);
+  const fresh = new Set(state.added.map((a) => a.installId));
   return rows.map((d, i) => {
     const name = nameOf(d);
-    const hint = d.self ? [state.self.name || null, d.addedAt ? t("devices.addedOn", { date: dayDate(d.addedAt) }) : null] : [t("devices.addedOn", { date: dayDate(d.addedAt) }), seenLine(d.seenAt)];
+    const own = computer(d);
+    const twin = own !== null && names.filter((n) => n === own).length > 1;
+    const added = d.addedAt ? (twin ? t("devices.addedWhen", { when: deviceWhen(d.addedAt) }) : t("devices.addedOn", { date: dayDate(d.addedAt) })) : null;
+    const isNew = !d.self && !!d.installId && fresh.has(d.installId);
+    const hint = d.self ? [state.self.name || null, added] : [isNew ? t("devices.new") : null, added, seenLine(d.seenAt)];
     return (
       <div key={d.installId ?? i} className="flex min-h-11 items-center gap-4 py-2.5" data-testid="devices-row" data-self={d.self || undefined}>
         <div className="min-w-0 flex-1">
@@ -428,7 +439,8 @@ function CodeField({ pairing, codeShowing, mailboxFailed }: { pairing: PairingVi
           aria-describedby={error ? `${hint} ${errorId}` : hint}
           aria-invalid={error ? true : undefined}
           disabled={working}
-          className="h-7 w-28 bg-background tabular-nums dark:bg-input/30"
+          // the field's own wash (plan 118): on the card in dark, `bg-input/30` all but disappeared (the staging run)
+          className="h-7 w-28 tabular-nums"
           value={code}
           onChange={(e) => {
             const digits = e.target.value.replace(/\D/g, "").slice(0, 6);

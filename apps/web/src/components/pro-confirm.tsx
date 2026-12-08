@@ -135,7 +135,8 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
             aria-label={t("pro.confirm.code")}
             aria-describedby={error ? `${hint} ${errorId}` : hint}
             aria-invalid={error ? true : undefined}
-            className="h-7 w-28 bg-background tabular-nums dark:bg-input/30"
+            // the field's own wash (plan 118), seen on a card in dark too (plan 320's staging run)
+            className="h-7 w-28 tabular-nums"
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
             data-testid="pro-confirm-code"
@@ -166,7 +167,7 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
             aria-describedby={error ? `${hint} ${errorId}` : hint}
             aria-invalid={error ? true : undefined}
             placeholder={t("pro.confirm.address")}
-            className="h-7 w-56 bg-background dark:bg-input/30"
+            className="h-7 w-56"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             data-testid="pro-confirm-address"

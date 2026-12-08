@@ -1,5 +1,5 @@
 import { addressToken, holdsToken, ROOT_BYTES, type ShareKeys, type SignerPort } from "@terno/sync";
-import { bootstrapRequest, devicesListResponse, devicesRemoveResponse, fromBase64Url, PAIR_TTL_MS, shareMeta, signOutOthersResponse, startOverResponse, stepUpVerifyResponse, toBase64Url, type DevicesListResponse, type HomeView, type JoinView, type ShareMeta, type ShareRoute } from "@terno/cloud-protocol";
+import { bootstrapRequest, devicesListResponse, devicesRemoveResponse, fromBase64Url, JOIN_TTL_MS, PAIR_TTL_MS, shareMeta, signOutOthersResponse, startOverResponse, stepUpVerifyResponse, toBase64Url, type DevicesListResponse, type HomeView, type JoinView, type ShareMeta, type ShareRoute } from "@terno/cloud-protocol";
 import { DEVICES_UNAVAILABLE, type DevicesState, type DevicesStatus, type DeviceView, type PairingFailure, type PairingView } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -165,7 +165,7 @@ export class DevicesService {
    * §4.7 item 5: the code-mode join whose code another device shows (its install), with Show code here, until that
    * pairing's end (this Mac's clock), the join leaving the pending list, a dismissal or a sign-out (the code review, G12)
    */
-  private codeShownOn: { joinId: string; installId: string; until: number } | null = null;
+  private codeShownOn: { joinId: string; installId: string; until: number; asked?: number } | null = null;
   /** O's warning (item 7): a join this Mac couldn't confirm, until dismissed or every other device signed out (G12) */
   private suspected = false;
 
@@ -536,7 +536,7 @@ export class DevicesService {
       self: { installId: self, name: this.host.deviceName() },
       devices,
       switches: this.local.switches,
-      pairing: this.pairing && this.pairing.until !== null ? { ...this.pairing, until: this.localTime(this.pairing.until) } : this.pairing,
+      pairing: this.pairing && { ...this.pairing, until: this.pairing.until !== null ? this.localTime(this.pairing.until) : null, ...(this.pairing.asked !== undefined ? { asked: this.localTime(this.pairing.asked) } : {}) },
       stepUpUntil: this.stepUp() ? this.localTime(this.stepUpUntil!) : null,
       restoreUntil: this.records()?.restoreUntil() ?? null,
       notAdded: this.records()?.notAdded() ?? [],
@@ -690,8 +690,16 @@ export class DevicesService {
     this.stopEngine();
     if (this.acct) await this.saveLocal(this.acct, { ...this.local, stopped });
     this.become(stopped);
-    // G4: the surviving devices of a lost-or-stolen removal (or of any newer epoch) rejoin by themselves, under Pro
-    if (this.rejoins()) void this.joiner.wake({ fresh: true }).catch(() => {});
+    // G4: the surviving devices of a lost-or-stolen removal (or of any newer epoch) rejoin by themselves, under Pro. Pro
+    // is asked first: the removed Mac's session ended with its removal, and it learns so here rather than after writing
+    // a request into the mailbox (the staging run); one request, only at this change
+    if (this.rejoins())
+      void (async () => {
+        await this.host.pro.refresh?.().catch(() => {});
+        // the session as Pro now holds it (signed out: no access, no join)
+        await this.refresh();
+        if (this.rejoins()) await this.joiner.wake({ fresh: true });
+      })().catch(() => {});
   }
 
   private deviceSeen(installId: string, value: string): void {
@@ -1022,7 +1030,8 @@ export class DevicesService {
     // one open at a time: a second knock meanwhile would replace the code just shown
     this.opening = true;
     try {
-      await this.openFor(view.joinId, {}).catch(() => {});
+      // when it asked (its `until` is its ask plus a day): the prompt says when that device signed in (the staging run)
+      await this.openFor(view.joinId, { asked: view.until - JOIN_TTL_MS }).catch(() => {});
     } finally {
       this.opening = false;
     }
@@ -1034,7 +1043,7 @@ export class DevicesService {
   showCodeHere(): Promise<DevicesState> {
     const shown = this.codeShownOn;
     if (!shown) return Promise.resolve(this.publish());
-    return this.openFor(shown.joinId, { takeOver: true });
+    return this.openFor(shown.joinId, { takeOver: true, ...(shown.asked !== undefined ? { asked: shown.asked } : {}) });
   }
 
   /**
@@ -1042,7 +1051,7 @@ export class DevicesService {
    * first time (no epoch here) it's the bootstrap's, set up only at the commit (§4.7 item 4); each family is then seeded
    * by whichever device pushes it first (A4).
    */
-  private openFor(joinId: string, o: { takeOver?: boolean }): Promise<DevicesState> {
+  private openFor(joinId: string, o: { takeOver?: boolean; asked?: number }): Promise<DevicesState> {
     return this.serial(async () => {
       await this.settle();
       if (this.status !== "off" && this.status !== "paired") throw new RpcError("BAD_REQUEST", L(this.status === "notPro" || this.status === "lapsed" ? "errors.devices.needsPro" : this.status === "signedOut" ? "errors.cloud.notSignedIn" : "errors.devices.stopped"));
@@ -1080,7 +1089,7 @@ export class DevicesService {
       } catch (error) {
         const share = error instanceof PairingFailed ? error.share : undefined;
         if (share?.kind === "pairingBusy" && share.opener) {
-          this.codeShownOn = { joinId, installId: share.opener, until: share.until !== null ? this.localTime(share.until) : this.host.now() + PAIR_TTL_MS };
+          this.codeShownOn = { joinId, installId: share.opener, until: share.until !== null ? this.localTime(share.until) : this.host.now() + PAIR_TTL_MS, ...(o.asked !== undefined ? { asked: o.asked } : {}) };
           return this.publish();
         }
         if (share?.kind === "alreadyInitialized") await this.keyring.drop(acct, epoch);
@@ -1090,7 +1099,7 @@ export class DevicesService {
       this.pairingAbort = abort;
       this.pairingCancel = () => flow.cancel();
       this.pairingJoin = joinId;
-      this.pairing = { role: "opener", phase: "showing", code: flow.code, until: flow.until, added: null, failure: null };
+      this.pairing = { role: "opener", phase: "showing", code: flow.code, until: flow.until, added: null, failure: null, ...(o.asked !== undefined ? { asked: o.asked } : {}) };
       void flow.run().then(
         (installN) => this.committed(abort, access, epoch, keys, installN),
         (error: unknown) => this.pairingFailed(abort, error),

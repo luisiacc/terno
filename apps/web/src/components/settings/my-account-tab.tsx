@@ -90,21 +90,26 @@ export function MyAccountTab() {
   const owner = useApp((s) => s.owner);
   const demo = useApp((s) => s.demo);
   const accounts = useApp((s) => s.accounts);
+  const signedIn = useApp((s) => s.plan.purchase?.account ?? null);
+  // signed in as the owner's own address: one card says it, with Sign out (the staging run: two cards named the account)
+  const same = sameAddress(signedIn, owner?.email ?? null);
   return (
     <div className="grid gap-6">
       <PlanGroup />
-      <OwnerCard owner={owner} demo={demo} accounts={accounts} />
+      <OwnerCard owner={owner} demo={demo} accounts={accounts} action={same ? <SignOutOfTerno onError={(why) => why && snack.error(why)} /> : undefined} />
       {/* plan 320: this Mac and the Terno account's other devices, under Pro */}
       <DevicesGroup />
     </div>
   );
 }
 
+const sameAddress = (a: string | null, b: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /**
- * Plan 320 §3.5: the Terno account this Mac is signed in to, and Sign out: the Mac leaves it (and stops using Pro) until a
+ * Plan 320 §3.5: Sign out of the Terno account this Mac is signed in to: the Mac leaves it (and stops using Pro) until a
  * code signs in again; mail, purchases and settings stay. Asked first, Cancel the default.
  */
-function TernoAccount({ email, onError }: { email: string; onError: (why: string | null) => void }) {
+function SignOutOfTerno({ onError }: { onError: (why: string | null) => void }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const signOut = async () => {
@@ -114,15 +119,24 @@ function TernoAccount({ email, onError }: { email: string; onError: (why: string
     setBusy(false);
   };
   return (
-    <div className="flex items-center gap-4 py-2.5" data-testid="plan-terno-account">
-      <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" data-testid="plan-account">
-        {t("pro.linked", { email })}
-      </p>
+    <>
       {/* in the ink (BoardUI's secondary link): quiet, and the card isn't a surface the accent is checked on */}
       <Button variant="link-secondary" size="sm" className="text-xs" loading={busy} onClick={() => setConfirming(true)} data-testid="plan-sign-out">
         {t("pro.signOut")}
       </Button>
       <ConfirmDialog open={confirming} onOpenChange={setConfirming} testId="plan-sign-out-confirm" title={t("pro.signOut.title")} description={t("pro.signOut.body")} confirm={t("pro.signOut")} onConfirm={signOut} />
+    </>
+  );
+}
+
+/** the address signed in to Pro here, where it isn't the owner's own (a Mac without the buyer's mailbox, plan 320), with Sign out */
+function TernoAccount({ email, onError }: { email: string; onError: (why: string | null) => void }) {
+  return (
+    <div className="flex items-center gap-4 py-2.5" data-testid="plan-terno-account">
+      <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" data-testid="plan-account">
+        {t("pro.linked", { email })}
+      </p>
+      <SignOutOfTerno onError={onError} />
     </div>
   );
 }
@@ -228,7 +242,7 @@ function PlanGroup() {
           </div>
         </div>
       )}
-      {purchase?.account && <TernoAccount email={purchase.account} onError={setError} />}
+      {purchase?.account && !sameAddress(purchase.account, owner) && <TernoAccount email={purchase.account} onError={setError} />}
       {canRestore &&
         (restoring ? (
           confirm("restore")

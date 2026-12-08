@@ -5,7 +5,7 @@ import { Input } from "@terno/ui/components/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { BadgeCheck, UserRound } from "@terno/ui/icons";
 import { localeTag, t } from "@terno/i18n";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { SettingsGroup } from "./parts";
@@ -108,7 +108,8 @@ function ChangeOwner({ owner, accounts, onDone }: { owner: OwnerIdentity; accoun
   );
 }
 
-export function OwnerCard({ owner, demo, accounts }: { owner: OwnerIdentity | null; demo: boolean; accounts: Account[] }) {
+/** `action`: beside Change…, what the account card also offers (Sign out, when this Mac is signed in as the owner, plan 320) */
+export function OwnerCard({ owner, demo, accounts, action }: { owner: OwnerIdentity | null; demo: boolean; accounts: Account[]; action?: ReactNode }) {
   const [changing, setChanging] = useState(false);
   if (demo || !owner) {
     return (
@@ -132,6 +133,7 @@ export function OwnerCard({ owner, demo, accounts }: { owner: OwnerIdentity | nu
             {owner.accountId === null && ` · ${t("account.owner.disconnected")}`}
           </p>
         </div>
+        {!changing && action}
         {!changing && (
           <Button variant="outline" size="sm" data-testid="change-owner-open" onClick={() => setChanging(true)}>
             {t("account.owner.change")}

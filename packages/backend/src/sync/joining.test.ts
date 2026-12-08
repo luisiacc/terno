@@ -195,6 +195,43 @@ describe("plan 320 §4.7, the code review: N's state machine", () => {
     expect(routes(r, "join/ask")).toHaveLength(3);
   });
 
+  it("the staging run: a join a member refused (That's not me) starts no other by itself, so the members aren't prompted again", async () => {
+    const r = rig({ box: null });
+    r.seed({ mode: "code", phase: "asking" });
+    r.replies["join/ask"] = () => r.ok({ until: r.clock.now + 86_400_000 });
+    r.replies["join/wait"] = () => r.ok({ state: "ended", refused: true, until: r.clock.now });
+    const j = joinerOf(r);
+    await j.wake();
+    await vi.waitFor(() => expect(j.standing()).toMatchObject({ phase: "failed", failure: "ended" }));
+    expect(routes(r, "join/ask")).toHaveLength(1);
+    expect(r.kept()).toBeNull();
+  });
+
+  it("the staging run: a new mailbox join reads as adding for its first minute, then as waiting for the other devices, said once by itself", async () => {
+    const r = rig();
+    r.seed({ mode: "mailbox", phase: "waiting", ptr: PTR });
+    // the burst's waits held: nothing answers
+    r.replies["join/wait"] = (_b, signal) => new Promise((resolve) => signal?.addEventListener("abort", () => resolve(r.ok({ state: "waiting", until: r.clock.now }))));
+    let changed = 0;
+    r.host.changed = () => void changed++;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const j = joinerOf(r);
+      await j.wake();
+      expect(j.standing()).toMatchObject({ phase: "adding" });
+      r.clock.now += 59_000;
+      expect(j.standing()).toMatchObject({ phase: "adding" });
+      r.clock.now += 1_000;
+      const before = changed;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(changed).toBeGreaterThan(before);
+      expect(j.standing()).toMatchObject({ phase: "waiting" });
+      j.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("G8: a quit while the answer is read again changes nothing; one that never shows ends the join plainly (never suspect), once more by itself", async () => {
     const r = rig();
     r.seed({ mode: "mailbox", phase: "waiting", ptr: PTR });

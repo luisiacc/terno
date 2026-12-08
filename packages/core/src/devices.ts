@@ -55,6 +55,8 @@ export interface PairingView {
   /** the device added (its name once its record arrived) */
   added: string | null;
   failure: PairingFailure | null;
+  /** the opener's, for a device joining by signing in: when it asked (its sign-in), so the prompt tells joins apart */
+  asked?: number;
 }
 
 /**

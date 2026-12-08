@@ -22,7 +22,7 @@ async function showCode(o: TestMac, n: TestMac): Promise<string> {
  * Two Macs, O with its settings, joined by a code (N asks, O shows it, N types it). O's seed lands first (N's is held
  * until it has), so the account's values are O's: the order the commit leaves to a race (A4), fixed for the assertions.
  */
-async function paired() {
+async function paired(nMore: { refreshSignsOut?: boolean } = {}) {
   const share = new FakeShare();
   const oSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
   oSet.table.set("theme", "dark");
@@ -31,7 +31,7 @@ async function paired() {
   nSet.table.set("theme", "light");
   nSet.table.set("font", "SF");
   const o = macOn(share, { install: "inst_oooooooo", name: "Studio", kinds: [oSet.adapter] });
-  const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop", kinds: [nSet.adapter] });
+  const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop", kinds: [nSet.adapter], ...nMore });
   await o.devices.start();
   await n.devices.start();
   share.before = async (route, body, installId) => {
@@ -285,6 +285,18 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
     expect(await o.store.syncRecords.listByKind(ACCOUNT, "set", null, 10)).toEqual([]);
     expect(o.last().status).toBe("signedOut");
     expect(o.devices.records()).toBeNull();
+  });
+
+  it("the staging run: the removed Mac hearing the new epoch asks Pro first, and with its session gone starts no join (nothing written to the mailbox)", async () => {
+    const { share, o, n } = await paired({ refreshSignsOut: true });
+    await o.devices.verifyCode("123456");
+    await o.devices.remove("inst_nnnnnnnn", true);
+    const before = share.calls.length;
+    n.devices.wake();
+    await vi.waitFor(() => expect(n.refreshes.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(n.last().status).toBe("signedOut"));
+    expect(share.calls.slice(before).filter((c) => c.installId === "inst_nnnnnnnn" && c.route.startsWith("join/"))).toEqual([]);
+    expect(n.last().joining).toBeNull();
   });
 
   it("lost or stolen: a new key with the remover alone, its settings seeded again; the removed Mac stops, pairs again and keeps only the new key", async () => {
