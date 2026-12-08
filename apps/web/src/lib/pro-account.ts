@@ -110,6 +110,11 @@ export function verifyCode(code: string, email?: string): Promise<string | null>
   return run(() => client.call("plan.verifyCode", { code, ...(email ? { email } : {}) }), applyPlan);
 }
 
+/** Plan 320, the one-code design (A): the 8 digits another device shows, after a code went to another address */
+export function deviceCode(code: string): Promise<string | null> {
+  return run(() => client.call("plan.deviceCode", { code }), applyPlan);
+}
+
 /** Plan 320 §3.5: Sign out of Terno. This Mac leaves the Terno account (and unpairs); its mail and purchases stay. */
 export function signOutOfTerno(): Promise<string | null> {
   return run(() => client.call("plan.signOut", {}), applyPlan);

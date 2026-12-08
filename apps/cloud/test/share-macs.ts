@@ -21,11 +21,16 @@ export type Mac = Awaited<ReturnType<typeof cloudMac>>;
 /** plan 320 §4.7: each test file's mailboxes, by address (a join's hidden messages), shared by its Macs */
 export const joinBoxes: MemoryJoinBoxes = new Map();
 
-export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null; faults?: { quitAfterKept?: boolean }; beforeStart?: (installId: string, accountId: string) => Promise<unknown>; inFront?: () => boolean }) {
+export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null; faults?: { quitAfterKept?: boolean }; beforeStart?: (installId: string, accountId: string) => Promise<unknown>; inFront?: () => boolean; signedOut?: true; deviceFaults?: { loseSession?: number } }) {
   let ins: Install;
   let session: string | null;
   let accountId: string;
-  if (o.first) {
+  if (o.signedOut) {
+    // plan 320, the one-code design (A): a new install, signed in to nothing yet
+    ins = await install(h);
+    session = null;
+    accountId = "";
+  } else if (o.first) {
     const pro = await proAccount(h, o.email);
     ({ ins, session, accountId } = pro);
   } else {
@@ -47,6 +52,9 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     if (url.pathname.startsWith("/v1/share/")) net.heard.push({ route, status: res.status });
     return res;
   });
+  /** plan 320 (A): the code join this Mac asked with its sign-in code, and its session token */
+  let deviceJoin: { email: string; joinId: string; nN: string; token: string; accountId: string | null } | null = null;
+  const deviceFaults = { loseSession: o.deviceFaults?.loseSession ?? 0 };
   const notes = memoryKind("note", "notes", { defaults: { density: "airy" } });
   for (const [k, v] of Object.entries(o.notes ?? {})) notes.table.set(k, v);
   const clock = { skew: 0 };
@@ -62,6 +70,29 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   const categories = categoriesOn(store, () => records(), () => Date.now() + clock.skew);
   const acts = actsOn(store, () => records(), () => Date.now() + clock.skew);
   const gmail = o.threads || o.categories || o.acts ? (await store.accounts.create({ kind: "gmail", email: o.email, displayName: o.name, color: "brown", now: 0 })).account : null;
+  // plan 320, the one-code design (A): Pro's half, as `ProService` plays it (its kept join, token and session exchange)
+  const devicePro = {
+    deviceIntent: async () => (deviceJoin ? { client, install: { id: ins.id, secret: ins.secret }, email: deviceJoin.email, joinId: deviceJoin.joinId, nN: deviceJoin.nN } : null),
+    preJoinFor: async (email: string) => (deviceJoin && deviceJoin.email === email ? { joinId: deviceJoin.joinId, nN: deviceJoin.nN } : null),
+    deviceCommitted: async (acct: string) => {
+      if (deviceJoin) deviceJoin.accountId = acct;
+    },
+    deviceSession: async () => {
+      if (!deviceJoin?.accountId) throw new Error("no device join");
+      const res = await h.post("/v1/auth/device", { email: deviceJoin.email, joinId: deviceJoin.joinId, token: deviceJoin.token }, ins.auth);
+      // the Worker did its work; the answer never arrives (a quit, a lost connection)
+      if (deviceFaults.loseSession > 0) {
+        deviceFaults.loseSession--;
+        throw new Error("lost");
+      }
+      if (res.status !== 200) throw new Error(`device session: ${res.status}`);
+      const signed = (await res.json()) as { session: string; accountId: string };
+      if (signed.accountId !== deviceJoin.accountId) throw new Error("another account");
+      session = signed.session;
+      accountId = signed.accountId;
+      deviceJoin = null;
+    },
+  };
   const host: TestMacHost = {
     store,
     name: o.name,
@@ -101,6 +132,8 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     sessionRefused: async (refused) => {
       if (session === refused) session = null;
     },
+    // plan 320, the one-code design (A): Pro's half, as `ProService` plays it (its kept join, token and session exchange)
+    device: devicePro,
   };
   const mac = testMac(host);
   let running = mac;
@@ -135,6 +168,29 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     },
     get session() {
       return session;
+    },
+    /** plan 320 (A): a start after a quit, as ProService.start does with a device join whose account is known */
+    async resumeDevice(): Promise<void> {
+      await devicePro.deviceSession();
+      await running.devices.signedIn();
+    },
+    /** plan 320 (A): Restore purchase with `email`, whose mailbox isn't here: its code, asking a code join with it */
+    async askCode(email: string): Promise<void> {
+      const b64 = (n: number) => Buffer.from(crypto.getRandomValues(new Uint8Array(n))).toString("base64url");
+      deviceJoin = { email, joinId: b64(16), nN: b64(16), token: b64(32), accountId: null };
+      const res = await h.post("/v1/auth/code", { email, device: { joinId: deviceJoin.joinId, nN: deviceJoin.nN } }, ins.auth);
+      if (res.status !== 200) throw new Error(`code: ${res.status}`);
+    },
+    /** …or the email code instead: signed in by it, as Pro's verify then tells Devices */
+    async verifyEmailCode(email: string): Promise<void> {
+      const res = await h.post("/v1/auth/code/verify", { email, code: await lastCode(h, email) }, ins.auth);
+      if (res.status !== 200) throw new Error(`verify: ${res.status}`);
+      ({ session, accountId } = (await res.json()) as { session: string; accountId: string });
+      await running.devices.signedIn();
+    },
+    deviceFaults,
+    get accountIdNow() {
+      return accountId;
     },
     /** a sign-in code for this session (step-up), sent and typed as the person would */
     async stepUp(): Promise<void> {

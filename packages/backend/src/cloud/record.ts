@@ -60,6 +60,22 @@ export interface CloudRecord {
    * signs this install back in to one; a sign-in by hand (a code) takes it off.
    */
   signedOutOf: string[];
+  /**
+   * Plan 320, the one-code design (A): a sign-in by another address whose mailbox isn't here, asked with its code. The
+   * code join it asked (its id and nonce), till when it can still be used, and the account a device's code joined, once
+   * it did (the session is then asked for, again after a restart). Its session token is in the secret store.
+   */
+  deviceJoin: DeviceJoin | null;
+}
+
+export interface DeviceJoin {
+  email: string;
+  /** the owner it was asked under: another owner drops it */
+  owner: string;
+  joinId: string;
+  nN: string;
+  until: number;
+  accountId: string | null;
 }
 
 export interface Claim {
@@ -82,21 +98,21 @@ export const RECORD_KEY = "cloud";
 export const SIGNED_OUT_MAX = 20;
 
 /** The secret store's names for the credentials (plan 293 records every access to them). */
-export const SECRET = { install: "cloud:install", session: "cloud:session" } as const;
+export const SECRET = { install: "cloud:install", session: "cloud:session", deviceToken: "cloud:device-token" } as const;
 
 /**
  * Plan 345: a dev run's stand-in keeps its own record and credentials under names of their own. A plain `pnpm dev`
  * runs on the real profile, and its simulated Pro must never replace the real purchase, install or session there.
  */
 export const STAND_IN_RECORD_KEY = "cloud:stand-in";
-export const STAND_IN_SECRET = { install: "cloud:stand-in:install", session: "cloud:stand-in:session" } as const;
+export const STAND_IN_SECRET = { install: "cloud:stand-in:install", session: "cloud:stand-in:session", deviceToken: "cloud:stand-in:device-token" } as const;
 export type SecretNames = typeof SECRET | typeof STAND_IN_SECRET;
 /** plan 345 (Codex code review #8): a stand-in purchase's proof, apart from the real ones */
 export const standInClaimSecret = (id: string) => `cloud:stand-in:claim:${id}`;
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
-export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0, others: null, codeFrom: null, signedOutOf: [] });
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0, others: null, codeFrom: null, signedOutOf: [], deviceJoin: null });
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -110,6 +126,14 @@ function readCatalog(raw: unknown): CloudRecord["catalog"] {
   const data = plansResponse.safeParse(c.data);
   const lang = str(c.lang);
   return data.success && lang ? { lang, at: num(c.at), data: data.data } : null;
+}
+
+const NONCE = /^[A-Za-z0-9_-]{22}$/;
+function readDeviceJoin(raw: unknown): DeviceJoin | null {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as Record<string, unknown>;
+  const email = str(d.email), owner = str(d.owner), joinId = str(d.joinId), nN = str(d.nN);
+  return email && owner && joinId && nN && NONCE.test(joinId) && NONCE.test(nN) ? { email, owner, joinId, nN, until: num(d.until), accountId: str(d.accountId) } : null;
 }
 
 function readClaim(raw: unknown): Claim | null {
@@ -147,6 +171,7 @@ export function readRecord(raw: unknown, origin: string): CloudRecord {
     others: typeof r.others === "number" && Number.isInteger(r.others) && r.others >= 0 ? r.others : null,
     codeFrom: str(r.codeFrom),
     signedOutOf: Array.isArray(r.signedOutOf) ? r.signedOutOf.flatMap((e) => str(e) ?? []).slice(-SIGNED_OUT_MAX) : [],
+    deviceJoin: readDeviceJoin(r.deviceJoin),
   };
 }
 

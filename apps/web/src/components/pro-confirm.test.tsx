@@ -8,9 +8,11 @@ const watches: { onCode: (code: string) => void; onWatching: (w: boolean) => voi
 const verifyCode = vi.fn(async (_code: string, _email?: string): Promise<string | null> => null);
 const sendCode = vi.fn(async (email?: string): Promise<{ email: string } | { error: string }> => ({ email: email ?? "ana@example.com" }));
 const checkPurchase = vi.fn(async (): Promise<string | null> => null);
+const deviceCode = vi.fn(async (_code: string): Promise<string | null> => null);
 vi.mock("~/lib/pro-account", () => ({
   sendCode: (email?: string) => sendCode(email),
   verifyCode: (code: string, email?: string) => verifyCode(code, email),
+  deviceCode: (code: string) => deviceCode(code),
   checkPurchase: () => checkPurchase(),
   watchCode: (onCode: (code: string) => void, onWatching: (w: boolean) => void) => {
     const w = { onCode, onWatching, stopped: false };
@@ -39,6 +41,7 @@ beforeEach(() => {
   watches.length = 0;
   verifyCode.mockClear();
   sendCode.mockClear();
+  deviceCode.mockClear();
 });
 
 describe("plan 304: the code field", () => {
@@ -139,6 +142,42 @@ describe("plan 320 §3.4: a Terno account by another address", () => {
     await act(async () => watches[0]!.onCode("482913"));
     expect(field()!.value).toBe("482913");
     expect(verifyCode.mock.calls).toEqual([["482913", "ana@gmail.com"]]);
+    await act(async () => root.unmount());
+  });
+
+  it("the one-code design (A): after a code to another address, the 8 digits another device shows sign in too; the two are told apart by their count, never tried as each other", async () => {
+    const { host, root, click, field } = await mounted(true);
+    const q = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    await click("pro-confirm-other");
+    await type(q("pro-confirm-address") as HTMLInputElement, "ana@gmail.com");
+    await click("pro-confirm-send");
+    expect(q("pro-confirm-hint")!.textContent).toContain("it shows a code too");
+    expect(field()!.getAttribute("aria-label")).toBe("Code");
+    const submit = q("pro-confirm-submit") as HTMLButtonElement;
+    // seven digits are neither; eight (pasted, a leading zero kept) go to the device, never the email check
+    await type(field()!, "0482 913");
+    expect(submit.disabled).toBe(true);
+    await type(field()!, "04829135");
+    expect(submit.disabled).toBe(false);
+    await click("pro-confirm-submit");
+    expect(deviceCode.mock.calls).toEqual([["04829135"]]);
+    expect(verifyCode).not.toHaveBeenCalled();
+    // six go to the email check
+    await type(field()!, "482913");
+    await click("pro-confirm-submit");
+    expect(verifyCode.mock.calls).toEqual([["482913", "ana@gmail.com"]]);
+    expect(deviceCode).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it("the owner's own address takes 6 digits only", async () => {
+    const { root, click, field } = await mounted(true);
+    await click("pro-confirm-send");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field()!, "04829135");
+      field()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(field()!.value).toBe("048291");
     await act(async () => root.unmount());
   });
 

@@ -583,6 +583,10 @@ export function createHandlers(b: Backend): Handlers {
     "plan.claimStatus": () => b.pro.claimStatus(),
     "plan.sendCode": ({ email }) => b.pro.sendCode(email),
     "plan.verifyCode": ({ code, email }) => b.pro.verifyCode(code, email),
+    "plan.deviceCode": async ({ code }) => {
+      await b.devices.signInWithCode(code);
+      return b.pro.state();
+    },
     // plan 320 §3.5: the person's own sign-out (this Mac leaves the Terno account and unpairs)
     "plan.signOut": () => b.pro.signOut(),
     "plan.watchCode": (_p, ctx) => b.watchCode(ctx),

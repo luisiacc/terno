@@ -7,11 +7,11 @@ import { calculateGenerator, concat, deriveIsk, sampleScalar, scalarMult, scalar
 import { hkdf32, ROOT_BYTES } from "./keys";
 
 /**
- * Plan 320 §4.3 steps 3–5: adding a device with a 6-digit code over hybrid CPace + ML-KEM-768, relayed by the object. N
+ * Plan 320 §4.3 steps 3–5: adding a device with an 8-digit code over hybrid CPace + ML-KEM-768, relayed by the object. N
  * (the joiner) is CPace's initiator: N → Ya with an ML-KEM encapsulation key `ek`; O → Yb with a ciphertext `ct` to
  * `ek`; N → its confirmation; O, once N's checks out, → its own; O → the commit, `{ epoch, R }` sealed under a key from
  * K. `ek` and `ct` are CPace's associated data, so ISK covers them, and K = HKDF(ISK ‖ ss): someone who recorded the
- * pairing and later has a quantum computer (discrete logs, then all 10⁶ codes offline) still needs ML-KEM's `ss` to reach
+ * pairing and later has a quantum computer (discrete logs, then all 10⁸ codes offline) still needs ML-KEM's `ss` to reach
  * R (2026-12-08). N confirms first (the post-quantum review, A1/G1): O's confirmation goes only to a joiner that proved
  * the code, so a lone joiner (a stolen session) never gets a MAC to test codes against.
  * Each side is a single-use object that takes exactly one step per message it receives and fixes its transcript before it

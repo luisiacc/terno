@@ -323,6 +323,57 @@ describe("plan 298: from paid to Pro", () => {
   });
 });
 
+describe("plan 320, the one-code design (A): Pro's half", () => {
+  const deviceOf = (fake: FakeCloud) => fake.calls.filter((c) => c.path === "/v1/auth/code").map((c) => c.body.device as { joinId: string; nN: string } | undefined);
+
+  it("a code to another address whose mailbox isn't here asks a code join with it, a new one each send; the owner's own asks none; Sign out drops it", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    await client.call("plan.sendCode", { email: "leo@example.com" });
+    await client.call("plan.sendCode", { email: "Leo@Example.com" });
+    const [first, second] = deviceOf(fake);
+    expect(first).toMatchObject({ joinId: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), nN: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) });
+    expect(second!.joinId).not.toBe(first!.joinId);
+    // the Joiner's seed for that address (a code join begun once signed in by the email code is the same join)
+    expect(await backend.pro.preJoinFor("leo@example.com")).toEqual(second);
+    expect(await backend.pro.deviceIntent()).toMatchObject({ email: "leo@example.com", joinId: second!.joinId });
+    // the owner's own mailbox is here: no join asked, and the earlier one ends
+    await client.call("plan.sendCode", {});
+    expect(deviceOf(fake)[2]).toBeUndefined();
+    expect(await backend.pro.preJoinFor("leo@example.com")).toBeNull();
+    await client.call("plan.sendCode", { email: "leo@example.com" });
+    expect(await backend.pro.deviceIntent()).not.toBeNull();
+    clock.now = NOW + 21 * 60_000;
+    expect(await backend.pro.deviceIntent()).toBeNull();
+  });
+
+  it("the session the commit's grant gives: for that address and account only, kept as a sign-in; Terno AI on as a restore turns it", async () => {
+    const fake = await cloud();
+    fake.subscription("leo@example.com", { status: "active", periodEnd: NOW + 30 * DAY });
+    const { client, backend } = setup({ cloud: fake });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    // nothing sent yet
+    expect((await errorOf(backend.pro.deviceSession()))?.message).toContain("Send a code first");
+    await client.call("plan.sendCode", { email: "leo@example.com" });
+    const { joinId } = deviceOf(fake)[0]!;
+    // a commit for another account than the one the grant names is refused, nothing kept
+    fake.grantDevice(joinId, "leo@example.com");
+    await backend.pro.deviceCommitted("acct_someone_else");
+    expect((await errorOf(backend.pro.deviceSession()))?.message).toBeTruthy();
+    expect((await client.call("app.bootstrap", {})).plan!.purchase?.account ?? null).toBeNull();
+    await backend.pro.deviceCommitted(fake.grantDevice(joinId, "leo@example.com"));
+    const state = await backend.pro.deviceSession();
+    expect(state.plan).toMatchObject({ tier: "pro" });
+    expect(state.purchase).toMatchObject({ account: "leo@example.com", aiConsent: true });
+    // done: nothing is left to resume, and the token is gone from the secret store
+    expect(await backend.pro.deviceIntent()).toBeNull();
+    const sessionCalls = fake.calls.filter((c) => c.path === "/v1/auth/device");
+    expect(sessionCalls).toHaveLength(2);
+    expect(sessionCalls[0]!.body.token).toBe(sessionCalls[1]!.body.token);
+  });
+});
+
 /** plan 320: what the sync engine's hooks hear (in order), and the Terno account signed in when they were attached */
 async function hooks(backend: Backend) {
   const host = (backend.pro as unknown as { host: ProHost }).host;

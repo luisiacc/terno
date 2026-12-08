@@ -46,6 +46,12 @@ export type ShareFailure =
 
 export type ShareResult<T> = { ok: true; value: T } | { ok: false; failure: ShareFailure };
 
+/** what pairing needs of a transport: a session's (`ShareTransport`), or a device's without one (`DeviceTransport`) */
+export interface PairTransport {
+  readonly installId: string;
+  call<T>(route: ShareRoute, body: unknown, schema: Schema<T>, o?: CallOptions): Promise<ShareResult<T>>;
+}
+
 /**
  * What every share answer says, heard by the engine (a newer `seq`) and Devices (another epoch, a device added, joins
  * waiting), with the route that answered (a join's own answers knock nothing: the code review, A5).
@@ -67,7 +73,7 @@ export class TimeSync {
 /** Per route, how long a call may take before it counts as the server not answering (`pair/wait` holds up to 10 s). */
 const BUDGET_MS: Partial<Record<ShareRoute, number>> = { "pair/wait": WAIT_MS + 4_000 };
 
-interface Schema<T> {
+export interface Schema<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false };
 }
 
@@ -124,52 +130,59 @@ export class ShareTransport {
   }
 
   private failure(error: unknown, sentAt: number): ShareFailure {
-    if (!(error instanceof CloudRequestError)) return { kind: "unreachable" };
-    switch (error.code) {
-      case "share_gone":
-        return { kind: "gone" };
-      case "clock":
-        if (error.time === undefined) return { kind: "refused", code: error.code };
-        this.time.note(error.time, sentAt, this.now());
-        return { kind: "clock", time: error.time };
-      case "already_seeded":
-        return { kind: "alreadySeeded" };
-      case "already_initialized":
-        return { kind: "alreadyInitialized" };
-      case "not_member":
-        return { kind: "notMember", epoch: error.epoch ?? null };
-      case "share_busy":
-      case "too_many_tries":
-        return { kind: "busy", until: error.until ?? null };
-      case "step_up_required":
-        return { kind: "stepUp" };
-      case "not_pro":
-        return { kind: "notPro" };
-      case "unauthorized":
-        return { kind: "signedOut" };
-      case "pairing_gone":
-        return { kind: "pairingGone" };
-      case "stale":
-        return { kind: "stale" };
-      case "bad_signature":
-        return { kind: "badSignature" };
-      case "home_active":
-        return { kind: "homeActive", until: error.until ?? null };
-      case "join_gone":
-        return { kind: "joinGone" };
-      case "code_only":
-        return { kind: "codeOnly", until: error.until ?? null };
-      case "locked":
-        return { kind: "locked", until: error.until ?? null };
-      case "pairing_busy":
-        return { kind: "pairingBusy", opener: error.opener ?? null, until: error.until ?? null };
-      case "network":
-      case "unavailable":
-      case "upstream":
-        return { kind: "unreachable" };
-      default:
-        return { kind: "refused", code: error.code };
+    if (error instanceof CloudRequestError && error.code === "clock" && error.time !== undefined) {
+      this.time.note(error.time, sentAt, this.now());
+      return { kind: "clock", time: error.time };
     }
+    return shareFailureOf(error);
+  }
+}
+
+/** a refusal as a typed failure (a `clock` one's time is the session transport's to note) */
+export function shareFailureOf(error: unknown): ShareFailure {
+  if (!(error instanceof CloudRequestError)) return { kind: "unreachable" };
+  switch (error.code) {
+    case "share_gone":
+      return { kind: "gone" };
+    case "clock":
+      return error.time === undefined ? { kind: "refused", code: error.code } : { kind: "clock", time: error.time };
+    case "already_seeded":
+      return { kind: "alreadySeeded" };
+    case "already_initialized":
+      return { kind: "alreadyInitialized" };
+    case "not_member":
+      return { kind: "notMember", epoch: error.epoch ?? null };
+    case "share_busy":
+    case "too_many_tries":
+      return { kind: "busy", until: error.until ?? null };
+    case "step_up_required":
+      return { kind: "stepUp" };
+    case "not_pro":
+      return { kind: "notPro" };
+    case "unauthorized":
+      return { kind: "signedOut" };
+    case "pairing_gone":
+      return { kind: "pairingGone" };
+    case "stale":
+      return { kind: "stale" };
+    case "bad_signature":
+      return { kind: "badSignature" };
+    case "home_active":
+      return { kind: "homeActive", until: error.until ?? null };
+    case "join_gone":
+      return { kind: "joinGone" };
+    case "code_only":
+      return { kind: "codeOnly", until: error.until ?? null };
+    case "locked":
+      return { kind: "locked", until: error.until ?? null };
+    case "pairing_busy":
+      return { kind: "pairingBusy", opener: error.opener ?? null, until: error.until ?? null };
+    case "network":
+    case "unavailable":
+    case "upstream":
+      return { kind: "unreachable" };
+    default:
+      return { kind: "refused", code: error.code };
   }
 }
 

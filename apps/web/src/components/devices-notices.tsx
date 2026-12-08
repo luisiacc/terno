@@ -13,8 +13,8 @@ import { client } from "~/rpc/connection";
 import { setApp, useApp } from "~/state/app";
 import { reminderTime } from "~/lib/when";
 
-/** "482 913": the code as it's read out and typed */
-export const groupedCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
+/** "4829 1305": the code as it's read out and typed */
+export const groupedCode = (code: string) => `${code.slice(0, 4)} ${code.slice(4)}`;
 
 /** "today at 10:42", "yesterday at 9:05", "on Dec 6 at 4:30 PM": when a device asked to join or was added (the staging run) */
 export function deviceWhen(ms: number): string {
@@ -173,7 +173,7 @@ function CodePrompt({ pairing, onSaid, onSignOutOthers, signingOut, className }:
         {...common}
         icon={<Laptop />}
         // the code once, in large type below; when that device asked tells one join from another (the staging run)
-        title={pairing.asked !== undefined ? t("devices.code.asked", { when: deviceWhen(pairing.asked) }) : t("devices.code.howTo")}
+        title={pairing.asked !== undefined ? t(pairing.signIn ? "devices.code.signIn" : "devices.code.asked", { when: deviceWhen(pairing.asked) }) : t("devices.code.howTo")}
         description={
           <>
             <span className="mt-1 block text-2xl font-semibold tracking-display text-foreground tabular" data-testid="devices-code">

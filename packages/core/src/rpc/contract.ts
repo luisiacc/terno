@@ -2,7 +2,7 @@ import { AGENT_ACCESS, type AgentsSetting } from "../agents";
 import type { AttachmentRef } from "../attachments";
 import type { MailNotice } from "../attention";
 import type { FirstScreen } from "../first-screen";
-import type { DevicesState } from "../devices";
+import { PAIR_CODE_RE, type DevicesState } from "../devices";
 import type { PlanState } from "../plan";
 import { LANGUAGE_SETTINGS, LOCALE_IDS, t, type LanguageSetting } from "@terno/i18n";
 import { z } from "zod";
@@ -896,6 +896,11 @@ export const contract = {
   "plan.sendCode": m<{ email: string }>()(z.object({ email: proAddress.optional() }).strict()),
   /** plan 298: the code: signs in to that Terno account (the address it was sent to), moves a paid purchase to it, and fetches Pro */
   "plan.verifyCode": m<PlanState>()(z.object({ code: z.string().regex(/^\d{6}$/), email: proAddress.optional() }).strict(), { timeoutMs: 60_000 }),
+  /**
+   * plan 320, the one-code design (A): after a code was sent to another address, the 8 digits another device of that
+   * account shows: this Mac joins its devices and is signed in to it by that device's word (no email code)
+   */
+  "plan.deviceCode": m<PlanState>()(z.object({ code: z.string().regex(PAIR_CODE_RE) }).strict(), { timeoutMs: 6 * 60_000 }),
   /** plan 320 §3.5: Sign out of Terno: this Mac leaves the Terno account (and unpairs); its mail and purchases stay */
   "plan.signOut": m<PlanState>()(empty, { timeoutMs: 30_000 }),
   /** plan 304: watch the owner's mailbox for the code just sent; it arrives as the `proCode` event, to this window only */
@@ -925,7 +930,7 @@ export const contract = {
   /** the opener's Cancel, or the joiner's: this Mac's side of the pairing ends (its code is spent) */
   "devices.cancelPairing": m<DevicesState>()(empty),
   /** §4.7 item 5: this Mac's code-mode join, the code shown on the other device; resolves once this Mac is added */
-  "devices.enterCode": m<DevicesState>()(z.object({ code: z.string().regex(/^\d{6}$/) }).strict(), { timeoutMs: 6 * 60_000 }),
+  "devices.enterCode": m<DevicesState>()(z.object({ code: z.string().regex(PAIR_CODE_RE) }).strict(), { timeoutMs: 6 * 60_000 }),
   /** §4.7: "Use a code instead" while this Mac waits for its other devices */
   "devices.useCode": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
   /** §4.7: "Try again" after this Mac's join ran out */

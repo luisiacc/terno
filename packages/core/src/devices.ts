@@ -4,6 +4,13 @@
  */
 
 /**
+ * A device code's digits: 8, so a new device tells it from the 6-digit email code by its length alone and never sends it
+ * to the email verifier (plan 320, the one-code design's critique, 1)
+ */
+export const PAIR_CODE_DIGITS = 8;
+export const PAIR_CODE_RE = /^\d{8}$/;
+
+/**
  * Where this Mac stands with the Terno account's devices:
  * - `unavailable`: this build has no Terno server (nothing to show);
  * - `signedOut`: no Terno account signed in here (Pro's own card asks for a code);
@@ -48,7 +55,7 @@ export type PairingFailure = "mismatch" | "tryFailed" | "expired" | "notAdded" |
 export interface PairingView {
   role: "opener" | "joiner";
   phase: PairingPhase;
-  /** the opener's 6 digits, while they can be typed */
+  /** the opener's 8 digits, while they can be typed */
   code: string | null;
   /** when the code stops working */
   until: number | null;
@@ -57,6 +64,8 @@ export interface PairingView {
   failure: PairingFailure | null;
   /** the opener's, for a device joining by signing in: when it asked to join, so the prompt tells joins apart */
   asked?: number;
+  /** the opener's: the code signs a device without the Pro mailbox in to the Terno account too (the one-code design, A) */
+  signIn?: true;
   /** the code another device opened, shown here too (the owner, 2026-12-08: the code on every device) */
   shared?: true;
 }

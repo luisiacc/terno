@@ -1,4 +1,4 @@
-import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, MAX_CUSTOM_THEMES, NOT_NEWSLETTERS_MAX, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type JoiningView, type PairingView } from "@terno/core";
+import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, MAX_CUSTOM_THEMES, NOT_NEWSLETTERS_MAX, PAIR_CODE_DIGITS, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type JoiningView, type PairingView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@terno/ui/components/alert-dialog";
 import { Button } from "@terno/ui/components/button";
@@ -453,9 +453,9 @@ function CodeField({ pairing, codeShowing, mailboxFailed }: { pairing: PairingVi
           className="h-7 w-28 tabular-nums"
           value={code}
           onChange={(e) => {
-            const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
+            const digits = e.target.value.replace(/\D/g, "").slice(0, PAIR_CODE_DIGITS);
             setCode(digits);
-            if (digits.length === 6) void join(digits);
+            if (digits.length === PAIR_CODE_DIGITS) void join(digits);
           }}
           data-testid="devices-join-code"
         />

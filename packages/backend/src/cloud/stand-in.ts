@@ -39,6 +39,11 @@ export interface StandIn {
   forget(claimId: string): void;
   /** the last code mailed to that address */
   lastCode(email: string): string | null;
+  /**
+   * plan 320, the one-code design (A): a member's commit admitted the device whose code join this is (the stand-in has
+   * no devices of its own): its `/v1/auth/device` signs it in to the address's account, once per token. Returns that id.
+   */
+  grantDevice(joinId: string, email: string): string;
   /** plan 304: who the code is mailed from (null: kept, not mailed, as the dev outbox) */
   mailFrom: string | null;
   /** an account's subscription ends or changes (status as Creem's, reconciled) */
@@ -101,6 +106,8 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
   /** plan 345: the AI credentials issued, and when each expires (the relay takes only these) */
   const credentials = new Map<string, number>();
 
+  /** plan 320 (A): the device joins a test granted, and the session token each was exchanged for */
+  const grants = new Map<string, { email: string; token: string | null }>();
   const accountOf = (email: string) => {
     let account = accounts.get(email);
     if (!account) accounts.set(email, (account = id()));
@@ -127,6 +134,10 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
       if (claim && claim.state === "pending") claim.state = "paid";
     },
     lastCode: (email) => codes.get(email.toLowerCase()) ?? null,
+    grantDevice: (joinId, email) => {
+      grants.set(joinId, { email: email.toLowerCase(), token: null });
+      return accountOf(email.toLowerCase());
+    },
     subscription(email, sub) {
       const account = accountOf(email.toLowerCase());
       if (sub) subs.set(account, sub);
@@ -226,6 +237,17 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         codes.set(email, String(randomInt(0, 1_000_000)).padStart(6, "0"));
         // as the Worker answers: when the code expires, and who mailed it (none when only kept: plan 304)
         return [200, { expiresAt: now() + 10 * 60_000, ...(fake.mailFrom ? { from: fake.mailFrom } : {}) }];
+      }
+      // plan 320, the one-code design (A): a granted join's session, the device's own token (the same again: the same)
+      case "/v1/auth/device": {
+        if (!installId) return fail(401, "unauthorized");
+        const email = String(body.email).toLowerCase();
+        const grant = grants.get(String(body.joinId));
+        const token = String(body.token);
+        if (!grant || grant.email !== email || (grant.token !== null && grant.token !== token)) return fail(400, "code_invalid");
+        grant.token = token;
+        sessions.set(token, { account: accountOf(email), email });
+        return [200, { session: token, accountId: accountOf(email), email }];
       }
       case "/v1/auth/code/verify": {
         if (!installId) return fail(401, "unauthorized");

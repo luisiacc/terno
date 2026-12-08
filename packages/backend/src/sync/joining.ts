@@ -45,6 +45,11 @@ export interface JoiningHost {
   secret: { get(name: string): Promise<string | null>; put(name: string, value: string): Promise<void>; drop(name: string): Promise<void> };
   /** the Pro account's mailbox as this Mac holds it, when it can hide a message there (null: a code instead) */
   mailbox(s: JoinScope): Promise<JoinBox | null>;
+  /**
+   * the one-code design (A): the code join this Mac asked with its sign-in code to the scope's address before it had a
+   * session (null: none): a code join begun now is that same one, so a code another device shows for it still works
+   */
+  preJoin?(s: JoinScope): Promise<{ joinId: string; nN: string } | null>;
   /** this Mac's key for an epoch, kept (`R` first, before anything else, A6) */
   keep(s: JoinScope, epoch: number, root: Uint8Array): Promise<ShareKeys>;
   keys(s: JoinScope, epoch: number): Promise<ShareKeys | null>;
@@ -359,9 +364,10 @@ export class Joiner {
     if (!o.keepFailure) this.failure = null;
     const box = mode === "code" ? null : await this.host.mailbox(s);
     this.host.log("info", `join: starting (${box ? `mailbox, ${box.kind}` : mode === "code" ? "code" : "code, no mailbox here"})`);
-    const joinId = random(16);
+    // a code join takes the one asked before the session, when there's one (its id and nonce: the server's same ask)
+    const seed = box ? null : ((await this.host.preJoin?.(s)) ?? null);
     const now = this.host.now();
-    const k: Kept = { joinId: b64(joinId), mode: box ? "mailbox" : "code", nN: b64(random(16)), until: now + JOIN_DAY_MS, phase: box ? "writing" : "asking", failures, startedAt: now };
+    const k: Kept = { joinId: seed?.joinId ?? b64(random(16)), mode: box ? "mailbox" : "code", nN: seed?.nN ?? b64(random(16)), until: now + JOIN_DAY_MS, phase: box ? "writing" : "asking", failures, startedAt: now };
     if (!this.host.live(s)) throw new Stale();
     if (box) await this.host.secret.put(secretName(s.accountId, k.joinId), JSON.stringify({ seed: b64(random(32)), cN: b64(random(32)) }));
     await this.write(s, k);

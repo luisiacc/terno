@@ -1,10 +1,10 @@
 import { fromBase64Url, PAIR_NONCE_BYTES, PAIR_STEP_SENDER, PAIR_STEPS, PAIR_TTL_MS, pairCancelResponse, pairCommitResponse, pairJoinResponse, pairMsgResponse, pairOpenResponse, pairWaitResponse, toBase64Url, type PairStep } from "@terno/cloud-protocol";
-import type { PairingFailure } from "@terno/core";
+import { PAIR_CODE_DIGITS, type PairingFailure } from "@terno/core";
 import { deriveShareKeys, PairingError, PairJoiner, PairOpener, type Committed, type Outgoing, type ShareKeys } from "@terno/sync";
-import type { ShareFailure, ShareTransport } from "./transport";
+import type { PairTransport, ShareFailure, ShareTransport } from "./transport";
 
 /**
- * Plan 320 §4.3: adding a device with a 6-digit code, both sides, over the object's relay (`pair/*`). The CPace state
+ * Plan 320 §4.3: adding a device with an 8-digit code, both sides, over the object's relay (`pair/*`). The CPace state
  * machines are `@terno/sync`'s; this drives them: one open pairing, one joiner, one attempt per code (a failed try
  * spends it on both devices), each side's own messages skipped in the relay's list, and nothing sent before the
  * transcript it belongs to is fixed.
@@ -52,12 +52,12 @@ export class PairingFailed extends Error {
 const b64 = toBase64Url;
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 
-/** six digits, uniform (no modulo bias) */
+/** eight digits (PAIR_CODE_DIGITS), uniform (no modulo bias) */
 export function pairingCode(): string {
   for (;;) {
     const n = new DataView(random(4).buffer).getUint32(0);
-    // 4,294,000,000 is the largest multiple of 1,000,000 below 2^32
-    if (n < 4_294_000_000) return String(n % 1_000_000).padStart(6, "0");
+    // 4,200,000,000 is the largest multiple of 100,000,000 below 2^32
+    if (n < 4_200_000_000) return String(n % 100_000_000).padStart(PAIR_CODE_DIGITS, "0");
   }
 }
 
@@ -88,7 +88,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
  * Cancel, on either side (`pair/cancel`): the pairing ends on the server at once, so the other device hears it rather
  * than waiting out the code's 5 minutes. Best effort: a pairing that can't be reached ends with its code anyway.
  */
-export async function cancelPairing(transport: ShareTransport, pairingId: string): Promise<void> {
+export async function cancelPairing(transport: PairTransport, pairingId: string): Promise<void> {
   await transport.call("pair/cancel", { pairingId }, pairCancelResponse);
 }
 
@@ -246,10 +246,14 @@ export class OpenerPairing {
 }
 
 export interface JoinerSide {
-  transport: ShareTransport;
-  accountId: string;
+  /** the session's routes, or (the one-code design, A) a device without a session's own (`DeviceTransport`) */
+  transport: PairTransport;
+  /** the account, for CPace's binding; none: the one the server names when the pairing is found (A: no session yet) */
+  accountId?: string;
   /** §4.7 item 5: the code-mode join whose pairing this is */
   joinId?: string;
+  /** the nonce the join was asked with (A: a pre-session join's pairing takes only that one); none: a new one */
+  nN?: string;
   /** the code found its pairing: Cancel from now on ends it on the server too */
   bound?(cancel: () => Promise<void>): void;
   /** the server's time (the pairing's `until` is on its clock) */
@@ -264,19 +268,26 @@ export interface JoinerSide {
  * the opener sealed for it. N confirms first (the post-quantum review, A1/G1): a wrong code fails on the opener, which
  * ends the pairing on the server, so N hears it end right after its confirmation went and says the code didn't match.
  */
-export async function joinPairing(code: string, side: JoinerSide): Promise<Committed> {
+export async function joinPairing(code: string, side: JoinerSide): Promise<Committed & { accountId: string }> {
   const { transport, signal } = side;
   // fixed before anything is sent: the code's 5 minutes as this Mac counts them (A3)
   const deadline = new PairingDeadline(side.monotonic ? () => side.monotonic!() : undefined);
-  const nN = random(PAIR_NONCE_BYTES);
+  const nN = side.nN !== undefined ? fromBase64Url(side.nN) : random(PAIR_NONCE_BYTES);
+  if (!nN) throw new PairingFailed("expired");
   const joined = await transport.call("pair/join", { nN: b64(nN), ...(side.joinId !== undefined ? { joinId: side.joinId } : {}) }, pairJoinResponse, { signal });
   if (!joined.ok) throw new PairingFailed(joined.failure.kind === "refused" && joined.failure.code === "not_found" ? "expired" : failureOf(joined.failure), joined.failure);
   const { pairingId, installO } = joined.value;
+  // A: the account the server names; with a session, the one this Mac is signed in to, and any other is refused
+  const accountId = side.accountId ?? joined.value.accountId;
+  if (!accountId || (side.accountId !== undefined && joined.value.accountId !== undefined && joined.value.accountId !== side.accountId)) {
+    await cancelPairing(transport, pairingId).catch(() => {});
+    throw new PairingFailed("expired");
+  }
   side.bound?.(() => cancelPairing(transport, pairingId));
   deadline.shorten(joined.value.until, side.now());
   const nO = fromBase64Url(joined.value.nO);
   if (!nO) throw new PairingFailed("expired");
-  const joiner = new PairJoiner({ code, accountId: side.accountId, installO, installN: transport.installId, pairingId, nO, nN });
+  const joiner = new PairJoiner({ code, accountId, installO, installN: transport.installId, pairingId, nO, nN });
   const send = async (step: PairStep, data: Uint8Array) => {
     const res = await transport.call("pair/msg", { pairingId, step, data: b64(data) }, pairMsgResponse, { signal });
     if (!res.ok) throw new PairingFailed(res.failure.kind === "pairingGone" ? "expired" : failureOf(res.failure), res.failure);
@@ -332,7 +343,7 @@ export async function joinPairing(code: string, side: JoinerSide): Promise<Commi
         committed.root.fill(0);
         throw new PairingFailed("mismatch");
       }
-      return committed;
+      return { ...committed, accountId };
     }
     if (w.state === "ended") throw new PairingFailed(after >= PAIR_STEPS.length ? "notAdded" : confirmedOwn ? "mismatch" : "expired");
   }

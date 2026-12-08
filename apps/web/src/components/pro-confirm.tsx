@@ -1,10 +1,10 @@
-import { isValidEmail } from "@terno/core";
+import { isValidEmail, PAIR_CODE_DIGITS } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Input } from "@terno/ui/components/input";
 import { Spinner } from "@terno/ui/components/spinner";
 import { useEffect, useId, useRef, useState } from "react";
-import { checkPurchase, sendCode, verifyCode, watchCode } from "~/lib/pro-account";
+import { checkPurchase, deviceCode, sendCode, verifyCode, watchCode } from "~/lib/pro-account";
 import { checkout } from "~/lib/pro-offer";
 import { setApp } from "~/state/app";
 
@@ -22,9 +22,14 @@ export interface CodeVia {
   send(email: string): Promise<{ email: string } | { error: string }>;
   /** why not, else null */
   verify(code: string, email: string | undefined): Promise<string | null>;
+  /** plan 320, the one-code design (A): the 8 digits another device of that account shows, after a code to another address */
+  device?(code: string): Promise<string | null>;
 }
 
-const PRO_VIA: CodeVia = { send: (email) => sendCode(email), verify: (code, email) => verifyCode(code, email) };
+const PRO_VIA: CodeVia = { send: (email) => sendCode(email), verify: (code, email) => verifyCode(code, email), device: (code) => deviceCode(code) };
+
+/** the email code's digits; the device code's are PAIR_CODE_DIGITS, told apart by the count alone (never tried as the other) */
+const EMAIL_CODE_DIGITS = 6;
 
 /**
  * Plan 298: the person confirms it's them with a 6-digit code mailed to their Terno account's address; the backend then
@@ -32,7 +37,8 @@ const PRO_VIA: CodeVia = { send: (email) => sendCode(email), verify: (code, emai
  * every refusal said under it in the backend's plain words. Plan 304: while it's open, the code is looked for in that
  * mailbox when it's on this Mac (Spam too) and, found, filled in and confirmed once; typing still works meanwhile.
  * Plan 320 §3.4: with `other` (a restore), the person may give another address first: a Terno account whose mailbox
- * isn't this Mac's owner's, its code read wherever that mail is.
+ * isn't this Mac's owner's, its code read wherever that mail is. The one-code design (A): then the 8 digits another device
+ * of that account shows sign this Mac in too, and sync it; the field tells the two codes apart by their count.
  */
 export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCancel, body: why }: { reason: ConfirmReason; email: string; other?: boolean; via?: CodeVia; /** plan 320: a step-up the person can leave (Cancel at the end of its buttons) */ onCancel?: () => void; /** plan 320 §4.7: what the code is for, in place of the reason's own line (this Mac joining) */ body?: string }) {
   /** plan 320: the address typed instead of `email` (null: `email`) */
@@ -43,6 +49,8 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"send" | "verify" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** plan 320 (A): the code went to another address, so another device of that account may show a code to type here too */
+  const [sentOther, setSentOther] = useState(false);
   /** each code sent starts one watch for it (Resend, a new one) */
   const [sends, setSends] = useState(0);
   const [watching, setWatching] = useState(false);
@@ -66,6 +74,7 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
     if ("error" in sent) return setError(sent.error);
     sentRef.current = sent.email;
     setSentTo(sent.email);
+    setSentOther(address !== null && !!via.device);
     setCode("");
     tried.current = new Set();
     waiting.current = null;
@@ -73,12 +82,14 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
   };
   /** the digits passed in, never read from state: pressing Confirm and the mailbox's code take the same path */
   const submit = async (digits: string) => {
-    if (working.current || digits.length !== 6) return;
+    const device = digits.length === PAIR_CODE_DIGITS && sentOther && !!via.device;
+    if (working.current || (digits.length !== EMAIL_CODE_DIGITS && !device)) return;
     working.current = true;
     tried.current.add(digits);
     setBusy("verify");
     setError(null);
-    const why = await via.verify(digits, sentRef.current ?? undefined);
+    // by the count alone: a device code never goes to the email code's check (the critique of A, 1)
+    const why = device ? await via.device!(digits) : await via.verify(digits, sentRef.current ?? undefined);
     working.current = false;
     setBusy(null);
     // on success the plan's change takes this card away
@@ -116,7 +127,7 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
       <p className="text-sm font-medium">{t(TITLE[reason])}</p>
       {(why ?? body) && <p className="mt-0.5 text-xs text-muted-foreground">{why ?? t(body)}</p>}
       <p id={hint} className="mt-0.5 text-xs text-muted-foreground" data-testid="pro-confirm-hint">
-        {sentTo ? t("pro.confirm.sent", { email: sentTo }) : address !== null ? t("pro.confirm.other.hint") : t("pro.confirm.to", { email })}
+        {sentTo ? t(sentOther ? "pro.confirm.sentOther" : "pro.confirm.sent", { email: sentTo }) : address !== null ? t("pro.confirm.other.hint") : t("pro.confirm.to", { email })}
         {sentTo && watching ? ` ${t("pro.confirm.watching")}` : ""}
       </p>
       {sentTo ? (
@@ -132,16 +143,16 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
             autoFocus
             inputMode="numeric"
             autoComplete="one-time-code"
-            aria-label={t("pro.confirm.code")}
+            aria-label={t(sentOther ? "pro.confirm.anyCode" : "pro.confirm.code")}
             aria-describedby={error ? `${hint} ${errorId}` : hint}
             aria-invalid={error ? true : undefined}
             // the field's own wash (plan 118), seen on a card in dark too (plan 320's staging run)
             className="h-7 w-28 tabular-nums"
             value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, sentOther ? PAIR_CODE_DIGITS : EMAIL_CODE_DIGITS))}
             data-testid="pro-confirm-code"
           />
-          <Button type="submit" size="sm" disabled={code.length !== 6} loading={busy === "verify"} data-testid="pro-confirm-submit">
+          <Button type="submit" size="sm" disabled={code.length !== EMAIL_CODE_DIGITS && !(sentOther && code.length === PAIR_CODE_DIGITS)} loading={busy === "verify"} data-testid="pro-confirm-submit">
             {t("pro.confirm.submit")}
           </Button>
           <Button type="button" variant="link" size="sm" className="text-xs" disabled={busy !== null} onClick={() => void send()} data-testid="pro-confirm-resend">

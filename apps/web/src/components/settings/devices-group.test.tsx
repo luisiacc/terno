@@ -108,15 +108,15 @@ describe("plan 320: Devices in My Account", () => {
 
   it("§4.7 item 5: the code prompt shows by itself, then the pairing's steps; Cancel ends this Mac's side; a failed try offers to sign out every other device", async () => {
     await show(PAIRED);
-    await hear({ ...PAIRED, pairing: opening({ code: "482913", until: NOW + 300_000 }) });
+    await hear({ ...PAIRED, pairing: opening({ code: "48291305", until: NOW + 300_000 }) });
     const prompt = q("devices-pairing", q("devices-group")!)!;
     expect(prompt.getAttribute("role")).toBe("group");
     // the code once, in large type (the staging run: it was in the sentence too)
     expect(prompt.textContent).toContain("A new device wants to sync with your Terno account. Type this code on it within 5 minutes.");
-    expect(prompt.textContent!.split("482 913")).toHaveLength(2);
-    expect(text("devices-code")).toBe("482 913");
+    expect(prompt.textContent!.split("4829 1305")).toHaveLength(2);
+    expect(text("devices-code")).toBe("4829 1305");
     // a join that says when it asked: the prompt names that sign-in, so a person can tell it's theirs
-    await hear({ ...PAIRED, pairing: opening({ code: "482913", until: NOW + 300_000, asked: NOW - 60_000 }) });
+    await hear({ ...PAIRED, pairing: opening({ code: "48291305", until: NOW + 300_000, asked: NOW - 60_000 }) });
     expect(q("devices-pairing")!.textContent).toContain(`A device asked to sync with your Terno account today at ${clock(NOW - 60_000)}. Type this code on it within 5 minutes.`);
     expect(text("devices-code-warning")).toBe("A device you add can read AI results for the mail accounts on all your devices, and change your settings, categories and filters.");
     await hear({ ...PAIRED, pairing: opening({ phase: "entering" }) });
@@ -143,7 +143,7 @@ describe("plan 320: Devices in My Account", () => {
   });
 
   it("§4.7 item 7: That's not me ends the join and offers Sign out all other devices, a code to the account first when asked", async () => {
-    await show({ ...PAIRED, pairing: opening({ code: "482913" }) });
+    await show({ ...PAIRED, pairing: opening({ code: "48291305" }) });
     answers.set("devices.notMe", () => PAIRED);
     await click("devices-not-me-button");
     await settle();
@@ -176,11 +176,11 @@ describe("plan 320: Devices in My Account", () => {
     await show({ ...PAIRED, codeShownOn: { installId: "inst_lap00001", name: null } });
     // named from the account's list while its own notice has no name
     expect(text("devices-code-shown-on")).toContain("The code is showing on Laptop.");
-    answers.set("devices.showCodeHere", () => ({ ...PAIRED, pairing: opening({ code: "771204" }) }));
+    answers.set("devices.showCodeHere", () => ({ ...PAIRED, pairing: opening({ code: "77120466" }) }));
     await click("devices-show-code-here");
     await settle();
     expect(calls("devices.showCodeHere")).toHaveLength(1);
-    expect(text("devices-code")).toBe("771 204");
+    expect(text("devices-code")).toBe("7712 0466");
     expect(q("devices-code-shown-on")).toBeNull();
     await hear({ ...PAIRED, codeShownOn: { installId: "inst_gone0001", name: null } });
     expect(text("devices-code-shown-on")).toContain("The code is showing on another of your devices.");
@@ -232,7 +232,7 @@ describe("plan 320: Devices in My Account", () => {
     expect(q("devices-use-code")).not.toBeNull();
   });
 
-  it("§4.7 item 5, this Mac with a code: one field, sent at the sixth digit; a refusal is said and the field cleared; then This device is synced", async () => {
+  it("§4.7 item 5, this Mac with a code: one field, sent at the eighth digit; a refusal is said and the field cleared; then This device is synced", async () => {
     await show({ ...OFF, joining: joiningAs({ phase: "code", codeShowing: false }) });
     expect(q("devices-join")!.textContent).toContain("Type the code shown on your other device. If it isn’t showing, open Terno there and go to Settings → My Account → Devices.");
     await hear({ ...OFF, joining: joiningAs({ phase: "code", codeShowing: true }) });
@@ -240,17 +240,17 @@ describe("plan 320: Devices in My Account", () => {
     answers.set("devices.enterCode", () => {
       throw refusal("That code didn’t match. Try again on your other device.", { pairing: "mismatch" });
     });
-    await type("devices-join-code", "48 29a1");
-    expect(q<HTMLInputElement>("devices-join-code")!.value).toBe("48291");
+    await type("devices-join-code", "48 29a130");
+    expect(q<HTMLInputElement>("devices-join-code")!.value).toBe("4829130");
     expect(calls("devices.enterCode")).toHaveLength(0);
-    await type("devices-join-code", "482913");
+    await type("devices-join-code", "48291305");
     await settle();
-    expect(calls("devices.enterCode")).toEqual([{ code: "482913" }]);
+    expect(calls("devices.enterCode")).toEqual([{ code: "48291305" }]);
     expect(text("devices-join-error")).toBe("That code didn’t match. Try again on your other device.");
     expect(q<HTMLInputElement>("devices-join-code")!.value).toBe("");
 
     answers.set("devices.enterCode", () => ({ ...PAIRED, pairing: { role: "joiner", phase: "added", code: null, until: null, added: "Studio", failure: null } }));
-    await type("devices-join-code", "771204");
+    await type("devices-join-code", "77120466");
     await settle();
     expect(q("devices-join")!.textContent).toContain("This device is synced with your other devices.");
     answers.set("devices.cancelPairing", () => PAIRED);

@@ -112,10 +112,10 @@ test.describe("Devices", () => {
     await expect(settings).toHaveCount(0);
 
     // §4.7 item 5: a device joins with a code: the prompt shows by itself, at the top of the main window
-    say({ ...paired, pairing: opener({ code: "482913", until: E2E_NOW + 300_000 }) });
+    say({ ...paired, pairing: opener({ code: "48291305", until: E2E_NOW + 300_000 }) });
     const prompt = list.getByTestId("devices-pairing");
     await expect(prompt).toContainText("A new device wants to sync with your Terno account. Type this code on it within 5 minutes.");
-    await expect(prompt.getByTestId("devices-code")).toHaveText("482 913");
+    await expect(prompt.getByTestId("devices-code")).toHaveText("4829 1305");
     if (SHOTS) await list.screenshot({ path: `${SHOTS}/code-prompt-light.png` });
     await axeBothModes(page, "[data-testid=thread-list] [data-testid=devices-pairing]");
     say({ ...paired, pairing: opener({ phase: "entering" }) });

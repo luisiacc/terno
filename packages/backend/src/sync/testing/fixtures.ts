@@ -138,6 +138,8 @@ export interface TestMacHost {
   joinMailbox?(email: string): Promise<JoinBox | null>;
   others?(): Promise<number | null>;
   inFront?(): boolean;
+  /** plan 320, the one-code design (A): Pro's half of a device signing in by the code another device shows */
+  device?: Pick<DevicesPro, "deviceIntent" | "preJoinFor" | "deviceCommitted" | "deviceSession">;
 }
 
 /** A Mac with Devices on its own store and secrets, talking to whatever server its access names. */
@@ -151,6 +153,7 @@ export function testMac(o: TestMacHost) {
     shareSessionRefused: o.sessionRefused ?? (async () => {}),
     ...(o.refreshPro ? { refresh: o.refreshPro } : {}),
     ...(o.others ? { others: o.others } : {}),
+    ...o.device,
   };
   const registry = new KindRegistry().register(deviceAdapter);
   for (const k of o.kinds ?? []) registry.register(k);

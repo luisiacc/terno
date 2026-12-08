@@ -1,10 +1,10 @@
 import { addressToken, holdsToken, openAnswer, ROOT_BYTES, sealAnswer, type ShareKeys, type SignerPort } from "@terno/sync";
 import { bootstrapRequest, pairCodeResponse, devicesListResponse, devicesRemoveResponse, fromBase64Url, JOIN_TTL_MS, PAIR_TTL_MS, shareMeta, signOutOthersResponse, startOverResponse, stepUpVerifyResponse, toBase64Url, type DevicesListResponse, type HomeView, type JoinView, type ShareMeta, type ShareRoute } from "@terno/cloud-protocol";
-import { DEVICES_UNAVAILABLE, type DevicesState, type DevicesStatus, type DeviceView, type PairingFailure, type PairingView } from "@terno/core";
+import { DEVICES_UNAVAILABLE, PAIR_CODE_RE, type DevicesState, type DevicesStatus, type DeviceView, type PairingFailure, type PairingView } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
-import type { ShareAccess } from "../cloud/pro";
+import type { DeviceIntent, ShareAccess } from "../cloud/pro";
 import type { SecretAccess } from "../secret-access";
 import type { SliceBudget } from "../slicer";
 import type { CallsAccess } from "./calls";
@@ -15,6 +15,7 @@ import { rootName, ShareKeyring } from "./keys";
 import { DEVICE_KIND, readDeviceRecord, type KindRegistry, type MailAccountRef } from "./kinds";
 import { ACCT_KIND } from "./kinds/accounts";
 import { Joiner, joinSecretPrefixes, Responder, type JoinBox, type JoiningHost, type JoinScope } from "./joining";
+import { DeviceTransport } from "./device-transport";
 import { joinPairing, OpenerPairing, PairingFailed, sendCommit } from "./pairing";
 import { ShareTransport, TimeSync, type MetaListener, type ShareFailure } from "./transport";
 
@@ -71,6 +72,10 @@ interface Local {
   knockedMessage: number;
 }
 
+/** what a member's prompt says of the join its code is for: when it asked, and whether the code signs that device in (A) */
+type JoinTag = { asked?: number; signIn?: true };
+const tagOf = (o: JoinTag): JoinTag => ({ ...(o.asked !== undefined ? { asked: o.asked } : {}), ...(o.signIn ? { signIn: true as const } : {}) });
+
 const NO_LOCAL: Local = { epoch: null, paired: false, switches: { shareAiWork: false, syncSettings: false }, stopped: null, pendingAdded: null, starting: null, pendingCommit: null, devicesRev: null, added: [], knockedMessage: 0 };
 
 export interface DevicesPro {
@@ -84,6 +89,11 @@ export interface DevicesPro {
   shareSessionRefused(session: string): Promise<void>;
   /** Pro asked for again (the share object said this account isn't Pro) */
   refresh?(): Promise<unknown>;
+  /** plan 320, the one-code design (A): a device without the Pro mailbox signing in by the code another device shows */
+  deviceIntent?(): Promise<DeviceIntent | null>;
+  preJoinFor?(email: string): Promise<{ joinId: string; nN: string } | null>;
+  deviceCommitted?(accountId: string): Promise<void>;
+  deviceSession?(): Promise<unknown>;
 }
 
 export interface DevicesHost {
@@ -165,7 +175,7 @@ export class DevicesService {
    * §4.7 item 5: the code-mode join whose code another device shows (its install), with Show code here, until that
    * pairing's end (this Mac's clock), the join leaving the pending list, a dismissal or a sign-out (the code review, G12)
    */
-  private codeShownOn: { joinId: string; installId: string; until: number; asked?: number } | null = null;
+  private codeShownOn: ({ joinId: string; installId: string; until: number } & JoinTag) | null = null;
   /** O's warning (item 7): a join this Mac couldn't confirm, until dismissed or every other device signed out (G12) */
   private suspected = false;
 
@@ -544,6 +554,8 @@ export class DevicesService {
       // what was noted while no engine ran is written before the engine reads its state (A8, A11)
       await this.noting;
       await this.engine.start();
+      // this Mac's own record, when it isn't up yet (a device signed in by a code, its session had after a restart: A)
+      void this.writeOwnRecord(access, local.epoch, keys).catch(() => {});
     } else if (!local.switches.syncSettings) this.stopEngine();
     return this.become("paired");
   }
@@ -920,6 +932,7 @@ export class DevicesService {
         drop: async (name) => this.host.store.secrets.delete(name),
       },
       mailbox: (s) => this.host.joinMailbox?.(s.email) ?? Promise.resolve(null),
+      preJoin: (s) => this.host.pro.preJoinFor?.(s.email) ?? Promise.resolve(null),
       keep: async (s, epoch, root) => {
         guard(s);
         return this.keyring.keep(s.accountId, epoch, root);
@@ -1075,15 +1088,16 @@ export class DevicesService {
     // another device shows this join's code already: said here until that pairing ends, not asked again on every knock
     const shownElsewhere = this.codeShownOn?.joinId === view.joinId && this.codeShownOn.until > this.host.now();
     if (this.opening || busy) return;
-    const asked = view.until - JOIN_TTL_MS;
+    // when it asked (a server from before `askedAt`: its `until` less a day), and a pre-session join's code signs it in
+    const tag: JoinTag = { asked: view.askedAt ?? view.until - JOIN_TTL_MS, ...(view.pre ? { signIn: true as const } : {}) };
     // the owner, 2026-12-08: the code on every device. One in the background, or one another device beat to it, shows the
     // code that device opened (sealed under the epoch's key, read from the object), not a code of its own
-    if (shownElsewhere || !this.host.inFront?.()) return void this.viewCodeSoon(view.joinId, asked);
+    if (shownElsewhere || !this.host.inFront?.()) return void this.viewCodeSoon(view.joinId, tag);
     // one open at a time: a second knock meanwhile would replace the code just shown
     this.opening = true;
     try {
-      // when it asked (its `until` is its ask plus a day): the prompt says so, to tell one join from another (the staging run)
-      await this.openFor(view.joinId, { asked }).catch(() => {});
+      // when it asked: the prompt says so, to tell one join from another (the staging run)
+      await this.openFor(view.joinId, tag).catch(() => {});
     } finally {
       this.opening = false;
     }
@@ -1106,15 +1120,15 @@ export class DevicesService {
    * The owner, 2026-12-08 ("the code should have been on all devices that had the pro account"): a member that didn't
    * open the pairing shows the code the opener left, now and twice more (it may not have left it yet), at most 15 s.
    */
-  private async viewCodeSoon(joinId: string, asked?: number): Promise<void> {
+  private async viewCodeSoon(joinId: string, tag: JoinTag = {}): Promise<void> {
     for (const wait of [0, 2_000, 6_000]) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
       if ((this.pairing && !this.pairing.shared) || this.closedCode === joinId) return;
-      if (await this.viewCode(joinId, asked).catch(() => false)) return;
+      if (await this.viewCode(joinId, tag).catch(() => false)) return;
     }
   }
 
-  private viewCode(joinId: string, asked?: number): Promise<boolean> {
+  private viewCode(joinId: string, tag: JoinTag): Promise<boolean> {
     return this.serial(async () => {
       if (!this.isMember() || !this.access || (this.pairing && !this.pairing.shared)) return false;
       const epoch = this.local.epoch!;
@@ -1126,8 +1140,8 @@ export class DevicesService {
       const plain = await openAnswer(keys.kSeal, DevicesService.codeAd(res.value.pairingId, epoch), fromBase64Url(res.value.sealed)!);
       if (!plain) return false;
       const code = new TextDecoder().decode(plain);
-      if (!/^\d{6}$/.test(code) || (this.pairing && !this.pairing.shared)) return false;
-      this.pairing = { role: "opener", phase: "showing", code, until: res.value.until, added: null, failure: null, shared: true, ...(asked !== undefined ? { asked } : {}) };
+      if (!PAIR_CODE_RE.test(code) || (this.pairing && !this.pairing.shared)) return false;
+      this.pairing = { role: "opener", phase: "showing", code, until: res.value.until, added: null, failure: null, shared: true, ...tag };
       this.pairingJoin = joinId;
       this.codeShownOn = null;
       this.publish();
@@ -1139,7 +1153,7 @@ export class DevicesService {
   showCodeHere(): Promise<DevicesState> {
     const shown = this.codeShownOn;
     if (!shown) return Promise.resolve(this.publish());
-    return this.openFor(shown.joinId, { takeOver: true, ...(shown.asked !== undefined ? { asked: shown.asked } : {}) });
+    return this.openFor(shown.joinId, { takeOver: true, ...tagOf(shown) });
   }
 
   /**
@@ -1147,7 +1161,7 @@ export class DevicesService {
    * first time (no epoch here) it's the bootstrap's, set up only at the commit (§4.7 item 4); each family is then seeded
    * by whichever device pushes it first (A4).
    */
-  private openFor(joinId: string, o: { takeOver?: boolean; asked?: number }): Promise<DevicesState> {
+  private openFor(joinId: string, o: { takeOver?: boolean } & JoinTag): Promise<DevicesState> {
     return this.serial(async () => {
       await this.settle();
       if (this.status !== "off" && this.status !== "paired") throw new RpcError("BAD_REQUEST", L(this.status === "notPro" || this.status === "lapsed" ? "errors.devices.needsPro" : this.status === "signedOut" ? "errors.cloud.notSignedIn" : "errors.devices.stopped"));
@@ -1185,9 +1199,9 @@ export class DevicesService {
       } catch (error) {
         const share = error instanceof PairingFailed ? error.share : undefined;
         if (share?.kind === "pairingBusy" && share.opener) {
-          this.codeShownOn = { joinId, installId: share.opener, until: share.until !== null ? this.localTime(share.until) : this.host.now() + PAIR_TTL_MS, ...(o.asked !== undefined ? { asked: o.asked } : {}) };
+          this.codeShownOn = { joinId, installId: share.opener, until: share.until !== null ? this.localTime(share.until) : this.host.now() + PAIR_TTL_MS, ...tagOf(o) };
           // the same code here, as soon as that device has left it
-          if (!o.takeOver) void this.viewCodeSoon(joinId, o.asked);
+          if (!o.takeOver) void this.viewCodeSoon(joinId, tagOf(o));
           return this.publish();
         }
         if (share?.kind === "alreadyInitialized") await this.keyring.drop(acct, epoch);
@@ -1197,7 +1211,7 @@ export class DevicesService {
       this.pairingAbort = abort;
       this.pairingCancel = () => flow.cancel();
       this.pairingJoin = joinId;
-      this.pairing = { role: "opener", phase: "showing", code: flow.code, until: flow.until, added: null, failure: null, ...(o.asked !== undefined ? { asked: o.asked } : {}) };
+      this.pairing = { role: "opener", phase: "showing", code: flow.code, until: flow.until, added: null, failure: null, ...tagOf(o) };
       // the code on every other device: sealed under the epoch's key for them (none before the account is set up)
       if (!bootstrap) void this.shareCode(t, keys, epoch, flow.pairingId, flow.code).catch(() => {});
       void flow.run().then(
@@ -1420,6 +1434,64 @@ export class DevicesService {
     }
     this.pairingDone(abort);
     await this.joiner.committed();
+    this.pairing = { role: "joiner", phase: "added", code: null, until: null, added: this.host.deviceName(), failure: null };
+    await this.list().catch(() => {});
+    return this.publish();
+  }
+
+  /**
+   * Plan 320, the one-code design (A): this Mac has none of the Pro account's mailboxes and no session; the person sent a
+   * code to that account's address and types the 8 digits another of its devices shows. The pairing runs by the install
+   * credential for the code join asked with that code; the member's commit admits this Mac, `R` and its standing are kept
+   * here first, then the session the commit's grant gives (again after a restart), then it settles as a member and its
+   * record goes up.
+   */
+  async signInWithCode(code: string): Promise<DevicesState> {
+    const pro = this.host.pro;
+    const intent = await pro.deviceIntent?.();
+    if (!intent || !pro.deviceCommitted || !pro.deviceSession) throw new RpcError("BAD_REQUEST", L("errors.cloud.sendFirst"));
+    this.cancelOwnPairing();
+    const abort = new AbortController();
+    this.pairingAbort = abort;
+    this.pairing = { role: "joiner", phase: "joining", code: null, until: null, added: null, failure: null };
+    this.publish();
+    const transport = new DeviceTransport(intent.client, intent.install, intent.email, intent.joinId, this.time, () => this.host.now());
+    let committed: { epoch: number; root: Uint8Array; accountId: string };
+    try {
+      const bound = (cancel: () => Promise<void>) => {
+        if (this.pairingAbort === abort) this.pairingCancel = cancel;
+      };
+      committed = await joinPairing(code, { transport, joinId: intent.joinId, nN: intent.nN, bound, now: () => this.serverNow(), signal: abort.signal });
+    } catch (error) {
+      if (abort.signal.aborted) return this.publish();
+      this.pairingFailed(abort, error);
+      throw pairingError(error);
+    }
+    const acct = committed.accountId;
+    try {
+      // the key and this Mac's standing first: a quit after this still settles as a member once the session comes
+      await this.serial(async () => {
+        await this.keyring.keep(acct, committed.epoch, committed.root);
+        await this.saveLocal(acct, { ...NO_LOCAL, epoch: committed.epoch, paired: true, switches: { shareAiWork: true, syncSettings: true } });
+        await this.keyring.forget(acct, committed.epoch);
+      });
+      await pro.deviceCommitted(acct);
+    } catch (error) {
+      this.host.log("warn", "a device couldn't keep its key", error instanceof Error ? error.name : error);
+      this.pairingFailed(abort, new PairingFailed("notAdded"));
+      throw new RpcError("UNAVAILABLE", L("errors.devices.notAdded"));
+    } finally {
+      committed.root.fill(0);
+    }
+    try {
+      await pro.deviceSession();
+    } catch (error) {
+      // admitted, the key kept: the session is asked for again at the next start
+      this.pairingFailed(abort, new PairingFailed("unreachable"));
+      throw error;
+    }
+    this.pairingDone(abort);
+    await this.refresh();
     this.pairing = { role: "joiner", phase: "added", code: null, until: null, added: this.host.deviceName(), failure: null };
     await this.list().catch(() => {});
     return this.publish();

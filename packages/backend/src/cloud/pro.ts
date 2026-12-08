@@ -1,4 +1,4 @@
-import { aiCredentialResponse, changeResponse, providerNonceResponse, providerSignInResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
+import { aiCredentialResponse, changeResponse, toBase64Url, providerNonceResponse, providerSignInResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
 import { BUILT_IN_PRO, checkoutUrlAllowed, dateStyle, fullDateFormat, NO_PRO_OFFER, PRO_TIER_ID, type OfferTier, type Plan, type PlanState, type Price, type ProOffer, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { getLocale, L } from "@terno/i18n";
@@ -54,6 +54,21 @@ const joinHintsOf = (said: { others?: number; codeFrom?: string }, record: Cloud
 /** an answer whose body says nothing more than that it worked */
 const anyBody = { safeParse: (data: unknown) => ({ success: true as const, data }) };
 const normal = (email: string) => email.trim().toLowerCase();
+const randomB64 = (n: number) => toBase64Url(crypto.getRandomValues(new Uint8Array(n)));
+/**
+ * Plan 320, the one-code design (A): a device's code join, asked with a code, can be used this long after the code went
+ * out (the code's 10 minutes, then the grant's 10 a member's commit leaves for the session)
+ */
+const DEVICE_JOIN_MS = CODE_TTL_MS + 10 * 60_000;
+
+/** what a device without the Pro mailbox pairs with: its install credential, and the code join it asked with its code */
+export interface DeviceIntent {
+  client: CloudClient;
+  install: { id: string; secret: string };
+  email: string;
+  joinId: string;
+  nN: string;
+}
 
 export interface ProHost {
   store: Pick<MailStore, "settings" | "secrets" | "owner">;
@@ -353,6 +368,8 @@ export class ProService implements ProAccess {
     const record = await this.verify();
     // plan 320: an owner changed while Terno wasn't running is followed now
     if (record.accountId && !this.sameOwner(record)) await this.ownerChanged();
+    // plan 320, the one-code design (A): a device's code joined before a quit, its session not yet had: asked for now
+    if (record.deviceJoin?.accountId && !record.signedIn) void this.deviceSession().catch((error: unknown) => this.host.log("warn", "a device sign-in didn't finish", error instanceof RpcError ? error.message : error instanceof Error ? error.name : error));
     this.focused();
   }
 
@@ -508,6 +525,8 @@ export class ProService implements ProAccess {
     if (!this.client) return;
     await this.serial(async () => {
       const record = await this.verify();
+      // a device join asked under another owner goes (the critique of A, 12)
+      if (record.deviceJoin && !(await this.liveDeviceJoin(record))) await this.dropDeviceJoin();
       if (!record.accountId || this.sameOwner(record)) return;
       await this.leave(record);
     });
@@ -528,7 +547,8 @@ export class ProService implements ProAccess {
       const out = record.email ? normal(record.email) : null;
       const kept = out ? { ...record, signedOutOf: [...record.signedOutOf.filter((e) => e !== out), out].slice(-SIGNED_OUT_MAX) } : record;
       if (kept !== record) await this.save(kept);
-      if (record.accountId || record.email) await this.leave(kept);
+      if (record.deviceJoin) await this.dropDeviceJoin();
+      if (record.accountId || record.email) await this.leave({ ...kept, deviceJoin: null });
     });
     // signed out once the account's key is gone here (G11; its rows follow in the background, resumed if a quit cuts them short)
     await this.hooks;
@@ -895,14 +915,18 @@ export class ProService implements ProAccess {
       if (!owner) throw new RpcError("BAD_REQUEST", L("errors.cloud.needsOwner"));
       const to = email?.trim() || owner.email;
       try {
-        const { auth } = await this.install(await this.load());
-        const sent = await this.need().post("/v1/auth/code", { email: to }, codeSentResponse, auth);
+        const { record, auth } = await this.install(await this.load());
+        const mailbox = await this.host.mailboxOf?.(to);
+        // plan 320, the one-code design (A): another address whose mailbox isn't here asks a code join with its code, so
+        // the code another device of that account shows signs this one in too; any other send ends an earlier one's
+        const device = !!email?.trim() && typeof mailbox !== "number" && !this.host.standIn ? await this.newDeviceJoin(record, to, owner.email) : null;
+        if (!device && record.deviceJoin) await this.dropDeviceJoin();
+        const sent = await this.need().post("/v1/auth/code", { email: to, ...(device ? { device } : {}) }, codeSentResponse, auth);
         // plan 304 (Codex review #2): the code before this one is retired by the server, so is its watch
         this.endChallenge();
         // where the code will land and who it comes from, for its watch (none when it wasn't mailed, or when the address
         // isn't a mailbox on this Mac: plan 320, typed from wherever it's read). Review #1: when it was sent by the
         // server's own clock (its expiry less the code's life), not this device's
-        const mailbox = sent.from ? await this.host.mailboxOf?.(to) : null;
         if (sent.from && typeof mailbox === "number") {
           this.challenge = { id: ++this.challengeSeq, accountId: mailbox, email: to, fromEmail: sent.from, sentAt: sent.expiresAt - CODE_TTL_MS, until: sent.expiresAt };
         }
@@ -1184,6 +1208,87 @@ export class ProService implements ProAccess {
     await this.save(record);
     this.tellSignedIn(signed.accountId);
     return record;
+  }
+
+  /** A new device join for a code to `to` (its session token kept first, in the secret store): what the send carries */
+  private async newDeviceJoin(record: CloudRecord, to: string, owner: string): Promise<{ joinId: string; nN: string }> {
+    const joinId = randomB64(16);
+    const nN = randomB64(16);
+    await this.host.secrets.put(this.names.deviceToken, randomB64(32), "other");
+    await this.save({ ...record, deviceJoin: { email: normal(to), owner: normal(owner), joinId, nN, until: this.host.now() + DEVICE_JOIN_MS, accountId: null } });
+    return { joinId, nN };
+  }
+
+  private async dropDeviceJoin(): Promise<void> {
+    const record = await this.load();
+    if (record.deviceJoin) await this.save({ ...record, deviceJoin: null });
+    await this.host.secrets.delete(this.names.deviceToken, "other");
+  }
+
+  /** the device join still usable under this owner (null: none, run out, or asked under another owner) */
+  private async liveDeviceJoin(record: CloudRecord): Promise<NonNullable<CloudRecord["deviceJoin"]> | null> {
+    const d = record.deviceJoin;
+    const owner = await this.host.store.owner.get();
+    return d && d.until > this.host.now() && owner && normal(owner.email) === d.owner ? d : null;
+  }
+
+  /**
+   * Plan 320, the one-code design (A): what pairing with the code another device shows needs here, before any session
+   * (null: no code was sent for another address, or it ran out)
+   */
+  async deviceIntent(): Promise<DeviceIntent | null> {
+    if (!this.client) return null;
+    const record = await this.load();
+    const d = await this.liveDeviceJoin(record);
+    const secret = record.installId ? await this.secret(this.names.install) : null;
+    return d && record.installId && secret ? { client: this.client, install: { id: record.installId, secret }, email: d.email, joinId: d.joinId, nN: d.nN } : null;
+  }
+
+  /**
+   * …the join this Mac asked with its code to `email`, for the join it makes once signed in by that code's email instead:
+   * the same join, so a code another device shows for it still works (the critique of A, 10)
+   */
+  async preJoinFor(email: string): Promise<{ joinId: string; nN: string } | null> {
+    if (!this.client) return null;
+    const d = await this.liveDeviceJoin(await this.load());
+    return d && d.email === normal(email) ? { joinId: d.joinId, nN: d.nN } : null;
+  }
+
+  /** …a member's commit admitted this Mac to `accountId`'s devices (its key is kept): the session comes next, again after a restart */
+  async deviceCommitted(accountId: string): Promise<void> {
+    await this.serial(async () => {
+      const record = await this.load();
+      if (record.deviceJoin) await this.save({ ...record, deviceJoin: { ...record.deviceJoin, accountId } });
+    });
+  }
+
+  /**
+   * …and the session for it: the grant that commit left, exchanged for the token kept since the code was sent (the same
+   * token again after a lost answer is the same success). The answer must be for the address and account the join was
+   * for; then it's kept as a sign-in is, the entitlement verified, and Terno AI on as a restore turns it on.
+   */
+  async deviceSession(): Promise<PlanState> {
+    const client = this.need();
+    await this.serial(async () => {
+      try {
+        let record = await this.load();
+        const d = await this.liveDeviceJoin(record);
+        const owner = await this.host.store.owner.get();
+        const token = await this.secret(this.names.deviceToken);
+        const install = record.installId ? await this.secret(this.names.install) : null;
+        if (!d || !d.accountId || !owner || !token || !install || !record.installId) throw new RpcError("BAD_REQUEST", L("errors.cloud.sendFirst"));
+        const signed = await client.post("/v1/auth/device", { email: d.email, joinId: d.joinId, token }, sessionResponse, { install: { id: record.installId, secret: install } });
+        if (normal(signed.email) !== d.email || signed.accountId !== d.accountId) throw new RpcError("BAD_REQUEST", L("errors.cloud.wrongAccount"));
+        record = await this.keepSignIn(record, signed, owner.email);
+        await this.fetchEntitlement(record, signed.session);
+        const after = await this.load();
+        await this.save({ ...after, deviceJoin: null, ...(after.entitlement && !after.aiConsent && !after.aiOff ? { aiConsent: true } : {}) });
+        await this.host.secrets.delete(this.names.deviceToken, "other");
+      } catch (error) {
+        throw cloudRpcError(error);
+      }
+    });
+    return this.publish();
   }
 
   /**
