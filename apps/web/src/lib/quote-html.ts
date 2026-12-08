@@ -38,16 +38,14 @@ function newLine(before: Node | undefined, after: Node): boolean {
 function lineStart(leaves: { node: Node }[], end: number): number {
   const block = blockOf(leaves[end]!.node);
   if (!block) return end;
-  const breaks = [...block.querySelectorAll("br")];
   let start = end;
   let length = leaves[end]!.node.textContent!.length;
   while (start > 0) {
     const before = leaves[start - 1]!.node;
     const after = leaves[start]!.node;
     length += before.textContent!.length;
-    // its own block only: a block inside this one is a line of its own
-    if (blockOf(before) !== block || length > 200) break;
-    if (breaks.some((br) => before.compareDocumentPosition(br) & Node.DOCUMENT_POSITION_FOLLOWING && after.compareDocumentPosition(br) & Node.DOCUMENT_POSITION_PRECEDING)) break;
+    // its own block only: a block inside this one is a line of its own; walk only between adjacent leaves (linear on many <br>s)
+    if (length > 200 || newLine(before, after)) break;
     start--;
   }
   return start;
@@ -82,12 +80,37 @@ export function stripTrailingQuote(root: Element | DocumentFragment): boolean {
     return true;
   }
   const all = [...root.querySelectorAll(QUOTES)].filter((el) => el.matches(CONTAINERS) || ATTRIBUTION.test(el.previousElementSibling?.textContent?.trim() ?? ""));
-  const quotes = all.filter((el) => !all.some((o) => o !== el && o.contains(el)));
-  // what the mail says, in order, and the quote each piece is in
+  const allSet = new Set<Element>(all);
+  const quotes = all.filter((el) => {
+    for (let p = el.parentElement; p && p !== root; p = p.parentElement) if (allSet.has(p)) return false;
+    return true;
+  });
+  // what the mail says, in order, and the quote each piece is in (single O(N) iterative walk, zero .contains() calls)
+  const quoteSet = new Set<Element>(quotes);
   const leaves: { node: Node; quote: Element | null }[] = [];
-  const walker = root.ownerDocument!.createTreeWalker(root, 0x5 /* elements and text */);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (says(n)) leaves.push({ node: n, quote: quotes.find((q) => q.contains(n)) ?? null });
+  let active: Element | null = null;
+  let n: Node | null = root.firstChild;
+  while (n) {
+    if (n.nodeType === 3) {
+      if (n.nodeValue!.trim()) leaves.push({ node: n, quote: active });
+    } else if (n.nodeType === 1) {
+      const el = n as Element;
+      if (!active && quoteSet.has(el)) active = el;
+      if (el.tagName === "IMG") leaves.push({ node: el, quote: active });
+      if (el.firstChild) {
+        n = el.firstChild;
+        continue;
+      }
+    }
+    while (n && n !== root) {
+      if (n === active) active = null;
+      if (n.nextSibling) {
+        n = n.nextSibling;
+        break;
+      }
+      n = n.parentNode;
+    }
+    if (n === root) break;
   }
   if (stripOutlookHeader(root, leaves)) return true;
   if (!quotes.length) return false;

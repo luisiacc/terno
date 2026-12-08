@@ -131,4 +131,16 @@ describe("HTML mail's trailing history, the same rule as plain text's", () => {
     expect(split).toContain(disclaimer.join(" "));
     expect(withoutTrailingQuote(`<div dir="ltr">Ver abajo.</div>${gmailQuote(`<p>Is it OK?</p><p>${disclaimer.join(" ")}</p>`)}<p>OK</p><p>${disclaimer.join(" ")}</p>`)).toBeNull();
   });
+
+  it("plan 360: handles deeply nested quotes and blocks with many <br> elements accurately", () => {
+    let nested = "<p>Original seed message</p>";
+    for (let i = 0; i < 60; i++) nested = `<div class="gmail_quote"><div class="gmail_attr">On day ${i}, Ana wrote:</div><blockquote class="gmail_quote">Reply ${i}${nested}</blockquote></div>`;
+    const brs = "<br>".repeat(400);
+    const html = `<div>Latest answer.${brs}On Monday, <a href="mailto:ana@x">Ana</a> wrote:</div><blockquote type="cite">Quoted</blockquote>${nested}`;
+    const main = withoutTrailingQuote(html);
+    expect(main).not.toBeNull();
+    expect(main).toContain("Latest answer.");
+    expect(main).not.toContain("Original seed message");
+    expect(main).not.toContain("On Monday,");
+  });
 });

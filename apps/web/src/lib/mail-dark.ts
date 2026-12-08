@@ -316,14 +316,22 @@ function isButton(el: Element): boolean {
   return links.length === 1 && (links[0]!.textContent ?? "").trim().length >= text.length * 0.9;
 }
 
+/** Exact raw text length (matches `.textContent.length` byte-for-byte with zero string allocations, Codex #8). */
+function ownRawText(el: Element): number {
+  let n = 0;
+  for (let c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 || c.nodeType === 4) n += c.nodeValue!.length;
+  return n;
+}
+
 /** The mail's own page: a full-width light grey wrapper around (nearly) everything; white otherwise. */
-function pageLightness(root: HTMLElement): number {
+function pageLightness(root: HTMLElement, rawLen: Uint32Array, index: Map<Element, number>, n: number): number {
   let el: Element = root;
-  const total = Math.max(1, (root.textContent ?? "").length);
+  const total = Math.max(1, rawLen[n]!);
   for (let depth = 0; depth < 10; depth++) {
     let next: HTMLElement | null = null;
     for (const child of el.children) {
-      if ((child.textContent ?? "").length >= total * 0.8) {
+      const ci = index.get(child);
+      if (ci !== undefined && rawLen[ci]! >= total * 0.8) {
         next = child as HTMLElement;
         break;
       }
@@ -361,13 +369,33 @@ export function darkenMail(root: HTMLElement, palette: DarkPalette): DarkResult 
   const all = root.getElementsByTagName("*") as HTMLCollectionOf<HTMLElement>;
   const n = all.length;
   if (n > MAX_ELEMENTS) return { converted: false, reason: "too-large" };
-  const t = theme(palette);
-  const pageL = pageLightness(root);
-  const surfaces = new Map<string, Rgb>();
-  const inks = new Map<string, Rgb>();
-
   // per element, in document order (a parent always before its children); slot n is the root: white paper, the paper's ink
   const index = new Map<Element, number>();
+  const parentIdx = new Int32Array(n);
+  const rawLen = new Uint32Array(n + 1);
+  rawLen[n] = ownRawText(root);
+  for (let i = 0; i < n; i++) {
+    const el = all[i]!;
+    index.set(el, i);
+    const parent = el.parentElement;
+    parentIdx[i] = parent && parent !== root ? (index.get(parent) ?? n) : n;
+    rawLen[i] = ownRawText(el);
+  }
+  for (let i = n - 1; i >= 0; i--) rawLen[parentIdx[i]!] += rawLen[i]!;
+
+  const t = theme(palette);
+  const pageL = pageLightness(root, rawLen, index, n);
+  const surfaces = new Map<string, Rgb>();
+  const inks = new Map<string, Rgb>();
+  const labL = new Map<Rgb, number>();
+  const lightness = (c: Rgb): number => {
+    let l = labL.get(c);
+    if (l === undefined) {
+      l = rgbToOklab(c).l;
+      labL.set(c, l);
+    }
+    return l;
+  };
   const wasBg: Rgb[] = [], nowBg: Rgb[] = [];
   const wasInk: Rgb[] = [], nowInk: Rgb[] = [];
   /** left as written: drawn art, anything over a background picture */
@@ -384,9 +412,7 @@ export function darkenMail(root: HTMLElement, palette: DarkPalette): DarkResult 
 
   for (let i = 0; i < n; i++) {
     const el = all[i]!;
-    index.set(el, i);
-    const parent = el.parentElement;
-    const p = parent && parent !== root ? (index.get(parent) ?? n) : n;
+    const p = parentIdx[i]!;
     const tag = el.localName;
     const s = el.style as CSSStyleDeclaration | undefined;
     const styled = s !== undefined && el.hasAttribute("style") && HAS_COLOR.test(el.getAttribute("style")!);
@@ -419,8 +445,16 @@ export function darkenMail(root: HTMLElement, palette: DarkPalette): DarkResult 
     }
     // a table's columns paint under its cells, which the walk can't see: such a table stays as written
     if (tag === "table") {
-      for (const col of el.querySelectorAll<HTMLElement>(":scope > col, :scope > colgroup, :scope > colgroup > col")) {
-        if (col.hasAttribute("bgcolor") || /background/i.test(col.getAttribute("style") ?? "")) picture = true;
+      for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
+        if (c.localName === "col") {
+          if (c.hasAttribute("bgcolor") || /background/i.test(c.getAttribute("style") ?? "")) { picture = true; break; }
+        } else if (c.localName === "colgroup") {
+          if (c.hasAttribute("bgcolor") || /background/i.test(c.getAttribute("style") ?? "")) { picture = true; break; }
+          for (let col = c.firstElementChild; col; col = col.nextElementSibling) {
+            if (col.localName === "col" && (col.hasAttribute("bgcolor") || /background/i.test(col.getAttribute("style") ?? ""))) { picture = true; break; }
+          }
+          if (picture) break;
+        }
       }
     }
     if (el.hasAttribute("background") && (tag === "table" || tag === "td" || tag === "th" || tag === "tr" || tag === "tbody")) picture = true;
@@ -485,7 +519,7 @@ export function darkenMail(root: HTMLElement, palette: DarkPalette): DarkResult 
       }
       if (tag === "a" && !ink) writes.push([el, "color", hex(PAPER_LINK)]);
       textPicture += own;
-      if (rgbToOklab(nowBg[i]!).l >= 0.6) textLightAfter += own;
+      if (lightness(nowBg[i]!) >= 0.6) textLightAfter += own;
       continue;
     }
 
@@ -504,7 +538,7 @@ export function darkenMail(root: HTMLElement, palette: DarkPalette): DarkResult 
       const thin = (h !== null && h <= 3) || (w !== null && w <= 3) || tag === "hr";
       // a black button on a light surface is the mail's call to action: it becomes the theme's light button, not a dark well
       const sl = rgbToOklab(solid);
-      const button = !thin && sl.l < 0.4 && chroma(sl) < 0.04 && rgbToOklab(wasBg[p]!).l > 0.8 && rgbToOklab(nowBg[p]!).l < 0.5 && buttonChecks++ < MAX_BUTTON_CHECKS && isButton(el);
+      const button = !thin && sl.l < 0.4 && chroma(sl) < 0.04 && lightness(wasBg[p]!) > 0.8 && lightness(nowBg[p]!) < 0.5 && buttonChecks++ < MAX_BUTTON_CHECKS && isButton(el);
       // a fill the same as its parent's goes where the parent's went (a link filled like the button cell it sits in)
       const to = !thin && same(solid, wasBg[p]!) ? nowBg[p]! : thin ? mapLine(t, solid, wasBg[p]!, nowBg[p]!) : button ? oklabToRgb(mixLab(t.bgL, t.fgL, 0.9)) : mapSurface(t, solid, pageL, surfaces);
       wasBg[i] = solid;
@@ -553,8 +587,8 @@ export function darkenMail(root: HTMLElement, palette: DarkPalette): DarkResult 
       if (w !== null && w >= 400) bigImages++;
     }
     if (own) {
-      if (rgbToOklab(wasBg[i]!).l < DARK) textDark += own;
-      if (rgbToOklab(nowBg[i]!).l >= 0.6) textLightAfter += own;
+      if (lightness(wasBg[i]!) < DARK) textDark += own;
+      if (lightness(nowBg[i]!) >= 0.6) textLightAfter += own;
     }
   }
 

@@ -154,4 +154,28 @@ describe("selectors", () => {
     expect(specificity(":not(.a, .b, .c)")).toBe(specificity(".a"));
     expect(specificity("p::before")).toBe(specificity("p span"));
   });
+
+  it("plan 360: selector pre-filter keeps :not()/:is()/escaped/body rules accurate while skipping absent tokens", () => {
+    const body = new DOMParser().parseFromString(
+      `<!doctype html><body><style>
+        .absent { color: #ff0000; }
+        #missing { color: #00ff00; }
+        section p { color: #0000ff; }
+        p:not(.absent) { color: #112233; }
+        :is(.absent, .hit) { background-color: #eeeeee; }
+        .foo\\:bar { color: #445566; }
+        .hit { border-top-color: #cccccc; }
+        .hit { border-bottom-color: #dddddd; }
+      </style><p class="hit">Hi</p><span class="foo:bar">Esc</span></body>`,
+      "text/html",
+    ).body;
+    const { painted } = applyMailStyles(body);
+    expect(painted).toBe(true);
+    const p = body.querySelector("p") as HTMLElement;
+    expect(p.style.color).toBe("rgb(17, 34, 51)");
+    expect(p.style.backgroundColor).toBe("rgb(238, 238, 238)");
+    expect(p.style.borderTopColor).toBe("rgb(204, 204, 204)");
+    expect(p.style.borderBottomColor).toBe("rgb(221, 221, 221)");
+    expect((body.querySelector("span") as HTMLElement).style.color).toBe("rgb(68, 85, 102)");
+  });
 });

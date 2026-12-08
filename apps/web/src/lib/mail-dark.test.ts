@@ -252,4 +252,29 @@ describe("pictureFix (plan 295)", () => {
     const avatar = portrait.map((v, i) => (i % 4 === 3 ? v : i % 4 === 0 ? (v * 3 + i) % 140 : i % 4 === 1 ? (v * 5 + i * 7) % 120 : (v + i * 13) % 160));
     expect(pictureFix(avatar, DARK_PAGE)).toBeNull();
   });
+
+  it("plan 360 (Codex #8): preserves pageLightness parity for image-only, whitespace-heavy, and colgroup tables", () => {
+    // Image-only wrapper with zero text: total = Math.max(1, 0) = 1, child rawLen = 0 < 0.8, stays pageL = 1 (still bails as image-only or converts consistently)
+    const imgOnly = document.createElement("div");
+    imgOnly.innerHTML = `<div style="background-color:#f2f2f2"><img width="500" height="300"><img width="500" height="300"></div>`;
+    expect(darkenMail(imgOnly, DRACULA)).toEqual({ converted: false, reason: "image-only" });
+
+    // Whitespace-heavy sibling prevents wrapper from reaching 80% of raw text length
+    const ws = document.createElement("div");
+    ws.innerHTML = `${" ".repeat(200)}<div style="background-color:#f2f2f2;color:#222222"><p style="background-color:#ffffff;color:#222222">Short text</p></div>`;
+    const wsRes = darkenMail(ws, DRACULA);
+    expect(wsRes.converted).toBe(true);
+    // With pageL = 1 (white), #ffffff maps to background, #f2f2f2 lifts above background
+    const outerBg = (ws.firstElementChild as HTMLElement).style.backgroundColor;
+    const innerBg = (ws.querySelector("p") as HTMLElement).style.backgroundColor;
+    expect(outerBg).not.toBe(innerBg);
+
+    // Table with colgroup background stays as written (kept island)
+    const tbl = document.createElement("div");
+    tbl.innerHTML = `<div style="background-color:#ffffff;color:#222222">Main text here with plenty of words so the rest converts properly and stays readable.</div><table><colgroup><col bgcolor="#ffeeaa"></colgroup><tr><td style="color:#111111">Cell</td></tr></table>`;
+    const tblRes = darkenMail(tbl, DRACULA);
+    expect(tblRes.converted).toBe(true);
+    // Cell inside colgroup-colored table was kept as written (dark ink #111111 untouched)
+    expect((tbl.querySelector("td") as HTMLElement).style.color).toBe("rgb(17, 17, 17)");
+  });
 });

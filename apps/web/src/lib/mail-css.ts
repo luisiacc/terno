@@ -116,6 +116,95 @@ export function applyMailStyles(root: HTMLElement, scope = "", { widths = true }
   return { css: kept.join("\n").replace(/</g, "\\3c "), watched: watched.join(","), painted: paintedRules || Boolean(bg || ink || picture) };
 }
 
+interface DomTokenIndex {
+  tags: Set<string>;
+  classes: Set<string>;
+  ids: Set<string>;
+}
+
+/** Collects lowercase tag, class and id tokens present in `root` (and its html/body ancestors) in one pass. */
+function indexDomTokens(root: HTMLElement): DomTokenIndex {
+  const tags = new Set<string>(["html", "body", root.localName.toLowerCase()]);
+  const classes = new Set<string>();
+  const ids = new Set<string>();
+  const addAttrs = (el: Element | null) => {
+    if (!el) return;
+    const cls = el.getAttribute("class");
+    if (cls) {
+      let start = -1;
+      for (let i = 0; i <= cls.length; i++) {
+        const ch = i < cls.length ? cls.charCodeAt(i) : 32;
+        if (ch <= 32) {
+          if (start >= 0) { classes.add(cls.slice(start, i).toLowerCase()); start = -1; }
+        } else if (start < 0) start = i;
+      }
+    }
+    const id = el.getAttribute("id");
+    if (id) ids.add(id.toLowerCase());
+  };
+  addAttrs(root);
+  addAttrs(root.ownerDocument.documentElement);
+  const all = root.getElementsByTagName("*");
+  for (let i = 0; i < all.length; i++) {
+    const el = all[i]!;
+    tags.add(el.localName.toLowerCase());
+    addAttrs(el);
+  }
+  return { tags, classes, ids };
+}
+
+const IDENT_CHAR = (c: number) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 45 || c === 95 || c >= 128;
+
+/**
+ * Conservative O(|selector|) check: false only when a top-level required `.class`, `#id`, or element tag
+ * (outside `:not()`/`:is()`/`:where()`/`:has()` parentheses and `[...]` attributes, with no CSS escapes)
+ * does not exist anywhere in the document. Never produces a false negative.
+ */
+function selectorMayMatch(selector: string, index: DomTokenIndex): boolean {
+  if (selector.includes("\\")) return true;
+  let parens = 0, brackets = 0, quote = "";
+  const n = selector.length;
+  for (let i = 0; i < n; i++) {
+    const ch = selector[i]!;
+    if (quote) { if (ch === quote) quote = ""; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === "(") { parens++; continue; }
+    if (ch === ")") { if (parens > 0) parens--; continue; }
+    if (ch === "[") { brackets++; continue; }
+    if (ch === "]") { if (brackets > 0) brackets--; continue; }
+    if (parens > 0 || brackets > 0) continue;
+    if (ch === "." || ch === "#") {
+      let j = i + 1;
+      while (j < n && IDENT_CHAR(selector.charCodeAt(j))) j++;
+      if (j > i + 1) {
+        const token = selector.slice(i + 1, j).toLowerCase();
+        if (ch === "." ? !index.classes.has(token) : !index.ids.has(token)) return false;
+        i = j - 1;
+      }
+      continue;
+    }
+    // Simple type selector at start or after a combinator (not pseudo-class `:` or namespace `|`)
+    const code = selector.charCodeAt(i);
+    if ((code >= 97 && code <= 122) || (code >= 65 && code <= 90)) {
+      const prev = i === 0 ? " " : selector[i - 1]!;
+      if (prev === " " || prev === "\t" || prev === "\n" || prev === "\r" || prev === ">" || prev === "+" || prev === "~") {
+        let j = i + 1;
+        while (j < n && IDENT_CHAR(selector.charCodeAt(j))) j++;
+        // Namespace prefix (`svg|a`) or invalid/functional token: stay conservative
+        if (selector[j] !== "|") {
+          const tag = selector.slice(i, j).toLowerCase();
+          if (!index.tags.has(tag)) return false;
+        }
+        i = j - 1;
+      }
+    }
+  }
+  return true;
+}
+
+/** Max total element references retained across repeated-selector matches in one `paintOnto` call (Codex #7). */
+const MAX_CACHED_REFS = 50_000;
+
 /**
  * The cascade's paint on every element a rule reaches. Rules in their cascade order once (specificity, then order), each
  * declaration replacing what came before it per property, so an element costs its own declarations, never a sort; the
@@ -123,15 +212,32 @@ export function applyMailStyles(root: HTMLElement, scope = "", { widths = true }
  */
 function paintOnto(root: HTMLElement, wrapper: HTMLElement, painted: Painted[]): boolean {
   if (painted.length === 0) return false;
-  painted.sort((a, b) => a.specificity - b.specificity || a.order - b.order);
+  const index = indexDomTokens(root);
+  const live: Painted[] = [];
+  const counts = new Map<string, number>();
+  for (const rule of painted) {
+    if (!selectorMayMatch(rule.selector, index)) continue;
+    live.push(rule);
+    counts.set(rule.selector, (counts.get(rule.selector) ?? 0) + 1);
+  }
+  if (live.length === 0) return false;
+  live.sort((a, b) => a.specificity - b.specificity || a.order - b.order);
   const won = new Map<Element, Map<string, [value: string, important: boolean]>>();
-  for (const { selector, decls } of painted) {
-    let matched: Element[];
-    try {
-      matched = [...root.querySelectorAll(selector)];
-      if (root.matches(selector) || root.ownerDocument.documentElement.matches(selector)) matched.push(wrapper);
-    } catch {
-      continue; // a selector this engine doesn't know: no element has it
+  const selectorCache = new Map<string, Element[]>();
+  let cachedRefs = 0;
+  for (const { selector, decls } of live) {
+    let matched = selectorCache.get(selector);
+    if (!matched) {
+      try {
+        matched = [...root.querySelectorAll(selector)];
+        if (root.matches(selector) || root.ownerDocument.documentElement.matches(selector)) matched.push(wrapper);
+      } catch {
+        continue; // a selector this engine doesn't know: no element has it
+      }
+      if ((counts.get(selector) ?? 0) > 1 && cachedRefs + matched.length <= MAX_CACHED_REFS) {
+        selectorCache.set(selector, matched);
+        cachedRefs += matched.length;
+      }
     }
     for (const el of matched) {
       let props = won.get(el);
