@@ -200,11 +200,23 @@ function useKeysWhenGone<E extends HTMLElement = HTMLDivElement>(): RefObject<E 
   const ref = useRef<E>(null);
   useLayoutEffect(() => {
     const el = ref.current;
+    // plan 355 (found by its e2e): the page's focus is only this line's to hand on when it was here last; a line that goes
+    // for another reason (the card re-read as j and k walk the feed) never takes the keys from the row they're on
+    let had = false;
+    const into = () => void (had = true);
+    const away = (e: globalThis.FocusEvent) => {
+      const to = e.relatedTarget as Element | null;
+      if (to && !el?.contains(to) && !to.closest(LINE_PORTALS)) had = false;
+    };
+    el?.addEventListener("focusin", into);
+    el?.addEventListener("focusout", away);
     return () => {
+      el?.removeEventListener("focusin", into);
+      el?.removeEventListener("focusout", away);
       const lost = () => !document.activeElement || document.activeElement === document.body;
       // (its Later's menu and picker are portals: focus there is the line's too, Codex code review of plan 216, round 2)
       const held = el?.contains(document.activeElement) || document.activeElement?.closest(LINE_PORTALS);
-      if (!held && !lost()) return;
+      if (!held && !(had && lost())) return;
       // a frame for the line's portals to go (their focus with them), a few at most
       let frames = 0;
       const after = () => {
@@ -327,6 +339,7 @@ function ItemLine({ threadId, item, targeted, now }: { threadId: number; item: R
         ref={lineRef}
         {...hold}
         data-testid="thread-dated-item"
+        data-key={item.key}
         data-source={item.source}
         data-kind={item.source === "dated" ? item.row.kind : "promise"}
         data-target={targeted || undefined}
@@ -395,8 +408,6 @@ function WaitingLine({ row, task, now }: { row: FeedRow; task: Extract<TodayTask
  */
 const ROW = "flex items-start gap-2 py-1 text-sm";
 const ROW_BODY = "flex min-w-0 flex-1 flex-col gap-1 @min-[480px]/items:flex-row @min-[480px]/items:items-start @min-[480px]/items:gap-3";
-/** the tick's 24 px target: its circle on the card's edge, centred on the words' first line */
-const TICK = "-ms-1 mt-0.5";
 const ROW_TEXT = "min-w-0 flex-1 py-1 text-pretty wrap-anywhere text-foreground tabular";
 const ROW_CONTROLS =
   "flex shrink-0 items-center gap-1 transition-opacity duration-fast @min-[480px]/items:opacity-0 group-hover/item:opacity-100 group-focus-within/item:opacity-100 has-[[aria-expanded=true]]:opacity-100 data-picking:opacity-100 pointer-coarse:opacity-100";
@@ -411,6 +422,7 @@ function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: Re
       ref={lineRef}
       {...hold}
       data-testid="thread-dated-item"
+      data-key={item.key}
       data-source={item.source}
       data-kind={item.source === "dated" ? item.row.kind : "promise"}
       data-target={targeted || undefined}
@@ -421,7 +433,7 @@ function ItemRow({ threadId, item, targeted, now }: { threadId: number; item: Re
     >
       <div className={ROW}>
         {/* a closed one has nothing to tick: its place kept, so the words stay on one edge */}
-        {item.open ? <RowTick text={text} done={() => actOnReaderItem(threadId, item, "done")} /> : <span aria-hidden className={cn("size-6 shrink-0", TICK)} />}
+        {item.open ? <RowTick text={text} done={() => actOnReaderItem(threadId, item, "done")} /> : <span aria-hidden className="-ms-1 w-6 shrink-0" />}
         <div className={ROW_BODY}>
           <span data-testid="thread-dated-text" className={cn(ROW_TEXT, targeted && "font-medium", !item.open && "text-muted-foreground")}>{readerLine(item, now)}</span>
           {item.open ? (
@@ -462,24 +474,29 @@ function WaitingRow({ row, task, now }: { row: FeedRow; task: Extract<TodayTask,
 const DROPDOWN_ITEM_PARTS: ItemMenuParts = { Item: DropdownMenuItem, Sub: DropdownMenuSub, SubTrigger: DropdownMenuSubTrigger, SubContent: DropdownMenuSubContent, Separator: DropdownMenuSeparator, Shortcut: DropdownMenuShortcut };
 
 /**
- * A row's tick: Done, round as a checklist's (the owner, plan 355). Ticked at once (the row leaves with the act); a failure
- * leaves it unticked again, the row back with it. Space ticks it from the keyboard; it's named for its item.
+ * A row's tick: Done, round as a checklist's (the owner, plan 355). Ticked at once and kept so till the row leaves with the
+ * act (Codex code review: never clickable again meanwhile); unticked again only when the act failed, the row back with it.
+ * Space ticks it from the keyboard; it's named for its item. Centred on the words' first line, whatever the design's leading.
  */
-function RowTick({ text, done }: { text: string; done: () => Promise<unknown> }) {
+function RowTick({ text, done }: { text: string; done: () => Promise<boolean> }) {
   const [ticked, setTicked] = useState(false);
   return (
-    <Checkbox
-      target="round"
-      data-testid="thread-dated-done"
-      aria-label={t("dated.doneItem", { text })}
-      checked={ticked}
-      className={TICK}
-      onCheckedChange={(next) => {
-        if (!next) return;
-        setTicked(true);
-        void done().finally(() => setTicked(false));
-      }}
-    />
+    <span className="flex shrink-0 py-1">
+      <span className="flex h-lh items-center">
+        <Checkbox
+          target="round"
+          data-testid="thread-dated-done"
+          aria-label={t("dated.doneItem", { text })}
+          checked={ticked}
+          className="-ms-1"
+          onCheckedChange={(next) => {
+            if (!next || ticked) return;
+            setTicked(true);
+            void done().then((ok) => ok || setTicked(false));
+          }}
+        />
+      </span>
+    </span>
   );
 }
 

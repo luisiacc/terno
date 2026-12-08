@@ -34,9 +34,10 @@ const QUIET_BOX = [
  * card's edge at rest, the tick shown faintly on hover so a click reads as "done", the accent once ticked.
  */
 const ROUND_BOX = [
-  "relative flex size-4 shrink-0 items-center justify-center rounded-full border border-control-edge-hover bg-card text-muted-foreground transition-colors",
-  "group-hover/checkbox:border-primary group-hover/checkbox:text-primary",
-  "group-focus-visible/checkbox:border-ring group-focus-visible/checkbox:ring-3 group-focus-visible/checkbox:ring-ring group-disabled/checkbox:opacity-50",
+  // the edge in the secondary ink: 3:1 on the card in every palette, the one mark of the control at rest (Codex review)
+  "relative flex size-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground bg-card text-primary transition-colors",
+  "group-hover/checkbox:not-group-data-disabled/checkbox:border-primary",
+  "group-focus-visible/checkbox:border-ring group-focus-visible/checkbox:ring-3 group-focus-visible/checkbox:ring-ring group-data-disabled/checkbox:opacity-50",
   "group-data-checked/checkbox:border-primary group-data-checked/checkbox:bg-primary group-data-checked/checkbox:text-primary-foreground",
 ].join(" ")
 
@@ -53,7 +54,7 @@ function Checkbox({ className, target, ...props }: CheckboxPrimitive.Root.Props 
         <span data-slot="checkbox" className={target === "quiet" ? QUIET_BOX : target === "round" ? ROUND_BOX : TARGET_BOX}>
           {target === "round" ? (
             // the tick there faintly on hover (what a click does), whole once ticked
-            <CheckIcon aria-hidden className="size-3 opacity-0 transition-opacity group-hover/checkbox:opacity-100 group-data-checked/checkbox:opacity-100 [--icon-line:2px]" />
+            <CheckIcon aria-hidden className="size-3 opacity-0 transition-opacity group-hover/checkbox:not-group-data-disabled/checkbox:opacity-50 group-data-checked/checkbox:opacity-100 [--icon-line:2px]" />
           ) : (
             <CheckboxPrimitive.Indicator data-slot="checkbox-indicator" className="grid place-content-center text-current transition-none [&>svg]:size-4 [&>svg]:[--icon-line:2px]">
               <CheckIcon />

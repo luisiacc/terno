@@ -26,7 +26,7 @@ vi.mock("~/rpc/connection", () => ({
 const { actOnThreadItem, actOnThreadPromise, actOnTodayRow, doneOnSelected, handOnSelected, laterFromPicker, laterOnSelected, remindLimit, removeOnSelected } = await import("./today-task");
 const { getApp, openedByApp, setApp } = await import("~/state/app");
 const { reloadList } = await import("~/state/list");
-const { feedRow, installToday, openFeedRow, useFeedRow, useReaderChoice, useToday } = await import("~/state/today");
+const { feedRow, installToday, openFeedRow, readerHeld, useFeedRow, useReaderChoice, useToday } = await import("~/state/today");
 const { resetSnacks, runUndo, useSnack } = await import("~/lib/snack");
 installToday();
 
@@ -321,6 +321,13 @@ describe("Done means gone (plan 204, after the second panel round; plan 210, ite
     // the open row is item 2's (conversation 2); the reader's line chose its item 9, behind Coming up (no row)
     const chosen = { key: "dated:90", ref: { source: "dated", id: 90 }, open: true, missed: false, dueAt: 2e12, source: "dated", row: { id: 90, threadId: 2, revision: 3, text: "Task 9" } } as never;
     useReaderChoice.setState({ held: { threadId: 2, item: chosen } });
+    // held only while its line has the focus (plan 355): a held item with the focus elsewhere is nothing
+    expect(readerHeld(2)).toBeNull();
+    const line = Object.assign(document.createElement("div"), { tabIndex: -1 });
+    line.dataset.testid = "thread-dated-item";
+    line.dataset.key = "dated:90";
+    document.body.append(line);
+    line.focus();
     try {
       expect(doneOnSelected()).toBe(true);
       expect(removeOnSelected()).toBe(true);
@@ -336,6 +343,7 @@ describe("Done means gone (plan 204, after the second panel round; plan 210, ite
       expect(doneOnSelected()).toBe(true);
       await vi.waitFor(() => expect(acts.at(-1)).toEqual({ id: 10, revision: 1, action: "done" }));
     } finally {
+      line.remove();
       useReaderChoice.setState({ held: null, later: false });
       setApp({ menuOpen: false });
     }

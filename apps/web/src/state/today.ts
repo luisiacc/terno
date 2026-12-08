@@ -200,8 +200,17 @@ const heldOf = (threadId: number | null | undefined): ReaderItem | null => {
   return threadId != null && held?.threadId === threadId ? held.item : null;
 };
 
-/** The reader's held item of this conversation, while What matters is shown (else the feed's row is what's acted on). */
-export const readerHeld = (threadId: number | null | undefined): ReaderItem | null => (getApp().today ? heldOf(threadId) : null);
+/**
+ * The reader's held item of this conversation, while What matters is shown and its line has the focus now (else the feed's
+ * row is what's acted on). The focus is asked again, not trusted from the hold: a line moved or replaced under the focus
+ * can lose it without a blur, and a stale hold must never take D from the open row (plan 355, found by its e2e).
+ */
+export const readerHeld = (threadId: number | null | undefined): ReaderItem | null => {
+  if (!getApp().today || typeof document === "undefined") return null;
+  const line = document.activeElement?.closest<HTMLElement>("[data-testid=thread-dated-item]");
+  const item = heldOf(threadId);
+  return item && line?.dataset.key === item.key ? item : null;
+};
 
 /**
  * `readerHeld`, as the palette reads it: as it was when the palette opened for this conversation (Codex code review of plan

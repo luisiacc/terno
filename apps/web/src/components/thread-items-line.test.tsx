@@ -157,6 +157,30 @@ describe("plan 216 (Codex code review, #4): a line that goes holding the focus",
   });
 });
 
+describe("plan 355: a line that goes never having had the focus", () => {
+  it("leaves the page's focus alone (the card re-read as j and k walk the feed): the keys stay on the row they're on", async () => {
+    const { setApp } = await import("~/state/app");
+    const { useFeedRow } = await import("~/state/today");
+    const feedHost = document.createElement("section");
+    feedHost.dataset.testid = "wm-feed";
+    feedHost.innerHTML = `<div data-row-id="dated:4"><button data-testid="wm-item-open">row</button></div>`;
+    document.body.append(feedHost);
+    setApp({ today: true });
+    useFeedRow.setState({ opened: "dated:4" });
+    try {
+      await render(row());
+      (document.activeElement as HTMLElement | null)?.blur();
+      await act(async () => root!.render(<ThreadItems detail={detail} items={{ ...model(row()), ready: false } as never} />));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      feedHost.remove();
+      setApp({ today: false });
+      useFeedRow.setState({ opened: null });
+    }
+  });
+});
+
 describe("plan 216 (Codex code review, round 2): the line going while its Later menu holds the focus", () => {
   it("leaves the keys on the feed's open row, not the page", async () => {
     const { setApp } = await import("~/state/app");

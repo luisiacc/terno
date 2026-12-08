@@ -48,7 +48,7 @@ function leaveFeedRows(ids: readonly FeedRowId[]): LeftRows | undefined {
  * revision 9: this one the user finished). Undo brings it back in its place. Plan 210 (iteration 2): the row, by its id; a
  * merged row's act is on every item it is (the backend's one act).
  */
-export function actOnTodayRow(rowId: FeedRowId, task: TodayTask, action: TaskAction, at?: number): Promise<void> {
+export function actOnTodayRow(rowId: FeedRowId, task: TodayTask, action: TaskAction, at?: number): Promise<boolean> {
   return actOnTask(task, action, at, leaveFeedRows([rowId]));
 }
 
@@ -59,7 +59,7 @@ const rowsOfItem = (source: "dated" | "promise", id: number): FeedRowId[] => fee
  * The conversation's line acts on its own item (Done, Remove, and Later to a moment); the feed's rows standing for it leave
  * as they would from the row's own act, with its Undo and a failure's way back.
  */
-export function actOnThreadItem(_threadId: number, item: Pick<DatedRef, "id" | "revision"> & { text?: string | null }, action: TaskAction, at?: number): Promise<void> {
+export function actOnThreadItem(_threadId: number, item: Pick<DatedRef, "id" | "revision"> & { text?: string | null }, action: TaskAction, at?: number): Promise<boolean> {
   return actOnDated(item, action, at, leaveFeedRows(rowsOfItem("dated", item.id)));
 }
 
@@ -67,14 +67,14 @@ export function actOnThreadItem(_threadId: number, item: Pick<DatedRef, "id" | "
  * The conversation's promise controls (Done, Later, Remove), as its item line (Codex code review): the feed's rows standing
  * for the promise leave as from the row's own Done; elsewhere, follow-ups' own act.
  */
-export function actOnThreadPromise(row: FollowupRow, action: TaskAction, at?: number): Promise<void> {
+export function actOnThreadPromise(row: FollowupRow, action: TaskAction, at?: number): Promise<boolean> {
   // the rows it is, its own or a merged one it's a member of (Codex code review of iteration 2), leave with its act
   const rows = rowsOfItem("promise", row.id);
   return actOnFollowup(row, action, at, rows.length ? leaveFeedRows(rows) : undefined);
 }
 
 /** Done, Later and Remove on the reader's item, its feed rows leaving with it (its line, and D, b and ⇧D while it leads by a choice made there). */
-export function actOnReaderItem(threadId: number, item: ReaderItem, action: TaskAction, at?: number): Promise<void> {
+export function actOnReaderItem(threadId: number, item: ReaderItem, action: TaskAction, at?: number): Promise<boolean> {
   return item.source === "dated" ? actOnThreadItem(threadId, item.row, action, at) : actOnThreadPromise(item.row, action, at);
 }
 

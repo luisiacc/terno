@@ -141,7 +141,8 @@ export function rowLine(rows: readonly FollowupRow[] | undefined, now = Date.now
  * Done, Dismiss and Later, each with Undo that puts the exact row back. A promise's snack names it as Today's do ("Done:
  * send the contract", the fourth panel round); a nudge's keeps its own words.
  */
-export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss" | "later", dueAt?: number, left?: LeftRows): Promise<void> {
+/** Resolves to whether it was done (plan 355: a row's tick unticks again when it wasn't). */
+export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss" | "later", dueAt?: number, left?: LeftRows): Promise<boolean> {
   const text = row.kind === "promise" ? row.text : null;
   try {
     const { undoId } = await client.call("followups.act", { id: row.id, revision: row.revision, action, ...(dueAt !== undefined ? { dueAt } : {}) });
@@ -152,10 +153,12 @@ export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss"
     const theirs = row.kind === "theirs";
     const said = text !== null ? taskSaid(action, text) : action === "done" ? t("followup.snack.done") : action === "dismiss" ? t(theirs ? "followup.snack.notAPromise" : "followup.snack.dismissed") : t("followup.snack.later", { date: reminderDated(dueAt ?? row.dueAt) });
     snack.success(said, undo ? { action: { label: t("common.undo"), name: t("followup.undo"), undo } } : {});
+    return true;
   } catch (error) {
     left?.failed();
     const e = error as { message?: string };
     snack.error(e.message ?? t("followup.actFailed"));
+    return false;
   }
 }
 

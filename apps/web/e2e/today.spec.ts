@@ -1558,7 +1558,10 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       const meetingRow = lines.nth(1);
       await page.getByTestId("reader-subject").hover();
       // the tick (Done) always there, a checkbox named for its item; ⋯ waits for hover
-      await expect(meetingRow.getByRole("checkbox", { name: "Done: Board meeting" })).toBeVisible();
+      const tick = meetingRow.getByRole("checkbox", { name: "Done: Board meeting" });
+      await expect(tick).toBeVisible();
+      // drawn at rest, not only there (toBeVisible takes a transparent one): its circle's own opacity and every ancestor's in the row
+      expect(await tick.evaluate((el) => { let o = 1; for (let n: Element | null = el.querySelector("[data-slot=checkbox]"); n && n.tagName !== "LI"; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return o; })).toBe(1);
       await expect(meetingRow.getByTestId("thread-dated-controls")).toHaveCSS("opacity", "0");
       await meetingRow.hover();
       await expect(meetingRow.getByTestId("thread-dated-controls")).toHaveCSS("opacity", "1");
@@ -1599,8 +1602,8 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       // Done on the draft's row (not the open one): the draft goes, the meeting stays (now the line, alone), Undo brings it back
       await expect(board()).toHaveAttribute("data-open", "true");
       await expect(lines).toHaveCount(2);
-      await lines.nth(1).getByTestId("thread-dated-done").click();
-      await expect(page.locator("[data-testid=snack]")).toContainText("Done: Send Jess your draft");
+      await page.getByRole("checkbox", { name: "Done: Send Jess your draft" }).click();
+      await expect(page.locator("[data-testid=snack]"), "after the tick").toContainText("Done: Send Jess your draft");
       await expect(jess()).toHaveCount(0);
       await expect(board()).toHaveCount(1);
       await expect(page.locator("[data-testid=thread-dated-item]")).toHaveCount(1);
@@ -1634,7 +1637,7 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await expect(jess()).toHaveAttribute("data-open", "true");
       // D on the draft: it goes, the meeting of its conversation stays; z, back
       await page.keyboard.press("d");
-      await expect(page.locator("[data-testid=snack]")).toContainText("Done: Send Jess your draft");
+      await expect(page.locator("[data-testid=snack]"), "after D").toContainText("Done: Send Jess your draft");
       await expect(jess()).toHaveCount(0);
       await expect(board()).toHaveCount(1);
       await expect.poll(async () => (await store.dated.ofThread(m.thread_id)).map((r) => r.text)).toEqual(["Board meeting"]);

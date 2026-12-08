@@ -304,7 +304,7 @@ export function taskSaid(action: "done" | "dismiss" | "later", text: string | nu
  * act. Today reloads on the backend's `todayChanged`. `left`: the Today row it took out of the list (after the second
  * panel round), which its Undo puts back selected, and a failure brings back.
  */
-export async function actOnDated(item: Pick<DatedRef, "id" | "revision"> & { text?: string | null }, action: "done" | "dismiss" | "later", until?: number, left?: LeftRows): Promise<void> {
+export async function actOnDated(item: Pick<DatedRef, "id" | "revision"> & { text?: string | null }, action: "done" | "dismiss" | "later", until?: number, left?: LeftRows): Promise<boolean> {
   // its words now, before the act's reload replaces them
   const text = item.text;
   try {
@@ -312,9 +312,11 @@ export async function actOnDated(item: Pick<DatedRef, "id" | "revision"> & { tex
     // plan 210 (iteration 4, the owner; iteration 5 narrows it): after Remove, once, the snack offers to hide that kind from that sender
     const offer = action === "dismiss" ? await muteOfferAction(item.id) : undefined;
     said(action, text, undoId === null ? null : () => client.call("dated.undo", { undoId }).then(() => undefined), "dated.undo", left, offer);
+    return true;
   } catch (error) {
     left?.failed();
     snack.error((error as { message?: string }).message ?? t("dated.actFailed"));
+    return false;
   }
 }
 
@@ -329,29 +331,33 @@ export function waitingSaid(action: "done" | "dismiss" | "later", name: string, 
 }
 
 /** Plan 215: Done, Later and (plan 216) Remove on a conversation waiting on you, with an Undo that puts it back exactly (or says it changed). */
-async function actOnWaiting(task: Extract<TodayTask, { kind: "waiting" }>, action: "done" | "dismiss" | "later", at?: number, left?: LeftRows): Promise<void> {
+async function actOnWaiting(task: Extract<TodayTask, { kind: "waiting" }>, action: "done" | "dismiss" | "later", at?: number, left?: LeftRows): Promise<boolean> {
   try {
     const { undoId } = await client.call("today.waitingAct", { threadId: task.threadId, since: task.since, message: task.message, rev: task.rev, action: action === "dismiss" ? "remove" : action, ...(at !== undefined ? { until: at } : {}) });
     const run = () => client.call("today.waitingUndo", { undoId }).then(() => undefined);
     const undo = registerUndo(() => (left ? left.undo(run) : run()));
     snack.success(waitingSaid(action, task.name, at), { action: { label: t("common.undo"), name: t("common.undo"), undo } });
+    return true;
   } catch (error) {
     left?.failed();
     snack.error((error as { message?: string }).message ?? t("dated.actFailed"));
+    return false;
   }
 }
 
 /** The same three on a Today row's task: a promise through follow-ups' act (its revision, its Undo), in Today's words. */
-export async function actOnTask(task: TodayTask, action: "done" | "dismiss" | "later", at?: number, left?: LeftRows): Promise<void> {
+export async function actOnTask(task: TodayTask, action: "done" | "dismiss" | "later", at?: number, left?: LeftRows): Promise<boolean> {
   if (task.kind === "dated") return actOnDated({ ...task.item, text: task.text }, action, at, left);
   // plan 215: a conversation waiting on you, its own act (plan 216: Remove too, off What matters only)
   if (task.kind === "waiting") return actOnWaiting(task, action, at, left);
   try {
     const { undoId } = await client.call("followups.act", { id: task.id, revision: task.revision, action, ...(at !== undefined ? { dueAt: at } : {}), ...(task.with ? { with: task.with } : {}) });
     said(action, task.text, undoId === null ? null : () => client.call("followups.undo", { undoId }).then(() => undefined), "followup.undo", left);
+    return true;
   } catch (error) {
     left?.failed();
     snack.error((error as { message?: string }).message ?? t("followup.actFailed"));
+    return false;
   }
 }
 

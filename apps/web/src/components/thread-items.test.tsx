@@ -174,16 +174,24 @@ describe("plan 355: two or more items are a row each", () => {
     expect([...document.querySelectorAll("[data-testid=thread-dated-controls] [data-testid]")].map((b) => (b as HTMLElement).dataset.testid)).toEqual(["thread-dated-done", "thread-dated-later", "thread-dated-hand", "thread-dated-dismiss"]);
   });
 
-  it("a tick shows ticked at once, and unticked again when the act fails (the row back with it)", async () => {
+  it("a tick shows ticked at once and stays so once done (never clicked twice); unticked again when the act fails", async () => {
     card = true;
     await render(7);
     await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
-    let fail: (e: Error) => void = () => {};
-    vi.mocked(client.call).mockImplementation(((method: string) => (method === "dated.act" ? new Promise((_, reject) => (fail = reject)) : Promise.resolve({}))) as never);
+    const settle: { ok?: (v: unknown) => void; fail?: (e: Error) => void } = {};
+    const acts: unknown[] = [];
+    vi.mocked(client.call).mockImplementation(((method: string, args: unknown) => (method === "dated.act" ? (acts.push(args), new Promise((resolve, reject) => Object.assign(settle, { ok: resolve, fail: reject }))) : Promise.resolve({}))) as never);
+    // done: still ticked while the row waits to leave, and a second click asks nothing
     await act(async () => rowButton(1, "thread-dated-done").click());
     expect(rowButton(1, "thread-dated-done").getAttribute("aria-checked")).toBe("true");
-    await act(async () => fail(new Error("stale")));
-    expect(rowButton(1, "thread-dated-done").getAttribute("aria-checked")).toBe("false");
+    await act(async () => settle.ok!({ undoId: null }));
+    expect(rowButton(1, "thread-dated-done").getAttribute("aria-checked")).toBe("true");
+    await act(async () => rowButton(1, "thread-dated-done").click());
+    expect(acts).toHaveLength(1);
+    // the other row's act fails: unticked again
+    await act(async () => rowButton(0, "thread-dated-done").click());
+    await act(async () => settle.fail!(new Error("stale")));
+    expect(rowButton(0, "thread-dated-done").getAttribute("aria-checked")).toBe("false");
   });
 
   it("the keys are the row's that holds the focus (Codex review, #2), let go when the focus leaves it or it goes", async () => {

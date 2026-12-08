@@ -415,7 +415,7 @@ export async function actOnPersonItem(item: PersonItem, action: "done" | "dismis
 
 /** What matters' own act on an item (one snack, one exact Undo), a reply owed to you through follow-ups'. */
 async function actOn(item: PersonItem, action: "done" | "dismiss" | "later", at: number | undefined, left?: LeftRows): Promise<void> {
-  if (item.kind === "awaiting") return actOnFollowup(item.row, action, at, left);
+  if (item.kind === "awaiting") return void (await actOnFollowup(item.row, action, at, left));
   const task = taskOf(item.item.why, Date.now(), item.item.thread);
   // (a waiting conversation's snack names what was done, its subject: with their person, who it's with goes without saying)
   if (task) await actOnTask(task.kind === "waiting" ? { ...task, name: item.item.thread.subject?.trim() || task.name } : task, action, at, left);
