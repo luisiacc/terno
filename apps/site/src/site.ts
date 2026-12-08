@@ -1,4 +1,7 @@
 import { BLOG_POSTS } from "./blog/posts";
+import { BLOG_PATH, FIXED_PAGES, LANGS, pagePath, prefix, type Lang } from "./paths";
+
+export { pathIn, type Lang } from "./paths";
 
 /** terno.app's fixed facts (plan 97). */
 export const ORIGIN = "https://terno.app";
@@ -28,7 +31,6 @@ export type Scheme = "light" | "dark" | "system";
 export const schemeOf = (route: Pick<Route, "page" | "design" | "path">): Scheme =>
   !route.path.startsWith("/designs/") ? "light" : route.design === "midnight" ? "dark" : "system";
 
-export type Lang = "en" | "es";
 /** the site's languages, each named in itself (the language menu lists them so on every page) */
 export const LANGUAGES: readonly { lang: Lang; name: string }[] = [
   { lang: "en", name: "English" },
@@ -50,23 +52,18 @@ export interface Route {
   alternate: string | null;
 }
 
-const prefix = (lang: Lang) => (lang === "es" ? "/es" : "");
-const pagePath = (page: Exclude<PageKind, "404" | "blog-index" | "blog-post">) => (page === "home" ? "/" : page === "linux" ? "/download/linux/" : `/${page}/`);
-/** the same page in `lang` */
-export const pathIn = (lang: Lang, page: Exclude<PageKind, "404" | "blog-index" | "blog-post">) => `${prefix(lang)}${pagePath(page)}`;
-
 export function routes(): Route[] {
   const list: Route[] = [];
-  for (const lang of ["en", "es"] as const) {
+  for (const lang of LANGS) {
     const other = lang === "en" ? "es" : "en";
-    for (const page of ["home", "privacy", "terms", "download", "linux", "waitlist"] as const) {
+    for (const page of FIXED_PAGES) {
       const path = `${prefix(lang)}${pagePath(page)}`;
       // download and waitlist are where a form or a missing release sends you, not search results
       list.push({ path, file: `${path.slice(1)}index.html`, page, lang, design: SITE_DESIGN, noindex: page === "download" || page === "waitlist", alternate: `${prefix(other)}${pagePath(page)}` });
     }
   }
   // Plan 361: English-only blog index and posts, rendered in Letter light style
-  list.push({ path: "/blog/", file: "blog/index.html", page: "blog-index", lang: "en", design: PAGE_DESIGN, noindex: false, alternate: null });
+  list.push({ path: BLOG_PATH, file: "blog/index.html", page: "blog-index", lang: "en", design: PAGE_DESIGN, noindex: false, alternate: null });
   for (const post of BLOG_POSTS) {
     list.push({ path: `/blog/${post.slug}/`, file: `blog/${post.slug}/index.html`, page: "blog-post", slug: post.slug, lang: "en", design: PAGE_DESIGN, noindex: false, alternate: null });
   }

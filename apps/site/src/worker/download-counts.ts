@@ -4,7 +4,7 @@
  * system. Every value is a closed set, so no row can hold an address, and no row ties one tally to another. The whole
  * of it runs after the response, and anything that fails is dropped: a count never costs a download.
  */
-import { routes } from "../site";
+import { BLOG_PATH, FIXED_PAGES, LANGS, pathIn } from "../paths";
 
 export interface CountEnv {
   DB: D1Database;
@@ -71,10 +71,12 @@ const SOURCES: [RegExp, string][] = [
   [/(^|\.)perplexity\.ai$/, "perplexity"],
   [/^claude\.ai$/, "claude"],
 ];
-/** the site's own pages, by path: the routes it renders (new pages count on their own) */
-const OWN_PAGES = new Set(routes().map((r) => r.path));
+/** the site's fixed pages, by path, in every language */
+const OWN_PAGES = new Set<string>(LANGS.flatMap((lang) => FIXED_PAGES.map((page) => pathIn(lang, page))));
+/** an own page by its path; the blog, index and posts, as one (a closed set, whatever the path says) */
+const ownPage = (path: string) => (OWN_PAGES.has(path) ? path : path.startsWith(BLOG_PATH) ? BLOG_PATH : "terno.app");
 
-/** where a click came from: one of the site's pages by its path, a known source, "terno.app", "other" or "none" */
+/** where a click came from: a fixed page by its path, the blog, a known source, "terno.app", "other" or "none" */
 export function fromOf(referer: string | null, ownHost: string): string {
   if (!referer) return "none";
   let ref: URL;
@@ -84,7 +86,7 @@ export function fromOf(referer: string | null, ownHost: string): string {
     return "other";
   }
   if (ref.protocol !== "https:" && ref.protocol !== "http:") return "other";
-  if (ref.hostname === ownHost) return OWN_PAGES.has(ref.pathname) ? ref.pathname : "terno.app";
+  if (ref.hostname === ownHost) return ownPage(ref.pathname);
   return SOURCES.find(([host]) => host.test(ref.hostname))?.[1] ?? "other";
 }
 

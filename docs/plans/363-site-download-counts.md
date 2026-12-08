@@ -78,7 +78,7 @@ One D1 write per real download, after the response. Nothing on the redirect's pa
 
 ## Revisions after the Codex review
 
-1. **Referrers are labels, never addresses.** A hostname can be an IP address or a customer's own subdomain, and a forged same-site path can hold an email. Stored values are now a closed set: one of the site's own pages (`routes()` in `site.ts`, so new pages count on their own), `terno.app` for any other own path, a known source (`google`, `bing`, `duckduckgo`, `github`, `hackernews`, `reddit`, `x`, `linkedin`, `chatgpt`…), `other`, or `none`.
+1. **Referrers are labels, never addresses.** A hostname can be an IP address or a customer's own subdomain, and a forged same-site path can hold an email. Stored values are now a closed set: one of the site's fixed pages by its path (`src/paths.ts`), `/blog/` for the blog's index and every post, `terno.app` for any other own path, a known source (`google`, `bing`, `duckduckgo`, `github`, `hackernews`, `reddit`, `x`, `linkedin`, `chatgpt`…), `other`, or `none`.
 2. **Separate tallies, never their combination.** A six-column row with a count of one kept a visitor's whole profile. The table is now `download_counts (day, file, dimension, value, count)`: per file and day, one tally of `agent` (browser or bot) and, for browsers only, one each of `country`, `from` and `os`. Linux questions still have answers (the file is in every tally); no row ties a country to a source to a system.
 3. **Bounded by design.** Every column is a closed set (validated file names, Cloudflare's two-letter codes, the labels above), so a day holds at most files × (2 + countries + sources + systems) rows whatever anyone sends; no retention job is needed. The rate limit stays, to keep one script from spending the D1 writes the waitlist shares.
 4. **What the report says it is.** "Sent to the file", not "downloaded"; "bots" are agents that name themselves. A redirect to the fallback page (no file) is counted under its path and shown on its own line, never in a release's totals or the breakdowns.
@@ -108,3 +108,7 @@ The tests also caught a bug the review didn't: a nightly's file (`Terno-1.0.3-ni
 ## Verification
 
 `pnpm exec vitest run --project unit apps/site` (worker and render suites), the site's typecheck and `oxlint --deny-warnings apps/site` pass. End to end with `wrangler dev` and a local D1: a Firefox-on-Linux click from `/download/linux/` was sent to the 1.0.2 `.deb` and counted browser, country, `/download/linux/` and linux; `curl` counted only as a bot; a `HEAD` wasn't counted; `pnpm downloads --local` printed it.
+
+## Landing after the blog (plan 361)
+
+The blog landed first and took plan number 361, so this plan became 363. Its `routes()` lists every blog post, and reading it from the Worker would have bundled the posts' content and broken the Worker's typecheck (the blog's TSX). The fixed pages' paths moved to `src/paths.ts`, which `site.ts` and the Worker both read; the Worker stays 13.7 KiB. The blog counts as one source, `/blog/`, so the set stays closed whatever a referrer's path says (a test holds it).

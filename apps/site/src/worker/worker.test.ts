@@ -343,6 +343,12 @@ describe("download counts", () => {
     expect(fromOf("https://terno.app/es/download/linux/?x=1#y", "terno.app")).toBe("/es/download/linux/");
     // a forged own path (an email in it) is only "terno.app"
     expect(fromOf("https://terno.app/ana@example.com/", "terno.app")).toBe("terno.app");
+    // the blog, its index and every post, is one label; a forged post path is still only that
+    expect(fromOf("https://terno.app/blog/", "terno.app")).toBe("/blog/");
+    expect(fromOf("https://terno.app/blog/some-guide/?ref=x", "terno.app")).toBe("/blog/");
+    expect(fromOf("https://terno.app/blog/ana@example.com/", "terno.app")).toBe("/blog/");
+    // a page outside the fixed ones (a design preview) is only "terno.app"
+    expect(fromOf("https://terno.app/designs/lumen/", "terno.app")).toBe("terno.app");
     expect(fromOf("https://www.google.com/", "terno.app")).toBe("google");
     expect(fromOf("https://www.google.co.uk/", "terno.app")).toBe("google");
     expect(fromOf("https://news.ycombinator.com/item?id=1", "terno.app")).toBe("hackernews");
