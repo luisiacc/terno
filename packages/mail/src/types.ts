@@ -313,7 +313,42 @@ export interface ProviderSignature {
   primary: boolean;
 }
 
+/**
+ * Plan 320 §4.7 item 6: a hidden join message's place. `kind` is the connection kind; `id` the provider's own (Gmail's
+ * message id; IMAP's `<mailbox>\n<uidvalidity>\n<uid>`; Graph's immutable id).
+ */
+export interface JoinPointer { kind: "gmail" | "imap" | "graph"; id: string }
+
+/** Plan 320 §4.7 item 6: where a provider keeps the hidden join messages (`buildJoinMessage`'s bytes), out of sight. */
+export interface JoinMailbox {
+  /**
+   * Writes buildJoinMessage's bytes into the hidden place; `kept(ptr)` is awaited as soon as the provider has an id and
+   * before any second step (Gmail's trash), so a quit between them is finished by `hide`. null: no place to hide one
+   * here (IMAP with no \Trash; Graph's reserved folder name taken by a folder that isn't hidden): the caller uses a code.
+   */
+  write(raw: Uint8Array, kept: (ptr: JoinPointer) => Promise<void>, signal: AbortSignal): Promise<JoinPointer | null>;
+  /** Makes sure a written message sits in its hidden place (Gmail: trashed); idempotent; gone already: fine. */
+  hide(ptr: JoinPointer, signal: AbortSignal): Promise<void>;
+  /**
+   * The message's whole bytes as it sits in the hidden place now; null: gone, not there yet, or no longer in the hidden
+   * place (Gmail: not TRASH-labelled or INBOX-labelled; IMAP: another UIDVALIDITY; Graph: not in the hidden folder).
+   */
+  read(ptr: JoinPointer, signal: AbortSignal): Promise<Uint8Array | null>;
+  /**
+   * Deletes it as far as the provider allows: Gmail leaves it trashed (Terno has no full-mail scope); IMAP STORE +FLAGS
+   * (\Deleted) and UID EXPUNGE only with UIDPLUS, after checking UIDVALIDITY; Graph permanentDelete. Gone already: fine.
+   */
+  remove(ptr: JoinPointer, signal: AbortSignal): Promise<void>;
+  /**
+   * Removes join messages (the X-Terno-Join header, the account's own envelope) older than `before` found in the hidden
+   * place; Gmail trashes any it finds untrashed. Bounded (a page or two).
+   */
+  sweep(before: number, signal: AbortSignal): Promise<void>;
+}
+
 export interface MailProvider {
+  /** Plan 320 §4.7 item 6: the hidden join messages' place (absent: this provider can't keep one; the join uses a code) */
+  joinMailbox?: JoinMailbox;
   /** Plan 351: the signatures the provider keeps, read on a person's click (Gmail only: Graph and IMAP document none). */
   signatures?(input: { signal: AbortSignal }): Promise<ProviderSignature[]>;
   /**

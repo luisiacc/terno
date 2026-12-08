@@ -4,6 +4,7 @@ import { L } from "@terno/i18n";
 import { RpcError } from "@terno/core/rpc";
 import { LEAVE_FOLDER, MOVE_TO_FOLDER, type IncomingMessage, type LeaveFolderPayload, type MoveToFolderPayload, type ProviderFolder } from "@terno/store";
 import { CATEGORY_ACTIONS, CATEGORY_LABELS, FOLDER_NAME_MAX, FOLDERS_PER_ACCOUNT_MAX, JOIN_HEADER, decodeEncodedWords, isJoinEnvelope, isValidEmail, parseAddressHeader } from "@terno/core";
+import { createGmailJoinMailbox } from "./gmail-join";
 import { oneHeader, parseRaw, type ParsedMessage } from "./mime";
 import { cancelResponse, readResponseText, ResponseBodyLimitError, untilAborted } from "./http-body";
 import { readIncomingBody, type IncomingBody } from "./incoming-body";
@@ -1629,6 +1630,26 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
         throw error;
       }
     },
+    // plan 320 §4.7 item 6: the hidden join messages, in the background lane (never a slot the reader or a send needs)
+    joinMailbox: createGmailJoinMailbox({
+      email: ctx.account.email,
+      toBase64url,
+      json: (path, init) => {
+        ctx.requests?.check({ endpoint: "gmail-api", purpose: "mail" }, "background");
+        return api<unknown>(path, { ...(init.method && { method: init.method }), ...(init.body !== undefined && { body: init.body }), signal: init.signal, preparationSignal: init.signal, admission: "background" });
+      },
+      async raw(id, signal) {
+        ctx.requests?.check({ endpoint: "gmail-api", purpose: "mail" }, "background");
+        const path = `/messages/${id}?format=raw&fields=id,raw`;
+        const release = await ctx.incoming?.acquire(accountId, signal, reads.signal, "background");
+        try { return await api<Uint8Array>(path, { signal, preparationSignal: signal, responseMode: "original", incomingId: id, admission: "background" }); }
+        catch (error) {
+          if (error instanceof GmailApiError && error.status === 404 && error.resource === path) return null;
+          throw error;
+        } finally { release?.(); }
+      },
+      gone: (error, path) => error instanceof GmailApiError && error.status === 404 && error.resource === path,
+    }),
     async readOriginal(target, signal) {
       const path = `/messages/${encodeURIComponent(target.providerMsgId)}?format=raw&fields=id,raw`;
       const release = await ctx.incoming?.acquire(accountId, signal, reads.signal, "reader");

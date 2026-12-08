@@ -18,6 +18,7 @@ import { retainedIncomingBytes } from "./incoming-size";
 import { createMicrosoftSession, MICROSOFT_ENDPOINTS, type MicrosoftEndpoints } from "./microsoft";
 import { codesOf, IMMUTABLE, isRecord, mailboxRefusedCodes, ROLES, type Call, type Catalog, type Role, type SyncedFolder } from "./graph-shared";
 import { createGraphWrites } from "./graph-writes";
+import { createGraphJoinMailbox } from "./graph-join";
 import { oneHeader, parseRaw, type ParsedMessage } from "./mime";
 import { failedBeforeRequest, isFetchNetworkFailure, RequestNotDispatchedError } from "./net-errors";
 import { throttled } from "./provider-http";
@@ -1564,10 +1565,28 @@ export function createGraphApiProvider(ctx: ProviderContext, options: GraphApiOp
     buildRaw: options.buildRaw, writeMaxBytes: options.writeMaxBytes, uploadPieceBytes: options.uploadPieceBytes, staging,
   });
 
+  // plan 320 §4.7 item 6: the hidden join messages, in the background lane
+  const joinMailbox = createGraphJoinMailbox({
+    email: ctx.account.email,
+    api: (target, call) => { ctx.requests?.check(MAIL, "background"); return api(target, call); },
+    async raw(messageId, signal) {
+      ctx.requests?.check(MAIL, "background");
+      const path = `/me/messages/${enc(messageId)}/$value`;
+      const release = await ctx.incoming?.acquire(accountId, signal, reads.signal, "background");
+      try { return await api(path, { original: true, signal, preparation: signal, admission: "background" }); }
+      catch (error) {
+        if (notFound(error, path)) return null;
+        throw error;
+      } finally { release?.(); }
+    },
+    refusal: (error) => error instanceof GraphApiError ? { status: error.status, codes: error.codes } : undefined,
+  });
+
   return {
     flagSnapshots: true,
     // plan 176: a quick pass is one Inbox delta request when nothing is new
     quickChecks: true,
+    joinMailbox,
 
     async verify() {
       await mailbox({});

@@ -17,7 +17,7 @@ const unb64url = (value: string): Record<string, unknown> | null => {
   try { return JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Record<string, unknown>; } catch { return null; }
 };
 
-export interface GraphFolderFixture { id: string; displayName: string; parentFolderId: string; wellKnown?: string; searchFolder?: boolean }
+export interface GraphFolderFixture { id: string; displayName: string; parentFolderId: string; wellKnown?: string; searchFolder?: boolean; /** plan 320 §4.7: listed only with includeHiddenFolders */ isHidden?: boolean }
 export interface GraphMessageFixture {
   id: string;
   folder: string;
@@ -430,7 +430,14 @@ export class SyntheticMicrosoft {
       ...(extra.includes("from") && { from: { emailAddress: { name: "", address: m.from } } }),
       ...(extra.includes("toRecipients") && { toRecipients: (m.to ?? ["ana@contoso.com"]).map((address) => ({ emailAddress: { name: "", address } })) }),
       ...(extra.includes("ccRecipients") && { ccRecipients: [] }),
+      ...(extra.includes("internetMessageHeaders") && { internetMessageHeaders: this.headersOf(m) }),
     };
+  }
+
+  /** plan 320 §4.7: the source's header block, as Graph lists a message's Internet headers */
+  private headersOf(m: GraphMessageFixture): { name: string; value: string }[] {
+    const block = this.mimeOf(m).split(/\r?\n\r?\n/, 1)[0]!.replace(/\r?\n[ \t]+/g, " ");
+    return block.split(/\r?\n/).flatMap((line) => { const at = line.indexOf(":"); return at > 0 ? [{ name: line.slice(0, at), value: line.slice(at + 1).trim() }] : []; });
   }
 
   private folderOf(key: string): GraphFolderFixture | undefined {
@@ -621,6 +628,14 @@ export class SyntheticMicrosoft {
       const id = this.messageFromMime(this.folderOf("drafts")!.id, mime, true);
       return json(201, this.resource(this.messages.get(id)!));
     }
+    // plan 320 §4.7: a message made from MIME in a folder (as a draft is: base64 MIME as text/plain)
+    if (parts[0] === "mailFolders" && parts.length === 3 && parts[2] === "messages" && method === "POST") {
+      const folder = this.folderOf(parts[1]!);
+      if (!folder) return json(404, { error: { code: "ErrorItemNotFound" } });
+      const mime = SyntheticMicrosoft.mime(body);
+      if (mime === null) return json(400, { error: { code: "ErrorMimeContentInvalidBase64String" } });
+      return json(201, this.resource(this.messages.get(this.messageFromMime(folder.id, mime, true))!));
+    }
     if (parts[0] === "mailFolders" && method !== "GET") {
       const read = SyntheticMicrosoft.read(body);
       const folderAnswer = (f: GraphFolderFixture) => ({ id: f.id, displayName: f.displayName, parentFolderId: f.parentFolderId, childFolderCount: 0 });
@@ -630,7 +645,9 @@ export class SyntheticMicrosoft {
         if (!parent) return json(404, { error: { code: "ErrorItemNotFound" } });
         if (typeof read.displayName !== "string" || !read.displayName) return json(400, { error: { code: "ErrorInvalidRequest" } });
         if (taken(parent.id, read.displayName)) return json(409, { error: { code: "ErrorFolderExists" } });
-        return json(201, folderAnswer(this.folders.get(this.folder(read.displayName, parent.id))!));
+        const made = this.folders.get(this.folder(read.displayName, parent.id))!;
+        if (read.isHidden === true) made.isHidden = true;
+        return json(201, { ...folderAnswer(made), isHidden: made.isHidden === true });
       }
       const folder = parts.length === 2 ? this.folderOf(parts[1]!) : undefined;
       if (!folder) return json(404, { error: { code: "ErrorItemNotFound" } });
@@ -661,7 +678,7 @@ export class SyntheticMicrosoft {
         if (flag && (flag.flagStatus === "flagged" || flag.flagStatus === "notFlagged" || flag.flagStatus === "complete")) this.setFlag(m.id, flag.flagStatus);
         return json(200, this.resource(m));
       }
-      if (parts.length === 2 && method === "DELETE") {
+      if ((parts.length === 2 && method === "DELETE") || (parts[2] === "permanentDelete" && parts.length === 3 && method === "POST")) {
         this.destroy(m.id);
         return json(204, undefined);
       }
@@ -705,10 +722,12 @@ export class SyntheticMicrosoft {
     // /me/mailFolders, /me/mailFolders/{id}, …/childFolders, …/messages, …/messages/delta
     if (parts[0] === "mailFolders") {
       const children = (parent: string, path: string) => {
-        const all = [...this.folders.values()].filter((f) => f.parentFolderId === parent);
+        // plan 320 §4.7: hidden folders only when asked for; `displayName eq '…'` narrows
+        const named = /^displayName eq '((?:[^']|'')*)'$/.exec(url.searchParams.get("$filter") ?? "")?.[1]?.replace(/''/g, "'");
+        const all = [...this.folders.values()].filter((f) => f.parentFolderId === parent && (!f.isHidden || url.searchParams.get("includeHiddenFolders") === "true") && (named === undefined || f.displayName.toLowerCase() === named.toLowerCase()));
         const token = url.searchParams.get("$skiptoken");
         const skip = token ? (unb64url(token)?.skip as number) : 0, top = this.pageSize(req, url);
-        const page = all.slice(skip, skip + top).map((f) => ({ ...(f.searchFolder && { "@odata.type": "#microsoft.graph.mailSearchFolder" }), id: f.id, displayName: f.displayName, parentFolderId: f.parentFolderId, childFolderCount: [...this.folders.values()].filter((c) => c.parentFolderId === f.id).length }));
+        const page = all.slice(skip, skip + top).map((f) => ({ ...(f.searchFolder && { "@odata.type": "#microsoft.graph.mailSearchFolder" }), id: f.id, displayName: f.displayName, parentFolderId: f.parentFolderId, isHidden: f.isHidden === true, childFolderCount: [...this.folders.values()].filter((c) => c.parentFolderId === f.id).length }));
         return json(200, { value: page, ...(skip + top < all.length && { "@odata.nextLink": this.link(path, { skip: skip + top }, "$skiptoken") }) });
       };
       if (parts.length === 1) return children("root-id", "/me/mailFolders");

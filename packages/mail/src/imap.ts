@@ -7,6 +7,7 @@ import { ImapFlow, type FetchMessageObject, type MessageStructureObject } from "
 import { JOIN_HEADER, bulkHeaders, isJoinEnvelope, parseListUnsubscribe } from "@terno/core";
 import { L, type Localized } from "@terno/i18n";
 import type { IncomingMessage, ProviderFolder, ImapLocation, FlagSnapshotPage } from "@terno/store";
+import { createImapJoinMailbox } from "./imap-join";
 import { headerFields, messageAddresses, oneHeader, parseListId, parseRaw, splitIds } from "./mime";
 import { isNetworkError } from "./net-errors";
 import { captureReasonOf, IncomingProcessingError } from "./incoming-processing";
@@ -1905,6 +1906,8 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
   return {
     flagSnapshots: true,
     flagSnapshotSource: "locations",
+    // plan 320 §4.7 item 6: the hidden join messages, in Trash
+    joinMailbox: createImapJoinMailbox({ email: ctx.account.email, withConnection, trash: async (c) => (await discoverRoles(c)).trash, uidplus: (c) => targetedCapability(c, "UIDPLUS") }),
     async verify() {
       const c = await makeClient();
       c.on("error", () => {});
