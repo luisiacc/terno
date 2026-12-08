@@ -1123,3 +1123,28 @@ The member that opens a code join's pairing seals the code under the epoch's key
 - **The privacy page** says the nonce is deleted within a day, and that a restore by the connected account turns Terno AI on.
 
 Codex found nothing wrong with the Gmail stamp, the serialized `Joiner.wake`, the join logs, the nonce spend, or the migration's place in tests and deploys.
+
+### One code for a device without the Pro mailbox (owner, 2026-12-08: "why are we introducing 2 codes for linking another device? i think just the code from the email is enough"; chose "One code")
+
+**Today.** A device like C, which holds none of the Pro account's mailboxes, types two codes:
+1. the email code, which proves the address to Terno's server and gives C a session and Pro;
+2. then the device code a member shows, which carries `R`, the devices' key, end to end.
+
+The email code alone can't carry `R`: Terno's server makes it, so it could add a device of its own.
+
+**Design: the device code signs C in too.** A member vouches for C, so C needs no email code. The email code stays as the fallback when no other device is on.
+1. **Asking.** C's Restore purchase, "with another address", sends `POST /v1/auth/code { email, join: { joinId, nN } }` as today. That mails the code (the knock, and the fallback). When that address's account is set up for syncing, the server also opens a **pre-session code join** for C's install in the account's object. It answers the same either way.
+2. **The members.** They hear the sign-in mail as today and show a code (on every device). The prompt says "A device asked to sync with your Terno account at …", with That's not me.
+3. **C's field.** It says "Type the code shown on your other device, or the one in your email". C tries the typed digits against the email challenge first. A match is today's sign-in, and the code join then goes on as now. Otherwise C tries them in the pairing: `pair/join`, `pair/msg`, `pair/wait` and `join/wait` reached with C's **install credential and its pre-session join** (`/v1/share-device/<route>`, those routes only, only that join's pairing).
+4. **The commit.** The member's signed `pair/commit` is the vouch. It admits C, as any code join's commit does, and marks the join committed for C's install. C then calls `POST /v1/auth/device { joinId }` with its install credential. The server checks that the object committed that join for this install, and mints C a session for the account (fresh, as a sign-in) with the join hints. No session token is kept at rest.
+5. **Limits and refusals.**
+   - The send's limits are unchanged.
+   - A pre-session join lives as long as the code (10 minutes).
+   - One pre-session join per install, at most 3 per account.
+   - It's ended by That's not me, by its code being used to sign in, or by a new send.
+   - An address whose account isn't set up for syncing gets no pre-session join, only the mail, as today.
+
+**Tests.**
+- Worker: the pre-session join made only for an account set up for syncing; the install-credential routes reach only that join's pairing; the vouch mints a session only after the commit, once, for that install; That's not me ends it; the limits.
+- Backend: C signs in and joins with one code; the email code still works; a wrong code spends the pairing as today.
+- E2E: C's field and the member's prompt.
