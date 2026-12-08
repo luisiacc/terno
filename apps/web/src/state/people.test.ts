@@ -7,6 +7,12 @@ vi.hoisted(() => {
   (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 });
 const call = vi.fn();
+// plan 354: Open's recent order, counted (sorted once per list)
+const sorts = vi.hoisted(() => ({ count: 0 }));
+vi.mock("@terno/core", async (importOriginal) => {
+  const core = await importOriginal<typeof import("@terno/core")>();
+  return { ...core, orderPeopleOpen: (...a: Parameters<typeof core.orderPeopleOpen>) => (sorts.count++, core.orderPeopleOpen(...a)) };
+});
 vi.mock("~/rpc/connection", () => ({ client: { call: (...a: unknown[]) => call(...a), on: () => () => {}, onAttach: () => () => {} } }));
 
 const { matchedParts, openNow, orderedOpen, peopleRows, usePeople } = await import("~/state/people");
@@ -372,14 +378,21 @@ describe("Open's order (plan 354)", () => {
     const rows = peopleRows(list, "", null, null, "recent");
     expect(keys(rows)).toEqual(["bea@x.test", "ana@x.test", "cy@x.test"]);
     expect(rows[1]!.kind === "person" && rows[1]!.open).toBe(bea);
-    // (the same ordered Open for the same list: a hold taken or let go doesn't sort again)
-    expect(orderedOpen(list.open, "recent")).toBe(orderedOpen(list.open, "recent"));
+    // (sorted once for the list: a hold taken or let go doesn't sort again)
+    sorts.count = 0;
+    const fresh = { ...list, open: [...list.open] };
+    peopleRows(fresh, "", null, null, "recent");
+    peopleRows(fresh, "", null, { key: "ana@x.test", index: 0 }, "recent");
+    peopleRows(fresh, "", null, null, "recent");
+    expect(orderedOpen(fresh.open, "recent")).toBe(orderedOpen(fresh.open, "recent"));
+    expect(sorts.count).toBe(1);
   });
 
   it("remembered on this device; a choice of the same order keeps the hold; a new one moves the held person with the list", () => {
-    usePeople.setState({ list, held: { key: "ana@x.test", index: 0 } });
+    // (held second, though Open in this order would put her first)
+    usePeople.setState({ list, held: { key: "ana@x.test", index: 1 } });
     setPeopleOrder("longest");
-    expect(usePeople.getState().held).toEqual({ key: "ana@x.test", index: 0 });
+    expect(usePeople.getState().held).toEqual({ key: "ana@x.test", index: 1 });
     setPeopleOrder("recent");
     expect(usePeople.getState()).toMatchObject({ order: "recent", held: { key: "ana@x.test", index: 1 } });
     expect(loadPeopleOrder()).toBe("recent");
@@ -396,10 +409,16 @@ describe("Open's order (plan 354)", () => {
     navigate({ people: true });
     setApp({ person: "ana@x.test" });
     usePeople.setState({ list, order: "recent", listScope: "{}", page: { key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", items: ana.items, conversations: [], more: false } });
-    call.mockReturnValueOnce(new Promise(() => {}));
-    void actOnPersonItem(ana.items[0]!, "done");
+    let answer!: (r: unknown) => void;
+    call.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    const acting = actOnPersonItem(ana.items[0]!, "done");
     expect(usePeople.getState().held).toEqual({ key: "ana@x.test", index: 1 });
     expect(keys(peopleRows(usePeople.getState().list, "", null, usePeople.getState().held, "recent"))[1]).toBe("ana@x.test");
+    // (settled, so nothing is left in flight for the tests after)
+    const settled = { ...list, open: [open("ana@x.test", "Ana Ruiz", [ana.items[1]!], 1), bea, cy] };
+    call.mockImplementation((method: string) => Promise.resolve(method === "people.list" ? settled : method === "people.person" ? { key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", items: [ana.items[1]!], conversations: [], more: false } : null));
+    answer({ undoId: "u1" });
+    await acting;
   });
 
   it("an item taken off puts its person back in Open's order (their place may change)", () => {

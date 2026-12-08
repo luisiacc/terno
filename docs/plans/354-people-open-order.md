@@ -59,3 +59,11 @@ Codex's critique of the plan (8 points), all taken:
 7. The trigger shrinks (`shrink`, a truncating span), the chevron kept; checked at a narrow pane.
 8. The recent order is sorted once per list (`orderedOpen`, a WeakMap on `list.open`); a hold taken or let go doesn't sort again.
 
+
+## What Codex's code review changed
+
+1. **The mail's shortcuts reached through the open menu:** ⌘⌫ on its items trashed the conversation open beside it (Split). The menu sets `menuOpen` while open, as the app's other menus do, and clears it if the heading (a virtualized row) goes while it's open. The e2e opens a conversation from a person's page, presses ⌘⌫ in the menu, and the conversation is still there (it failed without the fix).
+2. The hold test settles its Done (nothing left in flight for the tests after).
+3. The same-order test holds the person away from their place in that order (it failed with the early return removed).
+4. The sort count goes through `peopleRows` with a hold taken and let go: one sort (it failed with `orderedOpen` uncached).
+5. The e2e reaches the menu by Tab from the search field, not a programmatic focus.

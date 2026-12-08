@@ -408,7 +408,23 @@ test.describe("People's filter and People in a focused account (plan 287)", () =
       await page.getByTestId("nav-people").click();
       await expect(order).toHaveText("Most recent first");
       await expect.poll(async () => (await drawn()).slice(0, 5)).toContain(bob.email);
-      await order.focus();
+      // with a conversation open beside it (Split), the menu is the keyboard's: ⌘⌫ on its items trashes nothing (Codex code review)
+      await openPerson(page, ana.name);
+      await items(page).filter({ hasText: "Phase 2 scope" }).getByTestId("person-item-open").click();
+      await expect(page.getByTestId("reader-subject")).toContainText("Phase 2 scope");
+      // one Tab from the search field, as the title line's order has it
+      await page.getByTestId("people-search").fill("");
+      await page.getByTestId("people-search").focus();
+      await page.keyboard.press("Tab");
+      await expect(order).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("people-order-menu")).toBeVisible();
+      await page.keyboard.press("ControlOrMeta+Backspace");
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("people-order-menu")).toBeHidden();
+      await expect(order).toBeFocused();
+      await expect(page.getByTestId("reader-subject")).toContainText("Phase 2 scope");
+      await expect(page.getByTestId("snack").filter({ hasText: "Trash" })).toHaveCount(0);
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("people-order-menu")).toBeVisible();
       await page.keyboard.press("Home");
@@ -417,6 +433,10 @@ test.describe("People's filter and People in a focused account (plan 287)", () =
       await expect(order).toHaveText("Longest waiting first");
       await expect.poll(async () => (await drawn())[0]).toBe(longest);
       await expect(order).toBeFocused();
+      await expect(page.getByTestId("reader-subject")).toContainText("Phase 2 scope");
+      // (nobody chosen for what follows)
+      await fresh(page);
+      await page.getByTestId("nav-people").click();
     });
 
     await scenario("Past month: Olga, last written to 200 days ago, isn't listed; the chip and the button say the filter is on", async () => {

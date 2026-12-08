@@ -3,7 +3,9 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { ChevronDown } from "@terno/ui/icons";
+import { useEffect, useRef } from "react";
 import { setPeopleOrder } from "~/lib/people";
+import { setApp } from "~/state/app";
 import { usePeople } from "~/state/people";
 
 /** An order's words, as Open's heading says it. */
@@ -16,8 +18,22 @@ export const openOrderLabel = (order: PeopleOpenOrder): string => t(order === "r
 export function OpenOrderMenu() {
   const order = usePeople((s) => s.order);
   const label = openOrderLabel(order);
+  // the mail's shortcuts wait while it's open (a letter on an item never archives the conversation beside it), and never
+  // stay blocked behind it: the heading is a virtualized row, and may go while it's open
+  const open = useRef(false);
+  useEffect(
+    () => () => {
+      if (open.current) setApp({ menuOpen: false });
+    },
+    [],
+  );
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(next) => {
+        open.current = next;
+        setApp({ menuOpen: next });
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button
