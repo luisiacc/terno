@@ -38,6 +38,7 @@ const ROUTES: Readonly<Record<ShareRoute, Handler>> = {
   "pair/wait": pairing.wait,
   "pair/commit": pairing.commit,
   "pair/cancel": pairing.cancel,
+  "pair/code": pairing.code,
   "join/ask": joins.ask,
   "join/pending": joins.pending,
   "join/wait": joins.wait,

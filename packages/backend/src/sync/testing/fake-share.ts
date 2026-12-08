@@ -37,7 +37,7 @@ import {
  */
 
 type Rec = { id: string; kind: string; holds: string; hlc: string; seq: number; ct: string; expires?: number; thread?: number };
-type Pairing = { id: string; opener: string; nO: string; joiner: string | null; nN: string | null; msgs: { step: PairStep; data: string }[]; state: "open" | "joined" | "committed" | "ended"; commit: { epoch: number; sealed: string } | null; until: number; joinId?: string; boot?: string };
+type Pairing = { id: string; opener: string; nO: string; joiner: string | null; nN: string | null; msgs: { step: PairStep; data: string }[]; state: "open" | "joined" | "committed" | "ended"; commit: { epoch: number; sealed: string } | null; until: number; joinId?: string; boot?: string; sealedCode?: string };
 /** §4.7: a join as the fake keeps it (code mode is what the backend's unit tests drive; the mailbox runs on the real Worker) */
 type Join = { id: string; installN: string; mode: "mailbox" | "code"; nN: string; state: "open" | "ended"; until: number };
 
@@ -335,6 +335,18 @@ export class FakeShare {
           this.wake();
         }
         return this.ok();
+      }
+      // the owner, 2026-12-08: the opener's code, sealed, for every other member to show (the Worker's pairing.code)
+      case "pair/code": {
+        if (!this.devices.has(s.installId)) return this.err(403, "not_member", { epoch: this.epoch });
+        const pr = this.live();
+        if ("sealed" in body) {
+          if (!pr || pr.id !== body.pairingId || pr.opener !== s.installId) return this.err(404, "pairing_gone");
+          pr.sealedCode = String(body.sealed);
+          return this.ok();
+        }
+        if (!pr || pr.joinId !== body.joinId || !pr.sealedCode || pr.opener === s.installId) return this.ok();
+        return this.ok({ sealed: pr.sealedCode, pairingId: pr.id, opener: pr.opener, until: pr.until });
       }
       default:
         return this.err(404, "not_found");

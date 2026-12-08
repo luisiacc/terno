@@ -23,6 +23,7 @@ import {
   joinWaitRequest,
   KNOCK_WINDOW_MS,
   pairCancelRequest,
+  pairCodeRequest,
   pairCommitRequest,
   pairJoinRequest,
   pairMsgRequest,
@@ -72,6 +73,7 @@ const REQUESTS: Readonly<Record<ShareRoute, Schema>> = {
   "pair/wait": pairWaitRequest,
   "pair/commit": pairCommitRequest,
   "pair/cancel": pairCancelRequest,
+  "pair/code": pairCodeRequest,
   "join/ask": joinAskRequest,
   "join/pending": joinPendingRequest,
   "join/wait": joinWaitRequest,
@@ -166,7 +168,10 @@ export async function share(c: Ctx, route: ShareRoute): Promise<Response> {
     // §4.7 item 1 (the design review, A7): a knock before any join made the object: nothing yet, ask again till `until`
     if (route === "join/pending") return json({ time: c.now, gen: 0, seq: 0, epoch: 0, pending: [], ...(knockUntil ? { until: knockUntil } : {}) });
     if (!makes) throw new Refusal("share_gone", 410);
-    if (!s.stepUp && !s.fresh) throw new Refusal("step_up_required", 403);
+    // a mailbox join needs none (its proof is the authorization, as in `joins.ask`; the Codex review: the first join of
+    // an account was still held here); anything else that makes the object does
+    const mailboxJoin = route === "join/ask" && (body as { mode?: string }).mode === "mailbox";
+    if (!s.stepUp && !s.fresh && !mailboxJoin) throw new Refusal("step_up_required", 403);
     // the row first: an object without one would never be cleaned up
     await db.prepare("INSERT INTO share_objects (account_id, created_at, pro_seen_at) VALUES (?1, ?2, ?2) ON CONFLICT(account_id) DO NOTHING").bind(s.accountId, c.now).run();
   } else if (s.pro && c.now - s.proSeenAt >= DAY) {

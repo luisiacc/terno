@@ -1,5 +1,5 @@
-import { addressToken, holdsToken, ROOT_BYTES, type ShareKeys, type SignerPort } from "@terno/sync";
-import { bootstrapRequest, devicesListResponse, devicesRemoveResponse, fromBase64Url, JOIN_TTL_MS, PAIR_TTL_MS, shareMeta, signOutOthersResponse, startOverResponse, stepUpVerifyResponse, toBase64Url, type DevicesListResponse, type HomeView, type JoinView, type ShareMeta, type ShareRoute } from "@terno/cloud-protocol";
+import { addressToken, holdsToken, openAnswer, ROOT_BYTES, sealAnswer, type ShareKeys, type SignerPort } from "@terno/sync";
+import { bootstrapRequest, pairCodeResponse, devicesListResponse, devicesRemoveResponse, fromBase64Url, JOIN_TTL_MS, PAIR_TTL_MS, shareMeta, signOutOthersResponse, startOverResponse, stepUpVerifyResponse, toBase64Url, type DevicesListResponse, type HomeView, type JoinView, type ShareMeta, type ShareRoute } from "@terno/cloud-protocol";
 import { DEVICES_UNAVAILABLE, type DevicesState, type DevicesStatus, type DeviceView, type PairingFailure, type PairingView } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -180,6 +180,12 @@ export class DevicesService {
       pendingSeen: (views) => {
         if (this.codeShownOn && !views.some((v) => v.joinId === this.codeShownOn!.joinId)) {
           this.codeShownOn = null;
+          this.publish();
+        }
+        // another device's code, for a join that's over (joined, or ended)
+        if (this.pairing?.shared && !views.some((v) => v.joinId === this.pairingJoin)) {
+          this.pairing = null;
+          this.pairingJoin = null;
           this.publish();
         }
       },
@@ -583,7 +589,8 @@ export class DevicesService {
       self: { installId: self, name: this.host.deviceName() },
       devices,
       switches: this.local.switches,
-      pairing: this.pairing && { ...this.pairing, until: this.pairing.until !== null ? this.localTime(this.pairing.until) : null, ...(this.pairing.asked !== undefined ? { asked: this.localTime(this.pairing.asked) } : {}) },
+      // another device's code, past its pairing's end, isn't shown
+      pairing: !this.pairing || (this.pairing.shared && this.pairing.until !== null && this.pairing.until <= this.serverNow()) ? null : { ...this.pairing, until: this.pairing.until !== null ? this.localTime(this.pairing.until) : null, ...(this.pairing.asked !== undefined ? { asked: this.localTime(this.pairing.asked) } : {}) },
       stepUpUntil: this.stepUp() ? this.localTime(this.stepUpUntil!) : null,
       restoreUntil: this.records()?.restoreUntil() ?? null,
       notAdded: this.records()?.notAdded() ?? [],
@@ -1067,19 +1074,66 @@ export class DevicesService {
     const busy = this.pairing?.role === "opener" && (this.pairing.phase === "showing" || this.pairing.phase === "entering" || this.pairing.phase === "adding" || this.pairing.phase === "failed");
     // another device shows this join's code already: said here until that pairing ends, not asked again on every knock
     const shownElsewhere = this.codeShownOn?.joinId === view.joinId && this.codeShownOn.until > this.host.now();
-    if (this.opening || busy || shownElsewhere) return;
-    if (!this.host.inFront?.()) return;
+    if (this.opening || busy) return;
+    const asked = view.until - JOIN_TTL_MS;
+    // the owner, 2026-12-08: the code on every device. One in the background, or one another device beat to it, shows the
+    // code that device opened (sealed under the epoch's key, read from the object), not a code of its own
+    if (shownElsewhere || !this.host.inFront?.()) return void this.viewCodeSoon(view.joinId, asked);
     // one open at a time: a second knock meanwhile would replace the code just shown
     this.opening = true;
     try {
       // when it asked (its `until` is its ask plus a day): the prompt says so, to tell one join from another (the staging run)
-      await this.openFor(view.joinId, { asked: view.until - JOIN_TTL_MS }).catch(() => {});
+      await this.openFor(view.joinId, { asked }).catch(() => {});
     } finally {
       this.opening = false;
     }
   }
 
   private opening = false;
+
+  /** the code a person closed here, shown for another device's pairing: not shown again for that join */
+  private closedCode: string | null = null;
+
+  private static codeAd = (pairingId: string, epoch: number) => ({ key: new TextEncoder().encode(`terno/pair-code/${pairingId}`), epoch });
+
+  /** the opener leaves its code sealed for the account's other members (the object can't read it) */
+  private async shareCode(t: ShareTransport, keys: ShareKeys, epoch: number, pairingId: string, code: string): Promise<void> {
+    const sealed = await sealAnswer(keys.kSeal, DevicesService.codeAd(pairingId, epoch), new TextEncoder().encode(code));
+    await t.call("pair/code", { pairingId, sealed: toBase64Url(sealed) }, shareMeta);
+  }
+
+  /**
+   * The owner, 2026-12-08 ("the code should have been on all devices that had the pro account"): a member that didn't
+   * open the pairing shows the code the opener left, now and twice more (it may not have left it yet), at most 15 s.
+   */
+  private async viewCodeSoon(joinId: string, asked?: number): Promise<void> {
+    for (const wait of [0, 2_000, 6_000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      if ((this.pairing && !this.pairing.shared) || this.closedCode === joinId) return;
+      if (await this.viewCode(joinId, asked).catch(() => false)) return;
+    }
+  }
+
+  private viewCode(joinId: string, asked?: number): Promise<boolean> {
+    return this.serial(async () => {
+      if (!this.isMember() || !this.access || (this.pairing && !this.pairing.shared)) return false;
+      const epoch = this.local.epoch!;
+      const keys = await this.keyring.keys(this.access.accountId, epoch);
+      if (!keys) return false;
+      const t = await this.ownTransport();
+      const res = await t.call("pair/code", { joinId }, pairCodeResponse);
+      if (!res.ok || !res.value.sealed || !res.value.pairingId || res.value.until === undefined) return false;
+      const plain = await openAnswer(keys.kSeal, DevicesService.codeAd(res.value.pairingId, epoch), fromBase64Url(res.value.sealed)!);
+      if (!plain) return false;
+      const code = new TextDecoder().decode(plain);
+      if (!/^\d{6}$/.test(code) || (this.pairing && !this.pairing.shared)) return false;
+      this.pairing = { role: "opener", phase: "showing", code, until: res.value.until, added: null, failure: null, shared: true, ...(asked !== undefined ? { asked } : {}) };
+      this.pairingJoin = joinId;
+      this.codeShownOn = null;
+      this.publish();
+      return true;
+    });
+  }
 
   /** "Show code here": this Mac takes over showing the code for the join another device shows it for */
   showCodeHere(): Promise<DevicesState> {
@@ -1132,6 +1186,8 @@ export class DevicesService {
         const share = error instanceof PairingFailed ? error.share : undefined;
         if (share?.kind === "pairingBusy" && share.opener) {
           this.codeShownOn = { joinId, installId: share.opener, until: share.until !== null ? this.localTime(share.until) : this.host.now() + PAIR_TTL_MS, ...(o.asked !== undefined ? { asked: o.asked } : {}) };
+          // the same code here, as soon as that device has left it
+          if (!o.takeOver) void this.viewCodeSoon(joinId, o.asked);
           return this.publish();
         }
         if (share?.kind === "alreadyInitialized") await this.keyring.drop(acct, epoch);
@@ -1142,6 +1198,8 @@ export class DevicesService {
       this.pairingCancel = () => flow.cancel();
       this.pairingJoin = joinId;
       this.pairing = { role: "opener", phase: "showing", code: flow.code, until: flow.until, added: null, failure: null, ...(o.asked !== undefined ? { asked: o.asked } : {}) };
+      // the code on every other device: sealed under the epoch's key for them (none before the account is set up)
+      if (!bootstrap) void this.shareCode(t, keys, epoch, flow.pairingId, flow.code).catch(() => {});
       void flow.run().then(
         (installN) => this.committed(abort, access, epoch, keys, installN),
         (error: unknown) => this.pairingFailed(abort, error),
@@ -1283,6 +1341,8 @@ export class DevicesService {
 
   /** Cancel, on either side: this Mac's side ends and its code is spent; the server ends it too, so the other side hears it at once. */
   cancelPairing(): DevicesState {
+    // another device's code, closed here: not shown again for that join
+    if (this.pairing?.shared) this.closedCode = this.pairingJoin;
     const cancel = this.pairingCancel;
     this.cancelOwnPairing();
     this.pairing = null;

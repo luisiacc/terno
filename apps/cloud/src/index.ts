@@ -111,7 +111,11 @@ export default {
     let status = 200;
     try {
       if (configProblem(env)) status = 503;
-      else await sweepShareObjects(env, controller.scheduledTime);
+      else {
+        // plan 320: provider sign-in nonces past their 15 minutes go every day at the latest (the privacy page's promise)
+        await env.DB.prepare("DELETE FROM provider_nonces WHERE expires_at <= ?").bind(controller.scheduledTime).run();
+        await sweepShareObjects(env, controller.scheduledTime);
+      }
     } catch (error) {
       status = 500;
       exec.waitUntil(reportError({ env, rid, route }, error, "sweep", 500));

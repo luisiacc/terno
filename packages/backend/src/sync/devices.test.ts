@@ -22,7 +22,7 @@ async function showCode(o: TestMac, n: TestMac): Promise<string> {
  * Two Macs, O with its settings, joined by a code (N asks, O shows it, N types it). O's seed lands first (N's is held
  * until it has), so the account's values are O's: the order the commit leaves to a race (A4), fixed for the assertions.
  */
-async function paired(nMore: { refreshSignsOut?: boolean; refreshFails?: { on: boolean } } = {}) {
+async function paired(nMore: { refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean } = {}) {
   const share = new FakeShare();
   const oSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
   oSet.table.set("theme", "dark");
@@ -49,6 +49,29 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     expect(methods.length).toBeGreaterThanOrEqual(11);
     expect(Object.keys(AGENT_METHODS).filter((m) => m.startsWith("devices."))).toEqual([]);
   });
+
+  it("the owner, 2026-12-08: the code on every device: a member in the background shows the code the member in front opened; closed there, it stays closed", async () => {
+    const { share, o, n } = await paired({ inFront: () => false });
+    // N's own "This device is synced", read and closed
+    n.devices.cancelPairing();
+    const x = macOn(share, { install: "inst_xxxxxxxx", name: "Air" });
+    await x.devices.start();
+    await x.devices.verifyCode("123456");
+    await x.devices.useCode();
+    o.devices.knock({ wait: false });
+    const code = await until(() => { const p = o.last().pairing; return p?.role === "opener" && p.phase === "showing" && p.code; }, () => o.last().pairing);
+    n.devices.knock({ wait: false });
+    await vi.waitFor(() => expect(n.last().pairing).toMatchObject({ role: "opener", phase: "showing", code, shared: true }), { timeout: 15_000 });
+    expect(share.calls.filter((c) => c.route === "pair/open" && c.installId === "inst_nnnnnnnn")).toEqual([]);
+    // closed on N: another knock doesn't bring it back
+    n.devices.cancelPairing();
+    expect(n.last().pairing).toBeNull();
+    n.devices.knock({ wait: false });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(n.last().pairing).toBeNull();
+    // the code typed on X joins it (with O, the opener)
+    expect((await x.devices.enterCode(code)).status).toBe("paired");
+  }, 30_000);
 
   it("the real-mailbox run: a Mac alone when it signed in joins once another device is signed in, on its next wake, with no new sign-in", async () => {
     const share = new FakeShare();

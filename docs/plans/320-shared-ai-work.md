@@ -1101,3 +1101,25 @@ Three dev windows on throwaway profiles against staging, with a throwaway Gmail 
 - **Found: nothing told D that E was waiting.** A sign-in with the account's own proof mails nothing to knock with. Outlook's hidden join folder isn't listed by a pass, so D never heard E's request until it was asked by hand. Brought to the front, D found it, set the account up and answered: E joined through Graph's hidden folder.
   - **First fix tried, dropped:** a knock each time the window came to the front. It broke Decision 7, because a lone device must send nothing.
   - **Final fix:** a pass of the Pro mailbox on Outlook looks at the hidden folder's newest message, at most once a minute, and knocks when it's new.
+
+### The code on every device (owner, 2026-12-08: "i think the code should have been on all devices that had the pro account")
+
+The member that opens a code join's pairing seals the code under the epoch's key and leaves it with the pairing (`pair/code { pairingId, sealed }`). The object can't read it, and hands it only to members, only while that pairing lives. Every other member that hears the join shows the same code, whether its window is in front or not. It reads the code with `pair/code { joinId }`, tried now and twice more within 15 s in case the opener hasn't left it yet. The person types it on the new device, which completes the pairing with the opener.
+
+- A member that loses the race to open shows the shared code instead of "The code is showing on …".
+- Closing the prompt on one member keeps it closed there for that join.
+- A shared prompt goes when its pairing ends or its join leaves the pending list.
+- The first device's bootstrap pairing shares nothing, since no other device exists yet.
+
+**What Codex's review of the ID-token work changed (12 findings):**
+- **The automatic sign-in for password (IMAP) mailboxes is gone.** It read Terno's code mail from the mailbox. Six findings were its own: it could redeem a purchase for the wrong address; a stale code could replace a manual sign-in; a manual sign-out didn't stick; one failure disabled it; a timestamp cutoff could miss the code; a removed mailbox blocked it. The owner also asked that sign-in not depend on checking mail. Those mailboxes use Restore purchase, whose code fills itself in (plan 304).
+- **Microsoft addresses count only on an exact list of Microsoft's mailbox domains.** A pattern let an outside domain spelled like one pass.
+- **An account's first mailbox join needs no step-up at object creation either.** The Worker's route still asked for it before `join/ask` ran.
+- **Outlook's hidden-folder look:**
+  - Its minute is reserved before the look, so overlapping or failing passes don't repeat it.
+  - A new message knocks now and twice more (15 s, 45 s). The joiner writes its message before it asks the server.
+- **Two installs adopting one pre-proof purchase at once:** the loser rereads the address's account and signs in if it has Pro.
+- **Expired provider nonces** are deleted by the daily cron too.
+- **The privacy page** says the nonce is deleted within a day, and that a restore by the connected account turns Terno AI on.
+
+Codex found nothing wrong with the Gmail stamp, the serialized `Joiner.wake`, the join logs, the nonce spend, or the migration's place in tests and deploys.

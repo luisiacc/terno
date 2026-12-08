@@ -32,8 +32,16 @@ const MICROSOFT_JWKS = "https://login.microsoftonline.com/common/discovery/v2.0/
 const GOOGLE_ISSUERS = new Set(["https://accounts.google.com", "accounts.google.com"]);
 /** personal Microsoft accounts' tenant (Microsoft's documented id) */
 export const CONSUMER_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad";
-/** mailboxes Microsoft itself hosts for personal accounts (outlook.com, hotmail.co.uk, live.com.mx, msn.com…) */
-const MICROSOFT_MAILBOX = /^(?:outlook|hotmail|live|msn)(?:\.[a-z]{2,3}){1,2}$/;
+/**
+ * Mailbox domains Microsoft itself hosts for personal accounts: exactly these (the Codex review: a pattern let an
+ * outside domain spelled like one pass). Any other address goes through the code.
+ */
+const MICROSOFT_MAILBOX = new Set([
+  "outlook.com", "hotmail.com", "live.com", "msn.com", "passport.com",
+  "outlook.es", "outlook.fr", "outlook.de", "outlook.it", "outlook.jp", "outlook.co.uk", "outlook.com.br", "outlook.com.ar", "outlook.cl", "outlook.com.mx",
+  "hotmail.es", "hotmail.fr", "hotmail.de", "hotmail.it", "hotmail.co.uk", "hotmail.com.br", "hotmail.com.ar", "hotmail.com.mx", "hotmail.ca", "hotmail.co.jp",
+  "live.co.uk", "live.fr", "live.de", "live.it", "live.ca", "live.com.mx", "live.com.ar", "live.cl", "live.nl", "live.com.au",
+]);
 const GOOGLE_MAILBOX = new Set(["gmail.com", "googlemail.com"]);
 
 type Provider = "google" | "microsoft";
@@ -119,7 +127,7 @@ export function provenAddress(provider: Provider, claims: Record<string, unknown
   // a common key's issuer, with the tenant in it: it signs only for that tenant's tokens
   if (key.issuer && key.issuer.replace("{tenantid}", tid) !== claims.iss) throw invalid();
   // personal accounts only, on a mailbox Microsoft hosts (a work account's `email`, or an outside address, proves nothing)
-  return tid === CONSUMER_TENANT && MICROSOFT_MAILBOX.test(domain) ? email : null;
+  return tid === CONSUMER_TENANT && MICROSOFT_MAILBOX.has(domain) ? email : null;
 }
 
 /** `POST /v1/auth/provider/nonce` (install): a nonce for the sign-in this install is about to open */
@@ -165,7 +173,11 @@ export async function providerSignIn(c: Ctx): Promise<Response> {
     }
     if (!accountId) return none();
     const adopted = await db.prepare("UPDATE accounts SET email = ?1, adopted_at = ?2 WHERE id = ?3 AND adopted_at IS NULL AND NOT EXISTS (SELECT 1 FROM accounts WHERE email = ?1)").bind(email, c.now, accountId).run();
-    if (adopted.meta.changes !== 1) return none();
+    if (adopted.meta.changes !== 1) {
+      // another install adopted it a moment before (the Codex review): this address's account now, if it has Pro
+      accountId = (await db.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>())?.id ?? null;
+      if (!accountId || !(await proFor(c, accountId))) return none();
+    }
   }
   const session = randomToken();
   await db.prepare("INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)").bind(await sha256(session), accountId, installId, c.now, c.now, c.now + SESSION_TTL_MS).run();

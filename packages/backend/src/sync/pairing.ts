@@ -131,7 +131,7 @@ export interface OpenerSide {
  */
 export class OpenerPairing {
   readonly code = pairingCode();
-  private readonly pairingId = b64(random(16));
+  readonly pairingId = b64(random(16));
   private readonly nO = random(PAIR_NONCE_BYTES);
   /** when the code stops working, on the server's clock (shown; it only ever comes sooner) */
   until = 0;

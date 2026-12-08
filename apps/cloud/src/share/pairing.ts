@@ -21,6 +21,8 @@ interface Pairing {
   joinId?: string;
   /** §4.7 item 4: the account's first device's key, registered only at the commit */
   boot?: string;
+  /** the code, sealed by the opener under the epoch's key, for every other member to show (the owner, 2026-12-08) */
+  sealedCode?: string;
 }
 type Stored = { id: string; p: Pairing; until: number };
 
@@ -115,6 +117,24 @@ export function open(core: Core, call: ShareCall): ShareReply {
   core.armAlarm();
   core.joinWaiters.wake(body.joinId ?? "", null);
   return ok(core, { until });
+}
+
+/**
+ * `pair/code` (a member): the opener leaves its code sealed for the pairing it opened; any other member reads it for a
+ * code-mode join while that pairing lives (nothing otherwise). Sealed under the epoch's key: the object can't read it.
+ */
+export function code(core: Core, call: ShareCall): ShareReply {
+  requireMember(core, call.installId);
+  const body = call.body as { pairingId: string; sealed: string } | { joinId: string };
+  const s = active(core);
+  if ("sealed" in body) {
+    if (!s || s.id !== body.pairingId || s.p.opener !== call.installId) throw pairingGone(404);
+    s.p.sealedCode = body.sealed;
+    save(core, s);
+    return ok(core);
+  }
+  if (!s || s.p.joinId !== body.joinId || !s.p.sealedCode || s.p.opener === call.installId) return ok(core);
+  return ok(core, { sealed: s.p.sealedCode, pairingId: s.id, opener: s.p.opener, until: s.until });
 }
 
 /** the key a bootstrap pairing's commit is signed under (null: not one) */

@@ -6,7 +6,7 @@ import type { MailStore } from "@terno/store";
 import { ProAccessError, type ProAccess } from "../pro/types";
 import type { SecretAccess } from "../secret-access";
 import { CloudClient, CloudRequestError, cloudOrigin, type CloudAuth } from "./client";
-import { AUTO_TRIED_MAX, CLAIM_KEPT_MS, CLAIMS_MAX, claimSecret, emptyRecord, loadRecord, RECORD_KEY, saveRecord, SECRET, STAND_IN_RECORD_KEY, STAND_IN_SECRET, standInClaimSecret, type Claim, type CloudRecord, type SecretNames } from "./record";
+import { CLAIM_KEPT_MS, SIGNED_OUT_MAX, CLAIMS_MAX, claimSecret, emptyRecord, loadRecord, RECORD_KEY, saveRecord, SECRET, STAND_IN_RECORD_KEY, STAND_IN_SECRET, standInClaimSecret, type Claim, type CloudRecord, type SecretNames } from "./record";
 
 /** Plan 298 rev. 3: a pending checkout this young is opened again rather than a second one made. */
 export const CLAIM_REUSE_MS = 24 * 60 * 60_000;
@@ -70,8 +70,6 @@ export interface ProHost {
   now(): number;
   /** the configured server (`TERNO_CLOUD_URL`) and the keys its entitlements are signed with; none: everything here is off */
   cloudUrl?: string;
-  /** the sign-in mail's sender, for a server whose origin doesn't name it (plan 320: a mailbox linked to Pro) */
-  cloudSender?: string;
   entitlementKeys?: readonly TrustedKey[];
   /** how the browser opens here, read at each use (none: a host that can't, the web for now) */
   opener(): ((url: string) => Promise<void>) | undefined;
@@ -94,16 +92,6 @@ export interface ProHost {
    */
   onSigningOut?(accountId: string): Promise<void>;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
-}
-
-/** Terno's sign-in mail's sender on a Pro server at `cloud.<domain>` (signin@<domain>, as each environment sends it); none elsewhere */
-function senderOf(origin: string): string | null {
-  try {
-    const host = new URL(origin).hostname;
-    return host.startsWith("cloud.") && host.includes(".", 6) ? `signin@${host.slice(6)}` : null;
-  } catch {
-    return null;
-  }
 }
 
 /** when a limit ends, in this Mac's words: the time on the same day, else the date and time */
@@ -538,7 +526,7 @@ export class ProService implements ProAccess {
       const record = await this.load();
       // the person's own sign-out sticks: the connected account's proof doesn't sign this address in again (plan 320)
       const out = record.email ? normal(record.email) : null;
-      const kept = out ? { ...record, signedOutOf: [...record.signedOutOf.filter((e) => e !== out), out].slice(-AUTO_TRIED_MAX) } : record;
+      const kept = out ? { ...record, signedOutOf: [...record.signedOutOf.filter((e) => e !== out), out].slice(-SIGNED_OUT_MAX) } : record;
       if (kept !== record) await this.save(kept);
       if (record.accountId || record.email) await this.leave(kept);
     });
@@ -607,7 +595,7 @@ export class ProService implements ProAccess {
     // the secret before the id that names it: a crash between leaves an id-less secret, replaced next time
     await this.host.secrets.put(this.names.install, made.installSecret, "other");
     // a new install has no purchase or account the server knows of; the plans read are the server's, kept (plan 308)
-    const next: CloudRecord = { ...emptyRecord(record.origin), aiConsent: false, installId: made.installId, catalog: record.catalog, autoTried: record.autoTried, signedOutOf: record.signedOutOf };
+    const next: CloudRecord = { ...emptyRecord(record.origin), aiConsent: false, installId: made.installId, catalog: record.catalog, signedOutOf: record.signedOutOf };
     await this.save(next);
     return { record: next, auth: { install: { id: made.installId, secret: made.installSecret } } };
   }
@@ -926,28 +914,6 @@ export class ProService implements ProAccess {
   }
 
   /** Plan 304: the code waiting to be confirmed, while it's good: the mailbox it lands in, its address and its sender. */
-  /**
-   * Plan 320, the owner's decision on the real-mailbox run: a connected mailbox linked to a Pro plan signs in here by
-   * itself. Whether to look (a server that mails codes, not signed in, no code under way), the sender Terno's sign-in
-   * mail comes from on this server, and the mailboxes already acted on. Nothing is asked of the server.
-   */
-  async autoSignIn(): Promise<{ sender: string; tried: readonly string[] } | null> {
-    if (!this.client || this.challenge) return null;
-    const record = await this.load();
-    if (record.signedIn) return null;
-    const sender = record.codeFrom ?? senderOf(this.client.origin) ?? this.host.cloudSender ?? null;
-    return sender ? { sender, tried: record.autoTried } : null;
-  }
-
-  /** this mailbox was signed in with by itself (whatever came of it): never again on this install, so a sign-out sticks */
-  markAutoTried(email: string): Promise<void> {
-    const address = normal(email);
-    return this.serial(async () => {
-      const record = await this.load();
-      await this.save({ ...record, autoTried: [...record.autoTried.filter((e) => e !== address), address].slice(-AUTO_TRIED_MAX) });
-    });
-  }
-
   codeChallenge(): { id: number; accountId: number; email: string; fromEmail: string; sentAt: number; until: number } | null {
     const c = this.challenge;
     return c && c.until > this.host.now() ? c : null;

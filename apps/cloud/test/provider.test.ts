@@ -83,6 +83,10 @@ describe("plan 320: Pro from the connected account itself", () => {
     const work = await jwt(microsoft.privateKey, "m1", { iss: `https://login.microsoftonline.com/${WORK}/v2.0`, aud: "m-desktop", tid: WORK, email: "cy@contoso.com", xms_edov: true, iat: now(), exp: now() + 3600, nonce: await nonceFor(mac) });
     expect((await signIn(mac, "microsoft", work)).body).toEqual({ pro: false });
     expect((await signIn(mac, "microsoft", await msToken(mac, "bo@example.com"))).body).toEqual({ pro: false });
+    // an outside domain spelled like one of Microsoft's (the Codex review): only Microsoft's own, exactly
+    await proAccount(h, "eve@outlook.co");
+    expect((await signIn(mac, "microsoft", await msToken(mac, "eve@outlook.co"))).body).toEqual({ pro: false });
+    expect((await signIn(mac, "microsoft", await msToken(mac, "eve@live.zz"))).body).toEqual({ pro: false });
   });
 
   it("refuses what isn't this install's own sign-in with Terno's client: another key, alg, audience, presenter, issuer, age, another install's nonce, a key bound to another tenant", async () => {

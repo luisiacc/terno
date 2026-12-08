@@ -57,6 +57,8 @@ export interface PairingView {
   failure: PairingFailure | null;
   /** the opener's, for a device joining by signing in: when it asked to join, so the prompt tells joins apart */
   asked?: number;
+  /** the code another device opened, shown here too (the owner, 2026-12-08: the code on every device) */
+  shared?: true;
 }
 
 /**

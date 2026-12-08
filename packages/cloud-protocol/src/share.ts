@@ -114,7 +114,7 @@ export function frame(...parts: (string | Uint8Array | number)[]): Uint8Array {
 export const SHARE_ROUTES = [
   "calls/lookup", "calls/claim", "calls/wait", "calls/put", "calls/release", "clear",
   "records/pull", "records/push", "homes/set", "devices/list", "devices/remove", "start-over",
-  "pair/open", "pair/join", "pair/msg", "pair/wait", "pair/commit", "pair/cancel",
+  "pair/open", "pair/join", "pair/msg", "pair/wait", "pair/commit", "pair/cancel", "pair/code",
   "join/ask", "join/pending", "join/wait", "join/answer", "join/decline", "join/done", "join/cancel", "bootstrap",
 ] as const;
 export type ShareRoute = (typeof SHARE_ROUTES)[number];
@@ -476,6 +476,13 @@ export const pairCommitResponse = shareMeta;
  * committed answers the same, so a resend is harmless; anyone else, or one swept away, is `404 pairing_gone`.
  */
 export const pairCancelRequest = z.strictObject({ pairingId: id });
+/**
+ * Plan 320 (owner, 2026-12-08: the code on every device): the opener leaves its code sealed under the epoch's key
+ * (`pairingId`, `sealed`), and every other member reads it for a join (`joinId`) and shows the same code. The object
+ * keeps it with the pairing, can't read it, and hands it to members only, while the pairing lives.
+ */
+export const pairCodeRequest = z.union([z.strictObject({ pairingId: id, sealed: b64(1024) }), z.strictObject({ joinId: nonce })]);
+export const pairCodeResponse = shareMeta.and(z.object({ sealed: b64(1024).optional(), pairingId: id.optional(), opener: id.optional(), until: ms.optional() }));
 export const pairCancelResponse = shareMeta;
 
 // ---- joining by signing in (§4.7) ----

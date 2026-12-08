@@ -187,6 +187,19 @@ describe("plan 320 §4.7: joining through the mailbox", () => {
     expect((await askJoin(s.O)).res).toMatchObject({ status: 429, body: { error: "share_busy" } });
   });
 
+  it("the Codex review: an account's first mailbox join, from a Mac signed in long ago, makes the object with no code", async () => {
+    const address = email("first-old");
+    const pro = await proAccount(h, address);
+    const O = new Device(h, pro.ins, pro.session, pro.accountId);
+    const N = await another(h, O, address);
+    await N.noStepUp();
+    expect((await askJoin(N)).res.status).toBe(200);
+    // a code join still needs one
+    const M = await another(h, O, address);
+    await M.noStepUp();
+    expect(await M.share("join/ask", { mode: "code", joinId: nonce(), nN: nonce() })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+  });
+
   it("a member that lost its key joins again through the mailbox with nothing typed (A8, G6; the real-mailbox run), keeping its row; with a code it needs step-up", async () => {
     const s = await members("repair");
     await s.N.noStepUp();
