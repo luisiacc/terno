@@ -55,6 +55,11 @@ export interface CloudRecord {
    */
   others: number | null;
   codeFrom: string | null;
+  /**
+   * Plan 320, the owner's decision on the real-mailbox run: the connected mailboxes whose Terno mail this install has
+   * already acted on (it signed in with each by itself once, whatever came of it): never again, so a sign-out sticks
+   */
+  autoTried: string[];
 }
 
 export interface Claim {
@@ -73,6 +78,8 @@ export const CLAIMS_MAX = 5;
 export const CLAIM_KEPT_MS = 30 * 24 * 60 * 60_000;
 
 export const RECORD_KEY = "cloud";
+/** mailboxes kept as already signed in with by themselves (the oldest goes first) */
+export const AUTO_TRIED_MAX = 20;
 
 /** The secret store's names for the credentials (plan 293 records every access to them). */
 export const SECRET = { install: "cloud:install", session: "cloud:session" } as const;
@@ -89,7 +96,7 @@ export const standInClaimSecret = (id: string) => `cloud:stand-in:claim:${id}`;
 /** a purchase's proof, by its id */
 export const claimSecret = (id: string) => `cloud:claim:${id}`;
 
-export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0, others: null, codeFrom: null });
+export const emptyRecord = (origin: string): CloudRecord => ({ origin, installId: null, claims: [], accountId: null, email: null, owner: null, signedIn: false, entitlement: null, refreshedAt: 0, stale: false, aiConsent: false, aiOff: false, welcomeAt: 0, catalog: null, hintAt: 0, hintQuietUntil: 0, hintUntil: 0, others: null, codeFrom: null, autoTried: [] });
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -139,6 +146,7 @@ export function readRecord(raw: unknown, origin: string): CloudRecord {
     hintUntil: num(r.hintUntil),
     others: typeof r.others === "number" && Number.isInteger(r.others) && r.others >= 0 ? r.others : null,
     codeFrom: str(r.codeFrom),
+    autoTried: Array.isArray(r.autoTried) ? r.autoTried.flatMap((e) => str(e) ?? []).slice(-AUTO_TRIED_MAX) : [],
   };
 }
 

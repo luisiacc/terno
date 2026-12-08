@@ -39,7 +39,7 @@ async function cloud(): Promise<FakeCloud> {
 
 const clock = { now: NOW };
 
-function setup(o: { cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; open?: boolean | "fails"; dir?: string; onOpen?: (url: string, backend: Backend) => Promise<void>; standIn?: boolean } = {}) {
+function setup(o: { cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; open?: boolean | "fails"; dir?: string; onOpen?: (url: string, backend: Backend) => Promise<void>; standIn?: boolean; sender?: string } = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "terno-plan-"));
   const opened: string[] = [];
   const backend: Backend = new Backend({
@@ -52,6 +52,7 @@ function setup(o: { cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; o
     now: () => clock.now,
     devAi: o.devAi ? { anthropic: "env-anthropic" } : undefined,
     ...(o.cloud ? { cloudUrl: o.cloud.url, entitlementKeys: o.cloud.keys } : {}),
+    ...(o.sender ? { cloudSender: o.sender } : {}),
     ...(o.cloud && o.standIn ? { devStandIn: o.cloud } : {}),
     openExternal:
       o.open === false
@@ -1150,5 +1151,63 @@ describe("plan 345: Dev Stuff's simulated purchase", () => {
     const real = setup({ cloud: await cloud(), demo: true });
     await real.backend.start();
     expect(await errorOf(real.client.call("plan.checkout", {}))).not.toBeNull();
+  });
+});
+
+describe("plan 320, the owner's decision: a connected mailbox linked to a Pro plan signs in by itself", () => {
+  async function terno(backend: Backend, accountId: number, code: string, at: number) {
+    await backend.store.sync.ingest([msg({ accountId, from: { name: "Terno", email: "signin@terno.app" }, subject: "Your Terno code", bodyText: `Your Terno code is ${code}.\n\nIt works for 10 minutes.`, date: at })], { applyFilters: false, now: clock.now, classifier: null });
+  }
+  const pass = (backend: Backend, accountId: number) => (backend as unknown as { proFromMailbox(id: number): Promise<void> }).proFromMailbox(accountId);
+
+  it("Terno's sign-in mail in the mailbox: a code to it, read from it, Pro with nothing typed; once per mailbox, so a sign-out sticks", async () => {
+    const fake = await cloud();
+    // the purchase, on another Mac, its address confirmed there with a code (the account Pro belongs to)
+    const buyer = await proRun(fake);
+    await buyer.client.call("plan.sendCode", {});
+    await buyer.client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    const { client, backend } = setup({ cloud: fake, sender: "signin@terno.app" });
+    await backend.start();
+    const ana = await client.call("accounts.addImap", imap("ana@example.com"));
+    // a mailbox with no Terno mail: nothing is asked of the server
+    const before = fake.calls.length;
+    await pass(backend, ana.id);
+    expect(fake.calls.length).toBe(before);
+    // the other Mac's sign-in mail from weeks ago is there: this Mac signs in by itself
+    await terno(backend, ana.id, "123456", clock.now - 20 * DAY);
+    await pass(backend, ana.id);
+    expect(paths(fake).slice(before)).toContain("/v1/auth/code");
+    await terno(backend, ana.id, fake.lastCode("ana@example.com")!, clock.now);
+    await pass(backend, ana.id);
+    await expect.poll(() => backend.pro.isPro()).toBe(true);
+    // signed out by the person: the same mailbox's mail doesn't sign it in again
+    await client.call("plan.signOut", {});
+    await settle();
+    const after = fake.calls.length;
+    await pass(backend, ana.id);
+    await settle();
+    expect(paths(fake).slice(after)).toEqual([]);
+    expect(backend.pro.isPro()).toBe(false);
+  });
+
+  it("an account with no Pro after all: signed out again, quietly; no sender known: nothing", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake, sender: "signin@terno.app" });
+    await backend.start();
+    const bo = await client.call("accounts.addImap", imap("bo@example.com"));
+    await terno(backend, bo.id, "123456", clock.now - DAY);
+    await pass(backend, bo.id);
+    await terno(backend, bo.id, fake.lastCode("bo@example.com")!, clock.now);
+    await pass(backend, bo.id);
+    await expect.poll(async () => (await client.call("app.bootstrap", {})).plan?.purchase?.account ?? null).toBeNull();
+    expect(backend.pro.isPro()).toBe(false);
+
+    const quiet = setup({ cloud: fake });
+    await quiet.backend.start();
+    const cy = await quiet.client.call("accounts.addImap", imap("cy@example.com"));
+    await terno(quiet.backend, cy.id, "123456", clock.now - DAY);
+    const n = fake.calls.length;
+    await pass(quiet.backend, cy.id);
+    expect(fake.calls.length).toBe(n);
   });
 });

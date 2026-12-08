@@ -7,7 +7,7 @@ import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, copyOpAdmission, OAUTH_SERVICES, re
 import { prepareCopyWire, readCopyWire } from "./sent-copy";
 import type { PendingGmailRenewal } from "./identity";
 import type { AiTasks } from "@terno/ai";
-import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction, type DevicesState, type ForwardSyncState } from "@terno/core";
+import { isOAuthKind, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction, type DevicesState, type ForwardSyncState, type PlanState } from "@terno/core";
 import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/diag";
 import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type Transport } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -145,6 +145,8 @@ export interface BackendCoreOptions {
    */
   cloudUrl?: string;
   entitlementKeys?: readonly TrustedKey[];
+  /** the sign-in mail's sender, for a server whose origin doesn't name it (`cloud.<domain>` mails as signin@<domain>) */
+  cloudSender?: string;
   /** plan 320: this device's name as the Terno account's other devices list it (desktop: the Mac's host name) */
   deviceName?: string;
   /** plan 298, tests only: Pro as the AI sees it, in place of the cloud's (`pro`) */
@@ -504,6 +506,7 @@ export class BackendCore {
       now: () => this.now(),
       cloudUrl: options.cloudUrl,
       entitlementKeys: options.entitlementKeys,
+      ...(options.cloudSender ? { cloudSender: options.cloudSender } : {}),
       standIn: Boolean(options.devStandIn),
       // plan 347: a dev demo's simulated Pro is started for the demo's first account (a demo mailbox has no owner)
       ...(options.devStandIn && options.demo ? { standInOwner: async () => (await this.store.accounts.list())[0]?.email ?? null } : {}),
@@ -1442,6 +1445,64 @@ export class BackendCore {
     if (!from) return;
     const hit = await this.store.sync.latestCode({ accountId, fromEmail: from, since: this.now() - 24 * 60 * 60_000, includeTrash: true });
     if (hit) await this.devices.codeMailSeen(hit.messageId);
+  }
+
+  /** the sign-in this Mac started by itself from a mailbox's Terno mail: the code it waits for there (one at a time) */
+  private autoPro: { accountId: number; email: string; sender: string; sentAt: number; until: number } | null = null;
+
+  /**
+   * Plan 320, the owner's decision on the real-mailbox run ("as soon as i connected the account that had pro, it should
+   * have recognized it"): a connected mailbox holding Terno's sign-in mail (the last 400 days, Trash included) is one a
+   * Terno account was signed in with, so this Mac signs in with it by itself: a code to that address, read from that
+   * mailbox when it arrives, nothing typed. Once per mailbox per install (a sign-out sticks); Terno hears the address only
+   * when that mail is there. One indexed lookup a pass while not signed in; nothing once signed in. Not Pro after all:
+   * it signs out again, quietly. Restore purchase stays for any other address.
+   */
+  private proFromMailbox(accountId: number): Promise<void> {
+    // one at a time: a pass the sign-in itself starts would otherwise send a second code over the first
+    const next = this.autoProTurn.then(() => this.proFromMailboxNow(accountId));
+    this.autoProTurn = next.catch(() => {});
+    return next;
+  }
+
+  private autoProTurn: Promise<void> = Promise.resolve();
+
+  private async proFromMailboxNow(accountId: number): Promise<void> {
+    if (this.autoPro) return this.autoProCode(accountId);
+    const look = await this.pro.autoSignIn();
+    if (!look) return;
+    const account = await this.store.accounts.get(accountId);
+    const email = account?.email.trim().toLowerCase();
+    if (!email || look.tried.includes(email)) return;
+    const hit = await this.store.sync.latestCode({ accountId, fromEmail: look.sender, since: this.now() - 400 * 24 * 60 * 60_000, includeTrash: true });
+    if (!hit || this.autoPro) return;
+    await this.pro.markAutoTried(email);
+    this.log("info", "pro: this mailbox was signed in with before; signing in with it");
+    await this.pro.sendCode(email);
+    const c = this.pro.codeChallenge();
+    if (!c || c.accountId !== accountId) return;
+    this.autoPro = { accountId, email, sender: c.fromEmail, sentAt: c.sentAt, until: c.until };
+    // the code comes sooner than the next pass: quick checks of that mailbox while it's due
+    this.quickChecks.watch("autoPro", accountId, c.until - this.now());
+    void this.syncInBackground(accountId);
+  }
+
+  /** the code the sign-in above waits for, read from its mailbox as passes store it; then verified, or given up at its end */
+  private async autoProCode(accountId: number): Promise<void> {
+    const a = this.autoPro;
+    if (!a || a.accountId !== accountId) return;
+    const done = () => {
+      this.autoPro = null;
+      this.quickChecks.unwatch("autoPro");
+    };
+    if (this.now() > a.until) return done();
+    const hit = await this.store.sync.latestCode({ accountId, fromEmail: a.sender, since: a.sentAt, includeTrash: true });
+    if (!hit || this.autoPro !== a) return;
+    done();
+    const state = await this.pro.verifyCode(hit.code, a.email).catch((error: unknown) => (error instanceof RpcError && error.details && typeof error.details === "object" && "state" in error.details ? (error.details as { state: PlanState }).state : null));
+    // signed in, but that account has no Pro: this Mac leaves it again (Restore purchase is still there)
+    if (state && state.plan.tier !== "pro") await this.pro.signOut().catch(() => {});
+    this.log("info", `pro: signed in from the mailbox ${state?.plan.tier === "pro" ? "with Pro" : "without Pro"}`);
   }
 
   /** Plan 320 §4.7 item 1: a hidden join message knocks only in the Pro account's own mailbox (the code review, G14) */
@@ -3240,6 +3301,8 @@ export class BackendCore {
           if (this.current(life)) this.codeWatch.changed(accountId);
           // plan 320 §4.7 item 1: Terno's sign-in mail in the Pro mailbox knocks (one indexed lookup, each message once)
           if (this.current(life)) void this.codeMailKnock(accountId).catch(() => {});
+          // plan 320, the owner's decision: a connected mailbox linked to a Pro plan signs in here by itself
+          if (this.current(life)) void this.proFromMailbox(accountId).catch((error: unknown) => this.log("warn", "pro from the mailbox failed", error instanceof Error ? error.name : error));
         }
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
         breadcrumb("sync", "sync.done", { accountKind, durationMs: performance.now() - started });
