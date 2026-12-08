@@ -166,9 +166,14 @@ function stripOutlookHeader(root: Element | DocumentFragment, leaves: { node: No
   return true;
 }
 
+/** Fast regex guard: true if `html` could contain a trailing quoted history block. */
+export function mayHaveQuote(html: string): boolean {
+  return /gmail_quote|blockquote|yahoo_quoted|appendonsend|divRplyFwdMsg/i.test(html) || (/\b(from|de|von)(\s|&nbsp;)*:/i.test(html) && /\b(subject|asunto|betreff|objet)(\s|&nbsp;)*:/i.test(html));
+}
+
 /** Sanitized mail HTML without its trailing history, or null when it has none to fold (most mail: answered without parsing). */
 export function withoutTrailingQuote(html: string): string | null {
-  if (!/gmail_quote|blockquote|yahoo_quoted|appendonsend|divRplyFwdMsg/i.test(html) && !(/\b(from|de|von)(\s|&nbsp;)*:/i.test(html) && /\b(subject|asunto|betreff|objet)(\s|&nbsp;)*:/i.test(html))) return null;
+  if (!mayHaveQuote(html)) return null;
   const { body } = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html");
   return stripTrailingQuote(body) ? body.innerHTML : null;
 }

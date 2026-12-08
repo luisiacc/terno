@@ -50,7 +50,7 @@ export interface MailStyles {
  * its only child. `scope` tells this mail's wrapper from another's in one document (print's conversation); without
  * `widths`, width queries are left out (print: its preview and its paper must lay the mail out alike).
  */
-export function applyMailStyles(root: HTMLElement, scope = "", { widths = true }: { widths?: boolean } = {}): MailStyles {
+export function applyMailStyles(root: HTMLElement, scope = "", { widths = true }: { widths?: boolean } = {}): MailStyles & { painted: boolean } {
   const doc = root.ownerDocument;
   const wrapper = doc.createElement("div");
   wrapper.setAttribute(MAIL_BODY_ATTR, scope);
@@ -104,7 +104,7 @@ export function applyMailStyles(root: HTMLElement, scope = "", { widths = true }
     const value = root.getAttribute(name);
     if (value) wrapper.setAttribute(name, value);
   }
-  paintOnto(root, wrapper, painted);
+  const paintedRules = paintOnto(root, wrapper, painted);
   const hint = (value: string | null) => (value && /^[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(value) ? `#${value}` : value);
   const bg = hint(root.getAttribute("bgcolor")), ink = hint(root.getAttribute("text")), picture = root.getAttribute("background");
   if (bg && !wrapper.style.backgroundColor) wrapper.style.backgroundColor = bg;
@@ -113,7 +113,7 @@ export function applyMailStyles(root: HTMLElement, scope = "", { widths = true }
   wrapper.append(...root.childNodes);
   root.append(wrapper);
   // (a sheet's text is never markup: "</style>" in a value can't end the element it goes in)
-  return { css: kept.join("\n").replace(/</g, "\\3c "), watched: watched.join(",") };
+  return { css: kept.join("\n").replace(/</g, "\\3c "), watched: watched.join(","), painted: paintedRules || Boolean(bg || ink || picture) };
 }
 
 /**
@@ -121,7 +121,8 @@ export function applyMailStyles(root: HTMLElement, scope = "", { widths = true }
  * declaration replacing what came before it per property, so an element costs its own declarations, never a sort; the
  * element's own normal style sits between the rules' normal and important declarations.
  */
-function paintOnto(root: HTMLElement, wrapper: HTMLElement, painted: Painted[]): void {
+function paintOnto(root: HTMLElement, wrapper: HTMLElement, painted: Painted[]): boolean {
+  if (painted.length === 0) return false;
   painted.sort((a, b) => a.specificity - b.specificity || a.order - b.order);
   const won = new Map<Element, Map<string, [value: string, important: boolean]>>();
   for (const { selector, decls } of painted) {
@@ -143,6 +144,7 @@ function paintOnto(root: HTMLElement, wrapper: HTMLElement, painted: Painted[]):
     // (written without priority: the frame's own !important rules, a simple mail's theme, still outrank the mail's sheet)
     for (const [p, [v, important]] of props) if (own.getPropertyPriority(p) !== "important" && (important || !own.getPropertyValue(p))) own.setProperty(p, v);
   }
+  return won.size > 0;
 }
 
 /** A rule's selector list, split at its top-level commas. */

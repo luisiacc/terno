@@ -12,7 +12,7 @@ export function csp(allowRemote: boolean): string {
 }
 
 /** Attributes that fetch an image (an <a>/<area> href only navigates). */
-const IMAGE_ATTRS = ["src", "background", "poster", "lowsrc", "dynsrc", "href", "xlink:href"];
+const IMAGE_ATTRS = new Set(["src", "background", "poster", "lowsrc", "dynsrc", "href", "xlink:href"]);
 
 /**
  * Every `url(…)` in CSS text as the browser reads it: a quoted one runs to its closing quote (parentheses and all), an
@@ -60,6 +60,28 @@ const nextUrl = (css: string, from: number) => {
   return URL_START.exec(css)?.index ?? -1;
 };
 
+export const REMOTE_HINT = /https?:|\/\/|&#|&[a-z]+;/i;
+
+/** DOM-direct remote content check on an already-parsed mail body (plan 360: avoids re-parsing). */
+export function hasRemoteContentDom(body: HTMLElement, protocolRelative = false): boolean {
+  const remote = protocolRelative ? /^\s*(?:https?:)?\/\//i : /^\s*https?:/i;
+  const elements = body.getElementsByTagName("*");
+  for (let i = 0; i < elements.length; i++) {
+    const el = elements[i]!;
+    const link = el.localName === "a" || el.localName === "area";
+    const attrs = el.attributes;
+    for (let j = 0; j < attrs.length; j++) {
+      const { name, value } = attrs[j]!;
+      const n = name.toLowerCase();
+      if (IMAGE_ATTRS.has(n) && !(link && n.endsWith("href")) && remote.test(value)) return true;
+      if (/url\(/i.test(value) && cssUrls(value).urls.some((url) => remote.test(url))) return true;
+      // (image-set() takes a picture's address as a plain string too: Codex review)
+      if (/image-set\(/i.test(value)) for (const set of value.matchAll(/image-set\(([^)]*)\)/gi)) for (const q of set[1]!.matchAll(/(["'])(.*?)\1/g)) if (remote.test(q[2]!)) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Would the mail load something from the web once allowed (so the reader
  * offers "Load content")? Parsed, so entities and quoting are read as the
@@ -70,20 +92,9 @@ const nextUrl = (css: string, from: number) => {
  */
 export function hasRemoteContent(html: string, protocolRelative = false): boolean {
   // most mail names no URL at all: no parse
-  if (!/https?:|\/\/|&#|&[a-z]+;/i.test(html)) return false;
-  const remote = protocolRelative ? /^\s*(?:https?:)?\/\//i : /^\s*https?:/i;
+  if (!REMOTE_HINT.test(html)) return false;
   const doc = new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, "text/html");
-  for (const el of doc.body.querySelectorAll("*")) {
-    const link = el.localName === "a" || el.localName === "area";
-    for (const { name, value } of el.attributes) {
-      const n = name.toLowerCase();
-      if (IMAGE_ATTRS.includes(n) && !(link && n.endsWith("href")) && remote.test(value)) return true;
-      if (/url\(/i.test(value) && cssUrls(value).urls.some((url) => remote.test(url))) return true;
-      // (image-set() takes a picture's address as a plain string too: Codex review)
-      if (/image-set\(/i.test(value)) for (const set of value.matchAll(/image-set\(([^)]*)\)/gi)) for (const q of set[1]!.matchAll(/(["'])(.*?)\1/g)) if (remote.test(q[2]!)) return true;
-    }
-  }
-  return false;
+  return hasRemoteContentDom(doc.body, protocolRelative);
 }
 
 /** Neutral named colors, as a grey level (0 to 255). Any other name is a color of its own. */
@@ -124,6 +135,47 @@ const NO_IMAGE = new Set(["none", "initial", "unset", "inherit", "revert"]);
 /** What marks quiet text in a simple mail: the theme gives it its own quiet ink. */
 export const QUIET_ATTR = "data-terno-quiet";
 
+export const DESIGN_HINT = /color|background|text=|bgcolor|<svg/i;
+
+/**
+ * DOM-direct design check on an already-parsed mail body (plan 360).
+ * Quiet-text markings are deferred until the full scan confirms simple mail, so a designed mail
+ * on a shared DOM never retains partial `data-terno-quiet` attributes (Codex critique #5).
+ */
+export function mailDesignDom(body: HTMLElement): { designed: boolean; quiet: boolean } {
+  // drawn art paints its own fills and strokes, which no color rule reaches: it keeps the page it was drawn on
+  if (body.getElementsByTagName("svg").length > 0) return { designed: true, quiet: false };
+  const quietEls: HTMLElement[] = [];
+  const elements = body.getElementsByTagName("*");
+  for (let i = 0; i < elements.length; i++) {
+    const el = elements[i] as HTMLElement;
+    const s = el.style;
+    // a color the mail insists on (!important inline) outranks any sheet: such mail keeps its paper, where it reads as written
+    if (s && s.length > 0 && (s.getPropertyPriority("color") === "important" || s.getPropertyPriority("background-color") === "important" || s.getPropertyPriority("background") === "important" || s.getPropertyPriority("background-image") === "important")) {
+      return { designed: true, quiet: false };
+    }
+    // the shorthand ("background:#fff") leaves its image "initial": a picture is only a real value
+    if ((s?.backgroundImage && !NO_IMAGE.has(s.backgroundImage)) || el.hasAttribute("background") || s?.webkitTextFillColor) return { designed: true, quiet: false };
+    const bgAttr = el.getAttribute("bgcolor");
+    if (bgAttr) {
+      const c = greyOf(bgAttr);
+      if (c.kind === "hue" || (c.kind === "grey" && c.light < PAGE)) return { designed: true, quiet: false };
+    }
+    const bgStyle = s?.backgroundColor;
+    if (bgStyle) {
+      const c = greyOf(bgStyle);
+      if (c.kind === "hue" || (c.kind === "grey" && c.light < PAGE)) return { designed: true, quiet: false };
+    }
+    const ink = s?.color || el.getAttribute("color") || el.getAttribute("text");
+    if (!ink || el.closest("a")) continue;
+    const c = greyOf(ink);
+    if (c.kind === "hue") return { designed: true, quiet: false };
+    if (c.kind === "grey" && c.light >= QUIET[0] && c.light <= QUIET[1]) quietEls.push(el);
+  }
+  for (const el of quietEls) el.setAttribute(QUIET_ATTR, "");
+  return { designed: false, quiet: quietEls.length > 0 };
+}
+
 /**
  * Plan 158: does the (already sanitized) mail have a design of its own? Then "Match theme" keeps its colors, on the light
  * paper card. A design is a surface or a hue: a background that isn't a white page (a color or a picture behind), or text
@@ -134,32 +186,10 @@ export const QUIET_ATTR = "data-terno-quiet";
  */
 export function mailDesign(cleanHtml: string): { designed: boolean; html: string } {
   // most mail names no color at all: no parse
-  if (!/color|background|text=|bgcolor|<svg/i.test(cleanHtml)) return { designed: false, html: cleanHtml };
+  if (!DESIGN_HINT.test(cleanHtml)) return { designed: false, html: cleanHtml };
   const doc = new DOMParser().parseFromString(`<!doctype html><body>${cleanHtml}</body>`, "text/html");
-  // drawn art paints its own fills and strokes, which no color rule reaches: it keeps the page it was drawn on
-  if (doc.body.querySelector("svg")) return { designed: true, html: cleanHtml };
-  let quiet = false;
-  for (const el of doc.body.querySelectorAll<HTMLElement>("*")) {
-    const s = el.style;
-    // a color the mail insists on (!important inline) outranks any sheet: such mail keeps its paper, where it reads as written
-    if (s && ["color", "background-color", "background", "background-image"].some((p) => s.getPropertyPriority(p) === "important")) return { designed: true, html: cleanHtml };
-    // the shorthand ("background:#fff") leaves its image "initial": a picture is only a real value
-    if ((s?.backgroundImage && !NO_IMAGE.has(s.backgroundImage)) || el.hasAttribute("background") || s?.webkitTextFillColor) return { designed: true, html: cleanHtml };
-    for (const bg of [el.getAttribute("bgcolor"), s?.backgroundColor]) {
-      if (!bg) continue;
-      const c = greyOf(bg);
-      if (c.kind === "hue" || (c.kind === "grey" && c.light < PAGE)) return { designed: true, html: cleanHtml };
-    }
-    const ink = s?.color || el.getAttribute("color") || el.getAttribute("text");
-    if (!ink || el.closest("a")) continue;
-    const c = greyOf(ink);
-    if (c.kind === "hue") return { designed: true, html: cleanHtml };
-    if (c.kind === "grey" && c.light >= QUIET[0] && c.light <= QUIET[1]) {
-      el.setAttribute(QUIET_ATTR, "");
-      quiet = true;
-    }
-  }
-  return { designed: false, html: quiet ? doc.body.innerHTML : cleanHtml };
+  const { designed, quiet } = mailDesignDom(doc.body);
+  return { designed, html: !designed && quiet ? doc.body.innerHTML : cleanHtml };
 }
 
 /**

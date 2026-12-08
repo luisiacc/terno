@@ -12,9 +12,10 @@ import { cn } from "@terno/ui/lib/utils";
 import { READ_MAX_CSS, READ_MEASURE } from "~/lib/pane-lines";
 import { t } from "@terno/i18n";
 import { mailColors, useAppearance } from "~/lib/appearance";
-import { csp, fitMailWrap, forgetMailWrap, hasRemoteContent, mailDesign, QUIET_ATTR, WRAP_CSS } from "~/lib/mail";
+import { csp, fitMailWrap, forgetMailWrap, QUIET_ATTR, WRAP_CSS } from "~/lib/mail";
 import { darkenMail, darkenPictures } from "~/lib/mail-dark";
 import { applyMailStyles, type MailStyles } from "~/lib/mail-css";
+import { prepareMailHtml } from "~/lib/mail-prepare";
 import { exposeForTests } from "~/lib/render-probe";
 import { showOriginal, useMailOriginal } from "~/lib/mail-original";
 import { splitTextQuote } from "~/lib/quote";
@@ -42,14 +43,18 @@ const WEB = import.meta.env.VITE_TARGET === "web";
 const purify = DOMPurify(window);
 if (!WEB) purify.addHook("afterSanitizeAttributes", (node) => { if (node.nodeName === "IMG") node.setAttribute("crossorigin", "anonymous"); });
 
+function sanitizeReaderBody(html: string): HTMLElement {
+  return purify.sanitize(html, { WHOLE_DOCUMENT: false, FORCE_BODY: true, FORBID_TAGS: ["link"], FORBID_ATTR: ["srcset"], ADD_ATTR: ["target"], RETURN_DOM: true }) as HTMLElement;
+}
+
 /**
  * A mail as the reader shows it: sanitized, its stylesheet's paint written onto its elements and its layout handed back
  * for the frame's head (plan 315: never a <style> inside the mail).
  */
 function readerHtml(html: string): MailStyles & { html: string } {
-  const body = purify.sanitize(html, { WHOLE_DOCUMENT: false, FORCE_BODY: true, FORBID_TAGS: ["link"], FORBID_ATTR: ["srcset"], ADD_ATTR: ["target"], RETURN_DOM: true }) as HTMLElement;
-  const styles = applyMailStyles(body);
-  return { ...styles, html: body.innerHTML };
+  const body = sanitizeReaderBody(html);
+  const { css, watched } = applyMailStyles(body);
+  return { css, watched, html: body.innerHTML };
 }
 exposeForTests({ readerHtml });
 
@@ -182,25 +187,23 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   // re-rendered when the painted theme changes (the colors are literals inside the document)
   const themeKey = useAppearance((s) => s.themeKey);
   const mode = useAppearance((s) => s.mode);
-  const prepared = useMemo(() => readerHtml(html), [html]);
-  const sanitized = prepared.html;
+  // plan 360: single DOM parse + bounded LRU cache (sanitize, styles, design, remote check, quote folding)
+  const prepared = useMemo(() => prepareMailHtml(html, sanitizeReaderBody, { section, protocolRelative: WEB }), [html, section]);
   // plan 315: the mail's kept layout (a full view's section gets the whole mail's: its own slice has no sheet)
-  const styles: MailStyles = given ?? prepared;
+  const styles: MailStyles = given ?? prepared.styles;
   // plan 158: a designed mail keeps its colors on paper; a simple one takes the theme's, its grey text marked quiet
-  // (a section of the full-message view: its paper or theme is the caller's, from the whole mail; its quiet text still marked)
-  const design = useMemo(() => mailDesign(sanitized), [sanitized]);
-  const clean = design.html;
+  const clean = prepared.clean;
   // one rule for quoted history, in text and in HTML: a trailing block is folded behind the same control
   const [quoteShown, setQuoteShown] = useState(false);
-  const main = useMemo(() => (section ? null : withoutTrailingQuote(clean)), [clean, section]);
+  const main = prepared.main;
   const folded = main !== null && !quoteShown;
   // plan 317: the find bar's only match is in the folded history: it opens, or the find would seem wrong (a search's never
   // does, plan 318: history starts folded, whatever brought the reader here)
   useEffect(() => {
     if (findsHistory(marks) && folded && !htmlHolds(main, marks) && htmlHolds(clean, marks)) setQuoteShown(true);
   }, [marks, clean]);
-  // read from what the frame gets (parsed once per message, not per render)
-  const remote = useMemo(() => hasRemoteContent(folded ? main : clean, WEB), [clean, main, folded]);
+  // read from what the frame gets (computed in the single pass above, zero extra parses)
+  const remote = folded ? prepared.remoteMain : prepared.remoteFull;
   const blocked = !allowRemote && remote;
   // plan 351 (the owner): a message's own pictures (by cid: its parts, here already, nothing fetched) show on their own,
   // a signature's logo included; spam's wait for the click (spam triggers nothing), the user's own mail never does
@@ -209,16 +212,17 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   const [cidResult, setCidResult] = useState<{ key: string; html: string } | null>(null);
   const cidKey = `${accountId}\0${html}\0${attachments.map((a) => `${a.assetId}:${a.contentId}`).join("|")}`;
   // plan 220: also by the reading that lists its pictures, so one left out of the files is always offered here
-  const hasCid = useMemo(() => /\bsrc\s*=\s*["']?cid:/i.test(html) || cidImageSources(html).length > 0, [html]);
+  const hasCid = useMemo(() => prepared.hasCidInClean || (/\bsrc\s*=/i.test(html) && /cid:|&#|&[a-z]+;/i.test(html) && cidImageSources(html).length > 0), [prepared.hasCidInClean, html]);
   useEffect(() => {
-    if (!cidAllowed || accountId === undefined) return;
+    // plan 360: skip <template> parse/serialize + extra render when sanitized HTML contains no cid: images
+    if (!cidAllowed || !prepared.hasCidInClean || accountId === undefined) return;
     let active = true;
     void resolveCidHtml(clean, accountId, attachments, () => active).then((html) => { if (active) setCidResult({ key: cidKey, html }); });
     return () => { active = false; };
-  }, [cidAllowed, accountId, cidKey, clean]);
-  const resolved = cidAllowed && cidResult?.key === cidKey ? cidResult.html : clean;
+  }, [cidAllowed, prepared.hasCidInClean, accountId, cidKey, clean]);
+  const resolved = cidAllowed && prepared.hasCidInClean && cidResult?.key === cidKey ? cidResult.html : clean;
   const visibleHtml = useMemo(() => (!folded ? resolved : resolved === clean ? main : (withoutTrailingQuote(resolved) ?? resolved)), [resolved, clean, main, folded]);
-  const ownColors = !section && design.designed;
+  const ownColors = !section && prepared.designed;
   // plan 295: in a dark theme, "Match theme" rewrites a designed mail onto the theme's colors, unless the mail is better on
   // its paper (the converter says) or the reader asked for the original
   const original = useMailOriginal((s) => s.shown.has(messageId));

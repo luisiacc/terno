@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from "vitest";
+import { hasRemoteContent, mailDesign, QUIET_ATTR } from "./mail";
+import { MailPrepareCache, prepareMailHtml } from "./mail-prepare";
+import { withoutTrailingQuote } from "./quote-html";
+
+function parseBody(html: string): HTMLElement {
+  return new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, "text/html").body;
+}
+
+describe("prepareMailHtml (plan 360)", () => {
+  it("runs a single parse and matches multi-pass mailDesign, quote folding, and remote detection", () => {
+    const html = `
+      <style>.muted { color: #777777; } .pad { padding: 8px; }</style>
+      <div><p>Hola Luis,</p><p class="muted pad">Sent from my phone</p></div>
+      <div class="gmail_quote">
+        <div class="gmail_attr">On Mon, Ana wrote:</div>
+        <blockquote class="gmail_quote"><img src="https://tracker.example/p.png">Old text</blockquote>
+      </div>
+    `;
+    let parses = 0;
+    const cache = new MailPrepareCache();
+    const res = prepareMailHtml(html, (raw) => { parses++; return parseBody(raw); }, { section: false, protocolRelative: false, cache });
+    expect(parses).toBe(1);
+    expect(res.designed).toBe(false);
+    expect(res.clean).toContain(QUIET_ATTR);
+    expect(res.styles.css).toContain("padding:8px");
+    // Remote image is ONLY in the folded quote: remoteFull is true, remoteMain is false
+    expect(res.remoteFull).toBe(true);
+    expect(res.remoteMain).toBe(false);
+    expect(res.main).not.toBeNull();
+    expect(res.main).toContain("Hola Luis,");
+    expect(res.main).not.toContain("Old text");
+    expect(res.hasCidInClean).toBe(false);
+
+    // Parity with standalone helpers
+    expect(hasRemoteContent(res.clean, false)).toBe(res.remoteFull);
+    expect(hasRemoteContent(res.main!, false)).toBe(res.remoteMain);
+    expect(withoutTrailingQuote(res.clean)).toBe(res.main);
+
+    // Second call hits the LRU cache with zero parses
+    const res2 = prepareMailHtml(html, (raw) => { parses++; return parseBody(raw); }, { section: false, protocolRelative: false, cache });
+    expect(parses).toBe(1);
+    expect(res2).toBe(res);
+  });
+
+  it("defers quiet-text marking so a designed mail with an earlier grey element never leaks data-terno-quiet (Codex #5)", () => {
+    const html = `<p style="color:#777777">Grey header</p><p style="color:#e11d48">Brand red CTA</p>`;
+    const res = prepareMailHtml(html, parseBody, { section: false, protocolRelative: false, cache: null });
+    expect(res.designed).toBe(true);
+    expect(res.clean).not.toContain(QUIET_ATTR);
+    // Standalone mailDesign also agrees
+    const standalone = mailDesign(res.clean);
+    expect(standalone.designed).toBe(true);
+    expect(standalone.html).not.toContain(QUIET_ATTR);
+  });
+
+  it("detects cid: images including entity-encoded ones in sanitized DOM, and skips them when absent", () => {
+    const plain = prepareMailHtml("<p>Hello world</p>", parseBody, { section: false, protocolRelative: false, cache: null });
+    expect(plain.hasCidInClean).toBe(false);
+
+    const encodedCid = prepareMailHtml('<p><img src="&#99;id:logo@acme"></p>', parseBody, { section: false, protocolRelative: false, cache: null });
+    expect(encodedCid.hasCidInClean).toBe(true);
+  });
+
+  it("respects section mode (no quote folding and bypasses shared cache)", () => {
+    const html = `<div>Reply</div><div class="gmail_quote"><div class="gmail_attr">On Mon, Ana wrote:</div><blockquote class="gmail_quote">Old</blockquote></div>`;
+    let parses = 0;
+    const cache = new MailPrepareCache();
+    const sec = prepareMailHtml(html, (raw) => { parses++; return parseBody(raw); }, { section: true, protocolRelative: false, cache });
+    expect(sec.main).toBeNull();
+    expect(cache.size).toBe(0);
+    expect(parses).toBe(1);
+  });
+
+  it("bounds MailPrepareCache by entry count and total retained characters including css and main (Codex #7)", () => {
+    const cache = new MailPrepareCache(2, 500);
+    const make = (tag: string, size: number) => prepareMailHtml(`<p>${tag}${"a".repeat(size)}</p>`, parseBody, { section: false, protocolRelative: false, cache });
+    make("1", 40);
+    make("2", 40);
+    expect(cache.size).toBe(2);
+    // Third entry evicts oldest (maxEntries = 2)
+    make("3", 40);
+    expect(cache.size).toBe(2);
+    // Oversized entry (> maxChars = 500 counting key + clean) is not admitted
+    make("huge", 300);
+    expect(cache.size).toBe(2);
+    expect(cache.bytesApprox).toBeLessThanOrEqual(500);
+  });
+});

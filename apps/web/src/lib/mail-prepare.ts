@@ -1,0 +1,140 @@
+import { DESIGN_HINT, hasRemoteContentDom, mailDesignDom, REMOTE_HINT } from "./mail";
+import { applyMailStyles, type MailStyles } from "./mail-css";
+import { mayHaveQuote, stripTrailingQuote } from "./quote-html";
+
+export interface PreparedMail {
+  styles: MailStyles;
+  designed: boolean;
+  /** Sanitized, styled, quiet-marked full HTML. */
+  clean: string;
+  /** Folded main HTML when a trailing quote was stripped; null otherwise. */
+  main: string | null;
+  /** Whether the full HTML contains remote image/CSS URLs. */
+  remoteFull: boolean;
+  /** Whether the folded main HTML contains remote image/CSS URLs (equals remoteFull when main is null). */
+  remoteMain: boolean;
+  /** Whether the sanitized DOM contains any `<img src="cid:...">` (gates `resolveCidHtml`). */
+  hasCidInClean: boolean;
+}
+
+const MAX_ENTRIES = 64;
+const MAX_CHARS = 8_000_000;
+
+interface CacheItem {
+  value: PreparedMail;
+  chars: number;
+}
+
+/**
+ * Bounded LRU of prepared reader HTML (plan 360).
+ * Accounts for raw key + clean + folded main + css + watched strings (Codex critique #7).
+ */
+export class MailPrepareCache {
+  private readonly entries = new Map<string, CacheItem>();
+  private totalChars = 0;
+
+  constructor(
+    private readonly maxEntries = MAX_ENTRIES,
+    private readonly maxChars = MAX_CHARS,
+  ) {}
+
+  get(key: string): PreparedMail | undefined {
+    const hit = this.entries.get(key);
+    if (!hit) return undefined;
+    this.entries.delete(key);
+    this.entries.set(key, hit);
+    return hit.value;
+  }
+
+  set(key: string, value: PreparedMail): void {
+    const chars = key.length + value.clean.length + (value.main?.length ?? 0) + value.styles.css.length + value.styles.watched.length;
+    if (chars > this.maxChars) return;
+    const prev = this.entries.get(key);
+    if (prev) {
+      this.totalChars -= prev.chars;
+      this.entries.delete(key);
+    }
+    this.entries.set(key, { value, chars });
+    this.totalChars += chars;
+    for (const [oldest, item] of this.entries) {
+      if (this.entries.size <= this.maxEntries && this.totalChars <= this.maxChars) break;
+      if (oldest === key) continue;
+      this.totalChars -= item.chars;
+      this.entries.delete(oldest);
+    }
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  get bytesApprox(): number {
+    return this.totalChars;
+  }
+
+  clear(): void {
+    this.entries.clear();
+    this.totalChars = 0;
+  }
+}
+
+const sharedCache = new MailPrepareCache();
+
+/**
+ * Single-pass HTML mail preparation (plan 360):
+ * Runs sanitize → applyMailStyles → mailDesignDom → hasRemoteContentDom → stripTrailingQuote
+ * on ONE parsed DOM instead of 4 separate DOMParser passes, while preserving fast regex skips
+ * for unstyled/URL-free mail (Codex critique #6) and bounded LRU caching across re-opens.
+ */
+export function prepareMailHtml(
+  html: string,
+  sanitize: (raw: string) => HTMLElement,
+  options: { section: boolean; protocolRelative: boolean; cache?: MailPrepareCache | null },
+): PreparedMail {
+  const cache = options.section ? null : (options.cache === undefined ? sharedCache : options.cache);
+  if (cache) {
+    const key = `${options.protocolRelative ? "1" : "0"}\0${html}`;
+    const hit = cache.get(key);
+    if (hit) return hit;
+    const built = buildPrepared(html, sanitize, false, options.protocolRelative);
+    cache.set(key, built);
+    return built;
+  }
+  return buildPrepared(html, sanitize, options.section, options.protocolRelative);
+}
+
+function buildPrepared(
+  html: string,
+  sanitize: (raw: string) => HTMLElement,
+  section: boolean,
+  protocolRelative: boolean,
+): PreparedMail {
+  const body = sanitize(html);
+  const { css, watched, painted } = applyMailStyles(body);
+  // Skip DOM walk on plain, uncolored mail (Codex critique #6)
+  const designed = painted || DESIGN_HINT.test(html) ? mailDesignDom(body).designed : false;
+  const clean = body.innerHTML;
+  const remoteFull = REMOTE_HINT.test(clean) ? hasRemoteContentDom(body, protocolRelative) : false;
+  let hasCidInClean = false;
+  if (/cid:/i.test(clean)) {
+    const imgs = body.getElementsByTagName("img");
+    for (let i = 0; i < imgs.length; i++) {
+      if (/^cid:/i.test(imgs[i]!.getAttribute("src") ?? "")) {
+        hasCidInClean = true;
+        break;
+      }
+    }
+  }
+  let main: string | null = null;
+  let remoteMain = remoteFull;
+  if (!section && mayHaveQuote(clean) && stripTrailingQuote(body)) {
+    main = body.innerHTML;
+    remoteMain = remoteFull && REMOTE_HINT.test(main) ? hasRemoteContentDom(body, protocolRelative) : false;
+  }
+  return { styles: { css, watched }, designed, clean, main, remoteFull, remoteMain, hasCidInClean };
+}
+
+/** Tests only: clear the shared prepared-HTML cache. */
+export function clearMailPrepareCacheForTests(): void {
+  sharedCache.clear();
+}
