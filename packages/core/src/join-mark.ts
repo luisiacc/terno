@@ -165,10 +165,33 @@ function headerIn(lines: readonly string[], name: string): string | null {
   return found;
 }
 
+/** fields delivery adds and a written message never carries (RFC 5321 §4.4, RFC 8601; an LDA's Delivered-To) */
+const DELIVERY_ONLY = /^(?:return-path|delivered-to|authentication-results)$/i;
+
+/**
+ * Whether the header block shows a delivery, read field by field once unfolded (the code review, A12: a folded
+ * `Received:` with its `from` on the next line passed a line-by-line check). A delivery hop names the host it came
+ * from; a provider's own stamp on a written message (Gmail's "Received: by … with HTTPREST") doesn't.
+ */
+function delivered(lines: readonly string[]): boolean {
+  const fields: string[] = [];
+  for (const l of lines) {
+    if (/^[ \t]/.test(l) && fields.length) fields[fields.length - 1] += l;
+    else fields.push(l);
+  }
+  return fields.some((f) => {
+    const colon = f.indexOf(":");
+    if (colon <= 0) return false;
+    const name = f.slice(0, colon).trim();
+    return DELIVERY_ONLY.test(name) || (/^received$/i.test(name) && /^\s*from\b/i.test(f.slice(colon + 1)));
+  });
+}
+
 /**
  * A whole message's bytes, as a member reads it back at its pointer: its join header when the whole envelope is one
- * (A10, A11) and it was written into the mailbox, never delivered (no `Received: from` hop: every receiving server adds
- * one; Gmail's insert, IMAP's APPEND and Graph's create add none), else null. The join simulation: a request mailed in with
+ * (A10, A11) and it was written into the mailbox, never delivered (no `Received: from` hop, Return-Path, Delivered-To
+ * or Authentication-Results: receiving servers add them; Gmail's insert, IMAP's APPEND and Graph's create don't), else
+ * null. The join simulation: a request mailed in with
  * a spoofed From and filed to Trash by the person's own rule sat in the hidden place, and O answered it. Only the
  * header block is read.
  */
@@ -177,9 +200,7 @@ export function readJoinMessage(raw: Uint8Array, accountEmail: string): JoinHead
   const end = head.search(/\r?\n\r?\n/);
   if (end < 0) return null;
   const lines = head.slice(0, end).split(/\r?\n/);
-  // a delivery hop names the host it came from (RFC 5321 §4.4); a provider's own stamp on a written message (Gmail's
-  // "Received: by … with HTTPREST") doesn't
-  if (lines.some((l) => /^received:\s*from\b/i.test(l))) return null;
+  if (delivered(lines)) return null;
   const header = headerIn(lines, "x-terno-join");
   const from = parseAddressHeader(headerIn(lines, "from") ?? "", { single: true })[0] ?? null;
   const to = parseAddressHeader(headerIn(lines, "to") ?? "");

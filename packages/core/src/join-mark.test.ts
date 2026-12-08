@@ -68,4 +68,17 @@ describe("join messages' header (plan 320 §4.7 item 6)", () => {
     const stamped = new Uint8Array([...new TextEncoder().encode("Received: by 2002:a05:6a10:1 with HTTPREST; Tue, 8 Dec 2026 09:30:00 -0800\r\n"), ...raw]);
     expect(readJoinMessage(stamped, me)?.kind).toBe("request");
   });
+
+  it("reads the delivery trace unfolded, and refuses every field only delivery adds (the code review, A12, G7)", () => {
+    const raw = buildJoinMessage({ address: me, kind: "request", joinId: id, data: data(), subject: "Terno", body: "x", date: 0 });
+    const withHead = (h: string) => new Uint8Array([...new TextEncoder().encode(h), ...raw]);
+    // a folded trace: its `from` on the continuation line
+    expect(readJoinMessage(withHead("Received:\r\n from mx.example.net by mail.example.com\r\n"), me)).toBeNull();
+    expect(readJoinMessage(withHead("Received:\r\n\tfrom mx.example.net\r\n\tby mail.example.com\r\n"), me)).toBeNull();
+    expect(readJoinMessage(withHead("Return-Path: <alice@example.com>\r\n"), me)).toBeNull();
+    expect(readJoinMessage(withHead("Delivered-To: alice@example.com\r\n"), me)).toBeNull();
+    expect(readJoinMessage(withHead("Authentication-Results: mx.example.com;\r\n spf=pass\r\n"), me)).toBeNull();
+    // Gmail's own stamp, folded, still isn't a delivery
+    expect(readJoinMessage(withHead("Received: by 2002:a05:6a10:1\r\n with HTTPREST; Tue, 8 Dec 2026 09:30:00 -0800\r\n"), me)?.kind).toBe("request");
+  });
 });
