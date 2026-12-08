@@ -1170,7 +1170,9 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       const at = menuOrder.indexOf("menu-dated-dismiss");
       // plan 210 (iteration 4): then Reply, and the mail's actions (Delete among them) under More, nothing else (what's under
       // More: what-matters-feed.spec); Change… and Hand to… after Later, each (iteration 5) with its key and what it does under it
-      expect(menuOrder.slice(at - 6)).toEqual(["menu-dated-done", "menu-dated-later", "menu-dated-change", "menu-dated-change-note", "menu-dated-hand", "menu-dated-hand-note", "menu-dated-dismiss", "menu-dated-keeps", "separator", "menu-reply", "separator", "menu-more"]);
+      // plan 355: Later's note too, so it reads apart from Change…
+      expect(menuOrder.slice(at - 7)).toEqual(["menu-dated-done", "menu-dated-later", "menu-dated-later-note", "menu-dated-change", "menu-dated-change-note", "menu-dated-hand", "menu-dated-hand-note", "menu-dated-dismiss", "menu-dated-keeps", "separator", "menu-reply", "separator", "menu-more"]);
+      await expect(page.getByTestId("menu-dated-later")).toHaveAccessibleDescription("Hides it until then");
       await expect(page.getByTestId("menu-dated-change")).toContainText("⇧B");
       await expect(page.getByTestId("menu-dated-change")).toHaveAccessibleDescription("Sets its own day");
       await expect(page.getByTestId("menu-dated-hand")).toContainText("⇧F");
@@ -1549,44 +1551,64 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       const target = page.locator("[data-testid=thread-dated-item][data-target]");
       await expect(target).toHaveCount(1);
       await expect(target.getByTestId("thread-dated-text")).toContainText("Send Jess your draft");
-      // plan 210 (iteration 3, Codex revision 10): the row's item is the one line on top, with the one Done; the meeting is
-      // the quiet line under it
-      const also = page.getByTestId("thread-dated-also");
-      await expect(page.getByTestId("thread-dated-item")).toHaveCount(1);
-      await expect(page.getByTestId("thread-dated-done")).toHaveCount(1);
-      await expect(also).toContainText("Also in this conversation");
-      await expect(also.getByTestId("thread-dated-also-item")).toHaveText(["Saturday 8:00 AM · Board meeting"]);
+      // plan 355 (the owner): two items are a row each, the open row's first and marked, Done and ⋯ on each, shown on hover
+      const lines = page.locator("[data-testid=thread-dated] li[data-testid=thread-dated-item]");
+      await expect(lines).toHaveCount(2);
+      await expect(lines.getByTestId("thread-dated-text")).toHaveText([/Send Jess your draft$/, "Saturday 8:00 AM · Board meeting"]);
+      await expect(lines.nth(0)).toHaveAttribute("aria-current", "true");
+      await expect(page.getByTestId("thread-dated-also")).toHaveCount(0);
+      const meetingRow = lines.nth(1);
+      await page.getByTestId("reader-subject").hover();
+      await expect(meetingRow.getByTestId("thread-dated-controls")).toHaveCSS("opacity", "0");
+      await meetingRow.hover();
+      await expect(meetingRow.getByTestId("thread-dated-controls")).toHaveCSS("opacity", "1");
+      await expect(meetingRow.getByTestId("thread-dated-more")).toHaveAccessibleName("More: Board meeting");
       for (const mode of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: mode });
         expect((await new AxeBuilder({ page }).include("[data-testid=thread-dated]").analyze()).violations, mode).toEqual([]);
+        if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-item-rows-${mode}.png` });
       }
       await page.emulateMedia({ colorScheme: "light" });
-      // the meeting's row: the same conversation, its line now the meeting's, nothing reopened
+      // the meeting's feed row: the same conversation, the meeting's row first now, nothing reopened
       const subject = await page.getByTestId("reader-subject").innerText();
       await board().click();
       await expect(board()).toHaveAttribute("data-open", "true");
       await expect(jess()).not.toHaveAttribute("data-open", "true");
       await expect(page.getByTestId("reader-subject")).toHaveText(subject);
       await expect(target.getByTestId("thread-dated-text")).toContainText("Board meeting");
-      await expect(page.getByTestId("thread-dated-done")).toHaveCount(1);
-      await expect(also.getByTestId("thread-dated-also-item")).toHaveText([/Send Jess your draft$/]);
-      // chosen from the line under it, the draft leads, and the feed's open row is its row (the keys act on it)
-      await also.getByTestId("thread-dated-also-item").click();
-      await expect(target.getByTestId("thread-dated-text")).toContainText("Send Jess your draft");
-      await expect(jess()).toHaveAttribute("data-open", "true");
-      await expect(board()).not.toHaveAttribute("data-open", "true");
-      await expect(page.getByTestId("thread-dated-done")).toBeFocused();
-      await expect(also.getByTestId("thread-dated-also-item")).toHaveText(["Saturday 8:00 AM · Board meeting"]);
-      // Done on the top line: the draft goes, the meeting stays (now the line, alone), Undo brings the draft back
-      await page.getByTestId("thread-dated-done").click();
+      await expect(lines.getByTestId("thread-dated-text")).toHaveText(["Saturday 8:00 AM · Board meeting", /Send Jess your draft$/]);
+      // the draft's row (not the open one): ⋯ lists the rest with what each does; Later puts the draft off, the meeting stays
+      const draftRow = lines.nth(1);
+      await draftRow.hover();
+      await draftRow.getByTestId("thread-dated-more").click();
+      const menu = page.getByTestId("thread-dated-menu");
+      await expect(menu.getByTestId("thread-dated-menu-done")).toHaveCount(0);
+      await expect(menu.getByTestId("thread-dated-menu-later-note")).toHaveText("Hides it until then");
+      await expect(menu.getByTestId("thread-dated-menu-change-note")).toHaveText("Sets its own day");
+      await expect(menu.getByTestId("thread-dated-menu-hand")).toBeVisible();
+      await expect(menu.getByTestId("thread-dated-menu-dismiss")).toBeVisible();
+      await menu.getByTestId("thread-dated-menu-later").click();
+      await page.getByTestId("thread-dated-menu-later-list").getByTestId("thread-dated-menu-later-tomorrow").click();
+      await expect(page.locator("[data-testid=snack]")).toContainText("Later: Send Jess your draft");
+      const deferred = async () => (await store.dated.ofThread(m.thread_id)).find((r) => r.text === "Send Jess your draft")?.deferredUntil ?? null;
+      await expect.poll(deferred).not.toBeNull();
+      await focusList(page);
+      await page.keyboard.press("z");
+      await expect.poll(deferred).toBeNull();
+      // Done on the draft's row (not the open one): the draft goes, the meeting stays (now the line, alone), Undo brings it back
+      await expect(board()).toHaveAttribute("data-open", "true");
+      await expect(lines).toHaveCount(2);
+      await lines.nth(1).hover();
+      await lines.nth(1).getByTestId("thread-dated-done").click();
       await expect(page.locator("[data-testid=snack]")).toContainText("Done: Send Jess your draft");
       await expect(jess()).toHaveCount(0);
       await expect(board()).toHaveCount(1);
+      await expect(page.locator("[data-testid=thread-dated-item]")).toHaveCount(1);
       await focusList(page);
       await page.keyboard.press("z");
       await expect(jess()).toHaveCount(1);
       await expect.poll(async () => (await store.dated.ofThread(m.thread_id)).map((r) => r.text).sort()).toEqual(["Board meeting", "Send Jess your draft"]);
-      await board().click();
+      // the meeting's row stayed open through both
       await expect(board()).toHaveAttribute("data-open", "true");
       if (SHOTS) {
         for (const mode of ["light", "dark"] as const) {

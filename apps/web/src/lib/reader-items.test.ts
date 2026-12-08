@@ -26,8 +26,8 @@ const draft = dated({ id: 1, text: "Send Jess your draft" });
 const board = dated({ id: 2, kind: "event", text: "Board meeting", dueAt: at(24, 8), timed: true });
 const script = promise({ id: 9, text: "send Jess the script" });
 const nudge = promise({ id: 10, kind: "awaiting", text: "" });
-const read = (o: { target?: ItemRef[]; chosen?: string | null; dated?: DatedRow[]; followups?: FollowupRow[]; waiting?: boolean } = {}) =>
-  readerItems({ dated: o.dated ?? [draft, board], followups: o.followups ?? [], target: o.target ?? [], chosen: o.chosen ?? null, waiting: o.waiting ?? false, now: NOW });
+const read = (o: { target?: ItemRef[]; dated?: DatedRow[]; followups?: FollowupRow[]; waiting?: boolean } = {}) =>
+  readerItems({ dated: o.dated ?? [draft, board], followups: o.followups ?? [], target: o.target ?? [], waiting: o.waiting ?? false, now: NOW });
 const keys = (r: ReturnType<typeof read>) => [r.top?.key, ...r.others.map((o) => o.key)];
 
 describe("the reader's one line (plan 210, iteration 3, Codex revision 10)", () => {
@@ -52,14 +52,6 @@ describe("the reader's one line (plan 210, iteration 3, Codex revision 10)", () 
     expect(r.top?.source).toBe("promise");
     expect(readerLine(r.top!, NOW)).toBe("Due today\u00a0·\u00a0You told Jess you’d send the script");
     expect(readerLine(r.others[0]!, NOW)).toBe("Saturday 8:00 AM\u00a0·\u00a0Board meeting");
-  });
-
-  it("an item chosen from the line under it leads, while the feed's open row is the same; one gone, the row's leads again", () => {
-    const target = [{ source: "dated" as const, id: 1 }];
-    expect(keys(read({ target, chosen: "dated:2" }))).toEqual(["dated:2", "dated:1"]);
-    expect(read({ target, chosen: "dated:2" }).targeted).toBe(false);
-    // done meanwhile (a read without it): the open row's item, not nothing
-    expect(keys(read({ target, chosen: "dated:2", dated: [draft] }))).toEqual(["dated:1"]);
   });
 
   it("a merged row's members are one line, its lead's words; a true duplicate outside the row is one line too", () => {
@@ -171,24 +163,10 @@ describe("the summary's To do, less what the line says (Codex revision 10)", () 
 });
 
 describe("plan 216: the open row a person waiting on you", () => {
-  it("leads the card: the conversation's items are its Also line; with none, the line alone", () => {
+  it("leads the card: the conversation's items come after it; with none, the line alone", () => {
     const r = read({ waiting: true });
-    expect([r.top, r.others.map((i) => i.key), r.waiting, r.chose, r.targeted]).toEqual([null, ["dated:2", "dated:1"], "top", false, false]);
-    expect(read({ waiting: true, dated: [] })).toEqual({ top: null, others: [], targeted: false, chose: false, waiting: "top" });
-  });
-
-  it("an item chosen under it leads, by the user's choice (the keys' too), and the waiting line is on the Also line", () => {
-    const r = read({ waiting: true, chosen: "dated:2" });
-    expect([r.top?.key, r.others.map((i) => i.key), r.waiting, r.chose]).toEqual(["dated:2", ["dated:1"], "also", true]);
-    // a choice no longer there: the waiting line leads again
-    expect(read({ waiting: true, chosen: "dated:99" }).waiting).toBe("top");
-  });
-
-  it("a chosen member of a merged pair leads as chosen, whichever member its line shows (Codex review of plan 216, #3)", () => {
-    const twin = dated({ id: 5, text: "Send Jess your draft", sameAs: "dated:1" });
-    const r = read({ dated: [draft, twin, board], chosen: "dated:5" });
-    expect([r.top?.key, r.chose]).toEqual(["dated:1", true]);
-    expect(read({ dated: [draft, twin, board] }).chose).toBe(false);
+    expect([r.top, r.others.map((i) => i.key), r.waiting, r.targeted]).toEqual([null, ["dated:2", "dated:1"], "top", false]);
+    expect(read({ waiting: true, dated: [] })).toEqual({ top: null, others: [], targeted: false, waiting: "top" });
   });
 
   it("its words: who, and the feed row's when (en, es)", async () => {

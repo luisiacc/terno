@@ -27,7 +27,7 @@ const local = (ms: number) => {
 const row = (over: Partial<DatedRow> = {}): DatedRow =>
   ({ id: 4, threadId: 7, messageId: 1, item: 0, kind: "respond", text: "Send Elena the signed slip", quote: "", senderKey: "s", dueDay: local(NOW + 3 * DAY), dueAt: NOW + 3 * DAY, timed: false, dated: true, actAt: NOW - 1, deferredUntil: null, arrivedAt: NOW - 1, state: "open", closedReason: null, closedAt: null, fromScan: false, revision: 2, model: null, provider: null, createdAt: NOW - 1, ...over }) as DatedRow;
 const detail = { thread: { id: 7, inTrash: false, inSpam: false }, messages: [] } as unknown as ThreadDetail;
-const model = (r: DatedRow, open = r.state === "open") => ({ top: { key: `dated:${r.id}`, ref: { source: "dated" as const, id: r.id }, open, missed: false, dueAt: r.dueAt, source: "dated" as const, row: r }, others: [], targeted: true, chose: false, waiting: null, waitingRow: null, ready: true, choose: () => {}, chooseWaiting: () => {}, shown: true, setShown: () => {} });
+const model = (r: DatedRow, open = r.state === "open") => ({ top: { key: `dated:${r.id}`, ref: { source: "dated" as const, id: r.id }, open, missed: false, dueAt: r.dueAt, source: "dated" as const, row: r }, others: [], targeted: true, waiting: null, waitingRow: null, ready: true, shown: true, setShown: () => {} });
 
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement;
@@ -117,10 +117,11 @@ describe("plan 216: the open waiting row's line in the reader", () => {
     entry: { id: "waiting:7" as const, thread, why: { kind: "waiting" as const, wrote: true, reply } },
     ...(held ? { held: true } : { task: { kind: "waiting" as const, threadId: 7, since: reply.since, message: 90, rev: 3, name: "Lucas Fajardo", noDay: true as const } }),
   });
-  const waitingModel = (o: { held?: boolean; also?: DatedRow } = {}) => ({
-    ...model(o.also ?? row()),
-    ...(o.also ? {} : { top: null }),
-    waiting: o.also ? ("also" as const) : ("top" as const),
+  const waitingModel = (o: { held?: boolean; beside?: DatedRow } = {}) => ({
+    ...model(o.beside ?? row()),
+    top: null,
+    others: o.beside ? [model(o.beside).top] : [],
+    waiting: "top" as const,
     waitingRow: waitingRow(o.held) as never,
     targeted: false,
   });
@@ -146,12 +147,14 @@ describe("plan 216: the open waiting row's line in the reader", () => {
     expect(vi.mocked(client.call)).toHaveBeenCalledWith("today.waitingAct", { threadId: 7, since: reply.since, message: 90, rev: 3, action: "remove" });
   });
 
-  it("an item chosen leads, the waiting line first on its Also line; a row held after an act elsewhere shows nothing", async () => {
-    await show(waitingModel({ also: row() }));
-    expect(q("thread-dated-item")?.dataset.source).toBe("dated");
-    const also = [...document.querySelectorAll<HTMLElement>("[data-testid=thread-dated-also-item]")];
-    expect(also.map((b) => b.dataset.key)).toEqual(["waiting"]);
-    expect(also[0]!.textContent).toMatch(/^Lucas Fajardo is waiting on your reply/u);
+  it("plan 355: with an item beside it, a row each, the waiting row first with no Change… or Hand to…; a row held after an act elsewhere shows nothing", async () => {
+    await show(waitingModel({ beside: row() }));
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-testid=thread-dated-item]")];
+    expect(rows.map((r) => r.dataset.source)).toEqual(["waiting", "dated"]);
+    expect(rows[0]!.querySelector("[data-testid=thread-dated-text]")!.textContent).toMatch(/^Lucas Fajardo is waiting on your reply/u);
+    expect([...rows[0]!.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Done: Lucas Fajardo", "More: Lucas Fajardo"]);
+    await act(async () => rows[0]!.querySelector<HTMLButtonElement>("[data-testid=thread-dated-done]")!.click());
+    expect(vi.mocked(client.call)).toHaveBeenCalledWith("today.waitingAct", { threadId: 7, since: reply.since, message: 90, rev: 3, action: "done" });
     await show(waitingModel({ held: true }));
     expect(q("thread-dated")).toBeNull();
   });

@@ -3454,6 +3454,8 @@ It contains none of your mail, contacts, settings or keys.
   "whatMatters.menu.remove": "Remove from “What matters”",
   "whatMatters.menu.removeKeeps": "The email stays",
   // plan 210 (iteration 5): what Change… and Hand to… do, under each, as Remove's note is
+  // plan 355: what Later does, under it, so it reads apart from Change…
+  "whatMatters.menu.laterHides": "Hides it until then",
   "whatMatters.menu.changeSets": "Sets its own day",
   "whatMatters.menu.handForwards": "Forwards it to someone",
   // plan 210 (iteration 4): the palette's Done, Later and Remove with nothing selected in What matters
@@ -4026,7 +4028,9 @@ It contains none of your mail, contacts, settings or keys.
   "dated.proposalUse": "Use",
   "dated.proposalUseItem": "Use {when} for {text}",
   "dated.section": "What to do in this conversation",
-  "dated.also": "Also in this conversation",
+  // plan 355: a row's ⋯ (its tooltip, and its name for a screen reader)
+  "dated.more": "More",
+  "dated.moreItem": "More: {text}",
   // plan 210 (iteration 4): mute a kind or a sender, offered once by Remove's snack, listed in What matters' settings
   "dated.mute.kinds.pay": "bills",
   "dated.mute.kinds.renew": "renewals",

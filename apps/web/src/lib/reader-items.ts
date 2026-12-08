@@ -27,13 +27,8 @@ export interface ReaderItems {
   others: ReaderItem[];
   /** the top one is what the feed's open row is */
   targeted: boolean;
-  /** the top one is there by the user's choice (from the line under it): what D, b, ⇧D and the palette act on */
-  chose: boolean;
-  /**
-   * plan 216: the feed's open row is this conversation's waiting row: its line leads the card (`top` null, the items its
-   * Also), or, with an item chosen leading, it's the first on the Also line
-   */
-  waiting: "top" | "also" | null;
+  /** plan 216: the feed's open row is this conversation's waiting row: its line leads the card (`top` null, the items after it) */
+  waiting: "top" | null;
 }
 
 export interface ReaderInput {
@@ -43,20 +38,18 @@ export interface ReaderInput {
   followups: readonly FollowupRow[];
   /** the feed's open row's items, its lead first; empty when the feed has none of this conversation open */
   target: readonly ItemRef[];
-  /** an item chosen from the line under the top one, by its key: it's on top while it's there */
-  chosen: string | null;
   /** plan 216: the feed's open row is this conversation's waiting row (a person waiting isn't an item: the row is its own) */
   waiting: boolean;
   now: number;
 }
 
-const NONE: ReaderItems = { top: null, others: [], targeted: false, chose: false, waiting: null };
+const NONE: ReaderItems = { top: null, others: [], targeted: false, waiting: null };
 const WAITING: ReaderItems = { ...NONE, waiting: "top" };
 
 /** A promise of yours still to keep: open, or due (follow-ups' "it's time"). */
 const openPromise = (r: FollowupRow): boolean => r.state === "open" || r.state === "due";
 
-export function readerItems({ dated, followups, target, chosen, waiting, now }: ReaderInput): ReaderItems {
+export function readerItems({ dated, followups, target, waiting, now }: ReaderInput): ReaderItems {
   const targetKeys = new Set(target.map(refKey));
   const items: ReaderItem[] = [];
   // plan 210 (iteration 4, design point 2): a request an open promise of yours answers is that promise's line, never a
@@ -101,16 +94,15 @@ export function readerItems({ dated, followups, target, chosen, waiting, now }: 
     }
     return members.find((m) => m.key === id) ?? members[0]!;
   };
-  const lines = [...groups].map(([id, members]) => ({ id, item: lead(id, members), keys: members.map((m) => m.key) }));
+  const lines = [...groups].map(([id, members]) => ({ id, item: lead(id, members) }));
   // Missed first, then soonest (the order the conversation's own line always had)
   const order = (a: ReaderItem, b: ReaderItem) => Number(b.missed) - Number(a.missed) || a.dueAt - b.dueAt;
   const open = lines.filter((l) => l.item.open).sort((a, b) => order(a.item, b.item));
-  const picked = chosen !== null ? lines.find((l) => l.keys.includes(chosen) && l.item.open) : undefined;
-  // plan 216: the open row a person waiting on you: its line leads, unless an item was chosen under it
-  if (waiting) return { top: picked?.item ?? null, others: open.filter((l) => l !== picked).map((l) => l.item), targeted: false, chose: picked !== undefined, waiting: picked ? "also" : "top" };
-  const top = picked ?? lines.find((l) => l.id === "target") ?? open[0];
+  // plan 216: the open row a person waiting on you: its line leads
+  if (waiting) return { top: null, others: open.map((l) => l.item), targeted: false, waiting: "top" };
+  const top = lines.find((l) => l.id === "target") ?? open[0];
   if (!top) return NONE;
-  return { top: top.item, others: open.filter((l) => l !== top).map((l) => l.item), targeted: top.id === "target", chose: top === picked, waiting: null };
+  return { top: top.item, others: open.filter((l) => l !== top).map((l) => l.item), targeted: top.id === "target", waiting: null };
 }
 
 /**

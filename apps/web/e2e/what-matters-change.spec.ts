@@ -110,9 +110,9 @@ test("plan 210 (iteration 4): Change… from the row's menu, the reader's line a
     await openLine(page, "Pay the Lumen invoice").click({ button: "right" });
     const change = page.getByTestId("menu-dated-change");
     await expect(change).toHaveText(/^Change…⇧B$/);
-    // What matters' own group: right after Later
+    // What matters' own group: right after Later (plan 355: and the note under it)
     const entries = await page.locator("[role=menu] [data-testid^=menu-dated]").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
-    expect(entries.indexOf("menu-dated-change")).toBe(entries.indexOf("menu-dated-later") + 1);
+    expect(entries.slice(entries.indexOf("menu-dated-later"), entries.indexOf("menu-dated-change") + 1)).toEqual(["menu-dated-later", "menu-dated-later-note", "menu-dated-change"]);
     await change.click();
     const dialog = page.getByTestId("today-change-dialog");
     await expect(dialog).toBeVisible();

@@ -1,0 +1,150 @@
+# Plan 355: a conversation's items as rows, and a shorter Owed to you card
+
+## The request (owner, 2026-12-07, verbatim)
+
+> this flow is weird [screenshot: the reader's card with "You said you'd check whether the right passage existed and search
+> missed it", Done · Later · Change… · Hand to… · Remove, and "Also in this conversation" with two more items], when i click
+> something here i don't get what it does, when there are multiple todos lets have one line per each todo, with only the
+> 'done' button shown on hover and a 3 dots menu with the rest of actions, cu
+>
+> also what's the difference between 'later' and 'change'
+>
+> also i think this box is pretty big and it can be smaller [screenshot: "Sam Estrin promised to review the long article for
+> you", "Promised Dec 7, no day given", Done · Later · Not a promise, "Your message, 6:11 PM →" … "Found with AI"], less tall.
+>
+> go grab that conversation from the local installation and put it as an example on the demoai command data, so that i can
+> look at it
+
+## What exists
+
+- `ThreadItems` (`components/thread-items.tsx`, plan 210 iteration 3, Codex revision 10; plan 216) draws a conversation's
+  items on the AI card at the reader's top: one **lead** line (the feed's open row's item, else the first) with Done
+  (outlined), Later ⌄, Change…, Hand to… and Remove, and the others as one quiet **Also in this conversation** line. A click
+  on an Also item makes it the lead (opening its feed row when it has one), so the lines swap places. That swap is what the
+  owner couldn't read: nothing says a click there reorders the card.
+- What matters' right-click menu for a row (`TaskItems` in `thread-menu.tsx`) already offers the same acts as a menu: Done,
+  Later ▸ (presets, Pick a date…), Change… *Sets its own day*, Hand to… *Forwards it to someone*, Remove from "What
+  matters" *The email stays*. It is a context menu acting on a feed row (`actOnTodayRow`); the reader acts on a
+  `ReaderItem` (`actOnReaderItem`).
+- `FollowupCardView` (`thread-followups.tsx`, plans 161/162/280/297) is a wait's or a promise of theirs' card: the header
+  line, the when line, the buttons, then the source and "Found with AI" on a line of their own. Four rows.
+
+**Later vs Change…** (the owner's question): Later puts the item off: it leaves What matters and comes back at the moment
+picked; its own day stays. Change… says the item's day itself is different (the AI read it wrong, or it moved): the item
+keeps showing, with the new day, from then on. Nothing on the card said so; the feed's menu does, under Change….
+
+## Design
+
+### 1. Two or more lines: one row each (`ThreadItems`)
+
+When the card would draw more than one line (`readerItemCount(items) > 1`), it draws a **row per item** instead of a lead
+and an Also line. One line alone keeps today's lead line, unchanged (the request is about several).
+
+- Order: the lead first (the feed's open row's item, or a person waiting on you when that's the open row), then the
+  waiting line and the others in the Also line's order. Nothing reorders on a click: there is no choosing in rows.
+- A row: the item's words (`readerLine`, "Due tomorrow · You said you'd …") on the card's text edge, wrapping; at its end,
+  **Done** (outline, `sm`) and a **⋯** (ghost `icon-sm`, `Ellipsis`), both hidden until the row is hovered, holds focus, or
+  its menu is open. They always take their room, so the words wrap the same at rest and on hover (alignment is judged at
+  rest). The open row's item (`data-target`) is the one in medium weight; the rest regular.
+- ⋯ opens a dropdown with the rest, the same entries, icons, order and notes as What matters' menu, minus Done: Later ▸
+  (presets, a separator, Pick a date…), Change… *Sets its own day* (only an item with a day), Hand to… *Forwards it to
+  someone* (not on a waiting line), Remove from "What matters" *The email stays*. Later gets a note of its own, *Hides it
+  until then* (new string), in both menus, so the two read apart.
+- A closed item (a history row opened from What matters) shows what happened in the controls' place, always visible, as
+  the lead does today.
+- A proposal ("Jess says Friday now · Use") stays under its row.
+- Pick a date… opens the same `WhenForm` popover the lead's Later uses, anchored to that row's ⋯. Change… opens the shared
+  Change dialog (`openChange`), as ⇧B and the feed's menu do.
+- Keys: D, b, ⇧D, ⇧B, ⇧F keep acting on the feed's open row (the lead), as today; with no choosing, rows never hold the
+  keys (`useReaderChoice.held` stays null in rows). Focus: a row's Done or menu item that removes the row leaves the keys
+  where `useKeysWhenGone` puts them today; each row keeps that hook.
+
+**One menu, two places (clean architecture).** The menu's entries move out of `TaskItems` into
+`components/item-actions.tsx`: `ItemActionItems({ parts, acts, testPrefix, hints })`, parts injected as
+`sender-menu-items.tsx`'s `MenuParts` are (`Item`, `Sub`, `SubTrigger`, `SubContent`, `Separator`, `Shortcut`), and the
+acts as an object (`done?`, `later(at)`, `presets`, `pickLater()`, `change: ChangeTarget | null`, `hand: (() => void) |
+null`, `remove()`). `TaskItems` passes the context menu's parts, `actOnTodayRow`'s acts and the key hints; the reader's ⋯
+passes the dropdown's parts and `actOnReaderItem`'s, without Done and without hints (the keys are the lead's, not every
+row's). The note component (`MenuNote`) moves with it.
+
+### 2. A shorter card for a wait or a promise of theirs (`FollowupCardView`)
+
+Three rows instead of four, and tighter:
+
+1. the header (glyph and the sentence), as today;
+2. one quiet line: the when ("Promised Dec 7, no day given"), then the source ("Your message, 6:11 PM →", its quote on
+   hover) after a middle dot, and "Found with AI" at the line's end. With no when, the source starts it. Plan 280's
+   "Is it done?" second line (`followup-promised`) stays above it.
+3. the buttons, `mt-2.5` (was `mt-3` plus a line of meta under them).
+
+The source becomes a link-style button (`link-secondary`) so it sits in the sentence without a ghost's padding. The QA
+panel's rule (source and provenance on their own line, the same on every card) holds: still one line, on every card, now
+above the buttons.
+
+### 3. The conversation in the demo (`pnpm dev:demo-ai`)
+
+The repo is public and the written corpus's rule is "every person and company is invented" (plan 292), so the real thread
+isn't copied. It was read from a backup copy of the profile's database (never the live file) and written again as a
+fictional twin in a new corpus batch: the same ten messages' shape and substance, the owner's three promises in his
+update, the consultant's offer to review the long article, the three attachments and the closing "cc'ing the team", with
+invented people, companies and products, dated just before the corpus's anchor so the follow-ups scan reads it.
+
+## Tests
+
+- Unit (`thread-items.test.tsx`): rows drawn for two or more lines, the lead (target) first and marked, the lead line
+  unchanged for one; a row's Done acts on its own item; ⋯ lists Later, Change… (only with a day), Hand to… (not for a
+  waiting line), Remove, and no Done.
+- Unit (new, `item-actions.test.tsx`): the shared entries in order, notes wired by `aria-describedby`, `done` and hints
+  optional.
+- e2e (`today.spec.ts`, the Jess draft/board meeting scenario): the two items are two rows; the controls hidden at rest
+  and shown on hover; a row's ⋯ → Later → a preset moves that item and leaves the other; Done on the second row (not the
+  lead) finishes it; axe in light and dark. The Also-line steps it had are replaced (there's no choosing any more).
+- e2e (`followups.spec.ts`): the card's meta line holds the when, source and provenance above the buttons (one line), and
+  existing checks still pass.
+- Screenshots light and dark of both cards.
+
+## Perf
+
+None on a hot path: a handful of rows per conversation, the same reads as today. The menu's contents mount only when it
+opens (Base UI's portal).
+
+## Out of scope
+
+- One item alone keeps its lead line and its five controls (the owner asked about several; offered as a follow-up).
+- The feed's row design and its context menu's look (only its entries move into the shared component, unchanged but for
+  Later's new note).
+- Why this promise of theirs points at "Your message" (the model quoted Sam's offer from the owner's update, so its
+  `message_id` is the owner's message): a prompt question, noted for the follow-ups prompt.
+
+## Revisions after the Codex review (plan, 12 points)
+
+1. Change… is offered by `changeOfItem` / `changeOfTask`, never "has a day": an undated promise keeps it (a first day).
+2. **Keys follow the focused line.** `useReaderChoice.held` no longer means "chosen from the Also line": a line (one alone or
+   a row) holds D, b, ⇧D, ⇧B, ⇧F while the focus is in it (`useHoldKeys`), and lets go on blur or unmount; a focused feed
+   row still wins (`keyTarget` unchanged). b on a focused row opens its ⋯. Outside What matters the keys stay off, as before.
+3. The choosing machinery is gone: `chosen`/`chose` in `readerItems`, `choose`/`chooseWaiting` in the model, the Also line,
+   and `waiting: "also"`; their unit tests were rewritten for rows and focus.
+4. A waiting row acts through `actOnTodayRow` with the task as drawn and is keyed by row, message and revision.
+5. The focus hook knows the row menu's portals (`thread-dated-menu`, its Later list); the picker returns focus to its ⋯.
+6. Touch: the controls show on a coarse pointer, and under the words on a card narrower than 480 px.
+7. Each ⋯ is named for its item ("More: Board meeting"), Done as before; the open row's item is `aria-current`.
+8. Each row resolves its own `changeOfItem` and proposal; a closed history item shows its outcome in its row.
+9. The shared entries take the caller's acts: the feed passes its row's (merged members, Hand to…'s row and focus flag),
+   the reader its item's.
+10. The follow-up card's meta line wraps, with the middle dot only between a when and a source.
+11. The source stays a 28 px target (`h-7` on the link button).
+12. The Jess e2e keeps the feed navigation and Undo checks, acting on the row that isn't the open one.
+
+## What was built, and tested
+
+- `components/item-actions.tsx` (shared entries + `MenuNote`), `TaskItems` now uses it; the reader's rows and `RowControls`
+  in `thread-items.tsx`; the follow-up card's meta line in `thread-followups.tsx`; `dated.more`, `dated.moreItem`,
+  `whatMatters.menu.laterHides` (en, es); `dated.also` removed.
+- Unit: `thread-items.test.tsx` (rows, names, a row's Done acts on its own item, focus holds and lets go, hidden lets go),
+  `thread-items-change.test.tsx` (a waiting row beside an item), `reader-items.test.ts`.
+- e2e: `today.spec.ts` (two rows, hover reveal, axe light/dark, ⋯ entries and notes, Later and Done on the row that isn't
+  the open one, Undo, the feed menu's order with Later's note), `what-matters-change.spec.ts`, `followups.spec.ts`,
+  `hand-to.spec.ts`, `what-matters-feed.spec.ts`.
+- Known and not this change's: today.spec's "Coming up's pill" colour check fails on a clean HEAD too.
+- The demo conversation: `packages/mock-data/demo-corpus/{threads,seeds,facts}/batch-032.json`, "Hushline settings:
+  recommended changes" on the Acme account.

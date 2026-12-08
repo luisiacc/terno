@@ -80,9 +80,37 @@ export function FollowupCardView({ row, messages, mine, canNudge, drafted, nudgi
       </p>
       {/* plan 280: a promise of theirs says what it is ("Alex promised to send you the contract") under the question */}
       {arrived !== null && <p data-testid="followup-promised" className="text-sm text-muted-foreground">{followupLine(row)}</p>}
-      {/* the second QA round: late for certain, the day in the list's owed ink (it went grey where you act) */}
-      {when && <p data-testid="followup-due" className={cn("text-sm tabular", owedLate(row) && arrived === null ? "text-draft-foreground" : "text-muted-foreground")}>{when}</p>}
-      <div className={cn(AI_ACTIONS, "mt-3")} data-testid="followup-actions">
+      {/* plan 355 (the owner: "less tall"): when it comes back, where it came from and who found it, one quiet line above the
+          buttons, on every card (the QA panel's rule: never beside the buttons on one card and below on another). The
+          source is named ("Your message, Oct 22"), its words (the quote) on hover; nothing when it's the one message on
+          screen. The second QA round: late for certain, the day in the list's owed ink (it went grey where you act) */}
+      {(when || source !== null || row.model) && (
+        <div data-testid="followup-meta" className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground tabular">
+          {when && <span data-testid="followup-due" className={cn(owedLate(row) && arrived === null && "text-draft-foreground")}>{when}</span>}
+          {when && source !== null && <span aria-hidden>·</span>}
+          {source !== null && (
+            <Tooltip>
+              {/* link-style, its text on the line; still a 28 px target */}
+              <TooltipTrigger render={<Button variant="link-secondary" size="xs" data-testid="followup-go" className="h-7 text-sm font-normal" onClick={() => revealSummaryMessage(target)} />}>
+                {source}
+                <ArrowRight aria-hidden />
+              </TooltipTrigger>
+              {row.quote && target === row.messageId && <TooltipContent data-testid="followup-quote">{row.quote}</TooltipContent>}
+            </Tooltip>
+          )}
+          {row.model && (
+            <AiProvenance
+              model={row.model}
+              at={row.createdAt}
+              label={t("ai.provenance.found")}
+              detail={t("ai.provenance.foundDetail", { model: modelName(row.model), date: whenDate(row.createdAt) })}
+              testId="followup-provenance"
+              className="-me-1.5 ms-auto"
+            />
+          )}
+        </div>
+      )}
+      <div className={cn(AI_ACTIONS, "mt-2")} data-testid="followup-actions">
         {/* plan 280: Done first for a promise of theirs (the QA panel: "Received" was wrong for a call or an answer) */}
         {theirs && (
           <Button size="sm" variant={doneFirst ? "default" : "outline"} className={doneFirst ? undefined : "text-foreground"} data-testid="followup-done" onClick={() => void actOnFollowup(row, "done")}>
@@ -139,30 +167,6 @@ export function FollowupCardView({ row, messages, mine, canNudge, drafted, nudgi
         <Button size="sm" variant="outline" className="text-foreground" data-testid="followup-dismiss" onClick={() => void actOnFollowup(row, "dismiss")}>
           {t(theirs ? "followup.notAPromise" : "followup.dismiss")}
         </Button>
-        {/* where it came from, named ("Your message, Oct 22"), its words (the quote) on hover; nothing when it's the one
-            message on screen. The QA panel: it and who found it are one line of their own under the buttons, on every card
-            (source on the card's text line, provenance at its end), never beside the buttons on one card and below on another */}
-        <span data-testid="followup-meta" className="flex min-w-max basis-full items-center gap-2">
-          {source !== null && (
-            <Tooltip>
-              <TooltipTrigger render={<Button variant="ghost" size="sm" data-testid="followup-go" className="-ms-2.5 text-muted-foreground hover:text-foreground" onClick={() => revealSummaryMessage(target)} />}>
-                {source}
-                <ArrowRight aria-hidden />
-              </TooltipTrigger>
-              {row.quote && target === row.messageId && <TooltipContent data-testid="followup-quote">{row.quote}</TooltipContent>}
-            </Tooltip>
-          )}
-          {row.model && (
-            <AiProvenance
-              model={row.model}
-              at={row.createdAt}
-              label={t("ai.provenance.found")}
-              detail={t("ai.provenance.foundDetail", { model: modelName(row.model), date: whenDate(row.createdAt) })}
-              testId="followup-provenance"
-              className="-me-1.5 ms-auto"
-            />
-          )}
-        </span>
       </div>
     </div>
   );

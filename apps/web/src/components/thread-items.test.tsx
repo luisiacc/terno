@@ -12,7 +12,7 @@ vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: vi.fn((name: s
 const { client } = await import("~/rpc/connection");
 const { useApp } = await import("~/state/app");
 const { useToday, useFeedRow, useReaderChoice } = await import("~/state/today");
-const { readerItemCount, useReaderItems } = await import("./thread-items");
+const { default: ThreadItems, readerItemCount, useReaderItems } = await import("./thread-items");
 type Model = ReturnType<typeof useReaderItems>;
 
 /** Plan 210 (iteration 3, Codex revision 10): the reader model's reads, as the reader holds them. */
@@ -23,9 +23,11 @@ const detail = (id: number) => ({ thread: { id, inTrash: false, inSpam: false },
 const DAY = 86_400_000;
 
 let seen: Model | null = null;
+/** the hook alone, or (`card`) with its card drawn while shown, as `Thread` draws it */
+let card = false;
 function Probe({ id }: { id: number }) {
   seen = useReaderItems(detail(id));
-  return null;
+  return card && seen.shown ? <ThreadItems detail={detail(id)} items={seen} /> : null;
 }
 
 let root: ReturnType<typeof createRoot> | null = null;
@@ -52,6 +54,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   seen = null;
+  card = false;
 });
 
 const answer = async (i: number, rows: DatedRow[]) => act(async () => pending[i]!.resolve(rows));
@@ -106,33 +109,15 @@ describe("the reader's items, read (plan 210, iteration 3)", () => {
     expect([seen!.top?.key, seen!.top?.open]).toEqual(["dated:3", false]);
   });
 
-  it("an item with no row in the feed (another mailbox) is chosen here: it leads, the other under it", async () => {
-    await render(7);
-    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
-    await act(async () => seen!.choose(seen!.others[0]!));
-    expect(seen!.top?.key).toBe("dated:1");
-    expect(seen!.others.map((o) => o.key)).toEqual(["dated:2"]);
-    expect(useFeedRow.getState().opened).toBeNull();
-  });
-
-  it("a choice with no feed row is shared while it leads: the keys and the palette act on it, until the conversation is left (Codex code review of iteration 3)", async () => {
-    await render(7);
-    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
-    // the soonest leads by itself: nothing chosen, so the feed's row is what the keys act on
-    expect(useReaderChoice.getState().held).toBeNull();
-    await act(async () => seen!.choose(seen!.others[0]!));
-    expect(useReaderChoice.getState().held).toMatchObject({ threadId: 7, item: { key: "dated:1" } });
-    await render(8);
-    expect(useReaderChoice.getState().held).toBeNull();
-  });
-
-  it("plan 296: hidden, a choice leaves the keys and the reader's Later closes; an item the feed opens shows until hidden there", async () => {
+  it("plan 296: hidden, a row holding the keys lets them go and the reader's Later closes; an item the feed opens shows until hidden there", async () => {
     const { setFollowupsShown } = await import("~/lib/followups-shown");
     const { openReaderLater } = await import("~/lib/today-task");
+    card = true;
     await render(7);
     await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
     expect(seen!.shown).toBe(true);
-    await act(async () => seen!.choose(seen!.others[0]!));
+    await act(async () => rowButton(1, "thread-dated-done").focus());
+    expect(useReaderChoice.getState().held).toMatchObject({ threadId: 7, item: { key: "dated:1" } });
     await act(async () => openReaderLater());
     await act(async () => seen!.setShown(false));
     expect(seen!.shown).toBe(false);
@@ -160,11 +145,57 @@ describe("the reader's items, read (plan 210, iteration 3)", () => {
   });
 });
 
+/** row n's (0-based, as drawn) control by its test id */
+const rowButton = (n: number, testId: string) => document.querySelectorAll<HTMLLIElement>("[data-testid=thread-dated] li")[n]!.querySelector<HTMLButtonElement>(`[data-testid=${testId}]`)!;
+
+describe("plan 355: two or more items are a row each", () => {
+  it("in the card's order, the soonest first; each with its own Done and ⋯, named for its item; one item alone keeps its line", async () => {
+    card = true;
+    await render(7);
+    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
+    const rows = [...document.querySelectorAll<HTMLLIElement>("[data-testid=thread-dated] li")];
+    expect(rows.map((r) => r.dataset.testid)).toEqual(["thread-dated-item", "thread-dated-item"]);
+    expect(rows.map((r) => r.querySelector("[data-testid=thread-dated-text]")!.textContent)).toEqual([expect.stringMatching(/Board meeting$/u), expect.stringMatching(/Send Jess your draft$/u)]);
+    expect(rows.map((r) => [...r.querySelectorAll("button")].map((b) => b.getAttribute("aria-label")))).toEqual([
+      ["Done: Board meeting", "More: Board meeting"],
+      ["Done: Send Jess your draft", "More: Send Jess your draft"],
+    ]);
+    // no Also line, nothing to choose
+    expect(document.querySelector("[data-testid=thread-dated-also]")).toBeNull();
+    // the second row's Done is its own item's
+    await act(async () => rowButton(1, "thread-dated-done").click());
+    expect(vi.mocked(client.call)).toHaveBeenCalledWith("dated.act", expect.objectContaining({ id: 1, action: "done" }));
+    // one item alone: its line and its five controls, as before
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(1, [dated(2, 7, "Board meeting", NOW + DAY)]);
+    expect(document.querySelector("[data-testid=thread-dated] li")).toBeNull();
+    expect([...document.querySelectorAll("[data-testid=thread-dated-controls] [data-testid]")].map((b) => (b as HTMLElement).dataset.testid)).toEqual(["thread-dated-done", "thread-dated-later", "thread-dated-change", "thread-dated-hand", "thread-dated-dismiss"]);
+  });
+
+  it("the keys are the row's that holds the focus (Codex review, #2), let go when the focus leaves it or it goes", async () => {
+    card = true;
+    await render(7);
+    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
+    expect(useReaderChoice.getState().held).toBeNull();
+    await act(async () => rowButton(1, "thread-dated-done").focus());
+    expect(useReaderChoice.getState().held).toMatchObject({ threadId: 7, item: { key: "dated:1" } });
+    await act(async () => rowButton(0, "thread-dated-more").focus());
+    expect(useReaderChoice.getState().held).toMatchObject({ threadId: 7, item: { key: "dated:2" } });
+    await act(async () => rowButton(0, "thread-dated-more").blur());
+    expect(useReaderChoice.getState().held).toBeNull();
+    // the row goes holding them: let go
+    await act(async () => rowButton(1, "thread-dated-done").focus());
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(1, [dated(2, 7, "Board meeting", NOW + DAY)]);
+    expect(useReaderChoice.getState().held).toBeNull();
+  });
+});
+
 describe("plan 296: the reader's count of what the items card draws", () => {
   const item = { key: "a" } as never;
   const waitingRow = (task: unknown) => ({ id: "w", task }) as never;
-  const model = (m: Partial<Model>): Model => ({ ready: true, top: null, others: [], targeted: false, chose: false, waiting: null, waitingRow: null, choose() {}, chooseWaiting() {}, shown: true, setShown() {}, ...m });
-  it("nothing until it's read; then the lead and its Also line", () => {
+  const model = (m: Partial<Model>): Model => ({ ready: true, top: null, others: [], targeted: false, waiting: null, waitingRow: null, shown: true, setShown() {}, ...m });
+  it("nothing until it's read; then every line", () => {
     expect(readerItemCount(model({ ready: false, top: item, others: [item] }))).toBe(0);
     expect(readerItemCount(model({}))).toBe(0);
     expect(readerItemCount(model({ top: item, others: [item, item] }))).toBe(3);
@@ -172,7 +203,5 @@ describe("plan 296: the reader's count of what the items card draws", () => {
   it("a person waiting: counted where its line is drawn, never with no task to show", () => {
     expect(readerItemCount(model({ waiting: "top", waitingRow: waitingRow({ kind: "waiting" }), others: [item] }))).toBe(2);
     expect(readerItemCount(model({ waiting: "top", waitingRow: waitingRow(null) }))).toBe(0);
-    expect(readerItemCount(model({ waiting: "also", top: item, waitingRow: waitingRow({ kind: "waiting" }) }))).toBe(2);
-    expect(readerItemCount(model({ waiting: "also", top: item, waitingRow: waitingRow(null) }))).toBe(1);
   });
 });

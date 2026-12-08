@@ -22,11 +22,9 @@ import {
 } from "@terno/ui/components/context-menu";
 import {
   Archive,
-  Ban,
   AlarmClock,
   AlarmClockOff,
   CalendarClock,
-  CalendarDays,
   Check,
   CheckCheck,
   Copy,
@@ -34,8 +32,6 @@ import {
   Forward,
   Folder as FolderIcon,
   FolderInput,
-  CircleCheck,
-  Clock,
   Inbox,
   Mail,
   MailMinus,
@@ -100,6 +96,7 @@ import { laterChoices } from "~/lib/dated";
 import { changeOfTask, openChange } from "~/lib/change";
 import { actOnTodayRow, openTodayLater } from "~/lib/today-task";
 import { handTo, othersOfTask, seenOfTask } from "~/lib/hand-to";
+import { ItemActionItems, type ItemMenuParts } from "./item-actions";
 import { fitWholeRows } from "@terno/ui/lib/whole-rows";
 import { linkAt } from "~/lib/menu-link";
 import { replayMenu } from "~/lib/menu-origin";
@@ -463,85 +460,43 @@ function RemindSub({ ids, disabled }: { ids: number[]; disabled: boolean }) {
 function TaskItems({ threadId }: { threadId: number }) {
   // plan 210 (iteration 2): the row right-clicked (or open) of this conversation: its own task, never a sibling's
   const row = useTodayTask(threadId, "menu");
-  const keepsId = useId();
-  const changeId = useId();
-  const handId = useId();
   if (!row) return null;
   const { rowId, task } = row;
   const now = Date.now();
-  const presets = laterChoices(task, now);
   const change = changeOfTask(task);
   return (
     <>
-      <Item icon={<CircleCheck />} label={t("dated.done")} command="today.done" testId="menu-dated-done" onClick={() => void actOnTodayRow(rowId, task, "done")} />
-      <ContextMenuSub>
-        <ContextMenuSubTrigger data-testid="menu-dated-later">
-          <Clock />
-          <span className="min-w-0 flex-1 truncate">{t("dated.later")}</span>
-          {/* plan 210 (iteration 1): b opens Later's own picker on the item */}
-          {hint("today.later")}
-        </ContextMenuSubTrigger>
-        <ContextMenuSubContent className="w-max min-w-60" data-testid="menu-dated-later-list">
-          {presets.map((p) => (
-            <ContextMenuItem key={p.id} data-testid={`menu-dated-later-${p.id}`} onClick={() => void actOnTodayRow(rowId, task, "later", p.at)}>
-              <span className="min-w-0 flex-1 truncate">{presetLabel(p.id)}</span>
-              <ContextMenuShortcut className="tracking-normal tabular-nums">{presetWhen(p, now)}</ContextMenuShortcut>
-            </ContextMenuItem>
-          ))}
-          {presets.length > 0 && <ContextMenuSeparator />}
-          <ContextMenuItem data-testid="menu-dated-later-pick" onClick={() => openTodayLater(rowId, task)}>
-            <CalendarClock />
-            <span className="min-w-0 flex-1 truncate">{t("dated.pickDate")}</span>
-          </ContextMenuItem>
-        </ContextMenuSubContent>
-      </ContextMenuSub>
-      {/* plan 210 (iteration 4): the item's own day and time (a person's ask has none); iteration 5: its key (⇧B) and what it
-          does under it, as Remove's note, so it reads apart from Later */}
-      {change && (
-        <>
-          <ContextMenuItem data-testid="menu-dated-change" data-wide aria-describedby={changeId} onClick={() => openChange(change)}>
-            <CalendarDays />
-            <span className="min-w-0 flex-1 truncate">{t("dated.change")}</span>
-            {hint("today.change")}
-          </ContextMenuItem>
-          <MenuNote id={changeId} testId="menu-dated-change-note" text={t("whatMatters.menu.changeSets")} />
-        </>
-      )}
-      {/* plan 215: Hand to… is an item's: a conversation waiting on you has none */}
-      {task.kind !== "waiting" && (
-        <>
-          {/* plan 210 (iteration 4): Hand to…, an inline forward asking someone to take care of it (its composer takes focus, as
-              Forward's does); iteration 5: its key (⇧F) and its note */}
-          <ContextMenuItem data-testid="menu-dated-hand" data-wide aria-describedby={handId} onClick={() => { handOff.pending = true; void handTo(seenOfTask(task), rowId, othersOfTask(task)); }}>
-            <Forward />
-            <span className="min-w-0 flex-1 truncate">{t("whatMatters.handTo.action")}</span>
-            {hint("today.handTo")}
-          </ContextMenuItem>
-          <MenuNote id={handId} testId="menu-dated-hand-note" text={t("whatMatters.menu.handForwards")} />
-        </>
-      )}
-      {/* plan 210 (iteration 3): Remove says what it removes from, last of What matters' own and a separator away from the
-          mail's (Delete further on), with what it leaves under it, at its label's edge, as the menu's other notes; plan 216, a
-          conversation waiting on you's too (off What matters only: it still waits in the Inbox) */}
-      <ContextMenuItem data-testid="menu-dated-dismiss" data-wide aria-describedby={keepsId} onClick={() => void actOnTodayRow(rowId, task, "dismiss")}>
-        <Ban />
-        <span className="min-w-0 flex-1 truncate">{t("whatMatters.menu.remove")}</span>
-        {hint("today.remove")}
-      </ContextMenuItem>
-      <MenuNote id={keepsId} testId="menu-dated-keeps" text={t("whatMatters.menu.removeKeeps")} />
+      {/* plan 355: the entries are the reader row's ⋯ too (`ItemActionItems`), here with Done and the keys */}
+      <ItemActionItems
+        parts={CONTEXT_ITEM_PARTS}
+        now={now}
+        testPrefix="menu-dated"
+        hint={hint}
+        acts={{
+          done: () => void actOnTodayRow(rowId, task, "done"),
+          presets: laterChoices(task, now),
+          later: (at) => void actOnTodayRow(rowId, task, "later", at),
+          pickLater: () => openTodayLater(rowId, task),
+          change: change && (() => openChange(change)),
+          // plan 215: a conversation waiting on you is no item to hand on; plan 210 (iteration 4): the inline forward (its
+          // composer takes focus, as Forward's does)
+          hand:
+            task.kind === "waiting"
+              ? null
+              : () => {
+                  handOff.pending = true;
+                  void handTo(seenOfTask(task), rowId, othersOfTask(task));
+                },
+          // plan 216: a conversation waiting on you's Remove takes it off What matters only (it still waits in the Inbox)
+          remove: () => void actOnTodayRow(rowId, task, "dismiss"),
+        }}
+      />
       <ContextMenuSeparator />
     </>
   );
 }
 
-/** What a What matters act does, under its label at its edge, quietly (its item's `aria-describedby`). */
-function MenuNote({ id, testId, text }: { id: string; testId: string; text: string }) {
-  return (
-    <p id={id} className="ps-[calc(1rem+1.15em)] pb-1 text-sm" data-testid={testId}>
-      <span className="text-xs text-muted-foreground">{text}</span>
-    </p>
-  );
-}
+const CONTEXT_ITEM_PARTS: ItemMenuParts = { Item: ContextMenuItem, Sub: ContextMenuSub, SubTrigger: ContextMenuSubTrigger, SubContent: ContextMenuSubContent, Separator: ContextMenuSeparator, Shortcut: ContextMenuShortcut };
 
 const SIMILAR_LABEL = { archive: "threadMenu.similar.archive", trash: "threadMenu.similar.trash", spam: "threadMenu.similar.spam" } as const;
 const SIMILAR_ICON = { archive: <Archive />, trash: <Trash2 />, spam: <OctagonAlert /> };
