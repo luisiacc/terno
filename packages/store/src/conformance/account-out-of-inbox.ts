@@ -140,6 +140,45 @@ export function defineAccountOutOfInboxConformance(fresh: () => Promise<MailStor
       expect(await numbers()).toEqual([3, 3]);
     });
 
+    it("plan 356: all-accounts Sent's pages, scope and count leave it out; its own Sent, a space naming it, Starred and All Mail keep it", async () => {
+      const store = await fresh();
+      const [a, b] = await withAccounts(store, 2);
+      const sent = async (pid: string, accountId: number, date: number) => {
+        await ingest(store, [msg({ accountId, providerMsgId: pid, from: addr(`me${accountId === a ? 0 : 1}@example.com`), to: [addr(`${pid}@corp.io`)], date, isSent: true, isRead: true, inInbox: false, isStarred: true })]);
+        return threadOf(store, pid);
+      };
+      const sa1 = await sent("sa1", a!, NOW - 4 * DAY);
+      const sb1 = await sent("sb1", b!, NOW - 3 * DAY);
+      const sa2 = await sent("sa2", a!, NOW - 2 * DAY);
+      const sb2 = await sent("sb2", b!, NOW - DAY);
+      expect(await ids(store, { view: "sent", limit: 10 })).toEqual([sb2, sa2, sb1, sa1]);
+
+      await store.accounts.update(b!, { unified: false });
+      expect(await ids(store, { view: "sent", limit: 10 })).toEqual([sa2, sa1]);
+      // a page boundary with its rows between: the cursor walks past them
+      const first = await store.threads.list({ view: "sent", limit: 1 });
+      expect(first.items.map((t) => t.id)).toEqual([sa2]);
+      expect(await ids(store, { view: "sent", limit: 10, cursor: first.nextCursor! })).toEqual([sa1]);
+      expect(await store.threads.scopeIds({ view: "sent", limit: 10 })).toEqual([sa1, sa2]);
+      expect(await store.threads.scopeCount({ view: "sent", limit: 10 })).toBe(2);
+      // named: its own Sent, and a space that holds it
+      expect(await ids(store, { view: "sent", accountId: b!, limit: 10 })).toEqual([sb2, sb1]);
+      expect(await ids(store, { view: "sent", accounts: [a!, b!], limit: 10 })).toEqual([sb2, sa2, sb1, sa1]);
+      expect(await store.threads.scopeCount({ view: "sent", accounts: [a!, b!], limit: 10 })).toBe(4);
+      // a filtered page's kept rows: only those Sent of every account shows
+      expect(await ids(store, { view: "sent", filter: "unread", keepIds: [sa1, sb1], limit: 10 })).toEqual([sa1]);
+      // Sent leaves out the account alone, never the Inbox's other hiding (a category out of the Inbox)
+      const quiet = (await store.categories.create("Quiet", "slate", { showInInbox: false })).id;
+      await store.categories.add({ categoryId: quiet, threadIds: [sa1], addedBy: "user", now: NOW });
+      expect(await ids(store, { view: "sent", limit: 10 })).toEqual([sa2, sa1]);
+      // the other all-accounts views keep it
+      expect(await ids(store, { view: "starred", limit: 10 })).toEqual([sb2, sa2, sb1, sa1]);
+      expect(await ids(store, { view: "all", limit: 10 })).toEqual([sb2, sa2, sb1, sa1]);
+
+      await store.accounts.update(b!, { unified: true });
+      expect(await ids(store, { view: "sent", limit: 10 })).toEqual([sb2, sa2, sb1, sa1]);
+    });
+
     it("its arrivals are still Inbox mail (its own Inbox has them: notifications go on)", async () => {
       const { store, b } = await setup();
       await store.accounts.update(b, { unified: false });

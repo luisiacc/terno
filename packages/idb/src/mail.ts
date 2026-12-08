@@ -1279,12 +1279,13 @@ export function inboxHiddenTest(c: Ctx): ((threadId: number) => boolean) | null 
 
 /**
  * What the view leaves out: the plain Inbox's hidden threads (not a category's tab of it, plan 67, a folder nor a
- * Gmail tab), and in the all-accounts one plan 238's accounts too; else nothing.
+ * Gmail tab), and in the all-accounts one plan 238's accounts too; all-accounts Sent leaves out those accounts alone
+ * (plan 356); else nothing.
  */
 function hiddenFor(c: Ctx, p: ScopeParams): ((threadId: number) => boolean) | null {
-  if (p.view !== "inbox" || p.categoryId !== undefined || p.folder !== undefined || p.tab !== undefined) return null;
-  const hidden = inboxHiddenTest(c);
-  // plan 326: a space's Inbox holds an account out of the all-accounts one (the space names it)
+  if ((p.view !== "inbox" && p.view !== "sent") || p.categoryId !== undefined || p.folder !== undefined || p.tab !== undefined) return null;
+  const hidden = p.view === "inbox" ? inboxHiddenTest(c) : null;
+  // plan 326: a space's Inbox and Sent hold an account out of the all-accounts ones (the space names it)
   const out = p.accountId === undefined && p.accounts === undefined ? accountsOutOfInbox(c.db) : null;
   if (!out) return hidden;
   const threads = T(c, "threads");

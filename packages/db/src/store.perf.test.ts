@@ -432,6 +432,42 @@ describe("an account out of the all-accounts Inbox (plan 238)", () => {
   });
 });
 
+describe("an account out of the all-accounts Inbox: Sent of every account (plan 356)", () => {
+  it("holding the newest 95% of Sent, or all of it: pages and select all within the navigation budgets", async () => {
+    const sent = store.db.all<{ id: number; account_id: number; provider_thread_id: string | null }>("SELECT id, account_id, provider_thread_id FROM threads WHERE has_sent = 1 AND in_trash = 0 AND in_spam = 0 ORDER BY last_date DESC, id DESC");
+    const out = accountIds[0]!;
+    // the worst case for a page: everything newest is the hidden account's, so the walk passes all of it first
+    const top = sent.slice(0, Math.floor(sent.length * 0.95)).map((r) => r.id);
+    const rest = sent.slice(top.length).filter((r) => r.account_id === out).map((r) => r.id);
+    const other = accountIds.find((id) => id !== out)!;
+    const move = (ids: number[], to: number) => {
+      for (let i = 0; i < ids.length; i += 500) store.db.run(`UPDATE threads SET account_id = ?, provider_thread_id = 'p356:' || id WHERE id IN (${ids.slice(i, i + 500).join()})`, to);
+    };
+    move(top, out);
+    move(rest, other);
+    meta.accountOutOfSent = `${top.length} of ${sent.length}`;
+    try {
+      await store.accounts.update(out, { unified: false });
+      const page = await store.threads.list({ view: "sent", limit: 100 });
+      expect(page.items.length).toBeGreaterThan(0);
+      expect(page.items.every((t) => t.accountId !== out)).toBe(true);
+      await gate("account out 95%: list sent, first page (100)", 5, () => store.threads.list({ view: "sent", limit: 100 }));
+      await gate("account out 95%: list sent, next page", 5, () => store.threads.list({ view: "sent", limit: 100, cursor: page.nextCursor ?? undefined }));
+      await gate("account out 95%: select all in Sent (ids, first page)", 10, () => store.threads.scopeIds({ view: "sent", limit: 500 }));
+      await gate("account out 95%: select all in Sent (count)", 10, () => store.threads.scopeCount({ view: "sent", limit: 100_000 }));
+      await gate("account out 95%: its own Sent, first page (100)", 5, () => store.threads.list({ view: "sent", accountId: out, limit: 100 }));
+      for (const id of accountIds) await store.accounts.update(id, { unified: false });
+      expect((await store.threads.list({ view: "sent", limit: 100 })).items).toEqual([]);
+      await gate("every account out: list sent, first page (empty)", 5, () => store.threads.list({ view: "sent", limit: 100 }));
+    } finally {
+      for (const id of accountIds) await store.accounts.update(id, { unified: true });
+      store.db.tx(() => {
+        for (const r of sent) store.db.run("UPDATE threads SET account_id = ?, provider_thread_id = ? WHERE id = ?", r.account_id, r.provider_thread_id, r.id);
+      });
+    }
+  });
+});
+
 describe("Outlook's one folder a message (plan 259)", () => {
   it("50,000 messages in 250 folders, 25,000 in one: triage beside them, the folder's pages, a delta read moving 200, and its count and export a slice at a time, within budget", async () => {
     const o = (await store.accounts.create({ kind: "outlook", email: "me@outlook.example", displayName: "Outlook", color: "brown", now: NOW })).account.id;

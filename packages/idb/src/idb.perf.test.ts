@@ -961,6 +961,51 @@ it("plan 83: a category hidden from the Inbox holding 95% of it: Inbox pages, un
   }
 }, 900_000);
 
+it("plan 356: an account out of the all-accounts Inbox holding the newest 95% of Sent, or every account out: Sent's pages and select all within a frame", async () => {
+  const db = (store as unknown as { db: { tx(fn: () => void): void; takeCommit(): unknown; confirm(): void; table(n: string): { all(): Iterable<Record<string, unknown>>; update(r: Record<string, unknown>, p: Record<string, unknown>): void } } }).db;
+  const accounts = (await store.accounts.list()).map((a) => a.id);
+  const out = accounts[0]!;
+  const sent = [...db.table("threads").all()].filter((t) => t.has_sent === 1 && t.in_trash === 0 && t.in_spam === 0).sort((x, y) => (y.last_date as number) - (x.last_date as number) || (y.id as number) - (x.id as number));
+  const top = new Set(sent.slice(0, Math.floor(sent.length * 0.95)).map((t) => t.id as number));
+  const was = new Map(sent.map((t) => [t.id as number, t.account_id as number]));
+  const rewrite = (to: (t: Record<string, unknown>) => number) => {
+    db.tx(() => {
+      const threads = db.table("threads");
+      for (const t of threads.all()) if (was.has(t.id as number)) threads.update(t, { account_id: to(t) });
+    });
+    db.takeCommit();
+    db.confirm();
+  };
+  rewrite((t) => (top.has(t.id as number) ? out : was.get(t.id as number) === out ? accounts[1]! : was.get(t.id as number)!));
+  try {
+    await store.accounts.update(out, { unified: false });
+    const page = await store.threads.list({ view: "sent", limit: 100 });
+    expect(page.items.length).toBeGreaterThan(0);
+    expect(page.items.every((t) => t.accountId !== out)).toBe(true);
+    const reads: Record<string, () => Promise<unknown>> = {
+      "sent page": () => store.threads.list({ view: "sent", limit: 100 }),
+      "next page": () => store.threads.list({ view: "sent", limit: 100, cursor: page.nextCursor ?? undefined }),
+      "select all": () => store.threads.scopeCount({ view: "sent", limit: 1_000_000 }),
+      "select all (ids)": () => store.threads.scopeIds({ view: "sent", limit: 500 }),
+      "its own Sent": () => store.threads.list({ view: "sent", accountId: out, limit: 100 }),
+    };
+    for (const [label, read] of Object.entries(reads)) {
+      const r = await warm(read);
+      console.log(`account out of Sent 95%: ${label} ${r.ms.toFixed(1)} ms`);
+      expect(r.ms, label).toBeLessThanOrEqual(FRAME * MULT);
+    }
+    for (const id of accounts) await store.accounts.update(id, { unified: false });
+    for (const label of ["sent page", "select all", "select all (ids)"]) {
+      const r = await warm(reads[label]!);
+      console.log(`every account out: ${label} ${r.ms.toFixed(1)} ms`);
+      expect(r.ms, `every account out: ${label}`).toBeLessThanOrEqual(FRAME * MULT);
+    }
+  } finally {
+    for (const id of accounts) await store.accounts.update(id, { unified: true });
+    rewrite((t) => was.get(t.id as number)!);
+  }
+});
+
 it("plan 238: an account out of the all-accounts Inbox holding its newest 95%, or every account out: Inbox pages, unread, select all and counts within a frame", async () => {
   const db = (store as unknown as { db: { tx(fn: () => void): void; takeCommit(): unknown; confirm(): void; table(n: string): { all(): Iterable<Record<string, unknown>>; update(r: Record<string, unknown>, p: Record<string, unknown>): void } } }).db;
   const accounts = (await store.accounts.list()).map((a) => a.id);

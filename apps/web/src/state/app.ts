@@ -448,7 +448,9 @@ export function setAccounts(accounts: Account[]): void {
   const out = (a: Account) => !inAllInbox(a);
   const unified = ids(before.accounts, out) !== ids(accounts, out);
   if (tabs || unified) inboxShape.rev++;
-  const regrouped = before.scope !== null && ((tabs && (inPlainInbox(before) || before.gmailTab !== null)) || (unified && inPlainInbox(before) && before.accountId === null));
+  // (plan 356: Sent of every account leaves those accounts out too)
+  const allSent = before.view === "sent" && inPlainInbox({ ...before, view: "inbox" });
+  const regrouped = before.scope !== null && ((tabs && (inPlainInbox(before) || before.gmailTab !== null)) || (unified && (inPlainInbox(before) || allSent) && before.accountId === null));
   setApp({ accounts, ...(regrouped ? { scope: null, checked: new Set<number>() } : {}) });
   const { gmailTab, accountId } = getApp();
   const account = accounts.find((a) => a.id === accountId);

@@ -355,6 +355,24 @@ it("plan 238: an account leaving the all-accounts Inbox ends its \"select all N\
   setApp({ accounts: [] });
 });
 
+it("plan 356: an account leaving (or coming back to) the all-accounts Inbox ends Sent's \"select all N\" too; an account's own Sent keeps it", async () => {
+  const account = (id: number, unified = true) => ({ id, kind: "imap", email: `${id}@x.test`, displayName: `A${id}`, color: "brown", unified }) as never;
+  const { getApp, setAccounts } = await import("~/state/app");
+  const scope = { key: "k", scope: { kind: "view", view: "sent" }, label: "Sent", count: 3 } as never;
+  setApp({ view: "sent", query: "", accountId: null, categoryId: null, folder: null, accounts: [account(1), account(2)], scope, checked: new Set([1]) });
+  setAccounts([account(1), account(2, false)]);
+  expect(getApp().scope).toBeNull();
+  setApp({ scope, checked: new Set([1]) });
+  setAccounts([account(1), account(2)]);
+  expect(getApp().scope).toBeNull();
+  setApp({ accountId: 1 });
+  setApp({ scope, checked: new Set([1]) });
+  expect(getApp().scope).not.toBeNull();
+  setAccounts([account(1), account(2, false)]);
+  expect(getApp().scope).not.toBeNull();
+  setApp({ accounts: [], scope: null, checked: new Set(), accountId: null, view: "inbox" });
+});
+
 it("another mailbox's rows never stand in for the one asked for while its page is on its way; the same one searched or filtered keeps them", async () => {
   const { listKey } = await import("~/state/list");
   answer = async () => ({ items: rows(10, 3), nextCursor: null });

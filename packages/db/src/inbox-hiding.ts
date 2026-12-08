@@ -56,9 +56,19 @@ export function hidingSql(alias: string, h: InboxHiding, all = false): { where: 
     where.push(h.tabsOff.length ? `(${alias}.tab = 0 OR ${alias}.account_id IN (${placeholders(h.tabsOff.length)}))` : `${alias}.tab = 0`);
     params.push(...h.tabsOff);
   }
-  if (all && h.accountsOff.length) {
-    where.push(`${alias}.account_id NOT IN (${placeholders(h.accountsOff.length)})`);
-    params.push(...h.accountsOff);
+  if (all) {
+    const a = accountsOffSql(alias, h);
+    where.push(...a.where);
+    params.push(...a.params);
   }
   return { where, params };
+}
+
+/**
+ * Plan 238's accounts alone (none out: no test): what every all-accounts list this applies to leaves out, the Inbox and
+ * plan 356's Sent.
+ */
+export function accountsOffSql(alias: string, h: InboxHiding): { where: string[]; params: Param[] } {
+  if (!h.accountsOff.length) return { where: [], params: [] };
+  return { where: [`${alias}.account_id NOT IN (${placeholders(h.accountsOff.length)})`], params: [...h.accountsOff] };
 }

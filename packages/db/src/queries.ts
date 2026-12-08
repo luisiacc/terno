@@ -13,9 +13,9 @@ import type {
 import { keepInPage, mergeAccountIds, mergeAccountPages, type ListParams, type Page, type ScopeParams } from "@terno/store";
 import { placeholders, type Db, type Param } from "./sqlite";
 import { factsReady } from "./facts";
-import { hidingSql, inboxHiding, NO_HIDING, type InboxHiding } from "./inbox-hiding";
+import { accountsOffSql, hidingSql, inboxHiding, NO_HIDING, type InboxHiding } from "./inbox-hiding";
 
-export { hiddenCategories, hidingSql, inboxHiding, NO_HIDING, shownInInbox, type InboxHiding } from "./inbox-hiding";
+export { accountsOffSql, hiddenCategories, hidingSql, inboxHiding, NO_HIDING, shownInInbox, type InboxHiding } from "./inbox-hiding";
 import { readThread, warmThread } from "./thread-read-cache";
 
 export type { Cursor, ListParams, Page } from "@terno/store";
@@ -39,6 +39,12 @@ export const SEARCH_VIEW_WHERE: Record<SearchView, string> = { ...VIEW_WHERE, an
 
 /** The Inbox itself, not a category's tab of it (plan 67), a folder nor a Gmail tab: what hiding applies to. */
 export const plainInbox = (p: ScopeParams) => p.view === "inbox" && p.categoryId === undefined && p.folder === undefined && p.tab === undefined;
+
+/** Plan 356: Sent of every account (no account, category, folder nor tab), which leaves out plan 238's accounts as that Inbox does. */
+export const allSent = (p: ScopeParams) => p.view === "sent" && p.accountId === undefined && p.categoryId === undefined && p.folder === undefined && p.tab === undefined;
+
+/** What a view reads of the hiding: the plain Inbox's and all-accounts Sent's; nothing for any other (its SQL is what it was). */
+const hidingOf = (db: Db, p: ScopeParams): InboxHiding => (plainInbox(p) || allSent(p) ? inboxHiding(db) : NO_HIDING);
 
 export const SUMMARY_COLUMNS = `t.id, t.account_id, t.subject, t.snippet, t.last_date, t.last_from_name,
   t.last_from_email, t.message_count, t.unread_count, t.is_starred, t.has_attachments, t.person, t.waiting_since, t.in_inbox, t.in_spam, t.in_trash,
@@ -157,13 +163,13 @@ export function listThreads(db: Db, asked: ListParams): Page {
 }
 
 function listRows(db: Db, p: ListParams): SummaryRow[] {
-  const q = listSql(p, undefined, plainInbox(p) ? inboxHiding(db) : NO_HIDING);
+  const q = listSql(p, undefined, hidingOf(db, p));
   return db.all<SummaryRow>(q.sql, ...q.params);
 }
 
 /** The kept threads (`keepIds`), by key, against the view without the filter. */
 function keptRows(db: Db, p: ListParams): ThreadSummary[] {
-  const k = listSql({ ...p, unreadOnly: false, filter: undefined, limit: p.keepIds!.length }, p.keepIds, plainInbox(p) ? inboxHiding(db) : NO_HIDING);
+  const k = listSql({ ...p, unreadOnly: false, filter: undefined, limit: p.keepIds!.length }, p.keepIds, hidingOf(db, p));
   return db.all<SummaryRow>(k.sql, ...k.params).map(toSummary);
 }
 
@@ -189,8 +195,8 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
     where.push("t.tab > 0 AND t.tab = ?");
     params.push(TAB_CODE[p.tab]);
   }
-  if (plainInbox(p)) {
-    const h = hidingSql("t", hidden, p.accountId === undefined);
+  if (plainInbox(p) || allSent(p)) {
+    const h = plainInbox(p) ? hidingSql("t", hidden, p.accountId === undefined) : accountsOffSql("t", hidden);
     where.push(...h.where);
     params.push(...h.params);
   }
@@ -280,8 +286,8 @@ function scopeFrom(p: ScopeParams, paged = false, hidden: InboxHiding = NO_HIDIN
     where.push(f.where);
     params.push(...f.params);
   }
-  if (plainInbox(p)) {
-    const h = hidingSql("t", hidden, p.accountId === undefined);
+  if (plainInbox(p) || allSent(p)) {
+    const h = plainInbox(p) ? hidingSql("t", hidden, p.accountId === undefined) : accountsOffSql("t", hidden);
     where.push(...h.where);
     params.push(...h.params);
   }
@@ -299,7 +305,7 @@ export function scopeThreadIds(db: Db, asked: ScopeParams & { after?: number; li
   if (scope.kind === "none") return [];
   if (scope.kind === "set") return mergeAccountIds(scope.ids.map((accountId) => scopeThreadIds(db, { ...asked, accounts: undefined, accountId })), asked.limit);
   const p = { ...asked, accounts: undefined, ...scopeParams(scope) };
-  const q = scopeIdsSql(p, plainInbox(p) ? inboxHiding(db) : NO_HIDING);
+  const q = scopeIdsSql(p, hidingOf(db, p));
   return db.all<{ id: number }>(q.sql, ...q.params).map((r) => r.id);
 }
 
@@ -317,7 +323,7 @@ export function countScopeThreads(db: Db, asked: ScopeParams & { limit: number }
   // plan 326: a thread is in one account, so a space's count is its accounts' counts added (each capped like the whole)
   if (scope.kind === "set") return Math.min(asked.limit, scope.ids.reduce((n, accountId) => n + countScopeThreads(db, { ...asked, accounts: undefined, accountId }), 0));
   const p = { ...asked, accounts: undefined, ...scopeParams(scope) };
-  const s = scopeFrom(p, false, plainInbox(p) ? inboxHiding(db) : NO_HIDING);
+  const s = scopeFrom(p, false, hidingOf(db, p));
   return db.get<{ c: number }>(`SELECT count(*) AS c FROM (SELECT 1 FROM ${s.from} WHERE ${s.where} LIMIT ?)`, ...s.params, p.limit)!.c;
 }
 
