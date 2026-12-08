@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DATED_KINDS, DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, ruleKey, todayKey, verdictBasis, type PreferenceRule } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import { sqlDb, type SqlMailStore } from "@terno/db";
 import { IdbMailStore } from "@terno/idb";
 import { demoRegistry } from "@terno/mail";
 import { generateDataset } from "@terno/mock-data";
@@ -340,6 +341,9 @@ async function run(kind: "SQLite" | "IndexedDB", budget: { spread: Gate; bound: 
     // plan 204, the second panel round: Needs you full (NEEDS_WALK conversations), each on the tighter rule's slowest
     // path: a snippet that starts like a thanks (its body read), a body that says more, a current summary to parse
     await needsAtBound(backend.store, client, accountId, NOW + 2 * DAY);
+    // its 6,000 messages' WAL (about 50 MB) copied before what's measured: the checkpoint worker's pass copying it meanwhile
+    // slows every read it overlaps, by how much depending on where the pass is (the setup's cost, not the list's)
+    if (kind === "SQLite") sqlDb(backend.store as SqlMailStore).exec("PRAGMA wal_checkpoint(PASSIVE)");
     await measure("Needs you at its bound", NOW + 2 * DAY, budget.needs);
     // plan 210 (iteration 3, revision 12): Coming up without a horizon: the 1,000 items' days from two weeks to almost a
     // year ahead, every one Coming up's (open in the feed: the backend lists them either way), each under its day or its
