@@ -1,3 +1,4 @@
+import type { JoinBox } from "../joining";
 import { rmSync } from "node:fs";
 import type { DevicesState } from "@terno/core";
 import type { MailStore } from "@terno/store";
@@ -133,6 +134,10 @@ export interface TestMacHost {
   kinds?: KindAdapter[];
   held?: MailAccountRef[];
   now?: () => number;
+  /** plan 320 §4.7: the Pro mailbox here (none: a code instead), how many other installs are signed in, a window in front */
+  joinMailbox?(email: string): Promise<JoinBox | null>;
+  others?(): Promise<number | null>;
+  inFront?(): boolean;
 }
 
 /** A Mac with Devices on its own store and secrets, talking to whatever server its access names. */
@@ -145,6 +150,7 @@ export function testMac(o: TestMacHost) {
     codeUsed: () => {},
     shareSessionRefused: o.sessionRefused ?? (async () => {}),
     ...(o.refreshPro ? { refresh: o.refreshPro } : {}),
+    ...(o.others ? { others: o.others } : {}),
   };
   const registry = new KindRegistry().register(deviceAdapter);
   for (const k of o.kinds ?? []) registry.register(k);
@@ -160,6 +166,8 @@ export function testMac(o: TestMacHost) {
     now: o.now ?? Date.now,
     yieldTurn,
     log: () => {},
+    ...(o.joinMailbox ? { joinMailbox: o.joinMailbox } : {}),
+    inFront: o.inFront ?? (() => true),
   });
   closers.push(() => devices.stop());
   return { devices, store: o.store, secrets, states, last: () => states.at(-1)! };

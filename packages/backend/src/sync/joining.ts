@@ -65,10 +65,12 @@ const secretName = (acct: string, joinId: string) => `share:join:${acct}:${joinI
 /** a provider may show a message a moment after it's written */
 const READ_RETRY_MS = 2 * 60_000;
 const READ_STEP_MS = 3_000;
-/** after a member's decline, N moves to a code if no answer came in this long (G8) */
-const DECLINE_GRACE_MS = 15_000;
+/** after a member's decline, N moves to a code if no answer came in this long (G8): past Gmail's and Outlook's 40 s polls, so a member that can read it has heard the knock (the simulation) */
+const DECLINE_GRACE_MS = 60_000;
 /** "Use a code instead" after this long without an answer */
 const OFFER_CODE_MS = 2 * 60_000;
+/** a knock before any join exists is asked again this often, while the Worker says a code is fresh (A7) */
+const KNOCK_RETRY_MS = 10_000;
 /** a burst of held waits after the person's sign-in, a start or the window to the front */
 const WAIT_BURST_MS = 2 * 60_000;
 const JOIN_DAY_MS = 24 * 60 * 60_000;
@@ -223,6 +225,11 @@ export class Joiner {
   private async run(): Promise<void> {
     const signal = this.abort.signal;
     while (this.kept && !signal.aborted) {
+      // this Mac became a member another way (it started an epoch, a code's commit): its own join has nothing left to do
+      if (this.host.memberEpoch() !== null && this.kept.phase !== "staged") {
+        await this.cancelOwn();
+        return;
+      }
       const access = this.host.access();
       const t = await this.host.transport();
       if (!access || !t) return;
@@ -444,7 +451,7 @@ export class Responder {
   private again = false;
   private readonly abort = new AbortController();
 
-  constructor(private readonly host: JoiningHost & { pending(t: ShareTransport, o: { wait: boolean }): Promise<JoinView[] | null>; codeJoin(view: JoinView): void; bootstrap(view: JoinView, proof: Uint8Array): Promise<boolean> }) {}
+  constructor(private readonly host: JoiningHost & { codeJoin(view: JoinView): void; bootstrap(view: JoinView, proof: Uint8Array): Promise<boolean> }) {}
 
   /**
    * A knock (the sign-in mail, a dropped join message, `joins` in a share response, Devices opening): `join/pending`,
@@ -467,8 +474,14 @@ export class Responder {
       this.again = false;
       const t = await this.host.transport();
       if (!t) return;
-      const views = await this.host.pending(t, { wait });
-      for (const v of views ?? []) {
+      const got = await pendingJoins(t, wait);
+      // the knock came before any join made the account's object (A7): asked again while the Worker says a code is fresh
+      if (got && !got.views.length && got.until !== null && got.until > got.serverNow) {
+        await sleep(Math.min(KNOCK_RETRY_MS, got.until - got.serverNow), this.abort.signal);
+        this.again = true;
+        continue;
+      }
+      for (const v of got?.views ?? []) {
         if (v.mode === "code") this.host.codeJoin(v);
         else await this.answer(t, v).catch((error: unknown) => this.host.log("warn", "answering a join failed", error instanceof Error ? error.name : error));
       }

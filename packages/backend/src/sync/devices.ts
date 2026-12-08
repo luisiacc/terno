@@ -14,7 +14,7 @@ import { HomesLink } from "./homes-link";
 import { rootName, ShareKeyring } from "./keys";
 import { DEVICE_KIND, readDeviceRecord, type KindRegistry, type MailAccountRef } from "./kinds";
 import { ACCT_KIND } from "./kinds/accounts";
-import { Joiner, pendingJoins, Responder, type JoinBox, type JoiningHost } from "./joining";
+import { Joiner, Responder, type JoinBox, type JoiningHost } from "./joining";
 import { joinPairing, OpenerPairing, PairingFailed, sendCommit } from "./pairing";
 import { ShareTransport, TimeSync, type MetaListener, type ShareFailure } from "./transport";
 
@@ -67,9 +67,11 @@ interface Local {
   devicesRev: number;
   known: string[] | null;
   added: { installId: string; at: number }[];
+  /** §4.7 item 1 (G7): the newest sign-in mail that knocked here (a local message id): each one knocks once */
+  knockedMessage: number;
 }
 
-const NO_LOCAL: Local = { epoch: null, paired: false, switches: { shareAiWork: false, syncSettings: false }, stopped: null, pendingAdded: null, starting: null, pendingCommit: null, devicesRev: 0, known: null, added: [] };
+const NO_LOCAL: Local = { epoch: null, paired: false, switches: { shareAiWork: false, syncSettings: false }, stopped: null, pendingAdded: null, starting: null, pendingCommit: null, devicesRev: 0, known: null, added: [], knockedMessage: 0 };
 
 export interface DevicesPro {
   /** this build sells Pro (a server is configured) */
@@ -166,7 +168,6 @@ export class DevicesService {
     this.joiner = new Joiner(joining);
     this.responder = new Responder({
       ...joining,
-      pending: async (t, o) => (await pendingJoins(t, o.wait))?.views ?? null,
       codeJoin: (view) => void this.codeJoinHeard(view).catch(() => {}),
       bootstrap: (view, proof) => this.bootstrapFor(view, proof),
     });
@@ -359,6 +360,13 @@ export class DevicesService {
     void this.responder.check({ wait: o.wait ?? true }).then(() => this.publish(), () => {});
   }
 
+  /** Terno's sign-in mail arrived in the Pro mailbox (its local message id): a knock, once per message (G7) */
+  async codeMailSeen(messageId: number): Promise<void> {
+    if (!this.acct || messageId === this.local.knockedMessage) return;
+    await this.saveLocal(this.acct, { ...this.local, knockedMessage: messageId });
+    this.knock();
+  }
+
   /** a member with its key (an epoch, paired or the account's first device) */
   private isMember(): boolean {
     return this.local.epoch !== null && this.local.stopped === null && (this.status === "paired" || this.status === "lapsed");
@@ -520,6 +528,7 @@ export class DevicesService {
         devicesRev: typeof v.devicesRev === "number" ? v.devicesRev : 0,
         known: Array.isArray(v.known) ? v.known.filter((x): x is string => typeof x === "string") : null,
         added: Array.isArray(v.added) ? v.added.filter((a) => a && typeof a.installId === "string" && typeof a.at === "number") : [],
+        knockedMessage: typeof v.knockedMessage === "number" ? v.knockedMessage : 0,
       };
     } catch {
       return NO_LOCAL;
@@ -824,6 +833,8 @@ export class DevicesService {
       const engine = this.records();
       if (engine) for (const family of this.host.registry.families().keys()) await engine.seed(family, "local").catch(() => "failed");
       await this.writeOwnRecord(access, 1, keys).catch(() => {});
+      // its name is up before it answers, so the new device's first pull names it
+      await this.records()?.settled().catch(() => {});
       return true;
     });
   }
@@ -855,12 +866,15 @@ export class DevicesService {
     const self = this.access?.installId;
     if (!acct || !listed.member) return;
     const ids = listed.devices.map((d) => d.installId).filter((id): id is string => !!id);
-    const known = this.local.known;
-    const fresh = known ? ids.filter((id) => id !== self && !known.includes(id)) : [];
+    // the first list's baseline is what was there when this Mac was added, not when it first looked: a device added in
+    // between is announced (the simulation: a list read after another join/done missed it)
+    const mine = listed.devices.find((d) => d.installId === self)?.addedAt ?? Infinity;
+    const known = this.local.known ?? listed.devices.filter((d) => d.installId && d.addedAt <= mine).map((d) => d.installId!);
+    const fresh = ids.filter((id) => id !== self && !known.includes(id));
     const rev = listed.devicesRev ?? this.local.devicesRev;
     // a device removed meanwhile drops from what's known (so its rejoining is announced) and from the notices
     const added = [...this.local.added.filter((a) => ids.includes(a.installId)), ...fresh.map((installId) => ({ installId, at: this.host.now() }))];
-    if (known && fresh.length === 0 && rev === this.local.devicesRev && added.length === this.local.added.length && ids.length === known.length) return;
+    if (this.local.known && fresh.length === 0 && rev === this.local.devicesRev && added.length === this.local.added.length && ids.length === known.length) return;
     await this.saveLocal(acct, { ...this.local, known: ids, devicesRev: rev, added });
   }
 
@@ -878,10 +892,18 @@ export class DevicesService {
    * here. Nothing while this Mac shows a code already.
    */
   private async codeJoinHeard(view: JoinView): Promise<void> {
-    if (this.pairing?.role === "opener" && this.pairing.phase !== "failed" && this.pairing.phase !== "added") return;
+    if (this.opening || (this.pairing?.role === "opener" && this.pairing.phase !== "failed" && this.pairing.phase !== "added")) return;
     if (!this.host.inFront?.()) return;
-    await this.openFor(view.joinId, {}).catch(() => {});
+    // one open at a time: a second knock meanwhile would replace the code just shown
+    this.opening = true;
+    try {
+      await this.openFor(view.joinId, {}).catch(() => {});
+    } finally {
+      this.opening = false;
+    }
   }
+
+  private opening = false;
 
   /** "Show code here": this Mac takes over showing the code for the join another device shows it for */
   showCodeHere(): Promise<DevicesState> {

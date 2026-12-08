@@ -71,6 +71,7 @@ import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubs
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
 import { DevicesService } from "./sync/devices";
+import type { JoinBox } from "./sync/joining";
 import { CallShareClient, CLEAR_PENDING_KEY } from "./sync/calls";
 import { promptIdentity } from "./prompt-identity";
 import { deviceAdapter, KindRegistry } from "./sync/kinds";
@@ -294,8 +295,8 @@ export class BackendCore {
   readonly server: RpcServer;
   readonly options: Required<Pick<BackendCoreOptions, "now" | "sliceBudgetMs" | "syncIntervalMs">> & BackendCoreOptions;
   private readonly incoming: IncomingPipeline;
-  /** plan 320 §4.7 items 1, 6: a sync met hidden join messages (marked, which the store drops) in this account */
-  joinMessagesSeen?: (accountId: number) => void;
+  /** plan 320 §4.7 items 1, 6: a sync met hidden join messages (marked, which the store drops): a knock */
+  joinMessagesSeen?: (accountId: number) => void = () => this.devices?.knock();
   private cooldown?: ProviderCooldown;
   /** plan 259: every saved OAuth account's request policy (its provider's cooldowns, capacity and mailbox proof) */
   private readonly requests = new Map<number, SavedAccountRequests>();
@@ -538,6 +539,9 @@ export class BackendCore {
       leavingSync: () => this.forwardHomes.leaveSync(),
       // plan 320 §3.5 (A8): a Clear AI data kept from before goes once this Mac is a member again
       sharingSettled: () => void this.callShare.resume().catch(() => {}),
+      // plan 320 §4.7: the Pro mailbox's connection here, when its provider can hide a join message; a window in front
+      joinMailbox: (email) => this.joinMailboxOf(email),
+      inFront: () => this.inFront.size > 0,
       now: () => this.now(),
       yieldTurn: () => this.platform.yield(),
       ...(options.signingWorker ? { signingWorker: options.signingWorker } : {}),
@@ -1345,6 +1349,8 @@ export class BackendCore {
    * which a mail frame's focus doesn't hide). With autoSync off nothing syncs by itself, so nothing starts here.
    */
   windowFocus(clientId: string, focused: boolean): void {
+    if (focused) this.inFront.add(clientId);
+    else this.inFront.delete(clientId);
     if (this.options.autoSync !== false) this.quickChecks.focus(clientId, focused);
     // plan 328: back in front, access to Contacts may have been taken away in System Settings meanwhile
     if (focused) void this.photos.recheck();
@@ -1405,6 +1411,36 @@ export class BackendCore {
     const c = this.pro.codeChallenge();
     if (!c || !this.server.connected(ctx)) return { watching: false };
     return { watching: this.codeWatch.start({ clientId: ctx.clientId, accountId: c.accountId, fromEmail: c.fromEmail, sentAt: c.sentAt, until: c.until }) };
+  }
+
+  /** Plan 320 §4.7 item 5: the windows in front now (a code prompt opens only on a Mac someone is looking at) */
+  private readonly inFront = new Set<string>();
+
+  /**
+   * Plan 320 §4.7 item 6: the Pro account's mailbox here, as a place to hide a join message, when its provider has one
+   * (null: not connected here, or a provider without one: a code instead). Each call reads the provider afresh.
+   */
+  private async joinMailboxOf(email: string): Promise<JoinBox | null> {
+    const accountId = await this.mailboxOf(email);
+    if (accountId === null) return null;
+    const account = await this.store.accounts.get(accountId);
+    const box = (await this.provider(accountId))?.joinMailbox;
+    if (!account || !box) return null;
+    const kind = account.kind === "outlook" ? "graph" : account.kind === "gmail" ? "gmail" : "imap";
+    return { kind, write: (raw, kept, signal) => box.write(raw, kept, signal), hide: (p, s) => box.hide(p, s), read: (p, s) => box.read(p, s), remove: (p, s) => box.remove(p, s), sweep: (b, s) => box.sweep(b, s) };
+  }
+
+  /**
+   * Plan 320 §4.7 item 1: a pass stored mail in the Pro mailbox: Terno's newest sign-in mail there (from the sender the
+   * server names, a code in it, the last day, Spam and Trash included) knocks once per message. One indexed lookup.
+   */
+  private async codeMailKnock(accountId: number): Promise<void> {
+    const access = await this.pro.shareAccess();
+    if (!access?.pro || (await this.mailboxOf(access.email)) !== accountId) return;
+    const from = await this.pro.codeFrom();
+    if (!from) return;
+    const hit = await this.store.sync.latestCode({ accountId, fromEmail: from, since: this.now() - 24 * 60 * 60_000, includeTrash: true });
+    if (hit) await this.devices.codeMailSeen(hit.messageId);
   }
 
   /** Plan 320: the connected mailbox holding this address (Terno's code to it is watched for there), or null. */
@@ -3195,6 +3231,8 @@ export class BackendCore {
           if (agentArrivals.length && before?.syncState.lastSyncAt != null && this.current(life)) this.agentWaits.arrived(accountId, agentArrivals);
           // plan 304 (Codex critique #1–#4): whatever the pass stored (live or not, Spam, a first read of Junk, a body)
           if (this.current(life)) this.codeWatch.changed(accountId);
+          // plan 320 §4.7 item 1: Terno's sign-in mail in the Pro mailbox knocks (one indexed lookup, each message once)
+          if (this.current(life)) void this.codeMailKnock(accountId).catch(() => {});
         }
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
         breadcrumb("sync", "sync.done", { accountKind, durationMs: performance.now() - started });
