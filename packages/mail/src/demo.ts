@@ -1,4 +1,5 @@
 import { demoFolderChange } from "./folder-changes";
+import { createMemoryJoinMailbox, memoryJoinArrivals } from "./join-memory";
 import { isFolderOp, MOVE_TO_FOLDER, type LeaveFolderPayload, type MoveToFolderPayload, type ProviderFolder } from "@terno/store";
 import type { IncomingMessage } from "@terno/store";
 import type { MailProvider, ProviderContext, ProviderQuery, ProviderRegistry, SyncSink } from "./types";
@@ -174,7 +175,11 @@ export function createDemoProvider(ctx: ProviderContext, latencyMs = 40): MailPr
     if (change) await conclude(followed(change));
     await retire();
   };
+  /** plan 320 §4.7 item 6: the hidden join messages this account's syncs have met */
+  const joinSeen = new Set<string>();
   return {
+    // plan 320 §4.7 item 6: a mailbox in memory by address, which another backend in this process with the same address shares
+    joinMailbox: createMemoryJoinMailbox(ctx.account.email, { kind: ctx.account.kind === "outlook" ? "graph" : gmail ? "gmail" : "imap" }),
     // plan 141: what a server would find further back: a few fixed messages from before anything here, nothing stored
     async search({ queries, before }) {
       await wait();
@@ -196,6 +201,9 @@ export function createDemoProvider(ctx: ProviderContext, latencyMs = 40): MailPr
     async verify() {},
     async sync(sink) {
       await settle(undefined, sink);
+      // as a server's Trash shows them: marked, so the stores drop them
+      const joins = memoryJoinArrivals(ctx.account, joinSeen);
+      if (joins.length) await sink.ingest(joins, { live: true });
       sink.setSyncState({ status: "idle", lastSyncAt: Date.now(), lastError: null });
     },
     async execute(op) {

@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./net-errors";
 export * from "./demo";
+export * from "./join-memory";
 export * from "./mime";
 export * from "./compose";
 export * from "./smtp";
