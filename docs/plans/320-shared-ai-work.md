@@ -1163,3 +1163,63 @@ The email code alone can't carry `R`: Terno's server makes it, so it could add a
 **Confirmed on real Outlook (2026-12-08):** F, a fresh install connecting the same Outlook.com account, joined D and E with nothing typed, while D and E sat in the background. Pro came from the sign-in's ID token. D's pass looked at the hidden folder, knocked, and answered F's Graph request. All three list three devices.
 
 **Owner's choice (2026-12-08): A, automatic, and "it must work in the future for a phone too".** The new device enters the Pro address. A member in front shows an 8-digit device code by itself, told apart from the 6-digit email code on the device and never sent to the email verifier. Typed once, it signs the device in and syncs it. The prompts are bounded: only a member in front, That's not me, and limits that keep verified joins' capacity. The protocol stays client-neutral (install credential, HTTPS, no desktop-only step), so a phone app can do the same.
+
+The owner, asked why the email alone can't add a device: "ok that's fine to have the key then, lets do that because its more secure" (end-to-end encryption stays; the device code carries `R`).
+
+### Design for A: signing in with the device code (2026-12-08)
+
+**Codes told apart by length.** Every device code becomes 8 digits (shown "1234 5678"); the email code stays 6. The new device routes typed digits by their count and never falls through from one to the other, so a device code never reaches the email verifier (critique 1).
+
+**Asking** (critique 3, 9).
+- C's Restore purchase "with another address" makes a `joinId` and `nN`, keeps them, and sends them with the code: `POST /v1/auth/code { email, device: { joinId, nN } }`.
+- The Worker mails the code exactly as today and answers the same. Only after answering (`waitUntil`, so the answer's time doesn't tell either), where the address's proven account has Pro and a `share_objects` row, it asks the account's object for a **pre-session join** (`preJoin`).
+- The object makes one when the account is set up, as a code join bound to C's install, with `pre: true`. It lives as long as the code (10 minutes) and counts as present for that time.
+
+**Bounds** (critique 2, 8).
+- At most one live pre-session join per account. The same install's new one replaces its own; another install's isn't made while one lives. It's never counted against `JOINS_MAX` for verified joins.
+- Its pairing's failures and a member's That's not me count against their own day's limit (`pre_failed`, 5 a day; past it none is made). The account's `failedPairingsPerDay` is never touched by them.
+- The send's own limits (5 unused codes an hour an address, 20 a day an install, 30 an hour a network) cap how often one can be asked.
+- Members show its code as any code join's: every member, the prompt with That's not me. A member's That's not me ends it.
+
+**The routes C reaches with its install credential** (critique 4). `POST /v1/auth/device/<route>` for `pair/join`, `pair/msg`, `pair/wait`, `pair/cancel` and `join/cancel` only, as `{ email, joinId, body }`.
+- The Worker finds the proven account by address, requires Pro, and calls the object with `pre: { joinId }`.
+- The object enforces the binding: only those routes; the join is a live pre-session one of this install; pair routes only reach the pairing opened for that join (`pair/join` names it).
+- `pair/join` adds `accountId` for CPace's binding, once a member is showing a code for C's join. Answers carry the server's time only (no `seq`, epoch, device count or joins).
+- An address with no account, no syncing or no pre-session join gets the answer of an expired code (`pairing_gone`, `join_gone`). Learning anything needs a member to show a code, which its person sees.
+
+**The commit keeps the authorization** (critique 5). The member's signed `pair/commit` admits C as today. In the same transaction the pre-session join is kept as `committed` for 10 minutes, bound to C's install, rather than deleted.
+
+**The session exchange, idempotent** (critique 6). `POST /v1/auth/device { email, joinId, token }` (install):
+- `token` is 32 random bytes C made and kept before sending.
+- The object records the token's hash on the committed join the first time and accepts only that hash afterwards.
+- The Worker inserts the session under that hash (`ON CONFLICT DO NOTHING`, then checks the row is this account's and install's) and retires the install's open email codes for the address. It answers as a sign-in does, with the join hints.
+- No plaintext token is kept at rest, and a lost answer is the same success on a retry. Every refusal is `code_invalid`.
+
+**One winner** (critique 7). The email code and the device code lead to the same join.
+- A right 6-digit code signs C in as today. The Joiner's code join then asks with the same `joinId` and `nN`, which the object takes as the same ask (bound to C's install, the session fresh). A member's code stays good, and C's Devices field takes it.
+- A right 8-digit code signs C in through the commit. The email code is retired.
+
+**On C, after a right device code.**
+1. `R` and C's standing (the epoch, paired) are kept for the account first.
+2. Then the token, the address, `joinId` and the account go into the Pro record.
+3. Then `/v1/auth/device`. A quit in between resumes it at start while the 10 minutes last.
+4. Then the session is kept, the entitlement fetched, Terno AI on as a restore does, and Devices settles: paired, the engine starts, and C writes its own device record.
+
+**Phones.** Everything is HTTPS with the install credential and the share routes, nothing desktop-only. A phone app does the same.
+
+**Tests.**
+- **Worker:**
+  - the pre-session join only for a proven, set-up Pro account, with the same answer otherwise;
+  - one per account, the replacement, the own day's limit;
+  - the install routes refused outside their binding;
+  - meta stripped;
+  - the commit keeps the grant;
+  - the exchange once per token, the same token again, another token refused, expired;
+  - the email code after a pre-session join keeps the join.
+- **Backend:**
+  - C signs in and joins with one 8-digit code;
+  - the 6-digit code still works and keeps the join;
+  - a wrong code fails;
+  - a quit before the exchange resumes.
+- **Web:** the field routes by length.
+- **E2E:** C's field.
