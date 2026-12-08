@@ -89,3 +89,17 @@ Codex's critique of the plan (11 points); what changed:
 11. **Declined: renaming the button.** "Download for Mac" stays, because it says what the button leads to, and the chevron says it opens. The words that changed are the ones the owner meant: "Apple silicon (M1 or later)" is now "Apple chip or Intel".
 
 Also, `MACOS_MIN` was 12.0, but the bundled Electron 45 requires 13.0. A unit test now reads Electron's `LSMinimumSystemVersion`.
+
+## Codex code review
+
+Seven findings. All were fixed, each with a test that fails without the fix:
+
+1. **An Intel Mac could be offered an update it can't install** (an Apple-silicon-only feed): the copy would try a download MacUpdater refuses, and with a `minimumVersion` it would demand that update. `offerFor` (policy.ts) offers nothing and requires nothing when the feed lists no zip for this Mac (policy.test.ts).
+2. **Tab past the pricing chooser's Intel link** focused "Also for Linux" under the still-open panel. client.ts now closes a menu when focus leaves it (site.spec.ts). With no script nothing would close it, so the panel opens in the page's flow (`html:not(.js)`).
+3. **The smoke suite assumed `mac-arm64`.** `e2e/packaged-app.ts` (`PACKAGED_APP`) is the one default for every smoke and perf spec: `TERNO_SMOKE_APP`, else this Mac's own architecture's app.
+4. **Midnight's hero window painted over the open panel's hint** (`.mn-hero > *` are sibling stacking contexts at z 1). The part with an open chooser goes up to z 2. The site test now checks that nothing covers the Intel link or the hint in every place a chooser opens.
+5. **Copies from before this plan show the first zip's size.** electron-builder writes the Intel zip first, so `armFirst` puts the Apple silicon zip first and makes the old `path`/`sha512` name it. release.mjs refuses a feed that isn't in that order (release-ci.test.ts).
+6. **Pricing buttons shrank to their label in Lumen and Midnight**, because the design's `inline-flex` beat the block rule. The chooser now holds the card margins, and its button takes the full width.
+7. **The update smoke didn't check the size offered.** It now does: the arm64 zip's, with the one-byte Intel decoy listed first.
+
+Under Rosetta, a fresh copy of the Intel app took 93 s to show its first mail on a loaded machine, because Rosetta translates Electron on first run. The packaged smoke waits longer when it runs translated (`translated`); the checks themselves are the same.
