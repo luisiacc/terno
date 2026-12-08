@@ -1161,3 +1161,5 @@ The email code alone can't carry `R`: Terno's server makes it, so it could add a
 9. **A send, a delivered email and a live pre-session join are different states.** Each must be checked where it lives.
 
 **Confirmed on real Outlook (2026-12-08):** F, a fresh install connecting the same Outlook.com account, joined D and E with nothing typed, while D and E sat in the background. Pro came from the sign-in's ID token. D's pass looked at the hidden folder, knocked, and answered F's Graph request. All three list three devices.
+
+**Owner's choice (2026-12-08): A, automatic, and "it must work in the future for a phone too".** The new device enters the Pro address. A member in front shows an 8-digit device code by itself, told apart from the 6-digit email code on the device and never sent to the email verifier. Typed once, it signs the device in and syncs it. The prompts are bounded: only a member in front, That's not me, and limits that keep verified joins' capacity. The protocol stays client-neutral (install credential, HTTPS, no desktop-only step), so a phone app can do the same.
