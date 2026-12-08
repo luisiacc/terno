@@ -1,4 +1,4 @@
-import { fromBase64Url, PAIR_NONCE_BYTES, PAIR_STEP_SENDER, PAIR_STEPS, pairCancelResponse, pairCommitResponse, pairJoinResponse, pairMsgResponse, pairOpenResponse, pairWaitResponse, toBase64Url, type PairStep } from "@terno/cloud-protocol";
+import { fromBase64Url, PAIR_NONCE_BYTES, PAIR_STEP_SENDER, PAIR_STEPS, PAIR_TTL_MS, pairCancelResponse, pairCommitResponse, pairJoinResponse, pairMsgResponse, pairOpenResponse, pairWaitResponse, toBase64Url, type PairStep } from "@terno/cloud-protocol";
 import type { PairingFailure } from "@terno/core";
 import { PairingError, PairJoiner, PairOpener, type Committed, type Outgoing, type ShareKeys } from "@terno/sync";
 import type { ShareFailure, ShareTransport } from "./transport";
@@ -9,6 +9,29 @@ import type { ShareFailure, ShareTransport } from "./transport";
  * spends it on both devices), each side's own messages skipped in the relay's list, and nothing sent before the
  * transcript it belongs to is fixed.
  */
+
+/**
+ * The code's life as this Mac counts it (the post-quantum review, A3): fixed when the pairing starts, on a monotonic clock
+ * (one short interval in one run, so a clock set while it runs can't stretch it). The server's `until` may shorten it,
+ * never extend it, so a relay can't keep a code alive past the 5 minutes the person was shown. Checked after every held
+ * request returns and before a confirmation or a commit is taken.
+ */
+export class PairingDeadline {
+  private end: number;
+
+  constructor(private readonly clock: () => number = () => performance.now()) {
+    this.end = clock() + PAIR_TTL_MS;
+  }
+
+  /** the server's `until`, on its clock (`serverNow` is this Mac's reading of that clock) */
+  shorten(until: number, serverNow: number): void {
+    this.end = Math.min(this.end, this.clock() + (until - serverNow));
+  }
+
+  get passed(): boolean {
+    return this.clock() >= this.end;
+  }
+}
 
 /** how long a failed `pair/wait` (the network) waits before asking again, within the code's life */
 const WAIT_RETRY_MS = 1_000;
@@ -94,6 +117,8 @@ export interface OpenerSide {
   committing?(installN: string, body: string): Promise<void>;
   /** the server's time (the pairing's `until` is on its clock) */
   now(): number;
+  /** a monotonic clock for the code's own deadline (`performance.now()`; tests move theirs) */
+  monotonic?(): number;
   signal: AbortSignal;
 }
 
@@ -105,18 +130,28 @@ export class OpenerPairing {
   readonly code = pairingCode();
   private readonly pairingId = b64(random(16));
   private readonly nO = random(PAIR_NONCE_BYTES);
+  /** when the code stops working, on the server's clock (shown; it only ever comes sooner) */
   until = 0;
   /** the server said the pairing ended (nothing left to cancel) */
   private over = false;
+  private readonly deadline: PairingDeadline;
 
-  constructor(private readonly side: OpenerSide) {}
+  constructor(private readonly side: OpenerSide) {
+    this.deadline = new PairingDeadline(side.monotonic ? () => side.monotonic!() : undefined);
+  }
+
+  /** the server's `until`: it may bring the code's end closer, never push it back */
+  private heard(until: number): void {
+    this.until = this.until ? Math.min(this.until, until) : until;
+    this.deadline.shorten(until, this.side.now());
+  }
 
   async open(): Promise<void> {
     const { transport, epoch, keys } = this.side;
     const body = this.side.bootstrap ? { bootstrap: true, verifyKey: b64(keys.verifyKey), pairingId: this.pairingId, nO: b64(this.nO) } : { epoch, pairingId: this.pairingId, nO: b64(this.nO) };
     const res = await transport.call("pair/open", body, pairOpenResponse, { sign: { keys, epoch, route: "pair/open" }, signal: this.side.signal });
     if (!res.ok) throw new PairingFailed(failureOf(res.failure), res.failure);
-    this.until = res.value.until;
+    this.heard(res.value.until);
   }
 
   /** the person's Cancel: the joiner, if one is bound, hears it at once */
@@ -140,17 +175,21 @@ export class OpenerPairing {
     let installN: string | null = null;
     let after = 0;
     let confirmed = false;
+    const expired = () => new PairingFailed(opener ? "tryFailed" : "expired");
     while (!confirmed) {
       if (signal.aborted) throw new PairingFailed("expired");
-      if (this.side.now() >= this.until) throw new PairingFailed(opener ? "tryFailed" : "expired");
+      if (this.deadline.passed) throw expired();
       const res = await transport.call("pair/wait", { pairingId: this.pairingId, after }, pairWaitResponse, { signal });
+      // the code's life as this Mac counts it, again now the held request is back (A3)
+      if (this.deadline.passed) throw expired();
       if (!res.ok) {
         if (res.failure.kind !== "unreachable") throw new PairingFailed(opener ? "tryFailed" : failureOf(res.failure), res.failure);
         await sleep(WAIT_RETRY_MS, signal);
         continue;
       }
       const w = res.value;
-      this.until = w.until;
+      this.heard(w.until);
+      if (this.deadline.passed) throw expired();
       if (!opener && w.installN && w.nN) {
         const nN = fromBase64Url(w.nN);
         if (!nN) throw new PairingFailed("tryFailed");
@@ -170,6 +209,7 @@ export class OpenerPairing {
           if (error instanceof PairingError) throw new PairingFailed("tryFailed");
           throw error;
         }
+        // N's confirmation checked out: O's own goes back, and then the commit
         for (const o of out) await this.send(o.step, o.data);
         if (m.step === "confirmN") confirmed = true;
       }
@@ -180,6 +220,7 @@ export class OpenerPairing {
     }
     // §5.4: the first time, this Mac's settings go up before N is committed, so N never waits on a lid that closed
     if (!(await this.side.beforeCommit())) throw new PairingFailed("unreachable");
+    if (this.deadline.passed) throw new PairingFailed("tryFailed");
     const sealed = await opener!.sealCommit(this.side.epoch, await this.side.root());
     const body = JSON.stringify({ epoch: this.side.epoch, pairingId: this.pairingId, installN: installN!, sealed: b64(sealed) });
     await this.side.committing?.(installN!, body);
@@ -205,22 +246,26 @@ export interface JoinerSide {
   bound?(cancel: () => Promise<void>): void;
   /** the server's time (the pairing's `until` is on its clock) */
   now(): number;
+  /** a monotonic clock for the code's own deadline (`performance.now()`; tests move theirs) */
+  monotonic?(): number;
   signal: AbortSignal;
 }
 
 /**
  * N, the device being added: joins the account's open pairing with the code typed here and returns the epoch and `R`
- * the opener sealed for it. A wrong code fails here first (N checks O's confirmation before sending its own); N then
- * cancels the pairing, so the opener's try ends at once too rather than at the code's expiry.
+ * the opener sealed for it. N confirms first (the post-quantum review, A1/G1): a wrong code fails on the opener, which
+ * ends the pairing on the server, so N hears it end right after its confirmation went and says the code didn't match.
  */
 export async function joinPairing(code: string, side: JoinerSide): Promise<Committed> {
   const { transport, signal } = side;
+  // fixed before anything is sent: the code's 5 minutes as this Mac counts them (A3)
+  const deadline = new PairingDeadline(side.monotonic ? () => side.monotonic!() : undefined);
   const nN = random(PAIR_NONCE_BYTES);
   const joined = await transport.call("pair/join", { nN: b64(nN) }, pairJoinResponse, { signal });
   if (!joined.ok) throw new PairingFailed(joined.failure.kind === "refused" && joined.failure.code === "not_found" ? "expired" : failureOf(joined.failure), joined.failure);
   const { pairingId, installO } = joined.value;
   side.bound?.(() => cancelPairing(transport, pairingId));
-  let until = joined.value.until;
+  deadline.shorten(joined.value.until, side.now());
   const nO = fromBase64Url(joined.value.nO);
   if (!nO) throw new PairingFailed("expired");
   const joiner = new PairJoiner({ code, accountId: side.accountId, installO, installN: transport.installId, pairingId, nO, nN });
@@ -231,17 +276,22 @@ export async function joinPairing(code: string, side: JoinerSide): Promise<Commi
   const ya = joiner.start();
   await send(ya.step, ya.data);
   let after = 0;
+  /** N's confirmation went: an end before O's means O refused it */
+  let confirmedOwn = false;
   for (;;) {
     if (signal.aborted) throw new PairingFailed("expired");
-    if (side.now() >= until) throw new PairingFailed("expired");
+    if (deadline.passed) throw new PairingFailed("expired");
     const res = await transport.call("pair/wait", { pairingId, after }, pairWaitResponse, { signal });
+    // again now the held request is back, before anything it carries (O's confirmation, the commit) is taken
+    if (deadline.passed) throw new PairingFailed("expired");
     if (!res.ok) {
       if (res.failure.kind !== "unreachable") throw new PairingFailed(failureOf(res.failure), res.failure);
       await sleep(WAIT_RETRY_MS, signal);
       continue;
     }
     const w = res.value;
-    until = w.until;
+    deadline.shorten(w.until, side.now());
+    if (deadline.passed) throw new PairingFailed("expired");
     for (const m of w.msgs) {
       after++;
       if (PAIR_STEP_SENDER[m.step] === "joiner") continue;
@@ -254,7 +304,10 @@ export async function joinPairing(code: string, side: JoinerSide): Promise<Commi
         await cancelPairing(transport, pairingId).catch(() => {});
         throw new PairingFailed("mismatch");
       }
-      if (out) await send(out.step, out.data);
+      if (out) {
+        await send(out.step, out.data);
+        confirmedOwn = true;
+      }
     }
     if (w.commit) {
       const sealed = fromBase64Url(w.commit.sealed);
@@ -265,6 +318,6 @@ export async function joinPairing(code: string, side: JoinerSide): Promise<Commi
       }
       throw new PairingFailed("mismatch");
     }
-    if (w.state === "ended") throw new PairingFailed(after >= PAIR_STEPS.length ? "notAdded" : "expired");
+    if (w.state === "ended") throw new PairingFailed(after >= PAIR_STEPS.length ? "notAdded" : confirmedOwn ? "mismatch" : "expired");
   }
 }
