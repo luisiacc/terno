@@ -61,5 +61,8 @@ describe("join messages' header (plan 320 §4.7 item 6)", () => {
     expect(raw.length).toBeLessThan(2048);
     expect(readJoinMessage(raw, me)?.kind).toBe("request");
     expect(readJoinMessage(raw, "bob@example.com")).toBeNull();
+    // delivered, not written: a request mailed in (a spoofed From, then filed to Trash by a rule) is never read as one
+    const delivered = new Uint8Array([...new TextEncoder().encode("Received: from mx.example.net by mail.example.com\r\n"), ...raw]);
+    expect(readJoinMessage(delivered, me)).toBeNull();
   });
 });

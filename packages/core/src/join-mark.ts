@@ -167,13 +167,17 @@ function headerIn(lines: readonly string[], name: string): string | null {
 
 /**
  * A whole message's bytes, as a member reads it back at its pointer: its join header when the whole envelope is one
- * (A10, A11), else null. Only the header block is read.
+ * (A10, A11) and it was written into the mailbox, never delivered (no `Received:`: every receiving server adds one, and
+ * Gmail's insert, IMAP's APPEND and Graph's create add none), else null. The join simulation: a request mailed in with
+ * a spoofed From and filed to Trash by the person's own rule sat in the hidden place, and O answered it. Only the
+ * header block is read.
  */
 export function readJoinMessage(raw: Uint8Array, accountEmail: string): JoinHeader | null {
   const head = new TextDecoder("latin1").decode(raw.subarray(0, 65_536));
   const end = head.search(/\r?\n\r?\n/);
   if (end < 0) return null;
   const lines = head.slice(0, end).split(/\r?\n/);
+  if (lines.some((l) => /^received:/i.test(l))) return null;
   const header = headerIn(lines, "x-terno-join");
   const from = parseAddressHeader(headerIn(lines, "from") ?? "", { single: true })[0] ?? null;
   const to = parseAddressHeader(headerIn(lines, "to") ?? "");
