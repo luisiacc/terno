@@ -52,3 +52,27 @@ it("seals and signs a maximum-size seed push without blocking the event loop pas
   // the best of three runs: a busy machine's one stall isn't the push's
   expect(Math.min(...stalls)).toBeLessThan(BUDGET_MS);
 });
+
+/**
+ * Post-quantum (2026-12-08): ML-DSA-65's signing loops until a candidate passes its bounds, so a pure-JS signature costs
+ * ~10 ms with a tail past 60 ms. Devices sign through WebCrypto (off the event loop); 200 signed pushes show no stall
+ * past a slice's budget, which noble's signing on the loop would.
+ */
+it("signs 200 pushes without blocking the event loop past a slice's budget (ML-DSA off the loop)", async () => {
+  const keys = await shareKeys();
+  expect("webCrypto" in keys.signingKey.mlDsa).toBe(true);
+  const answer = () => new Response(JSON.stringify(META), { status: 200, headers: { "content-type": "application/json" } });
+  const client = new CloudClient("https://share.test", async () => answer());
+  const transport = new ShareTransport({ client, accountId: ACCOUNT, email: EMAIL, installId: "inst_aaaaaaaa", session: "sess", pro: true }, new TimeSync(), () => {});
+  const stalls: number[] = [];
+  for (let run = 0; run < 3; run++) {
+    const loop = watchLoop(BUDGET_MS);
+    for (let i = 0; i < 200; i++) {
+      const sent = await transport.call("records/push", { epoch: 1, records: [] }, recordsPushResponse, { sign: { keys, epoch: 1, route: "records/push" } });
+      expect(sent.ok).toBe(true);
+    }
+    stalls.push(loop.stop().stall);
+  }
+  process.stderr.write(`[sync] 200 signed pushes: longest stall ${stalls.map((s) => s.toFixed(1)).join(", ")} ms\n`);
+  expect(Math.min(...stalls)).toBeLessThan(BUDGET_MS);
+});

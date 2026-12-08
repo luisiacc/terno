@@ -274,7 +274,8 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
   });
 });
 
-const pushesOf = (share: FakeShare) => share.calls.filter((c) => c.route === "records/push").length;
+/** one Mac's pushes: the other's, still Pro, go on finishing its join at their own pace */
+const pushesOf = (share: FakeShare, installId: string) => share.calls.filter((c) => c.route === "records/push" && c.installId === installId).length;
 const lost = () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 });
 
 describe("plan 320's substrate review: Devices", () => {
@@ -350,9 +351,9 @@ describe("plan 320's substrate review: Devices", () => {
     share.sessions.get(o.access.session)!.pro = false;
     await o.devices.records()!.writeLocal("set", "theme", { value: "blue" });
     await vi.waitFor(() => expect(o.last().status).toBe("lapsed"));
-    const after = pushesOf(share);
+    const after = pushesOf(share, "inst_oooooooo");
     await new Promise((r) => setTimeout(r, 1_200));
-    expect(pushesOf(share)).toBe(after);
+    expect(pushesOf(share, "inst_oooooooo")).toBe(after);
     expect(o.refreshes).toHaveLength(1);
     expect(o.devices.records()).toBeNull();
   });
