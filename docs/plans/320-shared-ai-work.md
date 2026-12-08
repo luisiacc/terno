@@ -1019,3 +1019,19 @@ Staging (Creem test mode) with five dev Electron instances on throwaway profiles
 6. A removed device's held `join/wait` is woken after its row is gone, so it hears the end.
 7. The prompt now says "A device asked to sync with your Terno account {when}". It's the ask time, not a sign-in.
 8. Only sending a code says "Too many codes were sent"; any other limit with an end says "Try again at {time}".
+
+### The real-mailbox run, Gmail (2026-12-08)
+
+Three dev windows on throwaway profiles against staging, with a throwaway Gmail as the Pro mailbox (A, B) and a throwaway Outlook.com on a third (C).
+
+- **Gmail's insert stamps a trace line.** Gmail's `messages.insert` writes `Received: from <number> named unknown by gmailapi.google.com with HTTPREST; …`, not the `Received: by … with HTTPREST` the plan assumed. The delivery check read it as a delivery, so no Gmail join could ever be read. It now accepts exactly that stamp. A message that really arrived also has its receiving server's hop, so it still reads as delivered. Nothing reached any store: every hidden message was dropped at ingest.
+- **Two wakes at once began two joins.** A sign-in's two hooks (signed in, then Pro arriving) each began one, the second replacing the first under its run, so the request was left half written and nothing asked. B's join died this way, so A had nothing to answer. When C asked for a code, B set the account up as its first device, without A. `Joiner.wake` now runs one at a time.
+- **A Mac alone at its sign-in never joined later.** Its cached `others` was 0, and nothing asked again. It now joins on a wake once Pro's refresh says another device is signed in, or when a knock is refused as not a member (the account was set up by another device meanwhile).
+- **No code for a mailbox join (owner: "why do i have to do this, if the account that is logged in already is the pro account?").** `join/ask` in mailbox mode needs no fresh sign-in or step-up any more. Nothing comes of it without the proof only reading the mailbox gives, and whoever reads the mailbox could read a step-up code there too. Code mode still needs one, because a member shows its code to the person by itself.
+- **Owner decisions taken from this run:**
+  - a Mac whose connected mailbox holds a Pro account's Terno mail takes that Pro by itself, nothing typed, with Restore purchase kept for other addresses;
+  - a device's code shows on every open device;
+  - one code for a device without the Pro mailbox: the code another device shows, which vouches for it to Terno, with the email code only as the fallback when no other device is on.
+
+  The next section designs these three.
+- **Passed after the fixes:** A, already signed in long before, joined B's and C's devices through Gmail with nothing typed. B, a member holding the mailbox, answered A's request.
