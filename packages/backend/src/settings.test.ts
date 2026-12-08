@@ -7,7 +7,7 @@ import { getSetting, setSetting, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
-import { followFavoriteFolders, readSettings } from "./settings";
+import { confirmOwnAi, followFavoriteFolders, readSettings, rememberPro } from "./settings";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -203,6 +203,15 @@ describe("designs (plan 15)", () => {
     expect(getSetting<Record<string, unknown>>(sqlDb(backend.store), "app", {})).toMatchObject({ appearanceVersion: 3 });
     expect(getSetting<Record<string, unknown>>(sqlDb(backend.store), "app", {}).lightTheme).toBeUndefined();
     expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "design", darkTheme: "design" });
+  });
+
+  it("a fresh profile's Pro starting (and the user's own AI confirmed after) keeps the GitHub palettes (the staging run: Pro's first write turned a new install's colors to Lumen's own)", async () => {
+    const { backend, client } = await setup();
+    await rememberPro(backend.store);
+    expect(getSetting<Record<string, unknown>>(sqlDb(backend.store), "app", {})).toMatchObject({ appearanceVersion: 3, ai: { afterPro: true } });
+    expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "github-light", darkTheme: "github-dark" });
+    await confirmOwnAi(backend.store);
+    expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "github-light", darkTheme: "github-dark" });
   });
 
   it("plan 138: a style's kept palettes persist and read like the slots: legacy names, and anything that no longer fits is its own colors", async () => {

@@ -586,13 +586,19 @@ export function managedAi(store: SettingsStore): ManagedAi {
 /** Plan 298 (revision 7): Pro is on here: when it ends, the user's own provider waits for their word. */
 export async function rememberPro(store: SettingsStore): Promise<void> {
   if ((await stored(store)).ai?.afterPro) return;
-  await store.settings.update<StoredSettings, void>("app", {}, (s) => ({ value: { ...s, ai: { ...s.ai, afterPro: true } }, result: undefined }));
+  // migrated first, as every write is: a raw field in an empty row would make a new install read as an old one (its
+  // palettes turned to the style's own, migrateAppearance) the moment Pro starts
+  await store.settings.update<StoredSettings, void>("app", {}, (raw) => {
+    const s = migrate(raw);
+    return { value: { ...s, ai: { ...s.ai, afterPro: true } }, result: undefined };
+  });
 }
 
 /** The user said their own provider may have their mail again (or set it up again). */
 export async function confirmOwnAi(store: SettingsStore): Promise<void> {
   if (!(await stored(store)).ai?.afterPro) return;
-  await store.settings.update<StoredSettings, void>("app", {}, (s) => {
+  await store.settings.update<StoredSettings, void>("app", {}, (raw) => {
+    const s = migrate(raw);
     const { afterPro: _was, ...ai } = s.ai ?? {};
     return { value: { ...s, ai }, result: undefined };
   });
