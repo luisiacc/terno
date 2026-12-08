@@ -96,6 +96,8 @@ export const CODES = {
   "ai.assist_failed": c("aiKind", "errorClass"),
   "ai.unexpected": c("op", "errorClass"),
   "ai.failed": c("aiKind", "op"),
+  // plan 362: Terno AI (Pro) failed every request on one upstream for 10 minutes: once an outage, never the provider's error
+  "ai.outage": c("aiKind", "durationMs"),
   "keychain.migration_failed": c("errorClass"),
   // plan 99: recording which Google client older accounts were connected with
   "google.own_client_cleanup_failed": c("errorClass"),

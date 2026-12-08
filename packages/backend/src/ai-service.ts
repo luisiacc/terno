@@ -35,6 +35,7 @@ import type { BackendCore as Backend } from "./core";
 import { SecretUnreadableError } from "./keychain";
 import { NetworkPolicyError } from "./net-policy";
 import { AiLimiter, type AiLimiterHost, type LimiterTask } from "./ai-limiter";
+import { OutageWatch } from "./ai-outage";
 import { ProAccessError, type ProAccess } from "./pro/types";
 import { activeDevAi, aiAllowed, bindKeyOrigin, capabilitiesFor, confirmOwnAi, endpointOrigin, keyOrigins, managedAiState, readSettings, rememberPro, readStoredSettings, saveCapabilities, setKeyHint } from "./settings";
 
@@ -127,6 +128,8 @@ export class AiService {
   readonly limiter: AiLimiter;
   /** plan 298: Terno AI's requests: the same permits and fault guard, its own book, and no monthly ceiling of the user's */
   private readonly managedLimiter: AiLimiter;
+  /** plan 362: Terno AI failing every request on an upstream for 10 minutes, said to Sentry once */
+  private readonly outage: OutageWatch;
   /** plan 298: Terno AI's state as this last acted on it, and the one timer for a pause's end */
   private managedSeen: { state: ManagedAi["state"]; pausedUntil: number | null; origin: string | null; session: number };
   private resumeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -149,6 +152,7 @@ export class AiService {
     };
     this.limiter = new AiLimiter(host);
     this.managedLimiter = new AiLimiter({ ...host, monthlyLimitUsd: async () => 0, bookKey: MANAGED_BOOK });
+    this.outage = new OutageWatch(() => b.now());
     this.managedSeen = this.managedNow();
     if (pro) {
       const unwatch = pro.onChange(() => this.proChanged());
@@ -188,6 +192,8 @@ export class AiService {
     if (was.state === now.state && was.pausedUntil === now.pausedUntil && was.origin === now.origin && was.session === now.session) return;
     this.managedSeen = now;
     const destination = (m: typeof now) => (m.state === "on" || m.state === "paused" ? `relay:${m.origin}` : m.state);
+    // another session or relay is another outage, if any (plan 362)
+    if (destination(was) !== destination(now) || was.session !== now.session) this.outage.reset();
     if (destination(was) !== destination(now)) this.moved();
     else this.clients.clear();
     // Pro ending: what's set up here is said to wait for the user's word, so that's written first
@@ -453,7 +459,8 @@ export class AiService {
     // plan 305: the job, so Terno's totals say what each feature costs (the client is per job already)
     const config = relayConfig({ upstream, baseURL: `${origin}${RELAY_PATHS[upstream]}`, model: route.model, access, feature: task, fetch: this.b.net.fetchFor("ai", { providerLocality: "cloud" }) });
     ai = this.factory(config, {
-      wrapTransport: (transport) => revocable(this.managedLimiter.wrap(transport, { task: limiterTask(task), ahead: task === "reply" || task === "replyCheck", model: route.model, local: false, foreground }), revoked),
+      // plan 362: watched inside the limiter, so only what reached the relay counts toward an outage
+      wrapTransport: (transport) => revocable(this.managedLimiter.wrap(this.outage.watch(transport, upstream), { task: limiterTask(task), ahead: task === "reply" || task === "replyCheck", model: route.model, local: false, foreground }), revoked),
     });
     this.clients.set(key, ai);
     return ai;

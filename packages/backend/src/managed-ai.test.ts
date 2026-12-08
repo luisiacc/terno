@@ -9,6 +9,7 @@ import { RELAY_FEATURE_HEADER, RELAY_FEATURES, RELAY_PATHS, type AiCredential } 
 import { AI_JOBS, aiCanRun, routeFor } from "@terno/core";
 import { createMemoryTransportPair, RpcClient, type AiSettings } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
+import { installDiag, resetRepeats, type ErrorRecord } from "@terno/core/diag";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import type { ProAccess } from "./pro/types";
@@ -89,7 +90,7 @@ async function relayStub(reply: (req: { url: string; headers: IncomingHttpHeader
 const FILTER = { name: "Uber", explanation: "Archive Uber receipts", match: "all", conditions: [{ field: "fromDomain", op: "equals", value: "uber.com", negate: false }], actions: [{ type: "archive" }] };
 const claudeReply = { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: JSON.stringify(FILTER) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } };
 
-async function start(o: { transport?: () => ModelTransport; realAdapters?: boolean; dir?: string } = {}) {
+async function start(o: { transport?: () => ModelTransport; realAdapters?: boolean; dir?: string; now?: () => number } = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "terno-managed-ai-"));
   const pro = new FakePro();
   const built: ProviderConfig[] = [];
@@ -102,6 +103,7 @@ async function start(o: { transport?: () => ModelTransport; realAdapters?: boole
     autoSync: false,
     proAccess: pro,
     lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+    ...(o.now ? { now: o.now } : {}),
     ...(o.realAdapters
       ? {}
       : {
@@ -326,6 +328,80 @@ describe("the guard's pause (ai_guard)", () => {
     // background work asks and is told, with no request made
     for (const job of ["summary", "categorize", "dated", "followup"] as const) await expect(t.backend.aiService.forTask(job), job).rejects.toMatchObject({ kind: "paused", until });
     expect(stub.requests).toHaveLength(1);
+  });
+});
+
+// plan 362: what only the app sees of an outage, to Sentry (under consent), for Terno AI alone
+describe("Terno AI out for 10 minutes (ai.outage)", () => {
+  const records: ErrorRecord[] = [];
+  const watching = () => {
+    records.length = 0;
+    installDiag({ proc: "backend", version: "t", build: "t", channel: "test", sink: { write() {}, capture: (r) => void records.push(r) } });
+    cleanups.push(async () => installDiag({ proc: "backend", version: "t", build: "t", channel: "test" }));
+  };
+  const outages = () => records.filter((r) => r.code === "ai.outage");
+  let failing = true;
+  const flaky = (): ModelTransport => ({
+    complete: async () => {
+      if (failing) throw new AiError("slow down", "rate_limited", { retryAfterMs: 1000 });
+      return { text: "{}", stop: "end" };
+    },
+  });
+
+  it("one record when every request on an upstream fails for 10 minutes; again only after an answer, and never its words", async () => {
+    watching();
+    failing = true;
+    const clock = { now: Date.now() };
+    const t = await start({ transport: flaky, now: () => clock.now });
+    t.pro.set({ pro: true, consent: true });
+    await t.backend.aiService.forTask("summary");
+    const relay = t.held.at(-1)!;
+    await expect(relay.complete(request())).rejects.toMatchObject({ kind: "rate_limited" });
+    clock.now += 9 * 60_000;
+    await expect(relay.complete(request())).rejects.toBeTruthy();
+    expect(outages()).toEqual([]);
+    clock.now += 60_000;
+    await expect(relay.complete(request())).rejects.toBeTruthy();
+    clock.now += 60_000;
+    await expect(relay.complete(request())).rejects.toBeTruthy();
+    expect(outages()).toHaveLength(1);
+    expect(outages()[0]).toMatchObject({ fields: { aiKind: "rate_limited", durationMs: 10 * 60_000 }, error: { name: "TernoAiOutage" } });
+    expect(JSON.stringify(outages()[0])).not.toContain("slow down");
+    // an answer ends it; the next 10 minutes of failures are another
+    failing = false;
+    await relay.complete(request());
+    failing = true;
+    await expect(relay.complete(request())).rejects.toBeTruthy();
+    clock.now += 10 * 60_000;
+    // (diag folds one failure a minute by the real clock; outages are ten apart)
+    resetRepeats();
+    await expect(relay.complete(request())).rejects.toBeTruthy();
+    expect(outages().length).toBe(2);
+  });
+
+  it("the user's own key, and the limiter's own refusals, are never Terno's outage", async () => {
+    watching();
+    failing = true;
+    const clock = { now: Date.now() };
+    const t = await start({ transport: flaky, now: () => clock.now });
+    await t.ownClaude();
+    await t.backend.aiService.forTask("summary");
+    const own = t.held.at(-1)!;
+    await expect(own.complete(request())).rejects.toBeTruthy();
+    clock.now += 11 * 60_000;
+    await expect(own.complete(request())).rejects.toBeTruthy();
+    expect(outages()).toEqual([]);
+    // under Pro, a request the limiter refuses never reaches the relay, and counts for nothing
+    t.pro.set({ pro: true, consent: true });
+    await t.backend.aiService.forTask("summary");
+    const relay = t.held.at(-1)!;
+    const limiter = (t.backend.aiService as unknown as { managedLimiter: { admit: (...a: unknown[]) => Promise<unknown> } }).managedLimiter;
+    const admit = vi.spyOn(limiter, "admit").mockRejectedValue(new AiError("queue full", "rate_limited"));
+    await expect(relay.complete(request())).rejects.toBeTruthy();
+    clock.now += 11 * 60_000;
+    await expect(relay.complete(request())).rejects.toBeTruthy();
+    admit.mockRestore();
+    expect(outages()).toEqual([]);
   });
 });
 
