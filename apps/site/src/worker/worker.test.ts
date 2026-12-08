@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { deploySteps, runSteps } from "../deploy-steps.mjs";
 import { csvCell, rowsFromWrangler, toCsv, waitlistQuery } from "../waitlist-csv.mjs";
 import { handleDownload, isTarget, KEEP_FAILED_S, KEEP_FOUND_S, pickAssets, TARGETS } from "./download";
+import { secure } from "./headers";
 import worker, { type Env } from "./index";
 import { MAX_ROWS, handleWaitlist, parseFields, validEmail } from "./waitlist";
 
@@ -374,5 +375,14 @@ describe("waitlist CSV", () => {
     expect(rowsFromWrangler(out)).toEqual([{ email: "a@b.co", platform: "linux", created_at: 1 }]);
     expect(() => rowsFromWrangler('[{"success":false}]')).toThrow(/query failed/);
     expect(() => rowsFromWrangler("✘ no such table")).toThrow(/no results/);
+  });
+
+  it("emits a canonical Link header on 200 blog Markdown mirrors and omits it on 404 or non-blog paths (plan 361)", () => {
+    const ok = secure(new Response("# Guide", { status: 200 }), new URL("https://terno.app/blog/what-is-local-first-email.md"));
+    expect(ok.headers.get("Link")).toBe('<https://terno.app/blog/what-is-local-first-email/>; rel="canonical"');
+    const miss = secure(new Response("Not Found", { status: 404 }), new URL("https://terno.app/blog/missing.md"));
+    expect(miss.headers.get("Link")).toBeNull();
+    const html = secure(new Response("<html></html>", { status: 200 }), new URL("https://terno.app/blog/what-is-local-first-email/"));
+    expect(html.headers.get("Link")).toBeNull();
   });
 });

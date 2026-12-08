@@ -847,3 +847,60 @@ for (const path of ["/download/linux/", "/es/download/linux/"])
       const axeNotice = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
       expect(axeNotice.violations.map((v) => v.id)).toEqual([]);
     });
+
+test("the blog is linked only from the footer on /, renders light and axe-clean, and serves Markdown and llms.txt (plan 361)", async ({ page, request }) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.locator('header a[href="/blog/"]')).toHaveCount(0);
+  await page.locator('footer a[href="/blog/"]').click();
+  await expect(page).toHaveURL(/\/blog\/$/);
+
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+    expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe("rgb(255, 255, 255)");
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".site-plain")!).backgroundColor)).toBe("rgb(255, 255, 255)");
+  }
+
+  for (const postPath of [
+    "/blog/archive-all-emails-from-one-sender/",
+    "/blog/stop-forgetting-to-reply-to-emails/",
+    "/blog/connect-claude-code-to-email-mcp/",
+    "/blog/icloud-mail-imap-smtp-setup/",
+    "/blog/email-workflow-for-software-engineers/",
+    "/blog/email-client-setup-ubuntu-debian/",
+    "/blog/use-ollama-with-email-local-ai/",
+  ]) {
+    const errors: string[] = [];
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    await page.goto(postPath);
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+      expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), `${postPath} ${width}px`).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${postPath} ${width}px`).toBeLessThanOrEqual(width);
+    }
+    // Every rendered screenshot loads at a real size
+    for (const img of await page.locator("main img").all()) {
+      await img.scrollIntoViewIfNeeded();
+      await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), { message: `${postPath} img` }).toBe(true);
+    }
+    expect(errors.filter((e) => /Content Security Policy/i.test(e))).toEqual([]);
+  }
+
+  // Machine-readable feeds and missing-slug 404s through the real Worker
+  const llms = await request.get("/llms.txt");
+  expect(llms.status()).toBe(200);
+  expect(await llms.text()).toContain("https://terno.app/blog/archive-all-emails-from-one-sender.md");
+
+  const md = await request.get("/blog/archive-all-emails-from-one-sender.md");
+  expect(md.status()).toBe(200);
+  // wrangler dev rewrites the production host to loopback locally; worker.test.ts holds the exact production origin
+  expect(md.headers()["link"]).toMatch(/^<https?:\/\/[^>]+\/blog\/archive-all-emails-from-one-sender\/>; rel="canonical"$/);
+  expect(await md.text()).toContain("# How to Archive All Emails From One Sender");
+
+  expect((await request.get("/blog/does-not-exist/")).status()).toBe(404);
+  expect((await request.get("/blog/does-not-exist.md")).status()).toBe(404);
+});

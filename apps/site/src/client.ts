@@ -2,7 +2,6 @@
  * The only script terno.app runs (plan 97): the page is complete HTML without it. It sends the waitlist in place
  * instead of navigating, and says how it went in the form's live region.
  */
-import "./styles.css";
 
 for (const form of document.querySelectorAll<HTMLFormElement>("form[data-waitlist]")) {
   const status = form.querySelector<HTMLElement>("[data-status]")!;

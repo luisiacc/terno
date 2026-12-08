@@ -1,7 +1,8 @@
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import { COPY } from "./copy";
-import { render, routes } from "./entry-server";
+import { BLOG_POSTS, blogMarkdownPath, blogPath } from "./blog/posts";
+import { render, routes, staticTextFiles } from "./entry-server";
 import { BUILTIN_THEMES, DEFAULT_AGENTS, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
 import APP_EN from "../../../packages/i18n/src/locales/en";
 import APP_ES from "../../../packages/i18n/src/locales/es";
@@ -44,7 +45,8 @@ describe("prerendered pages", () => {
       } else {
         expect(robots).toBeUndefined();
         expect(canonical).toBe(`https://terno.app${route.path}`);
-        expect(doc.querySelectorAll('link[rel="alternate"][hreflang]')).toHaveLength(3);
+        // Bilingual routes emit en, es and x-default hreflang links; English-only blog pages emit none (plan 361)
+        expect(doc.querySelectorAll('link[rel="alternate"][hreflang]')).toHaveLength(route.alternate ? 3 : 0);
       }
       if (route.page === "home") {
         expect(doc.querySelector(`a[href="${route.lang === "es" ? "/download/mac?lang=es" : "/download/mac"}"]`)).not.toBeNull();
@@ -57,8 +59,19 @@ describe("prerendered pages", () => {
     });
   }
 
-  it("only the public pages per language are indexable (home, privacy, terms, the Linux packages); previews and the 404 aren't", () => {
-    expect(routes().filter((r) => !r.noindex).map((r) => r.path)).toEqual(["/", "/privacy/", "/terms/", "/download/linux/", "/es/", "/es/privacy/", "/es/terms/", "/es/download/linux/"]);
+  it("only the public pages per language plus the English blog are indexable; previews and the 404 aren't", () => {
+    expect(routes().filter((r) => !r.noindex).map((r) => r.path)).toEqual([
+      "/",
+      "/privacy/",
+      "/terms/",
+      "/download/linux/",
+      "/es/",
+      "/es/privacy/",
+      "/es/terms/",
+      "/es/download/linux/",
+      "/blog/",
+      ...BLOG_POSTS.map((p) => blogPath(p.slug)),
+    ]);
   });
 
   it("every home design and every plain page links Privacy and Terms in its language; Terms bans illegal, abusive and NSFW generation (Creem's review)", () => {
@@ -1035,7 +1048,7 @@ describe("no “calm” (the owner, 2026-12-07: another app uses the word; Terno
 describe("every other page in Letter's style (plan 341)", () => {
   it("privacy, terms, the downloads, the waitlist and 404 render in Letter, always light, with Letter's header and footer", () => {
     const others = routes().filter((r) => r.page !== "home");
-    expect(new Set(others.map((r) => r.page))).toEqual(new Set(["privacy", "terms", "download", "linux", "waitlist", "404"]));
+    expect(new Set(others.map((r) => r.page))).toEqual(new Set(["privacy", "terms", "download", "linux", "waitlist", "blog-index", "blog-post", "404"]));
     for (const route of others) {
       const { head, body, design, scheme } = render(route);
       expect([design, scheme], route.path).toEqual(["letter", "light"]);
@@ -1230,5 +1243,144 @@ describe("honest about what's free and what's Pro (the owner, plan 341)", () => 
       expect(COPY[lang].pricing.free.points.shortcuts, lang).not.toMatch(/everything|todo/i);
       expect(COPY[lang].meta.description, lang).toMatch(lang === "es" ? /guarda tu buzón en tu ordenador/ : /keeps your mailbox on your computer/);
     }
+  });
+});
+
+describe("the blog for SEO and AI agents (plan 361)", () => {
+  const all = routes();
+  const texts = staticTextFiles(all);
+  const byPath = new Map(texts.map((t) => [t.path, t]));
+
+  it("links Blog only from the footer on the main site and secondary pages, never in the top navigation bar", () => {
+    for (const lang of LANGS) {
+      for (const design of DESIGNS) {
+        const doc = new JSDOM(render(homeIn(lang, design)).body).window.document;
+        expect(doc.querySelector('header a[href="/blog/"]'), `${lang} ${design} header`).toBeNull();
+        expect(doc.querySelector('footer a[href="/blog/"]'), `${lang} ${design} footer`).not.toBeNull();
+      }
+    }
+    for (const route of all.filter((r) => r.page !== "home" && r.page !== "blog-post")) {
+      const doc = new JSDOM(render(route).body).window.document;
+      expect(doc.querySelector('header a[href="/blog/"]'), `${route.path} header`).toBeNull();
+      expect(doc.querySelector('footer a[href="/blog/"]'), `${route.path} footer`).not.toBeNull();
+    }
+  });
+
+  it("ships 100 English-only guides with unique slugs, valid JSON-LD, Markdown mirrors, clean callout bounds and zero banned phrases", () => {
+    expect(BLOG_POSTS).toHaveLength(100);
+    expect(new Set(BLOG_POSTS.map((p) => p.slug)).size).toBe(100);
+    const shotDims = shots as Record<string, { width: number; height: number }>;
+    const validPaths = new Set([...all.map((r) => r.path), ...texts.map((t) => t.path)]);
+    const slugSet = new Set(BLOG_POSTS.map((p) => p.slug));
+
+    const indexRoute = all.find((r) => r.page === "blog-index")!;
+    const indexRendered = render(indexRoute);
+    const indexDoc = new JSDOM(`<!doctype html><html lang="${indexRendered.lang}"><head>${indexRendered.head}</head><body>${indexRendered.body}</body></html>`).window.document;
+    expect(indexRendered.scheme).toBe("light");
+    expect(indexDoc.querySelector('link[rel="alternate"][type="text/plain"]')?.getAttribute("href")).toBe("https://terno.app/llms.txt");
+    const indexLd = JSON.parse(indexDoc.querySelector('script[type="application/ld+json"]')!.textContent!) as { "@type": string; blogPost: unknown[] };
+    expect(indexLd["@type"]).toBe("Blog");
+    expect(indexLd.blogPost).toHaveLength(BLOG_POSTS.length);
+
+    for (const post of BLOG_POSTS) {
+      const route = all.find((r) => r.page === "blog-post" && r.slug === post.slug)!;
+      expect(route.alternate).toBeNull();
+      const rendered = render(route);
+      expect(rendered.scheme).toBe("light");
+      const doc = new JSDOM(`<!doctype html><html lang="${rendered.lang}"><head>${rendered.head}</head><body>${rendered.body}</body></html>`).window.document;
+      expect(doc.querySelector('meta[property="og:type"]')?.getAttribute("content")).toBe("article");
+      expect(doc.querySelector('link[rel="alternate"][type="text/markdown"]')?.getAttribute("href")).toBe(`https://terno.app${blogMarkdownPath(post.slug)}`);
+      const lds = [...doc.querySelectorAll('script[type="application/ld+json"]')].map((s) => JSON.parse(s.textContent!) as { "@type": string });
+      expect(lds.map((x) => x["@type"])).toContain("BlogPosting");
+      expect(lds.map((x) => x["@type"])).toContain("BreadcrumbList");
+      if (post.faq.length > 0) expect(lds.map((x) => x["@type"])).toContain("FAQPage");
+
+      // Every related slug resolves to another real article
+      for (const rel of post.related) {
+        expect(slugSet.has(rel), `${post.slug} related -> ${rel}`).toBe(true);
+        expect(rel, `${post.slug} self-related`).not.toBe(post.slug);
+      }
+
+      // Every internal link resolves to a real route or text feed
+      for (const a of doc.querySelectorAll("main a[href^='/']")) {
+        const href = a.getAttribute("href")!.split("#")[0]!;
+        if (href.startsWith("/shots/")) continue;
+        expect(validPaths.has(href), `${post.slug} -> ${href}`).toBe(true);
+      }
+
+      // Every screenshot (hero stage and body sections) exists in shots.json and every SVG callout fits inside its native dimensions
+      const allShots = [
+        ...(post.hero.type === "shot" ? [post.hero] : []),
+        ...post.sections.flatMap((s) => s.blocks.filter((b) => b.type === "shot")),
+      ];
+      for (const shot of allShots) {
+        const dims = shotDims[`${shot.name}-light`];
+        expect(dims, `${post.slug} shot ${shot.name}`).toBeDefined();
+        for (const c of shot.callouts ?? []) {
+          expect(c.box.x).toBeGreaterThanOrEqual(0);
+          expect(c.box.y).toBeGreaterThanOrEqual(0);
+          expect(c.box.x + c.box.w).toBeLessThanOrEqual(dims!.width);
+          expect(c.box.y + c.box.h).toBeLessThanOrEqual(dims!.height);
+          expect(c.pin.x).toBeGreaterThanOrEqual(0);
+          expect(c.pin.x).toBeLessThanOrEqual(dims!.width);
+          expect(c.pin.y).toBeGreaterThanOrEqual(0);
+          expect(c.pin.y).toBeLessThanOrEqual(dims!.height);
+        }
+      }
+
+      // Banned copy, rival names, AI clichés, and prose em-dashes never appear in rendered posts or Markdown mirrors
+      const bodyText = doc.body.textContent!;
+      const articleText = doc.querySelector("article")!.textContent!;
+      const md = byPath.get(blogMarkdownPath(post.slug))!.body;
+      for (const text of [bodyText, md.replace(/!\[/g, "[")]) {
+        expect(text, post.slug).not.toMatch(/open source|Nothing slips|claude mcp add|\bcalm\b|Superhuman|Mimestream|MailMate|Spark Mail|Thunderbird|Canary Mail|Glassmail|Apple Mail/i);
+        expect(text, post.slug).not.toContain("!");
+      }
+      expect(articleText, `${post.slug} AI clichés`).not.toMatch(
+        /\b(leverage|leveraging|unlock|unlocks|effortless|actionable|curated|tailored|high-signal|drowning in|first-class|under the hood|seamless|frictionless|streamline|empower|supercharge|holistic|paramount|delve|tapestry|game-changer|cutting-edge|revolutionize|intermediary)\b/i,
+      );
+      expect(articleText, `${post.slug} prose em-dash`).not.toContain("—");
+      expect(md).toContain(`# ${post.title}`);
+    }
+  });
+
+  it("emits llms.txt, llms-full.txt, sitemap.xml with lastmod and robots.txt preserving /api/ disallow", () => {
+    const llms = byPath.get("/llms.txt")!.body;
+    const llmsFull = byPath.get("/llms-full.txt")!.body;
+    const sitemap = byPath.get("/sitemap.xml")!.body;
+    const robots = byPath.get("/robots.txt")!.body;
+
+    expect(llms).toContain("https://terno.app/blog/");
+    for (const post of BLOG_POSTS) {
+      expect(llms).toContain(`https://terno.app${blogMarkdownPath(post.slug)}`);
+      expect(llmsFull).toContain(`# ${post.title}`);
+      expect(sitemap).toContain(`<loc>https://terno.app${blogPath(post.slug)}</loc><lastmod>${post.updatedAt}</lastmod>`);
+    }
+    expect(robots).toContain("User-agent: *");
+    expect(robots).toContain("Disallow: /api/");
+    expect(robots).toContain("Sitemap: https://terno.app/sitemap.xml");
+  });
+
+  it("distinguishes shortcut chords from alternatives in both HTML and Markdown (Codex review #7)", () => {
+    const snippetsRoute = all.find((r) => r.page === "blog-post" && r.slug === "email-snippets-and-templates-guide")!;
+    const doc = new JSDOM(render(snippetsRoute).body).window.document;
+    const dts = [...doc.querySelectorAll(".letter-keys dt")].map((dt) => dt.textContent);
+    expect(dts).toContain("J or K");
+    expect(dts).toContain("⌘ + ;");
+    expect(dts).toContain("⌘ + K");
+
+    const md = byPath.get("/blog/email-snippets-and-templates-guide.md")!.body;
+    expect(md).toContain("`J` or `K`");
+    expect(md).toContain("`⌘ + ;`");
+    expect(md).toContain("`⌘ + K`");
+  });
+
+  it("preserves newlines in multiline blog code blocks (Codex review #10)", () => {
+    const codexRoute = all.find((r) => r.page === "blog-post" && r.slug === "connect-codex-to-email-mcp")!;
+    const doc = new JSDOM(render(codexRoute).body).window.document;
+    const toml = [...doc.querySelectorAll(".site-cmd code")].find((c) => c.textContent?.includes("[mcp_servers.terno]"));
+    expect(toml).toBeDefined();
+    expect(toml!.className).toContain("whitespace-pre-wrap");
+    expect(toml!.textContent).toContain("\n");
   });
 });

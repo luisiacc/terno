@@ -1,6 +1,7 @@
 /**
- * `pnpm --filter @terno/site dev` (plan 97): every page rendered on request through Vite (SSR + HMR'd CSS), so an
- * edit shows on reload. The deployed site is the prerendered build (`pnpm build`); this is only for working on it.
+ * `pnpm --filter @terno/site dev` (plan 97 + plan 360): every page rendered on request through Vite (SSR + HMR'd CSS),
+ * plus the shared machine-readable feeds (`/llms.txt`, `/llms-full.txt`, `/blog/<slug>.md`, `/sitemap.xml`,
+ * `/robots.txt`). The deployed site is the prerendered build (`pnpm build`); this is only for working on it.
  */
 import { readFileSync } from "node:fs";
 import { createServer as http } from "node:http";
@@ -19,6 +20,22 @@ server.on("request", (req, res) => {
       const path = new URL(req.url ?? "/", "http://x").pathname;
       const mod = (await vite.ssrLoadModule("/src/entry-server.tsx")) as typeof import("../src/entry-server");
       const routes = mod.routes();
+      // Serve machine-readable feeds (.md, .txt, .xml) directly before trailing-slash HTML matching (Codex #3)
+      const feed = mod.staticTextFiles(routes).find((f) => f.path === path);
+      if (feed) {
+        res.statusCode = 200;
+        res.setHeader("content-type", feed.contentType);
+        const mdBlog = /^\/blog\/([a-z0-9-]+)\.md$/.exec(path);
+        if (mdBlog) res.setHeader("link", `<https://terno.app/blog/${mdBlog[1]}/>; rel="canonical"`);
+        res.end(feed.body);
+        return;
+      }
+      if (path.endsWith(".md") || path.endsWith(".txt") || path.endsWith(".xml")) {
+        res.statusCode = 404;
+        res.setHeader("content-type", "text/plain; charset=utf-8");
+        res.end("Not Found\n");
+        return;
+      }
       const want = path.endsWith("/") || path.endsWith(".html") ? path : `${path}/`;
       // a miss gets the nearest 404 up its folders, as Cloudflare's "404-page" does (/es/… the Spanish one)
       const route = routes.find((r) => r.path === want) ?? routes.find((r) => r.page === "404" && r.lang === (path.startsWith("/es/") ? "es" : "en"))!;
@@ -41,5 +58,5 @@ server.on("error", (e: NodeJS.ErrnoException) => {
   if (e.code !== "EADDRINUSE" || port - first >= 20) throw e;
   server.listen(++port, "127.0.0.1");
 });
-server.on("listening", () => console.log(`terno.app dev: http://127.0.0.1:${port}/  (designs: /designs/<id>/)`));
+server.on("listening", () => console.log(`terno.app dev: http://127.0.0.1:${port}/  (blog: http://127.0.0.1:${port}/blog/)`));
 server.listen(port, "127.0.0.1");

@@ -1,3 +1,5 @@
+import { BLOG_POSTS } from "./blog/posts";
+
 /** terno.app's fixed facts (plan 97). */
 export const ORIGIN = "https://terno.app";
 export const GITHUB = "https://github.com/luisiacc/terno";
@@ -32,14 +34,16 @@ export const LANGUAGES: readonly { lang: Lang; name: string }[] = [
   { lang: "en", name: "English" },
   { lang: "es", name: "Español" },
 ];
-/** `download`: where a missing release sends you; `linux`: the Linux packages (plan 254) */
-export type PageKind = "home" | "privacy" | "terms" | "download" | "linux" | "waitlist" | "404";
+/** `download`: where a missing release sends you; `linux`: the Linux packages (plan 254); `blog-*`: plan 361 (English only) */
+export type PageKind = "home" | "privacy" | "terms" | "download" | "linux" | "waitlist" | "blog-index" | "blog-post" | "404";
 export interface Route {
   path: string;
   file: string;
   page: PageKind;
   lang: Lang;
   design: SiteDesign;
+  /** blog post slug when `page === "blog-post"` */
+  slug?: string;
   /** a design preview or the 404: kept out of search engines and the sitemap */
   noindex: boolean;
   /** the same page in the other language */
@@ -47,9 +51,9 @@ export interface Route {
 }
 
 const prefix = (lang: Lang) => (lang === "es" ? "/es" : "");
-const pagePath = (page: Exclude<PageKind, "404">) => (page === "home" ? "/" : page === "linux" ? "/download/linux/" : `/${page}/`);
+const pagePath = (page: Exclude<PageKind, "404" | "blog-index" | "blog-post">) => (page === "home" ? "/" : page === "linux" ? "/download/linux/" : `/${page}/`);
 /** the same page in `lang` */
-export const pathIn = (lang: Lang, page: Exclude<PageKind, "404">) => `${prefix(lang)}${pagePath(page)}`;
+export const pathIn = (lang: Lang, page: Exclude<PageKind, "404" | "blog-index" | "blog-post">) => `${prefix(lang)}${pagePath(page)}`;
 
 export function routes(): Route[] {
   const list: Route[] = [];
@@ -60,6 +64,11 @@ export function routes(): Route[] {
       // download and waitlist are where a form or a missing release sends you, not search results
       list.push({ path, file: `${path.slice(1)}index.html`, page, lang, design: SITE_DESIGN, noindex: page === "download" || page === "waitlist", alternate: `${prefix(other)}${pagePath(page)}` });
     }
+  }
+  // Plan 361: English-only blog index and posts, rendered in Letter light style
+  list.push({ path: "/blog/", file: "blog/index.html", page: "blog-index", lang: "en", design: PAGE_DESIGN, noindex: false, alternate: null });
+  for (const post of BLOG_POSTS) {
+    list.push({ path: `/blog/${post.slug}/`, file: `blog/${post.slug}/index.html`, page: "blog-post", slug: post.slug, lang: "en", design: PAGE_DESIGN, noindex: false, alternate: null });
   }
   for (const design of DESIGNS) list.push({ path: `/designs/${design}/`, file: `designs/${design}/index.html`, page: "home", lang: "en", design, noindex: true, alternate: null });
   // Cloudflare serves the nearest 404.html up the missing path's folders ("404-page"), so /es/… misses get the Spanish one

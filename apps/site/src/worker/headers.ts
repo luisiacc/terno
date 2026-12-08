@@ -33,6 +33,9 @@ export function secure(res: Response, url: URL): Response {
   h.set("Cross-Origin-Opener-Policy", "same-origin");
   if (url.hostname !== PRODUCTION_HOST) h.set("X-Robots-Tag", "noindex");
   const path = url.pathname;
+  // Plan 361 (Codex #8): point crawlers fetching a Markdown mirror to its canonical HTML article
+  const mdBlog = res.ok ? /^\/blog\/([a-z0-9-]+)\.md$/.exec(path) : null;
+  if (mdBlog) h.set("Link", `<https://${PRODUCTION_HOST}/blog/${mdBlog[1]}/>; rel="canonical"`);
   // a download's redirect is the Worker's to refresh (its lookup is cached on its own); the Linux page is a page
   if (path.startsWith("/api/") || isTarget(path)) h.set("Cache-Control", "no-store");
   else if (path.startsWith("/assets/")) h.set("Cache-Control", "public, max-age=31536000, immutable");

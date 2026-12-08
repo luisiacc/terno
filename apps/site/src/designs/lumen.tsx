@@ -369,6 +369,9 @@ export const Lumen: HomeDesign = ({ copy }) => {
           <span>Terno</span>
         </div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <a href="/blog/" hrefLang={copy.lang === "es" ? "en" : undefined} className="lumen-footlink">
+            {copy.footer.blog}
+          </a>
           <a href={privacyPath(copy)} className="lumen-footlink">
             {copy.footer.privacy}
           </a>

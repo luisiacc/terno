@@ -500,6 +500,9 @@ export const Midnight: HomeDesign = ({ copy }) => {
             <span className="text-sm text-(--mn-dim)">{copy.footer.tagline}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 font-mono text-[0.78rem]">
+            <a href="/blog/" hrefLang={copy.lang === "es" ? "en" : undefined} className={link}>
+              {copy.footer.blog}
+            </a>
             <a href={privacy} className={link}>
               {copy.footer.privacy}
             </a>

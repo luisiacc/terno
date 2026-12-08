@@ -437,6 +437,7 @@ export const en = {
   },
   footer: {
     tagline: "The last email client you’ll try.",
+    blog: "Blog",
     privacy: "Privacy",
     terms: "Terms",
     source: "Source",

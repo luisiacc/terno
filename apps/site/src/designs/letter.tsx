@@ -292,6 +292,11 @@ export const Letter: HomeDesign = ({ copy }) => {
           </p>
           <ul className="flex flex-wrap gap-x-5 gap-y-2">
             <li>
+              <a href="/blog/" hrefLang={copy.lang === "es" ? "en" : undefined} className={quiet}>
+                {copy.footer.blog}
+              </a>
+            </li>
+            <li>
               <a href={privacyPath(copy)} className={quiet}>
                 {copy.footer.privacy}
               </a>

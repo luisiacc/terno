@@ -1,9 +1,14 @@
 import type { SiteCopy } from "../copy";
+import { blogMarkdownPath } from "../blog/posts";
+import type { BlogPost } from "../blog/types";
+import { blogIndexJsonLd, blogPostJsonLd } from "../blog/views";
 import { designOf, GITHUB, ORIGIN, schemeOf, type Route, type SiteDesign } from "../site";
 import { faqJsonLd } from "./faq";
 
-/** Everything search engines and link previews read (plan 97 §SEO). Rendered into <head> by the prerender step. */
-export function Head({ route, copy, title, description }: { route: Route; copy: SiteCopy; title: string; description: string }) {
+const jsonLd = (data: unknown) => JSON.stringify(data).replace(/</g, "\\u003c");
+
+/** Everything search engines and link previews read (plan 97 §SEO, plan 361 §Blog). Rendered into <head> by the prerender step. */
+export function Head({ route, copy, title, description, post }: { route: Route; copy: SiteCopy; title: string; description: string; post?: BlogPost }) {
   // Midnight is always dark; every other design follows the system, its page colors given to the browser's bar
   const design = designOf(route);
   const scheme = schemeOf(route);
@@ -56,7 +61,9 @@ export function Head({ route, copy, title, description }: { route: Route; copy: 
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
       <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
       <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-      <meta property="og:type" content="website" />
+      {route.page === "blog-index" && <link rel="alternate" type="text/plain" href={`${ORIGIN}/llms.txt`} title="Terno llms.txt" />}
+      {post && <link rel="alternate" type="text/markdown" href={`${ORIGIN}${blogMarkdownPath(post.slug)}`} title={`${post.title} (Markdown)`} />}
+      <meta property="og:type" content={post ? "article" : "website"} />
       <meta property="og:site_name" content="Terno" />
       <meta property="og:title" content={title} />
       <meta property="og:description" content={description} />
@@ -66,10 +73,18 @@ export function Head({ route, copy, title, description }: { route: Route; copy: 
       <meta property="og:image:height" content="630" />
       <meta property="og:image:alt" content={copy.alt.inbox} />
       <meta property="og:locale" content={copy.lang === "es" ? "es_ES" : "en_US"} />
+      {post && (
+        <>
+          <meta property="article:published_time" content={post.publishedAt} />
+          <meta property="article:modified_time" content={post.updatedAt} />
+        </>
+      )}
       <meta name="twitter:card" content="summary_large_image" />
-      {route.page === "home" && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(app).replace(/</g, "\\u003c") }} />}
+      {route.page === "home" && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(app) }} />}
       {/* the questions the page shows (Letter and Lumen), the same words (plan 341) */}
-      {route.page === "home" && design !== "midnight" && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd(copy)).replace(/</g, "\\u003c") }} />}
+      {route.page === "home" && design !== "midnight" && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(faqJsonLd(copy)) }} />}
+      {route.page === "blog-index" && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(blogIndexJsonLd()) }} />}
+      {post && blogPostJsonLd(post).map((item, i) => <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(item) }} />)}
     </>
   );
 }

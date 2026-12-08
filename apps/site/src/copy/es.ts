@@ -378,6 +378,7 @@ export const es: SiteCopy = {
   },
   footer: {
     tagline: "El último cliente de correo que probarás.",
+    blog: "Blog",
     privacy: "Privacidad",
     terms: "Términos",
     source: "Código",

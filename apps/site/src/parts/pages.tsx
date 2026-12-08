@@ -12,7 +12,7 @@ import { Waitlist, WaitlistOutcomes } from "./waitlist";
  * header leads back to the home page's pricing and downloads; the footer keeps the legal pages one click from each
  * other. Colors are the `--plain-*` tokens letter.css gives `.site-plain` from Letter's own.
  */
-function Plain({ copy, route, children }: { copy: SiteCopy; route: Route; children: ReactNode }) {
+export function Plain({ copy, route, tight, children }: { copy: SiteCopy; route: Route; tight?: boolean; children: ReactNode }) {
   const home = copy.lang === "es" ? "/es/" : "/";
   const otherLang = copy.lang === "es" ? "en" : "es";
   const quiet = "text-(--plain-muted) transition-colors duration-100 hover:text-(--plain-fg)";
@@ -47,7 +47,7 @@ function Plain({ copy, route, children }: { copy: SiteCopy; route: Route; childr
           </nav>
         </div>
       </header>
-      <main id="main" className="mx-auto max-w-[40rem] px-5 pt-12 pb-24 min-[42.5rem]:px-0 sm:pt-20">
+      <main id="main" className={`mx-auto max-w-[40rem] px-5 pb-24 min-[42.5rem]:px-0 ${tight ? "pt-6 sm:pt-8" : "pt-12 sm:pt-20"}`}>
         {children}
       </main>
       <footer className="mx-auto max-w-[40rem] px-5 pb-20 min-[42.5rem]:px-0">
@@ -57,6 +57,11 @@ function Plain({ copy, route, children }: { copy: SiteCopy; route: Route; childr
             <span>Terno</span>
           </p>
           <ul className="flex flex-wrap gap-x-5 gap-y-2">
+            <li>
+              <a href="/blog/" hrefLang={copy.lang === "es" ? "en" : undefined} className={quiet}>
+                {copy.footer.blog}
+              </a>
+            </li>
             <li>
               <a href={pathIn(copy.lang, "privacy")} className={quiet}>
                 {copy.footer.privacy}
