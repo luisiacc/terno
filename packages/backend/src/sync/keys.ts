@@ -14,7 +14,7 @@ const PREFIX = "share:root:";
 export const rootName = (accountId: string, epoch: number) => `${PREFIX}${accountId}:${epoch}`;
 
 export class ShareKeyring {
-  /** derived keys by secret name: HKDF and Ed25519 once per epoch, not per request */
+  /** derived keys by secret name: HKDF, Ed25519 and ML-DSA-65 (its keygen ~2 ms) once per epoch, not per request */
   private readonly derived = new Map<string, Promise<ShareKeys>>();
 
   constructor(
