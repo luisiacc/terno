@@ -121,3 +121,7 @@ Nine findings, all taken, each with a regression test that fails without its fix
   - The unit gate's run overlapped mid-edit files. Its other failures are unrelated: plan 361's site blog and `apps/cloud/src/copy.ts` fail the string and network scans.
   - The web, smoke and e2e failures are in areas this change doesn't touch: visual baselines, fonts, mailbox gates, the palette, and a pill color in `today.spec`, whose dated items were read and shown.
 - One existing follow-ups test ("one timer; due, on top…") failed once in eight loaded runs and didn't reproduce. It has no failure path, so it's an existing timing flake.
+- `test:all` finished (2,153 s). Lint, build, typecheck, db-wasm, ui-perf and startup passed. The failures that remained when each gate ran again alone are all outside this change:
+  - Unit: the history tests, hand-to, promise-answers and today-schedule fail the same with this change's sources reverted. The site and cloud scans, the list, the chips and HtmlBody are code it doesn't touch.
+  - Perf: the writing learner and two IndexedDB folder and space gates, on a loaded machine.
+  - Web, smoke and e2e: as above.
