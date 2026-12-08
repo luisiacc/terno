@@ -48,6 +48,8 @@ describe("prerendered pages", () => {
       }
       if (route.page === "home") {
         expect(doc.querySelector(`a[href="${route.lang === "es" ? "/download/mac?lang=es" : "/download/mac"}"]`)).not.toBeNull();
+        // plan 359: and the Intel Mac's, in the page's language
+        expect(doc.querySelector(`a[href="${route.lang === "es" ? "/download/mac-intel?lang=es" : "/download/mac-intel"}"]`)).not.toBeNull();
         // Midnight's page holds Windows' waitlist; the calm page links to the waitlist's own page (plan 341, ninth round)
         if (route.design === "midnight") expect(doc.querySelector("#waitlist form[action='/api/waitlist']")).not.toBeNull();
         else expect(doc.querySelector(`a[href="${route.lang === "es" ? "/es/waitlist/" : "/waitlist/"}"]`)).not.toBeNull();
@@ -122,10 +124,12 @@ describe("screenshots", () => {
         const copy = COPY[lang];
         const where = `${lang} ${design}`;
         const hrefs = [...page.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-        // the hero and the closing each have both, and each plan's button and the line under it (the twelfth round)
+        // the hero and the closing each have both, and each plan's button and the line under it (the twelfth round); plan
+        // 359: every Mac button a choice of both Macs, and each plan's Linux link (shown off a Mac) beside its line's
         const places = 2;
         expect(hrefs.filter((h) => h === (lang === "es" ? "/download/mac?lang=es" : "/download/mac")), where).toHaveLength(places + 2);
-        expect(hrefs.filter((h) => h === (lang === "es" ? "/es/download/linux/" : "/download/linux/")), where).toHaveLength(places + 2);
+        expect(hrefs.filter((h) => h === (lang === "es" ? "/download/mac-intel?lang=es" : "/download/mac-intel")), where).toHaveLength(places + 2);
+        expect(hrefs.filter((h) => h === (lang === "es" ? "/es/download/linux/" : "/download/linux/")), where).toHaveLength(places + 4);
         // the header's Download goes to the hero's buttons, not to one platform's file
         expect(page.getElementById("download")?.querySelector('a[href^="/download/mac"]'), where).not.toBeNull();
         expect(hrefs, where).toContain("#download");
@@ -183,13 +187,18 @@ describe("screenshots", () => {
       expect(items(pro).map((li) => li.textContent), lang).toEqual(PRO_POINTS.map(([id]) => copy.pricing.pro.points[id].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")));
       for (const li of [...items(free), ...items(pro)]) expect(li.querySelector("svg"), li.textContent!).not.toBeNull();
       expect(items(pro)[0]?.textContent, lang).toBe(lang === "es" ? "Todo lo de Gratis" : "Everything in Free");
-      // both download (the twelfth round): the Mac's without the script (client.ts swaps in the visitor's computer), the
-      // other computer's just below; the line under Pro's button says it's bought in the app, the guarantee its own line
-      const [mac, linux] = lang === "es" ? ["/download/mac?lang=es", "/es/download/linux/"] : ["/download/mac", "/download/linux/"];
+      // both download (the twelfth round): the Mac's choice without the script (plan 359: Apple chip or Intel; client.ts
+      // swaps in the visitor's computer: Linux's link, hidden until then), the other computer's just below; the line under
+      // Pro's button says it's bought in the app, the guarantee its own line
+      const [mac, intel, linux] = lang === "es" ? ["/download/mac?lang=es", "/download/mac-intel?lang=es", "/es/download/linux/"] : ["/download/mac", "/download/mac-intel", "/download/linux/"];
       for (const plan of [free, pro]) {
+        const chooser = plan.querySelector("details[data-get=mac]")!;
+        expect([...chooser.querySelectorAll(".site-mac-panel a")].map((a) => a.getAttribute("href")), `${lang} ${design}`).toEqual([mac, intel]);
+        expect(chooser.querySelector("summary")?.textContent, `${lang} ${design}`).toBe(plan === free ? copy.pricing.free.cta : copy.pricing.pro.cta);
         const get = plan.querySelector("a[data-get=primary]")!;
+        expect(get.hasAttribute("hidden"), `${lang} ${design}`).toBe(true);
         const other = plan.querySelector("a[data-get=other]")!;
-        expect([get.getAttribute("href"), get.getAttribute("data-linux"), other.getAttribute("href"), other.getAttribute("data-mac")], `${lang} ${design}`).toEqual([mac, linux, linux, mac]);
+        expect([get.getAttribute("href"), get.getAttribute("data-linux"), other.getAttribute("href"), other.getAttribute("data-mac")], `${lang} ${design}`).toEqual([linux, linux, linux, "#download"]);
         expect(other.textContent, `${lang} ${design}`).toBe(copy.pricing.pro.alsoLinux);
         expect(plan.querySelector('a[href^="#"]'), `${lang} ${design}`).toBeNull();
       }
@@ -609,13 +618,13 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         // the hero: its words, the two downloads (Mac first), then two short lines: trying it beside your app with what it
         // works with; what's free and what's Pro, with pricing and Windows' waitlist (its own page)
         expect([...doc.querySelectorAll("p")].some((p) => p.textContent === c.hero.subtitle), where).toBe(true);
-        const [mac, linux] = [lang === "es" ? "/download/mac?lang=es" : "/download/mac", lang === "es" ? "/es/download/linux/" : "/download/linux/"];
+        const [mac, intel, linux] = [lang === "es" ? "/download/mac?lang=es" : "/download/mac", lang === "es" ? "/download/mac-intel?lang=es" : "/download/mac-intel", lang === "es" ? "/es/download/linux/" : "/download/linux/"];
         // every place to download: the hero's and the closing's (the thirteenth round: none halfway); on a phone only the
         // link to copy (its own page's), the desktop buttons in a block a phone hides once the script can copy
         for (const id of ["download", CLOSING_DOWNLOAD]) {
           const block = doc.getElementById(id)!;
           expect(block.hasAttribute("data-downloads"), `${where} ${id}`).toBe(true);
-          expect([...block.querySelectorAll("a")].map((a) => a.getAttribute("href")), `${where} ${id}`).toEqual([mac, linux]);
+          expect([...block.querySelectorAll("a")].map((a) => a.getAttribute("href")), `${where} ${id}`).toEqual([mac, intel, linux]);
           const phone = block.querySelector("[data-testid=phone-get]")!;
           expect([phone.textContent?.startsWith(c.phone.lead), phone.querySelector("button[data-copy]")?.getAttribute("data-copy"), after(phone, block.querySelector("a")!)], `${where} ${id}`).toEqual([true, `https://terno.app${lang === "es" ? "/es/" : "/"}`, true]);
           expect(block.querySelector("a")!.closest(".site-desktop-get"), `${where} ${id}`).not.toBeNull();
@@ -881,10 +890,18 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     // the providers the app has: Gmail, Outlook and IMAP, iCloud one of IMAP's presets; Mac and Linux said once, on the buttons
     expect(en.hero.tryIt).toContain("Gmail, Outlook, iCloud or IMAP");
     expect(es.hero.tryIt).toContain("Gmail, Outlook, iCloud o IMAP");
-    // the Mac build is arm64 only (apps/desktop/scripts/package.mjs), so the button says which Macs it runs on
-    // and macOS 13 (the bundled Electron's LSMinimumSystemVersion, Codex review)
-    expect(COPY.en.download.macSub).toBe("Apple silicon (M1 or later) · macOS 13+");
-    expect(COPY.es.download.macSub).toBe("Apple silicon (M1 o posterior) · macOS 13+");
+    // plan 359: the Mac's button opens a choice of Apple chip or Intel (Apple's own words, never "Apple silicon"), and
+    // says macOS 13 (the bundled Electron's LSMinimumSystemVersion, Codex review)
+    expect(COPY.en.download.macSub).toBe("Apple chip or Intel · macOS 13+");
+    expect(COPY.es.download.macSub).toBe("Chip de Apple o Intel · macOS 13+");
+    for (const lang of ["en", "es"] as const) {
+      const d = COPY[lang].download;
+      expect(JSON.stringify(d), lang).not.toMatch(/silicon/i);
+      // how to tell: About This Mac's own labels (Chip on Apple's, Processor on Intel's)
+      expect(d.which, lang).toContain(lang === "es" ? "Acerca de este Mac" : "About This Mac");
+      expect(d.which, lang).toContain(lang === "es" ? "«Chip»" : "“Chip”");
+      expect(d.which, lang).toContain(lang === "es" ? "«Procesador»" : "“Processor”");
+    }
     // the licence named with what it lets you do (the organization-size limit is gone)
     expect(en.trust.code).toContain("free for personal and work email");
     expect(es.trust.code).toContain("gratis para correo personal y de trabajo");

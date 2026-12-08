@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import type { SiteCopy } from "../copy";
-import { linuxHref, macHref } from "./download";
+import { DOWNLOAD_ANCHOR, linuxHref, MacChooser } from "./download";
 import { Archive, Bot, CheckCheck, Download, Focus, HardDrive, Inbox, Keyboard, Laptop, Mails, MessageSquareText, Palette, PenLine, Repeat, Search, Sun, Tags, Users } from "./icons";
 import { Rich } from "./rich";
 
@@ -160,19 +160,24 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
 
 /**
  * A plan's button and, just below it, the other computer's (the twelfth round): the page says Mac and Linux, so with no
- * script the button is the Mac's; client.ts swaps the two on Linux and, on a phone, leads to the closing's downloads,
- * whose first action is the link to copy (no .dmg a phone can't open).
+ * script the button is the Mac's choice of downloads (plan 359: Apple chip or Intel), Linux's link under it; client.ts
+ * shows a link in its place on Linux (the packages, the Mac's choice then under it) and, on a phone, one that leads to the
+ * closing's downloads, whose first action is the link to copy (no .dmg a phone can't open).
  */
 function GetButton({ copy, className, label }: { copy: SiteCopy; className: string; label: string }) {
   const p = copy.pricing.pro;
   return (
     <>
-      <a href={macHref(copy)} className={className} data-get="primary" data-mac={macHref(copy)} data-linux={linuxHref(copy)}>
+      <MacChooser copy={copy} summaryClassName={className} block get testId="plan-mac-menu">
+        <Download size="1.15em" />
+        {label}
+      </MacChooser>
+      <a href={linuxHref(copy)} className={className} data-get="primary" data-linux={linuxHref(copy)} hidden>
         <Download size="1.15em" />
         {label}
       </a>
       <p className="mx-3 mt-2 text-center text-[0.8rem] leading-snug">
-        <a href={linuxHref(copy)} className="site-plan-dim underline decoration-current/30 underline-offset-[0.2em] transition-colors duration-100 hover:decoration-current" data-get="other" data-mac={macHref(copy)} data-linux={linuxHref(copy)} data-mac-label={p.alsoMac} data-linux-label={p.alsoLinux}>
+        <a href={linuxHref(copy)} className="site-plan-dim underline decoration-current/30 underline-offset-[0.2em] transition-colors duration-100 hover:decoration-current" data-get="other" data-mac={`#${DOWNLOAD_ANCHOR}`} data-linux={linuxHref(copy)} data-mac-label={p.alsoMac} data-linux-label={p.alsoLinux}>
           {p.alsoLinux}
         </a>
       </p>

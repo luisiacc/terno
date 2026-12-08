@@ -148,7 +148,7 @@ const release = (o: { draft?: boolean; prerelease?: boolean; files: string[]; ho
   prerelease: o.prerelease ?? false,
   assets: o.files.map((name) => ({ name, browser_download_url: `${o.host ?? "https://github.com/luisiacc/terno/releases/download/v1"}/${name}` })),
 });
-const ALL = ["Terno-1.2.0-arm64.dmg", "Terno-1.2.0-arm64-mac.zip", "Terno-1.2.0-linux-amd64.deb", "Terno-1.2.0-linux-arm64.deb", "Terno-1.2.0-linux-x86_64.rpm", "Terno-1.2.0-linux-aarch64.rpm"];
+const ALL = ["Terno-1.2.0-arm64.dmg", "Terno-1.2.0-arm64-mac.zip", "Terno-1.2.0-x64.dmg", "Terno-1.2.0-x64-mac.zip", "Terno-1.2.0-linux-amd64.deb", "Terno-1.2.0-linux-arm64.deb", "Terno-1.2.0-linux-x86_64.rpm", "Terno-1.2.0-linux-aarch64.rpm"];
 const latest = (r: ReturnType<typeof release> | null) => async (url: string | URL | Request) => {
   expect(String(url)).toBe("https://api.github.com/repos/luisiacc/terno/releases/latest");
   return r ? Response.json(r) : new Response("Not Found", { status: 404 });
@@ -166,9 +166,10 @@ const memoryCache = (clock = { now: 0 }) => {
 };
 
 describe("download", () => {
-  it("names each target's own file in the latest release: the DMG and the four Linux packages", () => {
+  it("names each target's own file in the latest release: each Mac's DMG and the four Linux packages", () => {
     expect(pickAssets(release({ files: ALL }))).toEqual({
       "/download/mac": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-arm64.dmg",
+      "/download/mac-intel": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-x64.dmg",
       "/download/linux/deb": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-amd64.deb",
       "/download/linux/deb-arm64": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-arm64.deb",
       "/download/linux/rpm": "https://github.com/luisiacc/terno/releases/download/v1/Terno-1.2.0-linux-x86_64.rpm",
@@ -176,6 +177,8 @@ describe("download", () => {
     });
     // a release with only some files names only those; a draft or prerelease (never "latest", but checked) none
     expect(pickAssets(release({ files: ["Terno-1.2.0-arm64.dmg"] }))).toEqual({ "/download/mac": expect.stringMatching(/arm64\.dmg$/) });
+    // plan 359: each Mac only its own DMG, never the other's in its place
+    expect(pickAssets(release({ files: ["Terno-1.2.0-x64.dmg"] }))).toEqual({ "/download/mac-intel": expect.stringMatching(/x64\.dmg$/) });
     expect(pickAssets(release({ draft: true, files: ALL }))).toEqual({});
     // the guard itself, with files whose names would pass (Codex review: nightly names alone never reached it)
     expect(pickAssets(release({ prerelease: true, files: ALL }))).toEqual({});
@@ -183,6 +186,12 @@ describe("download", () => {
     expect(pickAssets(release({ files: ["Terno-1.3.0-nightly.2-linux-amd64.deb"] }))).toEqual({});
     expect(pickAssets(release({ files: ALL, host: "https://evil.example" }))).toEqual({});
     expect(pickAssets(null)).toEqual({});
+  });
+
+  it("a release from before plan 359 (Apple silicon only): the Intel download says where else, the Mac's still downloads", async () => {
+    const fetcher = latest(release({ files: ["Terno-1.2.0-arm64.dmg"] }));
+    expect((await handleDownload(new Request("https://terno.app/download/mac-intel"), { fetcher, cache: null })).headers.get("location")).toBe("https://terno.app/download/");
+    expect((await handleDownload(new Request("https://terno.app/download/mac"), { fetcher, cache: null })).headers.get("location")).toMatch(/arm64\.dmg$/);
   });
 
   it("redirects every target to its file; without one, to the page that says where else, in the visitor's language", async () => {
@@ -194,6 +203,8 @@ describe("download", () => {
     for (const fetcher of [latest(null), latest(release({ files: [] })), async () => new Response("rate limited", { status: 403 }), async () => { throw new Error("offline"); }]) {
       expect((await handleDownload(new Request("https://terno.app/download/mac"), { fetcher, cache: null })).headers.get("location")).toBe("https://terno.app/download/");
       expect((await handleDownload(new Request("https://terno.app/download/mac?lang=es"), { fetcher, cache: null })).headers.get("location")).toBe("https://terno.app/es/download/");
+      // plan 359: the Intel Mac's falls back as the Mac's does, never to the Linux page
+      expect((await handleDownload(new Request("https://terno.app/download/mac-intel?lang=es"), { fetcher, cache: null })).headers.get("location")).toBe("https://terno.app/es/download/");
       expect((await handleDownload(new Request("https://terno.app/download/linux/rpm-arm64"), { fetcher, cache: null })).headers.get("location")).toBe("https://terno.app/download/linux/#unavailable");
       expect((await handleDownload(new Request("https://terno.app/download/linux/deb?lang=es"), { fetcher, cache: null })).headers.get("location")).toBe("https://terno.app/es/download/linux/#unavailable");
     }

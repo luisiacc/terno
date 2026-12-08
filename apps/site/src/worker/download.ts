@@ -2,7 +2,7 @@
  * The downloads (plans 97, 254): each path below is a 302 to its file in the latest release on GitHub, the newest
  * that is neither a draft nor a prerelease (GitHub's own "latest release", as its API documents it). With none, a
  * missing file, or GitHub unreachable, the page that says where else to get it, in the visitor's language
- * (`?lang=es`): /download/ for the Mac, /download/linux/#unavailable (its notice) for a Linux package. One lookup
+ * (`?lang=es`): /download/ for either Mac, /download/linux/#unavailable (its notice) for a Linux package. One lookup
  * serves every path; it's cached for 10 minutes (a failure for 1), and clicks that arrive while it runs wait for that
  * one. It's the isolate's work, not the first click's (`waitUntil`), so a click that's cancelled can't strand the rest,
  * and GitHub gets 8 seconds to answer.
@@ -13,12 +13,16 @@ const VERSION = String.raw`\d+\.\d+\.\d+`;
 /** each download path and the release file it names (apps/desktop/scripts/release-assets.mjs makes them) */
 export const TARGETS = {
   "/download/mac": new RegExp(`^Terno-${VERSION}-arm64\\.dmg$`),
+  // plan 359: the Intel Mac's
+  "/download/mac-intel": new RegExp(`^Terno-${VERSION}-x64\\.dmg$`),
   "/download/linux/deb": new RegExp(`^Terno-${VERSION}-linux-amd64\\.deb$`),
   "/download/linux/deb-arm64": new RegExp(`^Terno-${VERSION}-linux-arm64\\.deb$`),
   "/download/linux/rpm": new RegExp(`^Terno-${VERSION}-linux-x86_64\\.rpm$`),
   "/download/linux/rpm-arm64": new RegExp(`^Terno-${VERSION}-linux-aarch64\\.rpm$`),
 } as const;
 export type Target = keyof typeof TARGETS;
+/** the Mac's downloads, whose fallback is /download/ (the Linux packages' is their page's notice) */
+const MAC_TARGETS = new Set<Target>(["/download/mac", "/download/mac-intel"]);
 export const isTarget = (path: string): path is Target => Object.hasOwn(TARGETS, path);
 
 interface Release {
@@ -80,5 +84,5 @@ export async function handleDownload(req: Request, { fetcher = fetch, cache = ty
   const found = (await inflight)[target];
   if (found) return Response.redirect(found, 302);
   const lang = url.searchParams.get("lang") === "es" ? "/es" : "";
-  return Response.redirect(`${url.origin}${lang}${target === "/download/mac" ? "/download/" : "/download/linux/#unavailable"}`, 302);
+  return Response.redirect(`${url.origin}${lang}${MAC_TARGETS.has(target) ? "/download/" : "/download/linux/#unavailable"}`, 302);
 }

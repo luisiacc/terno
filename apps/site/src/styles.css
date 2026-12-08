@@ -127,6 +127,54 @@ html:not(.js) .site-phone-copy { display: none; }
 .site-copy-link .site-copy-done, .site-copy-link[data-copied] .site-copy-icon { display: none; }
 .site-copy-link[data-copied] .site-copy-done { display: inline; }
 
+/*
+ * The Mac downloads' choice (parts/download.tsx `MacChooser`, plan 359): the design's button opens a small panel under
+ * it with the two downloads and how to tell your Mac (their words start on the button's icon line: 6 + 14 px). Each design sets --menu-bg, --menu-fg, --menu-muted, --menu-line,
+ * --menu-hover and --menu-shadow; the panel fades in (100 ms, none with reduced motion, above).
+ */
+.site-mac-menu { position: relative; }
+.site-mac-menu > summary { list-style: none; cursor: pointer; user-select: none; }
+.site-mac-menu > summary::-webkit-details-marker { display: none; }
+.site-mac-chevron { flex: none; margin-left: -0.15rem; opacity: 0.7; transition: transform 100ms ease; }
+.site-mac-menu[open] .site-mac-chevron { transform: rotate(180deg); }
+.site-mac-panel {
+  position: absolute; z-index: 60; top: calc(100% + 0.5rem); left: 0;
+  width: 21rem; max-width: calc(100vw - 2.5rem); padding: 0.375rem; border-radius: 16px; text-align: left;
+  background: var(--menu-bg); color: var(--menu-fg); box-shadow: 0 0 0 1px var(--menu-line), var(--menu-shadow);
+  font: 400 15px/1.35 var(--font-system); letter-spacing: normal; text-transform: none; white-space: normal;
+}
+.site-mac-menu[open] > .site-mac-panel { animation: site-mac-in 100ms ease-out; }
+@keyframes site-mac-in { from { opacity: 0; transform: translateY(-4px); } }
+.site-mac-option {
+  display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0.75rem 0.625rem 0.875rem; border-radius: 10px;
+  color: var(--menu-fg); text-decoration: none; transition: background-color 100ms ease;
+}
+.site-mac-option:hover, .site-mac-option:focus-visible { background: var(--menu-hover); }
+.site-mac-option-title { font-weight: 500; }
+.site-mac-option-sub { font-size: 13px; color: var(--menu-muted); }
+.site-mac-option-icon { flex: none; margin-left: auto; color: var(--menu-muted); transition: color 100ms ease; }
+.site-mac-option:hover .site-mac-option-icon, .site-mac-option:focus-visible .site-mac-option-icon { color: var(--menu-fg); }
+.site-mac-hint { margin: 0.25rem 0 0; padding: 0.625rem 0.75rem 0.5rem 0.875rem; border-top: 1px solid var(--menu-line); font-size: 13px; line-height: 1.45; color: var(--menu-muted); text-wrap: pretty; }
+/* a plan's: the button fills the card as its link did, and the panel lines up with it */
+.site-mac-block > summary { display: flex; }
+.site-mac-block > .site-mac-panel { left: 0.75rem; right: 0.75rem; width: auto; }
+/* centred layouts (Lumen, Midnight) keep the panel under the button's middle */
+.site-mac-center > .site-mac-panel { left: 50%; translate: -50% 0; }
+/* the designs' tokens: Letter (every page) and Lumen read their own, Midnight its own */
+html:is([data-design="letter"], [data-design="lumen"]) {
+  --menu-bg: var(--l-bg); --menu-fg: var(--l-ink, var(--l-fg)); --menu-muted: var(--l-muted); --menu-line: var(--l-line);
+  --menu-hover: color-mix(in srgb, var(--l-ink, var(--l-fg)) 6%, transparent);
+  --menu-shadow: 0 1px 2px rgb(17 18 20 / 0.05), 0 16px 40px -12px rgb(17 18 20 / 0.22);
+}
+html[data-design="midnight"] {
+  --menu-bg: var(--mn-raised); --menu-fg: var(--mn-fg); --menu-muted: var(--mn-muted); --menu-line: var(--mn-line);
+  --menu-hover: color-mix(in srgb, var(--mn-fg) 7%, transparent);
+  --menu-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.5);
+}
+@media (prefers-color-scheme: dark) {
+  html:is([data-design="letter"], [data-design="lumen"]):not([data-scheme="light"]) { --menu-bg: var(--l-key, var(--l-raise)); --menu-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.7); }
+}
+
 /* the design previews' switcher */
 .site-preview-bar {
   position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 90;

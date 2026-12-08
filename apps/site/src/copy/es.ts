@@ -92,11 +92,16 @@ export const es: SiteCopy = {
     title: "El último cliente de correo que probarás.",
     subtitle: "Bandeja unificada. Búsqueda instantánea. Archiva un correo y todos los parecidos se van con él. Totalmente local, sin registrarte. Activa la IA, y Terno lleva la cuenta de lo que te necesita: quién espera tu respuesta, qué prometiste y quién no te ha respondido.",
     news: { tag: "Nuevo", text: "«Lo importante»: solo el correo que te necesita" },
-    note: "La app de correo es gratis · macOS en Apple silicon (M1 o posterior) y Linux",
+    note: "La app de correo es gratis · Mac (chip de Apple o Intel) y Linux",
   },
   download: {
     mac: "Descargar para Mac",
-    macSub: "Apple silicon (M1 o posterior) · macOS 13+",
+    macSub: "Chip de Apple o Intel · macOS 13+",
+    apple: "Mac con chip de Apple",
+    appleSub: "M1 o posterior · casi todos desde 2021",
+    intel: "Mac con procesador Intel",
+    intelSub: "Casi todos los anteriores a 2021",
+    which: "¿No lo sabes? Abre el menú Apple › Acerca de este Mac. Un Mac con chip de Apple muestra «Chip»; uno con Intel, «Procesador».",
     linux: "Descargar para Linux",
     linuxSub: ".deb · .rpm",
     other: "Windows",
@@ -309,7 +314,7 @@ export const es: SiteCopy = {
       {
         id: "platforms",
         q: "¿Hay versión para Windows, iPhone o Android?",
-        a: "Terno funciona en Mac con Apple silicon (M1 o posterior, macOS 13 o posterior) y en Linux. Windows tiene lista de espera. No hay app móvil; la app de correo de tu móvil sigue funcionando con las mismas cuentas. [Lista de espera de Windows](/es/waitlist/)",
+        a: "Terno funciona en Mac con chip de Apple o procesador Intel (macOS 13 o posterior) y en Linux. Windows tiene lista de espera. No hay app móvil; la app de correo de tu móvil sigue funcionando con las mismas cuentas. [Lista de espera de Windows](/es/waitlist/)",
       },
       {
         id: "free",

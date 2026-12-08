@@ -1,27 +1,61 @@
 import type { SiteCopy } from "../copy";
 import { ORIGIN, pathIn } from "../site";
-import { Apple, Check, Copy, Terminal } from "./icons";
+import type { ReactNode } from "react";
+import { Apple, Check, ChevronDown, Copy, Download, Terminal } from "./icons";
 
 /** where the header's Download takes you: the hero's buttons, so you choose your computer (plan 254) */
 export const DOWNLOAD_ANCHOR = "download";
 
-/** the Mac download's address (the Worker's /download/mac) and the Linux packages' page, in the page's language */
-export const macHref = (copy: SiteCopy) => (copy.lang === "es" ? "/download/mac?lang=es" : "/download/mac");
+/** a Worker download path in the page's language (its fallback page is the visitor's) */
+const inLang = (copy: SiteCopy, path: string) => (copy.lang === "es" ? `${path}?lang=es` : path);
+/** the Mac downloads' addresses (the Worker's /download/mac and, plan 359, /download/mac-intel) and the Linux packages' page */
+export const macHref = (copy: SiteCopy) => inLang(copy, "/download/mac");
+export const macIntelHref = (copy: SiteCopy) => inLang(copy, "/download/mac-intel");
 export const linuxHref = (copy: SiteCopy) => pathIn(copy.lang === "es" ? "es" : "en", "linux");
 
 /**
- * The Mac download (→ the Worker's /download/mac: the latest release's DMG; with none, /download/ in the visitor's
- * language). Unstyled structure; the design passes classes.
+ * Plan 359: a Mac download is a choice, Apple chip or Intel, under one button: a native disclosure (`details[data-menu]`,
+ * so it works with no script; client.ts adds Esc and a click elsewhere), its summary the design's button with a chevron,
+ * its panel the two downloads (→ the Worker's paths: the latest release's DMG for each, or /download/ in the visitor's
+ * language) in Apple's words, and how to tell which Mac you have. `block`: the summary fills its place (a plan's card);
+ * `get`: a plan's, which client.ts swaps for a link off a Mac (pricing.tsx `GetButton`).
  */
-export function DownloadMac({ copy, className = "", subClassName = "" }: { copy: SiteCopy; className?: string; subClassName?: string }) {
+export function MacChooser({ copy, className = "", summaryClassName = "", block = false, get = false, testId = "mac-menu", children }: { copy: SiteCopy; className?: string; summaryClassName?: string; block?: boolean; get?: boolean; testId?: string; children: ReactNode }) {
+  const d = copy.download;
+  const option = (href: string, title: string, sub: string, id: string) => (
+    <a href={href} className="site-mac-option" data-testid={id}>
+      <span className="flex min-w-0 flex-col">
+        <span className="site-mac-option-title">{title}</span>
+        <span className="site-mac-option-sub">{sub}</span>
+      </span>
+      <Download size="1.15em" className="site-mac-option-icon" />
+    </a>
+  );
   return (
-    <a href={macHref(copy)} className={className}>
+    <details data-menu data-get={get ? "mac" : undefined} className={`site-mac-menu ${block ? "site-mac-block" : ""} ${className}`} data-testid={testId}>
+      <summary className={summaryClassName}>
+        {children}
+        <ChevronDown size="1em" className="site-mac-chevron" />
+      </summary>
+      <div className="site-mac-panel">
+        {option(macHref(copy), d.apple, d.appleSub, "mac-apple")}
+        {option(macIntelHref(copy), d.intel, d.intelSub, "mac-intel")}
+        <p className="site-mac-hint">{d.which}</p>
+      </div>
+    </details>
+  );
+}
+
+/** The Mac download: the choice above behind the design's button. Unstyled structure; the design passes classes. */
+export function DownloadMac({ copy, className = "", subClassName = "", menuClassName = "" }: { copy: SiteCopy; className?: string; subClassName?: string; menuClassName?: string }) {
+  return (
+    <MacChooser copy={copy} className={menuClassName} summaryClassName={className}>
       <Apple size="1.15em" />
       <span className="flex flex-col items-start leading-tight">
         <span>{copy.download.mac}</span>
         <span className={subClassName}>{copy.download.macSub}</span>
       </span>
-    </a>
+    </MacChooser>
   );
 }
 

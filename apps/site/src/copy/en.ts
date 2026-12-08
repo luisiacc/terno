@@ -120,11 +120,18 @@ export const en = {
     subtitle: "Unified inbox. Instant search. Archive one email, and every one like it goes too. Fully local, no sign-up. Turn on AI, and Terno keeps track of what needs you: who’s waiting on your answer, what you promised, and who hasn’t replied.",
     /** the link above the title, down to “What matters” in Pro (the owner, 2026-11-23: it belongs in the first lines) */
     news: { tag: "New", text: "“What matters”: only the email that needs you" },
-    note: "The email app is free · macOS on Apple silicon (M1 or later) and Linux",
+    note: "The email app is free · Mac (Apple chip or Intel) and Linux",
   },
   download: {
     mac: "Download for Mac",
-    macSub: "Apple silicon (M1 or later) · macOS 13+",
+    /** plan 359: the button opens a choice of the two Mac downloads, in Apple's own words (not "Apple silicon") */
+    macSub: "Apple chip or Intel · macOS 13+",
+    /** the choices: which Macs each one is for, and how to tell from About This Mac */
+    apple: "Mac with Apple chip",
+    appleSub: "M1 or later · most Macs from 2021 on",
+    intel: "Mac with Intel processor",
+    intelSub: "Most Macs from before 2021",
+    which: "Not sure? Open the Apple menu › About This Mac. A Mac with an Apple chip lists “Chip”; an Intel Mac lists “Processor”.",
     linux: "Download for Linux",
     linuxSub: ".deb · .rpm",
     other: "Windows",
@@ -366,7 +373,7 @@ export const en = {
       {
         id: "platforms",
         q: "Is there a Windows, iPhone or Android version?",
-        a: "Terno runs on Macs with Apple silicon (M1 or later, macOS 13 or later) and on Linux. Windows has a waitlist. There’s no phone app; your phone’s mail app keeps working with the same accounts. [Windows waitlist](/waitlist/)",
+        a: "Terno runs on Macs with an Apple chip or an Intel processor (macOS 13 or later) and on Linux. Windows has a waitlist. There’s no phone app; your phone’s mail app keeps working with the same accounts. [Windows waitlist](/waitlist/)",
       },
       {
         id: "free",

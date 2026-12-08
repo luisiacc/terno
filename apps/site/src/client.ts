@@ -50,19 +50,24 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-c
   });
 }
 
-// pricing's buttons (parts/pricing.tsx `GetButton`): the Mac's without this; on Linux the Linux packages first and the
-// Mac's below; on a phone the closing's downloads, whose first action is a link to copy (plan 341, the twelfth round)
+// pricing's buttons (parts/pricing.tsx `GetButton`): the Mac's choice of downloads without this (plan 359); on Linux a
+// link to the Linux packages in its place and the Mac's choice below; on a phone the closing's downloads, whose first
+// action is a link to copy (plan 341, the twelfth round)
 const agent = navigator.userAgent;
 // (a narrow window counts as a phone too: the places to download show it only the link to copy, styles.css, Codex review)
 const os = /Android|iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1) || matchMedia("(max-width: 639px)").matches ? "phone" : /Linux|X11/.test(agent) ? "linux" : "mac";
-for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-get]")) {
-  const primary = a.dataset.get === "primary";
-  if (os === "phone") {
-    if (primary) a.href = document.getElementById("get") ? "#get" : "#download";
-    else a.parentElement!.hidden = true;
-  } else if (os === "linux") {
-    a.href = (primary ? a.dataset.linux : a.dataset.mac) ?? a.href;
-    if (!primary) a.textContent = a.dataset.macLabel ?? a.textContent;
+if (os !== "mac") {
+  for (const chooser of document.querySelectorAll<HTMLDetailsElement>('details[data-get="mac"]')) chooser.hidden = true;
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-get="primary"]')) {
+    a.href = os === "phone" ? (document.getElementById("get") ? "#get" : "#download") : (a.dataset.linux ?? a.href);
+    a.hidden = false;
+  }
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-get="other"]')) {
+    if (os === "phone") a.parentElement!.hidden = true;
+    else {
+      a.href = a.dataset.mac ?? a.href;
+      a.textContent = a.dataset.macLabel ?? a.textContent;
+    }
   }
 }
 

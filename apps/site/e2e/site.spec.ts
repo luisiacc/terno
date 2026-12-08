@@ -21,20 +21,21 @@ for (const design of DESIGNS)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         await page.keyboard.press("Tab");
         await expect(page.locator(":focus")).toHaveAttribute("href", "#main");
-        // both downloads are a Tab away from the top, Mac first (plan 254); on a phone the calm page's link to copy, its only
-        // download action (the thirteenth round)
+        // both downloads are a Tab away from the top, Mac first (plan 254; plan 359: the Mac's is the button that opens
+        // its choice); on a phone the calm page's link to copy, its only download action (the thirteenth round)
         const reached: string[] = [];
         const phoneOnly = width < 640 && design !== "midnight";
         const goal = phoneOnly ? "copy" : "/download/linux/";
         for (let i = 0; i < 25 && !reached.includes(goal); i++) {
           await page.keyboard.press("Tab");
-          const focus = page.locator(":focus");
-          reached.push((await focus.getAttribute("href")) ?? ((await focus.getAttribute("data-copy")) ? "copy" : ""));
+          reached.push(await page.locator(":focus").evaluate((e) => e.getAttribute("href") ?? (e.hasAttribute("data-copy") ? "copy" : e.closest("[data-testid=mac-menu]") ? "mac" : "")));
         }
-        if (phoneOnly) expect(reached.filter((h) => h.startsWith("/download/"))).toEqual([]);
+        if (phoneOnly) expect(reached.filter((h) => h.startsWith("/download/") || h === "mac")).toEqual([]);
         else {
-          expect(reached).toContain("/download/mac");
-          expect(reached.indexOf("/download/mac")).toBeLessThan(reached.indexOf("/download/linux/"));
+          expect(reached).toContain("mac");
+          expect(reached.indexOf("mac")).toBeLessThan(reached.indexOf("/download/linux/"));
+          // closed, its two downloads aren't in the way
+          expect(reached.filter((h) => h.startsWith("/download/mac"))).toEqual([]);
         }
         expect(reached).toContain(goal);
         // the CSP refuses nothing the page uses
@@ -121,6 +122,8 @@ test("routing: real 404s, trailing slashes, the download stand-in, robots and si
   expect(privacy.status()).toBeGreaterThanOrEqual(301);
   expect(privacy.headers().location).toBe("/privacy/");
   expect((await request.get("/download/mac", { maxRedirects: 0 })).headers().location).toMatch(/\/download\/$|Terno-.*-arm64\.dmg$/);
+  // plan 359: the Intel Mac's, or the Mac's stand-in while no release has it
+  expect((await request.get("/download/mac-intel?lang=es", { maxRedirects: 0 })).headers().location).toMatch(/\/es\/download\/$|Terno-.*-x64\.dmg$/);
   // plan 254: the Linux page is a page in each language, each package a redirect to its file (or back to the page),
   // and only the Worker's own package paths exist
   for (const path of ["/download/linux/", "/es/download/linux/"]) expect((await request.get(path)).status(), path).toBe(200);
@@ -398,7 +401,7 @@ test("pricing's two cards line up: their buttons and the lines under them start 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(path);
     const top = (sel: string) => page.locator(sel).evaluate((e) => Math.round(e.getBoundingClientRect().top));
-    expect(await top("[data-testid=plan-free] a[data-get=primary]"), path).toBe(await top("[data-testid=plan-pro] a[data-get=primary]"));
+    expect(await top("[data-testid=plan-free] [data-testid=plan-mac-menu] summary"), path).toBe(await top("[data-testid=plan-pro] [data-testid=plan-mac-menu] summary"));
     expect(await top("[data-testid=free-terms]"), path).toBe(await top("[data-testid=pro-terms]"));
   }
 });
@@ -447,14 +450,17 @@ test("on a phone the downloads are the link to copy alone; on Linux pricing down
     await expect(copy, design).toBeVisible();
     for (const where of ["#download", "#get"]) {
       await expect(page.locator(`${where} [data-testid=phone-get] button[data-copy]`), `${design} ${where}`).toBeVisible();
-      await expect(page.locator(`${where} a[href^="/download/"]`), `${design} ${where}`).toHaveCount(2);
+      await expect(page.locator(`${where} a[href^="/download/"]`), `${design} ${where}`).toHaveCount(3);
       for (const a of await page.locator(`${where} a[href^="/download/"]`).all()) await expect(a, `${design} ${where}`).toBeHidden();
     }
     await copy.click();
     await expect(get.locator("[data-copy-status]"), design).toHaveText(COPY.en.calm.phone.copied);
     if (design === "letter") expect(await page.evaluate(() => navigator.clipboard.readText()).catch(() => "https://terno.app/"), design).toBe("https://terno.app/");
-    // pricing's buttons lead to the closing's downloads, the other computer's line hidden
+    // pricing's buttons lead to the closing's downloads (plan 359: a link in place of the Mac's choice), the other
+    // computer's line hidden
     for (const plan of ["plan-free", "plan-pro"]) {
+      await expect(page.locator(`[data-testid=${plan}] [data-testid=plan-mac-menu]`), `${design} ${plan}`).toBeHidden();
+      await expect(page.locator(`[data-testid=${plan}] a[data-get=primary]`), `${design} ${plan}`).toBeVisible();
       await expect(page.locator(`[data-testid=${plan}] a[data-get=primary]`), `${design} ${plan}`).toHaveAttribute("href", "#get");
       await expect(page.locator(`[data-testid=${plan}] a[data-get=other]`), `${design} ${plan}`).toBeHidden();
     }
@@ -465,12 +471,91 @@ test("on a phone the downloads are the link to copy alone; on Linux pricing down
   await page.goto("/");
   await expect(page.locator("#download [data-testid=phone-get]")).toBeHidden();
   for (const plan of ["plan-free", "plan-pro"]) {
+    await expect(page.locator(`[data-testid=${plan}] [data-testid=plan-mac-menu]`), plan).toBeHidden();
+    await expect(page.locator(`[data-testid=${plan}] a[data-get=primary]`), plan).toBeVisible();
     await expect(page.locator(`[data-testid=${plan}] a[data-get=primary]`), plan).toHaveAttribute("href", "/download/linux/");
     const other = page.locator(`[data-testid=${plan}] a[data-get=other]`);
-    await expect(other, plan).toHaveAttribute("href", "/download/mac");
+    // plan 359: the Mac's line leads to the downloads, where its choice is (Apple chip or Intel)
+    await expect(other, plan).toHaveAttribute("href", "#download");
     await expect(other, plan).toHaveText(COPY.en.pricing.pro.alsoMac);
   }
   await linux.close();
+});
+
+// plan 359: one Mac button, a choice under it: Apple chip or Intel, and how to tell. Mouse, keyboard, no script, both
+// themes, and nothing clipped where it sits low in a card (pricing, Midnight's closing)
+test("the Mac download opens a choice of Apple chip or Intel, by mouse and keyboard, axe-clean open (plan 359)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.goto("/designs/letter/");
+    const menu = page.locator("#download [data-testid=mac-menu]");
+    const summary = menu.locator("summary");
+    await expect(summary).toContainText(COPY.en.download.mac);
+    await expect(summary).toContainText(COPY.en.download.macSub);
+    await expect(menu.getByTestId("mac-intel")).toBeHidden();
+    await summary.click();
+    await expect(menu.getByTestId("mac-apple")).toBeVisible();
+    await expect(menu.getByTestId("mac-apple")).toHaveAttribute("href", "/download/mac");
+    await expect(menu.getByTestId("mac-apple")).toContainText(COPY.en.download.apple);
+    await expect(menu.getByTestId("mac-intel")).toHaveAttribute("href", "/download/mac-intel");
+    await expect(menu.getByTestId("mac-intel")).toContainText(COPY.en.download.intel);
+    await expect(menu).toContainText(COPY.en.download.which);
+    // the hero's choice, open, over the picture: axe-clean in each theme
+    const axe = await new AxeBuilder({ page }).include("#download").withTags(AXE_TAGS).analyze();
+    expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), colorScheme).toEqual([]);
+    // a click elsewhere closes it
+    await page.locator("h1").click();
+    await expect(menu).not.toHaveAttribute("open");
+    // by keyboard: Enter opens, Tab goes through the two downloads in order, Escape closes and returns to the button
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await expect(menu).toHaveAttribute("open");
+    await page.keyboard.press("Tab");
+    await expect(page.locator(":focus")).toHaveAttribute("href", "/download/mac");
+    await page.keyboard.press("Tab");
+    await expect(page.locator(":focus")).toHaveAttribute("href", "/download/mac-intel");
+    await page.keyboard.press("Escape");
+    await expect(menu).not.toHaveAttribute("open");
+    await expect(summary).toBeFocused();
+  }
+  // Spanish: each download in the page's language
+  await page.goto("/es/");
+  await page.locator("#download [data-testid=mac-menu] summary").click();
+  await expect(page.locator("#download [data-testid=mac-intel]")).toHaveAttribute("href", "/download/mac-intel?lang=es");
+  // low in a card, the panel shows whole and its links can be clicked (pricing; Midnight's closing card)
+  for (const [path, where] of [["/", "[data-testid=plan-pro] [data-testid=plan-mac-menu]"], ["/designs/midnight/", ".mn-closing [data-testid=mac-menu]"]] as const) {
+    await page.goto(path);
+    const chooser = page.locator(where);
+    await chooser.locator("summary").scrollIntoViewIfNeeded();
+    await chooser.locator("summary").click();
+    const intel = chooser.getByTestId("mac-intel");
+    await expect(intel, path).toBeVisible();
+    // nothing over it: the point a click lands on is the link
+    expect(await intel.evaluate((a) => {
+      const r = a.getBoundingClientRect();
+      return a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }), path).toBe(true);
+  }
+});
+
+test("without JS the Mac's choice still opens and pricing's Linux link stays (plan 359)", async ({ browser }) => {
+  for (const width of [1440, 320]) {
+    const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width, height: 900 } });
+    const page = await context.newPage();
+    await page.goto("/");
+    for (const where of ["#download [data-testid=mac-menu]", "[data-testid=plan-free] [data-testid=plan-mac-menu]"]) {
+      const chooser = page.locator(where);
+      await chooser.locator("summary").scrollIntoViewIfNeeded();
+      await chooser.locator("summary").click();
+      for (const id of ["mac-apple", "mac-intel"]) await expect(chooser.getByTestId(id), `${width} ${where}`).toBeVisible();
+      await chooser.locator("summary").click();
+    }
+    await expect(page.locator("[data-testid=plan-free] a[data-get=other]"), String(width)).toHaveAttribute("href", "/download/linux/");
+    await expect(page.locator("[data-testid=plan-free] a[data-get=primary]"), String(width)).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), String(width)).toBeLessThanOrEqual(width);
+    await context.close();
+  }
 });
 
 test("the calm page's Pricing link lands clear of the header (plan 341; Download: the nearest downloads, above)", async ({ page }) => {

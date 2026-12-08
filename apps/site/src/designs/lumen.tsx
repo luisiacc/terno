@@ -105,7 +105,7 @@ function Downloads({ copy, id, className = "" }: { copy: SiteCopy; id: string; c
     <div id={id} className={`flex scroll-mt-24 flex-col items-center ${className}`} data-downloads>
       <PhoneGet copy={copy} className="max-w-sm text-center" leadClassName="text-lg leading-snug text-pretty" buttonClassName="lumen-btn mt-4 h-12 gap-2 rounded-2xl px-5" />
       <div className="site-desktop-get flex flex-col items-center gap-4 sm:flex-row">
-        <DownloadMac copy={copy} className="lumen-btn h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal" />
+        <DownloadMac copy={copy} menuClassName="site-mac-center" className="lumen-btn h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal" />
         <DownloadLinux copy={copy} className="lumen-btn-quiet h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal text-(--l-muted)" />
       </div>
     </div>

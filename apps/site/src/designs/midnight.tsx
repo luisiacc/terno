@@ -308,7 +308,7 @@ export const Midnight: HomeDesign = ({ copy }) => {
             </h1>
             <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-balance text-(--mn-muted)">{copy.hero.subtitle}</p>
             <div id={DOWNLOAD_ANCHOR} className="mt-9 flex scroll-mt-28 flex-col items-center justify-center gap-3 sm:flex-row">
-              <DownloadMac copy={copy} className="mn-btn mn-btn-primary h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-white" />
+              <DownloadMac copy={copy} menuClassName="site-mac-center" className="mn-btn mn-btn-primary h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-white" />
               <DownloadLinux copy={copy} className="mn-btn mn-btn-ghost h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-(--mn-muted)" />
             </div>
             <p className={`${mono} mt-5 text-(--mn-dim) normal-case tracking-[0.04em]`}>
@@ -453,7 +453,7 @@ export const Midnight: HomeDesign = ({ copy }) => {
 
         {/* closing and the waitlist */}
         <section className={`${wrap} mt-28 sm:mt-36`} aria-labelledby="mn-closing">
-          <div className="mn-closing relative overflow-hidden rounded-3xl border border-(--mn-line) px-6 py-16 text-center sm:px-12 sm:py-24">
+          <div className="mn-closing relative rounded-3xl border border-(--mn-line) px-6 py-16 text-center sm:px-12 sm:py-24">
             <div className="flex justify-center gap-2.5" aria-hidden="true">
               <Cap k="⌘" big />
               <Cap k="N" big />
@@ -463,7 +463,7 @@ export const Midnight: HomeDesign = ({ copy }) => {
             </h2>
             <p className="mx-auto mt-5 max-w-lg text-lg text-pretty text-(--mn-muted)">{copy.closing.body}</p>
             <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <DownloadMac copy={copy} className="mn-btn mn-btn-primary h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-white" />
+              <DownloadMac copy={copy} menuClassName="site-mac-center" className="mn-btn mn-btn-primary h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-white" />
               <DownloadLinux copy={copy} className="mn-btn mn-btn-ghost h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-(--mn-muted)" />
             </div>
           </div>
