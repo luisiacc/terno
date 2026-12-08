@@ -53,7 +53,7 @@ test.describe("forwarding where categories and filters sync (plan 321)", () => {
     backend.forwardHomes.move = async (account, to) => {
       moved = [account, to];
       say({ ...state, accounts: [home({ home: { self: false, device: "Laptop" }, devices: [] })] });
-      return true;
+      return { ok: true as const };
     };
     await dialog.getByTestId("forward-home-picker").click();
     await page.getByRole("option", { name: "Laptop" }).click();
