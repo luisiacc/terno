@@ -6,7 +6,8 @@
  */
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, focusList, openRow, rows, test, fresh, scenario } from "./fixtures";
+import { expect, focusList, openRow, rows, selectThread, test, fresh, scenario } from "./fixtures";
+import { sqlDb } from "../../backend-dev/src/server";
 
 const card = (page: Page) => page.getByTestId("pinned-draft");
 const cardBody = (page: Page) => card(page).getByTestId("compose-body");
@@ -64,7 +65,7 @@ async function newMessageUnderTallPin(page: Page, opener: () => Promise<unknown>
 }
 
 test.describe("a pinned draft", () => {
-  test("pinned reply: stays while reading, unpinned here or elsewhere, discarded with undo, a new one's own form, axe", async ({ app: page }) => {
+  test("pinned reply: stays while reading, unpinned here or elsewhere, discarded with undo, a new one's own form, axe", async ({ app: page, server }) => {
     await scenario("stays while other conversations are read; its own shows it pinned; r there goes to the card", async () => {
       const first = await pinReply(page, 1, "Pinned while I look something up");
       // its conversation keeps a quiet line in its place, no second editor
@@ -144,6 +145,35 @@ test.describe("a pinned draft", () => {
         const results = await new AxeBuilder({ page }).setLegacyMode().include("[data-testid=pinned-draft]").analyze();
         expect(results.violations).toEqual([]);
       }
+    });
+    await scenario("plan 353: the pinned reply offers to Cc the people it leaves out, over another conversation too; Undo takes them out", async () => {
+      await fresh(page);
+      const row = sqlDb(server.backend.store).get<{ thread_id: number; subject: string }>(
+        `SELECT m.thread_id, t.subject FROM messages m JOIN threads t ON t.id = m.thread_id
+         WHERE t.in_inbox = 1 AND m.is_sent = 0 AND json_array_length(m.to_json) >= 3
+           AND m.id = (SELECT id FROM messages WHERE thread_id = m.thread_id AND is_sent = 0 ORDER BY date DESC, id DESC LIMIT 1)
+         ORDER BY t.last_date DESC LIMIT 1`,
+      )!;
+      await selectThread(page, row.thread_id, `in:inbox subject:"${row.subject}"`);
+      await page.keyboard.press("r");
+      await page.getByTestId("reader").getByTestId("compose-body").focus();
+      await page.keyboard.type("Pinned");
+      await page.getByTestId("reader").getByTestId("compose-pin").click();
+      const offer = card(page).getByTestId("compose-cc-others");
+      await expect(offer).toHaveText(/^Add .+ to Cc$/);
+      // the card stays over another conversation, and so does its offer
+      const other = sqlDb(server.backend.store).get<{ id: number; subject: string }>(`SELECT id, subject FROM threads WHERE in_inbox = 1 AND id != ? ORDER BY last_date DESC LIMIT 1`, row.thread_id)!;
+      await selectThread(page, other.id, `in:inbox subject:"${other.subject}"`);
+      await expect(offer).toBeVisible();
+      await offer.click();
+      await expect(card(page).getByTestId("composer")).toHaveAttribute("data-mode", "reply");
+      await expect(cardBody(page)).toBeFocused();
+      await expect(cardBody(page)).toContainText("Pinned");
+      await expect(card(page).getByTestId("compose-cc-field").getByTestId("recipient-chip").first()).toBeVisible();
+      await expect(offer).toHaveCount(0);
+      await toast(page, "Added to Cc").getByTestId("snack-action").click();
+      await expect(offer).toBeVisible();
+      await expect(card(page).getByTestId("compose-cc-field")).toHaveCount(0);
     });
   });
 

@@ -2,12 +2,12 @@ import type { Address } from "@terno/core";
 import { formatList, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { ccOthers } from "~/lib/compose";
 import { replyAllAdds } from "~/lib/compose-fields";
 import type { LocalDraft } from "~/lib/drafts";
 import { useApp } from "~/state/app";
-import { useThreads } from "~/state/threads";
+import { loadThread, useThreads } from "~/state/threads";
 
 const NONE: Address[] = [];
 const full = (a: Address) => a.name || a.email;
@@ -15,17 +15,23 @@ const first = (a: Address) => full(a).split(/\s+/)[0]!;
 
 /**
  * Plan 353: the people a reply leaves out that Reply all would Cc. Recomputed only when the draft's recipients, the
- * message it answers or the conversation change, never per keystroke in the body; no request.
+ * message it answers or the conversation change, never per keystroke in the body. `threadId`: the conversation it's
+ * shown for (the reader's, or the one the pinned card came from). `load`: the pinned card can outlive that conversation
+ * in the reader's cache, so it asks for it (cached and current: no request); the reader's composer reads what's there.
  */
-export function useReplyAllAdds(d: LocalDraft | undefined, threadId: number): Address[] {
-  const detail = useThreads((s) => s.details.get(threadId));
+export function useReplyAllAdds(d: LocalDraft | undefined, threadId: number | null, load = false): Address[] {
+  const id = d?.mode === "reply" ? threadId : null;
+  const detail = useThreads((s) => (id === null ? undefined : s.details.get(id)));
   const accounts = useApp((s) => s.accounts);
-  const mode = d?.mode, to = d?.toText ?? "", cc = d?.ccText ?? "", bcc = d?.bccText ?? "", source = d?.inReplyToMessageId ?? null, busy = !!d?.sending || !!d?.recovery;
+  const to = d?.toText ?? "", cc = d?.ccText ?? "", bcc = d?.bccText ?? "", source = d?.inReplyToMessageId ?? null, busy = !!d?.sending || !!d?.recovery;
+  useEffect(() => {
+    if (load && id !== null && !busy) void loadThread(id).catch(() => {});
+  }, [load, id, detail, busy]);
   return useMemo(() => {
-    if (mode !== "reply" || busy || !detail) return NONE;
-    const adds = replyAllAdds({ mode, toText: to, ccText: cc, bccText: bcc, inReplyToMessageId: source }, detail, accounts.map((a) => a.email));
+    if (id === null || busy || !detail) return NONE;
+    const adds = replyAllAdds({ mode: "reply", toText: to, ccText: cc, bccText: bcc, inReplyToMessageId: source }, detail, accounts.map((a) => a.email));
     return adds.length ? adds : NONE;
-  }, [mode, to, cc, bcc, source, busy, detail, accounts]);
+  }, [id, to, cc, bcc, source, busy, detail, accounts]);
 }
 
 /** Who the label names: first names, the whole name where two share one ("Ana Ruiz and Ana Gómez"). One pass. */

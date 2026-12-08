@@ -12,14 +12,14 @@
 
 ## Design
 
-- **Where:** the `Quote` row of the inline composer takes an `aside`, laid out at the row's far end on the same line (the toggle on the left, the aside on the right). With no quote at all, the row holds the aside alone, right-aligned. Only the inline composer: the pinned card answers r / a / f in place and is never converted (plan 115), and the floating composer is for new messages.
+- **Where:** the `Quote` row of the inline composer takes an `aside`, laid out at the row's far end on the same line (the toggle on the left, the aside on the right). With no quote at all, the row holds the aside alone, right-aligned. The reader's inline composer and the pinned card (the owner, after the first pass); not the floating composer, which is for new messages.
 - **When:** the draft is a Reply (`mode === "reply"`), not sending, and Reply all on the message it answers (`inReplyToMessageId`, else the conversation) would add someone who isn't on the draft yet, in To, Cc or Bcc. Pure helper `replyAllAdds(d, detail, identities)` in `compose-fields.ts`, memoized on the recipients, the source and the conversation. A person typed into Cc by hand takes them off the list; everyone typed in hides the button.
 - **Words** (the owner asked for better than "cc the rest"): it names who it adds, by first name, as the reply bar's "Reply to Ana" does.
   - one or two: "Add {names} to Cc" with the locale's list ("Ana and Ben"; es "Ana e Inés"); more: "Add Ana and 2 others to Cc".
   - es: "Añadir a {names} en Cc", "Añadir a Ana y 2 más en Cc".
   - Two people sharing a first name are named in full ("Ana Ruiz and Ana Gómez"); someone with no name, by address.
   - A tooltip lists everyone by full name when some are folded into "others". The accessible name is the visible label.
-- **Click** (revised after both Codex reviews, below): `ccOthers(key, people)` in `compose.ts` appends the people to Cc as Terno's own (`auto.cc`) and makes the draft the Reply all it now is, so `r` takes it back to Reply without them. Nothing else changes: To, the quote and the text stay. Focus goes back to the body (`focusDraft`), and "Added to Cc" comes with an Undo that takes the draft back to Reply and takes out the people added that are still Terno's (anyone typed back in by hand, or anything else typed in Cc, stays). The button goes once nobody is left to add.
+- **Click** (revised after the Codex reviews, below): `ccOthers(key, people)` in `compose.ts` appends the people to Cc as Terno's own (`auto.cc`, so a later a / f recomputes them as Reply all's). Nothing else changes: the mode, To, the quote, the text and where the draft lives stay. Focus goes back to the body (`focusDraft`), and "Added to Cc" comes with an Undo that takes out the people added that are still Terno's (anyone typed back in by hand, or anything else typed in Cc, stays). The button goes once nobody is left to add.
 - **Look:** `Button variant="link-secondary"`, the same size and ink as the quote toggle (`size="xs"`, `text-foreground-soft`, no underline), BoardUI's Link Button; no new icon. Its right edge sits on the fields' and the foot's line (see revision 7).
 
 ## Tests
@@ -34,7 +34,7 @@ Recipient parsing on the draft's own fields, memoized on the recipients, the sou
 
 ## Out of scope
 
-- The pinned card and the floating composer.
+- The floating composer.
 - Choosing some of the others: the button adds everyone; the chips can be removed one by one.
 
 ## Revisions after the Codex review (plan)
@@ -59,3 +59,17 @@ Recipient parsing on the draft's own fields, memoized on the recipients, the sou
 Not changed: Save and close right after the click, with nothing written, discards the draft, as it does after `a`: an unwritten reply whose recipients are all Terno's is still an empty reply.
 
 Tests: `cc-others.test.ts` (each of 1–4 fails without its fix), `reply-all.test.ts` (`replyAllAdds`), and the `compose.spec.ts` scenario. Screenshots: light, dark, 900 px, tooltip; axe clean in both modes.
+
+## The pinned card (the owner: "should show on the pinned draft card too")
+
+- The card's `Quote` takes the same aside. The conversation is the one it was pinned from (`usePinned().threadId`); the reader's composer passes the reader's. The click needs nothing new: `ccOthers` edits the draft directly, and the card honours `draftFocus` for focus.
+- The card can outlive its conversation in the reader's cache (it stays while others are read): it asks `loadThread` for it, which answers from the cache with no request when it's there and current, and fetches it once otherwise (a stale copy too). The reader's composer only reads the cache: Review drafts, which renders the slot, fetches nothing for a control it hides.
+- Its right edge sits on "Bcc" (20 px in from the card, as inline); screenshots in light and dark, axe clean.
+
+### Codex code review (round 2)
+
+1. A draft whose own `threadId` is null can still show on a conversation: the hook takes the conversation from where it's shown, not from the draft.
+2. **The mode no longer changes.** Reply → Reply all counts as another source message in the draft store (`editDraftFields`' `sourceChanged`, and the conversion's copy of it), which resets where a draft lives: a pinned reply over another conversation lost its expired placement, so it could come back without its source checked. Changing that shared rule would move r / a / f, so the click leaves the mode as it is (round 1's item 1 reversed: `r` on a reply resumes it, Cc and all, as it does with Cc typed by hand). Test: an expired placement survives the click (fails with the mode change).
+3. A stale cached conversation is refetched (the card asks every time; the cache answers when current).
+4. The reader's composer reads the cache only (above).
+Not changed: a failed fetch while pinned isn't retried on reconnect (no button until the next change to the draft or the conversation), and there's no e2e for an evicted conversation (it takes filling the cache past its bound).

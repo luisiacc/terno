@@ -1087,10 +1087,11 @@ export async function addressReply(key: string, threadId: number, person: { name
 }
 
 /**
- * Plan 353: the people a reply leaves out, added to its Cc as Terno's own, and the reply becomes the Reply all it now is
- * (so `r` takes it back to Reply without them, Codex's code review). Nothing else changes: To, the quote and what's
- * written stay (a conversion would bring back a removed quote or To person, Codex's plan review). Focus goes back to the
- * text; Undo takes out the people added that are still Terno's, never one typed back in by hand.
+ * Plan 353: the people a reply leaves out, added to its Cc as Terno's own (a later a / f recomputes them as Reply all's).
+ * Nothing else changes: To, the quote and what's written stay (a conversion would bring back a removed quote or To
+ * person, Codex's plan review), and so does the mode: a mode change counts as another source message and would reset
+ * where a pinned draft lives (Codex's second code review). Focus goes back to the text; Undo takes out the people added
+ * that are still Terno's, never one typed back in by hand.
  */
 export function ccOthers(key: string, people: readonly Address[]): boolean {
   const d = useDrafts.getState().drafts[key];
@@ -1106,8 +1107,7 @@ export function ccOthers(key: string, people: readonly Address[]): boolean {
   }
   // appended to what's typed, which stays exactly as it was
   const ccText = d.ccText.trim() ? `${d.ccText.replace(/[\s,]+$/, "")}, ${formatAddressList(added)}` : formatAddressList(added);
-  const mode = { mode: "replyAll" as const, showSourceContext: d.showSourceContext };
-  if (!editDraft(key, { ...mode, ccText, auto: { ...d.auto, cc: [...d.auto.cc, ...added.map((a) => a.email)] } })) return false;
+  if (!editDraft(key, { ccText, auto: { ...d.auto, cc: [...d.auto.cc, ...added.map((a) => a.email)] } })) return false;
   focusDraft(key, "body");
   const gone = new Set(added.map((a) => lower(a.email)));
   const undo = registerUndo(() => {
@@ -1116,8 +1116,7 @@ export function ccOthers(key: string, people: readonly Address[]): boolean {
     // a send or a hold refuses it for now: the error keeps the Undo ready to try again
     if (now.sending || now.recovery || draftEditsHeld()) throw new Error(t("compose.cantChangeNow"));
     const ours = new Set(now.auto.cc.map(lower).filter((e) => gone.has(e)));
-    const back = { mode: "reply" as const, showSourceContext: now.showSourceContext };
-    const patch = { ...(now.mode === "replyAll" ? back : {}), ccText: formatAddressList(parseAddressList(now.ccText).filter((a) => !ours.has(lower(a.email)))), auto: { ...now.auto, cc: now.auto.cc.filter((e) => !ours.has(lower(e))) } };
+    const patch = { ccText: formatAddressList(parseAddressList(now.ccText).filter((a) => !ours.has(lower(a.email)))), auto: { ...now.auto, cc: now.auto.cc.filter((e) => !ours.has(lower(e))) } };
     if (!editDraft(key, patch)) throw new Error(t("compose.cantChangeNow"));
   });
   snack(t("compose.ccOthers.added", { count: added.length }), { action: { label: t("common.undo"), name: t("compose.ccOthers.undo"), undo } });

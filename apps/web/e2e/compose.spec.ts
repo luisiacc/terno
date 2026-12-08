@@ -303,8 +303,8 @@ test.describe("drafts are kept", () => {
       await page.getByTestId("compose-quote").click();
       await page.getByTestId("compose-quote-remove").click();
       await offer.click();
-      // the Reply all it now is (r takes it back), the text and the removed quote as they were
-      await expect(composer(page)).toHaveAttribute("data-mode", "replyAll");
+      // still a Reply, the text and the removed quote as they were
+      await expect(composer(page)).toHaveAttribute("data-mode", "reply");
       await expect(page.getByTestId("compose-body")).toBeFocused();
       await expect(page.getByTestId("compose-body")).toHaveText("Escribiendo.");
       await expect(page.getByTestId("compose-quote")).toHaveCount(0);
@@ -312,7 +312,6 @@ test.describe("drafts are kept", () => {
       const added = await recipientEmails(page, "compose-cc");
       expect(added.length).toBeGreaterThan(0);
       await toast(page, "Added to Cc").getByTestId("snack-action").click();
-      await expect(composer(page)).toHaveAttribute("data-mode", "reply");
       await expect(offer).toBeVisible();
       // the Cc row goes with them: nobody was in it before
       await expect(page.getByTestId("compose-cc-field")).toHaveCount(0);

@@ -1,6 +1,6 @@
 /**
- * Plan 353: Add … to Cc on a reply. The people go in Cc as Terno's own and the reply is a Reply all; nothing else changes;
- * Undo takes out only what it still owns, and waits out a send.
+ * Plan 353: Add … to Cc on a reply. The people go in Cc as Terno's own; nothing else changes, the mode and where the draft
+ * lives included; Undo takes out only what it still owns, and waits out a send.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Account, Address, ThreadDetail } from "@terno/core";
@@ -31,11 +31,11 @@ const undo = () => runUndo(useSnack.getState().undo!);
 beforeEach(() => { details.set(7, detail); loadThread.mockImplementation(async (id: number) => details.get(id)); });
 afterEach(() => { for (const key of Object.keys(useDrafts.getState().drafts)) forgetDraft(key); details.clear(); vi.clearAllMocks(); });
 
-it("adds the others to Cc as Terno's and makes it a Reply all; To, the quote and the text stay", () => {
+it("adds the others to Cc as Terno's; the mode, To, the quote and the text stay", () => {
   const key = reply();
   editDraft(key, { bodyText: "Sure.", includeQuote: false });
   expect(ccOthers(key, adds(key))).toBe(true);
-  expect(draft(key)).toMatchObject({ mode: "replyAll", toText: expect.stringContaining("ana@test.com"), bodyText: "Sure.", includeQuote: false, auto: { cc: ["bob@test.com", "cara@test.com"] } });
+  expect(draft(key)).toMatchObject({ mode: "reply", toText: expect.stringContaining("ana@test.com"), bodyText: "Sure.", includeQuote: false, auto: { cc: ["bob@test.com", "cara@test.com"] } });
   expect(draft(key).ccText).toMatch(/bob@test\.com.*cara@test\.com/);
   expect(adds(key)).toEqual([]);
 });
@@ -55,7 +55,7 @@ it("Undo takes out only the people still Terno's: one typed back in by hand stay
   editDraftRecipients(key, "cc", "Cara <cara@test.com>, Bob <bob@test.com>", ["bob@test.com"]);
   useSnack.setState({ undo: added });
   await undo();
-  expect(draft(key)).toMatchObject({ mode: "reply", ccText: "Bob <bob@test.com>", auto: { cc: [] } });
+  expect(draft(key)).toMatchObject({ ccText: "Bob <bob@test.com>", auto: { cc: [] } });
 });
 
 it("Undo while the draft is sending refuses, and stays ready for later", async () => {
@@ -65,14 +65,22 @@ it("Undo while the draft is sending refuses, and stays ready for later", async (
   markSending(key, true);
   await expect(undo()).rejects.toThrow(/can’t change/);
   expect(pending.state).toBe("ready");
-  expect(draft(key).mode).toBe("replyAll");
+  expect(draft(key).auto.cc).toEqual(["bob@test.com", "cara@test.com"]);
 });
 
-it("r afterwards takes it back to Reply, without the people it added", async () => {
+it("where the draft lives stays: a pinned reply's expired placement isn't reset (Codex's second code review)", () => {
+  const key = reply();
+  useDrafts.setState((s) => ({ drafts: { ...s.drafts, [key]: { ...s.drafts[key]!, presentationExpired: true, departedThreadId: 7, presentationEpoch: 4 } } }));
+  ccOthers(key, adds(key));
+  expect(draft(key)).toMatchObject({ presentationExpired: true, departedThreadId: 7, presentationEpoch: 4 });
+});
+
+it("a afterwards: a Reply all with each of them once", async () => {
   const key = reply();
   ccOthers(key, adds(key));
-  await openCompose("reply", 7);
-  expect(draft(key)).toMatchObject({ mode: "reply", ccText: "" });
+  await openCompose("replyAll", 7);
+  expect(draft(key).mode).toBe("replyAll");
+  expect(draft(key).ccText.match(/bob@test\.com/g)).toHaveLength(1);
 });
 
 it("nothing past what Cc can hold: it says so and leaves the draft as it was", () => {

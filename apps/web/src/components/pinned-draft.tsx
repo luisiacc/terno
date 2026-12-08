@@ -18,6 +18,7 @@ import { registerUndo, snack, useSnack } from "~/lib/snack";
 import { setApp, useApp } from "~/state/app";
 import { DraftFieldsForm, DraftPin, focusSoon, Quote, SaveState } from "./inline-draft";
 import { DraftSignature, SignatureMenu } from "./composer/draft-signature";
+import { CcOthers, useReplyAllAdds } from "./composer/cc-others";
 import { isSendLaterKey, openSendLater, SendButton, SendOrAsk } from "./send-button";
 import { popupOpen } from "./composer/controller";
 import { ComposerFormatBar, FormatToggle, LinkButton } from "./composer/controls";
@@ -107,6 +108,9 @@ export function PinnedDraft({ overList, beside }: {
     if (useApp.getState().draftFocus === draftFocus) setApp({ draftFocus: null });
   }, [draftFocus?.seq]);
 
+  // plan 353: a reply that leaves people out offers to Cc them, here as inline
+  const pinnedFrom = usePinned((s) => s.threadId);
+  const ccAdds = useReplyAllAdds(d, pinnedFrom, true);
   const drop = useComposerDrop(key ?? "", d?.sending ?? false);
   if (!key || !d) return null;
   /** the card went away with focus in it: reading goes on where it was */
@@ -177,7 +181,7 @@ export function PinnedDraft({ overList, beside }: {
           <RichBody draftKey={key} placeholder={d.mode === "new" ? t("compose.bodyPlaceholder.new") : d.mode === "forward" ? t("compose.bodyPlaceholder.forward") : t("compose.bodyPlaceholder.reply")} className="rt-measure block min-h-[132px] w-full px-3.5 pt-3 pb-3" />
           <DraftAttachments d={d} />
           <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
-          <Quote d={d} />
+          <Quote d={d} aside={ccAdds.length ? <CcOthers draftKey={key} adds={ccAdds} /> : undefined} />
         </div>
         <div className="shrink-0">
           <ComposerFormatBar draftKey={key} id={formatId} className="px-2 pt-1.5" />
