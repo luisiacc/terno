@@ -1,6 +1,6 @@
 /** Plan 281 (owner, 2026-11-26): People's order follows What matters' word on what isn't open yet (`TodayWhy.ahead`). */
 import { describe, expect, it } from "vitest";
-import { personItemId, personSince, sortPeopleOpen, sortPersonItems, type PersonItem, type PersonOpen } from "./people-view";
+import { orderPeopleOpen, personItemId, personSince, sortPeopleOpen, sortPersonItems, type PersonItem, type PersonOpen } from "./people-view";
 import type { ThreadSummary } from "./types";
 
 const NOW = new Date(2026, 10, 26, 19).getTime();
@@ -32,5 +32,16 @@ describe("People's order", () => {
       ["carl", null],
       ["gonzalo", null],
     ]);
+  });
+
+  it("plan 354: most recent first flips who is waiting now (ties by key); not yet stays last, soonest first; the list itself is untouched", () => {
+    const old = dated(4, NOW - 9 * DAY);
+    const tie = dated(5, NOW - 2 * DAY);
+    const open = sortPeopleOpen([person("gonzalo", [soonDue]), person("bea", [reply]), person("carl", [laterDue]), person("dora", [old]), person("abe", [tie])], NOW);
+    const before = open.map((p) => p.key);
+    expect(before).toEqual(["dora", "abe", "bea", "carl", "gonzalo"]);
+    expect(orderPeopleOpen(open, "longest")).toBe(open);
+    expect(orderPeopleOpen(open, "recent").map((p) => p.key)).toEqual(["abe", "bea", "dora", "carl", "gonzalo"]);
+    expect(open.map((p) => p.key)).toEqual(before);
   });
 });

@@ -1,6 +1,7 @@
-import type { PeopleIndexState, PeopleList, PeopleSearch, PersonEntry, PersonItem, PersonOpen, PersonPage } from "@terno/core";
+import { orderPeopleOpen, type PeopleIndexState, type PeopleList, type PeopleOpenOrder, type PeopleSearch, type PersonEntry, type PersonItem, type PersonOpen, type PersonPage } from "@terno/core";
 import { create } from "zustand";
 import { loadPeopleFilter, type PeopleFilterChoice } from "~/lib/people-filter";
+import { loadPeopleOrder } from "~/lib/people-order";
 
 /**
  * Plan 281: People's state. The list as the backend last said it (Open, then Everyone), the search typed into it and its
@@ -23,6 +24,7 @@ export interface PeopleState {
   /**
    * The person being worked on, kept where their row was in Open while they stay selected: an act that changes what's
    * open with them (their last item done: nothing open) never moves the row from under the user. Let go on another person.
+   * `index` is in Open as drawn (in `order`); a new order moves it with them (`setPeopleOrder`).
    */
   held: { key: string; index: number } | null;
   /**
@@ -39,9 +41,11 @@ export interface PeopleState {
   listScope: string;
   /** plan 287: the search failed with nothing of its own to show (a new filter took its hits): said, with Retry */
   searchFailed: boolean;
+  /** plan 354: Open's order (remembered on this device), applied where the rows are made */
+  order: PeopleOpenOrder;
 }
 
-export const usePeople = create<PeopleState>(() => ({ list: null, query: "", hits: null, page: null, reading: null, failed: false, pageFailed: null, held: null, lastEmails: new Map(), lastRev: 0, laterPick: null, filter: loadPeopleFilter(), listScope: "", searchFailed: false }));
+export const usePeople = create<PeopleState>(() => ({ list: null, query: "", hits: null, page: null, reading: null, failed: false, pageFailed: null, held: null, lastEmails: new Map(), lastRev: 0, laterPick: null, filter: loadPeopleFilter(), listScope: "", searchFailed: false, order: loadPeopleOrder() }));
 
 /** One row of People's list: a heading, or a person (with what's open, or what the index knows of them). */
 export type PeopleRow =
@@ -50,10 +54,10 @@ export type PeopleRow =
 
 /**
  * The list's rows: the hits while something is typed (one section, no heading), else Open then Everyone, each under its
- * heading, a heading only over rows. An Everyone entry's row is made once (the same object while the entry is), so a
- * reload that kept Everyone draws none of its rows again.
+ * heading, a heading only over rows, Open in the order chosen. An Everyone entry's row is made once (the same object while
+ * the entry is), so a reload that kept Everyone draws none of its rows again.
  */
-export function peopleRows(list: PeopleList | null, query: string, hits: PeopleSearch | null, held: PeopleState["held"] = null): PeopleRow[] {
+export function peopleRows(list: PeopleList | null, query: string, hits: PeopleSearch | null, held: PeopleState["held"], order: PeopleOpenOrder): PeopleRow[] {
   const rows: PeopleRow[] = [];
   if (query.trim()) {
     if (!hits) return rows;
@@ -66,7 +70,7 @@ export function peopleRows(list: PeopleList | null, query: string, hits: PeopleS
     return rows;
   }
   if (!list) return rows;
-  const openRows: PeopleRow[] = list.open.map((p) => ({ kind: "person", id: p.key, key: p.key, email: p.email, name: p.name, last: 0, open: p, openCount: p.items.length }));
+  const openRows: PeopleRow[] = orderedOpen(list.open, order).map((p) => ({ kind: "person", id: p.key, key: p.key, email: p.email, name: p.name, last: 0, open: p, openCount: p.items.length }));
   const open = new Set(list.open.map((p) => p.key));
   // the person being worked on stays where their row was (with nothing open now, it says so)
   if (held) {
@@ -91,6 +95,18 @@ export function peopleRows(list: PeopleList | null, query: string, hits: PeopleS
     rows.push(...everyone);
   }
   return rows;
+}
+
+/** `peopleRows` of the state as it is now: what the list draws (Enter, j/k before the list has drawn). */
+export const peopleRowsNow = ({ list, query, hits, held, order }: PeopleState = usePeople.getState()): PeopleRow[] => peopleRows(list, query, hits, held, order);
+
+/** Open in the order chosen, sorted once per list and order (a hold taken or let go doesn't sort again). */
+const recentOpen = new WeakMap<readonly PersonOpen[], readonly PersonOpen[]>();
+export function orderedOpen(open: readonly PersonOpen[], order: PeopleOpenOrder): readonly PersonOpen[] {
+  if (order === "longest") return open;
+  let sorted = recentOpen.get(open);
+  if (!sorted) recentOpen.set(open, (sorted = orderPeopleOpen(open, order)));
+  return sorted;
 }
 
 const entryRows = new WeakMap<PersonEntry, PeopleRow>();

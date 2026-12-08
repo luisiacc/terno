@@ -199,7 +199,7 @@ export function proSample(now = Date.now()): ProSample {
     now,
     mine: [YOU_EMAIL],
     feed: { counts: { missed: 1, today: 3, waiting: 2, overdue: 0 }, rows: feedRows, threads: new Map([lumioBill, halden, trip, dinner, vat, roadmap].map((th) => [th.id, th])) },
-    people: { rows: peopleRows(list, "", null), open: list.open.length, everyone: list.everyone!.length },
+    people: { rows: peopleRows(list, "", null, null, "longest"), open: list.open.length, everyone: list.everyone!.length },
     summary: { thread: halden, summary, messages: [decision, last], last },
     reply: { thread: dinner, message: ask, shown: { threadId: dinner.id, phase: "ready", text: prepared.body!, row: prepared } },
     followups: {

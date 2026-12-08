@@ -1,4 +1,4 @@
-import { PEOPLE_LAST_MAX, personItemId, personKey, personSince, type PeopleFilter, type PeopleList, type PersonItem, type PersonPage } from "@terno/core";
+import { PEOPLE_LAST_MAX, personItemId, personKey, personSince, sortPeopleOpen, type PeopleFilter, type PeopleOpenOrder, type PeopleList, type PersonItem, type PersonPage } from "@terno/core";
 import { t } from "@terno/i18n";
 import { spaceAccounts, windowAccountList } from "~/state/space-scope";
 import type { LeftRows } from "~/lib/actions";
@@ -10,10 +10,11 @@ import { closePage, currentPage, listLayout, openThread } from "~/lib/page";
 import { focusReader } from "~/lib/pane-focus";
 import { noteOpen } from "~/lib/reminders";
 import { effectivePeopleFilter, savePeopleFilter, type PeopleFilterChoice } from "~/lib/people-filter";
+import { savePeopleOrder } from "~/lib/people-order";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { getApp, navigate, setApp, useApp, type AppState } from "~/state/app";
-import { peopleRows, usePeople, type PeopleRow } from "~/state/people";
+import { orderedOpen, peopleRowsNow, usePeople, type PeopleRow } from "~/state/people";
 import { loadThread } from "~/state/threads";
 
 /**
@@ -87,6 +88,18 @@ export function setPeopleFilter(choice: PeopleFilterChoice): void {
   usePeople.setState({ filter: choice });
   savePeopleFilter(choice);
   if (getApp().people) refreshPeople();
+}
+
+/**
+ * Plan 354: Open's order, remembered. A row held in place (the person worked on) stays held: in Open, at their place in the
+ * new order; with nothing open now, where it was (so Open, and the keyboard on its heading, never go from under the user).
+ */
+export function setPeopleOrder(order: PeopleOpenOrder): void {
+  const { order: was, held, list } = usePeople.getState();
+  if (was === order) return;
+  const at = held && list ? orderedOpen(list.open, order).findIndex((p) => p.key === held.key) : -1;
+  usePeople.setState({ order, held: held && (at >= 0 ? { key: held.key, index: at } : held) });
+  savePeopleOrder(order);
 }
 
 /** Everything People shows, read now (it opened, or its scope changed). */
@@ -181,8 +194,7 @@ export function enterSearch(): void {
 }
 
 function openFirst(): void {
-  const { list, query, hits, held } = usePeople.getState();
-  const first = peopleRows(list, query, hits, held).find((r) => r.kind === "person");
+  const first = peopleRowsNow().find((r) => r.kind === "person");
   if (first?.kind !== "person") return;
   selectPerson(first.key, first.email);
   // (once the list has drawn this answer's rows: the hits may have just come)
@@ -464,9 +476,9 @@ function shieldPointer(): void {
 /** The selected person's row is kept where it is in Open while they stay selected (an act may change their place). */
 function holdPerson(): void {
   const key = getApp().person;
-  const { list, held } = usePeople.getState();
+  const { list, held, order } = usePeople.getState();
   if (key === null || held?.key === key || !list) return;
-  const index = list.open.findIndex((p) => p.key === key);
+  const index = orderedOpen(list.open, order).findIndex((p) => p.key === key);
   if (index >= 0) usePeople.setState({ held: { key, index } });
 }
 
@@ -523,13 +535,15 @@ export const withoutItem = (page: PersonPage, id: string): PersonPage => ({ ...p
 
 /** The list without an item: its person's row says their next one, or (none left) leaves Open for their place in Everyone. */
 export function withoutListItem(list: PeopleList, id: string): PeopleList {
+  const now = Date.now();
   const open = list.open.flatMap((p) => {
     if (!p.items.some((i) => personItemId(i) === id)) return [p];
     const items = p.items.filter((i) => personItemId(i) !== id);
     // (its open time as the rest says it: what's left may be only what isn't open yet, Codex code review)
-    return items.length ? [{ ...p, items, since: personSince(items, Date.now()) }] : [];
+    return items.length ? [{ ...p, items, since: personSince(items, now) }] : [];
   });
-  return { ...list, open };
+  // in Open's order again (their place may have changed: plan 354's order reads it as the backend's)
+  return { ...list, open: sortPeopleOpen(open, now) };
 }
 
 const morphIds = new Map<string, number>();
@@ -564,9 +578,8 @@ function afterDraw(run: () => void): void {
 
 /** j/k in People: the next (or previous) person, their page with them; no motion (a key pressed many times a day). */
 export function movePerson(delta: number): void {
-  const { list, query, hits } = usePeople.getState();
   // the rows as drawn (memoized by the list), headings stepped over
-  const people = (peopleList.rows?.() ?? peopleRows(list, query, hits)).filter((r): r is Extract<PeopleRow, { kind: "person" }> => r.kind === "person");
+  const people = (peopleList.rows?.() ?? peopleRowsNow()).filter((r): r is Extract<PeopleRow, { kind: "person" }> => r.kind === "person");
   if (!people.length) return;
   const onRow = document.activeElement?.getAttribute("data-testid") === "person-row" ? (document.activeElement as HTMLElement).dataset.key : undefined;
   const at = people.findIndex((r) => r.id === (onRow ?? getApp().person));

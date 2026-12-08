@@ -175,5 +175,19 @@ export function sortPeopleOpen(people: PersonOpen[], now: number): PersonOpen[] 
   });
 }
 
+/** Plan 354: Open's order as the user chose it: who has waited longest first (the backend's), or most recent first. */
+export type PeopleOpenOrder = "longest" | "recent";
+export const PEOPLE_OPEN_ORDERS: readonly PeopleOpenOrder[] = ["longest", "recent"];
+
+/**
+ * Open (in `sortPeopleOpen`'s order) in the order chosen: `recent` puts who began waiting most recently first; those with
+ * only what's not yet stay last, soonest first (not yet isn't waiting: it doesn't flip). Never sorts `open` itself.
+ */
+export function orderPeopleOpen(open: readonly PersonOpen[], order: PeopleOpenOrder): readonly PersonOpen[] {
+  if (order === "longest") return open;
+  const now = open.filter((p) => p.since !== null).sort((a, b) => b.since! - a.since! || a.key.localeCompare(b.key));
+  return now.length === open.length ? now : [...now, ...open.filter((p) => p.since === null)];
+}
+
 /** The conversation a person item opens. */
 export const personItemThread = (i: PersonItem): ThreadSummary => (i.kind === "today" ? i.item.thread : i.thread);

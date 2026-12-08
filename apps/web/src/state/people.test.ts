@@ -9,9 +9,10 @@ vi.hoisted(() => {
 const call = vi.fn();
 vi.mock("~/rpc/connection", () => ({ client: { call: (...a: unknown[]) => call(...a), on: () => () => {}, onAttach: () => () => {} } }));
 
-const { matchedParts, openNow, peopleRows, usePeople } = await import("~/state/people");
+const { matchedParts, openNow, orderedOpen, peopleRows, usePeople } = await import("~/state/people");
 const { getApp, navigate, ownList, setApp } = await import("~/state/app");
-const { withoutItem, withoutListItem, actOnPersonItem, movePerson, selectPerson, searchPeople, enterSearch, installPeople, openInPeople, returnFromPeople } = await import("~/lib/people");
+const { withoutItem, withoutListItem, actOnPersonItem, movePerson, selectPerson, searchPeople, enterSearch, installPeople, openInPeople, returnFromPeople, setPeopleOrder } = await import("~/lib/people");
+const { loadPeopleOrder } = await import("~/lib/people-order");
 installPeople();
 const { closePage } = await import("~/lib/page");
 const { useAppearance } = await import("~/lib/appearance");
@@ -24,7 +25,8 @@ const open = (key: string, name: string, items: PersonItem[], since: number | nu
 
 afterEach(() => {
   call.mockReset();
-  usePeople.setState({ list: null, query: "", hits: null, page: null, reading: null, failed: false, pageFailed: null });
+  usePeople.setState({ list: null, query: "", hits: null, page: null, reading: null, failed: false, pageFailed: null, held: null, order: "longest" });
+  localStorage.clear();
 });
 
 describe("the list's rows", () => {
@@ -32,28 +34,28 @@ describe("the list's rows", () => {
 
   it("Open counts who has something open now: one with only what's put off is at its end, not counted", () => {
     const parked = open("bo@x.test", "Bo", [owed(3, "the deck")], null);
-    const rows = peopleRows({ ...list, open: [...list.open, parked] }, "", null);
+    const rows = peopleRows({ ...list, open: [...list.open, parked] }, "", null, null, "longest");
     expect(rows.map((r) => (r.kind === "heading" ? `#${r.id}:${r.count}` : r.key))).toEqual(["#open:1", "ana@x.test", "bo@x.test", "#everyone:1", "marco@x.test"]);
   });
 
   it("Open, then Everyone, each under its heading with its count", () => {
-    const rows = peopleRows(list, "", null);
+    const rows = peopleRows(list, "", null, null, "longest");
     expect(rows.map((r) => (r.kind === "heading" ? `#${r.id}:${r.count}` : r.key))).toEqual(["#open:1", "ana@x.test", "#everyone:1", "marco@x.test"]);
     expect(rows[1]).toMatchObject({ openCount: 2 });
   });
 
   it("a heading only over rows; nothing before the first answer", () => {
-    expect(peopleRows(null, "", null)).toEqual([]);
-    expect(peopleRows({ ...list, open: [] }, "", null).map((r) => r.id)).toEqual(["everyone", "marco@x.test"]);
+    expect(peopleRows(null, "", null, null, "longest")).toEqual([]);
+    expect(peopleRows({ ...list, open: [] }, "", null, null, "longest").map((r) => r.id)).toEqual(["everyone", "marco@x.test"]);
   });
 
   it("while something's typed, the hits alone, each read as its row in the list (what's open with them), none until they answer", () => {
-    expect(peopleRows(list, "an", null)).toEqual([]);
+    expect(peopleRows(list, "an", null, null, "longest")).toEqual([]);
     const hits = [
       { name: "Ana Ruiz", email: "ana@x.test", key: "ana@x.test", last: 1, written: true, open: 2 },
       { name: "Marco Bell", email: "Marco@x.test", key: "marco@x.test", last: 5, written: true, open: 0 },
     ];
-    const rows = peopleRows(list, "a", { hits, index: "ready" });
+    const rows = peopleRows(list, "a", { hits, index: "ready" }, null, "longest");
     expect(rows).toEqual([
       { kind: "person", id: "ana@x.test", key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", last: 1, open: list.open[0], openCount: 2 },
       { kind: "person", id: "marco@x.test", key: "marco@x.test", email: "Marco@x.test", name: "Marco Bell", last: 5, open: null, openCount: 0 },
@@ -67,15 +69,15 @@ describe("the person being worked on", () => {
     const held = { key: "ana@x.test", index: 1 };
     // the list put her last (an act changed her place): she stays second
     const moved = { ...base, open: [base.open[0]!, base.open[2]!, base.open[1]!] };
-    expect(peopleRows(moved, "", null, held).filter((r) => r.kind === "person").map((r) => r.id)).toEqual(["a@x.test", "ana@x.test", "c@x.test"]);
+    expect(peopleRows(moved, "", null, held, "longest").filter((r) => r.kind === "person").map((r) => r.id)).toEqual(["a@x.test", "ana@x.test", "c@x.test"]);
     // her last item done: still second, nothing open, and not in Everyone twice
     const done = { ...base, open: [base.open[0]!, base.open[2]!] };
-    const rows = peopleRows(done, "", null, held);
+    const rows = peopleRows(done, "", null, held, "longest");
     expect(rows.filter((r) => r.kind === "person").map((r) => r.id)).toEqual(["a@x.test", "ana@x.test", "c@x.test"]);
     expect(rows.find((r) => r.id === "ana@x.test")).toMatchObject({ openCount: 0, open: { items: [] } });
     expect(rows.find((r) => r.kind === "heading" && r.id === "open")).toMatchObject({ count: 2 });
     // let go: she goes where the list puts her (Everyone)
-    expect(peopleRows(done, "", null, null).map((r) => r.id)).toEqual(["open", "a@x.test", "c@x.test", "everyone", "ana@x.test"]);
+    expect(peopleRows(done, "", null, null, "longest").map((r) => r.id)).toEqual(["open", "a@x.test", "c@x.test", "everyone", "ana@x.test"]);
   });
 });
 
@@ -159,8 +161,8 @@ describe("acting on a person's page", () => {
 
   it("their last item done: the row leaves Open and falls into its place in Everyone", () => {
     const list: PeopleList = { open: [open("ana@x.test", "Ana Ruiz", [waiting(1, "Phase 2")])], everyone: [{ name: "Bea", email: "bea@x.test", key: "bea@x.test", last: 0, written: true }, { name: "Ana Ruiz", email: "ana@x.test", key: "ana@x.test", last: 0, written: true }], everyoneVersion: 1, index: "ready" };
-    expect(peopleRows(list, "", null).map((r) => r.id)).toEqual(["open", "ana@x.test", "everyone", "bea@x.test"]);
-    expect(peopleRows(withoutListItem(list, "waiting:1"), "", null).map((r) => r.id)).toEqual(["everyone", "bea@x.test", "ana@x.test"]);
+    expect(peopleRows(list, "", null, null, "longest").map((r) => r.id)).toEqual(["open", "ana@x.test", "everyone", "bea@x.test"]);
+    expect(peopleRows(withoutListItem(list, "waiting:1"), "", null, null, "longest").map((r) => r.id)).toEqual(["everyone", "bea@x.test", "ana@x.test"]);
   });
 
   it("their last open item done, only what isn't open yet left: Open counts them no more (Codex code review, plan 281's 2026-11-26 fix)", () => {
@@ -354,5 +356,74 @@ describe("Esc after Open in People (owner, after the QA panel; Codex review)", (
     expect(getApp().person).toBe("marco@x.test");
     expect(returnFromPeople()).toBe(true);
     expect(getApp()).toMatchObject({ people: true, person: "bo@x.test" });
+  });
+});
+
+describe("Open's order (plan 354)", () => {
+  // the backend's order: Ana has waited longest (since 1), Bea since 5; Cy has only what's not yet
+  const ana = open("ana@x.test", "Ana Ruiz", [waiting(1, "Phase 2"), owed(2, "the contract")], 1);
+  const bea = open("bea@x.test", "Bea", [waiting(3, "Three")], 5);
+  const cy = open("cy@x.test", "Cy", [owed(4, "the deck")], null);
+  const list: PeopleList = { open: [ana, bea, cy], everyone: [], everyoneVersion: 1, index: "ready" };
+  const keys = (rows: ReturnType<typeof peopleRows>) => rows.filter((r) => r.kind === "person").map((r) => r.id);
+
+  it("most recent first flips who's waiting now; not yet stays last; sorted once per list", () => {
+    expect(keys(peopleRows(list, "", null, null, "longest"))).toEqual(["ana@x.test", "bea@x.test", "cy@x.test"]);
+    const rows = peopleRows(list, "", null, null, "recent");
+    expect(keys(rows)).toEqual(["bea@x.test", "ana@x.test", "cy@x.test"]);
+    expect(rows[1]!.kind === "person" && rows[1]!.open).toBe(bea);
+    // (the same ordered Open for the same list: a hold taken or let go doesn't sort again)
+    expect(orderedOpen(list.open, "recent")).toBe(orderedOpen(list.open, "recent"));
+  });
+
+  it("remembered on this device; a choice of the same order keeps the hold; a new one moves the held person with the list", () => {
+    usePeople.setState({ list, held: { key: "ana@x.test", index: 0 } });
+    setPeopleOrder("longest");
+    expect(usePeople.getState().held).toEqual({ key: "ana@x.test", index: 0 });
+    setPeopleOrder("recent");
+    expect(usePeople.getState()).toMatchObject({ order: "recent", held: { key: "ana@x.test", index: 1 } });
+    expect(loadPeopleOrder()).toBe("recent");
+    // one held with nothing open now (only the hold keeps them in Open) stays where they were
+    usePeople.setState({ held: { key: "dee@x.test", index: 2 } });
+    setPeopleOrder("longest");
+    expect(usePeople.getState().held).toEqual({ key: "dee@x.test", index: 2 });
+    expect(localStorage.getItem("terno:people-order")).toBeNull();
+    localStorage.setItem("terno:people-order", "oldest");
+    expect(loadPeopleOrder()).toBe("longest");
+  });
+
+  it("an act holds the person where they're drawn in the order chosen", async () => {
+    navigate({ people: true });
+    setApp({ person: "ana@x.test" });
+    usePeople.setState({ list, order: "recent", listScope: "{}", page: { key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", items: ana.items, conversations: [], more: false } });
+    call.mockReturnValueOnce(new Promise(() => {}));
+    void actOnPersonItem(ana.items[0]!, "done");
+    expect(usePeople.getState().held).toEqual({ key: "ana@x.test", index: 1 });
+    expect(keys(peopleRows(usePeople.getState().list, "", null, usePeople.getState().held, "recent"))[1]).toBe("ana@x.test");
+  });
+
+  it("an item taken off puts its person back in Open's order (their place may change)", () => {
+    // Bea's one open item done leaves her a reply owed back in 6 days, after Cy's (back tomorrow): she goes after Cy
+    const back = (id: number, days: number): PersonItem => {
+      const i = owed(id, "the deck");
+      return i.kind === "awaiting" ? { ...i, row: { ...i.row, deferredUntil: Date.now() + days * 86_400_000 } } : i;
+    };
+    const two = { ...list, open: [ana, open("bea@x.test", "Bea", [waiting(3, "Three"), back(5, 6)], 5), open("cy@x.test", "Cy", [back(4, 1)], null)] };
+    expect(withoutListItem(two, "waiting:3").open.map((p) => [p.key, p.since])).toEqual([
+      ["ana@x.test", 1],
+      ["cy@x.test", null],
+      ["bea@x.test", null],
+    ]);
+  });
+
+  it("j and k walk Open as drawn", () => {
+    navigate({ people: true });
+    call.mockResolvedValue(null);
+    usePeople.setState({ list, order: "recent" });
+    setApp({ person: null });
+    movePerson(1);
+    expect(getApp().person).toBe("bea@x.test");
+    movePerson(1);
+    expect(getApp().person).toBe("ana@x.test");
   });
 });

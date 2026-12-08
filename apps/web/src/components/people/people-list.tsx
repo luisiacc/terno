@@ -23,6 +23,7 @@ import { personItemSince } from "@terno/core";
 import { itemGlyph, itemParts, itemTone, itemWhen, waited } from "./person-item";
 import { chosenAccounts, hasDate } from "~/lib/people-filter";
 import { PeopleFilterButton, PeopleFilterChips, PeopleFilterEmpty } from "./people-filter";
+import { OpenOrderMenu } from "./people-order";
 import { PersonPage } from "./person-page";
 
 /** where the list was left, by place (a focused account's People apart, plan 287): coming back to People finds it there */
@@ -73,8 +74,9 @@ function PeopleList({ wide }: { wide: boolean }) {
   const query = usePeople((s) => s.query);
   const hits = usePeople((s) => s.hits);
   const held = usePeople((s) => s.held);
+  const order = usePeople((s) => s.order);
   const selected = useApp((s) => s.person);
-  const rows = useMemo(() => peopleRows(state, query, hits, held), [state, query, hits, held]);
+  const rows = useMemo(() => peopleRows(state, query, hits, held, order), [state, query, hits, held, order]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -276,7 +278,7 @@ function PeopleList({ wide }: { wide: boolean }) {
             const row = rows[v.index]!;
             return (
               <li key={v.key} ref={virtualizer.measureElement} data-index={v.index} aria-setsize={rows.length} aria-posinset={v.index + 1} className={cn("absolute inset-x-0 top-0", row.kind !== "heading" && ROW_GAP)} style={{ transform: `translateY(${v.start}px)` }}>
-                {row.kind === "heading" ? <Heading row={row} /> : <PersonRow row={row} selected={row.key === selected} tabbable={row.key === tabKey} query={searching ? query : ""} lastEmail={row.open === null ? lastEmails.get(row.key) : undefined} />}
+                {row.kind === "heading" ? <Heading row={row} orderMenu /> : <PersonRow row={row} selected={row.key === selected} tabbable={row.key === tabKey} query={searching ? query : ""} lastEmail={row.open === null ? lastEmails.get(row.key) : undefined} />}
               </li>
             );
           })}
@@ -305,9 +307,9 @@ function PeopleList({ wide }: { wide: boolean }) {
 
 /**
  * A section's heading: its title in the list's section type, its count in BoardUI's neutral badge (What matters' own);
- * Everyone says its order.
+ * each says its order, Open's a menu to change it (plan 354) where `orderMenu` (first-run's picture of People says it only).
  */
-export function Heading({ row }: { row: Extract<PeopleRow, { kind: "heading" }> }) {
+export function Heading({ row, orderMenu = false }: { row: Extract<PeopleRow, { kind: "heading" }>; orderMenu?: boolean }) {
   return (
     <h2 data-testid="people-heading" data-kind={row.id} className="flex items-baseline gap-2 px-3 pt-5 pb-1.5 text-base font-semibold text-foreground">
       {t(row.id === "open" ? "people.section.open" : "people.section.everyone")}
@@ -315,7 +317,7 @@ export function Heading({ row }: { row: Extract<PeopleRow, { kind: "heading" }> 
         {formatNumber(row.count)}
       </Badge>
       {/* each section says its order */}
-      <span className="ms-auto min-w-0 truncate text-xs font-normal text-muted-foreground">{t(row.id === "open" ? "people.openOrder" : "people.everyoneOrder")}</span>
+      {row.id === "open" && orderMenu ? <OpenOrderMenu /> : <span className="ms-auto min-w-0 truncate text-xs font-normal text-muted-foreground">{t(row.id === "open" ? "people.openOrder" : "people.everyoneOrder")}</span>}
     </h2>
   );
 }

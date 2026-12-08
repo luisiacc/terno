@@ -1818,6 +1818,8 @@ const es = {
   "people.ageSaid": "Pendiente desde hace {age}",
   "people.ageSaidToday": "Pendiente desde hoy",
   "people.openOrder": "Primero, quien más lleva esperando",
+  "people.openOrder.recent": "Primero, lo más reciente",
+  "people.openOrder.button": "Ordenar Pendiente: {order}",
   "people.lastConversation": "Lo último entre ustedes",
   "people.moreInPeople": { one: "# más en Personas", other: "# más en Personas" },
   "people.card.done": "Hecho: {text}",

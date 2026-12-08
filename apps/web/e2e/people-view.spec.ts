@@ -383,6 +383,42 @@ test.describe("People's filter and People in a focused account (plan 287)", () =
     await expect(row(page, olga.name)).toBeVisible();
     await page.getByTestId("people-search").fill("");
 
+    await scenario("plan 354: Open's order is a menu on its heading: most recent first brings Bob (2 hours) up and the longest waiting down, remembered, and back by the keyboard", async () => {
+      // (Open is long, drawn from its top: the order decides who is drawn)
+      const drawn = () => page.locator("[data-testid=person-row]").evaluateAll((els) => els.map((e) => e.getAttribute("data-key")));
+      const order = page.getByTestId("people-order");
+      await expect(order).toHaveText("Longest waiting first");
+      await expect(order).toHaveAccessibleName("Sort Open: Longest waiting first");
+      await expect.poll(async () => (await drawn()).length).toBeGreaterThan(1);
+      const longest = (await drawn())[0]!;
+      expect(await drawn()).not.toContain(bob.email);
+      await order.click();
+      await expect(page.getByTestId("people-order-menu")).toBeVisible();
+      await axeBothModes(page, '[data-testid="people-order-menu"]', '[data-testid="people-heading"]');
+      await page.getByTestId("people-order-recent").click();
+      await expect(page.getByTestId("people-order-menu")).toBeHidden();
+      await expect(order).toHaveText("Most recent first");
+      await expect(order).toHaveAccessibleName("Sort Open: Most recent first");
+      await expect.poll(async () => (await drawn()).slice(0, 5)).toContain(bob.email);
+      expect(await drawn()).not.toContain(longest);
+      // the words and the chevron end on the rows' line (the hover shape sits outside it), as the dates under it do
+      const [end, when] = await Promise.all([order.locator("svg").evaluate((e) => e.getBoundingClientRect().right), page.getByTestId("person-row-when").first().evaluate((e) => e.getBoundingClientRect().right)]);
+      expect(Math.abs(end - when)).toBeLessThanOrEqual(1);
+      await fresh(page);
+      await page.getByTestId("nav-people").click();
+      await expect(order).toHaveText("Most recent first");
+      await expect.poll(async () => (await drawn()).slice(0, 5)).toContain(bob.email);
+      await order.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("people-order-menu")).toBeVisible();
+      await page.keyboard.press("Home");
+      await expect(page.getByTestId("people-order-longest")).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(order).toHaveText("Longest waiting first");
+      await expect.poll(async () => (await drawn())[0]).toBe(longest);
+      await expect(order).toBeFocused();
+    });
+
     await scenario("Past month: Olga, last written to 200 days ago, isn't listed; the chip and the button say the filter is on", async () => {
       await expect(page.getByTestId("people-filter")).not.toHaveAttribute("data-active");
       // (scrolled down first: another filter's list starts at its top, and so does this one's again after it)
