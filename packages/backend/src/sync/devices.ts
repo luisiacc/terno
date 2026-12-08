@@ -124,6 +124,8 @@ export class DevicesService {
   private acct: string | null = null;
   private local: Local = NO_LOCAL;
   private access: ShareAccess | null = null;
+  /** what the last settle read of Pro, the account and the session (proChanged compares it) */
+  private settled: { pro: boolean; accountId: string; session: string } | null = null;
   private status: DevicesStatus = "unavailable";
   private engine: RecordsEngine | null = null;
   private listed: DevicesListResponse | null = null;
@@ -428,10 +430,23 @@ export class DevicesService {
     return this.serial(() => this.settle());
   }
 
+  /**
+   * Pro's state changed. §4.7 item 2: Pro arriving for the account this Mac is signed in to is a sign-in as far as
+   * joining goes: a code checks out (`signedIn`) before its entitlement is fetched, so that sign-in saw no Pro and joined
+   * nothing (the staging run); a purchase paid after the sign-in is the same. Otherwise only a refresh.
+   */
+  async proChanged(): Promise<void> {
+    const before = this.settled;
+    await this.refresh();
+    const now = this.settled;
+    if (before && now && !before.pro && now.pro && before.accountId === now.accountId && before.session === now.session) await this.maybeJoin().catch(() => {});
+  }
+
   private async settle(): Promise<void> {
     if (!this.host.pro.available) return this.become("unavailable");
     const access = await this.host.pro.shareAccess();
     this.access = access;
+    this.settled = access && { pro: access.pro, accountId: access.accountId, session: access.session };
     if (!access) {
       this.stopEngine();
       this.acct = null;

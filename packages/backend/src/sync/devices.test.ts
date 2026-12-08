@@ -50,6 +50,25 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     expect(Object.keys(AGENT_METHODS).filter((m) => m.startsWith("devices."))).toEqual([]);
   });
 
+  it("§4.7 item 2 (the staging run): a sign-in heard before its Pro (the code checks out, then the entitlement) joins once Pro arrives, not on the next start", async () => {
+    const share = new FakeShare();
+    const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop", pro: false, others: async () => 1 });
+    await n.devices.start();
+    // the sign-in hook runs while the entitlement is still being fetched: no Pro yet, so nothing joins
+    await n.devices.signedIn();
+    expect(share.calls.filter((c) => c.route === "join/ask")).toEqual([]);
+    // the entitlement lands (a fresh sign-in, so it may ask): Pro's change is heard
+    Object.assign(share.sessions.get(n.access.session)!, { pro: true, stepUpUntil: share.now() + 10 * 60_000 });
+    n.access.pro = true;
+    await n.devices.proChanged();
+    await until(() => share.calls.some((c) => c.route === "join/ask" && c.installId === "inst_nnnnnnnn"), () => share.calls);
+    expect(n.last().joining).not.toBeNull();
+    // a change that isn't Pro arriving (Pro already on) asks nothing more
+    const asks = share.calls.filter((c) => c.route === "join/ask").length;
+    await n.devices.proChanged();
+    expect(share.calls.filter((c) => c.route === "join/ask")).toHaveLength(asks);
+  });
+
   it("one device creates and sends nothing: starting, waking, a window to the front and new mail make no request", async () => {
     const share = new FakeShare();
     const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });

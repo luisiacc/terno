@@ -559,8 +559,9 @@ export class BackendCore {
       log: (level, message, extra) => this.log(level, message, extra),
     });
     for (const kind of this.personal.adapters()) this.syncKinds.register(kind);
-    // Pro started or ended, signed in or out: where this Mac stands with its devices follows (no request of its own)
-    this.pro.onChange(() => void this.devices.refresh().catch(() => {}));
+    // Pro started or ended, signed in or out: where this Mac stands with its devices follows (no request of its own,
+    // but Pro arriving for the signed-in account joins it, plan 320 §4.7 item 2)
+    this.pro.onChange(() => void this.devices.proChanged().catch(() => {}));
     // plan 298: what reads settings reads Terno AI's readiness, and the AI service runs on it
     const proAccess = options.proAccess ?? this.pro;
     provideProAccess(this.store, proAccess);
