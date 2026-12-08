@@ -381,7 +381,10 @@ export function darkenMail(root: HTMLElement, palette: DarkPalette): DarkResult 
     parentIdx[i] = parent && parent !== root ? (index.get(parent) ?? n) : n;
     rawLen[i] = ownRawText(el);
   }
-  for (let i = n - 1; i >= 0; i--) rawLen[parentIdx[i]!] += rawLen[i]!;
+  for (let i = n - 1; i >= 0; i--) {
+    const p = parentIdx[i]!;
+    rawLen[p] = rawLen[p]! + rawLen[i]!;
+  }
 
   const t = theme(palette);
   const pageL = pageLightness(root, rawLen, index, n);

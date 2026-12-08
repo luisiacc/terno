@@ -658,10 +658,10 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
   renderProbe("Conversation");
   const { isOpen, toggle, reveal, revealed, current, leaveCurrent } = fold;
   const days = new Map<string, number>();
-  const messageDays = new Array<string>(messages.length);
+  const messageDays: string[] = [];
   for (let i = 0; i < messages.length; i++) {
     const day = listDate(messages[i]!.date);
-    messageDays[i] = day;
+    messageDays.push(day);
     days.set(day, (days.get(day) ?? 0) + 1);
   }
 

@@ -131,7 +131,6 @@ describe("thread-read-cache & batch body selection (plan 360)", () => {
   it("SqlMailStore.threads.get isolates bodyFormat='parts' from hydrated reads and batches multi-message body_heads", async () => {
     const db = testDb();
     const store = new SqlMailStore(db);
-    await store.ready;
     const [accountId] = withAccounts(db, 1);
 
     const bigText = "A".repeat(BODY_PART_UNITS + 4096);
@@ -142,7 +141,7 @@ describe("thread-read-cache & batch body selection (plan 360)", () => {
         msg({ accountId: accountId!, providerThreadId: "t-multi", rfcMessageId: "<m2@test>", inReplyTo: "<m1@test>", date: 2000, bodyText: bigText, bodyHtml: bigHtml }),
         msg({ accountId: accountId!, providerThreadId: "t-multi", rfcMessageId: "<m3@test>", inReplyTo: "<m2@test>", date: 3000, bodyText: "small 3", bodyHtml: null }),
       ],
-      { now: 5000 },
+      { applyFilters: false, now: 5000, classifier: null },
     );
     const threadId = (await store.threads.list({ view: "all", limit: 10 })).items[0]!.id;
 
