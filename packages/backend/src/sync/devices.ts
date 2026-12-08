@@ -683,6 +683,11 @@ export class DevicesService {
     return this.publish();
   }
 
+  /** a window opening (§4.7 item 7: the added notices, a code prompt): this Mac's standing as last published, no request */
+  current(): DevicesState {
+    return this.view();
+  }
+
   /**
    * Start over's confirm (plan 348's code review, A15): the account's devices as the server lists them now, or why not
    * (unreachable, a code to the account first): the confirm opens only over a list read just now.

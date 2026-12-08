@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { AddedNotice, DevicesState, PairingView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Announcement } from "@terno/ui/components/announcement";
@@ -6,7 +7,8 @@ import { Spinner } from "@terno/ui/components/spinner";
 import { CircleAlert, Laptop } from "@terno/ui/icons";
 import { askRemove, askSignOutOthers, cancelPairing, dismissAdded, notMe, showCodeHere, useDevicesAsk, type DevicesOutcome } from "~/lib/devices";
 import { snack } from "~/lib/snack";
-import { useApp } from "~/state/app";
+import { client } from "~/rpc/connection";
+import { setApp, useApp } from "~/state/app";
 
 /** "482 913": the code as it's read out and typed */
 export const groupedCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
@@ -230,6 +232,10 @@ function CodePrompt({ pairing, onSaid, onSignOutOthers, signingOut, className }:
  * devices) handed to Settings → My Account → Devices, where that code is asked.
  */
 export function MainDevicesNotices() {
+  // a window opening after the backend last published hears the notices without asking the server (no request)
+  useEffect(() => {
+    void client.call("devices.current", {}).then((devices) => setApp({ devices }), () => {});
+  }, []);
   const shown = useApp((s) => s.devices.added.length > 0 || s.devices.pairing?.role === "opener" || s.devices.codeShownOn !== null || s.devices.suspected);
   const afterNotMe = useDevicesAsk((s) => s.notMe);
   if (!shown && !afterNotMe) return null;

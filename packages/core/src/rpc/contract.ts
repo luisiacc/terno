@@ -915,6 +915,8 @@ export const contract = {
    * is Devices opening: when this Mac is paired or Pro is signed in, the server's list is read and records are pulled.
    */
   "devices.state": m<DevicesState>()(empty, { timeoutMs: 30_000 }),
+  /** plan 320 §4.7 item 7: where this Mac stands as last published, with no request (a window opening: the notices) */
+  "devices.current": m<DevicesState>()(empty),
   /**
    * Start over's confirm (plan 348's code review, A15): the account's devices as the server lists them now, or the refusal
    * (unreachable, a code to the account first: `STEP_UP` in details), never an older list
