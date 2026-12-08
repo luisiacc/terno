@@ -343,8 +343,8 @@ pairing: 20000 runs per attack
 ✓ a lone joiner breaking CPace live (a stolen session, 10000 codes): reached R in 0 of 1000 pairings with N confirming first (one guess: 0.1 expected); in 1000 had O confirmed first (the order before the review)
   a 10-code space, a relay in the middle: R from O in 10.21%, its key planted in N in 9.90%, either in 19.16% (two independent guesses: 19.00% expected)
   a 100-code space, a relay in the middle: R from O in 1.09%, its key planted in N in 1.13%, either in 2.21% (two independent guesses: 1.99% expected)
-  a 100-code space, the person trying 1 time(s) while a relay sits in the middle: it won in 1.97% (2 guesses: 1.99% expected; at 10⁶ codes and the day's 10 failed pairings, ≤ 2 × 10⁻⁵)
-  a 100-code space, the person trying 3 time(s) while a relay sits in the middle: it won in 5.88% (6 guesses: 5.85% expected; at 10⁶ codes and the day's 10 failed pairings, ≤ 2 × 10⁻⁵)
+  a 100-code space, the person trying 1 time(s) while a relay sits in the middle: it won in 1.97% (2 guesses: 1.99% expected; at 10⁶ codes, 2 × 10⁻⁶ per code the person shows)
+  a 100-code space, the person trying 3 time(s) while a relay sits in the middle: it won in 5.88% (6 guesses: 5.85% expected; at 10⁶ codes, 2 × 10⁻⁶ per code the person shows)
   not claimed: a relay in the middle with a quantum computer during the pairing reached R in 1000 of 1000 (10⁴ codes; N's confirmation is its oracle); the long one-time code would close it
   1 joiner(s) per code, a stranger taking every slot: the real device got in 0 of 20000 times; the stranger recovered R 0 times. Ending it takes "Sign out all other devices".
   4 joiner(s) per code, a stranger taking every slot: the real device got in 0 of 20000 times; the stranger recovered R 0 times. Ending it takes "Sign out all other devices".

@@ -426,7 +426,7 @@ for (const space of [10, 100]) {
   const expected = 100 * (1 - (1 - 1 / space) ** 2);
   console.log(`  a ${space}-code space, a relay in the middle: R from O in ${pct(gotR)}%, its key planted in N in ${pct(planted)}%, either in ${pct(either)}% (two independent guesses: ${expected.toFixed(2)}% expected)`);
 }
-// A2: the person tries again after a failure, a new code each time (≤ 10 failed pairings a day at the object).
+// A2: the person tries again after a failure, a new code each time; a relay that is the object needn't keep its day's cap, so the bound is per code shown.
 {
   const space = 100;
   const n = 20000;
@@ -444,7 +444,7 @@ for (const space of [10, 100]) {
       }
     }
     const expected = 100 * (1 - (1 - 1 / space) ** (2 * tries));
-    console.log(`  a ${space}-code space, the person trying ${tries} time(s) while a relay sits in the middle: it won in ${((100 * won) / n).toFixed(2)}% (${2 * tries} guesses: ${expected.toFixed(2)}% expected; at 10⁶ codes and the day's 10 failed pairings, ≤ 2 × 10⁻⁵)`);
+    console.log(`  a ${space}-code space, the person trying ${tries} time(s) while a relay sits in the middle: it won in ${((100 * won) / n).toFixed(2)}% (${2 * tries} guesses: ${expected.toFixed(2)}% expected; at 10⁶ codes, 2 × 10⁻⁶ per code the person shows)`);
   }
 }
 // The boundary, not claimed (§4.3, §8): `quantumRelay`.
