@@ -327,6 +327,11 @@ export interface JoinMailbox {
    * here (IMAP with no \Trash; Graph's reserved folder name taken by a folder that isn't hidden): the caller uses a code.
    */
   write(raw: Uint8Array, kept: (ptr: JoinPointer) => Promise<void>, signal: AbortSignal): Promise<JoinPointer | null>;
+  /**
+   * Graph only (plan 320, the real-mailbox run): when the newest message in the hidden folder arrived, or null. Terno's
+   * sync never lists that folder, so a join written there by another device knocks by this look, once a pass at most.
+   */
+  newest?(signal: AbortSignal): Promise<number | null>;
   /** Makes sure a written message sits in its hidden place (Gmail: trashed); idempotent; gone already: fine. */
   hide(ptr: JoinPointer, signal: AbortSignal): Promise<void>;
   /**

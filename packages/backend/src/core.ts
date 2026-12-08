@@ -1508,6 +1508,29 @@ export class BackendCore {
     this.log("info", `pro: signed in from the mailbox ${state?.plan.tier === "pro" ? "with Pro" : "without Pro"}`);
   }
 
+  /** per Outlook account: when its hidden folder was last looked at, and the newest join seen there */
+  private readonly hiddenLooks = new Map<number, { at: number; newest: number | null }>();
+
+  /**
+   * Plan 320, the real-mailbox run: Gmail's and IMAP's join messages sit in Trash, which a pass stores (and drops),
+   * knocking; Outlook's sit in a hidden folder no pass lists, so a device signed in with the account's own proof (no
+   * mail sent) went unheard. A pass of the Pro mailbox on Outlook looks at that folder's newest message, at most once a
+   * minute, and knocks when it's new (the first look: when it's from the last day). Nothing for other accounts.
+   */
+  private async hiddenJoinKnock(accountId: number): Promise<void> {
+    const account = await this.store.accounts.get(accountId);
+    if (account?.kind !== "outlook") return;
+    const access = await this.pro.shareAccess();
+    if (!access?.pro || (await this.mailboxOf(access.email)) !== accountId) return;
+    const seen = this.hiddenLooks.get(accountId);
+    if (seen && this.now() - seen.at < 60_000) return;
+    const box = (await this.provider(accountId))?.joinMailbox;
+    if (!box?.newest) return;
+    const newest = await box.newest(AbortSignal.timeout(30_000));
+    this.hiddenLooks.set(accountId, { at: this.now(), newest });
+    if (newest !== null && (seen ? newest > (seen.newest ?? 0) : newest > this.now() - 24 * 60 * 60_000)) this.devices.knock();
+  }
+
   /** Plan 320 §4.7 item 1: a hidden join message knocks only in the Pro account's own mailbox (the code review, G14) */
   private async joinMessageKnock(accountId: number): Promise<void> {
     const access = await this.pro.shareAccess();
@@ -3304,6 +3327,8 @@ export class BackendCore {
           if (this.current(life)) this.codeWatch.changed(accountId);
           // plan 320 §4.7 item 1: Terno's sign-in mail in the Pro mailbox knocks (one indexed lookup, each message once)
           if (this.current(life)) void this.codeMailKnock(accountId).catch(() => {});
+          // …and a join another device wrote into Outlook's hidden folder, which no pass lists (at most a look a minute)
+          if (this.current(life)) void this.hiddenJoinKnock(accountId).catch(() => {});
           // plan 320, the owner's decision: a connected mailbox linked to a Pro plan signs in here by itself
           if (this.current(life)) void this.proFromMailbox(accountId).catch((error: unknown) => this.log("warn", "pro from the mailbox failed", error instanceof Error ? error.name : error));
         }

@@ -111,6 +111,19 @@ export function createGraphJoinMailbox(d: GraphJoinDeps): JoinMailbox {
 
     remove: (ptr, signal) => remove(own(ptr), signal),
 
+    /** when the newest message in the hidden folder arrived (null: none, or no folder): a join written by another device */
+    async newest(signal) {
+      const place = await hidden(signal, false);
+      if (!place) return null;
+      const q = new URLSearchParams({ $orderby: "receivedDateTime desc", $top: "1", $select: "id,receivedDateTime" });
+      const page = await d.api(`/me/mailFolders/${enc(place)}/messages?${q}`, call(signal));
+      if (!isRecord(page) || !Array.isArray(page.value)) throw invalid();
+      const m = page.value[0];
+      if (!isRecord(m)) return null;
+      const at = typeof m.receivedDateTime === "string" ? Date.parse(m.receivedDateTime) : NaN;
+      return Number.isFinite(at) ? at : null;
+    },
+
     async sweep(before, signal) {
       const place = await hidden(signal, false);
       if (!place) return;

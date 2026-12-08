@@ -51,6 +51,8 @@ describe("connectMicrosoft (plan 259)", () => {
     expect(exchange.get("scope")).toBe(MICROSOFT_SCOPES.join(" "));
     expect(result).toEqual({
       email: "ana@contoso.com", name: "Ana Ruiz", refreshToken: expect.stringMatching(/^refresh-/), tenant: "organizations", username: "ana@contoso.com",
+      // plan 320: the sign-in's ID token, handed to Terno's server for Pro (never stored)
+      idToken: expect.any(String),
       subject: `${ms.tid}:${ms.oid}`, grantedScopes: expect.arrayContaining(["https://graph.microsoft.com/Mail.ReadWrite", "https://graph.microsoft.com/Mail.Send"]),
     });
   });

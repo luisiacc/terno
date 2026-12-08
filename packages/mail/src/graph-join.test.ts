@@ -99,3 +99,12 @@ it("marks a join message a search finds only for the whole envelope; the repairs
   expect(await t.provider.describe!(own, signal)).toBeUndefined();
   expect(await t.provider.describe!(copied, signal)).toMatchObject({ from: "mallory@example.test" });
 });
+
+it("the real-mailbox run: says when the hidden folder's newest message arrived (no folder yet: null), so a pass can knock", async () => {
+  const t = await setup();
+  expect(await t.join.newest!(signal)).toBeNull();
+  const before = Date.now() - 1000;
+  await t.join.write(joinRaw(ME), async () => {}, signal);
+  const at = await t.join.newest!(signal);
+  expect(at).toBeGreaterThan(before);
+});
