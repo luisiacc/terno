@@ -529,7 +529,7 @@ draft 15's rules: nothing sent twice, nothing lost, no cancel ignored, every arc
 
 $ node scripts/share-sim/join.ts
 join: 2000 runs per attack and world (long worlds fewer); every run checks the invariants
-✓ honest                     joined 2000/2000  p50 10s p95 29s  answers written 2000  every added device announced on every member 4000/4000   two members holding the mailbox, a new Mac signs in
+✓ honest                     joined 2000/2000  p50 10s p95 29s  answers written 2000  every added device announced on every member 8000/8000   two members holding the mailbox, a new Mac signs in
 ✓ terno-swap-ek              N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  swaps O saw 2000, reported before answering 2000, answered 0   Terno gives O its own X-Wing key for N's join
 ✓ terno-swap-ct              N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  N said something was off 2000   Terno gives N its own ciphertext to N's key
 ✓ terno-plant                N kept a wrong key 0  Terno got R 0  N joined through the mailbox on its next ask 2000/2000   Terno plays O toward N once: its own ct and sealed key, an M′ mailed to the inbox (N then asks again and joins)
@@ -539,16 +539,16 @@ join: 2000 runs per attack and world (long worlds fewer); every run checks the i
 ✓ terno-lie-install          N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  O reported before answering 1012  N said something was off 988   Terno names another install: N's to O (half the runs) or O's to N
 ✓ terno-lie-epoch            N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  N said something was off 2000   Terno tells N another epoch
 ✓ terno-lie-vk               N joined 0  moved to a code 2000  N kept a wrong key 0  Terno got R 0  N said something was off 2000   Terno tells N a verify key of its own
-✓ terno-replay               N0 and N joined 2000/4000  N kept a wrong key 0  N said something was off 2000   Terno replays an earlier join's answer (its message still in Gmail's Trash) to the next one
+✓ terno-replay               N0 and N joined 2000/4000  N kept a wrong key 0  N said something was off 0   Terno replays an earlier join's answer (its message still in Gmail's Trash) to the next one
 ✓ provider-reads             the provider got R 0  (2000/2000 joined)   the provider reads both messages (cN, M, the bindings), no Terno
-✓ provider-joins             the provider's device added 2000  announced on every member 4000/4000   the provider signs in on a device of its own and joins (§4.7 item 0: it can), B without the mailbox
-  limit: provider-joins-quiet       the provider's device added 400  announced on every member 400/800 within 2 days   as provider-joins, B never sleeps or restarts, with both switches off and no mailbox
-    stated in the plan: a member that makes no request hears on its next start, wake or window to the front, never by polling: B not told within 2 days in 400 of 400
-  limit: provider-bootstraps-first  the provider's device the root 971  announced on an honest device 0  (A and N joined under it 2971/2971; a receipt naming the devices already there would show it on 971)   an account not set up: the provider races A to bootstrap on N's join (its install becomes the root)
-    stated in the plan: a bootstrapper that read the mailbox first is in the device list, by name and when added, but never announced to devices that join after it: unannounced in 971 of 2000
+✓ provider-joins             the provider's device added 2000  announced on every member 8000/8000   the provider signs in on a device of its own and joins (§4.7 item 0: it can), B without the mailbox
+  limit: provider-joins-quiet       the provider's device added 400  announced on every member 800/1600 within 2 days   as provider-joins, B never sleeps or restarts, with both switches off and no mailbox
+    stated in the plan: a member that makes no request hears on its next start, wake or window to the front, never by polling: B not told within 2 days in 800 of 400
+  limit: provider-bootstraps-first  the provider's device the root 324  announced on an honest device 0  (A and N joined under it 2324/2324; a receipt naming the devices already there would show it on 324)   an account not set up: the provider races A to bootstrap on N's join (its install becomes the root)
+    stated in the plan: a bootstrapper that read the mailbox first is in the device list, by name and when added, but never announced to devices that join after it: unannounced in 324 of 2000
 ✓ both-passive               both stores got R 0; breaking X-Wing too, 2000 of 2000 (the model lets it win)   Terno's records and the provider's mailbox together, after the join (N's X-Wing seed wiped)
 ✓ both-active                not claimed (item 0's boundary): they got R in 2000 of 2000; N kept a wrong key 0   Terno swaps ek toward O while the provider rewrites the request for it and hands it cN and M
-✓ stolen-session             ask 0  bootstrap 0  answer 0 (on 1770 live joins)  Start over 0  accepted; N joined 2000/2000   a stolen non-member session without step-up: ask, bootstrap, answer, Start over
+✓ stolen-session             ask 0  bootstrap 0  answer 0 (on 998 live joins)  Start over 0  accepted; N joined 2000/2000   a stolen non-member session without step-up: ask, bootstrap, answer, Start over
 ✓ stolen-session-window      ask 2000 accepted (a join whose request it can't write: ended by A's failed read 2000)  bootstrap 0  answer 0; N joined 2000/2000   a session stolen inside its step-up window (a fresh sign-in counts): ask, bootstrap, answer
 ✓ stolen-window-start-over   Start over 0  remove 0  accepted (no code verified for the act); the person's devices still in 2000/2000   a session stolen inside its first 10 minutes tries Start over (a fresh sign-in is step-up for joining only)
 ✓ stolen-member-session      answer 0  cancel 0  decline 0  remove 0  accepted (tried on 1522 live joins); N joined 2000/2000   a stolen member session (no R, no step-up): answer, cancel and decline unsigned, remove
@@ -556,7 +556,7 @@ join: 2000 runs per attack and world (long worlds fewer); every run checks the i
 ✓ removed-mac-locked         X back in 0  its mailbox join 0  its Start over 0  accepted; B rejoined through the mailbox, no code 2000/2000   A removes X (lost or stolen); X, still reading the mailbox, signs in again and joins, then Starts over
 ✓ removed-mac-after-lock     its Start over 400/400 (item 0's authority, a non-member's lock); the person's Start over accepted 400, A and B back on its root 400 (B by the code on A 400), X out 400   8 days on, X (still reading the mailbox) Starts over as a non-member; the person Starts over 2 h later and B rejoins by the code on A
 ✓ reader-joins-then-starts-over it joined 400/400, announced on 800 of 800; its Start over (a member's lock) 400; the person's Start over accepted 400, A and B back on its root 400 (B by the code on A 400), X out 400   a mailbox reader joins (announced), then Starts over as a member; the person takes it back 10 min later (a member of the replaced epoch)
-✓ hostile-first-responder    it bootstrapped 0  N's join left live 1990/1990 (runs where A hadn't already answered)  A the root 2000, N joined 2000; a third device that day refused share_busy 0 (wrong proofs aren't counted)   an account not set up: a non-member with step-up but no mailbox bootstraps with 10 guessed proofs
+✓ hostile-first-responder    it bootstrapped 0  N's join left live 1799/1799 (runs where A hadn't already answered)  A the root 2000, N joined 2000; a third device that day refused share_busy 0 (wrong proofs aren't counted)   an account not set up: a non-member with step-up but no mailbox bootstraps with 10 guessed proofs
 ✓ lone-device                share requests 0 in 2000 runs   one device signs in, no other install signed in
 ✓ two-new-devices            joined 4000/4000  p50 11s p95 29s   two new Macs sign in a second apart, one member
 ✓ two-new-not-set-up         both on one root 2000/2000  bootstraps 2000  (asked a join 2998, by mailbox 2998)   an account not set up, two new Macs sign in within 4 s: whichever bootstraps answers the other
@@ -572,19 +572,27 @@ join: 2000 runs per attack and world (long worlds fewer); every run checks the i
 ✓ lost join/answer           joined 2000/2000  p50 9s p95 29s  lost 2000   the first response to join/answer is lost; the same body is sent again
 ✓ lost join/wait             joined 2000/2000  p50 15s p95 29s  lost 2000   the first response to join/wait is lost; the same body is sent again
 ✓ lost join/done             joined 2000/2000  p50 14s p95 33s  lost 2000   the first response to join/done is lost; the same body is sent again
-✓ lost share/bootstrap       joined 2000/2000  p50 44s p95 1.2min  lost 2000   an account not set up; the first device's bootstrap response is lost
+✓ lost share/bootstrap       joined 2000/2000  p50 24s p95 41s  lost 2000   an account not set up; the first device's bootstrap response is lost
 ✓ restart N:asking           joined 2000/2000  p50 30s p95 30s  quits 2000   N quits with its join kept, before writing anything
-✓ restart N:written          joined 2000/2000  p50 30s p95 30s  quits 2000   N quits after writing its request, before keeping the pointer
+✓ restart N:written          joined 2000/2000  p50 30s p95 30s  quits 2000  left in All Mail with no pointer (the next join write's sweep, past a day) 2000   N quits after writing its request, before keeping the pointer
+✓ restart N:inserted         joined 2000/2000  p50 30s p95 30s  quits 2000  read before hidden 0  left in All Mail 0   N quits after Gmail's insert with its pointer kept, before the trash: hidden on resume before it asks
 ✓ restart N:waiting          joined 2000/2000  p50 30s p95 30s  quits 2000   N quits while waiting
-✓ restart N:staged           joined 2000/2000  p50 40s p95 59s  quits 2000   N quits with R stored, before join/done
-✓ restart O:kept             joined 2000/2000  p50 32s p95 49s  quits 2000   O quits with its answer kept, before writing or posting it
-✓ restart O:bootstrapping    joined 2000/2000  p50 1.1min p95 1.6min  quits 2000   an account not set up; the first device quits with its new R stored, before the bootstrap
-✓ restart N:asking 5 min     joined 2000/2000  p50 8.4min p95 20.0min   N quits for 5 min before asking: the knock's 2-minute hold is over, members hear of it through `joins`
-✓ epoch-change               epoch changed 1831/2000; N and B on the new key 3831/3831 (N by code 1827; B by mailbox 2000)  stale keys 0   A removes C (lost or stolen) while N's join is live: the join ends; B rejoins by mailbox, N by code (the lock)
-✓ mixed-connections          joined 0/2000 (+2000 by code)  p50 7.9min p95 31.5min   the only member holds the mailbox over IMAP, N over Gmail: decline, a code 60 s later
-✓ mixed-two-members          joined 2000/2000  p50 17s p95 36s   one member on IMAP (declines in 2 s, freeing its claim), one on Gmail (40 s polls); N waits 60 s after a decline
+✓ restart N:staged           joined 2000/2000  p50 39s p95 59s  quits 2000   N quits with R stored, before join/done
+✓ restart O:kept             joined 2000/2000  p50 31s p95 48s  quits 2000   O quits with its answer kept, before writing or posting it
+✓ restart O:inserted         joined 2000/2000  p50 31s p95 51s  quits 2000  read before hidden 0  left in All Mail 0   O quits after Gmail's insert of its answer with its pointer kept, before the trash: hidden on resume before it posts
+✓ restart O:bootstrapping    joined 2000/2000  p50 49s p95 1.1min  quits 2000   an account not set up; the first device quits with its new R stored, before the bootstrap
+✓ restart N:asking 5 min     joined 2000/2000  p50 8.4min p95 19.5min   N quits for 5 min before asking: the knock's 2-minute hold is over, members hear of it through `joins`
+✓ epoch-change               epoch changed 1822/2000; N and B on the new key 3822/3822 (N by code 1819; B by mailbox 2000)  stale keys 0   A removes C (lost or stolen) while N's join is live: the join ends; B rejoins by mailbox, N by code (the lock)
+✓ mixed-connections          joined 0/2000 (+2000 by code)  p50 8.3min p95 31.6min   the only member holds the mailbox over IMAP, N over Gmail: decline, a code 60 s later
+✓ mixed-two-members          joined 2000/2000  p50 18s p95 36s   one member on IMAP (declines in 2 s, freeing its claim), one on Gmail (40 s polls); N waits 60 s after a decline
+✓ first-device-signed-in-long-ago joined 2000/2000  p50 19s p95 37s  A the root 2000/2000  step-up codes A mailed 0   an account not set up; the first device signed in 3 h before N (no fresh window, no code): it bootstraps on N's join with no step-up (G2)
+✓ first-device-mixed         joined 0/2000 (+2000 by code)  p50 1.8min p95 1.8min   an account not set up; the first device on IMAP, N on Gmail: it declines unsigned (G10), N moves to a code, the person opens Devices there and types it
+✓ cancel-spam                its asks accepted 12000 (≤ 6 each), the account's failed joins 0; N joined 2000/2000  p50 10s p95 29s, refused share_busy 0   a fresh stolen session without the mailbox asks and cancels as suspect 30 times in 8 min (A8); a new Mac signs in 20 min later
+✓ reader-starts-over-twice   its Start overs 400 then 400; the person's Start over refused 0, A and B back on its root 400, X out 400   a mailbox reader (a code for the act read from the mailbox) Starts over twice a minute apart; the person Starts over on A 10 min later (G1)
+✓ reader-takes-root          it took R 2000/2000, never in the device list; announced on 4000 of 4000 members   a mailbox reader's device opens the answer (R) and never sends join/done: announced on every member from the answer (A1)
+✓ reader-joins-and-unpairs   it joined and unpaired 2000/2000; announced on A 2000, on B (asleep until after) 2000   a mailbox reader joins and signs out with unpair at once, while B's lid is closed for an hour: B is still told on wake (A1)
 
-invariants over every run (outside the findings above): wrong keys kept 0; Terno reaching R 0; leftovers with Terno's records opening R 0; joins completed twice 0; joins stranded 0; X-Wing seeds outliving their join 0; R without a matched proof 0; added devices not announced 0; stale keys 0
+invariants over every run (outside the findings above): wrong keys kept 0; Terno reaching R 0; leftovers with Terno's records opening R 0; joins completed twice 0; joins stranded 0; X-Wing seeds outliving their join 0; R without a matched proof 0; added devices not announced 0; stale keys 0; kept messages left unhidden 0; kept messages read before hidden 0
 not claimed: Terno and the provider acting together during a join get R (item 0's boundary, both-active); the provider alone can join (announced) and, with no member's lock in force, Start over (the person takes it back the same way); code mode's security is pairing.ts's
 
 no attack got anywhere it shouldn't, and the cases that should win win

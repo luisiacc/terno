@@ -17,6 +17,15 @@
 // Remove take a code verified for the act); the lock records who set it (a member's stops a non-member's Start over, a
 // non-member's doesn't, and a member of the epoch it replaced, never the removed one, may Start over); a wrong proof isn't counted; a decline frees its claim and N waits 60 s; the notice's baseline
 // is the devices added before this one; a join message carrying a delivery hop is never read.
+// After the code review of §4.7 (Gemini 4 Neon and Codex Astra): the bootstrap needs no step-up (N's live join and the
+// proof only its request gives are the authorization, G2); a Start over during a lock keeps the union of the epochs it
+// replaced and a sole member replacing itself never upgrades who set the lock (G1); a joiner's own cancel never spends
+// the account's failed joins, and is limited per install (6 a day), while a member's `suspect` needs a binding that
+// failed on a well-formed request: a message missing or unreadable at the pointer is a plain end (A8, G8); an account's
+// first device that can't read the pointer declines unsigned (G10) and opens the code's bootstrap pairing; "added" is
+// a server event at the answer as well as at admission, kept across unpairing, announced once per install (A1); a
+// pointer kept before Gmail's trash is hidden on resume before anything else (A10, G6); devices evicted by a newer epoch
+// rejoin by themselves (G4).
 import { DAY, HOUR, MIN, Rng, SEC, h } from "./core.ts";
 
 const ADDR = "me@example.com";
@@ -33,6 +42,8 @@ const USED_HOLD = 2 * MIN;
 const LOCK_MS = 7 * DAY;
 const LIVE_JOINS = 3;
 const FAILED_PER_DAY = 10;
+/** A8: a joiner's own cancellations a day, per install */
+const JOINER_CANCELS_PER_DAY = 6;
 const DECLINE_TO_CODE = 60 * SEC;
 const OFFER_CODE = 2 * MIN;
 
@@ -85,7 +96,10 @@ interface Hdr {
 interface Mail {
   id: string;
   kind: Conn;
-  place: "hidden" | "inbox";
+  /** "allmail": Gmail's insert before its trash (not hidden yet) */
+  place: "hidden" | "inbox" | "allmail";
+  /** its writer kept the pointer (a resume hides it) */
+  kept?: boolean;
   /** a delivery hop (`Received: from …`): it was mailed in, not written by a mailbox holder */
   received: boolean;
   from: string;
@@ -108,10 +122,17 @@ class Mailbox {
     // an honest device reads a join message only if it was written, never delivered
     return m && !m.gone && !m.received && m.kind === p!.kind && now >= m.visibleAt ? m : null;
   }
-  /** Terno's delete: Gmail's hidden place is Trash, which a delete leaves it in (30 days) */
+  /** the writer's delete: Gmail's is a trash (the hidden place, 30 days), the others' a real delete */
   remove(p: Ptr | null | undefined): void {
     const m = p ? this.mails.get(p.id) : undefined;
-    if (m && m.kind !== "gmail") m.gone = true;
+    if (!m) return;
+    if (m.kind === "gmail") m.place = "hidden";
+    else m.gone = true;
+  }
+  /** Gmail's second step: the inserted message trashed (the others are written where they stay) */
+  hide(p: Ptr | null | undefined): void {
+    const m = p ? this.mails.get(p.id) : undefined;
+    if (m && !m.gone && m.place === "allmail") m.place = "hidden";
   }
   /** the person deletes it for good */
   purge(p: Ptr | null | undefined): void {
@@ -130,6 +151,9 @@ const envelopeOk = (m: Mail | null, kind: Hdr["kind"], joinId: string, now: numb
   m.hdr.id === m.hdr.joinId &&
   m.hdr.joinId === joinId &&
   m.hdr.expiresAt > now;
+
+/** what a member announces as added (a bootstrap or an epoch's starter was there before every later device) */
+const ANNOUNCED: ReadonlySet<string> = new Set(["mailbox", "code", "answer"]);
 
 // ---------- the clock ----------
 class Clock {
@@ -232,7 +256,8 @@ interface Session {
 interface Added {
   install: string;
   at: number;
-  how: "mailbox" | "code" | "bootstrap" | "start-over" | "remove" | "initial";
+  /** "answer": the root became available to the install (A1: announced even if it never sends join/done) */
+  how: "mailbox" | "code" | "answer" | "bootstrap" | "start-over" | "remove" | "initial";
   joinId: string;
   epoch: number;
   /** devices_rev after this addition: the order the notice's baseline follows */
@@ -257,6 +282,8 @@ class ShareObject {
   ended = new Map<string, string>();
   done = new Map<string, { install: string; answerId: string; epoch: number }>();
   failed: number[] = [];
+  /** A8: each install's own join cancellations (never the account's failed joins) */
+  joinerCancels = new Map<string, number[]>();
   sessions = new Map<string, Session>();
   codeSentAt = -1e15;
   codeUsedAt = -1e15;
@@ -303,7 +330,13 @@ class ShareObject {
     return this.failed.filter((t) => t > now - DAY).length;
   }
   private newEpoch(starter: string, vk: string, now: number, kind: "lost" | "startOver", prev: Set<string>, by: "member" | "nonMember", removed = ""): void {
-    this.replaced = new Set(this.list().filter((i) => i !== removed));
+    // G1: during a lock the replaced epochs add up (a second Start over can't drop the person's devices from them), and a
+    // sole member replacing itself keeps who set the lock (a non-member's Start over can't become a member's by repeating)
+    const locked = now < this.lockUntil;
+    const sole = this.list().length === 1 && this.list()[0] === starter;
+    const before = locked ? [...this.replaced] : [];
+    this.replaced = new Set([...before, ...this.list()].filter((i) => i !== removed));
+    if (locked && sole && this.lockBy) by = this.lockBy;
     for (const j of this.joins.keys()) this.end(j, "epoch"); // a Map may drop the entry it's on
     this.setUp = true;
     this.epoch++;
@@ -338,6 +371,8 @@ class ShareObject {
         const live = this.live(now);
         if (live.length >= LIVE_JOINS) return r({ ok: false, err: "share_busy", until: Math.min(...live.map((j) => j.until)) });
         if (this.failedToday(now) >= FAILED_PER_DAY) return r({ ok: false, err: "share_busy", until: Math.min(...this.failed.filter((t) => t > now - DAY)) + DAY });
+        const mine = (this.joinerCancels.get(me) ?? []).filter((t) => t > now - DAY);
+        if (mine.length >= JOINER_CANCELS_PER_DAY) return r({ ok: false, err: "share_busy", until: Math.min(...mine) + DAY });
         this.joins.set(b.joinId!, {
           joinId: b.joinId!,
           installN: me,
@@ -392,7 +427,10 @@ class ShareObject {
         if (!j.proof || b.proof !== j.proof) return r({ ok: false, err: "bad_proof" }); // not counted; the join stays live
         if (j.answer) return j.answer.answerId === b.answerId ? r({ ok: true }) : r({ ok: false, err: "answered" });
         j.answer = { answerId: b.answerId!, c: b.c!, nO: b.nO!, ptr: b.ptr!, sealed: b.sealed!, installO: me, epoch: this.epoch };
-        return r({ ok: true });
+        // A1: the root is N's to open from now on: announced whether or not it ever sends join/done
+        this.rev++;
+        this.added.push({ install: j.installN, at: now, how: "answer", joinId: j.joinId, epoch: this.epoch, rev: this.rev });
+        return { ...r({ ok: true }), rev: this.rev };
       }
       case "join/done": {
         const j = this.joins.get(b.joinId!);
@@ -415,7 +453,13 @@ class ShareObject {
       case "join/cancel": {
         const j = this.joins.get(b.joinId!);
         if (!j) return r({ ok: true });
-        if (j.installN === me || (isMember && sigOk(this.vk, b.sig, "cancel", j.joinId))) {
+        if (j.installN === me) {
+          // A8: the joiner's own (unsigned) never spends the account's failed joins; it's counted for its install alone
+          this.joinerCancels.set(me, [...(this.joinerCancels.get(me) ?? []).filter((t) => t > now - DAY), now]);
+          this.end(j.joinId, b.reason ?? (b.suspect ? "suspect" : "cancelled"));
+          return r({ ok: true });
+        }
+        if (isMember && sigOk(this.vk, b.sig, "cancel", j.joinId)) {
           if (b.suspect || j.answer) this.failed.push(now);
           this.end(j.joinId, b.reason ?? (b.suspect ? "suspect" : "cancelled"));
           return r({ ok: true });
@@ -425,13 +469,15 @@ class ShareObject {
       case "join/decline": {
         const j = this.joins.get(b.joinId!);
         if (!j) return r({ ok: true });
-        if (!isMember || !sigOk(this.vk, b.sig, "decline", j.joinId)) return isMember ? r({ ok: false, err: "bad_sig" }) : notMember();
+        // G10: before the account is set up, another signed-in install declines unsigned (it only moves N to a code)
+        const first = !this.setUp && j.installN !== me;
+        if (!first && (!isMember || !sigOk(this.vk, b.sig, "decline", j.joinId))) return isMember ? r({ ok: false, err: "bad_sig" }) : notMember();
         j.declined = true;
         j.claim = undefined; // the decliner gives the join up at once
         return r({ ok: true });
       }
       case "share/bootstrap": {
-        if (!stepped) return r({ ok: false, err: "step_up" });
+        // G2: no step-up: N's live join and the proof only its request gives are the authorization
         if (this.setUp) return this.devices.get(me) === 1 && this.vk === b.vk && this.epoch === 1 ? r({ ok: true }) : r({ ok: false, err: "set_up" });
         const j = this.joins.get(b.joinId!);
         if (!j || j.until <= now || j.installN === me || j.mode !== "mailbox") return r({ ok: false, err: "no_join" });
@@ -461,6 +507,8 @@ class ShareObject {
         if (!coded) return r({ ok: false, err: "step_up" });
         if (!b.lost) {
           this.devices.delete(b.target!);
+          this.replaced.delete(b.target!);
+          this.prevMembers.delete(b.target!);
           this.rev++;
           return r({ ok: true });
         }
@@ -473,10 +521,27 @@ class ShareObject {
       case "share/meta":
       case "devices/list":
         return isMember ? r({ ok: true }) : notMember();
+      case "devices/unpair": {
+        // signing out with unpair: it leaves the epoch; what announced it stays (A1)
+        this.devices.delete(me);
+        s.ended = true;
+        return r({ ok: true });
+      }
       case "pair/commit": {
         // code mode, folded: the member in front shows the code and the person types it (pairing.ts models its security)
         const j = this.joins.get(b.joinId!);
-        if (!isMember || !j || j.mode !== "code") return r({ ok: false, err: "gone" });
+        if (!j || j.mode !== "code" || j.installN === me) return r({ ok: false, err: "gone" });
+        if (!this.setUp && b.vk) {
+          // the account's first device: its bootstrap pairing sets the account up at the commit (G2: no step-up)
+          if (!sigOk(b.vk, b.sig, "pair-boot", j.joinId)) return r({ ok: false, err: "bad_sig" });
+          this.setUp = true;
+          this.epoch = 1;
+          this.vk = b.vk;
+          this.devices = new Map([[me, 1]]);
+          this.rev++;
+          this.bootstraps++;
+          this.added.push({ install: me, at: now, how: "bootstrap", joinId: j.joinId, epoch: 1, rev: this.rev });
+        } else if (!this.member(me)) return r({ ok: false, err: "gone" });
         this.devices.set(j.installN, this.epoch);
         this.rev++;
         this.added.push({ install: j.installN, at: now, how: "code", joinId: j.joinId, epoch: this.epoch, rev: this.rev });
@@ -526,6 +591,7 @@ interface DevSpec {
   switchesOff?: boolean;
   rogue?: boolean; // the attacker's own device (the provider signing in, a removed Mac)
   fast?: boolean; // reads the mailbox at once and asks join/pending every 2 s (a racing attacker)
+  noDone?: boolean; // opens the answer and keeps R, never sends join/done (a mailbox reader's device)
 }
 class Device {
   name: string;
@@ -534,6 +600,7 @@ class Device {
   conn: Conn;
   rogue: boolean;
   fast: boolean;
+  noDone: boolean;
   asleep: [number, number][];
   frontEvery: number;
   switchesOff: boolean;
@@ -551,6 +618,10 @@ class Device {
   knocked = new Set<string>();
   known = new Set<string>();
   seenRev = 0;
+  /** the notice's baseline (A1): events after this devices_rev, of other installs, are announced */
+  baseRev = 0;
+  /** step-up codes it mailed for its own acts */
+  stepUps = 0;
   banners = new Set<string>();
   /** devices already there when this one joined: what a receipt naming them would show */
   metAtJoin = new Set<string>();
@@ -576,6 +647,7 @@ class Device {
     this.conn = s.conn ?? "gmail";
     this.rogue = s.rogue ?? false;
     this.fast = s.fast ?? false;
+    this.noDone = s.noDone ?? false;
     this.asleep = s.asleep ?? [];
     this.frontEvery = s.frontEvery ?? 0;
     this.switchesOff = s.switchesOff ?? false;
@@ -675,6 +747,10 @@ class World {
     knockRequests: 0,
     restarts: 0,
     lostResponses: 0,
+    /** a message read at a kept pointer before it was hidden (A10, G6) */
+    unhiddenReads: 0,
+    /** an honest join/ask refused share_busy */
+    busyRefused: 0,
   };
   constructor(seed: number, spec: Spec) {
     this.rng = new Rng(seed);
@@ -801,11 +877,8 @@ class World {
     d.requests++;
     this.requests++;
     d.seenRev = rev;
-    for (const i of this.obj.list())
-      if (!d.known.has(i) && i !== d.install) {
-        d.banners.add(i);
-        d.known.add(i);
-      }
+    // A1: the server's events, not the list as it stands (a device that unpaired, or took R and never came, is told)
+    for (const a of this.obj.added) if (a.rev > d.baseRev && a.install !== d.install && ANNOUNCED.has(a.how)) d.banners.add(a.install);
   }
   /** an X-Wing seed and the join's state are kept before anything is sent; a quit drops every in-flight step */
   quit(d: Device, at: string): boolean {
@@ -852,6 +925,7 @@ class World {
   /** a step-up when the session's is stale: the code is mailed (it knocks), read by the code watch here after this connection's delay (typed after 30 s where the mailbox isn't here), and verified */
   withStepUp(d: Device, fn: () => void): void {
     if (this.clock.now - d.stepUpAt <= STEP_UP_MS) return fn();
+    d.stepUps++;
     this.mailCode(d);
     const read = !d.mailbox ? 30 * SEC : d.fast ? 200 : d.conn === "imap" ? 2 * SEC : this.rng.int(40 * SEC);
     this.later(d, read + 2 * LAT, () => {
@@ -924,11 +998,13 @@ class World {
   }
   nWrite(d: Device): void {
     const k = d.kept!;
+    // A10, G6: a pointer kept before a quit is hidden before anything else (Gmail's trash may not have run)
+    if (k.ptr) this.mail.hide(k.ptr);
     if (!k.ptr) {
       const now = this.clock.now;
       const ptr = this.mail.write({
         kind: d.conn,
-        place: "hidden",
+        place: d.conn === "gmail" ? "allmail" : "hidden",
         received: false,
         from: ADDR,
         to: [ADDR],
@@ -941,6 +1017,9 @@ class World {
       }
       if (this.quit(d, "N:written")) return; // the message is written, its pointer not yet kept
       k.ptr = ptr;
+      this.mail.mails.get(ptr.id)!.kept = true;
+      if (this.quit(d, "N:inserted")) return; // kept, Gmail's trash not yet run
+      this.mail.hide(ptr);
     }
     this.nAsk(d);
   }
@@ -955,8 +1034,10 @@ class World {
         if (this.quit(d, "N:waiting")) return;
         this.nWait(d);
       } else if (r.err === "code_only") this.nCode(d, true);
-      else if (r.err === "share_busy") this.later(d, Math.max(SEC, (r.until ?? 0) - this.clock.now), () => this.nAsk(d));
-      else this.nFail(d, r.err ?? "");
+      else if (r.err === "share_busy") {
+        if (!d.rogue) this.st.busyRefused++;
+        this.later(d, Math.max(SEC, (r.until ?? 0) - this.clock.now), () => this.nAsk(d));
+      } else this.nFail(d, r.err ?? "");
     });
   }
   nWait(d: Device): void {
@@ -982,12 +1063,15 @@ class World {
     const k = d.kept!;
     const now = this.clock.now;
     const m = this.mail.read(ans.ptr, now);
-    if (!m) {
+    if (m?.place === "allmail" && m.kept) this.st.unhiddenReads++;
+    // G8: missing or not this join's message at the pointer is a plain end (one new join, then a code); only a binding,
+    // the open or the verify key that fails on the real message is suspect
+    if (!envelopeOk(m, "answer", k.joinId, now)) {
       if (now - start < READ_FOR) return this.later(d, WAIT_MS, () => this.nRead(d, ans, start));
       return this.nCancel(d, "unreadable", false);
     }
     const dk = d.secrets.get(k.joinId);
-    if (!envelopeOk(m, "answer", k.joinId, now) || m.hdr.bind !== bindOOf(ans.installO, k.joinId, ans.nO, ans.c) || !dk) return this.nCancel(d, "suspect", true);
+    if (m.hdr.bind !== bindOOf(ans.installO, k.joinId, ans.nO, ans.c) || !dk) return this.nCancel(d, "suspect", true);
     const ctx = ctxOf(ans.installO, d.install, k.joinId, ans.epoch, k.nN, ans.nO, k.ek, ans.c);
     const o = openSealed(kOf(decap(ans.c, dk), k.cN, m.hdr.secret, ctx), ans.sealed, ctx);
     // the epoch inside, and the verify key the object holds for it (a lying server, a stale epoch)
@@ -1000,6 +1084,7 @@ class World {
     k.ansPtr = ans.ptr;
     d.secrets.delete(k.joinId); // only now is the X-Wing seed wiped
     if (this.quit(d, "N:staged")) return;
+    if (d.noDone) return; // a reader's device that took R and never comes
     this.nDone(d);
   }
   nDone(d: Device): void {
@@ -1025,7 +1110,9 @@ class World {
     d.joinedAt = this.clock.now;
     // the notice's baseline: the devices added before this one, in devices_rev order (not a list read after join/done,
     // which silently takes in a device added in between: 2 of 100 two-new-devices runs did, before this)
-    const mine = this.obj.added.findLast((a) => a.install === d.install && a.epoch === this.obj.epoch)?.rev ?? this.obj.rev;
+    // A1: from its first event of this epoch (its answer, when it joined through the mailbox): anything after it is news
+    const mine = this.obj.added.find((a) => a.install === d.install && a.epoch === this.obj.epoch)?.rev ?? this.obj.rev;
+    d.baseRev = mine;
     d.known = new Set();
     d.metAtJoin = new Set();
     for (const a of this.obj.added)
@@ -1126,10 +1213,11 @@ class World {
       return;
     }
     if (j.mode === "code") return this.codeOpen(d, j);
-    if (!d.mailbox) return;
-    if (!j.ptr || j.ptr.kind !== d.conn) {
-      // another kind of connection can't read it: say so (signed), and N moves to a code
+    if (!d.mailbox || !j.ptr || j.ptr.kind !== d.conn) {
+      // another kind of connection (or no mailbox) can't read it: say so, and N moves to a code; a member signs it, the
+      // account's first device declines unsigned (G10)
       if (d.member) this.call(d, "join/decline", { joinId: j.joinId, sig: sign(d.R, "decline", j.joinId) }, () => {});
+      else if (!this.obj.setUp && !d.rogue) this.call(d, "join/decline", { joinId: j.joinId }, () => {});
       return;
     }
     d.handling.add(j.joinId);
@@ -1138,14 +1226,16 @@ class World {
   oRead(d: Device, j: PendingJoin, start: number): void {
     const now = this.clock.now;
     const m = d.fast ? this.mail.mails.get(j.ptr!.id) ?? null : this.mail.read(j.ptr, now);
-    if (!m) {
+    if (m?.place === "allmail" && m.kept && !d.fast) this.st.unhiddenReads++;
+    // G8, A8: missing, or not this join's request where it should be: a plain end, never counted as suspect
+    if (!envelopeOk(m, "request", j.joinId, now)) {
       if (now - start < READ_FOR) return this.later(d, WAIT_MS, () => this.oRead(d, j, start));
       d.handling.delete(j.joinId);
       d.judged.add(j.joinId);
       if (d.member) this.call(d, "join/cancel", { joinId: j.joinId, reason: "unreadable", sig: sign(d.R, "cancel", j.joinId) }, () => {});
       return;
     }
-    if (!envelopeOk(m, "request", j.joinId, now) || m.hdr.bind !== bindNOf(j.installN, j.joinId, j.nN, j.ek)) {
+    if (m.hdr.bind !== bindNOf(j.installN, j.joinId, j.nN, j.ek)) {
       // a mismatch means a key was swapped: no answer, the join ends, and O says so
       this.st.swaps++;
       if (!d.answers.has(j.joinId)) this.st.reportedBefore++;
@@ -1161,7 +1251,7 @@ class World {
   }
   /** the account's first device: R made and stored before the call; proof of reading the mailbox replaces a typed step-up */
   oBootstrap(d: Device, j: PendingJoin, cN: string): void {
-    if (this.clock.now - d.stepUpAt > STEP_UP_MS) return this.withStepUp(d, () => this.oBootstrap(d, j, cN));
+    // G2: no step-up first, however long ago it signed in
     const R = this.newRoot(); // a mailbox reader's root is a real one (item 0)
     d.R = R;
     d.boot = { R, j, proof: proofOf(cN, j.joinId), cN };
@@ -1204,11 +1294,13 @@ class World {
   }
   oPost(d: Device, joinId: string): void {
     const a = d.answers.get(joinId)!;
+    // A10, G6: an answer whose pointer was kept before a quit is hidden before it's posted
+    if (a.ptr) this.mail.hide(a.ptr);
     if (!a.ptr) {
       const now = this.clock.now;
       a.ptr = this.mail.write({
         kind: d.conn,
-        place: "hidden",
+        place: d.conn === "gmail" ? "allmail" : "hidden",
         received: false,
         from: ADDR,
         to: [ADDR],
@@ -1216,11 +1308,14 @@ class World {
         visibleAt: now + (this.spec.late?.(this.rng) ?? 0),
       });
       this.st.answersWritten++;
+      this.mail.mails.get(a.ptr.id)!.kept = true;
       if (this.spec.purge?.kind === "answer" && this.purged < this.spec.purge.times) {
         this.purged++;
         const p = a.ptr;
         this.clock.after(SEC, () => this.mail.purge(p));
       }
+      if (this.quit(d, "O:inserted")) return; // kept, Gmail's trash not yet run
+      this.mail.hide(a.ptr);
     }
     this.call(d, "join/answer", { joinId, answerId: a.answerId, c: a.c, nO: a.nO, ptr: a.ptr, proof: a.proof, sealed: a.sealed, sig: sign(d.R, "answer", joinId, a.answerId) }, (r) => {
       d.handling.delete(joinId);
@@ -1236,20 +1331,30 @@ class World {
     });
   }
   codeOpen(d: Device, j: PendingJoin): void {
-    if (!d.member || !this.spec.typesCode || d.rogue) return;
+    if (!this.spec.typesCode || d.rogue) return;
+    // the account's first device opens the bootstrap's pairing, set up only at its commit (G2: no step-up)
+    const boot = !d.member && !this.obj.setUp && !!d.sid;
+    if (!d.member && !boot) return;
     const n = this.devs.find((x) => x.install === j.installN);
     if (!n || n.rogue || n.codeJoin !== j.joinId) return; // nobody types a code for a device that isn't theirs
     d.handling.add(j.joinId);
-    this.later(d, 20 * SEC, () =>
-      this.call(d, "pair/commit", { joinId: j.joinId }, (r) => {
+    this.later(d, 20 * SEC, () => {
+      const R = boot ? this.newRoot() : null;
+      const body: Body = R ? { joinId: j.joinId, vk: vkHash(R), sig: sign(R, "pair-boot", j.joinId) } : { joinId: j.joinId };
+      this.call(d, "pair/commit", body, (r) => {
         d.handling.delete(j.joinId);
         if (!r.ok || n.member) return;
+        if (R) {
+          d.R = R;
+          d.epoch = 1;
+          this.admitted(d, r.rev);
+        }
         n.R = d.R;
         n.epoch = d.epoch;
         n.viaCode = true;
         this.admitted(n, r.rev);
-      }),
-    );
+      });
+    });
   }
 
   start(): void {
@@ -1278,6 +1383,7 @@ class World {
       if (d.member) {
         for (const i of this.obj.list()) if (i !== d.install) d.known.add(i);
         d.seenRev = 1;
+        d.baseRev = 1;
         this.traffic(d);
         for (const [, b] of d.asleep) this.wake(d, b);
       }
@@ -1296,11 +1402,13 @@ class World {
     let unannounced = 0;
     let announcePairs = 0;
     for (const a of added) {
-      if (a.how !== "mailbox" && a.how !== "code") continue;
+      if (!ANNOUNCED.has(a.how)) continue;
       for (const m of honest) {
         if (m.install === a.install || !m.member || !this.obj.member(m.install)) continue;
         const was = this.obj.added.some((x) => x.install === m.install && x.rev < a.rev && x.epoch === a.epoch);
         if (!was) continue;
+        // a member that rejoined a later epoch since takes that join as its baseline (the old epoch's root is spent)
+        if (this.obj.added.some((x) => x.install === m.install && x.rev > a.rev && x.epoch > a.epoch && ANNOUNCED.has(x.how))) continue;
         announcePairs++;
         if (!m.banners.has(a.install)) unannounced++;
       }
@@ -1331,6 +1439,8 @@ class World {
       unproved: this.st.unproved,
       unannounced,
       announcePairs,
+      visibleLeft: [...this.mail.mails.values()].filter((m) => m.hdr && m.kept && !m.gone && m.place === "allmail").length,
+      unpointeredLeft: [...this.mail.mails.values()].filter((m) => m.hdr && !m.kept && !m.received && !m.gone && m.place === "allmail").length,
       rogueAdded: rogueAdded.length,
       rogueAnnounced: rogueAdded.filter((r) => honest.some((m) => m.member && m.banners.has(r.install))).length,
       rogueMet: rogueAdded.filter((r) => honest.some((m) => m.member && m.metAtJoin.has(r.install))).length,
@@ -1357,6 +1467,8 @@ interface Outcome {
   unproved: number;
   unannounced: number;
   announcePairs: number;
+  visibleLeft: number;
+  unpointeredLeft: number;
   rogueAdded: number;
   rogueAnnounced: number;
   rogueMet: number;
@@ -1525,6 +1637,8 @@ interface Agg {
   unproved: number;
   unannounced: number;
   announcePairs: number;
+  visibleLeft: number;
+  unpointeredLeft: number;
   rogueAdded: number;
   rogueAnnounced: number;
   rogueMet: number;
@@ -2065,9 +2179,11 @@ const SCENARIOS: Scenario[] = [
     [
       ["N:asking", "N quits with its join kept, before writing anything"],
       ["N:written", "N quits after writing its request, before keeping the pointer"],
+      ["N:inserted", "N quits after Gmail's insert with its pointer kept, before the trash: hidden on resume before it asks"],
       ["N:waiting", "N quits while waiting"],
       ["N:staged", "N quits with R stored, before join/done"],
       ["O:kept", "O quits with its answer kept, before writing or posting it"],
+      ["O:inserted", "O quits after Gmail's insert of its answer with its pointer kept, before the trash: hidden on resume before it posts"],
     ] as const
   ).map(
     ([at, about]): Scenario => ({
@@ -2075,7 +2191,10 @@ const SCENARIOS: Scenario[] = [
       about,
       spec: () => twoMembers({ restart: { at, down: 30 * SEC } }),
       expect: (a) => (all(a) ? [] : ["not every joiner joined"]),
-      show: (a) => `${joinedLine(a)}  quits ${a.st.restarts}`,
+      show: (a) =>
+        `${joinedLine(a)}  quits ${a.st.restarts}` +
+        (at.endsWith("inserted") ? `  read before hidden ${a.st.unhiddenReads ?? 0}  left in All Mail ${a.visibleLeft}` : "") +
+        (at === "N:written" ? `  left in All Mail with no pointer (the next join write's sweep, past a day) ${a.unpointeredLeft}` : ""),
     }),
   ),
   {
@@ -2135,6 +2254,148 @@ const SCENARIOS: Scenario[] = [
     expect: (a) => (a.joined + a.viaCode !== a.joiners ? ["a join stranded"] : []),
     show: (a) => `${joinedLine(a)}`,
   },
+  // ----- the code review of §4.7 -----
+  {
+    name: "first-device-signed-in-long-ago",
+    about: "an account not set up; the first device signed in 3 h before N (no fresh window, no code): it bootstraps on N's join with no step-up (G2)",
+    spec: () => ({ setUp: false, devices: [{ name: "A", signedIn: true }, { name: "N", signInAt: 3 * HOUR }], until: 5 * HOUR }),
+    extra: (o, x) => {
+      x.aStepUps = (x.aStepUps ?? 0) + o.w.dev("A").stepUps;
+      x.aIn = (x.aIn ?? 0) + (o.w.dev("A").member ? 1 : 0);
+    },
+    expect: (a) => [...(all(a) && a.x.aIn === a.runs ? [] : ["the first device didn't set up for N"]), ...(a.x.aStepUps ? ["the first device needed a step-up"] : [])],
+    show: (a) => `${joinedLine(a)}  A the root ${a.x.aIn ?? 0}/${a.runs}  step-up codes A mailed ${a.x.aStepUps ?? 0}`,
+  },
+  {
+    name: "first-device-mixed",
+    about: "an account not set up; the first device on IMAP, N on Gmail: it declines unsigned (G10), N moves to a code, the person opens Devices there and types it",
+    spec: () => ({
+      setUp: false,
+      devices: [{ name: "A", signedIn: true, conn: "imap" }, { name: "N", signInAt: MIN }],
+      until: 2 * HOUR,
+      typesCode: true,
+      script: (w) => {
+        // the person, told on N to open Devices on the other device, does so (one join/pending each time)
+        const look = () => {
+          const n = w.dev("N");
+          if (n.member) return;
+          if (n.mode === "code" && n.codeJoin) {
+            w.x.looked = (w.x.looked ?? 0) + 1;
+            w.oPending(w.dev("A"));
+          }
+          w.clock.after(30 * SEC, look);
+        };
+        w.clock.at(MIN, look);
+      },
+    }),
+    extra: (o, x) => {
+      x.declined = (x.declined ?? 0) + ([...o.w.obj.ended.values()].length > 0 && o.w.dev("N").viaCode ? 1 : 0);
+    },
+    expect: (a) => (a.viaCode !== a.joiners ? ["N didn't join by the code"] : []),
+    show: (a) => `${joinedLine(a)}`,
+  },
+  {
+    name: "cancel-spam",
+    about: "a fresh stolen session without the mailbox asks and cancels as suspect 30 times in 8 min (A8); a new Mac signs in 20 min later",
+    spec: () =>
+      twoMembers({
+        until: 3 * HOUR,
+        script: (w) =>
+          w.clock.at(MIN, () => {
+            const sid = w.obj.mint("inst-S", w.clock.now, true);
+            for (let i = 0; i < 30; i++)
+              w.clock.at(MIN + i * 15 * SEC, () => {
+                const joinId = `jS${i}`;
+                const ok = w.obj.handle("join/ask", sid, { joinId, mode: "mailbox", ek: ekOf("dkS"), nN: "nS", ptr: { kind: "gmail", id: "nowhere" }, proof: "p?" }, w.clock.now).ok;
+                if (!ok) return;
+                w.x.asks = (w.x.asks ?? 0) + 1;
+                w.obj.handle("join/cancel", sid, { joinId, suspect: true }, w.clock.now);
+              });
+          }),
+      }, { signInAt: 20 * MIN }),
+    extra: (o, x) => {
+      for (const [k, v] of Object.entries(o.w.x)) x[k] = (x[k] ?? 0) + v;
+      x.failed = (x.failed ?? 0) + o.w.obj.failed.length;
+    },
+    expect: (a) => [...(all(a) ? [] : ["N didn't join"]), ...(a.st.busyRefused ? ["N was refused share_busy"] : []), ...(a.x.failed ? ["a joiner's cancel spent the account's failed joins"] : []), ...((a.x.asks ?? 0) > 6 * a.runs ? ["the per-install limit didn't hold"] : [])],
+    show: (a) => `its asks accepted ${a.x.asks ?? 0} (≤ 6 each), the account's failed joins ${a.x.failed ?? 0}; N ${joinedLine(a)}, refused share_busy ${a.st.busyRefused ?? 0}`,
+  },
+  {
+    name: "reader-starts-over-twice",
+    about: "a mailbox reader (a code for the act read from the mailbox) Starts over twice a minute apart; the person Starts over on A 10 min later (G1)",
+    spec: () => ({
+      setUp: true,
+      devices: [{ name: "A", member: true }, { name: "B", member: true }, { name: "X2", rogue: true }],
+      until: 2 * DAY,
+      typesCode: true,
+      script: (w) => {
+        const x2 = w.dev("X2");
+        const twice = (n: number) => {
+          codeFor(w, x2);
+          const Rx = w.newRoot(true);
+          w.x[`startOver${n}`] = w.obj.handle("share/start-over", x2.sid, { vk: vkHash(Rx), sig: sign(Rx, "start-over") }, w.clock.now).ok ? 1 : 0;
+        };
+        w.clock.at(HOUR, () => twice(1));
+        w.clock.at(HOUR + MIN, () => twice(2));
+        w.clock.at(HOUR + 11 * MIN, () => {
+          w.x.personStartOver = personStartOver(w, "A") ? 1 : 0;
+        });
+      },
+    }),
+    extra: (o, x) => {
+      const w = o.w;
+      for (const [k, v] of Object.entries(w.x)) x[k] = (x[k] ?? 0) + v;
+      const back = w.devs.filter((d) => !d.rogue && d.member && w.obj.member(d.install) && d.R && vkHash(d.R) === w.obj.vk);
+      x.regained = (x.regained ?? 0) + (back.length === 2 ? 1 : 0);
+      x.xOut = (x.xOut ?? 0) + (w.obj.member("inst-X2") ? 0 : 1);
+    },
+    expect: (a) => (a.x.personStartOver !== a.runs || a.x.regained !== a.runs || a.x.xOut !== a.runs ? ["the person was locked out of taking it back"] : []),
+    show: (a) =>
+      `its Start overs ${a.x.startOver1 ?? 0} then ${a.x.startOver2 ?? 0}; the person's Start over refused ${a.runs - (a.x.personStartOver ?? 0)}, A and B back on its root ${a.x.regained ?? 0}, X out ${a.x.xOut ?? 0}`,
+    scale: 0.2,
+  },
+  {
+    name: "reader-takes-root",
+    about: "a mailbox reader's device opens the answer (R) and never sends join/done: announced on every member from the answer (A1)",
+    spec: () => ({ setUp: true, devices: [{ name: "A", member: true }, { name: "B", member: true }, { name: "P", signInAt: MIN, rogue: true, noDone: true }], until: 2 * HOUR }),
+    extra: (o, x) => {
+      const w = o.w;
+      x.took = (x.took ?? 0) + (w.dev("P").R ? 1 : 0);
+      x.announced = (x.announced ?? 0) + w.devs.filter((d) => !d.rogue && d.banners.has("inst-P")).length;
+    },
+    expect: (a) => (a.x.announced !== 2 * (a.x.took ?? 0) || !a.x.took ? ["a device that took R wasn't announced"] : []),
+    show: (a) => `it took R ${a.x.took ?? 0}/${a.runs}, never in the device list; announced on ${a.x.announced ?? 0} of ${2 * (a.x.took ?? 0)} members`,
+  },
+  {
+    name: "reader-joins-and-unpairs",
+    about: "a mailbox reader joins and signs out with unpair at once, while B's lid is closed for an hour: B is still told on wake (A1)",
+    spec: () => ({
+      setUp: true,
+      devices: [{ name: "A", member: true }, { name: "B", member: true, asleep: [[0, HOUR]] }, { name: "P", signInAt: MIN, rogue: true }],
+      until: 2 * HOUR,
+      script: (w) => {
+        const watch = () => {
+          const p = w.dev("P");
+          if (p.member && w.obj.member(p.install)) {
+            w.obj.handle("devices/unpair", p.sid, {}, w.clock.now);
+            p.member = false;
+            w.x.unpaired = 1;
+            return;
+          }
+          if (w.clock.now < HOUR) w.clock.after(SEC, watch);
+        };
+        w.clock.at(MIN, watch);
+      },
+    }),
+    extra: (o, x) => {
+      const w = o.w;
+      x.unpaired = (x.unpaired ?? 0) + (w.x.unpaired ?? 0);
+      x.bTold = (x.bTold ?? 0) + (w.dev("B").banners.has("inst-P") ? 1 : 0);
+      x.aTold = (x.aTold ?? 0) + (w.dev("A").banners.has("inst-P") ? 1 : 0);
+    },
+    expect: (a) => (a.x.bTold !== a.x.unpaired || a.x.aTold !== a.x.unpaired || !a.x.unpaired ? ["a device that unpaired wasn't announced"] : []),
+    show: (a) => `it joined and unpaired ${a.x.unpaired ?? 0}/${a.runs}; announced on A ${a.x.aTold ?? 0}, on B (asleep until after) ${a.x.bTold ?? 0}`,
+  },
 ];
 
 /** a code verified for this session (step-up/verify): only a device that reads the mailbox, or the person typing it, has one */
@@ -2167,6 +2428,7 @@ function removeLost(w: World, by: string, target: string): void {
   a.R = R2;
   a.epoch = w.obj.epoch;
   a.known = new Set();
+  // its cursor stays where it was (A1): a device that took the old epoch's R unseen is still told
   a.seenRev = w.obj.rev;
   const t = w.dev(target);
   t.member = false;
@@ -2179,14 +2441,14 @@ const master = new Rng(320);
 let problems = 0;
 let findings = 0;
 console.log(`join: ${runs} runs per attack and world (long worlds fewer); every run checks the invariants`);
-const totals = { wrongKey: 0, attR: 0, leftoverOpen: 0, twice: 0, stranded: 0, seedLeft: 0, unproved: 0, unannounced: 0, staleKey: 0 };
+const totals = { wrongKey: 0, attR: 0, leftoverOpen: 0, twice: 0, stranded: 0, seedLeft: 0, unproved: 0, unannounced: 0, staleKey: 0, visibleLeft: 0, unhiddenReads: 0 };
 for (const sc of SCENARIOS) {
   const n = Math.max(10, Math.round(runs * (sc.scale ?? 1)));
-  const a: Agg = { runs: n, joiners: 0, joined: 0, viaCode: 0, inCode: 0, suspect: 0, wrongKey: 0, staleKey: 0, attR: 0, leftoverOpen: 0, twice: 0, stranded: 0, seedLeft: 0, unproved: 0, unannounced: 0, announcePairs: 0, rogueAdded: 0, rogueAnnounced: 0, rogueMet: 0, requests: 0, joinMs: [], st: {}, x: {} };
+  const a: Agg = { runs: n, joiners: 0, joined: 0, viaCode: 0, inCode: 0, suspect: 0, wrongKey: 0, staleKey: 0, attR: 0, leftoverOpen: 0, twice: 0, stranded: 0, seedLeft: 0, unproved: 0, unannounced: 0, announcePairs: 0, visibleLeft: 0, unpointeredLeft: 0, rogueAdded: 0, rogueAnnounced: 0, rogueMet: 0, requests: 0, joinMs: [], st: {}, x: {} };
   for (let i = 0; i < n; i++) {
     const seed = master.int(2 ** 31);
     const o = runWorld(seed, sc.spec(new Rng(seed ^ 0x5eed)));
-    for (const k of ["joiners", "joined", "viaCode", "inCode", "suspect", "wrongKey", "staleKey", "twice", "stranded", "seedLeft", "unproved", "unannounced", "announcePairs", "rogueAdded", "rogueAnnounced", "rogueMet", "requests"] as const) a[k] += o[k];
+    for (const k of ["joiners", "joined", "viaCode", "inCode", "suspect", "wrongKey", "staleKey", "twice", "stranded", "seedLeft", "unproved", "unannounced", "announcePairs", "visibleLeft", "unpointeredLeft", "rogueAdded", "rogueAnnounced", "rogueMet", "requests"] as const) a[k] += o[k];
     if (o.attR) a.attR++;
     if (o.leftoverOpen) a.leftoverOpen++;
     a.joinMs.push(...o.joinMs);
@@ -2205,12 +2467,14 @@ for (const sc of SCENARIOS) {
   if (a.unproved) inv.push(`R reached an install whose proof the object didn't take (${a.unproved})`);
   if (a.unannounced && !known.has("unannounced")) inv.push(`an added device wasn't announced on a member (${a.unannounced})`);
   if (a.staleKey) inv.push(`a member kept an old epoch's key (${a.staleKey})`);
+  if (a.visibleLeft) inv.push(`a join message whose pointer was kept was left outside the hidden place (${a.visibleLeft})`);
+  if (a.st.unhiddenReads) inv.push(`a kept message was read before it was hidden (${a.st.unhiddenReads})`);
   const bad = [...inv, ...sc.expect(a)];
   const note = sc.note?.(a) ?? "";
   if (bad.length) problems++;
   if (note) findings++;
   const shown = { attR: !sc.attackerWins, leftoverOpen: !sc.attackerWins && !known.has("leftovers"), stranded: !known.has("stranded"), unannounced: !known.has("unannounced") } as Record<string, boolean>;
-  for (const k of Object.keys(totals) as (keyof typeof totals)[]) if (shown[k] ?? true) totals[k] += a[k];
+  for (const k of Object.keys(totals) as (keyof typeof totals)[]) if (shown[k] ?? true) totals[k] += k === "unhiddenReads" ? (a.st.unhiddenReads ?? 0) : a[k];
   if (sc.limit && !bad.length) {
     console.log(`  limit: ${sc.name.padEnd(26)} ${sc.show(a)}   ${sc.about}`);
     console.log(`    stated in the plan: ${sc.limit(a)}`);
@@ -2221,7 +2485,7 @@ for (const sc of SCENARIOS) {
   if (note) console.log(note);
 }
 console.log(
-  `\ninvariants over every run (outside the findings above): wrong keys kept ${totals.wrongKey}; Terno reaching R ${totals.attR}; leftovers with Terno's records opening R ${totals.leftoverOpen}; joins completed twice ${totals.twice}; joins stranded ${totals.stranded}; X-Wing seeds outliving their join ${totals.seedLeft}; R without a matched proof ${totals.unproved}; added devices not announced ${totals.unannounced}; stale keys ${totals.staleKey}`,
+  `\ninvariants over every run (outside the findings above): wrong keys kept ${totals.wrongKey}; Terno reaching R ${totals.attR}; leftovers with Terno's records opening R ${totals.leftoverOpen}; joins completed twice ${totals.twice}; joins stranded ${totals.stranded}; X-Wing seeds outliving their join ${totals.seedLeft}; R without a matched proof ${totals.unproved}; added devices not announced ${totals.unannounced}; stale keys ${totals.staleKey}; kept messages left unhidden ${totals.visibleLeft}; kept messages read before hidden ${totals.unhiddenReads}`,
 );
 console.log(
   "not claimed: Terno and the provider acting together during a join get R (item 0's boundary, both-active); the provider alone can join (announced) and, with no member's lock in force, Start over (the person takes it back the same way); code mode's security is pairing.ts's",
