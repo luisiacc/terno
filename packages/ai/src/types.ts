@@ -228,13 +228,17 @@ export class AiError extends Error {
   readonly expected = true;
   /** set when the message is a catalog message (L()): the renderer translates it */
   readonly i18n?: TextRef;
+  /** plan 362: how long the provider asked to be left alone (its `Retry-After`), when it said */
+  readonly retryAfterMs?: number;
   constructor(
     message: string | Localized,
     readonly kind: AiErrorKind,
+    detail: { retryAfterMs?: number | null } = {},
   ) {
     super(typeof message === "string" ? message : message.message);
     this.name = "AiError";
     const i18n = textRef(message);
     if (i18n) this.i18n = i18n;
+    if (detail.retryAfterMs != null) this.retryAfterMs = detail.retryAfterMs;
   }
 }

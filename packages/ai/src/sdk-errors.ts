@@ -1,5 +1,6 @@
 import { messageOf } from "@terno/core";
 import { L, plainText } from "@terno/i18n";
+import { retryAfterMs } from "./retry-after";
 import { AiError, type AiProviderId } from "./types";
 
 /** The error classes both Stainless-generated SDKs (Anthropic, OpenAI) export. */
@@ -98,12 +99,13 @@ export function mapSdkError(error: unknown, sdk: SdkErrors, info: ErrorInfo): Ai
     // out of credit reads like a rate limit, but waiting won't help: automatic work must stop, and the user needs to know
     if (status === 429 && /insufficient_quota|credit_balance|credit balance|billing/i.test(`${(error as { code?: string }).code ?? ""} ${(error as { type?: string }).type ?? ""} ${error.message}`)) return new AiError(L("errors.ai.noCredit", { provider: info.label }), "auth");
     if (status === 400 && /credit balance/i.test(error.message)) return new AiError(L("errors.ai.noCredit", { provider: info.label }), "auth");
-    if (status === 429) return new AiError(L("errors.ai.rateLimited", { provider: info.label }), "rate_limited");
+    // plan 362: how long it asked to be left alone goes with it, for the background readers' wait
+    if (status === 429) return new AiError(L("errors.ai.rateLimited", { provider: info.label }), "rate_limited", { retryAfterMs: retryAfterMs((error as { headers?: Headers }).headers, Date.now()) });
     if ((status === 400 || status === 422) && UNSUPPORTED_OUTPUT.test(error.message)) return new AiError(`${info.label}: ${error.message}`, "unsupported");
     if (status === 404) return new AiError(L("errors.ai.notFound", { provider: info.label, detail: error.message }), "unavailable");
     // plan 162: it answered, with an error (a 500, a model that failed to load): not "couldn't reach", which sends the user
     // to restart a server that's running. The kind stays, so what reacts to it doesn't change; the words have their own key
-    if (status !== undefined && status >= 400) return new AiError(L("errors.ai.providerError", { provider: info.label, status }), "unavailable");
+    if (status !== undefined && status >= 400) return new AiError(L("errors.ai.providerError", { provider: info.label, status }), "unavailable", { retryAfterMs: retryAfterMs((error as { headers?: Headers }).headers, Date.now()) });
     return new AiError(`${plainText(info.label)}: ${error.message}`, "unavailable");
   }
   return new AiError(`${plainText(info.label)}: ${error instanceof Error ? error.message : String(error)}`, "unavailable");

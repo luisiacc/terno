@@ -1,5 +1,6 @@
 import { L } from "@terno/i18n";
 import { resolveBaseURL } from "./providers";
+import { retryAfterMs } from "./retry-after";
 import { AiError, type AiTasks, type ClassifyInput, type ModelInfo, type ModelTransport, type ProviderConfig, type Usage } from "./types";
 import type { AiOptions } from "./tasks";
 
@@ -21,11 +22,11 @@ interface JevResponse {
 
 const INFO = { label: "JEV" };
 
-function failure(status: number): AiError {
+function failure(status: number, headers: Headers): AiError {
   if (status === 401 || status === 403) return new AiError(L("errors.ai.keyRejected", { provider: INFO.label }), "auth");
-  if (status === 429) return new AiError(L("errors.ai.rateLimited", { provider: INFO.label }), "rate_limited");
+  if (status === 429) return new AiError(L("errors.ai.rateLimited", { provider: INFO.label }), "rate_limited", { retryAfterMs: retryAfterMs(headers, Date.now()) });
   if (status === 400 || status === 422) return new AiError(L("errors.ai.invalidOutput", { detail: String(status) }), "invalid_output");
-  return new AiError(L("errors.ai.cannotConnect", { provider: INFO.label, host: "api.typesafe.ai" }), "unavailable");
+  return new AiError(L("errors.ai.cannotConnect", { provider: INFO.label, host: "api.typesafe.ai" }), "unavailable", { retryAfterMs: retryAfterMs(headers, Date.now()) });
 }
 
 async function call<T>(config: ProviderConfig, path: string, signal: AbortSignal | undefined, init: RequestInit = {}): Promise<T> {
@@ -48,7 +49,7 @@ async function call<T>(config: ProviderConfig, path: string, signal: AbortSignal
       }),
       givenUp,
     ]);
-    if (!res.ok) throw failure(res.status);
+    if (!res.ok) throw failure(res.status, res.headers);
     return (await Promise.race([res.json(), givenUp])) as T;
   } catch (error) {
     if (error instanceof AiError) throw error;
