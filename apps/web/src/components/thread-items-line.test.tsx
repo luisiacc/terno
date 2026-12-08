@@ -61,6 +61,10 @@ describe("the reader's line (plan 210, iteration 5, R8)", () => {
     expect([...line.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(["thread-dated-text", "thread-dated-controls"]);
     expect(q("thread-dated-text")!.className).toContain("w-full");
     expect([...q("thread-dated-controls")!.querySelectorAll("button")].map((b) => b.dataset.testid)).toEqual(["thread-dated-done", "thread-dated-later", "thread-dated-hand", "thread-dated-dismiss"]);
+    // plan 357 (Codex code review): a proposal the backend still holds offers nothing: Later is the one way to move it
+    await render(row({ changedAt: NOW - DAY, proposal: { dueDay: "2026-12-31", dueAt: NOW + 5 * DAY, timed: false, by: "Elena Ruiz", messageId: 9, at: NOW } }));
+    expect(q("thread-dated-proposal")).toBeNull();
+    expect(host.textContent).not.toMatch(/\bUse\b|says .* now/u);
     // a history line opened: what happened, under the sentence too
     await render(row({ state: "done", closedAt: NOW }), false);
     expect([...q("thread-dated-item")!.children].map((c) => (c as HTMLElement).dataset.testid)).toEqual(["thread-dated-text", "thread-dated-outcome"]);

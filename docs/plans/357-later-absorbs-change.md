@@ -67,3 +67,11 @@ The dormant backend half above; Later's window rules.
    line test is now `thread-items-line.test.tsx`); ⇧B resolves to nothing, ⌘⇧B stays Bcc.
 10. Only the UI's keys go: the backend's `errors.dated.change*` and Earlier's `whatMatters.history.changed` stay with it.
 11. Screenshots of the one line and the ⋯ menu, light and dark; the UI rating is owed.
+
+## What the Codex code review changed
+
+- The line test renders a row the backend still holds a proposal for: nothing offers Use (fails with the old line).
+- ⇧B in the feed: no dialog, and the focus stays where it was.
+- `WhenFields`' `noTime` went with its only caller (Change…'s form).
+- Tests run: unit (reader items, line, palette, keyboard, keymap, i18n), e2e `today.spec` (one pre-existing failure,
+  Coming up's colour, on a clean HEAD too), `what-matters-feed`, `followups`, `hand-to`.

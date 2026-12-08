@@ -1272,8 +1272,11 @@ test("plan 210 (iteration 5): Today's own by one key, a broken promise needed to
     if (await page.getByTestId("menu-dated-done").isVisible()) await page.keyboard.press("Escape");
     await expect(page.getByTestId("menu-dated-done")).toHaveCount(0);
     // (on the row open, or the one a conversation was put away from: the feed's place)
+    const focused = () => page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200) ?? null);
+    const before = await focused();
     await page.keyboard.press("Shift+B");
     await expect(page.locator("[role=dialog]")).toHaveCount(0);
+    expect(await focused()).toBe(before);
   });
 
   const shots = process.env.WM_IT5_SHOTS;
