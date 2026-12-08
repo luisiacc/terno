@@ -9,6 +9,8 @@ import {
   frame,
   hlcTooFar,
   homesSetRequest,
+  PAIR_MSG_MAX_BYTES,
+  pairMsgRequest,
   parseHlc,
   PUSH_MAX_RECORDS,
   recordsPullResponse,
@@ -106,11 +108,14 @@ describe("plan 320: the share wire contract", () => {
     expect(await verifySharedSignature(pub, toBase64Url(new Uint8Array([...edV1, ...pqV1])), "records/push", 1, "inst_abcdef12", body)).toBe(false);
   });
 
-  it("an epoch's verify key on the wire is the hybrid key's size exactly", () => {
+  it("an epoch's verify key on the wire is the hybrid key's size exactly; a pairing message has room for ML-KEM", () => {
     expect([ml_dsa65.lengths.publicKey, ml_dsa65.lengths.signature]).toEqual([SHARE_VERIFY_KEY_BYTES - 32, SHARE_SIG_BYTES - 64]);
     const key = (n: number) => toBase64Url(new Uint8Array(n));
     expect(startOverRequest.safeParse({ epoch: 2, verifyKey: key(SHARE_VERIFY_KEY_BYTES) }).success).toBe(true);
     expect(startOverRequest.safeParse({ epoch: 2, verifyKey: key(32) }).success).toBe(false);
     expect(startOverRequest.safeParse({ epoch: 2, verifyKey: key(SHARE_VERIFY_KEY_BYTES + 1) }).success).toBe(false);
+    // a pairing message carries a share and ML-KEM-768's key (the largest), nothing much past it
+    expect(pairMsgRequest.safeParse({ pairingId: "pair_12345678", step: "ya", data: key(PAIR_MSG_MAX_BYTES) }).success).toBe(true);
+    expect(pairMsgRequest.safeParse({ pairingId: "pair_12345678", step: "ya", data: key(PAIR_MSG_MAX_BYTES + 64) }).success).toBe(false);
   });
 });
