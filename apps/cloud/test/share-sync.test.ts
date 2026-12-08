@@ -104,7 +104,8 @@ describe("plan 320: two Macs against the real Worker", () => {
   it("§4.7 item 5: a Mac without the Pro mailbox joins with the code O shows by itself; a wrong code fails on both and spends it; Remove: the removed Mac is refused in its own epoch; lost or stolen: a new epoch, and the others join again", async () => {
     const address = email("leave");
     const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, notes: { theme: "dark" } });
-    const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb" });
+    // N's window isn't in front: only O shows a code (a member hears every join, A5)
+    const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb", inFront: () => false });
     const P = await cloudMac(h, { email: address, name: "Mini", store: "sqlite", mailbox: null });
     await pair(O, N);
 
@@ -119,7 +120,8 @@ describe("plan 320: two Macs against the real Worker", () => {
     await vi.waitFor(() => expect(O.last().pairing).toMatchObject({ phase: "failed", failure: "tryFailed" }), SLOW);
     expect(await P.devices.enterCode(code).catch((e: { details?: unknown }) => e.details)).toMatchObject({ pairing: "expired" });
     expect(await objectSql(h, O.accountId, "SELECT v FROM meta WHERE k = 'pair_failed'")).toEqual([{ v: expect.stringMatching(/:1$/) }]);
-    // the join lives on: the next knock opens a new code
+    // the join lives on: once the person reads O's warning and presses Done, the next knock opens a new code
+    O.devices.cancelPairing();
     await pair(O, P);
     await vi.waitFor(() => expect(P.notes.table.get("theme")).toBe("dark"), SLOW);
 
@@ -164,8 +166,9 @@ describe("plan 320: two Macs against the real Worker", () => {
     const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb" });
     await pair(O, N);
 
-    // F, set up from scratch, starts over: only with step-up, after which it's the new epoch's only device
-    const F = await cloudMac(h, { email: address, name: "New Mac", store: "idb", notes: { theme: "light", font: "SF" } });
+    // F, set up from scratch, starts over: only with step-up, after which it's the new epoch's only device (without the
+    // Pro mailbox: holding it, F would join O's devices by itself as it signs in, now that members hear joins, A5)
+    const F = await cloudMac(h, { email: address, name: "New Mac", store: "idb", notes: { theme: "light", font: "SF" }, mailbox: null });
     expect(await F.devices.startOver().catch((e: { details?: unknown }) => e.details)).toMatchObject({ stepUp: true });
     await F.stepUp();
     expect((await F.devices.startOver()).status).toBe("paired");
@@ -187,7 +190,8 @@ describe("plan 320: two Macs against the real Worker", () => {
       expect(F.notes.table.get("accent")).toBe("blue");
     }, SLOW);
 
-    await pair(F, N);
+    // O, a member again, may be the one showing N's code (it hears N's join too, A5)
+    await pair(F, N, { members: [O] });
     // O signs out: the server unpairs it, and its key goes before that's done; its queue, mirror and state follow
     await O.signOut();
     expect(await O.store.secrets.names()).toEqual([]);

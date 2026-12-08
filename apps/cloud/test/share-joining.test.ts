@@ -181,7 +181,8 @@ describe("plan 320 §4.7 items 3 and 5: several at once, mixed connections", () 
     await Promise.all([C.devices.signedIn(), D.devices.signedIn()]);
     // A and B, members now, hear the joins in their own responses' meta (A5) and may be the ones showing the code
     await joinAll(O, [C, D], { members: [A, B] });
-    expect([...O.net.heard, ...A.net.heard, ...B.net.heard].filter((r) => r.route === "pair/commit").map((r) => r.status)).toEqual([200, 200]);
+    // whichever member showed each code committed it (C, once in, may show D's)
+    expect([...O.net.heard, ...A.net.heard, ...B.net.heard, ...C.net.heard, ...D.net.heard].filter((r) => r.route === "pair/commit").map((r) => r.status)).toEqual([200, 200]);
     expect(await objectSql(h, O.accountId, "SELECT COUNT(*) AS n FROM devices")).toEqual([{ n: 5 }]);
     // no stray join was left by a joiner hearing its own join end at the commit
     expect(await objectSql(h, O.accountId, "SELECT id FROM joins")).toEqual([]);

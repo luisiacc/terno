@@ -21,7 +21,7 @@ export type Mac = Awaited<ReturnType<typeof cloudMac>>;
 /** plan 320 §4.7: each test file's mailboxes, by address (a join's hidden messages), shared by its Macs */
 export const joinBoxes: MemoryJoinBoxes = new Map();
 
-export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null; faults?: { quitAfterKept?: boolean }; beforeStart?: (installId: string, accountId: string) => Promise<unknown> }) {
+export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null; faults?: { quitAfterKept?: boolean }; beforeStart?: (installId: string, accountId: string) => Promise<unknown>; inFront?: () => boolean }) {
   let ins: Install;
   let session: string | null;
   let accountId: string;
@@ -67,6 +67,8 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     name: o.name,
     kinds: [notes.adapter, ...(o.choices ? choices.kinds : []), ...(o.settings ? settings.kinds : []), ...(o.threads ? threads.kinds : []), ...(o.categories ? categories.kinds : []), ...(o.acts ? acts.kinds : []), ...(o.kinds ?? [])],
     held: gmail ? [{ kind: gmail.kind, email: gmail.email }] : undefined,
+    // a window in front (a code prompt opens only there, §4.7 item 5); every Mac's by default
+    ...(o.inFront ? { inFront: o.inFront } : {}),
     now: () => Date.now() + clock.skew,
     access,
     // §4.7: the Pro mailbox here (none: a code), how many other installs are signed in (as the server counts them)
@@ -169,14 +171,15 @@ export const settle = async (check: () => boolean, what: () => unknown, ms = 20_
  * knocks on O, O answers; the account's first time, it bootstraps and seeds first), else with the code O shows by itself
  * (N types it, as the person would). Resolves once each names the other.
  */
-export async function pair(O: Mac, N: Mac, o: { code?: (code: string) => string } = {}): Promise<void> {
+export async function pair(O: Mac, N: Mac, o: { code?: (code: string) => string; members?: Mac[] } = {}): Promise<void> {
   await N.devices.signedIn();
   O.devices.knock();
   const until = Date.now() + 30_000;
   let typed: string | null = null;
   while (N.last().status !== "paired") {
     if (Date.now() > until) throw new Error(`not joined: ${JSON.stringify([N.last().joining, O.last().pairing])}`);
-    const shown = O.last().pairing;
+    // the code shows on whichever member opened it first (§4.7 item 5)
+    const shown = [O, ...(o.members ?? [])].map((m) => m.last().pairing).find((p) => p?.role === "opener" && p.phase === "showing") ?? O.last().pairing;
     if (N.last().joining?.phase === "code" && shown?.role === "opener" && shown.phase === "showing" && shown.code && shown.code !== typed) {
       typed = shown.code;
       await N.devices.enterCode(o.code ? o.code(shown.code) : shown.code).catch(() => {});

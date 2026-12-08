@@ -28,14 +28,14 @@ describe("plan 320: pairing", () => {
     expect(forged).toMatchObject({ status: 403, body: { error: "bad_signature" } });
   });
 
-  it("the post-quantum review, G4: a bootstrap is refused for step-up or an account already set up before its signature is checked", async () => {
+  it("the post-quantum review, G4: a bootstrap is refused for an account already set up before its signature is checked (no step-up of its own since the code review's G2)", async () => {
     const s = await shared(h, "boot-order");
     const stranger = await another(h, s.O, s.email);
     const other = await deriveShareKeys(newRoot());
     const body = { joinId: nonce(), proof: rand(), verifyKey: toBase64Url(other.verifyKey) };
     // a stolen session (no step-up), its signature not even looked at
     await stranger.noStepUp();
-    expect(await stranger.share("bootstrap", body, { sig: "x" })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
+    expect(await stranger.share("bootstrap", body, { sig: "x" })).toMatchObject({ status: 409, body: { error: "already_initialized" } });
     await stranger.stepUp();
     expect(await stranger.share("bootstrap", body, { sig: "x" })).toMatchObject({ status: 409, body: { error: "already_initialized" } });
     // the account's own key from a non-member isn't the repeat either
