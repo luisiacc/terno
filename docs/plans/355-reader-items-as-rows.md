@@ -259,3 +259,15 @@ Relief, macOS): 0 px between the circle's centre and the first line's; `today.sp
 - Not taken: hiding and showing the follow-up cards in the same conversation drops rows struck there (the hide is rare and
   the rows are a moment's record; keeping them would move the card's memory out of the component).
 - `hand-to.spec`'s palette scenario stays flaky as on a clean HEAD (1 run in 3 here, 2 in 8 there).
+
+## Iteration 5 (owner, 2026-12-07): untick a struck row
+
+> i need to be able to undo it and uncheck it
+
+- Every act on an item now resolves to what it came to: false when it failed, else its Undo (`Acted` in lib/dated; the
+  snack's and z's own, from `said`/`registerUndo`). `doneHere` keeps a Done's Undo by its line's key (`noteDoneUndo`).
+- A struck row's filled tick unticks (click or Space) by running that Undo through `runUndo`: the snack offering it goes,
+  z stops pointing at it, the item comes back to do and its note is let go. The tick shows unticked at once and ticked
+  again if the Undo fails; with no Undo to run (none was given) it stays still.
+- Tests: `thread-items.test.tsx` (the struck tick runs the same `dated.undo`, unticks at once, the row comes back live
+  with its ⋯), e2e `today.spec.ts` (tick, untick by the tick, the draft back in What matters).

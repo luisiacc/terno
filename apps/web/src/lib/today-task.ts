@@ -2,13 +2,13 @@ import { dayKeyOf, DIGEST_ROW_ID, dueCutoff, promiseDay, type FeedRowId, type Fo
 import { feedPlace, focusedFeedItem } from "~/lib/feed-focus";
 import { dropFeedRows, feedBefore, keysOnTo, restoreFeedRow } from "~/lib/feed-leave";
 import type { LeftRows } from "~/lib/actions";
-import { actOnDated, actOnTask, type DatedRef, type TodayTask } from "~/lib/dated";
+import { actOnDated, actOnTask, type Acted, type DatedRef, type TodayTask } from "~/lib/dated";
 import { actOnFollowup } from "~/lib/followups";
 import { handTo, othersOfTask, seenOfReaderItem, seenOfTask } from "~/lib/hand-to";
 import type { ReaderItem } from "~/lib/reader-items";
 import { getApp, setApp } from "~/state/app";
 import { listKey, moveNextRows, reloadList } from "~/state/list";
-import { feedRow, feedRowsOfItem, noteDone, readerHeld, rowOfThread, useFeedRow, useReaderChoice, useToday, type FeedRow } from "~/state/today";
+import { feedRow, feedRowsOfItem, noteDone, noteDoneUndo, readerHeld, rowOfThread, useFeedRow, useReaderChoice, useToday, type FeedRow } from "~/state/today";
 
 type TaskAction = "done" | "dismiss" | "later";
 
@@ -48,7 +48,7 @@ function leaveFeedRows(ids: readonly FeedRowId[]): LeftRows | undefined {
  * revision 9: this one the user finished). Undo brings it back in its place. Plan 210 (iteration 2): the row, by its id; a
  * merged row's act is on every item it is (the backend's one act).
  */
-export function actOnTodayRow(rowId: FeedRowId, task: TodayTask, action: TaskAction, at?: number): Promise<boolean> {
+export function actOnTodayRow(rowId: FeedRowId, task: TodayTask, action: TaskAction, at?: number): Promise<Acted> {
   const threadId = task.kind === "waiting" ? task.threadId : feedRow(rowId)?.threadId;
   return doneHere(threadId, action, keysOfTask(task), () => actOnTask(task, action, at, leaveFeedRows([rowId])));
 }
@@ -60,7 +60,7 @@ const rowsOfItem = (source: "dated" | "promise", id: number): FeedRowId[] => fee
  * The conversation's line acts on its own item (Done, Remove, and Later to a moment); the feed's rows standing for it leave
  * as they would from the row's own act, with its Undo and a failure's way back.
  */
-export function actOnThreadItem(_threadId: number, item: Pick<DatedRef, "id" | "revision"> & { text?: string | null }, action: TaskAction, at?: number): Promise<boolean> {
+export function actOnThreadItem(_threadId: number, item: Pick<DatedRef, "id" | "revision"> & { text?: string | null }, action: TaskAction, at?: number): Promise<Acted> {
   return actOnDated(item, action, at, leaveFeedRows(rowsOfItem("dated", item.id)));
 }
 
@@ -68,24 +68,26 @@ export function actOnThreadItem(_threadId: number, item: Pick<DatedRef, "id" | "
  * The conversation's promise controls (Done, Later, Remove), as its item line (Codex code review): the feed's rows standing
  * for the promise leave as from the row's own Done; elsewhere, follow-ups' own act.
  */
-export function actOnThreadPromise(row: FollowupRow, action: TaskAction, at?: number): Promise<boolean> {
+export function actOnThreadPromise(row: FollowupRow, action: TaskAction, at?: number): Promise<Acted> {
   // the rows it is, its own or a merged one it's a member of (Codex code review of iteration 2), leave with its act
   const rows = rowsOfItem("promise", row.id);
   return actOnFollowup(row, action, at, rows.length ? leaveFeedRows(rows) : undefined);
 }
 
 /** Done, Later and Remove on the reader's item, its feed rows leaving with it (its line, and D, b and ⇧D while it leads by a choice made there). */
-export function actOnReaderItem(threadId: number, item: ReaderItem, action: TaskAction, at?: number): Promise<boolean> {
+export function actOnReaderItem(threadId: number, item: ReaderItem, action: TaskAction, at?: number): Promise<Acted> {
   return doneHere(threadId, action, [item.key], () => (item.source === "dated" ? actOnThreadItem(threadId, item.row, action, at) : actOnThreadPromise(item.row, action, at)));
 }
 
 /** Plan 355 (iteration 4): Done notes what it finishes for its open conversation's card (struck there), as it starts; a failure lets it go. */
-function doneHere(threadId: number | undefined, action: TaskAction, keys: readonly string[], run: () => Promise<boolean>): Promise<boolean> {
+function doneHere(threadId: number | undefined, action: TaskAction, keys: readonly string[], run: () => Promise<Acted>): Promise<Acted> {
   if (action !== "done" || threadId === undefined) return run();
   noteDone(threadId, keys);
-  return run().then((ok) => {
-    if (!ok) noteDone(threadId, keys, false);
-    return ok;
+  return run().then((acted) => {
+    // (iteration 5) its Undo kept for its row's tick, which unticks with it
+    if (acted) noteDoneUndo(threadId, keys, acted.undo);
+    else noteDone(threadId, keys, false);
+    return acted;
   });
 }
 

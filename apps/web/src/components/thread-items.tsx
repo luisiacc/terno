@@ -12,6 +12,8 @@ import { aiAllowed, followupsOffered } from "~/lib/ai";
 import { itemLaterWindow, laterNote, laterPresets, laterStart, laterWindow, type LaterWindow, type TodayTask } from "~/lib/dated";
 import { keysOnTo } from "~/lib/feed-leave";
 import { slideInMs } from "~/lib/flash";
+import { runUndo, type Undo } from "~/lib/snack";
+import type { Acted } from "~/lib/dated";
 import { setFollowupsShown, useFollowupsShown } from "~/lib/followups-shown";
 import { readerItems, readerLine, readerText, waitingLine, type ReaderItem, type ReaderItems } from "~/lib/reader-items";
 import { handTo, seenOfReaderItem } from "~/lib/hand-to";
@@ -275,6 +277,12 @@ const LAST_TICK_BEAT_MS = 450;
 export default function ThreadItems({ detail, items }: { detail: ThreadDetail; items: ReaderModel }) {
   const threadId = detail.thread.id;
   const done = useDoneHere((s) => (s.threadId === threadId ? s.keys : NO_KEYS));
+  const undos = useDoneHere((s) => (s.threadId === threadId ? s.undos : NO_UNDOS));
+  // (iteration 5) a struck row's tick unticks with its Done's own Undo (the snack's and z's), its note let go with it
+  const untick = (key: string) => {
+    const undo = undos.get(key);
+    return undo ? () => runUndo(undo).then(() => noteDone(threadId, [key], false)) : null;
+  };
   const { lines, drop } = useCardLines(threadId, liveLines(items), done);
   const active = lines.some((l) => l.state === "live");
   const ticked = lines.some((l) => l.state === "done");
@@ -303,9 +311,9 @@ export default function ThreadItems({ detail, items }: { detail: ThreadDetail; i
           <ul className="flex flex-col">
             {lines.map((l) =>
               l.kind === "waiting" ? (
-                <WaitingRow key={`waiting:${l.row.id}:${l.task.message}:${l.task.rev}`} row={l.row} task={l.task} state={rowState(l, done)} now={now} fold={fold} />
+                <WaitingRow key={`waiting:${l.row.id}:${l.task.message}:${l.task.rev}`} row={l.row} task={l.task} state={rowState(l, done)} untick={untick(l.key)} now={now} fold={fold} />
               ) : (
-                <ItemRow key={l.key} threadId={threadId} item={l.item} targeted={l.targeted} state={rowState(l, done)} now={now} fold={fold} />
+                <ItemRow key={l.key} threadId={threadId} item={l.item} targeted={l.targeted} state={rowState(l, done)} untick={untick(l.key)} now={now} fold={fold} />
               ),
             )}
           </ul>
@@ -316,6 +324,7 @@ export default function ThreadItems({ detail, items }: { detail: ThreadDetail; i
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
+const NO_UNDOS: ReadonlyMap<string, Undo> = new Map();
 
 /** A row's look: struck once done here (from the tick, before the re-read drops it), folding when it's leaving. */
 type RowState = "live" | "done" | "leaving";
@@ -396,7 +405,7 @@ function RowFrame({ state, fold, children, ...li }: { state: RowState; fold: num
 const struckText = (state: RowState) => cn("decoration-transparent transition-[color,text-decoration-color] duration-base ease-motion", state === "done" && "text-muted-foreground line-through decoration-muted-foreground");
 
 /** An item's row: its tick (Done), and ⋯ with Later, Hand to… and Remove (a history row's: what happened, always shown). */
-function ItemRow({ threadId, item, targeted, state, now, fold }: { threadId: number; item: ReaderItem; targeted: boolean; state: RowState; now: number; fold: number }) {
+function ItemRow({ threadId, item, targeted, state, untick, now, fold }: { threadId: number; item: ReaderItem; targeted: boolean; state: RowState; untick: (() => Promise<unknown>) | null; now: number; fold: number }) {
   const text = readerText(item);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
   // done here, it's history on the card: no keys, no menu
@@ -420,7 +429,7 @@ function ItemRow({ threadId, item, targeted, state, now, fold }: { threadId: num
     >
       <div className={ROW}>
         {/* a closed one has nothing to tick: its place kept, so the words stay on one edge */}
-        {item.open ? <RowTick text={text} finished={state === "done"} done={() => actOnReaderItem(threadId, item, "done")} /> : <span aria-hidden className="-ms-1 w-6 shrink-0" />}
+        {item.open ? <RowTick text={text} finished={state === "done"} untick={untick} done={() => actOnReaderItem(threadId, item, "done")} /> : <span aria-hidden className="-ms-1 w-6 shrink-0" />}
         <div className={ROW_BODY}>
           <span data-testid="thread-dated-text" className={cn(ROW_TEXT, targeted && "font-medium", !item.open && "text-muted-foreground", struckText(state))}>{readerLine(item, now)}</span>
           {acting ? (
@@ -471,13 +480,13 @@ function useFocusStaysInRow(ref: RefObject<HTMLElement | null>, state: RowState)
 }
 
 /** Plan 216 in rows: a person waiting on you, the feed's open row, its acts the row's (no Hand to…). */
-function WaitingRow({ row, task, state, now, fold }: { row: FeedRow; task: WaitingTask; state: RowState; now: number; fold: number }) {
+function WaitingRow({ row, task, state, untick, now, fold }: { row: FeedRow; task: WaitingTask; state: RowState; untick: (() => Promise<unknown>) | null; now: number; fold: number }) {
   const act = (action: "done" | "dismiss" | "later", at?: number) => actOnTodayRow(row.id, task, action, at);
   const lineRef = useKeysWhenGone<HTMLLIElement>();
   return (
     <RowFrame ref={lineRef} state={state} fold={fold} data-testid="thread-dated-item" data-source="waiting" data-target aria-current="true">
       <div className={ROW}>
-        <RowTick text={task.name} finished={state === "done"} done={() => act("done")} />
+        <RowTick text={task.name} finished={state === "done"} untick={untick} done={() => act("done")} />
         <div className={ROW_BODY}>
           <span data-testid="thread-dated-text" className={cn(ROW_TEXT, "font-medium", struckText(state))}>{waitingWords(row, task, now)}</span>
           {state === "live" && <RowControls text={task.name} itemKey={null} span={laterWindow(task, now)} acts={{ later: (at) => void act("later", at), hand: null, remove: () => void act("dismiss") }} />}
@@ -491,12 +500,16 @@ const DROPDOWN_ITEM_PARTS: ItemMenuParts = { Item: DropdownMenuItem, Sub: Dropdo
 
 /**
  * A row's tick: Done, round as a checklist's (the owner, plan 355). Ticked at once, and kept so: done here, the row stays,
- * struck (`finished`, iteration 4), never clickable again; unticked only when the act failed. Space ticks it from the
+ * struck (`finished`, iteration 4). Iteration 5 (the owner: "i need to be able to undo it and uncheck it"): a struck one
+ * unticks with its Done's own Undo (`untick`; the snack's and z's, so the snack goes with it), the row back to do; with no
+ * Undo to run it stays still. Shown at once either way, back if the act fails. Space ticks and unticks it from the
  * keyboard; it's named for its item. Centred on the words' first line, whatever the design's leading.
  */
-function RowTick({ text, finished, done }: { text: string; finished: boolean; done: () => Promise<boolean> }) {
-  const [pending, setPending] = useState(false);
-  const ticked = finished || pending;
+function RowTick({ text, finished, untick, done }: { text: string; finished: boolean; untick: (() => Promise<unknown>) | null; done: () => Promise<Acted> }) {
+  // what was asked, till the row says it's so (`finished` turning) or the act fails
+  const [asked, setAsked] = useState<"done" | "undo" | null>(null);
+  useEffect(() => setAsked(null), [finished]);
+  const ticked = asked === "done" || (finished && asked !== "undo");
   return (
     <span className="flex shrink-0 py-1">
       <span className="flex h-lh items-center">
@@ -505,12 +518,17 @@ function RowTick({ text, finished, done }: { text: string; finished: boolean; do
           data-testid="thread-dated-done"
           aria-label={t("dated.doneItem", { text })}
           checked={ticked}
-          readOnly={finished}
+          readOnly={finished && !untick}
           className="-ms-1"
           onCheckedChange={(next) => {
-            if (!next || ticked) return;
-            setPending(true);
-            void done().finally(() => setPending(false));
+            if (asked) return;
+            if (next && !finished) {
+              setAsked("done");
+              void done().then((acted) => acted || setAsked(null));
+            } else if (!next && finished && untick) {
+              setAsked("undo");
+              void untick().catch(() => setAsked(null));
+            }
           }}
         />
       </span>

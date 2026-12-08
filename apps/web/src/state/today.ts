@@ -229,23 +229,37 @@ export function useReaderHeld(threadId: number | null | undefined): ReaderItem |
  * do. Noted as the act starts (the re-read that drops it may come first), let go when it fails or the item comes back
  * (Undo). One conversation's at a time.
  */
-export const useDoneHere = create<{ threadId: number | null; keys: ReadonlySet<string> }>(() => ({ threadId: null, keys: new Set<string>() }));
+export const useDoneHere = create<{ threadId: number | null; keys: ReadonlySet<string>; /** iteration 5: each one's Undo, for its tick to untick */ undos: ReadonlyMap<string, Undo> }>(() => ({ threadId: null, keys: new Set<string>(), undos: new Map() }));
 
 export function noteDone(threadId: number, keys: readonly string[], done = true): void {
   const s = useDoneHere.getState();
   // a late failure in a conversation left since never touches the open one's (Codex code review of iteration 4)
   if (!done && s.threadId !== threadId) return;
-  const next = new Set(s.threadId === threadId ? s.keys : []);
+  const same = s.threadId === threadId;
+  const next = new Set(same ? s.keys : []);
+  const undos = new Map(same ? s.undos : []);
   for (const k of keys) {
     if (done) next.add(k);
-    else next.delete(k);
+    else {
+      next.delete(k);
+      undos.delete(k);
+    }
   }
-  useDoneHere.setState({ threadId, keys: next });
+  useDoneHere.setState({ threadId, keys: next, undos });
+}
+
+/** Plan 355 (iteration 5): the Undo of a Done noted here, kept for its row's tick (the snack's and z's own). */
+export function noteDoneUndo(threadId: number, keys: readonly string[], undo: Undo | null): void {
+  const s = useDoneHere.getState();
+  if (s.threadId !== threadId || !undo) return;
+  const undos = new Map(s.undos);
+  for (const k of keys) if (s.keys.has(k)) undos.set(k, undo);
+  useDoneHere.setState({ undos });
 }
 
 /** The card gone (nothing left to do): what was done there is forgotten, so an Undo after brings it back as new. */
 export function forgetDone(threadId: number): void {
-  if (useDoneHere.getState().threadId === threadId) useDoneHere.setState({ keys: new Set<string>() });
+  if (useDoneHere.getState().threadId === threadId) useDoneHere.setState({ keys: new Set<string>(), undos: new Map() });
 }
 
 /** A row by its id, from the rows loaded. */

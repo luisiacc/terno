@@ -1628,6 +1628,13 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       await page.keyboard.press("z");
       await expect(jess()).toHaveCount(1);
       await expect(lines.filter({ hasText: "Send Jess your draft" })).toHaveAttribute("data-state", "live");
+      // plan 355 (iteration 5, the owner): a struck row unticks by its own tick, with the same Undo
+      await draftTick.click();
+      await expect(lines.filter({ hasText: "Send Jess your draft" })).toHaveAttribute("data-state", "done");
+      await draftTick.click();
+      await expect(lines.filter({ hasText: "Send Jess your draft" })).toHaveAttribute("data-state", "live");
+      await expect(draftTick).not.toBeChecked();
+      await expect(jess()).toHaveCount(1);
       await expect.poll(async () => (await store.dated.ofThread(m.thread_id)).map((r) => r.text).sort()).toEqual(["Board meeting", "Send Jess your draft"]);
       // the meeting's row stayed open through both
       await expect(board()).toHaveAttribute("data-open", "true");

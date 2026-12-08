@@ -3,7 +3,7 @@ import type { FollowupsSnapshot } from "@terno/core";
 import { t } from "@terno/i18n";
 import { followupsOffered } from "~/lib/ai";
 import type { LeftRows } from "~/lib/actions";
-import { promiseWhen, taskSaid } from "~/lib/dated";
+import { promiseWhen, taskSaid, type Acted } from "~/lib/dated";
 import { onExplicitOpen } from "~/lib/open-dwell";
 import { registerUndo, snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
@@ -141,8 +141,8 @@ export function rowLine(rows: readonly FollowupRow[] | undefined, now = Date.now
  * Done, Dismiss and Later, each with Undo that puts the exact row back. A promise's snack names it as Today's do ("Done:
  * send the contract", the fourth panel round); a nudge's keeps its own words.
  */
-/** Resolves to whether it was done (plan 355: a row's tick unticks again when it wasn't). */
-export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss" | "later", dueAt?: number, left?: LeftRows): Promise<boolean> {
+/** Resolves to false when it failed, else its Undo (plan 355: a row's tick unticks again when it wasn't, or with it). */
+export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss" | "later", dueAt?: number, left?: LeftRows): Promise<Acted> {
   const text = row.kind === "promise" ? row.text : null;
   try {
     const { undoId } = await client.call("followups.act", { id: row.id, revision: row.revision, action, ...(dueAt !== undefined ? { dueAt } : {}) });
@@ -153,7 +153,7 @@ export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss"
     const theirs = row.kind === "theirs";
     const said = text !== null ? taskSaid(action, text) : action === "done" ? t("followup.snack.done") : action === "dismiss" ? t(theirs ? "followup.snack.notAPromise" : "followup.snack.dismissed") : t("followup.snack.later", { date: reminderDated(dueAt ?? row.dueAt) });
     snack.success(said, undo ? { action: { label: t("common.undo"), name: t("followup.undo"), undo } } : {});
-    return true;
+    return { undo };
   } catch (error) {
     left?.failed();
     const e = error as { message?: string };

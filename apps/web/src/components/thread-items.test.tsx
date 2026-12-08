@@ -218,6 +218,37 @@ describe("plan 355: two or more items are a row each", () => {
     useApp.setState({ today: false } as never);
   });
 
+  it("plan 355 (iteration 5, the owner): a struck row's tick unticks with its Done's own Undo, the row back to do", async () => {
+    card = true;
+    await render(7);
+    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
+    const calls: [string, unknown][] = [];
+    const base = vi.mocked(client.call).getMockImplementation()!;
+    vi.mocked(client.call).mockImplementation(((method: string, args: unknown) => {
+      calls.push([method, args]);
+      if (method === "dated.act") return Promise.resolve({ undoId: "u1" });
+      if (method === "dated.undo") return Promise.resolve({});
+      return (base as (m: string, a: unknown) => unknown)(method, args);
+    }) as never);
+    await act(async () => rowButton(1, "thread-dated-done").click());
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(1, [dated(2, 7, "Board meeting", NOW + DAY)]);
+    const draft = () => document.querySelector<HTMLElement>("[data-testid=thread-dated] li[data-key='dated:1']")!;
+    expect(draft().dataset.state).toBe("done");
+    const tick = () => draft().querySelector<HTMLElement>("[data-testid=thread-dated-done]")!;
+    expect(tick().getAttribute("aria-readonly")).not.toBe("true");
+    // untick: the same Undo the snack and z run, at once unticked
+    await act(async () => tick().click());
+    expect(calls.filter(([m]) => m === "dated.undo")).toEqual([["dated.undo", { undoId: "u1" }]]);
+    expect(tick().getAttribute("aria-checked")).toBe("false");
+    // back from the backend: to do again, unstruck, its ⋯ back
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(2, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
+    expect(draft().dataset.state).toBe("live");
+    expect(draft().querySelector("[data-testid=thread-dated-more]")).not.toBeNull();
+    expect(useDoneHere.getState().keys.has("dated:1")).toBe(false);
+  });
+
   it("Codex code review of iteration 4: a late failure in a conversation left never touches the open one's", async () => {
     const { noteDone } = await import("~/state/today");
     noteDone(8, ["dated:5"]);
