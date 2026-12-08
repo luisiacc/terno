@@ -35,7 +35,7 @@ import { ProOfferCard, ProUpgradePrompt } from "./pro-offer-card";
 import { CategoryMenu } from "./category-menu";
 import { AccountMenu, leaveSoloKeepingFocus } from "./account-menu";
 import { SpaceSquares } from "./space-squares";
-import { activeSpace, moveAccountToSpace, spaceAccounts, takesAccount, useSpaceBadges, windowAccountList } from "~/lib/spaces";
+import { activeSpace, moveAccountToSpace, spaceAccounts, takesAccount, useWindowBadges, windowAccountList } from "~/lib/spaces";
 import { AddFolderButton, FolderMenu, FolderNameRow } from "./folder-rows";
 import { createFolder, renameFolder, siblingsAt, siblingsOf, startCreate, stopEditing, useFolderEdit, type FolderTarget } from "~/lib/folders";
 import { accountLabels } from "~/lib/account-labels";
@@ -560,7 +560,10 @@ function MoreFolders({ view, folder, reminders, followups, putAway }: { view: Vi
   const due = useReminders((s) => s.due > 0);
   const inFollowups = useApp((s) => s.followups);
   const inPutAway = useApp((s) => s.putAway);
-  const followupsDue = useFollowups((s) => s.due > 0);
+  // (the number the row says: a space's, or plan 356's every account but one out of the all-accounts Inbox)
+  const windowDue = useWindowBadges();
+  const ownDue = useFollowups((s) => s.due);
+  const followupsDue = (windowDue ? windowDue.followups : ownDue) > 0;
   const toggleRef = useRef<HTMLButtonElement>(null);
   const groupRef = useRef<HTMLDivElement>(null);
   // folders shown only because you were in them, kept after a click in the sidebar took you elsewhere
@@ -1396,10 +1399,11 @@ export function Sidebar() {
   const categoryId = useApp((s) => s.categoryId);
   const reviewCategoryId = useApp((s) => s.reviewCategoryId);
   const inReminders = useApp((s) => s.reminders);
-  // plan 326: in a space, its own due reminders and late follow-ups (the lists' rows carry no account: read for it)
-  const spaceDue = useSpaceBadges();
+  // plan 326: in a space, its own due reminders and late follow-ups (the lists' rows carry no account: read for it); plan
+  // 356: late follow-ups of every account but one out of the all-accounts Inbox likewise
+  const spaceDue = useWindowBadges();
   const dueReminders = useReminders((s) => s.due);
-  const remindersShown = spaceDue ? spaceDue.reminders : dueReminders;
+  const remindersShown = spaceDue?.reminders ?? dueReminders;
   const inFollowups = useApp((s) => s.followups);
   const inToday = useApp((s) => s.today);
   // plan 281: People, below the Inbox, while AI features are offered (its lines are What matters' and follow-ups')

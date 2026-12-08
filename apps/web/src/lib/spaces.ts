@@ -4,7 +4,7 @@
  * only they were connected. Switching is the one way in or out (`switchSpace`); each space keeps the place it was left
  * at for this session, and the active one is remembered on this device.
  */
-import type { Space, SpaceEdit, SpaceMoved, SpacesSnapshot } from "@terno/core";
+import { outOfAllInbox, type Space, type SpaceEdit, type SpaceMoved, type SpacesSnapshot } from "@terno/core";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { undoAction } from "~/lib/actions";
@@ -275,61 +275,76 @@ export function installSpaces(): () => void {
   };
 }
 
-// ── the sidebar's due numbers in a space
+// ── the sidebar's due numbers in a space, or with an account out of the all-accounts Inbox
+
+/**
+ * Which accounts the window's due numbers are read for, as a key ("" when the lists' own numbers stand): a space's (plan
+ * 326), or every account's while one is out of the all-accounts Inbox (plan 356: Follow-ups of every account leaves it out;
+ * Reminders doesn't, so its number stays the list's own).
+ */
+const badgeKey = (s: AppState): string => {
+  const space = spaceKey(s);
+  if (space) return `space:${space}`;
+  const out = outOfAllInbox(s.accounts);
+  return out.length ? `out:${out.join(",")}` : "";
+};
 
 /**
  * Plan 326: a space's due reminders and late follow-ups. Their snapshots carry thread ids only, so in a space the two
  * numbers are read for its accounts, when a space is entered and whenever either list changes; nothing while there's none.
+ * Plan 356: outside a space with an account out of the all-accounts Inbox, the late follow-ups as Follow-ups lists them.
  */
-const useBadges = create<{ key: string; reminders: number; followups: number } | null>(() => null);
+const useBadges = create<{ key: string; reminders: number | null; followups: number } | null>(() => null);
 let badgeAsk = 0;
 async function readBadges(): Promise<void> {
   const mine = ++badgeAsk;
   const s = getApp();
+  const key = badgeKey(s);
+  if (!key) return useBadges.setState(null, true);
   const accounts = windowAccounts(s);
-  if (!accounts) return useBadges.setState(null, true);
-  const key = spaceKey(s);
+  const within = accounts ? { accounts: [...accounts] } : {};
   try {
     const [due, followups] = await Promise.all([
-      useReminders.getState().due ? client.call("reminders.threads", { dueOnly: true, accounts: [...accounts] }).then((r) => r.items.length) : 0,
-      useFollowups.getState().late.size ? client.call("followups.threads", { onTop: false, accounts: [...accounts] }).then((r) => r.items.filter((t) => useFollowups.getState().late.has(t.id)).length) : 0,
+      !accounts ? null : useReminders.getState().due ? client.call("reminders.threads", { dueOnly: true, ...within }).then((r) => r.items.length) : 0,
+      useFollowups.getState().late.size ? client.call("followups.threads", { onTop: false, ...within }).then((r) => r.items.filter((t) => useFollowups.getState().late.has(t.id)).length) : 0,
     ]);
-    if (mine === badgeAsk && spaceKey(getApp()) === key) useBadges.setState({ key, reminders: due, followups }, true);
+    if (mine === badgeAsk && badgeKey(getApp()) === key) useBadges.setState({ key, reminders: due, followups }, true);
   } catch {
     // the next change asks again
   }
 }
 
-/** The space's numbers (null: no space, the lists' own numbers stand). */
-export function useSpaceBadges(): { reminders: number; followups: number } | null {
-  const key = useApp(spaceKey);
-  const b = useBadges();
-  return key && b?.key === key ? b : key ? { reminders: 0, followups: 0 } : null;
-}
+type Badges = { reminders: number | null; followups: number } | null;
+const badgesOf = (key: string, b: { key: string } & NonNullable<Badges> | null): Badges => (key && b?.key === key ? b : key ? { reminders: key.startsWith("space:") ? 0 : null, followups: 0 } : null);
+
+/** The window's numbers (null: the lists' own numbers stand; `reminders` null: its own). */
+export const useWindowBadges = (): Badges => badgesOf(useApp(badgeKey), useBadges());
+/** The same, read now (outside React). */
+export const windowBadges = (): Badges => badgesOf(badgeKey(getApp()), useBadges.getState());
 
 function installBadges(): () => void {
   const offs = [
     useApp.subscribe((s, prev) => {
-      if (spaceKey(s) !== spaceKey(prev)) void readBadges();
+      if (badgeKey(s) !== badgeKey(prev)) void readBadges();
     }),
     useReminders.subscribe((s, prev) => {
-      if (getApp().spaceId !== null && (s.due !== prev.due || s.byThread !== prev.byThread)) void readBadges();
+      if (spaceKey(getApp()) && (s.due !== prev.due || s.byThread !== prev.byThread)) void readBadges();
     }),
     useFollowups.subscribe((s, prev) => {
-      if (getApp().spaceId !== null && s.late !== prev.late) void readBadges();
+      if (badgeKey(getApp()) && s.late !== prev.late) void readBadges();
     }),
     // mail moved (another client's Trash, a sync): the space's counts came again, its due numbers with them
     useApp.subscribe((s, prev) => {
-      if (s.spaceId !== null && s.counts !== prev.counts && (useReminders.getState().due || useFollowups.getState().late.size)) void readBadges();
+      if (badgeKey(s) && s.counts !== prev.counts && (useReminders.getState().due || useFollowups.getState().late.size)) void readBadges();
     }),
     // and a conversation with a reminder or a late follow-up changed (Trash elsewhere), though no total did
     client.on("changed", ({ threadIds }) => {
-      if (getApp().spaceId === null) return;
+      if (!badgeKey(getApp())) return;
       const reminders = useReminders.getState().byThread;
       const late = useFollowups.getState().late;
       if (threadIds.some((id) => reminders.has(id) || late.has(id))) void readBadges();
     }),
   ];
-  if (getApp().spaceId !== null) void readBadges();
+  if (badgeKey(getApp())) void readBadges();
   return () => offs.forEach((off) => off());
 }

@@ -1,5 +1,5 @@
 import { AiError, fitTheirMail, theirsBudget, THEIRS_ANSWERING_CHARS, THEIRS_OWED_MAX, THEIRS_PROMPT_VERSION, THEIRS_TEXT_CHARS, FOLLOWUP_ANSWERING_CHARS, FOLLOWUP_OPEN_MAX, FOLLOWUP_OWN_CHARS, FOLLOWUP_PROMPT_VERSION, FOLLOWUP_REQUESTS_MAX, fitSentMail, followupBudget, type AiTasks, type SentMailResult } from "@terno/ai";
-import { inAccountScope, type AccountScope, addressOnly, addressKey, automatedLevel, comesDue, dayKeyOf, dueCutoff, byUrgency, followupDue, lineRows, theirDue, THEIRS_ITEM, NUDGE_DEFAULT, followupWakeAt, normalizeText, promiseOver, readCorpus, refKey, replyAnswers, replyRecipients, SCAN_DAYS, SCAN_MESSAGES_MAX, SCAN_PROMISE_OVERDUE_MS, SCAN_WAIT_STALE_MS, validFollowupDate, withNeeds, withoutQuotes, followupNotice, type AiErrorKind, type DatedRow, type FollowupRow, type FollowupsSnapshot, type MailNotice, type ThreadSummary } from "@terno/core";
+import { inAccountScope, outOfAllInbox, type AccountScope, addressOnly, addressKey, automatedLevel, comesDue, dayKeyOf, dueCutoff, byUrgency, followupDue, lineRows, theirDue, THEIRS_ITEM, NUDGE_DEFAULT, followupWakeAt, normalizeText, promiseOver, readCorpus, refKey, replyAnswers, replyRecipients, SCAN_DAYS, SCAN_MESSAGES_MAX, SCAN_PROMISE_OVERDUE_MS, SCAN_WAIT_STALE_MS, validFollowupDate, withNeeds, withoutQuotes, followupNotice, type AiErrorKind, type DatedRow, type FollowupRow, type FollowupsSnapshot, type MailNotice, type ThreadSummary } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
@@ -1215,8 +1215,15 @@ export class FollowupWorker {
       const t = threads.get(r.threadId);
       return t && !t.inTrash && !t.inSpam;
     });
-    const notice = followupNotice(shown.map((r) => ({ threadId: r.threadId, text: r.text, personName: r.personName, subject: threads.get(r.threadId)!.subject })), `followup-${now.toString(36)}`);
-    if (notice && !this.stopped) this.host.notify(notice);
+    // plan 356: one notice for several conversations opens Follow-ups of every account, which leaves out an account out of the
+    // all-accounts Inbox: its conversations are said one notice each, each opening its conversation
+    const out = new Set(outOfAllInbox(await this.host.store.accounts.list()));
+    const apart = (r: FollowupRow) => out.has(threads.get(r.threadId)!.accountId);
+    const said = (group: readonly FollowupRow[], id: string) => followupNotice(group.map((r) => ({ threadId: r.threadId, text: r.text, personName: r.personName, subject: threads.get(r.threadId)!.subject })), id);
+    const id = `followup-${now.toString(36)}`;
+    const together = said(shown.filter((r) => !apart(r)), id);
+    const alone = [...new Set(shown.filter(apart).map((r) => r.threadId))].map((threadId) => said(shown.filter((r) => r.threadId === threadId), `${id}-${threadId}`));
+    for (const notice of [together, ...alone]) if (notice && !this.stopped) this.host.notify(notice);
   }
 
   /**
@@ -1319,11 +1326,13 @@ export class FollowupWorker {
     // the row's own order (`byUrgency`, as its line picks), so a thread is placed by the promise it shows
     const order = [...new Set(rows.sort(byUrgency).map((r) => r.threadId))];
     const threads = new Map((await this.host.summaries(order)).map((t) => [t.id, t]));
+    // plan 356: every account's leaves out those out of the all-accounts Inbox (named, by a space, they're there)
+    const out = scope.kind === "all" ? new Set(outOfAllInbox(await this.host.store.accounts.list())) : null;
     return order.flatMap((id) => {
       const t = threads.get(id);
       // plans 218, 277: in Trash or Spam it shows nowhere, and comes back with its conversation (archived, it shows); by the
       // summary read now, so a move between two reads can't slip a hidden one through (Codex code review)
-      return t && !t.inTrash && !t.inSpam && inAccountScope(scope, t.accountId) ? [t] : [];
+      return t && !t.inTrash && !t.inSpam && inAccountScope(scope, t.accountId) && !out?.has(t.accountId) ? [t] : [];
     });
   }
 

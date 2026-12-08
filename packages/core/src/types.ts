@@ -138,6 +138,12 @@ export function accountPrefs(config: AccountPrefs, displayName: string): Pick<Ac
 /** Plan 238: the account's mail is in the all-accounts Inbox and its unread count (unless the user took it out). */
 export const inAllInbox = (account: { unified?: boolean }) => account.unified !== false;
 
+/**
+ * Plan 356: the accounts out of the all-accounts Inbox, which every all-accounts Sent, People and Follow-ups leave out too
+ * (named, by its own place, a focus or a space, an account is there).
+ */
+export const outOfAllInbox = (accounts: readonly { id: number; unified?: boolean }[]): number[] => accounts.filter((a) => !inAllInbox(a)).map((a) => a.id);
+
 /** Plan 238: the choice is offered with more than one account (with one, the Inbox is that account's), or while it's off. */
 export const allInboxOffered = (account: { unified?: boolean }, accounts: number) => accounts > 1 || !inAllInbox(account);
 

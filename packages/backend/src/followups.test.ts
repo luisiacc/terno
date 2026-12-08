@@ -442,6 +442,31 @@ describe("when they come due", () => {
     expect(notices).toHaveLength(1);
   });
 
+  it("plan 356: an account out of the all-accounts Inbox is out of Follow-ups of every account (named, it's there); its due promises are said a notice each", async () => {
+    const { backend, client, model, send, drained, clock, notices, account } = await setup();
+    model.answer = () => reply(says);
+    await send({ subject: "Contract" });
+    await send({ subject: "Invoice" });
+    backend.followups.wake();
+    await drained();
+    const { account: other } = await backend.store.accounts.create({ kind: "imap", email: "other@terno.test", displayName: "Other", color: "brown", now: 0 });
+    await client.call("accounts.update", { id: account.id, unified: false });
+    clock.now += 4 * DAY;
+    await backend.followups.look();
+    // the snapshot keeps them (the reader's line, its own conversations): the lists leave them out
+    const threads = [...new Set((await client.call("followups.list", {})).rows.map((r) => r.threadId))].sort((a, b) => a - b);
+    expect(threads).toHaveLength(2);
+    const listed = async (p: { accountId?: number; accounts?: number[] }) => (await client.call("followups.threads", { onTop: false, ...p })).items.map((t) => t.id).sort((a, b) => a - b);
+    expect(await listed({})).toEqual([]);
+    expect(await listed({ accountId: account.id })).toEqual(threads);
+    expect(await listed({ accounts: [account.id, other.id] })).toEqual(threads);
+    // one notice for both would open Follow-ups of every account, without them: each opens its conversation
+    expect((notices as { threadId: number }[]).map((n) => n.threadId).sort((a, b) => a - b)).toEqual(threads);
+
+    await client.call("accounts.update", { id: account.id, unified: true });
+    expect(await listed({})).toEqual(threads);
+  });
+
   it("no timer while there's nothing", async () => {
     const { backend } = await setup();
     await backend.followups.look();

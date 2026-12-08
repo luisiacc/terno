@@ -27,7 +27,9 @@ window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEvent
 
 const { getApp, navigate, setApp, useApp, EMPTY_COUNTS } = await import("~/state/app");
 const { currentScope, listKey } = await import("~/state/list");
-const { applySpaces, noticeSpace, rememberSpace, restoredSpace, spaceAccounts, switchSpace, switchToNumber, windowAccountList, windowCounts } = await import("./spaces");
+const { applySpaces, installSpaces, noticeSpace, rememberSpace, restoredSpace, spaceAccounts, switchSpace, switchToNumber, windowAccountList, windowBadges, windowCounts } = await import("./spaces");
+const { useFollowups } = await import("~/state/followups");
+const { useReminders } = await import("~/lib/reminders");
 const { effectivePeopleFilter, NO_PEOPLE_FILTER } = await import("./people-filter");
 
 const account = (id: number) => ({ id, displayName: `A${id}`, email: `a${id}@x.test` }) as Account;
@@ -294,4 +296,36 @@ it("Astra review #5: an account reordered in a space goes into the places its sp
   expect(inSlots([5, 1, 2, 3], [3, 2])).toEqual([5, 1, 3, 2]);
   // every account shown: the order as it is
   expect(inSlots([1, 2, 3], [2, 1, 3])).toEqual([2, 1, 3]);
+});
+
+it("plan 356: with an account out of the all-accounts Inbox, the late follow-ups are Follow-ups' (read); Reminders keeps its own; none out, the list's own", async () => {
+  const off = installSpaces();
+  try {
+    // threads 10 and 11 late; Follow-ups of every account lists 10 alone (11 is the hidden account's)
+    answers["followups.threads"] = (p) => ({ items: p.accounts ? [{ id: 10 }, { id: 11 }] : [{ id: 10 }] });
+    useFollowups.setState({ late: new Set([10, 11]), due: 2 });
+    useReminders.setState({ due: 3 });
+    expect(windowBadges()).toBeNull();
+    setApp({ accounts: [account(1), { ...account(2), unified: false }, account(3)] });
+    await vi.waitFor(() => expect(windowBadges()).toMatchObject({ reminders: null, followups: 1 }));
+    expect(calls.filter((c) => c.method === "followups.threads").at(-1)!.params).toEqual({ onTop: false });
+    expect(calls.some((c) => c.method === "reminders.threads")).toBe(false);
+    // another goes late: read again
+    answers["followups.threads"] = () => ({ items: [{ id: 10 }, { id: 12 }] });
+    useFollowups.setState({ late: new Set([10, 11, 12]), due: 3 });
+    await vi.waitFor(() => expect(windowBadges()).toMatchObject({ reminders: null, followups: 2 }));
+    // a space naming the hidden account: its own numbers, Reminders' too
+    answers["reminders.threads"] = () => ({ items: [{ id: 20 }] });
+    answers["followups.threads"] = (p) => ({ items: (p.accounts as number[]).includes(2) ? [{ id: 11 }] : [] });
+    switchSpace("w");
+    await vi.waitFor(() => expect(windowBadges()).toMatchObject({ reminders: 1, followups: 1 }));
+    switchSpace(null);
+    // back in the all-accounts Inbox: the lists' own numbers
+    setApp({ accounts: [account(1), account(2), account(3)] });
+    expect(windowBadges()).toBeNull();
+  } finally {
+    off();
+    useFollowups.setState({ late: new Set(), due: 0 });
+    useReminders.setState({ due: 0 });
+  }
 });
