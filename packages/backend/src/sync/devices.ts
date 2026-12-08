@@ -346,7 +346,8 @@ export class DevicesService {
   wake(): void {
     void this.records()?.pull();
     void this.joiner.wake().catch(() => {});
-    if (this.isMember()) void this.serial(() => this.list()).catch(() => {});
+    // …and the windows hear what it found (with no engine, nothing else publishes it)
+    if (this.isMember()) void this.serial(() => this.list()).then(() => this.publish(), () => {});
   }
 
   /**
@@ -595,7 +596,7 @@ export class DevicesService {
   /** another epoch than this Mac's: sharing was set up again elsewhere (§4.4); never adopted automatically */
   private checkEpoch(meta: ShareMeta): void {
     // §4.7 items 1 and 7: a device added (the list, then the notice), joins waiting for an answer
-    if (meta.devicesRev !== undefined && meta.devicesRev > this.local.devicesRev && this.isMember()) void this.serial(() => this.list()).catch(() => {});
+    if (meta.devicesRev !== undefined && meta.devicesRev > this.local.devicesRev && this.isMember()) void this.serial(() => this.list()).then(() => this.publish(), () => {});
     if (meta.joins && this.isMember()) this.knock({ wait: false });
     // an epoch this Mac is starting itself is its own (A1)
     const newer = () => this.local.epoch !== null && meta.epoch > this.local.epoch && meta.epoch !== this.local.starting && this.local.paired && !this.local.stopped;
