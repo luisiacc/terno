@@ -90,7 +90,7 @@ export async function bootstrapped(h: Harness, tag: string): Promise<{ email: st
 
 /** CPace's four messages through the object, in order (the object only keeps the order) */
 export async function exchange(O: Device, N: Device, pairingId: string): Promise<void> {
-  for (const [step, by] of [["ya", N], ["yb", O], ["confirmO", O], ["confirmN", N]] as const) {
+  for (const [step, by] of [["ya", N], ["yb", O], ["confirmN", N], ["confirmO", O]] as const) {
     const res = await by.share("pair/msg", { pairingId, step, data: rand(32) });
     if (res.status !== 200) throw new Error(`${step}: ${res.status} ${JSON.stringify(res.body)}`);
   }

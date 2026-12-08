@@ -385,9 +385,10 @@ const nonce = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 /**
  * The pairing's messages in order, and who sends each: N (the joiner) is CPace's initiator. Hybrid (post-quantum,
  * 2026-12-08): `ya` is N's CPace share then its ML-KEM-768 encapsulation key, `yb` O's share then its ciphertext to that
- * key; the confirmations are 32-byte MACs.
+ * key; the confirmations are 32-byte MACs, N's first: O sends its own only once N's checked out (the post-quantum
+ * review, A1/G1), so a joiner that doesn't know the code never gets one.
  */
-export const PAIR_STEPS = ["ya", "yb", "confirmO", "confirmN"] as const;
+export const PAIR_STEPS = ["ya", "yb", "confirmN", "confirmO"] as const;
 /** the largest message: a 32-byte share and ML-KEM-768's 1,184-byte encapsulation key */
 export const PAIR_MSG_MAX_BYTES = 32 + 1184;
 export type PairStep = (typeof PAIR_STEPS)[number];

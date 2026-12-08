@@ -1,10 +1,14 @@
 import { ristretto255 } from "@noble/curves/ed25519.js";
+import { hkdf } from "@noble/hashes/hkdf.js";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
-import { PAIR_MSG_MAX_BYTES } from "@terno/cloud-protocol";
+import { frame, PAIR_MSG_MAX_BYTES, PAIR_STEP_SENDER, PAIR_STEPS } from "@terno/cloud-protocol";
 import { describe, expect, it } from "vitest";
 import kemVectors from "./__vectors__/acvp-ml-kem-768.json";
-import { newRoot } from "./keys";
-import { PairingError, PairJoiner, PairOpener, type PairContext } from "./pairing";
+import { concat, deriveIsk, transcriptIr } from "./cpace";
+import { hkdf32, newRoot } from "./keys";
+import { PairingError, PairJoiner, PairOpener, session, type PairContext } from "./pairing";
 
 const ctx = (over: Partial<PairContext> = {}): PairContext => ({
   code: "482913",
@@ -27,14 +31,26 @@ const reason = (fn: () => unknown) => {
 };
 const reasonAsync = async (p: Promise<unknown>) => p.then(() => "no error", (error) => (error instanceof PairingError ? error.reason : error));
 
-/** runs O and N through the object's relay as the plan orders it, up to N's confirmation */
+/** runs O and N through the object's relay as the plan orders it, through both confirmations (N's first) */
 function confirmUpTo(o: PairOpener, n: PairJoiner) {
   const ya = n.start();
-  const [yb, confirmO] = o.receive(ya.step, ya.data);
-  expect(n.receive(yb!.step, yb!.data)).toBeNull();
-  const confirmN = n.receive(confirmO!.step, confirmO!.data)!;
-  expect(o.receive(confirmN.step, confirmN.data)).toEqual([]);
+  const [yb, ...rest] = o.receive(ya.step, ya.data);
+  expect(rest).toEqual([]);
+  const confirmN = n.receive(yb!.step, yb!.data)!;
+  const [confirmO, ...more] = o.receive(confirmN.step, confirmN.data);
+  expect(more).toEqual([]);
+  expect(n.receive(confirmO!.step, confirmO!.data)).toBeNull();
 }
+
+/** N's confirmation for whatever `yb` it was given, handed to O: what O makes of it */
+const oTakesN = (o: PairOpener, n: PairJoiner, yb: Uint8Array) => {
+  const confirmN = n.receive("yb", yb)!;
+  return reason(() => o.receive(confirmN.step, confirmN.data));
+};
+
+/** a private field, to see it was wiped */
+const field = <T>(o: object, name: string) => (o as Record<string, T>)[name]!;
+const zero = (b: Uint8Array) => b.every((x) => x === 0);
 
 const SHARE = 32;
 const EK = 1184;
@@ -61,8 +77,11 @@ describe("plan 320 §4.3: pairing with a 6-digit code (hybrid CPace + ML-KEM-768
     const ya = n.start();
     expect(ya.data).toHaveLength(SHARE + EK);
     expect(ya.data.length).toBeLessThanOrEqual(PAIR_MSG_MAX_BYTES);
-    const [yb, confirmO] = o.receive(ya.step, ya.data);
-    expect([yb!.data.length, confirmO!.data.length]).toEqual([SHARE + CT, 32]);
+    const [yb] = o.receive(ya.step, ya.data);
+    expect(yb!.data.length).toBe(SHARE + CT);
+    const confirmN = n.receive(yb!.step, yb!.data)!;
+    expect([confirmN.step, confirmN.data.length]).toEqual(["confirmN", 32]);
+    expect(o.receive(confirmN.step, confirmN.data).map((m) => [m.step, m.data.length])).toEqual([["confirmO", 32]]);
     // a fresh KEM key per pairing
     expect(new PairJoiner(ctx()).start().data.subarray(SHARE)).not.toEqual(ya.data.subarray(SHARE));
   });
@@ -72,11 +91,10 @@ describe("plan 320 §4.3: pairing with a 6-digit code (hybrid CPace + ML-KEM-768
     const n = new PairJoiner(ctx());
     const ya = n.start();
     const relay = ml_kem768.keygen();
-    const [yb, confirmO] = o.receive("ya", cat(ya.data.subarray(0, SHARE), relay.publicKey));
+    const [yb] = o.receive("ya", cat(ya.data.subarray(0, SHARE), relay.publicKey));
     // the relay can open O's ciphertext, but N's transcript has N's own key
     expect(() => ml_kem768.decapsulate(yb!.data.subarray(SHARE), relay.secretKey)).not.toThrow();
-    n.receive(yb!.step, yb!.data);
-    expect(reason(() => n.receive(confirmO!.step, confirmO!.data))).toBe("mismatch");
+    expect(oTakesN(o, n, yb!.data)).toBe("mismatch");
   });
 
   it("a ciphertext the relay replaced with its own encapsulation, or flipped, is caught by the confirmations", () => {
@@ -91,11 +109,10 @@ describe("plan 320 §4.3: pairing with a 6-digit code (hybrid CPace + ML-KEM-768
       const o = new PairOpener(ctx());
       const n = new PairJoiner(ctx());
       const ya = n.start();
-      const [yb, confirmO] = o.receive(ya.step, ya.data);
+      const [yb] = o.receive(ya.step, ya.data);
       const forged = cat(yb!.data.subarray(0, SHARE), forge(yb!.data.subarray(SHARE), ya.data.subarray(SHARE)));
-      expect(n.receive("yb", forged)).toBeNull();
-      expect(reason(() => n.receive(confirmO!.step, confirmO!.data))).toBe("mismatch");
-      expect(n.ended).toBe(true);
+      expect(oTakesN(o, n, forged)).toBe("mismatch");
+      expect(o.ended).toBe(true);
     }
   });
 
@@ -115,22 +132,35 @@ describe("plan 320 §4.3: pairing with a 6-digit code (hybrid CPace + ML-KEM-768
     expect(n.ended).toBe(true);
   });
 
-  it("a wrong code fails both confirmations: N refuses O's, and O refuses one N couldn't make", () => {
+  it("a wrong code fails at O, which never sends its own confirmation; N refuses one O couldn't make", () => {
     const o = new PairOpener(ctx());
     const n = new PairJoiner(ctx({ code: "482914" }));
     const ya = n.start();
-    const [yb, confirmO] = o.receive(ya.step, ya.data);
-    n.receive(yb!.step, yb!.data);
-    expect(reason(() => n.receive(confirmO!.step, confirmO!.data))).toBe("mismatch");
+    const [yb] = o.receive(ya.step, ya.data);
+    expect(oTakesN(o, n, yb!.data)).toBe("mismatch");
+    expect(o.ended).toBe(true);
+    // N, its confirmation sent, refuses anything O could send without the code
+    expect(reason(() => n.receive("confirmO", new Uint8Array(32)))).toBe("mismatch");
     expect(n.ended).toBe(true);
-    // what N would have sent with its own key: a pairing N2 with the wrong code, against O2
-    const o2 = new PairOpener(ctx());
-    const n2 = new PairJoiner(ctx({ code: "000000" }));
-    const ya2 = n2.start();
-    const [yb2, confirmO2] = o2.receive(ya2.step, ya2.data);
-    n2.receive(yb2!.step, yb2!.data);
-    expect(reason(() => n2.receive(confirmO2!.step, confirmO2!.data))).toBe("mismatch");
-    expect(reason(() => o2.receive("confirmN", new Uint8Array(32)))).toBe("mismatch");
+  });
+
+  it("the post-quantum review, A1/G1: O answers N's share with its own and the ciphertext only; its MAC goes to a joiner that proved the code", () => {
+    // the relay's order: N confirms first, O second
+    expect(PAIR_STEPS.map((step) => [step, PAIR_STEP_SENDER[step]])).toEqual([
+      ["ya", "joiner"],
+      ["yb", "opener"],
+      ["confirmN", "joiner"],
+      ["confirmO", "opener"],
+    ]);
+    // a lone joiner guessing the code (a stolen session): nothing keyed on K comes back to test other codes against
+    const o = new PairOpener(ctx());
+    const guess = new PairJoiner(ctx({ code: "000000" }));
+    const out = o.receive("ya", guess.start().data);
+    expect(out.map((m) => m.step)).toEqual(["yb"]);
+    const confirmN = guess.receive("yb", out[0]!.data)!;
+    expect(reason(() => o.receive(confirmN.step, confirmN.data))).toBe("mismatch");
+    // and O sends nothing more for it: the code is spent
+    expect(reason(() => o.receive("confirmN", confirmN.data))).toBe("used");
   });
 
   it("a share the server substituted, or another pairing's inputs, is caught by the confirmations", async () => {
@@ -140,16 +170,14 @@ describe("plan 320 §4.3: pairing with a 6-digit code (hybrid CPace + ML-KEM-768
     n.start();
     const attacker = new PairJoiner(ctx({ code: "111111" }));
     const forged = attacker.start();
-    const [yb, confirmO] = o.receive(forged.step, forged.data);
-    n.receive(yb!.step, yb!.data);
-    expect(reason(() => n.receive(confirmO!.step, confirmO!.data))).toBe("mismatch");
+    const [yb] = o.receive(forged.step, forged.data);
+    expect(oTakesN(o, n, yb!.data)).toBe("mismatch");
     // the same code, but N's view of the installs differs (a relay into another account's pairing)
     const o2 = new PairOpener(ctx());
     const n2 = new PairJoiner(ctx({ installN: "inst_mmmmmmmm" }));
     const ya2 = n2.start();
-    const [yb2, confirmO2] = o2.receive(ya2.step, ya2.data);
-    n2.receive(yb2!.step, yb2!.data);
-    expect(reason(() => n2.receive(confirmO2!.step, confirmO2!.data))).toBe("mismatch");
+    const [yb2] = o2.receive(ya2.step, ya2.data);
+    expect(oTakesN(o2, n2, yb2!.data)).toBe("mismatch");
     // a commit tampered with on its way doesn't open
     const o3 = new PairOpener(ctx());
     const n3 = new PairJoiner(ctx());
@@ -185,6 +213,12 @@ describe("plan 320 §4.3: pairing with a 6-digit code (hybrid CPace + ML-KEM-768
     n4.start();
     expect(reason(() => n4.start())).toBe("order");
     expect(reason(() => n4.receive("confirmO", new Uint8Array(32)))).toBe("order");
+    // O's confirmation can't come before N's
+    const o6 = new PairOpener(ctx());
+    const n6 = new PairJoiner(ctx());
+    const [yb6] = o6.receive("ya", n6.start().data);
+    n6.receive("yb", yb6!.data);
+    expect(reason(() => o6.receive("confirmO", new Uint8Array(32)))).toBe("order");
     // a commit before the confirmations
     const o5 = new PairOpener(ctx());
     expect(await reasonAsync(o5.sealCommit(1, newRoot()))).toBe("order");
@@ -202,5 +236,57 @@ describe("plan 320 §4.3: pairing with a 6-digit code (hybrid CPace + ML-KEM-768
     const ct = ml_kem768.encapsulate(ya.data.subarray(SHARE)).cipherText;
     expect(reason(() => n.receive("yb", cat(identity, ct)))).toBe("identity");
     expect(n.ended).toBe(true);
+  });
+
+  it("the post-quantum review, G3: K, both confirmations and the commit bind CI and sid themselves, not only through CPace's generator", () => {
+    const bytes = (n: number, fill: number) => new Uint8Array(n).fill(fill);
+    const [sid, ci, k, ss, ya, ek, yb, ct] = [frame("pair_1", "nO", "nN"), frame("acct", "inst_o", "inst_n"), bytes(32, 3), bytes(32, 4), bytes(32, 5), bytes(1184, 6), bytes(32, 7), bytes(1088, 8)];
+    const run = (sidX: Uint8Array, ciX: Uint8Array) => session(sidX, ciX, k.slice(), ss.slice(), ya, ek, yb, ct);
+    // the construction, computed apart: ctx = frame(sid, CI, transcript); K = HKDF-SHA-256(ISK ‖ ss, salt SHA-512(ctx))
+    const transcript = transcriptIr(ya, ek, yb, ct);
+    const ctxBytes = frame(sid, ci, transcript);
+    const key = hkdf(sha256, concat(deriveIsk(sid, k, transcript), ss), sha512(ctxBytes), new TextEncoder().encode("terno/pair/v2/session"), 32);
+    const s = run(sid, ci);
+    expect(s.ctx).toEqual(ctxBytes);
+    expect(s.tagO).toEqual(hmac(sha256, hkdf32(key, "terno/pair/v2/confirm-O"), ctxBytes));
+    expect(s.tagN).toEqual(hmac(sha256, hkdf32(key, "terno/pair/v2/confirm-N"), ctxBytes));
+    expect(s.commitKey).toEqual(hkdf32(key, "terno/pair/v2/commit"));
+    // the same point, KEM secret and transcript under another CI or sid: nothing alike
+    for (const other of [run(sid, frame("acct", "inst_o", "inst_x")), run(frame("pair_2", "nO", "nN"), ci)]) {
+      expect(other.tagO).not.toEqual(s.tagO);
+      expect(other.tagN).not.toEqual(s.tagN);
+      expect(other.commitKey).not.toEqual(s.commitKey);
+    }
+  });
+
+  it("the post-quantum review, G6: the joiner's KEM secret is wiped on a failure, and the commit key once the commit is sealed or opened", async () => {
+    // a message out of turn before N had used its KEM key
+    const n = new PairJoiner(ctx());
+    n.start();
+    const kem = field<{ secretKey: Uint8Array }>(n, "kem");
+    expect(zero(kem.secretKey)).toBe(false);
+    expect(reason(() => n.receive("confirmO", new Uint8Array(32)))).toBe("order");
+    expect(zero(kem.secretKey)).toBe(true);
+    // a share that doesn't decode
+    const n2 = new PairJoiner(ctx());
+    n2.start();
+    const kem2 = field<{ secretKey: Uint8Array }>(n2, "kem");
+    expect(reason(() => n2.receive("yb", new Uint8Array(SHARE + CT)))).toBe("identity");
+    expect(zero(kem2.secretKey)).toBe(true);
+    // a commit sealed and opened: neither side keeps its key; a failed confirmation drops O's
+    const o = new PairOpener(ctx());
+    const n3 = new PairJoiner(ctx());
+    confirmUpTo(o, n3);
+    const [keyO, keyN] = [field<{ commitKey: Uint8Array }>(o, "s").commitKey, field<{ commitKey: Uint8Array }>(n3, "s").commitKey];
+    const root = newRoot();
+    await n3.openCommit(1, await o.sealCommit(1, root));
+    expect([zero(keyO), zero(keyN)]).toEqual([true, true]);
+    const o4 = new PairOpener(ctx());
+    const n4 = new PairJoiner(ctx({ code: "000000" }));
+    const [yb4] = o4.receive("ya", n4.start().data);
+    const confirmN = n4.receive("yb", yb4!.data)!;
+    const keyO4 = field<{ commitKey: Uint8Array }>(o4, "s").commitKey;
+    expect(reason(() => o4.receive(confirmN.step, confirmN.data))).toBe("mismatch");
+    expect(zero(keyO4)).toBe(true);
   });
 });
