@@ -329,7 +329,7 @@ $ node scripts/share-sim/pairing.ts
 pairing: 20000 runs per attack
 ✓ honest         N installed 20000  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   an honest relay, the right code
 ✓ typo           N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   an honest relay, a mistyped code
-✓ mitm-guess     N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay sits in the middle under a guessed code (10⁶ codes)
+✓ mitm-guess     N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay sits in the middle, a guessed code toward each side (10⁶ codes)
 ✓ swap-install   N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay tells O another install joined
 ✓ swap-ek        N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay swaps N's ML-KEM key for its own (it can read O's KEM secret, not CPace's)
 ✓ swap-ct        N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay swaps O's ciphertext for its own to N's key
@@ -338,10 +338,14 @@ pairing: 20000 runs per attack
 ✓ plant-key      N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay swaps O's commit for one sealed under its own key
 ✓ drop-receipt   N installed 20000  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 20000  object added a stranger 0   the relay drops N's receipt (N has the key, O says it didn't finish)
 ✓ forge-confirm  N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay forges N's confirmation
-✓ the model lets a right guess win: forced right guess recovered R = true
+✓ the model lets a right guess win: toward O it recovered R = true; toward N it planted its own key = true
 ✓ harvest now, decrypt later: a recorder breaking CPace (discrete logs) reached R in 0 of 20000 recorded pairings; breaking ML-KEM too, in 20000 (the model lets it win)
-  a 10-code space: the attacker recovered R in 1957 of 20000 pairings (9.79%, one guess each: 10.00% expected)
-  a 100-code space: the attacker recovered R in 209 of 20000 pairings (1.04%, one guess each: 1.00% expected)
+✓ a lone joiner breaking CPace live (a stolen session, 10000 codes): reached R in 0 of 1000 pairings with N confirming first (one guess: 0.1 expected); in 1000 had O confirmed first (the order before the review)
+  a 10-code space, a relay in the middle: R from O in 10.21%, its key planted in N in 9.90%, either in 19.16% (two independent guesses: 19.00% expected)
+  a 100-code space, a relay in the middle: R from O in 1.09%, its key planted in N in 1.13%, either in 2.21% (two independent guesses: 1.99% expected)
+  a 100-code space, the person trying 1 time(s) while a relay sits in the middle: it won in 1.97% (2 guesses: 1.99% expected; at 10⁶ codes and the day's 10 failed pairings, ≤ 2 × 10⁻⁵)
+  a 100-code space, the person trying 3 time(s) while a relay sits in the middle: it won in 5.88% (6 guesses: 5.85% expected; at 10⁶ codes and the day's 10 failed pairings, ≤ 2 × 10⁻⁵)
+  not claimed: a relay in the middle with a quantum computer during the pairing reached R in 1000 of 1000 (10⁴ codes; N's confirmation is its oracle); the long one-time code would close it
   1 joiner(s) per code, a stranger taking every slot: the real device got in 0 of 20000 times; the stranger recovered R 0 times. Ending it takes "Sign out all other devices".
   4 joiner(s) per code, a stranger taking every slot: the real device got in 0 of 20000 times; the stranger recovered R 0 times. Ending it takes "Sign out all other devices".
 
