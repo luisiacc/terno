@@ -296,7 +296,7 @@ export class BackendCore {
   readonly options: Required<Pick<BackendCoreOptions, "now" | "sliceBudgetMs" | "syncIntervalMs">> & BackendCoreOptions;
   private readonly incoming: IncomingPipeline;
   /** plan 320 §4.7 items 1, 6: a sync met hidden join messages (marked, which the store drops): a knock */
-  joinMessagesSeen?: (accountId: number) => void = () => this.devices?.knock();
+  joinMessagesSeen?: (accountId: number) => void = (accountId) => void this.joinMessageKnock(accountId).catch(() => {});
   private cooldown?: ProviderCooldown;
   /** plan 259: every saved OAuth account's request policy (its provider's cooldowns, capacity and mailbox proof) */
   private readonly requests = new Map<number, SavedAccountRequests>();
@@ -1441,6 +1441,12 @@ export class BackendCore {
     if (!from) return;
     const hit = await this.store.sync.latestCode({ accountId, fromEmail: from, since: this.now() - 24 * 60 * 60_000, includeTrash: true });
     if (hit) await this.devices.codeMailSeen(hit.messageId);
+  }
+
+  /** Plan 320 §4.7 item 1: a hidden join message knocks only in the Pro account's own mailbox (the code review, G14) */
+  private async joinMessageKnock(accountId: number): Promise<void> {
+    const access = await this.pro.shareAccess();
+    if (access?.pro && (await this.mailboxOf(access.email)) === accountId) this.devices.knock();
   }
 
   /** Plan 320: the connected mailbox holding this address (Terno's code to it is watched for there), or null. */
