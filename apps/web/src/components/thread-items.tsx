@@ -20,7 +20,7 @@ import { actOnReaderItem, actOnTodayRow, closeReaderLater } from "~/lib/today-ta
 import { client } from "~/rpc/connection";
 import { getApp, setApp, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
-import { noteDone, useDoneHere, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
+import { forgetDone, noteDone, useDoneHere, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
 import { AI_CARD, AI_INSET } from "./ai-card";
 import { ItemActionItems, type ItemActs, type ItemMenuParts } from "./item-actions";
 import { WhenForm } from "./when-fields";
@@ -193,7 +193,7 @@ export function readerItemCount({ ready, top, others, waiting, waitingRow }: Rea
 }
 
 /** A line of the card: an item, or (plan 216) the feed's open row a person waiting on you. */
-type Line = { key: string; kind: "item"; item: ReaderItem; targeted: boolean } | { key: "waiting"; kind: "waiting"; row: FeedRow; task: WaitingTask };
+type Line = { key: string; kind: "item"; item: ReaderItem; targeted: boolean } | { key: string; kind: "waiting"; row: FeedRow; task: WaitingTask };
 /** Plan 355 (iteration 4): live, done here (kept, struck), or leaving (put off or removed: folding away) */
 type Shown = Line & { state: "live" | "done" | "leaving"; /** live again after it was done here (Undo) */ back?: boolean };
 
@@ -202,7 +202,8 @@ function liveLines(items: ReaderModel): Line[] | null {
   if (!items.ready) return null;
   const task = waitingTaskOf(items.waitingRow);
   return [
-    ...(items.waiting === "top" && task ? [{ key: "waiting" as const, kind: "waiting" as const, row: items.waitingRow!, task }] : []),
+    // (by its message: a later one waiting is another line, never the done one's)
+    ...(items.waiting === "top" && task ? [{ key: `waiting:${task.message}`, kind: "waiting" as const, row: items.waitingRow!, task }] : []),
     ...(items.top ? [{ key: items.top.key, kind: "item" as const, item: items.top, targeted: items.targeted }] : []),
     ...items.others.map((o) => ({ key: o.key, kind: "item" as const, item: o, targeted: false })),
   ];
@@ -227,7 +228,8 @@ function useCardLines(threadId: number, live: readonly Line[] | null, done: Read
       const l = now.get(b.key);
       // (back after it was done here: so till its note is let go, then a tick again strikes it again)
       if (l) lines.push({ ...l, state: "live", ...((b.state === "done" || b.back) && done.has(b.key) && { back: true }) });
-      else lines.push({ ...b, state: b.state === "done" || done.has(b.key) ? "done" : "leaving" });
+      // (kept or leaving, it's no longer what the feed has open: one current row at most, Codex code review of iteration 4)
+      else lines.push({ ...b, ...(b.kind === "item" && { targeted: false }), state: b.state === "done" || done.has(b.key) ? "done" : "leaving" });
       now.delete(b.key);
     }
     for (const l of now.values()) lines.push({ ...l, state: "live" });
@@ -247,7 +249,13 @@ function useCardLines(threadId: number, live: readonly Line[] | null, done: Read
     const t = setTimeout(() => setHeld((h) => ({ ...h, lines: h.lines.filter((l) => l.state !== "leaving") })), slideInMs());
     return () => clearTimeout(t);
   }, [leaving, anyLive]);
-  return { lines, drop: () => setHeld({ threadId, lines: [] }) };
+  return {
+    lines,
+    drop: () => {
+      setHeld({ threadId, lines: [] });
+      forgetDone(threadId);
+    },
+  };
 }
 
 /** Plan 355 (iteration 4): a beat for the last tick to land before the card goes (no beat when nothing was done here). */
@@ -287,7 +295,8 @@ export default function ThreadItems({ detail, items }: { detail: ThreadDetail; i
   const fold = slideInMs();
   return (
     // the fold: its rows' height to none on the drawer's curve, fading and lifting a little as it goes, its margin with it
-    <div data-testid="thread-dated-fold" data-folding={folding || undefined} className={FOLD} style={{ transitionDuration: `${fold}ms` }}>
+    // (folding, it's out of the tab order and a screen reader's page: nothing on it is to do)
+    <div data-testid="thread-dated-fold" data-folding={folding || undefined} inert={folding || undefined} className={FOLD} style={{ transitionDuration: `${fold}ms` }}>
       <div className="min-h-0 overflow-hidden">
         {/* the summary card's surface and inset (plan 181): a model's reading; its own query container (Codex code review, #9) */}
         <section aria-label={t("dated.section")} data-testid="thread-dated" className={cn(AI_CARD, AI_INSET, "@container/items py-2")}>
@@ -322,8 +331,13 @@ const ROW_FOLD = "grid grid-rows-[1fr] transition-[grid-template-rows,opacity] e
  * never another line's; the line's latest item is kept while it holds them, and let go when the focus leaves it or it goes.
  * A waiting line holds nothing: its acts are the feed's open row's, which the keys reach anyway.
  */
-function useHoldKeys(threadId: number, item: ReaderItem | null) {
+function useHoldKeys(threadId: number, item: ReaderItem | null, line?: RefObject<HTMLElement | null>) {
   const key = item?.key ?? null;
+  // back to do (Undo) while the focus is already in it: no focus event will come, so it holds the keys now (Codex code
+  // review of iteration 4)
+  useEffect(() => {
+    if (item && line?.current?.contains(document.activeElement)) useReaderChoice.setState({ held: { threadId, item } });
+  }, [key, threadId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const was = useReaderChoice.getState().held;
     if (item && was?.threadId === threadId && was.item.key === item.key && was.item !== item) useReaderChoice.setState({ held: { threadId, item } });
@@ -387,7 +401,8 @@ function ItemRow({ threadId, item, targeted, state, now, fold }: { threadId: num
   const lineRef = useKeysWhenGone<HTMLLIElement>();
   // done here, it's history on the card: no keys, no menu
   const acting = item.open && state === "live";
-  const hold = useHoldKeys(threadId, acting ? item : null);
+  const hold = useHoldKeys(threadId, acting ? item : null, lineRef);
+  useFocusStaysInRow(lineRef, state);
   return (
     <RowFrame
       ref={lineRef}
@@ -426,6 +441,33 @@ function ItemRow({ threadId, item, targeted, state, now, fold }: { threadId: num
       </div>
     </RowFrame>
   );
+}
+
+/**
+ * A row struck while the focus was on its ⋯ (D, the palette): the ⋯ goes, so the focus goes to its tick, never the page
+ * (Codex code review of iteration 4). The row itself stays.
+ */
+function useFocusStaysInRow(ref: RefObject<HTMLElement | null>, state: RowState) {
+  const had = useRef(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const into = () => void (had.current = true);
+    const away = (e: globalThis.FocusEvent) => {
+      const to = e.relatedTarget as Element | null;
+      if (to && !el.contains(to) && !to.closest(LINE_PORTALS)) had.current = false;
+    };
+    el.addEventListener("focusin", into);
+    el.addEventListener("focusout", away);
+    return () => {
+      el.removeEventListener("focusin", into);
+      el.removeEventListener("focusout", away);
+    };
+  }, [ref]);
+  useEffect(() => {
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (state === "done" && had.current && lost) ref.current?.querySelector<HTMLElement>("[data-testid=thread-dated-done]")?.focus({ preventScroll: true });
+  }, [state, ref]);
 }
 
 /** Plan 216 in rows: a person waiting on you, the feed's open row, its acts the row's (no Hand to…). */

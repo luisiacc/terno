@@ -233,12 +233,19 @@ export const useDoneHere = create<{ threadId: number | null; keys: ReadonlySet<s
 
 export function noteDone(threadId: number, keys: readonly string[], done = true): void {
   const s = useDoneHere.getState();
+  // a late failure in a conversation left since never touches the open one's (Codex code review of iteration 4)
+  if (!done && s.threadId !== threadId) return;
   const next = new Set(s.threadId === threadId ? s.keys : []);
   for (const k of keys) {
     if (done) next.add(k);
     else next.delete(k);
   }
   useDoneHere.setState({ threadId, keys: next });
+}
+
+/** The card gone (nothing left to do): what was done there is forgotten, so an Undo after brings it back as new. */
+export function forgetDone(threadId: number): void {
+  if (useDoneHere.getState().threadId === threadId) useDoneHere.setState({ keys: new Set<string>() });
 }
 
 /** A row by its id, from the rows loaded. */

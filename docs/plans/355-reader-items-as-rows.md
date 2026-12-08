@@ -245,3 +245,17 @@ Relief, macOS): 0 px between the circle's centre and the first line's; `today.sp
   off leaves unless opened), e2e `today.spec.ts` (the struck draft keeps the focus on its tick; z brings it back live;
   rows keep their order), `followups`, `what-matters-feed`, `hand-to` (Hand to… from ⋯ keeps the composer's focus),
   `people-view`.
+
+### What the Codex code review of iteration 4 changed
+
+- The card gone, what was done there is forgotten (`forgetDone`): an Undo after it brings the item back as a live row.
+- Back to do while its tick still has the focus, a row holds the keys at once (no focus event comes); struck while the
+  focus was on its ⋯, the focus goes to its tick, never the page.
+- A late failure in a conversation already left never clears the open one's notes.
+- A waiting row's line is keyed by its message: a later one waiting never inherits a done one's tick.
+- A row kept struck or leaving is never current: one `aria-current` at most.
+- The folding card is inert: nothing on it is reachable by Tab or a screen reader while it goes.
+- Tests made to fail without the fixes (the fold seen before the card goes; the focus test unmounts the row for real).
+- Not taken: hiding and showing the follow-up cards in the same conversation drops rows struck there (the hide is rare and
+  the rows are a moment's record; keeping them would move the card's memory out of the component).
+- `hand-to.spec`'s palette scenario stays flaky as on a clean HEAD (1 run in 3 here, 2 in 8 there).

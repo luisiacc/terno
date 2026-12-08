@@ -169,7 +169,9 @@ describe("plan 355: a line that goes never having had the focus", () => {
     try {
       await render(row());
       (document.activeElement as HTMLElement | null)?.blur();
-      await act(async () => root!.render(<ThreadItems detail={detail} items={{ ...model(row()), ready: false } as never} />));
+      // its item settled elsewhere: the row leaves, the card (nothing left) folds and goes, unmounting the row
+      await act(async () => root!.render(<ThreadItems detail={detail} items={{ ...model(row()), top: null } as never} />));
+      await vi.waitFor(() => expect(q("thread-dated-item")).toBeNull());
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       expect(document.activeElement).toBe(document.body);
     } finally {

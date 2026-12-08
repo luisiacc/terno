@@ -181,7 +181,50 @@ describe("plan 355: two or more items are a row each", () => {
     await act(async () => listeners.get("todayChanged")!());
     await answer(2, []);
     expect([...document.querySelectorAll<HTMLLIElement>("[data-testid=thread-dated] li")].map((r) => r.dataset.state)).toEqual(["done", "done"]);
+    // a beat, then it folds (inert while it does), then it goes (Codex code review: not a jump)
+    await vi.waitFor(() => expect(document.querySelector<HTMLElement>("[data-testid=thread-dated-fold]")?.dataset.folding).toBe("true"));
+    expect(document.querySelector("[data-testid=thread-dated-fold]")!.hasAttribute("inert")).toBe(true);
     await vi.waitFor(() => expect(document.querySelector("[data-testid=thread-dated]")).toBeNull());
+    // what was done there is forgotten: an Undo after brings it back as a live row, its ⋯ with it
+    expect(useDoneHere.getState().keys.size).toBe(0);
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(3, [dated(2, 7, "Board meeting", NOW + DAY)]);
+    expect(document.querySelector<HTMLElement>("[data-testid=thread-dated] li")!.dataset.state).toBe("live");
+    expect(document.querySelector("[data-testid=thread-dated-more]")).not.toBeNull();
+  });
+
+  it("Codex code review of iteration 4: one current row at most; a struck row's ⋯ gone hands the focus to its tick; back while focused, it holds the keys", async () => {
+    card = true;
+    useApp.setState({ today: true } as never);
+    useToday.setState({ rows: [{ id: "dated:1", threadId: 7, task: { kind: "dated", item: { id: 1 } } }, { id: "dated:2", threadId: 7, task: { kind: "dated", item: { id: 2 } } }] as never });
+    useFeedRow.setState({ opened: "dated:1" });
+    await render(7);
+    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
+    // D with the focus on the draft's ⋯: the ⋯ goes with the strike, the focus to the draft's tick
+    rowButton(0, "thread-dated-more").focus();
+    const { noteDone } = await import("~/state/today");
+    await act(async () => noteDone(7, ["dated:1"]));
+    expect(document.activeElement).toBe(rowButton(0, "thread-dated-done"));
+    // the re-read drops it: kept struck, and no longer current (the feed's open row is another's now)
+    expect(rowButton(0, "thread-dated-done").closest("li")!.getAttribute("aria-current")).toBe("true");
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(1, [dated(2, 7, "Board meeting", NOW + DAY)]);
+    const draft = document.querySelector<HTMLElement>("[data-testid=thread-dated] li[data-key='dated:1']")!;
+    expect([draft.dataset.state, draft.getAttribute("aria-current")]).toEqual(["done", null]);
+    // Undo with the focus still on its tick: back to do, it holds the keys at once
+    await act(async () => listeners.get("todayChanged")!());
+    await answer(2, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
+    await vi.waitFor(() => expect(useReaderChoice.getState().held).toMatchObject({ threadId: 7, item: { key: "dated:1" } }));
+    useApp.setState({ today: false } as never);
+  });
+
+  it("Codex code review of iteration 4: a late failure in a conversation left never touches the open one's", async () => {
+    const { noteDone } = await import("~/state/today");
+    noteDone(8, ["dated:5"]);
+    noteDone(7, ["dated:1"]);
+    noteDone(8, ["dated:5"], false);
+    expect(useDoneHere.getState()).toMatchObject({ threadId: 7 });
+    expect([...useDoneHere.getState().keys]).toEqual(["dated:1"]);
   });
 
   it("plan 355 (iteration 4): one item alone is a row too; one put off folds away, and with nothing left the card goes with no beat; Undo brings a done one back unstruck", async () => {

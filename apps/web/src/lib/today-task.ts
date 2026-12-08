@@ -91,7 +91,7 @@ function doneHere(threadId: number | undefined, action: TaskAction, keys: readon
 
 /** The card's keys a feed row's task stands for: its item and (a merged row) its members, or a waiting row's line. */
 const keysOfTask = (task: TodayTask): string[] =>
-  task.kind === "dated" ? [`dated:${task.item.id}`] : task.kind === "promise" ? [`promise:${task.id}`, ...(task.with ?? []).map((w) => `${w.source}:${w.id}`)] : ["waiting"];
+  task.kind === "dated" ? [`dated:${task.item.id}`] : task.kind === "promise" ? [`promise:${task.id}`, ...(task.with ?? []).map((w) => `${w.source}:${w.id}`)] : [`waiting:${task.message}`];
 
 /**
  * Plan 210 (iteration 5, R7): the moment after which a reminder about the item in hand comes too late: its time, or its
