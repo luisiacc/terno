@@ -1,6 +1,6 @@
 // Plan 320 §4.7 item 6: IMAP's hidden join messages, APPENDed (RFC 3501: not delivery, so no Sieve rule runs) to the
-// account's Trash (the role plan 68 finds), read-marked. No Trash: no place for one, never the Inbox (G4), and the join
-// uses a code. Its UID comes from APPENDUID (UIDPLUS, RFC 4315), else from a search for its header's plain id (A11).
+// folder the server flags \Trash (RFC 6154; never one found by its name, A11), read-marked. No \Trash: no place for
+// one, never the Inbox (G4), and the join uses a code. Its UID comes from APPENDUID (UIDPLUS, RFC 4315), else from a search for its header's plain id (A11).
 // Deleting it checks its UIDVALIDITY first and expunges by UID only (UIDPLUS): a plain EXPUNGE would purge the
 // person's own deleted mail, so without UIDPLUS it is only flagged.
 import type { ImapFlow } from "imapflow";
@@ -18,7 +18,7 @@ export interface ImapJoinDeps {
   email: string;
   /** the provider's session, retried as its other work is (`beforeMutation` before anything changes the mailbox) */
   withConnection<T>(fn: (c: ImapFlow, beforeMutation: () => void) => Promise<T>, signal?: AbortSignal): Promise<T>;
-  /** the Trash's path (plan 68's roles), if the account has one */
+  /** the path of the folder the server flags \Trash, if any (a name match never counts, A11) */
   trash(c: ImapFlow): Promise<string | undefined>;
   /** UID EXPUNGE is there (UIDPLUS, or IMAP4rev2's base protocol) */
   uidplus(c: ImapFlow): boolean;

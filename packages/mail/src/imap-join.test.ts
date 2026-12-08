@@ -14,10 +14,10 @@ const signal = new AbortController().signal;
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const c of cleanups.splice(0).reverse()) await c(); });
 
-async function setup(o: { uidplus?: boolean; trash?: boolean } = {}) {
+async function setup(o: { uidplus?: boolean; trash?: boolean; plainTrash?: boolean } = {}) {
   const server = imapkit({
     plugins: ["SPECIAL-USE", "ENABLE", ...(o.uidplus === false ? [] : ["UIDPLUS"])],
-    storage: { INBOX: {}, "": { separator: "/", folders: { ...(o.trash === false ? {} : { Bin: { "special-use": "\\Trash" } }), Projects: {} } } },
+    storage: { INBOX: {}, "": { separator: "/", folders: { ...(o.trash === false ? {} : { Bin: { "special-use": "\\Trash" } }), ...(o.plainTrash ? { Trash: {} } : {}), Projects: {} } } },
   });
   const commands: string[] = [];
   server.script.add({ on: "command", run: true, when(ctx) { commands.push(`${ctx.command} ${ctx.data}`); return false; } });
@@ -94,6 +94,13 @@ it("no Trash: no place to hide one (never the Inbox); a pointer outside Trash or
   await t.join.remove({ kind: "imap", id: `Bin\n${copied.uidvalidity}\n${copied.uid}` }, signal);
   expect(t.server.control.listMessages("INBOX")).toHaveLength(1);
   expect(t.server.control.listMessages("Bin")).toHaveLength(1);
+});
+
+it("A11: a folder named Trash the server doesn't flag \\Trash is no place for one: nothing is APPENDed, and the join uses a code", async () => {
+  const t = await setup({ trash: false, plainTrash: true });
+  expect(await t.join.write(joinRaw(ME), async () => { throw new Error("never kept"); }, signal)).toBeNull();
+  expect(t.commands.some((c) => c.startsWith("APPEND"))).toBe(false);
+  expect(t.server.control.listMessages("Trash")).toEqual([]);
 });
 
 it("a sweep removes join messages in Trash older than `before`, and leaves newer ones and others' mail", async () => {

@@ -699,6 +699,16 @@ const isSpecialUseFlag = (flag: string) => roleForFlag(flag) !== undefined || fl
 
 const NAME_HINTS: Record<Exclude<Role, "inbox" | "all">, RegExp> = ROLE_NAME_HINTS;
 
+/**
+ * Plan 320 §4.7 item 6 (the code review, A11): the folder a join message may be hidden in: only one the server flags
+ * `\Trash` (RFC 6154), never one found by its name (the roles' fallback), which may be a folder the person reads; none
+ * is no place, and the join uses a code. One LIST: a join is rare.
+ */
+async function specialUseTrash(c: ImapFlow): Promise<string | undefined> {
+  const flagged = (m: ListedMailbox) => [...m.flags].some((f) => f.toLowerCase() === "\\trash") || (m.specialUse === "\\Trash" && m.specialUseSource !== "name");
+  return (await c.list()).find((m) => selectableMailbox(m) && flagged(m))?.path;
+}
+
 // RFC 5530 codes for a refusal that passes: the server is busy, the mailbox in use, a limit hit, its own bug
 const TEMPORARY_CODES = new Set(["UNAVAILABLE", "INUSE", "LIMIT", "SERVERBUG", "THROTTLED"]);
 // what servers say without a code (Gmail: "[ALERT] Too many simultaneous connections", "Account exceeded
@@ -1907,7 +1917,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
     flagSnapshots: true,
     flagSnapshotSource: "locations",
     // plan 320 §4.7 item 6: the hidden join messages, in Trash
-    joinMailbox: createImapJoinMailbox({ email: ctx.account.email, withConnection, trash: async (c) => (await discoverRoles(c)).trash, uidplus: (c) => targetedCapability(c, "UIDPLUS") }),
+    joinMailbox: createImapJoinMailbox({ email: ctx.account.email, withConnection, trash: specialUseTrash, uidplus: (c) => targetedCapability(c, "UIDPLUS") }),
     async verify() {
       const c = await makeClient();
       c.on("error", () => {});
