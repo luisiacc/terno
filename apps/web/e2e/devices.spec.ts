@@ -1,21 +1,24 @@
 /**
- * Plan 320 §3.5, §4.3–4.4, §12: Settings → My Account → Devices. Pro is reached for real (paid at the stand-in for
- * Terno's server, started by itself); the stand-in has no share object and a pairing needs a second Mac, so past "off"
- * the backend's Devices is scripted here (its answers and its `devices` events). Pairing itself is the backend's own
- * suite (packages/backend/src/sync/devices.test.ts, two Macs over a fake share object).
+ * Plan 320 §3.5, §4.3–4.4, §4.7, §12: Settings → My Account → Devices, a list (a device joins by signing in, never from
+ * here), and what another device's joining asks of this Mac. Pro is reached for real (paid at the stand-in for Terno's
+ * server, started by itself); the stand-in has no share object and a join needs a second Mac, so past "off" the
+ * backend's Devices is scripted here (its answers and its `devices` events). Joining itself is the backend's own suite
+ * (packages/backend/src/sync, two Macs over a fake share object).
  */
 import type { DevicesState, PairingView } from "@terno/core";
 import { E2E_NOW } from "./constants";
 import { axeBothModes, expect, imapForm, test } from "./fixtures";
 
+const SHOTS = process.env.DEVICES_SHOTS;
 const opener = (p: Partial<PairingView>): PairingView => ({ role: "opener", phase: "showing", code: null, until: null, added: null, failure: null, ...p });
 
 test.describe("Devices", () => {
   test.use({ backendOptions: { ownerClaims: true, pro: true } });
 
-  test("under Pro: off, adding a device step by step, then paired with its list and switches; axe-clean light and dark", async ({ app: page, server }) => {
+  test("under Pro: a list with no way to add; the code prompt by itself; each device added a banner with Not you?; axe-clean light and dark", async ({ app: page, server }) => {
     const settings = page.getByTestId("settings-dialog");
     const group = page.getByTestId("devices-group");
+    const list = page.getByTestId("thread-list");
     // an owner, so a paid purchase starts by itself
     await page.getByTestId("sidebar").getByText("Add account").click();
     await imapForm(page);
@@ -30,67 +33,133 @@ test.describe("Devices", () => {
     await expect(page.getByTestId("plan-current")).toHaveAttribute("data-tier", "free");
     await expect(group).toHaveCount(0);
 
-    // paid in the browser: Pro starts, and Devices shows this Mac alone (the real backend: nothing sent for one device)
+    // paid in the browser: Pro starts, and Devices shows this Mac alone (the real backend: nothing sent for one device),
+    // with what to do on another device and nothing to press
     const as = { clientId: "devices", origin: "dev" as const };
     await server.backend.server.invoke("plan.checkout", {}, as);
     server.cloud!.pay();
     await page.getByTestId("pro-welcome-start").click();
     await expect(page.getByTestId("plan-current")).toHaveAttribute("data-tier", "pro");
-    await expect(group.getByTestId("devices-off")).toBeVisible();
-    await expect(group).toContainText("It’s end-to-end encrypted: Terno can’t read it, but it does see when your devices use it and how many mail accounts they share.");
+    await expect(group.getByTestId("devices-off")).toHaveText("Only this MacSign in to your Terno account on another device and it joins by itself.");
+    await expect(group.getByRole("button")).toHaveCount(0);
+    await expect(group).toContainText("A device you sign in on joins through your own mailbox, so anyone who can read that mailbox, your mail provider included, can add a device: each one added shows here.");
     expect(server.cloud!.calls.filter((c) => c.path.startsWith("/v1/share/"))).toEqual([]);
     await axeBothModes(page, "[data-testid=devices-group]");
 
-    // from here the backend's Devices is scripted: its answers, then its events
+    // from here the backend's Devices is scripted: what it answers (Devices opening reads it again) and its events
     const devices = server.backend.devices;
     const off = await devices.state();
     expect(off.status).toBe("off");
-    const say = (state: DevicesState) => server.backend.server.emit("devices", state);
-    const at = (pairing: Partial<PairingView>): DevicesState => ({ ...off, pairing: opener(pairing) });
-    devices.add = async () => at({ code: "482913", until: E2E_NOW + 300_000 });
-    devices.cancelPairing = () => off;
-
-    await group.getByTestId("devices-add").click();
-    await expect(group.getByTestId("devices-code")).toHaveText("482 913");
-    await expect(group.getByTestId("devices-pairing")).toContainText("On your other device, open Settings → My Account → Devices and type 482 913. This code works for 5 minutes.");
-    await axeBothModes(page, "[data-testid=devices-group]");
-    say(at({ phase: "entering" }));
-    await expect(group.getByTestId("devices-pairing")).toContainText("A device is entering the code…");
-    // Cancel: this Mac's side ends, and focus is back on Add a device
-    await group.getByTestId("devices-pairing-cancel").click();
-    await expect(group.getByTestId("devices-pairing")).toHaveCount(0);
-    await expect(group.getByTestId("devices-add")).toBeFocused();
-
-    // added, then paired: This Mac first, the other with its dates, the switches, the note after joining
+    let now: DevicesState = off;
+    const say = (state: DevicesState) => {
+      now = state;
+      server.backend.server.emit("devices", state);
+    };
+    devices.state = async () => now;
+    devices.listNow = async () => now;
     const paired: DevicesState = {
       ...off,
       status: "paired",
       switches: { shareAiWork: true, syncSettings: true },
-      restoreUntil: E2E_NOW + 30 * 86_400_000,
       devices: [
         { installId: off.self.installId ?? "inst_selfself", name: off.self.name, addedAt: E2E_NOW - 3 * 86_400_000, seenAt: E2E_NOW, self: true },
         { installId: "inst_laptop01", name: "Laptop", addedAt: E2E_NOW - 86_400_000, seenAt: E2E_NOW - 60_000, self: false },
+        { installId: "inst_studio01", name: "Studio", addedAt: E2E_NOW - 2 * 86_400_000, seenAt: E2E_NOW - 3 * 86_400_000, self: false },
       ],
     };
-    say({ ...paired, pairing: opener({ phase: "added", added: "Laptop" }) });
-    await expect(group.getByTestId("devices-pairing")).toContainText("Laptop was added.");
-    await group.getByTestId("devices-pairing-done").click();
+    devices.cancelPairing = () => {
+      now = paired;
+      return paired;
+    };
+
+    // paired: This Mac first, the others by name with when each was added and last seen, the switches on, Start over
     say(paired);
-    await expect(group.getByTestId("devices-row")).toHaveCount(2);
+    await expect(group.getByTestId("devices-row")).toHaveCount(3);
     await expect(group.getByTestId("devices-row").first()).toContainText("This Mac");
     await expect(group.getByTestId("devices-row").nth(1)).toContainText("Last seen today");
-    await expect(group.getByTestId("devices-sync-settings")).toContainText("Window size, downloads and network settings stay per device.");
-    await expect(group.getByTestId("devices-joined")).toContainText("This Mac now uses the settings from your other devices.");
+    await expect(group.getByTestId("devices-share-ai-switch")).toHaveAttribute("aria-checked", "true");
+    await expect(group.getByTestId("devices-sync-settings-switch")).toHaveAttribute("aria-checked", "true");
+    await expect(group.getByRole("button", { name: /^Add/ })).toHaveCount(0);
+    await expect(group.getByTestId("devices-remove")).toHaveCount(2);
+    if (SHOTS) {
+      await group.screenshot({ path: `${SHOTS}/devices-group-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await group.screenshot({ path: `${SHOTS}/devices-group-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
     await axeBothModes(page, "[data-testid=devices-group]");
 
-    // Remove asks first, Cancel the default; nothing is removed on Esc
-    await group.getByTestId("devices-remove").click();
+    // Start over confirms with the others listed as the server lists them now
+    await group.getByTestId("devices-start-over").click();
+    const over = page.getByTestId("devices-start-over-confirm");
+    await expect(over).toContainText("Your other devices will sign in again and join with a code shown here.");
+    await expect(over.getByTestId("devices-start-over-list").locator("li")).toHaveText(["LaptopLast seen today", /^Studio/]);
+    await page.keyboard.press("Escape");
+    await expect(over).toHaveCount(0);
+
+    // Remove asks first, Cancel the default, It was lost or stolen not chosen; nothing is removed on Esc
+    await group.getByTestId("devices-remove").first().click();
     const confirm = page.getByTestId("devices-remove-confirm");
     await expect(confirm).toContainText("Remove Laptop?");
     await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await expect(confirm.getByTestId("devices-remove-lost")).toHaveAttribute("aria-checked", "false");
     await axeBothModes(page, "[data-testid=devices-remove-confirm]");
     await page.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
     await expect(settings).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+
+    // §4.7 item 5: a device joins with a code: the prompt shows by itself, at the top of the main window
+    say({ ...paired, pairing: opener({ code: "482913", until: E2E_NOW + 300_000 }) });
+    const prompt = list.getByTestId("devices-pairing");
+    await expect(prompt).toContainText("A new device wants to sync with your Terno account. On it, type 482 913. This code works for 5 minutes.");
+    await expect(prompt.getByTestId("devices-code")).toHaveText("482 913");
+    if (SHOTS) await list.screenshot({ path: `${SHOTS}/code-prompt-light.png` });
+    await axeBothModes(page, "[data-testid=thread-list] [data-testid=devices-pairing]");
+    say({ ...paired, pairing: opener({ phase: "entering" }) });
+    await expect(prompt).toContainText("A device is entering the code…");
+    await prompt.getByTestId("devices-pairing-cancel").click();
+    await expect(prompt).toHaveCount(0);
+
+    // §4.7 item 7: a device added is a banner until dismissed, with Not you?
+    const added: DevicesState = { ...paired, added: [{ installId: "inst_laptop01", name: "Laptop", at: E2E_NOW }] };
+    say(added);
+    const banner = list.getByTestId("devices-added");
+    await expect(banner).toContainText("Laptop was added to your Terno account.");
+    if (SHOTS) {
+      await list.screenshot({ path: `${SHOTS}/added-banner-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await list.screenshot({ path: `${SHOTS}/added-banner-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    await axeBothModes(page, "[data-testid=thread-list] [data-testid=devices-added]");
+    // Not you?: Settings → My Account opens with Remove asked, It was lost or stolen chosen
+    await banner.getByTestId("devices-added-not-you").click();
+    await expect(settings).toBeVisible();
+    await expect(confirm).toContainText("Remove Laptop?");
+    await expect(confirm.getByTestId("devices-remove-lost")).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(confirm).toHaveCount(0);
+    // the banner at the top of Devices too
+    await expect(group.getByTestId("devices-added")).toContainText("Laptop was added to your Terno account.");
+    if (SHOTS) {
+      await group.screenshot({ path: `${SHOTS}/devices-group-banner-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await group.screenshot({ path: `${SHOTS}/devices-group-banner-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    await axeBothModes(page, "[data-testid=devices-group]");
+    // Dismiss: gone from both places
+    devices.dismissAdded = async () => {
+      now = paired;
+      return paired;
+    };
+    await group.getByTestId("devices-added-dismiss").click();
+    await expect(group.getByTestId("devices-added")).toHaveCount(0);
+    await expect(list.getByTestId("devices-added")).toHaveCount(0);
   });
 });
