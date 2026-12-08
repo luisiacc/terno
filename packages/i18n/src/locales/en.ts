@@ -2889,7 +2889,7 @@ const en = {
   "updates.check.latest": "You have the latest version ({version}).",
   "updates.unsupported.dev": "Updates are off in development builds.",
   "updates.unsupported.unsigned": "This build isn’t signed, so macOS won’t let it update itself. Download new versions from the releases page.",
-  "updates.unsupported.translated": "This is the Intel build running on Apple silicon. Download the Apple silicon version to get updates.",
+  "updates.unsupported.translated": "This is the Intel version, running on a Mac with an Apple chip. Download the version for Macs with an Apple chip to get updates.",
   "updates.unsupported.location": "Move Terno to Applications to get updates.",
   // plan 226: asked at launch when Terno runs from outside Applications (a native dialog, title case buttons)
   "install.offer.title": "Move Terno to Applications?",

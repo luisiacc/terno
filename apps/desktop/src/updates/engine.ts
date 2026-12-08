@@ -13,10 +13,10 @@
  *   download, which also means a ready update installs at any quit: main
  *   runs its coordinated shutdown on every quit for that reason.
  */
-import { autoUpdater as squirrel, session } from "electron";
+import { app, autoUpdater as squirrel, session } from "electron";
 import { CancellationToken, MacUpdater } from "electron-updater";
 import type { UpdateChannel } from "@terno/core/updates";
-import { inboundHeaders, outboundHeaders, type FeedConfig } from "./policy";
+import { inboundHeaders, outboundHeaders, zipForArch, type FeedConfig } from "./policy";
 
 export const UPDATER_PARTITION = "persist:terno-updater";
 
@@ -86,7 +86,8 @@ export function createEngine(o: { feed: FeedConfig; allowed(url: string): boolea
       const minimum = (result?.updateInfo as { minimumVersion?: unknown } | undefined)?.minimumVersion ?? null;
       if (!result?.isUpdateAvailable) return { update: null, minimum };
       const info = result.updateInfo;
-      const file = info.files?.find((f) => f.url.endsWith(".zip")) ?? info.files?.[0];
+      // plan 359: this Mac's own zip (Apple silicon or Intel), the one MacUpdater will download
+      const file = zipForArch(info.files, process.arch === "arm64" || app.runningUnderARM64Translation === true);
       return { update: { version: info.version, releaseNotes: info.releaseNotes ?? null, releaseDate: info.releaseDate ?? null, size: typeof file?.size === "number" ? file.size : null }, minimum };
     },
     async download() {

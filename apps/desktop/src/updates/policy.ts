@@ -169,6 +169,18 @@ export function channelFile(channel: UpdateChannel): string {
   return channel === "nightly" ? "nightly" : "latest";
 }
 
+/**
+ * Plan 359: the zip this Mac downloads from a channel file that lists one per architecture, as electron-updater's
+ * MacUpdater picks it (`filterFilesForArch`): an Apple silicon Mac takes a file with "arm64" in its name when there is
+ * one, an Intel Mac never does. The update's size is that zip's, never the other architecture's.
+ */
+export function zipForArch<F extends { url: string }>(files: readonly F[] | undefined, arm64Mac: boolean): F | null {
+  const zips = (files ?? []).filter((f) => f.url.endsWith(".zip"));
+  const arm = (f: F) => f.url.includes("arm64");
+  const own = arm64Mac && zips.some(arm) ? zips.filter(arm) : zips.filter((f) => !arm(f));
+  return own[0] ?? null;
+}
+
 // ───────────────────────────── errors ─────────────────────────────
 
 /**

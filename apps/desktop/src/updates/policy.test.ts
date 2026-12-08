@@ -14,6 +14,7 @@ import {
   signedFromCodesign,
   unsupportedReason,
   updateRequestAllowed,
+  zipForArch,
   type LocationProbe,
 } from "./policy";
 
@@ -152,5 +153,24 @@ describe("updates: the feed, prefs and the install record", () => {
     expect(installOutcome(p, "0.3.0")).toBeNull();
     expect(parsePending({ from: "0.1.0", to: "../../etc", txId: "a", at: 1 })).toBeNull();
     expect(parsePending("junk")).toBeNull();
+  });
+});
+
+describe("updates: each Mac's own zip (plan 359)", () => {
+  const arm = { url: "Terno-1.2.0-arm64-mac.zip", size: 120 };
+  const intel = { url: "Terno-1.2.0-x64-mac.zip", size: 130 };
+  const blockmap = { url: "Terno-1.2.0-x64-mac.zip.blockmap", size: 1 };
+
+  it("takes the architecture's zip whichever comes first, so the size offered is the download's", () => {
+    for (const files of [[arm, intel], [intel, arm], [blockmap, intel, arm]]) {
+      expect(zipForArch(files, true)).toBe(arm);
+      expect(zipForArch(files, false)).toBe(intel);
+    }
+  });
+
+  it("as electron-updater does: an Intel Mac never takes an arm64 zip; an Apple silicon Mac takes the other when it's alone", () => {
+    expect(zipForArch([arm], false)).toBeNull();
+    expect(zipForArch([intel], true)).toBe(intel);
+    expect(zipForArch(undefined, true)).toBeNull();
   });
 });

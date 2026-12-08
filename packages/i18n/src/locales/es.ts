@@ -2859,7 +2859,7 @@ const es = {
   "updates.check.latest": "Tienes la última versión ({version}).",
   "updates.unsupported.dev": "Las actualizaciones están desactivadas en las versiones de desarrollo.",
   "updates.unsupported.unsigned": "Esta versión no está firmada y macOS no le permite actualizarse sola. Descarga las versiones nuevas desde la página de versiones.",
-  "updates.unsupported.translated": "Esta es la versión para Intel en un Mac con Apple silicon. Descarga la versión para Apple silicon para recibir actualizaciones.",
+  "updates.unsupported.translated": "Esta es la versión para Intel, en un Mac con chip de Apple. Descarga la versión para Mac con chip de Apple para recibir actualizaciones.",
   "updates.unsupported.location": "Mueve Terno a Aplicaciones para recibir actualizaciones.",
   "install.offer.title": "¿Mover Terno a Aplicaciones?",
   "install.offer.fromDmg": "Terno se está ejecutando desde la imagen de disco en la que vino. En Aplicaciones queda instalado y se mantiene al día solo.",
