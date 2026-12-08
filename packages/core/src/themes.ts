@@ -235,7 +235,7 @@ export const customThemesSchema = z
  */
 export const DESIGN_IDS = ["macos", "atelier", "lumen", "luma", "graphite", "relief"] as const;
 export type DesignId = (typeof DESIGN_IDS)[number];
-export const DEFAULT_DESIGN: DesignId = "lumen";
+export const DEFAULT_DESIGN: DesignId = "atelier";
 /** lightTheme/darkTheme: "the design's own palette" ("Style colors"), the default */
 export const DESIGN_PALETTE = "design";
 

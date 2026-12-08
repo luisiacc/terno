@@ -20,7 +20,7 @@ const step = (page: Page) => page.getByTestId("first-run");
 const preview = (page: Page) => page.getByTestId("first-run-preview");
 
 test.describe("first-run setup", () => {
-  // a new install: its own defaults (Lumen in the GitHub palettes), not a project's design
+  // a new install: its own defaults (Atelier in the GitHub palettes, plan 358), not a project's design
   test.use({ backendOptions: { empty: true, ownerClaims: true }, design: null });
 
   test("the preview's sidebar is spaced as Graphite's real one (plan 137)", async ({ app: page }) => {
@@ -80,15 +80,15 @@ test.describe("first-run setup", () => {
   test("layout, then style and colors, each live in the app and the preview; Back keeps the picks", async ({ app: page, server }) => {
     await open(page);
     await expect(step(page)).toHaveAttribute("data-step", "layout");
-    // the defaults: Lumen in GitHub Light, Split, with the sample mail and its open conversation
-    await expect(preview(page)).toHaveAttribute("data-design", "lumen");
+    // the defaults: Atelier in GitHub Light, Split, with the sample mail and its open conversation
+    await expect(preview(page)).toHaveAttribute("data-design", "atelier");
     await expect(preview(page)).toHaveAttribute("data-theme", "github-light");
     await expect(preview(page)).toHaveAttribute("data-layout", "split");
     await expect(preview(page).getByTestId("thread-row")).toHaveCount(7);
     await expect(preview(page)).toContainText("Dinner on Friday?");
     await expect(page.getByTestId("first-run-layout-split")).toHaveAttribute("aria-checked", "true");
 
-    // plan 187: with Split, how much preview the rows show, at once in the preview (Lumen: 76 px rows, 18 px a line; none
+    // plan 187: with Split, how much preview the rows show, at once in the preview (Atelier: 76 px rows, 18 px a line; none
     // keeps 4 px between the sender and the subject)
     const lines = page.getByTestId("first-run-preview-lines");
     const row = preview(page).getByTestId("thread-row").first();
@@ -113,10 +113,10 @@ test.describe("first-run setup", () => {
 
     await page.getByTestId("first-run-continue").click();
     await expect(step(page)).toHaveAttribute("data-step", "look");
-    await page.getByTestId("first-run-design-atelier").click();
-    await expect(page.locator("html")).toHaveAttribute("data-design", "atelier");
-    await expect(preview(page)).toHaveAttribute("data-design", "atelier");
-    await expect(page.getByTestId("first-run-design-atelier")).toHaveAttribute("aria-checked", "true");
+    await page.getByTestId("first-run-design-lumen").click();
+    await expect(page.locator("html")).toHaveAttribute("data-design", "lumen");
+    await expect(preview(page)).toHaveAttribute("data-design", "lumen");
+    await expect(page.getByTestId("first-run-design-lumen")).toHaveAttribute("aria-checked", "true");
 
     // following the system (the default), both modes' colors are offered; a dark palette picked in a light window previews dark, the window stays light
     await expect(page.getByTestId("first-run-look-system")).toHaveAttribute("aria-pressed", "true");
@@ -229,7 +229,7 @@ test.describe("first-run setup", () => {
   test("two quick style picks end on the second, in the app, the preview and the settings", async ({ app: page, server }) => {
     await open(page);
     await page.getByTestId("first-run-continue").click();
-    await page.getByTestId("first-run-design-atelier").click();
+    await page.getByTestId("first-run-design-lumen").click();
     await page.getByTestId("first-run-design-macos").click();
     await expect(page.locator("html")).toHaveAttribute("data-design", "macos");
     await expect(preview(page)).toHaveAttribute("data-design", "macos");
@@ -241,15 +241,15 @@ test.describe("first-run setup", () => {
     await page.getByTestId("first-run-continue").click();
     await expect(page.getByTestId("theme-card-github-light")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("theme-card-github-light")).toBeInViewport();
-    await page.getByTestId("first-run-design-atelier").click();
+    await page.getByTestId("first-run-design-lumen").click();
     await expect(page.getByTestId("theme-card-design-light")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("theme-card-design-light")).toBeInViewport({ ratio: 1 });
     await page.getByTestId("first-run-palettes").evaluate((el) => el.scrollTo(0, el.scrollHeight));
-    await page.getByTestId("first-run-design-lumen").click();
+    await page.getByTestId("first-run-design-atelier").click();
     await expect(page.getByTestId("theme-card-github-light")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("theme-card-github-light")).toBeInViewport({ ratio: 1 });
     await expect(page.locator("html")).toHaveAttribute("data-theme", /^github-/);
-    await expect.poll(async () => (await settings(server)).designPalettes).toMatchObject({ atelier: { light: "design", dark: "design" } });
+    await expect.poll(async () => (await settings(server)).designPalettes).toMatchObject({ lumen: { light: "design", dark: "design" } });
   });
 
   test("motion off: a new step comes in without animating", async ({ app: page, server }) => {
@@ -291,7 +291,9 @@ test.describe("first-run setup", () => {
   });
 
   // Codex code review #3: the chips hold the whole filter set in both layouts; List has no category tabs (categories are the sidebar's)
-  test("the preview's list header is the real one: the design's filter chips in Split and List, the title, no tabs", async ({ app: page }) => {
+  test("the preview's list header is the real one: the design's filter chips in Split and List, the title, no tabs", async ({ app: page, server }) => {
+    // a style that keeps its filters as chips (the default, Atelier, keeps them in a menu: plan 358)
+    await server.backend.server.invoke("settings.update", { design: "lumen" }, ctx);
     await open(page);
     await expect(preview(page).getByTestId("first-run-preview-chips")).toContainText("With attachments");
     await page.getByTestId("first-run-layout-list").click();

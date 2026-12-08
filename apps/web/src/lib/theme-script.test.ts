@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { FONT_IDS, LOCAL_FAMILY_RE } from "@terno/core";
+import { DEFAULT_DESIGN, FONT_IDS, LOCAL_FAMILY_RE } from "@terno/core";
 import { motionVars } from "@terno/ui/themes/apply";
 import { describe, expect, it } from "vitest";
 
@@ -49,13 +49,15 @@ describe("theme.js", () => {
     expect(run({ desktop: "linux" }).attrs.has("data-vibrancy")).toBe(false);
   });
 
-  it("defaults: system mode on a light OS, Lumen in the GitHub palettes (plan 98), motion 75", () => {
+  it("defaults: system mode on a light OS, Atelier in the GitHub palettes (plans 98, 358), motion 75", () => {
     const r = run();
     expect(r.classes.has("dark")).toBe(false);
-    expect(r.attrs.get("data-design")).toBe("lumen");
+    expect(r.attrs.get("data-design")).toBe("atelier");
+    // the backend's default, so the first frame never paints another style and swaps
+    expect(r.attrs.get("data-design")).toBe(DEFAULT_DESIGN);
     expect(r.attrs.get("data-theme")).toBe("github-light");
     expect(run({ dark: true }).attrs.get("data-theme")).toBe("github-dark");
-    expect(JSON.parse(r.store.get("terno:appearance")!)).toMatchObject({ design: "lumen", light: "github-light", dark: "github-dark" });
+    expect(JSON.parse(r.store.get("terno:appearance")!)).toMatchObject({ design: "atelier", light: "github-light", dark: "github-dark" });
     expect(r.attrs.get("data-motion")).toBe("on");
     expect(r.style.colorScheme).toBe("light");
     expect(r.attrs.has("data-vibrancy")).toBe(false);
@@ -87,9 +89,9 @@ describe("theme.js", () => {
     const r = run({ storage: { "unica:theme": "dark" } });
     expect(r.store.has("terno:theme")).toBe(false);
     expect(r.classes.has("dark")).toBe(true);
-    expect(r.attrs.get("data-theme")).toBe("lumen-dark");
+    expect(r.attrs.get("data-theme")).toBe("atelier-dark");
     expect(r.store.has("unica:theme")).toBe(false);
-    expect(JSON.parse(r.store.get("terno:appearance")!)).toMatchObject({ v: 2, mode: "dark", design: "lumen", light: "lumen-light", dark: "lumen-dark", motion: 75 });
+    expect(JSON.parse(r.store.get("terno:appearance")!)).toMatchObject({ v: 2, mode: "dark", design: "atelier", light: "atelier-light", dark: "atelier-dark", motion: 75 });
   });
 
   it("applies a cached custom theme over its base, dropping anything that isn't a plain color", () => {
@@ -104,17 +106,17 @@ describe("theme.js", () => {
   });
 
   it("ignores a tampered or broken cache", () => {
-    expect(run({ storage: { "terno:appearance": "{not json" } }).attrs.get("data-theme")).toBe("lumen-light");
-    expect(run({ storage: { "terno:appearance": JSON.stringify({ v: 2, design: "nope", mode: "light", light: '"]{}body{', motion: 999 }) } }).attrs.get("data-theme")).toBe("lumen-light");
-    expect(run({ storage: { "terno:appearance": JSON.stringify({ v: 2, design: "nope", mode: "light", light: "x", motion: 1 }) } }).attrs.get("data-design")).toBe("lumen");
+    expect(run({ storage: { "terno:appearance": "{not json" } }).attrs.get("data-theme")).toBe("atelier-light");
+    expect(run({ storage: { "terno:appearance": JSON.stringify({ v: 2, design: "nope", mode: "light", light: '"]{}body{', motion: 999 }) } }).attrs.get("data-theme")).toBe("atelier-light");
+    expect(run({ storage: { "terno:appearance": JSON.stringify({ v: 2, design: "nope", mode: "light", light: "x", motion: 1 }) } }).attrs.get("data-design")).toBe("atelier");
     expect(run({ storage: { "terno:appearance": JSON.stringify({ mode: "light", light: "x", motion: 999 }) } }).props.get("--motion")).toBe("75ms");
   });
 
-  it("a cache from before designs moves to Lumen in its own colors, keeping the mode and motion (plan 15)", () => {
+  it("a cache from before designs moves to the default style (Atelier) in its own colors, keeping the mode and motion (plan 15)", () => {
     const old = { mode: "dark", light: "github-light", dark: "custom:rosa", motion: 50, vibrancy: { light: true, dark: true }, custom: { dark: { base: "dracula", tokens: { primary: "#ff0000" } } } };
     const r = run({ desktop: "darwin", storage: { "terno:appearance": JSON.stringify(old) } });
-    expect(r.attrs.get("data-design")).toBe("lumen");
-    expect(r.attrs.get("data-theme")).toBe("lumen-dark");
+    expect(r.attrs.get("data-design")).toBe("atelier");
+    expect(r.attrs.get("data-theme")).toBe("atelier-dark");
     expect(r.classes.has("dark")).toBe(true);
     expect(r.props.get("--motion")).toBe("50ms");
     expect(r.props.has("--primary")).toBe(false);
@@ -166,8 +168,8 @@ describe("theme.js: keys from when the app was called Única", () => {
     const appearance = JSON.stringify({ mode: "dark", light: "unica-light", dark: "unica-dark", motion: 50 });
     const r = run({ storage: { "unica:appearance": appearance, "unica:first-run": "done", "unica:storage:unica": "idb", "unica:storage:demo": "opfs-sqlite", "unica:mac-banner-dismissed-at": "1", other: "x" } });
     expect(Object.fromEntries(r.store)).toEqual({ "terno:appearance": appearance, "terno:first-run": "done", "terno:storage:terno": "idb", "terno:storage:demo": "opfs-sqlite", "terno:mac-banner-dismissed-at": "1", other: "x" });
-    // a cache that old predates designs too: Lumen, in the cached mode
-    expect(r.attrs.get("data-theme")).toBe("lumen-dark");
+    // a cache that old predates designs too: the default style, in the cached mode
+    expect(r.attrs.get("data-theme")).toBe("atelier-dark");
     expect(r.props.get("--motion")).toBe("50ms");
   });
 

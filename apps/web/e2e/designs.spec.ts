@@ -732,10 +732,9 @@ test.describe("Lumen: search behind a button", () => {
 test.describe("a new install", () => {
   test.use({ design: null });
   test("a new install, and an install from before designs", async ({ app: page, server }) => {
-    await scenario("opens in Lumen, in the GitHub palettes (plan 98)", async () => {
-      await expect(page.locator("html")).toHaveAttribute("data-design", "lumen");
+    await scenario("opens in Atelier, in the GitHub palettes (plans 98, 358)", async () => {
+      await expect(page.locator("html")).toHaveAttribute("data-design", "atelier");
       await expect(page.locator("html")).toHaveAttribute("data-theme", "github-light");
-      await expect(page.getByTestId("quick-filters")).toBeVisible();
     });
     await scenario("Lumen in GitHub goes to Graphite in its own colors, and every style comes back as it was left, in both modes and after a reload", async () => {
       await server.backend.server.invoke("settings.update", { theme: "light", design: "lumen", lightTheme: "github-light", darkTheme: "github-dark" }, ctx);
@@ -792,12 +791,12 @@ test.describe("a new install", () => {
       await chooseStyle("lumen");
       await expect(html).toHaveAttribute("data-theme", "github-dark");
     });
-    await scenario("moves to Lumen; the theme it had is first under Colors, one click away, not applied", async () => {
+    await scenario("moves to the default style; the theme it had is first under Colors, one click away, not applied", async () => {
       sqlDb(server.backend.store).run("INSERT OR REPLACE INTO settings (key, value_json) VALUES ('app', ?)", JSON.stringify({ theme: "light", lightTheme: "github-light", darkTheme: "dracula" }));
       await page.reload();
       await page.locator("[data-ready]").waitFor();
-      await expect(page.locator("html")).toHaveAttribute("data-design", "lumen");
-      await expect(page.locator("html")).toHaveAttribute("data-theme", "lumen-light");
+      await expect(page.locator("html")).toHaveAttribute("data-design", "atelier");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "atelier-light");
       await page.getByTestId("open-settings").click();
       await page.getByTestId("tab-appearance").click();
       await expect(page.getByTestId("theme-card-design-light")).toHaveAttribute("aria-checked", "true");
@@ -807,7 +806,7 @@ test.describe("a new install", () => {
       await expect(page.getByTestId("theme-card-previous-dark")).toContainText("Dracula");
       await previous.click();
       await expect(page.locator("html")).toHaveAttribute("data-theme", "github-light");
-      await expect(page.locator("html")).toHaveAttribute("data-design", "lumen");
+      await expect(page.locator("html")).toHaveAttribute("data-design", "atelier");
     });
   });
 });

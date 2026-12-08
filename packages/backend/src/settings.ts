@@ -189,7 +189,7 @@ export const DEFAULT_SETTINGS: General = {
   // new installs start local; migration v3 writes false for installs that predate it
   localMode: true,
   theme: "system",
-  // plan 15: Lumen; plan 98: in the GitHub palettes (profiles from before keep Lumen's own, see migrateAppearance)
+  // plan 358: Atelier (Lumen before); plan 98: in the GitHub palettes (profiles from before keep the style's own, see migrateAppearance)
   design: DEFAULT_DESIGN,
   lightTheme: "github-light",
   darkTheme: "github-dark",

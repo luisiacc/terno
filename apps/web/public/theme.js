@@ -36,16 +36,16 @@
     // the same numbers-only grammar as @terno/core THEME_COLOR_RE
     var N = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
     var COLOR = new RegExp("^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|oklch\\(\\s*" + N + "%?\\s+" + N + "\\s+" + N + "(?:deg)?\\s*(?:\\/\\s*" + N + "%?\\s*)?\\))$", "i");
-    // plan 15: designs (@terno/core DESIGN_IDS) and the default's own palettes
+    // plan 15: designs (@terno/core DESIGN_IDS) and the default's own palettes (plan 358: Atelier, @terno/core DEFAULT_DESIGN)
     var DESIGNS = ["macos", "atelier", "lumen", "luma", "graphite", "relief"];
     // plan 245: the fonts a style can be given (@terno/core FONT_IDS)
     var FONTS = ["system", "inter", "geist", "figtree", "instrument-sans"];
     // plan 248: or a family installed on the computer, "local:<name>", a plain name (@terno/core LOCAL_FAMILY_RE)
     // oxlint-disable-next-line no-control-regex -- a family's name refuses control characters
     var FAMILY = /^(?! )[^"'\\;{}<>\u0000-\u001f\u007f]{1,100}(?<! )$/;
-    var LUMEN = { v: 2, design: "lumen", light: "lumen-light", dark: "lumen-dark", vibrancy: { light: false, dark: false } };
-    // plan 98: a new install's defaults (the backend's DEFAULT_SETTINGS); LUMEN above stays what older caches move to
-    var FRESH = { design: "lumen", light: "github-light", dark: "github-dark" };
+    var DEFAULT = { v: 2, design: "atelier", light: "atelier-light", dark: "atelier-dark", vibrancy: { light: false, dark: false } };
+    // plan 98: a new install's defaults (the backend's DEFAULT_SETTINGS); DEFAULT above is what older caches move to
+    var FRESH = { design: "atelier", light: "github-light", dark: "github-dark" };
     var a = null;
     var cached = localStorage.getItem(KEY);
     try {
@@ -55,15 +55,15 @@
       // v1 kept only the mode under unica:theme (terno:theme since the move above): convert it once
       var legacy = localStorage.getItem("terno:theme");
       // nothing cached at all (not a broken cache) and no v1 key: a new install, in the new defaults
-      var base = cached === null && legacy === null ? FRESH : LUMEN;
-      a = { v: 2, mode: MODES.indexOf(legacy) >= 0 ? legacy : "system", design: base.design, light: base.light, dark: base.dark, motion: 75, vibrancy: LUMEN.vibrancy };
+      var base = cached === null && legacy === null ? FRESH : DEFAULT;
+      a = { v: 2, mode: MODES.indexOf(legacy) >= 0 ? legacy : "system", design: base.design, light: base.light, dark: base.dark, motion: 75, vibrancy: DEFAULT.vibrancy };
       localStorage.setItem(KEY, JSON.stringify(a));
       localStorage.removeItem("terno:theme");
     } else if (a.v !== 2) {
-      // a cache from before designs: everyone moves to Lumen in its own colors (the backend does the same; its answer repaints anything else)
-      a = { v: 2, mode: a.mode, design: LUMEN.design, light: LUMEN.light, dark: LUMEN.dark, motion: a.motion, vibrancy: LUMEN.vibrancy };
+      // a cache from before designs: everyone moves to the default style in its own colors (the backend does the same; its answer repaints anything else)
+      a = { v: 2, mode: a.mode, design: DEFAULT.design, light: DEFAULT.light, dark: DEFAULT.dark, motion: a.motion, vibrancy: DEFAULT.vibrancy };
     }
-    html.setAttribute("data-design", DESIGNS.indexOf(a.design) >= 0 ? a.design : LUMEN.design);
+    html.setAttribute("data-design", DESIGNS.indexOf(a.design) >= 0 ? a.design : DEFAULT.design);
     // in the font the style was given, so the first frame never draws in the style's own and swaps
     if (FONTS.indexOf(a.font) >= 0) html.setAttribute("data-font", a.font);
     else if (typeof a.font === "string" && a.font.indexOf("local:") === 0 && FAMILY.test(a.font.slice(6))) {
@@ -83,7 +83,7 @@
     var custom = a.custom && a.custom[m];
     var id = custom ? custom.base : a[m];
     if (typeof id === "string" && Object.prototype.hasOwnProperty.call(LEGACY_IDS, id)) id = LEGACY_IDS[id];
-    html.setAttribute("data-theme", typeof id === "string" && ID.test(id) ? id : dark ? LUMEN.dark : LUMEN.light);
+    html.setAttribute("data-theme", typeof id === "string" && ID.test(id) ? id : dark ? DEFAULT.dark : DEFAULT.light);
     if (custom && custom.tokens) {
       for (var k in custom.tokens) {
         var v = custom.tokens[k];

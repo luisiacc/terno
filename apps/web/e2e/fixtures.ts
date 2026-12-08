@@ -199,7 +199,7 @@ interface Fixtures {
   /** backend-dev knobs: a fresh install with no mailbox, and owner claims through the demo registry */
   /** noGoogle (plan 123): a build without Terno's Google client, which can't connect Gmail */
   backendOptions: { empty?: boolean; ownerClaims?: boolean; agentSocket?: boolean; smtpCapture?: boolean; network?: boolean; noGoogle?: boolean; /** plan 146: a local build's keys; every host refused, so nothing they could reach is reached */ devAi?: DevAiKeys; /** plan 259: a synthetic Microsoft and the build's Microsoft app registration */ microsoft?: boolean; /** plans 297, 298: Pro offered by a fake Terno server on loopback (`server.cloud`), its checkout's opening recorded (`server.opened`) */ pro?: boolean };
-  /** the design the app opens in (plan 15): each Playwright project sets its own; null leaves the install's default (Lumen) */
+  /** the design the app opens in (plan 15): each Playwright project sets its own; null leaves the install's default (Atelier) */
   design: DesignId | null;
   /** plan 24: the layout the app opens in (null: the install's default, Split) */
   layout: "split" | "list" | null;

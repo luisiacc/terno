@@ -330,7 +330,7 @@ describe("app.import: designs (plan 15)", () => {
     const { lightTheme, darkTheme } = (await fresh.client.call("app.bootstrap", {})).settings;
     const { design: _d, previousLightTheme: _pl, previousDarkTheme: _pd, ...legacy } = dump.settings;
     await fresh.client.call("app.import", { data: { ...dump, settings: { ...legacy, lightTheme: "solarized-light", darkTheme: "nord" } as never } });
-    expect((await fresh.client.call("app.bootstrap", {})).settings).toMatchObject({ design: "lumen", lightTheme, darkTheme, previousLightTheme: "solarized-light", previousDarkTheme: "nord" });
+    expect((await fresh.client.call("app.bootstrap", {})).settings).toMatchObject({ design: "atelier", lightTheme, darkTheme, previousLightTheme: "solarized-light", previousDarkTheme: "nord" });
   });
 });
 

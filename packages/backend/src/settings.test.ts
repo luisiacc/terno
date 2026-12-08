@@ -31,17 +31,17 @@ const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: RpcError) => e);
 const nord = { id: "mi-nord", name: "Mi Nord", mode: "dark" as const, extends: "nord" as const, tokens: { primary: "#88c0d0" } };
 
 describe("appearance settings", () => {
-  it("new installs get the defaults: Lumen in the GitHub palettes, following the system (plan 98)", async () => {
+  it("new installs get the defaults: Atelier in the GitHub palettes, following the system (plans 98, 358)", async () => {
     const { client } = await setup();
     const s = (await client.call("app.bootstrap", {})).settings;
-    expect(s).toMatchObject({ theme: "system", design: "lumen", lightTheme: "github-light", darkTheme: "github-dark", previousLightTheme: null, previousDarkTheme: null, motionMs: 75, htmlMailAppearance: "auto", customThemes: [] });
+    expect(s).toMatchObject({ theme: "system", design: "atelier", lightTheme: "github-light", darkTheme: "github-dark", previousLightTheme: null, previousDarkTheme: null, motionMs: 75, htmlMailAppearance: "auto", customThemes: [] });
   });
 
   it("a legacy blob keeps its mode and gets the new fields' defaults", async () => {
     const { backend, client } = await setup();
     setSetting(sqlDb(backend.store), "app", { theme: "dark", density: "compact" });
     const s = (await client.call("app.bootstrap", {})).settings;
-    expect(s).toMatchObject({ theme: "dark", density: "compact", design: "lumen", lightTheme: "design", darkTheme: "design", previousLightTheme: null, motionMs: 75, htmlMailAppearance: "auto", customThemes: [] });
+    expect(s).toMatchObject({ theme: "dark", density: "compact", design: "atelier", lightTheme: "design", darkTheme: "design", previousLightTheme: null, motionMs: 75, htmlMailAppearance: "auto", customThemes: [] });
     // plan 24: an install from before the layout setting is Split
     expect(s.layout).toBe("split");
     // plan 187: and one line of preview, as before
@@ -158,11 +158,11 @@ describe("error reports (plan 78)", () => {
 });
 
 describe("designs (plan 15)", () => {
-  it("an install from before designs moves to Lumen in its own colors; its palettes are remembered as previous, not applied", async () => {
+  it("an install from before designs moves to the default style in its own colors; its palettes are remembered as previous, not applied", async () => {
     const { backend, client } = await setup();
     setSetting(sqlDb(backend.store), "app", { theme: "dark", lightTheme: "github-light", darkTheme: "custom:mi-nord", customThemes: [nord], density: "compact" });
     const s = (await client.call("app.bootstrap", {})).settings;
-    expect(s).toMatchObject({ theme: "dark", density: "compact", design: "lumen", lightTheme: "design", darkTheme: "design", previousLightTheme: "github-light", previousDarkTheme: "custom:mi-nord" });
+    expect(s).toMatchObject({ theme: "dark", density: "compact", design: "atelier", lightTheme: "design", darkTheme: "design", previousLightTheme: "github-light", previousDarkTheme: "custom:mi-nord" });
     // an unrelated change persists the move: choosing a design later never brings the old palette back
     await client.call("settings.update", { motionMs: 50 });
     const stored = getSetting<Record<string, unknown>>(sqlDb(backend.store), "app", {});
@@ -176,18 +176,18 @@ describe("designs (plan 15)", () => {
     expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "design", previousLightTheme: "terno-light", previousDarkTheme: null });
   });
 
-  it("a design and Style colors round-trip; an unknown design is refused, a stored one reads as Lumen", async () => {
+  it("a design and Style colors round-trip; an unknown design is refused, a stored one reads as the default (Atelier)", async () => {
     const { backend, client } = await setup();
     expect(await client.call("settings.update", { design: "atelier", lightTheme: "solarized-light" })).toMatchObject({ design: "atelier", lightTheme: "solarized-light" });
     expect(await client.call("settings.update", { lightTheme: "design", darkTheme: "design" })).toMatchObject({ lightTheme: "design", darkTheme: "design" });
     expect(await errorOf(client.call("settings.update", { design: "brutalist" as never }))).toMatchObject({ code: "BAD_REQUEST" });
     setSetting(sqlDb(backend.store), "app", { appearanceVersion: 2, design: "brutalist" });
-    expect((await client.call("app.bootstrap", {})).settings.design).toBe("lumen");
+    expect((await client.call("app.bootstrap", {})).settings.design).toBe("atelier");
   });
 
   it("plan 98: a profile from before the GitHub defaults keeps what it shows; one that chose keeps its choice", async () => {
     const { backend, client } = await setup();
-    // v2, never chose a palette: it showed Lumen's own colors, and still does, also after an unrelated write
+    // v2, never chose a palette: it showed the style's own colors, and still does, also after an unrelated write
     setSetting(sqlDb(backend.store), "app", { appearanceVersion: 2, theme: "dark" });
     expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "design", darkTheme: "design" });
     expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "design", darkTheme: "design" });
