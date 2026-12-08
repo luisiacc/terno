@@ -88,6 +88,16 @@ export interface IncomingMessage {
    * message has none). Another provider's is ignored.
    */
   folder?: string | null;
+  /**
+   * Plan 320 §4.7 item 6: a hidden join message (its whole envelope the account's own, `isJoinEnvelope`), marked by
+   * the provider's parse. Both stores drop it at `ingest`: no row, so nothing shows, counts, searches or reaches AI.
+   */
+  ternoJoin?: true;
+}
+
+/** Plan 320 §4.7 item 6: the batch without its join messages; the same array when it has none (the common case). */
+export function withoutJoinMessages<T extends { ternoJoin?: true }>(batch: readonly T[]): readonly T[] {
+  return batch.some((m) => m.ternoJoin) ? batch.filter((m) => !m.ternoJoin) : batch;
 }
 
 /** A message's state an action may change: what an undo puts back, exactly. */

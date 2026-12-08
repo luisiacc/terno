@@ -48,6 +48,7 @@ import { defineAccountOutOfInboxConformance } from "./account-out-of-inbox";
 import { defineSpacesConformance } from "./spaces";
 import { defineTabsConformance } from "./tabs";
 import { defineCodesConformance } from "./codes";
+import { defineJoinDropConformance } from "./join-drop";
 import { defineImapAdoptConformance } from "./imap-adopt";
 import { defineViewUnreadConformance } from "./view-unread";
 import { defineFlagIntentConformance } from "./flag-intents";
@@ -149,6 +150,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
     });
     defineSpacesConformance(fresh);
     defineCodesConformance(fresh);
+    defineJoinDropConformance(fresh);
     defineViewUnreadConformance(fresh);
     defineImapAdoptConformance(fresh);
     defineScheduledConformance(fresh, async (s) => {

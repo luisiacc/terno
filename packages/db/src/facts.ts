@@ -479,17 +479,19 @@ export function resetFacts(db: Db): void {
  */
 /**
  * Plan 304: the newest message in the account from exactly this sender, at or after `since`, carrying a code; Spam
- * included, Trash, sent mail and drafts not. By the sender's index: a code sender's mail is a handful of rows.
+ * included, Trash (unless `includeTrash`, plan 320's knock), sent mail and drafts not. By the sender's index: a code
+ * sender's mail is a handful of rows.
  */
-export function latestCode(db: Db, p: { accountId: number; fromEmail: string; since: number }): { messageId: number; code: string; date: number } | null {
+export function latestCode(db: Db, p: { accountId: number; fromEmail: string; since: number; includeTrash?: boolean }): { messageId: number; code: string; date: number } | null {
   const row = db.get<{ id: number; code: string; date: number }>(
     `SELECT id, code, date FROM messages INDEXED BY messages_from
-     WHERE from_email IN (?2, ?3) AND account_id = ?1 AND date >= ?4 AND code IS NOT NULL AND is_trash = 0 AND is_sent = 0 AND is_draft = 0
+     WHERE from_email IN (?2, ?3) AND account_id = ?1 AND date >= ?4 AND code IS NOT NULL AND (?5 OR is_trash = 0) AND is_sent = 0 AND is_draft = 0
      ORDER BY date DESC, id DESC LIMIT 1`,
     p.accountId,
     p.fromEmail.toLowerCase(),
     p.fromEmail,
     p.since,
+    p.includeTrash ? 1 : 0,
   );
   return row ? { messageId: row.id, code: row.code, date: row.date } : null;
 }

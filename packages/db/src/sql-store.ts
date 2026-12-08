@@ -24,7 +24,7 @@ import { requireSqlGmailRefresh } from "./ingest";
 import { prepareRecipientCorrespondents, prepareRecipientFts } from "./recipient-fts-preparation";
 import { recipientReceiptParts, reserveRecipientReceipt, publishRecipientReceipt, retireRecipientSlice, finishRecipientRetirement, requireRecoverySource, rejectedRecipientSelection } from "@terno/store";
 import { sqlRecipientReceipts } from "./recipient-receipts";
-import { detachedReply } from "@terno/store";
+import { detachedReply, withoutJoinMessages } from "@terno/store";
 import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
 import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
 import { sqlSendCopies } from "./send-copies";
@@ -726,6 +726,8 @@ export class SqlMailStore implements MailStore {
     // auto-categorization without its message.
     ingest: async (batch, { applyFilters, now, classifier, observation, check, forwardEligible, newMail, liveSent, datedMail, owedMail, filterSync }) => this.bodyCommand(async () => {
       const callerCheck = check; check = () => { if (this.bodyClosing) throw new Error("The store is closing"); callerCheck?.(); };
+      // plan 320 §4.7 item 6: a hidden join message never becomes a row
+      batch = withoutJoinMessages(batch);
       await this.bodyCleanup;
       const staged: IncomingMessage[] = [];
       try {

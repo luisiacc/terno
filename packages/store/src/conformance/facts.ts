@@ -364,6 +364,11 @@ export function defineFactsConformance(fresh: () => Promise<MailStore>, reopen: 
       // nothing since a later moment
       expect(await store.sync.latestCode({ accountId: a!, fromEmail: "signin@staging.terno.app", since: NOW })).toBeNull();
       expect(await store.sync.latestCode({ accountId: b!, fromEmail: "signin@staging.terno.app", since: NOW - 5 * 60_000 })).toMatchObject({ code: "555555" });
+      // plan 320 §4.7 item 1: the knock looks in Trash too (a rule may file Terno's mail there); sent mail still not
+      expect(await store.sync.latestCode({ accountId: a!, fromEmail: "signin@staging.terno.app", since: NOW - 5 * 60_000, includeTrash: true })).toMatchObject({ code: "333333" });
+      expect(await store.sync.latestCode({ accountId: a!, fromEmail: "signin@staging.terno.app", since: NOW - 5 * 60_000, includeTrash: false })).toMatchObject({ code: "222222" });
+      await ingest(store, [msg({ accountId: a!, providerMsgId: "sent", from: terno, subject: "Your Terno code", bodyText: code("666666"), isSent: true, inInbox: false, date: NOW - 1_000 })]);
+      expect(await store.sync.latestCode({ accountId: a!, fromEmail: "signin@staging.terno.app", since: NOW - 5 * 60_000, includeTrash: true })).toMatchObject({ code: "333333" });
     });
 
     it("says whether the body is still to come (a filter that reads bodies hasn't seen it): headers only, yes; a full body or one too big to capture, no", async () => {

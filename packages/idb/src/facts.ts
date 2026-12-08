@@ -576,14 +576,14 @@ export function resetFacts(db: MemDb): void {
   setPhase(db, t(db, "threads").size > 0 ? { phase: "senders", after: 0 } : { phase: "done" });
 }
 
-/** Plan 304: SQLite's latestCode, by the sender's index (a code sender's mail is a handful of rows). */
-export function latestCode(db: MemDb, p: { accountId: number; fromEmail: string; since: number }): { messageId: number; code: string; date: number } | null {
+/** Plan 304: SQLite's latestCode, by the sender's index (a code sender's mail is a handful of rows); `includeTrash`: plan 320's knock. */
+export function latestCode(db: MemDb, p: { accountId: number; fromEmail: string; since: number; includeTrash?: boolean }): { messageId: number; code: string; date: number } | null {
   const messages = t(db, "messages");
   let best: { messageId: number; code: string; date: number } | null = null;
   for (const sender of new Set([p.fromEmail.toLowerCase(), p.fromEmail])) {
     for (const id of messages.bucket("from", sender) ?? []) {
       const m = messages.get(id as number);
-      if (!m || m.account_id !== p.accountId || m.date < p.since || m.code == null || m.is_trash === 1 || m.is_sent === 1 || m.is_draft === 1) continue;
+      if (!m || m.account_id !== p.accountId || m.date < p.since || m.code == null || (m.is_trash === 1 && !p.includeTrash) || m.is_sent === 1 || m.is_draft === 1) continue;
       if (!best || m.date > best.date || (m.date === best.date && m.id > best.messageId)) best = { messageId: m.id, code: m.code, date: m.date };
     }
   }
