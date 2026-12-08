@@ -205,6 +205,16 @@ describe("plan 320 §4.7, the code review: N's state machine", () => {
     await vi.waitFor(() => expect(j.standing()).toMatchObject({ phase: "failed", failure: "ended" }));
     expect(routes(r, "join/ask")).toHaveLength(1);
     expect(r.kept()).toBeNull();
+    // the Codex review: the same Mac started again (or its window to the front) under the same session starts none
+    const again = joinerOf(r);
+    await again.wake({ fresh: true });
+    expect(routes(r, "join/ask")).toHaveLength(1);
+    expect(again.standing()).toMatchObject({ phase: "failed", failure: "ended" });
+    // the person's Try again does; so would a new sign-in (another session)
+    r.replies["join/wait"] = () => r.ok({ state: "waiting", until: r.clock.now + 86_400_000 });
+    await again.again();
+    await vi.waitFor(() => expect(routes(r, "join/ask")).toHaveLength(2));
+    again.stop();
   });
 
   it("the staging run: a new mailbox join reads as adding for its first minute, then as waiting for the other devices, said once by itself", async () => {

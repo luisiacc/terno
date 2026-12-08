@@ -1009,3 +1009,13 @@ Staging (Creem test mode) with five dev Electron instances on throwaway profiles
 - **My Account:** signed in as the owner's own address, the "Your Terno account" card carries Sign out, and the plan card no longer repeats the address. Where they differ (a Mac without the buyer's mailbox), the plan card says "Signed in to Pro as …" with Sign out.
 - **The code fields** use the Input's own fill (plan 118). `bg-input/30` all but disappeared on a card in dark.
 - **Not changed:** a new or relaunched window reads the top conversation after its dwell. That's plan 225's rule ("the first load" reads), not a bug of this plan, and it's harmless to joining: the knock reads code mail whether or not it's read. Changing it is the owner's call.
+
+**What Codex Astra's review of the polish pass changed (8 findings, all fixed, each with a regression test):**
+1. The sign-in mail's knock can reach a member before the new device asks. A code join whose device hasn't waited in 10 minutes therefore isn't handed out at all, and it comes back, waking a held `join/pending`, once its device waits again. A mailbox join is still answered, last.
+2. A refusal is kept per session (`joinRefused` in sync state), so neither a relaunch nor the window coming to the front starts another join. Try again, Use a code instead or a new sign-in clears it.
+3. The very same `join/ask` after a refusal (a lost response) gets the same success, so its wait hears `refused`, not a join gone.
+4. A rejoin by itself goes through one check: Pro's refresh must succeed and the session must be the same afterwards. Start, wake, sign-in and the epoch change all go through it, once per session. A failed refresh joins nothing until a later wake.
+5. A device that was added and has left again keeps its row ("No longer synced") while its notice stands, with Remove as Not you?.
+6. A removed device's held `join/wait` is woken after its row is gone, so it hears the end.
+7. The prompt now says "A device asked to sync with your Terno account {when}". It's the ask time, not a sign-in.
+8. Only sending a code says "Too many codes were sent"; any other limit with an end says "Try again at {time}".

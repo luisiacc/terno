@@ -76,6 +76,11 @@ export interface JoinStanding {
 }
 
 const JOIN_KEY = "join";
+/**
+ * A member refused this Mac's join (That's not me) under this session: no join starts by itself again, after a quit or
+ * a window to the front either, until the person's Try again or Use a code instead, or a new sign-in (the Codex review)
+ */
+const REFUSED_KEY = "joinRefused";
 const ANSWER_PREFIX = "answer:";
 const answerKey = (joinId: string) => `${ANSWER_PREFIX}${joinId}`;
 const secretName = (acct: string, joinId: string) => `share:join:${acct}:${joinId}`;
@@ -253,7 +258,10 @@ export class Joiner {
     try {
       await this.load(s);
       if (this.kept && this.kept.until <= this.host.now()) await this.end(s, this.kept, "expired");
-      if (!this.kept && o.fresh) await this.begin(s, "auto", 0);
+      if (!this.kept && o.fresh) {
+        if ((await this.host.state.get(s, REFUSED_KEY)) === s.session) this.failure = "ended";
+        else await this.begin(s, "auto", 0);
+      }
     } catch (error) {
       if (error instanceof Stale) return;
       throw error;
@@ -294,6 +302,7 @@ export class Joiner {
     await this.halt();
     try {
       await this.load(s);
+      await this.host.state.set(s, REFUSED_KEY, null);
       if (this.kept?.mode !== "code") {
         // the mailbox join ends first, so an answer still under way for it is refused (A9)
         if (this.kept) await this.cancelOwn(s, this.kept);
@@ -310,6 +319,8 @@ export class Joiner {
   async again(): Promise<void> {
     if (await this.steppedUp()) return;
     this.failure = null;
+    const s = this.host.scope();
+    if (s && this.host.live(s)) await this.host.state.set(s, REFUSED_KEY, null);
     await this.wake({ fresh: true });
   }
 
@@ -548,6 +559,8 @@ export class Joiner {
     await this.clear(s, k);
     if (k.mode === "code" && this.typing > 0) return;
     if (why === "refused") {
+      // kept for this session, so a quit or the window to the front doesn't start another (the Codex review)
+      if (this.host.live(s)) await this.host.state.set(s, REFUSED_KEY, s.session);
       this.failure = "ended";
       return this.host.changed();
     }

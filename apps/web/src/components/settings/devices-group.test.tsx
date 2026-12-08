@@ -117,7 +117,7 @@ describe("plan 320: Devices in My Account", () => {
     expect(text("devices-code")).toBe("482 913");
     // a join that says when it asked: the prompt names that sign-in, so a person can tell it's theirs
     await hear({ ...PAIRED, pairing: opening({ code: "482913", until: NOW + 300_000, asked: NOW - 60_000 }) });
-    expect(q("devices-pairing")!.textContent).toContain(`A device that signed in today at ${clock(NOW - 60_000)} wants to sync with your Terno account. Type this code on it within 5 minutes.`);
+    expect(q("devices-pairing")!.textContent).toContain(`A device asked to sync with your Terno account today at ${clock(NOW - 60_000)}. Type this code on it within 5 minutes.`);
     expect(text("devices-code-warning")).toBe("A device you add can read AI results for the mail accounts on all your devices, and change your settings, categories and filters.");
     await hear({ ...PAIRED, pairing: opening({ phase: "entering" }) });
     expect(q("devices-pairing")!.textContent).toContain("A device is entering the code…");
@@ -319,6 +319,8 @@ describe("plan 320: Devices in My Account", () => {
     expect(q("devices-added-review")).toBeNull();
     const rows = [...document.querySelectorAll('[data-testid="devices-row"]')].map((r) => r.textContent);
     expect(rows).toContain("LaptopNew · Added Nov 12 · Last seen todayRemove");
+    // one added that has left again (not on the list) keeps its row, its time and Remove (the Codex review)
+    expect(rows.at(-1)).toBe(`Another deviceNew · Added ${new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short" }).format(NOW)} · No longer syncedRemove`);
     // Remove on a device marked New is Not you?'s: It was lost or stolen chosen
     await act(async () => document.querySelector<HTMLElement>('[aria-label="Remove Laptop"]')!.click());
     expect(q("devices-remove-lost")!.getAttribute("aria-checked")).toBe("true");

@@ -22,7 +22,7 @@ async function showCode(o: TestMac, n: TestMac): Promise<string> {
  * Two Macs, O with its settings, joined by a code (N asks, O shows it, N types it). O's seed lands first (N's is held
  * until it has), so the account's values are O's: the order the commit leaves to a race (A4), fixed for the assertions.
  */
-async function paired(nMore: { refreshSignsOut?: boolean } = {}) {
+async function paired(nMore: { refreshSignsOut?: boolean; refreshFails?: { on: boolean } } = {}) {
   const share = new FakeShare();
   const oSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
   oSet.table.set("theme", "dark");
@@ -297,6 +297,25 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
     await vi.waitFor(() => expect(n.last().status).toBe("signedOut"));
     expect(share.calls.slice(before).filter((c) => c.installId === "inst_nnnnnnnn" && c.route.startsWith("join/"))).toEqual([]);
     expect(n.last().joining).toBeNull();
+  });
+
+  it("the Codex review: a rejoin by itself waits for Pro's refresh to confirm the session; one that fails joins nothing, however often the window comes to the front, and the next wake asks again", async () => {
+    const fails = { on: true };
+    const { share, o, n } = await paired({ refreshFails: fails });
+    await o.devices.verifyCode("123456");
+    await o.devices.remove("inst_nnnnnnnn", true);
+    const before = share.calls.length;
+    n.devices.wake();
+    await vi.waitFor(() => expect(n.last().status).toBe("setUpElsewhere"));
+    await vi.waitFor(() => expect(n.refreshes.length).toBeGreaterThan(0));
+    for (let i = 0; i < 3; i++) n.devices.wake();
+    await new Promise((r) => setTimeout(r, 100));
+    const joins = () => share.calls.slice(before).filter((c) => c.installId === "inst_nnnnnnnn" && c.route.startsWith("join/"));
+    expect(joins()).toEqual([]);
+    // reachable again: the next wake confirms the session and the join starts
+    fails.on = false;
+    n.devices.wake();
+    await vi.waitFor(() => expect(joins().length).toBeGreaterThan(0));
   });
 
   it("lost or stolen: a new key with the remover alone, its settings seeded again; the removed Mac stops, pairs again and keeps only the new key", async () => {

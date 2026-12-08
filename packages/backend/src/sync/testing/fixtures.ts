@@ -177,7 +177,7 @@ export function testMac(o: TestMacHost) {
  * A Mac with Devices: its own store and secrets, signed in to the one Terno account of a `FakeShare`. `ahead`: its clock
  * runs this far past the server's. `again()`: the same Mac after a quit (a new Devices on its store and secrets).
  */
-export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean; refreshSignsOut?: boolean }) {
+export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean; refreshSignsOut?: boolean; refreshFails?: { on: boolean } }) {
   let acc = access(share, o.install, { pro: o.pro });
   let signedIn = true;
   const refreshes: number[] = [];
@@ -187,6 +187,7 @@ export function macOn(share: FakeShare, o: { install: string; name: string; kind
       refreshes.push(share.now());
       // the server had ended this Mac's session (a lost-or-stolen removal): Pro's refresh is where it learns so
       if (o.refreshSignsOut) signedIn = false;
+      if (o.refreshFails?.on) throw new Error("unreachable");
     }, sessionRefused: async (session) => void sessionsRefused.push(session), ...(o.others ? { others: o.others } : {}), ...(o.inFront ? { inFront: o.inFront } : {}) });
   const mac = testMac(host());
   return {

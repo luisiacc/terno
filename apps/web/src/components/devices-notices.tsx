@@ -172,7 +172,7 @@ function CodePrompt({ pairing, onSaid, onSignOutOthers, signingOut, className }:
       <Announcement
         {...common}
         icon={<Laptop />}
-        // the code once, in large type below; when that device signed in tells one join from another (the staging run)
+        // the code once, in large type below; when that device asked tells one join from another (the staging run)
         title={pairing.asked !== undefined ? t("devices.code.asked", { when: deviceWhen(pairing.asked) }) : t("devices.code.howTo")}
         description={
           <>

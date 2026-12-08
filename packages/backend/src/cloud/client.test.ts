@@ -24,11 +24,15 @@ describe("plan 320's staging run: a limit on codes says when", () => {
   it("a refusal with a time says when a new code can be sent; a code's own tries (no time) say to wait and send a new one", async () => {
     const { cloudRpcError } = await import("./pro");
     const until = Date.now() + 20 * 60_000;
-    const later = cloudRpcError(new CloudRequestError("too_many_tries", 429, until));
+    const later = cloudRpcError(new CloudRequestError("too_many_tries", 429, until), "code");
     const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(until);
     // the time is today's, unless the 20 minutes cross midnight (then the date is said too)
     expect(later.message).toContain(new Date(until).toDateString() === new Date().toDateString() ? `at ${time}.` : time);
     expect(later.message).toMatch(/^Too many codes were sent to this address/);
     expect(cloudRpcError(new CloudRequestError("too_many_tries", 429)).message).toBe("Too many tries. Wait a few minutes, then send a new code.");
+    // another limit (a checkout, an install) says when, never to send a code (the Codex review)
+    const other = cloudRpcError(new CloudRequestError("too_many_tries", 429, until));
+    expect(other.message).toMatch(/^Too many tries\. Try again at /);
+    expect(other.message).not.toContain("code");
   });
 });

@@ -287,7 +287,17 @@ function Devices({ state }: { state: DevicesState }) {
 function DeviceList({ state, onRemove }: { state: DevicesState; onRemove: (device: DeviceView) => void }) {
   const listed = ordered(state.devices);
   // the server's list not read yet (or unreachable): this Mac still shows
-  const rows: DeviceView[] = listed.some((d) => d.self) ? listed : [{ installId: state.self.installId, name: state.self.name, addedAt: 0, seenAt: null, self: true }, ...listed];
+  const current: DeviceView[] = listed.some((d) => d.self) ? listed : [{ installId: state.self.installId, name: state.self.name, addedAt: 0, seenAt: null, self: true }, ...listed];
+  // one added that has left again keeps its row while its notice stands: when it was added, and Remove as Not you? (with
+  // It was lost or stolen, the key changes), never hidden behind "N devices were added" (the Codex review)
+  const left = new Set<string>();
+  const gone: DeviceView[] = state.added
+    .filter((a) => !current.some((d) => d.installId === a.installId))
+    .map((a) => {
+      left.add(a.installId);
+      return { installId: a.installId, name: a.name, addedAt: a.at, seenAt: null, self: false };
+    });
+  const rows = [...current, ...gone];
   const computer = (d: DeviceView) => (d.self ? state.self.name : d.name) || null;
   const names = rows.map(computer);
   const fresh = new Set(state.added.map((a) => a.installId));
@@ -297,7 +307,7 @@ function DeviceList({ state, onRemove }: { state: DevicesState; onRemove: (devic
     const twin = own !== null && names.filter((n) => n === own).length > 1;
     const added = d.addedAt ? (twin ? t("devices.addedWhen", { when: deviceWhen(d.addedAt) }) : t("devices.addedOn", { date: dayDate(d.addedAt) })) : null;
     const isNew = !d.self && !!d.installId && fresh.has(d.installId);
-    const hint = d.self ? [state.self.name || null, added] : [isNew ? t("devices.new") : null, added, seenLine(d.seenAt)];
+    const hint = d.self ? [state.self.name || null, added] : [isNew ? t("devices.new") : null, added, d.installId && left.has(d.installId) ? t("devices.left") : seenLine(d.seenAt)];
     return (
       <div key={d.installId ?? i} className="flex min-h-11 items-center gap-4 py-2.5" data-testid="devices-row" data-self={d.self || undefined}>
         <div className="min-w-0 flex-1">

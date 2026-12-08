@@ -362,8 +362,9 @@ export class DevicesService {
    */
   wake(): void {
     void this.records()?.pull();
-    // set up again elsewhere (a lost-or-stolen removal, G4): this Mac rejoins by itself, whatever `others` last said
-    void this.joiner.wake({ fresh: this.rejoins() }).catch(() => {});
+    // set up again elsewhere (a lost-or-stolen removal, G4): this Mac rejoins by itself, whatever `others` last said, once
+    // its session is confirmed (the Codex review: never on cached access)
+    void (this.rejoins() ? this.rejoin() : this.joiner.wake()).catch(() => {});
     // …and the windows hear what it found (with no engine, nothing else publishes it)
     if (this.isMember()) void this.serial(() => this.list()).then(() => this.publish(), () => {});
   }
@@ -389,6 +390,36 @@ export class DevicesService {
   /** the account was set up again elsewhere while this Mac is signed in under Pro: it joins the new epoch by itself (G4) */
   private rejoins(): boolean {
     return this.local.stopped === "setUpElsewhere" && !!this.access?.pro;
+  }
+
+  /** the session Pro's refresh confirmed before a rejoin by itself (asked once per session) */
+  private rejoinChecked: string | null = null;
+  private rejoinCheck: Promise<void> | null = null;
+
+  /**
+   * G4, a rejoin by itself (set up again elsewhere): only once Pro's refresh confirms this session (the staging run: the
+   * removed Mac's session ended with its removal, and it wrote a request to the mailbox before learning so). A refresh
+   * that fails confirms nothing: nothing joins, and the next wake asks again. One check at a time; never from `serial`.
+   */
+  private rejoin(): Promise<void> {
+    const session = this.access?.session;
+    if (!session || !this.rejoins()) return Promise.resolve();
+    if (this.rejoinChecked === session) return this.joiner.wake({ fresh: true });
+    this.rejoinCheck ??= (async () => {
+      try {
+        await this.host.pro.refresh?.();
+        // the session as Pro now holds it (signed out: no access, no join)
+        await this.refresh();
+        if (!this.rejoins() || this.access?.session !== session) return;
+        this.rejoinChecked = session;
+        await this.joiner.wake({ fresh: true });
+      } catch {
+        // unconfirmed: the next wake asks again
+      } finally {
+        this.rejoinCheck = null;
+      }
+    })();
+    return this.rejoinCheck;
   }
 
   /** a member with its key (an epoch, paired or the account's first device) */
@@ -693,13 +724,7 @@ export class DevicesService {
     // G4: the surviving devices of a lost-or-stolen removal (or of any newer epoch) rejoin by themselves, under Pro. Pro
     // is asked first: the removed Mac's session ended with its removal, and it learns so here rather than after writing
     // a request into the mailbox (the staging run); one request, only at this change
-    if (this.rejoins())
-      void (async () => {
-        await this.host.pro.refresh?.().catch(() => {});
-        // the session as Pro now holds it (signed out: no access, no join)
-        await this.refresh();
-        if (this.rejoins()) await this.joiner.wake({ fresh: true });
-      })().catch(() => {});
+    if (this.rejoins()) void this.rejoin();
   }
 
   private deviceSeen(installId: string, value: string): void {
@@ -913,8 +938,9 @@ export class DevicesService {
     const access = this.access;
     if (!access || !access.pro || this.local.stopped === "gone") return;
     const member = this.local.epoch !== null && (await this.keyring.keys(access.accountId, this.local.epoch)) !== null && this.status === "paired";
-    const others = member || this.rejoins() ? 0 : ((await this.host.pro.others?.()) ?? 0);
-    await this.joiner.wake({ fresh: this.rejoins() || (!member && others > 0) });
+    if (this.rejoins()) return this.rejoin();
+    const others = member ? 0 : ((await this.host.pro.others?.()) ?? 0);
+    await this.joiner.wake({ fresh: !member && others > 0 });
   }
 
   /**
@@ -1030,7 +1056,7 @@ export class DevicesService {
     // one open at a time: a second knock meanwhile would replace the code just shown
     this.opening = true;
     try {
-      // when it asked (its `until` is its ask plus a day): the prompt says when that device signed in (the staging run)
+      // when it asked (its `until` is its ask plus a day): the prompt says so, to tell one join from another (the staging run)
       await this.openFor(view.joinId, { asked: view.until - JOIN_TTL_MS }).catch(() => {});
     } finally {
       this.opening = false;

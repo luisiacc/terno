@@ -102,7 +102,7 @@ function retryTime(until: number): string {
 }
 
 /** A refusal from Terno's server as the user reads it: what happened and what to do, never the server's words. */
-export function cloudRpcError(error: unknown): RpcError {
+export function cloudRpcError(error: unknown, op: "code" | "other" = "other"): RpcError {
   if (error instanceof RpcError) return error;
   if (!(error instanceof CloudRequestError)) return new RpcError("UNAVAILABLE", L("errors.cloud.unreachable"), undefined, { cause: error });
   const details = { cloud: error.code, ...(error.until ? { until: error.until } : {}) };
@@ -120,8 +120,9 @@ export function cloudRpcError(error: unknown): RpcError {
     case "code_expired":
       return new RpcError("BAD_REQUEST", L("errors.cloud.codeExpired"), details);
     case "too_many_tries":
-      // a limit on codes asked for says when one can be sent again (plan 320's staging run); a code's own tries don't
-      return new RpcError("BAD_REQUEST", error.until && error.until > Date.now() ? L("errors.cloud.tooManyCodes", { time: retryTime(error.until) }) : L("errors.cloud.tooManyTries"), details);
+      // a limit with an end says when (plan 320's staging run): sending a code, in a code's words; a code's own tries don't
+      if (!error.until || error.until <= Date.now()) return new RpcError("BAD_REQUEST", L("errors.cloud.tooManyTries"), details);
+      return new RpcError("BAD_REQUEST", L(op === "code" ? "errors.cloud.tooManyCodes" : "errors.cloud.tryAgainAt", { time: retryTime(error.until) }), details);
     case "portal_shared":
       return new RpcError("BAD_REQUEST", L("errors.cloud.portalShared"), details);
     case "already_processed":
@@ -903,7 +904,7 @@ export class ProService implements ProAccess {
         }
         return { email: to };
       } catch (error) {
-        throw cloudRpcError(error);
+        throw cloudRpcError(error, "code");
       }
     });
   }

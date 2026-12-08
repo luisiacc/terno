@@ -52,8 +52,12 @@ function current(core: Core, id: string): Stored | null {
   return s;
 }
 
-/** a join whose install waited on it this recently is under way; older, its device went away (quit, closed, gone) */
-const PRESENT_MS = 3 * 60_000;
+/**
+ * A join whose install asked or waited on it this recently is under way; older, its device went away (quit, closed,
+ * gone), and a code-mode one isn't handed out (a member would show its code to no one) until its device waits again.
+ * Long past a joiner's 2-minute burst, so a person walking to another Mac for the code still finds it there.
+ */
+const PRESENT_MS = 10 * 60_000;
 /** `seenAt` is written at most this often (a joiner's held waits come every 10 s during its burst) */
 const SEEN_STEP_MS = 30_000;
 
@@ -122,7 +126,9 @@ export function ask(core: Core, call: ShareCall): ShareReply {
   const same = current(core, body.joinId);
   if (same) {
     const j = same.j;
-    if (j.installN === call.installId && j.mode === body.mode && j.nN === body.nN && j.ek === body.ek && j.proof === body.proof && JSON.stringify(j.ptr) === JSON.stringify(body.ptr) && j.state !== "ended") return ok(core, { until: same.until });
+    // the same ask again (a lost response): the same success, a refused one too, so its wait hears the refusal rather
+    // than a join gone, which would start another (the Codex review)
+    if (j.installN === call.installId && j.mode === body.mode && j.nN === body.nN && j.ek === body.ek && j.proof === body.proof && JSON.stringify(j.ptr) === JSON.stringify(body.ptr) && (j.state !== "ended" || j.refused)) return ok(core, { until: same.until });
     throw new Refusal("join_gone", 409);
   }
   if (body.mode === "mailbox" && locked(core) && !prev) throw new Refusal("code_only", 403, lockUntil(core));
@@ -155,11 +161,12 @@ const view = (s: Stored): JoinView => ({ joinId: s.id, installN: s.j.installN, m
 function pendingFor(core: Core, installId: string): JoinView[] {
   const now = core.now();
   const out: JoinView[] = [];
-  // those whose device is still waiting first, so a member never shows the code for a join left by a device that went
-  // away ahead of the one the person just signed in on (the staging run); each group oldest first
+  // those whose device is still waiting first, oldest first; a code join whose device went away isn't handed out at all,
+  // so the sign-in mail's knock, heard before the new device asks, never opens a code for it (the staging run, the
+  // Codex review). A mailbox join is answered with no one watching, so it still goes, last
   const present = (s: Stored) => (s.j.seenAt ?? 0) > now - PRESENT_MS;
   const joins = liveJoins(core);
-  for (const s of [...joins.filter(present), ...joins.filter((s) => !present(s))]) {
+  for (const s of [...joins.filter(present), ...joins.filter((s) => !present(s) && s.j.mode === "mailbox")]) {
     if (s.j.installN === installId || (s.j.bootstrapBy && s.j.bootstrapBy !== installId)) continue;
     if (s.j.mode === "mailbox") {
       if (s.j.claim && s.j.claim.by !== installId && s.j.claim.until > now) continue;
@@ -210,8 +217,11 @@ export function wait(core: Core, call: ShareCall): ShareReply | Promise<ShareRep
   const s = current(core, joinId);
   if (!s || s.j.installN !== call.installId) throw new Refusal("join_gone", 404);
   if (s.j.state === "open" && (s.j.seenAt ?? 0) <= core.now() - SEEN_STEP_MS) {
+    const back = (s.j.seenAt ?? 0) <= core.now() - PRESENT_MS;
     s.j.seenAt = core.now();
     save(core, s);
+    // a join whose device went away is under way again: a member waiting on a knock hears it
+    if (back) core.joinWaiters.wake(PENDING, null);
   }
   const news = s.j.state !== "open" || (s.j.declined ?? false) !== (knows?.declined ?? false) || (s.j.mode === "code" && pairingForJoin(core, s.id) !== (knows?.pairing ?? false));
   if (news) return ok(core, waitView(core, s));
@@ -382,11 +392,11 @@ export function bootstrap(core: Core, call: ShareCall): ShareReply {
 
 /** a device leaving (removed, unpaired): its own joins end with it, so no member shows a code for one (the staging run) */
 export function endJoinsOf(core: Core, installId: string): void {
-  for (const { id } of core.sql.exec<{ id: string }>("SELECT id FROM joins WHERE install_id = ?", installId).toArray()) {
-    endPairingForJoin(core, id);
-    core.joinWaiters.wake(id, null);
-  }
+  const ids = core.sql.exec<{ id: string }>("SELECT id FROM joins WHERE install_id = ?", installId).toArray().map((r) => r.id);
+  for (const id of ids) endPairingForJoin(core, id);
   core.sql.exec("DELETE FROM joins WHERE install_id = ?", installId);
+  // woken once they're gone: a held wait rereads its row and hears the end (the Codex review)
+  for (const id of ids) core.joinWaiters.wake(id, null);
 }
 
 /** an epoch change ends every join (each was for the old epoch's key) */
