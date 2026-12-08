@@ -2,7 +2,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterEach, describe, expect, it } from "vitest";
-import { formatBytes, fullDate, initials, listDate, messageDate, messageTime, viewLabel } from "./format";
+import { calendarDay, dayDate, formatBytes, fullDate, initials, listDate, messageDate, messageTime, viewLabel } from "./format";
 
 afterEach(() => setLocale("en", en));
 
@@ -84,5 +84,16 @@ describe("initials (plan 281)", () => {
     expect(initials("Tomás Smith (Banco Andino)")).toBe("TS");
     expect(initials("(Acme)")).toBe("A");
     expect(initials("Liam Taylor")).toBe("LT");
+  });
+});
+
+describe("calendarDay and dayDate across midnight and year boundaries (plan 360)", () => {
+  it("handles day transitions when `now` moves across midnight", () => {
+    const day1 = at(2025, 12, 31, 23, 59);
+    const day2 = at(2026, 1, 1, 0, 1);
+    expect(calendarDay(at(2025, 12, 31, 10, 0), day1)).toEqual({ day: "today" });
+    expect(calendarDay(at(2025, 12, 31, 10, 0), day2)).toEqual({ day: "yesterday" });
+    expect(dayDate(at(2025, 12, 31, 10, 0), day1)).toBe("Dec 31");
+    expect(dayDate(at(2025, 12, 31, 10, 0), day2)).toBe("Dec 31, 2025");
   });
 });

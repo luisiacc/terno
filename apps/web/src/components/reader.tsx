@@ -20,7 +20,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { cn } from "@terno/ui/lib/utils";
 import { useReplies } from "~/lib/replies";
 import { Archive, AlarmClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, FileDown, Forward, Inbox, Layers, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, SquarePen, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
-import { type ReactNode, type RefCallback, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, type ReactNode, type RefCallback, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { reminderShort, useReminders, useRemindPopover } from "~/lib/reminders";
 import { installScrollHairline } from "~/lib/scroll-hairline";
@@ -458,19 +458,22 @@ const previewFor = (snippet: string) => (snippet.length > 80 ? `${snippet.slice(
  * A header is one family, open or folded: the same avatar column, the same name column, dates on the column's edge. The
  * open one's weight, recipients and body are what say it's open; its actions sit under the date, in a place kept for them.
  */
-function Message({ m, threadId, expanded, onToggle, icons, person, headless, solo, timed, current, onLeave, marks }: { m: MessageDetail; threadId: number; expanded: boolean; onToggle: () => void; icons: boolean; person: boolean; headless: boolean; solo: boolean; timed: boolean; current: boolean; onLeave: () => void; marks: BodyMatch | null }) {
+const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, person, headless, solo, timed, current, onLeave, marks, dayLabel }: { m: MessageDetail; threadId: number; expanded: boolean; onToggle: (id: number, now: boolean) => void; icons: boolean; person: boolean; headless: boolean; solo: boolean; timed: boolean; current: boolean; onLeave: (id: number) => void; marks: BodyMatch | null; dayLabel?: string }) {
+  renderProbe("Message");
   const remoteImages = useApp((s) => s.settings?.remoteImages ?? "ask");
   const mailAppearance = useApp((s) => s.settings?.htmlMailAppearance ?? "auto");
   const name = m.from.name || m.from.email;
   const bodyId = `msg-body-${m.id}`;
   const open = headless || expanded;
-  const date = messageDate(m.date);
+  const full = fullDate(m.date);
+  const date = expanded ? messageDate(m.date) : "";
+  const shortDay = expanded ? "" : (dayLabel ?? listDate(m.date));
   // plan 220: the pictures its text shows aren't its files (its menu offers them); parts not known yet go by the provider's flag
   const { files } = messageParts(m.bodyHtml, m.attachments);
   const marked = m.attachments.length ? files.length > 0 : m.hasAttachments;
   // the only message opens nothing: a header, not a button (its ⋯ is still a Tab stop beside it)
   const Head = solo ? "div" : "button";
-  const toggle = solo ? { "data-testid": "message-header", title: fullDate(m.date) } : { type: "button" as const, "aria-expanded": expanded, "aria-controls": bodyId, title: fullDate(m.date), onClick: onToggle, onBlur: onLeave, "data-testid": "message-toggle" };
+  const toggle = solo ? { "data-testid": "message-header", title: full } : { type: "button" as const, "aria-expanded": expanded, "aria-controls": bodyId, title: full, onClick: () => onToggle(m.id, expanded), onBlur: () => onLeave(m.id), "data-testid": "message-toggle" };
   return (
     <article data-testid="message" data-message-id={m.id} data-expanded={open || undefined} className="relative hairline-b">
       {/* one heading and one button in both states, so the focused control survives expanding and collapsing; the actions sit beside it, never inside */}
@@ -495,7 +498,7 @@ function Message({ m, threadId, expanded, onToggle, icons, person, headless, sol
                 icon={icons}
                 person={person}
                 trailing={<>
-                  <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular"><span aria-hidden>{date}</span><span className="sr-only">{fullDate(m.date)}</span></span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular"><span aria-hidden>{date}</span><span className="sr-only">{full}</span></span>
                   {!solo && <Disclosure open />}
                 </>}
               />
@@ -518,10 +521,10 @@ function Message({ m, threadId, expanded, onToggle, icons, person, headless, sol
                 {/* plan 188: the short date shown, the full one said */}
                 <span className="shrink-0 text-xs text-muted-foreground tabular">
                   <span aria-hidden>
-                    {listDate(m.date)}
+                    {shortDay}
                     {timed && <span className="@max-[560px]:hidden">{messageTime(m.date)}</span>}
                   </span>
-                  <span className="sr-only">{fullDate(m.date)}</span>
+                  <span className="sr-only">{full}</span>
                 </span>
                 <Disclosure open={false} />
               </>
@@ -529,14 +532,14 @@ function Message({ m, threadId, expanded, onToggle, icons, person, headless, sol
           </Head>
         </h3>
         {/* on hover and focus only, the newest's too: the reply bar is right there */}
-        {expanded && <MessageActions threadId={threadId} messageId={m.id} label={t("reader.message.moreFrom", { name, date: fullDate(m.date) })} className="absolute -right-[5px] bottom-0.5" />}
+        {expanded && <MessageActions threadId={threadId} messageId={m.id} label={t("reader.message.moreFrom", { name, date: full })} className="absolute -right-[5px] bottom-0.5" />}
       </div>}
       {/* the region is always there (aria-controls); its content is mounted only while open */}
       <div id={bodyId}>
         <Expand open={open} onOpening={(el) => keepInView(el.closest("article") ?? el)}>
           <div className={cn("pb-4", headless ? "pt-3" : "pt-2")}>
             {m.bodyHtml ? (
-              <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: fullDate(m.date) })} />
+              <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: full })} />
             ) : m.bodyText !== null ? (
               <TextBody text={m.bodyText} marks={marks} />
             ) : (
@@ -549,7 +552,7 @@ function Message({ m, threadId, expanded, onToggle, icons, person, headless, sol
       </div>
     </article>
   );
-}
+});
 
 /**
  * Which messages of a conversation show open. Keyed by thread (its component is): each one starts from its defaults
@@ -599,13 +602,14 @@ function useFold(messages: MessageDetail[]) {
     if (finding && firstHolding(messages.filter(isOpen), marks)) return;
     setState((s) => ({ toggled: new Map(s.toggled).set(first.id, true), revealed: new Set([...s.revealed, first.id]) }));
   }, [marks, messages]);
-  const toggle = (id: number, now: boolean) => setState({ ...own, toggled: new Map(own.toggled).set(id, !now) });
+  const toggle = useCallback((id: number, now: boolean) => setState((s) => ({ ...s, toggled: new Map(s.toggled).set(id, !now) })), []);
   // every message of a revealed run stays unfolded, whatever opens or closes around it later
-  const reveal = (ids: number[]) => {
-    setState({ ...own, revealed: new Set([...own.revealed, ...ids]) });
+  const reveal = useCallback((ids: number[]) => {
+    setState((s) => ({ ...s, revealed: new Set([...s.revealed, ...ids]) }));
     // the button goes away: focus moves to the first message it revealed
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[aria-controls="msg-body-${ids[0]}"]`)?.focus());
-  };
+  }, []);
+  const leaveCurrent = useCallback((id: number) => setCurrent((c) => (c === id ? null : c)), []);
   // collapsing all still leaves the newest to read, and long runs fold again; what held focus may fold away with them, and focus goes to the newest then
   const toggleAll = () => {
     const held = document.activeElement;
@@ -641,7 +645,7 @@ function useFold(messages: MessageDetail[]) {
     conversationKeys.current = { step, toggleAll, allOpen: () => allOpen };
     return () => { conversationKeys.current = null; };
   });
-  return { isOpen, allOpen, toggle, reveal, toggleAll, revealed: own.revealed, current, leaveCurrent: (id: number) => setCurrent((c) => (c === id ? null : c)) };
+  return { isOpen, allOpen, toggle, reveal, toggleAll, revealed: own.revealed, current, leaveCurrent };
 }
 type Fold = ReturnType<typeof useFold>;
 
@@ -654,9 +658,14 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
   renderProbe("Conversation");
   const { isOpen, toggle, reveal, revealed, current, leaveCurrent } = fold;
   const days = new Map<string, number>();
-  for (const m of messages) days.set(listDate(m.date), (days.get(listDate(m.date)) ?? 0) + 1);
+  const messageDays = new Array<string>(messages.length);
+  for (let i = 0; i < messages.length; i++) {
+    const day = listDate(messages[i]!.date);
+    messageDays[i] = day;
+    days.set(day, (days.get(day) ?? 0) + 1);
+  }
 
-  const items: ({ kind: "message"; m: MessageDetail } | { kind: "more"; ids: number[] })[] = [];
+  const items: ({ kind: "message"; m: MessageDetail; index: number } | { kind: "more"; ids: number[] })[] = [];
   for (let i = 0; i < messages.length; ) {
     let j = i;
     while (j < messages.length && !isOpen(messages[j]!)) j++;
@@ -666,9 +675,9 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
       items.push({ kind: "more", ids });
       i = j;
     } else if (run > 0) {
-      for (; i < j; i++) items.push({ kind: "message", m: messages[i]! });
+      for (; i < j; i++) items.push({ kind: "message", m: messages[i]!, index: i });
     } else {
-      items.push({ kind: "message", m: messages[i]! });
+      items.push({ kind: "message", m: messages[i]!, index: i });
       i++;
     }
   }
@@ -679,7 +688,7 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
       {items.map((it) =>
         it.kind === "message" ? (
           // the only one is open whatever it was before the others went (folded, nothing would open it again)
-          <Message key={it.m.id} m={it.m} marks={marks} threadId={threadId} icons={icons} person={personFor(it.m, people)} headless={headless && messages.length === 1} solo={messages.length === 1} timed={(days.get(listDate(it.m.date)) ?? 0) > 1} current={current === it.m.id} onLeave={() => leaveCurrent(it.m.id)} expanded={messages.length === 1 || isOpen(it.m)} onToggle={() => toggle(it.m.id, isOpen(it.m))} />
+          <Message key={it.m.id} m={it.m} marks={marks} threadId={threadId} icons={icons} person={personFor(it.m, people)} headless={headless && messages.length === 1} solo={messages.length === 1} dayLabel={messageDays[it.index]} timed={(days.get(messageDays[it.index]!) ?? 0) > 1} current={current === it.m.id} onLeave={leaveCurrent} expanded={messages.length === 1 || isOpen(it.m)} onToggle={toggle} />
         ) : (
           <div key={`more-${it.ids[0]}`} className="hairline-b">
             <button

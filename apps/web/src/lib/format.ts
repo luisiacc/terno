@@ -29,33 +29,51 @@ function formats(): Formats {
   return f;
 }
 
+interface DayBounds {
+  todayStart: number;
+  tomorrowStart: number;
+  yesterdayStart: number;
+  yearStart: number;
+  nextYearStart: number;
+}
+let cachedBounds: DayBounds | null = null;
+
+/** Cached local calendar boundaries for `now` (DST and Jan-1 safe): avoids allocating Date + toDateString on every row/message (plan 360). */
+function dayBounds(now: number): DayBounds {
+  if (cachedBounds && now >= cachedBounds.todayStart && now < cachedBounds.tomorrowStart) return cachedBounds;
+  const n = new Date(now);
+  const y = n.getFullYear(), m = n.getMonth(), d = n.getDate();
+  cachedBounds = {
+    todayStart: new Date(y, m, d).getTime(),
+    tomorrowStart: new Date(y, m, d + 1).getTime(),
+    yesterdayStart: new Date(y, m, d - 1).getTime(),
+    yearStart: new Date(y, 0, 1).getTime(),
+    nextYearStart: new Date(y + 1, 0, 1).getTime(),
+  };
+  return cachedBounds;
+}
+
 /** Compact list date: the time today, "Yesterday" (English), "Oct 22" this year, "Oct 22, 2024" before. */
 export function listDate(ms: number, now = Date.now()): string {
   const f = formats();
-  const d = new Date(ms);
-  const n = new Date(now);
-  if (d.toDateString() === n.toDateString()) return f.time.format(d);
-  if (f.style.yesterday) {
-    // the calendar day before (setDate keeps local time across DST)
-    const y = new Date(n);
-    y.setDate(n.getDate() - 1);
-    if (d.toDateString() === y.toDateString()) return t("date.yesterday");
-  }
-  const out = (d.getFullYear() === n.getFullYear() ? f.day : f.year).format(d);
+  const b = dayBounds(now);
+  if (ms >= b.todayStart && ms < b.tomorrowStart) return f.time.format(ms);
+  if (f.style.yesterday && ms >= b.yesterdayStart && ms < b.todayStart) return t("date.yesterday");
+  const out = (ms >= b.yearStart && ms < b.nextYearStart ? f.day : f.year).format(ms);
   return f.style.stripPeriod ? out.replace(".", "") : out;
 }
 
 /** A day as a date, never a time: "Nov 12" this year, "Nov 12, 2024" before (plan 282: when a rule was made). */
 export function dayDate(ms: number, now = Date.now()): string {
   const f = formats();
-  const d = new Date(ms);
-  const out = (d.getFullYear() === new Date(now).getFullYear() ? f.day : f.year).format(d);
+  const b = dayBounds(now);
+  const out = (ms >= b.yearStart && ms < b.nextYearStart ? f.day : f.year).format(ms);
   return f.style.stripPeriod ? out.replace(".", "") : out;
 }
 
 /** The day of the week ("Monday"), capitalized as a heading */
 export function weekdayName(ms: number): string {
-  const name = formats().weekday.format(new Date(ms));
+  const name = formats().weekday.format(ms);
   return name.charAt(0).toLocaleUpperCase() + name.slice(1);
 }
 
@@ -64,29 +82,29 @@ export function weekdayName(ms: number): string {
  * as `dayDate` writes it.
  */
 export function calendarDay(ms: number, now = Date.now()): { day: "today" | "yesterday" } | { date: string } {
-  const d = new Date(ms);
-  const n = new Date(now);
-  if (d.toDateString() === n.toDateString()) return { day: "today" };
-  const y = new Date(n);
-  y.setDate(n.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return { day: "yesterday" };
+  const b = dayBounds(now);
+  if (ms >= b.todayStart && ms < b.tomorrowStart) return { day: "today" };
+  if (ms >= b.yesterdayStart && ms < b.todayStart) return { day: "yesterday" };
   return { date: dayDate(ms, now) };
 }
 
 /** A message's own date: the list's, with the time added on an earlier day, so a conversation's messages can be told apart and put in order. */
 export function messageDate(ms: number, now = Date.now()): string {
-  const day = listDate(ms, now);
-  const time = formats().time.format(new Date(ms));
-  return day === time ? day : `${day}, ${time}`;
+  const f = formats();
+  const b = dayBounds(now);
+  if (ms >= b.todayStart && ms < b.tomorrowStart) return f.time.format(ms);
+  return `${listDate(ms, now)}, ${f.time.format(ms)}`;
 }
 
 /** What messageDate adds to listDate (", 3:41 PM"), so a tight row can give it up first. */
 export function messageTime(ms: number, now = Date.now()): string {
-  return messageDate(ms, now).slice(listDate(ms, now).length);
+  const b = dayBounds(now);
+  if (ms >= b.todayStart && ms < b.tomorrowStart) return "";
+  return `, ${formats().time.format(ms)}`;
 }
 
 export function fullDate(ms: number): string {
-  return formats().full.format(new Date(ms));
+  return formats().full.format(ms);
 }
 
 export function initials(name: string): string {

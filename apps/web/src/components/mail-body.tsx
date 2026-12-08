@@ -627,7 +627,7 @@ function findsHistory(marks: BodyMatch | null | undefined): marks is BodyMatch {
 /** Plain-text body: trailing quoted history folded, links clickable. */
 export function TextBody({ text, marks }: { text: string; /** plan 158: a search's words (plan 317: or the find bar's phrase) */ marks?: BodyMatch | null }) {
   const [showQuoted, setShowQuoted] = useState(false);
-  const { main, quoted } = splitTextQuote(text);
+  const { main, quoted } = useMemo(() => splitTextQuote(text), [text]);
   // the find bar's only match is in the folded history: it opens (a search's never does, plan 318)
   useEffect(() => {
     if (findsHistory(marks) && quoted && !textHolds(main, marks) && textHolds(quoted, marks)) setShowQuoted(true);
