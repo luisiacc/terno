@@ -81,6 +81,7 @@ function rig(o: { member?: boolean; box?: "gmail" | null } = {}) {
     admitted: async () => void order.push("admitted"),
     memberEpoch: () => (o.member ? 1 : null),
     localTime: (x) => x,
+    sessionEnded: () => void order.push("sessionEnded"),
     changed: () => {},
     now: () => clock.now,
     log: () => {},

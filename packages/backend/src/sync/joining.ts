@@ -56,6 +56,8 @@ export interface JoiningHost {
   memberEpoch(): number | null;
   /** a server time (a refusal's `until`) on this Mac's clock */
   localTime(serverTime: number): number;
+  /** the server refused the session `s` (signed out elsewhere, a Start over): Devices hears it, as from any other request */
+  sessionEnded(s: JoinScope): void;
   changed(): void;
   now(): number;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
@@ -476,6 +478,10 @@ export class Joiner {
         return this.end(s, k, "gone");
       case "unreachable":
         throw new Error("unreachable");
+      case "signedOut":
+        // the join is kept as it stands: signed in again to the same account, it goes on
+        this.host.sessionEnded(s);
+        throw new Stale();
       case "busy":
         // a limit of the account's: the same join, asked again once it's over (A7: never a new join at once)
         return this.apply(s, k, { ...k, retryAt: f.until !== null ? this.host.localTime(f.until) : this.host.now() + BUSY_RETRY_MS });

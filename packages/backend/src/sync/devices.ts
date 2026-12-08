@@ -855,6 +855,7 @@ export class DevicesService {
       admitted: (s, epoch, keys) => this.serial(async () => (live(s) ? this.admittedWith(epoch, keys) : undefined)),
       memberEpoch: () => (this.isMember() ? this.local.epoch : null),
       localTime: (serverTime) => this.localTime(serverTime),
+      sessionEnded: (s) => void this.host.pro.shareSessionRefused(s.session).catch(() => {}).then(() => this.refresh()).catch(() => {}),
       changed: () => void this.publish(),
       now: () => this.host.now(),
       log: (level, message, extra) => this.host.log(level, message, extra),
@@ -981,9 +982,12 @@ export class DevicesService {
    * here. Nothing while this Mac shows a code already.
    */
   private async codeJoinHeard(view: JoinView): Promise<void> {
-    // a code showing, or a pairing under way; one committed and waiting for its device's record shows none
-    const busy = this.pairing?.role === "opener" && (this.pairing.phase === "showing" || this.pairing.phase === "entering" || this.pairing.phase === "adding");
-    if (this.opening || busy) return;
+    // a code showing, a pairing under way, or a failed try still said (its warning isn't replaced by a new code until the
+    // person's Done); one committed and waiting for its device's record shows none
+    const busy = this.pairing?.role === "opener" && (this.pairing.phase === "showing" || this.pairing.phase === "entering" || this.pairing.phase === "adding" || this.pairing.phase === "failed");
+    // another device shows this join's code already: said here until that pairing ends, not asked again on every knock
+    const shownElsewhere = this.codeShownOn?.joinId === view.joinId && this.codeShownOn.until > this.host.now();
+    if (this.opening || busy || shownElsewhere) return;
     if (!this.host.inFront?.()) return;
     // one open at a time: a second knock meanwhile would replace the code just shown
     this.opening = true;
