@@ -18,6 +18,7 @@
     "smoke": "node scripts/smoke.mjs",
     "last-code": "node scripts/last-code.mjs",
     "test": "vitest run --config vitest.config.ts",
+    "test:perf": "vitest run --config vitest.perf.config.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "dependencies": {

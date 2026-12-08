@@ -5,5 +5,5 @@
     "types": ["node"],
     "allowImportingTsExtensions": true
   },
-  "include": ["test", "scripts", "vitest.config.ts"]
+  "include": ["test", "scripts", "vitest.config.ts", "vitest.perf.config.ts"]
 }

@@ -1,5 +1,6 @@
 /** Plan 320 §5: records in the account's share object (Miniflare): push, pull, the clock, seeding, bounds, expiry. */
-import { CLOCK_SKEW_MAX_MS, PULL_PAGE_RECORDS, SHARE_BOUNDS } from "@terno/cloud-protocol";
+import { CLOCK_SKEW_MAX_MS, fromBase64Url, PULL_PAGE_RECORDS, SHARE_BOUNDS, toBase64Url } from "@terno/cloud-protocol";
+import { signRequest } from "@terno/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startWorker, type Harness } from "./harness";
 import { advance, alarmOf, DAY, objectSql, rand, record, shared } from "./share-kit";
@@ -43,12 +44,22 @@ describe("plan 320: records", () => {
     expect((await O.share("records/push", { epoch: 1, records: [restamped] }, { keys })).status).toBe(200);
   });
 
-  it("unsigned or wrongly signed pushes are refused; so is a non-member's", async () => {
+  it("unsigned or wrongly signed pushes are refused (either half of the hybrid signature); so is a non-member's", async () => {
     const { O, N, keys, email } = await shared(h, "pushsig");
     const body = { epoch: 1, records: [record()] };
     expect(await O.share("records/push", body)).toMatchObject({ status: 403, body: { error: "bad_signature" } });
     expect(await O.share("records/push", body, { keys, sigRoute: "calls/put" })).toMatchObject({ status: 403, body: { error: "bad_signature" } });
     expect(await O.share("records/push", body, { keys, installId: N.id })).toMatchObject({ status: 403, body: { error: "bad_signature" } });
+    // post-quantum (2026-12-08): the hybrid signature's Ed25519 half or ML-DSA-65 half wrong is refused, either alone too
+    const sig = fromBase64Url(await signRequest(keys.signingKey, "records/push", 1, O.id, new TextEncoder().encode(JSON.stringify(body))))!;
+    for (const at of [5, 64 + 2_000]) {
+      const flipped = sig.slice();
+      flipped[at]! ^= 1;
+      expect(await O.share("records/push", body, { sig: toBase64Url(flipped) }), `byte ${at}`).toMatchObject({ status: 403, body: { error: "bad_signature" } });
+    }
+    expect(await O.share("records/push", body, { sig: toBase64Url(sig.subarray(0, 64)) })).toMatchObject({ status: 403, body: { error: "bad_signature" } });
+    expect(await O.share("records/push", body, { sig: toBase64Url(sig.subarray(64)) })).toMatchObject({ status: 403, body: { error: "bad_signature" } });
+    expect((await O.share("records/push", body, { sig: toBase64Url(sig) })).status).toBe(200);
     const { another } = await import("./share-kit");
     const stranger = await another(h, O, email);
     expect(await stranger.share("records/push", body, { keys })).toMatchObject({ status: 403, body: { error: "not_member" } });
