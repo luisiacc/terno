@@ -312,6 +312,14 @@ describe("plan 320 §3.5, §4.4: leaving, removing, starting over", () => {
     await vi.waitFor(() => expect(o.last().pairing).toMatchObject({ phase: "added" }), { timeout: 8_000 });
   });
 
+  it("the staging run: removing a device ends its \"was added\" notice here (Not you? then Remove left it asking again)", async () => {
+    const { o } = await paired();
+    await vi.waitFor(async () => expect((await o.devices.state()).added.map((a) => a.installId)).toEqual(["inst_nnnnnnnn"]));
+    await o.devices.verifyCode("123456");
+    expect((await o.devices.remove("inst_nnnnnnnn", true)).added).toEqual([]);
+    expect((await o.devices.state()).added).toEqual([]);
+  });
+
   it("a plain Remove keeps the epoch: the removed Mac's next pull is refused in its own epoch, and it says it was removed", async () => {
     const { share, o, n } = await paired();
     await o.devices.verifyCode("123456");

@@ -993,12 +993,17 @@ export class DevicesService {
     await this.saveLocal(acct, { ...this.local, devicesRev: rev, added: [...this.local.added, ...fresh] });
   }
 
-  /** the person dismissed "{device} was added" (or chose Not you? and removed it) */
+  /** the person dismissed "{device} was added" */
   dismissAdded(installId: string): Promise<DevicesState> {
     return this.serial(async () => {
-      if (this.acct) await this.saveLocal(this.acct, { ...this.local, added: this.local.added.filter((a) => a.installId !== installId) });
+      await this.noticeDealtWith(installId);
       return this.publish();
     });
+  }
+
+  /** "{device} was added" goes once the person dismissed it or removed that device here (Not you? then Remove, the staging run) */
+  private async noticeDealtWith(installId: string): Promise<void> {
+    if (this.acct && this.local.added.some((a) => a.installId === installId)) await this.saveLocal(this.acct, { ...this.local, added: this.local.added.filter((a) => a.installId !== installId) });
   }
 
   /**
@@ -1375,10 +1380,12 @@ export class DevicesService {
         const res = await t.call("devices/remove", { installId }, devicesRemoveResponse);
         if (!res.ok) throw shareError(res.failure);
         await this.list().catch(() => {});
+        await this.noticeDealtWith(installId);
         return this.publish();
       }
       const epoch = this.local.epoch;
       await this.newEpoch(access, epoch, epoch + 1, (body, sign) => t.call("devices/remove", { installId, lostOrStolen: body }, devicesRemoveResponse, { sign: { ...sign, route: "devices/remove" } }));
+      await this.noticeDealtWith(installId);
       return this.publish();
     });
   }
