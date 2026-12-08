@@ -146,6 +146,20 @@ export class Joiner {
     return { phase, offerCode: k.mode === "mailbox" && this.host.now() - k.startedAt >= OFFER_CODE_MS, codeShowing: this.codeShowing, failure: this.failure };
   }
 
+  /**
+   * A code typed for this join is under way (`enterCode`): its commit ends the join on the server before this Mac is a
+   * member, so an end heard meanwhile starts no new one (it would be a stray join that prompts the member again).
+   */
+  typed(): () => void {
+    this.typing++;
+    let released = false;
+    return () => {
+      if (!released) this.typing--;
+      released = true;
+    };
+  }
+  private typing = 0;
+
   /** the join under way (its id, mode) for the code path */
   current(): { joinId: string; mode: "mailbox" | "code" } | null {
     return this.kept ? { joinId: this.kept.joinId, mode: this.kept.mode } : null;
@@ -387,6 +401,7 @@ export class Joiner {
     const k = this.kept;
     if (!k) return;
     await this.clear(k);
+    if (k.mode === "code" && this.typing > 0) return;
     if (why === "expired") {
       this.failure = "expired";
       return this.save(null);

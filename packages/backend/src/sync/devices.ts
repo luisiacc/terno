@@ -897,7 +897,9 @@ export class DevicesService {
    * here. Nothing while this Mac shows a code already.
    */
   private async codeJoinHeard(view: JoinView): Promise<void> {
-    if (this.opening || (this.pairing?.role === "opener" && this.pairing.phase !== "failed" && this.pairing.phase !== "added")) return;
+    // a code showing, or a pairing under way; one committed and waiting for its device's record shows none
+    const busy = this.pairing?.role === "opener" && (this.pairing.phase === "showing" || this.pairing.phase === "entering" || this.pairing.phase === "adding");
+    if (this.opening || busy) return;
     if (!this.host.inFront?.()) return;
     // one open at a time: a second knock meanwhile would replace the code just shown
     this.opening = true;
@@ -1146,6 +1148,15 @@ export class DevicesService {
    * record and takes the account's settings.
    */
   async enterCode(code: string): Promise<DevicesState> {
+    const release = this.joiner.typed();
+    try {
+      return await this.typeCode(code);
+    } finally {
+      release();
+    }
+  }
+
+  private async typeCode(code: string): Promise<DevicesState> {
     await this.refresh();
     if (this.status === "signedOut") throw new RpcError("BAD_REQUEST", L("errors.cloud.notSignedIn"));
     if (this.status === "notPro" || this.status === "lapsed") throw new RpcError("BAD_REQUEST", L("errors.devices.needsPro"));
