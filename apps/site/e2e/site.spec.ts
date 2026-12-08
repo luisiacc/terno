@@ -5,8 +5,6 @@ import { COPY } from "../src/copy";
 import { DESIGNS, SITE_DESIGN } from "../src/site";
 
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-/** “What matters”' phone crop (styles.css `.site-app-wm`): its window's width, its column's start and width, its foot */
-const WM_CROP = { frame: 1440, x: 496, w: 682, foot: 490 };
 
 for (const design of DESIGNS)
   for (const colorScheme of ["light", "dark"] as const)
@@ -406,7 +404,7 @@ test("pricing's two cards line up: their buttons and the lines under them start 
 });
 
 // the owner's follow-up (plan 341): the hero's Inbox is sharp where it needs to be and no heavier than that: a Retina
-// desktop takes its 2× file, a 1× phone its 1× file (each window picture's phone `sizes` is its crop's real width)
+// desktop takes its 2× file, a 1× phone its 1× file
 test("the hero's picture: the 2× file on a Retina desktop, the 1× file on a 1× phone (plan 341)", async ({ browser }) => {
   for (const [label, width, height, dpr, file] of [["desktop 2×", 1440, 900, 2, "inbox-light@2x.webp"], ["phone 1×", 390, 844, 1, "inbox-light.webp"]] as const)
     for (const path of ["/", "/designs/lumen/"]) {
@@ -631,60 +629,56 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
     expect(failed).toEqual([]);
   });
 
-// the owner (plan 341, the eleventh round): no word cut at a picture's right edge on a phone. A part's picture shows whole,
-// at the column's width; the app's windows (the hero's Inbox, “What matters”, People) show their list pane, whole across
-// (the 1280 × 800 window's pane, 242–632 px, framed 234–640 px), down to a gap between rows
-test("on a phone every picture on the calm page shows whole across: a part's picture all of it, a window its list pane (plan 341)", async ({ page }) => {
+// the owner (plan 341, the eleventh round): no word cut at a picture's right edge on a phone; and since there's no phone
+// version of the app, no phone crops either: every picture shows whole, at its own aspect ratio, inside the screen
+test("on a phone every picture shows whole, at its own aspect ratio (plan 341)", async ({ page }) => {
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    for (const path of ["/", "/es/", "/designs/lumen/"]) {
+    for (const path of ["/", "/es/", ...DESIGNS.map((d) => `/designs/${d}/`)]) {
       await page.goto(path);
       // the AI tools' connector, drawn: stacked (one column), every part inside the drawing and the screen, either side
       const art = page.locator("main [data-illustration=agents]");
-      await art.scrollIntoViewIfNeeded();
-      const fits = await art.evaluate((f) => {
-        const b = f.getBoundingClientRect();
-        const inside = [...f.querySelectorAll("*")].every((e) => {
-          const r = e.getBoundingClientRect();
-          return r.left >= Math.max(0, b.left) - 0.5 && r.right <= Math.min(innerWidth, b.right) + 0.5;
+      if (!path.includes("midnight")) {
+        await art.scrollIntoViewIfNeeded();
+        const fits = await art.evaluate((f) => {
+          const b = f.getBoundingClientRect();
+          const inside = [...f.querySelectorAll("*")].every((e) => {
+            const r = e.getBoundingClientRect();
+            return r.left >= Math.max(0, b.left) - 0.5 && r.right <= Math.min(innerWidth, b.right) + 0.5;
+          });
+          const columns = getComputedStyle(f.firstElementChild!).gridTemplateColumns.split(" ").length;
+          return { inside, columns };
         });
-        const columns = getComputedStyle(f.firstElementChild!).gridTemplateColumns.split(" ").length;
-        return { inside, columns };
-      });
-      expect(fits, `${path} ${width} agents`).toEqual({ inside: true, columns: 1 });
-      for (const name of ["ai-draft", "ai-promise", "ai-followups", "ai-ask", "ai-account", "archive-detail", "find-detail"]) {
-        const img = page.locator(`main img[src^='/shots/${name}-']:visible`);
-        await img.scrollIntoViewIfNeeded();
-        const cut = await img.evaluate((i) => {
-          let frame: Element | null = i.parentElement;
-          while (frame && getComputedStyle(frame).overflow !== "hidden") frame = frame.parentElement;
-          const [r, f] = [i.getBoundingClientRect(), (frame ?? document.body).getBoundingClientRect()];
-          return { left: f.left - r.left, right: r.right - f.right, page: r.right - innerWidth };
-        });
-        expect(cut.left, `${path} ${width} ${name}`).toBeLessThanOrEqual(1);
-        expect(cut.right, `${path} ${width} ${name}`).toBeLessThanOrEqual(1);
-        expect(cut.page, `${path} ${width} ${name}`).toBeLessThanOrEqual(0);
-        // and no switch or enlarge button over its words (Codex review): a tap on the picture still opens it whole
-        await expect(page.locator(`main [data-shot]:has(img[src^='/shots/${name}-']) .site-shot-tools`), `${path} ${width} ${name}`).toBeHidden();
+        expect(fits, `${path} ${width} agents`).toEqual({ inside: true, columns: 1 });
       }
-      // [picture, foot, the window's width, its column's start and width] (“What matters”: its larger window's centred column),
-      // the window's width the picture's own (Codex review: a recapture at another size fails here, not on a phone)
-      for (const [name, foot, frame, x, w] of [["inbox", 604, 1520, 234, 406], ["ai-what-matters", WM_CROP.foot, WM_CROP.frame, WM_CROP.x, WM_CROP.w], ["ai-people", 427, 1280, 234, 406]] as const) {
-        const box = page.locator(`main .site-app-shot:has(img[src^='/shots/${name}-'])`).first();
-        await box.scrollIntoViewIfNeeded();
-        const fit = await box.evaluate((b) => {
-          const outer = b.getBoundingClientRect();
-          const shown = [...b.querySelectorAll("img")].find((i) => i.checkVisibility())!;
-          const img = shown.getBoundingClientRect();
-          return { ratio: outer.width / outer.height, scale: img.width / outer.width, x: (outer.left - img.left) / outer.width, src: shown.getAttribute("src")! };
-        });
-        // the 1× file itself, decoded without its srcset, is the window's width (Codex review: not the attribute's word)
-        const decoded = await page.evaluate((src) => new Promise<number>((done) => { const i = new Image(); i.onload = () => done(i.naturalWidth); i.onerror = () => done(0); i.src = src; }), fit.src);
-        expect(decoded, `${path} ${width} ${name}`).toBe(frame);
-        expect(fit.ratio, `${path} ${width} ${name}`).toBeCloseTo(w / foot, 2);
-        expect(fit.scale, `${path} ${width} ${name}`).toBeCloseTo(frame / w, 2);
-        expect(fit.x, `${path} ${width} ${name}`).toBeCloseTo(x / w, 2);
-      }
+      // every picture shown: drawn at its file's proportions, and nothing around it (a frame, the screen) cuts any side of
+      // it, except a Midnight peek's foot, which its stage hides at every width by design (and Ask's peek, framed at every
+      // width on its panel inside the shot)
+      const cuts = await page.locator("main [data-shot] img").evaluateAll((imgs) =>
+        imgs
+          .filter((i) => i.checkVisibility())
+          .flatMap((i) => {
+            const img = i as HTMLImageElement;
+            const r = img.getBoundingClientRect();
+            const name = img.getAttribute("src")!;
+            const out: string[] = [];
+            if (Math.abs(r.width / r.height - Number(img.getAttribute("width")) / Number(img.getAttribute("height"))) > 0.01) out.push(`${name} ratio`);
+            if (r.left < -0.5 || r.right > innerWidth + 0.5) out.push(`${name} off screen`);
+            for (let el = img.parentElement; el && el !== document.body; el = el.parentElement) {
+              if (el.classList.contains("site-peek-ai-ask")) continue;
+              const style = getComputedStyle(el);
+              const f = el.getBoundingClientRect();
+              if (style.overflowX !== "visible" && (r.left < f.left - 1 || r.right > f.right + 1)) out.push(`${name} cut across by ${el.className}`);
+              if (style.overflowY !== "visible" && (r.top < f.top - 1 || (r.bottom > f.bottom + 1 && !el.classList.contains("site-peek")))) out.push(`${name} cut down by ${el.className}`);
+            }
+            return out;
+          }),
+      );
+      expect(cuts, `${path} ${width}`).toEqual([]);
+      // and no switch or enlarge button over a part's words (Codex review): a tap on the picture still opens it whole
+      if (!path.includes("midnight"))
+        for (const name of ["ai-draft", "ai-promise", "ai-followups", "ai-ask", "ai-account", "archive-detail", "find-detail"])
+          await expect(page.locator(`main [data-shot]:has(img[src^='/shots/${name}-']) .site-shot-tools`), `${path} ${width} ${name}`).toBeHidden();
     }
   }
 });
@@ -695,25 +689,6 @@ test("People's picture is wide in Midnight (plan 288), and an app window in the 
     await page.goto(`/designs/${design}/`);
     const people = await page.locator(design === "midnight" ? ".site-pro-ai-people" : ".site-app-shot:has(img[src^='/shots/ai-people-'])").evaluate((b) => b.getBoundingClientRect().width);
     expect(people, design).toBeGreaterThan(900);
-  }
-});
-
-test("midnight: on a phone, People's picture is the person's page (plan 288)", async ({ page }) => {
-  for (const width of [390, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto("/designs/midnight/");
-    const box = page.locator(".site-pro-ai-people");
-    await box.scrollIntoViewIfNeeded();
-    const fit = await box.evaluate((b) => {
-      const outer = b.getBoundingClientRect();
-      const img = [...b.querySelectorAll("img")].find((i) => i.checkVisibility())!.getBoundingClientRect();
-      // the 602×750 box at x 658, y 50 of the 1280×800 shot (styles.css)
-      return { ratio: outer.width / outer.height, scale: img.width / outer.width, x: (outer.left - img.left) / outer.width, y: (outer.top - img.top) / outer.height };
-    });
-    expect(fit.ratio, `${width}`).toBeCloseTo(602 / 750, 2);
-    expect(fit.scale, `${width}`).toBeCloseTo(1280 / 602, 2);
-    expect(fit.x, `${width}`).toBeCloseTo(658 / 602, 2);
-    expect(fit.y, `${width}`).toBeCloseTo(50 / 750, 2);
   }
 });
 

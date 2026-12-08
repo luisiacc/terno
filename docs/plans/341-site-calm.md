@@ -705,3 +705,13 @@ Codex's review of the FAQ found two errors on the other pages; the owner asked f
 | Privacidad, Dónde están tus datos (es) | en el Llavero en un Mac, con la protección de datos propia de Windows para tu cuenta de usuario en Windows, y en tu llavero | en el Llavero en un Mac, y en tu llavero |
 
 **Tests**: the Privacy and Terms pages, in both languages, never name Windows or its data folder, and name the systems as Mac and Linux; no page says AI is off until you turn it on; the Privacy and Terms say Terno AI turns on by default when Terno Pro starts, never that it can be turned off in Settings → AI, and name the per-account switch by the app's own words (`account.ai`); the connector is a Mac and Linux one.
+
+## No phone crops (the owner, 2026-12-07)
+
+> for the marketing site, because we have no mobile version, lets not show mobile versions of the screenshots, show the images in their origina laspect ratio
+
+Terno has no phone app, so a phone sees the same pictures as a desk, only smaller: every screenshot whole, at its own aspect ratio. Gone: the app windows' list-pane crops (`.site-app-shot` frames and `parts/app-crop.ts`, which sized them), Midnight's People crop to the person's page (`.site-pro-lead`), and the wide section pictures held at 470 px and run off the column (`.site-wide`, `-end`, `-snug`). A window keeps its title bar on a phone. Each picture's phone `sizes` is now a share of the screen, so a phone fetches the 1× file. Midnight's peeks (a stage hiding a window's foot) stay: they look the same at every width, so they aren't a phone version.
+
+**Tests**: render.test.ts checks every part picture's phone `sizes` is a share of the screen; the e2e checks every shown picture on `/`, `/es/` and each design at 390 and 320 px is drawn at its file's proportions, with no frame or screen edge cutting it (peeks excepted). The Midnight People phone-crop test and the crop-number test are gone.
+
+**What Codex's review changed**: Midnight's People picture still asked a phone for `200vw` (its old crop's width), now `90vw`, and the unit check accepts no phone width over the screen; the leftover `site-app-window` hook and a stale "list pane" comment are gone, as is a unit assertion on the removed `.site-wide`; the e2e checks peeks too, exempting only a stage's bottom edge and Ask's panel frame. Not taken: the `90vw`/`92vw` hints run a little over the column on some phones, as they did before.

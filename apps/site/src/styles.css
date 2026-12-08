@@ -158,15 +158,11 @@ html[data-design="midnight"] .site-shot:not([data-show]) > img[data-mode="light"
 .site-shot[data-show="light"] > img[data-mode="dark"],
 .site-shot[data-show="dark"] > img[data-mode="light"] { display: none !important; }
 .site-shot > img { cursor: zoom-in; }
-/* a wide section picture (⌘K, the sidebar and list) on a phone: kept legible, about 0.7 of the app's size, its frame
-   showing the start (`site-wide`) or, with `site-wide-end`, the end, where the list's account names are */
+/* a part's picture and the windows after the hero's: on a phone no tools over their words; a tap still opens it whole.
+   Every picture shows whole on a phone too, at its own aspect ratio (the owner: no phone version of the app, so no
+   phone crops of its pictures) */
 @media (max-width: 639px) {
-  .site-wide img { width: max(100%, 470px) !important; max-width: none; }
-  .site-wide-end img { margin-left: calc(100% - max(100%, 470px)); }
-  /* a part's picture and the windows after the hero's: no tools over their words; a tap on one still opens it whole */
   .site-tools-none .site-shot-tools { display: none; }
-  /* a card whose sentence runs to its edge (the promise, plan 341): only its right margin left out, never its words */
-  .site-wide.site-snug img { width: 112% !important; }
 }
 
 /* the switch and the enlarge button: only with the script that runs them */
@@ -219,17 +215,9 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
 /* thumbnails: the same tools tucked into the corner (still 24 px targets, WCAG 2.2) */
 .lumen-thumb .site-shot-tools, .mn-thumb .site-shot-tools, .letter-window-small .site-shot-tools { --tools-bottom: 6px; --tools-right: 6px; }
 
-/* Terno Pro (parts/pro.tsx, plan 97). People's wide picture (1280×800, plan 288): whole, or on a phone the right-hand
-   pane, where the whole window would be too small to read: a 602×750 box at (--crop-x, --crop-y) of the shot, the
-   person's page, its content at x 667–1250 from y 64. The drafted reply is taken as its reading pane already. */
+/* Terno Pro (parts/pro.tsx, plan 97): the drafted reply and People's wide picture (1280×800, plan 288), whole */
 .site-pro-reply img { display: block; width: 100%; height: auto; }
-.site-pro-ai-people { --crop-x: 658; --crop-y: 50; }
 .site-pro-lead img { display: block; width: 100%; height: auto; }
-@media (max-width: 639px) {
-  .site-pro-lead { position: relative; overflow: hidden; aspect-ratio: 602 / 750; }
-  .site-pro-lead img { position: absolute; max-width: none; width: calc(1280 / 602 * 100%); left: calc(var(--crop-x) / -602 * 100%); top: calc(var(--crop-y) / -750 * 100%); }
-  .site-pro-lead-window .site-window-bar { display: none; }
-}
 /* the smaller pictures: a window peeking into a stage, all at one scale (frame width = the shot's width / 760 of
    the stage; cqw: the stage's width) */
 .site-peek { overflow: hidden; aspect-ratio: 16 / 10; container-type: inline-size; }
@@ -242,27 +230,8 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
 .site-peek-ai-digest { width: calc(623 / 760 * 100%); }
 .site-peek-ai-followups { width: calc(556 / 760 * 100%); }
 
-/* “What matters” (plan 224): the window whole, or on a phone the feed's column (x 300–972, y 0–760 of the 1200×860
-   shot, the app at 125 %: its lines start at x 320) at 560 px or wider, showing its start as the other wide pictures do
-   (the sentences; the when column runs off) */
-/* the app's window (plan 341: the hero's Inbox, “What matters”, People): the whole window, and on a phone its list pane,
-   legible (the 1280 px window's list pane runs 242–632 px; the frame takes it with a little of the window either side,
-   down to `--app-h`, a gap between rows, which each picture sets) */
+/* the app's window (plan 341: the hero's Inbox, “What matters”, People): the whole window, at every width */
 .site-app-shot img { display: block; width: 100%; height: auto; }
-@media (max-width: 639px) {
-  .site-app-window { container-type: inline-size; }
-  /* the frame: the window's width (`--frame`), where its column starts (`--pane-x`) and how wide it is (`--pane-w`), all in
-     the capture's own pixels; by default the 1280 px window's list pane */
-  .site-app-shot { --w: 100cqw; --frame: 1280; --pane-x: 234; --pane-w: 406; --app-h: 604; position: relative; overflow: hidden; height: calc(var(--w) * var(--app-h) / var(--pane-w)); }
-  /* each list's own foot: People after its Open people. “What matters” is taken in a 1440 px window with nothing open (the
-     owner's follow-up): its one centred column, x 516–1157, a little either side, down past its Earlier pill */
-  .site-app-shot.site-app-wm { --frame: 1440; --pane-x: 496; --pane-w: 682; --app-h: 490; }
-  .site-app-shot.site-app-people { --app-h: 427; }
-  /* the hero's Inbox, taken in a 1520 px window (the owner's follow-up): the same list pane, a wider window around it */
-  .site-app-shot.site-app-hero { --frame: 1520; }
-  .site-app-shot img { position: absolute; max-width: none; width: calc(var(--w) * var(--frame) / var(--pane-w)); left: calc(var(--w) * var(--pane-x) / var(--pane-w) * -1); top: 0; }
-  .site-app-window .site-window-bar { display: none; }
-}
 
 
 

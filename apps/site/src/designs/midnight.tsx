@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { phoneSize } from "../parts/app-crop";
 import type { SiteCopy } from "../copy";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
 import { Check, ChevronRight, Github, Inbox, Mails, Search, Users, X } from "../parts/icons";
@@ -145,7 +144,7 @@ function Pro({ copy }: { copy: SiteCopy }) {
       <div className="relative mt-2">
         <div className="mn-glow mn-pro-glow" aria-hidden="true" />
         <div className="relative overflow-hidden rounded-xl border border-(--mn-line) bg-(--mn-shot)">
-          <ProWideShot name={shot} copy={copy} sizes="(min-width: 1200px) 1024px, (min-width: 640px) 90vw, 200vw" />
+          <ProWideShot name={shot} copy={copy} sizes="(min-width: 1200px) 1024px, 90vw" />
         </div>
       </div>
     </Card>
@@ -224,10 +223,10 @@ function WhatMatters({ copy, titleId }: { copy: SiteCopy; titleId: string }) {
 
       <div className="relative mt-10">
         <div className="mn-glow mn-pro-glow" aria-hidden="true" />
-        {/* the app's window, on a phone its list pane (plan 341: the picture is the 1280 × 800 window since the eleventh round) */}
-        <Window className="mn-window site-app-window relative rounded-xl">
-          <div className="site-app-shot site-app-wm">
-            <Shot name={WM_SHOT} copy={copy} sizes={`(min-width: 1200px) 1088px, (min-width: 640px) 94vw, ${phoneSize("site-app-wm", "94vw")}`} />
+        {/* the app's window, whole at every width */}
+        <Window className="mn-window relative rounded-xl">
+          <div className="site-app-shot">
+            <Shot name={WM_SHOT} copy={copy} sizes="(min-width: 1200px) 1088px, 94vw" />
           </div>
         </Window>
       </div>
@@ -255,8 +254,6 @@ export const Midnight: HomeDesign = ({ copy }) => {
   const home = copy.lang === "es" ? "/es/" : "/";
   // the hero's keys: ⌘K, E, L, /
   const half = "(min-width: 1024px) 512px, (min-width: 768px) 45vw, 90vw";
-  // a wide section keeps 470px on a phone (site-wide)
-  const halfWide = "(min-width: 1024px) 512px, (min-width: 768px) 45vw, (min-width: 640px) 90vw, 470px";
 
   return (
     <div className="mn min-h-dvh bg-(--mn-bg) font-geist text-(--mn-fg)">
@@ -356,7 +353,7 @@ export const Midnight: HomeDesign = ({ copy }) => {
           </h2>
           <div className="mn-grid grid gap-px overflow-hidden rounded-2xl border border-(--mn-line) bg-(--mn-line) md:grid-cols-2 lg:grid-cols-6">
             <Card f={f.unified} className="md:col-span-2 lg:col-span-4">
-              <Section name="unified-detail" copy={copy} sizes="(min-width: 1024px) 700px, (min-width: 640px) 90vw, 470px" className="site-wide site-wide-end mt-auto" />
+              <Section name="unified-detail" copy={copy} sizes="(min-width: 1024px) 700px, 90vw" className="mt-auto" />
             </Card>
             <Card f={f.local} className="md:col-span-2 lg:col-span-2">
               <LocalMap m={f.local.map} />
@@ -368,10 +365,10 @@ export const Midnight: HomeDesign = ({ copy }) => {
               <Section name="filed-detail" copy={copy} sizes={half} />
             </Card>
             <Card f={f.palette} className="lg:col-span-3">
-              <Section name="palette-detail" copy={copy} sizes={halfWide} className="site-wide mt-auto" />
+              <Section name="palette-detail" copy={copy} sizes={half} className="mt-auto" />
             </Card>
             <Card f={f.snippets} className="lg:col-span-3">
-              <Section name="snippets-detail" copy={copy} sizes={halfWide} className="site-wide mt-auto" />
+              <Section name="snippets-detail" copy={copy} sizes={half} className="mt-auto" />
             </Card>
             <Card f={f.agents} className="md:col-span-2 lg:col-span-6 lg:flex-row lg:items-center lg:gap-12">
               <div className="mt-auto lg:mt-0 lg:w-[56%] lg:shrink-0">

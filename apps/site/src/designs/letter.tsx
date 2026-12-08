@@ -3,7 +3,6 @@ import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { AgentsArt } from "../parts/agents-art";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
-import { type AppCrop, phoneSize } from "../parts/app-crop";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
 import { Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
@@ -59,16 +58,13 @@ function Part({ id, f, note, first, links, children }: { id: string; f: { title:
   );
 }
 
-/**
- * The app's window, wide; on a phone its list pane, legible (`.site-app-shot`): `crop` the phone frame's foot (styles.css),
- * a gap between rows.
- */
-function AppWindow({ copy, name, crop, eager, testId }: { copy: SiteCopy; name: ShotName; crop: AppCrop; eager?: boolean; testId?: string }) {
+/** The app's window, wide, whole at every width (the owner: no phone crops, there's no phone app). */
+function AppWindow({ copy, name, eager, testId }: { copy: SiteCopy; name: ShotName; eager?: boolean; testId?: string }) {
   return (
     <figure className="letter-wide mt-10" data-testid={testId}>
-      <Window className="letter-window site-app-window">
-        <div className={`site-app-shot ${crop} ${eager ? "" : "site-tools-none"}`}>
-          <Shot name={name} copy={copy} eager={eager} sizes={`(min-width: 1180px) 1088px, (min-width: 640px) calc(100vw - 2.5rem), ${phoneSize(crop, "100vw - 2.5rem")}`} />
+      <Window className="letter-window">
+        <div className={`site-app-shot ${eager ? "" : "site-tools-none"}`}>
+          <Shot name={name} copy={copy} eager={eager} sizes="(min-width: 1180px) 1088px, calc(100vw - 2.5rem)" />
         </div>
       </Window>
     </figure>
@@ -158,7 +154,7 @@ export const Letter: HomeDesign = ({ copy }) => {
           </a>
         </p>
         {/* the owner (plan 341): the email app itself first, its Inbox with a conversation open (free: no Pro note) */}
-        <AppWindow copy={copy} name={CALM_HERO} crop="site-app-hero" eager testId="hero-shot" />
+        <AppWindow copy={copy} name={CALM_HERO} eager testId="hero-shot" />
 
         {/* two free wins first (the thirteenth round): search across every account, the AI tools' connector for developers */}
         {CALM_EARLY.map((part, i) => (
@@ -191,7 +187,7 @@ export const Letter: HomeDesign = ({ copy }) => {
               {c.problem.aiLink}
             </a>
           </p>
-          <AppWindow copy={copy} name={CALM_WM.shot} crop="site-app-wm" />
+          <AppWindow copy={copy} name={CALM_WM.shot} />
         </section>
 
         {/* who can read your mail, beside the doubt (the twelfth round): each in plain words, an account kept from the AI */}
@@ -220,7 +216,7 @@ export const Letter: HomeDesign = ({ copy }) => {
         {/* the rest of the AI, each part saying it's Terno Pro's */}
         {CALM_AI.map(({ id, shots }, i) => (
           <Part key={id} id={id} f={c.reasons[id]} note={c.pro} first={i === 0}>
-            {shots.map((shot) => (id === "people" ? <AppWindow key={shot} copy={copy} name={shot} crop="site-app-people" /> : <Detail key={shot} copy={copy} name={shot} />))}
+            {shots.map((shot) => (id === "people" ? <AppWindow key={shot} copy={copy} name={shot} /> : <Detail key={shot} copy={copy} name={shot} />))}
           </Part>
         ))}
 

@@ -45,7 +45,7 @@ export function ProReplyShot({ copy, sizes }: { copy: SiteCopy; sizes: string })
 }
 
 /**
- * People's wide picture, whole; on a phone, cropped to its right-hand pane (the person's page) so it stays legible.
+ * People's wide picture, whole at every width.
  */
 export function ProWideShot({ name, copy, sizes }: { name: typeof PRO_PEOPLE.shot; copy: SiteCopy; sizes: string }) {
   return (

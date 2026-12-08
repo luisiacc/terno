@@ -3,7 +3,6 @@ import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { AgentsArt } from "../parts/agents-art";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
-import { type AppCrop, phoneSize } from "../parts/app-crop";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
 import { ChevronRight, Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
@@ -77,22 +76,22 @@ function Words({ f, id, note, className = "" }: { f: { title: string; body: stri
   );
 }
 
-/** The app's window, large; on a phone its list pane, legible (`.site-app-shot`, its foot `crop` (styles.css)). */
-function AppWindow({ copy, name, crop, eager }: { copy: SiteCopy; name: ShotName; crop: AppCrop; eager?: boolean }) {
+/** The app's window, large, whole at every width (the owner: no phone crops, there's no phone app). */
+function AppWindow({ copy, name, eager }: { copy: SiteCopy; name: ShotName; eager?: boolean }) {
   return (
-    <Window className="lumen-window lumen-window-hero site-app-window rounded-[14px] sm:rounded-2xl">
-      <div className={`site-app-shot ${crop} ${eager ? "" : "site-tools-none"}`}>
-        <Shot name={name} copy={copy} eager={eager} sizes={`(min-width: 1088px) 1024px, (min-width: 640px) 92vw, ${phoneSize(crop, "100vw - 2rem")}`} />
+    <Window className="lumen-window lumen-window-hero rounded-[14px] sm:rounded-2xl">
+      <div className={`site-app-shot ${eager ? "" : "site-tools-none"}`}>
+        <Shot name={name} copy={copy} eager={eager} sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, calc(100vw - 2rem)" />
       </div>
     </Window>
   );
 }
 
 /** One part of the app, from its own section picture (`<part>-detail`), shown whole. */
-function Section({ name, copy, wide = "" }: { name: ShotName; copy: SiteCopy; wide?: string }) {
+function Section({ name, copy }: { name: ShotName; copy: SiteCopy }) {
   return (
-    <div className={`relative site-tools-none ${wide}`}>
-      <Shot name={name} copy={copy} sizes={`(min-width: 1024px) 620px, ${wide ? "(min-width: 640px) 92vw, 470px" : "92vw"}`} className="block h-auto w-full" />
+    <div className="relative site-tools-none">
+      <Shot name={name} copy={copy} sizes="(min-width: 1024px) 620px, 92vw" className="block h-auto w-full" />
     </div>
   );
 }
@@ -173,7 +172,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
           </div>
           {/* the owner (plan 341): the email app itself first, its Inbox with a conversation open (free: no Pro note) */}
           <div className="mx-auto mt-10 w-full max-w-[68rem] px-4 sm:mt-12 sm:px-8" data-testid="hero-shot">
-            <AppWindow copy={copy} name={CALM_HERO} crop="site-app-hero" eager />
+            <AppWindow copy={copy} name={CALM_HERO} eager />
           </div>
         </section>
 
@@ -222,7 +221,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
             </p>
           </div>
           <div className="mx-auto mt-10 w-full max-w-[68rem] px-4 sm:mt-12 sm:px-8">
-            <AppWindow copy={copy} name={CALM_WM.shot} crop="site-app-wm" />
+            <AppWindow copy={copy} name={CALM_WM.shot} />
           </div>
         </section>
 
@@ -268,7 +267,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
                 {/* its words over it, as every part's come before its picture */}
                 <Words f={c.reasons[id]} id={id} note={c.pro} />
                 <div className="mt-10">
-                  <AppWindow copy={copy} name={shots[0]} crop="site-app-people" />
+                  <AppWindow copy={copy} name={shots[0]} />
                 </div>
               </section>
             ) : (

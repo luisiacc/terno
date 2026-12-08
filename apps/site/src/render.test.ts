@@ -8,7 +8,6 @@ import APP_ES from "../../../packages/i18n/src/locales/es";
 import { DESIGNS, GITHUB, SITE_DESIGN, type Route } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
-import { APP_CROPS } from "./parts/app-crop";
 import { plainAnswer } from "./parts/faq";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD } from "./parts/calm";
 import { readFileSync } from "node:fs";
@@ -247,8 +246,8 @@ describe("screenshots", () => {
       expect(used.sort(), path).toEqual([...names].sort());
       // the pictures framed by pixel offsets (plan 97) went stale whenever the app moved; none may come back
       expect(page.querySelectorAll('[class*="crop"]'), path).toHaveLength(0);
-      // a wide section keeps 470px on a phone (site-wide), so that's the width it asks the browser for (Codex review)
-      for (const img of page.querySelectorAll(".site-wide img")) expect(img.getAttribute("sizes"), `${path} ${img.getAttribute("src")}`).toMatch(/, 470px$/);
+      // no picture is drawn wider than the screen on a phone (the owner: no phone crops): its phone width is a share of it
+      for (const img of page.querySelectorAll("img[sizes]")) expect(img.getAttribute("sizes")!.split(", ").at(-1), `${path} ${img.getAttribute("src")}`).toMatch(/^([1-9]?\dvw|100vw|calc\(100vw - [\d.]+rem\))$/);
       // Midnight's designs grid: on a phone only Lumen's picture spans its two columns; the others ask for half the width
       if (path.includes("midnight")) for (const [, name] of DESIGN_SHOTS.slice(1)) for (const img of page.querySelectorAll(`img[src="/shots/${name}-light.webp"]`)) expect(img.getAttribute("sizes"), `${path} ${name}`).toMatch(/, 45vw$/);
     }
@@ -353,7 +352,7 @@ describe("People in Terno Pro (plan 288), in Midnight", () => {
           expect(at, `${where} ${words}`).toHaveLength(1);
           expect(between(at[0]!, people, digest), `${where} ${words}`).toBe(true);
         }
-        // one picture, light and dark, between Follow-ups' title and the digest's, wide and cropped as its own
+        // one picture, light and dark, between Follow-ups' title and the digest's, wide and whole
         const imgs = [...pro.querySelectorAll('img[src^="/shots/ai-people-"]')];
         expect(imgs.map((i) => i.getAttribute("data-mode")), where).toEqual(["light", "dark"]);
         for (const img of imgs) {
@@ -782,14 +781,6 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     const m = shots as Record<string, { width: number; height: number }>;
     for (const mode of ["light", "dark"]) expect(m[`inbox-${mode}`], mode).toEqual(HERO_WINDOW);
     expect(HERO_WINDOW.width / HERO_WINDOW.height).toBeCloseTo(VIEWPORT.width / VIEWPORT.height, 5);
-    // each window picture's phone crop and its phone `sizes` agree: styles.css's frame over pane is APP_CROPS' scale
-    const css = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
-    for (const [crop, scale] of Object.entries(APP_CROPS)) {
-      const rule = css.match(new RegExp(`\\.site-app-shot\\.${crop} \\{([^}]*)\\}`))?.[1] ?? "";
-      const frame = Number(rule.match(/--frame: (\d+)/)?.[1] ?? 1280);
-      const pane = Number(rule.match(/--pane-w: (\d+)/)?.[1] ?? 406);
-      expect(frame / pane, crop).toBeCloseTo(scale, 3);
-    }
     for (const design of CALM_DESIGNS) {
       const img = page("en", design).querySelector('[data-testid=hero-shot] img[data-mode=light], #main img[src="/shots/inbox-light.webp"]')!;
       // its 2× file has at least 2.5 device pixels for each of the page's at the widest it's shown
@@ -901,7 +892,6 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     expect(en.problem.body).toMatch(/lists what needs you.*open one.*mark it Done\.$/);
     expect(es.problem.body).toMatch(/muestra lo que te necesita.*ábrelo.*márcalo como Hecho\.$/);
     for (const lang of LANGS) expect(COPY[lang].meta.description, lang).not.toMatch(/the few|los pocos/);
-    for (const design of CALM_DESIGNS) expect(page("en", design).querySelector('.site-wide img[src^="/shots/archive-detail-"]'), design).toBeNull();
   });
 
   it("draws the AI tools' connector (the owner's follow-up): the tools with their own marks, Terno on this computer at the app's Read only, the accounts, only while Terno is running; one picture to assistive technology", () => {

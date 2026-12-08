@@ -104,7 +104,7 @@ const syncShot = (shot: HTMLElement) => {
 const shots = [...document.querySelectorAll<HTMLElement>("[data-shot]")];
 shots.forEach(syncShot);
 
-// a frame bigger than what shows of it (Lumen's hero runs off a phone's edge, crops hide a frame's bottom): the
+// a frame bigger than what shows of it (a peek's stage hides its window's bottom): the
 // tools move in to stay at the bottom right of the visible part (CSSOM, which the CSP allows)
 function placeTools() {
   for (const shot of shots) {
