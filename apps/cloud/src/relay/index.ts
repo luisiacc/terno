@@ -85,8 +85,11 @@ function requestIdOf(req: Request): Promise<string> {
 
 const passHeaders = (upstream: Response, extra: Record<string, string> = {}) => {
   const headers: Record<string, string> = { "cache-control": "no-store", "content-type": upstream.headers.get("content-type") ?? "application/json", ...extra };
-  const retry = upstream.headers.get("retry-after");
-  if (retry) headers["retry-after"] = retry;
+  // plan 362: OpenAI's exact wait too, so the app's readers wait as long as the provider asked
+  for (const name of ["retry-after", "retry-after-ms"]) {
+    const value = upstream.headers.get(name);
+    if (value) headers[name] = value;
+  }
   return headers;
 };
 

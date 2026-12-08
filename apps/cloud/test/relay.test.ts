@@ -214,9 +214,9 @@ describe("plan 298: one wire contract per adapter (revision 9)", () => {
 
   it("passes a provider's refusal back at no cost, but never its word on Terno's key", async () => {
     const account = await proAccount(h, "upstream-errors@example.com");
-    h.setUpstream(() => Response.json({ type: "error", error: { type: "rate_limit_error" } }, { status: 429, headers: { "retry-after": "7" } }));
+    h.setUpstream(() => Response.json({ type: "error", error: { type: "rate_limit_error" } }, { status: 429, headers: { "retry-after": "7", "retry-after-ms": "6500" } }));
     const limited = await asAnthropic(account, anthropicBody());
-    expect([limited.status, limited.headers.get("retry-after")]).toEqual([429, "7"]);
+    expect([limited.status, limited.headers.get("retry-after"), limited.headers.get("retry-after-ms")]).toEqual([429, "7", "6500"]);
     h.setUpstream(() => Response.json({ error: "invalid x-api-key" }, { status: 401 }));
     expect(await (await asAnthropic(account, anthropicBody())).json()).toEqual({ error: "upstream" });
     expect((await ledger(account.accountId)).map((r) => [r.state, r.settled_micros])).toEqual([
