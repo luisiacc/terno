@@ -73,7 +73,7 @@ function HomeLine({ home, account }: { home: ForwardHomeState; account: string |
         </div>
       ) : home.home?.self ? (
         <>
-          <p data-testid="forward-home-line">{moving ? t("forward.sync.moving", { device: moving }) : t("forward.sync.homeSelf")}</p>
+          <p data-testid="forward-home-line">{moving ? t("forward.sync.moving", { device: moving }) : t(home.devices.length > 0 ? "forward.sync.homeSelf" : "forward.sync.homeSelfOnly")}</p>
           {home.holding && <p data-testid="forward-home-holding">{t("forward.sync.holding")}</p>}
           {home.devices.length > 0 && (
             <div className="flex items-center justify-between gap-3">

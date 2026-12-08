@@ -75,6 +75,8 @@ it("on the home holding its queue; elsewhere, where they go from and where to ch
   await show(synced({ accounts: [home({ holding: true })] }));
   expect(q("forward-home-holding")!.textContent).toBe("Waiting for Terno before forwarding");
   expect(q("forward-home-picker")).toBeNull();
+  // no other device holds the account: nothing to choose, so the line doesn't ask for a choice (the staging run)
+  expect(q("forward-home-line")!.textContent).toBe("Forwards are sent from this Mac, the only one of your devices with this account.");
   applyForwardSync(synced({ accounts: [home({ home: { self: false, device: "Studio" } })] }));
   await act(async () => {});
   expect(q("forward-home-line")!.textContent).toBe("Forwards are sent from Studio. Choose the device that’s on most. Change this on Studio.");

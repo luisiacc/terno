@@ -4523,6 +4523,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "forward.sync.turnOnHere": "Reenviar el correo nuevo de {category} a {to} se activó desde {device}. ¿Activarlo aquí?",
   "forward.sync.turnOnHereAction": "Activarlo aquí",
   "forward.sync.homeSelf": "Los reenvíos se envían desde este Mac. Elige el dispositivo que más tiempo está encendido.",
+  "forward.sync.homeSelfOnly": "Los reenvíos se envían desde este Mac, el único de tus dispositivos con esta cuenta.",
   "forward.sync.homeOther": "Los reenvíos se envían desde {device}. Elige el dispositivo que más tiempo está encendido.",
   "forward.sync.changeOn": "Cámbialo en {device}.",
   "forward.sync.picker": "Enviar los reenvíos desde",
