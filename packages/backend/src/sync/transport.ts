@@ -46,8 +46,11 @@ export type ShareFailure =
 
 export type ShareResult<T> = { ok: true; value: T } | { ok: false; failure: ShareFailure };
 
-/** What every share answer says, heard by the engine (a newer `seq`) and Devices (another epoch). */
-export type MetaListener = (meta: ShareMeta) => void;
+/**
+ * What every share answer says, heard by the engine (a newer `seq`) and Devices (another epoch, a device added, joins
+ * waiting), with the route that answered (a join's own answers knock nothing: the code review, A5).
+ */
+export type MetaListener = (meta: ShareMeta, route: ShareRoute | null) => void;
 
 /** The server-time offset, shared by every transport of the backend (a request's round trip halved, §5.2). */
 export class TimeSync {
@@ -95,15 +98,15 @@ export class ShareTransport {
     const text = JSON.stringify(body ?? {});
     const headers: Record<string, string> = {};
     if (o.sign) headers[SHARE_SIG_HEADER] = await signRequest(o.sign.keys.signingKey, o.sign.route, o.sign.epoch, this.access.installId, new TextEncoder().encode(text));
-    return this.send(sharePath(route), text, schema, headers, o.budgetMs ?? BUDGET_MS[route] ?? CLOUD_TIMEOUT_MS, o.signal);
+    return this.send(sharePath(route), text, schema, headers, o.budgetMs ?? BUDGET_MS[route] ?? CLOUD_TIMEOUT_MS, o.signal, route);
   }
 
   /** The auth routes the substrate adds (step-up, sign out others): the session, no signature. */
   auth<T>(path: "/v1/auth/step-up/verify" | "/v1/auth/signout-others", body: unknown, schema: Schema<T>, signal?: AbortSignal): Promise<ShareResult<T>> {
-    return this.send(path, JSON.stringify(body ?? {}), schema, {}, CLOUD_TIMEOUT_MS, signal);
+    return this.send(path, JSON.stringify(body ?? {}), schema, {}, CLOUD_TIMEOUT_MS, signal, null);
   }
 
-  private async send<T>(path: `/v1/${string}`, text: string, schema: Schema<T>, headers: Record<string, string>, budgetMs: number, signal?: AbortSignal): Promise<ShareResult<T>> {
+  private async send<T>(path: `/v1/${string}`, text: string, schema: Schema<T>, headers: Record<string, string>, budgetMs: number, signal: AbortSignal | undefined, route: ShareRoute | null): Promise<ShareResult<T>> {
     const budget = AbortSignal.timeout(budgetMs);
     const sentAt = this.now();
     try {
@@ -111,7 +114,7 @@ export class ShareTransport {
       const meta = metaOf(value);
       if (meta) {
         this.time.note(meta.time, sentAt, this.now());
-        this.listen(meta);
+        this.listen(meta, route);
       }
       return { ok: true, value };
     } catch (error) {
@@ -170,9 +173,10 @@ export class ShareTransport {
   }
 }
 
-/** a share answer's object fields (every one but the auth routes' carries them) */
+/** a share answer's object fields (every one but the auth routes' carries them), `devicesRev` and `joins` kept (A5) */
 function metaOf(value: unknown): ShareMeta | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Partial<ShareMeta>;
-  return typeof v.time === "number" && typeof v.seq === "number" && typeof v.epoch === "number" && typeof v.gen === "number" ? { time: v.time, seq: v.seq, epoch: v.epoch, gen: v.gen } : null;
+  if (typeof v.time !== "number" || typeof v.seq !== "number" || typeof v.epoch !== "number" || typeof v.gen !== "number") return null;
+  return { time: v.time, seq: v.seq, epoch: v.epoch, gen: v.gen, ...(typeof v.devicesRev === "number" ? { devicesRev: v.devicesRev } : {}), ...(typeof v.joins === "number" ? { joins: v.joins } : {}) };
 }
