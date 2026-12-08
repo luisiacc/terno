@@ -16,10 +16,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "../../backend";
 import { RecordsEngine } from "../engine";
 import { FakeShare } from "../testing/fake-share";
-import { ACCOUNT, access, shareKeys, yieldTurn } from "../testing/fixtures";
+import { ACCOUNT, access, cleanup, openStore, shareKeys, yieldTurn } from "../testing/fixtures";
 import { ShareTransport, TimeSync } from "../transport";
 import { recordKey } from "../threads";
-import { CAT_KIND, FILTER_KIND, INACTIVE_ACCOUNT, INACTIVE_CATEGORY } from "./categories";
+import { CAT_KIND, CategoriesSync, FILTER_KIND, INACTIVE_ACCOUNT, INACTIVE_CATEGORY } from "./categories";
 import { DECISION_KIND, DONE_KIND, FilingsSync, REJECT_KIND, THREAD_CATS_KIND } from "./filings";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -700,5 +700,43 @@ describe("plan 321's code review: forwards, the records side", () => {
     expect(imported.forwardPaused).toBe(true);
     expect((await A.backend.categorySync.syncedForwardAccounts()).size).toBe(0);
     expect((await B.store.filters.list())[0]!.forwardPaused).toBe(true);
+  });
+});
+
+describe("plan 321: what a command works out while no engine runs (Decision 7)", () => {
+  afterEach(cleanup);
+  const rule = (categoryId: number, i: number) => ({ match: "all" as const, conditions: [{ field: "fromDomain" as const, op: "equals" as const, value: `d${i}.example` }], actions: [{ type: "addCategory" as const, categoryId }] });
+  function sync(notes: boolean) {
+    const store = openStore();
+    const unrecorded = vi.fn();
+    const categories = new CategoriesSync({ store, sink: () => ({ records: () => null, unrecorded, notesUnrecorded: () => notes }), uuid: () => crypto.randomUUID(), now: () => NOW, categoriesChanged: async () => {}, categoryDropped: () => {}, rulesChanged: async () => {}, categoryArrived: () => {}, log: () => {} });
+    return { store, categories, unrecorded, list: vi.spyOn(store.categories, "list") };
+  }
+
+  it("a Mac that doesn't sync works none out: its commands never read the names, and still name what they make", async () => {
+    const { store, categories, unrecorded, list } = sync(false);
+    const c = await categories.recorded.categories.create("Invoices", "cyan");
+    await categories.recorded.categories.update(c.id, { name: "Bills" });
+    await categories.recorded.categories.reorder([c.id]);
+    const [f] = await categories.recorded.filters.saveAll([{ name: "Shop", enabled: true, source: "manual", rule: rule(c.id, 0) }], NOW);
+    await categories.recorded.filters.save({ id: f!.id, name: "Shop 2", enabled: true, source: "manual", rule: rule(c.id, 1) }, NOW);
+    await categories.recorded.filters.delete(f!.id);
+    await categories.recorded.categories.delete(c.id);
+    expect(list).not.toHaveBeenCalled();
+    expect(unrecorded).not.toHaveBeenCalled();
+    expect(c.syncId).toBeTruthy();
+    expect(f!.syncId).toBeTruthy();
+    expect(await store.categories.list()).toEqual([]);
+  });
+
+  it("noted for an engine (a pairing under way): an import's slice of filters reads the names once and notes each", async () => {
+    const { categories, unrecorded, list } = sync(true);
+    const c = await categories.recorded.categories.create("Invoices", "cyan");
+    list.mockClear();
+    unrecorded.mockClear();
+    const saved = await categories.recorded.filters.saveAll(Array.from({ length: 50 }, (_, i) => ({ name: `F${i}`, enabled: true, source: "manual" as const, rule: rule(c.id, i) })), NOW);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(unrecorded).toHaveBeenCalledTimes(50);
+    expect(unrecorded.mock.calls.map(([edits]) => edits[0])).toEqual(saved.map((f) => expect.objectContaining({ kind: FILTER_KIND, key: f.syncId, value: expect.objectContaining({ rule: expect.objectContaining({ actions: [{ type: "addCategory", category: c.syncId }] }) }) })));
   });
 });

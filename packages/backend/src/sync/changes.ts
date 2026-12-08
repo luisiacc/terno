@@ -24,7 +24,12 @@ export type RecordEdit = { kind: string; key: string; value: unknown } | { kind:
 export interface ChangeSink {
   records(): RecordsEngine | null;
   unrecorded?(edits: readonly RecordEdit[]): void;
+  /** whether `unrecorded` keeps what it's given now (without it, nothing is noted) */
+  notesUnrecorded?(): boolean;
 }
+
+/** a command's records go somewhere: to the engine, or noted for one (otherwise it works none out: one device sends nothing) */
+export const recording = (sink: ChangeSink): boolean => sink.records() !== null || (!!sink.unrecorded && !!sink.notesUnrecorded?.());
 
 /** the records engine's, while this Mac syncs */
 export function engineChanges(records: () => RecordsEngine | null): SyncChanges {

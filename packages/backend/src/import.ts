@@ -1,7 +1,7 @@
 import { attachmentFingerprint, portableAttachmentFingerprint, exportAttachment, importAttachments, validateExportedAttachments } from "./attachments";
 import { RpcError, type ExportedAttachment } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { attachmentFilename, attachmentMime, attachmentCid, decodeText, isDesignId, isStyleFont, MAX_RECIPIENTS, parseDraftSignature, signatureImages, signatureImageSchema, signatureSchema, snippetSchema, switchDesign, type DraftSignature, type Signature, type DesignId, type DesignPalettes, type Snippet, type Condition, type FilterAction, type FilterRule } from "@terno/core";
+import { attachmentFilename, attachmentMime, attachmentCid, decodeText, isDesignId, isStyleFont, MAX_RECIPIENTS, parseDraftSignature, signatureImages, signatureImageSchema, signatureSchema, snippetSchema, switchDesign, type DraftSignature, type Signature, type DesignId, type DesignPalettes, type Snippet, type Condition, type FilterAction, type FilterRule, type FilterSave } from "@terno/core";
 import { draftAddressSchema, exportCategorySchema, exportDraftSchema, exportFilterSchema, settingsPatchSchema, type ExportCategory, type ExportDraftItem, type ExportFilter, type DraftAddress, type ExportedDraft, type ExportFile, type ImportResult, type MailboxExport, type SettingsPatch } from "@terno/core/rpc";
 import type { DraftInput, DraftRow } from "@terno/store";
 import { GAP, textToHtmlChunks } from "@terno/richtext/quote";
@@ -260,6 +260,7 @@ async function restoreInto(b: Backend, items: Pending, options: { final: boolean
   let existingFilters = 0;
   // in time slices: thousands of filters or drafts must not hold the event loop (interactive RPCs keep flowing)
   await b.runSliced(items.filters, 50, async (chunk) => {
+    const saves: FilterSave[] = [];
     for (const f of chunk) {
       const ids = Object.fromEntries(Object.entries(f.accountEmails).map(([old, email]) => [old, idOf(email)]));
       if (Object.values(ids).some((id) => id === undefined)) {
@@ -278,9 +279,9 @@ async function restoreInto(b: Backend, items: Pending, options: { final: boolean
       // plan 321 §4: recorded for the account's other devices (resolved by name to local ids, which carry their names everywhere)
       // plan 116: forwarding comes in turned off (the user turns it on where it is): an import never sends mail elsewhere,
       // here or on another device (plan 321 review G5: paused in its record, approved nowhere, stopped in its own save)
-      await b.categorySync.recorded.filters.save({ name: f.name, enabled: f.enabled, source: f.source, auto: f.auto ?? false, rule, ...(rule.actions.some((a) => a.type === "forward") && { forwardPaused: true }) }, now);
-      filters++;
+      saves.push({ name: f.name, enabled: f.enabled, source: f.source, auto: f.auto ?? false, rule, ...(rule.actions.some((a) => a.type === "forward") && { forwardPaused: true }) });
     }
+    filters += (await b.categorySync.recorded.filters.saveAll(saves, now)).length;
   });
   let drafts = 0;
   const present = new Set<string>();

@@ -1,7 +1,7 @@
 import { CATEGORY_COLORS, filterRuleSchema, forwardAddresses, type ForwardHomeState, type ForwardRuleSyncState, type Address, type Category, type CategoryColor, type CategoryForward, type CategoryPatch, type Condition, type Filter, type FilterAction, type FilterRule, type FilterSave, type FilterState } from "@terno/core";
 import type { MailStore, SyncChange, SyncRecord } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
-import { joinChanges, type ChangeSink, type RecordEdit } from "../changes";
+import { joinChanges, recording, type ChangeSink, type RecordEdit } from "../changes";
 import { DEVICE_KIND, InvalidRecord, readDeviceRecord, type FirstJoinContext, type KindAdapter, type LocalValue, type RemoteChange } from "../kinds";
 
 /**
@@ -235,6 +235,15 @@ export class CategoriesSync {
     return { categories, bySync: new Map(categories.map((c) => [c.syncId!, c])), syncOf: new Map(categories.map((c) => [c.id, c.syncId!])) };
   }
 
+  /** names only while a command's records go somewhere (Decision 7: one device works none out) */
+  private async recordedNames(): Promise<Names | null> {
+    return this.recording() ? this.names() : null;
+  }
+
+  private recording(): boolean {
+    return recording(this.host.sink());
+  }
+
   private async accounts() {
     return this.store.accounts.list();
   }
@@ -386,21 +395,22 @@ export class CategoriesSync {
   readonly recorded = {
     categories: {
       create: async (name: string, color: CategoryColor, options: { showInInbox?: boolean } = {}): Promise<Category> => {
-        const n = await this.names();
         const syncId = this.host.uuid();
         const value = this.catValue({ name, color, autoApply: true, showInInbox: options.showInInbox !== false });
         // §2: a new category is appended to the order by its maker
-        const change = await this.record([
-          { kind: CAT_KIND, key: syncId, value },
-          { kind: ORDER_KIND, key: ORDER_KEY, value: { ids: [...n.categories.map((c) => c.syncId!), syncId] } },
-        ]);
+        const n = await this.recordedNames();
+        const change = n
+          ? await this.record([
+              { kind: CAT_KIND, key: syncId, value },
+              { kind: ORDER_KIND, key: ORDER_KEY, value: { ids: [...n.categories.map((c) => c.syncId!), syncId] } },
+            ])
+          : null;
         const c = await this.store.categories.create(name, color, { ...options, syncId }, change);
         this.written(change);
         return c;
       },
       update: async (id: number, patch: CategoryPatch): Promise<Category | null> => {
-        const n = await this.names();
-        const current = n.categories.find((c) => c.id === id);
+        const current = (await this.recordedNames())?.categories.find((c) => c.id === id);
         const next = current && { ...current, ...patch, aiNote: patch.aiNote === undefined ? current.aiNote : patch.aiNote?.trim() || undefined };
         // a position alone is the order's record
         const touches = Object.keys(patch).some((k) => k !== "position");
@@ -410,21 +420,21 @@ export class CategoriesSync {
         return c;
       },
       reorder: async (ids: readonly number[]): Promise<Category[]> => {
-        const n = await this.names();
-        const current = n.categories.map((c) => c.id);
+        const n = await this.recordedNames();
+        const current = n?.categories.map((c) => c.id) ?? [];
         const order = [...new Set(ids.filter((id) => current.includes(id))), ...current.filter((id) => !ids.includes(id))];
-        const change = await this.record([{ kind: ORDER_KIND, key: ORDER_KEY, value: { ids: order.map((id) => n.syncOf.get(id)!) } }]);
+        const change = n ? await this.record([{ kind: ORDER_KIND, key: ORDER_KEY, value: { ids: order.map((id) => n.syncOf.get(id)!) } }]) : null;
         const list = await this.store.categories.reorder(ids, change);
         this.written(change);
         return list;
       },
       delete: async (id: number): Promise<void> => {
-        const n = await this.names();
-        const sync = n.syncOf.get(id);
+        const n = await this.recordedNames();
+        const sync = n?.syncOf.get(id);
         const change = sync
           ? await this.record([
               { kind: CAT_KIND, key: sync, deleted: true },
-              { kind: ORDER_KIND, key: ORDER_KEY, value: { ids: n.categories.filter((c) => c.id !== id).map((c) => c.syncId!) } },
+              { kind: ORDER_KIND, key: ORDER_KEY, value: { ids: n!.categories.filter((c) => c.id !== id).map((c) => c.syncId!) } },
             ])
           : null;
         await this.store.categories.delete(id, change);
@@ -433,8 +443,7 @@ export class CategoriesSync {
     },
     forwards: {
       setCategory: async (categoryId: number, forward: CategoryForward | null, now: number) => {
-        const n = await this.names();
-        const current = n.categories.find((c) => c.id === categoryId);
+        const current = (await this.recordedNames())?.categories.find((c) => c.id === categoryId);
         let change: SyncChange | null = null;
         if (current) {
           const next = nextForward(current.forward, forward, now);
@@ -448,19 +457,17 @@ export class CategoriesSync {
       },
     },
     filters: {
-      save: async (f: FilterSave, now: number): Promise<Filter> => {
-        const n = await this.names();
-        const prev = f.id === undefined ? null : await this.store.filters.get(f.id);
-        const syncId = prev?.syncId ?? f.syncId ?? this.host.uuid();
-        const value = await this.filterValue(f, prev, n);
-        const edits: RecordEdit[] = value ? [{ kind: FILTER_KIND, key: syncId, value }, ...(await this.approvals({ kind: "filter", syncId }, value.enabled && !value.forwardPaused ? this.filterHash(value.rule) : null))] : [];
-        const change = await this.record(edits);
-        const saved = await this.store.filters.save(f.id === undefined ? { ...f, syncId } : f, now, change);
-        this.written(change);
+      // names first: they fill any `sync_id` still missing
+      save: async (f: FilterSave, now: number): Promise<Filter> => this.saveFilter(f, now, await this.recordedNames()),
+      /** several, each in its own unit, the names read once (an import's slice: they're what costs) */
+      saveAll: async (fs: readonly FilterSave[], now: number): Promise<Filter[]> => {
+        const n = fs.length ? await this.recordedNames() : null;
+        const saved: Filter[] = [];
+        for (const f of fs) saved.push(await this.saveFilter(f, now, n));
         return saved;
       },
       delete: async (id: number, expect?: FilterState): Promise<void> => {
-        const f = await this.store.filters.get(id);
+        const f = this.recording() ? await this.store.filters.get(id) : null;
         if (f && !f.syncId) await this.ensureNames();
         const sync = f ? (await this.store.filters.get(id))?.syncId : undefined;
         const change = sync ? await this.record([{ kind: FILTER_KIND, key: sync, deleted: true }]) : null;
@@ -470,20 +477,20 @@ export class CategoriesSync {
     },
     putAway: {
       keep: async (p: { categoryId: number; sender: string; threadId: number | null; now: number }) => {
-        const sync = (await this.names()).syncOf.get(p.categoryId);
+        const sync = (await this.recordedNames())?.syncOf.get(p.categoryId);
         const change = sync ? await this.record([{ kind: KEPT_KIND, key: keptKey(sync, p.sender), value: { kept: true, at: p.now } satisfies KeptValue }]) : null;
         const r = await this.store.putAway.keep(p, change);
         this.written(r.added ? change : null);
         return r;
       },
       unkeep: async (p: Parameters<MailStore["putAway"]["unkeep"]>[0]) => {
-        const sync = (await this.names()).syncOf.get(p.categoryId);
+        const sync = (await this.recordedNames())?.syncOf.get(p.categoryId);
         const change = sync && p.added ? await this.record([{ kind: KEPT_KIND, key: keptKey(sync, p.sender), value: { kept: false, at: this.host.now() } satisfies KeptValue }]) : null;
         await this.store.putAway.unkeep(p, change);
         this.written(change);
       },
       removeKept: async (categoryId: number, sender: string) => {
-        const sync = (await this.names()).syncOf.get(categoryId);
+        const sync = (await this.recordedNames())?.syncOf.get(categoryId);
         const change = sync ? await this.record([{ kind: KEPT_KIND, key: keptKey(sync, sender), value: { kept: false, at: this.host.now() } satisfies KeptValue }]) : null;
         const removed = await this.store.putAway.removeKept(categoryId, sender, change);
         this.written(removed ? change : null);
@@ -491,6 +498,17 @@ export class CategoriesSync {
       },
     },
   };
+
+  private async saveFilter(f: FilterSave, now: number, n: Names | null): Promise<Filter> {
+    const prev = f.id === undefined || !n ? null : await this.store.filters.get(f.id);
+    const syncId = prev?.syncId ?? f.syncId ?? this.host.uuid();
+    const value = n ? await this.filterValue(f, prev, n) : null;
+    const edits: RecordEdit[] = value ? [{ kind: FILTER_KIND, key: syncId, value }, ...(await this.approvals({ kind: "filter", syncId }, value.enabled && !value.forwardPaused ? this.filterHash(value.rule) : null))] : [];
+    const change = await this.record(edits);
+    const saved = await this.store.filters.save(f.id === undefined ? { ...f, syncId } : f, now, change);
+    this.written(change);
+    return saved;
+  }
 
   /** the store's filters with their writes recorded (SimilarFilters, folder follow-ups, imports) */
   recordedFilters(): Pick<MailStore, "filters"> {
