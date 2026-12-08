@@ -164,9 +164,8 @@ export async function verifyCode(c: Ctx): Promise<Response> {
     db.prepare(`INSERT INTO accounts (id, email, created_at) SELECT ?5, ?4, ?1 WHERE ${ours} ON CONFLICT(email) DO NOTHING`).bind(c.now, challenge.id, mark, email, randomId("acct")),
     db
       .prepare(
-        // plan 320 §4.7 item 2: a fresh sign-in counts as step-up (the code just proved the mailbox)
-        `INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at, step_up_at)
-         SELECT ?5, a.id, ?6, ?1, ?1, ?7, ?1 FROM accounts a
+        `INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at)
+         SELECT ?5, a.id, ?6, ?1, ?1, ?7 FROM accounts a
          WHERE a.email = ?4 AND ${ours}
          RETURNING account_id`,
       )

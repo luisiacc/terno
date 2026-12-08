@@ -9,7 +9,7 @@
  */
 import { JOIN_CLAIM_MS, JOIN_TTL_MS, JOINS_MAX, SHARE_BOUNDS, WAIT_MS, type JoinPointerWire, type JoinView } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
-import { busy, DAY, initialized, isMember, ok, requireEpoch, requireMember, requireStepUp, type Core, type ShareCall, type ShareReply } from "./core";
+import { busy, DAY, initialized, isMember, ok, requireEpoch, requireJoinStepUp, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
 import { countFailure, endPairingForJoin, failuresToday, pairingForJoin } from "./pairing";
 
 interface Join {
@@ -79,7 +79,7 @@ export const previousMember = (core: Core, installId: string): boolean => (JSON.
 export function ask(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { mode: "mailbox" | "code"; joinId: string; nN: string; ek?: string; ptr?: JoinPointerWire; proof?: string };
   const prev = initialized(core) && previousMember(core, call.installId);
-  if (!prev) requireStepUp(call);
+  if (!prev) requireJoinStepUp(call);
   const same = current(core, body.joinId);
   if (same) {
     const j = same.j;
@@ -190,10 +190,8 @@ export function answer(core: Core, call: ShareCall): ShareReply {
   if (!s || s.j.mode !== "mailbox" || s.j.installN === call.installId || (s.j.bootstrapBy && s.j.bootstrapBy !== call.installId)) throw new Refusal("join_gone", 404);
   if (s.j.answer) return ok(core, { won: s.j.answer.answerId === body.answerId && s.j.answer.installO === call.installId });
   if (s.j.state !== "open") throw new Refusal("join_gone", 409);
-  if (s.j.proof !== body.proof) {
-    countFailure(core);
-    throw new Refusal("bad_proof", 403);
-  }
+  // not counted against the day's failures (the simulation: a stolen session could spend them), and the join stays live
+  if (s.j.proof !== body.proof) throw new Refusal("bad_proof", 403);
   s.j.answer = { answerId: body.answerId, installO: call.installId, nO: body.nO, ct: body.ct, ptr: body.ptr, sealed: body.sealed, epoch: body.epoch };
   s.j.state = "answered";
   save(core, s);
@@ -208,8 +206,10 @@ export function decline(core: Core, call: ShareCall): ShareReply {
   requireEpoch(core, body.epoch);
   const s = current(core, body.joinId);
   if (!s || s.j.state === "ended") throw new Refusal("join_gone", 404);
-  if (!s.j.declined) {
+  if (!s.j.declined || s.j.claim?.by === call.installId) {
     s.j.declined = true;
+    // its claim goes, so a member that can read the request gets the join at once (the simulation's finding)
+    if (s.j.claim?.by === call.installId) delete s.j.claim;
     save(core, s);
     core.joinWaiters.wake(s.id, null);
   }
@@ -288,17 +288,14 @@ export function joinCommitted(core: Core, joinId: string): void {
  */
 export function bootstrap(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { joinId: string; proof: string; verifyKey: string };
-  requireStepUp(call);
+  requireJoinStepUp(call);
   if (initialized(core)) {
     if (core.meta.get("verify_key") === body.verifyKey && isMember(core, call.installId)) return ok(core);
     throw new Refusal("already_initialized", 409);
   }
   const s = current(core, body.joinId);
   if (!s || s.j.state !== "open" || s.j.mode !== "mailbox" || s.j.installN === call.installId) throw new Refusal("join_gone", 404);
-  if (s.j.proof !== body.proof) {
-    countFailure(core);
-    throw new Refusal("bad_proof", 403);
-  }
+  if (s.j.proof !== body.proof) throw new Refusal("bad_proof", 403);
   const now = core.now();
   core.storage.transactionSync(() => {
     for (const [k, v] of [["initialized", 1], ["epoch", 1], ["verify_key", body.verifyKey]] as const) core.meta.set(k, v);

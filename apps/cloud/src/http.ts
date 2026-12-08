@@ -29,7 +29,7 @@ export class Refusal extends Error {
 
   /** errorResponse's shape */
   body(): { error: CloudError; until?: number; time?: number; epoch?: number; opener?: string } {
-    return { error: this.error, ...(this.until === undefined ? {} : { until: this.until }), ...(this.time === undefined ? {} : { time: this.time }), ...(this.epoch === undefined ? {} : { epoch: this.epoch }), ...(this.extra ?? {}) };
+    return { error: this.error, ...(this.until === undefined ? {} : { until: this.until }), ...(this.time === undefined ? {} : { time: this.time }), ...(this.epoch === undefined ? {} : { epoch: this.epoch }), ...this.extra };
   }
 }
 

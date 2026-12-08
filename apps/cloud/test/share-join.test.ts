@@ -286,7 +286,8 @@ describe("plan 320 §4.7 item 8: the recovery lock", () => {
     thief.session = (await signIn(h, thief.ins, s.email)).session;
     expect((await askJoin(thief)).res).toMatchObject({ status: 403, body: { error: "code_only" } });
     expect((await thief.share("join/ask", { mode: "code", joinId: nonce(), nN: nonce() })).status).toBe(200);
-    // nor can it take the next root
+    // nor can it take the next root, even with a code it read in the mailbox
+    await thief.stepUp();
     const theirs = await newEpoch(3);
     expect(await thief.share("start-over", theirs.body, { keys: theirs.keys, sigRoute: "start-over", epoch: 3 })).toMatchObject({ status: 403, body: { error: "locked" } });
     // C, a member of the previous epoch that wasn't removed, rejoins through the mailbox with no step-up
@@ -309,12 +310,30 @@ describe("plan 320 §4.7 item 8: the recovery lock", () => {
     s.N.session = (await signIn(h, s.N.ins, s.email)).session;
     expect((await askJoin(s.N)).res).toMatchObject({ status: 403, body: { error: "code_only" } });
     expect((await (await objectSql(h, s.O.accountId, "SELECT v FROM meta WHERE k = 'prev_members'"))[0]!.v)).toBe("[]");
+    // a member's lock holds a non-member's Start over back; one a non-member's Start over set doesn't (a mailbox reader
+    // that started over can't lock the person out of starting over again)
+    const stranger = async (acct: string, address: string) => {
+      const d = new Device(h, await install(h), "", acct);
+      d.session = (await signIn(h, d.ins, address)).session;
+      await d.stepUp();
+      return d;
+    };
+    const third = await newEpoch(3);
+    const F = await stranger(s.O.accountId, s.email);
+    expect(await F.share("start-over", third.body, { keys: third.keys, sigRoute: "start-over", epoch: 3 })).toMatchObject({ status: 403, body: { error: "locked" } });
+    const t = await members("lock-nonmember");
+    const two = await newEpoch(2);
+    const G = await stranger(t.O.accountId, t.email);
+    expect((await G.share("start-over", two.body, { keys: two.keys, sigRoute: "start-over", epoch: 2 })).status).toBe(200);
+    const H = await stranger(t.O.accountId, t.email);
+    const three = await newEpoch(3);
+    expect((await H.share("start-over", three.body, { keys: three.keys, sigRoute: "start-over", epoch: 3 })).status).toBe(200);
     expect(Number((await objectSql(h, s.O.accountId, "SELECT v FROM meta WHERE k = 'lock_until'"))[0]!.v)).toBeGreaterThan(Date.now() + RECOVERY_LOCK_MS - DAY);
   });
 });
 
 describe("plan 320 §4.7 item 2: who joins", () => {
-  it("a fresh sign-in counts as step-up and says how many other installs are signed in; so does the entitlement, with no code mailed", async () => {
+  it("a fresh sign-in counts as step-up for joining only and says how many other installs are signed in; so does the entitlement, with no code mailed", async () => {
     const address = email("others");
     const pro = await proAccount(h, address);
     const ins = await install(h);
@@ -322,7 +341,10 @@ describe("plan 320 §4.7 item 2: who joins", () => {
     const res = await h.post("/v1/auth/code/verify", { email: address, code: await lastCode(h, address) }, ins.auth);
     const signed = (await res.json()) as { session: string; others: number };
     expect(signed.others).toBe(1);
-    expect(await h.db.prepare("SELECT step_up_at IS NOT NULL AS up FROM sessions WHERE install_id = ?").bind(ins.id).first()).toEqual({ up: 1 });
+    // a fresh sign-in counts as step-up for joining only: it can ask, never start over or remove (the simulation)
+    const fresh = new Device(h, ins, signed.session, pro.accountId);
+    expect((await fresh.share("join/ask", { mode: "code", joinId: nonce(), nN: nonce() })).status).toBe(200);
+    expect(await fresh.share("start-over", { epoch: 2, verifyKey: rand(1984) }, { sig: "x" })).toMatchObject({ status: 403, body: { error: "step_up_required" } });
     const mails = await h.db.prepare("SELECT COUNT(*) AS n FROM dev_outbox WHERE to_email = ?").bind(address).first<{ n: number }>();
     const ent = (await (await h.post("/v1/entitlement", {}, `Session ${pro.session}`)).json()) as { others: number };
     expect(ent.others).toBe(1);

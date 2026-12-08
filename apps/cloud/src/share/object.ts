@@ -9,7 +9,7 @@ import { ANSWER_TTL_MS, fromBase64Url, SHARE_BOUNDS, SHARE_NEW_KEY_ROUTES, SHARE
 import type { Env } from "../env";
 import { Refusal } from "../http";
 import * as calls from "./calls";
-import { DAY, HOUR, initialized, isMember, Meta, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
+import { DAY, HOUR, initialized, isMember, Meta, requireJoinStepUp, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
 import * as devices from "./devices";
 import { setHome } from "./homes";
 import * as joins from "./joins";
@@ -126,7 +126,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
     switch (call.route) {
       case "pair/open":
         if (!body.bootstrap) break;
-        requireStepUp(call);
+        requireJoinStepUp(call);
         // §4.7 item 4: a code-mode bootstrap sets up nothing before its commit; an account set up already is refused
         if (initialized(this)) throw new Refusal("already_initialized", 409);
         return { key: body.verifyKey!, epoch: 1 };
@@ -138,7 +138,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
         return { key: boot, epoch: 1 };
       }
       case "bootstrap":
-        requireStepUp(call);
+        requireJoinStepUp(call);
         // set up already: only the same key from a member (a repeat whose answer was lost) goes on to be verified
         if (initialized(this) && (this.meta.get("verify_key") !== body.verifyKey || !isMember(this, call.installId))) throw new Refusal("already_initialized", 409);
         return { key: body.verifyKey!, epoch: 1 };

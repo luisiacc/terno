@@ -60,7 +60,9 @@ export function startOver(core: Core, call: ShareCall): ShareReply {
   requireStepUp(call);
   const e = call.body as NewEpoch;
   const lock = core.meta.num("lock_until");
-  if (!repeatOf(core, call.installId, e) && !isMember(core, call.installId) && lock > core.now()) throw new Refusal("locked", 403, lock);
+  // a lock a member set (its lost-or-stolen removal or its own Start over); one a non-member's Start over set doesn't
+  // hold the next non-member back, so a mailbox reader that started over can't lock the person out (the simulation)
+  if (!repeatOf(core, call.installId, e) && !isMember(core, call.installId) && lock > core.now() && core.meta.get("lock_by_member") === "1") throw new Refusal("locked", 403, lock);
   return startEpoch(core, call.installId, e, null);
 }
 
@@ -75,6 +77,7 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
   // the device names the epoch it starts (and stored its key under that name before the call)
   if (e.epoch !== epochOf(core) + 1) throw stale();
   const now = core.now();
+  const byMember = isMember(core, installId);
   const previous = lostOrStolen
     ? core.sql.exec<{ install_id: string }>("SELECT install_id FROM devices WHERE epoch = ? AND install_id NOT IN (?, ?) LIMIT ?", epochOf(core), installId, lostOrStolen.removed, DEVICES_MAX).toArray().map((r) => r.install_id)
     : [];
@@ -88,7 +91,7 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
     core.sql.exec("INSERT INTO devices (install_id, epoch, added_at, seen_at) VALUES (?, ?, ?, ?)", installId, e.epoch, now, now);
     rekeyHomes(core, e.homes ?? []);
     endAllJoins(core);
-    for (const [k, v] of [["records", 0], ["record_bytes", 0], ["answer_bytes", 0], ["epoch", e.epoch], ["verify_key", e.verifyKey], ["initialized", 1], ["lock_until", now + RECOVERY_LOCK_MS], ["prev_members", JSON.stringify(previous)]] as const) core.meta.set(k, v);
+    for (const [k, v] of [["records", 0], ["record_bytes", 0], ["answer_bytes", 0], ["epoch", e.epoch], ["verify_key", e.verifyKey], ["initialized", 1], ["lock_until", now + RECOVERY_LOCK_MS], ["lock_by_member", byMember ? 1 : 0], ["prev_members", JSON.stringify(previous)]] as const) core.meta.set(k, v);
     core.meta.set("devices_rev", core.meta.num("devices_rev") + 1);
   });
   // whoever waited on an answer or a pairing hears it's gone

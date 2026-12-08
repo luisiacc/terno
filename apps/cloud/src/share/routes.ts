@@ -102,6 +102,8 @@ interface ShareSession {
   accountId: string;
   installId: string;
   stepUp: boolean;
+  /** minted by a sign-in in the last STEP_UP_MS: step-up for joining only (§4.7 item 2) */
+  fresh: boolean;
   pro: boolean;
   /** the `share_objects` row's last Pro use, or null: no object */
   proSeenAt: number | null;
@@ -112,11 +114,11 @@ export async function shareSession(c: Ctx): Promise<ShareSession> {
   const tokenHash = await sessionHash(c);
   const db = c.env.DB;
   const [who, subs, share] = await db.batch([
-    db.prepare("SELECT account_id, install_id, used_at, step_up_at FROM sessions WHERE token_hash = ?1 AND revoked_at IS NULL AND expires_at > ?2").bind(tokenHash, c.now),
+    db.prepare("SELECT account_id, install_id, used_at, step_up_at, created_at FROM sessions WHERE token_hash = ?1 AND revoked_at IS NULL AND expires_at > ?2").bind(tokenHash, c.now),
     db.prepare(`SELECT * FROM subscriptions WHERE account_id = (${LIVE_SESSION})`).bind(tokenHash, c.now),
     db.prepare(`SELECT pro_seen_at FROM share_objects WHERE account_id = (${LIVE_SESSION})`).bind(tokenHash, c.now),
   ]);
-  const row = who!.results[0] as { account_id: string; install_id: string; used_at: number; step_up_at: number | null } | undefined;
+  const row = who!.results[0] as { account_id: string; install_id: string; used_at: number; step_up_at: number | null; created_at: number } | undefined;
   if (!row) throw unauthorized();
   await slide(c, tokenHash, row.used_at);
   return {
@@ -124,6 +126,7 @@ export async function shareSession(c: Ctx): Promise<ShareSession> {
     accountId: row.account_id,
     installId: row.install_id,
     stepUp: row.step_up_at !== null && c.now - row.step_up_at < STEP_UP_MS,
+    fresh: c.now - row.created_at < STEP_UP_MS,
     pro: choosePro(subs!.results as SubscriptionRow[], c.now) !== null,
     proSeenAt: (share!.results[0] as { pro_seen_at: number } | undefined)?.pro_seen_at ?? null,
   };
@@ -163,14 +166,14 @@ export async function share(c: Ctx, route: ShareRoute): Promise<Response> {
     // §4.7 item 1 (the design review, A7): a knock before any join made the object: nothing yet, ask again till `until`
     if (route === "join/pending") return json({ time: c.now, gen: 0, seq: 0, epoch: 0, pending: [], ...(knockUntil ? { until: knockUntil } : {}) });
     if (!makes) throw new Refusal("share_gone", 410);
-    if (!s.stepUp) throw new Refusal("step_up_required", 403);
+    if (!s.stepUp && !s.fresh) throw new Refusal("step_up_required", 403);
     // the row first: an object without one would never be cleaned up
     await db.prepare("INSERT INTO share_objects (account_id, created_at, pro_seen_at) VALUES (?1, ?2, ?2) ON CONFLICT(account_id) DO NOTHING").bind(s.accountId, c.now).run();
   } else if (s.pro && c.now - s.proSeenAt >= DAY) {
     // the last use under Pro, at most daily; records are kept 180 days past it
     c.exec.waitUntil(db.prepare("UPDATE share_objects SET pro_seen_at = ? WHERE account_id = ?").bind(c.now, s.accountId).run());
   }
-  const call: ShareCall = { route, installId: s.installId, stepUp: s.stepUp, body, ...(SIGNED.has(route) ? { raw, sig: c.req.headers.get(SHARE_SIG_HEADER) } : {}), ...(knockUntil ? { knockUntil } : {}) };
+  const call: ShareCall = { route, installId: s.installId, stepUp: s.stepUp, fresh: s.fresh, body, ...(SIGNED.has(route) ? { raw, sig: c.req.headers.get(SHARE_SIG_HEADER) } : {}), ...(knockUntil ? { knockUntil } : {}) };
   const reply = (await shareObject(c.env, s.accountId).call(call)) as ShareReply;
   // Remove another device also ends that install's sessions of this account and their AI credentials
   if (route === "devices/remove" && reply.status === 200) await endSessions(db, s.accountId, { installId: (body as { installId: string }).installId });

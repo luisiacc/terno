@@ -56,7 +56,7 @@ export class Device {
 
   /** no step-up: a session signed in long enough ago (a fresh sign-in counts as step-up, §4.7 item 2) */
   async noStepUp(): Promise<void> {
-    await this.h.db.prepare("UPDATE sessions SET step_up_at = NULL WHERE install_id = ? AND account_id = ?").bind(this.id, this.accountId).run();
+    await this.h.db.prepare("UPDATE sessions SET step_up_at = NULL, created_at = created_at - 11 * 60000 WHERE install_id = ? AND account_id = ?").bind(this.id, this.accountId).run();
   }
 }
 

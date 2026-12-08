@@ -7,7 +7,7 @@
 import { cleanup, rootName } from "@terno/backend/sync-testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { startWorker, type Harness } from "./harness";
-import { cloudMac, pair, routesLogged, type Mac } from "./share-macs";
+import { cloudMac, joinBoxes, pair, routesLogged, settle, type Mac } from "./share-macs";
 import { DAY, email, objectSql } from "./share-kit";
 
 let h: Harness;
@@ -33,7 +33,7 @@ async function write(m: Mac, key: string, value: unknown): Promise<void> {
 }
 
 describe("plan 320: two Macs against the real Worker", () => {
-  it("pairs with the 6-digit code, O's notes seeded inside the pairing, N's first join, notes both ways, and a clock 10 minutes ahead restamped", async () => {
+  it("§4.7: N joins by signing in through the mailbox with nothing typed, O's notes seeded before it answers, the hidden messages gone, N's first join, notes both ways, and a clock 10 minutes ahead restamped", async () => {
     const address = email("sync");
     const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, notes: { theme: "dark", density: "airy" } });
     const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb", notes: { theme: "light", font: "SF" } });
@@ -43,12 +43,13 @@ describe("plan 320: two Macs against the real Worker", () => {
     expect((await O.devices.state()).status).toBe("off");
     expect(routesLogged(h, from)).toEqual([]);
 
-    // the first Add needs step-up (the bootstrap); the code goes to the account's address
-    expect(await O.devices.add().catch((e: { details?: unknown }) => e.details)).toMatchObject({ stepUp: true });
-    await O.stepUp();
+    // N signs in: its sign-in knocks on O, which bootstraps for N's join (its own fresh sign-in, nothing typed) and answers
     await pair(O, N);
-    expect(N.last()).toMatchObject({ status: "paired", pairing: { role: "joiner", phase: "added" } });
-    expect(O.last().pairing).toMatchObject({ role: "opener", phase: "added", added: "Laptop" });
+    expect(N.last()).toMatchObject({ status: "paired", joining: null, pairing: null });
+    // every member says a device was added, from the server's own list (A5)
+    await settle(() => O.last().added.some((a) => a.installId === N.id), () => O.last().added);
+    // N removed both hidden messages once it was in
+    expect(joinBoxes.get(address.toLowerCase())?.size ?? 0).toBe(0);
 
     // the same R on both, under epoch 1
     expect(await root(O, 1)).toBeTruthy();
@@ -57,7 +58,8 @@ describe("plan 320: two Macs against the real Worker", () => {
     const logged = routesLogged(h, from);
     const seeded = logged.findIndex((l) => l.route === "records/push" && l.status === 200);
     expect(seeded).toBeGreaterThan(-1);
-    expect(seeded).toBeLessThan(logged.findIndex((l) => l.route === "pair/commit" && l.status === 200));
+    expect(seeded).toBeLessThan(logged.findIndex((l) => l.route === "join/answer" && l.status === 200));
+    expect(logged.filter((l) => l.route === "join/done").map((l) => l.status)).toEqual([200]);
     expect(await objectSql(h, O.accountId, "SELECT k FROM meta WHERE k LIKE 'seeded:%'")).toEqual([{ k: "seeded:notes" }]);
 
     // N's first join: the account's values win, its own extra goes up, its own kept for 30 days
@@ -99,25 +101,29 @@ describe("plan 320: two Macs against the real Worker", () => {
     expect(Math.max(...walls)).toBeLessThanOrEqual(Date.now() + 5 * MINUTE);
   }, 60_000);
 
-  it("a wrong code fails on both Macs and spends the code; Remove: the removed Mac is refused in its own epoch; lost or stolen: a new epoch, and the others pair again", async () => {
+  it("§4.7 item 5: a Mac without the Pro mailbox joins with the code O shows by itself; a wrong code fails on both and spends it; Remove: the removed Mac is refused in its own epoch; lost or stolen: a new epoch, and the others join again", async () => {
     const address = email("leave");
     const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, notes: { theme: "dark" } });
     const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb" });
-    const P = await cloudMac(h, { email: address, name: "Mini", store: "sqlite" });
-    await O.stepUp();
+    const P = await cloudMac(h, { email: address, name: "Mini", store: "sqlite", mailbox: null });
     await pair(O, N);
 
-    // a wrong code: P hears it didn't match, O that the try failed; the right code is spent too
-    const code = (await O.devices.add()).pairing!.code!;
+    // P holds no mailbox: its join is code mode, and O (in front) shows the code in a prompt of its own
+    await P.devices.signedIn();
+    O.devices.knock();
+    await settle(() => P.last().joining?.phase === "code" && !!O.last().pairing?.code, () => [P.last().joining, O.last().pairing]);
+    const code = O.last().pairing!.code!;
     const wrong = code === "000000" ? "000001" : "000000";
-    expect(await P.devices.join(wrong).catch((e: { details?: unknown }) => e.details)).toEqual({ pairing: "mismatch" });
+    // a wrong code: P hears it didn't match, O that the try failed; the right code is spent too
+    expect(await P.devices.enterCode(wrong).catch((e: { details?: unknown }) => e.details)).toEqual({ pairing: "mismatch" });
     await vi.waitFor(() => expect(O.last().pairing).toMatchObject({ phase: "failed", failure: "tryFailed" }), SLOW);
-    expect(await P.devices.join(code).catch((e: { details?: unknown }) => e.details)).toMatchObject({ pairing: "expired" });
+    expect(await P.devices.enterCode(code).catch((e: { details?: unknown }) => e.details)).toMatchObject({ pairing: "expired" });
     expect(await objectSql(h, O.accountId, "SELECT v FROM meta WHERE k = 'pair_failed'")).toEqual([{ v: expect.stringMatching(/:1$/) }]);
-    expect(await P.store.secrets.names()).toEqual([]);
+    // the join lives on: the next knock opens a new code
     await pair(O, P);
     await vi.waitFor(() => expect(P.notes.table.get("theme")).toBe("dark"), SLOW);
 
+    await O.stepUp();
     // Remove (plain): the server ends P's sessions, so P is signed out; signed in again, it's refused in its own epoch
     await O.devices.remove(P.id, false);
     expect((await O.devices.state()).devices.map((d) => d.name)).toEqual(["Studio", "Laptop"]);
@@ -126,7 +132,7 @@ describe("plan 320: two Macs against the real Worker", () => {
     await P.signInAgain();
     await vi.waitFor(() => expect(P.last().status).toBe("removed"), SLOW);
     expect(P.devices.records()).toBeNull();
-    // added again from O
+    // it joins again by itself (a code: no mailbox there)
     await pair(O, P);
     expect(P.last().status).toBe("paired");
 
@@ -142,7 +148,7 @@ describe("plan 320: two Macs against the real Worker", () => {
     await vi.waitFor(() => expect(N.last().status).toBe("signedOut"), SLOW);
     await N.signInAgain();
     await vi.waitFor(() => expect(N.last().status).toBe("setUpElsewhere"), SLOW);
-    // P pairs again into epoch 2 with what it had, and the account's notes reach it under the new key
+    // P, a member of the previous epoch that wasn't removed, joins epoch 2 by itself with what it had, and the account's notes reach it under the new key
     await write(O, "accent", "green");
     await pair(O, P);
     expect(await P.store.secrets.names()).toEqual([rootName(P.accountId, 2)]);
@@ -152,11 +158,10 @@ describe("plan 320: two Macs against the real Worker", () => {
     }, SLOW);
   }, 90_000);
 
-  it("Start over by a Mac that isn't a member (step-up), sign-out with unpair, and sharing deleted by the cron after Pro lapsed (410)", async () => {
+  it("Start over by a Mac that isn't a member (a code, never a fresh sign-in), every other session ended and joins code-only, sign-out with unpair, and sharing deleted by the cron after Pro lapsed (410)", async () => {
     const address = email("over");
     const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, notes: { theme: "dark" } });
     const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb" });
-    await O.stepUp();
     await pair(O, N);
 
     // F, set up from scratch, starts over: only with step-up, after which it's the new epoch's only device
@@ -165,12 +170,15 @@ describe("plan 320: two Macs against the real Worker", () => {
     await F.stepUp();
     expect((await F.devices.startOver()).status).toBe("paired");
     expect(await objectSql(h, O.accountId, "SELECT v FROM meta WHERE k = 'epoch'")).toEqual([{ v: "2" }]);
-    // the others hear it on their next call: sharing was set up again elsewhere, nothing on them deleted
-    O.devices.wake();
-    N.devices.wake();
+    // the others' sessions ended with it (G2); signed in again, they hear sharing was set up again elsewhere
+    for (const m of [O, N]) {
+      m.devices.wake();
+      await vi.waitFor(() => expect(m.last().status).toBe("signedOut"), SLOW);
+      await m.signInAgain();
+    }
     await vi.waitFor(() => expect([O.last().status, N.last().status]).toEqual(["setUpElsewhere", "setUpElsewhere"]), SLOW);
     expect(O.notes.table.get("theme")).toBe("dark");
-    // O pairs into F's epoch: a first join, so the account (F's) wins and O's extras go up
+    // O joins F's epoch, with the code F shows (the lock: no mailbox join for 7 days): a first join, so the account (F's) wins and O's extras go up
     await write(O, "accent", "blue").catch(() => {});
     await pair(F, O);
     await vi.waitFor(() => expect(O.notes.table.get("theme")).toBe("light"), SLOW);

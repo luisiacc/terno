@@ -8,8 +8,14 @@ export const DAY = 24 * HOUR;
 export interface ShareCall {
   route: ShareRoute;
   installId: string;
-  /** a sign-in code verified for this session in the last STEP_UP_MS */
+  /** a sign-in code verified for this session in the last STEP_UP_MS (`step-up/verify`) */
   stepUp: boolean;
+  /**
+   * §4.7 item 2: the session was minted by a sign-in in the last STEP_UP_MS. It counts as step-up for joining only
+   * (`join/ask`, the bootstrap): never for what replaces or removes (the simulation's finding: a session stolen in its
+   * first minutes could otherwise Start over and lock its owner out).
+   */
+  fresh?: boolean;
   /** validated by the route's cloud-protocol schema in the Worker */
   body: unknown;
   /** a signed route's exact body bytes and its signature header */
@@ -170,4 +176,9 @@ export function requireEpoch(core: Core, epoch: number): void {
 
 export function requireStepUp(call: ShareCall): void {
   if (!call.stepUp) throw new Refusal("step_up_required", 403);
+}
+
+/** joining's own: a code verified for this session, or the sign-in that just made it (§4.7 item 2) */
+export function requireJoinStepUp(call: ShareCall): void {
+  if (!call.stepUp && !call.fresh) throw new Refusal("step_up_required", 403);
 }

@@ -3,7 +3,7 @@
  * install and session, and the app's own Devices, records engine, transport and CloudClient; only Pro is played by the
  * test (its session, its Pro, its code sends), as `ProService` would.
  */
-import { actsOn, categoriesOn, choicesOn, CloudClient, memoryKind, openIdbStore, openStore, settingsOn, testMac, threadsOn, type KindAdapter, type ShareAccess } from "@terno/backend/sync-testing";
+import { actsOn, categoriesOn, choicesOn, CloudClient, createMemoryJoinMailbox, memoryKind, openIdbStore, openStore, settingsOn, testMac, threadsOn, type KindAdapter, type MemoryJoinBoxes, type ShareAccess } from "@terno/backend/sync-testing";
 import { install, lastCode, proAccount, signIn, type Harness, type Install } from "./harness";
 
 /** the Worker's address as the harness dispatches to it */
@@ -18,7 +18,10 @@ export type Mac = Awaited<ReturnType<typeof cloudMac>>;
  * kinds on the app's own commands when asked (`choices`), and its settings kinds (`settings`), and its pins and reminders
  * on a Gmail account of `email`'s (`threads`), and plan 321's categories, filters and filings on it (`categories`), and plan 320 §6's acts on AI rows on it (`acts`).
  */
-export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[] }) {
+/** plan 320 §4.7: each test file's mailboxes, by address (a join's hidden messages), shared by its Macs */
+export const joinBoxes: MemoryJoinBoxes = new Map();
+
+export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null }) {
   let ins: Install;
   let session: string | null;
   let accountId: string;
@@ -55,6 +58,10 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     held: gmail ? [{ kind: gmail.kind, email: gmail.email }] : undefined,
     now: () => Date.now() + clock.skew,
     access,
+    // §4.7: the Pro mailbox here (none: a code), how many other installs are signed in (as the server counts them)
+    joinMailbox: async (email) => (o.mailbox === null ? null : { kind: o.mailbox ?? "gmail", ...createMemoryJoinMailbox(email, { kind: o.mailbox ?? "gmail", boxes: joinBoxes }) }),
+    others: async () =>
+      (await h.db.prepare("SELECT COUNT(DISTINCT install_id) AS n FROM sessions WHERE account_id = ? AND install_id != ? AND revoked_at IS NULL AND expires_at > ?").bind(accountId, ins.id, Date.now()).first<{ n: number }>())?.n ?? 0,
     sendCode: async (email) => {
       const res = await h.post("/v1/auth/code", { email: email ?? o.email }, ins.auth);
       if (res.status !== 200) throw new Error(`code: ${res.status}`);
@@ -106,17 +113,42 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   };
 }
 
-/** O adds N with the 6-digit code (CPace over the real pair/* routes); resolves once O says "Added" */
-export async function pair(O: Mac, N: Mac): Promise<void> {
-  const shown = await O.devices.add();
-  const code = shown.pairing?.code;
-  if (!code) throw new Error(`no code: ${JSON.stringify(shown)}`);
-  const joined = await N.devices.join(code);
-  if (joined.status !== "paired") throw new Error(`join: ${JSON.stringify(joined)}`);
-  const until = Date.now() + 15_000;
-  while (O.last().pairing?.phase !== "added") {
-    if (Date.now() > until) throw new Error(`not added: ${JSON.stringify(O.last().pairing)}`);
+export const settle = async (check: () => boolean, what: () => unknown, ms = 20_000) => {
+  const until = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > until) throw new Error(`not yet: ${JSON.stringify(what())}`);
     await new Promise((r) => setTimeout(r, 50));
+  }
+};
+
+/**
+ * §4.7: N, signed in with O signed in, joins by itself: through the Pro mailbox when both hold it (its sign-in mail
+ * knocks on O, O answers; the account's first time, it bootstraps and seeds first), else with the code O shows by itself
+ * (N types it, as the person would). Resolves once each names the other.
+ */
+export async function pair(O: Mac, N: Mac, o: { code?: (code: string) => string } = {}): Promise<void> {
+  await N.devices.signedIn();
+  O.devices.knock();
+  const until = Date.now() + 30_000;
+  let typed: string | null = null;
+  while (N.last().status !== "paired") {
+    if (Date.now() > until) throw new Error(`not joined: ${JSON.stringify([N.last().joining, O.last().pairing])}`);
+    const shown = O.last().pairing;
+    if (N.last().joining?.phase === "code" && shown?.role === "opener" && shown.phase === "showing" && shown.code && shown.code !== typed) {
+      typed = shown.code;
+      await N.devices.enterCode(o.code ? o.code(shown.code) : shown.code).catch(() => {});
+      continue;
+    }
+    if (N.last().joining?.phase === "code" && !shown?.code) O.devices.knock({ wait: false });
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  // as "Added" was: each names the other (their device records pulled), so what follows sees both
+  for (;;) {
+    await Promise.all([O.devices.records()?.pull(), N.devices.records()?.pull()]);
+    const [a, b] = [await O.devices.state(), await N.devices.state()];
+    if (a.devices.some((d) => d.installId === N.id && d.name) && b.devices.some((d) => d.installId === O.id && d.name)) return;
+    if (Date.now() > until) throw new Error(`not named: ${JSON.stringify([a.devices, b.devices])}`);
+    await new Promise((r) => setTimeout(r, 100));
   }
 }
 

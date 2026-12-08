@@ -6,7 +6,7 @@
  */
 import { PAIR_STEP_SENDER, PAIR_STEPS, PAIR_TTL_MS, SHARE_BOUNDS, WAIT_MS, type PairMsg, type PairStep } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
-import { busy, DAY, initialized, ok, pairingGone, requireEpoch, requireMember, requireStepUp, type Core, type ShareCall, type ShareReply } from "./core";
+import { busy, DAY, initialized, ok, pairingGone, requireEpoch, requireJoinStepUp, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
 import { admit, codeJoin, joinCommitted } from "./joins";
 
 interface Pairing {
@@ -83,7 +83,7 @@ export function open(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { epoch?: number; bootstrap?: true; verifyKey?: string; pairingId: string; nO: string; joinId?: string; takeOver?: true };
   const now = core.now();
   if (body.bootstrap) {
-    requireStepUp(call);
+    requireJoinStepUp(call);
     if (initialized(core)) throw new Refusal("already_initialized", 409);
   } else {
     requireMember(core, call.installId);
@@ -100,9 +100,9 @@ export function open(core: Core, call: ShareCall): ShareReply {
   const f = failuresToday(core, now);
   if (f.count >= SHARE_BOUNDS.failedPairingsPerDay) throw busy(f.start + DAY);
   const last = active(core);
-  if (last && body.joinId !== undefined) {
-    if (last.p.joinId === body.joinId && last.p.opener === call.installId && live(last.p)) return ok(core, { until: last.until, pairingId: last.id });
-    if (last.p.joinId !== body.joinId || !body.takeOver) throw new Refusal("pairing_busy", 409, last.until, undefined, undefined, { opener: last.p.opener });
+  // its own opener opening again (a new code after its own flow ended) replaces it, as a take-over does
+  if (last && body.joinId !== undefined && !(last.p.joinId === body.joinId && (last.p.opener === call.installId || body.takeOver))) {
+    throw new Refusal("pairing_busy", 409, last.until, undefined, undefined, { opener: last.p.opener });
   }
   const until = now + PAIR_TTL_MS;
   core.storage.transactionSync(() => {
