@@ -294,6 +294,8 @@ export class BackendCore {
   readonly server: RpcServer;
   readonly options: Required<Pick<BackendCoreOptions, "now" | "sliceBudgetMs" | "syncIntervalMs">> & BackendCoreOptions;
   private readonly incoming: IncomingPipeline;
+  /** plan 320 §4.7 items 1, 6: a sync met hidden join messages (marked, which the store drops) in this account */
+  joinMessagesSeen?: (accountId: number) => void;
   private cooldown?: ProviderCooldown;
   /** plan 259: every saved OAuth account's request policy (its provider's cooldowns, capacity and mailbox proof) */
   private readonly requests = new Map<number, SavedAccountRequests>();
@@ -3063,6 +3065,7 @@ export class BackendCore {
             await this.forwardHomes.beforeIngest(accountId);
           }
           await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
+          if (messages.some((m) => m.ternoJoin)) this.joinMessagesSeen?.(accountId);
         },
         // the account's own window, else the general one
         windowDays,
@@ -3447,6 +3450,7 @@ export class BackendCore {
         ingest: async (messages) => {
           check();
           const { inserted } = await this.ingestSliced(messages, true, life, undefined, undefined, check, { accountId, pass }, false);
+          if (messages.some((m) => m.ternoJoin)) this.joinMessagesSeen?.(accountId);
           onInserted(inserted);
         },
         setBody: async (messageId, text, html, attachments, capture) => {
