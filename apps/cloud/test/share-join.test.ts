@@ -321,6 +321,9 @@ describe("plan 320 §4.7 item 8: the recovery lock", () => {
     const third = await newEpoch(3);
     const F = await stranger(s.O.accountId, s.email);
     expect(await F.share("start-over", third.body, { keys: third.keys, sigRoute: "start-over", epoch: 3 })).toMatchObject({ status: 403, body: { error: "locked" } });
+    // a device of the epoch that Start over replaced may take it back (a mailbox reader that joined, then started over)
+    await s.N.stepUp();
+    expect((await s.N.share("start-over", third.body, { keys: third.keys, sigRoute: "start-over", epoch: 3 })).status).toBe(200);
     const t = await members("lock-nonmember");
     const two = await newEpoch(2);
     const G = await stranger(t.O.accountId, t.email);

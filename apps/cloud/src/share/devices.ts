@@ -62,7 +62,10 @@ export function startOver(core: Core, call: ShareCall): ShareReply {
   const lock = core.meta.num("lock_until");
   // a lock a member set (its lost-or-stolen removal or its own Start over); one a non-member's Start over set doesn't
   // hold the next non-member back, so a mailbox reader that started over can't lock the person out (the simulation)
-  if (!repeatOf(core, call.installId, e) && !isMember(core, call.installId) && lock > core.now() && core.meta.get("lock_by_member") === "1") throw new Refusal("locked", 403, lock);
+  // nor a device of the epoch it replaced (not removed): a mailbox reader that joined and then started over as a member
+  // can't lock the person's own devices out of taking it back (the join simulation's last finding)
+  const before = JSON.parse(core.meta.get("prev_epoch") ?? "[]") as string[];
+  if (!repeatOf(core, call.installId, e) && !isMember(core, call.installId) && !before.includes(call.installId) && lock > core.now() && core.meta.get("lock_by_member") === "1") throw new Refusal("locked", 403, lock);
   return startEpoch(core, call.installId, e, null);
 }
 
@@ -78,9 +81,10 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
   if (e.epoch !== epochOf(core) + 1) throw stale();
   const now = core.now();
   const byMember = isMember(core, installId);
-  const previous = lostOrStolen
-    ? core.sql.exec<{ install_id: string }>("SELECT install_id FROM devices WHERE epoch = ? AND install_id NOT IN (?, ?) LIMIT ?", epochOf(core), installId, lostOrStolen.removed, DEVICES_MAX).toArray().map((r) => r.install_id)
-    : [];
+  // the replaced epoch's other devices (the removed one never): they may start over again during the lock; only after a
+  // lost-or-stolen removal do they also rejoin through the mailbox without a code
+  const replaced = core.sql.exec<{ install_id: string }>("SELECT install_id FROM devices WHERE epoch = ? AND install_id NOT IN (?, ?) LIMIT ?", epochOf(core), installId, lostOrStolen?.removed ?? "", DEVICES_MAX).toArray().map((r) => r.install_id);
+  const previous = lostOrStolen ? replaced : [];
   core.storage.transactionSync(() => {
     // record ids are keyed by the old `R`: none could be opened or matched again
     core.sql.exec("DELETE FROM records");
@@ -91,7 +95,7 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
     core.sql.exec("INSERT INTO devices (install_id, epoch, added_at, seen_at) VALUES (?, ?, ?, ?)", installId, e.epoch, now, now);
     rekeyHomes(core, e.homes ?? []);
     endAllJoins(core);
-    for (const [k, v] of [["records", 0], ["record_bytes", 0], ["answer_bytes", 0], ["epoch", e.epoch], ["verify_key", e.verifyKey], ["initialized", 1], ["lock_until", now + RECOVERY_LOCK_MS], ["lock_by_member", byMember ? 1 : 0], ["prev_members", JSON.stringify(previous)]] as const) core.meta.set(k, v);
+    for (const [k, v] of [["records", 0], ["record_bytes", 0], ["answer_bytes", 0], ["epoch", e.epoch], ["verify_key", e.verifyKey], ["initialized", 1], ["lock_until", now + RECOVERY_LOCK_MS], ["lock_by_member", byMember ? 1 : 0], ["prev_members", JSON.stringify(previous)], ["prev_epoch", JSON.stringify(replaced)]] as const) core.meta.set(k, v);
     core.meta.set("devices_rev", core.meta.num("devices_rev") + 1);
   });
   // whoever waited on an answer or a pairing hears it's gone
