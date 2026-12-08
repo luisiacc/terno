@@ -1,4 +1,6 @@
 // node scripts/share-sim/run.ts [world…] [--seeds N] [--variant name]
+// The other models, each run on its own: pairing.ts (§4.3, the code pairing), join.ts (§4.7, joining by signing in),
+// acts.ts (§5.2, the person's acts), config.ts (plan 321's effects outside the app); the last output is in RESULTS.txt.
 // Runs each world with and without sharing on the same seeds and prints what sharing saved (paired per seed, with its
 // spread), what it cost, and every invariant it broke. The variants change one rule at a time, then all of them:
 //   draft3    plan 320 draft 3 as written
