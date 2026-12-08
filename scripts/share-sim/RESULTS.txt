@@ -331,14 +331,17 @@ pairing: 20000 runs per attack
 ✓ typo           N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   an honest relay, a mistyped code
 ✓ mitm-guess     N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay sits in the middle under a guessed code (10⁶ codes)
 ✓ swap-install   N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay tells O another install joined
+✓ swap-ek        N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay swaps N's ML-KEM key for its own (it can read O's KEM secret, not CPace's)
+✓ swap-ct        N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay swaps O's ciphertext for its own to N's key
 ✓ change-nonce   N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay changes O's nonce on its way to N
 ✓ replay-prior   N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay replays a real earlier session's shares and confirmations
 ✓ plant-key      N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay swaps O's commit for one sealed under its own key
 ✓ drop-receipt   N installed 20000  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 20000  object added a stranger 0   the relay drops N's receipt (N has the key, O says it didn't finish)
 ✓ forge-confirm  N installed     0  wrong key 0  attacker got R 0  O said "Added", N has no key 0  N has the key, O says not finished 0  object added a stranger 0   the relay forges N's confirmation
 ✓ the model lets a right guess win: forced right guess recovered R = true
-  a 10-code space: the attacker recovered R in 2015 of 20000 pairings (10.07%, one guess each: 10.00% expected)
-  a 100-code space: the attacker recovered R in 227 of 20000 pairings (1.14%, one guess each: 1.00% expected)
+✓ harvest now, decrypt later: a recorder breaking CPace (discrete logs) reached R in 0 of 20000 recorded pairings; breaking ML-KEM too, in 20000 (the model lets it win)
+  a 10-code space: the attacker recovered R in 1957 of 20000 pairings (9.79%, one guess each: 10.00% expected)
+  a 100-code space: the attacker recovered R in 209 of 20000 pairings (1.04%, one guess each: 1.00% expected)
   1 joiner(s) per code, a stranger taking every slot: the real device got in 0 of 20000 times; the stranger recovered R 0 times. Ending it takes "Sign out all other devices".
   4 joiner(s) per code, a stranger taking every slot: the real device got in 0 of 20000 times; the stranger recovered R 0 times. Ending it takes "Sign out all other devices".
 
