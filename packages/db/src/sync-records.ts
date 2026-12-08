@@ -2,7 +2,7 @@ import { checkMirrorWrite, checkOutboxWrite, newerClock, SYNC_WAITING_MAX, SYNC_
 import type { Db } from "./sqlite";
 
 /**
- * Plan 320 §5.3 on SQLite (v88): see packages/store/src/sync-records.ts. The anchors' index (`sync_anchor`) is kept by
+ * Plan 320 §5.3 on SQLite (v89): see packages/store/src/sync-records.ts. The anchors' index (`sync_anchor`) is kept by
  * triggers from `sync_local`, so nothing here writes it. A store command that changes a synced thing calls
  * `writeSyncChange` inside its own `db.tx`: its rows, its undo and its outbox entry commit together.
  */

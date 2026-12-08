@@ -1209,12 +1209,12 @@ describe("migration v83: who is a person, corrected (plan 278)", () => {
   });
 });
 
-describe("migration v88: the records sync's local store (plan 320)", () => {
+describe("migration v89: the records sync's local store (plan 320)", () => {
   it("adds the mirror, its anchors' index, the push queue and state, shape only; the mail stays as it was", () => {
-    const { db } = legacyMail(87, { threads: 20, seed: 11 });
+    const { db } = legacyMail(88, { threads: 20, seed: 11 });
     const mail = () => ["threads", "messages", "settings"].map((t) => db.all<Record<string, unknown>>(`SELECT * FROM ${t} ORDER BY 1`));
     const before = mail();
-    expect(migrate(db)).toEqual({ from: 87, to: SCHEMA_VERSION });
+    expect(migrate(db)).toEqual({ from: 88, to: SCHEMA_VERSION });
     expect(mail()).toEqual(before);
     for (const t of ["sync_local", "sync_anchor", "sync_outbox", "sync_state"]) expect(db.all(`SELECT * FROM ${t}`)).toEqual([]);
     expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name LIKE 'sync\\_%' ESCAPE '\\' AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual([
@@ -1237,12 +1237,12 @@ describe("migration v88: the records sync's local store (plan 320)", () => {
   });
 });
 
-describe("migration v89: forward marks keep the server's receive time (plan 321)", () => {
+describe("migration v90: forward marks keep the server's receive time (plan 321)", () => {
   it("adds received_at to the marks, null on the ones there; shape only", () => {
-    const { db } = legacyMail(88, { threads: 5, seed: 12 });
+    const { db } = legacyMail(89, { threads: 5, seed: 12 });
     const message = db.get<{ id: number }>("SELECT id FROM messages ORDER BY id LIMIT 1")!.id;
     db.run("INSERT INTO forward_eligible (message_id, arrived_at) VALUES (?, 5)", message);
-    expect(migrate(db)).toEqual({ from: 88, to: SCHEMA_VERSION });
+    expect(migrate(db)).toEqual({ from: 89, to: SCHEMA_VERSION });
     expect(db.all("SELECT * FROM forward_eligible")).toEqual([{ message_id: message, arrived_at: 5, received_at: null }]);
   });
 });

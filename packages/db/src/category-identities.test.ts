@@ -99,7 +99,7 @@ it.each(["filter", "pending", "moveSource", "moveRow"] as const)("migrates retai
   // unchanged but for v35's auto column (plan 90: a manual filter without a learned key is the user's) and v44's forward state (plan 116: none)
   expect(db.all("SELECT * FROM filters")).toEqual(filters.map((x) => ({ ...(x as object), auto: 0, forward_json: null, sync_id: null })));
   expect(db.get("SELECT rule_json FROM filters WHERE id=?", f.id)).toEqual({ rule_json: JSON.stringify(rule(ids.filter)) });
-  // v44 adds the categories' forward state (plan 116), v86 their note for the AI (plan 319) and v90 both tables' sync_id (plan 321); nothing else about them changes
+  // v44 adds the categories' forward state (plan 116), v86 their note for the AI (plan 319) and v91 both tables' sync_id (plan 321); nothing else about them changes
   const later = (row: Record<string, unknown>) => (row.type === "table" && row.name === "categories" ? { ...row, sql: String(row.sql).replace(/\)$/, ", forward_json TEXT, ai_note TEXT, sync_id TEXT)") } : row.type === "table" && row.name === "filters" ? { ...row, sql: String(row.sql).replace(/\)$/, ", sync_id TEXT)") } : row);
   for (const row of schema) expect(db.all("SELECT type,name,sql FROM sqlite_master WHERE name=?", row.name as string)).toContainEqual(later(row as Record<string, unknown>));
   expect(db.all("PRAGMA foreign_key_check")).toEqual([]);
@@ -138,7 +138,7 @@ it("upgrades the installed alias guard atomically without changing categories or
   const file = path(); const db = new Db(sqliteDriver(), file); opened.add(db);
   for (const migration of MIGRATIONS.filter((m) => m.version <= 39)) db.exec(migration.sql);
   db.exec("PRAGMA user_version = 39");
-  // written as the v39 app did (today's createCategory knows v90's sync_id)
+  // written as the v39 app did (today's createCategory knows v91's sync_id)
   const v39Category = (name: string) => {
     const id = db.get<{ last_id: number }>("SELECT last_id FROM category_counter WHERE id = 1")!.last_id + 1;
     db.run("INSERT INTO categories (id, name, color, position, show_in_inbox) VALUES (?, ?, 'amber', (SELECT coalesce(max(position), -1) + 1 FROM categories), 1)", id, name);

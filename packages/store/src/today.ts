@@ -18,7 +18,7 @@ export interface ItemChanges {
 /**
  * Plan 320 §6: an AI row as the person's acts on it are named across devices, frozen when it was read: its message (local),
  * its item there, its kind, and its words and due day as the reader first wrote them (a later mail's move or the person's
- * Change… never changes them; a row read before v91 has none kept, so its words and day now stand for them).
+ * Change… never changes them; a row read before v92 has none kept, so its words and day now stand for them).
  */
 export interface ItemIdentity {
   source: "dated" | "promise" | "wanted";

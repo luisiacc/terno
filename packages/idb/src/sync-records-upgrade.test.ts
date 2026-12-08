@@ -6,7 +6,7 @@ import { IdbMailStore } from "./store";
 import { legacyBodyUpgrade, physicalImage } from "./test/legacy-stores";
 
 /**
- * Plan 320: version 45 adds the records sync's stores (`sync_local`, `sync_outbox`, `sync_state`; SQL v88). A version-44
+ * Plan 320: version 45 adds the records sync's stores (`sync_local`, `sync_outbox`, `sync_state`; SQL v89). A version-44
  * mailbox opens with them empty, its mail kept; a record written then survives a reopen, and its thread's going makes it wait.
  * Version 46 (the substrate review's G9) moves the mirror's values and anchors to the lazy `sync_values`: a version-45
  * mirror keeps every record, its values and anchors (found by them), and its queue.

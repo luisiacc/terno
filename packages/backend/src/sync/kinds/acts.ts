@@ -21,7 +21,7 @@ import { scheduleChanges } from "../../today-schedule";
  *
  * **Identity, frozen at extraction.** The stable key is the message's (sync/threads.ts: Gmail's or Outlook's id, IMAP's
  * Message-ID only when it's the account's one message with it) and the item's own: its source, its place in the message and
- * a hash of its words as the reader first wrote them (`today.identities`, SQL v91). The value carries a fallback: the item's
+ * a hash of its words as the reader first wrote them (`today.identities`, SQL v92). The value carries a fallback: the item's
  * kind and due day as read. An act lands on the item its key names, else on the message's one item of that kind and day
  * (two devices that worded it differently), else it waits.
  *

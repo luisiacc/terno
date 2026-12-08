@@ -60,19 +60,20 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * a firm promise with none of the rest, and `owed` is an in-memory index.
  * SQL v86 (plan 319) adds `categories.ai_note`: an absent one reads as none, so no version change.
  * SQL v87 (plan 339) adds `ai_prepared_replies.answers_json`: an absent one reads as none, so no version change.
- * Version 45 adds the records sync's mirror, push queue and state (SQL v88, plan 320); SQL's `sync_anchor` and its triggers
+ * SQL v88 (plan 351) adds `drafts.signature_json`: an absent one reads as none, so no version change.
+ * Version 45 adds the records sync's mirror, push queue and state (SQL v89, plan 320); SQL's `sync_anchor` and its triggers
  * are an in-memory index here (sync-records.ts).
  * Version 46 moves the mirror's values and anchors to a lazy store, `sync_values`, whose IndexedDB index of anchors is SQL's
  * `sync_anchor` (plan 320's substrate review, G9; no SQL change).
- * SQL v89 (plan 321) adds `forward_eligible.received_at`: an absent one reads as none, so no version change.
- * Version 47 adds `filter_live` (SQL v90, plan 321); v90's `categories.sync_id` and `filters.sync_id` read as none when
+ * SQL v90 (plan 321) adds `forward_eligible.received_at`: an absent one reads as none, so no version change.
+ * Version 47 adds `filter_live` (SQL v91, plan 321); v91's `categories.sync_id` and `filters.sync_id` read as none when
  * absent, and their unique indexes are in-memory ones here (`sync`).
- * SQL v91 (plan 320 §6) adds `dated_items.born_text` and `born_day` and `followups.born_day`: absent on older records reads as
+ * SQL v92 (plan 320 §6) adds `dated_items.born_text` and `born_day` and `followups.born_day`: absent on older records reads as
  * none (the words and day now stand for them), so no version change.
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
-export const LOGICAL_SCHEMA = 91;
+export const LOGICAL_SCHEMA = 92;
 /** the last logical schema that changed what the instant search index holds (its snapshots carry it) */
 export const SEARCH_SCHEMA = 7;
 

@@ -1223,7 +1223,7 @@ export class BackendCore {
     if (this.stopped) return;
     // plan 17: old mail's facts, and threads requeued before a quit, in slices
     this.facts.wake();
-    // plan 321 §1: categories and filters made before v90 get their name on every device, in slices
+    // plan 321 §1: categories and filters made before v91 get their name on every device, in slices
     void this.fillSyncIds().catch((error: unknown) => this.log("warn", "categories' sync ids couldn't be filled", error instanceof Error ? error.message : error));
     // the digest's timer, and anything a quit left pending
     void this.today.start().catch((error: unknown) => captureError(error, { code: "ai.failed" }));

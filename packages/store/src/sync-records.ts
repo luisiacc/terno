@@ -1,5 +1,5 @@
 /**
- * Plan 320 §5.3: the records layer's local store, both stores' (SQLite v88, IndexedDB 45). Everything is keyed by the Terno
+ * Plan 320 §5.3: the records layer's local store, both stores' (SQLite v89, IndexedDB 45). Everything is keyed by the Terno
  * account (`acct`, its id as a string), never by a mail account: signing in to another Terno account on the same Mac never
  * uploads one account's records into the other (§3.5), and signing out clears one account's rows (`clearAccount`).
  *
