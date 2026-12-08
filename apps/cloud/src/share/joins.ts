@@ -7,7 +7,7 @@
  * another install whose proof it read, and binds that join's answer to itself. The recovery lock (§4.7 item 8) makes
  * joins code-only for a while, except for the previous epoch's members after a lost-or-stolen removal.
  */
-import { JOIN_CLAIM_MS, JOIN_TTL_MS, JOINS_MAX, SHARE_BOUNDS, WAIT_MS, type JoinPointerWire, type JoinView } from "@terno/cloud-protocol";
+import { ADDED_EVENTS_MAX, JOIN_CLAIM_MS, JOIN_TTL_MS, JOINS_MAX, SHARE_BOUNDS, WAIT_MS, type JoinPointerWire, type JoinView } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 import { busy, DAY, initialized, isMember, ok, requireEpoch, requireJoinStepUp, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
 import { countFailure, endPairingForJoin, failuresToday, pairingForJoin } from "./pairing";
@@ -50,7 +50,8 @@ function current(core: Core, id: string): Stored | null {
 
 const liveJoins = (core: Core): Stored[] =>
   core.sql
-    .exec<{ id: string }>("SELECT id FROM joins WHERE until > ?", core.now())
+    // oldest first (a join's `until` is its ask plus a day): a second code-mode joiner waits its turn (§4.7 item 5)
+    .exec<{ id: string }>("SELECT id FROM joins WHERE until > ? ORDER BY until", core.now())
     .toArray()
     .map((r) => current(core, r.id))
     .filter((s): s is Stored => !!s && s.j.state === "open");
@@ -58,10 +59,13 @@ const liveJoins = (core: Core): Stored[] =>
 /** live joins no member has answered (every share response's `joins`) */
 export const openJoins = (core: Core): number => core.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM joins WHERE until > ? AND json ->> '$.state' = 'open'", core.now()).one().n;
 
-/** a join's end: whoever waits on it hears; one answered or suspect counts as a failed join */
-function end(core: Core, s: Stored, failed: boolean): void {
+/**
+ * A join's end: whoever waits on it hears. `counted`: it spends the account's failed pairings (a member's verified
+ * suspicion, or one answered that lapsed); a joiner's own end never does (the code review, A8).
+ */
+function end(core: Core, s: Stored, counted: boolean): void {
   if (s.j.state === "ended") return;
-  if (failed || s.j.state === "answered") countFailure(core);
+  if (counted) countFailure(core);
   s.j.state = "ended";
   save(core, s);
   core.joinWaiters.wake(s.id, null);
@@ -71,6 +75,31 @@ const lockUntil = (core: Core): number => core.meta.num("lock_until");
 const locked = (core: Core): boolean => lockUntil(core) > core.now();
 /** §4.7 item 8: a member of the previous epoch that wasn't removed, after a lost-or-stolen removal */
 export const previousMember = (core: Core, installId: string): boolean => (JSON.parse(core.meta.get("prev_members") ?? "[]") as string[]).includes(installId);
+
+/** a joiner's own cancellations today, per install (the code review, A8), in `meta` under `jcancel:<install>` */
+const cancelKey = (installId: string) => `jcancel:${installId}`;
+function cancelsToday(core: Core, installId: string, now: number): { start: number; count: number } {
+  const [start, count] = (core.meta.get(cancelKey(installId)) ?? "0:0").split(":").map(Number) as [number, number];
+  return now - start >= DAY ? { start: now, count: 0 } : { start, count };
+}
+
+/**
+ * §4.7 item 7 (the code review, A1): the root was handed to `installId` (an answer posted, a commit, an admission):
+ * `devices_rev` rises and the event is kept, past that install leaving again, so every member announces it once.
+ */
+export function noteAdded(core: Core, installId: string, now: number): void {
+  const rev = core.meta.num("devices_rev") + 1;
+  core.meta.set("devices_rev", rev);
+  core.sql.exec("INSERT INTO added (rev, install_id, at) VALUES (?, ?, ?)", rev, installId, now);
+  core.sql.exec("DELETE FROM added WHERE rev <= ?", rev - ADDED_EVENTS_MAX);
+}
+
+/** a member's added events after `since` (oldest first) */
+export const addedSince = (core: Core, since: number): { rev: number; installId: string; at: number }[] =>
+  core.sql
+    .exec<{ rev: number; install_id: string; at: number }>("SELECT rev, install_id, at FROM added WHERE rev > ? ORDER BY rev LIMIT ?", since, ADDED_EVENTS_MAX)
+    .toArray()
+    .map((r) => ({ rev: r.rev, installId: r.install_id, at: r.at }));
 
 /**
  * `join/ask`: step-up (any install: a member without its key repairs this way, A8), or a previous member. Mailbox mode
@@ -90,11 +119,15 @@ export function ask(core: Core, call: ShareCall): ShareReply {
   const now = core.now();
   const f = failuresToday(core, now);
   if (f.count >= SHARE_BOUNDS.failedPairingsPerDay) throw busy(f.start + DAY);
+  // an install that keeps ending its own joins waits for its day to pass, alone (A8)
+  const mine = cancelsToday(core, call.installId, now);
+  if (mine.count >= SHARE_BOUNDS.joinCancelsPerInstallPerDay) throw busy(mine.start + DAY);
   if (liveJoins(core).length >= JOINS_MAX) throw busy(Math.min(...liveJoins(core).map((s) => s.until)));
   const until = now + JOIN_TTL_MS;
   const j: Join = { installN: call.installId, mode: body.mode, nN: body.nN, state: "open", ...(body.mode === "mailbox" ? { ek: body.ek!, ptr: body.ptr!, proof: body.proof! } : {}) };
   core.storage.transactionSync(() => {
     core.sql.exec("DELETE FROM joins WHERE until <= ? OR json ->> '$.state' = 'ended'", now);
+    core.sql.exec("DELETE FROM meta WHERE k >= 'jcancel:' AND k < 'jcancel;' AND CAST(substr(v, 1, instr(v, ':') - 1) AS INTEGER) <= ?", now - DAY);
     save(core, { id: body.joinId, j, until });
   });
   core.armAlarm();
@@ -194,18 +227,28 @@ export function answer(core: Core, call: ShareCall): ShareReply {
   if (s.j.proof !== body.proof) throw new Refusal("bad_proof", 403);
   s.j.answer = { answerId: body.answerId, installO: call.installId, nO: body.nO, ct: body.ct, ptr: body.ptr, sealed: body.sealed, epoch: body.epoch };
   s.j.state = "answered";
-  save(core, s);
+  core.storage.transactionSync(() => {
+    save(core, s);
+    // the root is N's to open now: announced whether or not N ever says it's done (A1)
+    noteAdded(core, s.j.installN, core.now());
+  });
   core.joinWaiters.wake(s.id, null);
   return ok(core, { won: true });
 }
 
-/** `join/decline`, signed by a member that can't read the request (another kind of connection): N moves to a code */
+/**
+ * `join/decline` by one that can't read the request (another kind of connection, or not the mailbox at all): N moves to
+ * a code. A member's is signed; before the account is set up, another signed-in install's, unsigned (the first device
+ * has no key yet, the code review's G10): it only moves N to a code after the grace, never hands anything over.
+ */
 export function decline(core: Core, call: ShareCall): ShareReply {
-  const body = call.body as { epoch: number; joinId: string };
-  requireMember(core, call.installId);
-  requireEpoch(core, body.epoch);
+  const body = call.body as { epoch?: number; joinId: string };
+  if (initialized(core) || body.epoch !== undefined) {
+    requireMember(core, call.installId);
+    requireEpoch(core, body.epoch ?? -1);
+  }
   const s = current(core, body.joinId);
-  if (!s || s.j.state === "ended") throw new Refusal("join_gone", 404);
+  if (!s || s.j.state === "ended" || s.j.installN === call.installId) throw new Refusal("join_gone", 404);
   if (!s.j.declined || s.j.claim?.by === call.installId) {
     s.j.declined = true;
     // its claim goes, so a member that can read the request gets the join at once (the simulation's finding)
@@ -225,7 +268,7 @@ export function admit(core: Core, installId: string, epoch: number, now: number)
     now,
     now,
   );
-  core.meta.set("devices_rev", core.meta.num("devices_rev") + 1);
+  noteAdded(core, installId, now);
   // its other joins have nothing left to do (G9)
   for (const { id } of core.sql.exec<{ id: string }>("SELECT id FROM joins WHERE install_id = ?", installId).toArray()) core.joinWaiters.wake(id, null);
   core.sql.exec("DELETE FROM joins WHERE install_id = ?", installId);
@@ -249,16 +292,24 @@ export function done(core: Core, call: ShareCall): ShareReply {
 }
 
 /**
- * `join/cancel`: the joiner, its own (unsigned); a member, signed (the object checked it): "That's not me", or a binding
- * that failed (`suspect`, counted).
+ * `join/cancel`: the joiner, its own (unsigned), counted against that install alone, never the account's failed
+ * pairings (A8: a fresh session without the mailbox could otherwise spend them and hold the person's devices back); a
+ * member, signed (the object checked it): "That's not me", or a request whose binding it saw fail (`suspect`: evidence
+ * a member verified, counted).
  */
 export function cancel(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { joinId: string; suspect?: boolean };
   const s = current(core, body.joinId);
   if (!s) throw new Refusal("join_gone", 404);
-  if (s.j.installN !== call.installId) requireMember(core, call.installId);
+  const own = s.j.installN === call.installId;
+  if (!own) requireMember(core, call.installId);
   core.storage.transactionSync(() => {
-    end(core, s, body.suspect === true);
+    if (own) {
+      const now = core.now();
+      const mine = cancelsToday(core, call.installId, now);
+      core.meta.set(cancelKey(call.installId), `${mine.start}:${mine.count + 1}`);
+    }
+    end(core, s, !own && body.suspect === true);
     endPairingForJoin(core, s.id);
     // nothing is left to hear about it: its wait answers `join_gone`, which the joiner reads as the end
     core.sql.exec("DELETE FROM joins WHERE id = ?", s.id);
@@ -282,13 +333,14 @@ export function joinCommitted(core: Core, joinId: string): void {
 }
 
 /**
- * `bootstrap` (§4.7 item 4), its signature under the key it registers already checked: an account not set up, step-up,
- * a live mailbox join from another install whose proof this caller read. One transaction: epoch 1, the verify key, this
- * install the only member, the join's answer bound to it, its own joins gone. A repeat with the same key is a success.
+ * `bootstrap` (§4.7 item 4), its signature under the key it registers already checked: an account not set up, a live
+ * mailbox join from another install whose proof this caller read. No step-up of its own (the code review, G2): N's live
+ * join, asked with its own fresh sign-in or step-up, and the proof only its mailbox gives are the authorization, so a
+ * first device signed in hours ago answers with nothing typed. One transaction: epoch 1, the verify key, this install
+ * the only member, the join's answer bound to it, its own joins gone. A repeat with the same key is a success.
  */
 export function bootstrap(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { joinId: string; proof: string; verifyKey: string };
-  requireJoinStepUp(call);
   if (initialized(core)) {
     if (core.meta.get("verify_key") === body.verifyKey && isMember(core, call.installId)) return ok(core);
     throw new Refusal("already_initialized", 409);
@@ -317,7 +369,8 @@ export function endAllJoins(core: Core): void {
 export function sweepJoins(core: Core, now: number): void {
   for (const { id } of core.sql.exec<{ id: string }>("SELECT id FROM joins WHERE until <= ?", now).toArray()) {
     const s = load(core, id);
-    if (s) end(core, s, false);
+    // one answered and never done lapsed: counted (it may have been a device that took the root and stopped)
+    if (s) end(core, s, s.j.state === "answered");
     core.sql.exec("DELETE FROM joins WHERE id = ?", id);
   }
 }

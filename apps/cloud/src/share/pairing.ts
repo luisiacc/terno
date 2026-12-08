@@ -6,7 +6,7 @@
  */
 import { PAIR_STEP_SENDER, PAIR_STEPS, PAIR_TTL_MS, SHARE_BOUNDS, WAIT_MS, type PairMsg, type PairStep } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
-import { busy, DAY, initialized, ok, pairingGone, requireEpoch, requireJoinStepUp, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
+import { busy, DAY, initialized, ok, pairingGone, requireEpoch, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
 import { admit, codeJoin, joinCommitted } from "./joins";
 
 interface Pairing {
@@ -83,7 +83,7 @@ export function open(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { epoch?: number; bootstrap?: true; verifyKey?: string; pairingId: string; nO: string; joinId?: string; takeOver?: true };
   const now = core.now();
   if (body.bootstrap) {
-    requireJoinStepUp(call);
+    // no step-up of its own (the code review, G2): nothing is set up before the commit, which needs N to type the code
     if (initialized(core)) throw new Refusal("already_initialized", 409);
   } else {
     requireMember(core, call.installId);
@@ -170,12 +170,13 @@ export function message(core: Core, call: ShareCall): ShareReply {
   return ok(core);
 }
 
-function view(s: Stored, after: number) {
+function view(core: Core, s: Stored, after: number) {
   return {
     state: s.p.state,
     ...(s.p.joiner !== undefined ? { installN: s.p.joiner, nN: s.p.nN } : {}),
     msgs: s.p.msgs.slice(after),
-    ...(s.p.commit ? { commit: s.p.commit } : {}),
+    // with the verify key the epoch registered, which N checks against `R` before keeping it (A13, G9)
+    ...(s.p.commit ? { commit: { ...s.p.commit, verifyKey: core.meta.get("verify_key")! } } : {}),
     until: s.until,
   };
 }
@@ -185,7 +186,7 @@ export function wait(core: Core, call: ShareCall): ShareReply | Promise<ShareRep
   const { pairingId, after } = call.body as { pairingId: string; after: number };
   const s = current(core, pairingId);
   if (!s || !roleOf(s.p, call.installId)) throw pairingGone();
-  if (s.p.msgs.length > after || !live(s.p)) return ok(core, view(s, after));
+  if (s.p.msgs.length > after || !live(s.p)) return ok(core, view(core, s, after));
   if (core.waiting.n >= SHARE_BOUNDS.waiters) throw busy(core.now() + WAIT_MS);
   const holdMs = Math.max(0, Math.min(WAIT_MS, s.until - core.now()));
   return new Promise<ShareReply>((resolve) => {
@@ -193,7 +194,7 @@ export function wait(core: Core, call: ShareCall): ShareReply | Promise<ShareRep
       clearTimeout(timer);
       remove();
       const now = current(core, pairingId);
-      resolve(now ? ok(core, view(now, after)) : ok(core, { state: "ended", msgs: [], until: s.until }));
+      resolve(now ? ok(core, view(core, now, after)) : ok(core, { state: "ended", msgs: [], until: s.until }));
     };
     const remove = core.pairs.add(pairingId, done);
     const timer = setTimeout(done, holdMs);

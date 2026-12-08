@@ -94,7 +94,8 @@ describe("plan 320 §4.7: joining through the mailbox", () => {
     const got = await finish(N, asked, answered.m, answered.bindO);
     expect(got.root).toEqual(root);
     const list = await O.share("devices/list", {});
-    expect(list.body).toMatchObject({ devicesRev: 2, joins: 0 });
+    // the answer raised it (the root handed over, A1), and N's done again
+    expect(list.body).toMatchObject({ devicesRev: 3, joins: 0 });
     expect(list.body.devices.map((d: { installId: string }) => d.installId).sort()).toEqual([O.id, N.id].sort());
     // a lost done's retry: the same success; the join is gone
     expect((await N.share("join/done", { epoch: 1, joinId: asked.joinId }, { keys: got.keys })).status).toBe(200);
@@ -173,7 +174,8 @@ describe("plan 320 §4.7: joining through the mailbox", () => {
     }
     const list = await s.O.share("devices/list", {});
     expect(list.body.devices).toHaveLength(4);
-    expect(list.body.devicesRev).toBe(4);
+    // each of three answers and four admissions (A1)
+    expect(list.body.devicesRev).toBe(7);
     // members asking again (a key repair each, with step-up): three live, the fourth is refused
     for (const d of [s.N, A, B]) {
       await d.stepUp();
@@ -240,7 +242,8 @@ describe("plan 320 §4.7 item 5: code mode, one opener per join", () => {
     expect((await N2.share("pair/join", { nN: nonce(), joinId })).body).toMatchObject({ pairingId: p2, installO: s.N.id });
     await exchange(s.N, N2, p2);
     const commit = await s.N.share("pair/commit", { epoch: 1, pairingId: p2, installN: N2.id, sealed: rand(80) }, { keys: nKeys });
-    expect(commit.body).toMatchObject({ devicesRev: 3, joins: 0 });
+    // the members' answer (A1) and two admissions
+    expect(commit.body).toMatchObject({ devicesRev: 4, joins: 0 });
     expect(await N2.share("join/wait", { joinId })).toMatchObject({ status: 404 });
   });
 
@@ -358,5 +361,120 @@ describe("plan 320 §4.7 item 2: who joins", () => {
     const k = await bootstrapped(h, "kit");
     expect((await k.O.share("devices/list", {})).body).toMatchObject({ member: true, devicesRev: 1 });
     expect((await shared(h, "kit2")).N.id).toBeTruthy();
+  });
+});
+
+describe("plan 320 §4.7, the code review (Codex Astra and Gemini 4 Neon)", () => {
+  it("G2: a first device signed in hours ago (no fresh sign-in, no code) bootstraps for N's join; a code-mode bootstrap opens with no step-up either", async () => {
+    const address = email("boot-old");
+    const pro = await proAccount(h, address);
+    const O = new Device(h, pro.ins, pro.session, pro.accountId);
+    await O.noStepUp();
+    const N = await another(h, O, address);
+    const asked = await askJoin(N);
+    const root = newRoot();
+    const keys = await deriveShareKeys(root);
+    expect((await O.share("bootstrap", { joinId: asked.joinId, proof: asked.proof, verifyKey: toBase64Url(keys.verifyKey) }, { keys })).status).toBe(200);
+    // the proof is still what it takes: a stale session without it is refused
+    const code = email("boot-old-code");
+    const p2 = await proAccount(h, code);
+    const O2 = new Device(h, p2.ins, p2.session, p2.accountId);
+    await O2.noStepUp();
+    const N2 = await another(h, O2, code);
+    const joinId = nonce();
+    expect((await N2.share("join/ask", { mode: "code", joinId, nN: nonce() })).status).toBe(200);
+    const k2 = await deriveShareKeys(newRoot());
+    expect((await O2.share("pair/open", { bootstrap: true, verifyKey: toBase64Url(k2.verifyKey), pairingId: pid(), nO: nonce(), joinId }, { keys: k2 })).status).toBe(200);
+  });
+
+  it("A13, A14 (G9): a code-mode bootstrap's commit hands N the registered verify key, and its repeat after a lost answer is the same success", async () => {
+    const address = email("boot-replay");
+    const pro = await proAccount(h, address);
+    const O = new Device(h, pro.ins, pro.session, pro.accountId);
+    const N = await another(h, O, address);
+    const joinId = nonce();
+    await N.share("join/ask", { mode: "code", joinId, nN: nonce() });
+    const keys = await deriveShareKeys(newRoot());
+    const pairingId = pid();
+    await O.share("pair/open", { bootstrap: true, verifyKey: toBase64Url(keys.verifyKey), pairingId, nO: nonce(), joinId }, { keys });
+    await N.share("pair/join", { nN: nonce(), joinId });
+    await exchange(O, N, pairingId);
+    const body = { epoch: 1, pairingId, installN: N.id, sealed: rand(80) };
+    expect((await O.share("pair/commit", body, { keys })).status).toBe(200);
+    // the answer was lost: the same signed commit again
+    expect((await O.share("pair/commit", body, { keys })).status).toBe(200);
+    // another key, or another body, is still refused
+    const other = await deriveShareKeys(newRoot());
+    expect((await O.share("pair/commit", body, { keys: other })).status).toBe(403);
+    expect((await O.share("pair/commit", { ...body, sealed: rand(80) }, { keys })).status).not.toBe(200);
+    const waited = await N.share("pair/wait", { pairingId, after: 4 });
+    expect(waited.body.commit).toMatchObject({ epoch: 1, verifyKey: toBase64Url(keys.verifyKey) });
+  });
+
+  it("A1: the root handed over is an added event from the answer on, kept when that device unpairs; each member reads those after its own `since`", async () => {
+    const s = await members("added-events");
+    const first = (await s.O.share("devices/list", {})).body;
+    const self = first.added.find((e: { installId: string }) => e.installId === s.N.id);
+    expect(self).toBeTruthy();
+    // a mailbox reader takes the root (answered) and never says it's done
+    const R = await another(h, s.O, s.email);
+    const asked = await askJoin(R);
+    const [view] = (await pendingOf(s.O)).pending;
+    await answerAs(s.O, s.keys, s.root, view!, asked);
+    const after = (await s.N.share("devices/list", { since: first.devicesRev })).body;
+    expect(after.added).toEqual([{ rev: first.devicesRev + 1, installId: R.id, at: expect.any(Number) }]);
+    expect(after.devices.map((d: { installId: string }) => d.installId)).not.toContain(R.id);
+    // N joins and unpairs at once: its events stay
+    const res = await h.post("/v1/auth/signout", { unpair: true }, s.N.auth);
+    expect(res.status).toBe(200);
+    expect((await s.O.share("devices/list", { since: 0 })).body.added.map((e: { installId: string }) => e.installId)).toContain(s.N.id);
+  });
+
+  it("A8: a joiner's own cancellations (suspect or not) never spend the account's failed joins; each install has its own day's few", async () => {
+    const s = await members("cancel-spam");
+    const X = await another(h, s.O, s.email);
+    for (let i = 0; i < 6; i++) {
+      const asked = await askJoin(X);
+      expect(asked.res.status).toBe(200);
+      expect((await X.share("join/cancel", { joinId: asked.joinId, suspect: true })).status).toBe(200);
+    }
+    expect((await askJoin(X)).res).toMatchObject({ status: 429, body: { error: "share_busy" } });
+    expect(await objectSql(h, s.O.accountId, "SELECT v FROM meta WHERE k = 'pair_failed'")).toEqual([]);
+    // a real new device still joins that day
+    const M = await another(h, s.O, s.email);
+    expect((await askJoin(M)).res.status).toBe(200);
+    // a member's signed suspect (a binding it saw fail) is evidence, and counts
+    const [view] = (await pendingOf(s.O)).pending;
+    expect((await s.O.share("join/cancel", { joinId: view!.joinId, epoch: 1, suspect: true }, { keys: s.keys })).status).toBe(200);
+    expect((await objectSql(h, s.O.accountId, "SELECT v FROM meta WHERE k = 'pair_failed'"))[0]!.v).toMatch(/:1$/);
+  });
+
+  it("G10: before the account is set up, a signed-in device that can't read the request declines unsigned; N hears it", async () => {
+    const address = email("decline-first");
+    const pro = await proAccount(h, address);
+    const O = new Device(h, pro.ins, pro.session, pro.accountId);
+    const N = await another(h, O, address);
+    const asked = await askJoin(N);
+    expect((await O.share("join/decline", { joinId: asked.joinId })).status).toBe(200);
+    expect((await N.share("join/wait", { joinId: asked.joinId })).body).toMatchObject({ state: "waiting", declined: true });
+    // N can't decline its own; once set up, an unsigned decline is a member's no more
+    expect((await N.share("join/decline", { joinId: asked.joinId })).status).toBe(404);
+  });
+
+  it("G1: a mailbox reader that starts over twice (the second time as the sole member) can't lock out the devices it first replaced", async () => {
+    const s = await members("start-twice");
+    const X = new Device(h, await install(h), "", s.O.accountId);
+    X.session = (await signIn(h, X.ins, s.email)).session;
+    await X.stepUp();
+    for (const epoch of [2, 3]) {
+      const keys = await deriveShareKeys(newRoot());
+      expect((await X.share("start-over", { epoch, verifyKey: toBase64Url(keys.verifyKey) }, { keys, sigRoute: "start-over", epoch })).status).toBe(200);
+    }
+    expect((await objectSql(h, s.O.accountId, "SELECT v FROM meta WHERE k = 'lock_by_member'"))[0]!.v).toBe("0");
+    // the person's own device takes it back during the lock
+    s.O.session = (await signIn(h, s.O.ins, s.email)).session;
+    await s.O.stepUp();
+    const keys = await deriveShareKeys(newRoot());
+    expect((await s.O.share("start-over", { epoch: 4, verifyKey: toBase64Url(keys.verifyKey) }, { keys, sigRoute: "start-over", epoch: 4 })).status).toBe(200);
   });
 });

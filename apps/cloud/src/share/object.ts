@@ -9,7 +9,7 @@ import { ANSWER_TTL_MS, fromBase64Url, SHARE_BOUNDS, SHARE_NEW_KEY_ROUTES, SHARE
 import type { Env } from "../env";
 import { Refusal } from "../http";
 import * as calls from "./calls";
-import { DAY, HOUR, initialized, isMember, Meta, requireJoinStepUp, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
+import { DAY, HOUR, initialized, isMember, Meta, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
 import * as devices from "./devices";
 import { setHome } from "./homes";
 import * as joins from "./joins";
@@ -126,19 +126,20 @@ export class AccountShare extends DurableObject<Env> implements Core {
     switch (call.route) {
       case "pair/open":
         if (!body.bootstrap) break;
-        requireJoinStepUp(call);
-        // §4.7 item 4: a code-mode bootstrap sets up nothing before its commit; an account set up already is refused
+        // §4.7 item 4: a code-mode bootstrap sets up nothing before its commit, which needs N to type the code this device
+        // shows, so it needs no step-up of its own (the code review, G2); an account set up already is refused
         if (initialized(this)) throw new Refusal("already_initialized", 409);
         return { key: body.verifyKey!, epoch: 1 };
       case "pair/commit": {
-        // the bootstrap's commit is signed under the key it registers (the pairing kept it), not a member's
+        // the bootstrap's commit is signed under the key it registers (the pairing kept it), not a member's; once it set
+        // the account up, only its own repeat (a lost answer: that key, from the member it made) goes on (A14, G9)
         const boot = pairing.bootKeyOf(this, body.pairingId!);
         if (boot === null) break;
-        if (initialized(this)) throw new Refusal("already_initialized", 409);
+        if (initialized(this) && (this.meta.get("verify_key") !== boot || !isMember(this, call.installId))) throw new Refusal("already_initialized", 409);
         return { key: boot, epoch: 1 };
       }
       case "bootstrap":
-        requireJoinStepUp(call);
+        // no step-up of its own (G2): N's live join and the proof only its mailbox gives authorize it (joins.bootstrap)
         // set up already: only the same key from a member (a repeat whose answer was lost) goes on to be verified
         if (initialized(this) && (this.meta.get("verify_key") !== body.verifyKey || !isMember(this, call.installId))) throw new Refusal("already_initialized", 409);
         return { key: body.verifyKey!, epoch: 1 };
@@ -148,6 +149,10 @@ export class AccountShare extends DurableObject<Env> implements Core {
       case "join/cancel":
         // the joiner cancels its own unsigned; a member's is signed (the design review, G6)
         if (joins.cancelIsOwn(this, call)) return null;
+        break;
+      case "join/decline":
+        // before the account is set up the first device has no key to sign with (the code review, G10)
+        if (!initialized(this) && body.epoch === undefined) return null;
         break;
       case "start-over":
         requireStepUp(call);

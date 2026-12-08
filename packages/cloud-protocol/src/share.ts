@@ -59,6 +59,11 @@ export const SHARE_BOUNDS = {
   callsPerHour: 5_000,
   waiters: 200,
   failedPairingsPerDay: 10,
+  /**
+   * §4.7 (the code review, A8): a joiner's own cancellations a day, per install; past them its `join/ask` is refused.
+   * They never spend the account's failed pairings: only a member's verified evidence does.
+   */
+  joinCancelsPerInstallPerDay: 6,
   /** the device's own guard: lookups, claims and puts a day, past which it runs unshared until midnight */
   deviceCallsPerDay: 50_000,
   /** expired rows are swept in pages of this many */
@@ -365,7 +370,10 @@ export type HomesSetResponse = z.infer<typeof homesSetResponse>;
 
 // ---- devices and epochs (§4.4) ----
 
-export const devicesListRequest = z.strictObject({});
+/** `since`: a member's last acknowledged `devicesRev`; the added events after it come back (§4.7 item 7, A1) */
+export const devicesListRequest = z.strictObject({ since: z.number().int().nonnegative().optional() });
+/** §4.7 item 7 (the code review, A1): the newest added events the object keeps (kept across unpairing) */
+export const ADDED_EVENTS_MAX = 64;
 /**
  * A non-member with step-up sees only when each was added and last seen (no install ids). An account with no share
  * object (none set up yet, or deleted after Pro ended) answers `initialized: false` and epoch 0; every other route but
@@ -376,6 +384,12 @@ export const devicesListResponse = shareMeta.and(
     member: z.boolean(),
     initialized: z.boolean(),
     devices: z.array(z.object({ installId: id.optional(), addedAt: ms, seenAt: ms.nullable() })).max(DEVICES_MAX),
+    /**
+     * a member's: each install that the epoch's root was handed to (an answer posted, a commit, an admission) after
+     * `since`, by its `devicesRev`; kept when that install leaves again, so a device that took the root and stopped, or
+     * joined and unpaired, is still announced (the code review, A1)
+     */
+    added: z.array(z.object({ rev: z.number().int().positive(), installId: id, at: ms })).max(ADDED_EVENTS_MAX).optional(),
   }),
 );
 export type DevicesListResponse = z.infer<typeof devicesListResponse>;
@@ -445,8 +459,8 @@ export const pairWaitResponse = shareMeta.and(
     installN: id.optional(),
     nN: nonce.optional(),
     msgs: z.array(z.object(msgShape)).max(PAIR_STEPS.length),
-    /** once committed, for the joiner */
-    commit: z.object({ epoch, sealed: b64(128) }).optional(),
+    /** once committed, for the joiner, with the epoch's registered verify key (checked against `R` before it's kept, A13) */
+    commit: z.object({ epoch, sealed: b64(128), verifyKey: verifyKeyB64 }).optional(),
     until: ms,
   }),
 );
@@ -523,8 +537,11 @@ export type JoinWaitResponse = z.infer<typeof joinWaitResponse>;
  */
 export const joinAnswerRequest = z.strictObject({ epoch, joinId: nonce, answerId: nonce, nO: nonce, ct: ctB64, ptr: joinPointer, proof: b32, sealed: sealedB64 });
 export const joinAnswerResponse = shareMeta.and(z.object({ won: z.boolean() }));
-/** signed, by a member that can't read the request at its pointer */
-export const joinDeclineRequest = z.strictObject({ epoch, joinId: nonce });
+/**
+ * signed, by a member that can't read the request at its pointer; before the account is set up, unsigned (no `epoch`)
+ * by another signed-in install of it (the code review, G10: the first device can't read it either)
+ */
+export const joinDeclineRequest = z.strictObject({ epoch: epoch.optional(), joinId: nonce });
 /** signed by the joiner under the epoch's key (it holds `R`): adds it to `devices`; idempotent */
 export const joinDoneRequest = z.strictObject({ epoch, joinId: nonce });
 /**

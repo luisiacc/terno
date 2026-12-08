@@ -29,6 +29,9 @@ const STEPS: readonly string[][] = [
   ["ALTER TABLE homes ADD COLUMN rev INTEGER NOT NULL DEFAULT 0"],
   // 4: §4.7's joins (JSON the object checks: ek, the pointer, proof, the claim, the answer; ~4.5 KB, so a rowid table)
   ["CREATE TABLE joins (id TEXT PRIMARY KEY, install_id TEXT NOT NULL, json TEXT NOT NULL, until INTEGER NOT NULL)", "CREATE INDEX joins_install ON joins(install_id)"],
+  // 5: §4.7 item 7's added events (the code review, A1): each install the root was handed to, by `devices_rev`, kept
+  // when it leaves again (the newest ADDED_EVENTS_MAX)
+  ["CREATE TABLE added (rev INTEGER PRIMARY KEY, install_id TEXT NOT NULL, at INTEGER NOT NULL)"],
 ];
 export const SCHEMA_VERSION = STEPS.length;
 
