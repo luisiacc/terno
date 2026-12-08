@@ -16,7 +16,7 @@ import { Backend, plaintextCipher } from "./backend";
 import { promptIdentity, readerAddressed } from "./prompt-identity";
 import { withIdentity } from "./summaries";
 import { FakeShare } from "./sync/testing/fake-share";
-import { cleanup, macOn } from "./sync/testing/fixtures";
+import { cleanup, joinWithCode, macOn } from "./sync/testing/fixtures";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -61,9 +61,8 @@ describe("Devices: every device's accounts from the account records", () => {
     await o.devices.start();
     await n.devices.start();
     expect(await n.devices.memberAddresses()).toEqual([]);
-    await o.devices.add().catch(() => null);
     await o.devices.verifyCode("123456");
-    await n.devices.join((await o.devices.add()).pairing!.code!);
+    await joinWithCode(o, n);
     const acct = n.access.accountId;
     const row = (key: string, deleted = false) => ({ kind: "acct", key, hlc: "000001765100000:000000:inst_oooooooo", deleted, value: "\"x\"", holds: "" });
     await n.store.syncRecords.put(acct, [row("me@work.example displayName"), row("me@work.example color"), row("old@gone.example displayName", true)], Date.now());

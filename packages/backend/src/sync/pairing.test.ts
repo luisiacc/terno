@@ -44,6 +44,8 @@ describe("plan 320 §4.3: a pairing's deadline is this Mac's own", () => {
       epoch: 1,
       keys: await shareKeys(),
       bootstrap: true,
+      // the first device opens only for a code-mode join (§4.7 item 4)
+      joinId: toBase64Url(new Uint8Array(16).fill(3)),
       root: async () => newRoot(),
       joined: () => {},
       beforeCommit: async () => true,

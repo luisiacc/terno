@@ -139,7 +139,7 @@ export class FakeShare {
     const signed = (SHARE_SIGNED_ROUTES as readonly string[]).includes(route) && !ownCancel;
     if (signed) {
       const epoch = typeof body.epoch === "number" ? body.epoch : 1;
-      const bootCommit = route === "pair/commit" && this.pairing?.id === body.pairingId ? this.pairing.boot : undefined;
+      const bootCommit = route === "pair/commit" && this.pairing && this.pairing.id === body.pairingId ? this.pairing.boot : undefined;
       const key = body.bootstrap === true && typeof body.verifyKey === "string" ? fromBase64Url(body.verifyKey) : bootCommit ? fromBase64Url(bootCommit) : this.verifyKey;
       if (!key || !(await verifySharedSignature(key, new Headers(init.headers).get(SHARE_SIG_HEADER), route as ShareSignedRoute, epoch, s.installId, new TextEncoder().encode(text)))) return this.err(403, "bad_signature");
     }
@@ -306,6 +306,8 @@ export class FakeShare {
         const p = pairCommitRequest.parse(body);
         const pr = this.pairing;
         if (!pr || pr.id !== p.pairingId || pr.opener !== s.installId || pr.joiner !== p.installN || pr.msgs.length < PAIR_STEPS.length) return this.err(404, "pairing_gone");
+        // a resend whose answer was lost: the same success (the Worker's)
+        if (pr.state === "committed" && pr.commit?.sealed === p.sealed) return this.ok();
         if (pr.boot) {
           if (this.verifyKey) return this.err(409, "already_initialized");
           this.verifyKey = fromBase64Url(pr.boot);
@@ -349,6 +351,9 @@ export class FakeShare {
     this.seeded.clear();
     this.devices.clear();
     this.devices.set(starter, { addedAt: this.now(), seenAt: null });
+    // every join ends with the epoch (the Worker's endAllJoins)
+    this.joins.clear();
+    this.wake();
   }
 
   /** the records of a kind as stored (sealed) */

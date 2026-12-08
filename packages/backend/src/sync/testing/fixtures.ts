@@ -177,13 +177,13 @@ export function testMac(o: TestMacHost) {
  * A Mac with Devices: its own store and secrets, signed in to the one Terno account of a `FakeShare`. `ahead`: its clock
  * runs this far past the server's. `again()`: the same Mac after a quit (a new Devices on its store and secrets).
  */
-export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number }) {
+export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean }) {
   let acc = access(share, o.install, { pro: o.pro });
   let signedIn = true;
   const refreshes: number[] = [];
   const sessionsRefused: string[] = [];
   const store = openStore();
-  const host = (kinds = o.kinds): TestMacHost => ({ store, name: o.name, kinds, held: o.held, now: () => share.now() + (o.ahead ?? 0), access: async () => (signedIn ? acc : null), refreshPro: async () => void refreshes.push(share.now()), sessionRefused: async (session) => void sessionsRefused.push(session) });
+  const host = (kinds = o.kinds): TestMacHost => ({ store, name: o.name, kinds, held: o.held, now: () => share.now() + (o.ahead ?? 0), access: async () => (signedIn ? acc : null), refreshPro: async () => void refreshes.push(share.now()), sessionRefused: async (session) => void sessionsRefused.push(session), ...(o.others ? { others: o.others } : {}), ...(o.inFront ? { inFront: o.inFront } : {}) });
   const mac = testMac(host());
   return {
     ...mac,
@@ -201,4 +201,36 @@ export function macOn(share: FakeShare, o: { install: string; name: string; kind
     },
     again: (kinds?: KindAdapter[]) => testMac(host(kinds)),
   };
+}
+
+type FakeMac = Pick<ReturnType<typeof testMac>, "devices" | "last">;
+
+/** polls `check` until it holds (a background step's result), else throws with what was there */
+export async function until<T>(check: () => T | null | undefined | false, what: () => unknown, ms = 8_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const got = check();
+    if (got) return got;
+    if (Date.now() > end) throw new Error(`not yet: ${JSON.stringify(what())}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+/**
+ * Plan 320 §4.7 item 5, code mode against a `FakeShare`: N steps up (a fresh sign-in on the Worker; the fake's code) and
+ * asks a code join; O hears it (a knock) and shows the code by itself (in front). The code, once O shows it.
+ */
+export async function codeShown(o: FakeMac, n: FakeMac): Promise<string> {
+  await n.devices.verifyCode("123456");
+  await n.devices.useCode();
+  o.devices.knock({ wait: false });
+  return until(() => {
+    const p = o.last().pairing;
+    return p?.role === "opener" && p.phase === "showing" && p.code;
+  }, () => [o.last().pairing, n.last().joining]);
+}
+
+/** …and N types it: N's state once it's joined (the account's first device bootstraps at the commit; it needs a step-up) */
+export async function joinWithCode(o: FakeMac, n: FakeMac): Promise<DevicesState> {
+  return n.devices.enterCode(await codeShown(o, n));
 }
