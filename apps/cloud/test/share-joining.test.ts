@@ -50,8 +50,8 @@ async function joinAll(O: Mac, ns: Joining[], o: { wake?: boolean; members?: Mac
   const until = Date.now() + 60_000;
   while (ns.some((n) => n.last().status !== "paired")) {
     if (Date.now() > until) throw new Error(`not joined: ${JSON.stringify([ns.map((n) => [n.last().status, n.last().joining]), O.last().pairing])}`);
-    // the code shows on whichever member opened it first (§4.7 item 5)
-    const shown = [O, ...(o.members ?? [])].map((m) => m.last().pairing).find((p) => p?.role === "opener" && p.phase === "showing");
+    // the code shows on whichever member opened it first (§4.7 item 5), one that joined just now included (A5)
+    const shown = [O, ...(o.members ?? []), ...ns.filter((n) => n.last().status === "paired")].map((m) => m.last().pairing).find((p) => p?.role === "opener" && p.phase === "showing");
     for (const n of ns) {
       const j = n.last().joining;
       if (n.last().status === "paired" || j?.phase !== "code" || !j.codeShowing) continue;
@@ -67,6 +67,20 @@ async function joinAll(O: Mac, ns: Joining[], o: { wake?: boolean; members?: Mac
     await sleep(250);
   }
 }
+
+// first: the Worker's log is shared by the file, and another test's held waits may still be ending after it
+describe("Decision 7: a lone device", () => {
+  it("Decision 7: a lone device sends nothing on start, wake, a sync pass with no knock, or Devices opening", async () => {
+    const from = h.logs.length;
+    const O = await cloudMac(h, { email: email("lone"), name: "Studio", store: "sqlite", first: true });
+    O.devices.wake();
+    await O.devices.beforeIngest();
+    expect((await O.devices.state()).status).toBe("off");
+    await sleep(200);
+    expect(O.net.sent).toEqual([]);
+    expect(routesLogged(h, from)).toEqual([]);
+  });
+});
 
 describe("plan 320 §4.7 item 3: N's kept states", () => {
   it("N quits after its request is written, after join/ask, and once the answer is opened (staged): each time the same Mac started again resumes and joins", async () => {
@@ -130,13 +144,16 @@ describe("plan 320 §4.7 item 9: lost responses", () => {
     expect(A.net.sent.filter((r) => r === "join/ask")).toHaveLength(2);
     expect(A.net.heard.filter((r) => r.route === "join/ask").map((r) => r.status)).toEqual([200]);
 
-    // join/answer: the object took O's answer, so the join is no longer O's to hear; N reads it and joins
+    // join/answer: the object took the answer, so the join is no longer the members' to hear; N reads it and joins (A,
+    // a member now, hears `joins` in its own responses' meta and may be the one that answers: the code review, A5)
     const B = await cloudMac(h, { email: address, name: "Book", store: "idb" });
-    const answers = O.net.sent.filter((r) => r === "join/answer").length;
+    const answersOf = () => [...O.net.sent, ...A.net.sent].filter((r) => r === "join/answer").length;
+    const answers = answersOf();
     loseOnce(O, "join/answer", "response");
+    loseOnce(A, "join/answer", "response");
     await B.devices.signedIn();
     await joinAll(O, [B]);
-    expect(O.net.sent.filter((r) => r === "join/answer")).toHaveLength(answers + 1);
+    expect(answersOf()).toBe(answers + 1);
 
     // join/done: N was added; the repeat (on wake, `staged` kept) is the same success
     const C = await cloudMac(h, { email: address, name: "Mini", store: "sqlite" });
@@ -162,8 +179,9 @@ describe("plan 320 §4.7 items 3 and 5: several at once, mixed connections", () 
 
     const [C, D] = [await cloudMac(h, { email: address, name: "Mini", store: "sqlite", mailbox: null }), await cloudMac(h, { email: address, name: "Desk", store: "idb", mailbox: null })];
     await Promise.all([C.devices.signedIn(), D.devices.signedIn()]);
-    await joinAll(O, [C, D]);
-    expect(O.net.heard.filter((r) => r.route === "pair/commit").map((r) => r.status)).toEqual([200, 200]);
+    // A and B, members now, hear the joins in their own responses' meta (A5) and may be the ones showing the code
+    await joinAll(O, [C, D], { members: [A, B] });
+    expect([...O.net.heard, ...A.net.heard, ...B.net.heard].filter((r) => r.route === "pair/commit").map((r) => r.status)).toEqual([200, 200]);
     expect(await objectSql(h, O.accountId, "SELECT COUNT(*) AS n FROM devices")).toEqual([{ n: 5 }]);
     // no stray join was left by a joiner hearing its own join end at the commit
     expect(await objectSql(h, O.accountId, "SELECT id FROM joins")).toEqual([]);
@@ -214,13 +232,14 @@ describe("plan 320 §4.7 items 7 and 8: the added notice, the recovery lock, a l
     expect(N.net.sent.slice(before)).toEqual(["devices/list"]);
   }, 90_000);
 
-  it("after a lost-or-stolen removal, the removed Mac signing in under a fresh install is held to a code (code_only), while a previous member rejoins through the mailbox", async () => {
+  it("after a lost-or-stolen removal, the removed Mac signing in under a fresh install is held to a code (code_only), while a previous member rejoins through the mailbox by itself (G4)", async () => {
     const address = email("lock");
     const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true });
     const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb" });
     const P = await cloudMac(h, { email: address, name: "Air", store: "sqlite" });
     await signIn(O, N, P);
     await O.stepUp();
+    const asked = P.net.heard.length;
     await O.devices.remove(N.id, true);
     expect(await objectSql(h, O.accountId, "SELECT v FROM meta WHERE k = 'epoch'")).toEqual([{ v: "2" }]);
 
@@ -231,31 +250,17 @@ describe("plan 320 §4.7 items 7 and 8: the added notice, the recovery lock, a l
     expect(X.net.heard.filter((r) => r.route === "join/ask").map((r) => r.status)).toEqual([403, 200]);
     expect(X.last().joining).toMatchObject({ phase: "code" });
     // a member in front shows the code for it: nothing joins it without the code
-    const sent = O.net.sent.length;
     O.devices.knock({ wait: false });
     await settle(() => O.last().pairing?.phase === "showing", () => O.last().pairing);
-    expect(O.net.sent.slice(sent)).not.toContain("join/answer");
+    expect(await objectSql(h, O.accountId, "SELECT json ->> '$.state' AS state FROM joins WHERE install_id = ?", X.id)).toEqual([{ state: "open" }]);
     O.devices.cancelPairing();
 
-    // P, a previous member that wasn't removed, rejoins epoch 2 through the mailbox, nothing typed
+    // P, a previous member that wasn't removed, rejoins epoch 2 through the mailbox by itself once it hears the new
+    // epoch (G4): nothing typed, no sign-in by hand
     P.devices.wake();
-    await vi.waitFor(() => expect(P.last().status).toBe("setUpElsewhere"), SLOW);
-    const asked = P.net.heard.length;
-    await P.devices.signedIn();
     await joinAll(O, [P]);
     expect(P.net.heard.slice(asked).filter((r) => r.route.startsWith("join/")).map((r) => [r.route, r.status])).toEqual(expect.arrayContaining([["join/ask", 200], ["join/done", 200]]));
     expect(await P.store.secrets.names()).toEqual([rootName(P.accountId, 2)]);
     expect(X.last().status).not.toBe("paired");
   }, 90_000);
-
-  it("Decision 7: a lone device sends nothing on start, wake, a sync pass with no knock, or Devices opening", async () => {
-    const from = h.logs.length;
-    const O = await cloudMac(h, { email: email("lone"), name: "Studio", store: "sqlite", first: true });
-    O.devices.wake();
-    await O.devices.beforeIngest();
-    expect((await O.devices.state()).status).toBe("off");
-    await sleep(200);
-    expect(O.net.sent).toEqual([]);
-    expect(routesLogged(h, from)).toEqual([]);
-  });
 });

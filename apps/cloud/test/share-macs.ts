@@ -21,7 +21,7 @@ export type Mac = Awaited<ReturnType<typeof cloudMac>>;
 /** plan 320 §4.7: each test file's mailboxes, by address (a join's hidden messages), shared by its Macs */
 export const joinBoxes: MemoryJoinBoxes = new Map();
 
-export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null }) {
+export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null; faults?: { quitAfterKept?: boolean }; beforeStart?: (installId: string, accountId: string) => Promise<unknown> }) {
   let ins: Install;
   let session: string | null;
   let accountId: string;
@@ -50,6 +50,8 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   const notes = memoryKind("note", "notes", { defaults: { density: "airy" } });
   for (const [k, v] of Object.entries(o.notes ?? {})) notes.table.set(k, v);
   const clock = { skew: 0 };
+  /** tests: a quit after a hidden message's pointer is kept, before it's hidden */
+  const faults = { quitAfterKept: o.faults?.quitAfterKept ?? false };
   const state = { pro: true };
   const access = async (): Promise<ShareAccess | null> => (session ? { client, accountId, email: o.email, installId: ins.id, session, pro: state.pro } : null);
   const store = o.store === "idb" ? await openIdbStore() : openStore();
@@ -68,7 +70,24 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     now: () => Date.now() + clock.skew,
     access,
     // §4.7: the Pro mailbox here (none: a code), how many other installs are signed in (as the server counts them)
-    joinMailbox: async (email) => (o.mailbox === null ? null : { kind: o.mailbox ?? "gmail", ...createMemoryJoinMailbox(email, { kind: o.mailbox ?? "gmail", boxes: joinBoxes }) }),
+    joinMailbox: async (email) => {
+      if (o.mailbox === null) return null;
+      const box = createMemoryJoinMailbox(email, { kind: o.mailbox ?? "gmail", boxes: joinBoxes });
+      // a quit between a message's write (its pointer kept) and its hiding, as Gmail's insert then trash can be cut
+      const write: typeof box.write = (raw, kept, signal) =>
+        box.write(
+          raw,
+          async (ptr) => {
+            await kept(ptr);
+            if (!faults.quitAfterKept) return;
+            // the app quits here: nothing of this Devices runs on
+            running.devices.stop();
+            throw new Error("quit");
+          },
+          signal,
+        );
+      return { kind: o.mailbox ?? "gmail", ...box, write };
+    },
     others: async () =>
       (await h.db.prepare("SELECT COUNT(DISTINCT install_id) AS n FROM sessions WHERE account_id = ? AND install_id != ? AND revoked_at IS NULL AND expires_at > ?").bind(accountId, ins.id, Date.now()).first<{ n: number }>())?.n ?? 0,
     sendCode: async (email) => {
@@ -82,7 +101,9 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     },
   };
   const mac = testMac(host);
+  let running = mac;
   records = () => mac.devices.records();
+  await o.beforeStart?.(ins.id, accountId);
   await mac.devices.start();
   return {
     ...mac,
@@ -91,6 +112,7 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     again() {
       mac.devices.stop();
       const next = testMac(host);
+      running = next;
       records = () => next.devices.records();
       return next;
     },
@@ -105,6 +127,7 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     gmail,
     clock,
     state,
+    faults,
     get id() {
       return ins.id;
     },
@@ -123,6 +146,8 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     },
     /** the person's Sign out (`ProService.leave`): the server's session ends and unpairs, then Pro tells Devices */
     async signOut(): Promise<void> {
+      // ProService's onSigningOut, while the session still holds (a join under way ends, A2)
+      await mac.devices.leaving(accountId);
       const res = await h.post("/v1/auth/signout", { unpair: true }, `Session ${session}`);
       if (res.status !== 200) throw new Error(`signout: ${res.status}`);
       session = null;
