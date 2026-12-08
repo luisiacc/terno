@@ -1159,3 +1159,5 @@ The email code alone can't carry `R`: Terno's server makes it, so it could add a
 7. **The email fallback races a pairing already showing.** One winner must be defined.
 8. **Unverified requests can use up the three-join cap and the day's failed pairings.** Legitimate joins must keep their capacity.
 9. **A send, a delivered email and a live pre-session join are different states.** Each must be checked where it lives.
+
+**Confirmed on real Outlook (2026-12-08):** F, a fresh install connecting the same Outlook.com account, joined D and E with nothing typed, while D and E sat in the background. Pro came from the sign-in's ID token. D's pass looked at the hidden folder, knocked, and answered F's Graph request. All three list three devices.
