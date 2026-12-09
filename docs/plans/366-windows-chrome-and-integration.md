@@ -304,7 +304,9 @@ click`, guest `execute`), never the Mac's screen. Installers unsigned, built on 
   - The bridge's file copy wrote three files of the right sizes.
   - The conversation outlives a restart and isn't added twice.
   - **The Save dialog's title bar showed a `blob:app://…` address**: Electron titles a download's dialog with its URL.
-    On Windows it's now titled with the file's name (`download-dialog.ts`); macOS shows no title.
+    On Windows it's now titled with the file's name (`download-dialog.ts`); macOS shows no title. Round 3b
+    (`a8b8ad0f4`) saw "Quarterly report_ Q3.pdf", "Beach at sunset.png" and "Trip notes.json". That install, made
+    after a quit, logged no unclean exit; the notice still shown was round 3's, waiting to be dismissed.
   - As designed, not bugs:
     - Dragging a file out of Terno isn't a feature.
     - A click on another file while one is opening is dropped (plan 212: one at a time).
