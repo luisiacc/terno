@@ -437,7 +437,7 @@ export function installKeyboard(): () => void {
     if (activates(document.activeElement, e)) return;
     const s = getApp();
     const result = resolveKey(
-      { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey },
+      { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, altGraph: e.getModifierState("AltGraph") },
       {
         editable: isEditable(document.activeElement),
         composing: s.compose !== null && document.activeElement?.closest("[data-testid=composer]") !== null,

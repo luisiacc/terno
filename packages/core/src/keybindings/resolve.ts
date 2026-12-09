@@ -114,6 +114,8 @@ export interface KeyInput {
   ctrl: boolean;
   alt: boolean;
   shift: boolean;
+  /** plan 365: AltGr was held (Windows reports it as Ctrl+Alt); off the Mac the key is the character it typed */
+  altGraph?: boolean;
 }
 
 interface Binding {
@@ -249,6 +251,8 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
 
 /** Canonical chord string for a key event: "mod+shift+k", "#", "arrowdown". */
 export function chordOf(input: KeyInput, isMac = true): string {
+  // plan 365: "#" typed with AltGr (Spanish, German, French keyboards on Windows) is "#", not Ctrl+Alt+#
+  if (!isMac && input.altGraph && input.key.length === 1) return chordOf({ key: input.key, meta: false, ctrl: false, alt: false, shift: input.shift }, isMac);
   const key = input.key.toLowerCase();
   const mods: string[] = [];
   if (isMac ? input.meta : input.ctrl) mods.push("mod");
@@ -274,6 +278,18 @@ export function isCharacterBinding(keys: string): boolean {
   return keys.split(" ").every(characterChord);
 }
 
+const offMac = new Map<string, string>();
+
+/**
+ * Plan 365: a binding as it's typed off the Mac. There chordOf names the Control key "mod", so a binding on the Control
+ * key itself ("ctrl+1", plan 326's spaces) is "mod+1"; "mod+ctrl" (⌃⌘) stays as it is, untypeable there.
+ */
+export function offMacKeys(keys: string): string {
+  let out = offMac.get(keys);
+  if (out === undefined) offMac.set(keys, (out = keys.split(" ").map((c) => (c.startsWith("ctrl+") ? `mod+${c.slice(5)}` : c)).join(" ")));
+  return out;
+}
+
 export interface ResolveResult {
   command: Command | null;
   /** the resolver is waiting for the next key of a sequence ("g …") */
@@ -297,9 +313,10 @@ export function resolveKey(
       (context.characterKeys !== false || !isCharacterBinding(b.keys)) &&
       (!(context.dialogOpen || context.composing) || b.inDialog),
   );
-  const exact = eligible.find((b) => b.context !== undefined && b.keys === sequence) ?? eligible.find((b) => b.keys === sequence);
+  const keysOf = isMac ? (b: Binding) => b.keys : (b: Binding) => offMacKeys(b.keys);
+  const exact = eligible.find((b) => b.context !== undefined && keysOf(b) === sequence) ?? eligible.find((b) => keysOf(b) === sequence);
   if (exact) return { command: exact.command, pending: null };
-  if (eligible.some((b) => b.keys.startsWith(`${sequence} `))) return { command: null, pending: sequence };
+  if (eligible.some((b) => keysOf(b).startsWith(`${sequence} `))) return { command: null, pending: sequence };
   // A failed sequence restarts from the current key alone ("g x" → try "x").
   if (pending) return resolveKey(input, context, null, bindings, isMac);
   return { command: null, pending: null };

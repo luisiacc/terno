@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_BINDINGS, isCharacterBinding, resolveKey, shortcutsFor, type KeyContext, type KeyInput } from "./resolve";
+import { DEFAULT_BINDINGS, chordOf, isCharacterBinding, offMacKeys, resolveKey, shortcutsFor, type KeyContext, type KeyInput } from "./resolve";
 
 const ctx: KeyContext = { editable: false, composing: false, dialogOpen: false };
 const key = (k: string, mods: Partial<KeyInput> = {}): KeyInput => ({ key: k, meta: false, ctrl: false, alt: false, shift: false, ...mods });
@@ -319,5 +319,59 @@ describe("back and forward (plan 24)", () => {
     expect(resolveKey(key("Escape"), { ...ctx, snackbar: true }, null).command).toBe("snackbar.close");
     expect(resolveKey(key("Escape"), ctx, null).command).toBe("reader.close");
     expect(resolveKey(key("Escape"), { ...ctx, editable: true }, null).command).toBeNull();
+  });
+});
+
+describe("plan 365: Windows keys", () => {
+  const ctx: KeyContext = { editable: false, composing: false, dialogOpen: false };
+  const key = (k: string, mods: Partial<KeyInput> = {}): KeyInput => ({ key: k, meta: false, ctrl: false, alt: false, shift: false, ...mods });
+  const at = (input: KeyInput, isMac: boolean) => resolveKey(input, ctx, null, undefined, isMac).command;
+
+  it("off the Mac the spaces are on Ctrl+1…9 and Ctrl+0 (Ctrl is the modifier there)", () => {
+    expect(at(key("1", { ctrl: true }), false)).toBe("space.1");
+    expect(at(key("9", { ctrl: true }), false)).toBe("space.9");
+    expect(at(key("0", { ctrl: true }), false)).toBe("space.all");
+    // the Windows key (meta) isn't Ctrl
+    expect(at(key("1", { meta: true }), false)).toBeNull();
+  });
+
+  it("on the Mac they stay on the Control key: Ctrl+1 is a space, Cmd+1 isn't", () => {
+    expect(at(key("1", { ctrl: true }), true)).toBe("space.1");
+    expect(at(key("0", { ctrl: true }), true)).toBe("space.all");
+    expect(at(key("1", { meta: true }), true)).toBeNull();
+  });
+
+  it("offMacKeys names a Control-key binding as the modifier; chords with ⌘ and sequences stay as they are", () => {
+    expect(offMacKeys("ctrl+1")).toBe("mod+1");
+    expect(offMacKeys("mod+ctrl+a")).toBe("mod+ctrl+a");
+    expect(offMacKeys("mod+k")).toBe("mod+k");
+    expect(offMacKeys("g i")).toBe("g i");
+    expect(offMacKeys("#")).toBe("#");
+    // each step of a sequence on its own
+    expect(offMacKeys("ctrl+k ctrl+1")).toBe("mod+k mod+1");
+    // asked twice, the same answer
+    expect(offMacKeys("ctrl+1")).toBe("mod+1");
+  });
+
+  it("AltGr: off the Mac, a key typed with it (Ctrl+Alt) is the character it typed, so # trashes", () => {
+    const altGr = key("#", { ctrl: true, alt: true, altGraph: true });
+    expect(chordOf(altGr, false)).toBe("#");
+    expect(at(altGr, false)).toBe("thread.trash");
+    // without AltGr the same modifiers are a Ctrl+Alt chord, not the character
+    expect(chordOf(key("#", { ctrl: true, alt: true }), false)).not.toBe("#");
+    expect(at(key("#", { ctrl: true, alt: true }), false)).toBeNull();
+    // AltGr's own character keeps the Shift it was typed with ("?" is Shift+/ on some layouts)
+    expect(at(key("?", { ctrl: true, alt: true, altGraph: true, shift: true }), false)).toBe("help.shortcuts");
+  });
+
+  it("AltGr is a Windows thing: on the Mac the flag is ignored and Option+Ctrl stays a chord", () => {
+    const altGr = key("#", { ctrl: true, alt: true, altGraph: true });
+    expect(chordOf(altGr, true)).toBe(chordOf(key("#", { ctrl: true, alt: true }), true));
+    expect(chordOf(altGr, true)).not.toBe("#");
+    expect(at(altGr, true)).toBeNull();
+  });
+
+  it("AltGr on a key that isn't a character (an arrow) changes nothing", () => {
+    expect(chordOf(key("ArrowDown", { ctrl: true, alt: true, altGraph: true }), false)).toBe(chordOf(key("ArrowDown", { ctrl: true, alt: true }), false));
   });
 });
