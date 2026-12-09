@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terno — Tilted Stage</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: transparent;
+    font-family: -apple-system, "SF Pro Display", "SF Pro Text", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #canvas {
+    position: relative;
+    width: 1600px;
+    height: 1000px;
+    border-radius: 26px;
+    overflow: hidden;
+    /* Matte anodized obsidian studio surface with soft overhead gallery illumination.
+       Reads cleanly on both GitHub light (#fff) and GitHub dark (#0d1117). */
+    background:
+      radial-gradient(ellipse 86% 74% at 50% 46%, #1e212b 0%, #13151c 56%, #0b0c10 100%);
+  }
+
+  /* Perspective stage centering the oblique exhibition plane.
+     Windows are authored large (780x487.5) and downscaled (0.74) so Chromium
+     always downsamples text cleanly in 3D with zero jagged aliasing. */
+  .stage {
+    position: absolute;
+    inset: 0;
+    perspective: 2600px;
+    perspective-origin: 50% 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .plane {
+    display: flex;
+    flex-direction: column;
+    gap: 30px;
+    transform-style: preserve-3d;
+    transform:
+      translate3d(4px, 34px, 0)
+      rotateX(13.5deg)
+      rotateY(9.2deg)
+      rotateZ(-5.0deg)
+      scale(0.775);
+  }
+
+  .row {
+    display: flex;
+    gap: 30px;
+    transform-style: preserve-3d;
+  }
+
+  /* Subtle staggered masonry rhythm — keeps every vertical neighbor alternating Light <-> Dark */
+  .row--top { transform: translateX(-85px); }
+  .row--mid { transform: translateX(0px); }
+  .row--bot { transform: translateX(198px); }
+
+  /* Individual macOS window tile (authored large for razor-sharp 3D downsampling) */
+  .win {
+    position: relative;
+    flex: 0 0 auto;
+    width: 780px;
+    height: 487.5px; /* exact 16:10 (2560x1600) */
+    border-radius: 16px;
+    overflow: hidden;
+    backface-visibility: hidden;
+  }
+
+  .win img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .win--light {
+    background: #f4f4f1;
+    box-shadow:
+      0 2px 5px rgba(0, 0, 0, 0.30),
+      -12px 22px 42px rgba(0, 0, 0, 0.42),
+      -26px 46px 86px rgba(0, 0, 0, 0.46),
+      0 0 0 1px rgba(255, 255, 255, 0.16);
+  }
+
+  .win--light::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 16px;
+    pointer-events: none;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      inset -1px 0 0 rgba(255, 255, 255, 0.35);
+  }
+
+  .win--dark {
+    background: #1b1d23;
+    box-shadow:
+      0 2px 6px rgba(0, 0, 0, 0.44),
+      -12px 22px 44px rgba(0, 0, 0, 0.56),
+      -28px 48px 92px rgba(0, 0, 0, 0.62),
+      0 0 0 1px rgba(0, 0, 0, 0.72);
+  }
+
+  .win--dark::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 16px;
+    pointer-events: none;
+    box-shadow:
+      inset 0 1.2px 0 rgba(255, 255, 255, 0.17),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  /* Native macOS hidden-inset traffic lights (scaled for 780px window) */
+  .lights {
+    position: absolute;
+    top: 12px;
+    left: 14px;
+    display: flex;
+    gap: 5.5px;
+    z-index: 5;
+    pointer-events: none;
+  }
+
+  .lights i {
+    display: block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
+  .lights--active i:nth-child(1) { background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.16); }
+  .lights--active i:nth-child(2) { background: #febc2e; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.16); }
+  .lights--active i:nth-child(3) { background: #28c840; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.16); }
+
+  .lights--muted-light i { background: rgba(24, 21, 16, 0.17); }
+  .lights--muted-dark i  { background: rgba(255, 255, 255, 0.19); }
+
+  /* Subtle studio edge vignette — keeps twin center heroes luminous */
+  .vignette {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 78% 76% at 50% 50%, rgba(11, 12, 16, 0) 58%, rgba(9, 10, 14, 0.36) 100%);
+  }
+
+  /* Whisper-fine studio grain */
+  .grain {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    pointer-events: none;
+    opacity: 0.020;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* Crisp 1px obsidian rim so outer border separates cleanly from GitHub dark (#0d1117) */
+  .canvas-rim {
+    position: absolute;
+    inset: 0;
+    border-radius: 26px;
+    z-index: 50;
+    pointer-events: none;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  }
+</style>
+</head>
+<body>
+  <div id="canvas">
+    <div class="stage">
+      <div class="plane">
+        <!-- Row 1: Solarized Light | Nord Dark | Gruvbox Light | Dracula Dark -->
+        <div class="row row--top">
+          <div class="win win--light">
+            <div class="lights lights--muted-light"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/palette-solarized-light@2x.webp" alt="Terno Solarized Light">
+          </div>
+          <div class="win win--dark">
+            <div class="lights lights--muted-dark"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/palette-nord-dark@2x.webp" alt="Terno Nord Dark">
+          </div>
+          <div class="win win--light">
+            <div class="lights lights--muted-light"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/palette-gruvbox-light@2x.webp" alt="Terno Gruvbox Light">
+          </div>
+          <div class="win win--dark">
+            <div class="lights lights--muted-dark"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/palette-dracula-dark@2x.webp" alt="Terno Dracula Dark">
+          </div>
+        </div>
+
+        <!-- Row 2 (Twin Centerpiece): Catppuccin Mocha | Atelier Light | Atelier Dark | Lumen Light -->
+        <div class="row row--mid">
+          <div class="win win--dark">
+            <div class="lights lights--muted-dark"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/palette-catppuccin-dark@2x.webp" alt="Terno Catppuccin Dark">
+          </div>
+          <div class="win win--light">
+            <div class="lights lights--active"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/inbox-atelier-light@2x.webp" alt="Terno Atelier Light">
+          </div>
+          <div class="win win--dark">
+            <div class="lights lights--active"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/inbox-atelier-dark@2x.webp" alt="Terno Atelier Dark">
+          </div>
+          <div class="win win--light">
+            <div class="lights lights--muted-light"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/inbox-lumen-light@2x.webp" alt="Terno Lumen Light">
+          </div>
+        </div>
+
+        <!-- Row 3: Nord Light | Tokyo Night (macOS) | Catppuccin Latte | Gruvbox Dark -->
+        <div class="row row--bot">
+          <div class="win win--light">
+            <div class="lights lights--muted-light"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/palette-nord-light@2x.webp" alt="Terno Nord Light">
+          </div>
+          <div class="win win--dark">
+            <div class="lights lights--muted-dark"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/palette-solarized-dark@2x.webp" alt="Terno Tokyo Night">
+          </div>
+          <div class="win win--light">
+            <div class="lights lights--muted-light"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/palette-catppuccin-light@2x.webp" alt="Terno Catppuccin Light">
+          </div>
+          <div class="win win--dark">
+            <div class="lights lights--muted-dark"><i></i><i></i><i></i></div>
+            <img src="../../../apps/site/public/shots/palette-gruvbox-dark@2x.webp" alt="Terno Gruvbox Dark">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="vignette"></div>
+    <div class="grain"></div>
+    <div class="canvas-rim"></div>
+  </div>
+</body>
+</html>

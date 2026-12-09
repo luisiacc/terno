@@ -1,0 +1,3 @@
+A sculptural six-window swatch fan on a warm museum-stone backdrop: three light themes arc out on the left and three dark themes on the right, converging on the flagship Atelier Light and Atelier Dark windows in front.
+Uses `palette-catppuccin-light`, `palette-gruvbox-light`, `inbox-atelier-light`, `palette-dracula-dark`, `palette-nord-dark`, and `inbox-atelier-dark` (spanning the Atelier, Lumen, and macOS designs).
+Overlap boundaries align with column dividers and whitespace so no text is cut mid-line, and the two large hero windows plus strong light-to-dark wing silhouettes keep the composition crisp and readable at 880 px and on mobile.

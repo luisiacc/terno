@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../common.css"><style>
+#canvas{background:linear-gradient(105deg,#f3efe8 0%,#e9e4dc 30%,#3a3d4f 62%,#16171f 100%)}
+#canvas::after{content:"";position:absolute;inset:0;background:radial-gradient(60% 50% at 50% 55%,rgba(255,255,255,.10),transparent 70%);pointer-events:none}
+.win{--w:1320px;left:140px;top:88px}
+/* four themes of one window, cut on a slant: light on the left, dark on the right */
+.b1{background-image:url(../../../apps/site/public/shots/palette-dracula-light@2x.webp)}
+.b2{background-image:url(../../../apps/site/public/shots/palette-solarized-light@2x.webp);clip-path:polygon(27% 0,100% 0,100% 100%,19% 100%)}
+.b3{background-image:url(../../../apps/site/public/shots/palette-solarized-dark@2x.webp);clip-path:polygon(50% 0,100% 0,100% 100%,42% 100%)}
+.b4{background-image:url(../../../apps/site/public/shots/palette-dracula-dark@2x.webp);clip-path:polygon(73% 0,100% 0,100% 100%,65% 100%)}
+.seam{position:absolute;inset:0;z-index:4;pointer-events:none}
+</style></head><body><div id="canvas">
+<div class="win">
+  <div class="layer b1"></div><div class="layer b2"></div><div class="layer b3"></div><div class="layer b4"></div>
+  <svg class="seam" viewBox="0 0 100 100" preserveAspectRatio="none">
+    <g stroke="rgba(255,255,255,.55)" stroke-width=".12" vector-effect="non-scaling-stroke">
+      <line x1="27" y1="0" x2="19" y2="100" vector-effect="non-scaling-stroke"/><line x1="50" y1="0" x2="42" y2="100" vector-effect="non-scaling-stroke"/><line x1="73" y1="0" x2="65" y2="100" vector-effect="non-scaling-stroke"/>
+    </g></svg>
+  <div class="tl"><i></i><i></i><i></i></div>
+</div></div></body></html>

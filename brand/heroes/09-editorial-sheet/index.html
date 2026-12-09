@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terno — Editorial Diptych</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: transparent;
+    font-family: -apple-system, "SF Pro Display", "SF Pro Text", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #canvas {
+    position: relative;
+    width: 1600px;
+    height: 1000px;
+    border-radius: 26px;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: 800px 800px;
+  }
+
+  /* Split architectural grounds: warm archival alabaster (Day) | matte obsidian (Night)
+     Horizontal datum lines (top=30, gutter=490..510, bottom=970) align to 0px across both halves. */
+  .half {
+    position: relative;
+    height: 1000px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .half--light {
+    padding: 30px 30px 30px 34px;
+    background:
+      radial-gradient(ellipse 110% 82% at 32% 10%, #f5f3ef 0%, #ebe8e1 58%, #e2dfd7 100%);
+  }
+
+  .half--dark {
+    padding: 30px 34px 30px 30px;
+    background:
+      radial-gradient(ellipse 110% 82% at 68% 88%, #1e212a 0%, #14161c 56%, #0d0f13 100%);
+  }
+
+  /* Quiet architectural seam down the exact center axis */
+  .center-seam {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 799.5px;
+    width: 1px;
+    z-index: 30;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      rgba(128, 128, 128, 0.14) 0%,
+      rgba(128, 128, 128, 0.25) 50%,
+      rgba(128, 128, 128, 0.14) 100%
+    );
+  }
+
+  /* Subtle studio grain */
+  .grain {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    pointer-events: none;
+    opacity: 0.022;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* Hairline outer border that stays crisp on both GitHub #fff and #0d1117 */
+  .canvas-rim {
+    position: absolute;
+    inset: 0;
+    border-radius: 26px;
+    z-index: 50;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgba(132, 130, 126, 0.25);
+  }
+
+  /* Pair row: exact same 460px height as full hero window */
+  .pair {
+    display: grid;
+    grid-template-columns: 361px 361px;
+    gap: 14px;
+    height: 460px;
+  }
+
+  /* Shared macOS window shell */
+  .win {
+    position: relative;
+    border-radius: 13px;
+    overflow: hidden;
+  }
+
+  .win--full {
+    width: 736px;
+    height: 460px; /* exact 16:10 uncropped 3-pane window */
+  }
+
+  .win--pane {
+    width: 361px;
+    height: 460px; /* exact 49.05% width = complete Sidebar + Inbox column up to vertical divider */
+  }
+
+  .win--full img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .win--pane img {
+    display: block;
+    height: 100%;
+    width: auto;
+    max-width: none;
+  }
+
+  /* Light ground window elevation */
+  .half--light .win {
+    background: #f5f5f3;
+    box-shadow:
+      0 1px 2px rgba(24, 21, 16, 0.06),
+      0 8px 22px rgba(24, 21, 16, 0.08),
+      0 22px 48px rgba(24, 21, 16, 0.09),
+      0 0 0 1px rgba(24, 21, 16, 0.09);
+  }
+
+  .half--light .win::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 13px;
+    pointer-events: none;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  }
+
+  /* Dark ground window elevation */
+  .half--dark .win {
+    background: #1e2024;
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.36),
+      0 12px 28px rgba(0, 0, 0, 0.44),
+      0 28px 60px rgba(0, 0, 0, 0.50),
+      0 0 0 1px rgba(0, 0, 0, 0.68);
+  }
+
+  .half--dark .win::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 13px;
+    pointer-events: none;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.13),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  /* Native macOS hidden-inset traffic lights */
+  .lights {
+    position: absolute;
+    top: 11px;
+    left: 13px;
+    display: flex;
+    gap: 5px;
+    z-index: 5;
+    pointer-events: none;
+  }
+
+  .lights i {
+    display: block;
+    width: 7.5px;
+    height: 7.5px;
+    border-radius: 50%;
+  }
+
+  .lights--active i:nth-child(1) { background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.14); }
+  .lights--active i:nth-child(2) { background: #febc2e; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.14); }
+  .lights--active i:nth-child(3) { background: #28c840; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.14); }
+
+  .lights--muted-light i { background: rgba(24, 21, 16, 0.16); }
+  .lights--muted-dark i  { background: rgba(255, 255, 255, 0.18); }
+</style>
+</head>
+<body>
+  <div id="canvas">
+    <!-- LEFT HALF: DAY (3 Light Variants — Atelier, Gruvbox Light, Catppuccin Latte) -->
+    <section class="half half--light">
+      <div class="win win--full">
+        <div class="lights lights--active"><i></i><i></i><i></i></div>
+        <img src="../../../apps/site/public/shots/inbox-atelier-light@2x.webp" alt="Terno Atelier Light">
+      </div>
+
+      <div class="pair">
+        <div class="win win--pane">
+          <div class="lights lights--muted-light"><i></i><i></i><i></i></div>
+          <img src="../../../apps/site/public/shots/palette-gruvbox-light@2x.webp" alt="Terno Gruvbox Light">
+        </div>
+        <div class="win win--pane">
+          <div class="lights lights--muted-light"><i></i><i></i><i></i></div>
+          <img src="../../../apps/site/public/shots/palette-catppuccin-light@2x.webp" alt="Terno Catppuccin Light">
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT HALF: NIGHT (3 Dark Variants — Nord Dark, Tokyo Night macOS, Atelier Dark) -->
+    <section class="half half--dark">
+      <div class="pair">
+        <div class="win win--pane">
+          <div class="lights lights--muted-dark"><i></i><i></i><i></i></div>
+          <img src="../../../apps/site/public/shots/palette-nord-dark@2x.webp" alt="Terno Nord Dark">
+        </div>
+        <div class="win win--pane">
+          <div class="lights lights--muted-dark"><i></i><i></i><i></i></div>
+          <img src="../../../apps/site/public/shots/palette-solarized-dark@2x.webp" alt="Terno Tokyo Night Dark">
+        </div>
+      </div>
+
+      <div class="win win--full">
+        <div class="lights lights--active"><i></i><i></i><i></i></div>
+        <img src="../../../apps/site/public/shots/inbox-atelier-dark@2x.webp" alt="Terno Atelier Dark">
+      </div>
+    </section>
+
+    <div class="center-seam"></div>
+    <div class="grain"></div>
+    <div class="canvas-rim"></div>
+  </div>
+</body>
+</html>

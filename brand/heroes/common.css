@@ -1,0 +1,12 @@
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:transparent}
+#canvas{position:relative;overflow:hidden;width:1600px;height:1000px;border-radius:28px}
+/* a window: --w sets its width; everything inside scales from it (the shots are 1280x800 CSS) */
+.win{isolation:isolate;position:absolute;width:var(--w);aspect-ratio:1.6;border-radius:calc(var(--w)*.0125);overflow:hidden;
+  background-size:100% 100%;font-size:calc(var(--w)/1280*16);
+  box-shadow:0 0 0 .5px rgba(0,0,0,.28),0 1.2em 3em -.4em rgba(0,0,0,.28),0 3em 7em -1em rgba(0,0,0,.30)}
+.win.dark{box-shadow:0 0 0 .5px rgba(255,255,255,.14),0 0 0 1.2px rgba(0,0,0,.6),0 1.2em 3em -.4em rgba(0,0,0,.45),0 3em 7em -1em rgba(0,0,0,.5)}
+.win>.layer{position:absolute;inset:0;background-size:100% 100%}
+.tl{position:absolute;left:1.25em;top:1.25em;display:flex;gap:.5em;z-index:5}
+.tl i{width:.75em;height:.75em;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18)}
+.tl i:nth-child(1){background:#ff5f57}.tl i:nth-child(2){background:#febc2e}.tl i:nth-child(3){background:#28c840}

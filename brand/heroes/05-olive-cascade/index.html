@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terno — Cascade</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "SF Pro Display", sans-serif; }
+  #canvas {
+    position: relative;
+    isolation: isolate;
+    width: 1600px;
+    height: 1000px;
+    overflow: hidden;
+    border-radius: 32px;
+    background:
+      radial-gradient(ellipse at 78% 12%, #e0d4be 0%, transparent 62%),
+      linear-gradient(145deg, #b9b9aa, #c9c8b8 60%, #aeafa1);
+  }
+  .window {
+    position: absolute;
+    width: 928px;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 16px;
+    outline: 1px solid rgb(42 35 25 / 25%);
+    outline-offset: -1px;
+    background: var(--bar);
+    box-shadow: 0 23px 40px -18px rgb(33 30 24 / 34%), 0 4px 10px rgb(33 30 24 / 12%);
+  }
+  .window::before {
+    content: "";
+    display: block;
+    height: 19px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .window::after {
+    position: absolute;
+    top: 6px;
+    left: 13px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--dot);
+    box-shadow: 12px 0 var(--dot), 24px 0 var(--dot);
+    content: "";
+  }
+  .window img { display: block; width: 100%; }
+  .back {
+    top: 37px;
+    left: 108px;
+    --bar: #232420;
+    --hairline: #363730;
+    --dot: #62625a;
+  }
+  .warm {
+    top: 143px;
+    left: 260px;
+    --bar: #ece1b6;
+    --hairline: #d7c99c;
+    --dot: #b7aa81;
+  }
+  .cool {
+    top: 249px;
+    left: 412px;
+    --bar: #242938;
+    --hairline: #383e4d;
+    --dot: #636c80;
+  }
+  .front {
+    top: 361px;
+    left: 564px;
+    --bar: #e9e7e3;
+    --hairline: #d9d7d2;
+    --dot: #fa6059;
+  }
+  .front::after { box-shadow: 12px 0 #eeb844, 24px 0 #52bf69; }
+</style>
+</head>
+<body>
+<main id="canvas" aria-label="Terno inboxes cascading through four appearances">
+  <figure class="window back"><img src="../../../apps/site/public/shots/palette-gruvbox-dark@2x.webp" alt="Terno in Gruvbox dark"></figure>
+  <figure class="window warm"><img src="../../../apps/site/public/shots/palette-gruvbox-light@2x.webp" alt="Terno in Gruvbox light"></figure>
+  <figure class="window cool"><img src="../../../apps/site/public/shots/palette-nord-dark@2x.webp" alt="Terno in Nord dark"></figure>
+  <figure class="window front"><img src="../../../apps/site/public/shots/inbox-atelier-light@2x.webp" alt="Terno in Atelier light"></figure>
+</main>
+</body>
+</html>

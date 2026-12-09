@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../common.css"><style>
+#canvas{background:radial-gradient(120% 90% at 30% 20%,#2a2b33 0%,#141519 55%,#0b0c0f 100%);perspective:2400px}
+.plane{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d;
+  transform:translate(-40px,30px) rotateX(48deg) rotateZ(-34deg)}
+.grid{position:absolute;display:grid;grid-template-columns:repeat(4,640px);gap:56px;transform:translate(-50%,-50%);left:0;top:0}
+.grid .win{position:relative;--w:640px}
+.fade{position:absolute;inset:0;pointer-events:none;background:
+  radial-gradient(75% 80% at 50% 50%,transparent 55%,rgba(11,12,15,.75) 100%)}
+</style></head><body><div id="canvas">
+<div class="plane"><div class="grid" id="g"></div></div><div class="fade"></div>
+</div><script>
+const order=["inbox-lumen-light","palette-dracula-dark","inbox-luma-light","inbox-graphite-dark",
+ "palette-nord-dark","inbox-atelier-light","inbox-relief-dark","palette-gruvbox-light",
+ "inbox-macos-light","palette-catppuccin-dark","palette-solarized-light","inbox-atelier-dark",
+ "inbox-relief-light","palette-solarized-dark","palette-catppuccin-light","inbox-lumen-dark"];
+const g=document.getElementById("g");
+for(const n of order){const d=document.createElement("div");d.className="win"+(n.endsWith("dark")?" dark":"");
+ d.style.backgroundImage=`url(../../../apps/site/public/shots/${n}@2x.webp)`;d.innerHTML='<div class="tl"><i></i><i></i><i></i></div>';g.appendChild(d)}
+</script></body></html>

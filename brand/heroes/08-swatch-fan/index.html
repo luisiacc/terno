@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terno — Swatch Fan</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: transparent;
+    font-family: -apple-system, "SF Pro Display", "SF Pro Text", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #canvas {
+    position: relative;
+    width: 1600px;
+    height: 1000px;
+    border-radius: 26px;
+    overflow: hidden;
+    /* Warm museum stone backdrop with calm overhead softbox illumination.
+       Stands crisply on both GitHub light (#fff) and GitHub dark (#0d1117). */
+    background:
+      radial-gradient(ellipse 88% 74% at 50% 14%, #f4f2ee 0%, #eae7e0 54%, #dedad1 100%);
+  }
+
+  /* Quiet directional studio light wash */
+  .ground-wash {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 52% 68% at 24% 44%, rgba(255, 252, 244, 0.62) 0%, rgba(255, 252, 244, 0) 72%),
+      radial-gradient(ellipse 54% 72% at 78% 58%, rgba(186, 192, 204, 0.36) 0%, rgba(186, 192, 204, 0) 74%),
+      radial-gradient(ellipse 72% 28% at 50% 98%, rgba(30, 27, 22, 0.07) 0%, rgba(30, 27, 22, 0) 70%);
+  }
+
+  /* Whisper-fine studio paper grain */
+  .grain {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.025;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* Hairline outer border so the canvas edges stay crisp on white and #0d1117 */
+  .canvas-rim {
+    position: absolute;
+    inset: 0;
+    border-radius: 26px;
+    pointer-events: none;
+    z-index: 60;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.72),
+      inset 0 0 0 1px rgba(24, 22, 18, 0.11);
+  }
+
+  /* Shared macOS window shell */
+  .win {
+    position: absolute;
+    border-radius: 13px;
+    overflow: hidden;
+    transform-origin: 50% 50%;
+    will-change: transform;
+  }
+
+  .win img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .win--light {
+    background: #f5f5f3;
+    box-shadow:
+      0 1px 2px rgba(22, 19, 14, 0.07),
+      0 10px 26px rgba(22, 19, 14, 0.10),
+      0 30px 64px rgba(22, 19, 14, 0.14),
+      0 0 0 1px rgba(24, 21, 16, 0.11);
+  }
+
+  .win--light::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 13px;
+    pointer-events: none;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  }
+
+  .win--dark {
+    background: #1f2022;
+    box-shadow:
+      0 1px 3px rgba(10, 12, 18, 0.18),
+      0 14px 32px rgba(10, 12, 18, 0.22),
+      0 36px 76px rgba(10, 12, 18, 0.26),
+      0 0 0 1px rgba(10, 11, 16, 0.42);
+  }
+
+  .win--dark::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 13px;
+    pointer-events: none;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  }
+
+  /* Deeper, softer lift for the two foreground heroes */
+  .win--hero.win--light {
+    border-radius: 14px;
+    box-shadow:
+      0 2px 5px rgba(20, 18, 14, 0.08),
+      0 18px 40px rgba(20, 18, 14, 0.15),
+      0 44px 92px rgba(20, 18, 14, 0.19),
+      0 0 0 1px rgba(22, 20, 16, 0.12);
+  }
+  .win--hero.win--light::after { border-radius: 14px; }
+
+  .win--hero.win--dark {
+    border-radius: 14px;
+    box-shadow:
+      0 2px 6px rgba(10, 11, 16, 0.22),
+      0 22px 48px rgba(10, 11, 16, 0.28),
+      0 52px 104px rgba(10, 11, 16, 0.34),
+      0 0 0 1px rgba(8, 9, 14, 0.48);
+  }
+  .win--hero.win--dark::after { border-radius: 14px; }
+
+  /* Native macOS hidden-inset traffic lights */
+  .lights {
+    position: absolute;
+    top: 11.5px;
+    left: 13.5px;
+    display: flex;
+    gap: 5.2px;
+    z-index: 5;
+    pointer-events: none;
+  }
+
+  .lights i {
+    display: block;
+    width: 7.5px;
+    height: 7.5px;
+    border-radius: 50%;
+  }
+
+  .win--hero .lights { top: 12.5px; left: 14.5px; gap: 5.8px; }
+  .win--hero .lights i { width: 8.2px; height: 8.2px; }
+
+  .lights--active i:nth-child(1) { background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.14); }
+  .lights--active i:nth-child(2) { background: #febc2e; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.14); }
+  .lights--active i:nth-child(3) { background: #28c840; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.14); }
+
+  .lights--muted-light i { background: rgba(24, 21, 16, 0.16); }
+  .lights--muted-dark i  { background: rgba(255, 255, 255, 0.18); }
+
+  /* =========================================================
+     SCULPTURAL 6-WINDOW SWATCH FAN (Precision Seam Alignment)
+     Left Light Wing : Catppuccin Latte (Lumen) -> Gruvbox Light (Atelier) -> Atelier Light (Hero)
+     Right Dark Wing : Dracula Dark (macOS)     -> Nord Dark (Lumen)       -> Atelier Dark (Hero)
+     Every overlap boundary is tuned to structural dividers or
+     clean whitespace so zero headings or badges are sliced.
+     ========================================================= */
+
+  /* Back-Left: Catppuccin Light (Lumen — cool lavender-lilac) */
+  .w-l3 {
+    width: 704px;
+    height: 440px;
+    left: 58px;
+    top: 106px;
+    z-index: 1;
+    transform: rotate(-9.4deg);
+  }
+
+  /* Mid-Left: Gruvbox Light (Atelier — warm sandstone parchment) */
+  .w-l2 {
+    width: 744px;
+    height: 465px;
+    left: 108px;
+    top: 180px;
+    z-index: 3;
+    transform: rotate(-4.9deg);
+  }
+
+  /* Hero-Left: Atelier Light (flagship crisp alabaster) */
+  .w-l1 {
+    width: 786px;
+    height: 491.25px;
+    left: 184px;
+    top: 280px;
+    z-index: 6;
+    transform: rotate(-1.3deg);
+  }
+
+  /* Back-Right: Dracula Dark (macOS compact — twilight indigo-violet) */
+  .w-r3 {
+    width: 704px;
+    height: 440px;
+    right: 68px;
+    top: 112px;
+    z-index: 2;
+    transform: rotate(9.2deg);
+  }
+
+  /* Mid-Right: Nord Dark (Lumen — cool arctic slate-blue) */
+  .w-r2 {
+    width: 744px;
+    height: 465px;
+    right: 52px;
+    top: 196px;
+    z-index: 4;
+    transform: rotate(4.9deg);
+  }
+
+  /* Hero-Right: Atelier Dark (flagship matte obsidian) */
+  .w-r1 {
+    width: 816px;
+    height: 510px;
+    left: 576px;
+    top: 400px;
+    z-index: 8;
+    transform: rotate(1.3deg);
+  }
+</style>
+</head>
+<body>
+  <div id="canvas">
+    <div class="ground-wash"></div>
+    <div class="grain"></div>
+
+    <!-- Back-Left: Catppuccin Light (Lumen) -->
+    <div class="win win--light w-l3">
+      <div class="lights lights--muted-light"><i></i><i></i><i></i></div>
+      <img src="../../../apps/site/public/shots/palette-catppuccin-light@2x.webp" alt="Terno Catppuccin Light">
+    </div>
+
+    <!-- Back-Right: Dracula Dark (macOS compact) -->
+    <div class="win win--dark w-r3">
+      <div class="lights lights--muted-dark"><i></i><i></i><i></i></div>
+      <img src="../../../apps/site/public/shots/palette-dracula-dark@2x.webp" alt="Terno Dracula Dark">
+    </div>
+
+    <!-- Mid-Left: Gruvbox Light (Atelier) -->
+    <div class="win win--light w-l2">
+      <div class="lights lights--muted-light"><i></i><i></i><i></i></div>
+      <img src="../../../apps/site/public/shots/palette-gruvbox-light@2x.webp" alt="Terno Gruvbox Light">
+    </div>
+
+    <!-- Mid-Right: Nord Dark (Lumen) -->
+    <div class="win win--dark w-r2">
+      <div class="lights lights--muted-dark"><i></i><i></i><i></i></div>
+      <img src="../../../apps/site/public/shots/palette-nord-dark@2x.webp" alt="Terno Nord Dark">
+    </div>
+
+    <!-- Hero-Left: Atelier Light -->
+    <div class="win win--light win--hero w-l1">
+      <div class="lights lights--active"><i></i><i></i><i></i></div>
+      <img src="../../../apps/site/public/shots/inbox-atelier-light@2x.webp" alt="Terno Atelier Light">
+    </div>
+
+    <!-- Hero-Right: Atelier Dark -->
+    <div class="win win--dark win--hero w-r1">
+      <div class="lights lights--active"><i></i><i></i><i></i></div>
+      <img src="../../../apps/site/public/shots/inbox-atelier-dark@2x.webp" alt="Terno Atelier Dark">
+    </div>
+
+    <div class="canvas-rim"></div>
+  </div>
+</body>
+</html>

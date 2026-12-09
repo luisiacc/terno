@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../common.css"><style>
+#canvas{background:linear-gradient(90deg,#efebe4 0 50%,#111215 50% 100%)}
+#canvas::before{content:"";position:absolute;inset:0;background:
+  radial-gradient(50% 70% at 25% 50%,rgba(255,255,255,.55),transparent 70%),
+  radial-gradient(50% 70% at 75% 50%,rgba(120,130,160,.10),transparent 70%)}
+.back{--w:720px}
+.l1{left:-170px;top:48px;background-image:url(../../../apps/site/public/shots/inbox-luma-light@2x.webp)}
+.l2{left:-90px;top:520px;background-image:url(../../../apps/site/public/shots/inbox-lumen-light@2x.webp)}
+.r1{right:-170px;top:48px;background-image:url(../../../apps/site/public/shots/inbox-graphite-dark@2x.webp)}
+.r2{right:-90px;top:520px;background-image:url(../../../apps/site/public/shots/inbox-relief-dark@2x.webp)}
+.front{--w:1060px;left:270px;top:168px;z-index:3;background:none}
+.front .a{background-image:url(../../../apps/site/public/shots/inbox-atelier-light@2x.webp);clip-path:inset(0 50% 0 0)}
+.front .b{background-image:url(../../../apps/site/public/shots/inbox-atelier-dark@2x.webp);clip-path:inset(0 0 0 50%)}
+.front .seam{position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(255,255,255,.35);z-index:4}
+.front{box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 1.5em 4em -.5em rgba(0,0,0,.35),0 4em 9em -1em rgba(0,0,0,.45)}
+.back.light{filter:saturate(.95)}
+.dim{position:absolute;inset:0;z-index:2;pointer-events:none;background:
+  linear-gradient(90deg,rgba(239,235,228,.55) 0,rgba(239,235,228,0) 22%,rgba(17,18,21,0) 78%,rgba(17,18,21,.6) 100%)}
+</style></head><body><div id="canvas">
+<div class="win back light l1"><div class="tl"><i></i><i></i><i></i></div></div>
+<div class="win back light l2"><div class="tl"><i></i><i></i><i></i></div></div>
+<div class="win back dark r1"><div class="tl"><i></i><i></i><i></i></div></div>
+<div class="win back dark r2"><div class="tl"><i></i><i></i><i></i></div></div>
+<div class="dim"></div>
+<div class="win front"><div class="layer a"></div><div class="layer b"></div><div class="seam"></div><div class="tl"><i></i><i></i><i></i></div></div>
+</div></body></html>

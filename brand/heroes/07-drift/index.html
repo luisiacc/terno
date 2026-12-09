@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terno — Drift</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "SF Pro Display", sans-serif; }
+  #canvas {
+    position: relative;
+    isolation: isolate;
+    width: 1600px;
+    height: 1000px;
+    overflow: hidden;
+    border-radius: 32px;
+    background:
+      radial-gradient(ellipse at 51% 38%, #544b4b, transparent 70%),
+      linear-gradient(153deg, #41383a, #30292f 78%);
+  }
+  .spread {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    grid-template-columns: repeat(2, 684px);
+    gap: 28px;
+    transform: translate(-50%, -50%) rotate(-6deg);
+  }
+  .lane {
+    display: grid;
+    align-content: start;
+    gap: 28px;
+  }
+  .lane:first-child { transform: translateY(-37px); }
+  .lane:last-child { transform: translateY(37px); }
+  .window {
+    display: block;
+    width: 100%;
+    border: 1px solid rgb(224 215 209 / 18%);
+    border-radius: 15px;
+    box-shadow: 0 12px 24px -8px rgb(20 15 22 / 52%), 0 2px 5px rgb(20 15 22 / 28%);
+  }
+</style>
+</head>
+<body>
+<main id="canvas" aria-label="Four Terno inboxes arranged in two angled columns">
+  <div class="spread">
+    <div class="lane">
+      <img class="window" src="../../../apps/site/public/shots/palette-catppuccin-dark@2x.webp" alt="Terno in Catppuccin Mocha">
+      <img class="window" src="../../../apps/site/public/shots/inbox-atelier-light@2x.webp" alt="Terno in Atelier light">
+    </div>
+    <div class="lane">
+      <img class="window" src="../../../apps/site/public/shots/palette-gruvbox-light@2x.webp" alt="Terno in Gruvbox light">
+      <img class="window" src="../../../apps/site/public/shots/inbox-lumen-dark@2x.webp" alt="Terno in Lumen dark">
+    </div>
+  </div>
+</main>
+</body>
+</html>

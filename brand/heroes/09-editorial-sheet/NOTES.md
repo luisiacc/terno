@@ -1,0 +1,3 @@
+A zero-tilt, Swiss-precision Day/Night architectural diptych: warm archival alabaster on the left, matte obsidian on the right, with inverted vertical rhythm so the two full three-pane flagship windows anchor opposite corners and every horizontal datum aligns across the seam.
+Uses `inbox-atelier-light`, `palette-gruvbox-light`, `palette-catppuccin-light`, `palette-nord-dark`, `palette-solarized-dark` (Tokyo Night), and `inbox-atelier-dark` (covering Atelier, Lumen, and macOS designs).
+All six variants render at the exact same UI scale (the four accent panels crop cleanly at the Inbox/Reading pane divider with zero sliced text), keeping proportions consistent and legible at 880 px and on mobile.

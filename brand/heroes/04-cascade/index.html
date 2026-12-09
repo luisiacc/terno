@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../common.css"><style>
+#canvas{background:linear-gradient(135deg,#1b1c21 0%,#3b3a3f 38%,#b9b2a7 75%,#e8e3db 100%)}
+.win{--w:860px}
+</style></head><body><div id="canvas" id2="c"></div><script>
+const stack=["inbox-macos-dark","inbox-luma-light","inbox-graphite-dark","inbox-lumen-light","inbox-relief-dark","inbox-atelier-light"];
+const c=document.getElementById("canvas"),dx=110,dy=70,x0=(1600-(860+dx*5))/2,y0=(1000-(537.5+dy*5))/2;
+stack.forEach((n,i)=>{const d=document.createElement("div");d.className="win"+(n.endsWith("dark")?" dark":"");
+ Object.assign(d.style,{left:x0+i*dx+"px",top:y0+i*dy+"px",zIndex:i,backgroundImage:`url(../../../apps/site/public/shots/${n}@2x.webp)`});
+ d.innerHTML='<div class="tl"><i></i><i></i><i></i></div>';c.appendChild(d)});
+</script></body></html>

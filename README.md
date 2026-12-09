@@ -19,10 +19,7 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="apps/site/public/shots/inbox-dark@2x.webp" />
-    <img src="apps/site/public/shots/inbox-light@2x.webp" alt="Terno's unified inbox: conversations from four accounts in one list, with a conversation open beside it" width="100%" />
-  </picture>
+  <img src="brand/heroes/08-swatch-fan/hero@2x.webp" alt="Terno's unified inbox in six looks: three light themes fanned out on the left and three dark ones on the right, behind the Atelier design in light and dark" width="100%" />
 </p>
 
 ---

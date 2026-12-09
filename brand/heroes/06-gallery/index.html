@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terno — Gallery</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "SF Pro Display", sans-serif; }
+  #canvas {
+    display: grid;
+    grid-template-columns: 1088px 344px;
+    align-content: center;
+    justify-content: center;
+    gap: 24px;
+    width: 1600px;
+    height: 900px;
+    border-radius: 32px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 24% 5%, #d6dce3 0%, transparent 59%),
+      linear-gradient(148deg, #b9c3ce, #a7b4c0);
+  }
+  .window {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgb(19 29 43 / 23%), 0 11px 21px -10px rgb(19 29 43 / 38%);
+  }
+  .primary {
+    border-radius: 18px;
+    box-shadow: 0 1px 2px rgb(19 29 43 / 28%), 0 23px 42px -18px rgb(19 29 43 / 36%);
+  }
+  .variants {
+    display: grid;
+    align-content: space-between;
+  }
+</style>
+</head>
+<body>
+<main id="canvas" aria-label="Terno inbox with a gallery of three other appearances">
+  <img class="window primary" src="../../../apps/site/public/shots/inbox-luma-dark@2x.webp" alt="Terno in Luma dark">
+  <div class="variants">
+    <img class="window" src="../../../apps/site/public/shots/inbox-atelier-light@2x.webp" alt="Terno in Atelier light">
+    <img class="window" src="../../../apps/site/public/shots/palette-catppuccin-dark@2x.webp" alt="Terno in Catppuccin Mocha">
+    <img class="window" src="../../../apps/site/public/shots/palette-solarized-light@2x.webp" alt="Terno in Solarized light">
+  </div>
+</main>
+</body>
+</html>
