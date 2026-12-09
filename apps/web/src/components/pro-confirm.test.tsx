@@ -138,7 +138,7 @@ describe("plan 320 §3.4: a Terno account by another address", () => {
     await type(q("pro-confirm-address") as HTMLInputElement, " ana@gmail.com ");
     await click("pro-confirm-send");
     expect(sendCode.mock.calls).toEqual([["ana@gmail.com"]]);
-    expect(q("pro-confirm-hint")!.textContent).toContain("Code sent to ana@gmail.com");
+    expect(q("pro-confirm-hint")!.textContent).toContain("Terno emailed to ana@gmail.com");
     await act(async () => watches[0]!.onCode("482913"));
     expect(field()!.value).toBe("482913");
     expect(verifyCode.mock.calls).toEqual([["482913", "ana@gmail.com"]]);
@@ -151,7 +151,10 @@ describe("plan 320 §3.4: a Terno account by another address", () => {
     await click("pro-confirm-other");
     await type(q("pro-confirm-address") as HTMLInputElement, "ana@gmail.com");
     await click("pro-confirm-send");
-    expect(q("pro-confirm-hint")!.textContent).toContain("it shows a code too");
+    // where the code is, said first: the other device
+    expect(q("pro-confirm-other-device")!.textContent).toBe("Now go to your other device and open Terno there.");
+    expect(q("pro-confirm-hint")!.textContent).toBe("It shows an 8-digit code: type it below. No other device at hand? Type the 6-digit code Terno emailed to ana@gmail.com instead.");
+    expect(field()!.getAttribute("aria-describedby")!.split(" ")).toHaveLength(2);
     expect(field()!.getAttribute("aria-label")).toBe("Code");
     const submit = q("pro-confirm-submit") as HTMLButtonElement;
     // seven digits are neither; eight (pasted, a leading zero kept) go to the device, never the email check

@@ -61,6 +61,7 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
   const tried = useRef(new Set<string>());
   const waiting = useRef<string | null>(null);
   const hint = useId();
+  const lead = useId();
   const errorId = useId();
 
   const send = async () => {
@@ -128,8 +129,14 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
     <div className="py-3" data-testid="pro-confirm" data-reason={reason}>
       <p className="text-sm font-medium">{t(TITLE[reason])}</p>
       {(why ?? body) && <p className="mt-0.5 text-xs text-muted-foreground">{why ?? t(body)}</p>}
+      {/* plan 320 (A): where the code is, said first and plainly: on the other device, not in this window or the email */}
+      {sentTo && sentOther && (
+        <p id={lead} className="mt-2.5 text-sm font-medium text-foreground" data-testid="pro-confirm-other-device">
+          {t("pro.confirm.otherDevice")}
+        </p>
+      )}
       <p id={hint} className="mt-0.5 text-xs text-muted-foreground" data-testid="pro-confirm-hint">
-        {sentTo ? t(sentOther ? "pro.confirm.sentOther" : "pro.confirm.sent", { email: sentTo }) : address !== null ? t("pro.confirm.other.hint") : t("pro.confirm.to", { email })}
+        {sentTo ? (sentOther ? t("pro.confirm.otherDevice.how", { email: sentTo }) : t("pro.confirm.sent", { email: sentTo })) : address !== null ? t("pro.confirm.other.hint") : t("pro.confirm.to", { email })}
         {sentTo && watching ? ` ${t("pro.confirm.watching")}` : ""}
       </p>
       {sentTo ? (
@@ -146,7 +153,7 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
             inputMode="numeric"
             autoComplete="one-time-code"
             aria-label={t(sentOther ? "pro.confirm.anyCode" : "pro.confirm.code")}
-            aria-describedby={error ? `${hint} ${errorId}` : hint}
+            aria-describedby={[...(sentOther ? [lead] : []), hint, ...(error ? [errorId] : [])].join(" ")}
             aria-invalid={error ? true : undefined}
             // the field's own wash (plan 118), seen on a card in dark too (plan 320's staging run)
             className="h-7 w-28 tabular-nums"
