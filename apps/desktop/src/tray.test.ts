@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error a build script (plain JS)
 import { appId } from "../scripts/package-stage.mjs";
-import { TrayHost, WINDOWS_APP_ID, closesToTray, dotBitmap, type MenuItem, type TrayHostDeps, type TrayLike } from "./tray";
+import { TrayHost, WINDOWS_APP_ID, closeAction, closesToTray, dotBitmap, type MenuItem, type TrayHostDeps, type TrayLike } from "./tray";
 
 type Item = MenuItem | { type: "separator" };
 
@@ -157,5 +157,19 @@ describe("plan 365: the taskbar's unread dot", () => {
     expect(edge[3]).toBeLessThan(255);
     // white premultiplied: every channel equals alpha
     expect(edge.slice(0, 3)).toEqual([edge[3], edge[3], edge[3]]);
+  });
+});
+
+describe("plan 365: what a window's close does while Terno stays in the tray", () => {
+  it("waits while a quit or an update's restart is saving drafts (closing would lose what it saves: Astra's review)", () => {
+    expect(closeAction({ quitState: "stopping", saved: false, pageReady: true })).toBe("wait");
+    expect(closeAction({ quitState: "stopping", saved: true, pageReady: false })).toBe("wait");
+  });
+
+  it("saves the page's drafts first, and goes once they're saved, when quitting, or when the page has nothing yet", () => {
+    expect(closeAction({ quitState: "running", saved: false, pageReady: true })).toBe("flush");
+    expect(closeAction({ quitState: "running", saved: true, pageReady: true })).toBe("allow");
+    expect(closeAction({ quitState: "running", saved: false, pageReady: false })).toBe("allow");
+    expect(closeAction({ quitState: "stopped", saved: false, pageReady: true })).toBe("allow");
   });
 });

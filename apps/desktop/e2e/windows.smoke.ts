@@ -107,16 +107,17 @@ test("the bundled terno-mcp.exe finds the app's pipe through the default profile
   const env = appEnv();
   delete env.TERNO_DEMO;
   const child = spawn(bridge, [], { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-  const lines: string[] = [];
-  child.stdout.setEncoding("utf8").on("data", (d: string) => lines.push(...d.split("\n").filter(Boolean)));
+  // the whole output, read once it's drained ("close"): a line can span chunks
+  let out = "";
+  child.stdout.setEncoding("utf8").on("data", (d: string) => (out += d));
   const send = (m: unknown) => child.stdin.write(`${JSON.stringify(m)}\n`);
   send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } } });
   send({ jsonrpc: "2.0", method: "notifications/initialized" });
   send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_accounts", arguments: {} } });
   // no half-close on a pipe: the bridge answers what's in flight, then exits
   child.stdin.end();
-  await new Promise((r) => child.on("exit", r));
-  const result = lines.map((l) => JSON.parse(l)).find((m) => m.id === 2).result as { isError?: boolean; content: { text: string }[] };
+  expect(await new Promise((r) => child.on("close", r))).toBe(0);
+  const result = out.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 2).result as { isError?: boolean; content: { text: string }[] };
   expect(result.isError, result.content[0]?.text).toBeFalsy();
   expect(JSON.parse(result.content[0]!.text).accounts.length).toBeGreaterThan(0);
 });

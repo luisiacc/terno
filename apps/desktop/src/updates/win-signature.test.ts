@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { SIGNATURE_TRIES, signatureScript, verifyUpdateSignature } from "./win-signature";
+import { SIGNATURE_FILE_VAR, SIGNATURE_SCRIPT, SIGNATURE_TRIES, verifyUpdateSignature } from "./win-signature";
 
 const FILE = "C:\\Users\\me\\AppData\\Local\\terno-updater\\pending\\Terno-1.2.0-win-x64-setup.exe";
 const answer = (over: Record<string, unknown> = {}) => JSON.stringify({ Status: 0, Path: FILE, SignerCertificate: { Subject: "CN=Luisiacc LLC, O=Luisiacc LLC, C=US" }, ...over });
@@ -28,7 +28,7 @@ describe("plan 365: checking an update's signature before Windows installs it", 
   });
 
   it("a slow first try (an antivirus scanning the installer) is tried again", async () => {
-    const run = vi.fn<(script: string, ms: number) => Promise<string>>().mockRejectedValueOnce(new Error("timed out")).mockResolvedValue(answer());
+    const run = vi.fn<(script: string, env: Record<string, string>, ms: number) => Promise<string>>().mockRejectedValueOnce(new Error("timed out")).mockResolvedValue(answer());
     expect(await verifyUpdateSignature(FILE, PUBLISHERS, run)).toBeNull();
     expect(run).toHaveBeenCalledTimes(2);
   });
@@ -43,15 +43,12 @@ describe("plan 365: checking an update's signature before Windows installs it", 
     expect(run).not.toHaveBeenCalled();
   });
 
-  it("the script is for the file asked about, with single quotes doubled so a path can't end its literal", () => {
-    expect(signatureScript("C:\\a\\b.exe")).toContain("-LiteralPath 'C:\\a\\b.exe'");
-    const script = signatureScript("C:\\it's\\x'; Remove-Item *; '.exe");
-    expect(script).toContain("-LiteralPath 'C:\\it''s\\x''; Remove-Item *; ''.exe'");
-  });
-
-  it("the script is what runs, once per try", async () => {
-    const run = vi.fn(async () => answer());
-    await verifyUpdateSignature(FILE, PUBLISHERS, run);
-    expect(run).toHaveBeenCalledWith(signatureScript(FILE), expect.any(Number));
+  it("the path reaches PowerShell as data, never in the script: a name with quotes (' or ‘ ’) can't change what runs (Astra's review)", async () => {
+    const file = "C:\\it’s\\x'; Remove-Item *; ‘.exe";
+    const run = vi.fn(async () => answer({ Path: file }));
+    expect(await verifyUpdateSignature(file, PUBLISHERS, run)).toBeNull();
+    expect(run).toHaveBeenCalledWith(SIGNATURE_SCRIPT, { [SIGNATURE_FILE_VAR]: file }, expect.any(Number));
+    expect(SIGNATURE_SCRIPT).toContain(`-LiteralPath $env:${SIGNATURE_FILE_VAR}`);
+    expect(SIGNATURE_SCRIPT).not.toMatch(/['‘’]C:/);
   });
 });

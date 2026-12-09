@@ -4,7 +4,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { fuseTable } from "./fuses.mjs";
 import { bridgeDir, bridgeName, buildBridge, readManifest } from "./mcp-bridge.mjs";
 import { buildContactsHelper, infoPlistStrings } from "./contacts-helper.mjs";
@@ -127,7 +127,7 @@ export function commonConfig(platform) {
 
 /** Source maps (archived by build.mjs, never in the app) go to Sentry for a release (plan 78). */
 export async function uploadReleaseMaps() {
-  if (!testBuild && process.env.TERNO_RELEASE === "1") (await import(join(root, "../../scripts/upload-maps.mjs"))).uploadMaps(join(root, ".maps", "LATEST"));
+  if (!testBuild && process.env.TERNO_RELEASE === "1") (await import(pathToFileURL(join(root, "../../scripts/upload-maps.mjs")).href)).uploadMaps(join(root, ".maps", "LATEST"));
 }
 
 /**

@@ -14,6 +14,18 @@ export const WINDOWS_APP_ID = "dev.terno.mail";
 /** Whether closing the last window keeps Terno running in the tray (Windows), as the Dock does on macOS. */
 export const closesToTray = (platform: NodeJS.Platform): boolean => platform === "win32";
 
+/**
+ * What a window's close does while Terno keeps running in the tray: `wait` while a quit or an update's restart is
+ * saving drafts (the window goes with the quit; closing it now would lose what the flush is saving: Astra's review),
+ * `flush` to save the page's drafts before it goes, `allow` when there's nothing to save (already saved, quitting, or a
+ * page that hasn't loaded).
+ */
+export function closeAction(s: { quitState: "running" | "stopping" | "stopped"; saved: boolean; pageReady: boolean }): "allow" | "wait" | "flush" {
+  if (s.quitState === "stopping") return "wait";
+  if (s.quitState !== "running" || s.saved || !s.pageReady) return "allow";
+  return "flush";
+}
+
 export interface TrayLike {
   setToolTip(text: string): void;
   setContextMenu(menu: unknown): void;

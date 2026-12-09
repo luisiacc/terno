@@ -203,7 +203,10 @@ export function runCli(bin: string, args: string[], env: NodeJS.ProcessEnv, cwd:
   // plan 365: on Windows a .exe directly, a .cmd shim through cmd.exe with every argument escaped; no process group
   // (detached would open a console), the tree ended with taskkill instead
   const windows = platform === "win32";
-  const killGroup = windows ? (pid: number | undefined) => killTree(pid, env) : killPosixGroup;
+  // Windows: at the bound the tree is ended and only then is the timeout reported, so nothing it started can still
+  // write afterwards (Astra's review); after a normal exit there's no tree left for taskkill to walk
+  let ending: Promise<void> | null = null;
+  const killGroup = windows ? (pid: number | undefined, timedOut = false) => void (timedOut && (ending ??= killTree(pid, env))) : killPosixGroup;
   return new Promise((resolve) => {
     let stdout = "";
     let done = false;
@@ -223,8 +226,9 @@ export function runCli(bin: string, args: string[], env: NodeJS.ProcessEnv, cwd:
       resolve(r);
     };
     const timer = setTimeout(() => {
-      killGroup(child.pid);
-      finish({ code: 1, stdout, timedOut: true });
+      killGroup(child.pid, true);
+      if (ending) void ending.then(() => finish({ code: 1, stdout, timedOut: true }));
+      else finish({ code: 1, stdout, timedOut: true });
     }, ms);
     child.stdout!.on("data", (chunk: Buffer) => {
       if (stdout.length < OUTPUT_MAX) stdout += chunk.toString("utf8");
@@ -233,7 +237,8 @@ export function runCli(bin: string, args: string[], env: NodeJS.ProcessEnv, cwd:
     child.on("close", (code) => {
       // a launcher that exits leaves nothing of its own behind
       killGroup(child.pid);
-      finish({ code: code ?? 1, stdout, timedOut: false });
+      // (on Windows, a close after the bound waits for the tree's end, which reports the timeout)
+      if (!ending) finish({ code: code ?? 1, stdout, timedOut: false });
     });
   });
 }
@@ -247,12 +252,13 @@ function expected(host: AgentAppsHost): { command: string; args: string[]; env: 
 const PLAIN_KEYS = new Set(["type", "command", "args", "env", "enabled"]);
 
 /** An entry's standing against what this Terno would write. */
-export function classify(entry: Entry | null | undefined, host: Pick<AgentAppsHost, "mcpCommand" | "profile">): AgentAppStatus {
+export function classify(entry: Entry | null | undefined, host: Pick<AgentAppsHost, "mcpCommand" | "profile"> & Partial<Pick<AgentAppsHost, "platform">>): AgentAppStatus {
   if (!entry) return "absent";
   const command = typeof entry.command === "string" ? entry.command : null;
-  // plan 365: Windows' bridge is terno-mcp.exe, its path written with backslashes
-  const file = command?.split(/[\\/]/).pop();
-  if (!command || (file !== "terno-mcp" && file !== "terno-mcp.exe") || typeof entry.url === "string") return "conflict";
+  // plan 365: Windows' bridge is terno-mcp.exe, its path written with backslashes; elsewhere exactly as before
+  const windows = host.platform === "win32";
+  const file = command ? (windows ? command.split(/[\\/]/).pop() : basename(command)) : undefined;
+  if (!command || file !== (windows ? "terno-mcp.exe" : "terno-mcp") || typeof entry.url === "string") return "conflict";
   const args = Array.isArray(entry.args) ? entry.args : [];
   const env = isObject(entry.env) ? entry.env : {};
   const envKeys = Object.keys(env);

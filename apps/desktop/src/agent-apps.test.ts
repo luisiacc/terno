@@ -121,7 +121,7 @@ describe("classify", () => {
   });
 
   it("plan 365: Windows' bridge is terno-mcp.exe, its path written with backslashes; no other file name is ours", () => {
-    const win = { mcpCommand: "C:\\Users\\me\\AppData\\Local\\Programs\\Terno\\resources\\bin\\terno-mcp.exe", profile: "C:\\Users\\me\\AppData\\Local\\Terno" };
+    const win = { mcpCommand: "C:\\Users\\me\\AppData\\Local\\Programs\\Terno\\resources\\bin\\terno-mcp.exe", profile: "C:\\Users\\me\\AppData\\Local\\Terno", platform: "win32" as const };
     const mine = { command: win.mcpCommand, args: [], env: { TERNO_USER_DATA: win.profile } };
     expect(classify(mine, win)).toBe("set-up");
     expect(classify({ ...mine, command: "D:\\Old\\Terno\\resources\\bin\\terno-mcp.exe" }, win)).toBe("other");
@@ -129,6 +129,10 @@ describe("classify", () => {
     expect(classify({ ...mine, command: "C:\\Tools\\my-terno-mcp.exe" }, win)).toBe("conflict");
     expect(classify({ ...mine, command: "C:\\Tools\\terno-mcp.cmd" }, win)).toBe("conflict");
     expect(classify({ ...mine, command: "C:\\Tools\\terno-mcp.exe.bat" }, win)).toBe("conflict");
+    // a Mac's rules are as before: an entry for terno-mcp.exe stays someone else's there (Astra's review)
+    const mac = { mcpCommand: "/Applications/Terno.app/Contents/Resources/bin/terno-mcp", profile: "/Users/me/Library/Application Support/Terno", platform: "darwin" as const };
+    expect(classify({ command: "/somewhere/terno-mcp.exe", args: [], env: { TERNO_USER_DATA: mac.profile } }, mac)).toBe("conflict");
+    expect(classify({ command: "/somewhere\\terno-mcp", args: [], env: { TERNO_USER_DATA: mac.profile } }, mac)).toBe("conflict");
   });
 });
 

@@ -7,6 +7,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   ipcMain,
   Menu,
   MessageChannelMain,
@@ -29,7 +30,7 @@ import {
 } from "electron";
 import { initialWindowSize, MIN_WINDOW } from "./window-size";
 import { diagSession, log as diagLog } from "@terno/core/diag";
-import { isLanguageSetting } from "@terno/i18n";
+import { isLanguageSetting, t } from "@terno/i18n";
 import { parseAppearance, windowVibrancy, type Appearance } from "./appearance";
 import { DesktopAttention, OpenRelay } from "./attention";
 import { LinkReceiver, receiveLinks } from "./mail-links";
@@ -73,7 +74,7 @@ import { AGENT_APP_IDS, AGENT_APP_STATUSES, AgentApps, canConnectAgents, readLog
 import { TEST_BUILD } from "./test-build";
 import { EngineCache } from "./code-cache";
 import type { MailboxGate } from "@terno/core/mailbox";
-import { closesToTray, dotBitmap, TrayHost, WINDOWS_APP_ID } from "./tray";
+import { closeAction, closesToTray, dotBitmap, TrayHost, WINDOWS_APP_ID } from "./tray";
 
 // V8 compile cache for the main bundle (t3code trick): faster subsequent boots.
 try {
@@ -904,7 +905,9 @@ const CLOSE_FLUSH_MS = 5000;
  * window stays open with the draft in it. A page that hasn't loaded has nothing to save. Quitting has its own flush.
  */
 function closeToTray(win: BrowserWindow, event: Electron.Event): void {
-  if (quitState !== "running" || flushedForClose.has(win) || win.webContents.isDestroyed() || !flushRequests.isReady(win.webContents)) return;
+  const action = closeAction({ quitState, saved: flushedForClose.has(win), pageReady: !win.webContents.isDestroyed() && flushRequests.isReady(win.webContents) });
+  if (action === "wait") return event.preventDefault();
+  if (action === "allow") return;
   event.preventDefault();
   if (closingWindows.has(win)) return;
   closingWindows.add(win);
@@ -917,6 +920,8 @@ function closeToTray(win: BrowserWindow, event: Electron.Event): void {
     if (win.isDestroyed()) return;
     if (!saved || quitState !== "running") {
       request.release();
+      // the window stayed open for a reason: say so (a quit that took over says nothing)
+      if (!saved && quitState === "running") void dialog.showMessageBox(win, { type: "warning", message: t("desktop.tray.closeFailed.title"), detail: t("desktop.tray.closeFailed.body"), buttons: [t("desktop.tray.closeFailed.ok")] });
       return;
     }
     request.commit();

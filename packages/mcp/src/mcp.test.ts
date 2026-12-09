@@ -7,7 +7,7 @@ import { demoRegistry } from "@terno/mail";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { NOT_RUNNING, offlineManifest } from "./offline";
-import { serveMcp } from "./serve";
+import { END_OF_INPUT, serveMcp } from "./serve";
 import { createMcpServer } from "./server";
 import { connectAgent, handshake } from "./test/agent";
 import { sqlDb } from "@terno/db";
@@ -399,6 +399,27 @@ describe("terno MCP server", () => {
       const answers = out.split("\n").filter(Boolean).map((l) => JSON.parse(l));
       expect(answers.map((a) => a.id)).toEqual([1, 2]);
       expect(JSON.parse(answers[1].result.content[0].text).accounts).toHaveLength(3);
+    });
+
+    it("plan 365: the Windows bridge's end-of-input line ends the session as a half-close does, after the answers to what was accepted, even when a malformed request will never be answered (Astra's review)", async () => {
+      const socket = await handshake(paths);
+      let out = "";
+      socket.setEncoding("utf8").on("data", (d: string) => (out += d));
+      const ended = new Promise<void>((r) => socket.once("end", () => r()));
+      const line = (m: unknown) => `${JSON.stringify(m)}\n`;
+      // no socket end here: a named pipe can't half-close, so only the line says the agent is done
+      socket.write(
+        line({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } }) +
+          line({ jsonrpc: "2.0", method: "notifications/initialized" }) +
+          line({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_accounts", arguments: {} } }) +
+          // the bridge counts this as a request; the SDK refuses it at validation and never answers
+          line({ jsonrpc: "2.0", id: 3, method: 7 }) +
+          line({ jsonrpc: "2.0", method: END_OF_INPUT }),
+      );
+      await ended;
+      const answers = out.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+      expect(answers.filter((a) => a.id === 1 || a.id === 2).map((a) => a.id)).toEqual([1, 2]);
+      socket.destroy();
     });
 
     it("a frame past the bound closes the connection, so the agent's side hears it (Codex code review #2)", async () => {

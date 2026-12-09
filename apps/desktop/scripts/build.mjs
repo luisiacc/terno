@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { build } from "esbuild";
 import { cpSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { devContactsHelper } from "./contacts-helper.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,8 +27,8 @@ if (testBuild && !(typeof testBuild.feed === "string" && typeof testBuild.userDa
   throw new Error("TERNO_TEST_BUILD needs feed, userData, appData and appName");
 }
 if (testBuild && !process.env.TERNO_BUILD_OUT) throw new Error("a test build needs TERNO_BUILD_OUT: dist/ is what dist:mac packages");
-const { archiveMaps, assertNoMaps, injectDebugIds, resetArchive } = await import(join(repo, "scripts/sourcemaps.mjs"));
-const { buildCloud, buildDsn, buildGoogleClients, buildMicrosoftClients } = await import(join(repo, "scripts/release-env.mjs"));
+const { archiveMaps, assertNoMaps, injectDebugIds, resetArchive } = await import(pathToFileURL(join(repo, "scripts/sourcemaps.mjs")).href);
+const { buildCloud, buildDsn, buildGoogleClients, buildMicrosoftClients } = await import(pathToFileURL(join(repo, "scripts/release-env.mjs")).href);
 
 /** The commit this build is from (and whether the tree had changes on top). */
 function buildSha() {

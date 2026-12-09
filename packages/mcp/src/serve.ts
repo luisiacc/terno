@@ -8,6 +8,12 @@ import { createMcpServer, type AgentCalls } from "./server";
 export const AGENT_FRAME_MAX = 16 * 1024 * 1024;
 
 /**
+ * Plan 365: what the Windows bridge sends when the agent's stdin ends, in place of the half-close a named pipe can't
+ * make: the session answers what it has accepted, then ends the stream, as on a socket's end. Never reaches the SDK.
+ */
+export const END_OF_INPUT = "notifications/terno/endOfInput";
+
+/**
  * The SDK's stdio framing on any stream, counting the requests it hasn't answered yet, so a session can end once
  * every one has been (plan 293).
  */
@@ -15,6 +21,8 @@ class CountingTransport implements Transport {
   onclose?: () => void;
   onerror?: (error: Error) => void;
   onmessage?: (message: JSONRPCMessage) => void;
+  /** plan 365: the Windows bridge's end of input (END_OF_INPUT) */
+  onEndOfInput?: () => void;
   /** requests read and not yet answered (a cancelled one is never answered, so it's dropped here too) */
   private readonly open = new Set<string | number>();
   private idle: (() => void)[] = [];
@@ -26,6 +34,7 @@ class CountingTransport implements Transport {
     this.inner = new StdioServerTransport(stream, stream, { maxBufferSize: AGENT_FRAME_MAX });
     this.closed = new Promise((resolve) => stream.once("close", () => resolve()));
     this.inner.onmessage = (message: JSONRPCMessage) => {
+      if ("method" in message && !("id" in message) && message.method === END_OF_INPUT) return this.onEndOfInput?.();
       if ("method" in message && "id" in message) this.open.add(message.id);
       else if ("method" in message && message.method === "notifications/cancelled") this.answered((message.params as { requestId?: string | number } | undefined)?.requestId);
       this.onmessage?.(message);
@@ -76,7 +85,10 @@ export async function serveMcp(stream: Duplex, app: AgentCalls, version: string)
   const server = createMcpServer(app, version);
   const transport = new CountingTransport(stream);
   // a request read in the same chunk as the end is dispatched before "end" fires; its answer is awaited like the rest
-  stream.once("end", () => void transport.settled().then(() => stream.end()));
+  const finish = () => void transport.settled().then(() => stream.end());
+  stream.once("end", finish);
+  // plan 365: a pipe's bridge says it in a line instead (only requests the SDK accepted are awaited)
+  transport.onEndOfInput = finish;
   stream.once("close", () => void server.close().catch(() => {}));
   await server.connect(transport);
 }

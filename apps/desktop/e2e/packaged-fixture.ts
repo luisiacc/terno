@@ -14,7 +14,20 @@ async function within<T>(promise: Promise<T>, ms: number, label: string): Promis
 /** Capture while parentage is observable, before Electron can orphan its helpers. */
 interface OwnedProcess { pid: number; birth: string }
 
+/** Plan 365: Windows has no `ps`; there a test's Electron is ended with its whole tree by taskkill (while main lives). */
+const windows = process.platform === "win32";
+
+function endTree(pid: number | undefined): void {
+  if (!pid) return;
+  try {
+    execFileSync(`${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\taskkill.exe`, ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true });
+  } catch {
+    /* already gone */
+  }
+}
+
 function descendants(parent: number): OwnedProcess[] {
+  if (windows) return [];
   const pairs = execFileSync("ps", ["-axo", "pid=,ppid=,lstart="], { encoding: "utf8" }).trim().split("\n").map((line) => { const [pid, ppid, ...birth] = line.trim().split(/\s+/); return { pid: Number(pid), ppid: Number(ppid), birth: birth.join(" ") }; });
   const owned = new Set([parent]);
   for (let size = 0; size !== owned.size;) {
@@ -35,6 +48,10 @@ function alive(owned: OwnedProcess): boolean {
 
 async function joinOwned(child: ChildProcess, owned: OwnedProcess[], signals: readonly NodeJS.Signals[] = ["SIGTERM", "SIGKILL"]): Promise<void> {
   const exit = child.exitCode === null && child.signalCode === null ? once(child, "exit").then(() => {}) : Promise.resolve();
+  if (windows) {
+    if (child.exitCode === null && child.signalCode === null) endTree(child.pid);
+    return within(exit, 10_000, "Electron process exit");
+  }
   for (const signal of signals) {
     for (const ownedProcess of owned) {
       if (!alive(ownedProcess)) continue;
@@ -88,6 +105,8 @@ export async function stopSpawned(child: ChildProcess): Promise<void> {
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
   const owned = descendants(child.pid);
   const exit = once(child, "exit");
+  // Windows: no signal to quit on; the tree ends at once (joinOwned)
+  if (windows) return joinOwned(child, owned);
   child.kill("SIGTERM");
   await within(exit, QUIT_MS, "Electron quit").catch(() => {});
   await joinOwned(child, owned);

@@ -58,9 +58,16 @@ export async function startAgentSocket(backend: BackendCore, socketPath: string,
     if (!windows) chmodSync(tokenPath, 0o600);
     since = backend.now();
   };
+  // each file on its own, and never throwing: on Windows another program holding one open refuses its deletion, and
+  // closing must still stop listening (Astra's review)
   const removeFiles = () => {
-    rmSync(tokenPath, { force: true });
-    rmSync(socketPath, { force: true });
+    for (const file of [tokenPath, socketPath]) {
+      try {
+        rmSync(file, { force: true });
+      } catch {
+        /* left behind: the next start replaces it */
+      }
+    }
   };
   let clients = 0;
   // every accepted connection, so closing cuts the ones still in their handshake too (plan 183, Codex review #2)

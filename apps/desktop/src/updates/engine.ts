@@ -129,7 +129,13 @@ function nsisEngine(o: { feed: FeedConfig; handlers: EngineHandlers }, ses: Elec
   (updater as unknown as { httpExecutor: { cachedSession: unknown } }).httpExecutor.cachedSession = ses;
   updater.logger = null;
   updater.autoDownload = false;
-  updater.autoInstallOnAppQuit = true;
+  // a quit installs only an installer Terno's own check passed (armed below): electron-updater arms its quit handler as
+  // soon as a download lands, a cached one too, before any check of ours (Astra's review)
+  updater.autoInstallOnAppQuit = false;
+  const armQuitInstall = () => {
+    updater.autoInstallOnAppQuit = true;
+    (updater as unknown as { addQuitHandler(): void }).addQuitHandler();
+  };
   updater.autoRunAppAfterInstall = true;
   updater.fullChangelog = false;
   (updater as unknown as { getOrCreateStagingUserId(): Promise<string> }).getOrCreateStagingUserId = async () => "00000000-0000-4000-8000-000000000000";
@@ -140,7 +146,11 @@ function nsisEngine(o: { feed: FeedConfig; handlers: EngineHandlers }, ses: Elec
   updater.on("update-downloaded", (info: { downloadedFile?: string }) => {
     const file = info.downloadedFile;
     if (!file) return o.handlers.squirrelError(new Error("code signature: no installer was downloaded"));
-    void verifyUpdateSignature(file, appUpdatePublishers()).then((why) => (why ? o.handlers.squirrelError(new Error(`code signature: ${why}`)) : o.handlers.ready()));
+    void verifyUpdateSignature(file, appUpdatePublishers()).then((why) => {
+      if (why) return o.handlers.squirrelError(new Error(`code signature: ${why}`));
+      armQuitInstall();
+      o.handlers.ready();
+    });
   });
   updater.on("error", () => {});
 
@@ -155,6 +165,8 @@ function nsisEngine(o: { feed: FeedConfig; handlers: EngineHandlers }, ses: Elec
       return offerForWindows(result?.updateInfo, result?.isUpdateAvailable === true, process.arch);
     },
     async download() {
+      // a new download is unchecked until its event says otherwise
+      updater.autoInstallOnAppQuit = false;
       token = new CancellationToken();
       try {
         await updater.downloadUpdate(token);
@@ -167,7 +179,7 @@ function nsisEngine(o: { feed: FeedConfig; handlers: EngineHandlers }, ses: Elec
       void ses.closeAllConnections();
     },
     quitAndInstall() {
-      // silently, and Terno starts again once it's installed
+      // silently, and Terno starts again once it's installed (the controller calls this only after ready)
       updater.quitAndInstall(true, true);
     },
   };

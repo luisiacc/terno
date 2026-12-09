@@ -7,8 +7,9 @@
  * TERNO_USER_DATA names one. TERNO_SOCKET names the announcing file itself, as it names the socket elsewhere. Pipe names are visible to every local user, so before the token goes out the bridge checks the pipe's server
  * process runs as this user: a pipe someone else created under a name Terno used before gets nothing.
  *
- * Named pipes have no half-close: when the agent's stdin ends the bridge keeps reading until every request it
- * forwarded has its answer (or the pipe drops, which answers them as lost), then exits.
+ * Named pipes have no half-close: when the agent's stdin ends the bridge says so in a line (END_OF_INPUT_LINE), and
+ * keeps reading until every request it forwarded has its answer or the app, having answered all it accepted, closes
+ * the pipe (which answers the rest as lost); then it exits.
  *
  * I/O: the pipe handle is overlapped (a read pending on a synchronous handle would hold its writes back), stdin is read
  * by a thread (an anonymous pipe can't be waited on), and the loop waits on both with WaitForMultipleObjects. Paths are
@@ -30,9 +31,12 @@ static void from_agent_line(const char *line, size_t n);
 static void from_app_line(const char *line, size_t n);
 static void lines(buf_t *b, void (*each)(const char *, size_t), int last, size_t max);
 static void connection_lost(void);
+static int to_app(const char *p, size_t n);
 
 /* the connection's stand-in descriptor for the shared code (never 0, 1 or 2, the standard streams) */
 #define PIPE_FD 3
+/* packages/mcp's END_OF_INPUT, as a notification line */
+static const char END_OF_INPUT_LINE[] = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/terno/endOfInput\"}";
 
 /* ───────────────────────────── writing ───────────────────────────── */
 
@@ -318,6 +322,9 @@ static int win_main(void) {
       } else {
         lines(&from_agent, from_agent_line, 1, MAX_REQUEST);
         agent_open = 0;
+        /* the half-close a pipe can't make: the app answers what it accepted, then closes (serve.ts END_OF_INPUT), so a
+           request it never answers can't hold the bridge open */
+        if (sock >= 0 && to_app(END_OF_INPUT_LINE, sizeof END_OF_INPUT_LINE - 1)) connection_lost();
       }
     }
   }

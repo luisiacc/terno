@@ -171,10 +171,10 @@ function buildWin() {
 
 /** Throws unless Windows says `file` has a valid signature whose subject's CN is `publisher`. */
 function checkAuthenticode(file, publisher) {
-  const literal = file.replace(/'/g, "''");
-  const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; $s = Get-AuthenticodeSignature -LiteralPath '${literal}'; @{ status = [int]$s.Status; subject = $s.SignerCertificate.Subject } | ConvertTo-Json -Compress`;
+  // the path reaches PowerShell as data (an environment variable), never inside the script
+  const script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $s = Get-AuthenticodeSignature -LiteralPath $env:TERNO_SIGNATURE_FILE; @{ status = [int]$s.Status; subject = $s.SignerCertificate.Subject } | ConvertTo-Json -Compress";
   const powershell = join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const r = must(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], `couldn't read ${file}'s signature`);
+  const r = must(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], `couldn't read ${file}'s signature`, { env: { ...process.env, TERNO_SIGNATURE_FILE: file } });
   const sig = JSON.parse(r.stdout);
   if (sig.status !== 0) throw new Error(`${file} isn't validly signed (status ${sig.status})`);
   const cn = /(?:^|,\s*)CN=("(?:[^"]|"")*"|[^,]*)/.exec(sig.subject ?? "")?.[1]?.replace(/^"(.*)"$/, "$1");

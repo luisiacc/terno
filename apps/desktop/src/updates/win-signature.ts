@@ -10,24 +10,23 @@ import { signatureAccepted } from "./policy";
 
 export const SIGNATURE_TRIES = 3;
 const TRY_MS = 30_000;
+/** the variable the file's path reaches PowerShell in: data, never part of the script (PowerShell also reads ‘ ’ as quotes) */
+export const SIGNATURE_FILE_VAR = "TERNO_SIGNATURE_FILE";
 
-export type RunPowerShell = (script: string, ms: number) => Promise<string>;
+export type RunPowerShell = (script: string, env: Record<string, string>, ms: number) => Promise<string>;
 
-/** Windows PowerShell by its absolute path, never through PATH or a shell; the script as UTF-16 base64, so nothing in it is parsed by anything else. */
-export const runPowerShell: RunPowerShell = (script, ms) =>
+/** Windows PowerShell by its absolute path, never through PATH or a shell; the fixed script as UTF-16 base64. */
+export const runPowerShell: RunPowerShell = (script, env, ms) =>
   new Promise((resolve, reject) => {
     const exe = join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     const encoded = Buffer.from(script, "utf16le").toString("base64");
-    execFile(exe, ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-EncodedCommand", encoded], { timeout: ms, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout) =>
+    execFile(exe, ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-EncodedCommand", encoded], { env: { ...process.env, ...env }, timeout: ms, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout) =>
       error ? reject(error) : resolve(stdout),
     );
   });
 
-/** The script that prints the file's signature as JSON (UTF-8, whatever the console's code page). */
-export function signatureScript(file: string): string {
-  const literal = file.replace(/'/g, "''");
-  return `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-AuthenticodeSignature -LiteralPath '${literal}' | Select-Object Status, Path, @{n='SignerCertificate';e={@{Subject=$_.SignerCertificate.Subject}}} | ConvertTo-Json -Compress`;
-}
+/** The script that prints the signature of the file named in SIGNATURE_FILE_VAR as JSON (UTF-8, whatever the code page). */
+export const SIGNATURE_SCRIPT = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-AuthenticodeSignature -LiteralPath $env:${SIGNATURE_FILE_VAR} | Select-Object Status, Path, @{n='SignerCertificate';e={@{Subject=$_.SignerCertificate.Subject}}} | ConvertTo-Json -Compress`;
 
 /**
  * null when `file` is signed by one of `publishers`; otherwise why not (electron-updater's verifier contract). PowerShell
@@ -38,7 +37,7 @@ export async function verifyUpdateSignature(file: string, publishers: readonly s
   for (let i = 0; i < tries; i++) {
     let out: string;
     try {
-      out = await run(signatureScript(file), TRY_MS);
+      out = await run(SIGNATURE_SCRIPT, { [SIGNATURE_FILE_VAR]: file }, TRY_MS);
     } catch {
       continue;
     }

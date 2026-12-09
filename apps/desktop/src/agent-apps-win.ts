@@ -101,8 +101,8 @@ export function cmdLine(file: string, args: readonly string[]): string[] {
   return ["/d", "/s", "/c", `"${[command, ...args.map((a) => cmdArgument(a, true))].join(" ")}"`];
 }
 
-/** Ends a process and everything it started (no process groups on Windows). */
-export function killTree(pid: number | undefined, env: NodeJS.ProcessEnv): void {
-  if (!pid) return;
-  execFile(system32(env, "taskkill.exe"), ["/T", "/F", "/PID", String(pid)], { windowsHide: true }, () => {});
+/** Ends a process and everything it started (no process groups on Windows); resolves once taskkill is done. */
+export function killTree(pid: number | undefined, env: NodeJS.ProcessEnv): Promise<void> {
+  if (!pid) return Promise.resolve();
+  return new Promise((resolve) => execFile(system32(env, "taskkill.exe"), ["/T", "/F", "/PID", String(pid)], { windowsHide: true, timeout: 10_000 }, () => resolve()));
 }

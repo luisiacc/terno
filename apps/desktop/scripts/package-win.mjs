@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { Arch, build, Platform } from "electron-builder";
 import { assertFuses } from "./fuses.mjs";
 import { assertWinExecutable } from "./mcp-bridge.mjs";
-import { commonConfig, commonResources, productName, publisher, release, root, shipped, stageApp, stageBridges, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
+import { commonConfig, commonResources, productName, publisher, release, root, shipped, stageApp, stageBridges, stampMinimumVersion, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
 import { channelZips, WIN_ARCHES, winChannelFile, winPackages } from "./release-assets.mjs";
 import { createHash } from "node:crypto";
 
@@ -96,6 +96,9 @@ for (const a of arches) {
   assertWinExecutable(join(release, winPackages(version, a.arch)[0]), { arch: "x86", console: false });
   console.log(`✓ ${winPackages(version, a.arch)[0]}`);
 }
+
+// plan 95: a required update reaches Windows too (the channel file carries minimumVersion)
+stampMinimumVersion(winChannelFile(version));
 
 // the channel file: every installer, as it is on disk (electron-updater checks the sha512 it downloads against it)
 const channel = join(release, winChannelFile(version));

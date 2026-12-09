@@ -169,3 +169,22 @@ The plan critique (Codex, gpt-6.2-sol) raised 12 points, all taken:
 - Export names that are Windows reserved names ("Con.pdf") are refused by the Save dialog (rare; audit finding 6).
 - WAL throttling reads `terno.db-shm`'s header, whose lock bytes Windows locks mandatorily: the read may fail there and the throttle skip a beat (degrades, never corrupts; to measure on Windows).
 - The site's Windows download button, after the first Windows release.
+
+## Revisions after the Astra code review
+
+Astra (Codex, gpt-6.2-astra) reviewed the series for bugs: 12 findings, all fixed.
+
+1. **P1, a rejected cached installer could still run on Quit**: electron-updater arms its quit handler as soon as a download lands. Auto-install now stays off until Terno's own signature check passes for that download, then the handler is armed; a new download disarms it.
+2. **P1, `build-win` would fail before packaging**: `build.mjs` and `package-stage.mjs` imported absolute paths, which Node on Windows reads as a URL scheme (`C:`). They import file URLs now (the same modules on macOS).
+3. **P1, closing the window during Restart Now's draft save could lose the draft**: while a quit or restart is saving, a close waits (`closeAction`, `tray.ts`), and the window goes with the quit.
+4. **P1, the signature check put the file name inside PowerShell's script**, where `‘ ’` also delimit strings. The path now reaches PowerShell as data (an environment variable) read by a fixed script, in the app and in `release.mjs`.
+5. **P2, the bridge could wait forever after the agent's stdin ends**, for a request the SDK refused and never answers. With no half-close on a pipe, the Windows bridge sends an end-of-input line (`END_OF_INPUT`, `serve.ts`); the server answers what it accepted and closes, as on a socket's end, and the bridge exits on the close.
+6. **P2, a locked file could leave the pipe listening after agents were turned off**: each file's removal is attempted on its own and never throws, so closing always stops listening.
+7. **P2, macOS's agent-entry rules had widened** (`terno-mcp.exe`, backslashes): `classify` takes the platform; a Mac's rules are exactly the old ones.
+8. **P2, a timed-out CLI could still be writing**: on Windows the timeout is reported once taskkill has ended the whole tree.
+9. **P2, the smoke fixtures' cleanup used `ps`**: on Windows a test's Electron is ended with its tree by taskkill.
+10. **P2, Windows releases skipped the required-update stamp** (plan 95): `package-win.mjs` stamps `minimumVersion` into the channel file.
+11. **P2, the Windows smoke could misread the bridge's output**: it reads it whole after `close`.
+12. **P3, a close that couldn't save said nothing**: a message now says the window stayed open with the draft in it.
+
+**Mac smoke**: with the series packaged, the Mac smoke suite has 74 passing and 9 failing; `main`'s own build (414439221) fails the same 9 on this machine (stale expectations such as Lumen as the default style, and this Mac's Spanish system language in the mailbox gate), so none comes from this series.
