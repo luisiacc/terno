@@ -207,3 +207,84 @@ system CAs and "remove my mail" on uninstall (8); a jump list.
 5. **Tab in a moved dialog** (low): bringing a focused control into view measured against the box the dialog is placed
    in (the window less the band), so a control plainly in view near the bottom moved it, and one under the band did
    not. `focusNudge` measures what is seen: from under the band to the window's real bottom. Unit test.
+
+## Tested in a Windows VM (2026-12-09)
+
+Windows 11 Pro on Arm 24H2 (build 26100.4349) in UTM on the owner's Mac, local account, demo mailbox or no account only.
+Codex Astra drove the VM through UTM's AppleScript (`capture screen`, `input keystroke`, `input scan code`, `input mouse
+click`, guest `execute`), never the Mac's screen. Installers unsigned, built on the Mac (`dist:win`).
+
+**Round 1** (`3d975f69f`):
+- **arm64 installer installed no Terno.exe, DLLs or bridge** (release blocker; the same machine's x64 copy worked).
+  electron-builder's 7-Zip packs every ARM64 program with 7-Zip's ARM64 filter (23.01+); the installer unpacks with
+  Nsis7z, which predates it and skips those files without an error. Fixed in `d751124b0`: the packaging names BCJ2
+  (`ELECTRON_BUILDER_7Z_FILTER`), and `nsis-archive.mjs` opens each built installer's archive and fails the package on a
+  method its unpacker can't decode or a missing app file.
+- **"Terno quit unexpectedly" after a Windows sign-out** (x64): Windows ends the process after `session-end` without a
+  quit, so the run marker stayed. Fixed in `4d633032b`: `session-end` ends the run as a quit does (`MainDiag.endRun`).
+- One Copy click gave two `action` events in the test fixture; Terno's own handler acts once (the first retires the
+  notice; `attention.test.ts` presses twice).
+- Worked on x64 (emulated): one bar with Windows' buttons over the band, the toolbar clear of them at normal and minimum
+  width, Snap Layouts, dialogs below the band; close to the tray, the tray's unread dot and menu; open at sign-in
+  (Startup lists it; a sign-in starts Terno in the tray; off removes it); Default apps opened at Terno's page, Terno then
+  the mailto default, a mailto from Edge opened a draft (in demo) or "Connect an account to write mail" (no account);
+  toasts with Terno's name and icon, the subject leading the body, Copy from Action Center after the banner left; the
+  bridge answered initialize, tools/list and list_accounts; uninstall removed the app, its Startup and mailto entries.
+
+**Round 2a** (arm64, `4d633032b`):
+- The fixed arm64 installer installs Terno.exe and the bridge (Task Manager: Arm64), with no UAC prompt.
+- Open at sign-in after a real sign-out: Terno starts in the tray, and no "quit unexpectedly" (the round 1 fix).
+- Default email app and mailto from Edge; title bar hover, drag, double-click, Snap and minimum size; Terno's dark theme
+  turns the window buttons light; 100, 125 and 150 % scaling; the close-to-tray note shows once; the tray dot clears and
+  returns, its tooltip says "Terno: 1 unread", a Start menu launch finds the running copy; all 13 Settings tabs in PC
+  words; Copy on a code notice from a live banner and from Action Center; the bridge check; Ctrl+1–4 with Spaces; AltGr
+  through the on-screen keyboard; an installer run over a running copy quits it gracefully, both directions (x64 over
+  arm64 and back), keeping the mailbox.
+- **A window reopened from the tray came back at the default size, centred.** Fixed in `ef98c7738`: the next window
+  takes the last one's bounds and maximized state for this run, while its top band is still on a screen to grab
+  (`placeOnScreen`, `window-size.ts`; a tray host only, so macOS and Linux are unchanged). Neon's follow-up 3 in plan 365.
+- The selected conversation resets to the first row after a reopen: by design, as on macOS (the window and its renderer
+  go when closed, plan 365). Keeping it means either hiding the window instead (its renderer's memory stays) or the page
+  restoring its place on start. That's the owner's decision.
+- Couldn't test: Windows' own dark mode (Windows isn't activated); opening attachments, since the demo's attachments have no
+  stored bytes ("Unavailable offline").
+
+**Codex's code review of the VM fixes** (`3d975f69f..ef98c7738`), and what changed:
+1. The installer check accepted Deflate, BZip2 and PPMd, which the cut-down Nsis7z plugin lacks: the list is now only what
+   it's known to unpack (Copy, LZMA, LZMA2, BCJ, BCJ2); a test rejects Deflate. Both built installers still pass.
+2. A maximized window minimized, then closed from its taskbar thumbnail, reads as not maximized: the window keeps what
+   it saw before it was minimized (`closedMaximized`).
+3. A window whose only part left on a screen is Windows' own buttons counted as grabbable: they're left out of the
+   band that must be on a screen.
+4. Not taken: a test through the real `session-end` wiring. Electron can't send a session end in a unit test, and the
+   VM's real sign-out (round 2a) showed no warning.
+
+**Round 2b** (arm64, `ef98c7738`): the features whose code differs on Windows.
+- The window comes back from the tray where it was, maximized or not (the round 2a fix). The selection resets, as designed.
+- Keys in PC words, in the shortcut sheet in English and Spanish. Ctrl+K, Ctrl+, and Ctrl+F (Settings and a
+  conversation), Ctrl+A, Ctrl+ and Shift+click, j/k/s/r/e/z, Ctrl+P's print view, F11 and zoom all work. A draft
+  survives Ctrl+R and Ctrl+Shift+R. AltGr on the Spanish layout types @ € \ } in a reply and in search, with no shortcut
+  firing. Ctrl+N isn't a Terno key (`c` composes), so the brief was wrong there.
+- Alt shows no menu: by design (no menu bar on Windows, above). Its accelerators work.
+- Spanish on a PC: "este equipo" and "barra de tareas", no Mac words in Settings, the inbox or the shortcut sheet.
+- Opening attachments, through the page's own call with made-up bytes (the demo's attachments have none):
+  - "VM check: quarterly report.pdf" opened in Edge as "VM check_ quarterly report.pdf", and "CON.txt" opened in
+    Notepad as "_CON.txt". Both carry ZoneId=3 and neither is read-only.
+  - setup.exe was refused.
+  - safeStorage (DPAPI) seals with v10 and opens again.
+- **A 154-character attachment name failed to open, on macOS too.** `attachmentFilename` (`packages/core`) cuts a name
+  at 120 characters, extension and all, so `opensInPlace` refuses it. This came before Windows. The fix keeps the
+  extension and changes macOS, so it waits for the owner.
+- The composer's attach button opens Windows' Open dialog.
+- One-click agents on Windows:
+  - Claude Desktop (`%APPDATA%\Claude`): Add writes the bridge path, and Remove keeps the rest of the file.
+  - Claude Code 2.1.341 from its PowerShell installer: Add makes a user-scoped stdio entry, `claude mcp get` reads it,
+    and Remove clears it.
+  - Codex 0.175.0 through npm's `codex.cmd` shim: Add writes the TOML entry, and Remove clears it.
+  - The bridge answers.
+- Settings: "This copy can't update itself", with Check for Updates and automatic downloads shown disabled (plan
+  365's choice). General has Open at sign-in, Default email app and "Show unread mail on the taskbar", with no macOS
+  items. The error report example says Windows and arm64.
+- Couldn't test: printing to a PDF printer (the guest has none; Terno's Save PDF made a readable two-page file);
+  offline (Windows itself crashed, bugcheck 0x7E, when its network adapter was turned off; the next start's "Terno quit
+  unexpectedly" was right).
