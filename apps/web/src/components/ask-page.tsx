@@ -1,4 +1,4 @@
-import { ASK_QUESTION_MAX, chordOf, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTurn } from "@terno/core";
+import { ASK_QUESTION_MAX, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTurn } from "@terno/core";
 import type { AiSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -23,7 +23,7 @@ import { usePinnedAsk } from "~/lib/pinned-ask-state";
 import { listDate } from "~/lib/format";
 import { getLocale } from "@terno/i18n";
 import { boundaryDay } from "~/lib/when";
-import { askFrom, paletteBack, paletteKeys, setPalettePage, usePalettePage } from "~/lib/palette-open";
+import { askFrom, NEW_QUESTION_KEYS, paletteBack, paletteKeys, setPalettePage, usePalettePage } from "~/lib/palette-open";
 import { isMac } from "~/lib/select";
 import { chordLabel, keyLabel } from "@terno/ui/components/shortcut";
 import { useApp } from "~/state/app";
@@ -573,9 +573,6 @@ function NewQuestion({ onNew }: { onNew: () => void }) {
   );
 }
 
-/** Plan 364: New question's key, on every Ask page (Ask's own: the app binds nothing to it). */
-const NEW_QUESTION_KEYS = "mod+n";
-
 /**
  * Plan 364: New question, from an answer, a shown source or Previous AI questions: an empty question on Ask's page, its
  * field empty too (it held the history's filter, or what All commands asked).
@@ -592,7 +589,8 @@ function askNew(setValue: (v: string) => void): void {
  */
 function toAskHistory(setValue: (v: string) => void): boolean {
   const s = useAsk.getState();
-  if (s.conversationId === null && s.turns.length === 0) return false;
+  // the page shows the conversation: not the note that there's no AI to ask (a follow-up found none)
+  if ((s.conversationId === null && s.turns.length === 0) || s.noProvider) return false;
   setValue("");
   setPalettePage("askHistory");
   return true;
@@ -1207,22 +1205,14 @@ function AskHistoryPage({ value, setValue, onBack, onClose }: { value: string; s
 }
 
 export default function AskPages({ page, value, setValue, onBack, onClose }: { page: "ask" | "askHistory"; value: string; setValue: (v: string) => void; onBack: () => void; onClose: () => void }) {
-  return (
-    // plan 364: ⌘N is New question on every Ask page, before cmdk or the app's keys see it (no box in the layout)
-    <div
-      className="contents"
-      onKeyDownCapture={(e) => {
-        // a popup the page opened is portalled out of it (React still bubbles its keys here): its keys are its own
-        if (!e.currentTarget.contains(e.target as Node) || e.nativeEvent.isComposing || chordOf({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey }, isMac) !== NEW_QUESTION_KEYS) return;
-        e.preventDefault();
-        e.stopPropagation();
-        // held down, it's one new question
-        if (!e.repeat) askNew(setValue);
-      }}
-    >
-      {page === "ask" ? <AskQuestionPage value={value} setValue={setValue} onBack={onBack} onClose={onClose} /> : <AskHistoryPage value={value} setValue={setValue} onBack={onBack} onClose={onClose} />}
-    </div>
-  );
+  // plan 364: ⌘N is New question on every Ask page (the palette's keys run it)
+  useEffect(() => {
+    paletteKeys.newQuestion = () => askNew(setValue);
+    return () => {
+      paletteKeys.newQuestion = null;
+    };
+  }, [setValue]);
+  return page === "ask" ? <AskQuestionPage value={value} setValue={setValue} onBack={onBack} onClose={onClose} /> : <AskHistoryPage value={value} setValue={setValue} onBack={onBack} onClose={onClose} />;
 }
 
 

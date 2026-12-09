@@ -1,4 +1,4 @@
-import { DIGEST_ROW_ID, matchFocus, rowMatchOf, shortcutsFor, type Command as KeyCommand, type RowMatch, type ThreadSummary } from "@terno/core";
+import { chordOf, DIGEST_ROW_ID, matchFocus, rowMatchOf, shortcutsFor, type Command as KeyCommand, type RowMatch, type ThreadSummary } from "@terno/core";
 import { conversationKeys } from "~/lib/conversation-keys";
 import { findHost, openFind } from "~/lib/reader-find";
 import { focusAccount, goToAccount, goToFolder } from "~/lib/account-folders";
@@ -17,6 +17,7 @@ import { pinThreads, unpinThreads } from "~/lib/pins";
 import { usePins } from "~/state/pins";
 import { addScopeToCategory, addToCategory, isExclusivelyIn, moveToCategory } from "~/lib/categorize";
 import { currentTargets, isMac, selectAll } from "~/lib/select";
+import { imeKey } from "~/lib/ime-escape";
 import { updateAppearance } from "~/lib/appearance";
 import { copyOpenThread } from "~/lib/copy-thread";
 import { printCommand } from "~/lib/print-open";
@@ -43,7 +44,7 @@ import { handTo, othersOfTask, seenOfReaderItem, seenOfTask } from "~/lib/hand-t
 import { draftCommands, type DraftCommands } from "~/lib/draft-commands";
 import { isInstruction } from "~/lib/imperative";
 import { retireTip, showTipsAgain } from "~/lib/tips";
-import { askFrom, paletteBack, handBackKeysNow, paletteFrom, paletteKeys, paletteReturn, returnPaletteFocus, setPalettePage, usePalettePage } from "~/lib/palette-open";
+import { askFrom, NEW_QUESTION_KEYS, paletteBack, handBackKeysNow, paletteFrom, paletteKeys, paletteReturn, returnPaletteFocus, setPalettePage, usePalettePage } from "~/lib/palette-open";
 import { askChosen } from "~/lib/ask";
 import { loadSnippets, newSnippetId, useSnippets } from "~/lib/snippets";
 import { insertSnippetInto, newMessageFromSnippet, saveDraftAsSnippet } from "~/lib/snippet-insert";
@@ -370,6 +371,7 @@ export function CommandPalette() {
   useKeysInPalette(open);
   // the page: set by whoever opened it (⌘K the root, ⌘; the snippets), changed inside
   const page = usePalettePage((s) => s.page);
+  const entry = usePalettePage((s) => s.entry);
   const setPage = setPalettePage;
   // every opening starts with nothing typed, however it was closed (⌘K closes from the keyboard handler); a page switch too (⌘; on a page)
   const [wasOpen, setWasOpen] = useState(open);
@@ -833,10 +835,18 @@ export function CommandPalette() {
     ask: t("palette.ask.page"),
     askHistory: t("palette.askHistory"),
   };
+  // plan 364: a page whose Esc steps back says where to (the hints said Close): Previous AI questions behind an answer
+  // reached from ⌘K, a page reached from all commands
+  const escTo = page === "root" ? null : paletteBack(page, entry);
+  const hints = page === "ask" ? false : escTo === null ? true : [
+    { keys: ["arrowup", "arrowdown"], label: t("ui.command.navigate") },
+    { keys: ["enter"], label: t("ui.command.select") },
+    { keys: ["escape"], label: escTo === "root" ? t("ask.allCommands") : pageName[escTo] },
+  ];
   const placeholder = page === "root" ? t("palette.placeholder") : page === "remind" ? t("palette.remindPlaceholder") : page === "snippets" ? t("palette.snippetsPlaceholder") : t("category.picker.placeholder");
 
   return (
-    <CommandDialog open={open} onOpenChange={(o) => { if (!o) { close(); handBackKeysNow(); } }} finalFocus={() => { const own = tookFocus.current; tookFocus.current = false; return own ? false : paletteReturn(); }} title={page === "ask" ? t("ask.dialog.title") : page === "askHistory" ? t("palette.askHistory") : t("palette.title")} description={page === "ask" || page === "askHistory" ? t("ask.dialog.description") : t("palette.description")} hints={page !== "ask"} className={page === "ask" || page === "askHistory" ? ASK_FITS : undefined}>
+    <CommandDialog open={open} onOpenChange={(o) => { if (!o) { close(); handBackKeysNow(); } }} finalFocus={() => { const own = tookFocus.current; tookFocus.current = false; return own ? false : paletteReturn(); }} title={page === "ask" ? t("ask.dialog.title") : page === "askHistory" ? t("palette.askHistory") : t("palette.title")} description={page === "ask" || page === "askHistory" ? t("ask.dialog.description") : t("palette.description")} hints={hints} className={page === "ask" || page === "askHistory" ? ASK_FITS : undefined}>
       {/* CommandDialog (base-nova) doesn't provide the cmdk root itself */}
       <Command
         className="min-h-0"
@@ -855,7 +865,20 @@ export function CommandPalette() {
           if (e.key === "Escape" && (e.target as Element | null)?.closest?.("[data-popup-open]")) return;
           // a page: Esc, or Backspace with nothing typed, goes back to all commands (Esc at the root closes)
           // (not while an input method composes, nor a held Backspace that just emptied the text)
-          if (e.nativeEvent.isComposing) return;
+          if (imeKey(e.nativeEvent)) return;
+          // plan 364: a held Esc is one step back (an answer's goes to Previous AI questions: its repeat closed them)
+          if (e.key === "Escape" && e.repeat) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          // plan 364: ⌘N on Ask's pages is New question, before cmdk or the app's keys see it (held down, it's one)
+          if (paletteKeys.newQuestion && chordOf({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey }, isMac) === NEW_QUESTION_KEYS) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.repeat) paletteKeys.newQuestion();
+            return;
+          }
           // plan 141: a running answer stops first; a second Esc goes back
           if (e.key === "Escape" && paletteKeys.escape?.()) {
             e.preventDefault();

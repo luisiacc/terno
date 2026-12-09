@@ -48,7 +48,16 @@ export const paletteReturn = (): HTMLElement | true => (paletteFrom.focus?.isCon
  * Plan 333: `draft`, words for a new question's field that wait for Enter (search's Ask row: nothing is sent by opening).
  */
 export const askFrom: { question: string | null; draft: string | null } = { question: null, draft: null };
-export const paletteKeys: { escape: (() => boolean) | null; /** ⌘⇧K on Ask: a step back inside it first (a shown source) */ toggle: (() => boolean) | null } = { escape: null, toggle: null };
+export const paletteKeys: {
+  escape: (() => boolean) | null;
+  /** ⌘⇧K on Ask: a step back inside it first (a shown source) */
+  toggle: (() => boolean) | null;
+  /** plan 364: ⌘N on Ask's pages, New question */
+  newQuestion: (() => void) | null;
+} = { escape: null, toggle: null, newQuestion: null };
+
+/** Plan 364: New question's key on Ask's pages (Ask's own: the app binds nothing to it). */
+export const NEW_QUESTION_KEYS = "mod+n";
 
 /**
  * The page the palette shows: set by whoever opens it (⌘K the root, ⌘; the snippets), changed inside it. `entry` is the

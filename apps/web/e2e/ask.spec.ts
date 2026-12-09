@@ -595,6 +595,12 @@ test.describe("ask your mail (plan 141)", () => {
     await page.keyboard.press("ControlOrMeta+n");
     await expect(ask(page)).toBeFocused();
     await expect(ask(page)).toHaveValue("");
+    // with the dialog itself holding the keys (a click on its padding): still New question (Codex review)
+    await page.getByTestId("ask-history-row").click();
+    await page.getByTestId("ask-history-item").first().click();
+    await page.locator("[cmdk-root]").focus();
+    await page.keyboard.press("ControlOrMeta+n");
+    await expect(page.getByTestId("ask-turn")).toHaveCount(0);
     // back on the answer, from a shown source: ⌘N is still New question
     await page.getByTestId("ask-history-row").click();
     await page.getByTestId("ask-history-item").first().click();
@@ -630,9 +636,15 @@ test.describe("ask your mail (plan 141)", () => {
     await page.getByTestId("ask-history-item").first().click();
     await expect(page.getByTestId("ask-turn")).toHaveCount(1);
     await expect(page.getByTestId("palette-back")).toHaveText("All commands");
-    await page.keyboard.press("Escape");
+    // held down, Esc is still one step (Codex review)
+    await page.keyboard.down("Escape");
+    await page.evaluate(() => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat: true, bubbles: true })));
+    await page.keyboard.up("Escape");
     await expect(page.getByRole("dialog", { name: "Previous AI questions" })).toBeVisible();
     await expect(page.getByTestId("palette-back")).toHaveText("All commands");
+    // its keys' line says so too (it said Close)
+    await expect(page.locator("[data-slot=command-hints]")).toContainText("All commands");
+    await expect(page.locator("[data-slot=command-hints]")).not.toContainText("Close");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("palette-back")).toHaveCount(0);
     await expect(page.getByTestId("palette-ask")).toBeVisible();
@@ -755,9 +767,11 @@ test.describe("ask your mail (plan 141)", () => {
     // line doesn't repeat the header's link); from an answer, through Previous AI questions first (plan 364)
     await expect(page.getByTestId("palette-back")).toHaveText("All commands");
     await expect(page.getByTestId("ask-hints")).not.toContainText("All commands");
+    // what it came to decides, before the key: a conversation saved (its history button carries Esc) or a notice only
+    const saved = await page.getByTestId("ask-history-key").isVisible();
     await page.keyboard.press("Escape");
-    if (await page.getByRole("dialog", { name: "Previous AI questions" }).isVisible()) {
-      await expect(page.getByTestId("palette-back")).toHaveText("All commands");
+    if (saved) {
+      await expect(page.getByRole("dialog", { name: "Previous AI questions" })).toBeVisible();
       await page.keyboard.press("Escape");
     }
     await expect(page.getByTestId("palette-ask-row")).toHaveCount(0);

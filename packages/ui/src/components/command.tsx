@@ -56,8 +56,8 @@ function CommandDialog({
   description?: string
   className?: string
   showCloseButton?: boolean
-  /** the row of keyboard hints under the list */
-  hints?: boolean
+  /** the row of keyboard hints under the list: the usual ones, or a page's own */
+  hints?: boolean | readonly CommandHint[]
   children: React.ReactNode
 }) {
   return (
@@ -78,7 +78,7 @@ function CommandDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {children}
-        {hints && <CommandHints />}
+        {hints && <CommandHints hints={hints === true ? undefined : hints} />}
       </DialogContent>
     </Dialog>
   )
