@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { compile, renderRich, renderText } from "./format";
-import { formatList, formatNumber, getLocale, hasKey, isLocalized, keyRef, L, loadLocale, plainText, refText, LOCALES, onLocaleChange, resolveLocale, rich, setLocale, t, translate, type LocaleCheck, type Messages } from "./index";
+import { deviceOf, formatList, formatNumber, getLocale, hasKey, isLocalized, keyRef, L, loadLocale, plainText, refText, LOCALES, onLocaleChange, resolveLocale, rich, setDevice, setLocale, t, translate, type LocaleCheck, type Messages } from "./index";
 import en from "./locales/en";
+import enPc from "./locales/en.pc";
 import es from "./locales/es";
+import esPc from "./locales/es.pc";
 
 afterEach(() => setLocale("en", en));
 
@@ -216,3 +218,60 @@ function typeTests() {
   es satisfies LocaleCheck<Es>;
 }
 void typeTests;
+
+describe("plan 365: a PC's copy", () => {
+  afterEach(() => setDevice("mac"));
+
+  it("a PC says \"This computer\" where the Mac says \"This Mac\", in both languages, and back", () => {
+    expect(t("devices.thisMac")).toBe("This Mac");
+    setDevice("pc");
+    expect(t("devices.thisMac")).toBe("This computer");
+    setLocale("es", es);
+    expect(t("devices.thisMac")).toBe("Este equipo");
+    // a language change after the device keeps the device's wording
+    setLocale("en", en);
+    expect(t("devices.thisMac")).toBe("This computer");
+    setDevice("mac");
+    expect(t("devices.thisMac")).toBe("This Mac");
+    setLocale("es", es);
+    expect(t("devices.thisMac")).toBe("Este Mac");
+  });
+
+  it("everything the overlay doesn't name reads as before, plurals and placeholders in the overlay included", () => {
+    setDevice("pc");
+    expect(t("common.cancel")).toBe("Cancel");
+    expect(t("devices.notAdded.snippet", { count: 1, max: 50 })).toBe("50 snippets is the most Terno keeps; the oldest one from this computer wasn’t added.");
+    expect(t("devices.notAdded.snippet", { count: 3, max: 50 })).toBe("50 snippets is the most Terno keeps; the 3 oldest from this computer weren’t added.");
+    expect(t("settings.spaces.order.hint", { position: 1, total: 3, key: 1 })).toContain("Ctrl+1");
+  });
+
+  it("a language change or a device change tells the listeners, so open screens redraw", () => {
+    const seen: string[] = [];
+    const off = onLocaleChange((id) => seen.push(id));
+    setDevice("pc");
+    setDevice("pc");
+    setDevice("mac");
+    off();
+    expect(seen).toEqual(["en", "en"]);
+  });
+
+  it("deviceOf: only darwin is a Mac", () => {
+    expect(deviceOf("darwin")).toBe("mac");
+    for (const platform of ["win32", "linux", "freebsd"]) expect(deviceOf(platform), platform).toBe("pc");
+  });
+
+  it("each language's overlay has the same keys as English's, every one a key of the catalog, with its placeholders", () => {
+    const keys = (o: object) => Object.keys(o).sort();
+    expect(keys(esPc)).toEqual(keys(enPc));
+    for (const key of keys(enPc)) {
+      expect(Object.hasOwn(en, key), key).toBe(true);
+      expect(Object.hasOwn(es, key), key).toBe(true);
+      const mine = (enPc as Record<string, string | object>)[key]!;
+      const theirs = (esPc as Record<string, string | object>)[key]!;
+      expect(placeholders(theirs), key).toEqual(placeholders(mine));
+      expect(typeof theirs, key).toBe(typeof mine);
+    }
+    expect(LOCALES.en.pc).toBe(enPc);
+    expect(LOCALES.es.pc).toBe(esPc);
+  });
+});

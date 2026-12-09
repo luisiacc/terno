@@ -20,6 +20,13 @@ export const LANGUAGE_SETTINGS = ["system", ...LOCALE_IDS] as const;
 const english: Messages = en;
 let locale: LocaleId = DEFAULT_LOCALE;
 let messages: Messages = english;
+/**
+ * Plan 365: the computer Terno runs on. A Mac reads the catalogs as they are; on a PC (Windows, Linux) the few
+ * messages that name the Mac ("this Mac", the Dock, Finder) come from the locale's PC overlay instead.
+ */
+export type Device = "mac" | "pc";
+let device: Device = "mac";
+let overlay: Messages | null = null;
 let compiled = new Map<string, readonly Part[]>();
 let plurals: Intl.PluralRules | null = null;
 let numbers: Intl.NumberFormat | null = null;
@@ -60,12 +67,25 @@ export function setLocale(id: LocaleId, catalog: Messages): void {
   if (id === locale && catalog === messages) return;
   locale = id;
   messages = catalog;
+  overlay = device === "pc" ? LOCALES[id].pc : null;
   compiled = new Map();
   plurals = null;
   numbers = null;
   numberFormats = new Map();
   for (const listener of listeners) listener(id);
 }
+
+/** The device's copy (plan 365): set once at start, before anything is shown; a Mac never calls it with "pc". */
+export function setDevice(next: Device): void {
+  if (next === device) return;
+  device = next;
+  overlay = next === "pc" ? LOCALES[locale].pc : null;
+  compiled = new Map();
+  for (const listener of listeners) listener(locale);
+}
+
+/** The device for a platform: "darwin" (or a Mac's browser) is a Mac. */
+export const deviceOf = (platform: string): Device => (platform === "darwin" ? "mac" : "pc");
 
 /** Loads a locale's catalog (English: already here) and makes it active. */
 export async function loadLocale(id: LocaleId): Promise<void> {
@@ -109,7 +129,7 @@ function pluralText(m: Plural, count: unknown, rules: () => Intl.PluralRules): s
 const activeRules = () => (plurals ??= new Intl.PluralRules(localeTag()));
 
 function parts(key: string, values: Readonly<Record<string, unknown>> | undefined): readonly Part[] | string {
-  const m: Message = messages[key] ?? english[key] ?? key;
+  const m: Message = (overlay !== null ? overlay[key] : undefined) ?? messages[key] ?? english[key] ?? key;
   const plural = typeof m === "object";
   const text = plural ? pluralText(m, values?.count, activeRules) : m;
   if (!plural && !/[{<]/.test(text)) return text;

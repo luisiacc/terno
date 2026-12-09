@@ -6,7 +6,7 @@
  * components on their inputs, and t() is a plain function, so only a
  * remount reaches every string and date.
  */
-import { isLanguageSetting, isLocalized, LOCALES, getLocale, loadLocale, resolveLocale, rich, setLocale, translate, type LanguageSetting, type LocaleId, type RichKey, type RichParams } from "@terno/i18n";
+import { deviceOf, isLanguageSetting, isLocalized, LOCALES, getLocale, loadLocale, resolveLocale, rich, setDevice, setLocale, translate, type LanguageSetting, type LocaleId, type RichKey, type RichParams } from "@terno/i18n";
 import { Fragment, useLayoutEffect, type ReactNode } from "react";
 import { create } from "zustand";
 
@@ -43,6 +43,8 @@ function publish(id: LocaleId): void {
  * either way).
  */
 export async function initLocale(): Promise<void> {
+  // plan 365: a PC says "this computer" where a Mac says "this Mac" (the desktop's platform, else the browser's)
+  setDevice(deviceOf(window.ternoDesktop?.platform ?? (/Mac/.test(navigator.platform) ? "darwin" : "other")));
   setting = cachedSetting();
   const id = resolveLocale(setting, systemLanguages());
   try {

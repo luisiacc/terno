@@ -69,3 +69,9 @@ type LeafCheck<E, S> = E extends string
  * `export default xx satisfies LocaleCheck<typeof xx>;`.
  */
 export type LocaleCheck<T> = { [K in Key]: K extends keyof T ? LeafCheck<Catalog[K], T[K]> : Catalog[K] } & { [K in Exclude<keyof T, Key>]: never };
+
+/**
+ * Plan 365: what a device overlay must be (the copy a PC shows in place of the Mac's): English keys only, each with
+ * English's placeholders and tags. `E`: the English overlay, which every locale's overlay matches key for key.
+ */
+export type OverlayCheck<T, E = T> = { [K in keyof E]: K extends Key ? (K extends keyof T ? LeafCheck<Catalog[K], T[K]> : Catalog[K]) : never } & { [K in Exclude<keyof T, keyof E>]: never };

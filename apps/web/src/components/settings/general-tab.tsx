@@ -49,7 +49,8 @@ function NotificationsGroup({ settings, update }: { settings: AppSettings; updat
       .catch(() => {});
     return () => status?.removeEventListener("change", repaint);
   }, [page]);
-  const badge = desktop || badgeSupported();
+  // the Dock (macOS), the taskbar's dot (Windows, plan 365); Linux has neither
+  const badge = desktop ? window.ternoDesktop!.platform !== "linux" : badgeSupported();
   if (!desktop && !page && !badge) return null;
   const on = settings.notifications && (desktop || (page && Notification.permission === "granted"));
   const toggle = async (next: boolean) => {
