@@ -31,10 +31,11 @@ export function macPackages(version, arch) {
 }
 
 /**
- * The zips a Mac channel file lists for the updater: its `files` entries (url, sha512, size), never the old top-level
+ * The zips a Mac channel file lists for the updater (or, `ext` ".exe", the installers Windows' lists: plan 365): its
+ * `files` entries (url, sha512, size), never the old top-level
  * `path`, which electron-updater doesn't choose from. Reads electron-builder's own layout; throws on anything else.
  */
-export function channelZips(yml) {
+export function channelZips(yml, ext = ".zip") {
   const block = /^files:\n((?:[ ]{2}.*\n?)*)/m.exec(yml)?.[1];
   if (!block) throw new Error("the channel file has no files list");
   return block
@@ -48,7 +49,7 @@ export function channelZips(yml) {
       if (!url || !sha512 || !Number.isInteger(size)) throw new Error(`a channel file entry isn't url, sha512 and size: ${entry.trim()}`);
       return { url, sha512, size };
     })
-    .filter((f) => f.url.endsWith(".zip"));
+    .filter((f) => f.url.endsWith(ext));
 }
 
 /**
@@ -71,7 +72,34 @@ export function armFirst(yml) {
     .replace(/^sha512: .*$/m, `sha512: ${first.sha512}`);
 }
 
-export const PLATFORMS = ["mac", "linux"];
+/**
+ * The Windows architectures Terno ships (plan 365): one per-user NSIS installer each, never one holding both (that
+ * would double every download and update); electron-updater takes the installer whose name holds `process.arch`.
+ * `unpacked`: electron-builder's folder for the app it packed.
+ */
+export const WIN_ARCHES = [
+  { arch: "x64", unpacked: "win-unpacked" },
+  { arch: "arm64", unpacked: "win-arm64-unpacked" },
+];
+
+/** The Windows files for one architecture: the installer people download (and updates run) and its blockmap. */
+export function winPackages(version, arch) {
+  if (!WIN_ARCHES.some((a) => a.arch === arch)) throw new Error(`unknown Windows architecture ${arch}`);
+  return [`Terno-${version}-win-${arch}-setup.exe`, `Terno-${version}-win-${arch}-setup.exe.blockmap`];
+}
+
+/** Windows' channel file (latest.yml, nightly.yml), listing every architecture's installer. */
+export const winChannelFile = (version) => `${channelOf(version)}.yml`;
+
+/** Every platform a release can carry. Windows joins a release only once its signing is set up (plan 365). */
+export const PLATFORMS = ["mac", "linux", "windows"];
+/** The platforms every release from GitHub carries. */
+export const DEFAULT_PLATFORMS = ["mac", "linux"];
+
+/** What a release from GitHub carries: Windows too when the repository's TERNO_RELEASE_WINDOWS variable is "1". */
+export function releasePlatforms(env) {
+  return env.TERNO_RELEASE_WINDOWS === "1" ? [...DEFAULT_PLATFORMS, "windows"] : DEFAULT_PLATFORMS;
+}
 
 /** The update channel a version is released on: "latest" for x.y.z, "nightly" for x.y.z-nightly.n. */
 export function channelOf(version) {
@@ -123,5 +151,7 @@ export function releaseAssets(version, platforms) {
   // one channel file lists every architecture's zip
   if (platforms.includes("mac")) files.push(...MAC_ARCHES.flatMap((a) => macPackages(version, a.arch)), `${channelOf(version)}-mac.yml`);
   if (platforms.includes("linux")) for (const a of LINUX_ARCHES) files.push(...linuxPackages(version, a.arch));
+  // one channel file lists both installers
+  if (platforms.includes("windows")) files.push(...WIN_ARCHES.flatMap((a) => winPackages(version, a.arch)), winChannelFile(version));
   return files;
 }

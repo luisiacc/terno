@@ -35,7 +35,8 @@ export function fuseTable({ platform, shipped }) {
     runAsNode: false,
     enableNodeOptionsEnvironmentVariable: false,
     enableNodeCliInspectArguments: !shipped,
-    ...(platform === "darwin" ? { enableEmbeddedAsarIntegrityValidation: true } : {}),
+    // plan 365: Windows too (electron-builder writes the integrity resource into Terno.exe, after which it's fused)
+    ...(platform === "darwin" || platform === "win32" ? { enableEmbeddedAsarIntegrityValidation: true } : {}),
     onlyLoadAppFromAsar: true,
   };
 }
