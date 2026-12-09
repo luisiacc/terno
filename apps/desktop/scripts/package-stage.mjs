@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fuseTable } from "./fuses.mjs";
-import { bridgeDir, buildBridge, readManifest } from "./mcp-bridge.mjs";
+import { bridgeDir, bridgeName, buildBridge, readManifest } from "./mcp-bridge.mjs";
 import { buildContactsHelper, infoPlistStrings } from "./contacts-helper.mjs";
 import { publishConfig } from "./release-assets.mjs";
 
@@ -65,7 +65,7 @@ export function stageApp(extra = {}) {
 export function stageBridges(os, arches) {
   const manifest = readManifest(dist);
   for (const arch of arches) {
-    const out = buildBridge({ manifest, target: { os, arch }, out: join(bridgeDir(stage, os, arch), "terno-mcp") });
+    const out = buildBridge({ manifest, target: { os, arch }, out: join(bridgeDir(stage, os, arch), bridgeName(os)) });
     console.log(`✓ the agents' bridge for ${os} ${arch}: ${out}`);
   }
 }

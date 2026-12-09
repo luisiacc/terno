@@ -26,21 +26,36 @@ export interface AgentEndpoint {
   files: AgentFiles;
 }
 
+/** Plan 365: a Windows pipe Terno listens on: a random name, so no one can make it first and collect the token. */
+export const newPipeName = () => `\\\\.\\pipe\\terno-agent-${randomBytes(16).toString("hex")}`;
+
+export interface AgentSocketOptions {
+  platform?: NodeJS.Platform;
+  /** the pipe a Windows endpoint listens on (a test passes a socket path it can listen on elsewhere) */
+  pipeName?: () => string;
+}
+
 /**
  * Local endpoint for the agents' bridge. Unix socket + a random token in a 0600
  * file next to it: only processes of this user that can read the token file
  * can talk to the backend. The first line on a connection must be the token;
  * after `{"ok":true}`, the connection is `serve`'s (plan 293: an MCP session).
  * Plan 183: started and closed by the AgentConnector as the user turns agents on and off.
+ *
+ * Plan 365: on Windows `socketPath` is the file that names the pipe. Node listens on pipes only there, and pipe names
+ * are visible to every local user, so the name is random and written down (once something listens) where only this
+ * user can read it. The profile's own ACL guards that file and the token, as 0600 does elsewhere (chmod does nothing).
  */
-export async function startAgentSocket(backend: BackendCore, socketPath: string, tokenPath: string, serve: AgentServe): Promise<AgentEndpoint> {
+export async function startAgentSocket(backend: BackendCore, socketPath: string, tokenPath: string, serve: AgentServe, options: AgentSocketOptions = {}): Promise<AgentEndpoint> {
+  const windows = (options.platform ?? process.platform) === "win32";
+  const address = windows ? (options.pipeName ?? newPipeName)() : socketPath;
   let token = "";
   let since = 0;
   let closing = false;
   const writeToken = () => {
     token = randomBytes(32).toString("hex");
     writeFileSync(tokenPath, token, { mode: 0o600 });
-    chmodSync(tokenPath, 0o600);
+    if (!windows) chmodSync(tokenPath, 0o600);
     since = backend.now();
   };
   const removeFiles = () => {
@@ -110,9 +125,11 @@ export async function startAgentSocket(backend: BackendCore, socketPath: string,
   try {
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(socketPath, () => resolve());
+      server.listen(address, () => resolve());
     });
-    chmodSync(socketPath, 0o600);
+    // Windows: the pipe's name, written only once something listens on it
+    if (windows) writeFileSync(socketPath, address, { mode: 0o600 });
+    else chmodSync(socketPath, 0o600);
   } catch (error) {
     // nothing left behind that says agents can connect (Codex review #9)
     server.close();

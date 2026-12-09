@@ -15,7 +15,27 @@
  *
  * Messages are read with a small top-level scanner: it finds a line's "id", "method" and "params" without decoding
  * them; what the bridge writes itself is a fixed template around the request's raw id.
+ *
+ * Plan 365: on Windows the app listens on a named pipe with a random name, written to <profile>\agent.pipe, and the
+ * transport below (under _WIN32) reads that name, checks the pipe's server runs as this user, and carries the same
+ * lines through an overlapped pipe handle and a stdin reader thread. Everything else is shared; the POSIX code is
+ * unchanged, so the Mac and Linux bridges compile to what they were.
  */
+#ifdef _WIN32
+/* Windows 10, the floor Terno supports */
+#define _WIN32_WINNT 0x0A00
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <wchar.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+/* the shared code writes to "fds" 1 (the agent), 2 (errors) and the connection: win_write maps them to handles */
+static long win_write(int fd, const char *p, size_t n);
+#define write win_write
+#else
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <poll.h>
@@ -31,6 +51,7 @@
 #include <fcntl.h>
 #include <time.h>
 #include <unistd.h>
+#endif
 
 #include "mcp-offline.h"
 
@@ -64,8 +85,10 @@ typedef struct {
   span_t id;
 } pending_t;
 
+#ifndef _WIN32
 static char sock_path[4096];
 static char token_path[4096];
+#endif
 static int sock = -1;
 static buf_t from_agent, from_app;
 static pending_t *pending;
@@ -378,6 +401,9 @@ static void pending_settle(span_t id) {
 
 /* ───────────────────────────── the connection ───────────────────────────── */
 
+#ifdef _WIN32
+#include "terno-mcp-win.h"
+#else
 /* dst = a + b + c, or "" when it wouldn't fit (an unusable path: Terno then reads as not running) */
 static void join3(char *dst, size_t size, const char *a, const char *b, const char *c) {
   size_t na = strlen(a), nb = strlen(b), nc = strlen(c);
@@ -487,6 +513,7 @@ static int try_connect(void) {
     buf_append(&from_app, chunk, (size_t)got);
   }
 }
+#endif
 
 static int to_app(const char *p, size_t n) { return write_all(sock, p, n) || write_all(sock, "\n", 1) ? -1 : 0; }
 
@@ -581,6 +608,9 @@ static void lines(buf_t *b, void (*each)(const char *, size_t), int last, size_t
   }
 }
 
+#ifdef _WIN32
+int main(void) { return win_main(); }
+#else
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
   resolve_paths();
@@ -628,3 +658,4 @@ int main(void) {
   }
   return 0;
 }
+#endif

@@ -1,8 +1,9 @@
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, type Server } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Backend, plaintextCipher, seedDemo } from "@terno/backend";
+import { Backend, newPipeName, plaintextCipher, seedDemo } from "@terno/backend";
 import { demoRegistry } from "@terno/mail";
 import { LOST, NOT_RUNNING, offlineManifest, REJECTED, serveMcp, type OfflineManifest } from "@terno/mcp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -14,12 +15,18 @@ import { bridgeCompiler, buildBridge, MACOS_MIN, machoKind } from "../scripts/mc
 // Plan 293 (CASA 6.2.1): the agents' command is a native bridge to the MCP server inside the app. Compiled here with the
 // host's compiler, from this tree's server, and run as an agent runs it: stdio in, stdio out.
 
-const host = { os: process.platform === "darwin" ? "darwin" : "linux", arch: process.arch };
-const compiler = spawnSync(process.platform === "darwin" ? "cc" : "gcc", ["--version"]).status === 0;
+const windows = process.platform === "win32";
+const host = { os: process.platform === "darwin" ? "darwin" : windows ? "win32" : "linux", arch: process.arch };
+// plan 365: Windows compiles with llvm-mingw (TERNO_MINGW), as its packager does
+const hostCc = windows ? bridgeCompiler(host).cc : process.platform === "darwin" ? "cc" : "gcc";
+const compiler = spawnSync(hostCc, ["--version"]).status === 0;
 // short: unix socket paths are limited to ~104 bytes on macOS
-const dir = mkdtempSync(join("/tmp", "tbridge-"));
-const paths = { socketPath: join(dir, "a.sock"), tokenPath: join(dir, "a.token") };
-const bridge = join(dir, "terno-mcp");
+const dir = mkdtempSync(join(windows ? tmpdir() : "/tmp", "tbridge-"));
+// on Windows the "socket" is the file that names the app's pipe (agent-socket.ts)
+const paths = { socketPath: join(dir, windows ? "a.pipe" : "a.sock"), tokenPath: join(dir, "a.token") };
+const bridge = join(dir, windows ? "terno-mcp.exe" : "terno-mcp");
+/** what a Windows program needs to start at all (its DLLs are found through SystemRoot) */
+const systemEnv: Record<string, string> = windows ? { SystemRoot: process.env.SystemRoot ?? "C:\\Windows" } : {};
 let manifest: OfflineManifest;
 let backend: Backend | null = null;
 
@@ -34,7 +41,7 @@ class Agent {
   private waiters: (() => void)[] = [];
   readonly exited: Promise<number | null>;
   constructor(env: Record<string, string> = {}) {
-    this.child = spawn(bridge, [], { env: { PATH: process.env.PATH ?? "", HOME: dir, TERNO_SOCKET: paths.socketPath, TERNO_TOKEN_FILE: paths.tokenPath, ...env } });
+    this.child = spawn(bridge, [], { env: { ...systemEnv, PATH: process.env.PATH ?? "", HOME: dir, TERNO_SOCKET: paths.socketPath, TERNO_TOKEN_FILE: paths.tokenPath, ...env } });
     // a bridge that refuses what it's sent exits mid-write: that's the point, not an error here
     this.child.stdin.on("error", () => {});
     this.child.stdout.setEncoding("utf8").on("data", (d: string) => {
@@ -78,6 +85,13 @@ async function startTerno(): Promise<Backend> {
   return b;
 }
 
+/** A fake app's endpoint at `sock`: the socket itself, or on Windows a random pipe that file names (as the app does). */
+async function listenAt(server: Server, sock: string): Promise<void> {
+  const address = windows ? newPipeName() : sock;
+  await new Promise<void>((r) => server.listen(address, () => r()));
+  if (windows) writeFileSync(sock, address);
+}
+
 async function stopTerno(): Promise<void> {
   await backend?.stop();
   backend = null;
@@ -106,7 +120,7 @@ describe.skipIf(!compiler || process.platform !== "darwin")("the agents' bridge 
 describe.skipIf(!compiler)("the agents' bridge (plan 293)", () => {
   beforeAll(async () => {
     manifest = await offlineManifest("t");
-    buildBridge({ manifest, target: host, out: bridge, compiler: { ...bridgeCompiler(host), cc: host.os === "darwin" ? "cc" : "gcc" } });
+    buildBridge({ manifest, target: host, out: bridge, compiler: { ...bridgeCompiler(host), cc: hostCc } });
   }, 60_000);
 
   afterAll(async () => {
@@ -216,7 +230,7 @@ describe.skipIf(!compiler)("the agents' bridge (plan 293)", () => {
         if (String(d).includes('"tools/call"')) s.end('{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"cut off');
       });
     });
-    await new Promise<void>((r) => server.listen(sock, () => r()));
+    await listenAt(server, sock);
     writeFileSync(join(dir, "half.token"), "t");
     try {
       const agent = new Agent({ TERNO_SOCKET: sock, TERNO_TOKEN_FILE: join(dir, "half.token") });
@@ -247,7 +261,7 @@ describe.skipIf(!compiler)("the agents' bridge (plan 293)", () => {
   it("a token the app refuses says so", async () => {
     const server = createServer((s) => s.once("data", () => s.end('{"error":"unauthorized"}\n')));
     const sock = join(dir, "r.sock");
-    await new Promise<void>((r) => server.listen(sock, () => r()));
+    await listenAt(server, sock);
     writeFileSync(join(dir, "r.token"), "old");
     try {
       const agent = new Agent({ TERNO_SOCKET: sock, TERNO_TOKEN_FILE: join(dir, "r.token") });
@@ -260,9 +274,9 @@ describe.skipIf(!compiler)("the agents' bridge (plan 293)", () => {
   });
 
   it("finds the profile's socket and token through TERNO_USER_DATA, as the app writes them", async () => {
-    const profile = mkdtempSync(join("/tmp", "tbprof-"));
+    const profile = mkdtempSync(join(windows ? tmpdir() : "/tmp", "tbprof-"));
     const before = { ...paths };
-    Object.assign(paths, { socketPath: join(profile, "agent.sock"), tokenPath: join(profile, "agent.token") });
+    Object.assign(paths, { socketPath: join(profile, windows ? "agent.pipe" : "agent.sock"), tokenPath: join(profile, "agent.token") });
     try {
       await startTerno();
       const agent = new Agent({ TERNO_SOCKET: "", TERNO_TOKEN_FILE: "", TERNO_USER_DATA: profile });

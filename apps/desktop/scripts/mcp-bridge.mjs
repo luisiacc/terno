@@ -53,6 +53,14 @@ export function bridgeCompiler({ os, arch }) {
     // systems Electron runs on, and a static one needs no glibc at all
     return { cc: process.env[`TERNO_CC_${arch.toUpperCase()}`] || (process.arch === arch ? "gcc" : cross), flags: [...warnings, "-static"] };
   }
+  if (os === "win32") {
+    // plan 365: llvm-mingw's clang for each architecture (TERNO_MINGW names its bin folder), statically linked so it
+    // needs nothing beyond Windows' own DLLs (UCRT ships with Windows 10); advapi32 for the pipe server's identity
+    const triple = { x64: "x86_64", arm64: "aarch64" }[arch];
+    if (!triple) throw new Error(`no compiler for Windows ${arch}`);
+    const name = `${triple}-w64-mingw32-clang${process.platform === "win32" ? ".exe" : ""}`;
+    return { cc: process.env.TERNO_MINGW ? join(process.env.TERNO_MINGW, name) : name, flags: [...warnings, "-static"], libs: ["-ladvapi32"] };
+  }
   throw new Error(`no bridge for ${os}`);
 }
 
@@ -63,7 +71,7 @@ export function buildBridge({ manifest, target, out, compiler = bridgeCompiler(t
   try {
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(join(work, "mcp-offline.h"), bridgeHeader(manifest));
-    execFileSync(compiler.cc, [...compiler.flags, "-I", work, "-o", out, BRIDGE_SOURCE], { stdio: "inherit" });
+    execFileSync(compiler.cc, [...compiler.flags, "-I", work, "-o", out, BRIDGE_SOURCE, ...(compiler.libs ?? [])], { stdio: "inherit" });
     if (target.os === "darwin") execFileSync("strip", ["-x", out]);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -76,8 +84,33 @@ export function readManifest(dist) {
   return JSON.parse(readFileSync(join(dist, "native/mcp-offline.json"), "utf8"));
 }
 
-/** Where the packagers put each platform's bridge, read by extraResources as `${os}-${arch}`. */
-export const bridgeDir = (stage, os, arch) => join(stage, "bridge", `${os === "darwin" ? "mac" : os}-${arch}`);
+/** Where the packagers put each platform's bridge, read by extraResources as `${os}-${arch}` (electron-builder's names). */
+export const bridgeDir = (stage, os, arch) => join(stage, "bridge", `${os === "darwin" ? "mac" : os === "win32" ? "win" : os}-${arch}`);
+
+/** The bridge's file name: an .exe on Windows (plan 365), the path every agent's config holds elsewhere. */
+export const bridgeName = (os) => (os === "win32" ? "terno-mcp.exe" : "terno-mcp");
+
+/** PE machine types (IMAGE_FILE_MACHINE_*) for each Windows architecture (x86: NSIS's installers, on every architecture) */
+const PE_MACHINE = { x64: 0x8664, arm64: 0xaa64, x86: 0x14c };
+
+/** A PE file's machine and subsystem, read from its headers; null when it isn't one. */
+export function peHeaders(bytes) {
+  if (bytes.length < 0x40 || bytes.readUInt16LE(0) !== 0x5a4d) return null;
+  const pe = bytes.readUInt32LE(0x3c);
+  if (pe + 0x5e > bytes.length || bytes.readUInt32LE(pe) !== 0x4550) return null;
+  // the optional header follows the 20-byte COFF header; Subsystem is at 68 in it (PE32 and PE32+ alike)
+  return { machine: bytes.readUInt16LE(pe + 4), subsystem: bytes.readUInt16LE(pe + 24 + 68) };
+}
+
+/** Throws unless `path` is a Windows executable for `arch`; `console`: a console program (the bridge), else a GUI one. */
+export function assertWinExecutable(path, { arch, console: consoleApp }) {
+  const h = peHeaders(readFileSync(path));
+  if (!h) throw new Error(`${path} isn't a Windows executable`);
+  if (h.machine !== PE_MACHINE[arch]) throw new Error(`${path} is for machine 0x${h.machine.toString(16)}, not ${arch}`);
+  // IMAGE_SUBSYSTEM_WINDOWS_CUI = 3, _GUI = 2
+  if (h.subsystem !== (consoleApp ? 3 : 2)) throw new Error(`${path} has subsystem ${h.subsystem}, not a ${consoleApp ? "console" : "windowed"} program`);
+  console.log(`✓ ${path}: ${arch}, ${consoleApp ? "console" : "windowed"}`);
+}
 
 /** Where an .app keeps the bridge: the path Settings → Agents has always handed out. */
 export const macBridgePath = (app) => join(app, "Contents/Resources/bin/terno-mcp");
