@@ -1,6 +1,6 @@
 import { CUSTOM_PREFIX, DEFAULT_DESIGN, DEFAULT_THEME, DESIGN_PALETTE, isDesignId, isFontId, isLocalFamily, isStyleFont, localFont, switchDesign, type DesignFonts, type DesignId, type StyleFont, type ThemeMode } from "@terno/core";
 import type { AppSettings, PreviewLines, SettingsPatch } from "@terno/core/rpc";
-import { applyCustomTheme, clampMotion, motionOff, motionVars, opaqueBackground } from "@terno/ui/themes/apply";
+import { applyCustomTheme, clampMotion, motionOff, motionVars, opaqueBackground, opaqueForeground } from "@terno/ui/themes/apply";
 import { toHex } from "@terno/ui/themes/color";
 import { builtinTheme, resolveCustomTheme, type Theme } from "@terno/ui/themes/registry";
 import { designById, fontPaint, withFont, type DesignDefinition } from "@terno/ui/designs/index";
@@ -212,7 +212,8 @@ export function applyAppearance(a: Appearance): void {
     /* private mode / quota: theme.js falls back to defaults */
   }
   // only when it changes: the shell re-dressing the window (vibrancy, background) for nothing can flash it
-  const shell = { themeSource: a.theme, background: opaqueBackground(theme), vibrancy };
+  // plan 366: Windows draws its window buttons in the theme's text; nothing else is told it (their messages unchanged)
+  const shell = { themeSource: a.theme, background: opaqueBackground(theme), vibrancy, ...(window.ternoDesktop?.platform === "win32" && { foreground: opaqueForeground(theme) }) };
   const shellKey = JSON.stringify(shell);
   if (shellKey !== sentShell) {
     sentShell = shellKey;

@@ -23,3 +23,13 @@ export const READ_MEASURE = "max-w-(--read-max)";
 
 /** --read-max, for a mail frame's own document (it can't read the app's tokens, and its text is in the body type) */
 export const READ_MAX_CSS = "35em";
+
+/**
+ * Plan 366: a title band's row on the rightmost pane keeps room for Windows' window buttons (globals.css `bar-room`;
+ * nothing applies outside a Windows window). `--bar-pad` is the row's own end padding, `--bar-gap` how far its end
+ * already sits from the pane's.
+ */
+/** the reader's toolbar row: the reading column, whose margin is its gap */
+export const READING_BAR_ROOM = "bar-room [--bar-pad:var(--reader-pad-x)] @max-[420px]:[--bar-pad:calc(var(--spacing)*4)] [--bar-gap:max(0px,(var(--pane-w)_-_var(--reader-max))_/_2)]";
+/** a list header's row (pr-1.5 inside its header's pr-4): the list's, People's */
+export const LIST_BAR_ROOM = "bar-room [--bar-pad:calc(var(--spacing)*1.5)] [--bar-gap:calc(var(--spacing)*4)]";

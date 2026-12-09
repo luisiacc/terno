@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error a build script (plain JS)
 import { appId } from "../scripts/package-stage.mjs";
-import { QUIT_FLAG, TrayHost, WINDOWS_APP_ID, closeAction, closesToTray, dotBitmap, quitRequest, windowsNotice, type MenuItem, type TrayHostDeps, type TrayLike } from "./tray";
+import { QUIT_FLAG, TrayHost, WINDOWS_APP_ID, closeAction, closesToTray, dotBitmap, quitRequest, windowsNotice, withDot, type MenuItem, type TrayHostDeps, type TrayLike } from "./tray";
 
 type Item = MenuItem | { type: "separator" };
 
 function setup(noteShown = false) {
-  const trays: (TrayLike & { clicks: (() => void)[]; tip: string; menu: Item[] | null; destroyed: boolean })[] = [];
+  const trays: (TrayLike & { clicks: (() => void)[]; tip: string; menu: Item[] | null; destroyed: boolean; image: unknown })[] = [];
   let shown = noteShown;
   const deps = {
     createTray: vi.fn(() => {
@@ -15,7 +15,9 @@ function setup(noteShown = false) {
         tip: "",
         menu: null as Item[] | null,
         destroyed: false,
+        image: "plain" as unknown,
         setToolTip(text: string) { this.tip = text; },
+        setImage(image: unknown) { this.image = image; },
         setContextMenu(menu: unknown) { this.menu = menu as Item[]; },
         on(_event: "click" | "double-click", listener: () => void) { this.clicks.push(listener); },
         destroy() { this.destroyed = true; },
@@ -23,6 +25,7 @@ function setup(noteShown = false) {
       trays.push(tray);
       return tray;
     }),
+    icons: { plain: "plain", unread: "unread" },
     buildMenu: vi.fn((items: Item[]) => items),
     open: vi.fn(),
     quit: vi.fn(),
@@ -171,6 +174,43 @@ describe("plan 365: what a window's close does while Terno stays in the tray", (
     expect(closeAction({ quitState: "running", saved: true, pageReady: true })).toBe("allow");
     expect(closeAction({ quitState: "running", saved: false, pageReady: false })).toBe("allow");
     expect(closeAction({ quitState: "stopped", saved: false, pageReady: true })).toBe("allow");
+  });
+});
+
+describe("plan 366: the tray icon's own unread dot", () => {
+  it("unread mail puts the dotted icon in the tray, none takes it back; a count that only changes doesn't redraw it", () => {
+    const { trays, host } = setup();
+    host.start();
+    const tray = trays[0]!;
+    const set = vi.spyOn(tray, "setImage");
+    host.badge("3");
+    expect(tray.image).toBe("unread");
+    host.badge("4");
+    expect(set).toHaveBeenCalledTimes(1);
+    host.badge("");
+    expect(tray.image).toBe("plain");
+  });
+
+  it("unread mail before the tray exists (a launch at sign-in) shows on the icon it starts with", () => {
+    const { trays, host } = setup();
+    host.badge("2");
+    host.start();
+    expect(trays[0]!.image).toBe("unread");
+  });
+
+  it("withDot: the dot at the bottom right in the colour, a clear ring around it, the rest of the icon untouched", () => {
+    const size = 16;
+    const icon = Buffer.alloc(size * size * 4, 0x80);
+    const out = withDot(icon, size, 0xe5484d);
+    const px = (x: number, y: number) => [...out.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)];
+    // the dot's centre (12, 12): blue, green, red, opaque
+    expect(px(12, 12)).toEqual([0x4d, 0x48, 0xe5, 255]);
+    // just outside the dot, inside the ring: cleared
+    expect(px(7, 12)[3]).toBeLessThan(0x80);
+    // the top left: as it was
+    expect(px(1, 1)).toEqual([0x80, 0x80, 0x80, 0x80]);
+    // the icon's own buffer is left alone
+    expect(icon[(12 * size + 12) * 4]).toBe(0x80);
   });
 });
 

@@ -301,7 +301,8 @@ export function WhatMattersFeed() {
       <header ref={headerRef} className="drag-region scroll-hairline shrink-0 overflow-y-hidden pb-2 [scrollbar-gutter:stable]">
         {/* (the title and the lead on the rows' tiles' edge: plan 324) */}
         <div className={cn(COLUMN, LEFT_EDGE)}>
-          <div className="flex h-(--pane-bar) items-center">
+          {/* plan 366: room for Windows' window buttons, the column's margin and its px-5 already being its gap */}
+          <div className="flex h-(--pane-bar) items-center bar-room [--bar-gap:calc(max(0px,(var(--pane-w)_-_44rem)_/_2)_+_var(--spacing)*5)]">
             <h1 className={cn("min-w-0 flex-1 truncate", LIST_TITLE[design.variants.listHeader === "title" ? "title" : "display"])} data-testid="list-title">
               {t("today.title")}
             </h1>

@@ -10,6 +10,7 @@ import { setApp, useApp } from "~/state/app";
 import { todayOffered } from "~/lib/ai";
 import { commitLanguage } from "~/lib/i18n";
 import { makeDefaultMail, readDefaultMail, useDefaultMail } from "~/lib/default-mail";
+import type { LoginItemState } from "~/desktop";
 import { snack } from "~/lib/snack";
 import { MacSection } from "~/lib/web-parts";
 import { PersonRulesList } from "./person-rules-list";
@@ -182,6 +183,45 @@ export function DefaultMailRow() {
   );
 }
 
+/**
+ * Plan 366: Terno opens when the user signs in to Windows, in the tray, so mail and codes reach them after a restart. Off
+ * until turned on here. Windows' Startup apps can turn it off behind Terno's back: the switch shows it off and says
+ * where; turning it on here turns it back on. Read when shown and when the window comes back to the front.
+ */
+export function LoginItemRow() {
+  const bridge = typeof window === "undefined" ? undefined : window.ternoDesktop?.loginItem;
+  const [state, setState] = useState<LoginItemState | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!bridge) return;
+    const read = () => void bridge.state().then(setState, () => {});
+    read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, [bridge]);
+  if (!bridge || !state?.can) return null;
+  const checked = state.on && !state.blocked;
+  return (
+    <SettingsRow find="general.openAtLogin" label={t("settings.general.openAtLogin")} hint={state.on && state.blocked ? t("settings.general.openAtLogin.blocked") : t("settings.general.openAtLogin.hint")} testId="open-at-login-row">
+      {(a) => (
+        <Switch
+          {...a}
+          data-testid="open-at-login-switch"
+          checked={checked}
+          disabled={busy}
+          onCheckedChange={(on) => {
+            setBusy(true);
+            void bridge
+              .set(on)
+              .then((next) => next && setState(next), () => {})
+              .finally(() => setBusy(false));
+          }}
+        />
+      )}
+    </SettingsRow>
+  );
+}
+
 /** Plan 188: Undo send's windows, in seconds. */
 const undoSendChoices = (): { value: UndoSendSeconds; label: string }[] => UNDO_SEND_SECONDS.map((n) => ({ value: n, label: t("settings.general.undoSendTime.seconds", { count: n }) }));
 
@@ -192,6 +232,7 @@ export function GeneralTab({ settings, update }: { settings: AppSettings; update
       <SettingsGroup>
         <LanguageRow settings={settings} update={update} />
         <DefaultMailRow />
+        <LoginItemRow />
       </SettingsGroup>
 
       {/* plan 278: your word on who is a person; the last one reset, the keys land on the language above */}

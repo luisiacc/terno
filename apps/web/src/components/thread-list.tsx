@@ -5,6 +5,7 @@ import { Skeleton } from "@terno/ui/components/skeleton";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlarmClock, ChevronDown, FolderInput, Inbox, Info, ListFilter, Search, SquarePen, ListChecks } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
+import { LIST_BAR_ROOM } from "~/lib/pane-lines";
 import { activeFilter } from "~/lib/unread-filter";
 import { setListFilter } from "~/lib/unread";
 import { ASK_QUESTION_MAX, matchesFilter, rowMatchOf, savesRuleOnly, separatesTabs, tabRef, type ListFilter as QuickFilter } from "@terno/core";
@@ -800,7 +801,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
     // every fill starts at 8 px, as a row's selection does; every line of text at 20 px, as a row's does
     <div ref={hairlineRef} data-testid="list-header" data-kind={kind} className="drag-region scroll-hairline @container shrink-0 pr-4 pb-1.5 pl-2">
       {oneRow ? (
-        <div inert={covered} className="flex h-(--pane-bar) min-w-0 items-center gap-3 pr-1.5 pl-3">
+        <div inert={covered} className={cn("flex h-(--pane-bar) min-w-0 items-center gap-3 pr-1.5 pl-3", LIST_BAR_ROOM)}>
           <h1 className={cn("min-w-0 max-w-[40cqw] truncate", LIST_TITLE[kind])} data-testid="list-title">
             {title}
             {accountSuffix}
@@ -828,7 +829,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
           <div className="flex shrink-0 items-center gap-2 empty:hidden">{actions}</div>
         </div>
       ) : kind === "title" ? (
-        <div inert={covered} className="flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3">
+        <div inert={covered} className={cn("flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3", LIST_BAR_ROOM)}>
           <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE.title)} data-testid="list-title">
             {title}
             {accountSuffix}
@@ -844,7 +845,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
       ) : (
         <>
           {/* on the reader toolbar's line */}
-          <div inert={covered} className="flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3">
+          <div inert={covered} className={cn("flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3", LIST_BAR_ROOM)}>
             <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE[kind])} data-testid="list-title">
               {title}
               {accountSuffix}

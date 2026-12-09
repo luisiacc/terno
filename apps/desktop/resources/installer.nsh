@@ -47,11 +47,33 @@ Var /GLOBAL IsPowerShellAvailable
   WriteRegStr HKCU "Software\Classes\terno" "URL Protocol" ""
   WriteRegStr HKCU "Software\Classes\terno\DefaultIcon" "" "$\"$INSTDIR\${APP_EXECUTABLE_FILENAME}$\",0"
   WriteRegStr HKCU "Software\Classes\terno\shell\open\command" "" "$\"$INSTDIR\${APP_EXECUTABLE_FILENAME}$\" -- $\"%1$\""
+
+  ; Plan 366: Terno can open email links (mailto), for this user. Windows lets no app make itself the default: this
+  ; registers Terno as a choice (Microsoft's Default Programs registration: a ProgID, Capabilities with its
+  ; ApplicationDescription and URLAssociations, RegisteredApplications), and the user picks it in Settings (Terno's
+  ; Settings → General opens the page). The mailto arrives as Terno's argument (mail-links.ts reads it)
+  WriteRegStr HKCU "Software\Classes\Terno.mailto" "" "Terno email link"
+  WriteRegStr HKCU "Software\Classes\Terno.mailto\DefaultIcon" "" "$\"$INSTDIR\${APP_EXECUTABLE_FILENAME}$\",0"
+  WriteRegStr HKCU "Software\Classes\Terno.mailto\Application" "ApplicationName" "Terno"
+  WriteRegStr HKCU "Software\Classes\Terno.mailto\Application" "ApplicationIcon" "$\"$INSTDIR\${APP_EXECUTABLE_FILENAME}$\",0"
+  WriteRegStr HKCU "Software\Classes\Terno.mailto\shell\open\command" "" "$\"$INSTDIR\${APP_EXECUTABLE_FILENAME}$\" -- $\"%1$\""
+  WriteRegStr HKCU "Software\Terno\Capabilities" "ApplicationName" "Terno"
+  WriteRegStr HKCU "Software\Terno\Capabilities" "ApplicationDescription" "Email: what matters, from every inbox"
+  WriteRegStr HKCU "Software\Terno\Capabilities" "ApplicationIcon" "$\"$INSTDIR\${APP_EXECUTABLE_FILENAME}$\",0"
+  WriteRegStr HKCU "Software\Terno\Capabilities\URLAssociations" "mailto" "Terno.mailto"
+  WriteRegStr HKCU "Software\RegisteredApplications" "Terno" "Software\Terno\Capabilities"
 !macroend
 
 !macro customUnInstall
-  ; an update uninstalls the old copy first: the link stays registered then
+  ; an update uninstalls the old copy first: the links stay registered then
   ${IfNot} ${isUpdated}
     DeleteRegKey HKCU "Software\Classes\terno"
+    ; plan 366: Terno as an email app, and its entry for opening at sign-in (both where Windows lists it and where
+    ; Startup apps keeps its switch)
+    DeleteRegKey HKCU "Software\Classes\Terno.mailto"
+    DeleteRegKey HKCU "Software\Terno"
+    DeleteRegValue HKCU "Software\RegisteredApplications" "Terno"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "dev.terno.mail"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "dev.terno.mail"
   ${EndIf}
 !macroend

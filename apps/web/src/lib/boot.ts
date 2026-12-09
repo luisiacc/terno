@@ -51,8 +51,10 @@ import { loadDraftingEnabled } from "~/lib/ai-draft-state";
 import { todayOffered } from "~/lib/ai";
 import { applyScheduled, loadScheduled } from "~/lib/scheduled";
 import { heldWent, settleOverdue } from "~/lib/held-sends";
+import { markWindowControls } from "~/lib/window-controls";
 
 export async function boot(): Promise<void> {
+  markWindowControls();
   startDiag();
   trackDraftComposition();
   installNativeReload();

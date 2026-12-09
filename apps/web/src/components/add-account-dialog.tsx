@@ -91,7 +91,7 @@ export function AddAccountDialog() {
   }, []);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && setApp({ dialog: null })}>
-      <DialogContent movable="add-account" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md" data-testid="add-account-dialog">
+      <DialogContent movable="add-account" className="max-h-[calc(100dvh-2rem-2*var(--dialog-shift,0px))] overflow-y-auto sm:max-w-md" data-testid="add-account-dialog">
         <DialogHeader>
           <DialogTitle>{t("account.addTitle")}</DialogTitle>
           <DialogDescription>{t("account.addDescription")}</DialogDescription>

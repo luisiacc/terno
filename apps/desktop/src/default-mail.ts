@@ -35,10 +35,15 @@ const NONE: DefaultMailState = { can: false, isDefault: false, current: null };
 /**
  * A dev run is Electron.app (it would take every email link for Electron); a test build, the demo mailbox and a profile a
  * test or script chose are never the user's mail, and LaunchServices knows Terno by its bundle id, which every copy of
- * the app shares: a copy run for a test must never take the user's links. Linux and Windows aren't offered yet.
+ * the app shares: a copy run for a test must never take the user's links. Windows has its own (default-mail-win.ts, plan 366); Linux isn't offered.
  */
 export function canBeDefault(h: DefaultMailHost): boolean {
-  return h.platform === "darwin" && h.packaged && !h.demo && !h.testBuild && !h.explicitProfile;
+  return h.platform === "darwin" && usersOwnCopy(h);
+}
+
+/** A packaged Terno on the user's own profile: never a dev run, a test build, the demo or a test's profile (plan 366: Windows asks the same). */
+export function usersOwnCopy(h: Omit<DefaultMailHost, "platform">): boolean {
+  return h.packaged && !h.demo && !h.testBuild && !h.explicitProfile;
 }
 
 export class DefaultMail {

@@ -87,6 +87,32 @@ test("the menu is the PC one, hidden until Alt; the copy says this computer, not
   await page.keyboard.press("Escape");
 });
 
+test("plan 366: no system title bar: Windows' buttons are drawn over the top band, which keeps room for them", async () => {
+  const overlay = await page.evaluate(() => {
+    const wco = (navigator as Navigator & { windowControlsOverlay?: { visible: boolean; getTitlebarAreaRect(): DOMRect } }).windowControlsOverlay;
+    const rect = wco?.getTitlebarAreaRect();
+    return { visible: wco?.visible ?? false, height: rect?.height ?? 0, room: innerWidth - (rect ? rect.x + rect.width : innerWidth), marked: document.documentElement.hasAttribute("data-wco") };
+  });
+  expect(overlay.visible).toBe(true);
+  expect(overlay.height).toBe(52);
+  expect(overlay.room).toBeGreaterThan(80);
+  expect(overlay.marked).toBe(true);
+  // the rightmost card's title band ends before the buttons
+  const card = page.locator("[data-window-controls]");
+  await expect(card).toHaveCount(1);
+  // (--bar-end is an expression: a probe resolves it)
+  const reach = await card.evaluate((el) => {
+    const probe = el.appendChild(document.createElement("div"));
+    probe.style.width = "var(--bar-end)";
+    const px = probe.getBoundingClientRect().width;
+    probe.remove();
+    return px;
+  });
+  expect(reach).toBeCloseTo(overlay.room - 2, 0);
+  // the sign-in switch shows nowhere in a test's profile (main offers it only on the user's own)
+  expect(await page.evaluate(() => window.ternoDesktop!.loginItem!.state())).toEqual({ can: false, on: false, blocked: false });
+});
+
 test("an attachment opened in place gets a name Windows can hold and the Mark of the Web", async () => {
   const result = await page.evaluate(() => window.ternoDesktop!.openAttachment("Re: report.pdf", new TextEncoder().encode("%PDF-1.4\n").buffer));
   expect(result).toEqual({ status: "opened" });

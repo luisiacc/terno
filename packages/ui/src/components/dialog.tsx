@@ -80,7 +80,7 @@ function DialogSurface({
         data-slot="dialog-content"
         data-close={showCloseButton || undefined}
         className={cn(
-          "group/dialog fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-popover p-6 text-sm text-popover-foreground shadow-modal duration-slow ease-drawer data-closed:duration-fast data-closed:ease-exit outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] data-closed:animate-out data-closed:fade-out-0",
+          "group/dialog fixed top-[calc(50%+var(--dialog-shift,0px))] left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-popover p-6 text-sm text-popover-foreground shadow-modal duration-slow ease-drawer data-closed:duration-fast data-closed:ease-exit outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] data-closed:animate-out data-closed:fade-out-0",
           className
         )}
         {...props}

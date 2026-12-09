@@ -37,6 +37,15 @@ export type DesktopPrintResult =
   | { status: "failed"; reason: "no-printers" | "error" };
 
 /** Plan 313: Terno as the default email app, as main reads it (apps/desktop/src/default-mail.ts). */
+/** plan 366: whether Terno opens when the user signs in to Windows */
+export interface LoginItemState {
+  can: boolean;
+  /** Terno's entry is there */
+  on: boolean;
+  /** …but Windows' Startup apps setting turned it off */
+  blocked: boolean;
+}
+
 export interface DefaultMailState {
   /** it can be made the default here (a packaged Mac app on the user's own profile) */
   can: boolean;
@@ -83,7 +92,7 @@ export interface DesktopBridge {
     onChanged(listener: () => void): () => void;
   };
   /** native theme source, window background (#rrggbb) and sidebar vibrancy; older shells don't have it */
-  setAppearance?(appearance: { themeSource: "system" | "light" | "dark"; background: string; vibrancy: boolean }): void;
+  setAppearance?(appearance: { themeSource: "system" | "light" | "dark"; background: string; vibrancy: boolean; foreground?: string }): void;
   /** prints in a hidden window (the system dialog) or exports a PDF after a save panel */
   print?(job: DesktopPrintJob): Promise<DesktopPrintResult>;
   /** reveals a PDF this session exported, by the id its export returned */
@@ -104,6 +113,11 @@ export interface DesktopBridge {
   defaultMail?: {
     state(): Promise<DefaultMailState | null>;
     make(): Promise<{ ok: boolean; state: DefaultMailState } | null>;
+  };
+  /** plan 366: opening at sign-in, in the tray (Windows only) */
+  loginItem?: {
+    state(): Promise<LoginItemState | null>;
+    set(on: boolean): Promise<LoginItemState | null>;
   };
   /** older shells don't have it */
   diag?: DesktopDiag;

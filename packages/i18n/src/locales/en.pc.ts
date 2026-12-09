@@ -83,6 +83,14 @@ const enPc = {
   "forward.sync.turnedOnHere": "Forwarding is on for this computer too",
   "filters.inactive.title": "Not active on this computer",
   "aiDraft.change.hint": "Enter rewrites the draft with this change. Undo brings this version back.",
+  // plan 366: Windows lets the user, not the app, choose the default email app: Terno opens Settings for it (Linux never
+  // shows these: its row isn't offered)
+  "settings.general.defaultMail.make": "Choose in Settings…",
+  "settings.find.words.defaultMail": "mailto, default, email links, mail app, Outlook",
+  "defaultMail.offer.body": "Email addresses you click in your browser and other apps will start a new message here.",
+  "defaultMail.offer.make": "Choose in Settings…",
+  "defaultMail.failed": "Couldn’t open Windows Settings",
+  "defaultMail.failedHint": "Open Settings → Apps → Default apps, then choose Terno for MAILTO.",
 } as const;
 
 export default enPc satisfies OverlayCheck<typeof enPc>;

@@ -112,7 +112,7 @@ describe("the entries a search runs on", async () => {
   const { findEntries } = await import("./search-index");
   const { findSettings } = await import("~/lib/settings-find");
   const settings = { ai: { provider: "none", fromEnv: false, keys: {}, profiles: {} }, devAi: null } as unknown as Parameters<typeof findEntries>[0]["settings"];
-  const ctx = { settings, desktop: true, devMode: false, notifications: true, badge: true, summaries: true, webStorage: false, agents: true, updater: false, accounts: 2, defaultMail: false, contactPhotos: false, devices: true };
+  const ctx = { settings, desktop: true, devMode: false, notifications: true, badge: true, summaries: true, webStorage: false, agents: true, updater: false, accounts: 2, defaultMail: false, openAtLogin: false, contactPhotos: false, devices: true };
   const accounts = [
     { id: 1, displayName: "Work", kind: "gmail" },
     { id: 2, displayName: "Home", kind: "imap" },
@@ -138,6 +138,19 @@ describe("the entries a search runs on", async () => {
     setLocale("es", es);
     try {
       for (const q of ["mailto", "app de correo predeterminada"]) expect(first(mac, q), q).toBe("general.defaultMail");
+    } finally {
+      setLocale("en", en);
+    }
+  });
+
+  it("plan 366: Open at sign-in only where the shell offers it (Windows), found by startup and sign in in both languages", () => {
+    const first = (c: typeof ctx, q: string) => findSettings(findEntries(c, accounts, []), q)[0]?.entry.data.id;
+    expect(findEntries(ctx, accounts, []).some((e) => e.data.id === "general.openAtLogin")).toBe(false);
+    const windows = { ...ctx, openAtLogin: true };
+    for (const q of ["startup", "open at sign-in"]) expect(first(windows, q), q).toBe("general.openAtLogin");
+    setLocale("es", es);
+    try {
+      for (const q of ["inicio", "iniciar sesión"]) expect(first(windows, q), q).toBe("general.openAtLogin");
     } finally {
       setLocale("en", en);
     }

@@ -717,6 +717,42 @@
   height: calc(var(--pane-gap) + 2px);
   -webkit-app-region: drag;
 }
+/*
+ * Plan 366: on Windows the system draws minimise, maximise and close over the rightmost card's title band (the Window
+ * Controls Overlay; `data-window-controls` is set on that card in a Windows window only, so nothing here applies on
+ * macOS, Linux or the web). --bar-end is how far the buttons reach in from the card's right edge; --pane-w, the card's
+ * width, computed there (a registered length) so a centred column below can tell how much of that reach is its own.
+ * A band's row keeps its own end padding, or what the buttons take of it, whichever is larger (`bar-room`): --bar-pad is
+ * its own padding, --bar-gap how far its end already sits from the card's (a centred column's margin), 0 for a row that
+ * runs to the edge. With no overlay (fullscreen) the env() fallbacks make the reach 0.
+ */
+@property --pane-w {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+[data-window-controls] {
+  container-type: inline-size;
+  --bar-end: max(0px, 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) - var(--pane-gap, 0px));
+}
+[data-window-controls] > * {
+  --pane-w: 100cqw;
+}
+@utility bar-room {
+  [data-window-controls] & {
+    padding-inline-end: max(var(--bar-pad, 0px), var(--bar-end) - var(--bar-gap, 0px));
+  }
+}
+/* the same for a control placed on the band by `right` (the full digest's Close) */
+@utility bar-room-right {
+  [data-window-controls] & {
+    right: max(var(--bar-pad, 0px), var(--bar-end) - var(--bar-gap, 0px));
+  }
+}
+/* a dialog centres in what's below the buttons' band, and a moved one keeps its top there too (dialog-move.ts) */
+:root[data-wco] {
+  --dialog-shift: calc(env(titlebar-area-height, 0px) / 2);
+}
 @utility pane-card-clip {
   border-radius: inherit;
   overflow: hidden;

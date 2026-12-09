@@ -110,6 +110,8 @@ export function SettingsSearch() {
     updater: updater && updateState !== null,
     accounts: accounts.length,
     defaultMail,
+    // plan 366: the shell offers it on Windows only
+    openAtLogin: !!window.ternoDesktop?.loginItem,
     contactPhotos,
     devices,
   };

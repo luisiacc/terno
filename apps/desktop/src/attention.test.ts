@@ -22,11 +22,11 @@ class FakeNotification implements NotificationLike {
   close() {
     this.closed = true;
   }
-  on(event: string, l: (details: { actionIndex?: number }) => void) {
+  on(event: string, l: (details: { actionIndex?: number; reason?: string }) => void) {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), l]);
     return this;
   }
-  emit(event: string, details: { actionIndex?: number } = {}) {
+  emit(event: string, details: { actionIndex?: number; reason?: string } = {}) {
     for (const l of this.listeners.get(event) ?? []) l(details);
   }
 }
@@ -337,5 +337,34 @@ describe("plan 335: a code's notification, with Copy", () => {
     t.a.notify(codeOf(9), "482913");
     t.a.sweepCodes(["code-3", "mail-1", "code-9", "reminder-2"]);
     expect(t.removed).toEqual(["code-3"]);
+  });
+});
+
+describe("plan 366: code notices on Windows", () => {
+  it("a banner that times out stays live in Action Center: Copy still copies until the code expires (Codex critique #1)", () => {
+    const t = setup();
+    t.a.notify(codeOf(), "482913");
+    const [n] = FakeNotification.made;
+    n!.emit("close", { reason: "timedOut" });
+    expect(t.a.liveCodeCount).toBe(1);
+    expect(n!.closed).toBe(false);
+    n!.emit("action", { actionIndex: 0 });
+    expect(t.copied).toEqual(["482913"]);
+    // any other close (the user's, or a Mac's, which has no reason) ends it as before
+    t.a.notify(codeOf(8), "482913");
+    FakeNotification.made[1]!.emit("close", { reason: "userCanceled" });
+    t.a.notify(codeOf(9), "482913");
+    FakeNotification.made[2]!.emit("close");
+    expect(t.a.liveCodeCount).toBe(0);
+  });
+
+  it("retireAllCodes closes every live code notice and its timer (a quit on Windows)", () => {
+    const t = setup();
+    t.a.notify(codeOf(1), "482913");
+    t.a.notify(codeOf(2), "482913");
+    t.a.retireAllCodes();
+    expect(FakeNotification.made.map((n) => n.closed)).toEqual([true, true]);
+    expect(t.a.liveCodeCount).toBe(0);
+    expect(t.timers.size).toBe(0);
   });
 });

@@ -1,0 +1,110 @@
+/**
+ * Plan 366: on Windows the system's minimise, maximise and close sit over the rightmost pane's title band (the Window
+ * Controls Overlay). That band's controls end before them; a centred column keeps its left edge on the text below it.
+ * The overlay exists only in a Windows window: here the marks the app sets there are set by hand, and the reach Windows'
+ * env(titlebar-area-*) values would give is a test style. Without the marks (every test before it) nothing moves.
+ */
+import type { Locator, Page } from "@playwright/test";
+import { expect, rows, test } from "./fixtures";
+
+/** three 46 px caption buttons */
+const REACH = 138;
+const SHOTS = process.env.WCO_SHOTS;
+
+async function windowsChrome(page: Page, card: string): Promise<void> {
+  await page.evaluate(
+    ({ card, reach }) => {
+      document.documentElement.dataset.wco = "";
+      document.querySelector(card)!.setAttribute("data-window-controls", "");
+      const style = document.createElement("style");
+      // what env(titlebar-area-x/width) give for a 138 px overlay, less the shell's 2 px right inset
+      style.textContent = `[data-window-controls] { --bar-end: ${reach - 2}px !important; }`;
+      document.head.append(style);
+      // where the buttons would be (seen in the screenshots only)
+      const stand = document.createElement("div");
+      stand.style.cssText = `position:fixed;top:0;right:0;width:${reach}px;height:52px;background:rgb(255 0 0 / .12);pointer-events:none;z-index:9999`;
+      document.body.append(stand);
+    },
+    { card, reach: REACH },
+  );
+  // two frames: the style, then any refit it causes (the reader toolbar's words)
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+const right = async (el: Locator) => {
+  const b = (await el.boundingBox())!;
+  return b.x + b.width;
+};
+const left = async (el: Locator) => (await el.boundingBox())!.x;
+
+async function shot(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return;
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.screenshot({ path: `${SHOTS}/${name}-${scheme}.png` });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
+test.describe("plan 366: room for Windows' window buttons", () => {
+  test("Split: the reader's toolbar ends before them, its first control stays on the text's edge; a wide reader doesn't move", async ({ app: page }) => {
+    await page.setViewportSize({ width: 1180, height: 760 });
+    await rows(page).first().click();
+    const toolbar = page.locator("[data-reader-toolbar]");
+    const first = toolbar.locator(":scope > *").first();
+    const last = toolbar.locator(":scope > *").last();
+    await expect(last).toBeVisible();
+    const before = { first: await left(first), last: await right(last) };
+    await windowsChrome(page, "main.pane-card");
+    expect(await left(first)).toBeCloseTo(before.first, 0);
+    expect(await right(last)).toBeLessThanOrEqual(1180 - REACH);
+    await shot(page, "split-reader");
+
+    // wide: the column's own margin already clears the buttons, nothing moves
+    await page.setViewportSize({ width: 2200, height: 900 });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const wide = await right(last);
+    expect(wide).toBeLessThanOrEqual(2200 - REACH);
+    await page.evaluate(() => document.querySelector("main.pane-card")!.removeAttribute("data-window-controls"));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(await right(last)).toBeCloseTo(wide, 0);
+  });
+
+  test.describe("List", () => {
+    test.use({ layout: "list" });
+    test("the list's header ends before them, and so does an open conversation's toolbar", async ({ app: page }) => {
+      await page.setViewportSize({ width: 1180, height: 760 });
+      await windowsChrome(page, "#app-list");
+      const header = page.getByTestId("list-header");
+      const controls = header.locator("button:visible");
+      const n = await controls.count();
+      expect(n).toBeGreaterThan(0);
+      for (let i = 0; i < n; i++) expect(await right(controls.nth(i))).toBeLessThanOrEqual(1180 - REACH);
+      await shot(page, "list-header");
+      await rows(page).first().click();
+      const last = page.locator("[data-reader-toolbar] > *").last();
+      await expect(last).toBeVisible();
+      expect(await right(last)).toBeLessThanOrEqual(1180 - REACH);
+      await shot(page, "list-reader");
+    });
+  });
+
+  test("a dialog centres below them", async ({ app: page }) => {
+    await page.setViewportSize({ width: 1180, height: 600 });
+    await page.getByTestId("open-settings").click();
+    const dialog = page.getByTestId("settings-dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished)));
+    const before = (await dialog.boundingBox())!.y;
+    // what env(titlebar-area-height) gives on Windows: --dialog-shift is half of it
+    await page.evaluate(() => {
+      document.documentElement.dataset.wco = "";
+      const style = document.createElement("style");
+      style.textContent = ":root[data-wco] { --dialog-shift: 26px !important; }";
+      document.head.append(style);
+    });
+    await expect.poll(async () => (await dialog.boundingBox())!.y).toBeCloseTo(before + 26, 0);
+    expect((await dialog.boundingBox())!.y).toBeGreaterThanOrEqual(52);
+    await shot(page, "dialog");
+  });
+});

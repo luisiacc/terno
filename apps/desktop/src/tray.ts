@@ -44,6 +44,8 @@ export function closeAction(s: { quitState: "running" | "stopping" | "stopped"; 
 
 export interface TrayLike {
   setToolTip(text: string): void;
+  /** plan 366: the icon with or without the unread dot */
+  setImage(image: unknown): void;
   setContextMenu(menu: unknown): void;
   on(event: "click" | "double-click", listener: () => void): unknown;
   destroy(): void;
@@ -55,7 +57,10 @@ export interface MenuItem {
 }
 
 export interface TrayHostDeps {
+  /** a tray with the plain icon */
   createTray(): TrayLike;
+  /** plan 366: the plain icon, and the icon with the unread dot */
+  icons: { plain: unknown; unread: unknown };
   /** Menu.buildFromTemplate */
   buildMenu(items: (MenuItem | { type: "separator" })[]): unknown;
   /** a window back (made if none is open), in front */
@@ -80,6 +85,7 @@ export class TrayHost {
     if (!this.tray) {
       this.tray = this.deps.createTray();
       this.tray.on("click", () => this.deps.open());
+      if (this.unread) this.tray.setImage(this.deps.icons.unread);
     }
     this.tray.setContextMenu(
       this.deps.buildMenu([
@@ -93,9 +99,12 @@ export class TrayHost {
 
   /** the Dock badge's text ("" for none, "3", "99+"): the overlay dot and the tooltip */
   badge(text: string): void {
+    const was = this.unread !== "";
     this.unread = text;
     this.deps.setOverlay(text !== "", text ? t("desktop.tray.unread", { count: text }) : "");
     this.tray?.setToolTip(this.tooltip());
+    // plan 366: the tray icon's own dot (redrawn only when there comes to be unread mail, or none)
+    if (this.tray && was !== (text !== "")) this.tray.setImage(text ? this.deps.icons.unread : this.deps.icons.plain);
   }
 
   /** a window was just painted again: it carries the overlay too */
@@ -138,6 +147,30 @@ export function dotBitmap(size: number, rgb: number): Buffer {
       out[i + 1] = Math.round(((rgb >> 8) & 0xff) * a);
       out[i + 2] = Math.round(((rgb >> 16) & 0xff) * a);
       out[i + 3] = Math.round(255 * a);
+    }
+  }
+  return out;
+}
+
+/**
+ * Plan 366: the tray icon with the unread dot in its corner (a Terno started at sign-in has no taskbar button to carry
+ * one). `icon` is a size×size BGRA premultiplied bitmap (nativeImage.toBitmap()); the dot, a quarter of the icon wide
+ * at its bottom right, sits in a clear ring cut from the icon so it reads on any tray colour. A new buffer.
+ */
+export function withDot(icon: Buffer, size: number, rgb: number): Buffer {
+  const out = Buffer.from(icon);
+  const r = size / 4;
+  const ring = r + Math.max(1, size / 16);
+  const c = size - r;
+  const color = [rgb & 0xff, (rgb >> 8) & 0xff, (rgb >> 16) & 0xff, 255];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x + 0.5 - c, y + 0.5 - c);
+      const cut = Math.max(0, Math.min(1, ring - d + 0.5));
+      if (cut === 0) continue;
+      const dot = Math.max(0, Math.min(1, r - d + 0.5));
+      const i = (y * size + x) * 4;
+      for (let k = 0; k < 4; k++) out[i + k] = Math.round(color[k]! * dot + out[i + k]! * (1 - cut) * (1 - dot));
     }
   }
   return out;

@@ -32,7 +32,7 @@ import { HeldMessages } from "./held-message";
 import { Expand } from "./expand";
 import { DraftSlot, draftTitle, useInlineComposerOpen } from "./inline-draft";
 import { bottomInset, usePinnedInset } from "~/lib/pinned-draft-state";
-import { PANE_TITLE, PANE_TITLE_AFTER, PANE_TITLE_GAP, READING_COLUMN } from "~/lib/pane-lines";
+import { PANE_TITLE, PANE_TITLE_AFTER, PANE_TITLE_GAP, READING_BAR_ROOM, READING_COLUMN } from "~/lib/pane-lines";
 import { AskReturn } from "./ask-return";
 import { ActionRule } from "./action-preview-header";
 import { ScheduledReplyLine } from "./scheduled-popover";
@@ -1487,7 +1487,8 @@ function ReaderContent() {
   useLayoutEffect(() => {
     const row = toolbarRowRef.current;
     if (!row) return;
-    const key = () => String(row.clientWidth);
+    // plan 366: and its end padding, which Windows' window buttons can change at the same width (Codex critique #4)
+    const key = () => `${row.clientWidth}|${getComputedStyle(row).paddingRight}`;
     let seen = "";
     const fit = () => {
       if (key() === seen) return;
@@ -1518,7 +1519,7 @@ function ReaderContent() {
       {/* the same gutter as the conversation below, so the two columns share their edges */}
       <div ref={toolbarRef} className="drag-region scroll-hairline data-context:after:opacity-0! relative shrink-0 overflow-hidden [scrollbar-gutter:stable]">
         {/* on the conversation's column: the first glyph on its left edge, the last control on its right, whatever the width; words as they fit */}
-        <div ref={toolbarRowRef} data-reader-toolbar className={cn(COLUMN, "group/tb relative flex h-(--pane-bar) items-center gap-2 @max-[420px]:gap-1 [&>*]:shrink-0 [&>:first-child]:-ml-2 @max-[560px]:[&>:first-child]:-ml-1.5")}>
+        <div ref={toolbarRowRef} data-reader-toolbar className={cn(COLUMN, READING_BAR_ROOM, "group/tb relative flex h-(--pane-bar) items-center gap-2 @max-[420px]:gap-1 [&>*]:shrink-0 [&>:first-child]:-ml-2 @max-[560px]:[&>:first-child]:-ml-1.5")}>
         {page && (
           <div className="flex items-center gap-2 @max-[420px]:gap-1">
             <BackButton />

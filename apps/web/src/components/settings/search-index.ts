@@ -26,6 +26,8 @@ export interface FindContext {
   updater: boolean;
   /** plan 313: Terno can be made the default email app here (a packaged Mac app) */
   defaultMail: boolean;
+  /** plan 366: Terno can open at sign-in here (Windows) */
+  openAtLogin: boolean;
   /** plan 328: a source of contacts' photos is installed (the Mac app, or the written demo) */
   contactPhotos: boolean;
   /** how many accounts there are (plan 238: the all-accounts Inbox's switch is offered with several) */
@@ -71,6 +73,7 @@ export const SETTINGS_INDEX = [
   { id: "general.language", tab: "general", label: "language.label", hint: "language.hint", words: "settings.find.words.language" },
   // plan 313: a packaged Mac app only
   { id: "general.defaultMail", tab: "general", label: "settings.general.defaultMail", words: "settings.find.words.defaultMail", when: (c) => c.defaultMail },
+  { id: "general.openAtLogin", tab: "general", label: "settings.general.openAtLogin", words: "settings.find.words.openAtLogin", when: (c) => c.openAtLogin },
   // plan 278
   { id: "general.people", tab: "general", label: "settings.general.people", hint: "settings.general.people.hint", words: "settings.find.words.people" },
   { id: "general.notify", tab: "general", group: "settings.general.notifications", label: "settings.general.notify", words: "settings.find.words.notify", when: (c) => c.notifications },

@@ -48,6 +48,13 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
     state: () => ipcRenderer.invoke("terno:default-mail", "state"),
     make: () => ipcRenderer.invoke("terno:default-mail", "make"),
   },
+  // plan 366: opening at sign-in (Windows only: elsewhere the page never sees it)
+  ...(process.platform === "win32" && {
+    loginItem: {
+      state: () => ipcRenderer.invoke("terno:login-item", "state"),
+      set: (on: boolean) => ipcRenderer.invoke("terno:login-item", on === true ? "on" : "off"),
+    },
+  }),
   // plan 330: Terno in an agent app's settings; main checks the action, the app and the status the row showed
   agentApps: {
     read: (id: string) => ipcRenderer.invoke("terno:agent-apps", "read", String(id)),
@@ -61,8 +68,14 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
     },
   },
   // validated in main; main also remembers it for the next window's first frame
-  setAppearance: (a: { themeSource: string; background: string; vibrancy: boolean }) =>
-    ipcRenderer.send("terno:appearance", { themeSource: String(a?.themeSource), background: String(a?.background), vibrancy: a?.vibrancy === true }),
+  setAppearance: (a: { themeSource: string; background: string; vibrancy: boolean; foreground?: string }) =>
+    ipcRenderer.send("terno:appearance", {
+      themeSource: String(a?.themeSource),
+      background: String(a?.background),
+      vibrancy: a?.vibrancy === true,
+      // plan 366: Windows only (its window buttons' glyphs); absent, the message is as before
+      ...(typeof a?.foreground === "string" && { foreground: a.foreground }),
+    }),
   // the print document and its options; main validates every field and owns the CSP, title and footer
   print: (job: unknown) => ipcRenderer.invoke("terno:print", job),
   showSaved: (exportId: string) => ipcRenderer.invoke("terno:show-saved", String(exportId)),

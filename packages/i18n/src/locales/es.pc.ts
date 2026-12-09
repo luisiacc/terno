@@ -81,6 +81,12 @@ const esPc = {
   "forward.sync.turnedOnHere": "El reenvío también está activado en este equipo",
   "filters.inactive.title": "No activos en este equipo",
   "aiDraft.change.hint": "Intro reescribe el borrador con este cambio. Deshacer recupera esta versión.",
+  "settings.general.defaultMail.make": "Elegir en Configuración…",
+  "settings.find.words.defaultMail": "mailto, predeterminada, por omisión, enlaces de correo, app de correo, Outlook",
+  "defaultMail.offer.body": "Las direcciones en las que hagas clic en el navegador y otras apps empezarán un mensaje nuevo aquí.",
+  "defaultMail.offer.make": "Elegir en Configuración…",
+  "defaultMail.failed": "No se pudo abrir Configuración de Windows",
+  "defaultMail.failedHint": "Abre Configuración → Aplicaciones → Aplicaciones predeterminadas y elige Terno para MAILTO.",
 } as const;
 
 export default esPc satisfies OverlayCheck<typeof esPc, typeof enPc>;

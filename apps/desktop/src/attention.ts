@@ -78,7 +78,9 @@ export function parseNotice(v: unknown): MailNotice | null {
 export interface NotificationLike {
   show(): void;
   close(): void;
-  on(event: "click" | "close" | "show" | "failed", listener: () => void): unknown;
+  on(event: "click" | "show" | "failed", listener: () => void): unknown;
+  /** plan 366: Windows says why (Electron 45: `timedOut` when its banner goes to Action Center, still there) */
+  on(event: "close", listener: (details?: { reason?: string }) => void): unknown;
   /** plan 335: a button pressed (Electron 45: the details' `actionIndex`) */
   on(event: "action", listener: (details: { actionIndex?: number }) => void): unknown;
 }
@@ -199,7 +201,10 @@ export class DesktopAttention {
       this.retire(id);
       this.deps.open(notice.threadId, notice.accountId);
     });
-    n.on("close", () => {
+    n.on("close", (details) => {
+      // plan 366: a Windows banner that times out is still in Action Center, its Copy live until the code expires
+      // (Codex critique #1); macOS never sends that reason
+      if (details?.reason === "timedOut") return;
       if (mine()) this.retire(id);
     });
     n.on("show", () => {
@@ -235,6 +240,15 @@ export class DesktopAttention {
   /** Plan 335: code notices an earlier run left in Notification Center (their Copy has no handler now): taken away at launch. */
   sweepCodes(deliveredIds: readonly string[]): void {
     for (const id of deliveredIds) if (id.startsWith(CODE_ID_PREFIX) && !this.codes.has(id)) this.deps.remove(id);
+  }
+
+  /**
+   * Plan 366: Windows keeps no history Terno can sweep at the next launch, so a quit closes every live code notice:
+   * Action Center never keeps a code whose Copy no longer answers.
+   */
+  retireAllCodes(): void {
+    // a Map may lose entries while it is walked
+    for (const id of this.codes.keys()) this.retire(id);
   }
 
   get liveCodeCount(): number {

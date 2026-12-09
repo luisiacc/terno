@@ -6,6 +6,7 @@ import { Button } from "@terno/ui/components/button";
 import { SearchField } from "@terno/ui/components/search-field";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { cn } from "@terno/ui/lib/utils";
+import { LIST_BAR_ROOM } from "~/lib/pane-lines";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { LIST_TITLE } from "~/lib/list-title";
@@ -205,7 +206,7 @@ function PeopleList({ wide }: { wide: boolean }) {
   return (
     <section className="relative flex h-full min-h-0 flex-col bg-pane" data-testid="people">
       <header ref={headerRef} className={cn("drag-region scroll-hairline shrink-0 pr-4 pb-2 pl-2", wide && WIDE_HEADER)}>
-        <div className="flex h-(--pane-bar) items-center pr-1.5 pl-3">
+        <div className={cn("flex h-(--pane-bar) items-center pr-1.5 pl-3", LIST_BAR_ROOM)}>
           <h1 className={cn("min-w-0 flex-1 truncate", LIST_TITLE[design.variants.listHeader === "title" ? "title" : "display"])} data-testid="list-title">
             {t("people.title")}
             {/* plan 287: a focused account's, named as its mailboxes' titles are */}

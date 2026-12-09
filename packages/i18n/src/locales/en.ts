@@ -195,6 +195,11 @@ const en = {
   "settings.general.defaultMail.hint.unknown": "Email links in other apps open in another app.",
   "settings.general.defaultMail.make": "Make default",
   "settings.general.defaultMail.value": "Terno",
+  // plan 366 (Windows only)
+  "settings.general.openAtLogin": "Open at sign-in",
+  "settings.general.openAtLogin.hint": "Terno starts in the notification area when you sign in to Windows, so new mail and codes reach you.",
+  "settings.general.openAtLogin.blocked": "Turned off in Windows Settings → Apps → Startup. Turn it on here to open Terno at sign-in again.",
+  "settings.find.words.openAtLogin": "startup, start, sign in, log in, boot, tray, background",
   "settings.find.words.defaultMail": "mailto, default, email links, mail app, Mail",
   "defaultMail.offer.title": "Open email links in Terno?",
   "defaultMail.offer.body": "Email addresses you click in Safari and other apps will start a new message here.",

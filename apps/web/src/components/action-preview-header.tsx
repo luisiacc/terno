@@ -126,7 +126,7 @@ export default function ActionPreviewHeader() {
   // plan 161, pass 2: Split's header holds the count on one line; List's, the window's width and no reader, the outcome
   const heading = list ? title : previewCount(preview, shown);
   return (
-    <section data-testid="action-preview" aria-label={t("action.region", { summary: plan.summary })} className="drag-region shrink-0 space-y-1 border-b border-hairline px-5 pt-3 pb-2.5">
+    <section data-testid="action-preview" aria-label={t("action.region", { summary: plan.summary })} className="drag-region shrink-0 space-y-1 border-b border-hairline px-5 pt-3 pb-2.5 bar-room [--bar-pad:calc(var(--spacing)*5)]">
       <div className="flex min-h-7 items-center gap-2">
         <h1 data-testid="action-title" className={cn("flex min-w-0 flex-1 items-center gap-2", LIST_TITLE.title)} aria-live="polite">
           <span className={cn("min-w-0", !list && "truncate")} title={heading === title ? undefined : title}>{heading}</span>

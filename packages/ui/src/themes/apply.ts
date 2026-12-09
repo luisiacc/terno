@@ -53,3 +53,9 @@ export function opaqueBackground(theme: Pick<Theme, "mode" | "tokens">): string 
   const base = oklchToRgb(parseColor(builtinTheme(DEFAULT_THEME[theme.mode])!.tokens.background));
   return toHex(composite(oklchToRgb(parseColor(theme.tokens.background)), { ...base, alpha: 1 }));
 }
+
+/** Plan 366: the theme's text as opaque `#rrggbb`, over its opaque background (what Windows draws its window buttons in). */
+export function opaqueForeground(theme: Pick<Theme, "mode" | "tokens">): string {
+  const ground = oklchToRgb(parseColor(opaqueBackground(theme)));
+  return toHex(composite(oklchToRgb(parseColor(theme.tokens.foreground)), { ...ground, alpha: 1 }));
+}

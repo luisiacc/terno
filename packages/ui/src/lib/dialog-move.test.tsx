@@ -3,7 +3,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, it, vi } from "vitest"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@terno/ui/components/dialog"
-import { clampSpot } from "@terno/ui/lib/dialog-move"
+import { clampSpot, overlayHeight } from "@terno/ui/lib/dialog-move"
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
 
@@ -88,4 +88,18 @@ it("a press on the popup's own scrollbar scrolls, its margin drags", async () =>
     await act(async () => mounted.unmount())
     root.remove()
   }
+})
+
+it("plan 366: on Windows a moved dialog's top stays below the window buttons' band; nowhere else is there one", () => {
+  const wco = (visible: boolean) => ({ windowControlsOverlay: { visible, getTitlebarAreaRect: () => ({ height: 52 }) } })
+  expect(overlayHeight(wco(true))).toBe(52)
+  expect(overlayHeight(wco(false))).toBe(0)
+  expect(overlayHeight({})).toBe(0)
+  expect(overlayHeight(undefined)).toBe(0)
+  // the box a dialog moves in is the window less the band, and the dialog is centred in it (--dialog-shift): dragged
+  // all the way up, its top meets the band's bottom
+  const sheet = { width: 400, height: 300 }
+  const view = { width: 1200, height: 800 - 52 }
+  const y = clampSpot({ x: 0, y: -9999 }, sheet, view).y
+  expect(52 + view.height / 2 + y - sheet.height / 2).toBe(52)
 })

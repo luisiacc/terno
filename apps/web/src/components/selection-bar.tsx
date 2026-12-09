@@ -181,7 +181,7 @@ export function SelectionBar({ variant = "pane" }: { variant?: Variant }) {
   if (bar === "toolbar")
     return (
       // over the list's title line: nothing moves under the pointer of whoever is ⌘-clicking rows (plan 158)
-      <div role="toolbar" aria-label={title} data-testid="selection-bar" data-variant="toolbar" className="no-drag hairline-b @container/bar absolute inset-x-0 top-0 z-20 flex h-(--pane-bar) items-center gap-1 bg-pane pr-4 pl-5">
+      <div role="toolbar" aria-label={title} data-testid="selection-bar" data-variant="toolbar" className="no-drag hairline-b @container/bar absolute inset-x-0 top-0 z-20 flex h-(--pane-bar) items-center gap-1 bg-pane pr-4 pl-5 bar-room [--bar-pad:calc(var(--spacing)*4)]">
         {/* plan 160: the header's title, replaced: its type and line (a smaller count would sit on its own baseline) */}
         <span className={cn("mr-2 min-w-0 shrink truncate text-foreground tabular", LIST_TITLE[listHeader === "title" ? "title" : "display"])} data-testid="selection-count">
           {title}

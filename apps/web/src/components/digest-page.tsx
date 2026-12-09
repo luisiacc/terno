@@ -713,7 +713,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
       // under them. The page's hints (coverage, the tick hint, the digest's settings) stay the page's
       <section data-testid="digest-page" data-place="column" data-finished={finished || undefined} aria-label={t(automated ? "today.digest.automatedTitle" : "today.digest.title")} className="flex h-full min-h-0 flex-col bg-pane">
         <header className="drag-region shrink-0 pb-2" data-testid="digest-header">
-          <div className={cn(FEED_COLUMN, "max-w-none flex h-(--pane-bar) items-center gap-2")}>
+          <div className={cn(FEED_COLUMN, "max-w-none flex h-(--pane-bar) items-center gap-2 bar-room [--bar-pad:calc(var(--spacing)*5)]")}>
             <h1 ref={heading} tabIndex={-1} className={cn("min-w-0 flex-1 truncate outline-none", listTitle)} data-testid="digest-title" data-morph="digest-title" data-morph-class="morph-crop">
               {t(automated ? "today.digest.automatedTitle" : "today.digest.title")}
             </h1>
@@ -820,7 +820,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
  */
 function DigestClose() {
   return (
-    <div className="absolute top-0 right-6 flex h-(--pane-bar) items-center">
+    // plan 366: clear of Windows' window buttons when its column reaches them (its column's margin is its gap)
+    <div className="absolute top-0 right-6 flex h-(--pane-bar) items-center bar-room-right [--bar-pad:calc(var(--spacing)*6)] [--bar-gap:max(0px,(var(--pane-w)_-_var(--reader-max,48rem))_/_2)]">
       <IconButton label={t("common.close")} shortcut="escape" aria-keyshortcuts="Escape" data-testid="digest-close" onClick={closeDigestPage}>
         <X />
       </IconButton>

@@ -65,6 +65,7 @@ import { ProOfferDialog } from "./components/pro-offer-dialog";
 import { PrintSheet } from "./components/print-sheet";
 import MailboxCover from "./components/mailbox-cover";
 import { WebGate } from "~/lib/web-parts";
+import { windowsChrome } from "~/lib/window-controls";
 
 
 
@@ -150,6 +151,7 @@ export function App() {
   const heldView = useApp((s) => s.heldView !== null);
   const selectedId = useApp((s) => s.selectedId);
   const list = useAppearance((s) => s.layout) === "list";
+  const windows = windowsChrome();
   // keyed by draft: another pinned draft never inherits the last one's form state (revealed rows, recipient undo)
   const pinned = usePinned((s) => s.key);
   // Split: a new message keeps its foot (the format bar) clear of the pinned draft, and of the dock (plan 158: it's over this pane)
@@ -224,7 +226,8 @@ export function App() {
         <Sidebar />
         {/* plan 188: the one polite voice for what changes where focus isn't */}
         <Announcer />
-        <section id="app-list" role={list || feedWide ? "main" : undefined} aria-label={list || feedWide ? undefined : t(people ? "people.title" : "list.label")} className={cn("pane-card relative min-h-0", feedWide && "col-span-2")}>
+        {/* plan 366: the rightmost card (this one in List, and when nothing is beside it) keeps room for Windows' window buttons */}
+        <section id="app-list" role={list || feedWide ? "main" : undefined} aria-label={list || feedWide ? undefined : t(people ? "people.title" : "list.label")} className={cn("pane-card relative min-h-0", feedWide && "col-span-2")} data-window-controls={(windows && (list || feedWide)) || undefined}>
           {/* under a page the list stays laid out (scroll, measured rows, mounted rows) but isn't painted or reachable */}
           <div
             // test builds only: the perf gate's injected regression (a list remounted by every page change) must fail it
@@ -261,7 +264,7 @@ export function App() {
           {feedWide && <SnackDock over="list" />}
         </section>
         {!list && !feedWide && (
-          <main className="pane-card relative min-h-0" style={composeInset ? { paddingBottom: composeInset } : undefined}>
+          <main className="pane-card relative min-h-0" data-window-controls={windows || undefined} style={composeInset ? { paddingBottom: composeInset } : undefined}>
             {/* the reader pane: a bulk selection, else a new message being written, else the conversation; one that fails to render is that pane only */}
             {/* plan 250: the reader clips to the card's corners; what floats over it (a pinned Ask may reach over the list) doesn't */}
             <div className="pane-card-clip h-full min-h-0">

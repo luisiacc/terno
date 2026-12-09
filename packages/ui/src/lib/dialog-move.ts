@@ -41,7 +41,15 @@ export function clampSpot(spot: Spot, size: Box, viewport: Box): Spot {
 /** Over the popup's centring, in `translate`: the entrance and exit animate `transform`, so they leave it alone. */
 const translateOf = (spot: Spot) => `calc(-50% + ${spot.x}px) calc(-50% + ${spot.y}px)`
 const sizeOf = (el: HTMLElement): Box => ({ width: el.offsetWidth, height: el.offsetHeight })
-const windowBox = (): Box => ({ width: window.innerWidth, height: window.innerHeight })
+/**
+ * Plan 366: on Windows the system's window buttons sit over the top band (the Window Controls Overlay), above every
+ * layer: a dialog keeps its top below them, centred in what's left (globals.css's --dialog-shift). Nowhere else has one.
+ */
+export function overlayHeight(nav: { windowControlsOverlay?: { visible: boolean; getTitlebarAreaRect(): { height: number } } } | undefined): number {
+  const wco = nav?.windowControlsOverlay
+  return wco?.visible ? wco.getTitlebarAreaRect().height : 0
+}
+const windowBox = (): Box => ({ width: window.innerWidth, height: window.innerHeight - overlayHeight(navigator as Parameters<typeof overlayHeight>[0]) })
 
 /** The dialog's margin, a header or a marked region, short of the controls in them. React bubbles a portalled child's press here too: `contains` turns those away. */
 function isHandle(popup: HTMLElement, target: EventTarget, clientX: number, clientY: number): boolean {

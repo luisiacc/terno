@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, networkInterfaces } from "node:os";
+import { homedir, networkInterfaces, release } from "node:os";
 import { extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -31,7 +31,7 @@ import {
 import { initialWindowSize, MIN_WINDOW } from "./window-size";
 import { diagSession, log as diagLog } from "@terno/core/diag";
 import { isLanguageSetting, t } from "@terno/i18n";
-import { parseAppearance, windowVibrancy, type Appearance } from "./appearance";
+import { parseAppearance, titleBarOverlay, windowFrame, windowVibrancy, type Appearance } from "./appearance";
 import { DesktopAttention, OpenRelay } from "./attention";
 import { LinkReceiver, receiveLinks } from "./mail-links";
 import type { OpenTarget } from "@terno/core/mail-link";
@@ -70,11 +70,13 @@ import { startUpdates } from "./updates/main";
 import { offerInstall } from "./install-main";
 import { MailboxHost } from "./mailbox/host";
 import { DefaultMail } from "./default-mail";
+import { WindowsDefaultMail } from "./default-mail-win";
+import { LoginItem, atLogin } from "./login-item";
 import { AGENT_APP_IDS, AGENT_APP_STATUSES, AgentApps, canConnectAgents, readLoginShell, type AgentAppId, type AgentAppStatus } from "./agent-apps";
 import { TEST_BUILD } from "./test-build";
 import { EngineCache } from "./code-cache";
 import type { MailboxGate } from "@terno/core/mailbox";
-import { closeAction, closesToTray, dotBitmap, quitRequest, TrayHost, WINDOWS_APP_ID, windowsNotice } from "./tray";
+import { closeAction, closesToTray, dotBitmap, quitRequest, TrayHost, WINDOWS_APP_ID, windowsNotice, withDot } from "./tray";
 
 // V8 compile cache for the main bundle (t3code trick): faster subsequent boots.
 try {
@@ -764,6 +766,8 @@ let appearanceWrite: ReturnType<typeof setTimeout> | null = null;
 
 /** What each window was last dressed in: setting the same vibrancy and background again can flash it on macOS. */
 const dressed = new WeakMap<BrowserWindow, string>();
+/** plan 366: the windows made with Windows' button overlay (setTitleBarOverlay throws on any other) */
+const overlaid = new WeakSet<BrowserWindow>();
 
 function applyAppearanceTo(win: BrowserWindow, a: Appearance) {
   const key = JSON.stringify([a, nativeTheme.prefersReducedTransparency]);
@@ -771,6 +775,7 @@ function applyAppearanceTo(win: BrowserWindow, a: Appearance) {
   dressed.set(win, key);
   if (process.platform !== "darwin") {
     win.setBackgroundColor(a.background);
+    if (overlaid.has(win)) win.setTitleBarOverlay(titleBarOverlay(a, nativeTheme.shouldUseDarkColors));
     return;
   }
   const vibrancy = windowVibrancy(true, a, nativeTheme.prefersReducedTransparency);
@@ -824,7 +829,8 @@ function createWindow(focus = false) {
     minHeight: MIN_WINDOW.height,
     show: false,
     title: "Terno",
-    titleBarStyle: isMac ? "hiddenInset" : "default",
+    // plan 366: Windows draws only its buttons, over Terno's own top band; macOS and Linux as before
+    ...windowFrame(process.platform, saved, nativeTheme.shouldUseDarkColors),
     // plan 189: elsewhere the menu bar sits in the window; it stays out of the way until Alt
     autoHideMenuBar: !isMac,
     // X11 draws it in the title bar and the switcher (macOS takes the bundle's)
@@ -848,6 +854,7 @@ function createWindow(focus = false) {
     },
   });
   windows.add(win);
+  if (process.platform === "win32") overlaid.add(win);
   // plan 170: a smoke run sends mail behind the person at the machine: its send sound stays silent too
   if (background) win.webContents.setAudioMuted(true);
   bindReloadKeys(win.webContents, win.webContents);
@@ -864,6 +871,8 @@ function createWindow(focus = false) {
     win.on("closed", () => {
       if (windows.size === 0 && quitState === "running") trayHost?.closedToTray();
     });
+    // plan 366: a shutdown or sign-out may never reach will-quit: code notices go first (Codex critique #6)
+    win.on("session-end", () => attention.retireAllCodes());
   }
   win.once("ready-to-show", () => {
     present(win, focus);
@@ -994,12 +1003,20 @@ function startTray(): void {
   const source = nativeImage.createFromPath(join(resourcesDir(), "icon.png"));
   const icon = nativeImage.createEmpty();
   // the tray draws 16 px at 100 %; Windows picks the representation for the display's scale
-  for (const scale of [1, 1.25, 1.5, 2]) icon.addRepresentation({ scaleFactor: scale, buffer: source.resize({ width: Math.round(16 * scale), quality: "best" }).toPNG() });
+  // plan 366: and the same with the unread dot in its corner, for a Terno with no taskbar button (started at sign-in)
+  const unreadIcon = nativeImage.createEmpty();
+  for (const scale of [1, 1.25, 1.5, 2]) {
+    const px = Math.round(16 * scale);
+    const sized = source.resize({ width: px, height: px, quality: "best" });
+    icon.addRepresentation({ scaleFactor: scale, buffer: sized.toPNG() });
+    unreadIcon.addRepresentation({ scaleFactor: scale, buffer: nativeImage.createFromBitmap(withDot(sized.toBitmap(), px, 0xe5484d), { width: px, height: px }).toPNG() });
+  }
   // the unread dot over the taskbar button, red as a badge is (16 px, Windows scales it)
   const dot = nativeImage.createFromBitmap(dotBitmap(16, 0xe5484d), { width: 16, height: 16 });
   const noteFile = join(app.getPath("userData"), "tray-note");
   trayHost = new TrayHost({
     createTray: () => new Tray(icon),
+    icons: { plain: icon, unread: unreadIcon },
     buildMenu: (items) => Menu.buildFromTemplate(items),
     open: () => openWindow(),
     quit: () => app.quit(),
@@ -1043,9 +1060,22 @@ ipcMain.handle("terno:open-contacts-settings", (e) => {
 });
 // plan 313: Terno as the default email app; the page asks, main answers from LaunchServices
 const defaultMail = new DefaultMail(app, { platform: process.platform, packaged: app.isPackaged, demo, testBuild: TEST_BUILD !== undefined, explicitProfile: Boolean(process.env.TERNO_USER_DATA || process.env.TERNO_TEST_APP_DATA) });
+// plan 366: on Windows the user picks it in Settings, which Terno opens; Windows says who opens email links
+const ownCopy = { packaged: app.isPackaged, demo, testBuild: TEST_BUILD !== undefined, explicitProfile: Boolean(process.env.TERNO_USER_DATA || process.env.TERNO_TEST_APP_DATA) };
+const windowsDefaultMail =
+  process.platform === "win32"
+    ? new WindowsDefaultMail(app, { platform: process.platform, ...ownCopy, exePath: process.execPath, build: Number(release().split(".")[2]) || 0, openExternal: (url) => shell.openExternal(url) })
+    : null;
 ipcMain.handle("terno:default-mail", (e, action: unknown) => {
   if (!trusted(e)) return null;
+  if (windowsDefaultMail) return action === "make" ? windowsDefaultMail.make() : windowsDefaultMail.state();
   return action === "make" ? defaultMail.make() : defaultMail.state();
+});
+// plan 366: opening at sign-in, in the tray (Windows only)
+const loginItem = new LoginItem(app, { platform: process.platform, ...ownCopy, exePath: process.execPath });
+ipcMain.handle("terno:login-item", (e, action: unknown) => {
+  if (!trusted(e) || process.platform !== "win32") return null;
+  return action === "on" || action === "off" ? loginItem.set(action === "on") : loginItem.state();
 });
 ipcMain.handle("terno:agent-info", () => {
   const res = resourcesDir();
@@ -1102,6 +1132,9 @@ if (!app.requestSingleInstanceLock()) {
   // plan 365: the installer asked a Terno to quit, and none was running: nothing to start
   app.exit(0);
 } else {
+  // plan 366 (Windows): startup has opened its window (or stayed in the tray); a launch before that only asks for one
+  let started = false;
+  let windowWanted = false;
   // the run marker and crash dumps belong to the instance that holds the lock
   mainDiag.open(app.getPath("userData"), { trusted, windows: () => windows, demo, restartEngine, quitting: () => quitState !== "running" });
   app.on("second-instance", (_event, argv) => {
@@ -1110,6 +1143,10 @@ if (!app.requestSingleInstanceLock()) {
     // plan 201: a second launch with a link (Linux, a dev or test run) opens it here, in the window it brings forward
     // (plan 313, Codex code review: never another one focused after it)
     if (links.argv(argv)) return;
+    // plan 366: Windows starting Terno at sign-in while it already runs changes nothing (Codex critique #7)
+    if (atLogin(process.platform, argv)) return;
+    // plan 366: before startup is done, a launch's window is the one startup opens (never a second, never none)
+    if (closesToTray(process.platform) && !started) return void (windowWanted = true);
     const w = [...windows][0];
     if (w) {
       if (w.isMinimized()) w.restore();
@@ -1161,7 +1198,11 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("terno:mailbox-state", (e) => (trusted(e) ? mailbox.gate : null));
     ipcMain.handle("terno:mailbox-retry", (e) => trusted(e) && mailbox.retry());
     await carryLegacyLocalStorage();
-    createWindow();
+    // plan 366: started by Windows at sign-in, Terno stays in the tray (mail and notices run, no window), unless Terno was
+    // opened again meanwhile; a link it was started with brings a window (links.ready)
+    const inTray = trayHost !== null && atLogin(process.platform, process.argv) && !windowWanted;
+    if (!inTray) createWindow(windowWanted);
+    started = true;
     links.ready();
     // plan 330: a Claude Code skill Terno wrote follows the app's version (nothing is read unless one was written)
     setTimeout(() => void agentApps.refreshSkill(), 5000).unref();
@@ -1178,6 +1219,8 @@ if (!app.requestSingleInstanceLock()) {
   // Squirrel installs it as the app exits (updates.quitting records it for the next run's check).
   // the watcher's child goes with us (it would also exit on its own when its stdin closes)
   app.on("will-quit", () => {
+    // plan 366: Windows keeps no history to sweep at the next launch: code notices go with Terno
+    if (process.platform === "win32") attention.retireAllCodes();
     trayHost?.stop();
     networkWatch.stop();
     // plan 328: the watcher would exit on its own when its stdin closes; it's stopped here first
