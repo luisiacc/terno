@@ -1313,3 +1313,7 @@ No e2e drives C's field against a member: the stand-in has no devices, and the f
   - Lumen expected where main now defaults to Atelier (plan 358);
   - the Compose button again;
   - People's waiting count.
+
+## Release (2026-12-08)
+
+The owner's go-ahead: "yes merge and fast forward, then push, deploy and publish a stable release". **It ships without the outside cryptography review** that §4.3 item 8 named as a release gate: the owner's call, made on this plan's record of what the review would cover (the CPace and ML-KEM hybrid, the hybrid signatures, `@noble/post-quantum`'s unaudited ML-KEM and fallback signing). The review stays worth doing; nothing in the protocol waits on it. Google isn't told (the owner: "we don't need to tell google about it").
