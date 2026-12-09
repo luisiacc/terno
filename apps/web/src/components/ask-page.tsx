@@ -1,4 +1,4 @@
-import { ASK_QUESTION_MAX, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTurn } from "@terno/core";
+import { ASK_QUESTION_MAX, chordOf, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTurn } from "@terno/core";
 import type { AiSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -565,12 +565,37 @@ function PinAnswer({ turn }: { turn: AskTurn }) {
 }
 
 /** Plan 270: beside the question it replaces (it was at the end of the keys' line, where the owner didn't find it). */
-function NewQuestion() {
+function NewQuestion({ onNew }: { onNew: () => void }) {
   return (
-    <IconButton label={t("ask.new")} size="icon-xs" data-testid="ask-new" onKeyDown={stopKeys} onClick={() => newQuestion()} className="[&_svg]:size-3.5">
+    <IconButton label={t("ask.new")} shortcut={NEW_QUESTION_KEYS} size="icon-xs" data-testid="ask-new" onKeyDown={stopKeys} onClick={onNew} className="[&_svg]:size-3.5">
       <Plus />
     </IconButton>
   );
+}
+
+/** Plan 364: New question's key, on every Ask page (Ask's own: the app binds nothing to it). */
+const NEW_QUESTION_KEYS = "mod+n";
+
+/**
+ * Plan 364: New question, from an answer, a shown source or Previous AI questions: an empty question on Ask's page, its
+ * field empty too (it held the history's filter, or what All commands asked).
+ */
+function askNew(setValue: (v: string) => void): void {
+  newQuestion();
+  setValue("");
+  setPalettePage("ask");
+}
+
+/**
+ * Plan 364: Esc on an answer goes to Previous AI questions, one step behind it (another Esc closes): whether there was a
+ * conversation to step back from. Its filter starts empty.
+ */
+function toAskHistory(setValue: (v: string) => void): boolean {
+  const s = useAsk.getState();
+  if (s.conversationId === null && s.turns.length === 0) return false;
+  setValue("");
+  setPalettePage("askHistory");
+  return true;
 }
 
 /** Plan 270: Esc puts the header's question back while it holds changed words and has the keys (the palette's Esc runs first). */
@@ -679,8 +704,9 @@ function AskHints({ where, sources, end }: { where: Where; /** how many the answ
   const running = useAsk((s) => s.running !== null);
   const back = usePalettePage((s) => s.entry !== "ask");
   // plan 162: one way back on screen. From the palette, All commands is the header's link, so the keys don't repeat it;
-  // from ⌘⇧K, Esc closes and says so; while it answers, Esc stops
-  const esc = running ? [{ keys: ["escape"], label: t("ask.stop") }] : back ? [] : [{ keys: ["escape"], label: t("common.close") }];
+  // from ⌘⇧K, Esc closes and says so; while it answers, Esc stops. Plan 364: on an answer, Esc goes to Previous AI
+  // questions, whose button at the end of the line carries the key
+  const esc = running ? [{ keys: ["escape"], label: t("ask.stop") }] : back || where !== "empty" ? [] : [{ keys: ["escape"], label: t("common.close") }];
   const hints =
     // plan 270: the header's question has the keys: Return asks changed words, Esc puts the question back
     where === "titleChanged"
@@ -836,7 +862,7 @@ function PeekView({ peek }: { peek: Peek }) {
   );
 }
 
-function Conversation({ onBack, onClose }: { onBack: () => void; onClose: () => void }) {
+function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose: () => void; onNew: () => void }) {
   const turns = useAsk((s) => s.turns);
   const running = useAsk((s) => s.running);
   const incomplete = useAsk((s) => s.incomplete);
@@ -920,11 +946,14 @@ function Conversation({ onBack, onClose }: { onBack: () => void; onClose: () => 
   const sources = sourceCount > 0;
   // plan 161, pass 3: the history is a quiet control at the end of the keys' line, not a row of its own (plan 270: New
   // question went up beside the question)
+  const where: Where = peek ? "peek" : titleFocused ? (retitled && enabled ? "titleChanged" : "title") : walking && chosen !== null ? "walking" : "asking";
   const session = !peek && (
     // plan 162: a place, not a key: apart from them, after a divider
     <span className="flex items-center gap-0.5 border-s border-border/60 ps-1.5" data-testid="ask-session">
+      {/* plan 364: Esc's, but while an answer comes (Esc stops it) or changed words in the question have it (Esc puts the
+          question back): the line says so */}
       <Button variant="ghost" size="xs" className="font-normal text-muted-foreground" data-testid="ask-history-row" onKeyDown={stopKeys} onClick={() => setPalettePage("askHistory")}>
-        <Clock /> {t("palette.askHistory")}
+        {running || where === "titleChanged" ? <Clock /> : <Kbd data-testid="ask-history-key">{keyLabel("escape")}</Kbd>} {t("palette.askHistory")}
       </Button>
     </span>
   );
@@ -939,7 +968,7 @@ function Conversation({ onBack, onClose }: { onBack: () => void; onClose: () => 
           actions={
             !peek && (
               <>
-                <NewQuestion />
+                <NewQuestion onNew={onNew} />
                 {!running && conversationId !== null && last?.kind !== "command" && last?.answer ? <PinAnswer turn={last} /> : null}
               </>
             )
@@ -980,7 +1009,7 @@ function Conversation({ onBack, onClose }: { onBack: () => void; onClose: () => 
           )}
           <FollowUp disabled={atLimit || !enabled} onWalk={setWalking} inputRef={followUp} />
       </div>
-      <AskHints where={peek ? "peek" : titleFocused ? (retitled && enabled ? "titleChanged" : "title") : walking && chosen !== null ? "walking" : "asking"} sources={sourceCount} end={session} />
+      <AskHints where={where} sources={sourceCount} end={session} />
     </>
   );
 }
@@ -1079,7 +1108,8 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
   useEffect(() => {
     // plan 161, pass 3: Esc leaves a shown source first, back to its answer; then a running answer stops; then back
     // plan 270: changed words in the header's question go back to the question before anything else
-    paletteKeys.escape = () => titleKeys.escape?.() || closePeek() || stopAsking();
+    // plan 364: and on an answer, then, Previous AI questions
+    paletteKeys.escape = () => titleKeys.escape?.() || closePeek() || stopAsking() || toAskHistory(setValue);
     // plan 162 (after ai162-r03): ⌘⇧K on a shown source goes back to its answer, as Esc does (it closed Ask)
     paletteKeys.toggle = () => closePeek();
     return () => {
@@ -1088,7 +1118,7 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
       closePeek();
     };
   }, []);
-  const content: ReactNode = !ready || noProvider ? <NoProvider /> : hasConversation || running ? <Conversation key={started} onBack={onBack} onClose={onClose} /> : <Empty value={value} setValue={setValue} onBack={onBack} onClose={onClose} />;
+  const content: ReactNode = !ready || noProvider ? <NoProvider /> : hasConversation || running ? <Conversation key={started} onBack={onBack} onClose={onClose} onNew={() => askNew(setValue)} /> : <Empty key={started} value={value} setValue={setValue} onBack={onBack} onClose={onClose} />;
   return (
     <>
       {content}
@@ -1150,7 +1180,8 @@ function AskHistoryPage({ value, setValue, onBack, onClose }: { value: string; s
         value={value}
         onValueChange={setValue}
         data-testid="palette-input"
-        end={<AskNav onBack={onBack} onClose={onClose} />}
+        // plan 364: behind every answer, it's where a new one starts too
+        end={<AskNav onBack={onBack} onClose={onClose} actions={<NewQuestion onNew={() => askNew(setValue)} />} />}
       />
       <CommandList label={t("palette.askHistory")}>
         {list !== null && !deleted && <CommandEmpty>{query ? t("palette.empty") : t("palette.askHistoryEmpty")}</CommandEmpty>}
@@ -1176,7 +1207,22 @@ function AskHistoryPage({ value, setValue, onBack, onClose }: { value: string; s
 }
 
 export default function AskPages({ page, value, setValue, onBack, onClose }: { page: "ask" | "askHistory"; value: string; setValue: (v: string) => void; onBack: () => void; onClose: () => void }) {
-  return page === "ask" ? <AskQuestionPage value={value} setValue={setValue} onBack={onBack} onClose={onClose} /> : <AskHistoryPage value={value} setValue={setValue} onBack={onBack} onClose={onClose} />;
+  return (
+    // plan 364: ⌘N is New question on every Ask page, before cmdk or the app's keys see it (no box in the layout)
+    <div
+      className="contents"
+      onKeyDownCapture={(e) => {
+        // a popup the page opened is portalled out of it (React still bubbles its keys here): its keys are its own
+        if (!e.currentTarget.contains(e.target as Node) || e.nativeEvent.isComposing || chordOf({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey }, isMac) !== NEW_QUESTION_KEYS) return;
+        e.preventDefault();
+        e.stopPropagation();
+        // held down, it's one new question
+        if (!e.repeat) askNew(setValue);
+      }}
+    >
+      {page === "ask" ? <AskQuestionPage value={value} setValue={setValue} onBack={onBack} onClose={onClose} /> : <AskHistoryPage value={value} setValue={setValue} onBack={onBack} onClose={onClose} />}
+    </div>
+  );
 }
 
 

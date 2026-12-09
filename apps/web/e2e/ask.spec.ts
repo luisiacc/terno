@@ -267,12 +267,14 @@ test.describe("ask your mail (plan 141)", () => {
     await scenario("the source row and the inline number show the message in Ask; Open message opens the thread (plan 161, pass 3)", async () => {
       const source = page.getByTestId("ask-source").first();
       await expect(source).toBeVisible();
-      // the keys' line says what the keys do here: Enter asks, ↓ reaches the sources, Esc closes (opened with ⌘⇧K)
+      // the keys' line says what the keys do here: Enter asks, ↓ reaches the sources, Esc goes to Previous AI questions
+      // (plan 364: its button carries the key; nothing says Close)
       const hints = page.getByTestId("ask-hints");
       await expect(hints).toHaveAttribute("data-where", "asking");
       await expect(hints).toContainText("Ask");
       await expect(hints).toContainText(/\d+ sources?/);
-      await expect(hints).toContainText("Close");
+      await expect(page.getByTestId("ask-session").getByTestId("ask-history-key")).toBeVisible();
+      await expect(hints).not.toContainText("Close");
       await expect(hints).not.toContainText("Navigate");
       await followUp(page).press("ArrowDown");
       await expect(hints).toHaveAttribute("data-where", "walking");
@@ -284,7 +286,8 @@ test.describe("ask your mail (plan 141)", () => {
       // the preview's keys never move the rows under it (Codex review, pass 3, round 2): the same row is chosen after Esc
       await expect(page.getByTestId("ask-peek-body")).toBeFocused();
       await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("Control+n");
+      // cmdk's Ctrl+N is the Mac's (off it, Ctrl+N is New question, plan 364)
+      if (process.platform === "darwin") await page.keyboard.press("Control+n");
       await page.keyboard.press("Escape");
       await expect(page.locator("[data-testid=ask-source][data-selected=true] [data-testid=ask-source-n]")).toHaveText(chosen!);
       await page.keyboard.press("Enter");
@@ -406,10 +409,11 @@ test.describe("ask your mail (plan 141)", () => {
       });
       expect(Math.abs(gaps.above - gaps.below), `${gaps.above} px above, ${gaps.below} px below`).toBeLessThanOrEqual(1);
       await page.getByTestId("ask-history-row").click();
-      // pass 3: no chip whose × reads as close: a way back and a Close, clear of the field's placeholder. Plan 162: one
-      // step back, to Ask, where it came from (Ask was opened with ⌘⇧K)
+      // pass 3: no chip whose × reads as close: New question and a Close, clear of the field's placeholder. Plan 364: it's
+      // a step behind every answer, so (opened with ⌘⇧K) nothing is behind it but the mail
       await expect(page.getByRole("dialog", { name: "Previous AI questions" })).toBeVisible();
-      await expect(page.getByTestId("palette-back")).toHaveText("Ask");
+      await expect(page.getByTestId("palette-back")).toHaveCount(0);
+      await expect(page.getByTestId("ask-nav").getByTestId("ask-new")).toBeVisible();
       expect((await page.getByTestId("ask-nav").boundingBox())!.x).toBeGreaterThanOrEqual((await ask(page).boundingBox())!.x + (await ask(page).boundingBox())!.width - 1);
       const item = page.getByTestId("ask-history-item");
       await expect(item).toHaveCount(1);
@@ -441,7 +445,8 @@ test.describe("ask your mail (plan 141)", () => {
     });
 
     await scenario("plan 270: the header's question is where a new one is typed, and + beside it starts one", async () => {
-      await page.getByTestId("palette-back").click();
+      // plan 364: the history's + starts one
+      await page.getByTestId("ask-new").click();
       await question(page, `what about ${word}?`);
       await expect(lastTurn(page)).toHaveAttribute("data-status", "answered");
       const title = page.getByTestId("ask-title");
@@ -479,9 +484,13 @@ test.describe("ask your mail (plan 141)", () => {
       await expect(page.getByTestId("ask-question").first()).toHaveClass(/sr-only/);
       // Return there never opened the source chosen under it
       await expect(page.getByTestId("ask-peek")).toHaveCount(0);
-      // the question with a space after it is no change: Esc is the page's (Codex review), and it comes back as the question
+      // the question with a space after it is no change: Esc is the page's (Codex review), and it comes back as the question.
+      // Plan 364: the page's Esc goes to Previous AI questions, and the next one closes
       await title.fill(`what about ${word}? `);
       await expect(page.getByTestId("ask-hints")).toHaveAttribute("data-where", "title");
+      await expect(page.getByTestId("ask-history-key")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: "Previous AI questions" })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await open(page);
@@ -495,6 +504,8 @@ test.describe("ask your mail (plan 141)", () => {
       await followUp(page).click();
       await expect(title).toHaveValue(`and ${word} too?`);
       await expect(page.getByTestId("ask-title-hint")).toContainText("New question");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: "Previous AI questions" })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await open(page);
@@ -567,7 +578,68 @@ test.describe("ask your mail (plan 141)", () => {
     await expect(page.getByTestId("reader-subject")).toContainText(`${WORD} policy`);
   });
 
-  test("Esc stops a running answer first, then steps back one level: from ⌘⇧K it closes, focus back on the list (plan 162); Backspace in the follow-up box only types", async ({ app: page, server }) => {
+  test("plan 364: on an answer ⌘N is New question, and Esc goes to Previous AI questions, then closes; from ⌘K, then to all commands", async ({ app: page, server }) => {
+    await withMail(page, server);
+    await open(page);
+    await question(page, `what about ${WORD}?`);
+    await expect(lastTurn(page)).toHaveAttribute("data-status", "answered");
+    await expect(followUp(page)).toBeFocused();
+    // ⌘N: what + does, the empty question with the keys (the + says its key)
+    await page.keyboard.press("ControlOrMeta+n");
+    await expect(page.getByTestId("ask-turn")).toHaveCount(0);
+    await expect(ask(page)).toBeFocused();
+    await expect(ask(page)).toHaveValue("");
+    // pressed again on the empty question, from one of its controls: still the field, emptied (Codex review of the plan)
+    await ask(page).fill("half typed");
+    await page.getByTestId("ask-close").focus();
+    await page.keyboard.press("ControlOrMeta+n");
+    await expect(ask(page)).toBeFocused();
+    await expect(ask(page)).toHaveValue("");
+    // back on the answer, from a shown source: ⌘N is still New question
+    await page.getByTestId("ask-history-row").click();
+    await page.getByTestId("ask-history-item").first().click();
+    await expect(page.getByTestId("ask-turn")).toHaveCount(1);
+    await page.getByTestId("ask-citation").first().click();
+    await expect(page.getByTestId("ask-peek")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+n");
+    await expect(page.getByTestId("ask-peek")).toHaveCount(0);
+    await expect(ask(page)).toBeFocused();
+    // Esc on an answer: Previous AI questions, its filter empty and with the keys; ⌘N there starts one too
+    await page.getByTestId("ask-history-row").click();
+    await page.getByTestId("ask-history-item").first().click();
+    await expect(followUp(page)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Previous AI questions" })).toBeVisible();
+    await expect(ask(page)).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+n");
+    await expect(page.getByRole("dialog", { name: "Ask your mail" })).toBeVisible();
+    await expect(page.getByTestId("ask-turn")).toHaveCount(0);
+    await expect(ask(page)).toBeFocused();
+    // the answer again; Esc, Esc: closed
+    await page.getByTestId("ask-history-row").click();
+    await page.getByTestId("ask-history-item").first().click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Previous AI questions" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // from ⌘K: an answer's Esc is Previous AI questions, its All commands still there, and the next Esc goes to them
+    await page.keyboard.press("ControlOrMeta+k");
+    await ask(page).fill("ask");
+    await page.getByTestId("palette-ask").click();
+    await page.getByTestId("ask-history-row").click();
+    await page.getByTestId("ask-history-item").first().click();
+    await expect(page.getByTestId("ask-turn")).toHaveCount(1);
+    await expect(page.getByTestId("palette-back")).toHaveText("All commands");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Previous AI questions" })).toBeVisible();
+    await expect(page.getByTestId("palette-back")).toHaveText("All commands");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("palette-back")).toHaveCount(0);
+    await expect(page.getByTestId("palette-ask")).toBeVisible();
+    await expect(ask(page)).toBeFocused();
+  });
+
+  test("Esc stops a running answer first, then steps back one level at a time: Previous AI questions, then (from ⌘⇧K) closed, focus back on the list (plans 162, 364); Backspace in the follow-up box only types", async ({ app: page, server }) => {
     await withMail(page, server);
     const word = WORD;
     // the keys on the list, as a person's are after picking a conversation: where Esc's close gives them back (plan 162)
@@ -594,9 +666,15 @@ test.describe("ask your mail (plan 141)", () => {
     await followUp(page).press("Backspace");
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(followUp(page)).toBeFocused();
-    // plan 162: opened with ⌘⇧K, there's no All commands behind it: no way back but the ×, and one Esc closes it
+    // plan 162: opened with ⌘⇧K, there's no All commands behind it: no way back but the ×. Plan 364: Esc goes to Previous
+    // AI questions (its button says so), its filter empty and with the keys, and a second Esc closes
     await expect(page.getByTestId("palette-back")).toHaveCount(0);
-    await expect(page.getByTestId("ask-hints")).toContainText("Close");
+    await expect(page.getByTestId("ask-history-key")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Previous AI questions" })).toBeVisible();
+    await expect(ask(page)).toBeFocused();
+    await expect(ask(page)).toHaveValue("");
+    await expect(page.getByTestId("palette-back")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // the keys back where they were before ⌘⇧K: the list (never the page)
@@ -674,10 +752,16 @@ test.describe("ask your mail (plan 141)", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("ask-command-notice").or(page.getByTestId("action-preview")).first()).toBeVisible();
     // Esc in Ask opened from the palette goes back to all commands, the one way back on screen (plan 162: the keys'
-    // line doesn't repeat the header's link)
+    // line doesn't repeat the header's link); from an answer, through Previous AI questions first (plan 364)
     await expect(page.getByTestId("palette-back")).toHaveText("All commands");
     await expect(page.getByTestId("ask-hints")).not.toContainText("All commands");
     await page.keyboard.press("Escape");
+    if (await page.getByRole("dialog", { name: "Previous AI questions" }).isVisible()) {
+      await expect(page.getByTestId("palette-back")).toHaveText("All commands");
+      await page.keyboard.press("Escape");
+    }
+    await expect(page.getByTestId("palette-ask-row")).toHaveCount(0);
+    await expect(page.getByTestId("palette-back")).toHaveCount(0);
     await ask(page).fill("zzzqqq nothing like it");
     await expect(page.getByTestId("palette-ask-row")).toBeVisible();
     await page.getByTestId("palette-ask-row").click();

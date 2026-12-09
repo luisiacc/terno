@@ -58,9 +58,12 @@ export const paletteKeys: { escape: (() => boolean) | null; /** ⌘⇧K on Ask: 
 export const usePalettePage = create<{ page: PalettePage; entry: PalettePage }>(() => ({ page: "root", entry: "root" }));
 export const setPalettePage = (page: PalettePage): void => usePalettePage.setState({ page });
 
-/** Where Esc (or Back) goes from `page`: a page, or null to close the palette. */
+/**
+ * Where Esc (or Back) goes from `page`: a page, or null to close the palette. Plan 364: Previous AI questions is a step
+ * behind an answer (Esc on one goes there, `toAskHistory`), so from ⌘⇧K its own Esc closes.
+ */
 export function paletteBack(page: PalettePage, entry: PalettePage): PalettePage | null {
-  if (entry === "ask") return page === "askHistory" ? "ask" : page === "ask" ? null : "root";
+  if (entry === "ask") return page === "ask" || page === "askHistory" ? null : "root";
   return "root";
 }
 
