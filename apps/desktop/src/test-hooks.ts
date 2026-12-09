@@ -28,6 +28,14 @@ export function testDevAi(env: Record<string, string | undefined>, packaged: boo
   return demo && !packaged && env.TERNO_TEST_DEV_AI === "1";
 }
 
+/**
+ * Plan 366: the demo mailbox's conversation of real files (`--demo-files`, or TERNO_DEMO_FILES=1), to try opening and
+ * saving attachments by hand, a packaged copy included (the VM's). Only with the demo: a normal launch never adds it.
+ */
+export function demoFilesWanted(env: Record<string, string | undefined>, argv: readonly string[], demo: boolean): boolean {
+  return demo && (env.TERNO_DEMO_FILES === "1" || argv.includes("--demo-files"));
+}
+
 /** A clock that reads `at` now and runs on at the real one's pace. */
 export function offsetClock(at: number, real: () => number = Date.now): () => number {
   const shift = at - real();

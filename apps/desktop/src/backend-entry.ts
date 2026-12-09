@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Backend, chooseCloud, cloudConfig, DemoContactPhotos, startStandIn, type StandIn, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
+import { Backend, chooseCloud, cloudConfig, DemoContactPhotos, startStandIn, type StandIn, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoFiles, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
 import { devAiKeys } from "@terno/core";
 import { GATE_OPEN } from "@terno/core/mailbox";
 import { classifyOpenError, diskFree, mailboxBytes, mailboxSchema, migrateHeadroom, nodePlatform, removeOldBackups, SCHEMA_VERSION, SqlMailStore } from "@terno/db";
@@ -281,6 +281,9 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
     }
     // `pnpm dev:demo`: a fresh verification code every launch, to try the list's code chip (plan 72); not in smokes
     if (demoCodeWanted(msg)) await seedDemoCode(backend.store, Date.now());
+    if (signal.aborted) return;
+    // plan 366: `--demo-files`, real files to open and save by hand (once per profile)
+    if (msg.demo && msg.demoFiles) await seedDemoFiles(backend.store, Date.now());
     if (signal.aborted) return;
     // plan 279's hand-written conversations belong to the generated mailbox; the written one has its own (plan 292)
     if (demoSinceWanted(msg) && (await demoEditionOf(backend.store)) !== "corpus") await seedDemoSince(backend.store);

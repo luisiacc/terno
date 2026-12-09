@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { demoCodeWanted, demoSinceWanted, NET_LOG_MAX, netRecorder, offsetClock, testClock, testDevAi, testNetLog } from "./test-hooks";
+import { demoCodeWanted, demoFilesWanted, demoSinceWanted, NET_LOG_MAX, netRecorder, offsetClock, testClock, testDevAi, testNetLog } from "./test-hooks";
 import { clockArgs, clockShiftOf, shiftClock } from "./window-clock";
 
 describe("plan 161: the rating's test hooks, in the demo mailbox only", () => {
@@ -98,5 +98,15 @@ describe("plan 167: the demo's fixed clock in the window", () => {
     expect(demoSinceWanted({ demo: true, dev: true, testNow: 1_792_683_000_000 })).toBe(true);
     expect(demoSinceWanted({ demo: true, dev: true })).toBe(false);
     expect(demoSinceWanted({ demo: true, dev: false, testNow: 1_792_683_000_000 })).toBe(false);
+  });
+});
+
+describe("plan 366: the demo's files", () => {
+  it("only in the demo, by its flag or its variable", () => {
+    expect(demoFilesWanted({}, ["--demo-files"], false)).toBe(false);
+    expect(demoFilesWanted({ TERNO_DEMO_FILES: "1" }, [], false)).toBe(false);
+    expect(demoFilesWanted({}, [], true)).toBe(false);
+    expect(demoFilesWanted({}, ["--demo", "--demo-files"], true)).toBe(true);
+    expect(demoFilesWanted({ TERNO_DEMO_FILES: "1" }, [], true)).toBe(true);
   });
 });

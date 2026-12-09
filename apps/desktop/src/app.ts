@@ -52,7 +52,7 @@ import { registerPrint } from "./print";
 import { registerMboxExport } from "./mbox-export";
 import { registerAttachmentOpen } from "./attachment-open";
 import { isTrustedSender, testImapInsecure, testPdfDir, testSmtpPort } from "./print-policy";
-import { testClock, testDevAi, testNetLog } from "./test-hooks";
+import { demoFilesWanted, testClock, testDevAi, testNetLog } from "./test-hooks";
 import { demoFacesDir, takeDemoCorpus } from "./demo-corpus";
 import { ContactsReader, EngineRuns } from "./contacts";
 import { CONTACTS_SETTINGS_URL } from "./contacts-settings";
@@ -474,6 +474,7 @@ function startBackend() {
     demoCorpus: demoCorpus ?? undefined,
     contacts: contactsReader !== null,
     demoFaces: demoFaces ?? undefined,
+    demoFiles: demoFilesWanted(process.env, process.argv, demo) || undefined,
     // a restarted backend starts from what the network is now
     online: net.isOnline(),
     // a restarted backend starts from whether a window has focus now; later changes are told as they happen
