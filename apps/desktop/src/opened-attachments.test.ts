@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_ATTACHMENT_BYTES } from "@terno/core";
-import { AttachmentOpener, KEEP, MAX_AGE_MS, MAX_DISK_NAME_BYTES, attachmentBytes, diskName, type OpenerDeps } from "./opened-attachments";
+import { AttachmentOpener, KEEP, MAX_AGE_MS, MAX_DISK_NAME_BYTES, MAX_WINDOWS_NAME_BYTES, attachmentBytes, diskName, windowsDiskName, type OpenerDeps } from "./opened-attachments";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -139,5 +139,23 @@ describe("AttachmentOpener (plan 212)", () => {
     const other = setup();
     expect(await other.opener.open("Re: contract.pdf", bytes(1))).toEqual({ status: "opened" });
     expect(other.opened[0]!.split("/").pop()).toBe("Re: contract.pdf");
+  });
+
+  it("plan 365 (Neon's review): on Windows a copy isn't made read-only (an attribute there that can stop its cleanup), and a long name fits Windows' path limit", async () => {
+    const win = setup({ windows: true });
+    // under the 120 characters any attachment name keeps, over the 100 bytes a Windows name may take
+    const long = `${"Quarterly report ".repeat(6)}final.pdf`;
+    expect(await win.opener.open(long, bytes(1))).toEqual({ status: "opened" });
+    const name = win.opened[0]!.split("/").pop()!;
+    expect(Buffer.byteLength(name)).toBeLessThanOrEqual(MAX_WINDOWS_NAME_BYTES);
+    expect(name.endsWith(".pdf")).toBe(true);
+    expect(statSync(win.opened[0]!).mode & 0o200).not.toBe(0);
+    // elsewhere as before: read-only, and the longer cap
+    const other = setup();
+    expect(await other.opener.open(long, bytes(1))).toEqual({ status: "opened" });
+    expect(statSync(other.opened[0]!).mode & 0o777).toBe(0o400);
+    expect(other.opened[0]!.split("/").pop()).toBe(long);
+    // shortened, it still isn't a reserved name
+    expect(windowsDiskName(`CON${".".repeat(1)}${"x".repeat(150)}`)).not.toMatch(/^CON(\.|$)/i);
   });
 });

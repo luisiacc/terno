@@ -143,11 +143,20 @@ function nsisEngine(o: { feed: FeedConfig; handlers: EngineHandlers }, ses: Elec
   // electron-updater's own check passes when PowerShell fails: ours refuses (and runs again on the event below)
   updater.verifyUpdateCodeSignature = (names, file) => verifyUpdateSignature(file, names.length ? names : appUpdatePublishers());
   updater.on("download-progress", (p: { percent: number }) => o.handlers.progress(p.percent));
+  // the installer this check passed, for this download (a check of an older download that ends late changes nothing):
+  // installing runs electron-updater's current file, so it must be this one (Neon's review: an earlier ready update
+  // must never let a later rejected download run)
+  let verified: string | null = null;
+  let downloads = 0;
+  const installer = () => (updater as unknown as { installerPath: string | null }).installerPath;
   updater.on("update-downloaded", (info: { downloadedFile?: string }) => {
     const file = info.downloadedFile;
+    const mine = downloads;
     if (!file) return o.handlers.squirrelError(new Error("code signature: no installer was downloaded"));
     void verifyUpdateSignature(file, appUpdatePublishers()).then((why) => {
+      if (mine !== downloads) return;
       if (why) return o.handlers.squirrelError(new Error(`code signature: ${why}`));
+      verified = file;
       armQuitInstall();
       o.handlers.ready();
     });
@@ -167,6 +176,8 @@ function nsisEngine(o: { feed: FeedConfig; handlers: EngineHandlers }, ses: Elec
     async download() {
       // a new download is unchecked until its event says otherwise
       updater.autoInstallOnAppQuit = false;
+      verified = null;
+      downloads++;
       token = new CancellationToken();
       try {
         await updater.downloadUpdate(token);
@@ -179,7 +190,9 @@ function nsisEngine(o: { feed: FeedConfig; handlers: EngineHandlers }, ses: Elec
       void ses.closeAllConnections();
     },
     quitAndInstall() {
-      // silently, and Terno starts again once it's installed (the controller calls this only after ready)
+      // silently, and Terno starts again once it's installed; only the installer that was checked
+      // thrown: the controller's failed install brings Terno back after its shutdown (recover)
+      if (!verified || installer() !== verified) throw new Error("code signature: the installer to run isn't the one that was checked");
       updater.quitAndInstall(true, true);
     },
   };

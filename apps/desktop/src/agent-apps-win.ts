@@ -25,12 +25,34 @@ export function system32(env: NodeJS.ProcessEnv, exe: string): string {
   return win32.join(envGet(env, "SystemRoot") || "C:\\Windows", "System32", exe);
 }
 
-/** `reg query <key> /v Path`'s value, %VARS% expanded from `env`; null when there's none. */
-export function parseRegPath(out: string, env: NodeJS.ProcessEnv): string | null {
-  const m = /^\s+Path\s+REG_(?:EXPAND_)?SZ\s+(.*)$/im.exec(out);
-  if (!m) return null;
-  return m[1]!.trim().replace(/%([^%]+)%/g, (whole, name: string) => envGet(env, name) ?? whole);
+/** A PATH value with its %VARS% expanded from `env` (unknown ones kept as written). */
+export function expandVars(value: string, env: NodeJS.ProcessEnv): string {
+  return value.replace(/%([^%]+)%/g, (whole, name: string) => envGet(env, name) ?? whole);
 }
+
+/**
+ * The user's and the machine's PATH, as the script below prints them: JSON {"user": …, "machine": …}, each null when
+ * unset, %VARS% expanded; both null when the answer can't be read.
+ */
+export function parseRegistryPaths(out: string, env: NodeJS.ProcessEnv): { user: string | null; machine: string | null } {
+  try {
+    const data = JSON.parse(out) as { user?: unknown; machine?: unknown };
+    const one = (v: unknown) => (typeof v === "string" && v ? expandVars(v, env) : null);
+    return { user: one(data.user), machine: one(data.machine) };
+  } catch {
+    return { user: null, machine: null };
+  }
+}
+
+/**
+ * The registry's PATHs through PowerShell, in UTF-8: reg.exe prints in the console's code page, which garbles a
+ * folder under a user name outside ASCII (Neon's review). Unexpanded, as the registry holds them (expandVars after).
+ */
+export const REGISTRY_PATHS_SCRIPT =
+  // Windows PowerShell 5.1 (what every Windows 10 has): no ?. there
+  "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " +
+  "function P($key) { $k = Get-Item -LiteralPath $key -ErrorAction SilentlyContinue; if ($k) { $k.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') } else { $null } }; " +
+  "@{ user = (P 'HKCU:\\Environment'); machine = (P 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment') } | ConvertTo-Json -Compress";
 
 /** Directories in order, each once (case-insensitive, as Windows compares them). */
 export function mergePaths(...lists: (string | null | undefined)[]): string {
@@ -50,16 +72,14 @@ export function mergePaths(...lists: (string | null | undefined)[]): string {
 export type RunText = (exe: string, args: string[]) => Promise<string>;
 
 const runText: RunText = (exe, args) =>
-  new Promise((resolve) => execFile(exe, args, { timeout: 5000, windowsHide: true, encoding: "utf8" }, (error, stdout) => resolve(error ? "" : stdout)));
+  new Promise((resolve) => execFile(exe, args, { timeout: 10_000, windowsHide: true, encoding: "utf8" }, (error, stdout) => resolve(error ? "" : stdout)));
 
 /** The PATH a CLI the user installed is on: the app's, then the user's and the machine's from the registry. */
 export async function windowsPath(env: NodeJS.ProcessEnv, run: RunText = runText): Promise<string> {
-  const reg = system32(env, "reg.exe");
-  const [user, machine] = await Promise.all([
-    run(reg, ["query", "HKCU\\Environment", "/v", "Path"]),
-    run(reg, ["query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "/v", "Path"]),
-  ]);
-  return mergePaths(envGet(env, "PATH"), parseRegPath(user, env), parseRegPath(machine, env));
+  const powershell = system32(env, "WindowsPowerShell\\v1.0\\powershell.exe");
+  const encoded = Buffer.from(REGISTRY_PATHS_SCRIPT, "utf16le").toString("base64");
+  const { user, machine } = parseRegistryPaths(await run(powershell, ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-EncodedCommand", encoded]), env);
+  return mergePaths(envGet(env, "PATH"), user, machine);
 }
 
 const DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";

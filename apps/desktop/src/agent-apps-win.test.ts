@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cmdArgument, cmdLine, envGet, findOnWindowsPath, mergePaths, parseRegPath, spawnsDirectly, system32, windowsPath } from "./agent-apps-win";
+import { cmdArgument, cmdLine, envGet, expandVars, findOnWindowsPath, mergePaths, parseRegistryPaths, REGISTRY_PATHS_SCRIPT, spawnsDirectly, system32, windowsPath } from "./agent-apps-win";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -23,17 +23,22 @@ describe("plan 365: Windows' environment", () => {
     expect(system32({}, "taskkill.exe")).toBe("C:\\Windows\\System32\\taskkill.exe");
   });
 
-  it("parseRegPath reads REG_EXPAND_SZ and REG_SZ, expands %VARS% from the environment and keeps unknown ones", () => {
+  it("expandVars fills %VARS% from the environment as Windows names them, keeping unknown ones", () => {
     const env = { USERPROFILE: "C:\\Users\\me" };
-    const expand = "\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %USERPROFILE%\\bin;%NOPE%\\x;C:\\Tools\r\n\r\n";
-    expect(parseRegPath(expand, env)).toBe("C:\\Users\\me\\bin;%NOPE%\\x;C:\\Tools");
-    expect(parseRegPath("HKEY_LOCAL_MACHINE\\x\n    Path    REG_SZ    C:\\Windows;C:\\Windows\\System32\n", {})).toBe("C:\\Windows;C:\\Windows\\System32");
-    // the variable's name is matched like Windows does
-    expect(parseRegPath("    Path    REG_EXPAND_SZ    %userprofile%\\bin\n", env)).toBe("C:\\Users\\me\\bin");
-    // other values, other types and no answer at all
-    expect(parseRegPath("    TEMP    REG_EXPAND_SZ    C:\\t\n", env)).toBeNull();
-    expect(parseRegPath("    Path    REG_DWORD    0x1\n", env)).toBeNull();
-    expect(parseRegPath("", env)).toBeNull();
+    expect(expandVars("%USERPROFILE%\\bin;%NOPE%\\x;C:\\Tools", env)).toBe("C:\\Users\\me\\bin;%NOPE%\\x;C:\\Tools");
+    expect(expandVars("%userprofile%\\bin", env)).toBe("C:\\Users\\me\\bin");
+  });
+
+  it("parseRegistryPaths reads the script's JSON, expanded; anything else is none (Neon's review: UTF-8, not reg.exe's code page)", () => {
+    const env = { USERPROFILE: "C:\\Users\\José" };
+    expect(parseRegistryPaths('{"user":"%USERPROFILE%\\\\AppData\\\\npm","machine":"C:\\\\Windows"}', env)).toEqual({ user: "C:\\Users\\José\\AppData\\npm", machine: "C:\\Windows" });
+    expect(parseRegistryPaths('{"user":null,"machine":""}', env)).toEqual({ user: null, machine: null });
+    expect(parseRegistryPaths("", env)).toEqual({ user: null, machine: null });
+    expect(parseRegistryPaths("not json", env)).toEqual({ user: null, machine: null });
+    // Windows PowerShell 5.1's syntax (no ?.), UTF-8 out, the values unexpanded as the registry holds them
+    expect(REGISTRY_PATHS_SCRIPT).not.toContain("?.");
+    expect(REGISTRY_PATHS_SCRIPT).toContain("[Text.Encoding]::UTF8");
+    expect(REGISTRY_PATHS_SCRIPT).toContain("DoNotExpandEnvironmentNames");
   });
 
   it("mergePaths keeps the order, each folder once (case-insensitive) and no blanks", () => {
@@ -41,24 +46,18 @@ describe("plan 365: Windows' environment", () => {
     expect(mergePaths()).toBe("");
   });
 
-  it("windowsPath is the app's PATH, then the user's, then the machine's from the registry, via reg.exe's own path", async () => {
+  it("windowsPath is the app's PATH, then the user's, then the machine's, read by Windows PowerShell's own path", async () => {
     const env = { SystemRoot: "C:\\Windows", Path: "C:\\app;C:\\Shared", USERPROFILE: "C:\\Users\\me" };
-    const run = vi.fn(async (_exe: string, args: string[]) =>
-      args[1] === "HKCU\\Environment"
-        ? "HKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %USERPROFILE%\\AppData\\npm;c:\\shared\r\n"
-        : "HKEY_LOCAL_MACHINE\\SYSTEM\\x\r\n    Path    REG_EXPAND_SZ    C:\\Windows\\system32;C:\\APP\r\n",
-    );
+    const run = vi.fn(async (_exe: string, _args: string[]) => '{"user":"%USERPROFILE%\\\\AppData\\\\npm;c:\\\\shared","machine":"C:\\\\Windows\\\\system32;C:\\\\APP"}');
     expect(await windowsPath(env, run)).toBe("C:\\app;C:\\Shared;C:\\Users\\me\\AppData\\npm;C:\\Windows\\system32");
-    expect(run).toHaveBeenCalledTimes(2);
-    for (const [exe, args] of run.mock.calls) {
-      expect(exe).toBe("C:\\Windows\\System32\\reg.exe");
-      expect(args.slice(0, 1)).toEqual(["query"]);
-      expect(args.slice(2)).toEqual(["/v", "Path"]);
-    }
-    expect(run.mock.calls.map(([, a]) => a[1])).toEqual(["HKCU\\Environment", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"]);
+    expect(run).toHaveBeenCalledTimes(1);
+    const [exe, args] = run.mock.calls[0]!;
+    expect(exe).toBe("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    expect(Buffer.from(args.at(-1)!, "base64").toString("utf16le")).toBe(REGISTRY_PATHS_SCRIPT);
   });
 
-  it("windowsPath keeps the app's PATH when the registry says nothing (reg.exe failed)", async () => {
+
+  it("windowsPath keeps the app's PATH when the registry says nothing (PowerShell failed)", async () => {
     expect(await windowsPath({ Path: "C:\\app" }, async () => "")).toBe("C:\\app");
   });
 });

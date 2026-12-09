@@ -298,10 +298,12 @@ describe("plan 126: the release workflow", () => {
     expect(job("windows")).toContain("if: vars.TERNO_RELEASE_WINDOWS == '1'");
     expect(job("windows-arm64")).toContain("needs: [windows]");
     const draft = job("draft");
-    // a skipped dependency would skip the draft: it runs on its own condition, macOS and Linux always required
-    expect(draft).toMatch(/always\(\) && needs\.linux\.result == 'success' && needs\.mac\.result == 'success'/);
+    // a skipped dependency would skip the draft: it runs on its own condition, macOS and Linux always required; a run
+    // someone cancelled never drafts (nor publishes a nightly), as before Windows (Neon's review: never always())
+    expect(draft).toMatch(/!cancelled\(\) && needs\.linux\.result == 'success' && needs\.mac\.result == 'success'/);
+    expect(draft).not.toContain("always()");
     expect(draft).toContain("(vars.TERNO_RELEASE_WINDOWS == '1' && needs.windows.result == 'success' && needs.windows-arm64.result == 'success')");
-    expect(draft).toContain("(vars.TERNO_RELEASE_WINDOWS != '1' && needs.windows.result == 'skipped')");
+    expect(draft).toContain("(vars.TERNO_RELEASE_WINDOWS != '1' && needs.windows.result == 'skipped' && needs.windows-arm64.result == 'skipped')");
     // the draft's file list follows the same variable (release.mjs releasePlatforms)
     expect(step("Draft the release", "draft")).toContain("TERNO_RELEASE_WINDOWS: ${{ vars.TERNO_RELEASE_WINDOWS }}");
     expect(draft).toMatch(/- if: vars\.TERNO_RELEASE_WINDOWS == '1'\n {8}uses: actions\/download-artifact@[0-9a-f]{40} # \S+\n {8}with:\n {10}name: release-windows/);

@@ -11,6 +11,22 @@ import { t } from "@terno/i18n";
 /** Windows' AppUserModelID for Terno: electron-builder's appId, which the installer stamps on its shortcuts. */
 export const WINDOWS_APP_ID = "dev.terno.mail";
 
+/**
+ * A notification as Windows can show it: its toasts have no subtitle (Electron drops it), which holds a mail's subject
+ * or a code's sender, so it leads the body instead (Neon's review).
+ */
+export function windowsNotice<T extends { body?: string; subtitle?: string }>(options: T): T {
+  if (!options.subtitle) return options;
+  const { subtitle, ...rest } = options;
+  return { ...rest, body: options.body ? `${subtitle}\n${options.body}` : subtitle } as T;
+}
+
+/** What the installer passes (installer.nsh) to ask a running Terno to quit before it replaces or removes it. */
+export const QUIT_FLAG = "--terno-quit";
+
+/** Whether a launch is the installer's quit request (Windows only: nothing else sends it, and a Mac never reads it). */
+export const quitRequest = (platform: NodeJS.Platform, argv: readonly string[]): boolean => platform === "win32" && argv.includes(QUIT_FLAG);
+
 /** Whether closing the last window keeps Terno running in the tray (Windows), as the Dock does on macOS. */
 export const closesToTray = (platform: NodeJS.Platform): boolean => platform === "win32";
 

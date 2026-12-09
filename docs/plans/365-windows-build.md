@@ -156,7 +156,7 @@ The plan critique (Codex, gpt-6.2-sol) raised 12 points, all taken:
 ## Built
 
 - **Profile in `%LOCALAPPDATA%\Terno`** (not Electron's roaming `%APPDATA%`): a mailbox of gigabytes never copies itself between machines with a roaming profile (audit finding). The bridge looks there too.
-- **PC copy overlay** (`packages/i18n/src/locales/{en,es}.pc.ts`, `setDevice`/`deviceOf`): 77 messages that name the Mac ("this Mac", the Dock, Finder, macOS's settings, ⌘ and ⌃, Return) read their PC wording on Windows and Linux; a Mac never loads it. The type check holds the overlay's keys and placeholders to `en.ts`. The badge row is hidden on Linux, which has no badge.
+- **PC copy overlay** (`packages/i18n/src/locales/{en,es}.pc.ts`, `setDevice`/`deviceOf`): 77 messages that name the Mac ("this Mac", the Dock, Finder, macOS's settings, ⌘ and ⌃, Return) read their PC wording on Windows and Linux; a Mac bundles the overlay (no lazy loading) but never reads it. The type check holds the overlay's keys and placeholders to `en.ts`. The badge row is hidden on Linux, which has no badge.
 - **Keys:** off the Mac a binding on the Control key itself (`ctrl+1`, plan 326's spaces) is typed as `mod+1`, which chordOf calls the Control key there, so Ctrl+1–9 switch spaces on Windows and Linux; AltGr (Ctrl+Alt on Windows) types its character, so `#` and `?` shortcuts work on Spanish and German keyboards. macOS's resolution is unchanged.
 - **Attachments:** names Windows can't hold are cleaned (`windowsFileName`, also for files handed to agents), and opened copies carry the Mark of the Web.
 - **Packaging verified on the Mac**, unsigned: both installers (x86 NSIS stubs, ~100 MB each), blockmaps and one `latest.yml` listing both with matching sizes and hashes; each `Terno.exe` is a windowed PE for its architecture, fused as expected; each `terno-mcp.exe` a console PE for its architecture, statically linked against Windows' own UCRT. electron-builder wrote the asar integrity resource into both executables, so that fuse is on for Windows as on macOS; the release smoke proves the app starts with it before anything ships.
@@ -188,3 +188,36 @@ Astra (Codex, gpt-6.2-astra) reviewed the series for bugs: 12 findings, all fixe
 12. **P3, a close that couldn't save said nothing**: a message now says the window stayed open with the draft in it.
 
 **Mac smoke**: with the series packaged, the Mac smoke suite has 74 passing and 9 failing; `main`'s own build (414439221) fails the same 9 on this machine (stale expectations such as Lumen as the default style, and this Mac's Spanish system language in the mailbox gate), so none comes from this series.
+
+## Revisions after Neon's review
+
+Neon (Gemini 4 Neon) gave an opinion of the whole approach and reviewed the code: 15 findings. B1 (the smoke cleanup's `ps`) and B4 (the `minimumVersion` stamp) were already fixed after Astra's review. Fixed now, each with a test where it can have one:
+
+- **B12, the draft job ran on a cancelled run** (`always()`): a nightly cancelled after the Mac and Linux builds would have published. It's `!cancelled()` now, so macOS and Linux releases behave exactly as before; with Windows off, both Windows jobs must be skipped.
+- **B3, an earlier ready update let Restart Now run a later rejected download**: the engine keeps the installer its check passed for the current download; installing anything else throws, and the controller brings Terno back. A check that ends after a newer download started changes nothing.
+- **B5, a manual install or uninstall ended a running Terno with taskkill**, skipping its coordinated quit (and a tray app has no window for taskkill's polite close). The installer now runs `Terno.exe --terno-quit`, which hands the running copy a quit request (Windows only; a lone request exits at once), waits up to 30 s for that quit, and only then falls back to electron-builder's check. It also ends this user's `terno-mcp.exe` sessions, which would otherwise keep the bridge's file from being replaced.
+- **B6**: the installer grants `ALL APPLICATION PACKAGES` as well as `ALL RESTRICTED APPLICATION PACKAGES`.
+- **B8, reg.exe prints in the console's code page**, garbling a PATH under a non-ASCII user name: the registry's PATHs are read through Windows PowerShell 5.1 in UTF-8.
+- **B2, B10, attachments on Windows**: a copy isn't made read-only (an attribute there that can stop the bounded cleanup deleting it; the Mark of the Web already opens Office files in Protected View), and its name is at most 100 bytes so the path stays under Windows' 260 characters, still never a reserved name once shortened.
+- **B11**: a window brought back from the tray (its icon, the Start menu) comes to the front once painted.
+- **B14**: a busy pipe is retried until the 2 s bound, not once.
+- **A2, Windows toasts have no subtitle**, so a mail's subject or a code's sender would vanish: on Windows it leads the body.
+
+Not taken, with reasons:
+
+- **B7, matching the publisher's CN only**: electron-builder writes the CN as `publisherName` and electron-updater matches the same way; a public CA issues a code-signing certificate for that CN only to the validated organization. RELEASING.md asks for the CN.
+- **B9, Claude Desktop from the Microsoft Store (MSIX)**: its virtualized config path isn't documented, and one-click agents use documented paths only (plan 330); the Windows path used is the one Claude's documentation gives.
+- **B13, Windows source maps to Sentry**: without the CLI the upload warns and the maps stay in the run's artifact for 90 days (`pnpm diag:symbolicate`); the CLI's installer is Unix-only. Follow-up.
+- **B14's unbounded pipe write**: the POSIX bridge's socket write blocks the same way; the app reads continuously.
+
+Neon's opinion of the approach (section A), ranked, kept here as the follow-ups that matter most before Windows reaches users:
+
+1. **Window chrome.** With the system title bar, the sidebar's 52 px top band (the Mac's title bar line, kept on Linux by plan 189) sits under it: a doubled bar. A Windows design with `titleBarOverlay` (the native buttons drawn over the app's own bar, in the theme's colors) is the fix; it changes how a main screen looks, so it goes through the UI rating (plan 158). Alt also shows the hidden menu bar.
+2. **Code notices' Copy button** needs a toast template (`toastXml`) on Windows; today the code shows without it.
+3. **Window size, position and maximized state** are lost when the window closes to the tray (macOS doesn't keep them either, but Windows closes far more often).
+4. **Start at sign-in** (`setLoginItemSettings`, started in the tray), so notifications survive a reboot; and an unread mark on the tray icon itself.
+5. **Default email app** (`mailto`, RegisteredApplications).
+6. Windows keys: Ctrl+Shift+V (paste as plain text), F5, F3, Alt+Left/Right, Ctrl+Y.
+7. Type on ClearType at 100–150 % scaling; the "system" typeface reaching Segoe UI.
+8. An x64 copy on Windows on Arm stays x64 across updates; corporate root CAs (`--use-system-ca` for the backend, once Electron's Node is confirmed to take it); an "also remove my mail" choice on uninstall.
+9. **Before turning Windows on**, a hands-on pass on real Windows 10 and 11 (100/125/150 % scaling, light and dark, two monitors, a non-ASCII user name): nothing in this series has run on Windows yet.

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error a build script (plain JS)
 import { appId } from "../scripts/package-stage.mjs";
-import { TrayHost, WINDOWS_APP_ID, closeAction, closesToTray, dotBitmap, type MenuItem, type TrayHostDeps, type TrayLike } from "./tray";
+import { QUIT_FLAG, TrayHost, WINDOWS_APP_ID, closeAction, closesToTray, dotBitmap, quitRequest, windowsNotice, type MenuItem, type TrayHostDeps, type TrayLike } from "./tray";
 
 type Item = MenuItem | { type: "separator" };
 
@@ -171,5 +171,21 @@ describe("plan 365: what a window's close does while Terno stays in the tray", (
     expect(closeAction({ quitState: "running", saved: true, pageReady: true })).toBe("allow");
     expect(closeAction({ quitState: "running", saved: false, pageReady: false })).toBe("allow");
     expect(closeAction({ quitState: "stopped", saved: false, pageReady: true })).toBe("allow");
+  });
+});
+
+describe("plan 365 (Neon's review): notifications and the installer's quit request on Windows", () => {
+  it("a subtitle (a mail's subject, a code's sender) leads the body, which Windows toasts would otherwise lose", () => {
+    expect(windowsNotice({ title: "Ana", subtitle: "Lunch on Friday", body: "Are you free?" })).toEqual({ title: "Ana", body: "Lunch on Friday\nAre you free?" });
+    expect(windowsNotice({ title: "Code", subtitle: "Bank" })).toEqual({ title: "Code", body: "Bank" });
+    const plain = { title: "x", body: "y" };
+    expect(windowsNotice(plain)).toBe(plain);
+  });
+
+  it("only Windows reads the installer's quit request", () => {
+    expect(quitRequest("win32", ["Terno.exe", QUIT_FLAG])).toBe(true);
+    expect(quitRequest("win32", ["Terno.exe"])).toBe(false);
+    expect(quitRequest("darwin", ["Terno", QUIT_FLAG])).toBe(false);
+    expect(quitRequest("linux", ["terno", QUIT_FLAG])).toBe(false);
   });
 });

@@ -74,7 +74,7 @@ import { AGENT_APP_IDS, AGENT_APP_STATUSES, AgentApps, canConnectAgents, readLog
 import { TEST_BUILD } from "./test-build";
 import { EngineCache } from "./code-cache";
 import type { MailboxGate } from "@terno/core/mailbox";
-import { closeAction, closesToTray, dotBitmap, TrayHost, WINDOWS_APP_ID } from "./tray";
+import { closeAction, closesToTray, dotBitmap, quitRequest, TrayHost, WINDOWS_APP_ID, windowsNotice } from "./tray";
 
 // V8 compile cache for the main bundle (t3code trick): faster subsequent boots.
 try {
@@ -677,7 +677,8 @@ const attention = new DesktopAttention({
     trayHost?.badge(text);
   },
   supported: () => Notification.isSupported(),
-  create: (options) => new Notification(options),
+  // plan 365: Windows toasts have no subtitle: it leads the body there
+  create: (options) => new Notification(process.platform === "win32" ? windowsNotice(options) : options),
   open: (threadId, accountId) => openInWindow({ kind: "thread", threadId, ...(accountId !== undefined && { accountId }) }),
   shown: (count) => diagLog.info("notify.shown", { count }),
   failed: () => diagLog.warn("notify.failed", { errorClass: "NotificationFailed" }),
@@ -804,7 +805,8 @@ ipcMain.on("terno:appearance", (event, value: unknown) => {
 
 // ───────────────────────────── windows ─────────────────────────────
 
-function createWindow() {
+/** `focus`: brought to the front once painted (plan 365: back from the tray); otherwise shown without taking focus */
+function createWindow(focus = false) {
   if (quitState !== "running") return;
   const isMac = process.platform === "darwin";
   const saved = appearance ?? readAppearance();
@@ -864,7 +866,7 @@ function createWindow() {
     });
   }
   win.once("ready-to-show", () => {
-    present(win, false);
+    present(win, focus);
     win.webContents.setBackgroundThrottling(true);
     trayHost?.windowShown();
   });
@@ -1021,7 +1023,7 @@ function startTray(): void {
 
 /** A window in front: the open one, or a new one (Terno was in the tray). */
 function openWindow(): void {
-  const win = [...windows].find((w) => !w.isDestroyed()) ?? createWindow();
+  const win = [...windows].find((w) => !w.isDestroyed()) ?? createWindow(true);
   if (!win) return;
   if (win.isMinimized()) win.restore();
   if (win.isVisible()) present(win);
@@ -1096,10 +1098,15 @@ function trusted(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): bo
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
+} else if (quitRequest(process.platform, process.argv)) {
+  // plan 365: the installer asked a Terno to quit, and none was running: nothing to start
+  app.exit(0);
 } else {
   // the run marker and crash dumps belong to the instance that holds the lock
   mainDiag.open(app.getPath("userData"), { trusted, windows: () => windows, demo, restartEngine, quitting: () => quitState !== "running" });
   app.on("second-instance", (_event, argv) => {
+    // plan 365: the installer, replacing or removing Terno, asks it to quit as its own Quit does (drafts, mailbox)
+    if (quitRequest(process.platform, argv)) return void app.quit();
     // plan 201: a second launch with a link (Linux, a dev or test run) opens it here, in the window it brings forward
     // (plan 313, Codex code review: never another one focused after it)
     if (links.argv(argv)) return;
@@ -1109,7 +1116,7 @@ if (!app.requestSingleInstanceLock()) {
       if (!background) w.focus();
     } else if (trayHost) {
       // plan 365: Terno is in the tray: starting it again (Start menu, a shortcut) brings a window back
-      createWindow();
+      createWindow(true);
     }
   });
   app.whenReady().then(async () => {

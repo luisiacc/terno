@@ -21,15 +21,24 @@ const PREFIX = "open-";
 /** a name on disk at most this many UTF-8 bytes: filesystems count bytes (255), the cleaned name counts characters */
 export const MAX_DISK_NAME_BYTES = 200;
 
+/**
+ * Plan 365: on Windows at most this many bytes, so the whole path (%LOCALAPPDATA%\Terno\Opened Attachments\open-…\,
+ * and the Mark of the Web's ":Zone.Identifier") stays under the 260 characters Windows allows by default.
+ */
+export const MAX_WINDOWS_NAME_BYTES = 100;
+
 /** The cleaned name as it can be written: its stem shortened, a whole character at a time, until it fits; the extension kept. */
-export function diskName(filename: string): string {
-  if (Buffer.byteLength(filename) <= MAX_DISK_NAME_BYTES) return filename;
+export function diskName(filename: string, max = MAX_DISK_NAME_BYTES): string {
+  if (Buffer.byteLength(filename) <= max) return filename;
   const dot = filename.lastIndexOf(".");
   const ext = dot > 0 ? filename.slice(dot) : "";
   const stem = [...(dot > 0 ? filename.slice(0, dot) : filename)];
-  while (stem.length > 1 && Buffer.byteLength(stem.join("") + ext) > MAX_DISK_NAME_BYTES) stem.pop();
+  while (stem.length > 1 && Buffer.byteLength(stem.join("") + ext) > max) stem.pop();
   return stem.join("").replace(/[.\s]+$/u, "") + ext;
 }
+
+/** Plan 365: a name Windows can write, short enough for its path limit, and still not a reserved one once shortened. */
+export const windowsDiskName = (filename: string): string => windowsFileName(diskName(windowsFileName(filename), MAX_WINDOWS_NAME_BYTES));
 
 export type OpenResult = { status: "opened" | "busy" | "failed" };
 
@@ -76,14 +85,16 @@ export class AttachmentOpener {
       await this.prune();
       step = "write";
       dir = await mkdtemp(join(this.deps.root, PREFIX));
-      const path = join(dir, diskName(this.deps.windows ? windowsFileName(filename) : filename));
+      const path = join(dir, this.deps.windows ? windowsDiskName(filename) : diskName(filename));
       const file = await open(path, "wx", 0o600);
       try { await file.writeFile(data); } finally { await file.close(); }
       // the mark first: a read-only file can't take one
       step = "mark";
       await this.deps.quarantine(path);
-      // read-only: an edit in the viewer asks to duplicate rather than saving into a copy that's cleared a day later
-      await chmod(path, 0o400);
+      // read-only: an edit in the viewer asks to duplicate rather than saving into a copy that's cleared a day later.
+      // Not on Windows (plan 365): there it's an attribute that can stop the cleanup deleting the copy, and the Mark of
+      // the Web already opens Office files in Protected View
+      if (!this.deps.windows) await chmod(path, 0o400);
       step = "open";
       // what openPath says names the path, so the file's name: only that it failed is kept
       if (await this.deps.openPath(path)) throw new Error("not opened");

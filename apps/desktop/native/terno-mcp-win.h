@@ -213,9 +213,15 @@ static int try_connect(void) {
 
   /* identification only: the server can learn who connects, never act as this user */
   const DWORD flags = FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION;
-  HANDLE h = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, flags, NULL);
-  if (h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PIPE_BUSY && WaitNamedPipeW(name, 2000))
+  /* every instance busy (agents starting together): another can take a freed one first, so it's tried until the bound */
+  HANDLE h;
+  unsigned long long busy_until = now_ms() + 2000;
+  for (;;) {
     h = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, flags, NULL);
+    if (h != INVALID_HANDLE_VALUE || GetLastError() != ERROR_PIPE_BUSY) break;
+    unsigned long long now = now_ms();
+    if (now >= busy_until || !WaitNamedPipeW(name, (DWORD)(busy_until - now))) break;
+  }
   if (h == INVALID_HANDLE_VALUE) return -1;
   if (!server_is_ours(h)) {
     CloseHandle(h);
