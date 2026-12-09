@@ -285,6 +285,16 @@ click`, guest `execute`), never the Mac's screen. Installers unsigned, built on 
 - Settings: "This copy can't update itself", with Check for Updates and automatic downloads shown disabled (plan
   365's choice). General has Open at sign-in, Default email app and "Show unread mail on the taskbar", with no macOS
   items. The error report example says Windows and arm64.
+- **Opening attachments by clicking needs files with contents**, and the demo's attachments have none. So
+  `--demo --demo-files` (or TERNO_DEMO_FILES=1) adds one conversation, "Files to try", whose attachments are real
+  files made in code (`demoFiles`, mock-data): a PDF, a sunset photo (PNG), a CSV, UTF-8 text, CON.txt, a name with a
+  colon, and a JSON that's saved rather than opened. They're stored as a sync stores a message's parts, so the click
+  runs the whole open or save path. It's added once per profile, and never without the flag, so the plain demo, the
+  films and the rating are unchanged.
+  - Codex's review changed three things. It goes only into a demo account, never a real one the same profile holds.
+    The photo is made between turns, within the backend's budget. The PNG test checks Node's own CRC.
+  - Not taken: an attachment quota filling during the seed (a demo account's mail has no bytes to fill it), and the
+    flag on a second launch while a demo runs in the tray (quit first; it's a test flag).
 - Couldn't test: printing to a PDF printer (the guest has none; Terno's Save PDF made a readable two-page file);
   offline (Windows itself crashed, bugcheck 0x7E, when its network adapter was turned off; the next start's "Terno quit
   unexpectedly" was right).

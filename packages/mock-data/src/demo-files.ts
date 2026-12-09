@@ -86,13 +86,21 @@ function pngChunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-/** A truecolour PNG whose pixel at (x, y) is `pixel(x, y)` ([r, g, b], 0–255). */
-export function demoPng(width: number, height: number, pixel: (x: number, y: number) => readonly [number, number, number]): Uint8Array {
+/** rows of a picture made between turns: a few milliseconds each */
+const ROWS_PER_TURN = 16;
+
+/**
+ * A truecolour PNG whose pixel at (x, y) is `pixel(x, y)` ([r, g, b], 0–255). `turn`, awaited between a few rows' work,
+ * lets a caller on a shared event loop (the backend) keep within its budget.
+ */
+export async function demoPng(width: number, height: number, pixel: (x: number, y: number) => readonly [number, number, number], turn?: () => Promise<void>): Promise<Uint8Array> {
   const raw = new Uint8Array(height * (1 + width * 3));
   for (let y = 0; y < height; y++) {
+    if (turn && y && y % ROWS_PER_TURN === 0) await turn();
     const row = y * (1 + width * 3);
     for (let x = 0; x < width; x++) raw.set(pixel(x, y), row + 1 + x * 3);
   }
+  await turn?.();
   const header = new Uint8Array(13);
   const view = new DataView(header.buffer);
   view.setUint32(0, width);
@@ -131,10 +139,10 @@ function sunset(x: number, y: number, w: number, h: number): readonly [number, n
  * UTF-8, a name Windows reserves and one with a colon (both written under names it can hold), and a type that's saved
  * rather than opened (JSON), for the Save dialog.
  */
-export function demoFiles(): DemoFile[] {
+export async function demoFiles(turn?: () => Promise<void>): Promise<DemoFile[]> {
   return [
     { filename: "Quarterly report: Q3.pdf", mime: "application/pdf", bytes: demoPdf(["Quarterly report: Q3", "", "Revenue grew 12% on the quarter.", "Costs held at last quarter's level.", "", "A demo file from Terno: nothing here is real."]) },
-    { filename: "Beach at sunset.png", mime: "image/png", bytes: demoPng(480, 320, (x, y) => sunset(x, y, 480, 320)) },
+    { filename: "Beach at sunset.png", mime: "image/png", bytes: await demoPng(480, 320, (x, y) => sunset(x, y, 480, 320), turn) },
     { filename: "Budget 2027.csv", mime: "text/csv", bytes: utf8("Item,Q1,Q2,Q3,Q4\r\nRent,3000,3000,3000,3000\r\nSoftware,420,420,450,450\r\nTravel,800,1200,600,900\r\n") },
     { filename: "Read me.txt", mime: "text/plain", bytes: utf8("Hola: a text file in UTF-8, so accents show: café, mañana, Zürich, naïve.\r\n") },
     { filename: "CON.txt", mime: "text/plain", bytes: utf8("Windows reserves this name (CON is the console), so Terno saves it under another.\r\n") },

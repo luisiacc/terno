@@ -10,12 +10,27 @@ import type { MailStore } from "@terno/store";
 export const DEMO_FILES_KEY = "demo.files";
 export const DEMO_FILES_SUBJECT = "Files to try";
 
-/** Adds the conversation to the first account's inbox, dated `now`; false when this profile already has it. */
+/** the demo mailbox's first account: never a real one, which a profile used without `--demo` may also hold (Codex review) */
+async function demoAccount(store: MailStore) {
+  for (const account of await store.accounts.list()) {
+    const saved = await store.accounts.config<{ demo?: boolean }>(account.id).catch(() => null);
+    if (saved?.config.demo === true) return account;
+  }
+  return null;
+}
+
+/** a real turn between the photo's rows, so making it never holds the backend past the slicer's budget (Codex review) */
+const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/**
+ * Adds the conversation to the demo mailbox's first account's inbox, dated `now`; false when this profile already has
+ * it, or has no demo account (nothing is added to a real one).
+ */
 export async function seedDemoFiles(store: MailStore, now: number): Promise<boolean> {
   if ((await store.settings.get<number | null>(DEMO_FILES_KEY, null)) !== null) return false;
-  const account = (await store.accounts.list())[0];
-  if (!account) throw new Error("seedDemoFiles needs an account");
-  const files = demoFiles();
+  const account = await demoAccount(store);
+  if (!account) return false;
+  const files = await demoFiles(turn);
   const text = `Hi,\n\nHere are a few files to try opening and saving: a PDF, a photo, a spreadsheet, two text files and a JSON file.\n\nNothing in them is real.`;
   await store.sync.ingest(
     [
