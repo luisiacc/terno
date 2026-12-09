@@ -1043,7 +1043,11 @@ function startTray(): void {
   // to hear it: a hidden window with no page does (no renderer, no taskbar button), and code notices go (Codex code
   // review #2)
   sessionWatcher = new BaseWindow({ show: false, skipTaskbar: true, width: 1, height: 1 });
-  sessionWatcher.on("session-end", () => attention.retireAllCodes());
+  sessionWatcher.on("session-end", () => {
+    attention.retireAllCodes();
+    // Windows ends the process next, without a quit: an ending it asked for, not a crash at the next start
+    mainDiag.endRun("session-end");
+  });
 }
 
 /** A window in front: the open one, or a new one (Terno was in the tray). */

@@ -16,6 +16,8 @@ export const CODES = {
   // lifecycle (any process)
   "app.start": c("packaged"),
   "app.quit": c(),
+  // plan 366: Windows ended the session (sign-out, shutdown) and ends the process without a quit
+  "app.session_end": c(),
   "app.unclean_exit": c(),
   "process.uncaught": c("errorClass", "source"),
   "process.unhandled_rejection": c("errorClass", "source"),

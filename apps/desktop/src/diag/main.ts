@@ -234,13 +234,20 @@ class MainDiag implements DiagSink {
 
     app.on("render-process-gone", (_e, wc, details) => this.rendererGone(wc, details.reason, details.exitCode));
     app.on("child-process-gone", (_e, details) => this.childGone(details));
-    app.on("will-quit", () => {
-      log.info("app.quit");
-      this.flush();
-      if (this.paths) runMarker.clear(this.paths.diag);
-    });
+    app.on("will-quit", () => this.endRun("quit"));
     this.registerIpc();
     if (this.testHooks) this.installTestHooks();
+  }
+
+  /**
+   * A run that ended as asked, so the next start doesn't say "Terno quit unexpectedly": Terno's own quit, or Windows
+   * ending the session (sign-out, shutdown), which ends the process after `session-end` without a quit (plan 366's VM
+   * run found the sign-out reported as a crash).
+   */
+  endRun(why: "quit" | "session-end"): void {
+    log.info(why === "quit" ? "app.quit" : "app.session_end");
+    this.flush();
+    if (this.paths) runMarker.clear(this.paths.diag);
   }
 
   /** A run marker left behind: that run never quit. If it left no record of why, say so ("cierre inesperado"). */
