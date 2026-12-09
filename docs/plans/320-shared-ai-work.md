@@ -1284,3 +1284,9 @@ No e2e drives C's field against a member: the stand-in has no devices, and the f
 10. **A resend is staged.** The new join is kept only once the send went, so a refused resend keeps the join a member shows.
 11. **A late send can't come back.** The object keeps each install's latest send (`presend:<install>`), so a late deferred call can't recreate an older request after the newer join went.
 12. **C's cancel of a join a member refused changes nothing.** The refusal stands until it expires.
+
+**Confirmed on real mailboxes (2026-12-08, staging).**
+- G, a fresh install holding only the Outlook.com test mailbox, signed out of that account's Terno. Its Restore purchase sent a code to the Gmail Pro address.
+- A, a member, showed an 8-digit code by itself. Typed once in G, it signed G in to the Gmail account, with Pro, synced (epoch 1, paired).
+- The 6-digit email went out too, as designed (the knock and the fallback), and went unused. The device code retired it.
+- Before that, A had dropped out of the account's devices since the last run. On start it rejoined through Gmail with nothing typed, once B, a member, was open to answer.
