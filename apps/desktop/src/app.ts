@@ -28,7 +28,7 @@ import {
   type WebContents,
   BaseWindow,
 } from "electron";
-import { initialWindowSize, MIN_WINDOW } from "./window-size";
+import { initialWindowSize, MIN_WINDOW, placeOnScreen, type WindowPlace } from "./window-size";
 import { diagSession, log as diagLog } from "@terno/core/diag";
 import { isLanguageSetting, t } from "@terno/i18n";
 import { parseAppearance, titleBarOverlay, windowFrame, windowVibrancy, type Appearance } from "./appearance";
@@ -828,8 +828,10 @@ function createWindow(focus = false) {
   const vibrancy = windowVibrancy(isMac, saved, nativeTheme.prefersReducedTransparency);
   // most of the screen it opens on (centered there), not a fixed size a small screen can't hold
   const size = initialWindowSize(screen.getPrimaryDisplay().workAreaSize);
+  // plan 366: back from the tray, where it was (only a tray host closes a window it keeps running behind)
+  const place = trayHost ? placeOnScreen(trayPlace, screen.getAllDisplays().map((d) => d.workArea)) : null;
   const win = new BrowserWindow({
-    ...size,
+    ...(place?.bounds ?? size),
     minWidth: MIN_WINDOW.width,
     minHeight: MIN_WINDOW.height,
     show: false,
@@ -873,11 +875,14 @@ function createWindow(focus = false) {
   if (trayHost) {
     // plan 365: Terno stays in the tray, so its drafts are saved before the window (and its renderer) go
     win.on("close", (event) => closeToTray(win, event));
+    // its place as it goes (bounds are gone once closed); a close that's held back only refreshes it
+    win.on("close", () => { if (!win.isDestroyed()) trayPlace = { bounds: win.getNormalBounds(), maximized: win.isMaximized() }; });
     win.on("closed", () => {
       if (windows.size === 0 && quitState === "running") trayHost?.closedToTray();
     });
   }
   win.once("ready-to-show", () => {
+    if (place?.maximized) win.maximize();
     present(win, focus);
     win.webContents.setBackgroundThrottling(true);
     trayHost?.windowShown();
@@ -907,6 +912,9 @@ function createWindow(focus = false) {
   void win.loadURL(isDev ? process.env.TERNO_DEV_URL! : `${APP_ORIGIN}/`);
   return win;
 }
+
+/** plan 366: where the last window closed to the tray was, for the next one (this run only) */
+let trayPlace: WindowPlace | null = null;
 
 /** windows whose drafts were saved for closing: their next close goes through */
 const flushedForClose = new WeakSet<BrowserWindow>();
