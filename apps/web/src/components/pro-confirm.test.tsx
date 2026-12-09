@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Plan 304: the code field watches for the mailbox's code, fills it in and confirms once, and leaves nothing behind.
 const watches: { onCode: (code: string) => void; onWatching: (w: boolean) => void; stopped: boolean }[] = [];
 const verifyCode = vi.fn(async (_code: string, _email?: string): Promise<string | null> => null);
-const sendCode = vi.fn(async (email?: string): Promise<{ email: string } | { error: string }> => ({ email: email ?? "ana@example.com" }));
+const sendCode = vi.fn(async (email?: string): Promise<{ email: string; device?: true } | { error: string }> => ({ email: email ?? "ana@example.com", ...(email && email !== "ana@example.com" ? { device: true as const } : {}) }));
 const checkPurchase = vi.fn(async (): Promise<string | null> => null);
 const deviceCode = vi.fn(async (_code: string): Promise<string | null> => null);
 vi.mock("~/lib/pro-account", () => ({
@@ -170,14 +170,36 @@ describe("plan 320 §3.4: a Terno account by another address", () => {
     await act(async () => root.unmount());
   });
 
-  it("the owner's own address takes 6 digits only", async () => {
-    const { root, click, field } = await mounted(true);
+  it("a send that asked no join (the owner's own address) takes 6 digits only; 8 pasted stay whole and go nowhere (the Codex review, 1)", async () => {
+    const { host, root, click, field } = await mounted(true);
     await click("pro-confirm-send");
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field()!, "04829135");
       field()!.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(field()!.value).toBe("048291");
+    expect(field()!.value).toBe("04829135");
+    expect((host.querySelector('[data-testid="pro-confirm-submit"]') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => (field()!.closest("form") as HTMLFormElement).requestSubmit());
+    expect(verifyCode).not.toHaveBeenCalled();
+    expect(deviceCode).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
+  it("a send that asked a join takes 8 digits even when no other address was typed (a sign in again)", async () => {
+    sendCode.mockImplementationOnce(async () => ({ email: "leo@gmail.com", device: true }));
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<ProConfirm reason="again" email="leo@gmail.com" />));
+    await act(async () => (host.querySelector('[data-testid="pro-confirm-send"]') as HTMLButtonElement).click());
+    const input = host.querySelector<HTMLInputElement>('[data-testid="pro-confirm-code"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "04829135");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => (host.querySelector('[data-testid="pro-confirm-submit"]') as HTMLButtonElement).click());
+    expect(deviceCode.mock.calls).toEqual([["04829135"]]);
+    expect(verifyCode).not.toHaveBeenCalled();
     await act(async () => root.unmount());
   });
 

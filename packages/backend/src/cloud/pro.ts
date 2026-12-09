@@ -369,7 +369,7 @@ export class ProService implements ProAccess {
     // plan 320: an owner changed while Terno wasn't running is followed now
     if (record.accountId && !this.sameOwner(record)) await this.ownerChanged();
     // plan 320, the one-code design (A): a device's code joined before a quit, its session not yet had: asked for now
-    if (record.deviceJoin?.accountId && !record.signedIn) void this.deviceSession().catch((error: unknown) => this.host.log("warn", "a device sign-in didn't finish", error instanceof RpcError ? error.message : error instanceof Error ? error.name : error));
+    if (record.deviceJoin?.accountId) void this.resumeDevice(record).catch((error: unknown) => this.host.log("warn", "a device sign-in didn't finish", error instanceof RpcError ? error.message : error instanceof Error ? error.name : error));
     this.focused();
   }
 
@@ -907,7 +907,7 @@ export class ProService implements ProAccess {
    * owner's address unless another is given (a Terno account whose mailbox this Mac doesn't hold); a Mac still needs an
    * owner, whose address is kept with the sign-in.
    */
-  async sendCode(email?: string): Promise<{ email: string }> {
+  async sendCode(email?: string): Promise<{ email: string; device?: true }> {
     this.need();
     return this.serial(async () => {
       // plan 304 (Codex critique #8): the owner read in the send's own turn
@@ -919,9 +919,11 @@ export class ProService implements ProAccess {
         const mailbox = await this.host.mailboxOf?.(to);
         // plan 320, the one-code design (A): another address whose mailbox isn't here asks a code join with its code, so
         // the code another device of that account shows signs this one in too; any other send ends an earlier one's
-        const device = !!email?.trim() && typeof mailbox !== "number" && !this.host.standIn ? await this.newDeviceJoin(record, to, owner.email) : null;
-        if (!device && record.deviceJoin) await this.dropDeviceJoin();
+        // staged, and kept only once the send went (the Codex review, 10: a refused resend keeps the join a member shows)
+        const device = !!email?.trim() && typeof mailbox !== "number" && !this.host.standIn ? { joinId: randomB64(16), nN: randomB64(16) } : null;
         const sent = await this.need().post("/v1/auth/code", { email: to, ...(device ? { device } : {}) }, codeSentResponse, auth);
+        if (device) await this.keepDeviceJoin(to, owner.email, device);
+        else if (record.deviceJoin) await this.dropDeviceJoin();
         // plan 304 (Codex review #2): the code before this one is retired by the server, so is its watch
         this.endChallenge();
         // where the code will land and who it comes from, for its watch (none when it wasn't mailed, or when the address
@@ -930,7 +932,8 @@ export class ProService implements ProAccess {
         if (sent.from && typeof mailbox === "number") {
           this.challenge = { id: ++this.challengeSeq, accountId: mailbox, email: to, fromEmail: sent.from, sentAt: sent.expiresAt - CODE_TTL_MS, until: sent.expiresAt };
         }
-        return { email: to };
+        // the field takes the 8 digits another device shows only when this send asked a join (the Codex review, 1)
+        return { email: to, ...(device ? { device: true as const } : {}) };
       } catch (error) {
         throw cloudRpcError(error, "code");
       }
@@ -1210,19 +1213,23 @@ export class ProService implements ProAccess {
     return record;
   }
 
-  /** A new device join for a code to `to` (its session token kept first, in the secret store): what the send carries */
-  private async newDeviceJoin(record: CloudRecord, to: string, owner: string): Promise<{ joinId: string; nN: string }> {
-    const joinId = randomB64(16);
-    const nN = randomB64(16);
+  /** the device join a send just carried, kept (its session token first, in the secret store); it replaces any before */
+  private async keepDeviceJoin(to: string, owner: string, device: { joinId: string; nN: string }): Promise<void> {
+    await this.dropDeviceJoin();
     await this.host.secrets.put(this.names.deviceToken, randomB64(32), "other");
-    await this.save({ ...record, deviceJoin: { email: normal(to), owner: normal(owner), joinId, nN, until: this.host.now() + DEVICE_JOIN_MS, accountId: null } });
-    return { joinId, nN };
+    await this.save({ ...(await this.load()), deviceJoin: { email: normal(to), owner: normal(owner), ...device, until: this.host.now() + DEVICE_JOIN_MS, accountId: null } });
   }
 
+  /**
+   * The device join goes (a new send, Sign out, another owner). One whose commit already admitted this Mac, its session
+   * never had, leaves that account's key and standing here behind: they go as a sign-out's do (the Codex review, 5).
+   */
   private async dropDeviceJoin(): Promise<void> {
     const record = await this.load();
-    if (record.deviceJoin) await this.save({ ...record, deviceJoin: null });
+    const d = record.deviceJoin;
+    if (d) await this.save({ ...record, deviceJoin: null });
     await this.host.secrets.delete(this.names.deviceToken, "other");
+    if (d?.accountId && !(record.signedIn && record.accountId === d.accountId)) this.tellSignedOut(d.accountId);
   }
 
   /** the device join still usable under this owner (null: none, run out, or asked under another owner) */
@@ -1254,11 +1261,18 @@ export class ProService implements ProAccess {
     return d && d.email === normal(email) ? { joinId: d.joinId, nN: d.nN } : null;
   }
 
-  /** …a member's commit admitted this Mac to `accountId`'s devices (its key is kept): the session comes next, again after a restart */
-  async deviceCommitted(accountId: string): Promise<void> {
-    await this.serial(async () => {
+  /**
+   * …a member's commit admitted this Mac to `accountId`'s devices, for the join `joinId` (kept before its key, so a quit
+   * between still asks for the session: the Codex review, 9): the session comes next, again after a restart. False: that
+   * join was replaced or dropped meanwhile (the Codex review, 5), and nothing is kept for it.
+   */
+  async deviceCommitted(joinId: string, accountId: string): Promise<boolean> {
+    return this.serial(async () => {
       const record = await this.load();
-      if (record.deviceJoin) await this.save({ ...record, deviceJoin: { ...record.deviceJoin, accountId } });
+      const d = await this.liveDeviceJoin(record);
+      if (!d || d.joinId !== joinId) return false;
+      await this.save({ ...record, deviceJoin: { ...d, accountId } });
+      return true;
     });
   }
 
@@ -1280,15 +1294,33 @@ export class ProService implements ProAccess {
         const signed = await client.post("/v1/auth/device", { email: d.email, joinId: d.joinId, token }, sessionResponse, { install: { id: record.installId, secret: install } });
         if (normal(signed.email) !== d.email || signed.accountId !== d.accountId) throw new RpcError("BAD_REQUEST", L("errors.cloud.wrongAccount"));
         record = await this.keepSignIn(record, signed, owner.email);
-        await this.fetchEntitlement(record, signed.session);
-        const after = await this.load();
-        await this.save({ ...after, deviceJoin: null, ...(after.entitlement && !after.aiConsent && !after.aiOff ? { aiConsent: true } : {}) });
-        await this.host.secrets.delete(this.names.deviceToken, "other");
+        await this.finishDevice(record, signed.session);
       } catch (error) {
         throw cloudRpcError(error);
       }
     });
     return this.publish();
+  }
+
+  /** a device sign-in's last steps, again after a quit once signed in (the Codex review, 9): Pro, Terno AI, nothing kept */
+  private async finishDevice(record: CloudRecord, session: string): Promise<void> {
+    await this.fetchEntitlement(record, session);
+    const after = await this.load();
+    await this.save({ ...after, deviceJoin: null, ...(after.entitlement && !after.aiConsent && !after.aiOff ? { aiConsent: true } : {}) });
+    await this.host.secrets.delete(this.names.deviceToken, "other");
+  }
+
+  /** at start: a device sign-in a quit cut short, its session asked for, or its last steps taken */
+  private async resumeDevice(record: CloudRecord): Promise<void> {
+    const d = record.deviceJoin;
+    if (!d?.accountId) return;
+    if (!record.signedIn) return void (await this.deviceSession());
+    if (record.accountId !== d.accountId) return;
+    await this.serial(async () => {
+      const session = await this.secret(this.names.session);
+      if (session) await this.finishDevice(await this.load(), session);
+    });
+    await this.publish();
   }
 
   /**

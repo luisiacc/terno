@@ -60,7 +60,7 @@ export function proLinkOpened(): void {
 }
 
 /** A code to the Terno account's address (plan 320: the owner's unless another is given); where it went, or why not. */
-export async function sendCode(email?: string): Promise<{ email: string } | { error: string }> {
+export async function sendCode(email?: string): Promise<{ email: string; device?: true } | { error: string }> {
   try {
     return await client.call("plan.sendCode", email ? { email } : {});
   } catch (error) {

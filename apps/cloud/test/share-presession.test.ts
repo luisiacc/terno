@@ -215,6 +215,87 @@ describe("plan 320, the one-code design (A)", () => {
     expect(await (await session(D, s.email, d.joinId, rand(32))).json()).toEqual({ error: "code_invalid" });
   });
 
+  it("the Codex review, 3: an install that sent no code to the address gets the same answers before anything is looked up", async () => {
+    const s = await shared(h, "pre-probe");
+    const P = await install(h);
+    const probe = nonce();
+    const cancelled = await dev(P, s.email, probe, "join/cancel", { joinId: probe });
+    expect(Object.keys(cancelled.body).sort()).toEqual(["epoch", "gen", "seq", "time"]);
+    expect(await dev(P, s.email, probe, "pair/join", { nN: nonce(), joinId: probe })).toMatchObject({ status: 404, body: { error: "pairing_gone" } });
+  });
+
+  it("the Codex review, 4: a device without a session never binds a pairing opened for no join or another join", async () => {
+    const s = await shared(h, "pre-bind");
+    const C = await install(h);
+    const c = await ask(C, s.email);
+    await heard(s.O, c.joinId);
+    // a member's plain pairing (Add a device, no join): C can't take it
+    expect((await s.O.share("pair/open", { epoch: 1, pairingId: pid(), nO: nonce() }, { keys: s.keys })).status).toBe(200);
+    expect(await dev(C, s.email, c.joinId, "pair/join", { nN: c.nN, joinId: c.joinId })).toMatchObject({ status: 404 });
+  });
+
+  it("the Codex review, 6, 8: promotion takes a verified join's place only when there's one, and its pairing becomes a verified one's", async () => {
+    const s = await shared(h, "pre-promote");
+    const C = await install(h);
+    const c = await ask(C, s.email);
+    await heard(s.O, c.joinId);
+    const code = await lastCode(h, s.email);
+    const pairingId = pid();
+    expect((await s.O.share("pair/open", { epoch: 1, pairingId, nO: nonce(), joinId: c.joinId }, { keys: s.keys })).status).toBe(200);
+    const Ns = [await another(h, s.O, s.email), await another(h, s.O, s.email), await another(h, s.O, s.email)];
+    const verified: string[] = [];
+    for (const N of Ns) {
+      const joinId = nonce();
+      expect((await N.share("join/ask", { mode: "code", joinId, nN: nonce() })).status).toBe(200);
+      verified.push(joinId);
+    }
+    const { session: token } = (await (await h.post("/v1/auth/code/verify", { email: s.email, code }, C.auth)).json()) as { session: string };
+    const asC = new Device(h, C, token, s.O.accountId);
+    // full: it waits, still a pre-session join with its pairing
+    expect(await asC.share("join/ask", { mode: "code", joinId: c.joinId, nN: c.nN })).toMatchObject({ status: 429, body: { error: "share_busy" } });
+    expect((await pendingOf(s.O)).find((j) => j.joinId === c.joinId)).toMatchObject({ pre: true });
+    // a place frees: promoted, and a verified open no longer takes its pairing's place
+    await Ns[0]!.share("join/cancel", { joinId: verified[0] });
+    expect((await asC.share("join/ask", { mode: "code", joinId: c.joinId, nN: c.nN })).status).toBe(200);
+    expect((await pendingOf(s.O)).find((j) => j.joinId === c.joinId)?.pre).toBeUndefined();
+    expect(await s.O.share("pair/open", { epoch: 1, pairingId: pid(), nO: nonce(), joinId: verified[1] }, { keys: s.keys })).toMatchObject({ status: 409, body: { error: "pairing_busy" } });
+    expect((await asC.share("pair/join", { nN: c.nN, joinId: c.joinId })).body).toMatchObject({ pairingId });
+  });
+
+  it("the Codex review, 11, 12: a late older send doesn't come back once the newer join went; C's cancel leaves a member's refusal standing", async () => {
+    const s = await shared(h, "pre-late");
+    const C = await install(h);
+    const c1 = await ask(C, s.email);
+    await heard(s.O, c1.joinId);
+    const [first] = await objectSql(h, s.O.accountId, "SELECT json ->> '$.pre.challengeId' AS id, json ->> '$.pre.challengeAt' AS at FROM joins WHERE id = ?", c1.joinId);
+    const c2 = await ask(C, s.email);
+    await heard(s.O, c2.joinId);
+    // a member refuses the newer one; C's own cancel of it changes nothing
+    expect((await s.O.share("join/cancel", { epoch: 1, joinId: c2.joinId, suspect: true }, { keys: s.keys })).status).toBe(200);
+    expect((await dev(C, s.email, c2.joinId, "join/cancel", { joinId: c2.joinId })).status).toBe(200);
+    expect(await objectSql(h, s.O.accountId, "SELECT json ->> '$.refused' AS refused FROM joins WHERE id = ?", c2.joinId)).toEqual([{ refused: 1 }]);
+    // the first send's deferred call, arriving now: dropped
+    const stub = (await h.shareObject(s.O.accountId)) as unknown as { preJoin(a: object): Promise<void> };
+    await stub.preJoin({ installId: C.id, joinId: nonce(), nN: nonce(), challengeId: first!.id, challengeAt: Number(first!.at), until: Date.now() + 5 * 60_000 });
+    expect((await pendingOf(s.O)).filter((j) => j.pre)).toEqual([]);
+  });
+
+  it("the Codex review, 2: a grant that a removal dropped after the exchange's check no longer stands, so the Worker revokes the session it made", async () => {
+    const s = await shared(h, "pre-race");
+    const C = await install(h);
+    const c = await ask(C, s.email);
+    await committed(s, C, c.joinId, c.nN);
+    const token = rand(32);
+    expect((await session(C, s.email, c.joinId, token)).status).toBe(200);
+    const stub = (await h.shareObject(s.O.accountId)) as unknown as { grantStands(a: object): Promise<boolean> };
+    const { sha256Hex } = await import("./share-kit");
+    const args = { installId: C.id, joinId: c.joinId, tokenHash: await sha256Hex(token) };
+    expect(await stub.grantStands(args)).toBe(true);
+    await s.O.stepUp();
+    expect((await s.O.share("devices/remove", { installId: C.id })).status).toBe(200);
+    expect(await stub.grantStands(args)).toBe(false);
+  });
+
   it("the Worker's own sign-in still works for C's address once it signs in by email first", async () => {
     const s = await shared(h, "pre-plain");
     const C = await install(h);

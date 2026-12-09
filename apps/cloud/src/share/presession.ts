@@ -123,3 +123,13 @@ export function grantSession(core: Core, a: { installId: string; joinId: string;
   if (g.tokenHash === undefined) saveGrant(core, a.joinId, { ...g, tokenHash: a.tokenHash });
   return { challengeId: g.challengeId };
 }
+
+/**
+ * After the Worker inserted the exchange's session: the grant and the device still stand. A removal (or a new epoch)
+ * that ran between the grant's check and the insert has dropped it, and its own session revocation may have finished
+ * before the insert, so the Worker revokes the session it just made (the Codex review, 2).
+ */
+export function grantStands(core: Core, a: { installId: string; joinId: string; tokenHash: string }): boolean {
+  const g = grantOf(core, a.joinId);
+  return !!g && g.installN === a.installId && g.tokenHash === a.tokenHash && g.epoch === epochOf(core) && isMember(core, a.installId);
+}

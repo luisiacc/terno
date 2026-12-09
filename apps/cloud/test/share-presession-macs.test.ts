@@ -99,4 +99,21 @@ describe("plan 320, the one-code design (A)", () => {
       expect((await O.devices.state()).devices.find((d) => d.installId === C.id)?.name).toBe("Mini");
     }, SLOW);
   }, 60_000);
+
+  it("the Codex review, 7: a verified join takes the place of a sign-in code a member is showing", async () => {
+    const { address, O } = await account("one-code-yield");
+    const C = await cloudMac(h, { email: address, name: "Mini", store: "sqlite", mailbox: null, signedOut: true });
+    await C.askCode(address);
+    await shownCode(O);
+    const D = await cloudMac(h, { email: address, name: "Desk", store: "idb", mailbox: null });
+    await D.devices.signedIn();
+    await vi.waitFor(() => {
+      O.devices.knock({ wait: false });
+      const p = O.last().pairing;
+      expect(p).toMatchObject({ role: "opener", phase: "showing" });
+      expect(p!.signIn).toBeUndefined();
+    }, SLOW);
+    await D.devices.enterCode(O.last().pairing!.code!);
+    expect(D.last().status).toBe("paired");
+  }, 60_000);
 });

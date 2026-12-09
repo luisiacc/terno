@@ -19,7 +19,8 @@ const BODY = { restore: "pro.confirm.restore.body", again: "pro.confirm.again.bo
 
 /** Who sends the code and checks it: Pro's sign-in by default; Devices' step-up its own (plan 320) */
 export interface CodeVia {
-  send(email: string): Promise<{ email: string } | { error: string }>;
+  /** `device`: the send asked a code join too, so the field takes the 8 digits another device shows (plan 320, A) */
+  send(email: string): Promise<{ email: string; device?: true } | { error: string }>;
   /** why not, else null */
   verify(code: string, email: string | undefined): Promise<string | null>;
   /** plan 320, the one-code design (A): the 8 digits another device of that account shows, after a code to another address */
@@ -74,7 +75,8 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
     if ("error" in sent) return setError(sent.error);
     sentRef.current = sent.email;
     setSentTo(sent.email);
-    setSentOther(address !== null && !!via.device);
+    // as the send says, never the field's own guess (the Codex review, 1: a "sign in again" can ask one too)
+    setSentOther(sent.device === true && !!via.device);
     setCode("");
     tried.current = new Set();
     waiting.current = null;
@@ -149,7 +151,8 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
             // the field's own wash (plan 118), seen on a card in dark too (plan 320's staging run)
             className="h-7 w-28 tabular-nums"
             value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, sentOther ? PAIR_CODE_DIGITS : EMAIL_CODE_DIGITS))}
+            // never cut short: a device code pasted where only the email code goes stays whole and isn't sent anywhere
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, PAIR_CODE_DIGITS))}
             data-testid="pro-confirm-code"
           />
           <Button type="submit" size="sm" disabled={code.length !== EMAIL_CODE_DIGITS && !(sentOther && code.length === PAIR_CODE_DIGITS)} loading={busy === "verify"} data-testid="pro-confirm-submit">

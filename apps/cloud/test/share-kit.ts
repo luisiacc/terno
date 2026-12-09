@@ -13,6 +13,10 @@ export const rand = (n = 32) => {
 export const nonce = () => rand(16);
 export const pid = () => `pair_${rand(12)}`;
 export const DAY = 24 * 60 * 60_000;
+/** hex SHA-256, as the Worker hashes a session token */
+export async function sha256Hex(text: string): Promise<string> {
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 export const HOUR = 60 * 60_000;
 
 export interface Answer {

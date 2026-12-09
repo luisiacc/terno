@@ -74,8 +74,10 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   const devicePro = {
     deviceIntent: async () => (deviceJoin ? { client, install: { id: ins.id, secret: ins.secret }, email: deviceJoin.email, joinId: deviceJoin.joinId, nN: deviceJoin.nN } : null),
     preJoinFor: async (email: string) => (deviceJoin && deviceJoin.email === email ? { joinId: deviceJoin.joinId, nN: deviceJoin.nN } : null),
-    deviceCommitted: async (acct: string) => {
-      if (deviceJoin) deviceJoin.accountId = acct;
+    deviceCommitted: async (joinId: string, acct: string) => {
+      if (deviceJoin?.joinId !== joinId) return false;
+      deviceJoin.accountId = acct;
+      return true;
     },
     deviceSession: async () => {
       if (!deviceJoin?.accountId) throw new Error("no device join");

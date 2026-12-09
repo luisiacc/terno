@@ -92,7 +92,7 @@ export interface DevicesPro {
   /** plan 320, the one-code design (A): a device without the Pro mailbox signing in by the code another device shows */
   deviceIntent?(): Promise<DeviceIntent | null>;
   preJoinFor?(email: string): Promise<{ joinId: string; nN: string } | null>;
-  deviceCommitted?(accountId: string): Promise<void>;
+  deviceCommitted?(joinId: string, accountId: string): Promise<boolean>;
   deviceSession?(): Promise<unknown>;
 }
 
@@ -1084,7 +1084,9 @@ export class DevicesService {
   private async codeJoinHeard(view: JoinView): Promise<void> {
     // a code showing, a pairing under way, or a failed try still said (its warning isn't replaced by a new code until the
     // person's Done); one committed and waiting for its device's record shows none
-    const busy = this.pairing?.role === "opener" && (this.pairing.phase === "showing" || this.pairing.phase === "entering" || this.pairing.phase === "adding" || this.pairing.phase === "failed");
+    // a verified join takes the place of a sign-in code still only showing (the server lets its open do so: the Codex review, 7)
+    const yields = this.pairing?.role === "opener" && this.pairing.phase === "showing" && !!this.pairing.signIn && !view.pre && this.pairingJoin !== view.joinId;
+    const busy = !yields && this.pairing?.role === "opener" && (this.pairing.phase === "showing" || this.pairing.phase === "entering" || this.pairing.phase === "adding" || this.pairing.phase === "failed");
     // another device shows this join's code already: said here until that pairing ends, not asked again on every knock
     const shownElsewhere = this.codeShownOn?.joinId === view.joinId && this.codeShownOn.until > this.host.now();
     if (this.opening || busy) return;
@@ -1469,13 +1471,15 @@ export class DevicesService {
     }
     const acct = committed.accountId;
     try {
-      // the key and this Mac's standing first: a quit after this still settles as a member once the session comes
+      // the account first (a quit after it still asks for the session at start, the Codex review, 9), only for the join
+      // this pairing was for (another send meanwhile: nothing is kept, the Codex review, 5); then the key and this Mac's
+      // standing, so it settles as a member once the session comes
+      if (!(await pro.deviceCommitted(intent.joinId, acct))) throw new Error("replaced");
       await this.serial(async () => {
         await this.keyring.keep(acct, committed.epoch, committed.root);
         await this.saveLocal(acct, { ...NO_LOCAL, epoch: committed.epoch, paired: true, switches: { shareAiWork: true, syncSettings: true } });
         await this.keyring.forget(acct, committed.epoch);
       });
-      await pro.deviceCommitted(acct);
     } catch (error) {
       this.host.log("warn", "a device couldn't keep its key", error instanceof Error ? error.name : error);
       this.pairingFailed(abort, new PairingFailed("notAdded"));

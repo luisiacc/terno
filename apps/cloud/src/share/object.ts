@@ -14,7 +14,7 @@ import * as devices from "./devices";
 import { setHome } from "./homes";
 import * as joins from "./joins";
 import * as pairing from "./pairing";
-import { grantSession, preCall, preJoin, sweepGrants, type PreJoinArgs } from "./presession";
+import { grantSession, grantStands, preCall, preJoin, sweepGrants, type PreJoinArgs } from "./presession";
 import { pull, push } from "./records";
 import { migrate } from "./schema";
 
@@ -186,6 +186,12 @@ export class AccountShare extends DurableObject<Env> implements Core {
       if (error instanceof Refusal) return { refused: error.error };
       throw error;
     }
+  }
+
+  /** …and, once its session is inserted, whether the grant still stands (a removal meanwhile: the Worker revokes it) */
+  async grantStands(a: { installId: string; joinId: string; tokenHash: string }): Promise<boolean> {
+    this.ready();
+    return grantStands(this, a);
   }
 
   /** `POST /v1/auth/signout { unpair }`: the device leaves and releases its homes */

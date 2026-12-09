@@ -6,7 +6,7 @@
  * commit left for a session (`POST /v1/auth/device`). End-to-end encryption holds: Terno's server never has the code,
  * and `R` only passes through CPace between the two devices.
  */
-import { deviceCallRequest, deviceSessionRequest, SESSION_TTL_MS, SHARE_BODY_MAX_BYTES, type DeviceRoute, type SessionResponse } from "@terno/cloud-protocol";
+import { CODE_TTL_MS, deviceCallRequest, deviceSessionRequest, SESSION_TTL_MS, SHARE_BODY_MAX_BYTES, type DeviceRoute, type SessionResponse } from "@terno/cloud-protocol";
 import { requireInstall } from "./auth";
 import type { SubscriptionRow } from "./billing";
 import { joinHints } from "./codes";
@@ -15,7 +15,7 @@ import { sha256 } from "./crypto";
 import { choosePro } from "./eligibility";
 import { json, readCapped, readJson, Refusal } from "./http";
 import type { ShareReply } from "./share/core";
-import { SHARE_REQUESTS, shareObject } from "./share/routes";
+import { endSessions, SHARE_REQUESTS, shareObject } from "./share/routes";
 
 /**
  * The proven account at `email` that has Pro and its share object (null: none of those, and the caller answers as it would
@@ -29,6 +29,16 @@ async function sharedAccount(c: Ctx, email: string): Promise<string | null> {
   ]);
   const id = (account!.results[0] as { id: string } | undefined)?.id;
   return id && choosePro(subs!.results as SubscriptionRow[], c.now) !== null ? id : null;
+}
+
+/**
+ * The install sent a sign-in code to `email` lately (the code's life, then a grant's): every install route needs one
+ * before it looks the address up at all, so a probe of whether an address has syncing set up costs a send (its limits)
+ * and lands in that mailbox (the Codex review, 3: without it, the work done before the answer differed by address)
+ */
+const DEVICE_WINDOW_MS = CODE_TTL_MS + 10 * 60_000;
+async function sentLately(c: Ctx, installId: string, email: string): Promise<boolean> {
+  return !!(await c.env.DB.prepare("SELECT 1 FROM email_challenges WHERE install_id = ? AND email = ? AND created_at > ? LIMIT 1").bind(installId, email, c.now - DEVICE_WINDOW_MS).first());
 }
 
 /**
@@ -65,7 +75,7 @@ export async function deviceCall(c: Ctx, route: DeviceRoute): Promise<Response> 
   if (!outer.success) throw new Refusal("bad_request", 400);
   const inner = SHARE_REQUESTS[route].safeParse(outer.data.body);
   if (!inner.success) throw new Refusal("bad_request", 400);
-  const accountId = await sharedAccount(c, outer.data.email);
+  const accountId = (await sentLately(c, installId, outer.data.email)) ? await sharedAccount(c, outer.data.email) : null;
   // the device's own cancel answers the same whatever there was (the critique of A, 2)
   if (route === "join/cancel") {
     if (accountId) await shareObject(c.env, accountId).call({ route, installId, stepUp: false, body: inner.data, pre: { joinId: outer.data.joinId } });
@@ -89,7 +99,7 @@ export async function deviceCall(c: Ctx, route: DeviceRoute): Promise<Response> 
 export async function deviceSession(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const { email, joinId, token } = await readJson(c.req, deviceSessionRequest);
-  const accountId = await sharedAccount(c, email);
+  const accountId = (await sentLately(c, installId, email)) ? await sharedAccount(c, email) : null;
   if (!accountId) throw new Refusal("code_invalid", 400);
   const tokenHash = await sha256(token);
   const grant = (await shareObject(c.env, accountId).grantSession({ installId, joinId, tokenHash })) as { challengeId: string } | { refused: string };
@@ -106,5 +116,10 @@ export async function deviceSession(c: Ctx): Promise<Response> {
   ]);
   const row = live!.results[0] as { account_id: string; install_id: string } | undefined;
   if (!row || row.account_id !== accountId || row.install_id !== installId) throw new Refusal("code_invalid", 400);
+  // a removal between the grant's check and the insert: its revocation may have run first, so this one goes now
+  if (!(await shareObject(c.env, accountId).grantStands({ installId, joinId, tokenHash }))) {
+    await endSessions(db, accountId, { installId }, c.now);
+    throw new Refusal("code_invalid", 400);
+  }
   return json({ session: token, accountId, email, ...(await joinHints(c, accountId, installId)) } satisfies SessionResponse);
 }

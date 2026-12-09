@@ -891,9 +891,10 @@ export const contract = {
   "plan.claimStatus": m<PlanState>()(empty),
   /**
    * plan 298: a 6-digit code to the Terno account's address, to confirm it's them (a paid purchase, or a restore). Plan
-   * 320 §3.4: the owner's address unless another is given (a Terno account whose mailbox isn't on this Mac)
+   * 320 §3.4: the owner's address unless another is given (a Terno account whose mailbox isn't on this Mac). `device`:
+   * the send asked a code join too (the one-code design, A), so the 8 digits another device shows sign in as well
    */
-  "plan.sendCode": m<{ email: string }>()(z.object({ email: proAddress.optional() }).strict()),
+  "plan.sendCode": m<{ email: string; device?: true }>()(z.object({ email: proAddress.optional() }).strict()),
   /** plan 298: the code: signs in to that Terno account (the address it was sent to), moves a paid purchase to it, and fetches Pro */
   "plan.verifyCode": m<PlanState>()(z.object({ code: z.string().regex(/^\d{6}$/), email: proAddress.optional() }).strict(), { timeoutMs: 60_000 }),
   /**

@@ -359,10 +359,12 @@ describe("plan 320, the one-code design (A): Pro's half", () => {
     const { joinId } = deviceOf(fake)[0]!;
     // a commit for another account than the one the grant names is refused, nothing kept
     fake.grantDevice(joinId, "leo@example.com");
-    await backend.pro.deviceCommitted("acct_someone_else");
+    expect(await backend.pro.deviceCommitted(joinId, "acct_someone_else")).toBe(true);
     expect((await errorOf(backend.pro.deviceSession()))?.message).toBeTruthy();
     expect((await client.call("app.bootstrap", {})).plan!.purchase?.account ?? null).toBeNull();
-    await backend.pro.deviceCommitted(fake.grantDevice(joinId, "leo@example.com"));
+    // another join's commit (a send replaced it meanwhile) keeps nothing
+    expect(await backend.pro.deviceCommitted("A".repeat(22), "acct_x")).toBe(false);
+    expect(await backend.pro.deviceCommitted(joinId, fake.grantDevice(joinId, "leo@example.com"))).toBe(true);
     const state = await backend.pro.deviceSession();
     expect(state.plan).toMatchObject({ tier: "pro" });
     expect(state.purchase).toMatchObject({ account: "leo@example.com", aiConsent: true });
@@ -371,6 +373,48 @@ describe("plan 320, the one-code design (A): Pro's half", () => {
     const sessionCalls = fake.calls.filter((c) => c.path === "/v1/auth/device");
     expect(sessionCalls).toHaveLength(2);
     expect(sessionCalls[0]!.body.token).toBe(sessionCalls[1]!.body.token);
+  });
+
+  it("the Codex review, 10: a resend that fails keeps the join a member already shows", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    expect(await client.call("plan.sendCode", { email: "leo@example.com" })).toEqual({ email: "leo@example.com", device: true });
+    const kept = await backend.pro.deviceIntent();
+    fake.down = true;
+    expect(await errorOf(client.call("plan.sendCode", { email: "leo@example.com" }))).not.toBeNull();
+    fake.down = false;
+    expect(await backend.pro.deviceIntent()).toMatchObject({ joinId: kept!.joinId, nN: kept!.nN });
+  });
+
+  it("the Codex review, 5, 9: a quit after the commit resumes at the next start; a join dropped after its commit leaves that account here", async () => {
+    const fake = await cloud();
+    fake.subscription("leo@example.com", { status: "active", periodEnd: NOW + 30 * DAY });
+    const dir = profile();
+    let run = setup({ cloud: fake, dir });
+    await run.client.call("accounts.addImap", imap("ana@example.com"));
+    await run.client.call("plan.sendCode", { email: "leo@example.com" });
+    const { joinId } = deviceOf(fake)[0]!;
+    expect(await run.backend.pro.deviceCommitted(joinId, fake.grantDevice(joinId, "leo@example.com"))).toBe(true);
+    await run.stop();
+    // the next start asks for the session by itself, and Pro starts with Terno AI
+    run = setup({ cloud: fake, dir });
+    await run.backend.start();
+    await expect.poll(async () => (await run.client.call("app.bootstrap", {})).plan?.plan.tier).toBe("pro");
+    expect((await run.client.call("app.bootstrap", {})).plan?.purchase).toMatchObject({ account: "leo@example.com", aiConsent: true });
+    expect(await run.backend.pro.deviceIntent()).toBeNull();
+    await run.stop();
+
+    // another: committed, then a new send for the owner's own address drops it, and that account is left here
+    const other = setup({ cloud: fake });
+    const { heard } = await hooks(other.backend);
+    await other.client.call("accounts.addImap", imap("ana@example.com"));
+    await other.client.call("plan.sendCode", { email: "leo@example.com" });
+    const second = deviceOf(fake).at(-1)!;
+    const acct = fake.grantDevice(second.joinId, "leo@example.com");
+    await other.backend.pro.deviceCommitted(second.joinId, acct);
+    await other.client.call("plan.sendCode", {});
+    await expect.poll(() => heard).toContain(`out:${acct}`);
   });
 });
 
@@ -813,7 +857,7 @@ describe("plan 320 §3.4: a Terno account whose mailbox isn't on this Mac", () =
     await backend.start();
     const ana = await client.call("accounts.addImap", imap("ana@example.com"));
     const heard = await hooks(backend);
-    expect(await client.call("plan.sendCode", { email: " Ana@Gmail.com " })).toEqual({ email: "Ana@Gmail.com" });
+    expect(await client.call("plan.sendCode", { email: " Ana@Gmail.com " })).toEqual({ email: "Ana@Gmail.com", device: true });
     expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/auth/code", body: { email: "Ana@Gmail.com" } });
     expect(await client.call("plan.watchCode", {})).toEqual({ watching: false });
     const state = await client.call("plan.verifyCode", { code: fake.lastCode("ana@gmail.com")!, email: "Ana@Gmail.com" });

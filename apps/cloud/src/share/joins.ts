@@ -10,7 +10,7 @@
 import { ADDED_EVENTS_MAX, JOIN_CLAIM_MS, JOIN_TTL_MS, JOINS_MAX, SHARE_BOUNDS, WAIT_MS, type JoinPointerWire, type JoinView } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 import { busy, DAY, initialized, isMember, ok, requireEpoch, requireJoinStepUp, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
-import { countFailure, countPreFailure, endPairingForJoin, failuresToday, pairingForJoin, PRE_FAILED_MAX, preFailuresToday } from "./pairing";
+import { countFailure, countPreFailure, endPairingForJoin, failuresToday, pairingForJoin, PRE_FAILED_MAX, preFailuresToday, promotePairingFor } from "./pairing";
 import { dropAllGrants, dropGrantsOf } from "./presession";
 
 interface Join {
@@ -144,9 +144,16 @@ export function ask(core: Core, call: ShareCall): ShareReply {
       // the one-code design (A): the device signed in with the email code asks the join it asked before it had a session:
       // it's a verified code join from now (a day's life, the install routes closed), any pairing for it kept
       if (j.pre && j.state === "open") {
+        // a verified join's place, when there's one (the Codex review, 6): else it waits, kept, pairing and all
+        const verified = liveJoins(core).filter((s) => !s.j.pre);
+        if (verified.length >= JOINS_MAX) throw busy(Math.min(...verified.map((s) => s.until)));
         delete j.pre;
         same.until = core.now() + JOIN_TTL_MS;
-        save(core, same);
+        core.storage.transactionSync(() => {
+          save(core, same);
+          // its pairing, a code showing perhaps, is a verified join's from now too (the Codex review, 8)
+          promotePairingFor(core, same.id);
+        });
       }
       return ok(core, { until: same.until });
     }
@@ -438,14 +445,20 @@ export function bootstrap(core: Core, call: ShareCall): ShareReply {
 export function askPre(core: Core, a: { installId: string; joinId: string; nN: string; challengeId: string; challengeAt: number; until: number }): void {
   const now = core.now();
   if (preFailuresToday(core, now).count >= PRE_FAILED_MAX || current(core, a.joinId)) return;
-  const live = liveJoins(core).filter((s) => s.j.pre);
-  for (const s of live) {
-    if (s.j.installN !== a.installId) return;
-    const p = s.j.pre!;
-    if (p.challengeAt > a.challengeAt || (p.challengeAt === a.challengeAt && p.challengeId > a.challengeId)) return;
+  // the install's latest send, kept apart from any join (the Codex review, 11): one older than it, arriving late, is
+  // dropped even when the newer one's join has gone (cancelled, refused, promoted, committed)
+  const last = core.meta.get(lastSendKey(a.installId));
+  if (last) {
+    const [at, id] = [Number(last.slice(0, last.indexOf(":"))), last.slice(last.indexOf(":") + 1)];
+    if (at > a.challengeAt || (at === a.challengeAt && id >= a.challengeId)) return;
   }
+  const live = liveJoins(core).filter((s) => s.j.pre);
+  if (live.some((s) => s.j.installN !== a.installId)) return;
   const j: Join = { installN: a.installId, mode: "code", nN: a.nN, state: "open", seenAt: now, askedAt: now, pre: { challengeId: a.challengeId, challengeAt: a.challengeAt } };
   core.storage.transactionSync(() => {
+    core.meta.set(lastSendKey(a.installId), `${a.challengeAt}:${a.challengeId}`);
+    // others' marks past a day: a send that old can't come back (its code lived 10 minutes)
+    core.sql.exec("DELETE FROM meta WHERE k >= 'presend:' AND k < 'presend;' AND CAST(substr(v, 1, instr(v, ':') - 1) AS INTEGER) <= ?", now - DAY);
     // the device's own earlier one: replaced, uncounted (it sent a new code)
     for (const s of live) {
       endPairingForJoin(core, s.id, true);
@@ -458,10 +471,16 @@ export function askPre(core: Core, a: { installId: string; joinId: string; nN: s
   core.joinWaiters.wake(PENDING, null);
 }
 
-/** the device's own cancel of its pre-session join (nothing if there's none: the answer is the same either way) */
+/** the install's latest send that asked a pre-session join, as `<created_at>:<challenge id>` */
+const lastSendKey = (installId: string) => `presend:${installId}`;
+
+/**
+ * the device's own cancel of its pre-session join (nothing if there's none: the answer is the same either way); a
+ * member's refusal stands till it expires (the Codex review, 12)
+ */
 export function cancelPre(core: Core, installId: string, joinId: string): void {
   const s = current(core, joinId);
-  if (!s || !s.j.pre || s.j.installN !== installId) return;
+  if (!s || !s.j.pre || s.j.installN !== installId || s.j.state !== "open") return;
   core.storage.transactionSync(() => {
     const now = core.now();
     const mine = cancelsToday(core, installId, now);

@@ -164,6 +164,15 @@ export function code(core: Core, call: ShareCall): ShareReply {
   return ok(core, { sealed: s.p.sealedCode, pairingId: s.id, opener: s.p.opener, until: s.until });
 }
 
+/** a join promoted from pre-session (its device signed in by email): its live pairing is a verified one's too */
+export function promotePairingFor(core: Core, joinId: string): void {
+  const s = active(core);
+  if (s && s.p.joinId === joinId && s.p.pre) {
+    delete s.p.pre;
+    save(core, s);
+  }
+}
+
 /** a pairing's join and whether it's a pre-session one (null: no such pairing) */
 export function joinOfPairing(core: Core, pairingId: string): { joinId?: string; pre: boolean } | null {
   const s = load(core, pairingId);
@@ -192,6 +201,8 @@ export function join(core: Core, call: ShareCall): ShareReply {
   const { nN, joinId } = call.body as { nN: string; joinId?: string };
   const s = active(core);
   if (!s || s.p.opener === call.installId) throw pairingGone();
+  // a device without a session binds only the pre-session pairing opened for its own join (the Codex review, 4)
+  if (call.pre && (!s.p.pre || s.p.joinId !== call.pre.joinId)) throw pairingGone();
   // a code-mode join's pairing takes only that join's install (§4.7 item 5)
   if (s.p.joinId !== undefined && (s.p.joinId !== joinId || codeJoin(core, s.p.joinId)?.installN !== call.installId)) throw pairingGone();
   if (s.p.joiner !== undefined && (s.p.joiner !== call.installId || s.p.nN !== nN)) throw pairingGone();

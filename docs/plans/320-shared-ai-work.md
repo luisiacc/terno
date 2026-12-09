@@ -1265,3 +1265,22 @@ The owner, asked why the email alone can't add a device: "ok that's fine to have
 - 8-digit codes in `devices-group.test.tsx` and `devices.spec.ts`.
 
 No e2e drives C's field against a member: the stand-in has no devices, and the field's routing is a unit test.
+
+**What Codex's code review of A changed (12 findings, each with a regression test):**
+1. **The Restore field follows the send.** `plan.sendCode` says when it asked a join (`device`), and only then does the field take 8 digits. A "sign in again" can ask one too. The field never cuts a pasted code short: 8 digits where only the email code goes stay whole and go nowhere.
+2. **A removal racing the exchange.** After inserting the session, the Worker asks the object whether the grant still stands (`grantStands`). A removal or a new epoch that ran in between makes the Worker revoke that install's sessions and refuse.
+3. **No address-dependent work for strangers.** Every install route needs a code this install sent to that address lately (the code's life plus a grant's) before the address is looked up. A probe therefore costs a send and lands in that mailbox.
+4. **Only its own pairing.** A pre-session `pair/join` binds only the pre-session pairing opened for its own join, never a plain Add a device pairing.
+5. **Owner changes and replaced joins.**
+   - A commit records its account only for the join it was for.
+   - A device join dropped after its commit (a new send, Sign out, another owner) leaves that account here, as a sign-out does: its key and standing go.
+6. **Promotion respects the cap.** It takes a verified join's place only when there is one. Otherwise it's `share_busy`, and the join and its pairing are kept.
+7. **On members, a verified join takes the place of a sign-in code still only showing.** Tested through Devices with one member.
+8. **Promotion turns the join's live pairing into a verified one's too.**
+9. **Crash recovery.**
+   - The account is kept before `R`.
+   - At start, Pro either asks for the session or finishes a sign-in cut short after `keepSignIn` (entitlement, Terno AI, cleanup).
+   - Tested with a fresh `ProService` on the same profile.
+10. **A resend is staged.** The new join is kept only once the send went, so a refused resend keeps the join a member shows.
+11. **A late send can't come back.** The object keeps each install's latest send (`presend:<install>`), so a late deferred call can't recreate an older request after the newer join went.
+12. **C's cancel of a join a member refused changes nothing.** The refusal stands until it expires.
