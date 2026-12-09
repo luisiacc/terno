@@ -59,6 +59,11 @@ describe("what the Windows installer can unpack", () => {
     expect(archiveProblems(listedEntries(fixed), ["resources/mcp/SKILL.md"])).toEqual(["resources/mcp/SKILL.md isn't in the installer"]);
   });
 
+  it("names a coder the cut-down unpacker lacks, not only a filter (Codex review: no Deflate, BZip2 or PPMd in it)", () => {
+    const deflated = SLT.replace(/ARM64 /g, "BCJ2 ").replace("Method = LZMA2:20\n", "Method = Deflate\n");
+    expect(archiveProblems(listedEntries(deflated), [])).toEqual(["resources/app.asar is packed with DEFLATE, which the installer can't unpack"]);
+  });
+
   it("asks electron-builder for a filter its unpacker decodes, which electron-builder accepts", () => {
     expect(WIN_7Z_FILTER).toBe("BCJ2");
     expect(archiveProblems([{ path: "Terno.exe", method: `${WIN_7Z_FILTER} LZMA2:20`, folder: false }], [])).toEqual([]);

@@ -13,8 +13,11 @@ import { join } from "node:path";
 /** The filter for the app's programs: x86's, which the plugin decodes (on ARM64 code it only costs a little size). */
 export const WIN_7Z_FILTER = "BCJ2";
 
-/** The coders and filters the Nsis7z plugin decodes (7-Zip before 23.01); anything else is skipped while unpacking. */
-const NSIS7Z_METHODS = new Set(["COPY", "LZMA", "LZMA2", "PPMD", "BZIP2", "DEFLATE", "DEFLATE64", "BCJ", "BCJ2", "ARM", "ARMT", "IA64", "PPC", "SPARC", "DELTA"]);
+/**
+ * The coders and filters known to unpack through electron-builder's Nsis7z plugin: what its 7-Zip packs with x86's
+ * filters. The plugin is a cut-down 7-Zip without PPMd, BZip2 or Deflate (Codex review), so a method is listed only once seen.
+ */
+const NSIS7Z_METHODS = new Set(["COPY", "LZMA", "LZMA2", "BCJ", "BCJ2"]);
 
 const SIGNATURE = Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
 

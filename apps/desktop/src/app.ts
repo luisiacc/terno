@@ -28,7 +28,7 @@ import {
   type WebContents,
   BaseWindow,
 } from "electron";
-import { initialWindowSize, MIN_WINDOW, placeOnScreen, type WindowPlace } from "./window-size";
+import { closedMaximized, initialWindowSize, MIN_WINDOW, placeOnScreen, type WindowPlace } from "./window-size";
 import { diagSession, log as diagLog } from "@terno/core/diag";
 import { isLanguageSetting, t } from "@terno/i18n";
 import { parseAppearance, titleBarOverlay, windowFrame, windowVibrancy, type Appearance } from "./appearance";
@@ -876,7 +876,12 @@ function createWindow(focus = false) {
     // plan 365: Terno stays in the tray, so its drafts are saved before the window (and its renderer) go
     win.on("close", (event) => closeToTray(win, event));
     // its place as it goes (bounds are gone once closed); a close that's held back only refreshes it
-    win.on("close", () => { if (!win.isDestroyed()) trayPlace = { bounds: win.getNormalBounds(), maximized: win.isMaximized() }; });
+    let seenMaximized = place?.maximized ?? false;
+    win.on("maximize", () => (seenMaximized = true));
+    win.on("unmaximize", () => { if (!win.isMinimized()) seenMaximized = false; });
+    win.on("close", () => {
+      if (!win.isDestroyed()) trayPlace = { bounds: win.getNormalBounds(), maximized: closedMaximized({ minimized: win.isMinimized(), maximized: win.isMaximized(), seenMaximized }) };
+    });
     win.on("closed", () => {
       if (windows.size === 0 && quitState === "running") trayHost?.closedToTray();
     });

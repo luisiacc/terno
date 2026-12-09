@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialWindowSize, MIN_WINDOW, placeOnScreen } from "./window-size";
+import { closedMaximized, initialWindowSize, MIN_WINDOW, placeOnScreen } from "./window-size";
 
 describe("a new window's size", () => {
   it("takes most of the screen: bigger than the old fixed 1400×880 on a 16-inch MacBook Pro, and it fits a 13-inch Air", () => {
@@ -34,6 +34,16 @@ describe("plan 366: a window back from the tray", () => {
     expect(placeOnScreen(place(300, 1020), [screen])).toBeNull();
     // the band above the top of the screen can't be grabbed
     expect(placeOnScreen(place(300, -30), [screen])).toBeNull();
+    // the left display unplugged, the window's right 125 px left on screen: only Windows' buttons, nothing to drag
+    expect(placeOnScreen(place(-1075, 120), [screen])).toBeNull();
+    expect(placeOnScreen(place(-1075 + 140, 120), [screen])).not.toBeNull();
+  });
+
+  it("closed from its taskbar thumbnail while minimized, a maximized window still counts as maximized", () => {
+    expect(closedMaximized({ minimized: true, maximized: false, seenMaximized: true })).toBe(true);
+    expect(closedMaximized({ minimized: true, maximized: false, seenMaximized: false })).toBe(false);
+    expect(closedMaximized({ minimized: false, maximized: true, seenMaximized: false })).toBe(true);
+    expect(closedMaximized({ minimized: false, maximized: false, seenMaximized: true })).toBe(false);
   });
 
   it("never comes back below the minimum size", () => {

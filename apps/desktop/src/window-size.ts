@@ -17,6 +17,16 @@ export interface WindowPlace { bounds: Rect; maximized: boolean }
 
 /** How much of the window's top band must be on a screen for it to come back there: enough to grab and drag. */
 const GRAB = { width: 120, height: 40 } as const;
+/** Windows' minimise, maximise and close at the band's right end: on screen, but nothing to drag by (Codex review). */
+const CAPTION_BUTTONS = 138;
+
+/**
+ * Whether a window was maximized as it closed. Windows reads a minimized window as not maximized, so one closed from
+ * its taskbar thumbnail answers with what was seen before it was minimized (Codex review).
+ */
+export function closedMaximized(w: { minimized: boolean; maximized: boolean; seenMaximized: boolean }): boolean {
+  return w.minimized ? w.seenMaximized : w.maximized;
+}
 
 /**
  * Plan 366: where a window closed to the tray comes back (Windows closes far more often than macOS): its last place,
@@ -26,7 +36,7 @@ export function placeOnScreen(place: WindowPlace | null, workAreas: readonly Rec
   if (!place) return null;
   const b = { ...place.bounds, width: Math.max(MIN_WINDOW.width, place.bounds.width), height: Math.max(MIN_WINDOW.height, place.bounds.height) };
   const grabbable = workAreas.some((a) => {
-    const wide = Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x);
+    const wide = Math.min(b.x + b.width - CAPTION_BUTTONS, a.x + a.width) - Math.max(b.x, a.x);
     const high = Math.min(b.y + GRAB.height, a.y + a.height) - Math.max(b.y, a.y);
     return wide >= GRAB.width && high >= GRAB.height;
   });
