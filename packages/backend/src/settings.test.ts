@@ -205,13 +205,16 @@ describe("designs (plan 15)", () => {
     expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "design", darkTheme: "design" });
   });
 
-  it("a fresh profile's Pro starting (and the user's own AI confirmed after) keeps the GitHub palettes (the staging run: Pro's first write turned a new install's colors to Lumen's own)", async () => {
+  it("a fresh profile's Pro starting (and the user's own AI confirmed after) keeps a new install's palettes (the staging run: Pro's first write turned a new install's colors to an old one's)", async () => {
     const { backend, client } = await setup();
+    // a new install's own (plan 358: Atelier's colors), whatever they are
+    const palettes = ({ lightTheme, darkTheme }: { lightTheme: string; darkTheme: string }) => ({ lightTheme, darkTheme });
+    const fresh = palettes((await client.call("app.bootstrap", {})).settings);
     await rememberPro(backend.store);
     expect(getSetting<Record<string, unknown>>(sqlDb(backend.store), "app", {})).toMatchObject({ appearanceVersion: 3, ai: { afterPro: true } });
-    expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "github-light", darkTheme: "github-dark" });
+    expect(palettes((await client.call("app.bootstrap", {})).settings)).toEqual(fresh);
     await confirmOwnAi(backend.store);
-    expect((await client.call("app.bootstrap", {})).settings).toMatchObject({ lightTheme: "github-light", darkTheme: "github-dark" });
+    expect(palettes((await client.call("app.bootstrap", {})).settings)).toEqual(fresh);
   });
 
   it("plan 138: a style's kept palettes persist and read like the slots: legacy names, and anything that no longer fits is its own colors", async () => {

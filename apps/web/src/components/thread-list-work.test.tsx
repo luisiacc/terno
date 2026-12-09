@@ -43,6 +43,8 @@ vi.mock("./drafts-strip", () => ({ DraftsStrip: () => null }));
 vi.mock("./learned-banner", () => ({ LEARNED_H: 36, LearnedBanner: () => null, LearnedSource: () => null, useLearnedProposal: () => ({ proposal: null, height: 36 }) }));
 vi.mock("./put-away-notice", () => ({ PutAwayNotice: () => null, PutAwaySource: () => null, usePutAwayNotice: () => ({ shown: false, height: 36 }) }));
 vi.mock("./diag/report-row", () => ({ ReportRow: () => null }));
+// plan 320: Devices' notices ask the backend on mount; this list's mocked client answers every call as a page of rows
+vi.mock("./devices-notices", () => ({ MainDevicesNotices: () => null }));
 vi.mock("~/lib/web-parts", () => ({ DesktopBanner: null }));
 vi.mock("./thread-row", () => ({ ThreadRow: ({ thread, top, height }: { thread: ThreadSummary; top: number; height: number }) => <div id={`thread-${thread.id}`} data-testid="thread-row" data-thread-id={thread.id} style={{ transform: `translateY(${top}px)`, height }} /> }));
 
