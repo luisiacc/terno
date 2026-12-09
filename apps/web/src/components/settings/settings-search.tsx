@@ -1,8 +1,9 @@
 import { t } from "@terno/i18n";
 import { useDefaultMail } from "~/lib/default-mail";
+import { readLoginItem, useLoginItem } from "~/lib/login-item";
 import { Combobox, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxPopup } from "@terno/ui/components/combobox";
 import { ChevronRight } from "@terno/ui/icons";
-import { Fragment } from "react";
+import { Fragment, useEffect } from "react";
 import { create } from "zustand";
 import { summariesOffered } from "~/lib/ai";
 import { badgeSupported, pageNotificationsSupported } from "~/lib/notify";
@@ -92,6 +93,9 @@ export function SettingsSearch() {
   const summaries = useApp(summariesOffered);
   const updater = useHasUpdates();
   const defaultMail = useDefaultMail((s) => s.state?.can === true);
+  const openAtLogin = useLoginItem((s) => s.state?.can === true);
+  // asked here too: find may open before General has (plan 366)
+  useEffect(() => void readLoginItem(), []);
   const contactPhotos = useApp((s) => s.host?.capabilities.contactPhotos === true);
   // plan 320: Devices shows under Pro (the backend's word once it's been asked, Pro's before)
   const devices = useApp((s) => devicesShown(s.devices) || s.plan.plan.tier === "pro");
@@ -110,8 +114,8 @@ export function SettingsSearch() {
     updater: updater && updateState !== null,
     accounts: accounts.length,
     defaultMail,
-    // plan 366: the shell offers it on Windows only
-    openAtLogin: !!window.ternoDesktop?.loginItem,
+    // plan 366: where the row shows (Windows, the user's own copy)
+    openAtLogin,
     contactPhotos,
     devices,
   };

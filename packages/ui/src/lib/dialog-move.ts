@@ -49,6 +49,16 @@ export function overlayHeight(nav: { windowControlsOverlay?: { visible: boolean;
   const wco = nav?.windowControlsOverlay
   return wco?.visible ? wco.getTitlebarAreaRect().height : 0
 }
+/**
+ * How far a focused control past the edge moves the dialog to come back into view, no further. What's seen runs from
+ * under Windows' buttons' band (`top`, 0 elsewhere) to the window's real bottom: the shortened box is only where the
+ * dialog is placed (plan 366, Codex code review #5).
+ */
+export function focusNudge(box: { left: number; right: number; top: number; bottom: number }, seen: { width: number; top: number; bottom: number }): Spot {
+  const dx = box.left < 0 ? FOCUS_MARGIN - box.left : box.right > seen.width ? seen.width - FOCUS_MARGIN - box.right : 0
+  const dy = box.top < seen.top ? seen.top + FOCUS_MARGIN - box.top : box.bottom > seen.bottom ? seen.bottom - FOCUS_MARGIN - box.bottom : 0
+  return { x: dx, y: dy }
+}
 const windowBox = (): Box => ({ width: window.innerWidth, height: window.innerHeight - overlayHeight(navigator as Parameters<typeof overlayHeight>[0]) })
 
 /** The dialog's margin, a header or a marked region, short of the controls in them. React bubbles a portalled child's press here too: `contains` turns those away. */
@@ -142,11 +152,9 @@ export function useDialogMove(id: string | undefined) {
       onFocus: (e: React.FocusEvent<HTMLElement>) => {
         const [popup, target] = [e.currentTarget, e.target]
         if (!spot || target === popup || !popup.contains(target) || !target.matches(":focus-visible")) return
-        const box = target.getBoundingClientRect()
-        const view = windowBox()
-        const dx = box.left < 0 ? FOCUS_MARGIN - box.left : box.right > view.width ? view.width - FOCUS_MARGIN - box.right : 0
-        const dy = box.top < 0 ? FOCUS_MARGIN - box.top : box.bottom > view.height ? view.height - FOCUS_MARGIN - box.bottom : 0
-        if (dx || dy) commit(clampSpot({ x: spot.x + dx, y: spot.y + dy }, sizeOf(popup), view))
+        const band = overlayHeight(navigator as Parameters<typeof overlayHeight>[0])
+        const { x: dx, y: dy } = focusNudge(target.getBoundingClientRect(), { width: window.innerWidth, top: band, bottom: window.innerHeight })
+        if (dx || dy) commit(clampSpot({ x: spot.x + dx, y: spot.y + dy }, sizeOf(popup), windowBox()))
       },
     },
   }

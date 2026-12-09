@@ -10,7 +10,7 @@ import { setApp, useApp } from "~/state/app";
 import { todayOffered } from "~/lib/ai";
 import { commitLanguage } from "~/lib/i18n";
 import { makeDefaultMail, readDefaultMail, useDefaultMail } from "~/lib/default-mail";
-import type { LoginItemState } from "~/desktop";
+import { readLoginItem, setLoginItem, useLoginItem } from "~/lib/login-item";
 import { snack } from "~/lib/snack";
 import { MacSection } from "~/lib/web-parts";
 import { PersonRulesList } from "./person-rules-list";
@@ -189,17 +189,15 @@ export function DefaultMailRow() {
  * where; turning it on here turns it back on. Read when shown and when the window comes back to the front.
  */
 export function LoginItemRow() {
-  const bridge = typeof window === "undefined" ? undefined : window.ternoDesktop?.loginItem;
-  const [state, setState] = useState<LoginItemState | null>(null);
+  const state = useLoginItem((s) => s.state);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!bridge) return;
-    const read = () => void bridge.state().then(setState, () => {});
+    const read = () => void readLoginItem();
     read();
     window.addEventListener("focus", read);
     return () => window.removeEventListener("focus", read);
-  }, [bridge]);
-  if (!bridge || !state?.can) return null;
+  }, []);
+  if (!state?.can) return null;
   const checked = state.on && !state.blocked;
   return (
     <SettingsRow find="general.openAtLogin" label={t("settings.general.openAtLogin")} hint={state.on && state.blocked ? t("settings.general.openAtLogin.blocked") : t("settings.general.openAtLogin.hint")} testId="open-at-login-row">
@@ -211,10 +209,7 @@ export function LoginItemRow() {
           disabled={busy}
           onCheckedChange={(on) => {
             setBusy(true);
-            void bridge
-              .set(on)
-              .then((next) => next && setState(next), () => {})
-              .finally(() => setBusy(false));
+            void setLoginItem(on).finally(() => setBusy(false));
           }}
         />
       )}

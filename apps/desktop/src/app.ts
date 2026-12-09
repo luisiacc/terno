@@ -26,7 +26,7 @@ import {
   webContents,
   type UtilityProcess,
   type WebContents,
-  type BaseWindow,
+  BaseWindow,
 } from "electron";
 import { initialWindowSize, MIN_WINDOW } from "./window-size";
 import { diagSession, log as diagLog } from "@terno/core/diag";
@@ -90,6 +90,11 @@ try {
 if (process.platform === "win32") app.setAppUserModelId(WINDOWS_APP_ID);
 /** plan 365: Windows keeps Terno running in the tray when its last window closes (tray.ts); null elsewhere */
 let trayHost: TrayHost | null = null;
+/** plan 366 (Windows): startup has opened its window (or stayed in the tray); a launch or the tray asking before then only asks for one (Codex code review #3) */
+let startupDone = false;
+let windowWanted = false;
+/** plan 366 (Windows): a window with no page that hears the session end (sign-out, shutdown) whether or not a mail window is open */
+let sessionWatcher: BaseWindow | null = null;
 /** the dev server's page, never in a packaged app: there TERNO_DEV_URL would put a foreign page behind the preload (plan 283) */
 const packaged = packagedApp(app.isPackaged, __dirname);
 const isDev = devModeOf({ devUrl: process.env.TERNO_DEV_URL, packaged });
@@ -871,8 +876,6 @@ function createWindow(focus = false) {
     win.on("closed", () => {
       if (windows.size === 0 && quitState === "running") trayHost?.closedToTray();
     });
-    // plan 366: a shutdown or sign-out may never reach will-quit: code notices go first (Codex critique #6)
-    win.on("session-end", () => attention.retireAllCodes());
   }
   win.once("ready-to-show", () => {
     present(win, focus);
@@ -1036,10 +1039,17 @@ function startTray(): void {
     },
   });
   trayHost.start();
+  // plan 366: Windows may end the session (sign-out, shutdown) without a quit, and a Terno in the tray has no mail window
+  // to hear it: a hidden window with no page does (no renderer, no taskbar button), and code notices go (Codex code
+  // review #2)
+  sessionWatcher = new BaseWindow({ show: false, skipTaskbar: true, width: 1, height: 1 });
+  sessionWatcher.on("session-end", () => attention.retireAllCodes());
 }
 
 /** A window in front: the open one, or a new one (Terno was in the tray). */
 function openWindow(): void {
+  // plan 366: before startup is done, its own window is the one (never two, never one before storage is carried)
+  if (!startupDone) return void (windowWanted = true);
   const win = [...windows].find((w) => !w.isDestroyed()) ?? createWindow(true);
   if (!win) return;
   if (win.isMinimized()) win.restore();
@@ -1132,9 +1142,6 @@ if (!app.requestSingleInstanceLock()) {
   // plan 365: the installer asked a Terno to quit, and none was running: nothing to start
   app.exit(0);
 } else {
-  // plan 366 (Windows): startup has opened its window (or stayed in the tray); a launch before that only asks for one
-  let started = false;
-  let windowWanted = false;
   // the run marker and crash dumps belong to the instance that holds the lock
   mainDiag.open(app.getPath("userData"), { trusted, windows: () => windows, demo, restartEngine, quitting: () => quitState !== "running" });
   app.on("second-instance", (_event, argv) => {
@@ -1146,7 +1153,7 @@ if (!app.requestSingleInstanceLock()) {
     // plan 366: Windows starting Terno at sign-in while it already runs changes nothing (Codex critique #7)
     if (atLogin(process.platform, argv)) return;
     // plan 366: before startup is done, a launch's window is the one startup opens (never a second, never none)
-    if (closesToTray(process.platform) && !started) return void (windowWanted = true);
+    if (closesToTray(process.platform) && !startupDone) return void (windowWanted = true);
     const w = [...windows][0];
     if (w) {
       if (w.isMinimized()) w.restore();
@@ -1202,7 +1209,7 @@ if (!app.requestSingleInstanceLock()) {
     // opened again meanwhile; a link it was started with brings a window (links.ready)
     const inTray = trayHost !== null && atLogin(process.platform, process.argv) && !windowWanted;
     if (!inTray) createWindow(windowWanted);
-    started = true;
+    startupDone = true;
     links.ready();
     // plan 330: a Claude Code skill Terno wrote follows the app's version (nothing is read unless one was written)
     setTimeout(() => void agentApps.refreshSkill(), 5000).unref();
@@ -1222,6 +1229,8 @@ if (!app.requestSingleInstanceLock()) {
     // plan 366: Windows keeps no history to sweep at the next launch: code notices go with Terno
     if (process.platform === "win32") attention.retireAllCodes();
     trayHost?.stop();
+    sessionWatcher?.destroy();
+    sessionWatcher = null;
     networkWatch.stop();
     // plan 328: the watcher would exit on its own when its stdin closes; it's stopped here first
     contactsReader?.stop();

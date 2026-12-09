@@ -3,7 +3,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, it, vi } from "vitest"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@terno/ui/components/dialog"
-import { clampSpot, overlayHeight } from "@terno/ui/lib/dialog-move"
+import { clampSpot, focusNudge, overlayHeight } from "@terno/ui/lib/dialog-move"
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
 
@@ -102,4 +102,19 @@ it("plan 366: on Windows a moved dialog's top stays below the window buttons' ba
   const view = { width: 1200, height: 800 - 52 }
   const y = clampSpot({ x: 0, y: -9999 }, sheet, view).y
   expect(52 + view.height / 2 + y - sheet.height / 2).toBe(52)
+})
+
+it("plan 366: Tab to a control near the bottom moves nothing that's already in view; one under the band comes below it", () => {
+  // Windows, 800 px tall with a 52 px band: the placing box is 748 px, but the window shows down to 800
+  const seen = { width: 1200, top: 52, bottom: 800 }
+  const at = (top: number, height = 30) => ({ left: 400, right: 600, top, bottom: top + height })
+  // 760–790 sits below the placing box's 748 and is plainly in view: no move (the review's finding)
+  expect(focusNudge(at(760), seen)).toEqual({ x: 0, y: 0 })
+  // past the real bottom: back up to 8 px above it
+  expect(focusNudge(at(790), seen)).toEqual({ x: 0, y: 800 - 8 - 820 })
+  // under the buttons' band: down to 8 px below it
+  expect(focusNudge(at(20), seen)).toEqual({ x: 0, y: 52 + 8 - 20 })
+  // elsewhere there's no band: the window's top is the edge
+  expect(focusNudge(at(20), { ...seen, top: 0 })).toEqual({ x: 0, y: 0 })
+  expect(focusNudge({ left: -10, right: 50, top: 100, bottom: 130 }, seen)).toEqual({ x: 18, y: 0 })
 })

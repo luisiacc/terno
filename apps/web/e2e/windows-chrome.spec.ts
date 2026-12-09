@@ -70,6 +70,24 @@ test.describe("plan 366: room for Windows' window buttons", () => {
     expect(await right(last)).toBeCloseTo(wide, 0);
   });
 
+  test("Split at the narrowest window: the toolbar still ends before them, with Archive and Reply in it (Codex code review #1)", async ({ app: page }) => {
+    // MIN_WINDOW's width (apps/desktop/src/window-size.ts): the reader is as narrow as Split makes it
+    await page.setViewportSize({ width: 980, height: 600 });
+    await rows(page).first().click();
+    const toolbar = page.locator("[data-reader-toolbar]");
+    await expect(toolbar.locator(":scope > *").last()).toBeVisible();
+    await windowsChrome(page, "main.pane-card");
+    const shown = toolbar.locator(":scope > *:visible");
+    expect(await right(shown.last())).toBeLessThanOrEqual(980 - REACH);
+    await expect(page.getByTestId("action-archive")).toBeVisible();
+    await expect(toolbar.getByTestId("action-reply")).toBeVisible();
+    await shot(page, "split-narrow");
+    // the steps past "tight" are Windows' alone: without the mark nothing hides that didn't before
+    await page.evaluate(() => document.querySelector("main.pane-card")!.removeAttribute("data-window-controls"));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await expect(toolbar).not.toHaveAttribute("data-tighter");
+  });
+
   test.describe("List", () => {
     test.use({ layout: "list" });
     test("the list's header ends before them, and so does an open conversation's toolbar", async ({ app: page }) => {

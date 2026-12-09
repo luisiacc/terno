@@ -160,13 +160,13 @@ const tool = "no-drag size-8 rounded-md text-foreground-soft hover:text-foregrou
 const COLUMN = READING_COLUMN;
 
 /** Between the toolbar's groups; a narrow reader has no room for it. */
-const ToolbarDivider = ({ className }: { className?: string }) => <Separator orientation="vertical" className={cn("my-auto h-4 @max-[420px]:hidden", className)} />;
+const ToolbarDivider = ({ className }: { className?: string }) => <Separator orientation="vertical" className={cn("my-auto h-4 @max-[420px]:hidden group-data-tighter/tb:hidden", className)} />;
 
 /** Plan 179 (the owner): Pin beside Star, upright; filled in Star's yellow while pinned. One boolean: only this button renders when it changes. */
 function PinButton({ threadId }: { threadId: number }) {
   const pinned = usePins((s) => s.ids.has(threadId));
   return (
-    <IconButton label={t(pinned ? "actions.unpin" : "actions.pin")} shortcut="p" aria-pressed={pinned} onClick={() => void (pinned ? unpinThreads([threadId]) : pinThreads([threadId]))} data-testid="action-pin" className={cn(tool, pinned && "text-star hover:text-star")}>
+    <IconButton label={t(pinned ? "actions.unpin" : "actions.pin")} shortcut="p" aria-pressed={pinned} onClick={() => void (pinned ? unpinThreads([threadId]) : pinThreads([threadId]))} data-testid="action-pin" className={cn(tool, "group-data-tighter/tb:hidden", pinned && "text-star hover:text-star")}>
       <PinTop className={cn(pinned && "fill-star")} />
     </IconButton>
   );
@@ -410,6 +410,7 @@ const TIERS = 3;
  */
 export function fitWords(row: HTMLElement): number {
   delete row.dataset.tight;
+  delete row.dataset.tighter;
   const style = getComputedStyle(row);
   const end = row.getBoundingClientRect().right - parseFloat(style.paddingRight);
   const last = row.lastElementChild as HTMLElement | null;
@@ -425,6 +426,9 @@ export function fitWords(row: HTMLElement): number {
   // still too wide (the narrowest reader): Category and Remind me give their place; l, h, the row menu
   // and the palette still reach them
   if (!fits()) row.dataset.tight = "";
+  // plan 366: on Windows the window buttons take a narrow reader's end too: Spam, Star, Pin and the dividers give their
+  // place as well (!, s, p and the row menu still reach them; Codex code review #1). Nowhere else steps this far
+  if (!fits() && row.closest("[data-window-controls]")) row.dataset.tighter = "";
   return 0;
 }
 
@@ -1553,7 +1557,7 @@ function ReaderContent() {
         <IconButton className={tool} label={t("actions.trash")} shortcut="#" onClick={() => act("trash")} data-testid="action-trash">
           <Trash2 />
         </IconButton>
-        <IconButton className={tool} label={t("reader.markSpam")} shortcut="!" onClick={() => act("spam")} data-testid="action-spam">
+        <IconButton className={cn(tool, "group-data-tighter/tb:hidden")} label={t("reader.markSpam")} shortcut="!" onClick={() => act("spam")} data-testid="action-spam">
           <OctagonAlert />
         </IconButton>
         </div>
@@ -1561,7 +1565,7 @@ function ReaderContent() {
         {/* the owner: no Category button here; L, the row menu and the palette file a conversation */}
         <div className="flex items-center gap-0.5" role="group" aria-label={t("reader.group.mark")}>
         {/* keyed by thread: moving to a starred thread swaps the button instead of fading its color (navigation never animates) */}
-        <IconButton key={thread?.id ?? "none"} label={thread?.starred ? t("actions.unstar") : t("actions.star")} shortcut="s" onClick={() => toggleStar()} data-testid="action-star" className={cn(tool, thread?.starred && "text-star hover:text-star")}>
+        <IconButton key={thread?.id ?? "none"} label={thread?.starred ? t("actions.unstar") : t("actions.star")} shortcut="s" onClick={() => toggleStar()} data-testid="action-star" className={cn(tool, "group-data-tighter/tb:hidden", thread?.starred && "text-star hover:text-star")}>
           <Star className={cn(thread?.starred && "fill-star")} />
         </IconButton>
         <PinButton threadId={selectedId} />

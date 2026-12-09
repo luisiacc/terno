@@ -157,3 +157,53 @@ system CAs and "remove my mail" on uninstall (8); a jump list.
 12. **Smoke**: the packaged Windows smoke can't exercise sign-in or the default-mail picker in demo mode or on a CI
     runner; it checks the overlay (`titleBarOverlay` geometry through the page's `navigator.windowControlsOverlay`). The
     rest is the hands-on list in plan 365 (Snap Layouts, caption hit targets, menu keys, a sign-in launch, the picker).
+
+## Built
+
+- **Title bar**: `appearance.ts` `windowFrame` / `titleBarOverlay` (macOS `hiddenInset`, Linux `default`, unchanged);
+  `app.ts` creates Windows windows with the overlay and re-colours it from the appearance message (`overlaid` windows
+  only). The renderer adds `foreground` on Windows only (`opaqueForeground`). `lib/window-controls.ts` marks the
+  document (`data-wco`) and `app.tsx` the rightmost card (`data-window-controls`), on Windows only. `globals.css`:
+  `--bar-end` from the WCO env() variables, `--pane-w` (registered, from the card's container width), `bar-room` /
+  `bar-room-right`, `--dialog-shift`. The bands: the reader's toolbar (`READING_BAR_ROOM`), the list's and People's
+  headers (`LIST_BAR_ROOM`), the selection bar, the action preview, What matters' header, the digest's header and its
+  Close. The reader toolbar refits when its end padding changes. Dialogs centre below the band (`dialog.tsx`'s top,
+  `dialog-move.ts`'s `overlayHeight`).
+- **Code notices**: `attention.ts` keeps a `timedOut` close live; `retireAllCodes` on `will-quit` and on
+  `session-end` (Windows only), heard by a hidden `BaseWindow` made with the tray so a tray-only Terno hears it too.
+- **Open at sign-in**: `login-item.ts`, IPC `terno:login-item`, the preload's `loginItem` (Windows only), Settings →
+  General → Open at sign-in (and Settings' find, from one state: `lib/login-item.ts`). A `--terno-at-login` launch stays in the tray; a launch during startup
+  is remembered (`windowWanted`) and one at sign-in while running is ignored. The tray icon carries a dot with unread
+  mail (`withDot`, `TrayHost` swaps the image only when unread starts or ends).
+- **Default email app**: `default-mail-win.ts` (`WindowsDefaultMail`, `defaultAppsUrl`), `usersOwnCopy` shared with
+  macOS's rule; `installer.nsh` registers and unregisters it, and removes the sign-in entry on uninstall. PC overlay copy.
+- **Tests**: unit (appearance, tray, attention, login item, Windows default mail with the installer's lines, dialog move,
+  Settings' find), web e2e `windows-chrome.spec.ts` (the band's room in Split and List, a centred column's edge, a wide
+  reader unmoved, dialogs below the band), the packaged Windows smoke (overlay geometry, the card's reach, the sign-in
+  switch not offered on a test profile). `dist:win` packages both installers with the new script.
+
+## Known edges
+
+- Not run on Windows yet (as plan 365): the overlay's hover colours on a transparent background, Snap Layouts, the
+  menu's keys without a menu bar, a sign-in launch, the default-apps picker and a `mailto` from a browser, Copy from
+  Action Center after the banner times out. They're on plan 365's hands-on list.
+- A code toast that outlives a lost process (a crash, a forced kill) keeps a Copy that does nothing until Action Center
+  drops it.
+
+## Revisions after the Codex code review
+
+1. **The reader toolbar at the narrowest window** (high): at 980 px in Split the reach still covered the Reply group
+   after `tight`. `fitWords` takes one more step only inside the band's card (`data-tighter`): Spam, Star, Pin and the
+   dividers give their place (`!`, `s`, `p` and the row menu still reach them). Nowhere else steps that far.
+   `windows-chrome.spec.ts` checks the narrow window (fails without the step: 878 > 842) and that the step goes with the mark.
+2. **Signing out with Terno in the tray** (high): `session-end` came from a window, and a tray-only Terno has none, so
+   its code toasts kept dead Copy buttons. A hidden, rendererless `BaseWindow` (made with the tray, destroyed on quit)
+   hears it instead; the per-window listener is gone.
+3. **A tray Open during startup** (medium): `openWindow` could make a window before `whenReady` decided on one. It now
+   only records the wish (`windowWanted`) until startup is done, like a second launch.
+4. **Settings' find offered a row that isn't there** (medium): find asked whether the bridge exists, General whether this
+   copy can. One state now (`lib/login-item.ts`, `useLoginItem`), read by both; find asks for it when it opens. Unit test
+   with a bridge that answers `can: false`.
+5. **Tab in a moved dialog** (low): bringing a focused control into view measured against the box the dialog is placed
+   in (the window less the band), so a control plainly in view near the bottom moved it, and one under the band did
+   not. `focusNudge` measures what is seen: from under the band to the window's real bottom. Unit test.
