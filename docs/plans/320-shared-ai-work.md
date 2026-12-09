@@ -1290,3 +1290,26 @@ No e2e drives C's field against a member: the stand-in has no devices, and the f
 - A, a member, showed an 8-digit code by itself. Typed once in G, it signed G in to the Gmail account, with Pro, synced (epoch 1, paired).
 - The 6-digit email went out too, as designed (the knock and the fallback), and went unused. The device code retired it.
 - Before that, A had dropped out of the account's devices since the last run. On start it rejoined through Gmail with nothing typed, once B, a member, was open to answer.
+
+### Rebased on main, and `test:all` (2026-12-08)
+
+**The rebase.** The branch went onto main at `6f13cf734`. Three conflicts with plan 362's retries (`ai-service.ts`, `dated.ts`, `followups.ts`) each kept both sides. SQLite's v89–92 follow main's v88.
+
+**`test:all`** ran in 2,520 s on a busy machine (another agent's work alongside). lint, build, typecheck, db-wasm and startup passed, and ui-perf passed alone. Every other failure was checked against main itself:
+- **unit:** 40 failed.
+  - 36 fail on main the same way: `backend-retirement`, `thread-overview`, `actions`, `categorize`, `cid-mime`, `account-lifecycle`, `dated`, `hand-to`, `promise-answers`, `today-schedule`, the i18n scan, the color scan, and the network scan's site blog entry.
+  - The branch's 4 are fixed:
+    - the Worker's provider key fetch added to the network allowlist;
+    - Devices' notices mocked in `thread-list-work`;
+    - the palette test reading a new install's own palettes (main's Atelier default).
+- **web:** 7, all waiting for a Compose button. `recovery.web.spec` fails the same on main.
+- **e2e:** 24.
+  - 21 fail on main too.
+  - My Account's baselines (light, dark) are the branch's intended redesign, updated.
+  - `what-matters-feed` flakes one run in six under parallel load, on main as on the branch.
+- **perf:** the same 7 fail on main on the same machine, `writing.perf`'s learner count included.
+- **smoke (packaged), not reproduced on main** (that needs a packaged build in the shared checkout). None touches what this branch changed:
+  - the packaged app ran in Spanish (the gate's texts);
+  - Lumen expected where main now defaults to Atelier (plan 358);
+  - the Compose button again;
+  - People's waiting count.
