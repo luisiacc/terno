@@ -6,7 +6,7 @@
  */
 import { chmod, lstat, mkdir, mkdtemp, open, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { MAX_ATTACHMENT_BYTES, attachmentFilename } from "@terno/core";
+import { MAX_ATTACHMENT_BYTES, attachmentFilename, windowsFileName } from "@terno/core";
 import { opensInPlace } from "@terno/core/attachment-open";
 
 /** copies kept: a few files being looked at, never a growing pile */
@@ -43,6 +43,8 @@ export interface OpenerDeps {
   now(): number;
   /** where an open stopped, and the error's code when it has one: never the file's name */
   failed?(step: OpenStep, errno: string | null): void;
+  /** plan 365: names are written as Windows can hold them (windowsFileName) */
+  windows?: boolean;
 }
 
 export type OpenStep = "root" | "write" | "mark" | "open";
@@ -74,7 +76,7 @@ export class AttachmentOpener {
       await this.prune();
       step = "write";
       dir = await mkdtemp(join(this.deps.root, PREFIX));
-      const path = join(dir, diskName(filename));
+      const path = join(dir, diskName(this.deps.windows ? windowsFileName(filename) : filename));
       const file = await open(path, "wx", 0o600);
       try { await file.writeFile(data); } finally { await file.close(); }
       // the mark first: a read-only file can't take one

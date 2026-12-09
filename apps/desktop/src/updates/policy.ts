@@ -113,6 +113,8 @@ export interface LocationProbe {
 /** Why this copy can't update itself, or null. Location reasons all say "Move Terno to Applications". */
 export function unsupportedReason(p: LocationProbe): UnsupportedReason | null {
   if (!p.packaged) return "dev";
+  // plan 365: a Windows copy updates itself when it's signed (its app-update.yml names the publisher every update must have)
+  if (p.platform === "win32") return p.signed === false ? "unsigned" : null;
   if (p.platform !== "darwin") return "linux";
   if (p.signed === false) return "unsigned";
   if (p.bundlePath.includes("/AppTranslocation/")) return "translocated";
@@ -201,6 +203,67 @@ export function offerFor(info: FeedInfo | null | undefined, available: boolean, 
   const file = zipForArch(info.files, arm64Mac);
   if (info.files?.length && !file) return { update: null, minimum: null };
   return { update: { version: info.version, releaseNotes: info.releaseNotes ?? null, releaseDate: info.releaseDate ?? null, size: typeof file?.size === "number" ? file.size : null }, minimum };
+}
+
+/**
+ * Plan 365: the installer this Windows copy downloads, by its own architecture only ("Terno-1.2.0-win-arm64-setup.exe").
+ * electron-updater falls back to the first .exe when no name matches, which would install the other architecture: an
+ * update without this copy's installer is no update.
+ */
+export function exeForArch<F extends { url: string }>(files: readonly F[] | undefined, arch: string): F | null {
+  return (files ?? []).find((f) => f.url.endsWith(".exe") && f.url.includes(`-win-${arch}-`)) ?? null;
+}
+
+/** What a check offers this Windows copy: its own installer's update and the feed's required version, or nothing. */
+export function offerForWindows(info: FeedInfo | null | undefined, available: boolean, arch: string): ReturnType<typeof offerFor> {
+  const minimum = info?.minimumVersion ?? null;
+  if (!info || !available) return { update: null, minimum };
+  const file = exeForArch(info.files, arch);
+  if (!file) return { update: null, minimum: null };
+  return { update: { version: info.version, releaseNotes: info.releaseNotes ?? null, releaseDate: info.releaseDate ?? null, size: typeof file.size === "number" ? file.size : null }, minimum };
+}
+
+/** The publishers app-update.yml names (electron-builder writes them when it signs): empty for an unsigned build. */
+export function publisherNames(yml: string): string[] {
+  const block = /^publisherName:\s*\n((?:[ \t]+-.*\n?)*)/m.exec(yml)?.[1];
+  const inline = /^publisherName:[ \t]*(\S.*)$/m.exec(yml)?.[1];
+  const unquote = (s: string) => s.trim().replace(/^(['"])(.*)\1$/, "$2");
+  if (block) return block.split("\n").map((l) => /^[ \t]+-\s*(.*)$/.exec(l)?.[1]).filter((v): v is string => Boolean(v?.trim())).map(unquote);
+  return inline ? [unquote(inline)] : [];
+}
+
+/**
+ * Plan 365: whether `Get-AuthenticodeSignature`'s JSON says `file` carries a valid signature by one of `publishers`
+ * (a full distinguished name compares every part; a bare name, the certificate's CN). Anything else, an unreadable
+ * answer included, is a refusal: an update is installed only when its signature is shown to be Terno's.
+ */
+export function signatureAccepted(json: string, file: string, publishers: readonly string[]): boolean {
+  if (!publishers.length) return false;
+  let data: { Status?: unknown; Path?: unknown; SignerCertificate?: { Subject?: unknown } | null };
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return false;
+  }
+  // 0: SignatureStatus.Valid
+  if (data?.Status !== 0 || typeof data.SignerCertificate?.Subject !== "string") return false;
+  if (typeof data.Path === "string" && data.Path.toLowerCase() !== file.toLowerCase()) return false;
+  const subject = parseDn(data.SignerCertificate.Subject);
+  return publishers.some((name) => {
+    const dn = parseDn(name);
+    return dn.size > 0 ? [...dn].every(([k, v]) => subject.get(k) === v) : subject.get("CN") === name;
+  });
+}
+
+/** A distinguished name's parts ("CN=Luisiacc LLC, O=Luisiacc LLC, C=US"), quoted values unquoted; empty when it isn't one. */
+export function parseDn(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!/^\s*[A-Za-z.0-9]+\s*=/.test(text)) return out;
+  for (const m of text.matchAll(/\s*([A-Za-z.0-9]+)\s*=\s*("(?:[^"]|"")*"|[^,]*)\s*(?:,|$)/g)) {
+    const value = m[2]!.startsWith('"') ? m[2]!.slice(1, -1).replace(/""/g, '"') : m[2]!.trim();
+    out.set(m[1]!.toUpperCase(), value);
+  }
+  return out;
 }
 
 // ───────────────────────────── errors ─────────────────────────────

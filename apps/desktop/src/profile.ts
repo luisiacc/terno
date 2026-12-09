@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, dialog } from "electron";
-import { t } from "@terno/i18n";
+import { deviceOf, setDevice, t } from "@terno/i18n";
 import { LegacyProfileConflictError, LegacyProfileInUseError, migrateLegacyProfile, resolveProfile } from "./legacy-profile";
 import { readLanguage, switchLanguage } from "./locale";
 
@@ -20,8 +20,10 @@ export const LEGACY_STORAGE_PENDING = "legacy-storage-pending";
  */
 export function prepareProfile(): boolean {
   app.setName(APP_NAME);
+  // plan 365: a PC's copy says "this computer" where a Mac's says "this Mac" (a no-op on macOS)
+  setDevice(deviceOf(process.platform));
   // TERNO_TEST_APP_DATA: tests stand in for ~/Library/Application Support (the default profile's parent)
-  const appData = process.env.TERNO_TEST_APP_DATA ?? app.getPath("appData");
+  const appData = process.env.TERNO_TEST_APP_DATA ?? profileParent(process.platform, process.env, app.getPath("appData"));
   const { path: profile, adoptSibling } = resolveProfile({ explicit: process.env.TERNO_USER_DATA, defaultPath: join(appData, "Terno") });
   try {
     const m = migrateLegacyProfile(profile, { adoptSibling });
@@ -35,6 +37,15 @@ export function prepareProfile(): boolean {
   }
   app.setPath("userData", profile);
   return true;
+}
+
+/**
+ * The default profile's parent: Electron's appData (macOS, Linux). Plan 365: on Windows %LOCALAPPDATA%, not the roaming
+ * %APPDATA% Electron names, so a mailbox of gigabytes never copies itself between machines at every sign-in (the agents'
+ * bridge looks there too).
+ */
+export function profileParent(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, appData: string): string {
+  return platform === "win32" && env.LOCALAPPDATA ? env.LOCALAPPDATA : appData;
 }
 
 /** Why the app won't open, in main's current locale. */

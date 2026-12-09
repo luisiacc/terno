@@ -130,4 +130,14 @@ describe("AttachmentOpener (plan 212)", () => {
     expect(opened).toEqual([]);
     expect(readdirSync(elsewhere)).toEqual([]);
   });
+  it("plan 365: on Windows a name is written as Windows can hold it (':' would make a stream, CON is the console); elsewhere it is unchanged", async () => {
+    const win = setup({ windows: true });
+    expect(await win.opener.open("Re: contract.pdf", bytes(1))).toEqual({ status: "opened" });
+    expect(await win.opener.open("CON.pdf", bytes(2))).toEqual({ status: "opened" });
+    expect(win.opened.map((p) => p.split("/").pop())).toEqual(["Re_ contract.pdf", "_CON.pdf"]);
+    expect([...readFileSync(win.opened[0]!)]).toEqual([1]);
+    const other = setup();
+    expect(await other.opener.open("Re: contract.pdf", bytes(1))).toEqual({ status: "opened" });
+    expect(other.opened[0]!.split("/").pop()).toBe("Re: contract.pdf");
+  });
 });

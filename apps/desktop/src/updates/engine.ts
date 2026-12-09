@@ -13,10 +13,13 @@
  *   download, which also means a ready update installs at any quit: main
  *   runs its coordinated shutdown on every quit for that reason.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { app, autoUpdater as squirrel, session } from "electron";
-import { CancellationToken, MacUpdater } from "electron-updater";
+import { CancellationToken, MacUpdater, NsisUpdater } from "electron-updater";
 import type { UpdateChannel } from "@terno/core/updates";
-import { inboundHeaders, offerFor, outboundHeaders, type FeedConfig } from "./policy";
+import { inboundHeaders, offerFor, offerForWindows, outboundHeaders, publisherNames, type FeedConfig } from "./policy";
+import { verifyUpdateSignature } from "./win-signature";
 
 export const UPDATER_PARTITION = "persist:terno-updater";
 
@@ -55,6 +58,7 @@ export function createEngine(o: { feed: FeedConfig; allowed(url: string): boolea
   ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !o.allowed(details.url) }));
   ses.webRequest.onBeforeSendHeaders((details, callback) => callback({ requestHeaders: outboundHeaders(details.requestHeaders) }));
   ses.webRequest.onHeadersReceived((details, callback) => callback({ responseHeaders: inboundHeaders(details.responseHeaders ?? {}) }));
+  if (process.platform === "win32") return nsisEngine(o, ses);
 
   const updater = new MacUpdater();
   // our session instead of electron-updater's own partition
@@ -101,6 +105,70 @@ export function createEngine(o: { feed: FeedConfig; allowed(url: string): boolea
     },
     quitAndInstall() {
       updater.quitAndInstall();
+    },
+  };
+}
+
+/** Plan 365: the publishers this Windows copy's app-update.yml names (electron-builder writes them when it signs). */
+export function appUpdatePublishers(): string[] {
+  try {
+    return publisherNames(readFileSync(join(process.resourcesPath, "app-update.yml"), "utf8"));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Plan 365: Windows' engine, electron-updater's NSIS updater behind the same surface. Ready means the downloaded
+ * installer's signature was checked as Terno's (win-signature.ts), on every download, a cached one too; anything else is
+ * the validator's refusal. Installing runs the installer silently and starts Terno again; a ready update also installs
+ * at any quit, as Squirrel does on the Mac.
+ */
+function nsisEngine(o: { feed: FeedConfig; handlers: EngineHandlers }, ses: Electron.Session): Engine {
+  const updater = new NsisUpdater();
+  (updater as unknown as { httpExecutor: { cachedSession: unknown } }).httpExecutor.cachedSession = ses;
+  updater.logger = null;
+  updater.autoDownload = false;
+  updater.autoInstallOnAppQuit = true;
+  updater.autoRunAppAfterInstall = true;
+  updater.fullChangelog = false;
+  (updater as unknown as { getOrCreateStagingUserId(): Promise<string> }).getOrCreateStagingUserId = async () => "00000000-0000-4000-8000-000000000000";
+  updater.setFeedURL(o.feed);
+  // electron-updater's own check passes when PowerShell fails: ours refuses (and runs again on the event below)
+  updater.verifyUpdateCodeSignature = (names, file) => verifyUpdateSignature(file, names.length ? names : appUpdatePublishers());
+  updater.on("download-progress", (p: { percent: number }) => o.handlers.progress(p.percent));
+  updater.on("update-downloaded", (info: { downloadedFile?: string }) => {
+    const file = info.downloadedFile;
+    if (!file) return o.handlers.squirrelError(new Error("code signature: no installer was downloaded"));
+    void verifyUpdateSignature(file, appUpdatePublishers()).then((why) => (why ? o.handlers.squirrelError(new Error(`code signature: ${why}`)) : o.handlers.ready()));
+  });
+  updater.on("error", () => {});
+
+  let token: CancellationToken | null = null;
+  return {
+    async check(channel) {
+      updater.channel = channel === "nightly" ? "nightly" : "latest";
+      updater.allowDowngrade = false;
+      updater.allowPrerelease = channel === "nightly";
+      const result = await updater.checkForUpdates();
+      // only this architecture's installer is an update for this copy
+      return offerForWindows(result?.updateInfo, result?.isUpdateAvailable === true, process.arch);
+    },
+    async download() {
+      token = new CancellationToken();
+      try {
+        await updater.downloadUpdate(token);
+      } finally {
+        token = null;
+      }
+    },
+    cancel() {
+      token?.cancel();
+      void ses.closeAllConnections();
+    },
+    quitAndInstall() {
+      // silently, and Terno starts again once it's installed
+      updater.quitAndInstall(true, true);
     },
   };
 }

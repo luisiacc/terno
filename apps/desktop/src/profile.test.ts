@@ -24,7 +24,7 @@ vi.mock("./legacy-profile", async (importOriginal) => {
   };
 });
 
-const { prepareProfile, refusal } = await import("./profile");
+const { prepareProfile, profileParent, refusal } = await import("./profile");
 
 let dir: string;
 beforeEach(() => {
@@ -64,5 +64,19 @@ describe("main: a profile that can't be made ready", () => {
     expect(prepareProfile()).toBe(false);
     await vi.waitFor(() => expect(electron.app.exit).toHaveBeenCalledWith(1));
     expect(electron.dialog.showErrorBox).toHaveBeenCalledWith("Couldn’t move your mail from Única to Terno", "unreadable\n\nNothing was deleted. Quit Única and open Terno again.");
+  });
+});
+
+describe("plan 365: where the default profile lives", () => {
+  const appData = "C:\\Users\\me\\AppData\\Roaming";
+
+  it("on Windows it's %LOCALAPPDATA% (a mailbox never roams between machines), the roaming appData when that's unset", () => {
+    expect(profileParent("win32", { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" }, appData)).toBe("C:\\Users\\me\\AppData\\Local");
+    expect(profileParent("win32", {}, appData)).toBe(appData);
+    expect(profileParent("win32", { LOCALAPPDATA: "" }, appData)).toBe(appData);
+  });
+
+  it("on the Mac and Linux it's Electron's appData, whatever the environment says", () => {
+    for (const platform of ["darwin", "linux"] as const) expect(profileParent(platform, { LOCALAPPDATA: "/elsewhere" }, "/Users/me/Library/Application Support")).toBe("/Users/me/Library/Application Support");
   });
 });

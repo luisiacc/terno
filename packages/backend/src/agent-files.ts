@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ATTACHMENT_CHUNK, attachmentFilename, base64Bytes, MAX_ATTACHMENT_BYTES, type AttachmentRef } from "@terno/core";
+import { ATTACHMENT_CHUNK, attachmentFilename, base64Bytes, MAX_ATTACHMENT_BYTES, windowsFileName, type AttachmentRef } from "@terno/core";
 import type { MailStore } from "@terno/store";
 import { AgentFileCancelled } from "./agent-attachments";
 
@@ -78,7 +78,9 @@ export class AgentFiles {
     // a fresh copy each time: never a file someone else put there
     await rm(folder, { recursive: true, force: true });
     await mkdir(folder, { mode: 0o700 });
-    const target = join(folder, attachmentFilename(ref.filename));
+    const named = attachmentFilename(ref.filename);
+    // plan 365: a name Windows can write (a ":" would make a hidden stream of another file)
+    const target = join(folder, process.platform === "win32" ? windowsFileName(named) : named);
     const temp = join(folder, `.${randomUUID()}.part`);
     const file = await this.openFile(temp, "wx", 0o600);
     try {

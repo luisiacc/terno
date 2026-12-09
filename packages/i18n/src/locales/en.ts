@@ -3302,6 +3302,10 @@ It contains none of your mail, contacts, settings or keys.
 
   // ── desktop (dialogs, save panels)
   // @desktop
+  "desktop.tray.open": "Open Terno",
+  "desktop.tray.unread": "{count} unread",
+  "desktop.tray.note.title": "Terno is still running",
+  "desktop.tray.note.body": "New mail keeps arriving. Open Terno from the tray icon, or quit it from there.",
   "desktop.savePdf.title": "Export as PDF",
   "desktop.savePdf.filter": "PDF document",
   "desktop.profile.inUse.title": "Única is still open",

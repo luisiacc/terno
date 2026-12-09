@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { attachmentCid, attachmentFilename, cidImageSources, inlineImageAdmission, messageParts } from "./attachments";
+import { attachmentCid, attachmentFilename, cidImageSources, inlineImageAdmission, messageParts, windowsFileName } from "./attachments";
 
 it.each(["part%25@test", "part%@test", "cid:part%40@test", "<PHOTO%25@Test>"])("canonical Content-ID is idempotent: %s", (value) => {
   const canonical = value === "<PHOTO%25@Test>" ? "photo%25@test" : value;
@@ -89,4 +89,29 @@ it("parts are cached per array and body; a message without a kept Content-ID par
   const plain = [part(1, null)];
   expect(messageParts(`<img src="cid:a">`, plain).files).toBe(plain);
   expect(messageParts(null, parts).files).toBe(parts);
+});
+
+it("plan 365: windowsFileName puts a '_' where NTFS refuses a character, and keeps the extension", () => {
+  expect(windowsFileName("Re: contract.pdf")).toBe("Re_ contract.pdf");
+  expect(windowsFileName('a<b>c:d"e/f\\g|h?i*j.docx')).toBe("a_b_c_d_e_f_g_h_i_j.docx");
+  // an alternate data stream's "name:stream" can't be made
+  expect(windowsFileName("report.pdf:evil.exe")).toBe("report.pdf_evil.exe");
+  expect(windowsFileName("photo.JPG")).toBe("photo.JPG");
+  expect(windowsFileName("a.tar.gz")).toBe("a.tar.gz");
+});
+
+it("plan 365: windowsFileName takes a device name out of the way, with or without an extension, in any case", () => {
+  for (const name of ["con", "CON.pdf", "prn.txt", "Aux.log", "nul", "NUL.txt", "com1", "COM9.tar.gz", "lpt1", "LPT9.pdf", "com\u00b9.txt"]) expect(windowsFileName(name), name).toBe(`_${name}`);
+  // only the whole base name is reserved
+  for (const name of ["console.pdf", "com10.pdf", "lpt.txt", "nullable", "a.con", "my con.txt"]) expect(windowsFileName(name), name).toBe(name);
+  expect(windowsFileName("CON.")).toBe("_CON");
+});
+
+it("plan 365: windowsFileName leaves no dot or space at the end, and never an empty name", () => {
+  expect(windowsFileName("report.pdf ")).toBe("report.pdf");
+  expect(windowsFileName("report. . ")).toBe("report");
+  expect(windowsFileName("")).toBe("attachment");
+  expect(windowsFileName("...")).toBe("attachment");
+  expect(windowsFileName("   ")).toBe("attachment");
+  expect(windowsFileName(":")).toBe("_");
 });

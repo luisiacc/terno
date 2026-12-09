@@ -10,6 +10,7 @@ import {
   ipcMain,
   Menu,
   MessageChannelMain,
+  nativeImage,
   nativeTheme,
   net,
   Notification,
@@ -19,6 +20,7 @@ import {
   screen,
   session,
   shell,
+  Tray,
   utilityProcess,
   webContents,
   type UtilityProcess,
@@ -71,6 +73,7 @@ import { AGENT_APP_IDS, AGENT_APP_STATUSES, AgentApps, canConnectAgents, readLog
 import { TEST_BUILD } from "./test-build";
 import { EngineCache } from "./code-cache";
 import type { MailboxGate } from "@terno/core/mailbox";
+import { closesToTray, dotBitmap, TrayHost, WINDOWS_APP_ID } from "./tray";
 
 // V8 compile cache for the main bundle (t3code trick): faster subsequent boots.
 try {
@@ -80,6 +83,10 @@ try {
 }
 
 // main.ts named the app and set userData (profile.ts) before loading this
+// plan 365: Windows shows a notification only for an app with this id, the one its installer's shortcuts carry
+if (process.platform === "win32") app.setAppUserModelId(WINDOWS_APP_ID);
+/** plan 365: Windows keeps Terno running in the tray when its last window closes (tray.ts); null elsewhere */
+let trayHost: TrayHost | null = null;
 /** the dev server's page, never in a packaged app: there TERNO_DEV_URL would put a foreign page behind the preload (plan 283) */
 const packaged = packagedApp(app.isPackaged, __dirname);
 const isDev = devModeOf({ devUrl: process.env.TERNO_DEV_URL, packaged });
@@ -248,9 +255,13 @@ const mailbox = new MailboxHost({
   alive: () => backend !== null,
 });
 
+/** the agents' bridge in Resources/bin: an .exe on Windows (plan 365) */
+const BRIDGE_FILE = process.platform === "win32" ? "terno-mcp.exe" : "terno-mcp";
+
 function agentPaths() {
   const userData = app.getPath("userData");
-  return { socketPath: join(userData, "agent.sock"), tokenPath: join(userData, "agent.token") };
+  // plan 365: on Windows the endpoint is a named pipe whose random name this file holds (agent-socket.ts)
+  return { socketPath: join(userData, process.platform === "win32" ? "agent.pipe" : "agent.sock"), tokenPath: join(userData, "agent.token") };
 }
 
 function resourcesDir() {
@@ -659,7 +670,11 @@ const codeNoticesMarker = () => join(app.getPath("userData"), "code-notices");
 let codeNoticesShown = false;
 
 const attention = new DesktopAttention({
-  setBadge: (text) => app.dock?.setBadge(text),
+  setBadge: (text) => {
+    app.dock?.setBadge(text);
+    // plan 365: Windows has no badge: a dot on the taskbar button, the count in the tray's tooltip
+    trayHost?.badge(text);
+  },
   supported: () => Notification.isSupported(),
   create: (options) => new Notification(options),
   open: (threadId, accountId) => openInWindow({ kind: "thread", threadId, ...(accountId !== undefined && { accountId }) }),
@@ -840,9 +855,17 @@ function createWindow() {
     if (flushRequests.resumeStopped(win.webContents)) void nativeReloads.request(win.webContents);
   });
   win.on("closed", () => windows.delete(win));
+  if (trayHost) {
+    // plan 365: Terno stays in the tray, so its drafts are saved before the window (and its renderer) go
+    win.on("close", (event) => closeToTray(win, event));
+    win.on("closed", () => {
+      if (windows.size === 0 && quitState === "running") trayHost?.closedToTray();
+    });
+  }
   win.once("ready-to-show", () => {
     present(win, false);
     win.webContents.setBackgroundThrottling(true);
+    trayHost?.windowShown();
   });
 
   // Every (re)load gets a fresh port: the previous one died with the old document (and its draft flusher with it).
@@ -869,6 +892,39 @@ function createWindow() {
   void win.loadURL(isDev ? process.env.TERNO_DEV_URL! : `${APP_ORIGIN}/`);
   return win;
 }
+
+/** windows whose drafts were saved for closing: their next close goes through */
+const flushedForClose = new WeakSet<BrowserWindow>();
+/** how long a close waits for the page to save its drafts; past it the window stays (nothing is lost) */
+const CLOSE_FLUSH_MS = 5000;
+
+/**
+ * Plan 365: closing a window while Terno keeps running (Windows) first asks its page to save what's being written, as
+ * quitting does; the window goes once it has. If the page can't say it saved (it failed, or didn't answer in time) the
+ * window stays open with the draft in it. A page that hasn't loaded has nothing to save. Quitting has its own flush.
+ */
+function closeToTray(win: BrowserWindow, event: Electron.Event): void {
+  if (quitState !== "running" || flushedForClose.has(win) || win.webContents.isDestroyed() || !flushRequests.isReady(win.webContents)) return;
+  event.preventDefault();
+  if (closingWindows.has(win)) return;
+  closingWindows.add(win);
+  const request = flushRequests.request(win.webContents, true);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), CLOSE_FLUSH_MS)));
+  void Promise.race([request.saved, late]).then((saved) => {
+    clearTimeout(timer);
+    closingWindows.delete(win);
+    if (win.isDestroyed()) return;
+    if (!saved || quitState !== "running") {
+      request.release();
+      return;
+    }
+    request.commit();
+    flushedForClose.add(win);
+    win.close();
+  });
+}
+const closingWindows = new WeakSet<BrowserWindow>();
 
 /** Menu commands go to the focused Terno window's renderer, which applies them like their keys. */
 function sendCommand(command: MenuCommand) {
@@ -920,7 +976,50 @@ async function followLanguage(next: unknown) {
   writeLanguage(app.getPath("userData"), next);
   const mine = ++languageSeq;
   const changed = await switchLanguage(next, systemLanguages());
-  if (changed && mine === languageSeq && app.isReady()) buildMenu();
+  if (changed && mine === languageSeq && app.isReady()) {
+    buildMenu();
+    trayHost?.start();
+  }
+}
+
+/** Plan 365: the tray icon (Windows), its menu in main's language, the taskbar dot and the one-time note. */
+function startTray(): void {
+  const source = nativeImage.createFromPath(join(resourcesDir(), "icon.png"));
+  const icon = nativeImage.createEmpty();
+  // the tray draws 16 px at 100 %; Windows picks the representation for the display's scale
+  for (const scale of [1, 1.25, 1.5, 2]) icon.addRepresentation({ scaleFactor: scale, buffer: source.resize({ width: Math.round(16 * scale), quality: "best" }).toPNG() });
+  // the unread dot over the taskbar button, red as a badge is (16 px, Windows scales it)
+  const dot = nativeImage.createFromBitmap(dotBitmap(16, 0xe5484d), { width: 16, height: 16 });
+  const noteFile = join(app.getPath("userData"), "tray-note");
+  trayHost = new TrayHost({
+    createTray: () => new Tray(icon),
+    buildMenu: (items) => Menu.buildFromTemplate(items),
+    open: () => openWindow(),
+    quit: () => app.quit(),
+    setOverlay: (on, description) => {
+      for (const w of windows) if (!w.isDestroyed()) w.setOverlayIcon(on ? dot : null, description);
+    },
+    noteShown: () => existsSync(noteFile),
+    markNoteShown: () => {
+      try {
+        writeFileSync(noteFile, `${new Date().toISOString()}\n`);
+      } catch {
+        /* shown again next time: harmless */
+      }
+    },
+    notify: (title, body) => {
+      if (Notification.isSupported()) new Notification({ title, body, silent: true }).show();
+    },
+  });
+  trayHost.start();
+}
+
+/** A window in front: the open one, or a new one (Terno was in the tray). */
+function openWindow(): void {
+  const win = [...windows].find((w) => !w.isDestroyed()) ?? createWindow();
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  if (win.isVisible()) present(win);
 }
 
 ipcMain.on("terno:version", (e) => {
@@ -943,7 +1042,7 @@ ipcMain.handle("terno:default-mail", (e, action: unknown) => {
 });
 ipcMain.handle("terno:agent-info", () => {
   const res = resourcesDir();
-  return { mcpCommand: join(res, "bin", "terno-mcp"), socketPath: agentPaths().socketPath, skillPath: join(res, "mcp", "SKILL.md"), profile: app.getPath("userData") };
+  return { mcpCommand: join(res, "bin", BRIDGE_FILE), socketPath: agentPaths().socketPath, skillPath: join(res, "mcp", "SKILL.md"), profile: app.getPath("userData") };
 });
 // plan 330: Terno added to Claude Code, Codex and Claude Desktop in one click, only on the user's own profile (or a
 // test's seam, which a release ignores)
@@ -960,7 +1059,7 @@ const agentApps = new AgentApps({
   platform: process.platform,
   home: agentAppsSeam ?? homedir(),
   profile: app.getPath("userData"),
-  mcpCommand: join(resourcesDir(), "bin", "terno-mcp"),
+  mcpCommand: join(resourcesDir(), "bin", BRIDGE_FILE),
   skillSource: join(resourcesDir(), "mcp", "SKILL.md"),
   recordPath: join(app.getPath("userData"), "agent-apps.json"),
   env: agentAppsSeam ? {} : process.env,
@@ -1003,6 +1102,9 @@ if (!app.requestSingleInstanceLock()) {
     if (w) {
       if (w.isMinimized()) w.restore();
       if (!background) w.focus();
+    } else if (trayHost) {
+      // plan 365: Terno is in the tray: starting it again (Start menu, a shortcut) brings a window back
+      createWindow();
     }
   });
   app.whenReady().then(async () => {
@@ -1021,6 +1123,7 @@ if (!app.requestSingleInstanceLock()) {
     // and relaunches from Applications, so nothing else starts. The quit gate opens only while the move quits.
     if (await offerInstall({ demo, background, linkWaiting: () => links.holding, quitting: (on) => void (quitState = on ? "stopped" : "running") })) return;
     buildMenu();
+    if (closesToTray(process.platform)) startTray();
     startBackend();
     // plan 335: code notices a last run left behind have no Copy handler now: they go (macOS only, and only once a code
     // notice was ever shown here, so a first launch never asks for permission before Terno has anything to say)
@@ -1055,13 +1158,15 @@ if (!app.requestSingleInstanceLock()) {
     });
   });
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
+    // macOS keeps running in the Dock, Windows in the tray (plan 365)
+    if (process.platform !== "darwin" && !trayHost) app.quit();
   });
   // Every quit: drafts flushed, the backend closed cleanly (WAL checkpointed), then out. The windows go
   // at once; a send in flight may hold the process for up to SEND_DEADLINE_MS. With an update ready,
   // Squirrel installs it as the app exits (updates.quitting records it for the next run's check).
   // the watcher's child goes with us (it would also exit on its own when its stdin closes)
   app.on("will-quit", () => {
+    trayHost?.stop();
     networkWatch.stop();
     // plan 328: the watcher would exit on its own when its stdin closes; it's stopped here first
     contactsReader?.stop();

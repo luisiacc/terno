@@ -3271,6 +3271,10 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
 
   // ── desktop (dialogs, save panels)
   // @desktop
+  "desktop.tray.open": "Abrir Terno",
+  "desktop.tray.unread": "{count} sin leer",
+  "desktop.tray.note.title": "Terno sigue abierto",
+  "desktop.tray.note.body": "El correo nuevo sigue llegando. Abre Terno desde su icono en la bandeja, o sal desde ahí.",
   "desktop.savePdf.title": "Exportar como PDF",
   "desktop.savePdf.filter": "Documento PDF",
   "desktop.profile.inUse.title": "Única sigue abierta",

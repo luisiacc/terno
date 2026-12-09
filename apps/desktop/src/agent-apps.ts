@@ -11,6 +11,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { access, lstat, mkdir, open, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, delimiter, dirname, join } from "node:path";
+import { cmdLine, envGet, findOnWindowsPath, killTree, spawnsDirectly, system32, windowsPath } from "./agent-apps-win";
 
 export const AGENT_APP_IDS = ["claude-code", "codex", "claude-desktop"] as const;
 export type AgentAppId = (typeof AGENT_APP_IDS)[number];
@@ -61,7 +62,7 @@ export interface AgentAppsGate {
 }
 
 export function canConnectAgents(g: AgentAppsGate): boolean {
-  if (g.platform !== "darwin" && g.platform !== "linux") return false;
+  if (g.platform !== "darwin" && g.platform !== "linux" && g.platform !== "win32") return false;
   if (g.seam) return g.testBuild || !g.packaged;
   return g.packaged && !g.demo && !g.testBuild && !g.explicitProfile;
 }
@@ -94,6 +95,8 @@ export interface AgentAppsHost {
 }
 
 const CLI_MS = 20_000;
+/** plan 365: the variables a CLI on Windows reads to find the system, the user's folders and its own settings */
+const WINDOWS_ENV = ["SystemRoot", "windir", "ComSpec", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "USERNAME", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemDrive"] as const;
 const OUTPUT_MAX = 256 * 1024;
 const CLAUDE_JSON_MAX = 32 * 1024 * 1024;
 const DESKTOP_JSON_MAX = 1024 * 1024;
@@ -139,7 +142,7 @@ export function parseShellOutput(out: string, marker: string): ShellEnv | null {
 }
 
 /** Kills a detached child's whole process group (a launcher's own children with it). */
-function killGroup(pid: number | undefined): void {
+function killPosixGroup(pid: number | undefined): void {
   try {
     if (pid) process.kill(-pid, "SIGKILL");
   } catch {
@@ -153,6 +156,8 @@ function killGroup(pid: number | undefined): void {
  * output capped. Null when it fails: the GUI env is used.
  */
 export function readLoginShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, ms = 5000): Promise<ShellEnv | null> {
+  // plan 365: Windows has no login shell; the registry holds the user's PATH as it is now
+  if (platform === "win32") return windowsPath(env).then((path) => ({ path, codexHome: envGet(env, "CODEX_HOME") || null, claudeConfigDir: envGet(env, "CLAUDE_CONFIG_DIR") || null }));
   const shell = env.SHELL && env.SHELL.startsWith("/") ? env.SHELL : platform === "darwin" ? "/bin/zsh" : "/bin/sh";
   const marker = `__terno_${randomBytes(8).toString("hex")}__`;
   const script = `printf '%s\\n' '${marker}'; env; printf '%s\\n' '${marker}'`;
@@ -169,7 +174,7 @@ export function readLoginShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform
       if (done) return;
       done = true;
       clearTimeout(timer);
-      killGroup(child.pid);
+      killPosixGroup(child.pid);
       resolve(value);
     };
     const timer = setTimeout(() => finish(null), ms);
@@ -194,13 +199,20 @@ interface Ran {
  * Runs a CLI by absolute path in its own process group, no shell; at the bound the whole group is killed (an npm
  * launcher's native child too) before the answer is given, so nothing it started can still write afterwards.
  */
-export function runCli(bin: string, args: string[], env: NodeJS.ProcessEnv, cwd: string, ms = CLI_MS): Promise<Ran> {
+export function runCli(bin: string, args: string[], env: NodeJS.ProcessEnv, cwd: string, ms = CLI_MS, platform: NodeJS.Platform = process.platform): Promise<Ran> {
+  // plan 365: on Windows a .exe directly, a .cmd shim through cmd.exe with every argument escaped; no process group
+  // (detached would open a console), the tree ended with taskkill instead
+  const windows = platform === "win32";
+  const killGroup = windows ? (pid: number | undefined) => killTree(pid, env) : killPosixGroup;
   return new Promise((resolve) => {
     let stdout = "";
     let done = false;
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(bin, args, { env, cwd, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+      child =
+        windows && !spawnsDirectly(bin)
+          ? spawn(system32(env, "cmd.exe"), cmdLine(bin, args), { env, cwd, windowsHide: true, windowsVerbatimArguments: true, stdio: ["ignore", "pipe", "ignore"] })
+          : spawn(bin, args, { env, cwd, detached: !windows, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
     } catch {
       return resolve({ code: 1, stdout: "", timedOut: false });
     }
@@ -238,7 +250,9 @@ const PLAIN_KEYS = new Set(["type", "command", "args", "env", "enabled"]);
 export function classify(entry: Entry | null | undefined, host: Pick<AgentAppsHost, "mcpCommand" | "profile">): AgentAppStatus {
   if (!entry) return "absent";
   const command = typeof entry.command === "string" ? entry.command : null;
-  if (!command || basename(command) !== "terno-mcp" || typeof entry.url === "string") return "conflict";
+  // plan 365: Windows' bridge is terno-mcp.exe, its path written with backslashes
+  const file = command?.split(/[\\/]/).pop();
+  if (!command || (file !== "terno-mcp" && file !== "terno-mcp.exe") || typeof entry.url === "string") return "conflict";
   const args = Array.isArray(entry.args) ? entry.args : [];
   const env = isObject(entry.env) ? entry.env : {};
   const envKeys = Object.keys(env);
@@ -353,6 +367,8 @@ export class AgentApps {
   }
 
   private env(): Promise<ShellEnv> {
+    // plan 365: Windows reads the registry again each time (cheap): a CLI installed while Terno sat in the tray is found
+    if (this.host.platform === "win32") this.shell = null;
     this.shell ??= this.host.shellEnv().then((s) => {
       // a failed read is tried again the next time
       if (!s) this.shell = null;
@@ -368,16 +384,19 @@ export class AgentApps {
     const s = await this.env();
     const env: NodeJS.ProcessEnv = { PATH: s.path, HOME: this.host.home };
     for (const k of ["USER", "LOGNAME", "LANG", "TMPDIR"] as const) if (this.host.env[k]) env[k] = this.host.env[k];
+    // plan 365: what a Windows program needs to find its own folders and the system's (names as Windows spells them)
+    if (this.host.platform === "win32") for (const k of WINDOWS_ENV) { const v = envGet(this.host.env, k); if (v) env[k] = v; }
     if (s.codexHome) env.CODEX_HOME = s.codexHome;
     return env;
   }
 
   private async bin(name: "claude" | "codex"): Promise<string | null> {
-    return findOnPath(name, (await this.env()).path);
+    const path = (await this.env()).path;
+    return this.host.platform === "win32" ? findOnWindowsPath(name, path, envGet(this.host.env, "PATHEXT")) : findOnPath(name, path);
   }
 
   private async run(bin: string, args: string[]): Promise<Ran> {
-    return runCli(bin, args, await this.cliEnv(), this.host.home, this.host.cliMs ?? CLI_MS);
+    return runCli(bin, args, await this.cliEnv(), this.host.home, this.host.cliMs ?? CLI_MS, this.host.platform);
   }
 
   private async must(bin: string, args: string[]): Promise<Ran> {
@@ -481,6 +500,8 @@ export class AgentApps {
   }
 
   private desktopConfig(): string {
+    // plan 365: Claude Desktop keeps it in %APPDATA%\Claude on Windows
+    if (this.host.platform === "win32") return join(envGet(this.host.env, "APPDATA") || join(this.host.home, "AppData", "Roaming"), "Claude", "claude_desktop_config.json");
     return this.host.platform === "darwin"
       ? join(this.host.home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
       : join(this.host.home, ".config", "Claude", "claude_desktop_config.json");

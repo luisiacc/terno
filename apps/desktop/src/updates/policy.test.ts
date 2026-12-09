@@ -15,6 +15,11 @@ import {
   unsupportedReason,
   updateRequestAllowed,
   offerFor,
+  offerForWindows,
+  exeForArch,
+  parseDn,
+  publisherNames,
+  signatureAccepted,
   zipForArch,
   type LocationProbe,
 } from "./policy";
@@ -184,5 +189,109 @@ describe("updates: each Mac's own zip (plan 359)", () => {
     // nothing new: the feed's minimum still reads (plan 95), and no feed at all is nothing
     expect(offerFor(feed, false, false)).toEqual({ update: null, minimum: "1.2.0" });
     expect(offerFor(null, false, true)).toEqual({ update: null, minimum: null });
+  });
+});
+
+describe("plan 365: Windows updates", () => {
+  const win: LocationProbe = { packaged: true, platform: "win32", signed: true, translated: false, bundlePath: "", volumeReadOnly: false, parentWritable: true };
+
+  it("a packaged signed copy updates itself, an unsigned one says so, an unpackaged run is a dev build", () => {
+    expect(unsupportedReason(win)).toBeNull();
+    expect(unsupportedReason({ ...win, signed: false })).toBe("unsigned");
+    expect(unsupportedReason({ ...win, packaged: false })).toBe("dev");
+    // not knowing (null) never blocks, as on the Mac
+    expect(unsupportedReason({ ...win, signed: null })).toBeNull();
+  });
+
+  it("the Mac's and Linux's reasons are unchanged", () => {
+    const mac: LocationProbe = { ...win, platform: "darwin", bundlePath: "/Applications/Terno.app" };
+    expect(unsupportedReason(mac)).toBeNull();
+    expect(unsupportedReason({ ...mac, signed: false })).toBe("unsigned");
+    expect(unsupportedReason({ ...mac, platform: "linux" })).toBe("linux");
+  });
+
+  const x64 = { url: "Terno-1.2.0-win-x64-setup.exe", size: 90 };
+  const arm = { url: "Terno-1.2.0-win-arm64-setup.exe", size: 80 };
+  const blockmap = { url: "Terno-1.2.0-win-x64-setup.exe.blockmap", size: 1 };
+
+  it("exeForArch takes this architecture's installer whichever comes first, never the other's", () => {
+    for (const files of [[x64, arm], [arm, x64], [blockmap, arm, x64]]) {
+      expect(exeForArch(files, "arm64")).toBe(arm);
+      expect(exeForArch(files, "x64")).toBe(x64);
+    }
+    expect(exeForArch([x64], "arm64")).toBeNull();
+    expect(exeForArch([arm], "x64")).toBeNull();
+    expect(exeForArch(undefined, "x64")).toBeNull();
+    // a blockmap isn't an installer
+    expect(exeForArch([blockmap], "x64")).toBeNull();
+  });
+
+  it("offerForWindows offers this installer's size; a feed without it offers nothing and requires nothing", () => {
+    const feed = { version: "1.2.0", releaseDate: "2026-12-09", files: [x64, arm], minimumVersion: "1.2.0" };
+    expect(offerForWindows(feed, true, "arm64")).toEqual({ update: { version: "1.2.0", releaseNotes: null, releaseDate: "2026-12-09", size: 80 }, minimum: "1.2.0" });
+    expect(offerForWindows(feed, true, "x64").update?.size).toBe(90);
+    expect(offerForWindows({ ...feed, files: [x64] }, true, "arm64")).toEqual({ update: null, minimum: null });
+    // nothing new: the feed's minimum still reads (plan 95), and no feed at all is nothing
+    expect(offerForWindows(feed, false, "x64")).toEqual({ update: null, minimum: "1.2.0" });
+    expect(offerForWindows(null, false, "x64")).toEqual({ update: null, minimum: null });
+  });
+
+  it("publisherNames reads the block list, the inline form and quotes; none for an unsigned build", () => {
+    expect(publisherNames("publisherName:\n  - Luisiacc LLC\n")).toEqual(["Luisiacc LLC"]);
+    expect(publisherNames("version: 1.2.0\npublisherName:\n  - Luisiacc LLC\n  - \"Other, Inc\"\nupdaterCacheDirName: terno-updater\n")).toEqual(["Luisiacc LLC", "Other, Inc"]);
+    expect(publisherNames("publisherName: Luisiacc LLC\n")).toEqual(["Luisiacc LLC"]);
+    expect(publisherNames("publisherName: 'Luisiacc LLC'\n")).toEqual(["Luisiacc LLC"]);
+    expect(publisherNames("provider: github\nowner: luisiacc\n")).toEqual([]);
+    expect(publisherNames("")).toEqual([]);
+    // an empty key never takes the next line as a publisher
+    expect(publisherNames("publisherName:\nsha512: abc\n")).toEqual([]);
+  });
+
+  describe("signatureAccepted", () => {
+    const file = "C:\\Users\\me\\AppData\\Local\\terno-updater\\pending\\Terno-1.2.0-win-x64-setup.exe";
+    const answer = (over: Record<string, unknown> = {}) => JSON.stringify({ Status: 0, Path: file, SignerCertificate: { Subject: "CN=Luisiacc LLC, O=Luisiacc LLC, L=Miami, S=Florida, C=US" }, ...over });
+    const terno = ["Luisiacc LLC"];
+
+    it("a valid signature by the publisher's CN is accepted", () => {
+      expect(signatureAccepted(answer(), file, terno)).toBe(true);
+    });
+
+    it("anything else is a refusal: not valid, another signer, nobody named, an unreadable answer", () => {
+      expect(signatureAccepted(answer({ Status: 1 }), file, terno)).toBe(false);
+      expect(signatureAccepted(answer({ Status: "0" }), file, terno)).toBe(false);
+      expect(signatureAccepted(answer({ SignerCertificate: { Subject: "CN=Somebody Else" } }), file, terno)).toBe(false);
+      expect(signatureAccepted(answer({ SignerCertificate: null }), file, terno)).toBe(false);
+      expect(signatureAccepted(answer(), file, [])).toBe(false);
+      expect(signatureAccepted("not json", file, terno)).toBe(false);
+      expect(signatureAccepted("", file, terno)).toBe(false);
+    });
+
+    it("a bare name is the CN only, not a longer one that merely contains it", () => {
+      expect(signatureAccepted(answer({ SignerCertificate: { Subject: "CN=Luisiacc LLC Fake, O=Luisiacc LLC" } }), file, terno)).toBe(false);
+      expect(signatureAccepted(answer({ SignerCertificate: { Subject: "O=Luisiacc LLC, CN=Someone" } }), file, terno)).toBe(false);
+    });
+
+    it("a full distinguished name compares every part", () => {
+      const dn = ["CN=Luisiacc LLC, O=Luisiacc LLC, C=US"];
+      expect(signatureAccepted(answer(), file, dn)).toBe(true);
+      expect(signatureAccepted(answer({ SignerCertificate: { Subject: "CN=Luisiacc LLC, O=Luisiacc LLC, C=ES" } }), file, dn)).toBe(false);
+      expect(signatureAccepted(answer({ SignerCertificate: { Subject: "CN=Luisiacc LLC, C=US" } }), file, dn)).toBe(false);
+    });
+
+    it("the signature must be of the file asked about (compared case-insensitively)", () => {
+      expect(signatureAccepted(answer({ Path: file.toUpperCase() }), file, terno)).toBe(true);
+      expect(signatureAccepted(answer({ Path: "C:\\other\\Terno.exe" }), file, terno)).toBe(false);
+    });
+
+    it("any one of several publishers will do", () => {
+      expect(signatureAccepted(answer(), file, ["Old Name", "Luisiacc LLC"])).toBe(true);
+    });
+  });
+
+  it("parseDn reads quoted values with commas, doubled quotes and any case of key; not a name → empty", () => {
+    expect([...parseDn('CN="Doe, Inc.", O=Doe, c=US')]).toEqual([["CN", "Doe, Inc."], ["O", "Doe"], ["C", "US"]]);
+    expect(parseDn('CN="Say ""hi"""').get("CN")).toBe('Say "hi"');
+    expect(parseDn("Luisiacc LLC").size).toBe(0);
+    expect(parseDn("").size).toBe(0);
   });
 });

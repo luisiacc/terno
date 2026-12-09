@@ -22,6 +22,19 @@ export function attachmentFilename(value: string): string {
   return leaf.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, "").replace(/^[.\s]+|[.\s]+$/gu, "").slice(0, 120).replace(/[\ud800-\udbff]$/u, "").replace(/[.\s]+$/gu, "") || "attachment";
 }
 
+/** Windows' reserved device names, which no file may take whatever its extension (CON.pdf is the console). */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.|$)/i;
+
+/**
+ * Plan 365: a cleaned name (attachmentFilename, safeFileName) as Windows can write it: what NTFS refuses or reads
+ * otherwise ("a:b.pdf" is stream b.pdf of file a) becomes "_", a reserved name gets "_" in front, and no dot or space
+ * ends it. The extension, which decides how a file opens, never changes.
+ */
+export function windowsFileName(name: string): string {
+  const clean = name.replace(/[<>:"/\\|?*]/g, "_").replace(/[.\s]+$/u, "");
+  return WINDOWS_RESERVED.test(clean) ? `_${clean}` : clean || "attachment";
+}
+
 export function attachmentMime(value: string): string {
   return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(value) && value.length <= 120 ? value.toLowerCase() : "application/octet-stream";
 }

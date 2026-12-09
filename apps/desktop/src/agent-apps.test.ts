@@ -9,10 +9,11 @@ import { installFakeAgentClis, installFakeClaudeDesktop } from "./test/fake-agen
 const RELEASE = { platform: "darwin" as const, packaged: true, demo: false, testBuild: false, explicitProfile: false, seam: false };
 
 describe("canConnectAgents", () => {
-  it("only a release on the user's own profile, on a Mac or Linux; a test's seam only outside a release", () => {
+  it("only a release on the user's own profile, on a Mac, Linux or Windows; a test's seam only outside a release", () => {
     expect(canConnectAgents(RELEASE)).toBe(true);
     expect(canConnectAgents({ ...RELEASE, platform: "linux" })).toBe(true);
-    expect(canConnectAgents({ ...RELEASE, platform: "win32" })).toBe(false);
+    expect(canConnectAgents({ ...RELEASE, platform: "win32" })).toBe(true);
+    expect(canConnectAgents({ ...RELEASE, platform: "freebsd" })).toBe(false);
     expect(canConnectAgents({ ...RELEASE, packaged: false })).toBe(false);
     expect(canConnectAgents({ ...RELEASE, demo: true })).toBe(false);
     expect(canConnectAgents({ ...RELEASE, testBuild: true })).toBe(false);
@@ -20,6 +21,17 @@ describe("canConnectAgents", () => {
     expect(canConnectAgents({ ...RELEASE, seam: true })).toBe(false);
     expect(canConnectAgents({ ...RELEASE, seam: true, testBuild: true })).toBe(true);
     expect(canConnectAgents({ ...RELEASE, seam: true, packaged: false })).toBe(true);
+  });
+
+  it("plan 365: Windows has the same gates as the Mac", () => {
+    const win = { ...RELEASE, platform: "win32" as const };
+    expect(canConnectAgents({ ...win, packaged: false })).toBe(false);
+    expect(canConnectAgents({ ...win, demo: true })).toBe(false);
+    expect(canConnectAgents({ ...win, testBuild: true })).toBe(false);
+    expect(canConnectAgents({ ...win, explicitProfile: true })).toBe(false);
+    expect(canConnectAgents({ ...win, seam: true })).toBe(false);
+    expect(canConnectAgents({ ...win, seam: true, testBuild: true })).toBe(true);
+    expect(canConnectAgents({ ...win, seam: true, packaged: false })).toBe(true);
   });
 });
 
@@ -106,6 +118,17 @@ describe("classify", () => {
     expect(classify({ ...ours, enabled_tools: ["search_emails"] }, host)).toBe("set-up");
     expect(classify({ command: "node", args: ["my-terno.js"] }, host)).toBe("conflict");
     expect(classify({ type: "http", url: "https://x.example/mcp" }, host)).toBe("conflict");
+  });
+
+  it("plan 365: Windows' bridge is terno-mcp.exe, its path written with backslashes; no other file name is ours", () => {
+    const win = { mcpCommand: "C:\\Users\\me\\AppData\\Local\\Programs\\Terno\\resources\\bin\\terno-mcp.exe", profile: "C:\\Users\\me\\AppData\\Local\\Terno" };
+    const mine = { command: win.mcpCommand, args: [], env: { TERNO_USER_DATA: win.profile } };
+    expect(classify(mine, win)).toBe("set-up");
+    expect(classify({ ...mine, command: "D:\\Old\\Terno\\resources\\bin\\terno-mcp.exe" }, win)).toBe("other");
+    expect(classify({ ...mine, command: "C:/Terno/resources/bin/terno-mcp.exe" }, win)).toBe("other");
+    expect(classify({ ...mine, command: "C:\\Tools\\my-terno-mcp.exe" }, win)).toBe("conflict");
+    expect(classify({ ...mine, command: "C:\\Tools\\terno-mcp.cmd" }, win)).toBe("conflict");
+    expect(classify({ ...mine, command: "C:\\Tools\\terno-mcp.exe.bat" }, win)).toBe("conflict");
   });
 });
 
