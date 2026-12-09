@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { Arch, build, Platform } from "electron-builder";
 import { assertFuses } from "./fuses.mjs";
 import { assertWinExecutable } from "./mcp-bridge.mjs";
+import { archiveProblems, installerEntries, WIN_7Z_FILTER } from "./nsis-archive.mjs";
 import { commonConfig, commonResources, productName, publisher, release, root, shipped, stageApp, stageBridges, stampMinimumVersion, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
 import { channelZips, WIN_ARCHES, winChannelFile, winPackages } from "./release-assets.mjs";
 import { createHash } from "node:crypto";
@@ -34,6 +35,9 @@ const signing = azureSigning(process.env);
 if (signing && process.platform !== "win32") throw new Error("Azure signing runs on Windows: package unsigned elsewhere (unset TERNO_WIN_SIGN)");
 
 await uploadReleaseMaps();
+// the installer's unpacker is older than 7-Zip's ARM64 filter, which 7-Zip would choose for arm64's programs: they'd be
+// left out of the install without an error (nsis-archive.mjs; checked below)
+process.env.ELECTRON_BUILDER_7Z_FILTER = WIN_7Z_FILTER;
 const stage = stageApp({ homepage: "https://terno.app" });
 // plan 293: the agents' command for each architecture
 stageBridges("win32", arches.map((a) => a.arch));
@@ -94,6 +98,10 @@ for (const a of arches) {
   for (const f of winPackages(version, a.arch)) if (!existsSync(join(release, f))) fail(`missing ${f}`);
   // NSIS's installer is a 32-bit x86 program on every architecture (Windows on Arm runs it emulated)
   assertWinExecutable(join(release, winPackages(version, a.arch)[0]), { arch: "x86", console: false });
+  // what it installs: the app's files, each packed in a way the installer can unpack
+  const installer = join(release, winPackages(version, a.arch)[0]);
+  const problems = archiveProblems(await installerEntries(readFileSync(installer), installer), [`${productName}.exe`, "resources/app.asar", "resources/bin/terno-mcp.exe"]);
+  if (problems.length) fail(`${winPackages(version, a.arch)[0]}: ${problems.join("; ")}`);
   console.log(`✓ ${winPackages(version, a.arch)[0]}`);
 }
 
