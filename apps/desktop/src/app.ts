@@ -28,6 +28,7 @@ import {
   type WebContents,
   BaseWindow,
 } from "electron";
+import { titleSaveDialogs } from "./download-dialog";
 import { closedMaximized, initialWindowSize, MIN_WINDOW, placeOnScreen, type WindowPlace } from "./window-size";
 import { diagSession, log as diagLog } from "@terno/core/diag";
 import { isLanguageSetting, t } from "@terno/i18n";
@@ -1192,6 +1193,8 @@ if (!app.requestSingleInstanceLock()) {
     });
     registerMboxExport({ trusted, testDir: testPdfDir(process.env, app.isPackaged, demo) });
     registerAttachmentOpen({ trusted, testDir: testPdfDir(process.env, app.isPackaged, demo) });
+    // plan 366: a saved attachment's dialog says its name, not a blob: address (Windows shows the title; macOS doesn't)
+    if (process.platform === "win32") titleSaveDialogs(session.defaultSession);
     await switchLanguage(language, systemLanguages());
     // plan 226: run from outside Applications, Terno first offers to move there (in the menu's language); a move quits
     // and relaunches from Applications, so nothing else starts. The quit gate opens only while the move quits.

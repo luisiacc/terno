@@ -295,6 +295,21 @@ click`, guest `execute`), never the Mac's screen. Installers unsigned, built on 
     The photo is made between turns, within the backend's budget. The PNG test checks Node's own CRC.
   - Not taken: an attachment quota filling during the seed (a demo account's mail has no bytes to fill it), and the
     flag on a second launch while a demo runs in the tray (quit first; it's a test flag).
+- **Round 3** (arm64, `219852e57`, `--demo --demo-files`), clicking each file:
+  - The PDF opened in Edge as "Quarterly report_ Q3.pdf", and the photo opened in Photos. The CSV opened in Notepad
+    through Windows' app chooser. `Read me.txt` showed its accents, and `CON.txt` opened as `_CON.txt`.
+  - The JSON was saved through Windows' Save dialog. Download saved the PDF and the photo under the right names, and
+    both open from the Desktop.
+  - Every opened copy sits in its own folder with ZoneId=3, not read-only. The saved JSON has Windows' own mark too.
+  - The bridge's file copy wrote three files of the right sizes.
+  - The conversation outlives a restart and isn't added twice.
+  - **The Save dialog's title bar showed a `blob:app://…` address**: Electron titles a download's dialog with its URL.
+    On Windows it's now titled with the file's name (`download-dialog.ts`); macOS shows no title.
+  - As designed, not bugs:
+    - Dragging a file out of Terno isn't a feature.
+    - A click on another file while one is opening is dropped (plan 212: one at a time).
+    - A "quit unexpectedly" came from launching the old copy while the installer ran: it was ended without a quit,
+      as its log shows, so the warning was right.
 - Couldn't test: printing to a PDF printer (the guest has none; Terno's Save PDF made a readable two-page file);
   offline (Windows itself crashed, bugcheck 0x7E, when its network adapter was turned off; the next start's "Terno quit
   unexpectedly" was right).
