@@ -1,6 +1,7 @@
 # Plans 126 and 189: `pnpm release` starts this (and nightly.yml, each night main changed: plan 257). Two builds run
 # side by side: macOS (signed and notarized on GitHub's Mac) and Linux (deb and rpm for x64 and arm64, installed and
-# smoke-tested before they're kept). When both pass, the draft job creates ONE draft release with every file
+# smoke-tested before they're kept), and Windows once its signing is set up (plan 365: two signed installers, installed
+# and smoke-tested on x64 and on arm64). When they pass, the draft job creates ONE draft release with every file
 # (apps/desktop/scripts/release.mjs, one phase per job). A stable release reaches nobody until the maintainer publishes
 # the draft; a nightly publishes itself as a prerelease.
 #
@@ -291,9 +292,191 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/terno-signing.keychain-db" 2>/dev/null || true
           rm -rf "$RUNNER_TEMP/notary" "$RUNNER_TEMP/cert.p12"
 
-  # both builds passed: one draft with every platform's files. No secret, no install, the only write permission
+  # Plan 365: Windows, only once the repository variable TERNO_RELEASE_WINDOWS is "1" (Azure signing set up, RELEASING.md
+  # → Windows); unset, this job and the arm64 check are skipped and the draft is macOS and Linux. Both installers are
+  # built, signed and checked on the x64 runner, then the x64 one is installed as a user installs it and smoke-tested.
+  # Steps run in bash: PowerShell is used only for the signature checks release.mjs makes.
+  windows:
+    if: vars.TERNO_RELEASE_WINDOWS == '1'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The commit is main's tip
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "✗ releases build from main only, not $GITHUB_REF"; exit 1; }
+          [ "$GITHUB_SHA" = "$RELEASE_SHA" ] || { echo "✗ main moved since this started ($RELEASE_SHA → $GITHUB_SHA): pull, then start it again (pnpm release, or pnpm release:nightly for a nightly)"; exit 1; }
+
+      # before anything is installed: every secret this job uses, by name (never a value), and the version's shape
+      - name: Check the secrets
+        env:
+          TERNO_GOOGLE_DESKTOP_ID: ${{ secrets.TERNO_GOOGLE_DESKTOP_ID }}
+          TERNO_GOOGLE_DESKTOP_SECRET: ${{ secrets.TERNO_GOOGLE_DESKTOP_SECRET }}
+          TERNO_MICROSOFT_CLIENT_ID: ${{ secrets.TERNO_MICROSOFT_CLIENT_ID }}
+          AZURE_SIGN_ENDPOINT: ${{ secrets.AZURE_SIGN_ENDPOINT }}
+          AZURE_SIGN_ACCOUNT: ${{ secrets.AZURE_SIGN_ACCOUNT }}
+          AZURE_SIGN_PROFILE: ${{ secrets.AZURE_SIGN_PROFILE }}
+          AZURE_SIGN_PUBLISHER: ${{ secrets.AZURE_SIGN_PUBLISHER }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: node apps/desktop/scripts/release-ci.mjs check build-win
+
+      # the agents' bridge's compiler (plan 293): llvm-mingw, pinned and checked against its release's SHA-256
+      - name: Install the bridge's compiler
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.zip" https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip
+          echo "4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412  $RUNNER_TEMP/llvm-mingw.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/llvm-mingw.zip" -d "$RUNNER_TEMP"
+          echo "TERNO_MINGW=$RUNNER_TEMP/llvm-mingw-20261117-ucrt-x86_64/bin" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # the agents' bridge on Windows, against the real backend through a named pipe (plan 365), before anything ships
+      - name: Test the agents' bridge
+        run: pnpm exec vitest run --project unit apps/desktop/src/mcp-bridge.test.ts
+
+      - name: Build, package and sign for Windows
+        env:
+          TERNO_GOOGLE_DESKTOP_ID: ${{ secrets.TERNO_GOOGLE_DESKTOP_ID }}
+          TERNO_GOOGLE_DESKTOP_SECRET: ${{ secrets.TERNO_GOOGLE_DESKTOP_SECRET }}
+          TERNO_MICROSOFT_CLIENT_ID: ${{ secrets.TERNO_MICROSOFT_CLIENT_ID }}
+          TERNO_GOOGLE_DESKTOP_DEV_ID: ${{ secrets.TERNO_GOOGLE_DESKTOP_DEV_ID }}
+          TERNO_GOOGLE_DESKTOP_DEV_SECRET: ${{ secrets.TERNO_GOOGLE_DESKTOP_DEV_SECRET }}
+          TERNO_MICROSOFT_DEV_CLIENT_ID: ${{ secrets.TERNO_MICROSOFT_DEV_CLIENT_ID }}
+          AZURE_SIGN_ENDPOINT: ${{ secrets.AZURE_SIGN_ENDPOINT }}
+          AZURE_SIGN_ACCOUNT: ${{ secrets.AZURE_SIGN_ACCOUNT }}
+          AZURE_SIGN_PROFILE: ${{ secrets.AZURE_SIGN_PROFILE }}
+          AZURE_SIGN_PUBLISHER: ${{ secrets.AZURE_SIGN_PUBLISHER }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: node apps/desktop/scripts/release.mjs build-win
+
+      # the x64 installer as a user runs it: per user, no prompt, into %LOCALAPPDATA%\Programs\Terno
+      - name: Install the x64 installer
+        run: |
+          ./apps/desktop/release/Terno-*-win-x64-setup.exe //S
+          [ -f "$LOCALAPPDATA/Programs/Terno/Terno.exe" ] || { echo "✗ Terno.exe missing after install"; exit 1; }
+          echo "TERNO_WIN_APP=$LOCALAPPDATA\\Programs\\Terno\\Terno.exe" >> "$GITHUB_ENV"
+
+      # plan 283: the installed copy is the shipped one (fuses read back), and nothing starts it with a debugger, while
+      # it launches, opens its mailbox and answers the agents' connector without Playwright attached
+      - name: Nothing debugs the installed app
+        run: |
+          node apps/desktop/scripts/fuses.mjs check "$TERNO_WIN_APP" shipped
+          pnpm --filter @terno/desktop test:smoke:shipped
+
+      # Playwright attaches through Node's inspector, which a shipped build has fused off: turned back on in this
+      # runner's installed test copy only (the installers kept below were checked and are never changed)
+      - name: Let Playwright attach to the installed test copy
+        run: node apps/desktop/scripts/fuses.mjs inspectable "$TERNO_WIN_APP"
+
+      - name: Smoke-test the installed app
+        run: pnpm --filter @terno/desktop test:smoke:windows
+
+      - name: Keep the installers for the draft
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: |
+            apps/desktop/release/*-setup.exe
+            apps/desktop/release/*-setup.exe.blockmap
+            apps/desktop/release/latest.yml
+            apps/desktop/release/nightly.yml
+          if-no-files-found: error
+          retention-days: 7
+
+      # the runner's copy vanishes with it: `pnpm diag:symbolicate` needs these for this release's reports
+      - name: Keep the source maps
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-maps-windows-${{ inputs.sha }}
+          path: |
+            apps/desktop/.maps/
+            apps/web/.maps/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # Plan 365: the arm64 installer on Windows on Arm itself (PE headers alone don't prove the app, its sandbox and the
+  # bridge start there). No secret: it installs what the windows job built and smoke-tests it. Node steps only:
+  # PowerShell on this runner crashes now and then (dotnet/runtime#131636)
+  windows-arm64:
+    needs: [windows]
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The commit is main's tip
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "✗ releases build from main only, not $GITHUB_REF"; exit 1; }
+          [ "$GITHUB_SHA" = "$RELEASE_SHA" ] || { echo "✗ main moved since this started ($RELEASE_SHA → $GITHUB_SHA): pull, then start it again (pnpm release, or pnpm release:nightly for a nightly)"; exit 1; }
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-windows
+          path: ${{ runner.temp }}/release-windows
+
+      - name: Install the arm64 installer
+        run: |
+          "$RUNNER_TEMP"/release-windows/Terno-*-win-arm64-setup.exe //S
+          [ -f "$LOCALAPPDATA/Programs/Terno/Terno.exe" ] || { echo "✗ Terno.exe missing after install"; exit 1; }
+          echo "TERNO_WIN_APP=$LOCALAPPDATA\\Programs\\Terno\\Terno.exe" >> "$GITHUB_ENV"
+
+      - name: Nothing debugs the installed app
+        run: |
+          node apps/desktop/scripts/fuses.mjs check "$TERNO_WIN_APP" shipped
+          pnpm --filter @terno/desktop test:smoke:shipped
+
+      - name: Let Playwright attach to the installed test copy
+        run: node apps/desktop/scripts/fuses.mjs inspectable "$TERNO_WIN_APP"
+
+      - name: Smoke-test the installed app
+        run: pnpm --filter @terno/desktop test:smoke:windows
+
+  # every build passed: one draft with every platform's files. No secret, no install, the only write permission.
+  # Windows is required exactly when TERNO_RELEASE_WINDOWS turns it on; otherwise its jobs are skipped (plan 365)
   draft:
-    needs: [linux, mac]
+    needs: [linux, mac, windows, windows-arm64]
+    if: >-
+      always() && needs.linux.result == 'success' && needs.mac.result == 'success' &&
+      ((vars.TERNO_RELEASE_WINDOWS == '1' && needs.windows.result == 'success' && needs.windows-arm64.result == 'success') ||
+      (vars.TERNO_RELEASE_WINDOWS != '1' && needs.windows.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -325,7 +508,14 @@ jobs:
           name: release-linux
           path: ${{ runner.temp }}/release-linux
 
+      - if: vars.TERNO_RELEASE_WINDOWS == '1'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-windows
+          path: ${{ runner.temp }}/release-windows
+
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node apps/desktop/scripts/release.mjs draft "$RUNNER_TEMP/release-mac" "$RUNNER_TEMP/release-linux"
+          TERNO_RELEASE_WINDOWS: ${{ vars.TERNO_RELEASE_WINDOWS }}
+        run: node apps/desktop/scripts/release.mjs draft "$RUNNER_TEMP/release-mac" "$RUNNER_TEMP/release-linux" "$RUNNER_TEMP/release-windows"

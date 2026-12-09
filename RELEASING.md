@@ -62,13 +62,36 @@ Create an organization auth token at sentry.io → Settings → Auth Tokens, the
 gh secret set SENTRY_AUTH_TOKEN --env release
 ```
 
+### 5. Windows signing (Azure Artifact Signing, plan 365)
+
+Windows releases stay off until this is set up: the `windows` jobs are skipped and the draft is macOS and Linux, exactly as before. Unsigned installers would show SmartScreen's "Windows protected your PC" and couldn't update themselves, so Windows ships signed or not at all. Azure Artifact Signing (formerly Trusted Signing) is the cheapest route: the Basic plan is about $10 a month, with no hardware token.
+
+1. In the [Azure portal](https://portal.azure.com), with a pay-as-you-go subscription: register the **Microsoft.CodeSigning** resource provider (Subscription → Resource providers), then create an **Artifact Signing account** (Basic). Note its **name** and its **endpoint** (the region's, for example `https://eus.codesigning.azure.net/`).
+2. In the account, **Identity validation** → New → **Public** → **Organization**, as Luisiacc LLC, with the documents it asks for. Microsoft checks it by hand; it can take several days. Check its eligibility rules first (where the organization is registered and how long it has existed).
+3. Once validated: **Certificate profiles** → New → **Public Trust**, on that identity. Note the profile's **name**. The certificate's subject names the organization as validated: its CN (`Luisiacc LLC`) is the **publisher** every update is checked against.
+4. In Microsoft Entra ID → App registrations → New (for example `terno-signing`, single tenant). Note its **Application (client) ID** and the **Directory (tenant) ID**; under Certificates & secrets, add a client secret and copy its value. On the Artifact Signing account → Access control (IAM) → Add role assignment → **Artifact Signing Certificate Profile Signer** → that app.
+5. Store them and turn Windows on:
+
+```sh
+gh secret set AZURE_SIGN_ENDPOINT --env release    # https://<region>.codesigning.azure.net/
+gh secret set AZURE_SIGN_ACCOUNT --env release     # the account's name
+gh secret set AZURE_SIGN_PROFILE --env release     # the certificate profile's name
+gh secret set AZURE_SIGN_PUBLISHER --env release   # Luisiacc LLC (the certificate's CN)
+gh secret set AZURE_TENANT_ID --env release
+gh secret set AZURE_CLIENT_ID --env release
+gh secret set AZURE_CLIENT_SECRET --env release
+gh variable set TERNO_RELEASE_WINDOWS --body 1
+```
+
+The next release builds both installers on GitHub's Windows runner, signs them, installs the x64 one and smoke-tests it, installs the arm64 one on a Windows on Arm runner and smoke-tests that too, and only then drafts. `gh variable delete TERNO_RELEASE_WINDOWS` turns Windows off again. The client secret expires (up to two years): set a new one before it does.
+
 ### Check
 
 ```sh
 gh secret list --env release
 ```
 
-You need these eight: `MAC_CERT_P12`, `MAC_CERT_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `TERNO_GOOGLE_DESKTOP_ID`, `TERNO_GOOGLE_DESKTOP_SECRET` and `TERNO_MICROSOFT_CLIENT_ID` (`TERNO_MICROSOFT_DEV_CLIENT_ID` is optional). Each build's first step checks the ones it uses by name and stops if one is missing. Linux needs nothing more: its packages aren't signed.
+You need these eight: `MAC_CERT_P12`, `MAC_CERT_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `TERNO_GOOGLE_DESKTOP_ID`, `TERNO_GOOGLE_DESKTOP_SECRET` and `TERNO_MICROSOFT_CLIENT_ID` (`TERNO_MICROSOFT_DEV_CLIENT_ID` is optional). Each build's first step checks the ones it uses by name and stops if one is missing. Linux needs nothing more: its packages aren’t signed. Windows, once it’s on, needs the seven `AZURE_*` secrets of step 5 too.
 
 ## Making a release
 
@@ -77,6 +100,9 @@ You need these eight: `MAC_CERT_P12`, `MAC_CERT_PASSWORD`, `APPLE_API_KEY_P8`, `
 3. Open the draft on the [Releases page](https://github.com/luisiacc/terno/releases), check the notes and the eleven files, and **Publish**. Copies of Terno on macOS see it on their next update check.
    - macOS: for Apple silicon `Terno-<v>-arm64-mac.zip`, its `.blockmap` and `Terno-<v>-arm64.dmg`; for Intel `Terno-<v>-x64-mac.zip`, its `.blockmap` and `Terno-<v>-x64.dmg`; and one `latest-mac.yml` listing both zips (each Mac's copy updates from its own). The site's Mac button offers both DMGs (`/download/mac` and `/download/mac-intel`).
    - Linux: `Terno-<v>-linux-amd64.deb`, `Terno-<v>-linux-x86_64.rpm`, `Terno-<v>-linux-arm64.deb` and `Terno-<v>-linux-aarch64.rpm`.
+   - Windows, once it's on (five more files): `Terno-<v>-win-x64-setup.exe` and `Terno-<v>-win-arm64-setup.exe`, their `.blockmap`s, and one `latest.yml` (`nightly.yml` for a nightly) listing both. Each copy updates from its own architecture's installer.
+
+**Windows users** run the installer for their PC (x64, or arm64 for Windows on Arm): it installs for them alone, with no administrator prompt, into `%LOCALAPPDATA%\Programs\Terno`, and starts Terno. Their mail lives in `%LOCALAPPDATA%\Terno`, which uninstalling keeps. Terno updates itself like on the Mac. Closing the window leaves it running in the system tray; Quit is in the tray icon's menu and in File.
 
 **Linux users** install with `sudo apt install ./Terno-<v>-linux-amd64.deb` (Debian, Ubuntu) or `sudo dnf install ./Terno-<v>-linux-x86_64.rpm` (Fedora), and update by installing the next one: Terno can't update itself on Linux yet, and Settings says so. There's no AppImage on purpose: it can't keep Chromium's sandbox on, which Terno needs for mail (plan 189).
 
@@ -104,6 +130,8 @@ The run's log says which step failed and why:
 - **"holds no Developer ID Application identity"**: the `.p12` has the wrong certificate, or the certificate without its private key. Export it again from My Certificates (the row with a disclosure triangle).
 - **"isn't notarized"**: check the three `APPLE_API_*` secrets, and that the key wasn't revoked.
 - **The Linux smoke test failed**: the run's log has Playwright's report. `docs/DEVELOPMENT.md` → Linux runs the same test in Docker.
+- **Windows signing failed** (`AZURE_*`, or a transient Azure error such as 429 or 5xx): nothing was drafted; check the secrets and the role assignment (step 5 above), then start the release again. **"isn't validly signed" / "is signed by …"**: the certificate profile's CN isn't `AZURE_SIGN_PUBLISHER`.
+- **A Windows smoke test failed**: the run's log has Playwright's report; `docs/DEVELOPMENT.md` → Windows says how to package and install the same build by hand.
 - **"isn't fused as a shipped build" or "Nothing debugs the app" failed** (plan 283): what was built could be started with a debugger, so it isn't kept. The message names each Electron fuse that's wrong; `apps/desktop/scripts/fuses.mjs` holds the table.
 - **"a nightly of this commit is …"** or **"doesn't sort above the published …"**: a stable release went into review, or a newer nightly came out, while this nightly was building. Nothing was published; the next night numbers it right.
 - **"couldn't publish v…-nightly…"**: the nightly's draft was removed, and the next night builds again.

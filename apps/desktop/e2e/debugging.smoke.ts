@@ -18,8 +18,10 @@ import { copyTree, stopSpawned } from "./packaged-fixture";
 import { PACKAGED_APP } from "./packaged-app";
 
 const linux = process.platform === "linux";
+/** plan 365: Windows, the installed app (TERNO_WIN_APP, else %LOCALAPPDATA%\Programs\Terno\Terno.exe), used in place */
+const windows = process.platform === "win32";
 const shipped = process.env.TERNO_SMOKE_SHIPPED === "1";
-const SOURCE = linux ? (process.env.TERNO_LINUX_APP ?? "/opt/Terno/terno") : (PACKAGED_APP);
+const SOURCE = linux ? (process.env.TERNO_LINUX_APP ?? "/opt/Terno/terno") : windows ? (process.env.TERNO_WIN_APP ?? join(process.env.LOCALAPPDATA ?? "", "Programs", "Terno", "Terno.exe")) : PACKAGED_APP;
 let work: string;
 /** what the fuses are read from: the .app, or the Linux executable */
 let app: string;
@@ -30,13 +32,13 @@ let wrapper: string;
  * plan 359: the Intel app on an Apple silicon Mac (the release job's) runs under Rosetta, which translates a fresh copy
  * as it first runs: its first launch can take minutes, so the waits are longer there (the checks are the same)
  */
-const translated = !linux && process.arch === "arm64" && existsSync(SOURCE) && execFileSync("lipo", ["-archs", join(SOURCE, "Contents/MacOS/Terno")], { encoding: "utf8" }).trim() === "x86_64";
+const translated = !linux && !windows && process.arch === "arm64" && existsSync(SOURCE) && execFileSync("lipo", ["-archs", join(SOURCE, "Contents/MacOS/Terno")], { encoding: "utf8" }).trim() === "x86_64";
 const WAIT_MS = translated ? 300_000 : 30_000;
 
 test.describe.configure({ mode: "serial", ...(translated ? { timeout: 900_000 } : {}) });
 
 test.beforeAll(() => {
-  const missing = linux ? "install the .deb (or set TERNO_LINUX_APP)" : "run `pnpm dist:mac` first";
+  const missing = linux ? "install the .deb (or set TERNO_LINUX_APP)" : windows ? "run the installer (or set TERNO_WIN_APP)" : "run `pnpm dist:mac` first";
   // a release's probe never passes by skipping
   if (shipped && !existsSync(SOURCE)) throw new Error(`${SOURCE} missing: ${missing}`);
   test.skip(!existsSync(SOURCE), missing);
@@ -44,6 +46,9 @@ test.beforeAll(() => {
   if (linux) {
     app = executable = SOURCE;
     wrapper = join(dirname(SOURCE), "resources/bin/terno-mcp");
+  } else if (windows) {
+    app = executable = SOURCE;
+    wrapper = join(dirname(SOURCE), "resources", "bin", "terno-mcp.exe");
   } else {
     app = join(work, "Terno.app");
     copyTree(SOURCE, app);
@@ -61,7 +66,8 @@ test.afterAll(() => {
  * The agents' socket and token are the profile's own: inherited ones would reach the Terno you're running (review).
  */
 function env(extra: Record<string, string> = {}, profile = join(work, "profile")): NodeJS.ProcessEnv {
-  const e: NodeJS.ProcessEnv = { ...process.env, TERNO_USER_DATA: profile, TERNO_SOCKET: join(profile, "agent.sock"), TERNO_TOKEN_FILE: join(profile, "agent.token"), TERNO_TEST_BACKGROUND: "1", TERNO_TEST_LANGUAGES: "en-US", TERNO_DEMO: "1", ...extra };
+  // plan 365: on Windows the "socket" is the file naming the app's pipe
+  const e: NodeJS.ProcessEnv = { ...process.env, TERNO_USER_DATA: profile, TERNO_SOCKET: join(profile, windows ? "agent.pipe" : "agent.sock"), TERNO_TOKEN_FILE: join(profile, "agent.token"), TERNO_TEST_BACKGROUND: "1", TERNO_TEST_LANGUAGES: "en-US", TERNO_DEMO: "1", ...extra };
   for (const k of ["ELECTRON_RUN_AS_NODE", "NODE_OPTIONS", "TERNO_DEV_URL"]) if (!(k in extra)) delete e[k];
   return e;
 }
@@ -126,7 +132,7 @@ test("RunAsNode is off: ELECTRON_RUN_AS_NODE=1 gives no Node runtime (with --ins
   const asNode = { ELECTRON_RUN_AS_NODE: "1", NODE_OPTIONS: `--require ${probe}` };
   // the controls: Electron's own binary, its fuses at their defaults, is a Node runtime under the variable, and
   // preloads what NODE_OPTIONS names; so the files below would be written if Terno were one
-  const stock = linux ? join(electronDist, "electron") : join(electronDist, "Electron.app/Contents/MacOS/Electron");
+  const stock = linux ? join(electronDist, "electron") : windows ? join(electronDist, "electron.exe") : join(electronDist, "Electron.app/Contents/MacOS/Electron");
   if (shipped && !existsSync(stock)) throw new Error(`${stock} missing: the probe's controls need Electron's own binary (pnpm install)`);
   if (existsSync(stock)) {
     await run(stock, ["-e", script], env({ ELECTRON_RUN_AS_NODE: "1" }));

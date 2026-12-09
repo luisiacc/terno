@@ -34,6 +34,15 @@ describe("release: Electron's fuses (plan 283)", () => {
     expect(fuseTable({ platform: "linux", shipped: true })).toEqual({ runAsNode: false, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false, onlyLoadAppFromAsar: true });
   });
 
+  it("plan 365: Windows checks the embedded asar's hash too; Linux doesn't, and the Mac's table is unchanged", () => {
+    const win = fuseTable({ platform: "win32", shipped: true });
+    expect(win.enableEmbeddedAsarIntegrityValidation).toBe(true);
+    expect(win).toEqual(fuseTable({ platform: "darwin", shipped: true }));
+    expect(fuseTable({ platform: "win32", shipped: false })).toEqual({ ...win, enableNodeCliInspectArguments: true });
+    expect(fuseTable({ platform: "linux", shipped: true })).not.toHaveProperty("enableEmbeddedAsarIntegrityValidation");
+    expect(fuseTable({ platform: "darwin", shipped: true })).toHaveProperty("enableEmbeddedAsarIntegrityValidation", true);
+  });
+
   it("reads a wire back: a shipped build's passes, Electron's defaults fail by name, an inspectable build isn't shipped", () => {
     const table = fuseTable({ platform: "darwin", shipped: true });
     expect(fuseProblems(readWire(binary(shippedMac)), table)).toEqual([]);
@@ -91,6 +100,11 @@ describe("release: Electron's fuses (plan 283)", () => {
     expect(readFileSync(join(scripts, "package.mjs"), "utf8").match(/assertMacBridge\(/g)).toHaveLength(2);
     expect(release.match(/assertMacBridge\(/g)).toHaveLength(2);
     expect(readFileSync(join(scripts, "package-linux.mjs"), "utf8")).toContain("assertLinuxBridge(");
-    expect(release).toContain("env: { ...process.env, ...STEP_ENV }");
+    // plan 365: a step's own variables (the signing switch) never override STEP_ENV (shipped, release), and every phase's steps run through it
+    expect(release).toContain("env: { ...process.env, ...env, ...STEP_ENV }");
+    // plan 365: Windows' package and the release check the exe's fuses too
+    expect(commonConfig("win32").electronFuses).toEqual(fuseTable({ platform: "win32", shipped: false }));
+    expect(readFileSync(join(scripts, "package-win.mjs"), "utf8")).toContain('assertFuses(join(dir, `${productName}.exe`), { platform: "win32", shipped });');
+    expect(release).toContain('assertFuses(join(dir, "Terno.exe"), { platform: "win32", shipped: true });');
   });
 });

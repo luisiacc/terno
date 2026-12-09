@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
 import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, startNightly, tagExists, VERSION } from "../scripts/release-ci.mjs";
 // @ts-expect-error a build script (plain JS)
-import { armFirst, channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets } from "../scripts/release-assets.mjs";
+import { armFirst, channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "../scripts/release-assets.mjs";
 // @ts-expect-error a build script (plain JS)
 import { builderIdentity } from "../scripts/sign-identity.mjs";
 
@@ -16,13 +16,13 @@ import { builderIdentity } from "../scripts/sign-identity.mjs";
 const sha = "0123456789abcdef0123456789abcdef01234567";
 const full = Object.fromEntries((REQUIRED_SECRETS as string[]).map((name) => [name, "x"]));
 const workflow = readFileSync(join(__dirname, "../../../.github/workflows/release.yml"), "utf8");
-const JOBS = ["linux", "mac", "draft"] as const;
+const JOBS = ["linux", "mac", "windows", "windows-arm64", "draft"] as const;
 /** One job's text, from its `  <name>:` line under `jobs:` to the next job. */
 const job = (name: (typeof JOBS)[number]) => {
   const jobs = workflow.slice(workflow.indexOf("\njobs:\n"));
   const start = jobs.indexOf(`\n  ${name}:\n`);
   if (start < 0) throw new Error(`no job "${name}"`);
-  const next = jobs.slice(start + 1).search(/\n {2}[a-z-]+:\n/);
+  const next = jobs.slice(start + 1).search(/\n {2}[a-z0-9-]+:\n/);
   return jobs.slice(start, next < 0 ? undefined : start + 1 + next);
 };
 /** One step's text in a job, from its `- name:` to the next step. */
@@ -49,6 +49,14 @@ describe("plan 126: the release preflight", () => {
     expect(problems.join("\n")).toMatch(/TERNO_GOOGLE_DESKTOP_ID[\s\S]*MAC_CERT_P12[\s\S]*APPLE_API_ISSUER/);
     expect(preflight({ RELEASE_SHA: sha }, "build-mac")).toHaveLength(REQUIRED_SECRETS.length);
     expect(preflight({ ...full, MAC_CERT_PASSWORD: "hunter2-but-empty-cert", MAC_CERT_P12: "", RELEASE_SHA: sha }, "build-mac").join("")).not.toContain("hunter2");
+  });
+
+  it("plan 365: Windows checks the Google clients and Azure's signing, and a release without Windows never needs Azure", () => {
+    expect(preflight({ RELEASE_SHA: sha }, "build-win")).toHaveLength(PHASE_SECRETS["build-win"].length);
+    expect(PHASE_SECRETS["build-win"]).toEqual(expect.arrayContaining(["TERNO_GOOGLE_DESKTOP_ID", "AZURE_SIGN_ENDPOINT", "AZURE_SIGN_PUBLISHER", "AZURE_CLIENT_SECRET"]));
+    expect(PHASE_SECRETS["build-win"]).not.toContain("MAC_CERT_P12");
+    for (const phase of ["build-mac", "build-linux"]) expect(PHASE_SECRETS[phase].some((n: string) => n.startsWith("AZURE_"))).toBe(false);
+    expect((REQUIRED_SECRETS as string[]).some((n) => n.startsWith("AZURE_"))).toBe(false);
   });
 
   it("plan 189: each phase checks only its own secrets: Linux the Google clients, the draft none", () => {
@@ -83,7 +91,30 @@ describe("plan 189: what a release carries", () => {
     expect(releaseAssets("1.4.0", ["linux"])).toEqual(["Terno-1.4.0-linux-amd64.deb", "Terno-1.4.0-linux-x86_64.rpm", "Terno-1.4.0-linux-arm64.deb", "Terno-1.4.0-linux-aarch64.rpm"]);
     // GitHub's draft has both; --local only macOS
     expect(releaseAssets("1.4.0", ["mac", "linux"])).toHaveLength(11);
-    expect(() => releaseAssets("1.4.0", ["windows"])).toThrow(/unknown platform/);
+    expect(() => releaseAssets("1.4.0", ["freebsd"])).toThrow(/unknown platform/);
+  });
+
+  it("plan 365: Windows, an installer and its blockmap per architecture and one channel file; it joins only when turned on", () => {
+    expect(releaseAssets("1.4.0", ["windows"])).toEqual([
+      "Terno-1.4.0-win-x64-setup.exe",
+      "Terno-1.4.0-win-x64-setup.exe.blockmap",
+      "Terno-1.4.0-win-arm64-setup.exe",
+      "Terno-1.4.0-win-arm64-setup.exe.blockmap",
+      "latest.yml",
+    ]);
+    expect(releaseAssets("1.4.0-nightly.3", ["windows"])).toContain("nightly.yml");
+    expect(winChannelFile("1.4.0")).toBe("latest.yml");
+    // electron-updater picks the installer whose name holds process.arch: each name holds exactly its own
+    for (const a of WIN_ARCHES) for (const other of WIN_ARCHES) expect(winPackages("1.4.0", a.arch)[0].includes(`-${other.arch}-`)).toBe(a === other);
+    expect(() => winPackages("1.4.0", "ia32")).toThrow(/unknown Windows architecture/);
+    // the repository variable decides; anything but "1" leaves the release as it was
+    expect(releasePlatforms({})).toEqual(["mac", "linux"]);
+    expect(releasePlatforms({ TERNO_RELEASE_WINDOWS: "true" })).toEqual(["mac", "linux"]);
+    expect(releasePlatforms({ TERNO_RELEASE_WINDOWS: "1" })).toEqual(["mac", "linux", "windows"]);
+    // the channel file's installers, read as the Mac's zips are
+    const yml = "version: 1.4.0\nfiles:\n  - url: Terno-1.4.0-win-x64-setup.exe\n    sha512: aaa\n    size: 3\n  - url: Terno-1.4.0-win-arm64-setup.exe\n    sha512: bbb\n    size: 4\npath: Terno-1.4.0-win-x64-setup.exe\n";
+    expect(channelZips(yml, ".exe").map((f: { url: string }) => f.url)).toEqual(["Terno-1.4.0-win-x64-setup.exe", "Terno-1.4.0-win-arm64-setup.exe"]);
+    expect(channelZips(yml)).toEqual([]);
   });
 
   it("a nightly: its own channel file, and the packages record a version that sorts before the release (~)", () => {
@@ -240,7 +271,10 @@ describe("plan 126: the release workflow", () => {
   });
 
   it("builds in the release environment, whose secrets deploy from main only, and every job builds main's tip", () => {
-    for (const j of ["linux", "mac"] as const) expect(job(j)).toMatch(/\n {4}environment: release\n/);
+    for (const j of ["linux", "mac", "windows"] as const) expect(job(j)).toMatch(/\n {4}environment: release\n/);
+    // plan 365: the arm64 check installs what was built and holds no secret
+    expect(job("windows-arm64")).not.toContain("environment:");
+    expect(job("windows-arm64")).not.toContain("secrets.");
     for (const j of JOBS) expect(step("The commit is main's tip", j)).toContain('[ "$GITHUB_SHA" = "$RELEASE_SHA" ]');
     expect(workflow).not.toMatch(/ref: \$\{\{ inputs/); // never checks out a commit the caller names
   });
@@ -249,14 +283,57 @@ describe("plan 126: the release workflow", () => {
     expect(workflow).toMatch(/\npermissions: \{\}\n/);
     expect(job("linux")).toMatch(/permissions:\n {6}contents: read\n/);
     expect(job("mac")).toMatch(/permissions:\n {6}contents: read\n/);
+    for (const j of ["windows", "windows-arm64"] as const) expect(job(j)).toMatch(/permissions:\n {6}contents: read\n/);
     expect(job("draft")).toMatch(/permissions:\n {6}contents: write/);
-    expect(job("draft")).toContain("needs: [linux, mac]");
+    expect(job("draft")).toContain("needs: [linux, mac, windows, windows-arm64]");
     expect(job("draft")).not.toContain("secrets.");
     expect(job("draft")).not.toContain("environment:");
     expect(job("draft")).not.toContain("pnpm install");
-    expect(step("Draft the release", "draft")).toContain('release.mjs draft "$RUNNER_TEMP/release-mac" "$RUNNER_TEMP/release-linux"');
+    expect(step("Draft the release", "draft")).toContain('release.mjs draft "$RUNNER_TEMP/release-mac" "$RUNNER_TEMP/release-linux" "$RUNNER_TEMP/release-windows"');
     // the build jobs never hold a token that can write, nor call gh
-    for (const j of ["linux", "mac"] as const) expect(job(j)).not.toContain("GH_TOKEN");
+    for (const j of ["linux", "mac", "windows", "windows-arm64"] as const) expect(job(j)).not.toContain("GH_TOKEN");
+  });
+
+  it("plan 365: Windows runs only when turned on, and the draft needs exactly the builds the variable asks for", () => {
+    expect(job("windows")).toContain("if: vars.TERNO_RELEASE_WINDOWS == '1'");
+    expect(job("windows-arm64")).toContain("needs: [windows]");
+    const draft = job("draft");
+    // a skipped dependency would skip the draft: it runs on its own condition, macOS and Linux always required
+    expect(draft).toMatch(/always\(\) && needs\.linux\.result == 'success' && needs\.mac\.result == 'success'/);
+    expect(draft).toContain("(vars.TERNO_RELEASE_WINDOWS == '1' && needs.windows.result == 'success' && needs.windows-arm64.result == 'success')");
+    expect(draft).toContain("(vars.TERNO_RELEASE_WINDOWS != '1' && needs.windows.result == 'skipped')");
+    // the draft's file list follows the same variable (release.mjs releasePlatforms)
+    expect(step("Draft the release", "draft")).toContain("TERNO_RELEASE_WINDOWS: ${{ vars.TERNO_RELEASE_WINDOWS }}");
+    expect(draft).toMatch(/- if: vars\.TERNO_RELEASE_WINDOWS == '1'\n {8}uses: actions\/download-artifact@[0-9a-f]{40} # \S+\n {8}with:\n {10}name: release-windows/);
+  });
+
+  it("plan 365: Windows builds and signs both installers, installs the x64 one as a user does, probes and smoke-tests it, and only then keeps them", () => {
+    const win = job("windows");
+    const at = (text: string) => win.indexOf(text);
+    const compiler = step("Install the bridge's compiler", "windows");
+    // a pinned toolchain, checked against its release's hash before anything runs from it
+    expect(compiler).toMatch(/llvm-mingw\/releases\/download\/(\d{8})\/llvm-mingw-\1-ucrt-x86_64\.zip/);
+    expect(compiler).toMatch(/echo "[0-9a-f]{64} {2}\$RUNNER_TEMP\/llvm-mingw\.zip" \| sha256sum -c -/);
+    expect(compiler.indexOf("sha256sum -c")).toBeLessThan(compiler.indexOf("unzip"));
+    expect(step("Build, package and sign for Windows", "windows")).toContain("release.mjs build-win");
+    for (const name of PHASE_SECRETS["build-win"] as string[]) expect(step("Build, package and sign for Windows", "windows")).toContain(`${name}: \${{ secrets.${name} }}`);
+    expect(step("Install the x64 installer", "windows")).toContain("Terno-*-win-x64-setup.exe //S");
+    expect(step("Nothing debugs the installed app", "windows")).toMatch(/fuses\.mjs check "\$TERNO_WIN_APP" shipped\n[\s\S]*test:smoke:shipped/);
+    expect(step("Let Playwright attach to the installed test copy", "windows")).toContain('fuses.mjs inspectable "$TERNO_WIN_APP"');
+    expect(step("Smoke-test the installed app", "windows")).toContain("test:smoke:windows");
+    const order = ["- name: Test the agents' bridge", "- name: Build, package and sign for Windows", "- name: Install the x64 installer", "- name: Nothing debugs the installed app", "- name: Let Playwright attach to the installed test copy", "- name: Smoke-test the installed app", "- name: Keep the installers for the draft"];
+    for (let i = 1; i < order.length; i++) expect(at(order[i - 1]!)).toBeLessThan(at(order[i]!));
+    expect(win.match(/fuses\.mjs inspectable/g)).toHaveLength(1);
+    expect(win).not.toMatch(/MAC_CERT|APPLE_API/);
+    // the arm64 installer, on Windows on Arm itself
+    const arm = job("windows-arm64");
+    expect(arm).toContain("runs-on: windows-11-arm");
+    expect(step("Install the arm64 installer", "windows-arm64")).toContain("Terno-*-win-arm64-setup.exe //S");
+    expect(step("Smoke-test the installed app", "windows-arm64")).toContain("test:smoke:windows");
+    // the Mac's job is untouched by any of it
+    // (its text ends with the next job's comment, which is about Windows)
+    const macSteps = job("mac").split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+    expect(macSteps).not.toMatch(/windows|AZURE_|TERNO_RELEASE_WINDOWS/i);
   });
 
   it("plan 189: Linux builds both architectures, installs the x64 deb, smoke-tests it sandboxed, and only then keeps the packages", () => {
@@ -286,8 +363,8 @@ describe("plan 126: the release workflow", () => {
 
   it("plan 189: each platform's artifacts have their own names, and the draft downloads only the packages", () => {
     const names = [...workflow.matchAll(/\n\s+name: (release-\S+|source-maps-\S+)/g)].map((m) => m[1]);
-    expect(names).toEqual(["release-linux", "source-maps-linux-${{", "release-mac", "source-maps-mac-${{", "release-mac", "release-linux"]);
-    expect(new Set(names.slice(0, 4)).size).toBe(4);
+    expect(names).toEqual(["release-linux", "source-maps-linux-${{", "release-mac", "source-maps-mac-${{", "release-windows", "source-maps-windows-${{", "release-windows", "release-mac", "release-linux", "release-windows"]);
+    expect(new Set(names.slice(0, 6)).size).toBe(6);
   });
 
   it("plan 283: the Mac's build is probed for debugging entry points before it's kept, without launching the app", () => {
@@ -370,7 +447,7 @@ describe("plan 126: the release workflow", () => {
   });
 
   it("each build checks its phase's secrets before installing anything, and its build gets the Google clients", () => {
-    for (const [j, phase] of [["mac", "build-mac"], ["linux", "build-linux"]] as const) {
+    for (const [j, phase] of [["mac", "build-mac"], ["linux", "build-linux"], ["windows", "build-win"]] as const) {
       for (const name of PHASE_SECRETS[phase] as string[]) expect(step("Check the secrets", j)).toContain(`${name}: \${{ secrets.${name} }}`);
       expect(step("Check the secrets", j)).toContain(`release-ci.mjs check ${phase}`);
       expect(job(j).indexOf("- name: Check the secrets")).toBeLessThan(job(j).indexOf("pnpm install"));

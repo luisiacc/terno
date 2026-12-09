@@ -109,6 +109,20 @@ EOF
 su smoke -c 'dbus-run-session -- sh /home/smoke/run.sh'
 ```
 
+## Windows (plan 365)
+
+Terno ships one per-user NSIS installer per architecture (`Terno-<v>-win-x64-setup.exe`, `-win-arm64-setup.exe`) and a `latest.yml` listing both; it installs into `%LOCALAPPDATA%\Programs\Terno`, keeps its profile in `%LOCALAPPDATA%\Terno`, updates itself (signed builds only: the updater checks every installer's Authenticode signature against `app-update.yml`'s publisher), and stays in the system tray when its window closes. On Windows the agents' endpoint is a named pipe with a random name, written to `<profile>\agent.pipe`; the bridge is `resources\bin\terno-mcp.exe` (`native/terno-mcp-win.h`).
+
+Packaging runs anywhere electron-builder does, a Mac included; only signing needs Windows. The bridge compiles with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) (`TERNO_MINGW` names its `bin` folder). On a Mac, through Docker, with a wrapper per compiler:
+
+```bash
+mkdir -p /tmp/mingw-bin && for t in x86_64 aarch64; do printf '#!/bin/sh\nexec docker run --rm -v /Users:/Users -v /private:/private -v /var/folders:/var/folders -w "$PWD" mstorsjo/llvm-mingw:20261117 %s-w64-mingw32-clang "$@"\n' $t > /tmp/mingw-bin/$t-w64-mingw32-clang; chmod +x /tmp/mingw-bin/$t-w64-mingw32-clang; done
+TERNO_GOOGLE_DESKTOP_ID= TERNO_GOOGLE_WEB_ID= pnpm build
+TERNO_MINGW=/tmp/mingw-bin pnpm --filter @terno/desktop dist:win   # unsigned; TERNO_WIN_ARCH=x64 for one architecture
+```
+
+On a Windows machine, from `apps/desktop/release`: run `Terno-<v>-win-x64-setup.exe /S`, then `pnpm --filter @terno/desktop test:smoke:shipped` and, after `node apps/desktop/scripts/fuses.mjs inspectable "%LOCALAPPDATA%\Programs\Terno\Terno.exe"` (a test copy only), `pnpm --filter @terno/desktop test:smoke:windows`. `apps/desktop/src/mcp-bridge.test.ts` runs the bridge against the real backend through a pipe when `TERNO_MINGW` is set.
+
 ## Languages
 
 Terno's interface is in English, and in Spanish when you choose Español (Settings → General → Language) or your system is in Spanish ("System", the default). The switch is immediate, menus included. Every string lives in [`packages/i18n`](../packages/i18n): `locales/en.ts` is the source of truth, and `t("key", params)` (UI, desktop main) and `L("key", params)` (the backend: errors and reasons travel as keys, the renderer translates them) are typed against it, so a wrong key or a missing placeholder doesn't compile. Messages are plain strings with `{name}` placeholders, plural objects (`{ one: "# conversation", other: "# conversations" }`, chosen with `Intl.PluralRules`) and `<b>…</b>`-style tags for rich text. Dates and numbers come from `Intl` in the active locale. Only the active language is loaded (English is bundled; others load when chosen).

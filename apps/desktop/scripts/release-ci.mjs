@@ -26,11 +26,17 @@ const MAC = [
   "APPLE_API_ISSUER",
 ];
 
-/** Each job's secrets (plan 189): the draft holds none, and the Linux job never sees the signing key. Empty counts as missing: GitHub passes an unset secret as "". */
-export const PHASE_SECRETS = { "build-mac": [...GOOGLE, ...MICROSOFT, ...MAC], "build-linux": [...GOOGLE, ...MICROSOFT], draft: [] };
+/**
+ * Plan 365: Azure Artifact Signing (RELEASING.md → Windows): the account's endpoint, its name, the certificate profile
+ * and the publisher (the certificate's subject, which every update must match), and the service principal that signs.
+ */
+export const WINDOWS = ["AZURE_SIGN_ENDPOINT", "AZURE_SIGN_ACCOUNT", "AZURE_SIGN_PROFILE", "AZURE_SIGN_PUBLISHER", "AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET"];
 
-/** Secrets the `release` environment must hold, for every job. */
-export const REQUIRED_SECRETS = [...new Set(Object.values(PHASE_SECRETS).flat())];
+/** Each job's secrets (plan 189): the draft holds none, and the Linux job never sees the signing key. Empty counts as missing: GitHub passes an unset secret as "". */
+export const PHASE_SECRETS = { "build-mac": [...GOOGLE, ...MICROSOFT, ...MAC], "build-linux": [...GOOGLE, ...MICROSOFT], "build-win": [...GOOGLE, ...MICROSOFT, ...WINDOWS], draft: [] };
+
+/** Secrets the `release` environment must hold, for every job (Windows' only once its releases are turned on, plan 365). */
+export const REQUIRED_SECRETS = [...new Set(Object.entries(PHASE_SECRETS).flatMap(([phase, names]) => (phase === "build-win" ? [] : names)))];
 
 /** Optional: a dev Google client (accounts made with it keep refreshing, plan 99; none since dev builds use the release's) and Sentry source maps. */
 export const OPTIONAL_SECRETS = ["TERNO_GOOGLE_DESKTOP_DEV_ID", "TERNO_GOOGLE_DESKTOP_DEV_SECRET", "TERNO_MICROSOFT_DEV_CLIENT_ID", "SENTRY_AUTH_TOKEN"];

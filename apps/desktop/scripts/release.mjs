@@ -3,6 +3,8 @@
 //
 //   build-mac     the signed, notarized apps (Apple silicon and Intel) and their update files (macOS runner)
 //   build-linux   the deb and rpm packages, x64 and arm64 (Linux runner)
+//   build-win     the signed NSIS installers, x64 and arm64 (Windows runner; plan 365, only when the repository's
+//                 TERNO_RELEASE_WINDOWS variable is 1)
 //   draft         every platform's files in one DRAFT release (the only phase that writes to GitHub)
 //
 // `pnpm release --local` builds macOS on this Mac and drafts it (macOS only). A stable release reaches users only
@@ -17,9 +19,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertFuses } from "./fuses.mjs";
-import { assertLinuxBridge, assertMacBridge } from "./mcp-bridge.mjs";
+import { assertLinuxBridge, assertMacBridge, assertWinExecutable } from "./mcp-bridge.mjs";
 import { assertNightlyVersion, deleteFailedDraft, dispatch, isMainTip, KEEP_NIGHTLIES, publishNightly, pruneNightlies, STEP_ENV, tagExists } from "./release-ci.mjs";
-import { channelOf, channelZips, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macPackages, PLATFORMS, releaseAssets } from "./release-assets.mjs";
+import { channelOf, channelZips, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macPackages, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "./release-assets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -45,8 +47,10 @@ const phase = process.argv[2] && !process.argv[2].startsWith("--") ? process.arg
 const sha = ci ? process.env.GITHUB_SHA : execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
 
 /** a build step, in a release's environment (STEP_ENV) */
-const step = (cmd, args, cwd) => {
-  const r = spawnSync(cmd, args, { cwd, stdio: "inherit", env: { ...process.env, ...STEP_ENV } });
+const step = (cmd, args, cwd, env = {}) => {
+  const o = { cwd, stdio: "inherit", env: { ...process.env, ...env, ...STEP_ENV } };
+  // plan 365: on Windows pnpm is a .cmd, which Node starts only through a shell (fixed words here, nothing to escape)
+  const r = process.platform === "win32" && cmd === "pnpm" ? spawnSync([cmd, ...args].join(" "), { ...o, shell: true }) : spawnSync(cmd, args, o);
   if (r.status !== 0) fail(`${cmd} ${args.join(" ")} failed`);
 };
 const out = join(root, "release");
@@ -144,6 +148,40 @@ function buildLinux() {
   checkFiles([out], ["linux"]);
 }
 
+/**
+ * Plan 365: both Windows installers, signed through Azure and checked by package-win.mjs; then the executables users
+ * run, fused for users, with a valid Authenticode signature by Terno's publisher. Never touches GitHub.
+ */
+function buildWin() {
+  if (process.platform !== "win32") fail("build-win runs on Windows");
+  if (process.env.TERNO_WIN_ARCH) fail("TERNO_WIN_ARCH is set: a release packages every Windows architecture");
+  step("pnpm", ["build"], repo);
+  step("node", [join(here, "package-win.mjs")], root, { TERNO_WIN_SIGN: "1" });
+  const publisher = process.env.AZURE_SIGN_PUBLISHER;
+  for (const a of WIN_ARCHES) {
+    const dir = join(out, a.unpacked);
+    verify(() => {
+      assertFuses(join(dir, "Terno.exe"), { platform: "win32", shipped: true });
+      assertWinExecutable(join(dir, "resources/bin/terno-mcp.exe"), { arch: a.arch, console: true });
+      for (const file of [join(dir, "Terno.exe"), join(dir, "resources/bin/terno-mcp.exe"), join(out, winPackages(version, a.arch)[0])]) checkAuthenticode(file, publisher);
+    });
+  }
+  checkFiles([out], ["windows"]);
+}
+
+/** Throws unless Windows says `file` has a valid signature whose subject's CN is `publisher`. */
+function checkAuthenticode(file, publisher) {
+  const literal = file.replace(/'/g, "''");
+  const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; $s = Get-AuthenticodeSignature -LiteralPath '${literal}'; @{ status = [int]$s.Status; subject = $s.SignerCertificate.Subject } | ConvertTo-Json -Compress`;
+  const powershell = join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const r = must(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], `couldn't read ${file}'s signature`);
+  const sig = JSON.parse(r.stdout);
+  if (sig.status !== 0) throw new Error(`${file} isn't validly signed (status ${sig.status})`);
+  const cn = /(?:^|,\s*)CN=("(?:[^"]|"")*"|[^,]*)/.exec(sig.subject ?? "")?.[1]?.replace(/^"(.*)"$/, "$1");
+  if (cn !== publisher) throw new Error(`${file} is signed by ${sig.subject}, not ${publisher}`);
+  console.log(`✓ ${file}: signed by ${publisher}`);
+}
+
 /** Where each of the release's files is, across `dirs`; fails on a missing or doubled one. */
 function checkFiles(dirs, platforms) {
   const want = releaseAssets(version, platforms);
@@ -169,6 +207,19 @@ function checkFiles(dirs, platforms) {
     for (const f of listed) {
       const bytes = readFileSync(found.get(f.url));
       if (f.size !== bytes.length || f.sha512 !== createHash("sha512").update(bytes).digest("base64")) fail(`${channel}-mac.yml's size or sha512 for ${f.url} isn't the file's`);
+    }
+  }
+  if (platforms.includes("windows")) {
+    // plan 365: both installers in the list the updater picks from, as they are on disk
+    const name = winChannelFile(version);
+    const yml = readFileSync(found.get(name), "utf8");
+    if (!new RegExp(`^version: ${version.replace(/\./g, "\\.")}$`, "m").test(yml)) fail(`${name} doesn't describe ${version}`);
+    const listed = channelZips(yml, ".exe");
+    const installers = WIN_ARCHES.map((a) => winPackages(version, a.arch)[0]);
+    if (listed.map((f) => f.url).sort().join() !== [...installers].sort().join()) fail(`${name} lists ${listed.map((f) => f.url).join(", ")}, not ${installers.join(", ")}`);
+    for (const f of listed) {
+      const bytes = readFileSync(found.get(f.url));
+      if (f.size !== bytes.length || f.sha512 !== createHash("sha512").update(bytes).digest("base64")) fail(`${name}'s size or sha512 for ${f.url} isn't the file's`);
     }
   }
   return want.map((f) => found.get(f));
@@ -216,12 +267,14 @@ function draft(dirs, platforms) {
 // the jobs of .github/workflows/release.yml
 if (phase === "build-mac") buildMac();
 else if (phase === "build-linux") buildLinux();
+else if (phase === "build-win") buildWin();
 else if (phase === "draft") {
-  // release.mjs draft <dir>…: the packages each build job uploaded, downloaded by the draft job
+  // release.mjs draft <dir>…: the packages each build job uploaded, downloaded by the draft job; Windows' are required
+  // exactly when the repository's TERNO_RELEASE_WINDOWS turns them on (plan 365)
   const dirs = process.argv.slice(3).map((d) => resolve(d));
   if (!dirs.length) fail("draft needs the directories the builds' files are in");
-  draft(dirs, PLATFORMS);
-} else if (phase) fail(`unknown phase ${phase}: build-mac, build-linux or draft`);
+  draft(dirs, releasePlatforms(process.env));
+} else if (phase) fail(`unknown phase ${phase}: build-mac, build-linux, build-win or draft`);
 else {
   // the maintainer's command: checks, then GitHub builds (or this Mac, with --local)
   if (run("gh", ["auth", "status"]).status !== 0) fail("gh isn't signed in: run `gh auth login` first");
