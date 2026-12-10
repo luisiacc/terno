@@ -115,7 +115,7 @@ Neon checked the plan against this Mac's Xcode 26.1.1, the installed Expo 58 plu
 2. **Make an Admin team key** in App Store Connect → Users and Access → Integrations, unless the existing key has that role.
 3. **Register the bundle id** `dev.terno.mobile` in Certificates, Identifiers & Profiles → Identifiers. The API can't create the app record, so this and the next step happen in the browser.
 4. **Create the app record:** Apps → + → New App, with bundle id `dev.terno.mobile` and SKU `terno-ios`.
-5. **Register at least one iPhone** on the team. The archive's development signing needs a device in its profile; the team has only shipped for the Mac so far.
+5. ~~**Register at least one iPhone** on the team.~~ Not needed: the owner installs through a TestFlight invite, and Release now signs for the App Store (below).
 6. **Create the internal testing group** in TestFlight.
 
 Then `pnpm --filter @terno/mobile testflight`.
@@ -134,3 +134,15 @@ Four findings, all fixed with tests that fail without them:
 2. **The key could be deleted.** A key under `apps/mobile/ios` passed the check and was then removed by `expo prebuild --clean`. A key anywhere inside the checkout is now refused, since there it could also be committed.
 3. **A relative path resolved from `apps/mobile`, not from where the command ran.** The variable must now be an absolute path, and the message says so.
 4. **The keychain check could test another team's certificate.** It used the first Apple Development identity by name. On this Mac that one belongs to a personal team (OU `75G23QY623`), not Luisiacc LLC. The check now reads each identity's certificate, keeps only those whose subject OU is `49B5PS2NA3`, and signs by SHA-1 fingerprint, because two certificates can share a name. When none is ours, as now, it is skipped and Xcode makes one with the key.
+
+## Setting up App Store Connect (2026-12-10)
+
+Done in the owner's signed-in session:
+
+- **Bundle id:** registered `dev.terno.mobile` (explicit, In-App Purchase on by default).
+- **App record:** created "Terno Mail" (id 6845803339) with SKU `terno-ios`, primary language English (U.S.). "Terno" is taken on the App Store; the name on the home screen stays "Terno". The company name is "Luisiacc LLC". Apple sets it once for every app on the account, and the owner chose the legal name on that ground.
+- **Testers:** created the internal group "Team" with automatic distribution, so every upload reaches it. Its one tester is the owner's account (Account Holder and Admin).
+- **API key:** created an Admin team key, "Terno iOS TestFlight" (B5Z6ZJF2S7), and saved it at `~/.appstoreconnect/private_keys/` (mode 600). The first key, GYX39FC9DZ, was revoked: T3's browser saved its one download where I didn't look.
+
+**No registered device.** The team has none, and the owner installs through TestFlight. Xcode's automatic signing can only make a development profile for a team with a device, and the generated project signs Release as "iPhone Developer". A config plugin, `apps/mobile/plugins/with-store-signing.js`, sets "Apple Distribution" on the app target's Release configuration only. The archive then gets an App Store profile with no device needed. Debug and the project-level defaults that Pods inherit are unchanged, and nothing goes on the command line.
+

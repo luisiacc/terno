@@ -32,7 +32,8 @@
           "root": "./src/app",
           "asyncRoutes": false
         }
-      ]
+      ],
+      "./plugins/with-store-signing"
     ],
     "experiments": {
       "typedRoutes": true
