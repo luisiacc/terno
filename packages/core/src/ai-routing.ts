@@ -23,7 +23,8 @@ import type { AiSettings } from "./rpc/contract";
 
 /**
  * Plan 168: every job `AiService.forTask` runs. `voice`, `intent` and `reply` are drafting's; `askPlan` is Ask's planner
- * (and actions'); `replyCheck` is Reply ready's check.
+ * (it also tells a question from an action); `ask` answers, and plans and checks actions (plan 365); `replyCheck` is
+ * Reply ready's check.
  */
 export const AI_JOBS = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "followup", "dated", "digest", "filter", "categorize"] as const;
 export type AiJob = (typeof AI_JOBS)[number];

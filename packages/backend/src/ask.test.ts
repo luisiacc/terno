@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAi, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
-import type { AiAskResult } from "@terno/core";
+import { ASK_CLAUDE_MODEL, ASK_PLAN_CLAUDE_MODEL, type AiAskResult } from "@terno/core";
 import { createMemoryTransportPair, RpcClient, type RpcError } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
@@ -24,6 +24,8 @@ interface Model {
   plans: CompletionRequest[];
   answers: CompletionRequest[];
   configs: ProviderConfig[];
+  /** the model each request went to, by what it was (plan 365) */
+  sentTo: [string, string][];
   /** queries by call, or a function of the request */
   plan: (req: CompletionRequest, n: number) => unknown[] | Promise<unknown[]>;
   answer: (req: CompletionRequest) => Promise<Completion> | Completion;
@@ -34,13 +36,14 @@ const planOf = (queries: unknown[]): Completion => ({ text: JSON.stringify({ kin
 
 async function setup(o: { cloud?: boolean; provider?: "fake" | "none" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-ask-"));
-  const model: Model = { plans: [], answers: [], configs: [], plan: () => [query({ terms: ["lease"] })], answer: () => ({ text: "It renews on 1 March 2027. [m1]\n<status>answered</status>", stop: "end" }) };
+  const model: Model = { plans: [], answers: [], configs: [], sentTo: [], plan: () => [query({ terms: ["lease"] })], answer: () => ({ text: "It renews on 1 March 2027. [m1]\n<status>answered</status>", stop: "end" }) };
   const factory = (config: ProviderConfig, options: AiOptions) => {
     model.configs.push(config);
     return createAi(config, {
       ...options,
       transport: {
         complete: async (req) => {
+          model.sentTo.push([req.schema?.name ?? "answer", config.model]);
           if (req.schema?.name === "ask_plan") return planOf(await model.plan(req, model.plans.push(req) - 1));
           model.answers.push(req);
           return model.answer(req);
@@ -265,6 +268,8 @@ describe("no per-use consent (plan 131, the owner's decision)", () => {
     expect(planned).toContainEqual(["anthropic", "claude-haiku-5-5"]);
     expect(planned).toContainEqual(["anthropic", "claude-sonnet-5-5"]);
     expect(new Set(model.configs.map((c) => c.id))).toEqual(new Set(["anthropic"]));
+    // plan 365: what's sent, not only what's made: the plan (and the question-or-action call) on Haiku, the answer on Sonnet
+    expect(model.sentTo).toEqual([["ask_plan", ASK_PLAN_CLAUDE_MODEL], ["answer", ASK_CLAUDE_MODEL]]);
   });
 });
 

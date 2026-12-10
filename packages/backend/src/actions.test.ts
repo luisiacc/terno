@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAi, promptText, type AiOptions, type CompletionRequest, type ProviderConfig } from "@terno/ai";
-import { savesRuleOnly, type ActionPreviewInfo, type AiActionStart } from "@terno/core";
+import { ASK_CLAUDE_MODEL, savesRuleOnly, type ActionPreviewInfo, type AiActionStart } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import type { IncomingMessage } from "@terno/store";
@@ -45,6 +45,8 @@ async function setup(o: { cloud?: boolean; similarCap?: number } = {}) {
     plan: planWire() as Record<string, unknown>,
     checks: [] as CompletionRequest[],
     plans: [] as CompletionRequest[],
+    /** the model each plan and check went to (plan 365) */
+    models: [] as string[],
     check: (_req: CompletionRequest, _n: number): string => JSON.stringify({ drop: [] }),
   };
   const clock = { now: NOW };
@@ -54,6 +56,7 @@ async function setup(o: { cloud?: boolean; similarCap?: number } = {}) {
       transport: {
         complete: async (req) => {
           if (req.schema?.name === "ask_plan") return { text: JSON.stringify({ kind: "command", queries: [] }), stop: "end" };
+          if (req.schema?.name !== "ask_plan") model.models.push(config.model);
           if (req.schema?.name === "action_plan") {
             model.plans.push(req);
             return { text: JSON.stringify(model.plan), stop: "end" };
@@ -760,6 +763,8 @@ describe("the check", () => {
     const r = await check(p);
     expect(r.status).toBe("done");
     expect(model.checks).toHaveLength(1);
+    // plan 365: on Ask's answering model, the steadiest at actions, never the small planner
+    expect(model.models).toEqual([ASK_CLAUDE_MODEL, ASK_CLAUDE_MODEL]);
   });
 });
 

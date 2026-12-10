@@ -346,7 +346,7 @@ export function ActionRule({ variant }: { variant: "reader" | "list" }) {
             // plan 162: the one AI error (ai-error.tsx), keeping the way past a check that keeps failing
             <div className="pt-0.5" data-testid="action-check-error">
               <AiErrorNotice
-                copy={aiErrorCopy(checkError, ai ? errorTarget(routeOf("askPlan", ai).provider, ai) : null)}
+                copy={aiErrorCopy(checkError, ai ? errorTarget(routeOf("ask", ai).provider, ai) : null)}
                 textTestId="action-check-error-text"
                 actions={
                   <>

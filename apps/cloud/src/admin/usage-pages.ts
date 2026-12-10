@@ -67,8 +67,8 @@ const FEATURES: Record<string, { name: string; what: string }> = {
   writing: { name: "Write with AI", what: "Drafting and rewriting in the composer" },
   intent: { name: "Write with AI: your note", what: "Reads the instruction typed for AI in a draft" },
   voice: { name: "Your writing style", what: "Learns how you write, so drafts sound like you" },
-  ask: { name: "Ask: answers", what: "Answering a question about your mail" },
-  askPlan: { name: "Ask: searching", what: "Plans the search behind an answer" },
+  ask: { name: "Ask: answers and actions", what: "Answering a question about your mail, and acting on a sentence (archive, move…)" },
+  askPlan: { name: "Ask: searching", what: "Plans the search behind an answer, and tells a question from a request" },
   other: { name: "Other", what: "Requests that didn't say which feature" },
 };
 const featureName = (f: string | undefined): Html => {

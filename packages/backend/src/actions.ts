@@ -306,11 +306,11 @@ export class ActionsService {
     try {
       const settings = await readSettings(store);
       if (!settings.ask.enabled) throw new AiError(L("errors.ai.askOff"), "not_configured");
-      const { planner } = await this.b.ask.target();
+      const ai = await this.model();
       const now = this.b.now();
       const categories = await store.categories.list();
       const accounts = await store.accounts.list();
-      const plan = await planner.planAction(
+      const plan = await ai.planAction(
         {
           sentence: params.sentence,
           today: dayIn(now, params.timezone),
@@ -534,12 +534,20 @@ export class ActionsService {
     }
   }
 
+  /**
+   * Plan 365: Ask's answering model plans actions and checks them (Sonnet on Claude, not the planner's Haiku): it's the
+   * part that throws mail away, and the steadiest at it. Only that client: the planner has no part here.
+   */
+  private model(): Promise<AiTasks> {
+    return this.b.aiService.forTask("ask", { foreground: true });
+  }
+
   /** Where senders and subjects go: the check's first destination, checked again before each dispatch (revision 7), so a provider changed meanwhile gets nothing. */
   private async stillThere(destination: string, signal: AbortSignal): Promise<AiTasks> {
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
-    const { ai, planner } = await this.b.ask.target();
+    const ai = await this.model();
     if (destinationOf(ai) !== destination) throw new AiError(L("errors.ai.cancelled"), "cancelled");
-    return planner;
+    return ai;
   }
 
   /** Every row, as a group of a sender and a subject, newest first: never a body, never a whole address. */
@@ -589,18 +597,18 @@ export class ActionsService {
     const { signal: asked, release } = this.b.aiService.begin(params.requestId, clientId);
     const signal = AbortSignal.any([asked, p.controller.signal]);
     try {
-      const { destination } = await this.b.ask.target();
+      const destination = destinationOf(await this.model());
       await this.buildGroups(p);
       const budget = { left: CHECK_PROVIDER_REQUESTS };
       const groups = p.groups!;
       let sent = 0;
       try {
         for (let r = 0; r < CHECK_REQUESTS && p.nextGroup < groups.length && !p.dead; r++) {
-          const planner = await this.stillThere(destination, signal);
-          const fit = checkBudget(planner.contextTokens);
+          const ai = await this.stillThere(destination, signal);
+          const fit = checkBudget(ai.contextTokens);
           if (fit.groups === 0) break;
           const batch = groups.slice(p.nextGroup, p.nextGroup + fit.groups);
-          const drop = new Set(await planner.checkCandidates({ sentence: p.sentence, destructive: p.plan.action.type === "trash" || p.plan.action.type === "spam", groups: batch.map(({ ids: _ids, ...g }) => g) }, { outputTokens: fit.outputTokens, budget, signal }));
+          const drop = new Set(await ai.checkCandidates({ sentence: p.sentence, destructive: p.plan.action.type === "trash" || p.plan.action.type === "spam", groups: batch.map(({ ids: _ids, ...g }) => g) }, { outputTokens: fit.outputTokens, budget, signal }));
           p.nextGroup += batch.length;
           sent++;
           for (const g of batch) {
@@ -761,7 +769,7 @@ export class ActionsService {
   private async remembered(p: Preview, done: number, stopped: boolean, ruleOnly: "saved" | "failed" | null): Promise<number | null> {
     const { store } = this.b;
     try {
-      const { ai } = await this.b.ask.target();
+      const ai = await this.model();
       const outcome = ruleOnly ? L(ruleOnly === "saved" ? "action.rule.saved" : "action.rule.failed").message : L(`action.outcome.${p.plan.action.type === "createCategory" ? "moveToCategory" : p.plan.action.type}`, { count: done, category: p.categoryName ?? "" }).message;
       const written = await store.ask.history.add({
         conversationId: p.conversationId,
