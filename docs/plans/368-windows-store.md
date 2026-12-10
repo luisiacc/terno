@@ -554,3 +554,17 @@ copied in by a stand-in for the compiler; the CI build compiles them. Each layou
 - **Uninstall:** `Remove-AppxPackage` removed the package, its Start entry and
   `%LOCALAPPDATA%\Packages\Terno.Test_eqsjw5e8t9vn2`; `%USERPROFILE%\.terno` survived, as designed.
 - The logs (install, probe, helper and WinRT outputs) are in the VM folder's `share/installers/store-probe2/results`.
+
+## The first upload (2026-12-10)
+
+- Partner Center refused the x64 package: the second application, `TernoAgents` with `AppListEntry="none"`, is a
+  headless app ("HeadlessAppBypass" waiver). The bridge's alias moved onto the one application (§1). Registering that
+  in the VM failed until the application declared `desktop4:SupportsMultipleInstances="true"` (0x80080204, a console
+  alias needs it). With both, the CI's arm64 layout, its manifest replaced, registered in Developer Mode: one Start
+  entry ("Terno Mail"), `terno-mcp.exe` under `WindowsApps` and under the package family's folder, two bridges at once
+  through the family path answered `initialize` and `tools/list`, and Start opened twice left one Terno main process.
+- Codex's review of the fix found no defect; it tightened the manifest test (the application's executable, the
+  alias's bridge executable and console subsystem). Not rechecked under the new attribute: a link opened while the
+  Store copy runs (the second process hands it over by Electron's single-instance lock, as the installer's copy does).
+- CI: the Windows jobs check out without `core.autocrlf` (pnpm refused the CRLF patches) and unpack llvm-mingw with
+  Windows' own `tar` (one runner had no `unzip`).
