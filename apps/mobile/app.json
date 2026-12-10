@@ -8,7 +8,13 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "dev.terno.mobile",
+      "appleTeamId": "49B5PS2NA3",
+      "buildNumber": "1",
+      "icon": "../desktop/resources/icon.icon",
       "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "infoPlist": {
         "CFBundleLocalizations": [
           "en",
