@@ -14,6 +14,7 @@ import {
   resolveCitations,
   validAskQueries,
   withoutStrayCitations,
+  withoutWorking,
   type AiAskResult,
   type AiErrorKind,
   type AskCheck,
@@ -441,7 +442,9 @@ export class AskService {
       const { more: _more, ...rest } = o;
       return this.answer({ ...rest, reading: next ?? reading, round: 1 });
     }
-    const resolved = resolveCitations(result.text, labels, ASK_SOURCES_MAX);
+    const cited = resolveCitations(result.text, labels, ASK_SOURCES_MAX);
+    // plan 369: ids counted aloud aren't kept; what streamed is replaced by the turn
+    const resolved = { ...cited, text: withoutWorking(cited.text) };
     const answered = result.status === "not_found" ? "not_found" : result.status === "partial" || result.stop === "length" ? "partial" : "answered";
     // plan 369 revision 7: an amount that names its message is looked for there
     const bySource = new Map(material.map((m) => [m.label, [m.text, m.from, m.subject, m.date].join("\n")]));

@@ -654,6 +654,13 @@ describe("reading what the question needs (plan 369)", () => {
     expect(r.turn!.sources.map((s) => s.messageId)).toEqual([id]);
   });
 
+  it("ids counted aloud aren't kept: the turn holds the answer only", async () => {
+    const { model, put, ask } = await setup();
+    await put();
+    model.answer = () => ({ text: "Lease mails I was shown: m1, m2.\n\nYou got <count>m1</count> lease email [m1].\n<status>answered</status>", stop: "end" });
+    expect(done(await ask("How many lease mails?")).turn!.answer).toBe("You got 1 lease email [1].");
+  });
+
   it("a long reading's dates take one formatter, not one a message (Codex review)", async () => {
     const { backend, model, account, ask } = await setup();
     await invoices(backend, account.id, 45);

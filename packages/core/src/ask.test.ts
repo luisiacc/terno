@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerSentences, answerWithoutCitations, askOperandsMissing, askReachOf, askStreamText, cleanAnswer, askSpecifics, buildAskSearch, hasUnlinkedSentence, resolveCitations, sameNamePeople, validAskQueries, withoutStrayCitations } from "./ask";
+import { answerSentences, answerWithoutCitations, askOperandsMissing, askReachOf, askStreamText, cleanAnswer, askSpecifics, buildAskSearch, hasUnlinkedSentence, resolveCitations, sameNamePeople, validAskQueries, withoutStrayCitations, withoutWorking } from "./ask";
 
 const NOW = new Date(2026, 10, 5, 12).getTime();
 
@@ -183,6 +183,16 @@ describe("answers over every match (plan 369)", () => {
     expect(askSpecifics("Paid [1].", ["nothing"], 1)).toEqual([]);
     expect(withoutStrayCitations("Paid [1]. Order [42].", 1)).toBe("Paid [1]. Order.");
     expect(hasUnlinkedSentence(withoutStrayCitations("Your order shipped on Monday [42].", 1))).toBe(true);
+  });
+
+  it("a sentence that counts ids aloud is working, and goes from what's kept", () => {
+    expect(withoutWorking("Messages from PostHog Cloud in August: m9, m10, m11.\n\nYou got 5 emails from PostHog Cloud [1] [2].")).toBe("You got 5 emails from PostHog Cloud [1] [2].");
+    expect(withoutWorking("Topaz Labs messages: m1-m12 and m14-m21 are theirs. I found 20 emails [1].")).toBe("I found 20 emails [1].");
+    // one id-looking word is a word: a model name, say
+    expect(withoutWorking("The m2 chip model shipped [1].")).toBe("The m2 chip model shipped [1].");
+    expect(withoutWorking("Paid on 3 May [1] [2].")).toBe("Paid on 3 May [1] [2].");
+    // nothing but working stays as written
+    expect(withoutWorking("m1, m2.")).toBe("m1, m2.");
   });
 
   it("an amount is its whole literal: 0.1234 is one, never 0.123 and a 4 (Codex review)", () => {

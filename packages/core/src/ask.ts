@@ -375,6 +375,23 @@ export function askOperandsMissing(operands: readonly (string | AskOperand)[], s
   return out;
 }
 
+/** ids written in words, outside citations: "m8, m54", "m1-m12" */
+const IDS_IN_WORDS = /(?<![\p{L}\d[])m\d+(?:\s*[-–]\s*m\d+)?(?![\p{L}\d\]])/gu;
+
+/**
+ * Plan 369: a model counting aloud ("Topaz Labs messages: m1-m12 and m14-m21") despite its rules. A sentence naming two
+ * ids, or a run of them, in words is working, never an answer: it goes from what's kept. Only the finished answer: a
+ * stream only ever grows. Nothing left, it stays as written.
+ */
+export function withoutWorking(text: string): string {
+  const kept = answerSentences(text).filter((s) => {
+    const ids = [...s.text.matchAll(IDS_IN_WORDS)];
+    return ids.length < 2 && !ids.some((m) => /[-–]/.test(m[0]));
+  });
+  const out = kept.map((s) => s.text).join("").trim();
+  return out || text;
+}
+
 /** The answer without its citations, to copy. */
 export const answerWithoutCitations = (text: string): string => text.replace(/\s*\[\d+\]/g, "").trim();
 
