@@ -125,8 +125,8 @@ describe("the shared OAuth loopback (plan 259)", () => {
     expect(opened).toEqual([]);
   });
 
-  it("makes a fresh PKCE pair and state each time", () => {
-    const a = pkce(), b = pkce();
+  it("makes a fresh PKCE pair and state each time", async () => {
+    const [a, b] = await Promise.all([pkce(), pkce()]);
     expect(a.verifier).not.toBe(b.verifier);
     expect(a.state).not.toBe(b.state);
     expect(a.challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);

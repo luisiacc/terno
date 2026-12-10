@@ -114,6 +114,16 @@ iPad and Mac Catalyst layouts; agents (MCP); printing; .mbox export; contact pho
 5. **SF Symbols on iOS** (proposed) instead of Hugeicons, so the phone looks native; Hugeicons stay on the desktop and web.
 6. **Send later from a phone that sleeps** (Codex 10): the send goes out on the phone's next wake (proposed), or another of your running devices sends it on time (it would need the draft and the right to send).
 
+### The owner's answers (2026-12-10)
+
+1. **`packages/client`: yes.** The app logic moves out of `apps/web` into `packages/client`, feature by feature, with the draft controller and the reader's preparation split from the DOM (§2 items 1, 6, 7).
+2. **Pro through Apple and Google**, in their own purchase flows, priced with their 15% on top of the $15 (Apple's nearest price point at or above $17.25, the same on Google Play). The Pro server learns to verify their purchases and renewals: plan 372.
+3. **New mail by background checks only**, no push relay.
+4. **Send later is kept by every device:** a scheduled send goes out on time from whichever of the person's devices gets there first, coordinated so it goes once and only once: plan 371. Without Pro (no linked devices) the phone sends on its next wake.
+5. Taken as proposed: IMAP after Gmail and Outlook, compose as a pull-down sheet, SF Symbols on iOS.
+
+**How the work runs (owner):** each plan and build decision is put to Gemini 4 Neon before it's settled; each feature, once landed, gets a bug-hunting code review from Codex's GPT-6.2 Astra, and every finding is fixed with a test.
+
 ## Revisions after the Codex review
 
 Codex (read-only, against the code) gave twelve points; all are taken.

@@ -1,19 +1,13 @@
 // Plan 259: the RFC 8252 installed-app sign-in every OAuth provider shares (lifted out of connectGmail): a one-shot
 // HTTP listener on a free loopback port (127.0.0.1 and ::1 both), PKCE S256 and a random state. The redirect is accepted only with the matching
 // state; anything else is answered and ignored, so a forged or stale redirect can't end the flow.
-import { createHash, randomBytes } from "node:crypto";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { signInLog, type SignInProvider } from "./login-log";
-import type { CallbackKey } from "./oauth-page";
+import { callbackPage, type CallbackKey } from "./oauth-page";
+import { readRedirect, type OpenCodeReceiver } from "./oauth-receiver";
 
-const b64url = (buf: Buffer) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-
-/** A fresh PKCE verifier and its S256 challenge, and the state that ties the redirect to this flow. */
-export function pkce(): { verifier: string; challenge: string; state: string } {
-  const verifier = b64url(randomBytes(48));
-  return { verifier, challenge: b64url(createHash("sha256").update(verifier).digest()), state: b64url(randomBytes(24)) };
-}
+export { pkce } from "./oauth-receiver";
 
 export interface LoopbackAuthorization {
   /** whose sign-in, for its log lines (plan 293) */
@@ -108,37 +102,23 @@ export function openLoopback(a: LoopbackAuthorization): { code: Promise<{ code: 
         res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8" });
         res.end(a.page(ok, msg));
       };
-      if (url.searchParams.get("state") !== a.state) {
+      const answer = readRedirect(url, a);
+      if (!answer) {
         signInLog.callback(a.provider, "mismatch");
         done(false, a.invalidPage);
         return; // ignore forged/stale redirects, keep waiting for the real one
       }
       if (settled) return void res.writeHead(409).end();
       settled = true;
-      const errors = url.searchParams.getAll("error");
-      if (errors.length) {
-        if (errors.length !== 1 || !errors[0] || url.searchParams.has("code")) {
-          signInLog.callback(a.provider, "malformed");
-          done(false, a.invalidPage);
-          reject(a.invalid());
-          return;
-        }
-        signInLog.callback(a.provider, "error");
-        const refusal = a.refused(errors[0], url.searchParams.get("error_description")?.slice(0, 1024) ?? null);
-        done(false, refusal.page);
-        reject(refusal.error);
-        return;
-      }
-      const authorizationCode = url.searchParams.get("code");
-      if (!authorizationCode?.trim() || url.searchParams.getAll("code").length !== 1) {
-        signInLog.callback(a.provider, "malformed");
-        done(false, a.invalidPage);
-        reject(a.invalid());
+      if ("error" in answer) {
+        signInLog.callback(a.provider, answer.page ? "error" : "malformed");
+        done(false, answer.page ?? a.invalidPage);
+        reject(answer.error);
         return;
       }
       signInLog.callback(a.provider, "code");
       done(true, "backend.oauth.back");
-      resolve({ code: authorizationCode, redirectUri: redirectUri(port) });
+      resolve({ code: answer.code, redirectUri: redirectUri(port) });
     };
     const binding = listenLoopback(handler);
     // close() waits for the bind, so a sign-in cancelled while binding never leaves a port open behind it
@@ -163,5 +143,22 @@ export function openLoopback(a: LoopbackAuthorization): { code: Promise<{ code: 
       const b = await bound;
       await Promise.all((b?.servers ?? []).map(shut));
     },
+  };
+}
+
+/**
+ * How each provider's desktop client is registered: Google takes 127.0.0.1 and a path; Microsoft matches a desktop
+ * client's loopback port only for `localhost`, by its registered path (none) (plan 259, Codex code review #1).
+ */
+const LOOPBACK: Record<SignInProvider, Pick<LoopbackAuthorization, "redirectHost" | "redirectPath" | "invalidPage">> = {
+  google: { redirectHost: "127.0.0.1", redirectPath: "/callback", invalidPage: "backend.oauth.invalid" },
+  microsoft: { redirectHost: "localhost", redirectPath: "", invalidPage: "backend.oauth.microsoftInvalid" },
+};
+
+/** The desktop's receiver (plan 370): the loopback, the system browser opened on the authorization. */
+export function loopbackReceiver(openExternal: (url: string) => Promise<void>): OpenCodeReceiver {
+  return async (a) => {
+    const page = await a.flow.wait(callbackPage());
+    return openLoopback({ ...a, ...LOOPBACK[a.provider], page, openExternal, signal: a.flow.signal });
   };
 }

@@ -15,7 +15,7 @@ import { captureHttpResponseEvidence } from "./http-response-evidence";
 import { readIncomingBody, type IncomingBody } from "./incoming-body";
 import { IncomingProcessingError } from "./incoming-processing";
 import { retainedIncomingBytes } from "./incoming-size";
-import { createMicrosoftSession, MICROSOFT_ENDPOINTS, type MicrosoftEndpoints } from "./microsoft";
+import { createMicrosoftSession, MICROSOFT_ENDPOINTS, type MicrosoftEndpoints } from "./microsoft-session";
 import { codesOf, IMMUTABLE, isRecord, mailboxRefusedCodes, ROLES, type Call, type Catalog, type Role, type SyncedFolder } from "./graph-shared";
 import { createGraphWrites } from "./graph-writes";
 import { createGraphJoinMailbox } from "./graph-join";
