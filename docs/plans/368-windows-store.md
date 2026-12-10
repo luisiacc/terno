@@ -143,9 +143,17 @@ the publisher, the installer, the channel file) stay in `package-win.mjs` (Codex
   - `uap5:Extension Category="windows.startupTask"`, `Executable="app\Terno.exe"`,
     `uap10:Parameters="--terno-at-login"`, `uap5:StartupTask TaskId="TernoAtSignIn" Enabled="false"
     DisplayName="Terno"`.
-- **Application `TernoAgents`:** `app\resources\bin\terno-mcp.exe`, `desktop4:Subsystem="console"`,
-  `desktop4:SupportsMultipleInstances="true"`, `AppListEntry="none"` (no Start entry). Its one extension is
-  `uap5:AppExecutionAlias` → `terno-mcp.exe`.
+  - `uap5:Extension Category="windows.appExecutionAlias"` with `Executable="app\resources\bin\terno-mcp.exe"` and
+    `uap5:AppExecutionAlias desktop4:Subsystem="console"` → `terno-mcp.exe`: the agents' bridge, declared by the app
+    itself with the bridge as the extension's executable (as Windows Terminal declares `wt.exe`).
+- **One application only.** The first build had a second application, `TernoAgents`, with `AppListEntry="none"`;
+  Partner Center refused it at upload (2026-12-10): "se especifica una aplicación desatendida. No tienes permiso para
+  crear una aplicación desatendida … la renuncia "HeadlessAppBypass"". An application without a Start entry is a
+  headless app, which needs a waiver from Microsoft; an extension on the one application needs none. The application
+  carries `desktop4:SupportsMultipleInstances="true"`: Windows refuses a console alias otherwise ("The AppExecutionAlias
+  element cannot declare the attribute Subsystem with value console without declaring the attribute
+  SupportsMultipleInstances with value true in element Application", seen registering it in the VM). Terno stays one
+  copy through Electron's single-instance lock, as the installer's copy does.
 
 ### 2. How Terno knows it's the Store's: `process.windowsStore`
 
@@ -323,7 +331,8 @@ copy doesn't call `app.setAppUserModelId`. The Run-key name `dev.terno.mail` sta
   - the manifest for x64 and arm64: identity, version `x.y.z.0`, MinVersion, capabilities
   - both protocols with their parameters
   - the startup task with `Enabled="false"` and `--terno-at-login`
-  - the `TernoAgents` application with its console alias and no Start entry
+  - one application, whose extensions include the bridge's console alias with the bridge as its executable (no
+    second, headless application)
   - XML escaping of identity values
   - a refusal for an empty `store.json` without the test identity, and for a nightly or a version with a fourth part
 - The layout's file mapping: assets present, PNG sizes read from their headers.

@@ -42,11 +42,16 @@ describe("plan 368: the Store package's manifest", () => {
       expect(xml).toMatch(/windows\.startupTask"[^>]*uap10:Parameters="--terno-at-login"/);
       expect(xml).toContain('<uap5:StartupTask TaskId="TernoAtSignIn" Enabled="false"');
       expect(xml).toContain('<uap5:ExecutionAlias Alias="terno-mcp.exe" />');
-      // the agents' application isn't a second tile in Start
-      expect(xml).toMatch(/Id="TernoAgents"[\s\S]*AppListEntry="none"/);
+      // one application: the bridge's alias is the app's own extension with the bridge as its executable, never a second
+      // application with AppListEntry="none" (a headless app, which Partner Center refused at the first upload)
+      expect(xml.match(/<Application /g)).toHaveLength(1);
+      expect(xml).not.toContain("AppListEntry");
+      expect(xml).toMatch(/windows\.appExecutionAlias" Executable="app\\resources\\bin\\terno-mcp\.exe"/);
+      // Windows refuses a console alias unless its application supports multiple instances (0x80080204 in the VM)
+      expect(xml).toMatch(/<Application Id="Terno"[^>]*desktop4:SupportsMultipleInstances="true"/);
       expect(xml).toContain('Executable="app\\Terno.exe"');
       // shell-facing names are the product's alone, the same in English and Spanish (Codex code review #7)
-      expect([...xml.matchAll(/DisplayName="([^"]*)"|<uap:DisplayName>([^<]*)</g)].map((m) => m[1] ?? m[2])).toEqual(["Terno", "Terno", "Terno", "Terno", "Terno"]);
+      expect([...xml.matchAll(/DisplayName="([^"]*)"|<uap:DisplayName>([^<]*)</g)].map((m) => m[1] ?? m[2])).toEqual(["Terno", "Terno", "Terno", "Terno"]);
     }
     expect(() => storeManifest({ identity, version: "1.2.3", arch: "ia32", description: "" })).toThrow();
   });

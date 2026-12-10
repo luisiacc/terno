@@ -7,9 +7,14 @@ import { join } from "node:path";
 /** the startup task's id (login-item.ts reads it through WinRT) and the flag a launch at sign-in carries (login-item.ts) */
 export const STARTUP_TASK_ID = "TernoAtSignIn";
 export const AT_LOGIN_FLAG = "--terno-at-login";
-/** the package's applications: the app, and the agents' bridge behind its execution alias */
+/**
+ * the package's one application, and the agents' bridge's execution alias, which the app declares with the bridge as
+ * its executable (Windows Terminal's wt.exe pattern): a second application with no Start entry is a "headless app",
+ * which the Store refuses without a waiver ("HeadlessAppBypass", Partner Center's first upload). A console alias needs
+ * its application to support multiple instances (Windows refuses the manifest otherwise): every agent starts its own
+ * bridge, and Terno itself stays one copy through Electron's single-instance lock, as the installer's copy does.
+ */
 export const STORE_APP_ID = "Terno";
-export const AGENTS_APP_ID = "TernoAgents";
 export const BRIDGE_ALIAS = "terno-mcp.exe";
 /** Windows 10 2004: the first with uap10 (the startup task's parameters) */
 export const MIN_VERSION = "10.0.19041.0";
@@ -89,7 +94,7 @@ export function storeManifest({ identity, version, arch, description }) {
     <rescap:Capability Name="runFullTrust" />
   </Capabilities>
   <Applications>
-    <Application Id="${STORE_APP_ID}" Executable="app\\Terno.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="${STORE_APP_ID}" Executable="app\\Terno.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">
       ${visual(identity.displayName)}
       <Extensions>
 ${protocol("terno", identity.displayName)}
@@ -97,11 +102,6 @@ ${protocol("mailto", identity.displayName)}
         <uap5:Extension Category="windows.startupTask" Executable="app\\Terno.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="${AT_LOGIN_FLAG}">
           <uap5:StartupTask TaskId="${STARTUP_TASK_ID}" Enabled="false" DisplayName="${xml(identity.displayName)}" />
         </uap5:Extension>
-      </Extensions>
-    </Application>
-    <Application Id="${AGENTS_APP_ID}" Executable="app\\resources\\bin\\terno-mcp.exe" EntryPoint="Windows.FullTrustApplication" desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
-      ${visual(identity.displayName, ' AppListEntry="none"')}
-      <Extensions>
         <uap5:Extension Category="windows.appExecutionAlias" Executable="app\\resources\\bin\\terno-mcp.exe" EntryPoint="Windows.FullTrustApplication">
           <uap5:AppExecutionAlias desktop4:Subsystem="console">
             <uap5:ExecutionAlias Alias="${BRIDGE_ALIAS}" />
