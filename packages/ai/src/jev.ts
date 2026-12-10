@@ -1,7 +1,7 @@
 import { L } from "@terno/i18n";
 import { resolveBaseURL } from "./providers";
 import { retryAfterMs } from "./retry-after";
-import { AiError, type AiTasks, type ClassifyInput, type ModelInfo, type ModelTransport, type ProviderConfig, type Usage } from "./types";
+import { AiError, type AiTasks, type ClassifyInput, type ModelInfo, type ModelTransport, type ProviderConfig, type Usage, wellFormed } from "./types";
 import type { AiOptions } from "./tasks";
 
 /** The choice meaning none of the offered labels fits: JEV must be able to abstain. */
@@ -189,7 +189,8 @@ export function jevTasks(config: ProviderConfig, options: AiOptions = {}): AiTas
       for (const item of input.items) {
         const request = {
           model: config.model,
-          state: { message: item.text },
+          // plan 365: a clip's half emoji would go out escaped inside the JSON body, past the transports' repair
+          state: { message: wellFormed(item.text) },
           questions: { label: { type: "choice", instructions: `${input.instructions} Which option does \`message\` belong to?`, criteria } },
         };
         const completion = await wrapped.complete({

@@ -1,14 +1,18 @@
 import { z } from "zod";
 import type { LadderRequest } from "./ladder";
-import type { PromptText } from "./types";
+import { wellFormedPrompt, type PromptText } from "./types";
 
 /**
  * Plan 320 (§1.2): a request's identity, the same bytes on every device and runtime that would ask the model the same
  * question. Block text and boundaries count; the cache marks don't (they change what's billed, never the answer). No
- * Unicode normalization: a request is what it is. Fields in a fixed order, absent ones as null.
+ * Unicode normalization: a request is what it is, as it's sent (plan 365: half an emoji as the U+FFFD the transports
+ * send, so two requests that go out alike share one key). Fields in a fixed order, absent ones as null.
  */
 export function canonicalRequest(r: LadderRequest): string {
-  const text = (t: PromptText) => (typeof t === "string" ? t : t.map((b) => b.text));
+  const text = (prompt: PromptText) => {
+    const t = wellFormedPrompt(prompt);
+    return typeof t === "string" ? t : t.map((b) => b.text);
+  };
   return JSON.stringify([
     "terno/request/v1",
     text(r.system),

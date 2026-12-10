@@ -318,6 +318,13 @@ describe("JEV", () => {
     expect(r).toEqual({ id: "1", label: "c1", confidence: 0.99 });
   });
 
+  it("sends half an emoji a clip left as U+FFFD, never as a lone escape (plan 365)", async () => {
+    let init: RequestInit = {};
+    await jevTasks(config((async (u: string, i: RequestInit) => ((init = i), respond("c1", 0.99)(u, i))) as typeof fetch)).classify({ ...input, items: [{ id: "1", text: "Happy birthday \uD83C" }] });
+    expect(init.body as string).not.toMatch(/\\ud83c/i);
+    expect(JSON.parse(init.body as string).state.message).toBe("Happy birthday \uFFFD");
+  });
+
   it("abstains when none fits", async () => {
     const [r] = await jevTasks(config(respond("none_of_these", 0.9))).classify(input);
     expect(r!.label).toBeNull();

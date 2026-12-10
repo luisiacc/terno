@@ -40,6 +40,15 @@ describe("canonicalRequest", () => {
     expect(of({ promptHead: undefined, prompt: "<labels>a</labels>\n\n<mail>hello</mail>" })).not.toBe(of());
   });
 
+  it("half an emoji is keyed as the U+FFFD that's sent, so requests sent alike share one key (plan 365)", async () => {
+    const cut = firstRequest(task({ prompt: "<mail>hi \uD83C</mail>" }), "json_schema");
+    const sent = firstRequest(task({ prompt: "<mail>hi \uFFFD</mail>" }), "json_schema");
+    expect(canonicalRequest(cut)).toBe(canonicalRequest(sent));
+    expect(await requestDigest(cut)).toBe(await requestDigest(sent));
+    // a whole emoji is its own text
+    expect(of({ prompt: "<mail>hi 🎂</mail>" })).not.toBe(canonicalRequest(sent));
+  });
+
   it("changes with every field the model reads, and only those", () => {
     const base = of();
     for (const over of [{ system: "Read it." }, { systemTail: "It came Tuesday." }, { prompt: "<mail>hi</mail>" }, { maxTokens: 101 }, { effort: "medium" as const }, { reasoningEffort: "low" as const }, { verbosity: "low" as const }, { schema: { name: "probe2", zod: z.object({ ok: z.boolean() }) } }, { schema: { name: "probe", zod: z.object({ ok: z.boolean(), why: z.string() }) } }]) expect(of(over), JSON.stringify(Object.keys(over))).not.toBe(base);

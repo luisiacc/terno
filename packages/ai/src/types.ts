@@ -60,9 +60,11 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
  * Anthropic refuses as invalid JSON (400, the whole request lost, on real mail with emoji); it becomes U+FFFD here, at
  * the wire, whatever cut made it.
  */
+export const wellFormed = (text: string): string => text.replace(LONE_SURROGATE, "\uFFFD");
+
 export function wellFormedPrompt(content: PromptText): PromptText {
-  if (typeof content === "string") return content.replace(LONE_SURROGATE, "\uFFFD");
-  return content.map((b) => ({ ...b, text: b.text.replace(LONE_SURROGATE, "\uFFFD") }));
+  if (typeof content === "string") return wellFormed(content);
+  return content.map((b) => ({ ...b, text: wellFormed(b.text) }));
 }
 
 /** A prompt's text in order, for servers with no notion of blocks. */

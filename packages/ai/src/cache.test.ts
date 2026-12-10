@@ -316,12 +316,15 @@ describe("half an emoji never reaches the wire (plan 365)", () => {
     expect(w.bodies[1].messages[0].content).toBe("Happy birthday \uFFFD");
   });
 
-  it("OpenAI too, flattened or in parts", async () => {
-    for (const over of [{}, { model: "gpt-4.1" }]) {
-      const w = wire(OPENAI_REPLY);
-      const raw = await send(openai(over, w), w);
-      expect(raw).not.toMatch(LONE);
-      expect(raw).toContain("🎂 whole");
-    }
+  it("OpenAI too, in parts and flattened, the half replaced and nothing else", async () => {
+    const texts = (m: { content: string | { text: string }[] }) => (typeof m.content === "string" ? m.content : m.content.map((p) => p.text));
+    const parts = wire(OPENAI_REPLY);
+    expect(await send(openai({}, parts), parts)).not.toMatch(LONE);
+    expect(parts.bodies[0].messages.map(texts)).toEqual([["Rules \uFFFD \n\n", "🎂 whole"], ["Happy birthday \uFFFD\n\n", "rest"]]);
+    expect(parts.bodies[1].messages.map(texts)).toEqual(["The rules.", "Happy birthday \uFFFD"]);
+    const flat = wire(OPENAI_REPLY);
+    expect(await send(openai({ model: "gpt-4.1" }, flat), flat)).not.toMatch(LONE);
+    expect(flat.bodies[0].messages.map(texts)).toEqual(["Rules \uFFFD \n\n🎂 whole", "Happy birthday \uFFFD\n\nrest"]);
+    expect(flat.bodies[1].messages.map(texts)).toEqual(["The rules.", "Happy birthday \uFFFD"]);
   });
 });
