@@ -25,6 +25,10 @@ import { evalPriceOf, LEDGER_PATH, HARD_CAP_USD, realKeys, realTransport, spendR
  * - `judge`: Opus and GPT Sol each grade every answer against the expected one, blind to the model (`judged-<run>.jsonl`).
  * - `judge2`: the same, also shown the threads the answer cited, since the mailbox often holds a newer message than the
  *   question's and the app answers from the newest (`judged2-<run>.jsonl`, with each judge's reason).
+ * - `aggregates` (plan 369): counts and totals with exact answers. A count is the mailbox's own, by the machine: the
+ *   emails from one sender in one month or year (one per Message-ID, never Spam, Trash, drafts or the owner's own). A
+ *   total is Opus reading each charge of one sender's receipts in a period, added by the machine. `aggregates.json`.
+ *   `run` answers them with `TERNO_ASK_CASES=aggregates.json`; `grade` grades them by number, no model.
  */
 const DIR = process.env.TERNO_ASK_MAIL_DIR ?? "";
 const PHASE = process.env.TERNO_ASK_PHASE ?? "";
@@ -33,7 +37,8 @@ const DB = join(DIR, "mail", "terno.db");
 const SAMPLE = Number(process.env.TERNO_ASK_SAMPLE ?? 90);
 const TIMEZONE = process.env.TERNO_ASK_TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-interface Case { id: string; messageId: number; threadId: number; accountId: number; question: string; answer: string; excerpt: string }
+interface Case { id: string; messageId: number; threadId: number; accountId: number; question: string; answer: string; excerpt: string; expect?: { kind: "count" | "sum"; value: number; currency?: string } }
+const CASES = process.env.TERNO_ASK_CASES ?? "cases.json";
 interface Result { id: string; status: string; answer: string | null; cited: number[]; ms: number; planMs: number | null; error?: string }
 
 const ANSWER_HEAD = ASK_ANSWER_RULES.slice(0, 60);
@@ -188,7 +193,7 @@ describe.skipIf(!DIR || process.env.TERNO_AI_REAL !== "1")("Ask on a real mailbo
   });
 
   it.runIf(PHASE === "run")("answers them as the app does", { timeout: 7_200_000 }, async () => {
-    const cases = JSON.parse(readFileSync(join(DIR, "cases.json"), "utf8")) as Case[];
+    const cases = JSON.parse(readFileSync(join(DIR, CASES), "utf8")) as Case[];
     const planner = targetFrom(process.env.TERNO_ASK_PLANNER, { provider: "anthropic", model: "claude-haiku-5-5" });
     const answerer = targetFrom(process.env.TERNO_ASK_ANSWERER, { provider: "anthropic", model: "claude-sonnet-5-5" });
     const timing = { planMs: null as number | null };
@@ -214,6 +219,111 @@ describe.skipIf(!DIR || process.env.TERNO_AI_REAL !== "1")("Ask on a real mailbo
     }
     await backend.stop();
     console.log(`${RUN}: ${planner.model} plans, ${answerer.model} answers; ${spendReport()}`);
+  });
+
+  it.runIf(PHASE === "aggregates")("writes counts and totals with exact answers", { timeout: 3_600_000 }, async () => {
+    const { backend } = await openCopy();
+    const allowed = new Set((await backend.store.accounts.list()).filter((a) => backend.gate.ai(a.id)).map((a) => a.id));
+    await backend.stop();
+    const db = openDatabase(DB);
+    const store = new SqlMailStore(db);
+    const monthOf = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: TIMEZONE, year: "numeric", month: "2-digit" }).format(ms).slice(0, 7);
+    const monthName = (ym: string, lang: "en" | "es") => new Intl.DateTimeFormat(lang === "es" ? "es-ES" : "en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 15));
+    const rows = db.all<{ id: number; thread_id: number; account_id: number; from_name: string; rfc_message_id: string | null; subject: string; date: number }>(
+      `SELECT id, thread_id, account_id, from_name, rfc_message_id, subject, date FROM messages
+       WHERE is_spam = 0 AND is_trash = 0 AND is_draft = 0 AND is_sent = 0 AND from_name != '' AND date > ?`,
+      Date.now() - 730 * 86_400_000,
+    ).filter((r) => allowed.has(r.account_id));
+    // a name the question can say: one display name, never part of another's
+    const names = [...new Set(rows.map((r) => r.from_name))];
+    const fold = (n: string) => n.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+    const unique = (name: string) => name.length >= 3 && name.length <= 40 && !/@/.test(name) && names.filter((n) => fold(n).includes(fold(name))).length === 1;
+    const groups = new Map<string, typeof rows>();
+    for (const r of rows) {
+      if (!unique(r.from_name)) continue;
+      for (const period of [monthOf(r.date), monthOf(r.date).slice(0, 4)]) {
+        const key = `${r.from_name}\u0000${period}`;
+        groups.set(key, [...(groups.get(key) ?? []), r]);
+      }
+    }
+    const emails = (list: typeof rows) => [...new Map(list.map((r) => [r.rfc_message_id?.trim() || `id:${r.id}`, r])).values()];
+    const shuffled = <T,>(list: T[]) => list.map((v) => [Math.random(), v] as const).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+    const cases: Case[] = [];
+    const usedNames = new Set<string>();
+    const phrase = (name: string, period: string, lang: "en" | "es", kind: "count" | "sum") => {
+      const when = period.length === 4 ? (lang === "es" ? `en ${period}` : `in ${period}`) : lang === "es" ? `en ${monthName(period, "es")}` : `in ${monthName(period, "en")}`;
+      if (kind === "count") return lang === "es" ? `¿Cuántos correos me envió ${name} ${when}?` : `How many emails did I get from ${name} ${when}?`;
+      return lang === "es" ? `¿Cuánto me cobró ${name} ${when} en total?` : `How much did ${name} charge me ${when} in total?`;
+    };
+    // counts: the machine's own, 5 to 120 emails, months and years, a third in Spanish; TERNO_ASK_COUNT_MIN asks for
+    // longer ones, past what the best few read
+    const countMin = Number(process.env.TERNO_ASK_COUNT_MIN ?? 5);
+    const countMax = Number(process.env.TERNO_ASK_COUNT_MAX ?? 0);
+    const countsWanted = Number(process.env.TERNO_ASK_COUNTS ?? 14);
+    const sumsWanted = Number(process.env.TERNO_ASK_SUMS ?? 12);
+    for (const [key, list] of shuffled([...groups.entries()])) {
+      if (cases.length >= countsWanted) break;
+      const [name, period] = key.split("\u0000") as [string, string];
+      const n = emails(list).length;
+      if (usedNames.has(name) || n < countMin || n > (countMax || (period.length === 4 ? 120 : 60))) continue;
+      usedNames.add(name);
+      const lang = cases.length % 3 === 2 ? "es" : "en";
+      cases.push({ id: `c${cases.length + 1}`, messageId: list[0]!.id, threadId: list[0]!.thread_id, accountId: list[0]!.account_id, question: phrase(name, period, lang, "count"), answer: String(n), excerpt: `${n} emails from ${name} in ${period}`, expect: { kind: "count", value: n } });
+    }
+    // totals: a sender's receipts in a period, each charge read by Opus and added here
+    const charge = /receipt|invoice|payment|paid|charged|funded|billing|order|factura|recibo|pago|cobro|cargo|pedido|compra|subscription|suscripci/i;
+    const reader = realTransport({ provider: "anthropic", model: "claude-opus-5-5" }, "ask-real-mail-aggregates");
+    const SUM_SYSTEM = `You read a person's emails from one sender in one period, to build an exact test. List every distinct charge or payment the person made to this sender, as the mail states it: one per charge, never twice for the same charge (a receipt and a reminder of the same charge, or the same notice twice, are one). Leave out refunds, credits, quotes, reminders of a charge not yet made, and amounts that aren't the person's own payment. Answer with JSON only: {"charges": [{"id": <message id>, "amount": <number as a plain decimal>, "currency": "USD" | "EUR" | ...}], "clear": true | false} where "clear" is false when it isn't clear what counts.`;
+    let sums = 0;
+    for (const [key, list] of shuffled([...groups.entries()])) {
+      if (sums >= sumsWanted) break;
+      const [name, period] = key.split("\u0000") as [string, string];
+      const mails = emails(list).filter((r) => charge.test(r.subject));
+      if (usedNames.has(name) || mails.length < 2 || mails.length > 25 || mails.length < emails(list).length * 0.5) continue;
+      const texts = await store.aiSummaries.text(mails.map((r) => ({ messageId: r.id, limit: 1500 })));
+      const prompt = mails.map((r) => `<mail id="${r.id}" date="${new Date(r.date).toISOString().slice(0, 10)}" subject="${r.subject.replace(/"/g, "'")}">\n${texts.get(r.id) ?? ""}\n</mail>`).join("\n\n");
+      const res = await reader.complete({ system: SUM_SYSTEM, messages: [{ role: "user", content: `Sender: ${name}\n\n${prompt}` }], output: "text", maxTokens: 4000, signal: new AbortController().signal, effort: "medium" });
+      const v = verdictOf(res.text) as { charges?: { id: number; amount: number; currency: string }[]; clear?: boolean };
+      const charges = v.charges ?? [];
+      const currencies = new Set(charges.map((c) => c.currency));
+      if (!v.clear || charges.length < 2 || currencies.size !== 1) continue;
+      usedNames.add(name);
+      const cents = charges.reduce((t, c) => t + Math.round(Number(c.amount) * 100), 0);
+      const lang = sums % 3 === 2 ? "es" : "en";
+      cases.push({ id: `s${sums + 1}`, messageId: mails[0]!.id, threadId: mails[0]!.thread_id, accountId: mails[0]!.account_id, question: phrase(name, period, lang, "sum"), answer: `${(cents / 100).toFixed(2)} ${[...currencies][0]}`, excerpt: `${charges.length} charges from ${name} in ${period}`, expect: { kind: "sum", value: cents / 100, currency: [...currencies][0]! } });
+      sums++;
+    }
+    db.close();
+    writeFileSync(join(DIR, process.env.TERNO_ASK_AGG_OUT ?? "aggregates.json"), JSON.stringify(cases, null, 1));
+    console.log(`${cases.length} counts and totals; ${spendReport()}`);
+    expect(cases.length).toBeGreaterThan(0);
+  });
+
+  it.runIf(PHASE === "grade")("grades counts and totals by number", () => {
+    const cases = new Map((JSON.parse(readFileSync(join(DIR, CASES), "utf8")) as Case[]).map((c) => [c.id, c]));
+    const rows = readFileSync(join(DIR, `run-${RUN}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Result);
+    // a number however it's written: 1,234.56, 1.234,56, 1234.5
+    const numbers = (text: string) =>
+      [...text.replace(/\[\d+\]/g, " ").matchAll(/\d[\d.,]*/g)].map((m) => {
+        const raw = m[0].replace(/[.,]$/, "");
+        const lastSep = Math.max(raw.lastIndexOf("."), raw.lastIndexOf(","));
+        const decimals = lastSep >= 0 && raw.length - lastSep - 1 <= 2 ? raw.length - lastSep - 1 : 0;
+        const digits = raw.replace(/[.,]/g, "");
+        return decimals ? Number(digits) / 10 ** decimals : Number(digits);
+      });
+    const out: { id: string; grade: string; expected: number; said: string }[] = [];
+    for (const r of rows) {
+      const c = cases.get(r.id)!;
+      const want = c.expect!.value;
+      const said = r.answer ?? "";
+      const found = numbers(said);
+      const atLeast = /at least|al menos|como mínimo/i.test(said);
+      const grade = !said ? "missed" : found.some((n) => Math.abs(n - want) < 0.005) ? (atLeast ? "right-hedged" : "right") : atLeast && found.some((n) => n < want) ? "short" : "wrong";
+      out.push({ id: r.id, grade, expected: want, said: said.slice(0, 300) });
+    }
+    writeFileSync(join(DIR, `graded-${RUN}.json`), JSON.stringify(out, null, 1));
+    const tally = (prefix: string) => out.filter((o) => o.id.startsWith(prefix)).reduce<Record<string, number>>((t, o) => ({ ...t, [o.grade]: (t[o.grade] ?? 0) + 1 }), {});
+    console.log(`${RUN}: counts ${JSON.stringify(tally("c"))}; totals ${JSON.stringify(tally("s"))}`);
   });
 
   it.runIf(PHASE === "judge2")("grades the answers against what they cite too", { timeout: 7_200_000 }, async () => {
