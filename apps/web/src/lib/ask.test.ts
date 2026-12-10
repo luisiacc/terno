@@ -176,3 +176,17 @@ describe("a new question from the header (plan 270)", () => {
     expect(useAsk.getState().conversationId).toBe(7);
   });
 });
+
+describe("a long reading says how much it reads (plan 369)", () => {
+  it("the real listener keeps a reading count for the question underway, and none from another", () => {
+    useAsk.setState({ running: { requestId: "r1", question: "q", text: "", chunks: [], older: null, searchingOlder: false } });
+    rpc.events.get("aiAsk")!({ requestId: "other", reading: 9 });
+    expect(useAsk.getState().running!.reading).toBeUndefined();
+    rpc.events.get("aiAsk")!({ requestId: "r1", reading: 214 });
+    expect(useAsk.getState().running!.reading).toBe(214);
+    // the answer's words arrive over it, and the count stays what it was
+    rpc.events.get("aiAsk")!({ requestId: "r1", text: "You paid" });
+    expect(useAsk.getState().running).toMatchObject({ text: "You paid", reading: 214 });
+    useAsk.setState({ running: null });
+  });
+});

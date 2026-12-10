@@ -393,8 +393,9 @@ function Running({ ref, titled = true }: { ref?: React.Ref<HTMLElement>; /** pla
   // holds only the first's place alone)
   const alone = useAsk((s) => s.turns.length === 0) && titled;
   if (!running) return null;
-  const { older, searchingOlder, text, chunks, question } = running;
-  const looking = searchingOlder && !text ? (older ? t("ask.older.progress", { done: older.done, total: older.total }) : t("ask.older.looking")) : t("ask.looking");
+  const { older, searchingOlder, text, chunks, question, reading } = running;
+  // plan 369: a long reading says how much it reads (after the servers' fetch, when there was one)
+  const looking = reading !== undefined ? t("ask.reading", { count: reading }) : searchingOlder ? (older ? t("ask.older.progress", { done: older.done, total: older.total }) : t("ask.older.looking")) : t("ask.looking");
   return (
     <section ref={ref} className="space-y-1.5" data-testid="ask-running">
       <h3 className={alone ? "sr-only" : "text-sm font-medium"} data-testid="ask-question">{question}</h3>

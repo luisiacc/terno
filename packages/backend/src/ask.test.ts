@@ -26,13 +26,13 @@ interface Model {
   configs: ProviderConfig[];
   /** the model each request went to, by what it was (plan 365) */
   sentTo: [string, string][];
-  /** queries by call, or a function of the request */
-  plan: (req: CompletionRequest, n: number) => unknown[] | Promise<unknown[]>;
+  /** queries by call, or a function of the request; plan 369: with how much to read */
+  plan: (req: CompletionRequest, n: number) => unknown[] | { reach: string; queries: unknown[]; kind?: string } | Promise<unknown[] | { reach: string; queries: unknown[]; kind?: string }>;
   answer: (req: CompletionRequest) => Promise<Completion> | Completion;
 }
 
 const query = (o: Record<string, unknown> = {}) => ({ terms: [], anyOf: [], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null, ...o });
-const planOf = (queries: unknown[]): Completion => ({ text: JSON.stringify({ kind: "question", queries }), stop: "end" });
+const planOf = (plan: unknown[] | { reach: string; queries: unknown[]; kind?: string }): Completion => ({ text: JSON.stringify({ kind: "question", ...(Array.isArray(plan) ? { reach: "best", queries: plan } : plan) }), stop: "end" });
 
 async function setup(o: { cloud?: boolean; provider?: "fake" | "none" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-ask-"));
@@ -442,6 +442,122 @@ describe("history", () => {
     done(await ask());
     const mcp = connect("mcp", "mcp");
     for (const call of [() => mcp.call("ai.askHistory", {}), () => mcp.call("ai.ask", { requestId: "x", question: "q", timezone: "UTC" })]) await expect(call()).rejects.toBeTruthy();
+  });
+});
+
+describe("reading what the question needs (plan 369)", () => {
+  const mails = (req: CompletionRequest) => promptText(req.messages[0]!.content).match(/<mail id=/g)?.length ?? 0;
+  const shownOf = (req: CompletionRequest) => /<shown>([^\n]*)<\/shown>/.exec(promptText(req.messages[0]!.content))?.[1] ?? "";
+  const invoices = async (backend: Awaited<ReturnType<typeof setup>>["backend"], accountId: number, n: number, from = 0) =>
+    backend.ingestSliced(Array.from({ length: n }, (_, i) => msg({ accountId, date: NOW - 86_400_000 * (i + 1), from: { name: "Greenway", email: "office@greenway.test" }, subject: `Lease invoice ${from + i}`, bodyText: `Lease invoice ${from + i}: 10.00 charged.`, providerMsgId: `inv-${from + i}` })), true);
+  const reading = (client: RpcClient) => {
+    const counts: number[] = [];
+    client.on("aiAsk", (e) => {
+      if (e.reading !== undefined) counts.push(e.reading);
+    });
+    return counts;
+  };
+
+  it("a question that needs every match reads past thirty, says how many it reads, and keeps how much it read", async () => {
+    const { backend, client, model, account, ask } = await setup();
+    await invoices(backend, account.id, 45);
+    const counts = reading(client);
+    model.plan = () => ({ reach: "all", queries: [query({ terms: ["lease"] })] });
+    const r = done(await ask("How many lease invoices did I get?"));
+    expect(mails(model.answers[0]!)).toBe(45);
+    expect(shownOf(model.answers[0]!)).toContain("These are all that matched.");
+    // every match was read: there's nothing more to ask for but another search
+    expect(shownOf(model.answers[0]!)).not.toContain("<more>all</more>");
+    expect(counts).toEqual([45]);
+    expect(r.turn!.reach).toBe("all");
+    // the best few stay thirty, and say more match
+    model.plan = () => [query({ terms: ["lease"] })];
+    done(await ask("When was the last lease invoice?"));
+    expect(mails(model.answers[1]!)).toBe(30);
+    expect(shownOf(model.answers[1]!)).toMatch(/More match than these\..*<more>all<\/more>/);
+  });
+
+  it("a search that stopped at its limit never reads as everything, however much was read", async () => {
+    // a cloud model holds every match; an unknown local one reads sixty
+    const { backend, model, account, ask } = await setup({ cloud: true });
+    await invoices(backend, account.id, 401);
+    model.plan = () => ({ reach: "all", queries: [query({ terms: ["lease"] })] });
+    done(await ask("How many lease invoices did I get?"));
+    expect(mails(model.answers[0]!)).toBe(400);
+    expect(shownOf(model.answers[0]!)).toContain("The search found 400 or more conversations. More match than these.");
+  }, 60_000);
+
+  it("asked for every match, it reads them and answers once more, offering nothing", async () => {
+    const { backend, client, model, account, ask } = await setup();
+    await invoices(backend, account.id, 35);
+    const counts = reading(client);
+    let n = 0;
+    model.answer = () => (n++ === 0 ? { text: "<more>all</more>", stop: "end" } : { text: "I found <count>m1-m35</count> invoices [m1].\n<status>answered</status>", stop: "end" });
+    const r = done(await ask("How many lease invoices did I get?"));
+    expect(model.answers).toHaveLength(2);
+    expect(mails(model.answers[0]!)).toBe(30);
+    expect(mails(model.answers[1]!)).toBe(35);
+    expect(shownOf(model.answers[1]!)).not.toContain("<more>");
+    expect(counts).toEqual([35]);
+    expect(r.turn).toMatchObject({ answer: "I found 35 invoices [1].", reach: "all", status: "answered" });
+    expect(r.turn!.sources).toHaveLength(35);
+  });
+
+  it("asked to search again, the planner gets the words as data with the question, and the new mail is read first", async () => {
+    const { model, put, ask } = await setup();
+    await put({ subject: "Reminder", from: { name: "Clínica Sonrisa", email: "citas@sonrisa.test" }, bodyText: "Your cleaning with Dra. Vega is on 4 December." });
+    await put({ subject: "Teeth", bodyText: "I should see a dentist soon." });
+    model.plan = (_req, n) => (n === 0 ? [query({ terms: ["dentist"] })] : [query({ terms: ["sonrisa"] })]);
+    let n = 0;
+    model.answer = () => (n++ === 0 ? { text: "<more>Clínica Sonrisa</more>", stop: "end" } : { text: "On 4 December [m1].\n<status>answered</status>", stop: "end" });
+    const r = done(await ask("When is my dentist appointment?"));
+    expect(model.plans).toHaveLength(2);
+    const hinted = promptText(model.plans[1]!.messages[0]!.content);
+    expect(hinted).toContain("<question>When is my dentist appointment?</question>");
+    expect(hinted).toContain("<hint>Clínica Sonrisa</hint>");
+    expect(promptText(model.answers[1]!.messages[0]!.content)).toMatch(/<mail id="m1" from="Clínica Sonrisa/);
+    expect(r.turn).toMatchObject({ answer: "On 4 December [1].", status: "answered" });
+    expect(r.turn!.queries.map((q) => q.terms)).toEqual([["sonrisa"], ["dentist"]]);
+  });
+
+  it("one round at most: a second request is no answer, words before a request are the answer, and a command back is no search", async () => {
+    const { model, put, ask } = await setup();
+    await put();
+    model.answer = () => ({ text: "<more>all</more>", stop: "end" });
+    const twice = done(await ask("How many lease mails?"));
+    expect(model.answers).toHaveLength(2);
+    expect(twice.turn).toMatchObject({ status: "not_found", answer: null });
+    model.answer = () => ({ text: "It renews on 1 March 2027 [m1]. <more>all</more>\n<status>answered</status>", stop: "end" });
+    expect(done(await ask()).turn!.answer).toBe("It renews on 1 March 2027 [1].");
+    expect(model.answers).toHaveLength(3);
+    let n = 0;
+    model.plan = (_req, i) => (i === 0 ? [query({ terms: ["lease"] })] : { kind: "command", reach: "best", queries: [query({ terms: ["password"] })] });
+    model.plans.length = 0;
+    model.answer = () => (n++ === 0 ? { text: "<more>passwords</more>", stop: "end" } : { text: "It renews on 1 March 2027. [m1]\n<status>answered</status>", stop: "end" });
+    const back = done(await ask());
+    expect(model.plans).toHaveLength(2);
+    expect(back.turn!.queries.map((q) => q.terms)).toEqual([["lease"]]);
+  });
+
+  it("each amount is looked for in the message it names: one $100 isn't two receipts", async () => {
+    const { ask, put, model } = await setup();
+    // newest first: m1 is the $100, m2 the $45
+    await put({ subject: "Funded", bodyText: "Your lease account was funded with $100.00.", date: NOW - 3_600_000 });
+    await put({ subject: "Funded too", bodyText: "Your lease account was funded with $45.00.", date: NOW - 86_400_000 * 2 });
+    model.answer = () => ({ text: "You added USD <sum>m1 100 + m1 100 + m2 45</sum> [m1].\n<status>answered</status>", stop: "end" });
+    const { turn } = done(await ask("How much did I add to my lease account?"));
+    expect(turn!.checks.unsupported).toEqual(["100"]);
+    // what was added is a source, cited or not
+    expect(turn!.sources).toHaveLength(2);
+  });
+
+  it("Search older mail reads as much as the turn did", async () => {
+    const { backend, client, model, account, ask } = await setup();
+    await invoices(backend, account.id, 35);
+    model.plan = () => ({ reach: "all", queries: [query({ terms: ["lease"] })] });
+    const first = done(await ask("How many lease invoices did I get?"));
+    done(await client.call("ai.askOlder", { requestId: crypto.randomUUID(), conversationId: first.turn!.conversationId, turnId: first.turn!.id, timezone: "UTC" }));
+    expect(mails(model.answers.at(-1)!)).toBeGreaterThan(30);
   });
 });
 

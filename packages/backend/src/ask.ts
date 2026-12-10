@@ -1,7 +1,9 @@
-import { AiError, ASK_PROMPT_VERSION, askBudget, answerPrompt, fitAskPrompt, fitPlanEarlier, type AiTasks, type AskMaterial } from "@terno/ai";
+import { AiError, ASK_PROMPT_VERSION, askBudget, answerPrompt, fitAskPrompt, fitPlanEarlier, type AiTasks, type AskMaterial, type AskMoreOffer, type AskMoreRequest } from "@terno/ai";
 import {
   ASK_QUESTION_MAX,
+  ASK_SOURCES_MAX,
   ASK_TURNS_MAX,
+  askReachOf,
   askOperandsMissing,
   askSpecifics,
   hasUnlinkedSentence,
@@ -15,6 +17,7 @@ import {
   type AskCheck,
   type AskOlderOffer,
   type AskPlanQuery,
+  type AskReach,
   type AskSourceRef,
   type AskSourceView,
   type AskTurn,
@@ -33,11 +36,14 @@ import { destinationOf, scrubbed } from "./voice-learner";
 
 /**
  * Plan 141: from a question to an answer. At most 2 planning calls and 1 answer a question, plus 1 answer after a click
- * on Search older mail. What it sends is the question, then the text of the matching mail; older mail goes only to the
+ * on Search older mail. Plan 369: the answer may ask once for more (every match, or another search), so at most 3
+ * planning calls and 2 answers. What it sends is the question, then the text of the matching mail; older mail goes only to the
  * user's own servers, and only on a click. Nothing here, and nothing this file logs, carries mail: only kinds and counts.
  */
 
 const THREADS_PER_QUERY = 40;
+/** plan 369: reading every match */
+const ALL_THREADS_PER_QUERY = 400;
 const EARLIER_TURNS = 3;
 const EARLIER_ANSWER_CHARS = 1000;
 const OLDER_LIMIT = 50;
@@ -121,6 +127,18 @@ const refOf = (m: AskSource): AskSourceRef => ({ messageId: m.messageId, threadI
 /** What a turn's words may honestly come from: the text sent, and each message's own header. */
 const authorized = (material: readonly AskMaterial[]): string[] => material.flatMap((m) => [m.text, m.from, m.subject, m.date]);
 
+/** What a reading is: the threads in rank order, the searches that found them, and whether a search stopped at its limit. */
+interface Reading {
+  threadIds: number[];
+  searches: ResolvedSearch[];
+  queries: AskPlanQuery[];
+  capped: boolean;
+  reach: AskReach;
+}
+
+/** Plan 369: what the answer asked for, as a second reading; null: nothing more to read. */
+type MoreReading = (request: AskMoreRequest, now: Reading) => Promise<Reading | null>;
+
 export class AskService {
   private readonly asking = new Set<Asking>();
   private readonly undo = new Map<number, AskConversationCopy>();
@@ -150,15 +168,20 @@ export class AskService {
     if (destinationOf(now) !== destination) throw new AiError(L("errors.ai.cancelled"), "cancelled");
   }
 
-  /** The local search: up to 40 threads a query, merged by reciprocal rank with a small lift for what's recent. */
-  private async search(searches: readonly ResolvedSearch[], entry: Asking): Promise<number[]> {
+  /**
+   * The local search: up to 40 threads a query (400 reading every match), merged by reciprocal rank with a small lift
+   * for what's recent. `capped`: a search stopped at its limit or couldn't answer in full, so more may match than these.
+   */
+  private async search(searches: readonly ResolvedSearch[], entry: Asking, reach: AskReach = "best"): Promise<{ ids: number[]; capped: boolean }> {
     const score = new Map<number, number>();
     const now = this.b.now();
+    let capped = false;
     // plan 211: an account the AI may not read is never searched, whatever the plan named
     const off = this.b.gate.aiOff;
     for (const plain of searches) {
       const search = off.length ? { ...plain, excludeAccountIds: [...new Set([...plain.excludeAccountIds, ...off])] } : plain;
-      const page = await this.b.store.threads.search({ search, limit: THREADS_PER_QUERY });
+      const page = await this.b.store.threads.search({ search, limit: reach === "all" ? ALL_THREADS_PER_QUERY : THREADS_PER_QUERY });
+      capped ||= page.nextCursor !== null || !page.complete;
       page.items.forEach((t, rank) => {
         // from here on it depends on that account: before anything of its mail is read or sent
         entry.accounts.add(t.accountId);
@@ -166,7 +189,7 @@ export class AskService {
         score.set(t.id, (score.get(t.id) ?? 0) + 1 / (60 + rank) + 0.002 * Math.exp(-ageDays / 365));
       });
     }
-    return [...score.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([id]) => id);
+    return { ids: [...score.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([id]) => id), capped };
   }
 
   async ask(p: AskParams, clientId: string): Promise<AiAskResult> {
@@ -217,26 +240,48 @@ export class AskService {
         if (plan.kind === "command") return { status: "command" };
         let valid = validAskQueries(plan.queries, now);
         queries = valid.map((v) => v.plan);
+        // plan 369: how much of what matches to read, as the planner judged the question
+        const reach = askReachOf(plan.reach);
         if (!valid.length) {
           const turn = await write("failed", { answer: null, sources: [], checks: { unlinked: false, unsupported: [] } });
           return { status: "failed", turn, error: { kind: "invalid_output", message: L("errors.ai.askNoPlan").message, i18n: { key: "errors.ai.askNoPlan" } }, older: await this.offer(valid.map((v) => v.plan), now) };
         }
-        let threadIds = await this.search(valid.map((v) => v.search), entry);
-        if (!threadIds.length) {
+        let found = await this.search(valid.map((v) => v.search), entry, reach);
+        if (!found.ids.length) {
           // one more plan, told it found nothing: at most two before an answer
           await this.stillThere(destination, signal);
           const wider = validAskQueries((await planner.planAsk({ ...planInput, foundNothing: queries }, signal)).queries, now);
           if (wider.length) {
             valid = wider;
             queries = wider.map((v) => v.plan);
-            threadIds = await this.search(valid.map((v) => v.search), entry);
+            found = await this.search(valid.map((v) => v.search), entry, reach);
           }
         }
-        if (!threadIds.length) {
+        if (!found.ids.length) {
           const turn = await write("not_found", { answer: null, sources: [], checks: { unlinked: false, unsupported: [] } });
           return { status: "done", turn, incomplete: false, older: await this.offer(queries, now) };
         }
-        return await this.answer({ p, clientId, signal, ai, destination, entry, threadIds, searches: valid.map((v) => v.search), first: [], earlier, before, today, question, queries, clearGeneration, onText: (t) => (text = t), older: () => this.offer(queries, now) });
+        // plan 369: the answer may ask once for every match, or for another search with words it suggests
+        const more: MoreReading = async (request, reading) => {
+          if (request.kind === "all") {
+            if (reading.reach === "all") return null;
+            const every = await this.search(reading.searches, entry, "all");
+            return { ...reading, threadIds: every.ids, capped: every.capped, reach: "all" };
+          }
+          // revision 9: the words are data; the question stays the question, and a command back is no search
+          await this.stillThere(destination, signal);
+          const again = await planner.planAsk({ ...planInput, lookFor: { hint: request.hint, tried: reading.queries } }, signal);
+          if (again.kind === "command") return null;
+          const next = validAskQueries(again.queries, now);
+          if (!next.length) return null;
+          const nextReach: AskReach = reading.reach === "all" || askReachOf(again.reach) === "all" ? "all" : "best";
+          const hit = await this.search(next.map((v) => v.search), entry, nextReach);
+          if (!hit.ids.length) return null;
+          // what the new search found leads; what the first found stays in reach
+          return { threadIds: [...new Set([...hit.ids, ...reading.threadIds])], searches: [...next.map((v) => v.search), ...reading.searches], queries: [...next.map((v) => v.plan), ...reading.queries], capped: hit.capped || reading.capped, reach: nextReach };
+        };
+        const reading: Reading = { threadIds: found.ids, searches: valid.map((v) => v.search), queries, capped: found.capped, reach };
+        return await this.answer({ p, clientId, signal, ai, destination, entry, reading, first: [], earlier, before, today, question, clearGeneration, onText: (t) => (text = t), older: () => this.offer(queries, now), more, onQueries: (q) => (queries = q) });
       } catch (error) {
         return await this.failed(error, { signal, entry, text, write, ai, queries, now });
       }
@@ -276,7 +321,7 @@ export class AskService {
     return languageName(code) ?? code;
   }
 
-  /** From passages to a checked, kept answer. */
+  /** From passages to a checked, kept answer; once, from a second reading when the answer asks for more (plan 369). */
   private async answer(o: {
     p: { requestId: string; conversationId?: number; timezone: string };
     clientId: string;
@@ -284,42 +329,53 @@ export class AskService {
     ai: AiTasks;
     destination: string;
     entry: Asking;
-    threadIds: readonly number[];
-    searches: readonly ResolvedSearch[];
+    reading: Reading;
     first: readonly number[];
     earlier: readonly { question: string; answer: string }[];
     /** every question before this one in its conversation, oldest first */
     before: readonly string[];
     today: string;
     question: string;
-    queries: AskPlanQuery[];
     clearGeneration: number;
     onText: (text: string) => void;
     older: () => Promise<AskOlderOffer>;
     /** this answer is a new one on the turn a question already has: a follow-up can't take the place */
     conversationIdOverride?: number;
+    /** what the answer may ask for; none: it answers (a second round, or Search older mail) */
+    more?: MoreReading;
+    /** the searches a second reading used, for what's kept and for Search older mail */
+    onQueries?: (queries: AskPlanQuery[]) => void;
+    /** a second round: the page says what it reads */
+    round?: number;
   }): Promise<AiAskResult> {
     const { store } = this.b;
-    const { ai, signal, question, today, earlier } = o;
+    const { ai, signal, question, today, earlier, reading } = o;
+    const all = reading.reach === "all";
     const language = await this.answerLanguage(question, o.before);
-    const fixedChars = answerPrompt({ question, language, today, material: [], earlier }).length;
-    const budget = askBudget(ai.contextTokens, fixedChars);
-    const passages = await store.ask.passages({ threadIds: o.threadIds, queries: o.searches, first: o.first, maxMessages: Math.min(ASK_MESSAGES_MAX, budget.maxMessages), maxChars: Math.min(ASK_MAX_CHARS, budget.passageChars), signal });
+    const found = { count: reading.threadIds.length, capped: reading.capped };
+    const fixedChars = answerPrompt({ question, language, today, material: [], earlier, found }).length;
+    const budget = askBudget(ai.contextTokens, fixedChars, reading.reach, ai.providerId);
+    // a long reading says so while it reads: every match, or the second round
+    const onReading = all || o.round ? (count: number) => this.b.server.emitTo(o.clientId, "aiAsk", { requestId: o.p.requestId, reading: count }) : undefined;
+    const passages = await store.ask.passages({ threadIds: reading.threadIds, queries: reading.searches, first: o.first, maxMessages: all ? budget.maxMessages : Math.min(ASK_MESSAGES_MAX, budget.maxMessages), maxChars: all ? budget.passageChars : Math.min(ASK_MAX_CHARS, budget.passageChars), reach: reading.reach, signal, ...(onReading ? { onReading } : {}) });
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
     for (const m of passages.messages) o.entry.accounts.add(m.accountId);
     // plan 211: an account whose AI went off since the search: nothing of it leaves
     if (passages.messages.some((m) => !this.b.gate.ai(m.accountId))) throw new AiError(L("errors.ai.cancelled"), "cancelled");
     const drafted = materialOf(passages.messages, o.p.timezone);
-    // threads the page didn't reach count too
-    const moreMatch = passages.omitted === true || o.threadIds.length > new Set(passages.messages.map((m) => m.threadId)).size;
-    const fitted = fitAskPrompt({ question, language, today, material: drafted.material, earlier, moreMatch }, budget.promptChars);
+    // plan 369 revision 1: a search that stopped at its limit, or matches not read, mean more match
+    const read = passages.omitted === true || reading.capped;
+    // revision 10: what may be asked for, once: every match when this wasn't, another search always
+    const offer: AskMoreOffer | undefined = o.more ? { all: !all && read, search: true } : undefined;
+    const fitted = fitAskPrompt({ question, language, today, material: drafted.material, earlier, moreMatch: read, found, ...(offer ? { offer } : {}) }, budget.promptChars);
     if (!fitted) throw new AiError(L("errors.ai.askTooSmall"), "unsupported");
     const { material } = fitted;
+    const moreMatch = read || fitted.material.length < drafted.material.length;
     const labels = new Map(material.map((m, i) => [m.label, i]));
     const conversationId = o.conversationIdOverride ?? o.p.conversationId ?? null;
     const empty = { unlinked: false, unsupported: [] };
     if (!material.length) {
-      const turn = await this.keep({ conversationId, question, status: "not_found", answer: null, sources: [], checks: empty, queries: o.queries, ai, clearGeneration: o.clearGeneration, entry: o.entry });
+      const turn = await this.keep({ conversationId, question, status: "not_found", answer: null, sources: [], checks: empty, queries: reading.queries, reach: reading.reach, ai, clearGeneration: o.clearGeneration, entry: o.entry });
       return { status: "done", turn, incomplete: passages.incomplete, older: await o.older() };
     }
     await this.stillThere(o.destination, signal);
@@ -327,7 +383,7 @@ export class AskService {
     let raw = "";
     let sent = "";
     const result = await ai.answerFromMail(
-      { question, language, today, material, found: { count: o.threadIds.length, capped: o.threadIds.length >= THREADS_PER_QUERY }, moreMatch: moreMatch || fitted.material.length < drafted.material.length, ...(fitted.earlier.length ? { earlier: fitted.earlier } : {}) },
+      { question, language, today, material, found, moreMatch, ...(offer ? { offer } : {}), ...(fitted.earlier.length ? { earlier: fitted.earlier } : {}) },
       {
         signal,
         maxTokens: budget.outputTokens,
@@ -348,24 +404,35 @@ export class AskService {
     );
     emit.flush();
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
-    const resolved = resolveCitations(result.text, labels);
+    if (result.more && o.more && !raw.trim()) {
+      // nothing was shown: the second reading is the answer, and it asks for nothing more
+      await this.stillThere(o.destination, signal);
+      const next = await o.more(result.more, reading);
+      if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
+      if (next) o.onQueries?.(next.queries);
+      const { more: _more, ...rest } = o;
+      return this.answer({ ...rest, reading: next ?? reading, round: 1 });
+    }
+    const resolved = resolveCitations(result.text, labels, ASK_SOURCES_MAX);
     const answered = result.status === "not_found" ? "not_found" : result.status === "partial" || result.stop === "length" ? "partial" : "answered";
-    const checks: AskCheck = { unlinked: answered !== "not_found" && (resolved.dropped > 0 || hasUnlinkedSentence(resolved.text)), unsupported: answered === "not_found" ? [] : [...askSpecifics(resolved.text, [...authorized(material), String(o.threadIds.length), ...result.calculations.map((c) => c.result)]), ...askOperandsMissing(result.calculations.flatMap((c) => c.operands), authorized(material))] };
-    // a count's messages are its sources, cited in words or not
+    // plan 369 revision 7: an amount that names its message is looked for there
+    const bySource = new Map(material.map((m) => [m.label, [m.text, m.from, m.subject, m.date].join("\n")]));
+    const checks: AskCheck = { unlinked: answered !== "not_found" && (resolved.dropped > 0 || hasUnlinkedSentence(resolved.text)), unsupported: answered === "not_found" ? [] : [...askSpecifics(resolved.text, [...authorized(material), String(reading.threadIds.length), ...result.calculations.map((c) => c.result)], resolved.cited.length), ...askOperandsMissing(result.calculations.flatMap((c) => c.operands), authorized(material), bySource)] };
+    // a count's and a sum's messages are its sources, cited in words or not
     const counted = result.calculations.flatMap((c) => c.labels).flatMap((label) => labels.get(label) ?? []);
     const sources = answered === "not_found" ? [] : [...new Set([...resolved.cited, ...counted])].map((i) => refOf(passages.messages[i]!));
     // with no sources, a citation left in the words points at nothing
     const words = answered === "not_found" ? resolved.text.replace(/\s*\[\d+\]/g, "") : resolved.text;
-    const turn = await this.keep({ conversationId, question, status: answered, answer: words, sources, checks, queries: o.queries, ai, clearGeneration: o.clearGeneration, entry: o.entry });
+    const turn = await this.keep({ conversationId, question, status: answered, answer: words || null, sources, checks, queries: reading.queries, reach: reading.reach, ai, clearGeneration: o.clearGeneration, entry: o.entry });
     return { status: "done", turn, incomplete: passages.incomplete, older: await o.older() };
   }
 
   /** Written only while nothing it depends on went: null when it was deleted, cleared or its account removed. */
-  private async keep(o: { conversationId: number | null; question: string; status: AskTurnStatus; answer: string | null; sources: readonly AskSourceRef[]; checks: AskCheck; queries: AskPlanQuery[]; ai: AiTasks; clearGeneration: number; entry: Asking }): Promise<AskTurn | null> {
+  private async keep(o: { conversationId: number | null; question: string; status: AskTurnStatus; answer: string | null; sources: readonly AskSourceRef[]; checks: AskCheck; queries: AskPlanQuery[]; reach?: AskReach; ai: AiTasks; clearGeneration: number; entry: Asking }): Promise<AskTurn | null> {
     if (o.entry.dead) return null;
     const { store } = this.b;
     const now = this.b.now();
-    const written = await store.ask.history.add({ conversationId: o.conversationId, kind: "question", question: o.question, answer: o.answer, status: o.status, sources: o.sources, queries: o.queries, checks: o.checks, accountIds: [...o.entry.accounts], model: o.ai.model, provider: o.ai.providerId, promptVersion: ASK_PROMPT_VERSION, now, clearGeneration: o.clearGeneration });
+    const written = await store.ask.history.add({ conversationId: o.conversationId, kind: "question", question: o.question, answer: o.answer, status: o.status, sources: o.sources, queries: o.queries, checks: o.checks, accountIds: [...o.entry.accounts], model: o.ai.model, provider: o.ai.providerId, promptVersion: ASK_PROMPT_VERSION, ...(o.reach ? { reach: o.reach } : {}), now, clearGeneration: o.clearGeneration });
     if (!written) return null;
     o.entry.conversationId = written.conversationId;
     return (await store.ask.history.turns(written.conversationId)).find((t) => t.id === written.turnId) ?? null;
@@ -413,7 +480,10 @@ export class AskService {
       const progress = (done: number, total: number) => this.b.server.emitTo(clientId, "aiAsk", { requestId: p.requestId, older: { done, total } });
       const fetched = await this.fetchOlder(valid.map((v) => providerQueryOf(v.plan, v.search)), entry, signal, progress);
       if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
-      const threadIds = await this.search(valid.map((v) => v.search), entry);
+      // plan 369 revision 8: as much as the turn read, and what the servers just fetched first
+      const reach = askReachOf(turn.reach);
+      const local = await this.search(valid.map((v) => v.search), entry, reach);
+      const threadIds = local.ids;
       const earlier = this.allowedTurns(turns).slice(-EARLIER_TURNS).filter((t) => t.id !== turn.id).map((t) => ({ question: t.question, answer: (t.answer ?? "").slice(0, EARLIER_ANSWER_CHARS) }));
       // the questions asked before this one: its language may be theirs, however far back
       const before = turns.slice(0, turns.indexOf(turn)).map((t) => t.question);
@@ -421,7 +491,8 @@ export class AskService {
         const kept = await this.keep({ conversationId: p.conversationId, question: turn.question, status: "not_found", answer: null, sources: [], checks: { unlinked: false, unsupported: [] }, queries: turn.queries, ai, clearGeneration, entry });
         return { status: "done", turn: kept, incomplete: false, older: { kind: "none" }, olderFound: 0, olderPartial: fetched.partial };
       }
-      const answer = await this.answer({ p: { requestId: p.requestId, conversationId: p.conversationId, timezone: p.timezone }, clientId, signal, ai, destination, entry, threadIds, searches: valid.map((v) => v.search), first: fetched.ids, earlier, before, today: dayIn(now, p.timezone), question: turn.question, queries: turn.queries, clearGeneration, onText: (t) => (text = t), older: async () => ({ kind: "none" }) });
+      const reading: Reading = { threadIds, searches: valid.map((v) => v.search), queries: turn.queries, capped: local.capped, reach };
+      const answer = await this.answer({ p: { requestId: p.requestId, conversationId: p.conversationId, timezone: p.timezone }, clientId, signal, ai, destination, entry, reading, first: fetched.ids, earlier, before, today: dayIn(now, p.timezone), question: turn.question, clearGeneration, onText: (t) => (text = t), older: async () => ({ kind: "none" }) });
       return answer.status === "done" ? { ...answer, olderFound: fetched.ids.length, olderPartial: fetched.partial } : answer;
     } catch (error) {
       if (signal.aborted || (error instanceof AiError && error.kind === "cancelled")) {

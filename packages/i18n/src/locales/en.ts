@@ -3948,6 +3948,7 @@ It contains none of your mail, contacts, settings or keys.
   "ask.stoppedEarly": "Stopped before an answer. Press Return to ask again.",
   "ask.copyFailed": "The answer couldn’t be copied. Check clipboard access and try again.",
   "ask.looking": "Looking through your mail…",
+  "ask.reading": { one: "Reading # email…", other: "Reading # emails…" },
   "ask.lookingShort": "Looking through your mail",
   "ask.ready": "Answer ready",
   "ask.sources": "Sources",

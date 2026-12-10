@@ -3886,6 +3886,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "ask.stoppedEarly": "Detenido antes de responder. Pulsa Retorno para preguntar de nuevo.",
   "ask.copyFailed": "No se pudo copiar la respuesta. Revisa el acceso al portapapeles e inténtalo de nuevo.",
   "ask.looking": "Buscando en tu correo…",
+  "ask.reading": { one: "Leyendo # correo…", other: "Leyendo # correos…" },
   "ask.lookingShort": "Buscando en tu correo",
   "ask.ready": "Respuesta lista",
   "ask.sources": "Fuentes",

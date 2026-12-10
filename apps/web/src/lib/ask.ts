@@ -29,6 +29,8 @@ export interface AskRunning {
   /** still looking through older mail on the server */
   older: { done: number; total: number } | null;
   searchingOlder: boolean;
+  /** plan 369: how many messages a long reading is going through (every match, or a second round) */
+  reading?: number;
 }
 
 export interface AskState {
@@ -271,10 +273,10 @@ export function installAsk(): void {
     if (left || closed) useAsk.setState({ returnTo: null });
   });
 
-  client.on("aiAsk", ({ requestId, text, older }) => {
+  client.on("aiAsk", ({ requestId, text, older, reading }) => {
     const { running } = useAsk.getState();
     if (running?.requestId !== requestId) return;
-    useAsk.setState({ running: { ...running, ...(text ? { text: running.text + text, chunks: [...running.chunks, text] } : {}), ...(older ? { older } : {}) } });
+    useAsk.setState({ running: { ...running, ...(text ? { text: running.text + text, chunks: [...running.chunks, text] } : {}), ...(older ? { older } : {}), ...(reading !== undefined ? { reading } : {}) } });
   });
 
   // another window deleted or cleared it, or its account went
