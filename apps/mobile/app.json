@@ -8,13 +8,25 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "dev.terno.mobile",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "CFBundleLocalizations": [
+          "en",
+          "es"
+        ]
+      }
     },
     "android": {
       "package": "dev.terno.mobile"
     },
     "plugins": [
-      ["expo-router", { "root": "./src/app", "asyncRoutes": false }]
+      [
+        "expo-router",
+        {
+          "root": "./src/app",
+          "asyncRoutes": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

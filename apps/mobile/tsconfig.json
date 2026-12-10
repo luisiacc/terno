@@ -5,5 +5,7 @@
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
+  // the unit tests run in Node under vitest (the repo's unit project); the app never sees Node's types
+  "exclude": ["src/**/*.test.ts"]
 }

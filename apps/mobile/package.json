@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@expo/metro-runtime": "^58.0.19",
+    "@terno/client": "workspace:*",
     "@terno/i18n": "workspace:*",
     "expo": "58.1.2",
     "expo-constants": "~58.0.16",

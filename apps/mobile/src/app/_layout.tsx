@@ -1,14 +1,23 @@
 import "../i18n";
 import { t } from "@terno/i18n";
+import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { StatusBar } from "expo-status-bar";
-import { usePalette } from "../theme";
+import { useMemo } from "react";
+import { useColorScheme } from "react-native";
+import { palettes } from "../theme";
 
 /** The phone's tabs (design 01–08): What matters, Mail, People, and iOS's own Search tab apart. */
 export default function RootLayout() {
-  const p = usePalette();
+  const dark = useColorScheme() === "dark";
+  const p = dark ? palettes.dark : palettes.light;
+  // the navigation theme sets the native bars' light or dark look, so it follows the system with the palette
+  const theme = useMemo(() => {
+    const base = dark ? DarkTheme : DefaultTheme;
+    return { ...base, dark, colors: { ...base.colors, primary: p.accent, background: p.bg, card: p.bg, text: p.ink, border: p.hair } };
+  }, [dark, p]);
   return (
-    <>
+    <ThemeProvider value={theme}>
       <StatusBar style="auto" />
       <NativeTabs tintColor={p.accent}>
         <NativeTabs.Trigger name="(matters)">
@@ -27,6 +36,6 @@ export default function RootLayout() {
           <NativeTabs.Trigger.Label>{t("common.search")}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
-    </>
+    </ThemeProvider>
   );
 }

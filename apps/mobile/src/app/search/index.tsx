@@ -28,7 +28,7 @@ export default function Search() {
           style={{ backgroundColor: p.bg }}
           data={found}
           keyExtractor={(x) => x.id}
-          renderItem={({ item, index }) => <ThreadRow thread={item} first={index === 0} />}
+          renderItem={({ item, index }) => <ThreadRow thread={item} tab="search" first={index === 0} />}
         />
       )}
     </>

@@ -15,7 +15,7 @@ export default function Inbox() {
         style={{ backgroundColor: p.bg }}
         data={DEMO_THREADS}
         keyExtractor={(x) => x.id}
-        renderItem={({ item, index }) => <ThreadRow thread={item} first={index === 0} />}
+        renderItem={({ item, index }) => <ThreadRow thread={item} tab="mail" first={index === 0} />}
       />
     </>
   );

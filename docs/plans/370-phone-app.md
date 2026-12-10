@@ -156,6 +156,26 @@ The bundle id `dev.terno.mobile` is a placeholder for the owner to confirm befor
 
 Expo 58 is built against Xcode 26.4. This Mac has Xcode 26.1.1, whose Swift 6.2.1 refuses one line of `expo-modules-jsi`: a pointer sent into an actor-isolated closure. `patches/expo-modules-jsi@58.0.24.patch` passes it as an `Int` address. The patch goes when Xcode is updated, which is also the moment to check that the app still launches: Expo's build script warns that a JSI framework built without 26.4's symbol exports can crash beside a precompiled expo-modules-core.
 
+### Astra's review of the scaffold (19dc42290)
+
+Astra found eight issues; all are fixed.
+
+**Fixed and tested in Node:**
+
+- **A search result opened in the Mail tab**, so Back couldn't return to the results. Each list tab now has its own reader route (`src/routes.ts`), and a test checks that every route's file exists.
+- **iOS's own controls stayed in English on a Spanish phone.** `CFBundleLocalizations` now lists every shipped language, and a test checks it against `LOCALE_IDS`.
+- **VoiceOver heard neither the unread state nor what the count meant.** A row is now one control named by `threadLabel` in `@terno/client`: the sender, "unread", "3 messages", the subject, the date and the preview, as the web row says it (plan 188). The decorative avatar is hidden from VoiceOver.
+- **Dates were English words in the stand-in mailbox.** They're now formatted by the desktop's own `listDate` and `messageDate`.
+
+That date formatter is what started `packages/client`. `apps/web/src/lib/format.ts` (DOM-free, and needing only core and i18n) moved there with its tests; the web keeps a one-line re-export. The client's shipped code is type-checked with neither DOM nor Node types; its tests have their own config.
+
+**Fixed, checked on the simulator rather than by a test.** There's no component test harness for the phone yet; a Maestro or jest-expo harness is owed before Stage 2's screens.
+
+- **Every row lost its layout.** `Link asChild` dropped the `Pressable`'s style callback. The row now navigates from its own `onPress`.
+- **The native bars stayed light in dark mode.** The navigation theme now follows the system together with the palette.
+- **The count clipped at large text sizes.** Its pill now grows with the text.
+- **A stale link showed a blank reader.** It now says the conversation isn't here and offers Go to Inbox.
+
 ## Revisions after the Codex review
 
 Codex (read-only, against the code) gave twelve points; all are taken.
