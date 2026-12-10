@@ -3,6 +3,9 @@
  * here). Imported first by the root layout, before any module that formats. Each installs only where the engine has
  * none, with the data for every language Terno ships (`LOCALE_IDS`; polyfills.test.ts checks the two lists agree).
  */
+// first: the plural and list polyfills resolve every tag through Intl.Locale ("es-MX" threw without it)
+import "@formatjs/intl-getcanonicallocales/polyfill.js";
+import "@formatjs/intl-locale/polyfill.js";
 // t()'s plurals ("3 messages")
 import "@formatjs/intl-pluralrules/polyfill.js";
 import "@formatjs/intl-pluralrules/locale-data/en.js";

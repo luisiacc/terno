@@ -6,24 +6,34 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { archiveArgs, buildNumber, exportArgs, exportOptions, iconProblem, preflight } from "./testflight-steps.mjs";
+import { archiveArgs, buildNumber, certificatesByHash, exportArgs, exportOptions, iconProblem, preflight, signingIdentities, TEAM_ID, teamOf } from "./testflight-steps.mjs";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: app, stdio: "inherit", ...opts });
 const read = (cmd, args) => execFileSync(cmd, args, { cwd: app, encoding: "utf8" }).trim();
 const plist = (path) => JSON.parse(read("plutil", ["-convert", "json", "-o", "-", path]));
 
+/** The keychain's signing identity for our team, if any: an Apple Development certificate may belong to another team. */
+function teamIdentity() {
+  const pems = certificatesByHash(read("security", ["find-certificate", "-a", "-Z", "-p"]));
+  return signingIdentities(read("security", ["find-identity", "-v", "-p", "codesigning"])).find(({ hash }) => {
+    const pem = pems.get(hash);
+    return pem && teamOf(execFileSync("openssl", ["x509", "-noout", "-subject", "-nameopt", "RFC2253"], { input: pem, encoding: "utf8" })) === TEAM_ID;
+  });
+}
+
 /** codesign waits forever on a keychain prompt in a non-interactive shell: sign a throwaway binary under a timeout first. */
 function assertCanSign() {
-  const identity = read("security", ["find-identity", "-v", "-p", "codesigning"]).match(/"(Apple (?:Development|Distribution): [^"]+)"/)?.[1];
-  if (!identity) return; // none yet: Xcode makes one with the key
+  const identity = teamIdentity();
+  if (!identity) return; // none for our team yet: Xcode makes one with the key
   const dir = mkdtempSync(join(tmpdir(), "terno-signcheck-"));
   try {
     const probe = join(dir, "probe");
     copyFileSync("/usr/bin/true", probe);
-    const r = spawnSync("codesign", ["--force", "--sign", identity, "--timestamp=none", probe], { encoding: "utf8", timeout: 30_000 });
-    if (r.error?.code === "ETIMEDOUT" || r.signal) throw new Error(`codesign didn't answer within 30 s: unlock the login keychain and allow codesign to use "${identity}".`);
-    if (r.status !== 0) throw new Error(`codesign can't sign with "${identity}": ${r.stderr.trim()}`);
+    // by fingerprint: two certificates can share a name
+    const r = spawnSync("codesign", ["--force", "--sign", identity.hash, "--timestamp=none", probe], { encoding: "utf8", timeout: 30_000 });
+    if (r.error?.code === "ETIMEDOUT" || r.signal) throw new Error(`codesign didn't answer within 30 s: unlock the login keychain and allow codesign to use "${identity.name}".`);
+    if (r.status !== 0) throw new Error(`codesign can't sign with "${identity.name}": ${r.stderr.trim()}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -34,6 +44,7 @@ const problems = preflight({
   exists: existsSync,
   dirty: read("git", ["status", "--porcelain"]) !== "",
   xcode: read("xcodebuild", ["-version"]).split("\n")[0] ?? "",
+  checkout: read("git", ["rev-parse", "--show-toplevel"]),
 });
 if (problems.length) {
   for (const p of problems) console.error(`✗ ${p}`);

@@ -125,3 +125,12 @@ Neon also confirmed:
 - `expo-dev-client` is compiled out of Release, and its local-network keys are stripped;
 - Xcode 26.1.1's `actool` compiles this `.icon` for iPhone without warnings;
 - App Store Connect still has no API to create an app record.
+
+## Astra's review (2d2d311a4)
+
+Four findings, all fixed with tests that fail without them:
+
+1. **The key could be printed.** A missing file's message printed `APPLE_API_KEY`'s value, which is the whole private key if someone pastes the `.p8`'s contents instead of its path. No message prints the value now; the test passes a made-up PEM and checks that no line of it appears.
+2. **The key could be deleted.** A key under `apps/mobile/ios` passed the check and was then removed by `expo prebuild --clean`. A key anywhere inside the checkout is now refused, since there it could also be committed.
+3. **A relative path resolved from `apps/mobile`, not from where the command ran.** The variable must now be an absolute path, and the message says so.
+4. **The keychain check could test another team's certificate.** It used the first Apple Development identity by name. On this Mac that one belongs to a personal team (OU `75G23QY623`), not Luisiacc LLC. The check now reads each identity's certificate, keeps only those whose subject OU is `49B5PS2NA3`, and signs by SHA-1 fingerprint, because two certificates can share a name. When none is ours, as now, it is skipped and Xcode makes one with the key.

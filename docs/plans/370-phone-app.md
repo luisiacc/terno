@@ -198,6 +198,15 @@ The native side launched as built, so plan 370's Xcode 26.1 patch holds on the s
 
 **Owed to Stage 2's reader:** its navigation bar has no title, so VoiceOver calls it "RNSScreen". Spanish on the device is unchecked, because the device tool can't change the system language; the unit tests cover the catalogs and `CFBundleLocalizations`.
 
+### Astra's review of the client move, the first run and TestFlight (685c8f4d0, 17dc173c1, 2d2d311a4)
+
+Seven findings, all fixed. Astra confirmed the format move into `@terno/client`, the import order, and that a dirty tree refusing the upload is intended. The four TestFlight findings are in plan 373's notes.
+
+1. **Spanish rows could crash.** FormatJS's plural and list polyfills resolve every tag through `Intl.Locale`, which Hermes also lacks: `new Intl.PluralRules("es-MX")` threw. The `Intl.getCanonicalLocales` and `Intl.Locale` polyfills now load first. The test removes all four constructors (it had left Node's `Locale` in place, which hid the crash) and formats in `es-MX`.
+2. **Android's empty state was off center.** Its header and tab bar sit outside the content, so the iOS bottom padding counted them twice. The padding is now iOS only. This isn't unit-testable yet; it's owed to the component harness Stage 2 needs.
+3. **The icon test accepted any `.icon` folder.** It now requires the desktop's `apps/desktop/resources/icon.icon`.
+
+
 ## Revisions after the Codex review
 
 Codex (read-only, against the code) gave twelve points; all are taken.

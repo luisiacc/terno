@@ -1,6 +1,6 @@
 import { LOCALE_IDS } from "@terno/i18n";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -19,7 +19,7 @@ describe("app.json", () => {
   });
 
   it("uses the Mac's Icon Composer icon", () => {
-    expect(ios.icon.endsWith(".icon")).toBe(true);
+    expect(resolve(root, ios.icon)).toBe(resolve(root, "../desktop/resources/icon.icon"));
     expect(existsSync(join(root, ios.icon, "icon.json"))).toBe(true);
   });
 

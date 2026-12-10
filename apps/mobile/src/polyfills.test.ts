@@ -1,10 +1,9 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-// Hermes has neither: take them away before the polyfills and i18n load, as on the phone
+// Hermes has none of these: take them away before the polyfills and i18n load, as on the phone
 const native = vi.hoisted(() => {
-  const saved = { PluralRules: Intl.PluralRules, ListFormat: Intl.ListFormat };
-  Reflect.deleteProperty(Intl, "PluralRules");
-  Reflect.deleteProperty(Intl, "ListFormat");
+  const saved = { Locale: Intl.Locale, PluralRules: Intl.PluralRules, ListFormat: Intl.ListFormat, getCanonicalLocales: Intl.getCanonicalLocales };
+  for (const name of Object.keys(saved)) Reflect.deleteProperty(Intl, name);
   return saved;
 });
 
@@ -25,6 +24,11 @@ describe("the phone's polyfills", () => {
     expect(t("list.row.messagesWord", { count: 3 })).toBe("mensajes");
     expect(t("list.row.messagesWord", { count: 1 })).toBe("mensaje");
     expect(formatList(["Ana", "Marta", "Jonas"])).toBe("Ana, Marta y Jonas");
+  });
+
+  it("take a region in the phone's language (Mexican Spanish)", () => {
+    expect(new Intl.PluralRules("es-MX").select(3)).toBe("other");
+    expect(new Intl.ListFormat("es-MX", { type: "conjunction" }).format(["Ana", "Marta"])).toBe("Ana y Marta");
   });
 
   it("carry data for every language Terno ships", () => {
