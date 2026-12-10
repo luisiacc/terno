@@ -1,4 +1,4 @@
-import { ASK_ANSWER_MAX, ASK_QUERIES_JSON_MAX, ASK_SOURCE_HEADER_MAX, ASK_SOURCES_MAX, ASK_TITLE_MAX, askQueryWords, normalizeText, withoutQuotes, type AskCheck, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskTurn, type AskTurnStatus, type ResolvedSearch } from "@terno/core";
+import { ASK_ANSWER_MAX, ASK_QUERIES_JSON_MAX, ASK_SOURCE_HEADER_MAX, ASK_SOURCES_MAX, ASK_TITLE_MAX, askQueryWords, askReachOf, normalizeText, withoutQuotes, type AskCheck, type AskConversationSummary, type AskPlanQuery, type AskReach, type AskSourceRef, type AskTurn, type AskTurnStatus, type ResolvedSearch } from "@terno/core";
 import { bodyPartText, type BodyPartSource } from "./body-parts";
 
 /**
@@ -11,6 +11,9 @@ import { bodyPartText, type BodyPartSource } from "./body-parts";
 export const ASK_HEAD_CHARS = 400;
 export const ASK_AROUND_CHARS = 2000;
 export const ASK_MESSAGES_MAX = 30;
+/** Plan 369: reading every match, each message is shorter: a receipt says its amount near the top, a count needs only that it's there. */
+export const ASK_ALL_HEAD_CHARS = 600;
+export const ASK_ALL_AROUND_CHARS = 600;
 export const ASK_MAX_CHARS = 24_000 * 4;
 /** Messages one thread may hold of the 30, until every thread has had its turn. */
 const PER_THREAD = 6;
@@ -34,6 +37,10 @@ export interface AskPassageRequest {
   signal?: { readonly aborted: boolean };
   /** captured parts one query may scan; default ASK_MATCH_PARTS (tests) */
   workParts?: number;
+  /** plan 369: `all` reads every match, newest first, shorter; default `best`, the best few a thread at a time */
+  reach?: AskReach;
+  /** how many it's about to read, once that's known and before any body is */
+  onReading?: (count: number) => void;
 }
 
 export interface AskSource extends AskSourceRef {
@@ -54,6 +61,8 @@ export interface AskHeader {
   id: number;
   threadId: number;
   accountId: number;
+  /** plan 369: one email in two accounts is one Message-ID (RFC 5322); none: never merged */
+  rfcMessageId: string | null;
   fromName: string;
   fromEmail: string;
   subject: string;
@@ -97,22 +106,22 @@ function locate(text: string, words: readonly string[]): number {
 }
 
 /** The start of a message, and the stretch around the first word it was found by. */
-export function passageOf(text: string, words: readonly string[]): string {
-  const head = text.slice(0, ASK_HEAD_CHARS);
+export function passageOf(text: string, words: readonly string[], headChars = ASK_HEAD_CHARS, aroundChars = ASK_AROUND_CHARS): string {
+  const head = text.slice(0, headChars);
   const at = locate(text, words);
-  if (at < 0 || text.length <= ASK_HEAD_CHARS) return head;
-  const half = Math.floor(ASK_AROUND_CHARS / 2);
-  const from = Math.max(ASK_HEAD_CHARS, at - half);
+  if (at < 0 || text.length <= headChars) return head;
+  const half = Math.floor(aroundChars / 2);
+  const from = Math.max(headChars, at - half);
   if (from >= text.length) return head;
-  const around = text.slice(from, from + ASK_AROUND_CHARS);
-  return from === ASK_HEAD_CHARS ? head + around : `${head}\n…\n${around}`;
+  const around = text.slice(from, from + aroundChars);
+  return from === headChars ? head + around : `${head}\n…\n${around}`;
 }
 
 /**
  * Reads until a word turns up (and a window past it), or the message's limit. `budget` is what's left of the whole
  * read's work; running out is `partial`, never a stall.
  */
-async function readUntilFound(source: string | BodyPartSource, words: readonly string[], budget: { left: number }, signal?: { readonly aborted: boolean }): Promise<{ text: string; partial: boolean }> {
+async function readUntilFound(source: string | BodyPartSource, words: readonly string[], budget: { left: number }, signal?: { readonly aborted: boolean }, aroundChars = ASK_AROUND_CHARS): Promise<{ text: string; partial: boolean }> {
   if (typeof source === "string") {
     budget.left -= source.length;
     return { text: source, partial: false };
@@ -133,7 +142,7 @@ async function readUntilFound(source: string | BodyPartSource, words: readonly s
         if (i >= 0) foundAt = start + i;
         checked = text.length;
       }
-      if (foundAt >= 0 && text.length >= foundAt + ASK_AROUND_CHARS) return { text, partial: false };
+      if (foundAt >= 0 && text.length >= foundAt + aroundChars) return { text, partial: false };
       if (text.length >= limit) return { text, partial: words.length > 0 && foundAt < 0 };
       if (budget.left <= 0) return { text, partial: true };
     }
@@ -145,12 +154,18 @@ async function readUntilFound(source: string | BodyPartSource, words: readonly s
 
 const clipped = (value: string, max: number) => (value.length > max ? value.slice(0, max) : value);
 
+/** A message is one email whatever account holds it: its Message-ID, else itself. */
+const emailOf = (m: AskHeader): string => (m.rfcMessageId?.trim() ? `rfc:${m.rfcMessageId.trim().replace(/^<|>$/g, "")}` : `id:${m.id}`);
+
 /**
- * The messages for a question, in order: what older mail fetched; then, thread by thread in rank order, the messages
- * each query's whole predicate holds for (else the thread's newest); then, with room left, each thread's newest for
- * context. Only stored visible text, with quotes removed: the first 400 characters and up to 2,000 around a word.
+ * The messages for a question, in order: what older mail fetched; then, with `best`, thread by thread in rank order,
+ * the messages each query's whole predicate holds for (else the thread's newest), then each thread's newest for context;
+ * with `all` (plan 369), every message that matched, newest first by date. One email in two accounts is read once, the
+ * copy with text if one has it, before any place is taken (revision 3). Only stored visible text, with quotes removed:
+ * the first 400 characters and up to 2,000 around a word (600 and 600 with `all`).
  */
 export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Promise<AskPassages> {
+  const all = req.reach === "all";
   let incomplete = false;
   const threadIds = req.threadIds;
   const wordsOf = new Map<number, Set<string>>();
@@ -172,37 +187,75 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
     }
     for (const list of byThread.values()) list.sort((a, b) => b - a);
   }
-  const newest = threadIds.length ? await io.newest(threadIds) : new Map<number, number>();
+  // reading every match, a thread that matched needs no newest message for context: only one that didn't
+  const newest = threadIds.length ? await io.newest(all ? threadIds.filter((id) => !byThread.has(id)) : threadIds) : new Map<number, number>();
   // what older mail fetched may lie outside every page of the search: its words are the whole plan's
   const allWords = req.queries.flatMap(askQueryWords);
   for (const id of req.first ?? []) wordsOf.set(id, new Set(allWords));
-  const chosen: number[] = [];
-  const taken = new Set<number>();
-  const take = (id: number | undefined) => {
-    if (id === undefined || taken.has(id) || chosen.length >= req.maxMessages) return;
-    taken.add(id);
-    chosen.push(id);
+  // every candidate, in the order it would be taken
+  const order: number[] = [];
+  const listed = new Set<number>();
+  const list = (id: number | undefined) => {
+    if (id === undefined || listed.has(id)) return;
+    listed.add(id);
+    order.push(id);
   };
-  for (const id of req.first ?? []) take(id);
-  for (let turn = 0; turn < PER_THREAD && chosen.length < req.maxMessages; turn++) {
-    for (const threadId of threadIds) {
-      const list = byThread.get(threadId);
-      if (list) take(list[turn]);
-      else if (turn === 0) take(newest.get(threadId));
+  for (const id of req.first ?? []) list(id);
+  if (all) {
+    for (const ids of byThread.values()) for (const id of ids) list(id);
+    for (const threadId of threadIds) if (!byThread.has(threadId)) list(newest.get(threadId));
+  } else {
+    for (let turn = 0; turn < PER_THREAD; turn++) {
+      for (const threadId of threadIds) {
+        const ids = byThread.get(threadId);
+        if (ids) list(ids[turn]);
+        else if (turn === 0) list(newest.get(threadId));
+      }
     }
+    // context: what the conversation stands at now, around what matched
+    for (const threadId of threadIds) list(newest.get(threadId));
   }
-  // context: what the conversation stands at now, around what matched
-  for (const threadId of threadIds) take(newest.get(threadId));
+  const headers = await io.headers(order);
+  // a stored message can have moved since it was found: Spam and Trash are never read
+  let usable = order.filter((id) => {
+    const m = headers.get(id);
+    return !!m && !m.spam && !m.trash && !m.draft;
+  });
+  if (all) {
+    // newest first by date, never by id: backfilled mail has new ids and old dates (revision 2); what older mail fetched stays first
+    const first = new Set(req.first ?? []);
+    const at = (id: number) => headers.get(id)!;
+    usable = [...usable.filter((id) => first.has(id)), ...usable.filter((id) => !first.has(id)).sort((a, b) => at(b).date - at(a).date || b - a)];
+  }
+  // one email, one place: the first copy holds it, or a later one with text when the first has only its snippet
+  const readable = (m: AskHeader) => m.bodyState !== "none" && !m.bodyUnavailable;
+  const copyOf = new Map<string, number>();
+  const picked: number[] = [];
+  for (const id of usable) {
+    const m = headers.get(id)!;
+    const email = emailOf(m);
+    const held = copyOf.get(email);
+    if (held === undefined) {
+      copyOf.set(email, picked.length);
+      picked.push(id);
+      continue;
+    }
+    if (!readable(headers.get(picked[held]!)!) && readable(m)) picked[held] = id;
+    // its words are the copy's too
+    const words = wordsOf.get(id);
+    if (words) wordsOf.set(picked[held]!, new Set([...(wordsOf.get(picked[held]!) ?? []), ...words]));
+  }
+  const chosen = picked.slice(0, req.maxMessages);
+  req.onReading?.(chosen.length);
 
-  const headers = await io.headers(chosen);
   const budget = { left: READ_TOTAL_CHARS };
+  const headChars = all ? ASK_ALL_HEAD_CHARS : ASK_HEAD_CHARS;
+  const aroundChars = all ? ASK_ALL_AROUND_CHARS : ASK_AROUND_CHARS;
   let chars = 0;
   const messages: AskSource[] = [];
   for (const id of chosen) {
     if (req.signal?.aborted) return { messages, incomplete: true };
-    const m = headers.get(id);
-    // a stored message can have moved since it was found: Spam and Trash are never read
-    if (!m || m.spam || m.trash || m.draft) continue;
+    const m = headers.get(id)!;
     const left = req.maxChars - chars;
     if (left <= 0) break;
     const words = [...(wordsOf.get(id) ?? [])];
@@ -212,17 +265,26 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
     else {
       const source = await io.text(id);
       if (source !== null) {
-        const read = await readUntilFound(source, words, budget, req.signal);
+        const read = await readUntilFound(source, words, budget, req.signal, aroundChars);
         incomplete ||= read.partial;
-        text = passageOf(withoutQuotes(read.text), words);
+        text = passageOf(withoutQuotes(read.text), words, headChars, aroundChars);
       }
     }
     const body = clipped(text || m.snippet, left);
     chars += body.length;
     messages.push({ messageId: m.id, threadId: m.threadId, accountId: m.accountId, fromName: m.fromName, fromEmail: m.fromEmail, subject: m.subject, date: m.date, own: m.own, text: body });
   }
-  const shown = new Set(messages.map((m) => m.messageId));
-  const omitted = incomplete || [...byThread.values()].some((list) => list.some((id) => !shown.has(id)));
+  // a copy of a shown email was shown; anything matched and never read, or read only from a header, wasn't
+  const shownEmails = new Set(messages.map((m) => emailOf(headers.get(m.messageId)!)));
+  const shown = (id: number) => {
+    const m = headers.get(id);
+    return !!m && shownEmails.has(emailOf(m));
+  };
+  const gone = (id: number) => {
+    const m = headers.get(id);
+    return !!m && (m.spam || m.trash || m.draft);
+  };
+  const omitted = incomplete || [...byThread.values()].some((ids) => ids.some((id) => !shown(id) && !gone(id)));
   return { messages, incomplete, omitted };
 }
 
@@ -241,6 +303,8 @@ export interface AskTurnWrite {
   model: string | null;
   provider: string | null;
   promptVersion: number | null;
+  /** plan 369: how much its answer read; `best` isn't written (it's what a missing value reads as) */
+  reach?: AskReach;
   now: number;
   /** `history.clearGeneration()` before it read anything: a clear since then refuses the write */
   clearGeneration: number;
@@ -289,6 +353,8 @@ export interface AskTurnRow {
   model: string | null;
   provider: string | null;
   created_at: number;
+  /** plan 369; absent or unknown: `best` */
+  reach?: string | null;
 }
 
 export const turnOfRow = (r: AskTurnRow): AskTurn => ({
@@ -305,6 +371,7 @@ export const turnOfRow = (r: AskTurnRow): AskTurn => ({
   createdAt: r.created_at,
   checks: parsed<AskCheck>(r.checks_json, { unlinked: false, unsupported: [] }),
   accountIds: parsed<number[]>(r.account_ids_json, []),
+  reach: askReachOf(r.reach),
 });
 
 /** A deleted conversation as Undo brings it back. */

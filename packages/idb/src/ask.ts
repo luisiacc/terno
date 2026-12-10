@@ -33,7 +33,7 @@ export function askHeaders(c: Ctx, ids: readonly number[]): Map<number, AskHeade
   for (const id of ids) {
     const m = messages.get(id);
     if (!m) continue;
-    out.set(id, { id: m.id, threadId: m.thread_id, accountId: m.account_id, fromName: m.from_name, fromEmail: m.from_email, subject: m.subject, snippet: m.snippet, date: m.date, own: !!m.is_sent || own.has(String(m.from_email).toLowerCase()), spam: !!m.is_spam, trash: !!m.is_trash, draft: !!m.is_draft, bodyState: m.body_state, bodyUnavailable: m.attachments_captured === 2 && m.body_state !== "full" });
+    out.set(id, { id: m.id, threadId: m.thread_id, accountId: m.account_id, rfcMessageId: m.rfc_message_id ?? null, fromName: m.from_name, fromEmail: m.from_email, subject: m.subject, snippet: m.snippet, date: m.date, own: !!m.is_sent || own.has(String(m.from_email).toLowerCase()), spam: !!m.is_spam, trash: !!m.is_trash, draft: !!m.is_draft, bodyState: m.body_state, bodyUnavailable: m.attachments_captured === 2 && m.body_state !== "full" });
   }
   return out;
 }
@@ -62,7 +62,7 @@ export function addAskTurn(c: Ctx, w: AskTurnWrite): { conversationId: number; t
   } else {
     conversationId = conversations.put({ title: b.title, created_at: w.now, updated_at: w.now }).id as number;
   }
-  const turn = turns.put({ conversation_id: conversationId, kind: w.kind, question: b.question, answer: b.answer, status: w.status, sources_json: b.sourcesJson, queries_json: b.queriesJson, checks_json: b.checksJson, account_ids_json: b.accountIdsJson, model: w.model, provider: w.provider, prompt_version: w.promptVersion, created_at: w.now });
+  const turn = turns.put({ conversation_id: conversationId, kind: w.kind, question: b.question, answer: b.answer, status: w.status, sources_json: b.sourcesJson, queries_json: b.queriesJson, checks_json: b.checksJson, account_ids_json: b.accountIdsJson, model: w.model, provider: w.provider, prompt_version: w.promptVersion, ...(w.reach === "all" ? { reach: "all" } : {}), created_at: w.now });
   bound(c);
   return { conversationId, turnId: turn.id as number };
 }

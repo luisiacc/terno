@@ -65,11 +65,11 @@ export function askNewest(db: Db, threadIds: readonly number[]): Map<number, num
 export function askHeaders(db: Db, ids: readonly number[]): Map<number, AskHeader> {
   if (!ids.length) return new Map();
   const own = new Set(db.all<{ email: string }>("SELECT lower(email) AS email FROM accounts UNION SELECT email FROM correspondents WHERE own = 1").map((r) => r.email));
-  const rows = db.all<{ id: number; thread_id: number; account_id: number; from_name: string; from_email: string; subject: string; snippet: string; date: number; is_sent: number; is_spam: number; is_trash: number; is_draft: number; body_state: AskHeader["bodyState"]; attachments_captured: number }>(
-    "SELECT id, thread_id, account_id, from_name, from_email, subject, snippet, date, is_sent, is_spam, is_trash, is_draft, body_state, attachments_captured FROM messages WHERE id IN (SELECT value FROM json_each(?))",
+  const rows = db.all<{ id: number; thread_id: number; account_id: number; rfc_message_id: string | null; from_name: string; from_email: string; subject: string; snippet: string; date: number; is_sent: number; is_spam: number; is_trash: number; is_draft: number; body_state: AskHeader["bodyState"]; attachments_captured: number }>(
+    "SELECT id, thread_id, account_id, rfc_message_id, from_name, from_email, subject, snippet, date, is_sent, is_spam, is_trash, is_draft, body_state, attachments_captured FROM messages WHERE id IN (SELECT value FROM json_each(?))",
     JSON.stringify(ids),
   );
-  return new Map(rows.map((r) => [r.id, { id: r.id, threadId: r.thread_id, accountId: r.account_id, fromName: r.from_name, fromEmail: r.from_email, subject: r.subject, snippet: r.snippet, date: r.date, own: r.is_sent === 1 || own.has(r.from_email.toLowerCase()), spam: r.is_spam === 1, trash: r.is_trash === 1, draft: r.is_draft === 1, bodyState: r.body_state, bodyUnavailable: r.attachments_captured === 2 && r.body_state !== "full" }]));
+  return new Map(rows.map((r) => [r.id, { id: r.id, threadId: r.thread_id, accountId: r.account_id, rfcMessageId: r.rfc_message_id, fromName: r.from_name, fromEmail: r.from_email, subject: r.subject, snippet: r.snippet, date: r.date, own: r.is_sent === 1 || own.has(r.from_email.toLowerCase()), spam: r.is_spam === 1, trash: r.is_trash === 1, draft: r.is_draft === 1, bodyState: r.body_state, bodyUnavailable: r.attachments_captured === 2 && r.body_state !== "full" }]));
 }
 
 export function askText(db: Db, messageId: number, yieldTo: () => Promise<void>) {
@@ -94,8 +94,8 @@ export function addAskTurn(db: Db, w: AskTurnWrite): { conversationId: number; t
       conversationId = Number(db.run("INSERT INTO ai_conversations (title, created_at, updated_at) VALUES (?, ?, ?)", b.title, w.now, w.now).lastInsertRowid);
     }
     const turnId = Number(db.run(
-      "INSERT INTO ai_turns (conversation_id, kind, question, answer, status, sources_json, queries_json, checks_json, account_ids_json, model, provider, prompt_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      conversationId, w.kind, b.question, b.answer, w.status, b.sourcesJson, b.queriesJson, b.checksJson, b.accountIdsJson, w.model, w.provider, w.promptVersion, w.now,
+      "INSERT INTO ai_turns (conversation_id, kind, question, answer, status, sources_json, queries_json, checks_json, account_ids_json, model, provider, prompt_version, reach, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      conversationId, w.kind, b.question, b.answer, w.status, b.sourcesJson, b.queriesJson, b.checksJson, b.accountIdsJson, w.model, w.provider, w.promptVersion, w.reach === "all" ? "all" : null, w.now,
     ).lastInsertRowid);
     // "we keep the last 100, delete older", with the insert
     db.run("DELETE FROM ai_conversations WHERE id IN (SELECT id FROM ai_conversations ORDER BY updated_at DESC, id DESC LIMIT -1 OFFSET ?)", ASK_CONVERSATIONS_MAX);
@@ -135,8 +135,8 @@ export function restoreAskConversation(db: Db, copy: AskConversationCopy): void 
     db.run("INSERT INTO ai_conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)", s.id, s.title, s.createdAt, s.updatedAt);
     for (const r of rows) {
       db.run(
-        "INSERT INTO ai_turns (id, conversation_id, kind, question, answer, status, sources_json, queries_json, checks_json, account_ids_json, model, provider, prompt_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        r.id, r.conversation_id, r.kind, r.question, r.answer, r.status, r.sources_json, r.queries_json, r.checks_json ?? null, r.account_ids_json ?? "[]", r.model, r.provider, (r as { prompt_version?: number | null }).prompt_version ?? null, r.created_at,
+        "INSERT INTO ai_turns (id, conversation_id, kind, question, answer, status, sources_json, queries_json, checks_json, account_ids_json, model, provider, prompt_version, reach, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        r.id, r.conversation_id, r.kind, r.question, r.answer, r.status, r.sources_json, r.queries_json, r.checks_json ?? null, r.account_ids_json ?? "[]", r.model, r.provider, (r as { prompt_version?: number | null }).prompt_version ?? null, r.reach ?? null, r.created_at,
       );
     }
     db.run("DELETE FROM ai_conversations WHERE id IN (SELECT id FROM ai_conversations ORDER BY updated_at DESC, id DESC LIMIT -1 OFFSET ?)", ASK_CONVERSATIONS_MAX);

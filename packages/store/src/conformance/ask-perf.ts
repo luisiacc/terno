@@ -9,7 +9,7 @@ import { expectMailbox, type WorkloadMailbox } from "./perf";
  * old message of a 5,000-message thread and one in a captured body's tail, and a word that's nowhere. What it costs
  * follows what the question found, never the mailbox. History: reading the 100 rows, and the insert with its prune.
  */
-export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; passagesMs: number; stallMs: number | null; settled?: () => Promise<unknown> }): Promise<void> {
+export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; passagesMs: number; stallMs: number | null; settled?: () => Promise<unknown>; /** plan 369: every match read; default 6× a question's */ allMs?: number }): Promise<void> {
   const { store, accountId } = o;
   await expectMailbox(o, {});
   const now = o.now;
@@ -43,6 +43,13 @@ export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; 
     return store.ask.passages({ threadIds, queries: plans.map(search), maxMessages: ASK_MESSAGES_MAX, maxChars: ASK_MAX_CHARS });
   };
 
+  // plan 369: a question that needs every match: 400 threads a query, and up to 600 shorter passages within 120k tokens
+  const every = async (plans: AskPlanQuery[]) => {
+    const pages = await Promise.all(plans.map((plan) => store.threads.search({ search: search(plan), limit: 400 })));
+    const threadIds = [...new Set(pages.flatMap((p) => p.items.map((t) => t.id)))];
+    return store.ask.passages({ threadIds, queries: plans.map(search), maxMessages: 600, maxChars: 384_000, reach: "all" });
+  };
+
   const inOld = await question([{ terms: ["zzlease"] }]);
   expect(inOld.messages[0]!.text).toContain("renews on 1 March");
   expect(inOld.messages[0]!.threadId).toBe(long);
@@ -59,6 +66,12 @@ export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; 
   const oldMessage = await timed(5, () => question([{ terms: ["zzlease"] }]));
   const inBody = await timed(5, () => question([{ terms: ["zzdoor code"] }]));
   const nowhere = await timed(5, () => question([{ terms: ["qqqnosuchword"] }]));
+  const allBroad = await timed(3, () => every([{ terms: ["hola"] }, { terms: [], anyOf: [["hola", "factura"]] }, { terms: ["factura"], after: "2026-01-01" }]));
+  // a word in thousands of messages: the reading stops at 600, or sooner at its characters
+  const wide = await every([{ terms: ["thanks"] }]);
+  expect(wide.messages.length).toBeGreaterThan(500);
+  expect(wide.messages.length).toBeLessThanOrEqual(600);
+  const allLong = await timed(3, () => every([{ terms: ["thanks"] }]));
 
   const write = (i: number): AskTurnWrite => ({ conversationId: null, kind: "question", question: `q${i}`, answer: "a".repeat(2000), status: "answered", sources: [], queries: [{ terms: ["x"] }], checks: { unlinked: false, unsupported: [] }, accountIds: [accountId], model: "m", provider: "p", promptVersion: 1, now: now + i, clearGeneration: store.ask.history.clearGeneration() });
   let n = 0;
@@ -68,6 +81,10 @@ export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; 
   expect(await store.ask.history.list()).toHaveLength(100);
   o.log(`Ask: three queries and passages ${typical.toFixed(1)} ms; a word in the 41st of 5,000 messages ${oldMessage.toFixed(1)} ms; in a captured body's tail ${inBody.toFixed(1)} ms; nowhere ${nowhere.toFixed(1)} ms; history read ${readList.toFixed(2)} ms, add with its prune ${addPruned.toFixed(2)} ms`);
   o.log(`Ask: passages alone: the long thread ${passagesOnly.toFixed(1)} ms, a captured tail ${passagesCaptured.toFixed(1)} ms`);
+  o.log(`Ask: every match (plan 369): three broad queries ${allBroad.toFixed(1)} ms; a word in thousands of messages ${allLong.toFixed(1)} ms`);
+  const allMs = limits.allMs ?? 6 * limits.totalMs;
+  expect(allBroad).toBeLessThanOrEqual(allMs * o.budget);
+  expect(allLong).toBeLessThanOrEqual(allMs * o.budget);
   expect(passagesOnly).toBeLessThanOrEqual(limits.passagesMs * o.budget);
   expect(passagesCaptured).toBeLessThanOrEqual(limits.passagesMs * o.budget);
   expect(typical).toBeLessThanOrEqual(limits.totalMs * o.budget);
@@ -88,8 +105,10 @@ export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; 
     };
     setTimeout(tick, 0);
     await question([{ terms: ["zzlease"] }]);
+    // plan 369: and while every match of a broad word is read
+    await every([{ terms: ["thanks"] }]);
     ticking = false;
-    o.log(`Ask: the longest hold during a read of the long thread ${worst.toFixed(1)} ms`);
+    o.log(`Ask: the longest hold during a read of the long thread, and of every match in it ${worst.toFixed(1)} ms`);
     expect(worst).toBeLessThanOrEqual(limits.stallMs * o.budget);
   }
 }

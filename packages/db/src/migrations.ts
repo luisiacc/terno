@@ -2117,6 +2117,11 @@ ALTER TABLE dated_items ADD COLUMN born_text TEXT;
 ALTER TABLE dated_items ADD COLUMN born_day TEXT;
 ALTER TABLE followups ADD COLUMN born_day TEXT;
 ` },
+  // plan 369: how much an Ask answer read (every match, or the best few), so Search older mail reads as much again. A
+  // descriptive value (plan 267): no CHECK list, the store reads anything but "all" as the best few, and so do rows from before. Shape only.
+  { version: 93, name: "Ask remembers how much it read (plan 369)", sql: `
+ALTER TABLE ai_turns ADD COLUMN reach TEXT;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

@@ -1,6 +1,6 @@
-import { ASK_CONVERSATIONS_MAX, ASK_TURNS_MAX, buildAskSearch, type AskPlanQuery } from "@terno/core";
+import { ASK_CONVERSATIONS_MAX, ASK_SOURCES_MAX, ASK_TURNS_MAX, buildAskSearch, type AskPlanQuery } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { ASK_HEAD_CHARS, ASK_MAX_CHARS, type AskTurnWrite } from "../ask";
+import { ASK_ALL_AROUND_CHARS, ASK_ALL_HEAD_CHARS, ASK_HEAD_CHARS, ASK_MAX_CHARS, type AskTurnWrite } from "../ask";
 import type { MailStore } from "../mail-store";
 import type { IncomingMessage } from "../types";
 import { msg, threadOf, withAccounts } from "./fixtures";
@@ -46,6 +46,70 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
     }
 
     const chain = (i: number, over: Partial<IncomingMessage>) => ({ subject: "Flat", providerMsgId: `t-${i}`, rfcMessageId: `t-${i}@x.test`, inReplyTo: i ? `t-${i - 1}@x.test` : null, references: i ? [`t-${i - 1}@x.test`] : [], date: NOW - 86_400_000 * (50 - i), ...over });
+
+    describe("reading what the question needs (plan 369)", () => {
+      it("every match is read, past 30 and past six a thread, newest first by date, each shorter", async () => {
+        const { put, passages } = await setup();
+        let thread = 0;
+        const ids: number[] = [];
+        for (let i = 0; i < 40; i++) {
+          const r = await put(chain(i, { bodyText: `Receipt ${i}. ${"line ".repeat(400)} Total charged: ${i}.00 receipt end` }));
+          thread = r.thread;
+          ids.push(r.id);
+        }
+        // backfilled: an old date on a new id
+        const old = await put(chain(99, { subject: "Flat", inReplyTo: "t-0@x.test", references: ["t-0@x.test"], date: NOW - 86_400_000 * 400, bodyText: "Receipt from long ago." }));
+        expect(old.thread).toBe(thread);
+        const best = await passages([thread], [{ terms: ["receipt"] }]);
+        expect(best.messages.length).toBeLessThanOrEqual(7);
+        expect(best.omitted).toBe(true);
+        const read: number[] = [];
+        const all = await passages([thread], [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, onReading: (n) => read.push(n) });
+        expect(all.messages.map((m) => m.messageId)).toEqual([...ids.reverse(), old.id]);
+        expect(read).toEqual([41]);
+        expect(all.omitted).toBe(false);
+        for (const m of all.messages) expect(m.text.length).toBeLessThanOrEqual(ASK_ALL_HEAD_CHARS + ASK_ALL_AROUND_CHARS + 5);
+      });
+
+      it("one email in two accounts is read once, before any place is taken, and its copy isn't missing", async () => {
+        const { store, accounts, passages } = await setup(2);
+        const [a, b] = accounts as [number, number];
+        const ingest = async (accountId: number, over: Partial<IncomingMessage>) => {
+          const m = msg({ accountId, date: NOW - 86_400_000, ...over });
+          const r = await store.sync.ingest([m], { applyFilters: false, now: NOW, classifier: null });
+          return { id: r.inserted[0]!, thread: await threadOf(store, m.providerMsgId!) };
+        };
+        // the first copy has only its snippet here; the second has its words
+        const first = await ingest(a, { subject: "Funded", rfcMessageId: "fund-1@openai.test", bodyText: null, bodyState: "none", snippet: "Your account has been funded", date: NOW - 1000 });
+        const second = await ingest(b, { subject: "Funded", rfcMessageId: "fund-1@openai.test", bodyText: "Your account has been funded with $45.00.", date: NOW - 1000 });
+        const other = await ingest(a, { subject: "Funded", rfcMessageId: "fund-2@openai.test", bodyText: "Your account has been funded with $5.00.", date: NOW - 5000 });
+        expect(first.thread).not.toBe(second.thread);
+        const threads = [first.thread, second.thread, other.thread];
+        const out = await passages(threads, [{ terms: ["funded"] }], { maxMessages: 2 });
+        expect(out.messages.map((m) => m.messageId)).toEqual([second.id, other.id]);
+        expect(out.messages[0]!.text).toContain("$45.00");
+        expect(out.omitted).toBe(false);
+        expect((await passages(threads, [{ terms: ["funded"] }], { reach: "all", maxMessages: 600 })).messages.map((m) => m.messageId)).toEqual([second.id, other.id]);
+      });
+
+      it("mail with no Message-ID is never merged", async () => {
+        const { put, passages } = await setup();
+        const one = await put({ subject: "Funded", rfcMessageId: null, bodyText: "Funded $5.00", date: NOW - 1000 });
+        const two = await put({ subject: "Funded", rfcMessageId: null, bodyText: "Funded $5.00", date: NOW - 2000 });
+        const out = await passages([one.thread, two.thread], [{ terms: ["funded"] }], { reach: "all", maxMessages: 600 });
+        expect(out.messages.map((m) => m.messageId).sort()).toEqual([one.id, two.id].sort());
+      });
+
+      it("history keeps how much a turn read; a turn that didn't say, or says something else, read the best few", async () => {
+        const { store, turn } = await setup();
+        const wide = (await store.ask.history.add(turn({ reach: "all" })))!;
+        await store.ask.history.add(turn({ conversationId: wide.conversationId, question: "And then?", now: NOW + 1 }));
+        expect((await store.ask.history.turns(wide.conversationId)).map((t) => t.reach)).toEqual(["all", "best"]);
+        const copy = (await store.ask.history.remove(wide.conversationId))!;
+        await store.ask.history.restore(copy);
+        expect((await store.ask.history.turns(wide.conversationId)).map((t) => t.reach)).toEqual(["all", "best"]);
+      });
+    });
 
     describe("passages", () => {
       it("a word in an old message of a long thread is what's read, not the newest ones", async () => {
@@ -215,11 +279,11 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
 
       it("everything has a length", async () => {
         const { store, turn } = await setup();
-        const r = (await store.ask.history.add(turn({ question: "q".repeat(5000), answer: "a".repeat(20_000), sources: Array.from({ length: 50 }, (_, i) => ({ messageId: i, threadId: i, accountId: 1, fromName: "n".repeat(1000), fromEmail: "e", subject: "s", date: 1 })), queries: Array.from({ length: 2000 }, () => ({ terms: ["word"] })) })))!;
+        const r = (await store.ask.history.add(turn({ question: "q".repeat(5000), answer: "a".repeat(20_000), sources: Array.from({ length: ASK_SOURCES_MAX + 20 }, (_, i) => ({ messageId: i, threadId: i, accountId: 1, fromName: "n".repeat(1000), fromEmail: "e", subject: "s", date: 1 })), queries: Array.from({ length: 2000 }, () => ({ terms: ["word"] })) })))!;
         const [t] = await store.ask.history.turns(r.conversationId);
         expect((await store.ask.history.list())[0]!.title).toHaveLength(200);
         expect(t!.answer).toHaveLength(8000);
-        expect(t!.sources).toHaveLength(30);
+        expect(t!.sources).toHaveLength(ASK_SOURCES_MAX);
         expect(t!.sources[0]!.fromName).toHaveLength(300);
         expect(t!.queries).toEqual([]);
       });
