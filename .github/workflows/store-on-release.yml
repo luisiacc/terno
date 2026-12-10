@@ -1,7 +1,7 @@
-# Plan 368: publishing a stable release on GitHub starts the Microsoft Store build (store.yml) on main, so a release
-# needs no `pnpm release:store` (that stays for building one again by hand). GitHub runs this file as the release's tag
-# has it, so it only starts main's store.yml, which checks the release again and decides everything else. A draft or a
-# prerelease (every nightly) never starts it.
+# Plan 368: publishing a stable release on GitHub starts the Microsoft Store build (store.yml) on main, and with it
+# plan 374's submission to Partner Center, so a release needs no `pnpm release:store` (that stays for doing it again).
+# GitHub runs this file as the release's tag has it, so it only starts main's store.yml, which checks the release again
+# and decides everything else. A draft or a prerelease (every nightly) never starts it.
 name: Microsoft Store on release
 
 on:
@@ -25,5 +25,5 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "$TAG isn't a stable x.y.z release: no Store build"; exit 0; fi
-          gh workflow run store.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="${TAG#v}"
-          echo "✓ started the Microsoft Store build of ${TAG#v} (Actions → Microsoft Store)"
+          gh workflow run store.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="${TAG#v}" -f submit=true
+          echo "✓ started the Microsoft Store build and submission of ${TAG#v} (Actions → Microsoft Store)"

@@ -134,13 +134,32 @@ Terno for Windows reaches people through the Microsoft Store, which signs each p
 4. The first submission's pages: Pricing (Free, the markets), Properties (category Productivity; privacy policy `https://terno.app/privacy/`; "This product … accesses, collects or transmits personal information": yes; support `https://terno.app`), Age ratings (the IARC questionnaire: an email client with no user-to-user content of its own), Store listings (description, at least one 1366×768 or larger screenshot, the logos it asks for). Terno Pro is bought on terno.app, outside the Store: Store policy 10.8.1 allows a desktop app's own payment for content consumed in the app; say so in **Notes for certification** ("Terno Pro, an optional AI subscription, is purchased through Stripe on terno.app; the app works fully without it"). Terno shows nothing without a mail account, so **Notes for certification** also gives the testers a throwaway mailbox made for them (never your own), with its sign-in. The package declares the restricted capability `runFullTrust` (every packaged desktop app does): when Partner Center asks why, "Terno is a desktop (Win32) app packaged as MSIX".
 5. Give the Store product ID (Partner Center → Product identity → **Store ID**, 12 characters) to the site (plan 367), which links its web installer.
 
-**Each stable release: nothing to run.** Publishing the release on GitHub (its draft, after `pnpm release`) starts GitHub's **Microsoft Store** workflow on its own (`.github/workflows/store-on-release.yml` starts `store.yml` on main; a nightly or any prerelease never does). It checks that the release is published and stable, builds that tag's own commit on Windows (`release.mjs build-store`: x64 and arm64, the identity from `store.json`) and keeps both files as the run's `store-packages` artifact. Download it from the run's page (Actions → Microsoft Store), or `gh run download <run id> --repo luisiacc/terno --name store-packages`, then in Partner Center: Terno Mail → **Update** (Actualizar) → Packages → remove the old two, drop in both new `.msix` files → **Enviar a la Store**. Certification takes from hours to a few days; the Store then updates every copy on its own. (Releases before v1.1.5 don't have the trigger: their tag has no `store-on-release.yml`.)
+**Each stable release: nothing to run.** Publishing the release on GitHub (its draft, after `pnpm release`) starts GitHub's **Microsoft Store** workflow on its own (`.github/workflows/store-on-release.yml` starts `store.yml` on main with `submit`; a nightly or any prerelease never does). It checks that the release is published, stable and cut from main, builds that tag's own commit on Windows (`release.mjs build-store`: x64 and arm64, the identity from `store.json`) and keeps both files as the run's `store-packages` artifact. Then its **submit** job (plan 374, main's `store-submit.mjs`) checks both packages inside (identity, version, architecture) and sends them to Partner Center through the Store submission API: a new submission copied from the last published one (listings, notes, pricing and the publish choice carry over), the old x64 and arm64 packages replaced, committed. The job ends when Microsoft has taken it; certification takes from hours to a few days, Partner Center → Terno Mail follows it, and the Store then updates every copy on its own. (Releases before v1.1.5 don't have the trigger: their tag has no `store-on-release.yml`.)
 
-To build a published release's packages again (a failed run, or one from before the trigger):
+When the submit job stops, its log says why and what to do; it never deletes a submission:
+- **A submission in progress**: one in certification finishes on its own. A draft an earlier run left: delete it in Partner Center (Terno Mail → the submission → Delete), then `pnpm release:store v1.2.3 --submit`. Don't finish an API-made draft by hand: Microsoft warns that editing one in Partner Center can stop the API from changing or committing it.
+- **CommitFailed** or another failure: Partner Center shows Microsoft's reasons on the submission; fix the cause, delete the draft, run it again.
+- **The Store already has this version**: nothing is sent. **A newer one**: refused, the Store never goes back.
+- **Not set up** (no `STORE_*` values): a notice, and the packages wait in the artifact for the hand way below.
+
+To build a published release's packages again, and with `--submit` send them too (a failed run, or one from before the trigger):
 
 ```bash
-pnpm release:store v1.2.3
+pnpm release:store v1.2.3            # build only: the artifact
+pnpm release:store v1.2.3 --submit   # build and submit
 ```
+
+By hand, from the artifact: download it from the run's page (Actions → Microsoft Store), or `gh run download <run id> --repo luisiacc/terno --name store-packages`, then in Partner Center: Terno Mail → **Update** (Actualizar) → Packages → remove the old two, drop in both new `.msix` files → **Enviar a la Store**.
+
+**Setting up the submission (once, after the first submission is published: the API copies the last published one and can't make the first).** Partner Center → Account settings → User management → **Microsoft Entra applications**: add (or create) an application with the **Manager** role (the account's Entra directory must be associated first, under Tenants). On the application, note the **Tenant ID** and **Client ID**, then **Add new key** (shown once). Put all three in GitHub's `release` environment:
+
+```bash
+gh secret set STORE_TENANT_ID --env release --repo luisiacc/terno
+gh secret set STORE_CLIENT_ID --env release --repo luisiacc/terno
+gh secret set STORE_CLIENT_SECRET --env release --repo luisiacc/terno   # paste the key; it never goes in a file or the chat
+```
+
+The key reaches only the submit step, which prints ids, statuses and Microsoft's error codes, never a response's text (the submission's notes hold the test mailbox's sign-in). When the key expires (Partner Center shows its end date), add a new one and set `STORE_CLIENT_SECRET` again.
 
 Locally, for looking or sideloading in a VM: `TERNO_STORE_TEST_IDENTITY=1 TERNO_MINGW=/tmp/mingw-bin pnpm dist:win:store` writes `apps/desktop/release/store-<arch>/` (on a Mac it stops there; on Windows it also packs with the SDK's makeappx, or `TERNO_MAKEAPPX`). A test-identity package is never uploaded.
 

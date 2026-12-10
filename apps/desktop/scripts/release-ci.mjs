@@ -310,9 +310,25 @@ export function tagCommit(version, run = gh) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-/** The `gh` arguments that start store.yml for `version` (from main, where the release environment deploys). */
-export function storeDispatchArgs(version) {
-  return ["workflow", "run", STORE_WORKFLOW, "--repo", REPO, "--ref", "main", "-f", `version=${version}`];
+/**
+ * The `gh` arguments that start store.yml for `version` (from main, where the release environment deploys); `submit`
+ * also sends the packages to Partner Center (plan 374), always said out loud, true or false.
+ */
+export function storeDispatchArgs(version, { submit = false } = {}) {
+  return ["workflow", "run", STORE_WORKFLOW, "--repo", REPO, "--ref", "main", "-f", `version=${version}`, "-f", `submit=${submit ? "true" : "false"}`];
+}
+
+/** `pnpm release:store`'s arguments: the version, and `--submit` (plan 374); anything else is refused. */
+export function storeCommandArgs(args) {
+  const rest = args.filter((a) => a !== "--submit");
+  const version = rest.length === 1 ? storeVersionArg(rest[0]) : null;
+  return version ? { version, submit: args.includes("--submit") } : null;
+}
+
+/** Whether `sha` is on main (GitHub's compare: main is ahead of it, or the same): a release is cut from main only. */
+export function onMain(sha, run = gh) {
+  const r = run(["api", `repos/${REPO}/compare/main...${sha}`, "--jq", ".status"]);
+  return r.status === 0 && ["behind", "identical"].includes(r.stdout.trim());
 }
 
 /**
@@ -324,6 +340,8 @@ export function resolveStoreRelease(version, run = gh) {
   const problems = storeReleaseProblems(readRelease(version, run), version);
   const sha = tagCommit(version, run);
   if (!sha || !/^[0-9a-f]{40}$/.test(sha)) problems.push(`couldn't read the tag v${version}'s commit`);
+  // the build runs the tag's code with the build's secrets: only a commit main already has (Codex plan 374 review #1)
+  else if (!onMain(sha, run)) problems.push(`v${version}'s commit ${sha.slice(0, 10)} isn't on main: only a release cut from main goes to the Store`);
   return problems.length ? { sha: null, problems } : { sha, problems };
 }
 
@@ -335,8 +353,9 @@ export function storeTreeProblems(porcelain) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && (process.argv[2] === "store" || process.argv[2] === "store-resolve")) {
   try {
-    const version = storeVersionArg(process.argv[3] ?? process.env.STORE_VERSION);
-    if (!version) throw new Error(`usage: pnpm release:store v<x.y.z> (a published stable release), not "${process.argv[3] ?? ""}"`);
+    const parsed = process.argv[2] === "store" ? storeCommandArgs(process.argv.slice(3)) : { version: storeVersionArg(process.argv[3] ?? process.env.STORE_VERSION), submit: false };
+    const version = parsed?.version;
+    if (!version) throw new Error(`usage: pnpm release:store v<x.y.z> [--submit] (a published stable release), not "${process.argv.slice(3).join(" ")}"`);
     if (process.argv[2] === "store-resolve") {
       // store.yml, from main's checkout: the one line it prints is the commit to build
       const { sha, problems } = resolveStoreRelease(version);
@@ -346,10 +365,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && (process.argv[2] === "
     } else {
       const problems = storeReleaseProblems(readRelease(version), version);
       if (problems.length) throw new Error(problems.join("\n✗ "));
-      const r = gh(storeDispatchArgs(version));
+      const r = gh(storeDispatchArgs(version, { submit: parsed.submit }));
       if (r.status !== 0) throw new Error(`gh workflow run failed: ${(r.stderr ?? "").trim()}`);
       console.log(`✓ packaging v${version} for the Microsoft Store on GitHub (about 20 minutes).`);
-      console.log(`  When it's done, download the run's "store-packages" artifact (its page, or gh run download <run id> --repo ${REPO} --name store-packages) and upload both .msix files in Partner Center (RELEASING.md → Microsoft Store).`);
+      if (parsed.submit) console.log("  Then it submits them to Partner Center as a new submission (Actions → Microsoft Store → submit says how it went).");
+      else console.log(`  When it's done, the run's "store-packages" artifact has both .msix files (its page, or gh run download <run id> --repo ${REPO} --name store-packages); nothing is submitted (add --submit for that).`);
     }
   } catch (e) {
     console.error(`✗ ${e.message}`);

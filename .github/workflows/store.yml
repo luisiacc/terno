@@ -1,7 +1,8 @@
 # Plan 368: publishing a stable release starts this (store-on-release.yml dispatches it on main); `pnpm release:store
 # v<x.y.z>` starts it by hand, to build a published release again. It checks out the
 # release's own commit, builds both Microsoft Store packages (unsigned MSIX, x64 and arm64: the Store signs them after
-# certification) and keeps them as the run's "store-packages" artifact, which the maintainer uploads in Partner Center
+# certification) and keeps them as the run's "store-packages" artifact. With `submit` (the release's own run, or
+# `pnpm release:store v<x.y.z> --submit`), plan 374's `submit` job then sends them to Partner Center as a new submission
 # (RELEASING.md → Microsoft Store). It never writes to the repository or a release, and a nightly never comes here.
 #
 # Only a person with write access can start it (workflow_dispatch). It runs from main, where the "release" environment
@@ -14,11 +15,16 @@ on:
       version:
         description: "The published stable release to package (x.y.z)"
         required: true
+      submit:
+        description: "Also submit the packages to the Microsoft Store (plan 374)"
+        type: boolean
+        default: false
 
 permissions: {}
 
+# one run per version: a second start of the same version waits, and never replaces another version's waiting run
 concurrency:
-  group: store
+  group: store-${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
@@ -108,3 +114,42 @@ jobs:
           name: store-packages
           path: apps/desktop/release/*.msix
           if-no-files-found: error
+
+  # Plan 374: the packages go to Partner Center. A job of its own, on main's checkout (never the release's code, which
+  # the build job ran): only this step sees the Store's key, and the build never does
+  submit:
+    needs: store
+    if: ${{ inputs.submit && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: read
+    env:
+      STORE_VERSION: ${{ inputs.version }}
+    steps:
+      - name: The run is main's
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "✗ the Store's packages are submitted from main's workflow only, not $GITHUB_REF"; exit 1; }
+          [[ "$STORE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "✗ \"$STORE_VERSION\" isn't a stable version (x.y.z)"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # data, outside the checkout: store-submit.mjs checks every file inside before anything reaches Microsoft
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: store-packages
+          path: ${{ runner.temp }}/store-packages
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Submit to the Microsoft Store
+        env:
+          STORE_TENANT_ID: ${{ secrets.STORE_TENANT_ID }}
+          STORE_CLIENT_ID: ${{ secrets.STORE_CLIENT_ID }}
+          STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
+        run: node apps/desktop/scripts/store-submit.mjs "$STORE_VERSION" "$RUNNER_TEMP/store-packages"

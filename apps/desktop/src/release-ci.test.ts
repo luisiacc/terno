@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { compareVersions } from "@terno/core/updates";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
-import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, resolveStoreRelease, startNightly, storeDispatchArgs, storeReleaseProblems, storeTreeProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
+import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, resolveStoreRelease, startNightly, storeCommandArgs, storeDispatchArgs, storeReleaseProblems, storeTreeProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
 // @ts-expect-error a build script (plain JS)
 import { armFirst, channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "../scripts/release-assets.mjs";
 // @ts-expect-error a build script (plain JS)
@@ -722,12 +722,13 @@ describe("plan 257: the nightly workflow", () => {
 describe("plan 368: Microsoft Store releases", () => {
   const sha = "a".repeat(40);
   const store = readFileSync(join(__dirname, "../../../.github/workflows/store.yml"), "utf8");
-  const answers = (o: { release?: object | null; commit?: string | null }) => {
+  const answers = (o: { release?: object | null; commit?: string | null; compare?: string | null }) => {
     const calls: string[][] = [];
     const run = (args: string[]) => {
       calls.push(args);
       if (args[1]?.startsWith("repos/luisiacc/terno/releases/tags/")) return o.release === null ? { status: 1, stdout: "", stderr: "Not Found" } : { status: 0, stdout: JSON.stringify(o.release ?? { tag_name: "v1.2.3", draft: false, prerelease: false }), stderr: "" };
       if (args[1]?.startsWith("repos/luisiacc/terno/commits/")) return o.commit === null ? { status: 1, stdout: "", stderr: "" } : { status: 0, stdout: `${o.commit ?? sha}\n`, stderr: "" };
+      if (args[1] === `repos/luisiacc/terno/compare/main...${o.commit ?? sha}`) return o.compare === null ? { status: 1, stdout: "", stderr: "" } : { status: 0, stdout: `${o.compare ?? "behind"}\n`, stderr: "" };
       return { status: 1, stdout: "", stderr: "unexpected" };
     };
     return { run, calls };
@@ -755,13 +756,19 @@ describe("plan 368: Microsoft Store releases", () => {
     expect(resolveStoreRelease("1.2.3-nightly.1", answers({}).run).problems[0]).toMatch(/isn't a stable version/);
   });
 
+  it("builds only a tag whose commit main has: never one pushed beside it (Codex plan 374 review #1)", () => {
+    expect(resolveStoreRelease("1.2.3", answers({ compare: "identical" }).run).sha).toBe(sha);
+    for (const compare of ["ahead", "diverged", null]) expect(resolveStoreRelease("1.2.3", answers({ compare }).run).problems, String(compare)).toEqual([`v1.2.3's commit ${sha.slice(0, 10)} isn't on main: only a release cut from main goes to the Store`]);
+  });
+
   it("a Store build refuses a checkout with changed or untracked files (Codex code review #5)", () => {
     expect(storeTreeProblems("")).toEqual([]);
     expect(storeTreeProblems(" M apps/desktop/src/app.ts\n?? apps/desktop/native/extra.c\n")[0]).toMatch(/apps\/desktop\/src\/app\.ts, apps\/desktop\/native\/extra\.c/);
   });
 
   it("starts store.yml from main with the version, and its build needs no signing secret", () => {
-    expect(storeDispatchArgs("1.2.3")).toEqual(["workflow", "run", "store.yml", "--repo", "luisiacc/terno", "--ref", "main", "-f", "version=1.2.3"]);
+    expect(storeDispatchArgs("1.2.3")).toEqual(["workflow", "run", "store.yml", "--repo", "luisiacc/terno", "--ref", "main", "-f", "version=1.2.3", "-f", "submit=false"]);
+    expect(storeDispatchArgs("1.2.3", { submit: true }).slice(-2)).toEqual(["-f", "submit=true"]);
     expect(PHASE_SECRETS["build-store"]).toEqual(["TERNO_GOOGLE_DESKTOP_ID", "TERNO_GOOGLE_DESKTOP_SECRET", "TERNO_MICROSOFT_CLIENT_ID"]);
     expect(preflight({ RELEASE_SHA: sha }, "build-store")).toHaveLength(3);
   });
@@ -787,8 +794,39 @@ describe("plan 368: Microsoft Store releases", () => {
     expect(store).toContain("release.mjs build-store");
     expect(store).toContain("name: store-packages");
     expect(store).not.toMatch(/contents: write|AZURE_|MAC_CERT/);
-    // the input reaches a shell only through the environment
-    expect(store.split("\n").filter((l) => l.includes("${{ inputs")).map((l) => l.trim())).toEqual(["STORE_VERSION: ${{ inputs.version }}"]);
+    // the inputs reach a shell only through the environment
+    expect(store.split("\n").filter((l) => l.includes("${{ inputs")).map((l) => l.trim())).toEqual([
+      "group: store-${{ inputs.version }}",
+      "STORE_VERSION: ${{ inputs.version }}",
+      "if: ${{ inputs.submit && github.ref == 'refs/heads/main' }}",
+      "STORE_VERSION: ${{ inputs.version }}",
+    ]);
+  });
+
+  it("plan 374: `submit` sends the packages to Partner Center in a job of its own, on main's code, the only one with the Store's key", () => {
+    expect(store).toMatch(/ {6}submit:\n {8}description: [^\n]+\n {8}type: boolean\n {8}default: false\n/);
+    const [build, submit] = [store.slice(0, store.indexOf("\n  submit:\n")), store.slice(store.indexOf("\n  submit:\n"))];
+    expect(build).not.toContain("STORE_TENANT_ID");
+    expect(submit).toContain("needs: store\n");
+    expect(submit).toMatch(/permissions:\n {6}contents: read\n/);
+    expect(submit).toContain("environment: release");
+    expect(submit).toContain('[ "$GITHUB_REF" = refs/heads/main ]');
+    // main's checkout, never the release's: no ref, and nothing but this script runs
+    const checkout = submit.slice(submit.indexOf("uses: actions/checkout"), submit.indexOf("uses: actions/download-artifact"));
+    expect(checkout).not.toContain("ref:");
+    expect(submit).not.toMatch(/pnpm|npm |release\.mjs/);
+    expect(submit).toContain("path: ${{ runner.temp }}/store-packages");
+    // the key reaches one step's environment only
+    const secrets = submit.split("\n").filter((l) => l.includes("secrets.")).map((l) => l.trim());
+    expect(secrets).toEqual(["STORE_TENANT_ID: ${{ secrets.STORE_TENANT_ID }}", "STORE_CLIENT_ID: ${{ secrets.STORE_CLIENT_ID }}", "STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}"]);
+    expect(submit.slice(submit.indexOf("STORE_CLIENT_SECRET:"))).toContain('run: node apps/desktop/scripts/store-submit.mjs "$STORE_VERSION" "$RUNNER_TEMP/store-packages"');
+  });
+
+  it("`pnpm release:store` builds only, unless --submit; anything else is refused", () => {
+    expect(storeCommandArgs(["v1.2.3"])).toEqual({ version: "1.2.3", submit: false });
+    expect(storeCommandArgs(["v1.2.3", "--submit"])).toEqual({ version: "1.2.3", submit: true });
+    expect(storeCommandArgs(["--submit", "1.2.3"])).toEqual({ version: "1.2.3", submit: true });
+    for (const args of [[], ["v1.2.3", "--no-submit"], ["v1.2.3", "v1.2.4"], ["--submit"]]) expect(storeCommandArgs(args), args.join(" ")).toBeNull();
   });
 
   it("publishing a stable release starts store.yml on main; a draft, a prerelease or another tag doesn't", () => {
@@ -809,7 +847,8 @@ describe("plan 368: Microsoft Store releases", () => {
     const check = relay.indexOf('[[ ! "$TAG" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]');
     expect(check).toBeGreaterThan(0);
     expect(check).toBeLessThan(relay.indexOf("gh workflow run store.yml"));
-    expect(relay).toContain('gh workflow run store.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="${TAG#v}"');
+    // and asks for the submission too (plan 374)
+    expect(relay).toContain('gh workflow run store.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="${TAG#v}" -f submit=true');
   });
 
   it("is a script at the root and in the desktop package", () => {

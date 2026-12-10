@@ -3,6 +3,7 @@
 // certification; Terno never does.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { inflateRawSync } from "node:zlib";
 
 /** the startup task's id (login-item.ts reads it through WinRT) and the flag a launch at sign-in carries (login-item.ts) */
 export const STARTUP_TASK_ID = "TernoAtSignIn";
@@ -143,6 +144,14 @@ export function writeLayout({ unpacked, assets, out, manifest }) {
 
 /** The names in a zip's central directory (an .msix is one); null when `bytes` isn't a zip. */
 export function zipNames(bytes) {
+  return zipEntries(bytes)?.map((e) => e.name) ?? null;
+}
+
+/**
+ * A zip's central directory: each entry's name, method, compressed size and local header's offset (ZIP64 values
+ * read from the entry's extra field); null when `bytes` isn't a zip.
+ */
+export function zipEntries(bytes) {
   // the end-of-central-directory record: its signature within the last 64 KiB + 22 bytes (a comment may follow it)
   for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 65557); at--) {
     if (bytes.readUInt32LE(at) !== 0x06054b50) continue;
@@ -156,16 +165,45 @@ export function zipNames(bytes) {
       count = Number(bytes.readBigUInt64LE(record + 32));
       p = Number(bytes.readBigUInt64LE(record + 48));
     }
-    const names = [];
+    const entries = [];
     for (let i = 0; i < count; i++) {
       if (p + 46 > bytes.length || bytes.readUInt32LE(p) !== 0x02014b50) return null;
       const [n, extra, comment] = [bytes.readUInt16LE(p + 28), bytes.readUInt16LE(p + 30), bytes.readUInt16LE(p + 32)];
-      names.push(bytes.toString("utf8", p + 46, p + 46 + n));
+      const entry = { name: bytes.toString("utf8", p + 46, p + 46 + n), method: bytes.readUInt16LE(p + 10), size: bytes.readUInt32LE(p + 20), offset: bytes.readUInt32LE(p + 42) };
+      // the ZIP64 field (0x0001) holds, in order, only the values that read 0xFFFFFFFF: uncompressed, compressed, offset
+      for (let x = p + 46 + n; x + 4 <= p + 46 + n + extra; x += 4 + bytes.readUInt16LE(x + 2)) {
+        if (bytes.readUInt16LE(x) !== 1) continue;
+        let at64 = x + 4;
+        if (bytes.readUInt32LE(p + 24) === 0xffffffff) at64 += 8;
+        if (entry.size === 0xffffffff) [entry.size, at64] = [Number(bytes.readBigUInt64LE(at64)), at64 + 8];
+        if (entry.offset === 0xffffffff) entry.offset = Number(bytes.readBigUInt64LE(at64));
+      }
+      entries.push(entry);
       p += 46 + n + extra + comment;
     }
-    return names;
+    return entries;
   }
   return null;
+}
+
+/** One file's bytes from a zip (stored or deflated); null when it isn't there or can't be read. */
+export function zipRead(bytes, name) {
+  const entry = zipEntries(bytes)?.find((e) => e.name === name);
+  if (!entry || entry.offset + 30 > bytes.length || bytes.readUInt32LE(entry.offset) !== 0x04034b50) return null;
+  const start = entry.offset + 30 + bytes.readUInt16LE(entry.offset + 26) + bytes.readUInt16LE(entry.offset + 28);
+  if (start + entry.size > bytes.length) return null;
+  const data = bytes.subarray(start, start + entry.size);
+  if (entry.method === 0) return Buffer.from(data);
+  return entry.method === 8 ? inflateRawSync(data) : null;
+}
+
+/** The Identity element of a packed .msix's AppxManifest.xml (name, publisher, version, architecture); null without one. */
+export function msixIdentity(bytes) {
+  const manifest = zipRead(bytes, "AppxManifest.xml")?.toString("utf8");
+  const tag = manifest?.match(/<Identity\s[^>]*>/)?.[0];
+  if (!tag) return null;
+  const attr = (a) => tag.match(new RegExp(`\\s${a}="([^"]*)"`))?.[1]?.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&apos;/g, "'").replace(/&amp;/g, "&") ?? null;
+  return { name: attr("Name"), publisher: attr("Publisher"), version: attr("Version"), arch: attr("ProcessorArchitecture") };
 }
 
 /** What a packed .msix must hold (makeappx's own files, and the app as the manifest names it); the missing ones. */
