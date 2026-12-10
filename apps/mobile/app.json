@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Terno",
+    "slug": "terno",
+    "scheme": "terno",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "dev.terno.mobile",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "dev.terno.mobile"
+    },
+    "plugins": [
+      ["expo-router", { "root": "./src/app", "asyncRoutes": false }]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

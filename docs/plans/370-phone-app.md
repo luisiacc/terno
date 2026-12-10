@@ -128,6 +128,34 @@ iPad and Mac Catalyst layouts; agents (MCP); printing; .mbox export; contact pho
 
 Six findings, all taken. Fixed in code, each with a test: a sign-in cancelled while its sheet is still opening ends at once and the late sheet is closed (`openWithin`); the phone proves a stored Gmail grant (`beginGmailRenewal`) and withdraws a removed account's (`revokeGoogle`, never for a synthetic Google); the portability check is esbuild's own graph under browser and react-native conditions, through every workspace package, catching any spelling of a Node builtin, imapflow or nodemailer. **Changed in the plan:** Gmail on Android can't use the browser redirect (Google refuses custom schemes for Android clients, and its Android offline access issues a code for a server client, whose secret can't ship in an app or pass through Terno's server). Android's Gmail signs in with Google's `AuthorizationClient` and gets its access tokens from Play services, which renews them; Terno holds no refresh token there, and the Gmail REST provider runs on those tokens through the token-broker path the web already uses (`GmailTokenBroker`). iOS keeps the code flow with Google's iOS client (reversed client id redirect).
 
+### Neon on the build decisions
+
+Neon's review is in `docs/design/mobile/reviews/neon-build-decisions.md`. Taken:
+
+- Expo SDK 58 with generated native projects (`expo prebuild`, never committed), a dev client, and local Expo modules for the native pieces: SQLite, the worker runtime, purchases and background checks.
+- expo-router with its routes in `apps/mobile/src/app`, so the architecture test's `apps/*/src` scan covers it, and `asyncRoutes: false`: one eager bundle, no lazy loading.
+- Our own small SQLite JSI module rather than op-sqlite or expo-sqlite, because `packages/db` needs synchronous calls and JS scalar functions.
+- Neon's build order: the refactors, then the scaffold, then Stage 1's gates before any real screen.
+
+The rest (purchases, send later, background checks) is settled in plans 371 and 372 and in Stage 5.
+
+### Stage 0: the scaffold
+
+`apps/mobile` (`@terno/mobile`) runs on the iOS simulator. It has:
+
+- four native tabs: What matters, Mail, People, and iOS 26's own Search tab;
+- a native stack in each tab, with iOS's large title over glass;
+- the design's light and dark palette (`src/theme.ts`, kit.css's oklch converted to hex) and tinted avatars;
+- an Inbox, a reader and search over a stand-in mailbox (`src/demo.ts`), which goes when the engine runs on the phone in Stage 1.
+
+Strings come from `@terno/i18n` in the system's language. The one new string is the Mail tab's label.
+
+Expo 58 pins React Native 0.88.2 and React 19.3.0 exactly, so the app pins them rather than using the catalog's React.
+
+The bundle id `dev.terno.mobile` is a placeholder for the owner to confirm before the App Store and Play listings exist.
+
+Expo 58 is built against Xcode 26.4. This Mac has Xcode 26.1.1, whose Swift 6.2.1 refuses one line of `expo-modules-jsi`: a pointer sent into an actor-isolated closure. `patches/expo-modules-jsi@58.0.24.patch` passes it as an `Int` address. The patch goes when Xcode is updated, which is also the moment to check that the app still launches: Expo's build script warns that a JSI framework built without 26.4's symbol exports can crash beside a precompiled expo-modules-core.
+
 ## Revisions after the Codex review
 
 Codex (read-only, against the code) gave twelve points; all are taken.

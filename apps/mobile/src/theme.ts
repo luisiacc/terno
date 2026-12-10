@@ -1,0 +1,73 @@
+/**
+ * The phone's one style (plan 370): Atelier's palette in light and dark, from
+ * docs/design/mobile/kit.css (oklch converted to sRGB hex; React Native takes hex).
+ */
+import { useColorScheme } from "react-native";
+
+export type Palette = {
+  bg: string;
+  grouped: string;
+  cell: string;
+  ink: string;
+  inkRead: string;
+  ink2: string;
+  ink3: string;
+  hair: string;
+  fill: string;
+  accent: string;
+  onAccent: string;
+  unread: string;
+  ai: string;
+  /** category and account marks, c1…c8 */
+  marks: readonly string[];
+  /** a person's avatar: their color as ink on a faint tint of it (owner, 2026-12-10) */
+  avatars: readonly (readonly [tint: string, ink: string])[];
+};
+
+const light: Palette = {
+  bg: "#ffffff",
+  grouped: "#f6f5f2",
+  cell: "#ffffff",
+  ink: "#1d1c1a",
+  inkRead: "#2e2c29",
+  ink2: "#5e5b53",
+  ink3: "#5e5b5399",
+  hair: "#1d1c1a1f",
+  fill: "#f3f2ef",
+  accent: "#1e3553",
+  onAccent: "#ffffff",
+  unread: "#1e3553",
+  ai: "#4668e2",
+  marks: ["#b35660", "#ad7130", "#6f834d", "#5b7f5a", "#4a7c84", "#86563b", "#7d6a92", "#77746d"],
+  avatars: [
+    ["#b4666d1c", "#7c3c42"], ["#a9733a1c", "#744711"], ["#728b451c", "#475b1d"], ["#5990591c", "#305f31"],
+    ["#1390a01c", "#005f6d"], ["#b06d471c", "#794220"], ["#8f70b01c", "#5f447a"], ["#8380781c", "#55524b"],
+  ],
+};
+
+const dark: Palette = {
+  bg: "#171717",
+  grouped: "#101010",
+  cell: "#202020",
+  ink: "#ededed",
+  inkRead: "#dadada",
+  ink2: "#aaaaaa",
+  ink3: "#aaaaaa99",
+  hair: "#ffffff1c",
+  fill: "#2b2b2b",
+  accent: "#4bb6f2",
+  onAccent: "#161616",
+  unread: "#4bb6f2",
+  ai: "#7498ff",
+  marks: ["#ea8189", "#ebb25f", "#9ac86d", "#62c197", "#64c2cc", "#c39277", "#cd85d8", "#9a9fa5"],
+  avatars: [
+    ["#e3909629", "#fab6ba"], ["#d79e6529", "#efc093"], ["#9cb66f29", "#bed49b"], ["#84bc8229", "#abd9aa"],
+    ["#51bccd29", "#8ad9e7"], ["#de987129", "#f6bc9c"], ["#ba9add29", "#d7bef4"], ["#aeaba229", "#cdcac2"],
+  ],
+};
+
+export const palettes = { light, dark } as const;
+
+export function usePalette(): Palette {
+  return useColorScheme() === "dark" ? dark : light;
+}
