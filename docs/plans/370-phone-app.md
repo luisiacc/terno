@@ -152,9 +152,11 @@ Strings come from `@terno/i18n` in the system's language. The one new string is 
 
 Expo 58 pins React Native 0.88.2 and React 19.3.0 exactly, so the app pins them rather than using the catalog's React.
 
-The bundle id `dev.terno.mobile` is a placeholder for the owner to confirm before the App Store and Play listings exist.
+The bundle id is `dev.terno.mobile`, confirmed by the owner on 2026-12-10 (plan 373).
 
 Expo 58 is built against Xcode 26.4. This Mac has Xcode 26.1.1, whose Swift 6.2.1 refuses one line of `expo-modules-jsi`: a pointer sent into an actor-isolated closure. `patches/expo-modules-jsi@58.0.24.patch` passes it as an `Int` address. The patch goes when Xcode is updated, which is also the moment to check that the app still launches: Expo's build script warns that a JSI framework built without 26.4's symbol exports can crash beside a precompiled expo-modules-core.
+
+**Update (2026-12-10):** the owner installed Xcode 27.2 (Swift 6.4.2). Expo's original line compiles there, so the patch is gone. The app builds and runs on the simulator without it, and it compiles for a device.
 
 ### Astra's review of the scaffold (19dc42290)
 

@@ -111,7 +111,7 @@ Neon checked the plan against this Mac's Xcode 26.1.1, the installed Expo 58 plu
 
 **What the owner does first** (replaces the earlier order, so the first run succeeds instead of failing on purpose):
 
-1. **Update Xcode** to 26.4 or later.
+1. ~~**Update Xcode** to 26.4 or later.~~ Done 2026-12-10: Xcode 27.2, and plan 370's patch is gone.
 2. **Make an Admin team key** in App Store Connect → Users and Access → Integrations, unless the existing key has that role.
 3. **Register the bundle id** `dev.terno.mobile` in Certificates, Identifiers & Profiles → Identifiers. The API can't create the app record, so this and the next step happen in the browser.
 4. **Create the app record:** Apps → + → New App, with bundle id `dev.terno.mobile` and SKU `terno-ios`.
