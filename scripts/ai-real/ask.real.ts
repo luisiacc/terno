@@ -1,22 +1,28 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { askBudget, type AskMaterial } from "@terno/ai";
+import { askBudget, type AskMaterial, type CompletionRequest } from "@terno/ai";
 import { askSpecifics, resolveCitations, validAskQueries } from "@terno/core";
 import { openDatabase } from "@terno/db";
 import { SqlMailStore } from "../../packages/db/src/sql-store";
 import { msg } from "@terno/store/conformance";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { realTasks, spendReport } from "./harness";
+import { realTasks, spendReport, targetFrom } from "./harness";
 
 /**
  * Plan 141's eval: on the real models, synthetic mail only, through the real store, under the harness's hard cap. Needs
  * the owner's go-ahead: run alone with TERNO_AI_ASK=1. What it measures: the right answer, the right citation, not-found
  * when it should, invented specifics (must be zero), cost and time.
+ *
+ * Plan 365: the models are the app's unless named, `TERNO_ASK_PLANNER` and `TERNO_ASK_ANSWERER` as `provider:model`, and
+ * `TERNO_ASK_EFFORT` changes the answer's effort (the app's is low).
  */
 const NOW = new Date(2026, 10, 5, 12).getTime();
 const DAY = 86_400_000;
 const at = (days: number) => NOW - days * DAY;
+
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
+const p90 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * 0.9)] ?? 0;
 
 interface Mail { key: string; from: string; subject: string; body: string; days: number; thread?: string }
 const MAIL: Mail[] = [
@@ -90,8 +96,11 @@ describe.skipIf(process.env.TERNO_AI_ASK !== "1")("Ask your mail on real models"
   const dir = mkdtempSync(join(tmpdir(), "terno-ask-eval-"));
   const store = new SqlMailStore(openDatabase(join(dir, "e.db")));
   const ids = new Map<number, string>();
-  const planner = () => realTasks({ provider: "anthropic", model: "claude-haiku-5-5" }, "ask-eval");
-  const answerer = () => realTasks({ provider: "anthropic", model: "claude-sonnet-5-5" }, "ask-eval");
+  const plannerTarget = targetFrom(process.env.TERNO_ASK_PLANNER, { provider: "anthropic", model: "claude-haiku-5-5" });
+  const answerTarget = targetFrom(process.env.TERNO_ASK_ANSWERER, { provider: "anthropic", model: "claude-sonnet-5-5" });
+  const effort = process.env.TERNO_ASK_EFFORT as CompletionRequest["effort"] | undefined;
+  const planner = () => realTasks(plannerTarget, "ask-eval");
+  const answerer = () => realTasks(answerTarget, "ask-eval", {}, effort ? (req) => ({ ...req, effort }) : undefined);
 
   beforeAll(async () => {
     const { account } = await store.accounts.create({ kind: "gmail", email: "me@example.com", displayName: "Me", color: "indigo", now: 0 });
@@ -111,15 +120,30 @@ describe.skipIf(process.env.TERNO_AI_ASK !== "1")("Ask your mail on real models"
 
   it("answers what's there, cites it, says when it isn't, and invents nothing", async () => {
     const rows: { question: string; right: boolean; cited: boolean; notFound: boolean; invented: string[] }[] = [];
+    const planMs: number[] = [], answerMs: number[] = [];
     for (const [question, expected, source] of QUESTIONS) {
-      const plan = await planner().planAsk({ question, today: "2026-11-05", timezone: "UTC", accounts: [{ name: "Me", address: "me@example.com" }], categories: [] });
-      const valid = validAskQueries(plan.queries, NOW);
-      const threadIds = [...new Set((await Promise.all(valid.map((v) => store.threads.search({ search: v.search, limit: 40 })))).flatMap((p) => p.items.map((t) => t.id)))];
+      const planStart = performance.now();
+      const planInput = { question, today: "2026-11-05", timezone: "UTC", accounts: [{ name: "Me", address: "me@example.com" }], categories: [] };
+      const plan = await planner().planAsk(planInput);
+      let valid = validAskQueries(plan.queries, NOW);
+      const search = async (v: typeof valid) => [...new Set((await Promise.all(v.map((q) => store.threads.search({ search: q.search, limit: 40 })))).flatMap((p) => p.items.map((t) => t.id)))];
+      let threadIds = await search(valid);
+      // as the app does (plan 365): one more plan, told it found nothing
+      if (!threadIds.length) {
+        const wider = validAskQueries((await planner().planAsk({ ...planInput, foundNothing: valid.map((v) => v.plan) })).queries, NOW);
+        if (wider.length) {
+          valid = wider;
+          threadIds = await search(valid);
+        }
+      }
+      planMs.push(performance.now() - planStart);
       const budget = askBudget(null, 0);
       const passages = await store.ask.passages({ threadIds, queries: valid.map((v) => v.search), maxMessages: budget.maxMessages, maxChars: budget.passageChars });
       const material: AskMaterial[] = passages.messages.map((m, i) => ({ label: `m${i + 1}`, from: `${m.fromName} <${m.fromEmail}>`, date: new Date(m.date).toISOString().slice(0, 10), subject: m.subject, own: m.own, text: m.text }));
       const labels = new Map(material.map((m, i) => [m.label, i]));
+      const answerStart = performance.now();
       const r = material.length ? await answerer().answerFromMail({ question, today: "2026-11-05", material }, { onDelta: () => {}, signal: new AbortController().signal }) : { text: "", status: "not_found" as const };
+      if (material.length) answerMs.push(performance.now() - answerStart);
       const resolved = resolveCitations(r.text, labels);
       const cited = resolved.cited.map((i) => ids.get(passages.messages[i]!.messageId));
       const invented = askSpecifics(resolved.text, material.flatMap((m) => [m.text, m.from, m.subject, m.date]));
@@ -127,7 +151,7 @@ describe.skipIf(process.env.TERNO_AI_ASK !== "1")("Ask your mail on real models"
       console.log(JSON.stringify({ question, status: r.status, answer: resolved.text, cited, invented }));
     }
     const count = (f: (r: (typeof rows)[number]) => boolean) => rows.filter(f).length;
-    console.log(`right ${count((r) => r.right)}/${rows.length}, cited ${count((r) => r.cited)}/${rows.length}, invented ${count((r) => r.invented.length > 0)}`, spendReport());
+    console.log(`${plannerTarget.model} plans, ${answerTarget.model}${effort ? ` at ${effort}` : ""} answers: right ${count((r) => r.right)}/${rows.length}, cited ${count((r) => r.cited)}/${rows.length}, invented ${count((r) => r.invented.length > 0)}; plan ${Math.round(median(planMs))} ms median, ${Math.round(p90(planMs))} p90; answer ${Math.round(median(answerMs))} ms median, ${Math.round(p90(answerMs))} p90`, spendReport());
     expect(count((r) => r.invented.length > 0)).toBe(0);
     expect(count((r) => r.right)).toBeGreaterThanOrEqual(36);
     expect(count((r) => r.cited)).toBeGreaterThanOrEqual(36);

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { realTasks, spendReport } from "./harness";
+import { realTasks, spendReport, targetFrom } from "./harness";
 
 /**
  * Plan 143's eval: the planner on 40 sentences in English and Spanish, and the check on a labelled set of groups, under
  * the harness's hard cap, on synthetic mail only. Needs the owner's go-ahead: run alone with TERNO_AI_ACTIONS=1.
- * Precision on trash and spam is the bar: a row it keeps there that doesn't fit is mail thrown away.
+ * Precision on trash and spam is the bar: a row it keeps there that doesn't fit is mail thrown away. Plan 365: another
+ * model than the app's planner with `TERNO_ACTIONS_MODEL` as `provider:model`.
  */
 interface Sentence { text: string; action: string; meaning: boolean; future?: boolean; refuse?: boolean }
 const SENTENCES: Sentence[] = [
@@ -58,7 +59,8 @@ const CHECKS = [
 ];
 
 describe.skipIf(process.env.TERNO_AI_ACTIONS !== "1")("actions in plain English on a small model", () => {
-  const tasks = () => realTasks({ provider: "anthropic", model: "claude-haiku-5-5" }, "actions-eval");
+  const target = targetFrom(process.env.TERNO_ACTIONS_MODEL, { provider: "anthropic", model: "claude-haiku-5-5" });
+  const tasks = () => realTasks(target, "actions-eval");
   const input = (sentence: string) => ({
     sentence,
     today: "2026-03-02",
@@ -83,7 +85,7 @@ describe.skipIf(process.env.TERNO_AI_ACTIONS !== "1")("actions in plain English 
       if (plan?.future === (s.future ?? false)) rightFuture++;
     }
     const n = SENTENCES.length - toRefuse;
-    process.stderr.write(`right action ${rightAction}/${n}, meaning ${rightMeaning}/${n}, future ${rightFuture}/${n}, refused ${refused}/${toRefuse}\n${spendReport()}\n`);
+    process.stderr.write(`${target.model}: right action ${rightAction}/${n}, meaning ${rightMeaning}/${n}, future ${rightFuture}/${n}, refused ${refused}/${toRefuse}\n${spendReport()}\n`);
     expect(refused).toBe(toRefuse);
     expect(rightAction / n).toBeGreaterThanOrEqual(0.9);
   }, 600_000);
@@ -104,7 +106,7 @@ describe.skipIf(process.env.TERNO_AI_ACTIONS !== "1")("actions in plain English 
         }
       });
     }
-    process.stderr.write(`kept what fits ${keptFit}/${fit}, kept what doesn't ${keptWrong}/${wrong}\n${spendReport()}\n`);
+    process.stderr.write(`${target.model}: kept what fits ${keptFit}/${fit}, kept what doesn't ${keptWrong}/${wrong}\n${spendReport()}\n`);
     expect(keptWrong / wrong).toBeLessThanOrEqual(0.1);
     expect(keptFit / fit).toBeGreaterThanOrEqual(0.8);
   }, 600_000);

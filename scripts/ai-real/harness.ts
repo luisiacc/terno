@@ -69,6 +69,14 @@ export interface RealTarget {
   model: string;
 }
 
+/** An eval's model when one is named (`provider:model`, plan 365), the app's otherwise. */
+export function targetFrom(named: string | undefined, app: RealTarget): RealTarget {
+  if (!named) return app;
+  const [provider, model] = named.split(":");
+  if ((provider !== "anthropic" && provider !== "openai" && provider !== "jev") || !model) throw new Error(`name a model as provider:model, not ${named}`);
+  return { provider, model };
+}
+
 /** Tasks on a real model, under the ledger: the same createAi the app uses. */
 export function realTasks(target: RealTarget, label: string, options: AiOptions = {}, adjust?: (req: CompletionRequest) => CompletionRequest, see?: (text: string) => void): AiTasks {
   const keys = realKeys();

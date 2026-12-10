@@ -14,6 +14,9 @@ export default defineConfig({
       { find: /^@terno\/ai$/, replacement: pkg("ai") },
       // exact: its subpaths resolve as any package's, from where they're asked for
       { find: /^@terno\/core$/, replacement: pkg("core") },
+      // the Ask eval's store (plan 365): the root declares neither
+      { find: /^@terno\/db$/, replacement: pkg("db") },
+      { find: /^@terno\/store\/conformance$/, replacement: fileURLToPath(new URL("./packages/store/src/conformance/index.ts", import.meta.url)) },
       { find: "zod", replacement: fileURLToPath(new URL("./packages/ai/node_modules/zod/index.js", import.meta.url)) },
     ],
   },
