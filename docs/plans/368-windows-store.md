@@ -496,3 +496,51 @@ copied in by a stand-in for the compiler; the CI build compiles them. Each layou
   in AppData through to the real folder**, as Microsoft documents. That's one more reason the Store's copy keeps its
   profile in `%USERPROFILE%\.terno` (§3): a profile under AppData would read an NSIS install's existing files and
   write new ones to the package's private copy, a split no one could follow.
+- The two problems that copy showed were `app.unclean_exit` (fatal, main) records from builds `1.1.0+ef98c77385-dirty`
+  and `1.1.0+a8b8ad0f44`: the earlier NSIS rounds' VM restarts, left in that profile. Not new.
+
+**Round 2 (the current code, `b055a03`, 1.1.1.0, after a `-Fresh` install).**
+- Pass: install; the first run on an empty `%USERPROFILE%\.terno` ("Welcome to Terno"); About says "Updates come from
+  the Microsoft Store" with no update preferences and Check for Updates disabled; "Open at sign-in" turns the startup
+  task on (Task Manager: Terno, Enabled), and after a Windows sign-out and sign-in Terno starts in the tray with no
+  window; turned off in Task Manager, the row is disabled and says "Turned off in Windows Settings → Apps → Startup…";
+  `terno://` brings the window forward; Agents shows the package alias
+  `…\WindowsApps\Terno.Test_eqsjw5e8t9vn2\terno-mcp.exe` with `TERNO_USER_DATA` = `.terno`, Codex's one-click setup
+  works, Claude Desktop reads "elsewhere".
+- The probe, inside the package: the helper's `family` → `Terno.Test_eqsjw5e8t9vn2`, `startup-state` → `0`; outside the
+  package the helper fails, as it must. WinRT through PowerShell: Disabled → `RequestEnableAsync` Enabled → `Disable`
+  Disabled. The bridge through the package alias answers `initialize` and lists the tools.
+- Differed: (a) "Choose in Settings…" landed on the general Default apps page, and the `mailto:` chooser listed two
+  "Terno" entries: the VM still has the NSIS 1.1.0 install, which registers `mailto` itself. Round 2b settles the page.
+  The row then said "Email links in other apps open in Terno" while the *other* copy held them: **fixed**
+  (`631ec3294`), it now says "another copy of Terno. Choose this one in Settings, or uninstall the other." A `mailto:`
+  picked for the new copy with no account shows "Connect an account to write mail" and keeps the link (plan 313's
+  held link), as designed. (b) A Task Manager window left open still showed Enabled after Terno turned the task off,
+  while WinRT read Disabled; round 2b settles it. (c) After the deferred update (below) and Quit, the guest restarted
+  into the Windows install media's Setup screen.
+
+**Round 2b (recovery, the update, startup, default apps, uninstall).**
+- The guest: Setup was cancelled with no key pressed and Windows booted normally (Windows 11 Pro 24H2, 26100.4349).
+  The restart was a **bugcheck 0x7E** (`c0000005`) with a minidump, the same code as the guest's earlier crash in plan
+  366's round 2b. Likely the guest's virtual drivers under UTM, but **unproven**: the dump wasn't analysed. A bugcheck
+  is a fault in kernel-mode code, and nothing in the logs ties it to Terno.
+- **Deferred update.** At 18:36 Windows logged "Marking package {1.1.2.0} for deferred registration because {1.1.1.0}
+  is still running": `-DeferRegistrationWhenPackagesAreInUse` working as documented. After the reboot no Terno process
+  ran and the package still read 1.1.1.0; Terno was started from Start, and a minute later its six processes ran from
+  the 1.1.2.0 folder and the bridge's `serverInfo` said 1.1.2. So Windows applied it at the next launch with nothing of
+  Terno's running, which is the documented behaviour, not Terno holding it back. Settings kept: same profile, no
+  onboarding, Codex still set up, start at sign-in still off. About read "1.1.1 (b055a03)" throughout, which proves
+  nothing here: the 1.1.2 test layout was repackaged from the 1.1.1 build, so its main bundle carries 1.1.1 as its
+  built-in version (a CI build runs `pnpm build` at the release commit, so a real one matches). Not shown: that Quit
+  alone, with Windows left running, lets a pending update apply. Round 2's Quit was followed by the crash. That and
+  the Store's own update of a running tray app stay in Out of scope.
+- **Start at sign-in:** Terno, a fresh Task Manager, a fresh Settings → Apps → Startup and WinRT agree both ways; an
+  already-open Task Manager or Settings window shows the value from when it opened. No change needed.
+- **Default apps:** `ms-settings:defaultapps?registeredAUMID=Terno.Test_eqsjw5e8t9vn2!Terno` opens the package's own
+  page (MAILTO and TERNO), so the Store copy's link works; `registeredAppUser=Terno` opens the NSIS copy's (MAILTO
+  only). The page round 2 saw was the NSIS copy's. Not checked: that Terno reads itself as the default once the Store's
+  copy is picked with Always (Electron's protocol query against the package's `Terno.exe` path). The row is honest
+  either way ("another copy" or the app's name), so this is left for the first Store install.
+- **Uninstall:** `Remove-AppxPackage` removed the package, its Start entry and
+  `%LOCALAPPDATA%\Packages\Terno.Test_eqsjw5e8t9vn2`; `%USERPROFILE%\.terno` survived, as designed.
+- The logs (install, probe, helper and WinRT outputs) are in the VM folder's `share/installers/store-probe2/results`.
