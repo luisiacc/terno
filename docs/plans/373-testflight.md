@@ -115,7 +115,7 @@ Neon checked the plan against this Mac's Xcode 26.1.1, the installed Expo 58 plu
 2. **Make an Admin team key** in App Store Connect → Users and Access → Integrations, unless the existing key has that role.
 3. **Register the bundle id** `dev.terno.mobile` in Certificates, Identifiers & Profiles → Identifiers. The API can't create the app record, so this and the next step happen in the browser.
 4. **Create the app record:** Apps → + → New App, with bundle id `dev.terno.mobile` and SKU `terno-ios`.
-5. ~~**Register at least one iPhone** on the team.~~ Not needed: the owner installs through a TestFlight invite, and Release now signs for the App Store (below).
+5. ~~**Register at least one iPhone** on the team.~~ Not needed: the owner installs through a TestFlight invite, and the archive is unsigned (below).
 6. **Create the internal testing group** in TestFlight.
 
 Then `pnpm --filter @terno/mobile testflight`.
@@ -144,5 +144,13 @@ Done in the owner's signed-in session:
 - **Testers:** created the internal group "Team" with automatic distribution, so every upload reaches it. Its one tester is the owner's account (Account Holder and Admin).
 - **API key:** created an Admin team key, "Terno iOS TestFlight" (B5Z6ZJF2S7), and saved it at `~/.appstoreconnect/private_keys/` (mode 600). The first key, GYX39FC9DZ, was revoked: T3's browser saved its one download where I didn't look.
 
-**No registered device.** The team has none, and the owner installs through TestFlight. Xcode's automatic signing can only make a development profile for a team with a device, and the generated project signs Release as "iPhone Developer". A config plugin, `apps/mobile/plugins/with-store-signing.js`, sets "Apple Distribution" on the app target's Release configuration only. The archive then gets an App Store profile with no device needed. Debug and the project-level defaults that Pods inherit are unchanged, and nothing goes on the command line.
+**No registered device.** The team has none, and the owner installs through TestFlight. With automatic signing, Xcode always archives for development, and a development profile needs a device on the team.
 
+The first fix was a config plugin that set "Apple Distribution" on Release. It failed at archive: "Terno is automatically signed for development, but a conflicting code signing identity Apple Distribution has been manually specified." Neon traced this to Xcode 27.2, where automatic signing always takes the Development purpose, and the plugin is gone.
+
+The archive is now unsigned (`CODE_SIGNING_ALLOWED=NO`, without the key). The export then signs with Apple's cloud-managed distribution certificate and an App Store profile, neither of which needs a device (TN3125). Consequences:
+
+- From an unsigned archive, the export registers no App ID and changes no App ID settings. `dev.terno.mobile` and its capabilities are set in the portal by hand.
+- The export reads entitlements only from the archive's signature, so an unsigned archive has none. The app has none today. The script refuses to upload once `Terno.entitlements` gains a key (push, keychain groups, associated domains). From then on, an iPhone is registered and the archive signs automatically again; that's a Stage 1 gate.
+- Nothing changes in the generated project, so simulator and device Release builds are as Expo makes them.
+- The keychain check stays: if a local identity of our team exists, the export may use it, and a locked keychain would then hang the export.

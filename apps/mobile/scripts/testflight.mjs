@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { archiveArgs, buildNumber, certificatesByHash, exportArgs, exportOptions, iconProblem, preflight, signingIdentities, TEAM_ID, teamOf } from "./testflight-steps.mjs";
+import { archiveArgs, buildNumber, certificatesByHash, entitlementsProblem, exportArgs, exportOptions, iconProblem, preflight, signingIdentities, TEAM_ID, teamOf } from "./testflight-steps.mjs";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: app, stdio: "inherit", ...opts });
@@ -22,7 +22,10 @@ function teamIdentity() {
   });
 }
 
-/** codesign waits forever on a keychain prompt in a non-interactive shell: sign a throwaway binary under a timeout first. */
+/**
+ * codesign waits forever on a keychain prompt in a non-interactive shell: sign a throwaway binary under a timeout
+ * first. The export signs in Apple's cloud, but a local identity of our team, if one exists, may be used instead.
+ */
 function assertCanSign() {
   const identity = teamIdentity();
   if (!identity) return; // none for our team yet: Xcode makes one with the key
@@ -55,6 +58,8 @@ assertCanSign();
 // CocoaPods fails outright without a UTF-8 locale, which a non-interactive shell may not have
 run("npx", ["expo", "prebuild", "--platform", "ios", "--clean"], { env: { ...process.env, CI: "1", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" } });
 if (!existsSync(join(app, "ios/Terno.xcworkspace"))) throw new Error("prebuild made no Terno.xcworkspace: CocoaPods didn't run. Run `pod install` in apps/mobile/ios and look at its error.");
+const entitlements = entitlementsProblem(plist("ios/Terno/Terno.entitlements"));
+if (entitlements) throw new Error(entitlements);
 
 // prebuild writes app.json's buildNumber into Info.plist as a literal, so the upload's number goes there
 const build = buildNumber(new Date());
@@ -68,7 +73,7 @@ const optionsPath = join(out, "ExportOptions.plist");
 writeFileSync(optionsPath, exportOptions());
 try {
   const env = process.env;
-  run("xcodebuild", archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath, env }));
+  run("xcodebuild", archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath }));
   const built = join(archivePath, "Products/Applications/Terno.app");
   const icon = iconProblem(plist(join(built, "Info.plist")), existsSync(join(built, "Assets.car")));
   if (icon) throw new Error(icon);

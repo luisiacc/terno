@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { archiveArgs, buildNumber, certificatesByHash, exportArgs, exportOptions, iconProblem, KEY_VARS, preflight, signingIdentities, TEAM_ID, teamOf } from "./testflight-steps.mjs";
+import { archiveArgs, buildNumber, certificatesByHash, entitlementsProblem, exportArgs, exportOptions, iconProblem, KEY_VARS, preflight, signingIdentities, TEAM_ID, teamOf } from "./testflight-steps.mjs";
 
 const env = { APPLE_API_KEY: "/keys/AuthKey_TEST.p8", APPLE_API_KEY_ID: "KEYID", APPLE_API_ISSUER: "issuer-uuid" };
 const ok = { env, exists: () => true, dirty: false, xcode: "Xcode 26.4", checkout: "/repo/terno" };
@@ -33,16 +33,22 @@ describe("TestFlight steps (plan 373)", () => {
     expect(preflight({ ...ok, env: { ...env, APPLE_API_KEY: "/repo/terno-keys/AuthKey_TEST.p8" } })).toEqual([]);
   });
 
-  it("signs and uploads with the key, leaving the team to the app target", () => {
-    const archive = archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath: "/o/Terno.xcarchive", env });
-    for (const args of [archive, exportArgs({ archivePath: "/o/Terno.xcarchive", exportPath: "/o/export", optionsPath: "/o/E.plist", env })]) {
-      expect(args).toContain("-allowProvisioningUpdates");
-      const at = args.indexOf("-authenticationKeyPath");
-      expect(args.slice(at + 1, at + 6)).toEqual([env.APPLE_API_KEY, "-authenticationKeyID", env.APPLE_API_KEY_ID, "-authenticationKeyIssuerID", env.APPLE_API_ISSUER]);
-    }
-    expect(archive).toEqual(expect.arrayContaining(["generic/platform=iOS", "Release", "archive"]));
-    // a build setting on the command line reaches every Pods target too
+  it("archives unsigned, so no registered device is needed, and signs and uploads in the export with the key", () => {
+    const archive = archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath: "/o/Terno.xcarchive" });
+    expect(archive).toEqual(expect.arrayContaining(["generic/platform=iOS", "Release", "CODE_SIGNING_ALLOWED=NO", "archive"]));
+    // automatic signing would archive for development, and a development profile needs a device on the team
+    expect(archive).not.toContain("-authenticationKeyPath");
+    // a team or style on the command line reaches every Pods target too
     expect(archive.some((a) => a.startsWith("DEVELOPMENT_TEAM=") || a.startsWith("CODE_SIGN_STYLE="))).toBe(false);
+    const exported = exportArgs({ archivePath: "/o/Terno.xcarchive", exportPath: "/o/export", optionsPath: "/o/E.plist", env });
+    expect(exported).toContain("-allowProvisioningUpdates");
+    const at = exported.indexOf("-authenticationKeyPath");
+    expect(exported.slice(at + 1, at + 6)).toEqual([env.APPLE_API_KEY, "-authenticationKeyID", env.APPLE_API_KEY_ID, "-authenticationKeyIssuerID", env.APPLE_API_ISSUER]);
+  });
+
+  it("stops before archiving once the app has entitlements an unsigned archive would drop", () => {
+    expect(entitlementsProblem({})).toBeNull();
+    expect(entitlementsProblem({ "aps-environment": "production" })).toContain("aps-environment");
   });
 
   it("exports for the App Store, uploads, keeps our build number, internal testing only", () => {
