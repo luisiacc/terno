@@ -346,7 +346,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && (process.argv[2] === "
       const r = gh(storeDispatchArgs(version));
       if (r.status !== 0) throw new Error(`gh workflow run failed: ${(r.stderr ?? "").trim()}`);
       console.log(`✓ packaging v${version} for the Microsoft Store on GitHub (about 20 minutes).`);
-      console.log(`  When it's done, download the run's "store-packages" artifact (gh run download --repo ${REPO} --name store-packages) and upload both .msix files in Partner Center (RELEASING.md → Microsoft Store).`);
+      console.log(`  When it's done, download the run's "store-packages" artifact (its page, or gh run download <run id> --repo ${REPO} --name store-packages) and upload both .msix files in Partner Center (RELEASING.md → Microsoft Store).`);
     }
   } catch (e) {
     console.error(`✗ ${e.message}`);

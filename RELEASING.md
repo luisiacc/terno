@@ -120,7 +120,29 @@ The releases above are the **stable** channel. The **nightly** channel builds it
 - **A nightly now:** `pnpm release:nightly`. Like `pnpm release`, it needs a clean tree that is GitHub's `main` tip (push first). It picks the number, starts the build and prints the run's link, or says why there's nothing to build: `main` is already the newest nightly, or a release run is going. It publishes itself when both builds pass. Without this Mac: "Run workflow" on the Nightly workflow in the Actions tab.
 - GitHub's schedules are best effort: a night can be late or skipped. A failed nightly emails you like any failed run, and the next night tries again. If `main` moved while a nightly was starting, that run stops with "main moved", and the next night builds the newer tip.
 
-Nightlies come only from the workflow or `pnpm release:nightly`, which decide the same way: `pnpm release` refuses a nightly version, and the release run refuses a nightly whose number isn't the one they would pick. A stable release that's built but still waiting for your review counts as taken, so nightlies after it are numbered for the next version and switching back to Stable never installs older code.
+Nightlies come only from the workflow or `pnpm release:nightly`, which decide the same way: `pnpm release` refuses a nightly version, and the release run refuses a nightly whose number isn't the one they would pick. A stable release that's built but still waiting for your review counts as taken, so nightlies after it are numbered for the next version and switching back to Stable never installs older code. Nightlies never go to the Microsoft Store.
+
+## Microsoft Store (plan 368)
+
+Terno for Windows reaches people through the Microsoft Store, which signs each package for free after certification (no Azure signing). The packages are one unsigned MSIX per architecture, `Terno-<v>-win-x64.msix` and `Terno-<v>-win-arm64.msix`, built from the same app as the NSIS installer. The Store's copy never updates itself: the Store updates it, and Settings → About says so.
+
+**Once:**
+
+1. Register at [storedeveloper.microsoft.com](https://storedeveloper.microsoft.com) as the company (Luisiacc LLC). Registration is free.
+2. In [Partner Center](https://partner.microsoft.com/dashboard/apps-and-games/overview): **New product → MSIX or PWA app**, reserve the name **Terno**.
+3. Terno → Product management → **Product identity**: copy `Package/Identity/Name`, `Package/Identity/Publisher` and `Package/Properties/PublisherDisplayName` into `apps/desktop/store.json` (`identityName`, `publisher`, `publisherDisplayName`), and commit it. These aren't secrets. Until they're there, the Store build refuses.
+4. The first submission's pages: Pricing (Free, the markets), Properties (category Productivity; privacy policy `https://terno.app/privacy/`; "This product … accesses, collects or transmits personal information": yes; support `https://terno.app`), Age ratings (the IARC questionnaire: an email client with no user-to-user content of its own), Store listings (description, at least one 1366×768 or larger screenshot, the logos it asks for). Terno Pro is bought on terno.app, outside the Store: Store policy 10.8.1 allows a desktop app's own payment for content consumed in the app; say so in **Notes for certification** ("Terno Pro, an optional AI subscription, is purchased through Stripe on terno.app; the app works fully without it"). Terno shows nothing without a mail account, so **Notes for certification** also gives the testers a throwaway mailbox made for them (never your own), with its sign-in. The package declares the restricted capability `runFullTrust` (every packaged desktop app does): when Partner Center asks why, "Terno is a desktop (Win32) app packaged as MSIX".
+5. Give the Store product ID (Partner Center → Product identity → **Store ID**, 12 characters) to the site (plan 367), which links its web installer.
+
+**Each stable release, after you publish it on GitHub:**
+
+```bash
+pnpm release:store v1.2.3
+```
+
+It checks that v1.2.3 is published and stable, then GitHub's **Microsoft Store** workflow (`.github/workflows/store.yml`) builds that tag's own commit on Windows (`release.mjs build-store`: x64 and arm64, the identity from `store.json`) and keeps both files as the run's `store-packages` artifact. Download it from the run's page, or `gh run download <run id> --repo luisiacc/terno --name store-packages`, then in Partner Center: Terno → **Start an update** (or the first submission) → Packages → drop in both `.msix` files → Submit. Certification takes from hours to a few days; the Store then updates every copy on its own.
+
+Locally, for looking or sideloading in a VM: `TERNO_STORE_TEST_IDENTITY=1 TERNO_MINGW=/tmp/mingw-bin pnpm dist:win:store` writes `apps/desktop/release/store-<arch>/` (on a Mac it stops there; on Windows it also packs with the SDK's makeappx, or `TERNO_MAKEAPPX`). A test-identity package is never uploaded.
 
 ## When it fails
 
