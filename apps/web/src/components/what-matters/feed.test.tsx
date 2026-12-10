@@ -12,7 +12,7 @@ vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => ({})), on
 
 const { WhatMattersFeed, drawn } = await import("./feed");
 const { useToday } = await import("~/state/today");
-const { useList } = await import("~/state/list");
+const { listAnchor, useList } = await import("~/state/list");
 
 const { dayKeyOf } = await import("@terno/core");
 const DAY = 86_400_000;
@@ -33,9 +33,11 @@ async function draw() {
 
 describe("plan 222: an empty, clear What matters", () => {
   // a pane 600 px tall and rows 100 px, so the virtualizer draws them (jsdom lays nothing out)
+  let paneHeight = 600;
+  beforeEach(() => void (paneHeight = 600));
   beforeAll(() => {
     const height = function (this: HTMLElement) {
-      return this.hasAttribute("data-keep-scroll") ? 600 : 100;
+      return this.hasAttribute("data-keep-scroll") ? paneHeight : 100;
     };
     for (const key of ["offsetHeight", "clientHeight"]) Object.defineProperty(HTMLElement.prototype, key, { configurable: true, get: height });
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 800 });
@@ -76,6 +78,35 @@ describe("plan 222: an empty, clear What matters", () => {
     // the horizon, the centred digest and the pills: (600 - 300) / 2 above them; the history's row after the pills
     expect([...host.querySelectorAll<HTMLElement>("[data-index]")].map((e) => e.style.transform)).toEqual(["translateY(150px)", "translateY(250px)", "translateY(350px)", "translateY(450px)"]);
     expect(host.querySelector("[data-index='2'] [data-testid=wm-pills]")).not.toBeNull();
+    act(() => root.unmount());
+  });
+
+  it("Codex code review: the window grows while the feed is scrolled: what's on screen stays put; at the top, centred afresh; and coming back keeps the horizon above the first item", async () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: (entries: unknown[]) => void) { observers.push(() => cb([])); } observe() {} unobserve() {} disconnect() {} });
+    useList.setState({ items: [], loading: false });
+    const rows = [{ id: "digest", threadId: 0 }, { id: "history:7", threadId: 7, group: "history" }] as never;
+    useToday.setState({ rows, answered: true, answeredDay: dayKeyOf(Date.now()), counts: zero, comingUp: 0, moments: [] });
+    const root = await draw();
+    const pane = host.querySelector<HTMLElement>("[data-keep-scroll]")!;
+    const first = () => host.querySelector<HTMLElement>("[data-index='0']")!.style.transform;
+    // 40 px down, the horizon still on screen: coming back is 40 px down again, not the history row at the top
+    pane.scrollTop = 40;
+    const at = listAnchor.scrollAt!()!;
+    expect(at.id).toBe(7);
+    expect(at.into).toBeCloseTo((40 - 450) / 100);
+    // 100 px taller: the room above grows by 50, and the scroll with it
+    paneHeight = 700;
+    await act(async () => observers.forEach((o) => o()));
+    expect(first()).toBe("translateY(200px)");
+    expect(pane.scrollTop).toBe(90);
+    // at the top, centred afresh
+    pane.scrollTop = 0;
+    paneHeight = 600;
+    await act(async () => observers.forEach((o) => o()));
+    expect(first()).toBe("translateY(150px)");
+    expect(pane.scrollTop).toBe(0);
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     act(() => root.unmount());
   });
 

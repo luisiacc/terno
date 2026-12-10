@@ -193,6 +193,14 @@ export function WhatMattersFeed() {
     const group = pillsAt >= 0 && m[0] && m[pillsAt] ? m[pillsAt].end - m[0].start : 0;
     setLead(pillsAt >= 0 ? Math.max(0, Math.floor((pane - group) / 2)) : 0);
   }, [virtualizer, pillsAt, pane, total]);
+  // a scrolled feed keeps what's on screen where it was as the room above changes (a taller window, Codex code review, 2);
+  // at the top it's centred afresh
+  const leadWas = useRef(lead);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el && el.scrollTop > 0) el.scrollTop += lead - leadWas.current;
+    leadWas.current = lead;
+  }, [lead]);
 
   // j/k move the feed's row: the row it lands on comes into view, a row of look-ahead kept. What scrolls the list by a
   // conversation (the reader's arrows, a menu) lands on that conversation's open row, else its first
@@ -232,7 +240,8 @@ export function WhatMattersFeed() {
       if (!v) return null;
       const drawnRow = rowsRef.current[v.index] as Extract<Drawn, { type: "item" }>;
       shownRow.current = drawnRow.row.id;
-      return { id: drawnRow.row.threadId, into: Math.max(0, (el.scrollTop - v.start) / Math.max(1, v.size)) };
+      // (below 0 while what's above it is still on screen, the horizon: it comes back too, Codex code review, 1)
+      return { id: drawnRow.row.threadId, into: (el.scrollTop - v.start) / Math.max(1, v.size) };
     };
     const anchor: typeof listAnchor = {
       scrolled: () => (scrollRef.current?.scrollTop ?? 0) > 0,

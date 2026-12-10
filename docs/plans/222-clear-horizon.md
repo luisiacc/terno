@@ -139,3 +139,11 @@ One review round. Each test fails without its fix.
 The horizon was drawn two ways: centred in the pane by `EmptyState` when the feed had no rows, and as the virtualizer's first row at the top when anything was under it (the automated row, Earlier's history, Coming up). Now a clear feed always draws its rows (`drawn(rows, true)` gives the horizon and the pills even with no rows), and `EmptyState` is left for the feed before an answer. The virtualizer's `paddingStart` is half the room the horizon, the centred digest and the pills leave in the pane (`usePaneHeight`, a ResizeObserver while clear, never a timer), so they sit in the middle whatever is under them. It doesn't change when a pill opens, so opening Earlier or Coming up still never moves the pills; what opens starts under them and scrolls up. Plan 198's arrival for the last item done is the clear row's own (`arrive` on `[data-index] [data-testid=wm-clear]`), as before.
 
 Tests: `feed.test.tsx` (no rows, and with the digest and a history row: the rows' offsets centre the group in a 600 px pane); the plan 222 e2e checks the group's middle against the pane's and that opening Earlier leaves the pills where they were. Screenshots in light and dark looked at.
+
+Codex code review of the change:
+
+1. **[fixed] Coming back put the first item at the top and dropped the horizon.** With the room above, the feed can be scrolled a little (opening Earlier brings its third row into view) with the horizon still on screen. The place kept on leaving was the first item and how far into it, never less than 0. It may now be below 0, so coming back lands at the same offset (`feed.test.tsx`).
+2. **[fixed] A taller or shorter window slid the history under you.** While the feed is scrolled, a change in the room above moves the scroll with it, so what's on screen stays put. At the top it's centred afresh (`feed.test.tsx`).
+3. **[by design] Items between the horizon and the pills** (a clear feed's rows before them) are centred with it as one group. When the group is taller than the pane, it simply heads the list.
+
+Each fix's test fails without it.
