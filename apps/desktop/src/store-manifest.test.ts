@@ -46,9 +46,15 @@ describe("plan 368: the Store package's manifest", () => {
       // application with AppListEntry="none" (a headless app, which Partner Center refused at the first upload)
       expect(xml.match(/<Application /g)).toHaveLength(1);
       expect(xml).not.toContain("AppListEntry");
-      expect(xml).toMatch(/windows\.appExecutionAlias" Executable="app\\resources\\bin\\terno-mcp\.exe"/);
-      // Windows refuses a console alias unless its application supports multiple instances (0x80080204 in the VM)
-      expect(xml).toMatch(/<Application Id="Terno"[^>]*desktop4:SupportsMultipleInstances="true"/);
+      // Start opens Terno.exe, never the bridge; Windows refuses a console alias unless its application supports
+      // multiple instances (0x80080204 in the VM)
+      expect(xml).toContain('<Application Id="Terno" Executable="app\\Terno.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">');
+      // the alias runs the bridge as a console program (stdio is MCP's transport)
+      const alias = /<uap5:Extension Category="windows\.appExecutionAlias"[^>]*>[\s\S]*?<\/uap5:Extension>/.exec(xml)?.[0] ?? "";
+      expect(alias).toContain('Executable="app\\resources\\bin\\terno-mcp.exe" EntryPoint="Windows.FullTrustApplication"');
+      expect(alias).toContain('<uap5:AppExecutionAlias desktop4:Subsystem="console">');
+      expect(alias).toContain('<uap5:ExecutionAlias Alias="terno-mcp.exe" />');
+      expect(xml.indexOf(alias)).toBeLessThan(xml.indexOf("</Application>"));
       expect(xml).toContain('Executable="app\\Terno.exe"');
       // shell-facing names are the product's alone, the same in English and Spanish (Codex code review #7)
       expect([...xml.matchAll(/DisplayName="([^"]*)"|<uap:DisplayName>([^<]*)</g)].map((m) => m[1] ?? m[2])).toEqual(["Terno", "Terno", "Terno", "Terno"]);
