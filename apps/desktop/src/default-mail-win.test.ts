@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { REGISTERED_APP, WindowsDefaultMail, defaultAppsUrl, type WindowsDefaultMailHost } from "./default-mail-win";
+import { REGISTERED_APP, WindowsDefaultMail, defaultAppsUrl, storeDefaultAppsUrl, type WindowsDefaultMailHost } from "./default-mail-win";
 import { WINDOWS_APP_ID } from "./tray";
 
 const EXE = "C:\\Users\\me\\AppData\\Local\\Programs\\Terno\\Terno.exe";
@@ -33,6 +33,16 @@ describe("plan 366: Terno as the default email app on Windows", () => {
     expect(h.openExternal).toHaveBeenCalledWith("ms-settings:defaultapps?registeredAppUser=Terno");
     expect(defaultAppsUrl(22000)).toBe("ms-settings:defaultapps?registeredAppUser=Terno");
     expect(defaultAppsUrl(19045)).toBe("ms-settings:defaultapps");
+  });
+
+  it("plan 368: the Store's copy opens its page by AUMID on 22H2 and later; earlier, or with no AUMID, Default apps", async () => {
+    const aumid = "LuisiaccLLC.Terno_abcdefghjk123!Terno";
+    const h = host({ storeAumid: async () => aumid });
+    await new WindowsDefaultMail(answering({ name: "Mail", path: "C:\\x\\mail.exe" }), h).make();
+    expect(h.openExternal).toHaveBeenCalledWith(`ms-settings:defaultapps?registeredAUMID=${encodeURIComponent(aumid)}`);
+    expect(storeDefaultAppsUrl(22621, aumid)).toBe(`ms-settings:defaultapps?registeredAUMID=${encodeURIComponent(aumid)}`);
+    expect(storeDefaultAppsUrl(22000, aumid)).toBe("ms-settings:defaultapps");
+    expect(storeDefaultAppsUrl(26100, null)).toBe("ms-settings:defaultapps");
   });
 
   it("the installer registers what this reads, under the names it uses, and an uninstall (never an update) takes them away", () => {

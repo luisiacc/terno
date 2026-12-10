@@ -92,6 +92,12 @@ export interface AgentAppsHost {
   shellEnv: () => Promise<ShellEnv | null>;
   /** a CLI's bound (20 s; a test shortens it) */
   cliMs?: number;
+  /**
+   * plan 368: the Microsoft Store's copy. Claude Desktop's settings live in AppData, where Windows keeps a file a
+   * packaged app creates (a temp file renamed over the config is one) in the package's private copy: Claude Desktop
+   * would never see it, so Terno reads it as kept elsewhere and the user sets it up by hand.
+   */
+  store?: boolean;
 }
 
 const CLI_MS = 20_000;
@@ -528,6 +534,7 @@ export class AgentApps {
   private async claudeDesktop(): Promise<AgentAppState> {
     const id = "claude-desktop";
     if (!(await this.desktopInstalled())) return { id, status: "missing" };
+    if (this.host.store) return { id, status: "elsewhere" };
     const read = await this.readDesktop();
     if (read.kind === "elsewhere") return { id, status: "elsewhere" };
     if (read.kind === "unreadable") return { id, status: "unknown" };
@@ -638,6 +645,7 @@ export class AgentApps {
    * showed, unchanged again just before the rename; a temp file with its mode, then rename.
    */
   private async desktopWrite(seen: AgentAppStatus, change: (servers: Record<string, unknown>) => Record<string, unknown>): Promise<void> {
+    if (this.host.store) throw new Failure("elsewhere");
     const file = this.desktopConfig();
     const read = await this.readDesktop();
     if (read.kind === "elsewhere") throw new Failure("elsewhere");

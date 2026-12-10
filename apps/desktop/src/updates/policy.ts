@@ -98,6 +98,8 @@ export interface LocationProbe {
   packaged: boolean;
   /** process.platform: only macOS updates itself (Squirrel.Mac) */
   platform: NodeJS.Platform;
+  /** plan 368: a Windows copy running as the Microsoft Store's package (the Store updates it) */
+  store?: boolean;
   /** codesign: false for an ad-hoc signature (Squirrel refuses every update to it), null when unknown */
   signed: boolean | null;
   /** an x64 build running under Rosetta */
@@ -113,6 +115,8 @@ export interface LocationProbe {
 /** Why this copy can't update itself, or null. Location reasons all say "Move Terno to Applications". */
 export function unsupportedReason(p: LocationProbe): UnsupportedReason | null {
   if (!p.packaged) return "dev";
+  // plan 368: the Store's copy is the Store's to update: its updater never starts (and it carries no app-update.yml)
+  if (p.platform === "win32" && p.store) return "store";
   // plan 365: a Windows copy updates itself when it's signed (its app-update.yml names the publisher every update must have)
   if (p.platform === "win32") return p.signed === false ? "unsigned" : null;
   if (p.platform !== "darwin") return "linux";

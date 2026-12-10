@@ -72,7 +72,8 @@ import { offerInstall } from "./install-main";
 import { MailboxHost } from "./mailbox/host";
 import { DefaultMail } from "./default-mail";
 import { WindowsDefaultMail } from "./default-mail-win";
-import { LoginItem, atLogin } from "./login-item";
+import { LoginItem, StoreLoginItem, atLogin } from "./login-item";
+import { bridgeAliasPath, HELPER_FILE, helperRunner, isStorePackage, StorePackage, storeAumid } from "./store-package";
 import { AGENT_APP_IDS, AGENT_APP_STATUSES, AgentApps, canConnectAgents, readLoginShell, type AgentAppId, type AgentAppStatus } from "./agent-apps";
 import { TEST_BUILD } from "./test-build";
 import { EngineCache } from "./code-cache";
@@ -88,7 +89,8 @@ try {
 
 // main.ts named the app and set userData (profile.ts) before loading this
 // plan 365: Windows shows a notification only for an app with this id, the one its installer's shortcuts carry
-if (process.platform === "win32") app.setAppUserModelId(WINDOWS_APP_ID);
+// (plan 368: the Store's copy has its package's, which Windows gives it; another id would orphan its notifications)
+if (process.platform === "win32" && !isStorePackage(process)) app.setAppUserModelId(WINDOWS_APP_ID);
 /** plan 365: Windows keeps Terno running in the tray when its last window closes (tray.ts); null elsewhere */
 let trayHost: TrayHost | null = null;
 /** plan 366 (Windows): startup has opened its window (or stayed in the tray); a launch or the tray asking before then only asks for one (Codex code review #3) */
@@ -1091,9 +1093,18 @@ ipcMain.handle("terno:open-contacts-settings", (e) => {
 const defaultMail = new DefaultMail(app, { platform: process.platform, packaged: app.isPackaged, demo, testBuild: TEST_BUILD !== undefined, explicitProfile: Boolean(process.env.TERNO_USER_DATA || process.env.TERNO_TEST_APP_DATA) });
 // plan 366: on Windows the user picks it in Settings, which Terno opens; Windows says who opens email links
 const ownCopy = { packaged: app.isPackaged, demo, testBuild: TEST_BUILD !== undefined, explicitProfile: Boolean(process.env.TERNO_USER_DATA || process.env.TERNO_TEST_APP_DATA) };
+// plan 368: the Store's copy asks its package (the helper, only when a feature needs it) who it is and how it starts
+const storePackage = isStorePackage(process) ? new StorePackage(helperRunner(join(resourcesDir(), "bin", HELPER_FILE), process.env.SystemRoot)) : null;
 const windowsDefaultMail =
   process.platform === "win32"
-    ? new WindowsDefaultMail(app, { platform: process.platform, ...ownCopy, exePath: process.execPath, build: Number(release().split(".")[2]) || 0, openExternal: (url) => shell.openExternal(url) })
+    ? new WindowsDefaultMail(app, {
+        platform: process.platform,
+        ...ownCopy,
+        exePath: process.execPath,
+        build: Number(release().split(".")[2]) || 0,
+        openExternal: (url) => shell.openExternal(url),
+        storeAumid: storePackage ? () => storePackage.family().then((f) => (f ? storeAumid(f) : null)) : undefined,
+      })
     : null;
 ipcMain.handle("terno:default-mail", (e, action: unknown) => {
   if (!trusted(e)) return null;
@@ -1101,19 +1112,28 @@ ipcMain.handle("terno:default-mail", (e, action: unknown) => {
   return action === "make" ? defaultMail.make() : defaultMail.state();
 });
 // plan 366: opening at sign-in, in the tray (Windows only)
-const loginItem = new LoginItem(app, { platform: process.platform, ...ownCopy, exePath: process.execPath });
+// (plan 368: the Store's copy through its manifest's startup task)
+const loginItem = storePackage ? new StoreLoginItem(storePackage, { platform: process.platform, ...ownCopy }) : new LoginItem(app, { platform: process.platform, ...ownCopy, exePath: process.execPath });
 ipcMain.handle("terno:login-item", (e, action: unknown) => {
   if (!trusted(e) || process.platform !== "win32") return null;
   return action === "on" || action === "off" ? loginItem.set(action === "on") : loginItem.state();
 });
-ipcMain.handle("terno:agent-info", () => {
+/**
+ * The agents' bridge as an agent runs it, one answer for the one-click rows and the by-hand steps. Plan 368: the Store's
+ * copy lives in a folder named for its version, so agents run it through the package's execution alias.
+ */
+async function bridgeCommand(): Promise<string> {
+  if (!storePackage) return join(resourcesDir(), "bin", BRIDGE_FILE);
+  return bridgeAliasPath(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), await storePackage.family());
+}
+ipcMain.handle("terno:agent-info", async () => {
   const res = resourcesDir();
-  return { mcpCommand: join(res, "bin", BRIDGE_FILE), socketPath: agentPaths().socketPath, skillPath: join(res, "mcp", "SKILL.md"), profile: app.getPath("userData") };
+  return { mcpCommand: await bridgeCommand(), socketPath: agentPaths().socketPath, skillPath: join(res, "mcp", "SKILL.md"), profile: app.getPath("userData") };
 });
 // plan 330: Terno added to Claude Code, Codex and Claude Desktop in one click, only on the user's own profile (or a
 // test's seam, which a release ignores)
 const agentAppsSeam = process.env.TERNO_AGENT_APPS_HOME || null;
-const agentApps = new AgentApps({
+const agentAppsHost = {
   can: canConnectAgents({
     platform: process.platform,
     packaged: app.isPackaged,
@@ -1125,7 +1145,6 @@ const agentApps = new AgentApps({
   platform: process.platform,
   home: agentAppsSeam ?? homedir(),
   profile: app.getPath("userData"),
-  mcpCommand: join(resourcesDir(), "bin", BRIDGE_FILE),
   skillSource: join(resourcesDir(), "mcp", "SKILL.md"),
   recordPath: join(app.getPath("userData"), "agent-apps.json"),
   env: agentAppsSeam ? {} : process.env,
@@ -1133,16 +1152,21 @@ const agentApps = new AgentApps({
   shellEnv: agentAppsSeam
     ? async () => ({ path: join(agentAppsSeam, "bin"), codexHome: null, claudeConfigDir: null })
     : () => readLoginShell(process.env, process.platform),
-});
+  store: storePackage !== null,
+};
+/** made on first use, once the bridge's command is known (at once, except in the Store's copy) */
+let agentApps_: Promise<AgentApps> | null = null;
+const agentApps = () => (agentApps_ ??= (agentAppsHost.can ? bridgeCommand() : Promise.resolve("")).then((mcpCommand) => new AgentApps({ ...agentAppsHost, mcpCommand })));
 ipcMain.handle("terno:agent-apps", async (e, action: unknown, id: unknown, seen: unknown) => {
   if (!trusted(e)) return null;
   if (action !== "read" && action !== "add" && action !== "remove" && action !== "add-skill") return null;
   if (!AGENT_APP_IDS.includes(id as AgentAppId)) return null;
-  if (action === "read") return agentApps.read(id as AgentAppId);
+  const apps = await agentApps();
+  if (action === "read") return apps.read(id as AgentAppId);
   if (action === "add-skill") {
     if (id !== "claude-code") return null;
   } else if (typeof seen !== "string" || !AGENT_APP_STATUSES.includes(seen as AgentAppStatus)) return null;
-  const result = action === "add" ? await agentApps.add(id as AgentAppId, seen as AgentAppStatus) : action === "remove" ? await agentApps.remove(id as AgentAppId, seen as AgentAppStatus) : await agentApps.addSkill();
+  const result = action === "add" ? await apps.add(id as AgentAppId, seen as AgentAppStatus) : action === "remove" ? await apps.remove(id as AgentAppId, seen as AgentAppStatus) : await apps.addSkill();
   // every window reads again: another one may be showing the row
   for (const w of windows) if (!w.isDestroyed()) w.webContents.send("terno:agent-apps-changed");
   return result;
@@ -1233,7 +1257,7 @@ if (!app.requestSingleInstanceLock()) {
     startupDone = true;
     links.ready();
     // plan 330: a Claude Code skill Terno wrote follows the app's version (nothing is read unless one was written)
-    setTimeout(() => void agentApps.refreshSkill(), 5000).unref();
+    setTimeout(() => void agentApps().then((a) => a.refreshSkill()), 5000).unref();
     app.on("activate", () => {
       if (windows.size === 0) createWindow();
     });

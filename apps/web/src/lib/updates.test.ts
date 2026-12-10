@@ -3,7 +3,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterEach, describe, expect, it } from "vitest";
-import { aboutStatus, checkResult, errorText, pillModel, unsupportedText } from "./updates";
+import { aboutStatus, checkResult, errorText, pillModel, unsupportedText, updatePrefsShown } from "./updates";
 
 afterEach(() => setLocale("en", en));
 
@@ -58,6 +58,18 @@ describe("updates: what a manual check says", () => {
     expect(checkResult(s({ type: "unsupported", reason: "linux" })).description).toBe("Terno can’t update itself on Linux yet. Download new versions from the releases page.");
     expect(checkResult(s({ type: "check-failed", at: 1, kind: "offline" })).description).toMatch(/couldn’t reach GitHub/);
     expect(checkResult(s({ type: "not-available", at: 1 })).description).toBe("You have the latest version (0.1.0).");
+  });
+
+  it("plan 368: the Store's copy says the Microsoft Store updates it, not that it can't update; its prefs aren't shown", () => {
+    const store = s({ type: "unsupported", reason: "store" });
+    expect(checkResult(store)).toEqual({ tone: "neutral", message: "Updates come from the Microsoft Store", description: "Windows keeps Terno up to date through the Microsoft Store." });
+    expect(aboutStatus(store)).toEqual({ kind: "unsupported", reason: "store" });
+    expect(updatePrefsShown(store)).toBe(false);
+    expect(updatePrefsShown(s({ type: "unsupported", reason: "dmg" }))).toBe(true);
+    expect(updatePrefsShown(s())).toBe(true);
+    expect(updatePrefsShown(null)).toBe(false);
+    setLocale("es", es);
+    expect(checkResult(store).message).toBe("Las actualizaciones llegan desde Microsoft Store");
   });
 
   it("says it in Spanish too, every reason and error included", () => {

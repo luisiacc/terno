@@ -4,6 +4,7 @@
  * and the user picks it in Settings, which Terno opens at its own page where Windows has one. Windows says who opens
  * `mailto:` now through Electron's association query; Terno is the default when that's this Terno.exe. The page's flow
  * is plan 313's: after asking, it reads the state again when Terno comes back to the front. macOS keeps `DefaultMail`.
+ * Plan 368: the Store's copy declares `mailto` in its manifest instead, and Settings names it by its AUMID.
  */
 import { usersOwnCopy, type DefaultMailHost, type DefaultMailState } from "./default-mail";
 
@@ -19,6 +20,8 @@ export interface WindowsDefaultMailHost extends DefaultMailHost {
   /** Windows' build number (os.release()'s third part): the deep link needs Windows 11 */
   build: number;
   openExternal(url: string): Promise<void>;
+  /** plan 368: the Store's copy, the AUMID Settings knows it by (null when the package didn't say) */
+  storeAumid?: () => Promise<string | null>;
 }
 
 const NONE: DefaultMailState = { can: false, isDefault: false, current: null };
@@ -29,6 +32,14 @@ const NONE: DefaultMailState = { can: false, isDefault: false, current: null };
  */
 export function defaultAppsUrl(build: number): string {
   return build >= 22000 ? `ms-settings:defaultapps?registeredAppUser=${encodeURIComponent(REGISTERED_APP)}` : "ms-settings:defaultapps";
+}
+
+/**
+ * Plan 368: a packaged app's page takes its AUMID, which Microsoft documents from Windows 11 22H2 (build 22621) with
+ * the April 2023 update; earlier builds, or an AUMID the package didn't give, open Default apps.
+ */
+export function storeDefaultAppsUrl(build: number, aumid: string | null): string {
+  return aumid && build >= 22621 ? `ms-settings:defaultapps?registeredAUMID=${encodeURIComponent(aumid)}` : "ms-settings:defaultapps";
 }
 
 /** a Windows path as Windows compares them: separators and case don't matter */
@@ -59,7 +70,8 @@ export class WindowsDefaultMail {
     if (!this.can) return { ok: false, state: NONE };
     let ok = true;
     try {
-      await this.host.openExternal(defaultAppsUrl(this.host.build));
+      const store = this.host.storeAumid;
+      await this.host.openExternal(store ? storeDefaultAppsUrl(this.host.build, await store()) : defaultAppsUrl(this.host.build));
     } catch {
       ok = false;
     }

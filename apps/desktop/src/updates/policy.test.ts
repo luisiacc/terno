@@ -203,6 +203,13 @@ describe("plan 365: Windows updates", () => {
     expect(unsupportedReason({ ...win, signed: null })).toBeNull();
   });
 
+  it("plan 368: the Store's copy never updates itself, signed or not; the Store flag means nothing off Windows", () => {
+    expect(unsupportedReason({ ...win, store: true })).toBe("store");
+    expect(unsupportedReason({ ...win, store: true, signed: false })).toBe("store");
+    expect(unsupportedReason({ ...win, store: false })).toBeNull();
+    expect(unsupportedReason({ ...win, platform: "darwin", bundlePath: "/Applications/Terno.app", store: true })).toBeNull();
+  });
+
   it("the Mac's and Linux's reasons are unchanged", () => {
     const mac: LocationProbe = { ...win, platform: "darwin", bundlePath: "/Applications/Terno.app" };
     expect(unsupportedReason(mac)).toBeNull();

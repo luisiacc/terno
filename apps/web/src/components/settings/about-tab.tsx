@@ -5,7 +5,7 @@ import { ExternalLink, RotateCw } from "@terno/ui/icons";
 import { BUILD } from "~/lib/diag";
 import { openLink } from "~/lib/open-link";
 import { releaseNotesUrl, TERNO_LINKS } from "~/lib/terno-links";
-import { useHasUpdates, useUpdates } from "~/lib/updates";
+import { updatePrefsShown, useHasUpdates, useUpdates } from "~/lib/updates";
 import { useWeb } from "~/web/lifecycle";
 import type { AppSettings } from "@terno/core/rpc";
 import { buildChannel, CopyBuild, DiagnosticsSection } from "./diagnostics-section";
@@ -74,7 +74,7 @@ export function AboutTab({ settings, update }: { settings: AppSettings; update: 
         )}
       </SettingsGroup>
 
-      {updater && state && <UpdatePrefsGroup state={state} />}
+      {updater && updatePrefsShown(state) && <UpdatePrefsGroup state={state} />}
 
       {/* plan 332: a comment, a feature request or a problem, to the team */}
       <FeedbackGroup />

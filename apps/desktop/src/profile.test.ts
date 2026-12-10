@@ -24,7 +24,7 @@ vi.mock("./legacy-profile", async (importOriginal) => {
   };
 });
 
-const { prepareProfile, profileParent, refusal } = await import("./profile");
+const { prepareProfile, profileParent, refusal, storeProfile } = await import("./profile");
 
 let dir: string;
 beforeEach(() => {
@@ -78,5 +78,12 @@ describe("plan 365: where the default profile lives", () => {
 
   it("on the Mac and Linux it's Electron's appData, whatever the environment says", () => {
     for (const platform of ["darwin", "linux"] as const) expect(profileParent(platform, { LOCALAPPDATA: "/elsewhere" }, "/Users/me/Library/Application Support")).toBe("/Users/me/Library/Application Support");
+  });
+
+  it("plan 368: the Store's copy keeps it in %USERPROFILE%\\.terno, outside AppData's virtualization; no other copy moves", () => {
+    expect(storeProfile("win32", { USERPROFILE: "C:\\Users\\me" }, true)).toBe("C:\\Users\\me\\.terno");
+    expect(storeProfile("win32", { USERPROFILE: "C:\\Users\\me" }, false)).toBeNull();
+    expect(storeProfile("win32", {}, true)).toBeNull();
+    expect(storeProfile("darwin", { USERPROFILE: "/Users/me" }, true)).toBeNull();
   });
 });

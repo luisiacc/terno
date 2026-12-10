@@ -442,5 +442,15 @@ describe("AgentApps", () => {
       expect((await make().read("claude-desktop")).app!.status).toBe("elsewhere");
       expect(lstatSync(desktop).isSymbolicLink()).toBe(true);
     });
+
+    it("plan 368: the Store's copy reads it as kept elsewhere and never writes it (Windows would keep its file in the package)", async () => {
+      mkdirSync(join(desktop, ".."), { recursive: true });
+      writeFileSync(desktop, "{}");
+      const apps = make({ store: true });
+      expect((await apps.read("claude-desktop")).app!.status).toBe("elsewhere");
+      expect(await apps.add("claude-desktop", "elsewhere")).toMatchObject({ ok: false, error: "elsewhere" });
+      expect(await apps.add("claude-desktop", "absent")).toMatchObject({ ok: false });
+      expect(readFileSync(desktop, "utf8")).toBe("{}");
+    });
   });
 });

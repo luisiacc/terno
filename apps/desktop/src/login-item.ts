@@ -7,6 +7,7 @@
  * behind Terno's back: the row then says where to turn it on again. macOS and Linux never offer it.
  */
 import { usersOwnCopy } from "./default-mail";
+import type { StartupState, StorePackage } from "./store-package";
 import { WINDOWS_APP_ID } from "./tray";
 
 export const AT_LOGIN_FLAG = "--terno-at-login";
@@ -21,6 +22,8 @@ export interface LoginItemState {
   on: boolean;
   /** …but Windows' Startup apps setting turned it off */
   blocked: boolean;
+  /** plan 368 (the Store's copy): Terno can't change it; the user can in Windows' Startup apps, or only their organization */
+  managed?: "windows" | "policy";
 }
 
 /** Electron's `app`, as much of it as this needs. */
@@ -73,6 +76,48 @@ export class LoginItem {
     } catch {
       /* the registry refused: the state read next says so */
     }
+    return this.state();
+  }
+}
+
+/**
+ * Plan 368: the Store's copy. Its Run-key entry would land in the package's private registry, which Windows never reads
+ * at sign-in, so it's the manifest's startup task (Enabled="false" until asked; launched with --terno-at-login), through
+ * WinRT's StartupTask (the helper). A user who turned it off in Windows' Startup apps is the only one who can turn it
+ * back on, and policy outranks both: those states are shown, never offered as a switch. When Windows doesn't answer,
+ * the row isn't shown: a change Terno can't read back never looks done.
+ */
+export function stateOfStartupTask(state: StartupState | null): LoginItemState {
+  switch (state) {
+    case "enabled":
+      return { can: true, on: true, blocked: false };
+    case "disabled":
+      return { can: true, on: false, blocked: false };
+    case "disabled-by-user":
+      return { can: true, on: true, blocked: true, managed: "windows" };
+    case "enabled-by-policy":
+      return { can: true, on: true, blocked: false, managed: "policy" };
+    case "disabled-by-policy":
+      return { can: true, on: false, blocked: false, managed: "policy" };
+    default:
+      return NONE;
+  }
+}
+
+export class StoreLoginItem {
+  constructor(private readonly pkg: Pick<StorePackage, "startupState" | "setStartup">, private readonly host: Omit<LoginItemHost, "exePath">) {}
+
+  async state(): Promise<LoginItemState> {
+    if (!canOpenAtLogin({ ...this.host, exePath: "" })) return NONE;
+    return stateOfStartupTask(await this.pkg.startupState());
+  }
+
+  async set(on: boolean): Promise<LoginItemState> {
+    const now = await this.state();
+    // nothing to change, or not Terno's to change
+    if (!now.can || now.managed || now.on === on) return now;
+    await this.pkg.setStartup(on);
+    // what Windows says now, never what was asked
     return this.state();
   }
 }

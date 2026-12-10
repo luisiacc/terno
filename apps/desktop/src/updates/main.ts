@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { captureError, log } from "@terno/core/diag";
 import type { UnsupportedReason, UpdateState } from "@terno/core/updates";
+import { isStorePackage } from "../store-package";
 import { TEST_BUILD } from "../test-build";
 import { STARTUP_CHECK_DELAY_MS, UpdateController, type InstallShutdown } from "./controller";
 import { appUpdatePublishers, createEngine } from "./engine";
@@ -30,6 +31,8 @@ async function probe(): Promise<UnsupportedReason | null> {
   const off = { signed: null, translated: false, bundlePath: "", volumeReadOnly: false, parentWritable: false };
   if (!app.isPackaged) return unsupportedReason({ packaged: false, platform: process.platform, ...off });
   // plan 365: a signed Windows copy names its publisher in app-update.yml, which every update must match
+  // plan 368: the Store's copy is decided before app-update.yml is read (its package doesn't carry one)
+  if (isStorePackage(process)) return unsupportedReason({ packaged: true, platform: "win32", ...off, store: true });
   if (process.platform === "win32") return unsupportedReason({ packaged: true, platform: "win32", ...off, signed: appUpdatePublishers().length > 0 });
   // plan 189: a Linux package is updated by installing the next one
   if (process.platform !== "darwin") return unsupportedReason({ packaged: true, platform: process.platform, ...off });

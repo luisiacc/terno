@@ -9,7 +9,7 @@ import { summariesOffered } from "~/lib/ai";
 import { badgeSupported, pageNotificationsSupported } from "~/lib/notify";
 import { findSettings, type Found, type Range } from "~/lib/settings-find";
 import { StorageSection } from "~/lib/web-parts";
-import { useHasUpdates, useUpdates } from "~/lib/updates";
+import { updatePrefsShown, useHasUpdates, useUpdates } from "~/lib/updates";
 import { useApp } from "~/state/app";
 import { devicesShown } from "./devices-group";
 import { openFound } from "./find-open";
@@ -111,7 +111,7 @@ export function SettingsSearch() {
     summaries,
     webStorage: StorageSection !== null,
     agents,
-    updater: updater && updateState !== null,
+    updater: updater && updatePrefsShown(updateState),
     accounts: accounts.length,
     defaultMail,
     // plan 366: where the row shows (Windows, the user's own copy)

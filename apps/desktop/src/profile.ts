@@ -1,9 +1,10 @@
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { app, dialog } from "electron";
 import { deviceOf, setDevice, t } from "@terno/i18n";
 import { LegacyProfileConflictError, LegacyProfileInUseError, migrateLegacyProfile, resolveProfile } from "./legacy-profile";
 import { readLanguage, switchLanguage } from "./locale";
+import { isStorePackage } from "./store-package";
 
 export const APP_NAME = process.env.TERNO_TEST_APP_NAME ?? "Terno";
 /** in a profile that came from Única: its renderer localStorage (origin app://unica) still has to move (app.ts) */
@@ -24,7 +25,8 @@ export function prepareProfile(): boolean {
   setDevice(deviceOf(process.platform));
   // TERNO_TEST_APP_DATA: tests stand in for ~/Library/Application Support (the default profile's parent)
   const appData = process.env.TERNO_TEST_APP_DATA ?? profileParent(process.platform, process.env, app.getPath("appData"));
-  const { path: profile, adoptSibling } = resolveProfile({ explicit: process.env.TERNO_USER_DATA, defaultPath: join(appData, "Terno") });
+  const defaultPath = (!process.env.TERNO_TEST_APP_DATA && storeProfile(process.platform, process.env, isStorePackage(process))) || join(appData, "Terno");
+  const { path: profile, adoptSibling } = resolveProfile({ explicit: process.env.TERNO_USER_DATA, defaultPath });
   try {
     const m = migrateLegacyProfile(profile, { adoptSibling });
     if (m.movedFrom) console.log(`[profile] moved ${m.movedFrom} → ${profile}`);
@@ -46,6 +48,17 @@ export function prepareProfile(): boolean {
  */
 export function profileParent(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, appData: string): string {
   return platform === "win32" && env.LOCALAPPDATA ? env.LOCALAPPDATA : appData;
+}
+
+/**
+ * Plan 368: the Microsoft Store's copy keeps its profile in %USERPROFILE%\.terno. A packaged app's new files in AppData
+ * go to the package's private folder, which Windows deletes at uninstall (unsent drafts and queued sends with it) and
+ * which no other program sees (an attachment opened in Photos, an agent reading a file Terno saved). Outside AppData
+ * nothing is virtualized. Not Documents: OneDrive's folder backup syncs it, and SQLite mustn't live there. null for every
+ * other copy, whose profile stays where it was.
+ */
+export function storeProfile(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, store: boolean): string | null {
+  return platform === "win32" && store && env.USERPROFILE ? win32.join(env.USERPROFILE, ".terno") : null;
 }
 
 /** Why the app won't open, in main's current locale. */

@@ -103,6 +103,11 @@ export type AboutStatus =
   | { kind: "error"; stage: UpdateErrorStage; error: UpdateErrorKind; retry: "check" | "download" }
   | { kind: "unsupported"; reason: UnsupportedReason };
 
+/** Plan 368: the auto-update switch and the channel are the app's own updater's; the Store's copy has neither. */
+export function updatePrefsShown(state: UpdateState | null): state is UpdateState {
+  return state !== null && state.unsupported !== "store";
+}
+
 export function aboutStatus(state: UpdateState, o: { checkFailed?: boolean } = {}): AboutStatus {
   const unsupported = state.status === "unsupported" ? (state.unsupported ?? "dev") : null;
   const refused = state.error?.stage === "install" ? state.error.kind : null;
@@ -159,6 +164,8 @@ export async function checkForUpdates(): Promise<void> {
 /** What a manual check found, in words (pure: unit-tested). */
 export function checkResult(state: UpdateState | null): { tone: "success" | "neutral" | "error"; message: string; description?: string } {
   if (!state) return { tone: "error", message: t("updates.check.failed"), description: t("updates.error.unknown") };
+  // plan 368: the Store's copy isn't one that can't update: the Store updates it
+  if (state.status === "unsupported" && state.unsupported === "store") return { tone: "neutral", message: t("updates.store.title"), description: unsupportedText("store") };
   if (state.status === "unsupported" && state.unsupported) return { tone: "neutral", message: t("updates.check.unsupported"), description: unsupportedText(state.unsupported) };
   if (state.ready) return { tone: "success", message: t("updates.check.ready", { version: state.ready.version }), description: t("updates.check.readyHint") };
   if (state.status === "downloading" || state.status === "verifying") return { tone: "neutral", message: t("updates.check.downloading", { version: state.available?.version ?? "" }).replace("  ", " ") };
@@ -176,6 +183,7 @@ const UNSUPPORTED = {
   "read-only": "updates.unsupported.location",
   "not-writable": "updates.unsupported.location",
   linux: "updates.unsupported.linux",
+  store: "updates.unsupported.store",
 } as const satisfies Record<UnsupportedReason, TextKey>;
 
 export function unsupportedText(reason: UnsupportedReason): string {

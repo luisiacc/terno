@@ -69,7 +69,8 @@ function words(status: AboutStatus): { title: string; detail: string } {
     case "error":
       return { title: t(`about.status.failed.${status.stage}`), detail: errorText(status.error) };
     case "unsupported":
-      return { title: t("about.status.unsupported"), detail: unsupportedText(status.reason) };
+      // plan 368: the Store's copy is updated by the Store, not a copy that can't update
+      return { title: t(status.reason === "store" ? "updates.store.title" : "about.status.unsupported"), detail: unsupportedText(status.reason) };
   }
 }
 

@@ -199,14 +199,20 @@ export function LoginItemRow() {
   }, []);
   if (!state?.can) return null;
   const checked = state.on && !state.blocked;
+  // plan 368: the Store's copy can't change what the user turned off in Windows, nor what their organization set
+  const hint =
+    state.managed === "policy" ? t("settings.general.openAtLogin.policy")
+    : state.managed === "windows" ? t("settings.general.openAtLogin.blockedWindows")
+    : state.on && state.blocked ? t("settings.general.openAtLogin.blocked")
+    : t("settings.general.openAtLogin.hint");
   return (
-    <SettingsRow find="general.openAtLogin" label={t("settings.general.openAtLogin")} hint={state.on && state.blocked ? t("settings.general.openAtLogin.blocked") : t("settings.general.openAtLogin.hint")} testId="open-at-login-row">
+    <SettingsRow find="general.openAtLogin" label={t("settings.general.openAtLogin")} hint={hint} testId="open-at-login-row">
       {(a) => (
         <Switch
           {...a}
           data-testid="open-at-login-switch"
           checked={checked}
-          disabled={busy}
+          disabled={busy || state.managed !== undefined}
           onCheckedChange={(on) => {
             setBusy(true);
             void setLoginItem(on).finally(() => setBusy(false));

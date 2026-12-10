@@ -44,6 +44,8 @@ export interface LoginItemState {
   on: boolean;
   /** …but Windows' Startup apps setting turned it off */
   blocked: boolean;
+  /** plan 368 (the Store's copy): Terno can't change it; the user can in Windows' Startup apps, or only their organization */
+  managed?: "windows" | "policy";
 }
 
 export interface DefaultMailState {
