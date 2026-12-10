@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
-import { AT_LOGIN_FLAG as MANIFEST_FLAG, BRIDGE_ALIAS as MANIFEST_ALIAS, STORE_APP_ID as MANIFEST_APP, STORE_ASSETS, TEST_IDENTITY, pngSize, storeIdentity, storeManifest, storePackageName, storeVersion, writeLayout } from "../scripts/store-manifest.mjs";
+import { AT_LOGIN_FLAG as MANIFEST_FLAG, BRIDGE_ALIAS as MANIFEST_ALIAS, STORE_APP_ID as MANIFEST_APP, STORE_ASSETS, TEST_IDENTITY, msixProblems, pngSize, storeIdentity, storeManifest, storePackageName, storeVersion, writeLayout, zipNames } from "../scripts/store-manifest.mjs";
 import { AT_LOGIN_FLAG } from "./login-item";
 import { BRIDGE_ALIAS, STORE_APP_ID } from "./store-package";
 
@@ -55,6 +55,54 @@ describe("plan 368: the Store package's manifest", () => {
 
   it("names a release's packages by version and architecture", () => {
     expect(storePackageName("1.2.3", "arm64")).toBe("Terno-1.2.3-win-arm64.msix");
+  });
+});
+
+/** a zip of empty stored files, as makeappx's central directory lists them */
+function zipOf(names: string[], comment = "") {
+  const parts: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const name of names) {
+    const n = Buffer.from(name);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(n.length, 26);
+    parts.push(local, n);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(n.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    central.push(entry, n);
+    offset += 30 + n.length;
+  }
+  const dir = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(names.length, 8);
+  end.writeUInt16LE(names.length, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(offset, 16);
+  end.writeUInt16LE(comment.length, 20);
+  return Buffer.concat([...parts, dir, end, Buffer.from(comment)]);
+}
+
+describe("plan 368: the packed MSIX, checked", () => {
+  const good = ["[Content_Types].xml", "AppxBlockMap.xml", "AppxManifest.xml", "app/Terno.exe", "app/resources/app.asar", "app/resources/bin/terno-mcp.exe", "app/resources/bin/terno-package.exe", "assets/StoreLogo.png", "assets/Square44x44Logo.png", "assets/Square150x150Logo.png"];
+
+  it("reads a zip's names (a comment after the directory too); anything else isn't a zip", () => {
+    expect(zipNames(zipOf(good))).toEqual(good);
+    expect(zipNames(zipOf(["a"], "a comment"))).toEqual(["a"]);
+    expect(zipNames(Buffer.from("not a zip at all, not at all"))).toBeNull();
+  });
+
+  it("holds the manifest, makeappx's files, the app, both helpers and the pictures; never the updater's file", () => {
+    expect(msixProblems(zipNames(zipOf(good)))).toEqual([]);
+    // OPC names may be percent-encoded
+    expect(msixProblems(zipNames(zipOf(good.map((n) => n.replace("[", "%5B").replace("]", "%5D")))))).toEqual([]);
+    expect(msixProblems(zipNames(zipOf(good.filter((n) => !n.includes("terno-package")))))).toEqual(["app/resources/bin/terno-package.exe is missing"]);
+    expect(msixProblems(zipNames(zipOf([...good, "app/resources/app-update.yml"])))[0]).toMatch(/app-update\.yml is there/);
+    expect(msixProblems(null)).toEqual(["not a zip"]);
   });
 });
 

@@ -6,6 +6,8 @@
 //   build-win     the signed NSIS installers, x64 and arm64 (Windows runner; plan 365, only when the repository's
 //                 TERNO_RELEASE_WINDOWS variable is 1)
 //   draft         every platform's files in one DRAFT release (the only phase that writes to GitHub)
+//   build-store   the Microsoft Store's unsigned MSIX packages, x64 and arm64, of a published stable release (Windows
+//                 runner; plan 368, store.yml, started by `pnpm release:store v<x.y.z>`)
 //
 // `pnpm release --local` builds macOS on this Mac and drafts it (macOS only). A stable release reaches users only
 // when the maintainer reviews the draft and publishes it: each Mac architecture's zip, blockmap and DMG, the channel
@@ -21,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { assertFuses } from "./fuses.mjs";
 import { assertLinuxBridge, assertMacBridge, assertWinExecutable } from "./mcp-bridge.mjs";
 import { assertNightlyVersion, deleteFailedDraft, dispatch, isMainTip, KEEP_NIGHTLIES, publishNightly, pruneNightlies, STEP_ENV, tagExists } from "./release-ci.mjs";
+import { storePackageName } from "./store-manifest.mjs";
 import { channelOf, channelZips, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macPackages, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "./release-assets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -169,6 +172,28 @@ function buildWin() {
   checkFiles([out], ["windows"]);
 }
 
+/**
+ * Plan 368: the Microsoft Store's packages (store.yml, after the release is published): one unsigned MSIX per
+ * architecture, the Store's identity from apps/desktop/store.json, the version the release's commit says. The Store
+ * signs them after certification. Never touches GitHub.
+ */
+function buildStore() {
+  if (process.platform !== "win32") fail("build-store runs on Windows (makeappx)");
+  if (prerelease) fail(`${version}: only stable releases go to the Store`);
+  if (process.env.TERNO_VERSION) fail("TERNO_VERSION is set: the Store's packages are the version the release's commit says");
+  for (const name of ["TERNO_WIN_ARCH", "TERNO_STORE_TEST_IDENTITY", "TERNO_WIN_SIGN"]) if (process.env[name]) fail(`${name} is set: a Store release packages every architecture, with the Store's identity, unsigned`);
+  step("pnpm", ["build"], repo);
+  step("node", [join(here, "package-win-store.mjs")], root);
+  for (const a of WIN_ARCHES) {
+    verify(() => {
+      const app = join(out, `store-${a.arch}`, "app");
+      assertFuses(join(app, "Terno.exe"), { platform: "win32", shipped: true });
+      assertWinExecutable(join(app, "resources/bin/terno-package.exe"), { arch: a.arch, console: true });
+      if (!existsSync(join(out, storePackageName(version, a.arch)))) throw new Error(`${storePackageName(version, a.arch)} is missing`);
+    });
+  }
+}
+
 /** Throws unless Windows says `file` has a valid signature whose subject's CN is `publisher`. */
 function checkAuthenticode(file, publisher) {
   // the path reaches PowerShell as data (an environment variable), never inside the script
@@ -268,13 +293,14 @@ function draft(dirs, platforms) {
 if (phase === "build-mac") buildMac();
 else if (phase === "build-linux") buildLinux();
 else if (phase === "build-win") buildWin();
+else if (phase === "build-store") buildStore();
 else if (phase === "draft") {
   // release.mjs draft <dir>…: the packages each build job uploaded, downloaded by the draft job; Windows' are required
   // exactly when the repository's TERNO_RELEASE_WINDOWS turns them on (plan 365)
   const dirs = process.argv.slice(3).map((d) => resolve(d));
   if (!dirs.length) fail("draft needs the directories the builds' files are in");
   draft(dirs, releasePlatforms(process.env));
-} else if (phase) fail(`unknown phase ${phase}: build-mac, build-linux, build-win or draft`);
+} else if (phase) fail(`unknown phase ${phase}: build-mac, build-linux, build-win, build-store or draft`);
 else {
   // the maintainer's command: checks, then GitHub builds (or this Mac, with --local)
   if (run("gh", ["auth", "status"]).status !== 0) fail("gh isn't signed in: run `gh auth login` first");

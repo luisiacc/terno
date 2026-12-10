@@ -141,5 +141,35 @@ export function writeLayout({ unpacked, assets, out, manifest }) {
   return out;
 }
 
+/** The names in a zip's central directory (an .msix is one); null when `bytes` isn't a zip. */
+export function zipNames(bytes) {
+  // the end-of-central-directory record: its signature within the last 64 KiB + 22 bytes (a comment may follow it)
+  for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 65557); at--) {
+    if (bytes.readUInt32LE(at) !== 0x06054b50) continue;
+    const count = bytes.readUInt16LE(at + 10);
+    let p = bytes.readUInt32LE(at + 16);
+    const names = [];
+    for (let i = 0; i < count; i++) {
+      if (p + 46 > bytes.length || bytes.readUInt32LE(p) !== 0x02014b50) return null;
+      const [n, extra, comment] = [bytes.readUInt16LE(p + 28), bytes.readUInt16LE(p + 30), bytes.readUInt16LE(p + 32)];
+      names.push(bytes.toString("utf8", p + 46, p + 46 + n));
+      p += 46 + n + extra + comment;
+    }
+    return names;
+  }
+  return null;
+}
+
+/** What a packed .msix must hold (makeappx's own files, and the app as the manifest names it); the missing ones. */
+export function msixProblems(names) {
+  if (!names) return ["not a zip"];
+  const want = ["AppxManifest.xml", "AppxBlockMap.xml", "[Content_Types].xml", "app/Terno.exe", "app/resources/app.asar", "app/resources/bin/terno-mcp.exe", "app/resources/bin/terno-package.exe", ...Object.keys(STORE_ASSETS).map((n) => `assets/${n}`)];
+  // makeappx may percent-encode names (as OPC packages do)
+  const have = new Set(names.map((n) => decodeURIComponent(n).replace(/\\/g, "/")));
+  const problems = want.filter((n) => !have.has(n)).map((n) => `${n} is missing`);
+  if (have.has("app/resources/app-update.yml")) problems.push("app/resources/app-update.yml is there (the Store's copy never updates itself)");
+  return problems;
+}
+
 /** The Store's file name for a release's package. */
 export const storePackageName = (version, arch) => `Terno-${version}-win-${arch}.msix`;

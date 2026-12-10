@@ -1,0 +1,7 @@
+{
+  "$comment": "Plan 368: the Microsoft Store package's identity, from Partner Center → Terno → Product management → Product identity (Package/Identity/Name, Package/Identity/Publisher, Package/Properties/PublisherDisplayName). Empty until the name is reserved: the Store build refuses until then (RELEASING.md → Microsoft Store).",
+  "identityName": "",
+  "publisher": "",
+  "publisherDisplayName": "",
+  "displayName": "Terno"
+}

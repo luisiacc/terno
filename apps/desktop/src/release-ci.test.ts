@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { compareVersions } from "@terno/core/updates";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
-import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, startNightly, tagExists, VERSION } from "../scripts/release-ci.mjs";
+import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, startNightly, storeBuildProblems, storeDispatchArgs, storeReleaseProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
 // @ts-expect-error a build script (plain JS)
 import { armFirst, channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "../scripts/release-assets.mjs";
 // @ts-expect-error a build script (plain JS)
@@ -716,5 +716,70 @@ describe("plan 257: the nightly workflow", () => {
 
   it("release.yml stops any run not on main before it does anything (Codex)", () => {
     for (const j of JOBS) expect(step("The commit is main's tip", j)).toContain('[ "$GITHUB_REF" = refs/heads/main ]');
+  });
+});
+
+describe("plan 368: Microsoft Store releases", () => {
+  const sha = "a".repeat(40);
+  const store = readFileSync(join(__dirname, "../../../.github/workflows/store.yml"), "utf8");
+  const answers = (o: { release?: object | null; commit?: string | null }) => {
+    const calls: string[][] = [];
+    const run = (args: string[]) => {
+      calls.push(args);
+      if (args[1]?.startsWith("repos/luisiacc/terno/releases/tags/")) return o.release === null ? { status: 1, stdout: "", stderr: "Not Found" } : { status: 0, stdout: JSON.stringify(o.release ?? { tag_name: "v1.2.3", draft: false, prerelease: false }), stderr: "" };
+      if (args[1]?.startsWith("repos/luisiacc/terno/commits/")) return o.commit === null ? { status: 1, stdout: "", stderr: "" } : { status: 0, stdout: `${o.commit ?? sha}\n`, stderr: "" };
+      return { status: 1, stdout: "", stderr: "unexpected" };
+    };
+    return { run, calls };
+  };
+
+  it("takes a stable version, with or without its v; never a nightly", () => {
+    expect(storeVersionArg("v1.2.3")).toBe("1.2.3");
+    expect(storeVersionArg("1.2.3")).toBe("1.2.3");
+    for (const v of ["v1.2.3-nightly.202612090817", "1.2", "", undefined, "v1.2.3; rm -rf"]) expect(storeVersionArg(v), String(v)).toBeNull();
+  });
+
+  it("only a published stable release goes to the Store: never a draft, a prerelease, or one that doesn't exist", () => {
+    expect(storeReleaseProblems({ tag_name: "v1.2.3", draft: false, prerelease: false }, "1.2.3")).toEqual([]);
+    expect(storeReleaseProblems(null, "1.2.3")[0]).toMatch(/no release v1\.2\.3/);
+    expect(storeReleaseProblems({ tag_name: "v1.2.3", draft: true, prerelease: false }, "1.2.3")[0]).toMatch(/still a draft/);
+    expect(storeReleaseProblems({ tag_name: "v1.2.3", draft: false, prerelease: true }, "1.2.3")[0]).toMatch(/prerelease/);
+  });
+
+  it("the build checks out the tag's own commit, whose package.json says the same version", () => {
+    expect(storeBuildProblems({ version: "1.2.3", head: sha, pkgVersion: "1.2.3" }, answers({}).run)).toEqual([]);
+    expect(storeBuildProblems({ version: "1.2.3", head: "b".repeat(40), pkgVersion: "1.2.3" }, answers({}).run)[0]).toMatch(/not v1\.2\.3's/);
+    expect(storeBuildProblems({ version: "1.2.3", head: sha, pkgVersion: "1.2.4" }, answers({}).run)[0]).toMatch(/says 1\.2\.4/);
+    expect(storeBuildProblems({ version: "1.2.3", head: sha, pkgVersion: "1.2.3" }, answers({ commit: null }).run)[0]).toMatch(/couldn't read/);
+    expect(storeBuildProblems({ version: "1.2.3-nightly.1", head: sha, pkgVersion: "1.2.3-nightly.1" }, answers({}).run)[0]).toMatch(/isn't a stable version/);
+  });
+
+  it("starts store.yml from main with the version, and its build needs no signing secret", () => {
+    expect(storeDispatchArgs("1.2.3")).toEqual(["workflow", "run", "store.yml", "--repo", "luisiacc/terno", "--ref", "main", "-f", "version=1.2.3"]);
+    expect(PHASE_SECRETS["build-store"]).toEqual(["TERNO_GOOGLE_DESKTOP_ID", "TERNO_GOOGLE_DESKTOP_SECRET", "TERNO_MICROSOFT_CLIENT_ID"]);
+    expect(preflight({ RELEASE_SHA: sha }, "build-store")).toHaveLength(3);
+  });
+
+  it("store.yml: started by hand only, from main, checks the release before any secret, keeps the packages, writes nothing", () => {
+    const on = store.slice(store.indexOf("\non:"), store.indexOf("\npermissions:"));
+    expect(on).toContain("workflow_dispatch:");
+    expect(on).not.toMatch(/pull_request|push:|workflow_run|schedule|release:/);
+    expect(store).toMatch(/\npermissions: \{\}\n/);
+    expect(store).toMatch(/permissions:\n {6}contents: read\n/);
+    expect(store).toContain("environment: release");
+    expect(store).toContain('[ "$GITHUB_REF" = refs/heads/main ]');
+    expect(store.indexOf("release-ci.mjs store-check")).toBeLessThan(store.indexOf("release-ci.mjs check build-store"));
+    expect(store.indexOf("release-ci.mjs check build-store")).toBeLessThan(store.indexOf("pnpm install"));
+    expect(store).toContain("release.mjs build-store");
+    expect(store).toContain("name: store-packages");
+    expect(store).not.toMatch(/contents: write|AZURE_|MAC_CERT/);
+    // the input reaches a shell only through the environment (and the checkout's ref, which store-check then verifies)
+    expect(store.split("\n").filter((l) => l.includes("${{ inputs")).map((l) => l.trim())).toEqual(["STORE_VERSION: ${{ inputs.version }}", "ref: refs/tags/v${{ inputs.version }}"]);
+  });
+
+  it("is a script at the root and in the desktop package", () => {
+    const scripts = (p: string) => JSON.parse(readFileSync(join(__dirname, p), "utf8")).scripts;
+    expect(scripts("../../../package.json")["release:store"]).toBe("node apps/desktop/scripts/release-ci.mjs store");
+    expect(scripts("../package.json")["dist:win:store"]).toBe("node scripts/package-win-store.mjs");
   });
 });

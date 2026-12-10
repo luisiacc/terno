@@ -33,7 +33,14 @@ const MAC = [
 export const WINDOWS = ["AZURE_SIGN_ENDPOINT", "AZURE_SIGN_ACCOUNT", "AZURE_SIGN_PROFILE", "AZURE_SIGN_PUBLISHER", "AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET"];
 
 /** Each job's secrets (plan 189): the draft holds none, and the Linux job never sees the signing key. Empty counts as missing: GitHub passes an unset secret as "". */
-export const PHASE_SECRETS = { "build-mac": [...GOOGLE, ...MICROSOFT, ...MAC], "build-linux": [...GOOGLE, ...MICROSOFT], "build-win": [...GOOGLE, ...MICROSOFT, ...WINDOWS], draft: [] };
+export const PHASE_SECRETS = {
+  "build-mac": [...GOOGLE, ...MICROSOFT, ...MAC],
+  "build-linux": [...GOOGLE, ...MICROSOFT],
+  "build-win": [...GOOGLE, ...MICROSOFT, ...WINDOWS],
+  // plan 368: the Microsoft Store's packages (store.yml), unsigned: the Store signs them, so no Azure
+  "build-store": [...GOOGLE, ...MICROSOFT],
+  draft: [],
+};
 
 /** Secrets the `release` environment must hold, for every job (Windows' only once its releases are turned on, plan 365). */
 export const REQUIRED_SECRETS = [...new Set(Object.entries(PHASE_SECRETS).flatMap(([phase, names]) => (phase === "build-win" ? [] : names)))];
@@ -267,6 +274,84 @@ export function localNightlyProblems({ head, dirty }, run = gh) {
   // a failed read says so, never "push your commits" (Codex review)
   if (ghRead(run, ["api", `repos/${REPO}/commits/main`, "--jq", ".sha"], "main's tip").trim() !== head) return [`${head.slice(0, 10)} isn't the tip of GitHub's main: GitHub builds main's tip, so push your commits (or pull theirs), then run this again`];
   return [];
+}
+
+/** Plan 368: the workflow that packages a published release for the Microsoft Store. */
+export const STORE_WORKFLOW = "store.yml";
+
+/** "v1.2.3" or "1.2.3" → "1.2.3"; null for anything else (a nightly never goes to the Store). */
+export function storeVersionArg(arg) {
+  const m = /^v?(\d+\.\d+\.\d+)$/.exec(arg ?? "");
+  return m ? m[1] : null;
+}
+
+/**
+ * Why `release` (GitHub's answer for the tag v<version>, or null when there's none) can't go to the Store: it must be
+ * the stable release users already have, published, never a draft or a nightly.
+ */
+export function storeReleaseProblems(release, version) {
+  if (!release) return [`there's no release v${version} on ${REPO}: release it first (pnpm release), then publish the draft`];
+  const problems = [];
+  if (release.tag_name !== `v${version}`) problems.push(`the release's tag is ${release.tag_name}, not v${version}`);
+  if (release.draft) problems.push(`v${version} is still a draft: publish it on GitHub first, so the Store never gets a version GitHub's users don't have`);
+  if (release.prerelease) problems.push(`v${version} is a prerelease: only stable releases go to the Store`);
+  return problems;
+}
+
+/** The release v<version>, as GitHub says (null when there's none). */
+export function readRelease(version, run = gh) {
+  const r = run(["api", `repos/${REPO}/releases/tags/v${version}`]);
+  return r.status === 0 ? JSON.parse(r.stdout) : null;
+}
+
+/** The commit the tag v<version> names (an annotated tag is followed to its commit). */
+export function tagCommit(version, run = gh) {
+  const r = run(["api", `repos/${REPO}/commits/v${version}`, "--jq", ".sha"]);
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** The `gh` arguments that start store.yml for `version` (from main, where the release environment deploys). */
+export function storeDispatchArgs(version) {
+  return ["workflow", "run", STORE_WORKFLOW, "--repo", REPO, "--ref", "main", "-f", `version=${version}`];
+}
+
+/**
+ * store.yml's check before anything is built: the published stable release, its tag's commit checked out (`head`),
+ * and apps/desktop/package.json at that commit saying the same version (`pkgVersion`).
+ */
+export function storeBuildProblems({ version, head, pkgVersion }, run = gh) {
+  if (!storeVersionArg(version)) return [`"${version}" isn't a stable version (x.y.z)`];
+  const problems = storeReleaseProblems(readRelease(version, run), version);
+  const commit = tagCommit(version, run);
+  if (!commit) problems.push(`couldn't read the tag v${version}'s commit`);
+  else if (commit !== head) problems.push(`the checkout is ${head}, not v${version}'s ${commit}`);
+  if (pkgVersion !== version) problems.push(`apps/desktop/package.json at v${version} says ${pkgVersion}`);
+  return problems;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && (process.argv[2] === "store" || process.argv[2] === "store-check")) {
+  try {
+    const version = storeVersionArg(process.argv[3] ?? process.env.STORE_VERSION);
+    if (!version) throw new Error(`usage: pnpm release:store v<x.y.z> (a published stable release), not "${process.argv[3] ?? ""}"`);
+    if (process.argv[2] === "store-check") {
+      // store.yml, at the tag's commit
+      const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+      const pkgVersion = JSON.parse(execFileSync("git", ["show", "HEAD:apps/desktop/package.json"], { encoding: "utf8" })).version;
+      const problems = storeBuildProblems({ version, head, pkgVersion });
+      if (problems.length) throw new Error(problems.join("\n✗ "));
+      console.log(`✓ v${version} is published and stable; building its Store packages from ${head.slice(0, 10)}`);
+    } else {
+      const problems = storeReleaseProblems(readRelease(version), version);
+      if (problems.length) throw new Error(problems.join("\n✗ "));
+      const r = gh(storeDispatchArgs(version));
+      if (r.status !== 0) throw new Error(`gh workflow run failed: ${(r.stderr ?? "").trim()}`);
+      console.log(`✓ packaging v${version} for the Microsoft Store on GitHub (about 20 minutes).`);
+      console.log(`  When it's done, download the run's "store-packages" artifact (gh run download --repo ${REPO} --name store-packages) and upload both .msix files in Partner Center (RELEASING.md → Microsoft Store).`);
+    }
+  } catch (e) {
+    console.error(`✗ ${e.message}`);
+    process.exit(1);
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "nightly") {

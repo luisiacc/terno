@@ -12,6 +12,7 @@
     "dist:mac": "node scripts/package.mjs",
     "dist:linux": "node scripts/package-linux.mjs",
     "dist:win": "node scripts/package-win.mjs",
+    "dist:win:store": "node scripts/package-win-store.mjs",
     "gen:dmg-background": "node scripts/gen-dmg-background.mjs",
     "release": "node scripts/release.mjs",
     "release:mac": "node scripts/release.mjs",

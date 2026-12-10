@@ -1,0 +1,90 @@
+# Plan 368: `pnpm release:store v<x.y.z>` starts this after a stable release is published on GitHub. It checks out the
+# release's own commit, builds both Microsoft Store packages (unsigned MSIX, x64 and arm64: the Store signs them after
+# certification) and keeps them as the run's "store-packages" artifact, which the maintainer uploads in Partner Center
+# (RELEASING.md → Microsoft Store). It never writes to the repository or a release, and a nightly never comes here.
+#
+# Only a person with write access can start it (workflow_dispatch). It runs from main, where the "release" environment
+# deploys, and builds the tag's commit, checked against GitHub's release and package.json before any secret is used.
+name: Microsoft Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The published stable release to package (x.y.z)"
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: store
+  cancel-in-progress: false
+
+jobs:
+  store:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      STORE_VERSION: ${{ inputs.version }}
+    steps:
+      - name: The run is main's
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "✗ the Store's packages are built from main's workflow only, not $GITHUB_REF"; exit 1; }
+          [[ "$STORE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "✗ \"$STORE_VERSION\" isn't a stable version (x.y.z)"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/v${{ inputs.version }}
+          persist-credentials: false
+
+      # the release is published and stable, this is its tag's commit, and the commit says the same version
+      - name: Check the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node apps/desktop/scripts/release-ci.mjs store-check "$STORE_VERSION"
+          echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Check the secrets
+        env:
+          TERNO_GOOGLE_DESKTOP_ID: ${{ secrets.TERNO_GOOGLE_DESKTOP_ID }}
+          TERNO_GOOGLE_DESKTOP_SECRET: ${{ secrets.TERNO_GOOGLE_DESKTOP_SECRET }}
+          TERNO_MICROSOFT_CLIENT_ID: ${{ secrets.TERNO_MICROSOFT_CLIENT_ID }}
+        run: node apps/desktop/scripts/release-ci.mjs check build-store
+
+      # the bridge's and the package helper's compiler: llvm-mingw, pinned and checked against its release's SHA-256
+      - name: Install the compiler
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.zip" https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip
+          echo "4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412  $RUNNER_TEMP/llvm-mingw.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/llvm-mingw.zip" -d "$RUNNER_TEMP"
+          echo "TERNO_MINGW=$RUNNER_TEMP/llvm-mingw-20261117-ucrt-x86_64/bin" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build and package for the Microsoft Store
+        env:
+          TERNO_GOOGLE_DESKTOP_ID: ${{ secrets.TERNO_GOOGLE_DESKTOP_ID }}
+          TERNO_GOOGLE_DESKTOP_SECRET: ${{ secrets.TERNO_GOOGLE_DESKTOP_SECRET }}
+          TERNO_MICROSOFT_CLIENT_ID: ${{ secrets.TERNO_MICROSOFT_CLIENT_ID }}
+        run: node apps/desktop/scripts/release.mjs build-store
+
+      - name: Keep the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-packages
+          path: apps/desktop/release/*.msix
+          if-no-files-found: error

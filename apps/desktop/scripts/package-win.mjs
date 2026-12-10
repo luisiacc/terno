@@ -6,21 +6,20 @@
 // Signing (TERNO_WIN_SIGN=1, what a release sets) goes through Azure Artifact Signing, which runs on Windows only:
 // RELEASING.md → Windows lists the AZURE_* variables. Unsigned, it packages anywhere electron-builder runs (a Mac
 // too), for looking at the output; an unsigned copy never updates itself (the updater requires the publisher).
-// TERNO_WIN_ARCH=x64 (or arm64) packages one architecture.
+// TERNO_WIN_ARCH=x64 (or arm64) packages one architecture. The Microsoft Store's package is package-win-store.mjs
+// (plan 368); what both carry and check is win-app.mjs.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Arch, build, Platform } from "electron-builder";
-import { assertFuses } from "./fuses.mjs";
 import { assertWinExecutable } from "./mcp-bridge.mjs";
 import { archiveProblems, installerEntries, WIN_7Z_FILTER } from "./nsis-archive.mjs";
-import { commonConfig, commonResources, productName, publisher, release, root, shipped, stageApp, stageBridges, stampMinimumVersion, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
-import { channelZips, WIN_ARCHES, winChannelFile, winPackages } from "./release-assets.mjs";
+import { productName, release, root, stageApp, stageBridges, stampMinimumVersion, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
+import { channelZips, winChannelFile, winPackages } from "./release-assets.mjs";
+import { assertWinApp, wantedArches, winAppConfig } from "./win-app.mjs";
 import { createHash } from "node:crypto";
 
 if (testBuild) throw new Error("update test builds are macOS only");
-const wanted = (process.env.TERNO_WIN_ARCH || WIN_ARCHES.map((a) => a.arch).join(",")).split(",").map((a) => a.trim());
-const arches = WIN_ARCHES.filter((a) => wanted.includes(a.arch));
-if (arches.length !== wanted.length) throw new Error(`TERNO_WIN_ARCH: only ${WIN_ARCHES.map((a) => a.arch).join(" and ")}`);
+const arches = wantedArches(process.env);
 
 /** Azure Artifact Signing's settings, from the environment; null when this build isn't signed. */
 export function azureSigning(env) {
@@ -47,18 +46,8 @@ await build({
   projectDir: stage,
   publish: "never",
   config: {
-    ...commonConfig("win32"),
+    ...winAppConfig(signing),
     directories: { output: release, buildResources: join(root, "resources") },
-    // the window's and the tray's icon (Windows takes the executable's for the taskbar and Start)
-    extraResources: [...commonResources, { from: join(root, "resources/icon.png"), to: "icon.png" }],
-    win: {
-      executableName: productName,
-      icon: join(root, "resources/icon.png"),
-      legalTrademarks: `Terno is a trademark of ${publisher}`,
-      requestedExecutionLevel: "asInvoker",
-      // Smart App Control checks every library on its own: Electron's DLLs are signed with the app
-      ...(signing ? { azureSignOptions: signing, signExts: [".dll"] } : {}),
-    },
     nsis: {
       // per user, no wizard, no admin prompt: %LOCALAPPDATA%\Programs\Terno, then Terno starts
       oneClick: true,
@@ -82,16 +71,10 @@ const fail = (message) => {
 };
 
 for (const a of arches) {
-  // the app itself, per architecture: the right Electron, the bundles, the agents' bridge and skill, the License
+  // the app itself, per architecture (win-app.mjs), and the updater's file, which only this copy carries
   const dir = join(release, a.unpacked);
-  for (const f of [`${productName}.exe`, "resources/app.asar", "resources/bin/terno-mcp.exe", "resources/mcp/SKILL.md", "resources/LICENSE", "resources/icon.png", "resources/app-update.yml"]) {
-    if (!existsSync(join(dir, f))) fail(`${a.unpacked}/${f} is missing`);
-  }
-  assertWinExecutable(join(dir, `${productName}.exe`), { arch: a.arch, console: false });
-  // plan 283: what the installer carries
-  assertFuses(join(dir, `${productName}.exe`), { platform: "win32", shipped });
-  // plan 293: its bridge runs where its Electron does, as a console program agents talk to through stdio
-  assertWinExecutable(join(dir, "resources/bin/terno-mcp.exe"), { arch: a.arch, console: true });
+  assertWinApp(dir, a.arch, fail);
+  if (!existsSync(join(dir, "resources/app-update.yml"))) fail(`${a.unpacked}/resources/app-update.yml is missing`);
   // the updater checks every update against this publisher: a signed build names it, an unsigned one can't update
   const updateConfig = readFileSync(join(dir, "resources/app-update.yml"), "utf8");
   if (signing && !updateConfig.includes(`publisherName:`)) fail(`${a.unpacked}'s app-update.yml names no publisher`);
