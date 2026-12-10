@@ -38,6 +38,11 @@ jobs:
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "✗ the Store's packages are built from main's workflow only, not $GITHUB_REF"; exit 1; }
           [[ "$STORE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "✗ \"$STORE_VERSION\" isn't a stable version (x.y.z)"; exit 1; }
 
+      # Windows' git turns LF into CRLF on checkout (core.autocrlf), which breaks pnpm's patches ("invalid char in
+      # unquoted filename"): the build is the commit's bytes
+      - name: Check out without line-ending conversion
+        run: git config --global core.autocrlf false
+
       # main's own scripts decide, never the tag's: the release is published and stable, and its tag's commit is what's
       # built, checked out by SHA
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

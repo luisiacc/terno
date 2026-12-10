@@ -307,6 +307,11 @@ jobs:
       run:
         shell: bash
     steps:
+      # Windows' git turns LF into CRLF on checkout (core.autocrlf), which breaks pnpm's patches ("invalid char in
+      # unquoted filename"): the build is the commit's bytes
+      - name: Check out without line-ending conversion
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -429,6 +434,11 @@ jobs:
       run:
         shell: bash
     steps:
+      # Windows' git turns LF into CRLF on checkout (core.autocrlf), which breaks pnpm's patches ("invalid char in
+      # unquoted filename"): the build is the commit's bytes
+      - name: Check out without line-ending conversion
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
