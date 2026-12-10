@@ -131,3 +131,11 @@ Also from building it:
 4. **[P2] A promise to attend the row's event read as an all-day item.** `also` entries with `attends` have no moment, so the event's own time shows ("You're free until 6:00 PM.") (`clear.test.ts`).
 
 One review round. Each test fails without its fix.
+
+## Later: always in the middle of the pane (2026-12-10)
+
+> this is sometimes in the middle and sometimes i nthe center, lets have it always in the center when this state with the sun ilustration is there
+
+The horizon was drawn two ways: centred in the pane by `EmptyState` when the feed had no rows, and as the virtualizer's first row at the top when anything was under it (the automated row, Earlier's history, Coming up). Now a clear feed always draws its rows (`drawn(rows, true)` gives the horizon and the pills even with no rows), and `EmptyState` is left for the feed before an answer. The virtualizer's `paddingStart` is half the room the horizon, the centred digest and the pills leave in the pane (`usePaneHeight`, a ResizeObserver while clear, never a timer), so they sit in the middle whatever is under them. It doesn't change when a pill opens, so opening Earlier or Coming up still never moves the pills; what opens starts under them and scrolls up. Plan 198's arrival for the last item done is the clear row's own (`arrive` on `[data-index] [data-testid=wm-clear]`), as before.
+
+Tests: `feed.test.tsx` (no rows, and with the digest and a history row: the rows' offsets centre the group in a 600 px pane); the plan 222 e2e checks the group's middle against the pane's and that opening Earlier leaves the pills where they were. Screenshots in light and dark looked at.

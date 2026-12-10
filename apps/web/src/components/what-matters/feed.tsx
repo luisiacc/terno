@@ -5,7 +5,7 @@ import { Button } from "@terno/ui/components/button";
 import { Skeleton } from "@terno/ui/components/skeleton";
 import { CalendarClock, Check, ChevronDown, Newspaper, Sun } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { TodayTask } from "~/lib/dated";
 import { useDesign } from "~/lib/design";
 import { listDate } from "~/lib/format";
@@ -168,6 +168,7 @@ export function WhatMattersFeed() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const [lead, setLead] = useState(0);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -177,8 +178,21 @@ export function WhatMattersFeed() {
     },
     getItemKey: (i) => rows[i]!.key,
     overscan: 6,
+    paddingStart: lead,
     paddingEnd: 24,
   });
+
+  // the owner (2026-12-10): a clear feed's horizon and its pills sit in the middle of the pane, whatever is drawn under
+  // them (the digest's row, Earlier's or Coming up's): the room above them is half of what they leave, so opening a pill
+  // still never moves them, and what it opens scrolls up from below
+  const pillsAt = clear ? rows.findIndex((r) => r.type === "pills") : -1;
+  const pane = usePaneHeight(scrollRef, pillsAt >= 0);
+  const total = virtualizer.getTotalSize();
+  useLayoutEffect(() => {
+    const m = virtualizer.measurementsCache;
+    const group = pillsAt >= 0 && m[0] && m[pillsAt] ? m[pillsAt].end - m[0].start : 0;
+    setLead(pillsAt >= 0 ? Math.max(0, Math.floor((pane - group) / 2)) : 0);
+  }, [virtualizer, pillsAt, pane, total]);
 
   // j/k move the feed's row: the row it lands on comes into view, a row of look-ahead kept. What scrolls the list by a
   // conversation (the reader's arrows, a menu) lands on that conversation's open row, else its first
@@ -327,12 +341,10 @@ export function WhatMattersFeed() {
                 </div>
               ))}
             </div>
-          ) : feed.length === 0 ? (
-            // (plan 210, iteration 4: nothing now, Coming up's disclosure under the words, so what's ahead is a click away;
-            // plan 222: on the feed's column, under the horizon, once an answer says so: never on a request that failed,
-            // Codex code review, 1)
+          ) : feed.length === 0 && !clear ? (
+            // (before an answer, or with none: its request failed, plan 222's Codex code review, 1. A clear feed, rows or
+            // none, is always the horizon's rows below, centred in the pane: the owner, 2026-12-10)
             <EmptyState className={COLUMN} {...(answered ? {} : { icon: <Sun className="mb-2 size-7 text-muted-foreground" aria-hidden />, title: t("today.empty") })}>
-              {answered && <ClearSky />}
               {answered && <FeedPills centred className="mt-5" />}
             </EmptyState>
           ) : (
@@ -354,6 +366,21 @@ export function WhatMattersFeed() {
       </ThreadMenu>
     </section>
   );
+}
+
+/** The scrolling pane's height while `on`, read again as it resizes (a ResizeObserver, never a timer); 0 while off. */
+function usePaneHeight(ref: RefObject<HTMLElement | null>, on: boolean): number {
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!on || !el) return;
+    const read = () => setHeight(el.clientHeight);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, on]);
+  return height;
 }
 
 /**

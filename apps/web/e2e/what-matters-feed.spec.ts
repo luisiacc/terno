@@ -1785,6 +1785,21 @@ test("plan 222: nothing needs you: the horizon heads the feed and says what you'
     await expect(feed(page).locator("[data-digest]")).toHaveCount(1);
     expect(Math.abs((await feed(page).locator("[data-digest]").evaluate(centre)) - column)).toBeLessThanOrEqual(2);
     expect(Math.abs((await feed(page).getByTestId("wm-pills").evaluate(spread)) - column)).toBeLessThanOrEqual(2);
+    // the owner (2026-12-10): the horizon, the digest and the pills in the middle of the pane, with rows under them or not;
+    // Earlier opened, its rows come below and the pills stay where they were
+    const middle = () =>
+      page.evaluate(() => {
+        const pane = document.getElementById("wm-feed-rows")!;
+        const [p, top, bottom] = [pane.getBoundingClientRect(), document.querySelector("[data-testid=wm-clear]")!.getBoundingClientRect().top, document.querySelector("[data-testid=wm-pills]")!.getBoundingClientRect().bottom];
+        return { off: (top + bottom) / 2 - (p.top + p.height / 2), pills: bottom };
+      });
+    const resting = await middle();
+    expect(Math.abs(resting.off)).toBeLessThanOrEqual(16);
+    await feed(page).getByTestId("wm-earlier").click();
+    await expect(feed(page).locator("[data-history]").first()).toBeVisible();
+    expect((await middle()).pills).toBeCloseTo(resting.pills, 0);
+    await feed(page).getByTestId("wm-earlier").click();
+    await expect(feed(page).locator("[data-history]")).toHaveCount(0);
     const shots = process.env.WM_CLEAR_SHOTS;
     if (shots) {
       for (const mode of ["light", "dark"] as const) {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -32,24 +32,50 @@ async function draw() {
 }
 
 describe("plan 222: an empty, clear What matters", () => {
-  it("draws the horizon on the feed's column in the empty state, with what you're free until and the first clear day", async () => {
+  // a pane 600 px tall and rows 100 px, so the virtualizer draws them (jsdom lays nothing out)
+  beforeAll(() => {
+    const height = function (this: HTMLElement) {
+      return this.hasAttribute("data-keep-scroll") ? 600 : 100;
+    };
+    for (const key of ["offsetHeight", "clientHeight"]) Object.defineProperty(HTMLElement.prototype, key, { configurable: true, get: height });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 800 });
+  });
+  afterAll(() => {
+    for (const key of ["offsetHeight", "clientHeight", "offsetWidth"]) delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key];
+  });
+
+  it("draws the horizon on the feed's column with no rows, as its first row (the owner, 2026-12-10: one place, rows or none), with what you're free until and the first clear day", async () => {
     const at = Date.now() + 2 * DAY;
     const d = new Date(at);
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     useList.setState({ items: [], loading: false });
     useToday.setState({ rows: [], answered: true, answeredDay: dayKeyOf(Date.now()), counts: zero, comingUp: 1, moments: [{ at, timed: true, day }] });
     const root = await draw();
-    const empty = host.querySelector("[data-testid=list-empty]")!;
-    expect(empty.querySelector("[data-testid=wm-horizon]")).not.toBeNull();
-    expect(empty.querySelector("[data-testid=wm-clear-words]")!.textContent).toMatch(/^Nothing needs you until \w+day\.$/);
-    expect(empty.querySelector("[data-testid=wm-clear-day]")!.textContent).toBe("Clear day No. 1");
+    expect(host.querySelector("[data-testid=list-empty]")).toBeNull();
+    const clear = host.querySelector("[data-index='0'] [data-testid=wm-clear]")!;
+    expect(clear.querySelector("[data-testid=wm-horizon]")).not.toBeNull();
+    expect(clear.querySelector("[data-testid=wm-clear-words]")!.textContent).toMatch(/^Nothing needs you until \w+day\.$/);
+    expect(clear.querySelector("[data-testid=wm-clear-day]")!.textContent).toBe("Clear day No. 1");
     // the feed's column, as the header's; one title, the horizon's words (no second, empty paragraph)
-    expect(empty.className).toContain("max-w-[44rem]");
-    expect(empty.querySelectorAll("p").length).toBe(2);
-    // plan 324: under the horizon, the pills as under any feed (Codex's critique, 4: the empty branch draws them too)
-    const pills = empty.querySelector("[data-testid=wm-pills]")!;
+    expect(clear.closest("[data-index] > div")!.className).toContain("max-w-[44rem]");
+    expect(clear.querySelectorAll("p").length).toBe(2);
+    // plan 324: under the horizon, the pills as under any feed (Codex's critique, 4)
+    const pills = host.querySelector("[data-index='1'] [data-testid=wm-pills]")!;
+    // the owner (2026-12-10): the horizon and its pills in the middle of the pane, (600 - 200) / 2 above them
+    expect([...host.querySelectorAll<HTMLElement>("[data-index]")].map((e) => e.style.transform)).toEqual(["translateY(200px)", "translateY(300px)"]);
     expect(pills.querySelector("[data-testid=wm-earlier]")!.getAttribute("aria-expanded")).toBe("false");
     expect(pills.querySelector("[data-testid=wm-coming-up]")!.textContent).toBe("1 coming up");
+    act(() => root.unmount());
+  });
+
+  it("the owner (2026-12-10): with rows under it (the digest, Earlier's history), the horizon and the pills stay in the middle of the pane; what's below starts under them", async () => {
+    useList.setState({ items: [], loading: false });
+    const rows = [{ id: "digest", threadId: 0 }, { id: "history:7", threadId: 7, group: "history" }] as never;
+    useToday.setState({ rows, answered: true, answeredDay: dayKeyOf(Date.now()), counts: zero, comingUp: 0, moments: [] });
+    const root = await draw();
+    // the horizon, the centred digest and the pills: (600 - 300) / 2 above them; the history's row after the pills
+    expect([...host.querySelectorAll<HTMLElement>("[data-index]")].map((e) => e.style.transform)).toEqual(["translateY(150px)", "translateY(250px)", "translateY(350px)", "translateY(450px)"]);
+    expect(host.querySelector("[data-index='2'] [data-testid=wm-pills]")).not.toBeNull();
     act(() => root.unmount());
   });
 
