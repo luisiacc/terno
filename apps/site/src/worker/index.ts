@@ -5,7 +5,8 @@
 import { countDownload, type CountEnv } from "./download-counts";
 import { handleDownload, isTarget } from "./download";
 import { PRODUCTION_HOST, secure } from "./headers";
-import { handleWaitlist, type WaitlistEnv } from "./waitlist";
+import { closedWaitlist, handleWaitlist, type WaitlistEnv } from "./waitlist";
+import { WINDOWS_STORE } from "../windows";
 
 export interface Env extends WaitlistEnv, CountEnv {
   ASSETS: Fetcher;
@@ -19,7 +20,10 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     let res: Response;
-    if (url.pathname === "/api/waitlist") res = await handleWaitlist(req, env);
+    // plan 367: once Windows ships, the waitlist's page and form lead to the downloads
+    const closed = WINDOWS_STORE ? await closedWaitlist(req, url) : null;
+    if (closed) res = closed;
+    else if (url.pathname === "/api/waitlist") res = await handleWaitlist(req, env);
     else if (isTarget(url.pathname)) {
       const path = url.pathname;
       // plan 363: counted after the response, by the file it was sent to (or the path, when there was none)

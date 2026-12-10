@@ -33,6 +33,8 @@ export function githubCounts(tsv) {
 const KINDS = [
   [/-arm64\.dmg$/, "Mac, Apple chip (.dmg)"],
   [/-x64\.dmg$/, "Mac, Intel (.dmg)"],
+  // plan 367: a click sent to the Microsoft Store's web installer (src/windows.ts STORE_FILE; not a GitHub file)
+  [/^microsoft-store$/, "Windows (Microsoft Store)"],
   [/-linux-amd64\.deb$/, "Linux x64 (.deb)"],
   [/-linux-arm64\.deb$/, "Linux arm64 (.deb)"],
   [/-linux-x86_64\.rpm$/, "Linux x64 (.rpm)"],
@@ -42,6 +44,7 @@ const KINDS = [
 const PATHS = {
   "/download/mac": "Mac, Apple chip",
   "/download/mac-intel": "Mac, Intel",
+  "/download/windows": "Windows",
   "/download/linux/deb": "Linux x64 (.deb)",
   "/download/linux/deb-arm64": "Linux arm64 (.deb)",
   "/download/linux/rpm": "Linux x64 (.rpm)",
@@ -56,7 +59,9 @@ const kindOrder = (file) => {
 const versionOf = (file) => /^Terno-(\d+\.\d+\.\d+)-(?!nightly)/.exec(file)?.[1] ?? null;
 /** a stable release's installer (never a nightly's, an update zip or a blockmap) */
 const isInstaller = (file) => versionOf(file) !== null && KINDS.some(([re]) => re.test(file));
-const platformOf = (file) => (file.endsWith(".dmg") ? "Mac" : file.endsWith(".deb") || file.endsWith(".rpm") ? "Linux" : "other");
+/** plan 367: the Store's installer has no version of ours (the Store serves its newest) */
+const STORE = "microsoft-store";
+const platformOf = (file) => (file.endsWith(".dmg") ? "Mac" : file === STORE ? "Windows" : file.endsWith(".deb") || file.endsWith(".rpm") ? "Linux" : "other");
 const newerFirst = (a, b) => {
   const [x, y] = [a.split(".").map(Number), b.split(".").map(Number)];
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i];
@@ -113,10 +118,12 @@ export function formatReport(rows, { days, since, today, github }) {
   }
   const byVersion = new Map();
   for (const file of files.keys()) {
-    const v = versionOf(file) ?? "other";
+    const v = versionOf(file) ?? (file === STORE ? "Store" : "other");
     byVersion.set(v, [...(byVersion.get(v) ?? []), file]);
   }
-  const versions = [...byVersion.keys()].sort((a, b) => (a === "other" ? 1 : b === "other" ? -1 : newerFirst(a, b)));
+  // releases newest first, then the Store's, then anything else
+  const rank = (v) => (v === "other" ? 2 : v === "Store" ? 1 : 0);
+  const versions = [...byVersion.keys()].sort((a, b) => rank(a) - rank(b) || newerFirst(a, b));
   const width = 24;
   out.push(`${"".padEnd(8)}${"".padEnd(width)}${"browsers".padStart(9)}${"bots".padStart(6)}${"GitHub".padStart(9)}`);
   let browsers = 0;
@@ -127,7 +134,8 @@ export function formatReport(rows, { days, since, today, github }) {
       browsers += f.browser;
       bots += f.bot;
       // ? when GitHub couldn't be read or doesn't list the file (deleted, say): never a zero it didn't give
-      const gh = github?.has(file) ? String(github.get(file)) : "?";
+      // (the Store's isn't GitHub's: a dash, never a count or a ?)
+      const gh = file === STORE ? "–" : github?.has(file) ? String(github.get(file)) : "?";
       out.push(`${(i === 0 ? v : "").padEnd(8)}${kindOf(file).padEnd(width)}${String(f.browser).padStart(9)}${String(f.bot).padStart(6)}${gh.padStart(9)}`);
     });
   }
@@ -143,7 +151,7 @@ export function formatReport(rows, { days, since, today, github }) {
     ["from", "Came from"],
     ["os", "System"],
   ];
-  for (const platform of ["Mac", "Linux", "other"]) {
+  for (const platform of ["Mac", "Windows", "Linux", "other"]) {
     const b = breakdown.get(platform);
     if (!b) continue;
     out.push("");

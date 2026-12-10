@@ -6,9 +6,10 @@ import { downloadsQuery, formatReport, githubCounts, sinceDay } from "../downloa
 import { csvCell, rowsFromWrangler, toCsv, waitlistQuery } from "../waitlist-csv.mjs";
 import { countable, countDownload, fromOf, isBot, osOf, talliesOf } from "./download-counts";
 import { handleDownload, isTarget, KEEP_FAILED_S, KEEP_FOUND_S, pickAssets, TARGETS } from "./download";
+import { isStoreId, STORE_FILE, storeInstallerUrl, WINDOWS_STORE } from "../windows";
 import { secure } from "./headers";
 import worker, { type Env } from "./index";
-import { MAX_ROWS, handleWaitlist, parseFields, validEmail } from "./waitlist";
+import { MAX_ROWS, closedWaitlist, handleWaitlist, parseFields, validEmail } from "./waitlist";
 
 const MIGRATIONS = new URL("../../migrations/", import.meta.url);
 /**
@@ -162,6 +163,29 @@ describe("waitlist", () => {
     expect(DB.keys()).toEqual([]);
   });
 
+  it("plan 367: closed, it answers only the waitlist's page and form, storing nothing", async () => {
+    const at = (path: string, init?: RequestInit) => {
+      const req = new Request(`https://terno.app${path}`, init);
+      return closedWaitlist(req, new URL(req.url));
+    };
+    for (const [path, to] of [
+      ["/waitlist/", "https://terno.app/#download"],
+      ["/waitlist", "https://terno.app/#download"],
+      ["/es/waitlist/", "https://terno.app/es/#download"],
+    ]) {
+      const res = (await at(path))!;
+      expect([res.status, res.headers.get("location"), res.headers.get("cache-control")], path).toEqual([301, to, "no-store"]);
+    }
+    const form = (body: string, type = "application/x-www-form-urlencoded") => at("/api/waitlist", { method: "POST", body, headers: { "content-type": type } });
+    expect((await form("email=a%40b.co&platform=windows&lang=es"))!.headers.get("location")).toBe("https://terno.app/es/#download");
+    expect((await form("email=a%40b.co&platform=windows&lang=es", "multipart/form-data; boundary=x"))!.status).toBe(303);
+    // too big to read: English
+    expect((await form(`lang=es&pad=${"x".repeat(3000)}`))!.headers.get("location")).toBe("https://terno.app/#download");
+    const js = (await form(JSON.stringify({ email: "a@b.co", platform: "windows" }), "application/json; charset=utf-8"))!;
+    expect([js.status, await js.json()]).toEqual([410, { ok: false, error: "full" }]);
+    for (const [path, init] of [["/api/waitlist", undefined], ["/waitlists/", undefined], ["/es/waitlist/x", undefined], ["/api/other", { method: "POST", body: "" }]] as const) expect(await at(path, init), path).toBeNull();
+  });
+
   it("validates emails plainly", () => {
     expect(validEmail("a@b.co")).toBe(true);
     expect(validEmail("first.last+tag@mail.example-site.com")).toBe(true);
@@ -241,6 +265,39 @@ describe("download", () => {
   it("knows only its own paths", () => {
     expect(isTarget("/download/linux/deb")).toBe(true);
     for (const p of ["/download/linux/", "/download/linux", "/download/linux/snap", "/download/", "/download/linux/toString", "/download/mac/"]) expect(isTarget(p), p).toBe(false);
+  });
+
+  it("plan 367: Windows' download is the Store's web installer once its ID is set; until then /download/, in the visitor's language; never a GitHub lookup", async () => {
+    let lookups = 0;
+    const fetcher = async () => (lookups++, new Response("{}"));
+    const sent: (string | null)[] = [];
+    const served = (file: string | null) => void sent.push(file);
+    const store = { productId: "9NTERNOTEST1", since: "2026-12-20" };
+    const set = await handleDownload(new Request("https://terno.app/download/windows?lang=es"), { fetcher, cache: null, served, store });
+    expect([set.status, set.headers.get("location")]).toEqual([302, "https://get.microsoft.com/installer/download/9NTERNOTEST1"]);
+    for (const [path, to] of [
+      ["/download/windows", "https://terno.app/download/"],
+      ["/download/windows?lang=es", "https://terno.app/es/download/"],
+    ]) {
+      const unset = await handleDownload(new Request(`https://terno.app${path}`), { fetcher, cache: null, served, store: null });
+      expect([unset.status, unset.headers.get("location")], path).toEqual([302, to]);
+    }
+    // counted as the Store's when it was sent there, by its path when it wasn't (plan 363)
+    expect(sent).toEqual([STORE_FILE, null, null]);
+    expect(lookups).toBe(0);
+    expect(isTarget("/download/windows")).toBe(true);
+    for (const p of ["/download/windows/", "/download/win", "/download/windows/x64", "/download/windows-arm64"]) expect(isTarget(p), p).toBe(false);
+  });
+
+  it("plan 367: a Store ID has the Store's shape; the one in the code, once set, is one, with a real day", () => {
+    // an MSIX package's (9 and 11 more): the Store signs only those; a Win32 listing's XP… isn't one (Codex review)
+    expect(isStoreId("9NBLGGH4NNS1")).toBe(true);
+    for (const bad of ["", "XP9KHM4BK9FZ7Q", "9nblggh4nns1", "9NBLGGH4NNS", "9NBLGGH4NNS12", "8NBLGGH4NNS1", "9NBLGG/../NS1", " 9NBLGGH4NNS1"]) expect(isStoreId(bad), bad).toBe(false);
+    expect(storeInstallerUrl({ productId: "9NBLGGH4NNS1", since: "2026-12-20" })).toBe("https://get.microsoft.com/installer/download/9NBLGGH4NNS1");
+    if (WINDOWS_STORE) {
+      expect(isStoreId(WINDOWS_STORE.productId)).toBe(true);
+      expect(new Date(`${WINDOWS_STORE.since}T00:00:00Z`).toISOString().slice(0, 10)).toBe(WINDOWS_STORE.since);
+    }
   });
 });
 
@@ -496,6 +553,31 @@ describe("downloads report", () => {
     expect(quiet).not.toContain("1.0.1");
   });
 
+  it("plan 367: the Store's clicks are Windows', after the releases, with a dash for GitHub; a fallback by its path", () => {
+    const text = formatReport(
+      [
+        { file: STORE_FILE, dimension: "agent", value: "browser", count: 4 },
+        { file: STORE_FILE, dimension: "agent", value: "bot", count: 1 },
+        { file: STORE_FILE, dimension: "os", value: "windows", count: 4 },
+        { file: STORE_FILE, dimension: "from", value: "/es/", count: 2 },
+        { file: "Terno-1.0.2-arm64.dmg", dimension: "agent", value: "browser", count: 3 },
+        { file: "/download/windows", dimension: "agent", value: "browser", count: 2 },
+      ],
+      { days: 1, since: "2026-12-08", today: "2026-12-08", github: new Map([["Terno-1.0.2-arm64.dmg", 9]]) },
+    );
+    const lines = text.split("\n");
+    const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
+    expect(lines[at("Windows (Microsoft Store)")]).toMatch(/^Store\s+Windows \(Microsoft Store\)\s+4\s+1\s+–$/);
+    expect(at("1.0.2")).toBeLessThan(at("Windows (Microsoft Store)"));
+    expect(lines[at("Total")]).toMatch(/Total\s+7\s+1$/);
+    expect(text).toContain("No file to send (the page that says where else): Windows 2");
+    const windows = text.slice(text.indexOf("Browsers sent to a Windows file"));
+    expect(windows).toMatch(/System:\s+windows 4/);
+    expect(windows).toMatch(/Came from:\s+terno\.app\/es\/ 2/);
+    // the report reads the Store's name as the Worker counts it
+    expect(STORE_FILE).toBe("microsoft-store");
+  });
+
   it("never reads an agent it doesn't know as a browser", () => {
     const text = formatReport([{ file: "Terno-1.0.2-arm64.dmg", dimension: "agent", value: "robot-ish", count: 2 }, { file: "Terno-1.0.2-arm64.dmg", dimension: "agent", value: "browser", count: 1 }], { days: 1, since: "2026-12-08", today: "2026-12-08", github: null });
     expect(text).toMatch(/Mac, Apple chip \(\.dmg\)\s+1\s+0/);
@@ -646,6 +728,19 @@ describe("worker", () => {
     const limits = (l: { name: string; namespace_id: string }[]) => Object.fromEntries(l.map((r) => [r.name, r.namespace_id]));
     expect(limits(config.ratelimits)).toEqual({ WAITLIST_LIMIT: "9601", DOWNLOAD_LIMIT: "9603" });
     expect(limits(config.env.preview.ratelimits)).toEqual({ WAITLIST_LIMIT: "9602", DOWNLOAD_LIMIT: "9604" });
+  });
+
+  it.skipIf(WINDOWS_STORE)("plan 367, until the Store's ID is set: /download/windows leads to /download/, counted by its path; the waitlist is as it was", async () => {
+    const e = env();
+    const bg = keeping();
+    const res = await worker.fetch(click("/download/windows?lang=es"), e, bg.ctx);
+    expect([res.status, res.headers.get("location"), res.headers.get("cache-control")]).toEqual([302, "https://terno.app/es/download/", "no-store"]);
+    await bg.settle();
+    expect((e.DB as unknown as { counts: () => string[] }).counts().filter((c) => c.includes("agent="))).toEqual(["/download/windows agent=browser 1"]);
+    expect((await worker.fetch(new Request("https://terno.app/waitlist/"), e, ctx)).status).toBe(200);
+    const signed = await worker.fetch(post(JSON.stringify({ email: "a@b.co", platform: "windows" })), e, ctx);
+    expect(await signed.json()).toEqual({ ok: true });
+    expect((e.DB as unknown as { keys: () => string[] }).keys()).toEqual(["a@b.co|windows"]);
   });
 
   it("caches hashed assets for a year", async () => {

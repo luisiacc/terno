@@ -120,3 +120,25 @@ export async function handleWaitlist(req: Request, env: WaitlistEnv, maxRows = M
   }
   return answer("thanks", 200);
 }
+
+/**
+ * Plan 367: once Windows ships (`WINDOWS_STORE`, the Worker's index), the waitlist is closed. Its page and its form's
+ * address still answer, for a link or a page loaded before then, and store nothing:
+ * - `/waitlist/` and `/es/waitlist/`: a 301 to the home page's downloads in that language;
+ * - a form sent without JS: a 303 there, in the form's language (its `lang` field, read as above, at most 2 KB);
+ * - a form sent by the old page's script (it asks for JSON): `{ ok: false, error: "full" }`, which that script shows as
+ *   its own "The list is full for now. Check back soon." (a 303 would hand it the home page, which it can't read).
+ * Anything else is null: not the waitlist's. The redirects are never cached (Codex review): a browser that kept the
+ * 301 would skip the waitlist's page if the ID were ever unset again.
+ */
+export async function closedWaitlist(req: Request, url: URL): Promise<Response | null> {
+  const go = (to: string, status: 301 | 303) => new Response(null, { status, headers: { location: to, "cache-control": "no-store" } });
+  const page = /^(\/es)?\/waitlist\/?$/.exec(url.pathname);
+  if (page) return go(`${url.origin}${page[1] ?? ""}/#download`, 301);
+  if (url.pathname !== "/api/waitlist" || req.method !== "POST") return null;
+  const type = (req.headers.get("content-type") ?? "").toLowerCase();
+  if (type.startsWith("application/json")) return Response.json({ ok: false, error: "full" }, { status: 410 });
+  const body = await readCapped(req, MAX_BODY);
+  const lang = body === null ? null : parseFields(body, type)?.lang;
+  return go(`${url.origin}${lang === "es" ? "/es" : ""}/#download`, 303);
+}

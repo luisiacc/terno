@@ -6,7 +6,12 @@
  * serves every path; it's cached for 10 minutes (a failure for 1), and clicks that arrive while it runs wait for that
  * one. It's the isolate's work, not the first click's (`waitUntil`), so a click that's cancelled can't strand the rest,
  * and GitHub gets 8 seconds to answer.
+ *
+ * Plan 367: Windows' download isn't GitHub's. `/download/windows` is a 302 to the Microsoft Store's web installer once
+ * `WINDOWS_STORE` names Terno's product ID (no lookup); until then, /download/ as the Mac's.
  */
+import { STORE_FILE, storeInstallerUrl, WINDOWS_STORE, type WindowsStore } from "../windows";
+
 export const REPO = "luisiacc/terno";
 
 const VERSION = String.raw`\d+\.\d+\.\d+`;
@@ -23,7 +28,11 @@ export const TARGETS = {
 export type Target = keyof typeof TARGETS;
 /** the Mac's downloads, whose fallback is /download/ (the Linux packages' is their page's notice) */
 const MAC_TARGETS = new Set<Target>(["/download/mac", "/download/mac-intel"]);
-export const isTarget = (path: string): path is Target => Object.hasOwn(TARGETS, path);
+/** plan 367: Windows' path, the Store's (never a release file) */
+export const WINDOWS_TARGET = "/download/windows";
+/** every download path the Worker answers: the release files' and Windows' */
+export type DownloadPath = Target | typeof WINDOWS_TARGET;
+export const isTarget = (path: string): path is DownloadPath => Object.hasOwn(TARGETS, path) || path === WINDOWS_TARGET;
 
 interface Release {
   draft: boolean;
@@ -80,10 +89,17 @@ export interface DownloadDeps {
   waitUntil?: (work: Promise<unknown>) => void;
   /** told what this click was sent to (plan 363): the file's name, or null for the page that says where else */
   served?: (file: string | null) => void;
+  /** plan 367: the Store's product ID (`WINDOWS_STORE`; a test passes its own) */
+  store?: WindowsStore | null;
 }
 
-export async function handleDownload(req: Request, { fetcher = fetch, cache = typeof caches !== "undefined" ? caches.default : null, waitUntil, served }: DownloadDeps = {}): Promise<Response> {
+export async function handleDownload(req: Request, { fetcher = fetch, cache = typeof caches !== "undefined" ? caches.default : null, waitUntil, served, store = WINDOWS_STORE }: DownloadDeps = {}): Promise<Response> {
   const url = new URL(req.url);
+  const lang = url.searchParams.get("lang") === "es" ? "/es" : "";
+  if (url.pathname === WINDOWS_TARGET) {
+    served?.(store ? STORE_FILE : null);
+    return Response.redirect(store ? storeInstallerUrl(store) : `${url.origin}${lang}/download/`, 302);
+  }
   const target = url.pathname as Target;
   if (!inflight) {
     inflight = lookup(fetcher, cache).finally(() => (inflight = null));
@@ -92,6 +108,5 @@ export async function handleDownload(req: Request, { fetcher = fetch, cache = ty
   const found = (await inflight)[target];
   served?.(found?.name ?? null);
   if (found) return Response.redirect(found.url, 302);
-  const lang = url.searchParams.get("lang") === "es" ? "/es" : "";
   return Response.redirect(`${url.origin}${lang}${MAC_TARGETS.has(target) ? "/download/" : "/download/linux/#unavailable"}`, 302);
 }
