@@ -333,7 +333,7 @@ copy doesn't call `app.setAppUserModelId`. The Run-key name `dev.terno.mail` sta
 - `updates` copy (web): `unsupportedText("store")` and About's title.
 - `release-ci.test.ts`: `store.yml`:
   - dispatch only, with a tag input
-  - checks out the tag and holds no Azure secret
+  - resolves the release from main's scripts, checks out its SHA, and holds no Azure secret
   - actions pinned, no secret in `run:`
   - uploads the two `.msix`
   - `build-store` refuses nightlies
@@ -356,7 +356,8 @@ non-demo profile with no account for the switches the demo hides (start at sign-
 
 No hot path changes:
 - One `process.windowsStore` read at start.
-- The PowerShell call runs only when Settings → General shows the start-at-sign-in row or the user flips it.
+- The helper (`terno-package.exe`) runs only when Settings → General shows the start-at-sign-in row, the user flips
+  it, or Agents asks for the bridge's command; never at launch unless Terno set agents up before.
 - The package adds no idle work.
 
 ## Out of scope (follow-ups)
@@ -430,3 +431,57 @@ Codex read the plan against the code. Each of its twelve points, and what change
       bridge entry
     - then with `-ForceApplicationShutdown` on disposable data
     The results go in the VM rounds below.
+
+## Revisions after the code review
+
+Codex reviewed the series through `a68ac1173` (nine findings). Fixed in `b055a03aa`, each with a regression test that
+fails without it, except where noted:
+
+1. **The packed MSIX's directory is ZIP64** (Microsoft's writer always writes the ZIP64 records and puts `0xffffffff`
+   in the classic footer), so `zipNames()` would have refused every real package. It now follows the ZIP64 locator to
+   the ZIP64 record's count and offset. Test: a ZIP64 fixture. A real SDK-produced MSIX still needs to go through it
+   on the first CI run (the local builds use electron-builder's writer).
+2. **`store.yml` let the tag's own scripts judge the tag.** It now checks out main, resolves the release with main's
+   `release-ci.mjs store-resolve` (an exact `vX.Y.Z`, a published release, not a draft or prerelease, its tag commit a
+   40-hex SHA), checks out that SHA, verifies `HEAD` and reads `package.json`'s version as data, and only then runs the
+   release's code. The only `${{ inputs` use is one `env:` line. Tests in `release-ci.test.ts`.
+3. **No PATH-alias fallback for the bridge.** A failed family lookup leaves the command null: Agents shows "Windows
+   didn’t say where Terno’s agent command is. Quit Terno from the tray and open it again, then come back here." (`settings.agents.noCommand`, en and es), one-click
+   setup and the other-apps copy are hidden, nothing is cached, and the next open asks Windows again. Test: a failed
+   lookup, then a successful retry.
+4. **Opposite start-at-sign-in toggles from two windows could interleave.** `StoreLoginItem.set()` runs read, change,
+   read back as one transaction on a promise chain. Test: enable and disable at once end disabled, in order.
+5. **`build-store` didn't refuse a changed checkout.** It runs `git status --porcelain --untracked-files=normal` first
+   and stops on any line (`storeTreeProblems`). Test.
+6. **The helper was only tested against a fake runner.** Answered by the VM rounds below, which run `family` and
+   `startup-state` inside the package, the helper outside it (must fail), and the switch through the app.
+7. **English shell-facing strings in a manifest that lists Spanish.** Every name Windows shows (the protocols, the
+   agents application, the description) is now the product's name, which needs no translation. Test.
+8. **The helper ran at every Store launch** for the skill refresh. The refresh now skips the Store's copy when
+   `agent-apps.json` doesn't exist (Terno never set agents up), so a user who never opened Agents pays nothing.
+9. **The helper polls WinRT's async operations every 10 ms instead of registering `Completed`.** Declined: the helper
+   lives for one verb and well under a second, the poll is bounded (8 s), and a completion delegate in C needs a
+   hand-built COM object for a parameterized interface id per result type, which is more code to get wrong than the
+   wake-ups it saves.
+
+## VM rounds
+
+Windows 11 on Arm in UTM, driven by Astra through `vm.sh`, on the VM's local test account, with a throwaway
+`CN=Terno Test` certificate trusted in the guest only and Developer Mode on. The local packages were built with
+`pnpm dist:win:store` (arm64, `TERNO_STORE_TEST_IDENTITY=1`). Docker hung on the Mac during this work (no container
+would start), so the bridge and the helper in those layouts are binaries llvm-mingw built earlier in the series,
+copied in by a stand-in for the compiler; the CI build compiles them. Each layout goes to the guest as a zip; the kit
+(`store-install.ps1`) joins it, packs it with the SDK's `makeappx`, signs it with `signtool` and installs it with
+`Add-AppxPackage`.
+
+**Probe 1 (1a–1d), getting a package in.**
+- 1a stopped at the guest's sign-in screen; 1b and 1c found the share at `Z:\share\…` (Z: is the VM folder, not the
+  share) and that the elevated shell couldn't see Z: until the files were copied from a normal one.
+- 1c: the 148 MB layout hit the WebDAV client's 50 MB file limit. Layouts now go as parts under 45 MB with a SHA-256,
+  and the kit joins them with a stream copy and checks the hash. The limit itself was left alone.
+- 1d: installed (`INSTALL OK`, Terno.Test 1.1.1.0 arm64, running from its WindowsApps folder, tray icon present).
+  That layout was an early build from before `profile.ts`, so it used `%LOCALAPPDATA%\Terno`. It opened the demo
+  mailbox an earlier NSIS round had left there, with its two drafts: **a packaged app reads files that already exist
+  in AppData through to the real folder**, as Microsoft documents. That's one more reason the Store's copy keeps its
+  profile in `%USERPROFILE%\.terno` (§3): a profile under AppData would read an NSIS install's existing files and
+  write new ones to the package's private copy, a split no one could follow.
