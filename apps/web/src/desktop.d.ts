@@ -84,7 +84,7 @@ export interface DesktopBridge {
   version: string;
   openExternal(url: string): void;
   /** `profile`: the folder every agent entry is bound to (older shells don't say) */
-  agentInfo(): Promise<{ mcpCommand: string; socketPath: string; skillPath: string; profile?: string }>;
+  agentInfo(): Promise<{ mcpCommand: string | null; socketPath: string; skillPath: string; profile?: string }>;
   /** plan 330: Terno in Claude Code's, Codex's and Claude Desktop's settings (null: an untrusted caller); older shells don't have it */
   agentApps?: {
     read(id: AgentAppId): Promise<AgentAppsRead | null>;

@@ -38,18 +38,31 @@ jobs:
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "✗ the Store's packages are built from main's workflow only, not $GITHUB_REF"; exit 1; }
           [[ "$STORE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "✗ \"$STORE_VERSION\" isn't a stable version (x.y.z)"; exit 1; }
 
+      # main's own scripts decide, never the tag's: the release is published and stable, and its tag's commit is what's
+      # built, checked out by SHA
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/v${{ inputs.version }}
           persist-credentials: false
 
-      # the release is published and stable, this is its tag's commit, and the commit says the same version
       - name: Check the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          node apps/desktop/scripts/release-ci.mjs store-check "$STORE_VERSION"
-          echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          sha=$(node apps/desktop/scripts/release-ci.mjs store-resolve "$STORE_VERSION")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "✗ no commit for v$STORE_VERSION"; exit 1; }
+          echo "RELEASE_SHA=$sha" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+
+      # read as data before any of the release's code runs
+      - name: The checkout is the release
+        run: |
+          [ "$(git rev-parse HEAD)" = "$RELEASE_SHA" ] || { echo "✗ the checkout isn't $RELEASE_SHA"; exit 1; }
+          v=$(node -p 'JSON.parse(require("fs").readFileSync("apps/desktop/package.json", "utf8")).version')
+          [ "$v" = "$STORE_VERSION" ] || { echo "✗ apps/desktop/package.json at v$STORE_VERSION says $v"; exit 1; }
 
       - name: Check the secrets
         env:

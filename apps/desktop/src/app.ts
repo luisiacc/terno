@@ -1120,11 +1120,13 @@ ipcMain.handle("terno:login-item", (e, action: unknown) => {
 });
 /**
  * The agents' bridge as an agent runs it, one answer for the one-click rows and the by-hand steps. Plan 368: the Store's
- * copy lives in a folder named for its version, so agents run it through the package's execution alias.
+ * copy lives in a folder named for its version, so agents run it through the package's execution alias; null while
+ * Windows hasn't said the package's family (nothing is handed out then, and it's asked again next time).
  */
-async function bridgeCommand(): Promise<string> {
+async function bridgeCommand(): Promise<string | null> {
   if (!storePackage) return join(resourcesDir(), "bin", BRIDGE_FILE);
-  return bridgeAliasPath(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), await storePackage.family());
+  const family = await storePackage.family();
+  return family ? bridgeAliasPath(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), family) : null;
 }
 ipcMain.handle("terno:agent-info", async () => {
   const res = resourcesDir();
@@ -1154,9 +1156,17 @@ const agentAppsHost = {
     : () => readLoginShell(process.env, process.platform),
   store: storePackage !== null,
 };
-/** made on first use, once the bridge's command is known (at once, except in the Store's copy) */
-let agentApps_: Promise<AgentApps> | null = null;
-const agentApps = () => (agentApps_ ??= (agentAppsHost.can ? bridgeCommand() : Promise.resolve("")).then((mcpCommand) => new AgentApps({ ...agentAppsHost, mcpCommand })));
+/**
+ * Made on first use, once the bridge's command is known (at once, except in the Store's copy). Without one (the Store's
+ * package didn't say its family) the rows are unavailable this time and it's asked again on the next (Codex code review #3).
+ */
+let agentApps_: AgentApps | null = null;
+async function agentApps(): Promise<AgentApps> {
+  if (agentApps_) return agentApps_;
+  const mcpCommand = agentAppsHost.can ? await bridgeCommand() : "";
+  if (mcpCommand === null) return new AgentApps({ ...agentAppsHost, can: false, mcpCommand: "" });
+  return (agentApps_ ??= new AgentApps({ ...agentAppsHost, mcpCommand }));
+}
 ipcMain.handle("terno:agent-apps", async (e, action: unknown, id: unknown, seen: unknown) => {
   if (!trusted(e)) return null;
   if (action !== "read" && action !== "add" && action !== "remove" && action !== "add-skill") return null;
@@ -1257,7 +1267,11 @@ if (!app.requestSingleInstanceLock()) {
     startupDone = true;
     links.ready();
     // plan 330: a Claude Code skill Terno wrote follows the app's version (nothing is read unless one was written)
-    setTimeout(() => void agentApps().then((a) => a.refreshSkill()), 5000).unref();
+    // (plan 368: the Store's copy asks its package for the bridge's command only once Terno has set something up)
+    setTimeout(() => {
+      if (storePackage && !existsSync(agentAppsHost.recordPath)) return;
+      void agentApps().then((a) => a.refreshSkill());
+    }, 5000).unref();
     app.on("activate", () => {
       if (windows.size === 0) createWindow();
     });

@@ -92,15 +92,15 @@ export function storeManifest({ identity, version, arch, description }) {
     <Application Id="${STORE_APP_ID}" Executable="app\\Terno.exe" EntryPoint="Windows.FullTrustApplication">
       ${visual(identity.displayName)}
       <Extensions>
-${protocol("terno", "Terno email link")}
-${protocol("mailto", "Terno")}
+${protocol("terno", identity.displayName)}
+${protocol("mailto", identity.displayName)}
         <uap5:Extension Category="windows.startupTask" Executable="app\\Terno.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="${AT_LOGIN_FLAG}">
           <uap5:StartupTask TaskId="${STARTUP_TASK_ID}" Enabled="false" DisplayName="${xml(identity.displayName)}" />
         </uap5:Extension>
       </Extensions>
     </Application>
     <Application Id="${AGENTS_APP_ID}" Executable="app\\resources\\bin\\terno-mcp.exe" EntryPoint="Windows.FullTrustApplication" desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
-      ${visual(`${identity.displayName} for agents`, ' AppListEntry="none"')}
+      ${visual(identity.displayName, ' AppListEntry="none"')}
       <Extensions>
         <uap5:Extension Category="windows.appExecutionAlias" Executable="app\\resources\\bin\\terno-mcp.exe" EntryPoint="Windows.FullTrustApplication">
           <uap5:AppExecutionAlias desktop4:Subsystem="console">
@@ -146,8 +146,16 @@ export function zipNames(bytes) {
   // the end-of-central-directory record: its signature within the last 64 KiB + 22 bytes (a comment may follow it)
   for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 65557); at--) {
     if (bytes.readUInt32LE(at) !== 0x06054b50) continue;
-    const count = bytes.readUInt16LE(at + 10);
+    let count = bytes.readUInt16LE(at + 10);
     let p = bytes.readUInt32LE(at + 16);
+    // ZIP64 (MSIX's writer always uses it, Codex code review #1): the locator just before names the ZIP64 record, which
+    // holds the real count and offset
+    if (at >= 20 && bytes.readUInt32LE(at - 20) === 0x07064b50) {
+      const record = Number(bytes.readBigUInt64LE(at - 20 + 8));
+      if (record + 56 > bytes.length || bytes.readUInt32LE(record) !== 0x06064b50) return null;
+      count = Number(bytes.readBigUInt64LE(record + 32));
+      p = Number(bytes.readBigUInt64LE(record + 48));
+    }
     const names = [];
     for (let i = 0; i < count; i++) {
       if (p + 46 > bytes.length || bytes.readUInt32LE(p) !== 0x02014b50) return null;

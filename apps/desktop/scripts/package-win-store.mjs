@@ -24,7 +24,8 @@ const test = process.env.TERNO_STORE_TEST_IDENTITY === "1";
 const configFile = join(root, "store.json");
 const identity = storeIdentity(existsSync(configFile) ? JSON.parse(readFileSync(configFile, "utf8")) : null, { test });
 const arches = wantedArches(process.env);
-const description = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).description;
+// shell-facing text is the product name alone, the same in every language Windows shows it in (Codex code review #7)
+const description = identity.displayName;
 
 const fail = (message) => {
   throw new Error(`Store package check: ${message}`);

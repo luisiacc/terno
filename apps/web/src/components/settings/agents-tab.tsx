@@ -83,7 +83,7 @@ function TokenRow({ status, refresh }: { status: Status; refresh: () => void }) 
 
 export function AgentsTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const agentsHere = useApp((s) => s.host?.capabilities.agents ?? true);
-  const [agent, setAgent] = useState<{ mcpCommand: string; socketPath: string; skillPath: string; profile?: string } | null>(null);
+  const [agent, setAgent] = useState<{ mcpCommand: string | null; socketPath: string; skillPath: string; profile?: string } | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const refresh = () => void client.call("agents.status", {}).then(setStatus, () => setStatus(null));
   const { enabled, access } = settings.agents;
@@ -97,10 +97,18 @@ export function AgentsTab({ settings, update }: { settings: AppSettings; update:
       <DesktopOnly feature="agents" />
     );
   }
-  const mcp = agent?.mcpCommand ?? "/Applications/Terno.app/Contents/Resources/bin/terno-mcp";
+  // plan 368: null when the Store's copy couldn't learn its package's alias: no command is shown rather than a wrong one
+  const mcp = agent ? agent.mcpCommand : "/Applications/Terno.app/Contents/Resources/bin/terno-mcp";
   const levels = ACCESS();
-  const byHand = (find: boolean) => <ByHand mcp={mcp} profile={agent?.profile ?? null} skillPath={agent?.skillPath ?? null} find={find} />;
-  const other = <OtherApps mcp={mcp} profile={agent?.profile ?? null} />;
+  const byHand = (find: boolean) =>
+    mcp === null ? (
+      <p className="py-3 text-sm text-muted-foreground" data-testid="agents-no-command">
+        {t("settings.agents.noCommand")}
+      </p>
+    ) : (
+      <ByHand mcp={mcp} profile={agent?.profile ?? null} skillPath={agent?.skillPath ?? null} find={find} />
+    );
+  const other = mcp === null ? null : <OtherApps mcp={mcp} profile={agent?.profile ?? null} />;
   return (
     <div data-testid="agents-tab">
       <SettingsGroup title={t("settings.agents.access")}>

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { compareVersions } from "@terno/core/updates";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
-import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, startNightly, storeBuildProblems, storeDispatchArgs, storeReleaseProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
+import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, resolveStoreRelease, startNightly, storeDispatchArgs, storeReleaseProblems, storeTreeProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
 // @ts-expect-error a build script (plain JS)
 import { armFirst, channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "../scripts/release-assets.mjs";
 // @ts-expect-error a build script (plain JS)
@@ -746,12 +746,18 @@ describe("plan 368: Microsoft Store releases", () => {
     expect(storeReleaseProblems({ tag_name: "v1.2.3", draft: false, prerelease: true }, "1.2.3")[0]).toMatch(/prerelease/);
   });
 
-  it("the build checks out the tag's own commit, whose package.json says the same version", () => {
-    expect(storeBuildProblems({ version: "1.2.3", head: sha, pkgVersion: "1.2.3" }, answers({}).run)).toEqual([]);
-    expect(storeBuildProblems({ version: "1.2.3", head: "b".repeat(40), pkgVersion: "1.2.3" }, answers({}).run)[0]).toMatch(/not v1\.2\.3's/);
-    expect(storeBuildProblems({ version: "1.2.3", head: sha, pkgVersion: "1.2.4" }, answers({}).run)[0]).toMatch(/says 1\.2\.4/);
-    expect(storeBuildProblems({ version: "1.2.3", head: sha, pkgVersion: "1.2.3" }, answers({ commit: null }).run)[0]).toMatch(/couldn't read/);
-    expect(storeBuildProblems({ version: "1.2.3-nightly.1", head: sha, pkgVersion: "1.2.3-nightly.1" }, answers({}).run)[0]).toMatch(/isn't a stable version/);
+  it("main's scripts resolve the published release's commit; an unpublished, prerelease or unreadable tag has none (Codex code review #2)", () => {
+    expect(resolveStoreRelease("1.2.3", answers({}).run)).toEqual({ sha, problems: [] });
+    expect(resolveStoreRelease("1.2.3", answers({ release: { tag_name: "v1.2.3", draft: true, prerelease: false } }).run).sha).toBeNull();
+    expect(resolveStoreRelease("1.2.3", answers({ release: null }).run).sha).toBeNull();
+    expect(resolveStoreRelease("1.2.3", answers({ commit: null }).run).problems[0]).toMatch(/couldn't read/);
+    expect(resolveStoreRelease("1.2.3", answers({ commit: "not-a-sha" }).run).sha).toBeNull();
+    expect(resolveStoreRelease("1.2.3-nightly.1", answers({}).run).problems[0]).toMatch(/isn't a stable version/);
+  });
+
+  it("a Store build refuses a checkout with changed or untracked files (Codex code review #5)", () => {
+    expect(storeTreeProblems("")).toEqual([]);
+    expect(storeTreeProblems(" M apps/desktop/src/app.ts\n?? apps/desktop/native/extra.c\n")[0]).toMatch(/apps\/desktop\/src\/app\.ts, apps\/desktop\/native\/extra\.c/);
   });
 
   it("starts store.yml from main with the version, and its build needs no signing secret", () => {
@@ -768,13 +774,21 @@ describe("plan 368: Microsoft Store releases", () => {
     expect(store).toMatch(/permissions:\n {6}contents: read\n/);
     expect(store).toContain("environment: release");
     expect(store).toContain('[ "$GITHUB_REF" = refs/heads/main ]');
-    expect(store.indexOf("release-ci.mjs store-check")).toBeLessThan(store.indexOf("release-ci.mjs check build-store"));
+    // main's checkout decides, then the release's SHA is checked out and read as data before its code runs
+    const resolve = store.indexOf("release-ci.mjs store-resolve");
+    const release = store.indexOf("ref: ${{ env.RELEASE_SHA }}");
+    expect(resolve).toBeGreaterThan(0);
+    expect(store.lastIndexOf("uses: actions/checkout", resolve)).toBeLessThan(resolve);
+    expect(store.slice(store.lastIndexOf("uses: actions/checkout", resolve), resolve)).not.toContain("ref:");
+    expect(resolve).toBeLessThan(release);
+    expect(release).toBeLessThan(store.indexOf('[ "$(git rev-parse HEAD)" = "$RELEASE_SHA" ]'));
+    expect(store.indexOf('[ "$(git rev-parse HEAD)" = "$RELEASE_SHA" ]')).toBeLessThan(store.indexOf("release-ci.mjs check build-store"));
     expect(store.indexOf("release-ci.mjs check build-store")).toBeLessThan(store.indexOf("pnpm install"));
     expect(store).toContain("release.mjs build-store");
     expect(store).toContain("name: store-packages");
     expect(store).not.toMatch(/contents: write|AZURE_|MAC_CERT/);
-    // the input reaches a shell only through the environment (and the checkout's ref, which store-check then verifies)
-    expect(store.split("\n").filter((l) => l.includes("${{ inputs")).map((l) => l.trim())).toEqual(["STORE_VERSION: ${{ inputs.version }}", "ref: refs/tags/v${{ inputs.version }}"]);
+    // the input reaches a shell only through the environment
+    expect(store.split("\n").filter((l) => l.includes("${{ inputs")).map((l) => l.trim())).toEqual(["STORE_VERSION: ${{ inputs.version }}"]);
   });
 
   it("is a script at the root and in the desktop package", () => {

@@ -97,6 +97,16 @@ describe("plan 368: opening at sign-in, the Store's copy (its startup task)", ()
     expect(await new StoreLoginItem(refusing, storeHost).set(true)).toEqual({ can: true, on: false, blocked: false });
   });
 
+  it("two windows asking opposite things at once: the later ask wins, each read after the change before it (Codex code review #4)", async () => {
+    const task = fakeTask("disabled");
+    const item = new StoreLoginItem(task, storeHost);
+    const [first, second] = await Promise.all([item.set(true), item.set(false)]);
+    expect(first.on).toBe(true);
+    expect(second.on).toBe(false);
+    expect(task.state).toBe("disabled");
+    expect(task.setStartup.mock.calls).toEqual([[true], [false]]);
+  });
+
   it("never asks Windows to change a task the user or policy holds, or one already as asked", async () => {
     for (const [state, want] of [["disabled-by-user", true], ["enabled-by-policy", false], ["disabled-by-policy", true], ["enabled", true], ["disabled", false]] as const) {
       const task = fakeTask(state);

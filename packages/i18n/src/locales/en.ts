@@ -538,6 +538,7 @@ const en = {
   "settings.agents.access.send.hint": "Also send mail, and add mail to categories that forward.",
   "settings.agents.apps.looking": "Looking for agent apps…",
   "settings.agents.byHand": "Set up by hand",
+  "settings.agents.noCommand": "Windows didn’t say where Terno’s agent command is. Quit Terno from the tray and open it again, then come back here.",
   "settings.agents.app.setUp": "Set up",
   "settings.agents.app.absent": "Not set up",
   "settings.agents.app.other": "Set up for another copy of Terno",

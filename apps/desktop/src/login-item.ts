@@ -112,12 +112,19 @@ export class StoreLoginItem {
     return stateOfStartupTask(await this.pkg.startupState());
   }
 
-  async set(on: boolean): Promise<LoginItemState> {
-    const now = await this.state();
-    // nothing to change, or not Terno's to change
-    if (!now.can || now.managed || now.on === on) return now;
-    await this.pkg.setStartup(on);
-    // what Windows says now, never what was asked
-    return this.state();
+  /** One change at a time, read, change and read back together: two windows' opposite asks never interleave (Codex code review #4). */
+  set(on: boolean): Promise<LoginItemState> {
+    const next = this.changing.then(async () => {
+      const now = await this.state();
+      // nothing to change, or not Terno's to change
+      if (!now.can || now.managed || now.on === on) return now;
+      await this.pkg.setStartup(on);
+      // what Windows says now, never what was asked
+      return this.state();
+    });
+    this.changing = next.catch(() => undefined);
+    return next;
   }
+
+  private changing: Promise<unknown> = Promise.resolve();
 }

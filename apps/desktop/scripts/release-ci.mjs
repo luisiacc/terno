@@ -316,30 +316,33 @@ export function storeDispatchArgs(version) {
 }
 
 /**
- * store.yml's check before anything is built: the published stable release, its tag's commit checked out (`head`),
- * and apps/desktop/package.json at that commit saying the same version (`pkgVersion`).
+ * store.yml's first step, run from main's own checkout (trusted: never the tag's code, Codex code review #2): the
+ * release must be published and stable, and its tag's commit is what the workflow then checks out, by SHA.
  */
-export function storeBuildProblems({ version, head, pkgVersion }, run = gh) {
-  if (!storeVersionArg(version)) return [`"${version}" isn't a stable version (x.y.z)`];
+export function resolveStoreRelease(version, run = gh) {
+  if (!storeVersionArg(version) || storeVersionArg(version) !== version) return { sha: null, problems: [`"${version}" isn't a stable version (x.y.z)`] };
   const problems = storeReleaseProblems(readRelease(version, run), version);
-  const commit = tagCommit(version, run);
-  if (!commit) problems.push(`couldn't read the tag v${version}'s commit`);
-  else if (commit !== head) problems.push(`the checkout is ${head}, not v${version}'s ${commit}`);
-  if (pkgVersion !== version) problems.push(`apps/desktop/package.json at v${version} says ${pkgVersion}`);
-  return problems;
+  const sha = tagCommit(version, run);
+  if (!sha || !/^[0-9a-f]{40}$/.test(sha)) problems.push(`couldn't read the tag v${version}'s commit`);
+  return problems.length ? { sha: null, problems } : { sha, problems };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && (process.argv[2] === "store" || process.argv[2] === "store-check")) {
+/** A Store build's tree must be exactly the release's: no changed or untracked files (Codex code review #5). */
+export function storeTreeProblems(porcelain) {
+  const lines = porcelain.split("\n").filter((l) => l.trim());
+  return lines.length ? [`the checkout has changes (${lines.slice(0, 5).map((l) => l.slice(3)).join(", ")}${lines.length > 5 ? ", …" : ""}): a Store package is the release's own commit, nothing else`] : [];
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && (process.argv[2] === "store" || process.argv[2] === "store-resolve")) {
   try {
     const version = storeVersionArg(process.argv[3] ?? process.env.STORE_VERSION);
     if (!version) throw new Error(`usage: pnpm release:store v<x.y.z> (a published stable release), not "${process.argv[3] ?? ""}"`);
-    if (process.argv[2] === "store-check") {
-      // store.yml, at the tag's commit
-      const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-      const pkgVersion = JSON.parse(execFileSync("git", ["show", "HEAD:apps/desktop/package.json"], { encoding: "utf8" })).version;
-      const problems = storeBuildProblems({ version, head, pkgVersion });
+    if (process.argv[2] === "store-resolve") {
+      // store.yml, from main's checkout: the one line it prints is the commit to build
+      const { sha, problems } = resolveStoreRelease(version);
       if (problems.length) throw new Error(problems.join("\n✗ "));
-      console.log(`✓ v${version} is published and stable; building its Store packages from ${head.slice(0, 10)}`);
+      console.error(`✓ v${version} is published and stable: its commit is ${sha}`);
+      console.log(sha);
     } else {
       const problems = storeReleaseProblems(readRelease(version), version);
       if (problems.length) throw new Error(problems.join("\n✗ "));

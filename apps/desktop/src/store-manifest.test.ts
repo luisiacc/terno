@@ -45,6 +45,8 @@ describe("plan 368: the Store package's manifest", () => {
       // the agents' application isn't a second tile in Start
       expect(xml).toMatch(/Id="TernoAgents"[\s\S]*AppListEntry="none"/);
       expect(xml).toContain('Executable="app\\Terno.exe"');
+      // shell-facing names are the product's alone, the same in English and Spanish (Codex code review #7)
+      expect([...xml.matchAll(/DisplayName="([^"]*)"|<uap:DisplayName>([^<]*)</g)].map((m) => m[1] ?? m[2])).toEqual(["Terno", "Terno", "Terno", "Terno", "Terno"]);
     }
     expect(() => storeManifest({ identity, version: "1.2.3", arch: "ia32", description: "" })).toThrow();
   });
@@ -58,8 +60,8 @@ describe("plan 368: the Store package's manifest", () => {
   });
 });
 
-/** a zip of empty stored files, as makeappx's central directory lists them */
-function zipOf(names: string[], comment = "") {
+/** a zip of empty stored files, as makeappx's central directory lists them; `zip64`: as MSIX's writer ends it */
+function zipOf(names: string[], comment = "", zip64 = false) {
   const parts: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;
@@ -84,7 +86,24 @@ function zipOf(names: string[], comment = "") {
   end.writeUInt32LE(dir.length, 12);
   end.writeUInt32LE(offset, 16);
   end.writeUInt16LE(comment.length, 20);
-  return Buffer.concat([...parts, dir, end, Buffer.from(comment)]);
+  if (!zip64) return Buffer.concat([...parts, dir, end, Buffer.from(comment)]);
+  // the classic footer says "see ZIP64"; the ZIP64 record and its locator hold the real values
+  end.writeUInt16LE(0xffff, 8);
+  end.writeUInt16LE(0xffff, 10);
+  end.writeUInt32LE(0xffffffff, 12);
+  end.writeUInt32LE(0xffffffff, 16);
+  const record = Buffer.alloc(56);
+  record.writeUInt32LE(0x06064b50, 0);
+  record.writeBigUInt64LE(44n, 4);
+  record.writeBigUInt64LE(BigInt(names.length), 24);
+  record.writeBigUInt64LE(BigInt(names.length), 32);
+  record.writeBigUInt64LE(BigInt(dir.length), 40);
+  record.writeBigUInt64LE(BigInt(offset), 48);
+  const locator = Buffer.alloc(20);
+  locator.writeUInt32LE(0x07064b50, 0);
+  locator.writeBigUInt64LE(BigInt(offset + dir.length), 8);
+  locator.writeUInt32LE(1, 16);
+  return Buffer.concat([...parts, dir, record, locator, end, Buffer.from(comment)]);
 }
 
 describe("plan 368: the packed MSIX, checked", () => {
@@ -94,6 +113,9 @@ describe("plan 368: the packed MSIX, checked", () => {
     expect(zipNames(zipOf(good))).toEqual(good);
     expect(zipNames(zipOf(["a"], "a comment"))).toEqual(["a"]);
     expect(zipNames(Buffer.from("not a zip at all, not at all"))).toBeNull();
+    // MSIX's writer ends every package with ZIP64 records (Codex code review #1)
+    expect(zipNames(zipOf(good, "", true))).toEqual(good);
+    expect(msixProblems(zipNames(zipOf(good, "", true)))).toEqual([]);
   });
 
   it("holds the manifest, makeappx's files, the app, both helpers and the pictures; never the updater's file", () => {

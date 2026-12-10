@@ -11,10 +11,9 @@ describe("plan 368: the Store's copy", () => {
     expect(isStorePackage({ platform: "darwin", windowsStore: true })).toBe(false);
   });
 
-  it("its AUMID and the bridge's alias come from the package family (the PATH alias without one)", () => {
+  it("its AUMID and the bridge's alias come from the package family, the alias always package-qualified", () => {
     expect(storeAumid(FAMILY)).toBe(`${FAMILY}!Terno`);
     expect(bridgeAliasPath("C:\\Users\\me\\AppData\\Local", FAMILY)).toBe(`C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\${FAMILY}\\terno-mcp.exe`);
-    expect(bridgeAliasPath("C:\\Users\\me\\AppData\\Local", null)).toBe("C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\terno-mcp.exe");
   });
 });
 

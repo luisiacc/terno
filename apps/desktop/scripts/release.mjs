@@ -22,7 +22,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertFuses } from "./fuses.mjs";
 import { assertLinuxBridge, assertMacBridge, assertWinExecutable } from "./mcp-bridge.mjs";
-import { assertNightlyVersion, deleteFailedDraft, dispatch, isMainTip, KEEP_NIGHTLIES, publishNightly, pruneNightlies, STEP_ENV, tagExists } from "./release-ci.mjs";
+import { assertNightlyVersion, deleteFailedDraft, dispatch, isMainTip, KEEP_NIGHTLIES, publishNightly, pruneNightlies, STEP_ENV, storeTreeProblems, tagExists } from "./release-ci.mjs";
 import { storePackageName } from "./store-manifest.mjs";
 import { channelOf, channelZips, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macPackages, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "./release-assets.mjs";
 
@@ -182,6 +182,8 @@ function buildStore() {
   if (prerelease) fail(`${version}: only stable releases go to the Store`);
   if (process.env.TERNO_VERSION) fail("TERNO_VERSION is set: the Store's packages are the version the release's commit says");
   for (const name of ["TERNO_WIN_ARCH", "TERNO_STORE_TEST_IDENTITY", "TERNO_WIN_SIGN"]) if (process.env[name]) fail(`${name} is set: a Store release packages every architecture, with the Store's identity, unsigned`);
+  const tree = storeTreeProblems(execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { cwd: repo, encoding: "utf8" }));
+  if (tree.length) fail(tree[0]);
   step("pnpm", ["build"], repo);
   step("node", [join(here, "package-win-store.mjs")], root);
   for (const a of WIN_ARCHES) {

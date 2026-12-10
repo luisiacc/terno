@@ -529,6 +529,7 @@ const es = {
   "settings.agents.access.send.hint": "También enviar correos y añadir correos a categorías que reenvían.",
   "settings.agents.apps.looking": "Buscando apps de agentes…",
   "settings.agents.byHand": "Configurar a mano",
+  "settings.agents.noCommand": "Windows no indicó dónde está el comando de agentes de Terno. Sal de Terno desde la bandeja, vuelve a abrirlo y regresa aquí.",
   "settings.agents.app.setUp": "Configurado",
   "settings.agents.app.absent": "Sin configurar",
   "settings.agents.app.other": "Configurado para otra copia de Terno",

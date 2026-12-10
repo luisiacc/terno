@@ -27,11 +27,11 @@ export const storeAumid = (family: string) => `${family}!${STORE_APP_ID}`;
 /**
  * The agents' bridge as its package-qualified execution alias, %LOCALAPPDATA%\Microsoft\WindowsApps\<family>\
  * terno-mcp.exe: Windows keeps it across updates (the package's own folder has its version in its name) and it names
- * its package, so an agent's entry can't be taken over by another package's alias of the same name. Without the family
- * (the helper didn't answer) it's the alias Windows puts on PATH, the same file unless another package claims the name.
+ * its package, so an agent's entry can't be taken over by another package's alias of the same name. Never the alias on
+ * PATH, which another package may own (Codex code review #3): without the family there's no command to hand out.
  */
-export function bridgeAliasPath(localAppData: string, family: string | null): string {
-  return family ? win32.join(localAppData, "Microsoft", "WindowsApps", family, BRIDGE_ALIAS) : win32.join(localAppData, "Microsoft", "WindowsApps", BRIDGE_ALIAS);
+export function bridgeAliasPath(localAppData: string, family: string): string {
+  return win32.join(localAppData, "Microsoft", "WindowsApps", family, BRIDGE_ALIAS);
 }
 
 /** StartupTaskState, as Windows numbers it (Windows.ApplicationModel.StartupTaskState). */
