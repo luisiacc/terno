@@ -176,6 +176,28 @@ That date formatter is what started `packages/client`. `apps/web/src/lib/format.
 - **The count clipped at large text sizes.** Its pill now grows with the text.
 - **A stale link showed a blank reader.** It now says the conversation isn't here and offers Go to Inbox.
 
+### The first run on the simulator (2026-12-10)
+
+The native side launched as built, so plan 370's Xcode 26.1 patch holds on the simulator.
+
+**The JavaScript crashed on its first plural.** Hermes has no `Intl.PluralRules`, and the row's spoken "3 messages" asked for one. `src/polyfills.ts` is now the app's first import. It loads FormatJS's plural rules and list format, with data for every shipped language. `polyfills.test.ts` removes both constructors, as Hermes lacks them, and checks that every language still gets plurals and lists. This is the start of Stage 1's polyfills; `crypto.subtle` and the rest join them with the engine.
+
+**Seen working:**
+
+- the four tabs with iOS 26's glass bar and the separate Search circle;
+- rows as the design draws them, in light and dark;
+- iOS's own push to the reader, with a glass Back button;
+- Search's own field at the bottom, a result opening in Search's stack, and Back keeping the query;
+- every row read by VoiceOver as one control ("Marta Ruiz, unread, 3 messages, …");
+- the count pill growing at accessibility text sizes.
+
+**Fixed after this run:**
+
+- the empty sentence sat low, because the content box is the full frame pushed down by the header; it's now centered between the header and the tab bar;
+- the count became a rounded square at large sizes; it's now a full pill.
+
+**Owed to Stage 2's reader:** its navigation bar has no title, so VoiceOver calls it "RNSScreen". Spanish on the device is unchecked, because the device tool can't change the system language; the unit tests cover the catalogs and `CFBundleLocalizations`.
+
 ## Revisions after the Codex review
 
 Codex (read-only, against the code) gave twelve points; all are taken.

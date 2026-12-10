@@ -60,7 +60,7 @@ const styles = StyleSheet.create({
   medium: { fontWeight: "500" },
   date: { fontSize: 15, lineHeight: 20 },
   // grows with Dynamic Type: the pill's height follows its text, never clips it
-  count: { minWidth: 19, minHeight: 18, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 9, alignSelf: "center", alignItems: "center", justifyContent: "center" },
+  count: { minWidth: 19, minHeight: 18, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 999, alignSelf: "center", alignItems: "center", justifyContent: "center" },
   countText: { fontSize: 12, fontWeight: "500" },
   subject: { fontSize: 15, lineHeight: 20, letterSpacing: -0.24, marginTop: 1 },
   snippet: { fontSize: 15, lineHeight: 20, letterSpacing: -0.24, marginTop: 1 },
