@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
+<style>
+.drafts { display: flex; align-items: center; gap: 10px; margin: 2px 20px 6px; padding: 10px 14px; border-radius: 16px; background: var(--fill); font: 400 15px/20px var(--font); }
+.drafts .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drafts b { font-weight: 600; }
+.swiped { position: relative; overflow: hidden; }
+.swiped::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--hair); z-index: 2; }
+.swiped + .row::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--hair); }
+.swiped .acts { position: absolute; inset: 0; display: flex; justify-content: flex-end; }
+.swiped .acts span { width: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #fff; font: 500 13px/1 var(--font); }
+.swiped .row { background: var(--bg); transform: translateX(-156px); }
+</style></head><body>
+<div class="phone">
+  <div data-status></div>
+  <div class="nav"><span class="gbtn" style="padding-left:6px;padding-right:14px"><i data-i="chevron-left"></i>Mailboxes</span><div class="grp"><span class="gbtn"><i data-i="filter"></i></span><span class="gbtn"><i data-i="compose"></i></span></div></div>
+  <div class="large">Inbox</div>
+  <div class="large-sub">All accounts · 12 unread</div>
+  <div class="drafts"><i data-i="doc" class="s muted"></i><span class="t"><b>2 drafts</b> · Re: Lisbon offsite agenda</span><i data-i="chevron-right" class="s muted"></i></div>
+  <div class="row unread"><span class="ud unread-dot"></span><span class="avatar" style="background:var(--a4)">AN</span><div class="main"><div class="l1"><span class="from">Ana Navarro</span><span class="date">9:12</span></div><div class="subj">Saturday dinner?</div><div class="snip">Are we still on for Saturday? I booked the place on Calle Ponzano for 9, tell me if that works for you and…</div><div class="meta"><span><i class="diamond" style="background:var(--c5)"></i>Personal</span></div></div></div>
+  <div class="row unread"><span class="ud unread-dot"></span><span class="avatar" style="background:var(--a1)">MR</span><div class="main"><div class="l1"><span class="from">Marta Ruiz</span><span class="count">3</span><span class="date">8:47</span></div><div class="subj">Lease for Calle Fuencarral 12</div><div class="snip">Here's the final version with the clause we discussed. Please sign and send it back before Friday.</div><div class="meta"><span><i class="diamond" style="background:var(--c5)"></i>Personal</span><span><i class="dot" style="background:var(--c6)"></i>Home</span><span><i data-i="attach" class="xs"></i>1</span></div></div></div>
+  <div class="swiped"><div class="acts"><span style="background:var(--ink-2)"><i data-i="more"></i>More</span><span style="background:var(--swipe-archive)"><i data-i="archive"></i>Archive</span></div>
+  <div class="row"><span class="avatar" style="background:var(--a7)">JK</span><div class="main"><div class="l1"><span class="from">Jonas Krüger</span><span class="date">Yesterday</span></div><div class="subj">Q1 brief, first draft</div><div class="snip">Attached the first pass. Mostly structure for now, the numbers are placeholders until…</div><div class="meta"><span><i class="diamond" style="background:var(--c2)"></i>Work</span></div></div></div></div>
+  <div class="row"><span class="avatar logo">◐</span><div class="main"><div class="l1"><span class="from">Iberdrola</span><span class="date">Yesterday</span></div><div class="subj">Your December bill is ready</div><div class="snip">Amount due: €84.20. Due date: December 10.</div><div class="meta"><span><i class="diamond" style="background:var(--c5)"></i>Personal</span><span><i class="dot" style="background:var(--c3)"></i>Bills</span></div></div></div>
+  <div class="row"><span class="avatar" style="background:var(--a2)">SP</span><div class="main"><div class="l1"><span class="from">Sofía Peña</span><span class="date">Tue</span></div><div class="subj">Venue options for the offsite</div><div class="snip">Three places so far, I'll have the quote from the second one by…</div></div></div>
+  <div class="tabbar"><div class="tabs"><div class="tab "><i data-i="matters"></i>What matters</div><div class="tab on"><i data-i="tray"></i>Mail</div><div class="tab "><i data-i="people"></i>People</div></div><div class="tab-search"><i data-i="search"></i></div></div>
+</div></body></html>

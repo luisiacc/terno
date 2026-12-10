@@ -1,0 +1,39 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
+<style>
+.phone { background: #000; }
+.behind { position: absolute; top: 54px; left: 12px; right: 12px; height: 40px; border-radius: 38px 38px 0 0; background: var(--bg); opacity: .5; }
+.sheet { top: 64px; bottom: 0; }
+.sh { display: flex; align-items: center; gap: 10px; padding: 8px 16px 6px; }
+.sh .t { flex: 1; min-width: 0; text-align: center; font: 600 17px/22px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.send { width: 44px; height: 44px; border-radius: 22px; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; flex: none; }
+.fld { display: flex; align-items: center; gap: 8px; min-height: 46px; margin: 0 20px; border-bottom: .5px solid var(--hair); font: 400 17px/22px var(--font); }
+.fld .k { color: var(--ink-2); flex: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 4px; border-radius: 15px; background: var(--fill); font: 400 15px/1 var(--font); }
+.chip .avatar { width: 22px; height: 22px; font-size: 9px; }
+.cc { color: var(--ink-3); font-size: 15px; } .cc b { font-weight: 400; color: var(--ink-2); }
+.text { padding: 16px 20px; font: 400 17px/25px var(--font); letter-spacing: -0.41px; }
+.text .caret { display: inline-block; width: 2px; height: 21px; background: var(--accent); vertical-align: -4px; margin-left: 1px; }
+.attc { display: flex; gap: 10px; align-items: center; margin-top: 14px; padding: 8px 12px 8px 8px; border-radius: 14px; background: var(--fill); width: fit-content; font: 400 15px/20px var(--font); }
+.attc .ft { width: 26px; height: 32px; border-radius: 5px; background: var(--danger); color: #fff; font: 700 8px/32px var(--font); text-align: center; }
+.attc span { color: var(--ink-2); font-size: 13px; }
+.sig { color: var(--ink-2); margin-top: 14px; font-size: 15px; line-height: 21px; }
+.acc { position: absolute; left: 0; right: 0; bottom: 336px; height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 16px; z-index: 10; }
+.acc .caps { display: flex; height: 44px; border-radius: 22px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); border: .5px solid var(--glass-edge); padding: 0 4px; align-items: center; }
+.acc .caps span { width: 42px; display: flex; justify-content: center; }
+.acc .ai { margin-left: auto; font-weight: 600; gap: 6px; }
+</style></head><body>
+<div class="phone">
+  <div data-status style="color:#fff"></div>
+  <div class="behind"></div>
+  <div class="sheet">
+    <div class="grabber"></div>
+    <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Re: Lease for Calle Fuencarral 12</span><span class="send"><i data-i="send" class="s"></i></span></div>
+    <div class="fld"><span class="k">To:</span><span class="chip"><span class="avatar" style="background:var(--a1)">MR</span>Marta Ruiz</span></div>
+    <div class="fld"><span class="cc">Cc/Bcc, From: <b><i class="diamond" style="background:var(--c5);margin:0 4px 0 2px"></i>luis@gmail.com</b></span></div>
+    <div class="text">Hi Marta,<br><br>Signed and attached. Thanks for adding the clause about the dog, it's perfect<span class="caret"></span>
+      <div class="attc"><span class="ft">PDF</span>Lease_signed.pdf <span>418 KB</span></div>
+      <div class="sig">Luis<br>+34 600 123 456</div></div>
+  </div>
+  <div class="acc"><span class="caps"><span><i data-i="attach"></i></span><span><i data-i="photo"></i></span><span><i data-i="aa"></i></span><span><i data-i="snippet"></i></span></span><span class="gbtn pill ai"><i data-i="pen" class="s"></i>Write</span></div>
+  <div class="kbd"><div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div><div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div><div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div><div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div></div>
+</div></body></html>

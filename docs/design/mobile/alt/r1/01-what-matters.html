@@ -1,0 +1,114 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit.css"><script src="../../kit.js"></script>
+<style>
+/* Alt r1: What matters — calmer Atelier dark avatars, flush avatar nav button,
+   Compose access, Space switcher pill, consistent avatar alignment,
+   Newsletters as a quiet hairline row above Earlier, Mail tab, soft edge fade. */
+:root {
+  --glass: rgb(252 252 252 / 0.86);
+  --glass-edge: rgb(0 0 0 / 0.07);
+  --glass-shadow: 0 4px 18px rgb(0 0 0 / 0.07), 0 0.5px 1.5px rgb(0 0 0 / 0.05);
+}
+[data-mode="dark"] {
+  --glass: rgb(42 42 45 / 0.84);
+  --glass-edge: rgb(255 255 255 / 0.11);
+  --glass-shadow: 0 6px 24px rgb(0 0 0 / 0.45), inset 0 0.5px 0 rgb(255 255 255 / 0.10);
+  /* Calmer Atelier dark-mode avatar fills: >= 4.5:1 contrast with white initials */
+  --c1: oklch(0.53 0.12 16);
+  --c2: oklch(0.54 0.11 68);
+  --c3: oklch(0.51 0.10 131);
+  --c4: oklch(0.50 0.09 156);
+  --c5: oklch(0.51 0.08 212);
+  --c6: oklch(0.50 0.07 50);
+  --c7: oklch(0.52 0.11 312);
+}
+
+.space-btn { height: 40px; padding: 0 13px 0 14px; font: 500 15px/1 var(--font); gap: 5px; }
+.nav .gbtn { height: 40px; min-width: 40px; border-radius: 20px; }
+.avatar-btn {
+  width: 40px; height: 40px; border-radius: 20px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--c5); color: #fff;
+  font: 600 14px/1 var(--font-display); letter-spacing: 0.2px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.08), inset 0 0 0 0.5px rgb(0 0 0 / 0.08);
+}
+[data-mode="dark"] .avatar-btn {
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.38), inset 0 0 0 0.5px rgb(255 255 255 / 0.16);
+}
+
+.wm { padding: 2px 0 0; }
+.item { display: flex; gap: 14px; padding: 11px 20px; align-items: flex-start; position: relative; }
+.item.one { align-items: center; }
+.item + .item::after { content: ""; position: absolute; top: 0; left: 70px; right: 0; height: 0.5px; background: var(--hair); }
+.item .s { flex: 1; min-width: 0; font: 400 16.5px/22px var(--font); letter-spacing: -0.38px; color: var(--sentence); }
+.item .s b { font-weight: 600; color: var(--ink); }
+.item .w { font: 400 14px/22px var(--font); color: var(--ink-3); flex: none; padding-top: 0.5px; }
+.item .w.today { color: var(--ink-2); font-weight: 500; }
+.item .w.late { color: var(--danger); font-weight: 500; }
+.item .avatar { width: 36px; height: 36px; font-size: 13.5px; margin-top: 1px; }
+.item.one .avatar { margin-top: 0; }
+
+/* Newsletters as a quiet hairline row above Earlier (no boxed card, no tabbar collision) */
+.item.nl .nl-stack {
+  width: 36px; height: 36px; position: relative; flex: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.item.nl .mini {
+  width: 22px; height: 22px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font: 600 9.5px/1 var(--font-display);
+  position: absolute; border: 1.5px solid var(--bg);
+}
+.item.nl .mini.m1 { left: 0; top: 7px; background: var(--fill); color: var(--ink); }
+.item.nl .mini.m2 { right: 0; top: 7px; background: var(--c3); color: #fff; }
+.item.nl .s { font-size: 15.5px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item.nl .s b { font-weight: 600; }
+.item.nl .chev { color: var(--ink-3); flex: none; margin-left: -4px; }
+
+.earlier { display: flex; justify-content: center; padding: 14px 0 110px; }
+.earlier .pill { height: 32px; font-size: 14px; color: var(--ink-2); padding: 0 13px; }
+
+/* iOS 26 soft scroll-edge fade under floating tab bar */
+.tabbar { padding: 0 21px 28px; height: 96px; }
+.tabbar::before {
+  opacity: 1;
+  inset: -26px 0 0 0;
+  background: linear-gradient(to bottom, transparent 0%, color-mix(in oklch, var(--bg) 82%, transparent) 55%, var(--bg) 100%);
+}
+.tabs, .tab-search { position: relative; z-index: 1; }
+</style></head><body>
+<div class="phone">
+  <div data-status></div>
+  <div class="nav">
+    <span class="gbtn space-btn">Everything<i data-i="chevron-down" class="xs muted"></i></span>
+    <div class="grp">
+      <span class="gbtn"><i data-i="compose"></i></span>
+      <span class="avatar-btn">LA</span>
+    </div>
+  </div>
+  <div class="large">What matters</div>
+  <div class="large-sub">Thursday · 4 things need you today</div>
+  <div class="wm">
+    <div class="item"><span class="avatar" style="background:var(--c1)">MR</span><div class="s">Send <b>Marta</b> the signed lease before the deposit is due</div><div class="w late">Yesterday</div></div>
+    <div class="item"><span class="avatar" style="background:var(--c4)">AN</span><div class="s">Confirm dinner with <b>Ana</b> for Saturday</div><div class="w today">Today</div></div>
+    <div class="item one"><span class="avatar logo">◐</span><div class="s">Pay the <b>Iberdrola</b> bill, €84.20</div><div class="w today">Today</div></div>
+    <div class="item"><span class="avatar" style="background:var(--c7)">JK</span><div class="s">Review <b>Jonas</b>'s draft of the Q1 brief</div><div class="w today">Today</div></div>
+    <div class="item one"><span class="avatar" style="background:var(--c2)">SP</span><div class="s"><b>Sofía</b> owes you the venue quote</div><div class="w">Waiting</div></div>
+    <div class="item one"><span class="avatar logo">✈︎</span><div class="s">Flight to <b>Lisbon</b>, TP 1023 at 7:40</div><div class="w">Mon</div></div>
+    <div class="item"><span class="avatar" style="background:var(--c6)">DT</span><div class="s">Dentist appointment with <b>Dr. Torres</b></div><div class="w">Dec 18</div></div>
+    <div class="item one nl">
+      <span class="nl-stack"><span class="mini m1">N</span><span class="mini m2">S</span></span>
+      <div class="s"><b>5 newsletters</b> · Stratechery, Morning Brew…</div>
+      <i data-i="chevron-right" class="s chev"></i>
+    </div>
+  </div>
+  <div class="earlier"><span class="pill">Earlier · 6 <i data-i="chevron-down" class="xs"></i></span></div>
+  <div class="tabbar">
+    <div class="tabs">
+      <div class="tab on"><i data-i="matters"></i>What matters</div>
+      <div class="tab"><i data-i="tray"></i>Mail</div>
+      <div class="tab"><i data-i="people"></i>People</div>
+    </div>
+    <div class="tab-search"><i data-i="search"></i></div>
+  </div>
+</div>
+</body></html>

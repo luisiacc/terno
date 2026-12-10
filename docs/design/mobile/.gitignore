@@ -1,0 +1,4 @@
+# renders are rebuilt with render.mjs; only the final round's are kept (shots/final)
+shots/*
+!shots/final/
+alt/**/*.png

@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
+<style>
+.phone { background: #000; }
+.behind { position: absolute; top: 54px; left: 12px; right: 12px; height: 40px; border-radius: 38px 38px 0 0; background: var(--bg); opacity: .5; }
+.sheet { top: 64px; bottom: 0; background: var(--grouped) !important; overflow: hidden; }
+.me { margin: 4px 16px 0; background: var(--cell); border-radius: 26px; padding: 14px 16px; display: flex; gap: 14px; align-items: center; }
+.me .avatar { width: 54px; height: 54px; font-size: 20px; }
+.me .nm { font: 600 20px/25px var(--font-display); display: flex; align-items: center; gap: 8px; } .me .sub { font: 400 15px/20px var(--font); color: var(--ink-2); }
+.pro { display: inline-flex; height: 20px; padding: 0 7px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font: 700 11px/20px var(--font); letter-spacing: .4px; }
+.nav { padding-top: 6px; }
+</style></head><body>
+<div class="phone">
+  <div data-status style="color:#fff"></div>
+  <div class="behind"></div>
+  <div class="sheet">
+    <div class="nav"><span></span><span class="ctitle">Settings</span><div class="grp"><span class="gbtn pill" style="font-weight:600">Done</span></div></div>
+    <div style="height:10px"></div>
+    <div class="me"><span class="avatar" style="background:var(--a5)">LA</span><div style="flex:1"><div class="nm">Luis Acosta<span class="pro">PRO</span></div><div class="sub">My Account · 2 devices</div></div><i data-i="chevron-right" class="s" style="color:var(--ink-3)"></i></div>
+    <div class="section-h">Mail</div>
+    <div class="group">
+      <div class="cell"><span class="ic"><i data-i="envelope"></i></span><span class="lbl">Accounts</span><span class="val">2</span><i data-i="chevron-right" class="s chev"></i></div>
+      <div class="cell"><span class="ic"><i data-i="space"></i></span><span class="lbl">Spaces</span><i data-i="chevron-right" class="s chev"></i></div>
+      <div class="cell"><span class="ic"><i data-i="bell"></i></span><span class="lbl">Notifications</span><i data-i="chevron-right" class="s chev"></i></div>
+      <div class="cell"><span class="ic"><i data-i="gear"></i></span><span class="lbl">General</span><i data-i="chevron-right" class="s chev"></i></div>
+    </div>
+    <div class="section-h">Sorting and AI</div>
+    <div class="group">
+      <div class="cell"><span class="ic"><i data-i="matters"></i></span><span class="lbl">What matters</span><i data-i="chevron-right" class="s chev"></i></div>
+      <div class="cell"><span class="ic"><i data-i="tag"></i></span><span class="lbl">Categories</span><i data-i="chevron-right" class="s chev"></i></div>
+      <div class="cell"><span class="ic"><i data-i="filter"></i></span><span class="lbl">Rules</span><i data-i="chevron-right" class="s chev"></i></div>
+      <div class="cell"><span class="ic"><i data-i="bolt"></i></span><span class="lbl">AI</span><span class="val">Terno AI</span><i data-i="chevron-right" class="s chev"></i></div>
+    </div>
+    <div class="section-h">Writing</div>
+    <div class="group">
+      <div class="cell"><span class="ic"><i data-i="sig"></i></span><span class="lbl">Signatures</span><i data-i="chevron-right" class="s chev"></i></div>
+      <div class="cell"><span class="ic"><i data-i="snippet"></i></span><span class="lbl">Snippets</span><i data-i="chevron-right" class="s chev"></i></div>
+    </div>
+    <div class="section-h">App</div>
+    <div class="group">
+      <div class="cell"><span class="ic"><i data-i="doc"></i></span><span class="lbl">Storage</span><span class="val">1.2 GB</span><i data-i="chevron-right" class="s chev"></i></div>
+      <div class="cell"><span class="ic"><i data-i="info"></i></span><span class="lbl">About Terno</span><i data-i="chevron-right" class="s chev"></i></div>
+    </div>
+  </div>
+</div></body></html>
