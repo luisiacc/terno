@@ -1,0 +1,145 @@
+// Plan 368: Terno's MSIX for the Microsoft Store: its AppxManifest.xml and the package's layout. Pure, so it runs and is
+// tested anywhere; only packing (makeappx) needs Windows (package-win-store.mjs). The Store signs the package after
+// certification; Terno never does.
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** the startup task's id (login-item.ts reads it through WinRT) and the flag a launch at sign-in carries (login-item.ts) */
+export const STARTUP_TASK_ID = "TernoAtSignIn";
+export const AT_LOGIN_FLAG = "--terno-at-login";
+/** the package's applications: the app, and the agents' bridge behind its execution alias */
+export const STORE_APP_ID = "Terno";
+export const AGENTS_APP_ID = "TernoAgents";
+export const BRIDGE_ALIAS = "terno-mcp.exe";
+/** Windows 10 2004: the first with uap10 (the startup task's parameters) */
+export const MIN_VERSION = "10.0.19041.0";
+export const MAX_VERSION_TESTED = "10.0.26100.0";
+/** committed under resources/appx (made once from icon.png); the manifest names them */
+export const STORE_ASSETS = { "StoreLogo.png": 50, "Square44x44Logo.png": 44, "Square150x150Logo.png": 150 };
+/** a sideloading identity for tests and the VM (TERNO_STORE_TEST_IDENTITY=1): never what the Store gets */
+export const TEST_IDENTITY = { identityName: "Terno.Test", publisher: "CN=Terno Test", publisherDisplayName: "Terno Test", displayName: "Terno" };
+
+const xml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+
+/** The Store's version for a release: x.y.z.0 (the Store requires revision 0); a nightly or anything else is refused. */
+export function storeVersion(version) {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!m) throw new Error(`the Store takes stable versions only (x.y.z), not ${version}`);
+  if (m.slice(1).some((n) => Number(n) > 65535)) throw new Error(`${version}: each part must be at most 65535`);
+  return `${m[1]}.${m[2]}.${m[3]}.0`;
+}
+
+/**
+ * Partner Center's Product identity values (apps/desktop/store.json), or the test identity when `test`. Empty ones
+ * refuse: a package with an identity Partner Center didn't give is rejected at upload.
+ */
+export function storeIdentity(config, { test = false } = {}) {
+  if (test) return TEST_IDENTITY;
+  const id = { identityName: config?.identityName?.trim() ?? "", publisher: config?.publisher?.trim() ?? "", publisherDisplayName: config?.publisherDisplayName?.trim() ?? "", displayName: config?.displayName?.trim() || "Terno" };
+  const missing = ["identityName", "publisher", "publisherDisplayName"].filter((k) => !id[k]);
+  if (missing.length) throw new Error(`apps/desktop/store.json has no ${missing.join(", ")}: copy them from Partner Center → the app → Product identity (RELEASING.md → Microsoft Store), or set TERNO_STORE_TEST_IDENTITY=1 to sideload`);
+  if (!/^[A-Za-z0-9.-]{3,50}$/.test(id.identityName)) throw new Error(`store.json identityName ${id.identityName} isn't a package name`);
+  if (!id.publisher.startsWith("CN=")) throw new Error(`store.json publisher must be the certificate subject Partner Center shows (CN=…)`);
+  return id;
+}
+
+const ARCH = { x64: "x64", arm64: "arm64" };
+
+/** AppxManifest.xml for one architecture. */
+export function storeManifest({ identity, version, arch, description }) {
+  if (!ARCH[arch]) throw new Error(`no Store package for ${arch}`);
+  const v = storeVersion(version);
+  const visual = (displayName, extra = "") =>
+    `<uap:VisualElements DisplayName="${xml(displayName)}" Description="${xml(description)}" BackgroundColor="transparent" Square150x150Logo="assets\\Square150x150Logo.png" Square44x44Logo="assets\\Square44x44Logo.png"${extra} />`;
+  // a link's address reaches Terno after "--", as the NSIS installer's command line has it: nothing in it is a switch
+  const protocol = (name, display) =>
+    `        <uap3:Extension Category="windows.protocol">
+          <uap3:Protocol Name="${name}" Parameters="-- &quot;%1&quot;">
+            <uap:DisplayName>${xml(display)}</uap:DisplayName>
+          </uap3:Protocol>
+        </uap3:Extension>`;
+  return `<?xml version="1.0" encoding="utf-8"?>
+<!-- Plan 368: written by apps/desktop/scripts/store-manifest.mjs. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap5 uap10 desktop desktop4 rescap">
+  <Identity Name="${xml(identity.identityName)}" Publisher="${xml(identity.publisher)}" Version="${v}" ProcessorArchitecture="${ARCH[arch]}" />
+  <Properties>
+    <DisplayName>${xml(identity.displayName)}</DisplayName>
+    <PublisherDisplayName>${xml(identity.publisherDisplayName)}</PublisherDisplayName>
+    <Description>${xml(description)}</Description>
+    <Logo>assets\\StoreLogo.png</Logo>
+  </Properties>
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="es" />
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="${MIN_VERSION}" MaxVersionTested="${MAX_VERSION_TESTED}" />
+  </Dependencies>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+  <Applications>
+    <Application Id="${STORE_APP_ID}" Executable="app\\Terno.exe" EntryPoint="Windows.FullTrustApplication">
+      ${visual(identity.displayName)}
+      <Extensions>
+${protocol("terno", "Terno email link")}
+${protocol("mailto", "Terno")}
+        <uap5:Extension Category="windows.startupTask" Executable="app\\Terno.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="${AT_LOGIN_FLAG}">
+          <uap5:StartupTask TaskId="${STARTUP_TASK_ID}" Enabled="false" DisplayName="${xml(identity.displayName)}" />
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+    <Application Id="${AGENTS_APP_ID}" Executable="app\\resources\\bin\\terno-mcp.exe" EntryPoint="Windows.FullTrustApplication" desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
+      ${visual(`${identity.displayName} for agents`, ' AppListEntry="none"')}
+      <Extensions>
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="app\\resources\\bin\\terno-mcp.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias desktop4:Subsystem="console">
+            <uap5:ExecutionAlias Alias="${BRIDGE_ALIAS}" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>
+`;
+}
+
+/** A PNG's width and height from its IHDR. */
+export function pngSize(bytes) {
+  if (bytes.length < 24 || bytes.readUInt32BE(12) !== 0x49484452) return null;
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+/**
+ * The package's folder for one architecture: `app\` (the unpacked app as NSIS installs it), `assets\` and the manifest.
+ * makeappx packs exactly this (`pack /d`). Returns the layout's path.
+ */
+export function writeLayout({ unpacked, assets, out, manifest }) {
+  if (!existsSync(join(unpacked, "Terno.exe"))) throw new Error(`${unpacked} holds no Terno.exe`);
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(join(out, "assets"), { recursive: true });
+  cpSync(unpacked, join(out, "app"), { recursive: true });
+  // the NSIS updater's file: a Store copy never updates itself (updates/main.ts), so it doesn't carry it
+  rmSync(join(out, "app", "resources", "app-update.yml"), { force: true });
+  for (const [name, size] of Object.entries(STORE_ASSETS)) {
+    const bytes = readFileSync(join(assets, name));
+    const got = pngSize(bytes);
+    if (!got || got.width !== size || got.height !== size) throw new Error(`${name} must be a ${size}×${size} PNG`);
+    writeFileSync(join(out, "assets", name), bytes);
+  }
+  writeFileSync(join(out, "AppxManifest.xml"), manifest);
+  return out;
+}
+
+/** The Store's file name for a release's package. */
+export const storePackageName = (version, arch) => `Terno-${version}-win-${arch}.msix`;
