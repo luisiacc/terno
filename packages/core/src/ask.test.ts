@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerSentences, answerWithoutCitations, askOperandsMissing, askStreamText, cleanAnswer, askSpecifics, buildAskSearch, hasUnlinkedSentence, resolveCitations, sameNamePeople, validAskQueries } from "./ask";
+import { answerSentences, answerWithoutCitations, askOperandsMissing, askReachOf, askStreamText, cleanAnswer, askSpecifics, buildAskSearch, hasUnlinkedSentence, resolveCitations, sameNamePeople, validAskQueries } from "./ask";
 
 const NOW = new Date(2026, 10, 5, 12).getTime();
 
@@ -155,5 +155,35 @@ describe("plan 162 (after ai162-r04, Codex review): a streaming answer only ever
   });
   it("a bracket inside another isn't a note", () => {
     expect(cleanAnswer("Price [approx\n- item [m1]")).toBe("Price [approx\n- item [m1]");
+  });
+});
+
+describe("answers over every match (plan 369)", () => {
+  it("an amount that names its message is looked for there, as often as it's used", () => {
+    const bySource = new Map([["m1", "Charged $100.00 on 3 Dec"], ["m2", "Charged $45.00"], ["m3", "Two items: 10.00 and 10.00"]]);
+    expect(askOperandsMissing([{ value: "100", label: "m1" }, { value: "45", label: "m2" }], [], bySource)).toEqual([]);
+    // one $100 can't be two receipts
+    expect(askOperandsMissing([{ value: "100", label: "m1" }, { value: "100", label: "m1" }], [], bySource)).toEqual(["100"]);
+    expect(askOperandsMissing([{ value: "100", label: "m2" }], ["Charged $100.00"], bySource)).toEqual(["100"]);
+    // a message holding an amount twice may be added twice
+    expect(askOperandsMissing([{ value: "10", label: "m3" }, { value: "10", label: "m3" }], [], bySource)).toEqual([]);
+    expect(askOperandsMissing([{ value: "5", label: "m9" }], ["5"], bySource)).toEqual(["5"]);
+    // unlabelled, anywhere, as before
+    expect(askOperandsMissing(["45"], ["Charged $45.00"])).toEqual([]);
+  });
+
+  it("a citation past 99 is a citation when the answer has that many sources, and a number otherwise", () => {
+    expect(askSpecifics("Receipts [100] [101].", ["nothing"], 120)).toEqual([]);
+    expect(askSpecifics("Receipts [100].", ["nothing"])).toEqual(["100"]);
+    expect(askSpecifics("Code [4921].", ["nothing"], 120)).toEqual(["4921"]);
+  });
+
+  it("past what a turn keeps, a citation goes and is said", () => {
+    const labels = new Map([["m1", 0], ["m2", 1], ["m3", 2]]);
+    expect(resolveCitations("A [m1] B [m2] C [m3] A again [m1]", labels, 2)).toEqual({ text: "A [1] B [2] C A again [1]", cited: [0, 1], dropped: 1 });
+  });
+
+  it("anything but every match is the best few, kept or written", () => {
+    expect([askReachOf("all"), askReachOf("best"), askReachOf(null), askReachOf("everything"), askReachOf(undefined)]).toEqual(["all", "best", "best", "best", "best"]);
   });
 });

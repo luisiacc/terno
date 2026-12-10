@@ -19,13 +19,23 @@ export const ASK_CONVERSATIONS_MAX = 100;
 export const ASK_TURNS_MAX = 20;
 export const ASK_TITLE_MAX = 200;
 export const ASK_ANSWER_MAX = 8000;
-export const ASK_SOURCES_MAX = 30;
+/** plan 369: an answer over every match cites and counts more than 30 (cited first, then counted) */
+export const ASK_SOURCES_MAX = 120;
 export const ASK_SOURCE_HEADER_MAX = 300;
 /** what the plan keeps: enough for Ask again and Search older mail, however a model writes */
 export const ASK_QUERIES_JSON_MAX = 8000;
 
 export const ASK_TURN_STATUSES = ["answered", "partial", "not_found", "failed", "stopped"] as const;
 export type AskTurnStatus = (typeof ASK_TURN_STATUSES)[number];
+
+/**
+ * Plan 369: how much of what matches the answer reads. `best`: the best few, for a fact, a code, where something stands.
+ * `all`: every match the model can hold, for how many, how much in all, every time, the first ever.
+ */
+export const ASK_REACHES = ["best", "all"] as const;
+export type AskReach = (typeof ASK_REACHES)[number];
+/** Anything else, kept or written, is the best few: today's reading. */
+export const askReachOf = (value: unknown): AskReach => (value === "all" ? "all" : "best");
 
 /** What the planning model returns for one search. Each field is validated on its own; a bad one goes, the rest stay. */
 export interface AskPlanQuery {
@@ -75,6 +85,8 @@ export interface AskTurn {
   checks: AskCheck;
   /** plan 211: every account its answer drew on (cited or not), as stored; absent: none known */
   accountIds?: number[];
+  /** plan 369: how much its answer read, so Search older mail reads as much again */
+  reach?: AskReach;
 }
 
 export interface AskConversationSummary {
@@ -112,6 +124,8 @@ export interface AiAskEvent {
   text?: string;
   phase?: "searching";
   older?: { done: number; total: number };
+  /** plan 369: how many messages it's reading, on a long reading (every match, or a second round) */
+  reading?: number;
 }
 
 const clip = (value: string, max: number) => value.trim().slice(0, max);
@@ -198,13 +212,14 @@ export function cleanAnswer(text: string): string {
  * Citations in a finished answer, for the reader: `[m3]`, in order of first appearance, and the text with each replaced
  * by its number among the sources. A label the material didn't have is dropped and said (the check's `unlinked`).
  */
-export function resolveCitations(text: string, labels: ReadonlyMap<string, number>): { text: string; cited: number[]; dropped: number } {
+export function resolveCitations(text: string, labels: ReadonlyMap<string, number>, most = Infinity): { text: string; cited: number[]; dropped: number } {
   const cited: number[] = [];
   let dropped = 0;
   const out = cleanAnswer(text)
     .replace(/\s*\[(m\d+)\]/g, (_, label: string) => {
       const at = labels.get(label);
-      if (at === undefined) {
+      // plan 369: past what a turn keeps, a citation would point nowhere once saved: it goes, and is said
+      if (at === undefined || (!cited.includes(at) && cited.length >= most)) {
         dropped++;
         return "";
       }
@@ -297,12 +312,57 @@ const foldNumber = (n: string): string => {
   return dot.includes(".") ? dot.replace(/\.?0+$/, "") : dot;
 };
 
-/** What a machine sum was given that no source holds: a true total of made-up amounts is still made up. */
-export function askOperandsMissing(operands: readonly string[], sources: readonly string[]): string[] {
-  const source = sources.join("\n");
-  // 0.001 is a decimal here, where a thousands reading would lose it
-  const held = new Set([...numbersIn(source), ...(source.match(/\d+[.,]\d+/g) ?? [])].map(foldNumber));
-  return operands.filter((n) => !held.has(foldNumber(n)));
+/** One amount a machine sum added: `label`, the message it said it came from (plan 369); none, anywhere in the material. */
+export interface AskOperand {
+  value: string;
+  label?: string;
+}
+
+/** Each amount a text holds, with how many times: 0.001 is a decimal here, where a thousands reading would lose it. */
+function amountsIn(text: string): Map<string, number> {
+  const out = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const m of text.matchAll(/\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+[.,]\d+/g)) {
+    // the same digits read both ways count once where they stand
+    const forms = new Set([foldNumber(m[0].replace(/[.,](?=\d{3}(?:\D|$))/g, "")), foldNumber(m[0])]);
+    for (const f of forms) {
+      const key = `${m.index}:${f}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.set(f, (out.get(f) ?? 0) + 1);
+    }
+  }
+  return out;
+}
+
+/**
+ * What a machine sum was given that no source holds: a true total of made-up amounts is still made up. Plan 369: an
+ * amount that names its message is looked for in that message only, as often as it's used, so one $100 can't be two
+ * receipts; `bySource` holds each label's words. Unlabelled, anywhere in `sources`.
+ */
+export function askOperandsMissing(operands: readonly (string | AskOperand)[], sources: readonly string[], bySource: ReadonlyMap<string, string> = new Map()): string[] {
+  const anywhere = amountsIn(sources.join("\n"));
+  const left = new Map<string, Map<string, number>>();
+  const out: string[] = [];
+  for (const raw of operands) {
+    const { value, label } = typeof raw === "string" ? { value: raw, label: undefined } : raw;
+    const n = foldNumber(value);
+    if (label === undefined) {
+      if (!anywhere.has(n)) out.push(value);
+      continue;
+    }
+    const text = bySource.get(label);
+    if (text === undefined) {
+      out.push(value);
+      continue;
+    }
+    const held = left.get(label) ?? amountsIn(text);
+    left.set(label, held);
+    const times = held.get(n) ?? 0;
+    if (times <= 0) out.push(value);
+    else held.set(n, times - 1);
+  }
+  return out;
 }
 
 /** The answer without its citations, to copy. */
@@ -313,9 +373,10 @@ export const answerWithoutCitations = (text: string): string => text.replace(/\s
  * counts with its year, digits count exactly (leading zeros too), brackets are looked in, and nothing is exempt, since a
  * wrong door code is the failure that matters.
  */
-export function askSpecifics(answer: string, sources: readonly string[]): string[] {
-  // a citation is a label or a source's number: a longer bracketed number is what it says
-  const clean = answer.replace(/\[m\d+\]|\[\d{1,2}\]/g, " ");
+export function askSpecifics(answer: string, sources: readonly string[], citations = 0): string[] {
+  // a citation is a label or a source's number: a bracketed number past the sources (plan 369: an answer can have 120) is what it says
+  const most = Math.max(99, citations);
+  const clean = answer.replace(/\[m\d+\]|\[(\d{1,3})\]/g, (whole, n?: string) => (n === undefined || Number(n) <= most ? " " : whole));
   const said = new Set<string>();
   const source = sources.join("\n");
   const sourceNumbers = new Set(numbersIn(source));
