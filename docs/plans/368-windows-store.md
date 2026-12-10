@@ -185,6 +185,13 @@ AppData, where nothing is virtualized.
 - Attachments Terno opens and files it saves for agents live under the profile, so Photos, an editor or an agent sees
   them (in AppData they'd be in the package's private folder, invisible to other apps).
 - Not Documents: OneDrive's folder backup syncs it, and SQLite mustn't live in a synced folder.
+- **Why the home folder and not a documented Windows location** (for review): every per-user place Windows documents
+  for app data fails one rule. `%LOCALAPPDATA%`/`%APPDATA%` are virtualized for a packaged app (new files go to the
+  package's private copy, which an uninstall deletes and other apps can't see); `ApplicationData.LocalFolder` is that
+  same private copy; `%ProgramData%` is shared by every user; Documents is synced. A folder in the user's profile root
+  is the one place that is real, per user and unsynced. The dot name follows tools that already keep data there
+  (`.vscode`, `.docker`, `.claude`); Windows doesn't hide it. The cost: Windows doesn't list it
+  under the app, so the privacy policy and the uninstall copy must name it.
 - Electron's own caches (`sessionData`, logs) stay in AppData's private folder and go at uninstall, which is right for
   caches.
 
@@ -304,6 +311,10 @@ copy doesn't call `app.setAppUserModelId`. The Run-key name `dev.terno.mail` sta
    files to a new submission. Certification takes a few hours to a few days.
 6. Once it's live, give me the Store product ID (Product identity → Store ID, 12 characters) for the site's web
    installer link (plan 367).
+7. **Before `WINDOWS_STORE` is set on the site (plan 367, a follow-up there, not on this branch):** the site's Windows
+   privacy sentence (en and es, in `apps/site`'s copy) names `%LOCALAPPDATA%\Terno` as the folder to delete. The Store's
+   copy keeps its profile in `%USERPROFILE%\.terno`, so the sentence must name that folder (and keep
+   `%LOCALAPPDATA%\Terno` only for an installer copy, if the site still offers one).
 
 ## Tests
 
