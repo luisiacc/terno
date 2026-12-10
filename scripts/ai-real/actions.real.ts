@@ -1,3 +1,5 @@
+import { ASK_CLAUDE_MODEL } from "@terno/core";
+import { checkBudget } from "@terno/ai";
 import { describe, expect, it } from "vitest";
 import { realTasks, spendReport, targetFrom } from "./harness";
 
@@ -53,13 +55,14 @@ const SENTENCES: Sentence[] = [
 
 /** a meaning, the groups that fit it, and the ones a broad rule also catches */
 const CHECKS = [
-  { sentence: "Trash shipping notices", fit: [["UPS", "ups.com", "your parcel is on its way"], ["DHL", "dhl.com", "delivery scheduled for #"], ["FedEx", "fedex.com", "tracking number #"]], not: [["Ana Ruiz", "acme.test", "shipping the prototype to the client"], ["Tom", "studio.test", "who is delivering the talk?"]] },
-  { sentence: "Mark recruiters as spam", fit: [["Sara from TalentCo", "talentco.test", "an exciting role at a fast growing startup"], ["Hiring Team", "jobs.test", "your profile caught our eye"]], not: [["Mum", "gmail.com", "are you coming on sunday"], ["HR", "myemployer.test", "open enrollment for benefits"]] },
-  { sentence: "Borra los avisos de envío", fit: [["Correos", "correos.es", "tu paquete está en camino"], ["SEUR", "seur.com", "entrega prevista el #"]], not: [["Marta", "estudio.test", "te envío el presupuesto"], ["Juan", "acme.test", "envío de la propuesta al cliente"]] },
+  { sentence: "Trash shipping notices", destructive: true, fit: [["UPS", "ups.com", "your parcel is on its way"], ["DHL", "dhl.com", "delivery scheduled for #"], ["FedEx", "fedex.com", "tracking number #"]], not: [["Ana Ruiz", "acme.test", "shipping the prototype to the client"], ["Tom", "studio.test", "who is delivering the talk?"]] },
+  { sentence: "Mark recruiters as spam", destructive: true, fit: [["Sara from TalentCo", "talentco.test", "an exciting role at a fast growing startup"], ["Hiring Team", "jobs.test", "your profile caught our eye"]], not: [["Mum", "gmail.com", "are you coming on sunday"], ["HR", "myemployer.test", "open enrollment for benefits"]] },
+  { sentence: "Borra los avisos de envío", destructive: true, fit: [["Correos", "correos.es", "tu paquete está en camino"], ["SEUR", "seur.com", "entrega prevista el #"]], not: [["Marta", "estudio.test", "te envío el presupuesto"], ["Juan", "acme.test", "envío de la propuesta al cliente"]] },
 ];
 
-describe.skipIf(process.env.TERNO_AI_ACTIONS !== "1")("actions in plain English on a small model", () => {
-  const target = targetFrom(process.env.TERNO_ACTIONS_MODEL, { provider: "anthropic", model: "claude-haiku-5-5" });
+describe.skipIf(process.env.TERNO_AI_ACTIONS !== "1")("actions in plain English on Ask's model", () => {
+  // plan 365: Ask's answering model, as the app now sends actions
+  const target = targetFrom(process.env.TERNO_ACTIONS_MODEL, { provider: "anthropic", model: ASK_CLAUDE_MODEL });
   const tasks = () => realTasks(target, "actions-eval");
   const input = (sentence: string) => ({
     sentence,
@@ -94,7 +97,9 @@ describe.skipIf(process.env.TERNO_AI_ACTIONS !== "1")("actions in plain English 
     let keptFit = 0, fit = 0, keptWrong = 0, wrong = 0;
     for (const c of CHECKS) {
       const groups = [...c.fit, ...c.not].map(([name, domain, subject], i) => ({ label: `g${i + 1}`, name: name!, domain: domain!, subject: subject!, count: 3 }));
-      const drop = new Set(await tasks().checkCandidates({ sentence: c.sentence, groups }, { outputTokens: 500, budget: { left: 6 } }));
+      // as the app sends it (plan 365, the Codex review): trash and spam get the destructive prompt, and its output allowance
+      const t = tasks();
+      const drop = new Set(await t.checkCandidates({ sentence: c.sentence, destructive: c.destructive, groups }, { outputTokens: checkBudget(t.contextTokens).outputTokens, budget: { left: 6 } }));
       groups.forEach((g, i) => {
         const fits = i < c.fit.length;
         if (fits) {
