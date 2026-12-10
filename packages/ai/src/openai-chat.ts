@@ -5,7 +5,7 @@ import { OPENAI_DEFAULT_MODEL, OPENAI_DRAFT_MODEL } from "@terno/core";
 import { L } from "@terno/i18n";
 import { describeProvider, isLocalProvider, needsKey, PRESETS, resolveBaseURL } from "./providers";
 import { mapNetworkError, mapSdkError, type ErrorInfo } from "./sdk-errors";
-import { AiError, blockTexts, marksCache, promptText, type CompletionRequest, type ModelInfo, type ModelTransport, type PromptBlock, type PromptText, type ProviderConfig, type StreamEvent, type Usage } from "./types";
+import { AiError, blockTexts, marksCache, promptText, type CompletionRequest, type ModelInfo, type ModelTransport, type PromptBlock, type PromptText, type ProviderConfig, type StreamEvent, type Usage, wellFormedPrompt } from "./types";
 
 /** GA version with structured outputs (json_schema) on chat completions. */
 export const AZURE_API_VERSION = "2024-10-21";
@@ -140,7 +140,8 @@ export function openaiChatTransport(config: ProviderConfig): ModelTransport {
    * running), one at a message's end is read (2,297); without a schema both are. So structured requests end a message
    * at each breakpoint: the same text in the same role, one message boundary more.
    */
-  const message = <R extends "system" | "user" | "assistant">(role: R, c: PromptText, structured: boolean): { role: R; content: string | ReturnType<typeof parts> }[] => {
+  const message = <R extends "system" | "user" | "assistant">(role: R, prompt: PromptText, structured: boolean): { role: R; content: string | ReturnType<typeof parts> }[] => {
+    const c = wellFormedPrompt(prompt);
     if (!explicitCache || typeof c === "string" || !marksCache(c)) return [{ role, content: promptText(c) }];
     const texts = blockTexts(c);
     if (!structured) return [{ role, content: parts(c, texts) }];

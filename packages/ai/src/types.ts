@@ -52,6 +52,19 @@ export interface PromptBlock {
 
 export type PromptText = string | readonly PromptBlock[];
 
+/** Half of a character outside the BMP (an emoji): what a cut by UTF-16 length can leave at either end of a clip. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/**
+ * Plan 365: text as every server can read it. A lone surrogate goes out as a `\ud83c` escape with no partner, which
+ * Anthropic refuses as invalid JSON (400, the whole request lost, on real mail with emoji); it becomes U+FFFD here, at
+ * the wire, whatever cut made it.
+ */
+export function wellFormedPrompt(content: PromptText): PromptText {
+  if (typeof content === "string") return content.replace(LONE_SURROGATE, "\uFFFD");
+  return content.map((b) => ({ ...b, text: b.text.replace(LONE_SURROGATE, "\uFFFD") }));
+}
+
 /** A prompt's text in order, for servers with no notion of blocks. */
 export function promptText(content: PromptText): string {
   return typeof content === "string" ? content : blockTexts(content).join("");

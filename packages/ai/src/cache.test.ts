@@ -160,11 +160,14 @@ describe("which jobs cache a prefix (plan 291)", () => {
 // ─── the transports ────────────────────────────────────────────────────────
 
 /** A fetch that keeps each JSON body and answers as the provider would. */
-function wire(reply: unknown): { fetch: typeof fetch; bodies: any[] } {
+function wire(reply: unknown): { fetch: typeof fetch; bodies: any[]; raw: string[] } {
   const bodies: any[] = [];
+  const raw: string[] = [];
   return {
     bodies,
+    raw,
     fetch: (async (_url: string, init?: RequestInit) => {
+      raw.push(String(init?.body));
       bodies.push(JSON.parse(String(init?.body)));
       return new Response(JSON.stringify(reply), { status: 200, headers: { "content-type": "application/json" } });
     }) as typeof fetch,
@@ -238,7 +241,7 @@ describe("OpenAI: explicit caching on the models that take it (plan 291)", () =>
       return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
     }) as typeof fetch;
     const events = [];
-    for await (const e of openai({}, { fetch: fetchSse, bodies }).stream!(MARKED)) events.push(e);
+    for await (const e of openai({}, { fetch: fetchSse, bodies, raw: [] }).stream!(MARKED)) events.push(e);
     expect(bodies[0].prompt_cache_options).toEqual({ mode: "explicit" });
     expect(bodies[0].messages[0].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit" });
     expect(events).toEqual([{ type: "delta", text: "o" }, { type: "delta", text: "k" }, { type: "done", stop: "end", usage: { inputTokens: 1000, outputTokens: 10, cacheReadTokens: 4000, cacheWriteTokens: 0 } }]);
@@ -290,5 +293,35 @@ describe("Anthropic: cache_control on marked blocks only", () => {
     const w = wire(ANTHROPIC_REPLY);
     await anthropic(w).complete(PLAIN);
     expect(JSON.stringify(w.bodies[0])).not.toContain("cache_control");
+  });
+});
+
+describe("half an emoji never reaches the wire (plan 365)", () => {
+  // a clip by UTF-16 length cut the cake in half: Anthropic refused the whole request as invalid JSON
+  const CUT = "Happy birthday \uD83C";
+  const SPLIT: CompletionRequest = { ...MARKED, system: [{ text: `Rules \uDF82 `, cache: true }, { text: "🎂 whole" }], messages: [{ role: "user", content: [{ text: CUT, cache: true }, { text: "rest" }] }] };
+  const LONE = /\\ud[89ab][0-9a-f]{2}(?!\\ud[c-f])|(?<!\\ud[89ab][0-9a-f]{2})\\ud[c-f][0-9a-f]{2}/i;
+  const send = async (t: ModelTransport, w: ReturnType<typeof wire>) => {
+    await t.complete(SPLIT);
+    await t.complete({ ...PLAIN, messages: [{ role: "user", content: CUT }] });
+    return w.raw.join("\n");
+  };
+
+  it("Anthropic gets U+FFFD in place of the half, and whole emoji as they are", async () => {
+    const w = wire(ANTHROPIC_REPLY);
+    const raw = await send(anthropicTransport({ id: "anthropic", model: "claude-sonnet-5-5", apiKey: "k", fetch: w.fetch, timeoutMs: 1000, maxRetries: 0 }), w);
+    expect(raw).not.toMatch(LONE);
+    expect(w.bodies[0].messages[0].content[0].text).toBe("Happy birthday \uFFFD");
+    expect(w.bodies[0].system[1].text).toBe("🎂 whole");
+    expect(w.bodies[1].messages[0].content).toBe("Happy birthday \uFFFD");
+  });
+
+  it("OpenAI too, flattened or in parts", async () => {
+    for (const over of [{}, { model: "gpt-4.1" }]) {
+      const w = wire(OPENAI_REPLY);
+      const raw = await send(openai(over, w), w);
+      expect(raw).not.toMatch(LONE);
+      expect(raw).toContain("🎂 whole");
+    }
   });
 });
