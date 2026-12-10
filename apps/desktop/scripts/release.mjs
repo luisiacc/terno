@@ -327,5 +327,6 @@ else {
     console.log(`\n✓ building v${version} from ${sha.slice(0, 10)} on GitHub (macOS and Linux)${url ? `: ${url}` : " (see the Actions tab)"}`);
     console.log(`  Follow it with \`gh run watch --repo ${REPO}\`, or close this: it runs without you.`);
     console.log("  When it's done, the draft release is waiting for your review on GitHub's Releases page.");
+    console.log("  Publishing it also builds the Microsoft Store's packages (Actions → Microsoft Store); upload them in Partner Center.");
   }
 }

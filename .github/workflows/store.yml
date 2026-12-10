@@ -1,4 +1,5 @@
-# Plan 368: `pnpm release:store v<x.y.z>` starts this after a stable release is published on GitHub. It checks out the
+# Plan 368: publishing a stable release starts this (store-on-release.yml dispatches it on main); `pnpm release:store
+# v<x.y.z>` starts it by hand, to build a published release again. It checks out the
 # release's own commit, builds both Microsoft Store packages (unsigned MSIX, x64 and arm64: the Store signs them after
 # certification) and keeps them as the run's "store-packages" artifact, which the maintainer uploads in Partner Center
 # (RELEASING.md → Microsoft Store). It never writes to the repository or a release, and a nightly never comes here.

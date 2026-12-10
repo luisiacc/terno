@@ -791,6 +791,27 @@ describe("plan 368: Microsoft Store releases", () => {
     expect(store.split("\n").filter((l) => l.includes("${{ inputs")).map((l) => l.trim())).toEqual(["STORE_VERSION: ${{ inputs.version }}"]);
   });
 
+  it("publishing a stable release starts store.yml on main; a draft, a prerelease or another tag doesn't", () => {
+    const relay = readFileSync(join(__dirname, "../../../.github/workflows/store-on-release.yml"), "utf8");
+    const on = relay.slice(relay.indexOf("\non:"), relay.indexOf("\npermissions:"));
+    expect(on).toContain("release:\n    types: [published]");
+    expect(on).not.toMatch(/pull_request|push:|workflow_run|schedule|workflow_dispatch/);
+    expect(relay).toMatch(/\npermissions: \{\}\n/);
+    // it can only start a workflow: no checkout, no code, no secret
+    expect(relay).toMatch(/permissions:\n {6}actions: write\n/);
+    expect(relay).not.toMatch(/actions\/checkout|secrets\.|contents: write|environment:/);
+    expect(relay).toContain("if: ${{ !github.event.release.prerelease && !github.event.release.draft }}");
+    // the tag reaches the shell only through the environment, and only an x.y.z tag starts anything
+    expect(relay.split("\n").filter((l) => l.includes("github.event")).map((l) => l.trim())).toEqual([
+      "if: ${{ !github.event.release.prerelease && !github.event.release.draft }}",
+      "TAG: ${{ github.event.release.tag_name }}",
+    ]);
+    const check = relay.indexOf('[[ ! "$TAG" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]');
+    expect(check).toBeGreaterThan(0);
+    expect(check).toBeLessThan(relay.indexOf("gh workflow run store.yml"));
+    expect(relay).toContain('gh workflow run store.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="${TAG#v}"');
+  });
+
   it("is a script at the root and in the desktop package", () => {
     const scripts = (p: string) => JSON.parse(readFileSync(join(__dirname, p), "utf8")).scripts;
     expect(scripts("../../../package.json")["release:store"]).toBe("node apps/desktop/scripts/release-ci.mjs store");
