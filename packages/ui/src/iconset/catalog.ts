@@ -174,6 +174,8 @@ export const ICONS = {
   Users: "UserMultipleIcon",
   Wand2: "MagicWand01Icon",
   WifiOff: "WifiOff01Icon",
+  // plan 367: terno.app's Windows download, beside the Mac's Apple
+  Windows: "WindowsNewIcon",
   X: "Cancel01Icon",
   Zap: "FlashIcon",
 } as const satisfies Record<string, `${string}Icon`>;

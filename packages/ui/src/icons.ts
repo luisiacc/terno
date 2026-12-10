@@ -142,6 +142,7 @@ export { UserRound } from "./iconset/generated/UserRound";
 export { Users } from "./iconset/generated/Users";
 export { Wand2 } from "./iconset/generated/Wand2";
 export { WifiOff } from "./iconset/generated/WifiOff";
+export { Windows } from "./iconset/generated/Windows";
 export { X } from "./iconset/generated/X";
 export { Zap } from "./iconset/generated/Zap";
 export { Loader2 as LoaderCircle } from "./iconset/generated/Loader2";
