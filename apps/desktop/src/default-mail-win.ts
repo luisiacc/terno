@@ -19,6 +19,8 @@ export interface WindowsDefaultMailHost extends DefaultMailHost {
   exePath: string;
   /** Windows' build number (os.release()'s third part): the deep link needs Windows 11 */
   build: number;
+  /** the name Windows shows for this app ("Terno"), to tell another copy of it from another app */
+  appName?: string;
   openExternal(url: string): Promise<void>;
   /** plan 368: the Store's copy, the AUMID Settings knows it by (null when the package didn't say) */
   storeAumid?: () => Promise<string | null>;
@@ -58,7 +60,10 @@ export class WindowsDefaultMail {
     try {
       const info = await this.app.getApplicationInfoForProtocol("mailto:");
       if (info.path && samePath(info.path, this.host.exePath)) return { can: true, isDefault: true, current: null };
-      return { can: true, isDefault: false, current: info.name.trim() || null };
+      const current = info.name.trim() || null;
+      // plan 368: the installer's Terno and the Store's both say "Terno"; naming it would read as this one
+      if (current && current.toLowerCase() === this.host.appName?.toLowerCase()) return { can: true, isDefault: false, current, otherCopy: true };
+      return { can: true, isDefault: false, current };
     } catch {
       // nothing opens email links, or Windows didn't answer: not the default, no app named
       return { can: true, isDefault: false, current: null };

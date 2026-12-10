@@ -12,6 +12,8 @@ export interface DefaultMailState {
   isDefault: boolean;
   /** the app that opens email links now ("Mail"), when the system says */
   current: string | null;
+  /** plan 368 (Windows): that app is another copy of Terno (the installer's beside the Store's), not this one */
+  otherCopy?: boolean;
 }
 
 /** Electron's `app`, as much of it as this needs. */

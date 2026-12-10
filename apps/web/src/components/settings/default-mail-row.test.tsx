@@ -49,6 +49,15 @@ it("names the app that opens email links and offers Make default; once made, sho
   expect(q("default-mail-row")!.textContent).toContain(t("settings.general.defaultMail.hint.default"));
 });
 
+it("plan 368: another copy of Terno holding email links is called that, not named as if it were this one", async () => {
+  state = { can: true, isDefault: false, current: "Terno", otherCopy: true };
+  await render();
+  const text = q("default-mail-row")!.textContent!;
+  expect(text).toContain(t("settings.general.defaultMail.hint.otherCopy", { app: "Terno" }));
+  expect(text).not.toContain(t("settings.general.defaultMail.hint.other", { app: "Terno" }));
+  expect(q("default-mail-make")).not.toBeNull();
+});
+
 it("reads again when the window comes back to the front (the system's Use / Keep, or Mail's setting)", async () => {
   await render();
   expect(q("default-mail-make")).not.toBeNull();

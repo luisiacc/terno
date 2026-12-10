@@ -26,6 +26,15 @@ describe("plan 366: Terno as the default email app on Windows", () => {
     expect(await new WindowsDefaultMail(answering({ name: "Terno", path: "D:\\Terno\\Terno.exe" }), host()).state()).toMatchObject({ isDefault: false });
   });
 
+  it("plan 368: another copy of Terno (the installer's beside the Store's) is said to be one, whatever the case", async () => {
+    const nsis = answering({ name: "Terno", path: EXE });
+    const store = host({ appName: "terno", exePath: "C:\\Program Files\\WindowsApps\\Terno_1.1.1.0_arm64__abc\\app\\Terno.exe" });
+    expect(await new WindowsDefaultMail(nsis, store).state()).toEqual({ can: true, isDefault: false, current: "Terno", otherCopy: true });
+    // another app is still named plainly, and this copy is still the default
+    expect(await new WindowsDefaultMail(answering({ name: "Outlook", path: "C:\\o.exe" }), store).state()).toEqual({ can: true, isDefault: false, current: "Outlook" });
+    expect(await new WindowsDefaultMail(nsis, host({ appName: "Terno" })).state()).toEqual({ can: true, isDefault: true, current: null });
+  });
+
   it("make opens Settings at Terno's page on Windows 11, Default apps on Windows 10, and answers ok, not default yet", async () => {
     const h = host();
     const mail = new WindowsDefaultMail(answering({ name: "Mail", path: "C:\\x\\mail.exe" }), h);

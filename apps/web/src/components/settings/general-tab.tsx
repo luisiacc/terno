@@ -152,7 +152,9 @@ export function DefaultMailRow() {
   if (!state?.can) return null;
   const hint = state.isDefault
     ? t("settings.general.defaultMail.hint.default")
-    : state.current
+    : state.otherCopy
+      ? t("settings.general.defaultMail.hint.otherCopy", { app: state.current ?? "" })
+      : state.current
       ? t("settings.general.defaultMail.hint.other", { app: state.current })
       : t("settings.general.defaultMail.hint.unknown");
   return (

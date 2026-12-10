@@ -54,6 +54,8 @@ export interface DefaultMailState {
   isDefault: boolean;
   /** the app that opens email links now ("Mail"), when the system says */
   current: string | null;
+  /** plan 368 (Windows): that app is another copy of Terno, not this one */
+  otherCopy?: boolean;
 }
 
 /** Plan 330: an agent app's standing, as main reads it (apps/desktop/src/agent-apps.ts). */

@@ -1102,6 +1102,7 @@ const windowsDefaultMail =
         ...ownCopy,
         exePath: process.execPath,
         build: Number(release().split(".")[2]) || 0,
+        appName: app.getName(),
         openExternal: (url) => shell.openExternal(url),
         storeAumid: storePackage ? () => storePackage.family().then((f) => (f ? storeAumid(f) : null)) : undefined,
       })

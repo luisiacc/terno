@@ -192,7 +192,8 @@ const en = {
   "settings.general.defaultMail": "Default email app",
   "settings.general.defaultMail.hint.default": "Email links in other apps start a new message in Terno.",
   "settings.general.defaultMail.hint.other": "Email links in other apps open in {app}.",
-  "settings.general.defaultMail.hint.unknown": "Email links in other apps open in another app.",
+  "settings.general.defaultMail.hint.otherCopy": "Email links in other apps open in another copy of {app}. Choose this one in Settings, or uninstall the other.",
+  "settings.general.defaultMail.hint.unknown":"Email links in other apps open in another app.",
   "settings.general.defaultMail.make": "Make default",
   "settings.general.defaultMail.value": "Terno",
   // plan 366 (Windows only)
