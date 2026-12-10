@@ -124,6 +124,10 @@ iPad and Mac Catalyst layouts; agents (MCP); printing; .mbox export; contact pho
 
 **How the work runs (owner):** each plan and build decision is put to Gemini 4 Neon before it's settled; each feature, once landed, gets a bug-hunting code review from Codex's GPT-6.2 Astra, and every finding is fixed with a test.
 
+### Astra's review of the mail split (242277ca3)
+
+Six findings, all taken. Fixed in code, each with a test: a sign-in cancelled while its sheet is still opening ends at once and the late sheet is closed (`openWithin`); the phone proves a stored Gmail grant (`beginGmailRenewal`) and withdraws a removed account's (`revokeGoogle`, never for a synthetic Google); the portability check is esbuild's own graph under browser and react-native conditions, through every workspace package, catching any spelling of a Node builtin, imapflow or nodemailer. **Changed in the plan:** Gmail on Android can't use the browser redirect (Google refuses custom schemes for Android clients, and its Android offline access issues a code for a server client, whose secret can't ship in an app or pass through Terno's server). Android's Gmail signs in with Google's `AuthorizationClient` and gets its access tokens from Play services, which renews them; Terno holds no refresh token there, and the Gmail REST provider runs on those tokens through the token-broker path the web already uses (`GmailTokenBroker`). iOS keeps the code flow with Google's iOS client (reversed client id redirect).
+
 ## Revisions after the Codex review
 
 Codex (read-only, against the code) gave twelve points; all are taken.

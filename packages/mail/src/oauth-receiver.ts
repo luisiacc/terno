@@ -38,6 +38,20 @@ export interface CodeReceiver {
 export type OpenCodeReceiver = (authorization: CodeAuthorization) => Promise<CodeReceiver>;
 
 /**
+ * Opens the receiver within the flow: a cancel or the deadline while it's still opening ends the sign-in at once, and
+ * a receiver that opens after that is closed (no listener or sheet left behind) (Astra review #2).
+ */
+export async function openWithin(open: OpenCodeReceiver, authorization: CodeAuthorization): Promise<CodeReceiver> {
+  const opening = open(authorization);
+  try {
+    return await authorization.flow.wait(opening);
+  } catch (error) {
+    void opening.then((late) => late.close(), () => {});
+    throw error;
+  }
+}
+
+/**
  * The redirect's answer, judged the same way by every receiver: the matching state, then exactly one error or exactly
  * one non-empty code. Returns null for a redirect that isn't this flow's (a forged or stale state), which a listener
  * answers and ignores; a sheet that got it has nothing else to wait for and treats it as invalid.

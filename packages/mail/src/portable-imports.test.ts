@@ -1,63 +1,54 @@
-// Plan 370: what the phone and the web bundle from this package reaches nothing that needs Node. The walk follows
-// every runtime import (types are erased) from the entry points through this package's own modules.
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+// Plan 370: what the phone and the web bundle from this package reaches nothing that needs Node. The check is the
+// bundler's own graph (esbuild, browser and react-native conditions), through every workspace package it pulls in:
+// a Node builtin (with or without `node:`), imapflow or nodemailer anywhere in it fails, whoever imports it, however
+// the import is written (an `import { type X }` still leaves `import {} from` behind) (Astra review #5, #6).
+import { builtinModules } from "node:module";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build, type Plugin } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 const src = dirname(fileURLToPath(import.meta.url));
-const NODE_ONLY = /^(node:|imapflow$|nodemailer$|nodemailer\/)/;
+const root = join(src, "../../..");
+const BUILTIN = new Set(builtinModules.flatMap((m) => [m, `node:${m}`]));
+const NODE_ONLY = (spec: string) => BUILTIN.has(spec) || spec.startsWith("node:") || /^(imapflow|nodemailer)(\/|$)/.test(spec);
 
-/** Runtime specifiers in a module: import/export … from, bare imports; `import type`/`export type` are skipped. */
-export function runtimeImports(code: string): string[] {
-  const out: string[] = [];
-  const statement = /(?:^|\n)\s*(import|export)\s+(type\s+)?([^;]*?)\s*from\s*["']([^"']+)["']|(?:^|\n)\s*import\s*["']([^"']+)["']/g;
-  for (const m of code.matchAll(statement)) {
-    if (m[5]) { out.push(m[5]); continue; }
-    if (m[2]) continue;
-    // `import { type A, type B } from` brings nothing at runtime
-    const names = m[3]!.match(/^\{([^}]*)\}$/);
-    if (names && names[1]!.split(",").map((n) => n.trim()).filter(Boolean).every((n) => n.startsWith("type "))) continue;
-    out.push(m[4]!);
-  }
-  return out;
-}
-
-function reach(entry: string): { modules: Set<string>; nodeOnly: string[] } {
-  const modules = new Set<string>();
+async function reach(entry: string): Promise<{ inputs: string[]; nodeOnly: string[] }> {
   const nodeOnly: string[] = [];
-  const visit = (file: string) => {
-    if (modules.has(file)) return;
-    modules.add(file);
-    for (const spec of runtimeImports(readFileSync(join(src, file), "utf8"))) {
-      if (NODE_ONLY.test(spec)) nodeOnly.push(`${file} → ${spec}`);
-      else if (spec.startsWith("./")) visit(`${spec.slice(2)}.ts`);
-    }
+  const watch: Plugin = {
+    name: "node-only",
+    setup(b) {
+      b.onResolve({ filter: /.*/ }, (args) => {
+        if (!NODE_ONLY(args.path)) return undefined;
+        nodeOnly.push(`${relative(root, args.importer)} → ${args.path}`);
+        return { path: args.path, external: true };
+      });
+    },
   };
-  visit(entry);
-  return { modules, nodeOnly };
+  const result = await build({
+    entryPoints: [join(src, entry)], bundle: true, write: false, metafile: true, logLevel: "silent",
+    platform: "browser", format: "esm", conditions: ["react-native", "browser", "import"], plugins: [watch],
+  });
+  return { inputs: Object.keys(result.metafile.inputs).map((i) => relative(src, join(process.cwd(), i))), nodeOnly };
 }
 
 describe("the portable entry points (plan 370)", () => {
-  it.each(["mobile.ts", "portable.ts"])("%s reaches no Node-only module", (entry) => {
-    const { modules, nodeOnly } = reach(entry);
+  it.each(["mobile.ts", "portable.ts"])("%s bundles without anything Node-only", async (entry) => {
+    const { inputs, nodeOnly } = await reach(entry);
     expect(nodeOnly).toEqual([]);
-    expect(modules.has("oauth-loopback.ts")).toBe(false);
-    expect(modules.has("compose.ts")).toBe(false);
-  });
+    expect(inputs).not.toContain("oauth-loopback.ts");
+    expect(inputs).not.toContain("compose.ts");
+  }, 30_000);
 
-  it("the phone's registry reaches Gmail's and Graph's providers and both sign-ins", () => {
-    const { modules } = reach("mobile.ts");
-    for (const m of ["gmail-session.ts", "gmail-sign-in.ts", "graph-api.ts", "microsoft-sign-in.ts", "compose-portable.ts"]) expect(modules.has(m), m).toBe(true);
-  });
+  it("the phone's bundle holds Gmail's and Graph's providers and both sign-ins", async () => {
+    const { inputs } = await reach("mobile.ts");
+    for (const m of ["gmail-session.ts", "gmail-sign-in.ts", "gmail-renewal.ts", "google-revoke.ts", "graph-api.ts", "microsoft-sign-in.ts", "compose-portable.ts"]) expect(inputs, m).toContain(m);
+  }, 30_000);
 
-  it("the desktop's registry still reaches the loopback and nodemailer (the walk sees through it)", () => {
-    const { modules, nodeOnly } = reach("registry.ts");
-    expect(modules.has("oauth-loopback.ts")).toBe(true);
-    expect(nodeOnly.some((n) => n.includes("node:http"))).toBe(true);
-  });
-
-  it("reads runtime imports and skips type-only ones", () => {
-    expect(runtimeImports(`import { a } from "./a";\nimport type { B } from "./b";\nimport { type C } from "./c";\nexport * from "./d";\nexport type { E } from "./e";\nimport "./f";`)).toEqual(["./a", "./d", "./f"]);
-  });
+  it("the desktop's registry is caught (the check sees through package imports and every spelling)", async () => {
+    const { nodeOnly } = await reach("registry.ts");
+    expect(nodeOnly.some((n) => n.endsWith("→ node:http"))).toBe(true);
+    expect(nodeOnly.some((n) => n.endsWith("→ imapflow"))).toBe(true);
+    expect(nodeOnly.some((n) => n.endsWith("→ nodemailer"))).toBe(true);
+  }, 30_000);
 });

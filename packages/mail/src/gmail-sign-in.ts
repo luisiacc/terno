@@ -3,7 +3,7 @@
 import { L } from "@terno/i18n";
 import { signInLog } from "./login-log";
 import { idTokenOf, validTokenResponse } from "./oauth-flow";
-import { pkce, type OpenCodeReceiver } from "./oauth-receiver";
+import { openWithin, pkce, type OpenCodeReceiver } from "./oauth-receiver";
 import { readGoogleIdentity, withGoogleSignIn } from "./gmail-web";
 import { GMAIL_SCOPES as SCOPES, GOOGLE_ENDPOINTS, type GmailEndpoints } from "./gmail-api";
 import { ProviderError, type GmailConnectResult, type AccountRequests } from "./types";
@@ -36,7 +36,7 @@ export async function connectGmailWith(options: GmailSignInOptions, open: OpenCo
     const requestedScopes = [...SCOPES];
     const { verifier, challenge, state } = await flow.wait(pkce());
     const invalid = () => new ProviderError(L("errors.google.invalidResponse"), false);
-    const receiver = await open({
+    const receiver = await openWithin(open, {
       provider: "google", authorize: ep.auth, state, invalid, flow,
       params: {
         client_id: options.clientId,

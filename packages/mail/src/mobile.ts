@@ -4,6 +4,8 @@
 import { L, type Localized } from "@terno/i18n";
 import { buildRawPortable } from "./compose-portable";
 import { createDemoProvider } from "./demo";
+import { beginGmailRenewal } from "./gmail-renewal";
+import { revokeGoogleToken } from "./google-revoke";
 import type { GmailEndpoints } from "./gmail-api";
 import { createGmailRefreshProvider } from "./gmail-session";
 import { connectGmailWith } from "./gmail-sign-in";
@@ -44,5 +46,9 @@ export function mobileRegistry(options: MobileRegistryOptions): ProviderRegistry
     },
     connectGmail: (o) => connectGmailWith({ ...o, endpoints: options.gmail?.endpoints }, options.receiver),
     connectMicrosoft: (o) => connectMicrosoftWith({ ...o, endpoints: options.microsoft?.endpoints }, options.receiver),
+    // an existing account's sign-in that Google answered without a new refresh token proves the stored grant (Astra #3)
+    beginGmailRenewal: (o) => beginGmailRenewal({ ...o, endpoints: options.gmail?.endpoints }),
+    // plan 125: a removed account's grant is withdrawn; a synthetic Google (endpoints moved) never reaches the real one (Astra #4)
+    ...(!options.gmail?.endpoints && { revokeGoogle: revokeGoogleToken }),
   };
 }

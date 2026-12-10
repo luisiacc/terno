@@ -9,7 +9,7 @@ import { CONSUMER_TENANT, MICROSOFT_SCOPES, microsoftMailGranted } from "./micro
 import { captureHttpResponseEvidence } from "./http-response-evidence";
 import { MICROSOFT_ENDPOINTS, microsoftInvalid, type MicrosoftEndpoints } from "./microsoft-session";
 import { idTokenOf, readJsonObject, validTokenResponse, withSignIn, type SignInFlow, type SignInWords } from "./oauth-flow";
-import { pkce, type OpenCodeReceiver } from "./oauth-receiver";
+import { openWithin, pkce, type OpenCodeReceiver } from "./oauth-receiver";
 import type { CallbackKey } from "./oauth-page";
 import { ProviderError, type AccountRequests, type HttpRequestContext, type HttpResponseEvidence, type MicrosoftConnectOptions, type MicrosoftConnectResult, type MicrosoftTenant } from "./types";
 
@@ -137,7 +137,7 @@ export async function connectMicrosoftWith(options: MicrosoftSignInOptions, open
     const ep = { ...MICROSOFT_ENDPOINTS, ...options.endpoints };
     const scope = MICROSOFT_SCOPES.join(" ");
     const { verifier, challenge, state } = await flow.wait(pkce());
-    const receiver = await open({
+    const receiver = await openWithin(open, {
       provider: "microsoft", authorize: ep.authorize, state, invalid, flow,
       params: {
         client_id: options.clientId,
