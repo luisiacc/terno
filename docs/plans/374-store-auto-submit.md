@@ -141,3 +141,48 @@ points. What changed:
     `pnpm release:store v<x.y.z>` builds only and `--submit` submits, anything else is refused, and the dispatch
     always sends `submit=` true or false. Concurrency is per version (`store-<version>`), so another version's start
     never replaces a waiting run; `queue: max` (Codex's suggestion) isn't a key GitHub documents for us to rely on.
+
+## One release run (owner, 2026-12-10)
+
+> "lets make it so all of that happens in the github release in github actions"
+
+The owner chose to fold the Store build into the release run. release.yml gains a `store` job (stable releases only,
+`inputs.version == ''`; a nightly skips it): the same checks as its other build jobs (main's tip, the build secrets
+by name), `release.mjs build-store`, and the packages kept 90 days as `store-packages`. The draft now needs it: a
+stable release's draft waits for the Store's packages as for every other build, and a nightly's needs it skipped.
+The MSIX files aren't draft assets: nobody downloads an unsigned MSIX from GitHub.
+
+store.yml, which publishing starts, gains a `find` job (main's checkout, no secret, `actions: read`): it checks the
+release and asks GitHub for the newest successful release run of the tag's commit that still keeps `store-packages`
+(`storePackagesRun`, `release-ci.mjs store-find`; checked against v1.1.4's real run, which has none). Its build job
+runs only when no run keeps them (releases before v1.1.5, or an artifact past 90 days) or the start is build-only; the
+submit job downloads from the release run, or this run when it built them. Publishing to submitted is now minutes,
+not a 20-minute build.
+
+## The Codex code review
+
+Codex (read-only) reviewed `584ef289f..1515d6493` against Microsoft's and GitHub's docs and found 10 defects. All are
+fixed, each with a test that fails without the fix:
+
+1. **A downgrade through a race** (P1): v1.2.4 published between the check and the create, the copy would carry
+   v1.2.4 and the PUT would delete it. The new copy is checked again before the PUT; a newer version, or packages that
+   aren't the ones checked, stop the run with the untouched draft to delete.
+2. **Credentials in exception text**: fetch's own errors can quote the address (the upload's holds its signature).
+   Every call's network failure is now a fixed message naming the operation; the upload address is parsed by `URL` and
+   never quoted; a token that isn't base64url pieces is refused unquoted.
+3. **A build-only start evicting a waiting submission**: concurrency is per version and kind
+   (`store-<v>-submit` / `store-<v>-build`).
+4. **Re-uploading an identity already published**: the plan is per architecture (`storePlan`); one already at this
+   version stays, and only the missing one is deleted, added and uploaded.
+5. **The Store's fourth field**: releases compare by x.y.z only.
+6. **A damaged MSIX passing**: `zipDamage` reads every file in each package and checks its CRC-32 and size (under a
+   second per real 1.1.4 package).
+7. **Block retries ignoring Retry-After**: one `retryDelay` (seconds or an HTTP date, at most a minute) for reads and
+   blocks.
+8. **ZIP footer and extra field bounds**: a footer counts only when its directory ends exactly where the footer (or
+   ZIP64 record) begins, so a signature in a comment is passed over; ZIP64 values are read inside their own field,
+   and a length past the end makes "not a zip", never a RangeError.
+9. **The block test**: the fake Azure keeps blocks by id and puts the blob back together from the list; both
+   packages are read back from it byte for byte.
+10. **The runbook**: what to do when an earlier submission turned a release away (nothing retries: run it with
+    `--submit` once the earlier one is published), and a held submission's **Publish now**.

@@ -3,7 +3,7 @@
 // certification; Terno never does.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 
 /** the startup task's id (login-item.ts reads it through WinRT) and the flag a launch at sign-in carries (login-item.ts) */
 export const STARTUP_TASK_ID = "TernoAtSignIn";
@@ -148,53 +148,104 @@ export function zipNames(bytes) {
 }
 
 /**
- * A zip's central directory: each entry's name, method, compressed size and local header's offset (ZIP64 values
- * read from the entry's extra field); null when `bytes` isn't a zip.
+ * A zip's central directory: each entry's name, method, CRC-32, sizes and local header's offset (ZIP64 values read
+ * from the entry's extra field); null when `bytes` isn't a zip.
  */
 export function zipEntries(bytes) {
-  // the end-of-central-directory record: its signature within the last 64 KiB + 22 bytes (a comment may follow it)
+  // the end-of-central-directory record: its signature within the last 64 KiB + 22 bytes (a comment may follow it, and
+  // may hold the signature itself: a candidate counts only when the directory it names is where it says, Codex code
+  // review #8)
   for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 65557); at--) {
     if (bytes.readUInt32LE(at) !== 0x06054b50) continue;
-    let count = bytes.readUInt16LE(at + 10);
-    let p = bytes.readUInt32LE(at + 16);
-    // ZIP64 (MSIX's writer always uses it, Codex code review #1): the locator just before names the ZIP64 record, which
-    // holds the real count and offset
-    if (at >= 20 && bytes.readUInt32LE(at - 20) === 0x07064b50) {
-      const record = Number(bytes.readBigUInt64LE(at - 20 + 8));
-      if (record + 56 > bytes.length || bytes.readUInt32LE(record) !== 0x06064b50) return null;
-      count = Number(bytes.readBigUInt64LE(record + 32));
-      p = Number(bytes.readBigUInt64LE(record + 48));
+    try {
+      const entries = centralDirectory(bytes, at);
+      if (entries) return entries;
+    } catch {
+      // a length that runs past the end: not this candidate
     }
-    const entries = [];
-    for (let i = 0; i < count; i++) {
-      if (p + 46 > bytes.length || bytes.readUInt32LE(p) !== 0x02014b50) return null;
-      const [n, extra, comment] = [bytes.readUInt16LE(p + 28), bytes.readUInt16LE(p + 30), bytes.readUInt16LE(p + 32)];
-      const entry = { name: bytes.toString("utf8", p + 46, p + 46 + n), method: bytes.readUInt16LE(p + 10), size: bytes.readUInt32LE(p + 20), offset: bytes.readUInt32LE(p + 42) };
-      // the ZIP64 field (0x0001) holds, in order, only the values that read 0xFFFFFFFF: uncompressed, compressed, offset
-      for (let x = p + 46 + n; x + 4 <= p + 46 + n + extra; x += 4 + bytes.readUInt16LE(x + 2)) {
-        if (bytes.readUInt16LE(x) !== 1) continue;
-        let at64 = x + 4;
-        if (bytes.readUInt32LE(p + 24) === 0xffffffff) at64 += 8;
-        if (entry.size === 0xffffffff) [entry.size, at64] = [Number(bytes.readBigUInt64LE(at64)), at64 + 8];
-        if (entry.offset === 0xffffffff) entry.offset = Number(bytes.readBigUInt64LE(at64));
-      }
-      entries.push(entry);
-      p += 46 + n + extra + comment;
-    }
-    return entries;
   }
   return null;
+}
+
+function centralDirectory(bytes, at) {
+  let count = bytes.readUInt16LE(at + 10);
+  let size = bytes.readUInt32LE(at + 12);
+  let p = bytes.readUInt32LE(at + 16);
+  let end = at;
+  // ZIP64 (MSIX's writer always uses it, Codex code review #1): the locator just before names the ZIP64 record, which
+  // holds the real count, size and offset
+  if (at >= 20 && bytes.readUInt32LE(at - 20) === 0x07064b50) {
+    const record = Number(bytes.readBigUInt64LE(at - 20 + 8));
+    if (record + 56 > at - 20 || bytes.readUInt32LE(record) !== 0x06064b50) return null;
+    count = Number(bytes.readBigUInt64LE(record + 32));
+    size = Number(bytes.readBigUInt64LE(record + 40));
+    p = Number(bytes.readBigUInt64LE(record + 48));
+    end = record;
+  }
+  // the directory ends where the footer (or its ZIP64 record) begins
+  if (p + size !== end) return null;
+  const entries = [];
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > end || bytes.readUInt32LE(p) !== 0x02014b50) return null;
+    const [n, extra, comment] = [bytes.readUInt16LE(p + 28), bytes.readUInt16LE(p + 30), bytes.readUInt16LE(p + 32)];
+    const next = p + 46 + n + extra + comment;
+    if (next > end) return null;
+    const entry = { name: bytes.toString("utf8", p + 46, p + 46 + n), method: bytes.readUInt16LE(p + 10), crc: bytes.readUInt32LE(p + 16), size: bytes.readUInt32LE(p + 20), length: bytes.readUInt32LE(p + 24), offset: bytes.readUInt32LE(p + 42) };
+    // the ZIP64 field (0x0001) holds, in order, only the values that read 0xFFFFFFFF: uncompressed, compressed, offset;
+    // read inside that field only
+    const fields = p + 46 + n + extra;
+    for (let x = p + 46 + n; x + 4 <= fields; x += 4 + bytes.readUInt16LE(x + 2)) {
+      if (bytes.readUInt16LE(x) !== 1) continue;
+      const stop = Math.min(fields, x + 4 + bytes.readUInt16LE(x + 2));
+      let at64 = x + 4;
+      const take = () => {
+        if (at64 + 8 > stop) throw new Error("short ZIP64 field");
+        const v = Number(bytes.readBigUInt64LE(at64));
+        at64 += 8;
+        return v;
+      };
+      if (entry.length === 0xffffffff) entry.length = take();
+      if (entry.size === 0xffffffff) entry.size = take();
+      if (entry.offset === 0xffffffff) entry.offset = take();
+    }
+    entries.push(entry);
+    p = next;
+  }
+  return entries;
+}
+
+/** An entry's bytes (stored or deflated); null when its local header or data isn't where the directory says. */
+function entryData(bytes, entry) {
+  if (entry.offset + 30 > bytes.length || bytes.readUInt32LE(entry.offset) !== 0x04034b50) return null;
+  const start = entry.offset + 30 + bytes.readUInt16LE(entry.offset + 26) + bytes.readUInt16LE(entry.offset + 28);
+  if (start + entry.size > bytes.length) return null;
+  const data = bytes.subarray(start, start + entry.size);
+  if (entry.method === 0) return Buffer.from(data);
+  if (entry.method !== 8) return null;
+  try {
+    return inflateRawSync(data);
+  } catch {
+    return null;
+  }
 }
 
 /** One file's bytes from a zip (stored or deflated); null when it isn't there or can't be read. */
 export function zipRead(bytes, name) {
   const entry = zipEntries(bytes)?.find((e) => e.name === name);
-  if (!entry || entry.offset + 30 > bytes.length || bytes.readUInt32LE(entry.offset) !== 0x04034b50) return null;
-  const start = entry.offset + 30 + bytes.readUInt16LE(entry.offset + 26) + bytes.readUInt16LE(entry.offset + 28);
-  if (start + entry.size > bytes.length) return null;
-  const data = bytes.subarray(start, start + entry.size);
-  if (entry.method === 0) return Buffer.from(data);
-  return entry.method === 8 ? inflateRawSync(data) : null;
+  return entry ? entryData(bytes, entry) : null;
+}
+
+/** Every file a zip holds, read and checked against its CRC-32 and size: the broken ones' problems (Codex code review #6). */
+export function zipDamage(bytes) {
+  const entries = zipEntries(bytes);
+  if (!entries) return ["not a zip"];
+  const problems = [];
+  for (const e of entries) {
+    const data = entryData(bytes, e);
+    if (!data) problems.push(`${e.name} can't be read`);
+    else if (data.length !== e.length || crc32(data) !== e.crc) problems.push(`${e.name} is damaged (its CRC-32 or size doesn't match)`);
+  }
+  return problems;
 }
 
 /** The Identity element of a packed .msix's AppxManifest.xml (name, publisher, version, architecture); null without one. */

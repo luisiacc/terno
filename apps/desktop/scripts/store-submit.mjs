@@ -14,7 +14,7 @@ import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
-import { msixIdentity, msixProblems, storeIdentity, storePackageName, storeVersion, zipNames } from "./store-manifest.mjs";
+import { msixIdentity, msixProblems, storeIdentity, storePackageName, storeVersion, zipDamage, zipNames } from "./store-manifest.mjs";
 
 /** Terno Mail's Store ID (Partner Center → Product identity; RELEASING.md → Microsoft Store) */
 export const STORE_PRODUCT_ID = "9NCTJ9CCJTF8";
@@ -41,7 +41,8 @@ export function storeEnvState(env) {
 
 /**
  * What's wrong with the packages for `version` ({ fileName: bytes }, as the build's artifact holds them): exactly the
- * two files, each a whole MSIX whose manifest says store.json's identity, this version and its own architecture.
+ * two files, each a whole MSIX (every file in it read back against its CRC-32) whose manifest says store.json's
+ * identity, this version and its own architecture.
  */
 export function packageProblems(version, packages, identity) {
   const want = STORE_ARCHES.map((a) => storePackageName(version, a));
@@ -50,7 +51,7 @@ export function packageProblems(version, packages, identity) {
   for (const arch of STORE_ARCHES) {
     const name = storePackageName(version, arch);
     if (!packages[name]) continue;
-    const inside = msixProblems(zipNames(packages[name]));
+    const inside = [...new Set([...msixProblems(zipNames(packages[name])), ...zipDamage(packages[name])])];
     if (inside.length) problems.push(`${name}: ${inside.join("; ")}`);
     const id = msixIdentity(packages[name]);
     if (!id) {
@@ -104,36 +105,50 @@ export function storedZip(entries) {
 }
 
 const versionParts = (v) => String(v ?? "").split(".").map((p) => Number(p) || 0);
-/** <0, 0 or >0 as a is older than, the same as or newer than b (x.y.z.w) */
+/**
+ * <0, 0 or >0 as release a is older than, the same as or newer than b: x.y.z only, since the Store owns a package
+ * version's fourth field (Codex code review #5)
+ */
 export function compareVersions(a, b) {
   const [x, y] = [versionParts(a), versionParts(b)];
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
   return 0;
 }
 
-const ours = (p) => STORE_ARCHES.includes(String(p.architecture ?? "").toLowerCase());
+const archOf = (p) => String(p.architecture ?? "").toLowerCase();
 const live = (p) => p.fileStatus !== "PendingDelete";
 
 /**
- * Where the Store is against `version`, from the last published submission's packages: "same" (already there),
- * "newer" (it has a later version: never go back) or "older" (submit).
+ * What a submission's packages (the last published one's, or a new copy of it) leave to do for `version`: `newer`
+ * when the Store has a later version (never go back), else the architectures it doesn't have at this version yet. An
+ * architecture already there at this version stays as it is: the same package identity again, rebuilt, is refused
+ * (Codex code review #4).
  */
-export function storeStanding(published, version) {
+export function storePlan(submission, version) {
   const v = storeVersion(version);
-  const have = (published?.applicationPackages ?? []).filter((p) => ours(p) && live(p));
-  if (have.some((p) => compareVersions(p.version, v) > 0)) return "newer";
-  return have.length && STORE_ARCHES.every((a) => have.some((p) => p.architecture.toLowerCase() === a && compareVersions(p.version, v) === 0)) ? "same" : "older";
+  const have = (submission?.applicationPackages ?? []).filter((p) => live(p) && STORE_ARCHES.includes(archOf(p)));
+  if (have.some((p) => compareVersions(p.version, v) > 0)) return { newer: true, need: [] };
+  return { newer: false, need: STORE_ARCHES.filter((a) => !have.some((p) => archOf(p) === a && compareVersions(p.version, v) === 0)) };
 }
 
 /**
  * The submission to PUT: Microsoft's own copy, round-tripped as their StoreBroker does, less what the API answers but
- * never takes; the x64 and arm64 packages there go, this version's two come in, any other package stays.
+ * never takes; the packages of `arches` there go, this version's come in for them, any other package stays.
  */
-export function withPackages(submission, version) {
+export function withPackages(submission, version, arches = STORE_ARCHES) {
   const { id: _id, fileUploadUrl: _url, status: _status, statusDetails: _details, ...body } = submission;
-  const old = (body.applicationPackages ?? []).map((p) => (ours(p) ? { ...p, fileStatus: "PendingDelete" } : p));
-  const added = STORE_ARCHES.map((arch) => ({ fileName: storePackageName(version, arch), fileStatus: "PendingUpload", minimumDirectXVersion: "None", minimumSystemRam: "None" }));
+  const old = (body.applicationPackages ?? []).map((p) => (arches.includes(archOf(p)) ? { ...p, fileStatus: "PendingDelete" } : p));
+  const added = arches.map((arch) => ({ fileName: storePackageName(version, arch), fileStatus: "PendingUpload", minimumDirectXVersion: "None", minimumSystemRam: "None" }));
   return { ...body, applicationPackages: [...old, ...added] };
+}
+
+/** How long to wait before trying again: the answer's Retry-After (seconds or a date), else 5 s, 10 s…; at most a minute. */
+export function retryDelay(res, attempt, now = Date.now()) {
+  const header = res.headers?.get?.("retry-after")?.trim();
+  let ms = 5000 * attempt;
+  if (header && /^\d+$/.test(header)) ms = Number(header) * 1000;
+  else if (header && !Number.isNaN(Date.parse(header))) ms = Math.max(0, Date.parse(header) - now);
+  return Math.min(60_000, ms);
 }
 
 const printable = (v) => typeof v === "string" && /^[\w.-]{1,80}$/.test(v);
@@ -153,7 +168,12 @@ const transient = (status) => status === 408 || status === 429 || status >= 500;
 
 /** a successful answer's JSON; never its text in an error (JSON.parse quotes what it couldn't read) */
 async function answer(res, what) {
-  const text = await res.text();
+  let text;
+  try {
+    text = await res.text();
+  } catch {
+    throw new Error(`${what}: Microsoft's answer broke off`);
+  }
   try {
     return text ? JSON.parse(text) : {};
   } catch {
@@ -166,26 +186,34 @@ async function answer(res, what) {
  * `now` are passed in for tests. Returns { id, status }, or { already } when the Store has (or is taking) this version.
  */
 export async function submitToStore({ version, packages, env, fetch = globalThis.fetch, wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log, summary = () => {}, now = Date.now, pollMs = 30_000, maxPolls = 40 }) {
-  // the upload is ready before anything is created in Partner Center: nothing local can fail after that
-  const want = STORE_ARCHES.map((a) => storePackageName(version, a));
-  const zip = storedZip(want.map((name) => ({ name, data: packages[name] })));
-
-  // never followed elsewhere: every call carries a credential
-  const send = (url, init = {}) => fetch(url, { redirect: "error", signal: AbortSignal.timeout(120_000), ...init });
+  /**
+   * Never followed elsewhere (every call carries a credential), and a call that gets no answer says only which one
+   * it was: fetch's own errors can quote the address, and the upload's carries its signature (Codex code review #2)
+   */
+  const send = async (what, url, init = {}) => {
+    try {
+      return await fetch(url, { redirect: "error", signal: AbortSignal.timeout(120_000), ...init });
+    } catch (e) {
+      throw new Error(`${what} failed: ${e?.name === "TimeoutError" ? "no answer in two minutes" : "no answer (a network error)"}`);
+    }
+  };
 
   let token = null;
   const auth = async () => {
     if (token && now() < token.until) return { Authorization: `Bearer ${token.value}` };
-    const res = await send(`https://login.microsoftonline.com/${encodeURIComponent(env.STORE_TENANT_ID)}/oauth2/token`, {
+    const what = "signing in as the Store's application";
+    const res = await send(what, `https://login.microsoftonline.com/${encodeURIComponent(env.STORE_TENANT_ID)}/oauth2/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
       body: new URLSearchParams({ grant_type: "client_credentials", client_id: env.STORE_CLIENT_ID, client_secret: env.STORE_CLIENT_SECRET, resource: "https://manage.devcenter.microsoft.com" }).toString(),
     });
     if (!res.ok) {
-      const e = await failure(res, "signing in as the Store's application");
+      const e = await failure(res, what);
       throw new Error(`${e.message}\n  Check STORE_TENANT_ID, STORE_CLIENT_ID and STORE_CLIENT_SECRET, and that the application has the Manager role in Partner Center (RELEASING.md → Microsoft Store)`);
     }
-    const body = await answer(res, "signing in as the Store's application");
+    const body = await answer(res, what);
+    // a token is base64url pieces: anything else would break the header, and the error could quote it
+    if (typeof body.access_token !== "string" || !/^[\w.~+/=-]{16,}$/.test(body.access_token)) throw new Error(`${what}: Microsoft's answer has no usable token`);
     // renewed five minutes before it ends (60 minutes, Microsoft says)
     token = { value: body.access_token, until: now() + (Number(body.expires_in) || 3600) * 1000 - 300_000 };
     return { Authorization: `Bearer ${token.value}` };
@@ -195,23 +223,26 @@ export async function submitToStore({ version, packages, env, fetch = globalThis
   const call = async (what, path, { method = "GET", body } = {}) => {
     for (let attempt = 1; ; attempt++) {
       const headers = { ...(await auth()), ...(body ? { "Content-Type": "application/json" } : {}) };
-      const res = await send(`${API}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+      const res = await send(what, `${API}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
       if (res.ok) return answer(res, what);
       if (method !== "GET" || attempt >= 3 || !transient(res.status)) throw await failure(res, what);
-      await wait(Math.min(60, Number(res.headers?.get?.("retry-after")) || 5 * attempt) * 1000);
+      await wait(retryDelay(res, attempt, now()));
     }
   };
 
   const app = await call("reading the app", "");
   const lastId = app.lastPublishedApplicationSubmission?.id;
   if (!lastId) throw new Error("Terno Mail has no published submission yet: the API copies the last published one, so the first goes through Partner Center by hand (RELEASING.md → Microsoft Store)");
-  const standing = storeStanding(await call("reading the published submission", `/submissions/${lastId}`), version);
-  if (standing === "same") {
+  const plan = storePlan(await call("reading the published submission", `/submissions/${lastId}`), version);
+  if (plan.newer) throw new Error(`the Store has a version newer than ${version}: it never goes back to an older one`);
+  if (!plan.need.length) {
     log(`✓ the Store already has ${version}: nothing to submit`);
     summary(`The Microsoft Store already has ${version}.`);
     return { already: "published" };
   }
-  if (standing === "newer") throw new Error(`the Store has a version newer than ${version}: it never goes back to an older one`);
+  const want = plan.need.map((a) => storePackageName(version, a));
+  // the upload is ready before anything is created in Partner Center: nothing local can fail after that
+  const zip = storedZip(want.map((name) => ({ name, data: packages[name] })));
 
   const pendingId = app.pendingApplicationSubmission?.id;
   if (pendingId) {
@@ -233,31 +264,46 @@ export async function submitToStore({ version, packages, env, fetch = globalThis
     throw new Error(`${e.message}\n  If Partner Center now shows a new draft for Terno Mail, delete it there, then run \`pnpm release:store v${version} --submit\``);
   }
   const id = created.id;
-  const uploadUrl = created.fileUploadUrl;
-  if (!printable(id) || typeof uploadUrl !== "string" || !uploadUrl.startsWith("https://")) throw new Error("Microsoft's new submission has no id or upload address: look for a new draft in Partner Center and delete it");
+  if (!printable(id)) throw new Error("Microsoft's new submission has no id: look for a new draft in Partner Center and delete it");
   const leftover = `Partner Center keeps the draft ${id}: delete it there (Terno Mail → the submission → Delete), then run \`pnpm release:store v${version} --submit\``;
+  let uploadUrl;
+  try {
+    uploadUrl = new URL(created.fileUploadUrl);
+    if (uploadUrl.protocol !== "https:") throw new Error();
+  } catch {
+    // never quoted: it holds the upload's signature
+    throw new Error(`Microsoft's new submission has no usable upload address\n  ${leftover}`);
+  }
   log(`✓ submission ${id} created (a copy of the last published one)`);
   summary(`Submission ${id} for ${version}: created.`);
+  // the copy is the Store as it is now: a version published since the check above decides (Codex code review #1)
+  const copy = storePlan(created, version);
+  if (copy.newer || copy.need.join() !== plan.need.join()) throw new Error(`the Store changed while this ran (${copy.newer ? `a version newer than ${version} was published` : "its packages aren't the ones checked"}): nothing was changed in the new draft\n  ${leftover}`);
 
   try {
-    await call("updating the submission", `/submissions/${id}`, { method: "PUT", body: withPackages(created, version) });
-    log(`✓ its packages: ${want.join(", ")} (the earlier x64 and arm64 ones go)`);
+    await call("updating the submission", `/submissions/${id}`, { method: "PUT", body: withPackages(created, version, plan.need) });
+    log(`✓ its packages: ${want.join(", ")} (the earlier ${plan.need.join(" and ")} ones go)`);
 
     // the upload URL's own query (its signature) stays; each block adds to it
-    const blockUrl = (extra) => `${uploadUrl}${uploadUrl.includes("?") ? "&" : "?"}${extra}`;
+    const blockUrl = (extra) => {
+      const u = new URL(uploadUrl);
+      u.search = `${u.search ? `${u.search}&` : "?"}${extra}`;
+      return u.toString();
+    };
     const blocks = [];
     for (let at = 0; at < zip.length; at += BLOCK) {
       const blockId = Buffer.from(String(blocks.length).padStart(6, "0")).toString("base64");
       blocks.push(blockId);
+      const what = `uploading the packages (block ${blocks.length})`;
       for (let attempt = 1; ; attempt++) {
-        const res = await send(blockUrl(`comp=block&blockid=${encodeURIComponent(blockId)}`), { method: "PUT", body: zip.subarray(at, Math.min(at + BLOCK, zip.length)) });
+        const res = await send(what, blockUrl(`comp=block&blockid=${encodeURIComponent(blockId)}`), { method: "PUT", body: zip.subarray(at, Math.min(at + BLOCK, zip.length)) });
         if (res.ok) break;
-        if (attempt >= 3 || !transient(res.status)) throw await failure(res, `uploading the packages (block ${blocks.length})`);
-        await wait(5000 * attempt);
+        if (attempt >= 3 || !transient(res.status)) throw await failure(res, what);
+        await wait(retryDelay(res, attempt, now()));
       }
     }
     const list = `<?xml version="1.0" encoding="utf-8"?><BlockList>${blocks.map((b) => `<Latest>${b}</Latest>`).join("")}</BlockList>`;
-    const done = await send(blockUrl("comp=blocklist"), { method: "PUT", headers: { "Content-Type": "application/xml", "x-ms-blob-content-type": "application/zip" }, body: list });
+    const done = await send("finishing the upload", blockUrl("comp=blocklist"), { method: "PUT", headers: { "Content-Type": "application/xml", "x-ms-blob-content-type": "application/zip" }, body: list });
     if (!done.ok) throw await failure(done, "finishing the upload");
     log(`✓ uploaded ${(zip.length / 1e6).toFixed(0)} MB`);
   } catch (e) {

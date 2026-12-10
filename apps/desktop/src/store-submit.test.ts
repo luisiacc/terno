@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
-import { msixIdentity, storeManifest, STORE_ASSETS, zipRead } from "../scripts/store-manifest.mjs";
+import { msixIdentity, storeManifest, STORE_ASSETS, zipNames, zipRead } from "../scripts/store-manifest.mjs";
 // @ts-expect-error a build script (plain JS)
-import { BLOCK, compareVersions, packageProblems, storedZip, storeEnvState, storeStanding, submitToStore, withPackages } from "../scripts/store-submit.mjs";
+import { BLOCK, compareVersions, packageProblems, retryDelay, storedZip, storeEnvState, storePlan, submitToStore, withPackages } from "../scripts/store-submit.mjs";
 
 const identity = { identityName: "LuisiaccLLC.TernoMail", publisher: "CN=6E9F7C48-7300-4D7D-B8B3-4795C0F7D281", publisherDisplayName: "Luisiacc LLC", displayName: "Terno Mail" };
 const API = "https://manage.devcenter.microsoft.com/v1.0/my/applications/9NCTJ9CCJTF8";
@@ -41,6 +41,7 @@ function deflatedZip(entries: { name: string; data: Buffer }[]) {
     const dir = Buffer.alloc(46);
     dir.writeUInt32LE(0x02014b50, 0);
     dir.writeUInt16LE(8, 10);
+    dir.writeUInt32LE(crc32(data), 16);
     dir.writeUInt32LE(0xffffffff, 20);
     dir.writeUInt32LE(0xffffffff, 24);
     dir.writeUInt16LE(n.length, 28);
@@ -72,10 +73,14 @@ const reply = (status: number, body: unknown = {}, headers: Record<string, strin
   new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
 
 /** Microsoft, faked: the answers by method and path, with what was sent kept */
-function microsoft(o: { published?: object[]; pending?: { id: string; status: string; applicationPackages: object[] } | null; lastPublished?: string | null; statuses?: string[]; on?: (c: Call) => Response | undefined } = {}) {
+function microsoft(o: { published?: object[]; copied?: object[]; uploadUrl?: string; pending?: { id: string; status: string; applicationPackages: object[] } | null; lastPublished?: string | null; statuses?: string[]; on?: (c: Call) => Response | undefined } = {}) {
   const calls: Call[] = [];
   const statuses = [...(o.statuses ?? ["CommitStarted", "PreProcessing"])];
-  const created = { id: "1152921505700000001", fileUploadUrl: SAS, status: "PendingCommit", statusDetails: { errors: [] }, applicationCategory: "Productivity", notesForCertification: "test mailbox password canary-notes-3e1", applicationPackages: [{ fileName: "Terno-1.1.4-win-x64.msix", fileStatus: "Uploaded", id: "p1", version: "1.1.4.0", architecture: "X64" }, { fileName: "Terno-1.1.4-win-arm64.msix", fileStatus: "Uploaded", id: "p2", version: "1.1.4.0", architecture: "Arm64" }, { fileName: "Other.appx", fileStatus: "Uploaded", id: "p3", version: "1.0.0.0", architecture: "Neutral" }] };
+  const shipped = [{ fileName: "Terno-1.1.4-win-x64.msix", fileStatus: "Uploaded", id: "p1", version: "1.1.4.0", architecture: "X64" }, { fileName: "Terno-1.1.4-win-arm64.msix", fileStatus: "Uploaded", id: "p2", version: "1.1.4.0", architecture: "Arm64" }, { fileName: "Other.appx", fileStatus: "Uploaded", id: "p3", version: "1.0.0.0", architecture: "Neutral" }];
+  const published = o.published ?? shipped;
+  const created = { id: "1152921505700000001", fileUploadUrl: o.uploadUrl ?? SAS, status: "PendingCommit", statusDetails: { errors: [] }, applicationCategory: "Productivity", notesForCertification: "test mailbox password canary-notes-3e1", applicationPackages: o.copied ?? published };
+  /** the blob's blocks by id, and the list that committed them (Azure keeps the last payload per id) */
+  const blob = { blocks: new Map<string, Buffer>(), list: [] as string[] };
   const fetch = async (url: string, init: RequestInit = {}) => {
     const call: Call = { url, method: init.method ?? "GET", headers: (init.headers ?? {}) as Record<string, string>, body: init.body, redirect: init.redirect };
     calls.push(call);
@@ -83,9 +88,14 @@ function microsoft(o: { published?: object[]; pending?: { id: string; status: st
     if (own) return own;
     const path = url.startsWith(API) ? url.slice(API.length) : null;
     if (url.startsWith("https://login.microsoftonline.com/")) return reply(200, { access_token: TOKEN, expires_in: "3600" });
-    if (url.startsWith(SAS)) return reply(201, "");
+    if (url.startsWith(created.fileUploadUrl)) {
+      const q = new URL(url).searchParams;
+      if (q.get("comp") === "block") blob.blocks.set(q.get("blockid")!, Buffer.from(call.body as Buffer));
+      if (q.get("comp") === "blocklist") blob.list = [...String(call.body).matchAll(/<Latest>([^<]+)<\/Latest>/g)].map((m) => m[1]!);
+      return reply(201, "");
+    }
     if (path === "") return reply(200, { id: "9NCTJ9CCJTF8", lastPublishedApplicationSubmission: o.lastPublished === null ? undefined : { id: o.lastPublished ?? "100" }, pendingApplicationSubmission: o.pending ? { id: o.pending.id } : undefined });
-    if (path === "/submissions/100") return reply(200, { id: "100", applicationPackages: o.published ?? created.applicationPackages });
+    if (path === "/submissions/100") return reply(200, { id: "100", applicationPackages: published });
     if (o.pending && path === `/submissions/${o.pending.id}`) return reply(200, o.pending);
     if (path === "/submissions" && call.method === "POST") return reply(201, created);
     if (path === `/submissions/${created.id}` && call.method === "PUT") return reply(200, {});
@@ -93,7 +103,9 @@ function microsoft(o: { published?: object[]; pending?: { id: string; status: st
     if (path === `/submissions/${created.id}/status`) return reply(200, { status: statuses.shift() ?? "CommitStarted", statusDetails: { errors: [] } });
     return reply(404, { code: "NotFound" });
   };
-  return { fetch, calls, created };
+  /** what Azure would hold: the listed blocks, in order */
+  const uploaded = () => Buffer.concat(blob.list.map((id) => blob.blocks.get(id)!));
+  return { fetch, calls, created, uploaded };
 }
 
 /** runs a submission, keeping everything it printed */
@@ -140,6 +152,18 @@ describe("plan 374: the Microsoft Store submission", () => {
     expect(packageProblems("1.2.3", { ...packagesFor("1.2.3"), "Terno-1.2.3-win-x64.msix": Buffer.from("junk") }, identity)).toEqual(["Terno-1.2.3-win-x64.msix: not a zip", "Terno-1.2.3-win-x64.msix has no package identity"]);
   });
 
+  it("a package with a damaged file inside is refused before anything reaches Microsoft (Codex code review #6)", () => {
+    const bytes = msix("1.2.3", "x64");
+    const packed = deflateRawSync(Buffer.from("app/Terno.exe x64"));
+    const at = bytes.indexOf(packed);
+    expect(at).toBeGreaterThan(0);
+    // the stored CRC no longer matches: a flipped bit in the first literal byte
+    bytes[at + 1] = bytes[at + 1]! ^ 0x01;
+    const problems = packageProblems("1.2.3", { ...packagesFor("1.2.3"), "Terno-1.2.3-win-x64.msix": bytes }, identity);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^Terno-1\.2\.3-win-x64\.msix: app\/Terno\.exe (is damaged|can't be read)/);
+  });
+
   it("the upload's ZIP stores both packages at its root, byte for byte (read back by unzip, not our reader)", () => {
     const files = [{ name: "Terno-1.2.3-win-x64.msix", data: Buffer.from("x64 bytes") }, { name: "Terno-1.2.3-win-arm64.msix", data: Buffer.alloc(70_000, 7) }];
     const dir = mkdtempSync(join(tmpdir(), "store-zip-"));
@@ -153,14 +177,25 @@ describe("plan 374: the Microsoft Store submission", () => {
     }
   });
 
-  it("compares versions by number, and knows when the Store has this version, a newer one, or an older one (Codex plan review #10)", () => {
+  it("compares releases by x.y.z, and plans per architecture: this version there, a newer one, or what's missing (Codex plan review #10, code review #4, #5)", () => {
     expect(compareVersions("1.10.0.0", "1.9.0.0")).toBeGreaterThan(0);
     expect(compareVersions("1.2.3.0", "1.2.3.0")).toBe(0);
+    // the Store owns the fourth field
+    expect(compareVersions("1.2.3.7", "1.2.3.0")).toBe(0);
     const pkg = (version: string, architecture: string, fileStatus = "Uploaded") => ({ version, architecture, fileStatus });
-    expect(storeStanding({ applicationPackages: [pkg("1.2.3.0", "X64"), pkg("1.2.3.0", "Arm64")] }, "1.2.3")).toBe("same");
-    expect(storeStanding({ applicationPackages: [pkg("1.2.3.0", "X64")] }, "1.2.3")).toBe("older");
-    expect(storeStanding({ applicationPackages: [pkg("1.2.4.0", "X64"), pkg("1.2.2.0", "Arm64")] }, "1.2.3")).toBe("newer");
-    expect(storeStanding({ applicationPackages: [pkg("1.2.4.0", "X64", "PendingDelete"), pkg("9.0.0.0", "Neutral")] }, "1.2.3")).toBe("older");
+    expect(storePlan({ applicationPackages: [pkg("1.2.3.0", "X64"), pkg("1.2.3.0", "Arm64")] }, "1.2.3")).toEqual({ newer: false, need: [] });
+    expect(storePlan({ applicationPackages: [pkg("1.2.3.7", "X64"), pkg("1.2.3.7", "Arm64")] }, "1.2.3")).toEqual({ newer: false, need: [] });
+    expect(storePlan({ applicationPackages: [pkg("1.2.3.0", "X64"), pkg("1.2.2.0", "Arm64")] }, "1.2.3")).toEqual({ newer: false, need: ["arm64"] });
+    expect(storePlan({ applicationPackages: [pkg("1.2.4.0", "X64"), pkg("1.2.2.0", "Arm64")] }, "1.2.3")).toEqual({ newer: true, need: [] });
+    expect(storePlan({ applicationPackages: [pkg("1.2.4.0", "X64", "PendingDelete"), pkg("9.0.0.0", "Neutral")] }, "1.2.3")).toEqual({ newer: false, need: ["x64", "arm64"] });
+  });
+
+  it("waits as Retry-After says, in seconds or as a date, at most a minute", () => {
+    const res = (h?: string) => ({ headers: new Headers(h ? { "retry-after": h } : {}) });
+    expect(retryDelay(res("30"), 1)).toBe(30_000);
+    expect(retryDelay(res("600"), 1)).toBe(60_000);
+    expect(retryDelay(res(new Date(1_000_000 + 12_000).toUTCString()), 1, 1_000_000)).toBe(12_000);
+    expect(retryDelay(res(), 2)).toBe(10_000);
   });
 
   it("replaces only the x64 and arm64 packages, and sends back none of what the API answers but never takes (Codex plan review #5)", () => {
@@ -179,6 +214,8 @@ describe("plan 374: the Microsoft Store submission", () => {
       ["Terno-1.2.3-win-arm64.msix", "PendingUpload"],
     ]);
     expect(body.applicationPackages.at(-1)).toEqual({ fileName: "Terno-1.2.3-win-arm64.msix", fileStatus: "PendingUpload", minimumDirectXVersion: "None", minimumSystemRam: "None" });
+    // one architecture: only its package goes and comes
+    expect(withPackages(created, "1.2.3", ["arm64"]).applicationPackages.map((p: { fileName: string; fileStatus: string }) => `${p.fileName} ${p.fileStatus}`)).toEqual(["Terno-1.1.4-win-x64.msix Uploaded", "Terno-1.1.4-win-arm64.msix PendingDelete", "Other.appx Uploaded", "Terno-1.2.3-win-arm64.msix PendingUpload"]);
   });
 
   it("signs in, creates, updates, uploads in blocks, commits and follows the submission until Microsoft takes it", async () => {
@@ -201,16 +238,18 @@ describe("plan 374: the Microsoft Store submission", () => {
     noCanary(printed);
   });
 
-  it("uploads a big ZIP in 4 MiB blocks whose ids are all the same length, listed in order", async () => {
+  it("uploads a big ZIP in 4 MiB blocks, each its own id of one length, which Azure puts back together byte for byte (Codex code review #9)", async () => {
     const ms = microsoft();
-    const big = { "Terno-1.2.3-win-x64.msix": msix("1.2.3", "x64"), "Terno-1.2.3-win-arm64.msix": Buffer.concat([msix("1.2.3", "arm64"), Buffer.alloc(BLOCK * 2)]) };
+    const big = { "Terno-1.2.3-win-x64.msix": msix("1.2.3", "x64"), "Terno-1.2.3-win-arm64.msix": Buffer.concat([msix("1.2.3", "arm64"), Buffer.alloc(BLOCK * 2, 9)]) };
     await submitToStore({ version: "1.2.3", packages: big, env, fetch: ms.fetch, wait: async () => {}, log: () => {}, pollMs: 1 });
     const blocks = ms.calls.filter((c) => c.url.includes("comp=block&"));
     expect(blocks).toHaveLength(3);
     expect(blocks.map((c) => (c.body as Buffer).length).slice(0, 2)).toEqual([BLOCK, BLOCK]);
-    const ids = blocks.map((c) => decodeURIComponent(/blockid=([^&]+)/.exec(c.url)![1]!));
+    const ids = blocks.map((c) => new URL(c.url).searchParams.get("blockid")!);
+    expect(new Set(ids).size).toBe(3);
     expect(new Set(ids.map((i) => i.length)).size).toBe(1);
-    expect(String(ms.calls.find((c) => c.url.endsWith("comp=blocklist"))!.body)).toBe(`<?xml version="1.0" encoding="utf-8"?><BlockList>${ids.map((i) => `<Latest>${i}</Latest>`).join("")}</BlockList>`);
+    const zip = ms.uploaded();
+    for (const [name, data] of Object.entries(big)) expect(zipRead(zip, name)!.equals(data), name).toBe(true);
   });
 
   it("refuses before creating anything: no published submission yet, a newer version there, or someone's submission in progress", async () => {
@@ -227,6 +266,21 @@ describe("plan 374: the Microsoft Store submission", () => {
     expect(created(ms)).toBe(false);
     // never deleted here
     expect(ms.calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  it("a version published after the check, seen in the new copy, leaves the draft as Microsoft made it (Codex code review #1)", async () => {
+    const ms = microsoft({ copied: [{ fileName: "Terno-1.2.4-win-x64.msix", version: "1.2.4.0", architecture: "X64", fileStatus: "Uploaded" }, { fileName: "Terno-1.2.4-win-arm64.msix", version: "1.2.4.0", architecture: "Arm64", fileStatus: "Uploaded" }] });
+    const { error } = await run("1.2.3", ms);
+    expect(error?.message).toMatch(/the Store changed while this ran \(a version newer than 1\.2\.3 was published\).*\n {2}Partner Center keeps the draft 1152921505700000001/s);
+    expect(ms.calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  it("an architecture already at this version stays: only the missing one is sent (Codex code review #4)", async () => {
+    const ms = microsoft({ published: [{ fileName: "Terno-1.2.3-win-x64.msix", version: "1.2.3.0", architecture: "X64", fileStatus: "Uploaded" }, { fileName: "Terno-1.1.4-win-arm64.msix", version: "1.1.4.0", architecture: "Arm64", fileStatus: "Uploaded" }] });
+    expect((await run("1.2.3", ms)).result?.status).toBe("PreProcessing");
+    const put = JSON.parse(String(ms.calls.find((c) => c.method === "PUT" && c.url.startsWith(API))!.body));
+    expect(put.applicationPackages.map((p: { fileName: string; fileStatus: string }) => `${p.fileName} ${p.fileStatus}`)).toEqual(["Terno-1.2.3-win-x64.msix Uploaded", "Terno-1.1.4-win-arm64.msix PendingDelete", "Terno-1.2.3-win-arm64.msix PendingUpload"]);
+    expect(zipNames(ms.uploaded())).toEqual(["Terno-1.2.3-win-arm64.msix"]);
   });
 
   it("does nothing when the Store already has this version, or a submission carrying it is past its commit", async () => {
@@ -273,7 +327,28 @@ describe("plan 374: the Microsoft Store submission", () => {
     expect((await run("1.2.3", never)).error?.message).toMatch(/committing the submission failed: HTTP 502\n {2}Partner Center keeps the draft/);
   });
 
-  it("tries a read or a block again on a passing failure, never a create", async () => {
+  it("a call that gets no answer, or an upload address that isn't one, is named without the address or the token (Codex code review #2)", async () => {
+    const thrown = microsoft({ on: (c) => {
+      if (c.url.startsWith(SAS)) throw new TypeError(`fetch failed for ${c.url} with ${TOKEN}`);
+      return undefined;
+    } });
+    const lost = await run("1.2.3", thrown);
+    expect(lost.error?.message).toMatch(/^uploading the packages \(block 1\) failed: no answer \(a network error\)\n {2}Partner Center keeps the draft/);
+    noCanary(lost.printed);
+    const malformed = await run("1.2.3", microsoft({ uploadUrl: "https://[bad host/canary-sas-55d0?sig=canary-sas-55d0" }));
+    expect(malformed.error?.message).toMatch(/no usable upload address/);
+    noCanary(malformed.printed);
+    const badToken = await run("1.2.3", microsoft({ on: (c) => (c.url.startsWith("https://login") ? reply(200, { access_token: "canary-token-91bc\nX-Evil: 1" }) : undefined) }));
+    expect(badToken.error?.message).toBe("signing in as the Store's application: Microsoft's answer has no usable token");
+    noCanary(badToken.printed);
+  });
+
+  it("tries a read or a block again on a passing failure, as Retry-After says, never a create (Codex code review #7)", async () => {
+    const waits: number[] = [];
+    let t = 0;
+    const throttled = microsoft({ on: (c) => (c.url.includes("comp=block&") && t++ < 2 ? reply(503, "", { "retry-after": "30" }) : undefined) });
+    expect((await run("1.2.3", throttled, { wait: async (ms: number) => void waits.push(ms) })).result?.status).toBe("PreProcessing");
+    expect(waits.slice(0, 2)).toEqual([30_000, 30_000]);
     let n = 0;
     const flaky = microsoft({ on: (c) => (c.url === API && n++ < 2 ? reply(503, "", { "retry-after": "1" }) : undefined) });
     expect((await run("1.2.3", flaky)).result?.status).toBe("PreProcessing");

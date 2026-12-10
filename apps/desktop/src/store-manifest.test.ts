@@ -124,6 +124,15 @@ describe("plan 368: the packed MSIX, checked", () => {
     expect(zipNames(zipOf(good))).toEqual(good);
     expect(zipNames(zipOf(["a"], "a comment"))).toEqual(["a"]);
     expect(zipNames(Buffer.from("not a zip at all, not at all"))).toBeNull();
+    // a comment holding the footer's signature is passed over: the real footer names a directory that's there (Codex
+    // plan 374 code review #8)
+    const fake = Buffer.alloc(22);
+    fake.writeUInt32LE(0x06054b50, 0);
+    expect(zipNames(zipOf(["a", "b"], fake.toString("latin1")))).toEqual(["a", "b"]);
+    // an extra field longer than the entry is no zip, never a RangeError
+    const long = zipOf(["a"]);
+    long.writeUInt16LE(0xfff0, long.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 30);
+    expect(zipNames(long)).toBeNull();
     // MSIX's writer ends every package with ZIP64 records (Codex code review #1)
     expect(zipNames(zipOf(good, "", true))).toEqual(good);
     expect(msixProblems(zipNames(zipOf(good, "", true)))).toEqual([]);

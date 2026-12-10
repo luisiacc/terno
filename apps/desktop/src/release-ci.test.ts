@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { compareVersions } from "@terno/core/updates";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
-import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, resolveStoreRelease, startNightly, storeCommandArgs, storeDispatchArgs, storeReleaseProblems, storeTreeProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
+import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, resolveStoreRelease, startNightly, storeCommandArgs, storeDispatchArgs, storePackagesRun, storeReleaseProblems, storeTreeProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
 // @ts-expect-error a build script (plain JS)
 import { armFirst, channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "../scripts/release-assets.mjs";
 // @ts-expect-error a build script (plain JS)
@@ -16,7 +16,7 @@ import { builderIdentity } from "../scripts/sign-identity.mjs";
 const sha = "0123456789abcdef0123456789abcdef01234567";
 const full = Object.fromEntries((REQUIRED_SECRETS as string[]).map((name) => [name, "x"]));
 const workflow = readFileSync(join(__dirname, "../../../.github/workflows/release.yml"), "utf8");
-const JOBS = ["linux", "mac", "windows", "windows-arm64", "draft"] as const;
+const JOBS = ["linux", "mac", "windows", "windows-arm64", "store", "draft"] as const;
 /** One job's text, from its `  <name>:` line under `jobs:` to the next job. */
 const job = (name: (typeof JOBS)[number]) => {
   const jobs = workflow.slice(workflow.indexOf("\njobs:\n"));
@@ -283,15 +283,33 @@ describe("plan 126: the release workflow", () => {
     expect(workflow).toMatch(/\npermissions: \{\}\n/);
     expect(job("linux")).toMatch(/permissions:\n {6}contents: read\n/);
     expect(job("mac")).toMatch(/permissions:\n {6}contents: read\n/);
-    for (const j of ["windows", "windows-arm64"] as const) expect(job(j)).toMatch(/permissions:\n {6}contents: read\n/);
+    for (const j of ["windows", "windows-arm64", "store"] as const) expect(job(j)).toMatch(/permissions:\n {6}contents: read\n/);
     expect(job("draft")).toMatch(/permissions:\n {6}contents: write/);
-    expect(job("draft")).toContain("needs: [linux, mac, windows, windows-arm64]");
+    expect(job("draft")).toContain("needs: [linux, mac, windows, windows-arm64, store]");
     expect(job("draft")).not.toContain("secrets.");
     expect(job("draft")).not.toContain("environment:");
     expect(job("draft")).not.toContain("pnpm install");
     expect(step("Draft the release", "draft")).toContain('release.mjs draft "$RUNNER_TEMP/release-mac" "$RUNNER_TEMP/release-linux" "$RUNNER_TEMP/release-windows"');
     // the build jobs never hold a token that can write, nor call gh
-    for (const j of ["linux", "mac", "windows", "windows-arm64"] as const) expect(job(j)).not.toContain("GH_TOKEN");
+    for (const j of ["linux", "mac", "windows", "windows-arm64", "store"] as const) expect(job(j)).not.toContain("GH_TOKEN");
+  });
+
+  it("plan 374: a stable release builds the Microsoft Store's packages beside the others, and the draft waits for them; a nightly never does", () => {
+    const store = job("store");
+    expect(store).toContain("if: inputs.version == ''");
+    expect(store).toMatch(/\n {4}environment: release\n/);
+    // main's tip is checked before any secret, the secrets before anything is installed
+    const tip = store.indexOf('[ "$GITHUB_SHA" = "$RELEASE_SHA" ]');
+    expect(tip).toBeGreaterThan(0);
+    expect(tip).toBeLessThan(store.indexOf("secrets."));
+    expect(store.indexOf("release-ci.mjs check build-store")).toBeLessThan(store.indexOf("pnpm install"));
+    expect(store).toContain("run: node apps/desktop/scripts/release.mjs build-store");
+    expect(store).toMatch(/name: store-packages\n {10}path: apps\/desktop\/release\/\*\.msix\n {10}if-no-files-found: error\n {10}retention-days: 90\n/);
+    expect(store).not.toMatch(/AZURE_|MAC_CERT|STORE_CLIENT|contents: write/);
+    // the draft: the Store's packages built for a stable release, skipped for a nightly, never anything else
+    expect(job("draft")).toContain("((inputs.version == '' && needs.store.result == 'success') || (inputs.version != '' && needs.store.result == 'skipped'))");
+    // they're not the draft's files: nobody downloads an unsigned MSIX from GitHub
+    expect(job("draft")).not.toContain("name: store-packages");
   });
 
   it("plan 365: Windows runs only when turned on, and the draft needs exactly the builds the variable asks for", () => {
@@ -796,9 +814,9 @@ describe("plan 368: Microsoft Store releases", () => {
     expect(store).not.toMatch(/contents: write|AZURE_|MAC_CERT/);
     // the inputs reach a shell only through the environment
     expect(store.split("\n").filter((l) => l.includes("${{ inputs")).map((l) => l.trim())).toEqual([
-      "group: store-${{ inputs.version }}",
+      "group: store-${{ inputs.version }}-${{ inputs.submit && 'submit' || 'build' }}",
       "STORE_VERSION: ${{ inputs.version }}",
-      "if: ${{ inputs.submit && github.ref == 'refs/heads/main' }}",
+      "STORE_VERSION: ${{ inputs.version }}",
       "STORE_VERSION: ${{ inputs.version }}",
     ]);
   });
@@ -807,7 +825,11 @@ describe("plan 368: Microsoft Store releases", () => {
     expect(store).toMatch(/ {6}submit:\n {8}description: [^\n]+\n {8}type: boolean\n {8}default: false\n/);
     const [build, submit] = [store.slice(0, store.indexOf("\n  submit:\n")), store.slice(store.indexOf("\n  submit:\n"))];
     expect(build).not.toContain("STORE_TENANT_ID");
-    expect(submit).toContain("needs: store\n");
+    expect(submit).toContain("needs: [find, store]\n");
+    // the release run's packages, or this run's when it built them; never after a failed or cancelled build
+    expect(submit).toContain("!cancelled() && inputs.submit && github.ref == 'refs/heads/main' && needs.find.result == 'success' &&");
+    expect(submit).toContain("(needs.store.result == 'success' || needs.store.result == 'skipped')");
+    expect(submit).toContain("run-id: ${{ needs.find.outputs.run || github.run_id }}");
     expect(submit).toMatch(/permissions:\n {6}contents: read\n/);
     expect(submit).toContain("environment: release");
     expect(submit).toContain('[ "$GITHUB_REF" = refs/heads/main ]');
@@ -820,6 +842,33 @@ describe("plan 368: Microsoft Store releases", () => {
     const secrets = submit.split("\n").filter((l) => l.includes("secrets.")).map((l) => l.trim());
     expect(secrets).toEqual(["STORE_TENANT_ID: ${{ secrets.STORE_TENANT_ID }}", "STORE_CLIENT_ID: ${{ secrets.STORE_CLIENT_ID }}", "STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}"]);
     expect(submit.slice(submit.indexOf("STORE_CLIENT_SECRET:"))).toContain('run: node apps/desktop/scripts/store-submit.mjs "$STORE_VERSION" "$RUNNER_TEMP/store-packages"');
+  });
+
+  it("plan 374: publishing finds the release run's packages (main's code, no secret) and builds only when none is kept or no submission is asked", () => {
+    const find = store.slice(store.indexOf("\n  find:\n"), store.indexOf("\n  store:\n"));
+    expect(find).not.toMatch(/secrets\.|environment:|contents: write/);
+    expect(find).toMatch(/permissions:\n {6}contents: read\n {6}actions: read\n/);
+    expect(find.slice(find.indexOf("uses: actions/checkout"), find.indexOf("release-ci.mjs store-find"))).not.toContain("ref:");
+    // the run id reaches the outputs only as digits
+    expect(find).toContain('[[ -z "$run" || "$run" =~ ^[0-9]+$ ]]');
+    const build = store.slice(store.indexOf("\n  store:\n"), store.indexOf("\n  submit:\n"));
+    expect(build).toContain("needs: find\n");
+    expect(build).toContain("if: ${{ needs.find.outputs.run == '' || !inputs.submit }}");
+  });
+
+  it("finds the newest successful release run of the commit that still keeps the Store's packages; a nightly's run has none", () => {
+    const answer = (runs: string, artifacts: Record<string, string>, status = 0) => (args: string[]) => {
+      if (args[1]?.startsWith("repos/luisiacc/terno/actions/workflows/release.yml/runs?")) {
+        expect(args[1]).toBe(`repos/luisiacc/terno/actions/workflows/release.yml/runs?head_sha=${sha}&branch=main&event=workflow_dispatch&status=success&per_page=10`);
+        return { status, stdout: runs, stderr: "" };
+      }
+      const id = /actions\/runs\/(\d+)\/artifacts\?name=store-packages$/.exec(args[1] ?? "")?.[1];
+      return id ? { status: 0, stdout: artifacts[id] ?? "", stderr: "" } : { status: 1, stdout: "", stderr: "" };
+    };
+    expect(storePackagesRun(sha, answer("30\n20\n", { "20": "555\n" }))).toBe("20");
+    expect(storePackagesRun(sha, answer("30\n", {}))).toBeNull();
+    expect(storePackagesRun(sha, answer("", {}, 1))).toBeNull();
+    expect(storePackagesRun(sha, answer("1; rm -rf\n", { "1": "5" }))).toBeNull();
   });
 
   it("`pnpm release:store` builds only, unless --submit; anything else is refused", () => {

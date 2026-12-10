@@ -1,8 +1,9 @@
 # Plans 126 and 189: `pnpm release` starts this (and nightly.yml, each night main changed: plan 257). Two builds run
 # side by side: macOS (signed and notarized on GitHub's Mac) and Linux (deb and rpm for x64 and arm64, installed and
 # smoke-tested before they're kept), and Windows once its signing is set up (plan 365: two signed installers, installed
-# and smoke-tested on x64 and on arm64). When they pass, the draft job creates ONE draft release with every file
-# (apps/desktop/scripts/release.mjs, one phase per job). A stable release reaches nobody until the maintainer publishes
+# and smoke-tested on x64 and on arm64), and for a stable release the Microsoft Store's two packages (plan 374, kept
+# as the run's artifact and submitted when the draft is published). When they pass, the draft job creates ONE draft
+# release with every file (apps/desktop/scripts/release.mjs, one phase per job). A stable release reaches nobody until the maintainer publishes
 # the draft; a nightly publishes itself as a prerelease.
 #
 # Only a person with write access, or nightly.yml on main, can start it (workflow_dispatch; never pull_request, so a
@@ -480,14 +481,86 @@ jobs:
       - name: Smoke-test the installed app
         run: pnpm --filter @terno/desktop test:smoke:windows
 
+  # Plans 368 and 374: the Microsoft Store's packages (unsigned MSIX, x64 and arm64: the Store signs them), built from
+  # this same commit beside the other platforms, for a stable release only (a nightly never goes to the Store). Kept
+  # for 90 days as "store-packages": publishing the draft submits them (store-on-release.yml → store.yml), with no
+  # second build
+  store:
+    if: inputs.version == ''
+    runs-on: windows-2025
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Windows' git turns LF into CRLF on checkout (core.autocrlf), which breaks pnpm's patches ("invalid char in
+      # unquoted filename"): the build is the commit's bytes
+      - name: Check out without line-ending conversion
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The commit is main's tip
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "✗ releases build from main only, not $GITHUB_REF"; exit 1; }
+          [ "$GITHUB_SHA" = "$RELEASE_SHA" ] || { echo "✗ main moved since this started ($RELEASE_SHA → $GITHUB_SHA): pull, then start it again (pnpm release, or pnpm release:nightly for a nightly)"; exit 1; }
+
+      - name: Check the secrets
+        env:
+          TERNO_GOOGLE_DESKTOP_ID: ${{ secrets.TERNO_GOOGLE_DESKTOP_ID }}
+          TERNO_GOOGLE_DESKTOP_SECRET: ${{ secrets.TERNO_GOOGLE_DESKTOP_SECRET }}
+          TERNO_MICROSOFT_CLIENT_ID: ${{ secrets.TERNO_MICROSOFT_CLIENT_ID }}
+        run: node apps/desktop/scripts/release-ci.mjs check build-store
+
+      # the bridge's and the package helper's compiler: llvm-mingw, pinned and checked against its release's SHA-256
+      - name: Install the compiler
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.zip" https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-x86_64.zip
+          echo "4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412  $RUNNER_TEMP/llvm-mingw.zip" | sha256sum -c -
+          # Windows' own bsdtar reads zip; Git Bash's unzip isn't on every runner image
+          /c/Windows/System32/tar.exe -xf "$RUNNER_TEMP/llvm-mingw.zip" -C "$RUNNER_TEMP"
+          echo "TERNO_MINGW=$RUNNER_TEMP/llvm-mingw-20261117-ucrt-x86_64/bin" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build and package for the Microsoft Store
+        env:
+          TERNO_GOOGLE_DESKTOP_ID: ${{ secrets.TERNO_GOOGLE_DESKTOP_ID }}
+          TERNO_GOOGLE_DESKTOP_SECRET: ${{ secrets.TERNO_GOOGLE_DESKTOP_SECRET }}
+          TERNO_MICROSOFT_CLIENT_ID: ${{ secrets.TERNO_MICROSOFT_CLIENT_ID }}
+        run: node apps/desktop/scripts/release.mjs build-store
+
+      # long enough for a draft to wait for its review; store.yml builds again when it's gone
+      - name: Keep the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-packages
+          path: apps/desktop/release/*.msix
+          if-no-files-found: error
+          retention-days: 90
+
   # every build passed: one draft with every platform's files. No secret, no install, the only write permission.
-  # Windows is required exactly when TERNO_RELEASE_WINDOWS turns it on; otherwise its jobs are skipped (plan 365)
+  # Windows is required exactly when TERNO_RELEASE_WINDOWS turns it on; otherwise its jobs are skipped (plan 365). The
+  # Store's packages are required for a stable release and skipped for a nightly (plan 374)
   draft:
-    needs: [linux, mac, windows, windows-arm64]
+    needs: [linux, mac, windows, windows-arm64, store]
     if: >-
       !cancelled() && needs.linux.result == 'success' && needs.mac.result == 'success' &&
       ((vars.TERNO_RELEASE_WINDOWS == '1' && needs.windows.result == 'success' && needs.windows-arm64.result == 'success') ||
-      (vars.TERNO_RELEASE_WINDOWS != '1' && needs.windows.result == 'skipped' && needs.windows-arm64.result == 'skipped'))
+      (vars.TERNO_RELEASE_WINDOWS != '1' && needs.windows.result == 'skipped' && needs.windows-arm64.result == 'skipped')) &&
+      ((inputs.version == '' && needs.store.result == 'success') || (inputs.version != '' && needs.store.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

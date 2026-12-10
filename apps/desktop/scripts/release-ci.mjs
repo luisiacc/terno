@@ -345,31 +345,56 @@ export function resolveStoreRelease(version, run = gh) {
   return problems.length ? { sha: null, problems } : { sha, problems };
 }
 
+/**
+ * The release run (release.yml, on main, finished well) that built `sha`'s Store packages and still keeps them, or
+ * null: since the release run builds them beside the other platforms (plan 374), publishing only submits. A nightly's
+ * run for the same commit has none, so the newest run with the artifact decides.
+ */
+export function storePackagesRun(sha, run = gh) {
+  const runs = run(["api", `repos/${REPO}/actions/workflows/release.yml/runs?head_sha=${sha}&branch=main&event=workflow_dispatch&status=success&per_page=10`, "--jq", ".workflow_runs[].id"]);
+  if (runs.status !== 0) return null;
+  for (const id of runs.stdout.split("\n").map((l) => l.trim()).filter((l) => /^\d+$/.test(l))) {
+    const a = run(["api", `repos/${REPO}/actions/runs/${id}/artifacts?name=store-packages`, "--jq", ".artifacts[] | select(.expired == false) | .id"]);
+    if (a.status === 0 && a.stdout.trim()) return id;
+  }
+  return null;
+}
+
 /** A Store build's tree must be exactly the release's: no changed or untracked files (Codex code review #5). */
 export function storeTreeProblems(porcelain) {
   const lines = porcelain.split("\n").filter((l) => l.trim());
   return lines.length ? [`the checkout has changes (${lines.slice(0, 5).map((l) => l.slice(3)).join(", ")}${lines.length > 5 ? ", …" : ""}): a Store package is the release's own commit, nothing else`] : [];
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && (process.argv[2] === "store" || process.argv[2] === "store-resolve")) {
+if (process.argv[1] === fileURLToPath(import.meta.url) && ["store", "store-resolve", "store-find"].includes(process.argv[2])) {
   try {
     const parsed = process.argv[2] === "store" ? storeCommandArgs(process.argv.slice(3)) : { version: storeVersionArg(process.argv[3] ?? process.env.STORE_VERSION), submit: false };
     const version = parsed?.version;
     if (!version) throw new Error(`usage: pnpm release:store v<x.y.z> [--submit] (a published stable release), not "${process.argv.slice(3).join(" ")}"`);
-    if (process.argv[2] === "store-resolve") {
-      // store.yml, from main's checkout: the one line it prints is the commit to build
+    if (process.argv[2] === "store-resolve" || process.argv[2] === "store-find") {
+      // store.yml, from main's checkout: store-resolve prints the commit to build; store-find, its outputs (the commit
+      // and the release run that keeps its packages, empty when none does)
       const { sha, problems } = resolveStoreRelease(version);
       if (problems.length) throw new Error(problems.join("\n✗ "));
       console.error(`✓ v${version} is published and stable: its commit is ${sha}`);
-      console.log(sha);
+      if (process.argv[2] === "store-resolve") console.log(sha);
+      else {
+        const packagesRun = storePackagesRun(sha);
+        console.error(packagesRun ? `✓ release run ${packagesRun} keeps its Store packages` : "· no release run keeps its Store packages: they're built here");
+        console.log(`sha=${sha}\nrun=${packagesRun ?? ""}`);
+      }
     } else {
       const problems = storeReleaseProblems(readRelease(version), version);
       if (problems.length) throw new Error(problems.join("\n✗ "));
       const r = gh(storeDispatchArgs(version, { submit: parsed.submit }));
       if (r.status !== 0) throw new Error(`gh workflow run failed: ${(r.stderr ?? "").trim()}`);
-      console.log(`✓ packaging v${version} for the Microsoft Store on GitHub (about 20 minutes).`);
-      if (parsed.submit) console.log("  Then it submits them to Partner Center as a new submission (Actions → Microsoft Store → submit says how it went).");
-      else console.log(`  When it's done, the run's "store-packages" artifact has both .msix files (its page, or gh run download <run id> --repo ${REPO} --name store-packages); nothing is submitted (add --submit for that).`);
+      if (parsed.submit) {
+        console.log(`✓ submitting v${version} to the Microsoft Store on GitHub: the release run's packages, or new ones (about 20 minutes) when it kept none.`);
+        console.log("  Actions → Microsoft Store → submit says how it went.");
+      } else {
+        console.log(`✓ packaging v${version} for the Microsoft Store on GitHub again (about 20 minutes).`);
+        console.log(`  When it's done, the run's "store-packages" artifact has both .msix files (its page, or gh run download <run id> --repo ${REPO} --name store-packages); nothing is submitted (add --submit for that).`);
+      }
     }
   } catch (e) {
     console.error(`✗ ${e.message}`);

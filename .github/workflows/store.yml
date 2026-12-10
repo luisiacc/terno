@@ -1,9 +1,11 @@
-# Plan 368: publishing a stable release starts this (store-on-release.yml dispatches it on main); `pnpm release:store
-# v<x.y.z>` starts it by hand, to build a published release again. It checks out the
-# release's own commit, builds both Microsoft Store packages (unsigned MSIX, x64 and arm64: the Store signs them after
-# certification) and keeps them as the run's "store-packages" artifact. With `submit` (the release's own run, or
-# `pnpm release:store v<x.y.z> --submit`), plan 374's `submit` job then sends them to Partner Center as a new submission
-# (RELEASING.md → Microsoft Store). It never writes to the repository or a release, and a nightly never comes here.
+# Plans 368 and 374: publishing a stable release starts this with `submit` (store-on-release.yml dispatches it on main),
+# and `pnpm release:store v<x.y.z> [--submit]` starts it by hand. The release run already built the Microsoft Store's
+# packages (release.yml's store job, kept as its "store-packages" artifact), so publishing only submits them: the `find`
+# job checks the release and finds that run. When no run keeps them (a release before v1.1.5, an expired artifact) or
+# the start is a build only, the `store` job checks out the release's own commit and builds both packages (unsigned
+# MSIX, x64 and arm64: the Store signs them after certification). With `submit`, the `submit` job sends them to Partner
+# Center as a new submission (RELEASING.md → Microsoft Store). It never writes to the repository or a release, and a
+# nightly never comes here.
 #
 # Only a person with write access can start it (workflow_dispatch). It runs from main, where the "release" environment
 # deploys, and builds the tag's commit, checked against GitHub's release and package.json before any secret is used.
@@ -22,13 +24,49 @@ on:
 
 permissions: {}
 
-# one run per version: a second start of the same version waits, and never replaces another version's waiting run
+# one run per version and kind: a second start waits. A build-only start never replaces a waiting submission (GitHub
+# keeps one waiting run per group), nor another version's (Codex code review #3)
 concurrency:
-  group: store-${{ inputs.version }}
+  group: store-${{ inputs.version }}-${{ inputs.submit && 'submit' || 'build' }}
   cancel-in-progress: false
 
 jobs:
+  # main's scripts check the release (published, stable, cut from main) and find the release run that keeps its
+  # packages; no secret
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    env:
+      STORE_VERSION: ${{ inputs.version }}
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - name: The run is main's
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "✗ the Store's packages are built and submitted from main's workflow only, not $GITHUB_REF"; exit 1; }
+          [[ "$STORE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "✗ \"$STORE_VERSION\" isn't a stable version (x.y.z)"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find the release's packages
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=$(node apps/desktop/scripts/release-ci.mjs store-find "$STORE_VERSION")
+          run=$(printf '%s\n' "$out" | sed -n 's/^run=//p')
+          [[ -z "$run" || "$run" =~ ^[0-9]+$ ]] || { echo "✗ \"$run\" isn't a run id"; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # built here only when no release run keeps the packages, or when the start asks for a build without submitting
   store:
+    needs: find
+    if: ${{ needs.find.outputs.run == '' || !inputs.submit }}
     runs-on: windows-2025
     timeout-minutes: 60
     environment: release
@@ -116,15 +154,19 @@ jobs:
           if-no-files-found: error
 
   # Plan 374: the packages go to Partner Center. A job of its own, on main's checkout (never the release's code, which
-  # the build job ran): only this step sees the Store's key, and the build never does
+  # the builds ran): only this step sees the Store's key, and no build ever does. The packages are the release run's,
+  # or this run's when it built them
   submit:
-    needs: store
-    if: ${{ inputs.submit && github.ref == 'refs/heads/main' }}
+    needs: [find, store]
+    if: >-
+      !cancelled() && inputs.submit && github.ref == 'refs/heads/main' && needs.find.result == 'success' &&
+      (needs.store.result == 'success' || needs.store.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: release
     permissions:
       contents: read
+      actions: read # another run's artifact
     env:
       STORE_VERSION: ${{ inputs.version }}
     steps:
@@ -142,6 +184,8 @@ jobs:
         with:
           name: store-packages
           path: ${{ runner.temp }}/store-packages
+          run-id: ${{ needs.find.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

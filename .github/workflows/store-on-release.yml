@@ -1,5 +1,5 @@
-# Plan 368: publishing a stable release on GitHub starts the Microsoft Store build (store.yml) on main, and with it
-# plan 374's submission to Partner Center, so a release needs no `pnpm release:store` (that stays for doing it again).
+# Plans 368 and 374: publishing a stable release on GitHub starts store.yml on main, which submits the release run's
+# Store packages to Partner Center, so a release needs no `pnpm release:store` (that stays for doing it again).
 # GitHub runs this file as the release's tag has it, so it only starts main's store.yml, which checks the release again
 # and decides everything else. A draft or a prerelease (every nightly) never starts it.
 name: Microsoft Store on release
