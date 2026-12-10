@@ -3,9 +3,9 @@
 .phone { background: var(--bg); }
 .dim { background: rgb(0 0 0 / .22); }
 .under { position: absolute; inset: 0; width: 393px; height: 852px; border: 0; pointer-events: none; }
-.sheet { top: 516px; bottom: 0; }
-.sh { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 10px; } .sh .t { text-align: center; } .sh b { font: 600 17px/22px var(--font); display: block; } .sh span { font: 400 13px/18px var(--font); color: var(--ink-2); }
-.opt { display: flex; align-items: center; height: 54px; padding: 0 20px; gap: 12px; position: relative; font: 400 17px/22px var(--font); }
+.sheet { top: 524px; bottom: 0; }
+.sh { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 10px; } .sh .t { flex: 1; min-width: 0; padding: 0 8px; text-align: center; } .sh .t > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sh b { font: 600 17px/22px var(--font); display: block; } .sh span { font: 400 13px/18px var(--font); color: var(--ink-2); }
+.opt { display: flex; align-items: center; height: 52px; padding: 0 20px; gap: 12px; position: relative; font: 400 17px/22px var(--font); }
 .opt + .opt::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; height: .5px; background: var(--hair); }
 .opt .ic { color: var(--ink-2); width: 24px; display: inline-flex; justify-content: center; }
 .opt .chev { margin-left: auto; color: var(--ink-3); }

@@ -4,15 +4,16 @@
 /* the conversation it came from, under the dim */
 .under { position: absolute; inset: 0; width: 393px; height: 852px; border: 0; pointer-events: none; }
 .dim { background: rgb(0 0 0 / .22); }
-.sheet { top: 300px; bottom: 0; }
+.sheet { top: 360px; bottom: 0; }
 .sh { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 10px; }
-.sh .t { font: 600 17px/22px var(--font); text-align: center; } .sh .t small { display: block; font: 400 13px/16px var(--font); color: var(--ink-2); }
+.sh .t { flex: 1; min-width: 0; padding: 0 8px; font: 600 17px/22px var(--font); text-align: center; } .sh .t small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sh .t small { display: block; font: 400 13px/16px var(--font); color: var(--ink-2); }
 .seg { margin: 0 16px; }
 .field { margin: 12px 16px 6px; color: var(--ink-2) !important; height: 40px; border-radius: 20px; background: var(--fill); display: flex; align-items: center; gap: 8px; padding: 0 12px; font: 400 17px/1 var(--font); color: var(--ink-3); }
-.list .cell { padding: 0 20px; }
+.list .cell { padding: 0 20px; min-height: 52px; gap: 12px; }
+.list .cell .ic { width: 24px; justify-content: center; }
 .list .cell .ic { color: inherit; }
 .list .chk { color: var(--accent); }
-.sheet .cell + .cell::before { left: 58px; }
+.sheet .cell + .cell::before { left: 56px; }
 </style></head><body>
 <div class="phone">
   <iframe class="under" src="" data-src="04-reader.html" tabindex="-1"></iframe><script>document.querySelector("iframe.under").src=document.querySelector("iframe.under").dataset.src+location.search</script>

@@ -1,0 +1,100 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../kit.css"><script src="../../kit.js"></script>
+<style>
+.phone { background: #000; }
+.behind { position: absolute; top: 54px; left: 12px; right: 12px; height: 40px; border-radius: 38px 38px 0 0; background: var(--bg); opacity: .78; }
+[data-mode="dark"] .behind { opacity: 1; background: oklch(0.16 0 0); border-top: .5px solid rgb(255 255 255 / .08); }
+
+/* Underlying Reply compose sheet: To, From, and Subject remain cleanly readable above the detent */
+.under { position: absolute; top: 64px; left: 0; right: 0; bottom: 0; border-radius: 38px 38px 0 0; background: var(--bg); overflow: hidden; }
+[data-mode="dark"] .under { background: oklch(0.22 0 0); }
+.under .grabber { margin-top: 6px; }
+.under .sh { display: flex; align-items: center; gap: 10px; padding: 4px 16px 6px; height: 54px; }
+.under .sh .t { flex: 1; min-width: 0; text-align: center; font: 600 17px/22px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.under .fld { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-left: 20px; padding-right: 20px; border-bottom: .5px solid var(--hair); font: 400 17px/22px var(--font); }
+.under .fld:last-child { border-bottom: none; }
+.under .fld .k { color: var(--ink-2); flex: none; }
+.under .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 4px; border-radius: 15px; background: var(--fill); font: 400 15px/1 var(--font); }
+.under .chip .avatar { width: 22px; height: 22px; font-size: 9px; }
+.under .cc { color: var(--ink-2); font-size: 17px; }
+.under .cc .diamond { vertical-align: 1px; margin: 0 5px 0 4px; }
+.under .cc b { font-weight: 400; color: var(--ink-read); }
+
+.dim { position: absolute; inset: 0; background: rgb(0 0 0 / .24); z-index: 7; }
+[data-mode="dark"] .dim { background: rgb(0 0 0 / .50); }
+
+/* Keyboard-anchored Write sheet: flex layout prevents hint/action collisions and lifts cleanly above keyboard */
+.sheet {
+  top: 256px; bottom: 0; z-index: 8;
+  display: flex; flex-direction: column;
+  padding-bottom: 336px;
+}
+[data-mode="dark"] .sheet { background: oklch(0.24 0 0); border-top: .5px solid rgb(255 255 255 / .10); }
+.sheet .sh { display: flex; align-items: center; justify-content: space-between; padding: 4px 16px 4px; height: 52px; flex: none; }
+.sheet .sh .t { font: 600 17px/22px var(--font); text-align: center; }
+
+.prompt {
+  margin: 4px 16px 0; min-height: 92px; border-radius: 22px;
+  background: var(--tint); padding: 14px 16px;
+  font: 400 17px/23px var(--font); letter-spacing: -0.35px; color: var(--ink);
+  flex: none;
+}
+[data-mode="dark"] .prompt { background: oklch(0.285 0 0); }
+.prompt .caret { display: inline-block; width: 2px; height: 21px; background: var(--accent); vertical-align: -4px; margin-left: 1px; }
+
+.hint { padding: 9px 20px 0; font: 400 13px/18px var(--font); color: var(--ink-2); flex: none; }
+
+/* Action bar: native soft-filled tone pills (matching the rest of the app) level with Write CTA */
+.bar {
+  margin-top: auto;
+  display: flex; align-items: center; gap: 6px;
+  padding: 12px 16px 12px;
+  flex: none;
+}
+.bar .tone {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 38px; padding: 0 13px; border-radius: 19px;
+  background: var(--fill); color: var(--ink-read);
+  font: 500 14px/1 var(--font); white-space: nowrap;
+}
+[data-mode="dark"] .bar .tone { background: oklch(0.31 0 0); color: var(--ink-read); }
+.bar .tone.on {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  color: var(--accent);
+  font-weight: 600;
+}
+[data-mode="dark"] .bar .tone.on {
+  background: color-mix(in srgb, var(--accent) 20%, oklch(0.24 0 0));
+  color: var(--accent);
+}
+.bar .go {
+  margin-left: auto; height: 38px; padding: 0 16px; border-radius: 19px;
+  background: var(--accent); color: var(--on-accent);
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 600 15px/1 var(--font); flex: none;
+}
+</style></head><body>
+<div class="phone">
+  <div data-status style="color:#fff"></div>
+  <div class="behind"></div>
+  <div class="under">
+    <div class="grabber"></div>
+    <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Reply</span><span class="gbtn primary"><i data-i="send"></i></span></div>
+    <div class="fld"><span class="k">To:</span><span class="chip"><span class="avatar" data-c="1">MR</span>Marta Ruiz</span></div>
+    <div class="fld"><span class="cc">Cc/Bcc, From:<b><i class="diamond" style="background:var(--c5)"></i>luis@gmail.com</b></span></div>
+    <div class="fld"><span class="k">Subject:</span><span>Re: Lease for Calle Fuencarral 12</span></div>
+  </div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="grabber"></div>
+    <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Write with AI</span><span style="width:44px"></span></div>
+    <div class="prompt">Say yes, it's signed, and ask if we could move in on the 30th instead<span class="caret"></span></div>
+    <div class="hint">Writes in your draft, in your voice, from this conversation.</div>
+    <div class="bar">
+      <span class="tone on">Brief</span>
+      <span class="tone">Warm</span>
+      <span class="tone">Formal</span>
+      <span class="go"><i data-i="pen" class="xs"></i>Write</span>
+    </div>
+  </div>
+  <div class="kbd"><div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div><div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div><div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div><div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div></div>
+</div></body></html>

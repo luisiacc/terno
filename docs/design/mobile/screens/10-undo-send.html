@@ -1,17 +1,18 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
 <style>
-.undo { position: absolute; left: calc(50% - 115px); width: 230px; bottom: 108px; z-index: 8; }
+.undo { position: absolute; left: calc(50% - 115px); width: 230px; bottom: 102px; z-index: 8; }
 .undo svg.ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .undo .in { height: 48px; padding: 0 7px 0 20px; justify-content: space-between; border-radius: 24px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); display: flex; align-items: center; gap: 14px; font: 500 15px/1 var(--font); white-space: nowrap; }
 .undo .in b { font-weight: 600; }
 [data-mode="dark"] .undo .u { background: oklch(1 0 0 / .10); }
 .undo .u { height: 34px; padding: 0 14px; border-radius: 17px; background: var(--fill); font: 600 15px/34px var(--font); color: var(--accent); }
+.space-link { color: var(--ink-read); font-weight: 500; display: inline-flex; align-items: center; gap: 3px; } .space-link svg { color: var(--ink-2); }
 </style></head><body>
 <div class="phone">
   <div data-status></div>
   <div class="nav"><span class="gbtn" style="padding-left:6px;padding-right:14px"><i data-i="chevron-left"></i>Mailboxes</span><div class="grp"><span class="gbtn pair"><span><i data-i="filter"></i></span><span><i data-i="compose"></i></span></span></div></div>
   <div class="large">Inbox</div>
-  <div class="large-sub">Everything · 11 unread</div>
+  <div class="large-sub"><span class="space-link">Everything<i data-i="chevron-down" class="xs"></i></span> · 11 unread</div>
   <div class="row"><span class="avatar" data-c="1">MR</span><div class="main"><div class="l1"><span class="from">Marta Ruiz, me</span><span class="count">4</span><span class="date">Now</span></div><div class="subj">Lease for Calle Fuencarral 12</div><div class="snip">Signed and attached. Thanks for adding the clause about the dog, it's perfect.</div><div class="meta"><span><i class="diamond" style="background:var(--c5)"></i>Personal</span><span><i class="dot" style="background:var(--c6)"></i>Home</span></div></div></div>
   <div class="row unread"><span class="ud unread-dot"></span><span class="avatar" data-c="4">AN</span><div class="main"><div class="l1"><span class="from">Ana Navarro</span><span class="date">9:12</span></div><div class="subj">Saturday dinner?</div><div class="snip">Are we still on for Saturday? I booked the place on Calle Ponzano for 9, tell me if that works for you and…</div><div class="meta"><span><i class="diamond" style="background:var(--c5)"></i>Personal</span></div></div></div>
   <div class="row"><span class="avatar" data-c="7">JK</span><div class="main"><div class="l1"><span class="from">Jonas Krüger</span><span class="date">Yesterday</span></div><div class="subj">Q1 brief, first draft</div><div class="snip">Attached the first pass. Mostly structure for now, the numbers are placeholders until…</div><div class="meta"><span><i class="diamond" style="background:var(--c2)"></i>Work</span></div></div></div>

@@ -7,9 +7,10 @@
 .p .l1 { display: flex; align-items: baseline; gap: 8px; }
 .p .l1 b { flex: 1; font: 600 17px/22px var(--font); }
 .p .l1 .w { font: 500 15px/20px var(--font); color: var(--ink-read); }
-.p .l2 { font: 400 15px/20px var(--font); color: var(--sentence); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p .l2 { margin-top: 2px; font: 400 15px/20px var(--font); color: var(--sentence); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p .l2 em { font-style: normal; font-weight: 500; color: var(--ink); }
-.p.theirs .l1 b { font-weight: 500; color: var(--ink-read); } .p.theirs .l1 .w { font-weight: 400; color: var(--ink-2); }
+.p.theirs .l1 b { font-weight: 500; color: var(--ink-read); } .p.theirs .l2 { color: var(--ink-2); }
+[data-mode="dark"] .p.theirs .l1 b { color: oklch(0.80 0 0); } .p.theirs .l1 .w { font-weight: 400; color: var(--ink-2); }
 .p.quiet .l1 b { font-weight: 400; color: var(--ink-2); } .p.quiet .l2 { color: var(--ink-2); }
 /* one list, longest wait first (owner, plan 281): no groups or gaps */
 </style></head><body>

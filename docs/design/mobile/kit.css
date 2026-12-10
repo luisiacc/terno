@@ -59,7 +59,7 @@
   --c1: oklch(0.72 0.13 16); --c2: oklch(0.8 0.12 75); --c3: oklch(0.78 0.13 131); --c4: oklch(0.74 0.11 163);
   --c5: oklch(0.76 0.09 205); --c6: oklch(0.7 0.07 50); --c7: oklch(0.72 0.14 322); --c8: oklch(0.7 0.01 257);
   --a1: oklch(0.53 0.12 16); --a2: oklch(0.54 0.11 68); --a3: oklch(0.51 0.10 131); --a4: oklch(0.50 0.09 156); --a5: oklch(0.51 0.08 212); --a6: oklch(0.50 0.07 50); --a7: oklch(0.52 0.11 312); --a8: oklch(0.5 0.01 257);
-  --swipe-archive: oklch(0.52 0.11 150);
+  --swipe-archive: oklch(0.48 0.085 150);
   --swipe-later: oklch(0.55 0.12 65);
   --swipe-read: oklch(0.52 0.12 245);
   color-scheme: dark;
@@ -120,7 +120,7 @@ body { font-family: var(--font); -webkit-font-smoothing: antialiased; padding: 0
 .avatar.sm { width: 32px; height: 32px; font-size: 13px; }
 .avatar.lg { width: 44px; height: 44px; font-size: 17px; }
 .logo { background: #fff; border: 0.5px solid var(--hair); color: var(--ink); }
-[data-mode="dark"] .logo { background: oklch(0.32 0 0); }
+[data-mode="dark"] .logo { background: oklch(0.265 0 0); }
 
 /* rows */
 .row { display: flex; gap: 12px; padding: 12px 20px 13px 20px; position: relative; }
@@ -196,7 +196,7 @@ svg.i.l { width: 25px; height: 25px; }
 .seg span { flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 16px; font: 500 14px/1 var(--font); color: var(--ink-2); }
 .seg span.on { background: var(--bg); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .10); }
 [data-mode="dark"] .seg span.on { background: oklch(0.4 0 0); }
-.brand-btn { height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; gap: 10px; font: 600 17px/1 var(--font); margin: 0 24px; background: var(--cell); box-shadow: 0 0 0 .5px var(--hair), 0 1px 3px rgb(0 0 0 / .06); color: var(--ink); }
+.brand-btn { height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; gap: 10px; font: 600 17px/1 var(--font); margin: 0 20px; background: var(--cell); box-shadow: 0 0 0 .5px var(--hair), 0 1px 3px rgb(0 0 0 / .06); color: var(--ink); }
 [data-mode="dark"] .brand-btn { background: oklch(0.3 0 0); }
 
 /* avatars: the person's color as ink on a faint tint of it (owner 2026-12-10; the desktop's sender-avatar) */
@@ -237,3 +237,7 @@ svg.i.l { width: 25px; height: 25px; }
 .phone.grouped .tabbar::before { background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--grouped) 85%, transparent) 45%, var(--grouped) 78%); }
 /* overlapping avatars sit on an opaque backing so tints don't mix */
 .stack .avatar { box-shadow: 0 0 0 2px var(--bg); background-clip: padding-box; }
+/* round 5: a dark sheet has an edge and dims what's under it like iOS */
+[data-mode="dark"] .dim { background: rgb(0 0 0 / 0.48); }
+[data-mode="dark"] .sheet { border-top: 0.5px solid rgb(255 255 255 / 0.10); }
+.behind { opacity: .78; }

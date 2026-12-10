@@ -7,13 +7,14 @@
 [data-mode="dark"] .blur { background: rgb(0 0 0 / .35); }
 .lift { position: absolute; left: 12px; right: 12px; top: 150px; z-index: 8; background: var(--bg); border-radius: 22px; box-shadow: 0 18px 50px rgb(0 0 0 / .22); padding: 4px 0; }
 .lift .row { padding-left: 16px; padding-right: 16px; }
-.menu { position: absolute; left: 12px; top: 320px; width: 254px; z-index: 8; border-radius: 22px; background: var(--glass); backdrop-filter: blur(40px) saturate(180%); box-shadow: 0 18px 50px rgb(0 0 0 / .22); border: .5px solid var(--glass-edge); overflow: hidden; }
+.menu { position: absolute; left: 12px; top: 290px; width: 254px; z-index: 8; border-radius: 22px; background: var(--glass); backdrop-filter: blur(40px) saturate(180%); box-shadow: 0 18px 50px rgb(0 0 0 / .22); border: .5px solid var(--glass-edge); overflow: hidden; }
 .mi { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 16px; font: 400 17px/1 var(--font); position: relative; }
 .mi + .mi::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: .5px; background: var(--hair); }
 .sep { height: 8px; background: rgb(0 0 0 / .06); }
 [data-mode="dark"] .sep { background: rgb(0 0 0 / .3); }
 .mi.d { color: var(--danger); }
 .mi.sub::after { content: ""; }
+[data-mode="dark"] .lift { background: var(--cell); border: .5px solid var(--glass-edge); }
 </style></head><body>
 <div class="phone">
   <div data-status></div>

@@ -7,10 +7,10 @@
 .sec { padding: 14px 20px 4px; font: 400 13px/18px var(--font); color: var(--ink-2); }
 .hit .subj mark, .hit .snip mark { background: none; color: var(--ink); font-weight: 600; }
 .bar { position: absolute; left: 16px; right: 16px; bottom: 344px; display: flex; gap: 8px; z-index: 10; }
-.bar::before { content: ""; position: absolute; inset: -44px -16px -8px; background: linear-gradient(to bottom, transparent, var(--bg) 45%); z-index: -1; }
+.bar::before { content: ""; position: absolute; inset: -28px -16px -8px; background: linear-gradient(to bottom, transparent, var(--bg) 45%); z-index: -1; }
 .searchbar { flex: 1; height: 48px; border-radius: 24px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); border: .5px solid var(--glass-edge); display: flex; align-items: center; gap: 8px; padding: 0 7px 0 14px; font: 400 17px/1 var(--font); white-space: nowrap; overflow: hidden; }
 .searchbar .q { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; } /* a long query fades at its start, never at the caret */
-.searchbar .x { margin-left: auto; width: 18px; height: 18px; border-radius: 9px; background: var(--ink-3); color: var(--bg); display: flex; align-items: center; justify-content: center; flex: none; margin-right: 6px; }
+.searchbar .x { margin-left: auto; width: 16px; height: 16px; border-radius: 8px; opacity: .75; background: var(--ink-3); color: var(--bg); display: flex; align-items: center; justify-content: center; flex: none; margin-right: 6px; }
 .searchbar .x svg { width: 10px; height: 10px; stroke-width: 2.6; }
 .searchbar .caret { width: 2px; height: 22px; background: var(--accent); margin-left: 1px; flex: none; }
 .dismiss { width: 48px; height: 48px; border-radius: 24px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); border: .5px solid var(--glass-edge); display: flex; align-items: center; justify-content: center; flex: none; }
@@ -19,7 +19,7 @@
   <div data-status></div>
   <div class="nav"><span class="gbtn space-btn">Everything<i data-i="chevron-down" class="xs muted"></i></span><span></span></div>
   <div class="large">Search</div>
-  <div class="chips" style="padding-bottom:10px"><span class="pill">From people</span><span class="pill">Attachments</span><span class="pill">Unread</span><span class="pill">Starred</span></div>
+  <div class="chips" style="padding-top:4px;padding-bottom:10px"><span class="pill">From people</span><span class="pill">Attachments</span><span class="pill">Unread</span><span class="pill">Starred</span></div>
   <div class="ask-row"><span class="ib"><i data-i="bubble" class="l"></i></span><div class="q">When is my flight to Lisbon?<small>Ask your mail</small></div><i data-i="chevron-right" class="s" style="color:var(--ink-3)"></i></div>
   <div class="sec">Messages</div>
   <div class="row hit"><span class="avatar logo">✈︎</span><div class="main"><div class="l1"><span class="from">TAP Air Portugal</span><span class="date">Nov 28</span></div><div class="subj">Your booking to <mark>Lisbon</mark> is confirmed</div><div class="snip">TP 1023 · Madrid → <mark>Lisbon</mark> · Mon, Dec 14, 7:40</div></div></div>

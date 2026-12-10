@@ -3,16 +3,15 @@
 .drafts { display: flex; align-items: center; gap: 12px; margin: 4px 16px 8px; padding: 11px 16px 11px 4px; border-radius: 22px; background: var(--fill); font: 400 15px/20px var(--font); }
 .drafts .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .drafts b { font-weight: 600; }
-.drafts > i:first-child { width: 40px; display: inline-flex; justify-content: center; }
+.drafts .ic { width: 40px; display: inline-flex; justify-content: center; flex: none; }
 .swiped { position: relative; overflow: hidden; }
 /* a swiped row keeps the hairlines above and below it, full width while open */
-.swiped::before, .swiped::after { content: ""; position: absolute; left: 0; right: 0; height: .5px; background: var(--hair); z-index: 2; }
-.swiped::before { top: 0; } .swiped::after { bottom: 0; }
-.swiped + .row::before { display: none; }
-.swiped .acts { position: absolute; inset: 4px 8px 4px 0; display: flex; justify-content: flex-end; gap: 4px; }
-.swiped .acts span { width: 74px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #fff; font: 500 13px/1 var(--font); }
+.swiped::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: .5px; background: var(--hair); z-index: 2; }
+.swiped + .row::before { left: 0; }
+.swiped .acts { position: absolute; inset: 6px 12px 6px 0; display: flex; justify-content: flex-end; gap: 4px; }
+.swiped .acts span { width: 74px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #fff; font: 500 13px/1 var(--font); }
 .swiped .row { background: var(--bg); transform: translateX(-160px); }
-.space-link { color: var(--ink-read); font-weight: 500; display: inline-flex; align-items: center; gap: 2px; }
+.space-link { color: var(--ink-read); font-weight: 500; display: inline-flex; align-items: center; gap: 3px; } .space-link svg { color: var(--ink-2); }
 .plain .swiped .acts { display: none; } .plain .swiped .row { transform: none; }
 </style></head><body><script>if (new URLSearchParams(location.search).has('plain')) document.documentElement.classList.add('plain')</script>
 <div class="phone">
@@ -20,7 +19,7 @@
   <div class="nav"><span class="gbtn" style="padding-left:6px;padding-right:14px"><i data-i="chevron-left"></i>Mailboxes</span><div class="grp"><span class="gbtn pair"><span><i data-i="filter"></i></span><span><i data-i="compose"></i></span></span></div></div>
   <div class="large">Inbox</div>
   <div class="large-sub"><span class="space-link">Everything<i data-i="chevron-down" class="xs"></i></span> · 12 unread</div>
-  <div class="drafts"><i data-i="doc" class="s muted"></i><span class="t"><b>2 drafts</b> · Re: Lisbon offsite agenda</span><i data-i="chevron-right" class="s muted"></i></div>
+  <div class="drafts"><span class="ic"><i data-i="doc" class="s muted"></i></span><span class="t"><b>2 drafts</b> · Re: Lisbon offsite agenda</span><i data-i="chevron-right" class="s muted"></i></div>
   <div class="row unread"><span class="ud unread-dot"></span><span class="avatar" data-c="4">AN</span><div class="main"><div class="l1"><span class="from">Ana Navarro</span><span class="date">9:12</span></div><div class="subj">Saturday dinner?</div><div class="snip">Are we still on for Saturday? I booked the place on Calle Ponzano for 9, tell me if that works for you and…</div><div class="meta"><span><i class="diamond" style="background:var(--c5)"></i>Personal</span></div></div></div>
   <div class="row unread"><span class="ud unread-dot"></span><span class="avatar" data-c="1">MR</span><div class="main"><div class="l1"><span class="from">Marta Ruiz</span><span class="count">3</span><span class="date">8:47</span></div><div class="subj">Lease for Calle Fuencarral 12</div><div class="snip">Here's the final version with the clause we discussed. Please sign and send it back before Friday.</div><div class="meta"><span><i class="diamond" style="background:var(--c5)"></i>Personal</span><span><i class="dot" style="background:var(--c6)"></i>Home</span><span><i data-i="attach" class="xs"></i>1</span></div></div></div>
   <div class="swiped"><div class="acts"><span style="background:var(--swipe-more)"><i data-i="more"></i>More</span><span style="background:var(--swipe-archive)"><i data-i="archive"></i>Archive</span></div>

@@ -7,7 +7,7 @@
 .acts { display: flex; gap: 10px; margin-top: 16px; }
 .acts .pill { height: 44px; min-width: 112px; justify-content: center; padding: 0 18px; border-radius: 22px; font-size: 15px; }
 .ai-card { margin: 0 16px 6px; }
-.ai-card .line { display: flex; gap: 10px; font: 400 16px/22px var(--font); padding: 4px 0; }
+.ai-card .line { display: flex; gap: 10px; font: 400 16px/22px var(--font); padding: 10px 0; }
 .ai-card .line .w { margin-left: auto; color: var(--ink-2); font-size: 15px; flex: none; }
 .sec { padding: 16px 20px 2px; font: 400 13px/18px var(--font); color: var(--ink-2); }
 .row .main { min-width: 0; }
@@ -17,7 +17,8 @@
 .ai-card .line + .line::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: .5px; background: var(--hair); }
 .ai-card .line b { font-weight: 600; }
 .ai-card { padding: 14px 16px 8px; } .ai-card .h { margin-bottom: 2px; }
-.ai-card .line .chev { color: var(--ink-3); margin-left: 4px; flex: none; }
+.ai-card .line .end { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.ai-card .line .end .w { margin-left: 0; } .ai-card .line .chev { color: var(--ink-3); }
 </style></head><body>
 <div class="phone">
   <div data-status></div>
@@ -25,8 +26,8 @@
   <div class="hero"><span class="avatar" data-c="1">MR</span><h1>Marta Ruiz</h1><div class="em">marta.ruiz@inmo-centro.es</div>
     <div class="acts"><span class="pill on"><i data-i="compose" class="s"></i>Email</span><span class="pill"><i data-i="later" class="s"></i>Later</span></div></div>
   <div class="ai-card"><div class="h"><span>Open between you</span><span class="prov">Written with AI</span></div>
-    <div class="line"><span><b>Waiting on you</b> · the lease</span><span class="w">2 days</span><i data-i="chevron-right" class="xs chev"></i></div>
-    <div class="line"><span>She'll confirm the move-in date</span><span class="w">By Fri</span><i data-i="chevron-right" class="xs chev"></i></div></div>
+    <div class="line"><span><b>Waiting on you</b> · the lease</span><span class="end"><span class="w">2 days</span><i data-i="chevron-right" class="xs chev"></i></span></div>
+    <div class="line"><span>She'll confirm the move-in date</span><span class="end"><span class="w">By Fri</span><i data-i="chevron-right" class="xs chev"></i></span></div></div>
   <div class="sec">Conversations</div>
   <div class="conv">
   <div class="row"><div class="main"><div class="l1"><span class="from">Lease for Calle Fuencarral 12</span><span class="count">3</span><span class="date">8:47</span></div><div class="snip">Here's the final version with the clause we discussed. Please sign and send it back before Friday.</div></div></div>
