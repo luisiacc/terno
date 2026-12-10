@@ -1,7 +1,7 @@
 {
-  "$comment": "Plan 368: the Microsoft Store package's identity, from Partner Center → Terno → Product management → Product identity (Package/Identity/Name, Package/Identity/Publisher, Package/Properties/PublisherDisplayName). Empty until the name is reserved: the Store build refuses until then (RELEASING.md → Microsoft Store).",
-  "identityName": "",
-  "publisher": "",
-  "publisherDisplayName": "",
-  "displayName": "Terno"
+  "$comment": "Plan 368: the Microsoft Store package's identity, from Partner Center → Terno Mail → Product management → Product identity (Package/Identity/Name, Package/Identity/Publisher, Package/Properties/PublisherDisplayName). displayName is the name reserved there (\"Terno\" was taken). Store ID 9NCTJ9CCJTF8.",
+  "identityName": "LuisiaccLLC.TernoMail",
+  "publisher": "CN=6E9F7C48-7300-4D7D-B8B3-4795C0F7D281",
+  "publisherDisplayName": "Luisiacc LLC",
+  "displayName": "Terno Mail"
 }

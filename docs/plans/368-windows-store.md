@@ -292,7 +292,8 @@ copy doesn't call `app.setAppUserModelId`. The Run-key name `dev.terno.mail` sta
 1. Register as a company at https://storedeveloper.microsoft.com (Luisiacc LLC). Check that the page shows no fee.
    Microsoft verifies the company, which can take a few days.
 2. Partner Center → Apps and games → New product → MSIX or PWA app → reserve the name **Terno**. If it's taken, reserve
-   "Terno Mail" or similar, and tell me the name.
+   "Terno Mail" or similar, and tell me the name. Done 2026-12-10: "Terno" was taken, so the product is **Terno Mail**
+   (Store ID `9NCTJ9CCJTF8`), and `store.json` holds its identity with `displayName` "Terno Mail".
 3. In the new app → Product management → **Product identity**, copy three values into `apps/desktop/store.json`:
    - Package/Identity/Name
    - Package/Identity/Publisher (`CN=…`)
