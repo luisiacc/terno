@@ -106,8 +106,8 @@ there's no bundle.
 **The app, as NSIS builds it.** It reuses plan 365's staging (`stageApp`, `stageBridges`, `commonConfig("win32")`) and
 packages with electron-builder's `dir` target. That gives the same `Terno.exe`, `resources\app.asar`, bridge, fuses and
 checks (`assertWinExecutable`, `assertFuses`). The NSIS step is shared code, not copied: `package-win.mjs` and the Store
-script both call one `packageWinApp({ arches, targets })` that holds the electron-builder config and the per-architecture
-checks.
+script both use `win-app.mjs` (`wantedArches`, `winAppConfig`, `assertWinApp`); the NSIS-only checks (app-update.yml,
+the publisher, the installer, the channel file) stay in `package-win.mjs` (Codex #7).
 
 **The layout, written by Terno (`store-manifest.mjs`), not electron-builder's appx target.**
 - electron-builder's template has one `Application`, no startup-task parameters and no alias. It also needs Windows, a
@@ -154,10 +154,16 @@ only the MSIX copy has package identity. That copy:
 - must never run the NSIS updater, which would install a second, unpackaged Terno
 - must never use HKCU or Run-key registration that virtualization would hide
 
-One helper, `storePackage(process)` in `apps/desktop/src/store-package.ts`, says whether this copy is the Store's
-(`win32` and `process.windowsStore === true`) and finds the Package Family Name. The PFN is read from the install path
-`…\WindowsApps\<PackageFullName>\app\Terno.exe`: the full name's format `Name_Version_Arch_ResourceId_PublisherId` is
-documented, and the PFN is `Name_PublisherId`. When the path doesn't parse, the PFN is null.
+`isStorePackage(process)` in `apps/desktop/src/store-package.ts` says whether this copy is the Store's (`win32` and
+`process.windowsStore === true`). The package family name comes from Windows (`GetCurrentPackageFamilyName`, through the
+helper below), never from parsing the install path. (As built, after the revisions.)
+
+**The package helper** `resources\bin\terno-package.exe` (`native/terno-package.c`, llvm-mingw, only in the MSIX): verbs
+`family`, `startup-state`, `startup-enable`, `startup-disable`; one line out; the task id fixed in the binary; run with
+`SystemRoot` as its whole environment, 10 s and 256 bytes at most, one call at a time (`StorePackage`). It calls WinRT's
+`StartupTask` through the ABI (RoGetActivationFactory, IAsyncInfo's status, IAsyncOperation's GetResults), so it needs
+neither PowerShell (blocked in S mode) nor .NET. A failure is "unknown": the login row hides and a bridge path falls back
+to the PATH alias.
 
 ### 3. What changes for a packaged copy
 
@@ -173,34 +179,30 @@ documented, and the PFN is `Name_PublisherId`. When the path doesn't parse, the 
 - The new `UnsupportedReason` value is a type change in `@terno/core/updates` plus en and es copy. macOS never produces
   it.
 
-**The profile** stays `%LOCALAPPDATA%\Terno` by path, so nothing in the code moves.
-- Under virtualization its new files go to the package's private folder, which Terno sees as `%LOCALAPPDATA%\Terno` and
-  so does the bridge (also packaged).
-- The consequence, which can't be avoided without the restricted capability: **uninstalling the Store copy removes the
-  profile**, including unsent drafts and queued sends, where NSIS keeps it. That's how every Store app works, and
-  Windows' uninstall dialog says the app's data goes with it. Plan 365's rule ("local-only data has no other copy") is
-  why NSIS keeps it; the Store can't, and the plan says so rather than hiding it.
-- A profile an NSIS copy already wrote would be read through the fallback, and only changes to its existing files would
-  reach the real folder. Windows never shipped as NSIS (no stable release carried it), so no one has one. Installing
-  both on one account is out of scope.
+**The profile** (revised, Codex #2): the Store copy keeps it in `%USERPROFILE%\.terno` (`storeProfile`), outside
+AppData, where nothing is virtualized.
+- Uninstalling keeps it, like NSIS: unsent drafts and queued sends have no other copy.
+- Attachments Terno opens and files it saves for agents live under the profile, so Photos, an editor or an agent sees
+  them (in AppData they'd be in the package's private folder, invisible to other apps).
+- Not Documents: OneDrive's folder backup syncs it, and SQLite mustn't live in a synced folder.
+- Electron's own caches (`sessionData`, logs) stay in AppData's private folder and go at uninstall, which is right for
+  caches.
 
 **Start at sign-in** (`login-item.ts`). The Store copy can't use the Run key: an HKCU write is virtualized and Windows
 never sees it. A `StoreLoginItem` keeps `LoginItem`'s shape (`state()`, `set(on)` → `{ can, on, blocked }`), so IPC and
 Settings don't change.
 - It drives the manifest's startup task through `StartupTask`'s WinRT API: `GetAsync("TernoAtSignIn")`, `State`,
-  `RequestEnableAsync`, `Disable`.
-- Node has no WinRT, so a fixed PowerShell script makes the call (`%SystemRoot%\System32\WindowsPowerShell\v1.0\
-  powershell.exe -NoProfile -NonInteractive -EncodedCommand`, by absolute path, no input interpolated). It loads the
-  WinRT type the way .NET Framework desktop apps do.
-- The child runs inside Terno's package (a packaged app's children keep its identity unless created with a breakaway
-  attribute), which `StartupTask` needs. **VM-checked before building on it.**
-- State mapping:
-  - `Enabled` and `EnabledByPolicy` → `on`
-  - `Disabled` → off
-  - `DisabledByUser` and `DisabledByPolicy` → `on` and `blocked`. The row already says where to turn it back on.
-- One call at a time, each bounded at 15 s.
-- The result is cached until the next `set` or a fresh read when Settings → General opens. A read is a PowerShell
-  start, about half a second to a second, so it never runs at launch.
+  `RequestEnableAsync`, `Disable`, through the package helper (§2; revised from PowerShell, Codex #8).
+- The helper runs inside Terno's package (a packaged app's children keep its identity), which `StartupTask` needs.
+  **VM-checked.**
+- State mapping (revised, Codex #9), `stateOfStartupTask`:
+  - `Enabled` → on; `Disabled` → off
+  - `DisabledByUser` → `blocked`, `managed: "windows"`: only the user can turn it back on, in Windows' Startup apps; the
+    switch is disabled and the row says where
+  - `EnabledByPolicy` / `DisabledByPolicy` → `managed: "policy"`: "Your organization manages this setting."
+  - no answer → the row isn't shown
+- `set(on)` asks only when the task is Terno's to change and differs, then reads the state back: what Windows says,
+  never what was asked. One helper call at a time, 10 s each; nothing runs at launch.
 - A Store launch at sign-in carries `--terno-at-login` (`uap10:Parameters`), which `atLogin(argv)` already reads.
 - NSIS and macOS keep `LoginItem` (`app.ts` picks one by `storePackage`).
 
@@ -209,8 +211,8 @@ Settings don't change.
 - `state()`: who opens `mailto:` comes from `getApplicationInfoForProtocol` as before. The compared path is the
   packaged `Terno.exe`. **VM-checked:** what Windows answers for a packaged handler. If it names something else, the
   comparison follows what Windows says.
-- `make()` opens `ms-settings:defaultapps?registeredAUMID=<PFN>!Terno` on Windows 11 when the PFN is known, and
-  `ms-settings:defaultapps` otherwise.
+- `make()` opens `ms-settings:defaultapps?registeredAUMID=<PFN>!Terno` on build 22621 or later (Windows 11 22H2 with
+  the April 2023 update, Codex #10) when the PFN is known, and `ms-settings:defaultapps` otherwise.
 
 **`terno://`**: the manifest's protocol. The installer's HKCU keys don't exist; nothing else changes.
 
@@ -221,25 +223,19 @@ copy doesn't call `app.setAppUserModelId`. The Run-key name `dev.terno.mail` sta
 **The agents' bridge.**
 - The package's folder name has the version in it, so an agent's config that named `…\WindowsApps\…\terno-mcp.exe`
   would break at the next update.
-- The Store copy hands out the alias, `%LOCALAPPDATA%\Microsoft\WindowsApps\terno-mcp.exe`
-  (`AgentAppsHost.mcpCommand`).
-- Started through the alias, the bridge runs inside the package: it sees the profile's `agent.pipe` and token as Terno
-  does.
-- `classify()` already compares the file name (`terno-mcp.exe`) and the path; an entry from an earlier version keeps
-  the same alias path.
+- The Store copy hands out the package-qualified alias, `%LOCALAPPDATA%\Microsoft\WindowsApps\<PFN>\terno-mcp.exe`
+  (Codex #4): stable across updates, and no other package's alias of the same name can take it. Without the PFN it's the
+  PATH alias, `…\WindowsApps\terno-mcp.exe`. One `bridgeCommand()` in `app.ts` answers both the one-click rows
+  (`AgentApps`, made on first use) and Settings' by-hand steps (`terno:agent-info`).
+- Each entry carries `TERNO_USER_DATA` = the profile (`%USERPROFILE%\.terno`), so the bridge finds `agent.pipe` and the
+  token however it's started.
 - **Codex** (`%USERPROFILE%\.codex`) and **Claude Code** (`claude mcp add`, `%USERPROFILE%\.claude.json`, and the
   skill in `%USERPROFILE%\.claude\skills`) live outside AppData, so they aren't virtualized and nothing changes.
 - **Claude Desktop** keeps `%APPDATA%\Claude\claude_desktop_config.json`, in AppData. Terno's temp file and rename
-  would create a new file, which goes to Terno's private folder, so Claude Desktop would never see it. The Store copy
-  therefore:
-  - writes the existing file in place (open, truncate, write), which the docs say reaches the real file
-  - first keeps a copy of the old text in Terno's profile (`claude-desktop-config.json.bak`), so a write cut short can
-    be restored by hand
-  - keeps the "changed since you looked" check, now just before the write
-  - when the file doesn't exist, can't create it where Claude Desktop reads, and says so: "Open Claude Desktop → Settings
-    → Developer → Edit Config once, then try again." Claude's MCP guide documents that Edit Config creates the file.
-  - knows Claude Desktop is installed from `%APPDATA%\Claude` existing, as before (a read, so the fallback sees it)
-- **VM-checked:** that the in-place write reaches the real file, and what Claude Desktop reads.
+  would create a new file, which goes to Terno's private folder, so Claude Desktop would never see it. An in-place write
+  would reach the real file but lose the atomic rename. Revised (Codex #1): the Store copy never writes it. The row reads
+  "elsewhere" ("Claude Desktop keeps its settings somewhere Terno doesn't change. Set it up by hand."), and the by-hand
+  steps show the alias path. `AgentAppsHost.store`.
 
 **The tray, windows, attachments, safeStorage:**
 - **The tray, windows and attachments:** no change. Zone.Identifier and the temp folder are outside AppData's
@@ -263,17 +259,22 @@ copy doesn't call `app.setAppUserModelId`. The Run-key name `dev.terno.mail` sta
   - a package that launches; no crash at start
   - Electron apps pass it routinely
   - the in-app updater is off in the Store copy (above)
-- **Notes for certification:** Terno needs an email account to show anything. The tester can use "Try the demo"
-  (Terno's own demo mailbox), so no credentials are given.
+- **Notes for certification:** Terno needs an email account to show anything, and the demo mailbox is only a launch
+  flag (`--demo`), which a Store app's tester can't pass. So the notes give a throwaway test mailbox made for the
+  testers (never the owner's), and say Pro is bought on terno.app.
 
 ### 5. Releases
 
 - `RELEASING.md` → "Windows (Microsoft Store)". After a stable release is published:
-  - `pnpm release:store v<version>` starts `.github/workflows/store.yml` (workflow_dispatch, `tag` input)
+  - `pnpm release:store v<version>` checks the release is published and stable, then starts
+    `.github/workflows/store.yml` from main (workflow_dispatch, `version` input)
   - the workflow runs on `windows-2025` in the `release` environment (for the Google and Microsoft client ids that
-    every build carries)
-  - it checks out the tag and runs `release.mjs build-store`: build, package, pack and check both MSIX files
-  - it keeps both as the run's artifact (`store-<version>`, 30 days)
+    every build carries; no Azure)
+  - it checks out `refs/tags/v<version>`, and `release-ci.mjs store-check` confirms through GitHub's API that the
+    release is published and stable, that HEAD is the tag's commit, and that package.json says the version (Codex #6)
+  - `release.mjs build-store` builds, packages, packs and checks both MSIX files; it refuses `TERNO_VERSION`, a nightly,
+    `TERNO_WIN_ARCH`, the test identity and `TERNO_WIN_SIGN`
+  - it keeps both as the run's `store-packages` artifact
 - The owner downloads the artifact and uploads both `.msix` files in Partner Center → the app → a new submission →
   Packages, then submits.
 - The Store submission API can automate this later (follow-up).
@@ -295,7 +296,10 @@ copy doesn't call `app.setAppUserModelId`. The Run-key name `dev.terno.mail` sta
      Productivity
    - privacy policy https://terno.app/privacy/ and support https://terno.app
    - age rating (IARC), pricing Free, markets
-   - Properties → declare the third-party purchase API (Stripe)
+   - Properties → declare the third-party purchase API (Stripe), and say in Notes for certification that Pro is bought
+     on terno.app and the app works fully without it
+   - Notes for certification: a throwaway test mailbox made for Microsoft's testers (never your own), with its sign-in
+   - Submission options → restricted capabilities: `runFullTrust`, "Terno is a desktop (Win32) app packaged as MSIX"
 5. After the next stable release: `pnpm release:store v<version>`, download the run's artifact, and upload both `.msix`
    files to a new submission. Certification takes a few hours to a few days.
 6. Once it's live, give me the Store product ID (Product identity → Store ID, 12 characters) for the site's web
