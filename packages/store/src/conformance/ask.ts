@@ -1,4 +1,4 @@
-import { ASK_CONVERSATIONS_MAX, ASK_SOURCES_MAX, ASK_TURNS_MAX, buildAskSearch, type AskPlanQuery } from "@terno/core";
+import { ASK_ANSWER_MAX, ASK_CONVERSATIONS_MAX, ASK_SOURCES_MAX, ASK_TURNS_MAX, buildAskSearch, type AskPlanQuery } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import { ASK_ALL_AROUND_CHARS, ASK_ALL_HEAD_CHARS, ASK_HEAD_CHARS, ASK_MAX_CHARS, type AskTurnWrite } from "../ask";
 import type { MailStore } from "../mail-store";
@@ -90,6 +90,16 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
         expect(out.messages[0]!.text).toContain("$45.00");
         expect(out.omitted).toBe(false);
         expect((await passages(threads, [{ terms: ["funded"] }], { reach: "all", maxMessages: 600 })).messages.map((m) => m.messageId)).toEqual([second.id, other.id]);
+      });
+
+      it("reading every match reads only matches: a found thread none of whose mail matches gives nothing", async () => {
+        const { put, passages } = await setup();
+        const hit = await put({ subject: "Receipt", bodyText: "Receipt: total 5.00", date: NOW - 1000 });
+        const miss = await put({ subject: "Lunch", bodyText: "See you at noon", date: NOW - 2000 });
+        const all = await passages([miss.thread, hit.thread], [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600 });
+        expect(all.messages.map((m) => m.messageId)).toEqual([hit.id]);
+        // the best few still read the conversation as it stands
+        expect((await passages([miss.thread], [{ terms: ["receipt"] }])).messages.map((m) => m.messageId)).toEqual([miss.id]);
       });
 
       it("mail with no Message-ID is never merged", async () => {
@@ -279,10 +289,10 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
 
       it("everything has a length", async () => {
         const { store, turn } = await setup();
-        const r = (await store.ask.history.add(turn({ question: "q".repeat(5000), answer: "a".repeat(20_000), sources: Array.from({ length: ASK_SOURCES_MAX + 20 }, (_, i) => ({ messageId: i, threadId: i, accountId: 1, fromName: "n".repeat(1000), fromEmail: "e", subject: "s", date: 1 })), queries: Array.from({ length: 2000 }, () => ({ terms: ["word"] })) })))!;
+        const r = (await store.ask.history.add(turn({ question: "q".repeat(5000), answer: "a".repeat(ASK_ANSWER_MAX + 5000), sources: Array.from({ length: ASK_SOURCES_MAX + 20 }, (_, i) => ({ messageId: i, threadId: i, accountId: 1, fromName: "n".repeat(1000), fromEmail: "e", subject: "s", date: 1 })), queries: Array.from({ length: 2000 }, () => ({ terms: ["word"] })) })))!;
         const [t] = await store.ask.history.turns(r.conversationId);
         expect((await store.ask.history.list())[0]!.title).toHaveLength(200);
-        expect(t!.answer).toHaveLength(8000);
+        expect(t!.answer).toHaveLength(ASK_ANSWER_MAX);
         expect(t!.sources).toHaveLength(ASK_SOURCES_MAX);
         expect(t!.sources[0]!.fromName).toHaveLength(300);
         expect(t!.queries).toEqual([]);

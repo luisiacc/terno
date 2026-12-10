@@ -49,8 +49,8 @@ export async function askMatching(db: Db, query: ResolvedSearch, threadIds: read
       await yieldTo();
     }
   }
-  const ids = searchMessagesIn(db, query, threads, captured, ASK_MATCH_MESSAGES);
-  if (ids.length >= ASK_MATCH_MESSAGES) incomplete = true;
+  const { ids, cut } = searchMessagesIn(db, query, threads, captured, ASK_MATCH_MESSAGES);
+  if (cut) incomplete = true;
   return { ids, incomplete };
 }
 

@@ -324,14 +324,18 @@ const TERM = String.raw`(?:m\d+:?\s+)?\d+(?:\.\d+)?`;
 const SUM = new RegExp(String.raw`^\s*${TERM}(?:\s*[+-]\s*${TERM})*\s*$`);
 /** a count's runs end somewhere: no model writes six hundred thousand ids */
 const COUNT_RUN_MAX = 5000;
+/** no reading labels this many messages */
+const COUNT_LABEL_MAX = 100_000;
 
 /** The ids a count names, runs (`m4-m40`) spelled out. */
 export function countLabels(body: string): string[] {
   const out: string[] = [];
   for (const m of body.matchAll(/\bm(\d+)(?:\s*[-–]\s*m?(\d+))?\b/g)) {
+    // a label past any reading is no message: never counted, never looped over (a huge number's n++ stands still)
     const from = Number(m[1]);
+    if (!Number.isSafeInteger(from) || from > COUNT_LABEL_MAX) continue;
     const to = m[2] === undefined ? from : Number(m[2]);
-    if (to < from || to - from > COUNT_RUN_MAX) {
+    if (!Number.isSafeInteger(to) || to < from || to - from > COUNT_RUN_MAX) {
       out.push(`m${from}`);
       continue;
     }
@@ -363,11 +367,13 @@ export function machineSum(expression: string): { result: string; operands: AskO
 }
 
 /** Holds back a tag still arriving, so the status never shows on the page as it streams. */
-export function answerFilter(onText: (text: string) => void, known: (label: string) => boolean = () => true, mayAsk = false): { push(text: string): void; finish(): void; readonly status: AskStatusWord | null; readonly calculations: AskCalculation[]; readonly more: AskMoreRequest | null } {
+export function answerFilter(onText: (text: string) => void, known: (label: string) => boolean = () => true, offer: AskMoreOffer | null = null): { push(text: string): void; finish(): void; readonly status: AskStatusWord | null; readonly calculations: AskCalculation[]; readonly more: AskMoreRequest | null } {
   let held = "";
   let said = "";
   /** anything but space shown: a <more> after it is a tag like any other, dropped (plan 369 revision 10) */
   let spoke = false;
+  /** a request for what wasn't offered went: the rest is the answer */
+  let declined = false;
   let status: AskStatusWord | null = null;
   let more: AskMoreRequest | null = null;
   const calculations: AskCalculation[] = [];
@@ -398,21 +404,29 @@ export function answerFilter(onText: (text: string) => void, known: (label: stri
       held = "";
       return;
     }
-    if (!spoke && mayAsk) {
+    if (!spoke && !declined && (offer?.all || offer?.search)) {
       const lead = held.trimStart();
       const lower = lead.toLowerCase();
       if (lower.startsWith("<more>")) {
         const asked = MORE.exec(lead);
         if (asked) {
           const hint = asked[1]!.trim();
-          more = /^all$/i.test(hint) ? { kind: "all" } : { kind: "search", hint: hint.slice(0, ASK_HINT_MAX) };
-          held = "";
-        } else if (final) held = "";
-        // still arriving, or cut off inside it: nothing of it is an answer
-        return;
+          const request: AskMoreRequest = /^all$/i.test(hint) ? { kind: "all" } : { kind: "search", hint: hint.slice(0, ASK_HINT_MAX) };
+          // Codex review: a kind that wasn't offered is a tag like any other, and costs no second reading
+          if (request.kind === "all" ? offer.all : offer.search) {
+            more = request;
+            held = "";
+            return;
+          }
+          declined = true;
+          held = lead.slice(asked.index + asked[0].length);
+        } else {
+          if (final) held = "";
+          return;
+        }
       }
       // nothing but space yet, or what may be a request's start
-      if (!final && (lead === "" || "<more>".startsWith(lower))) return;
+      else if (!final && (lead === "" || "<more>".startsWith(lower))) return;
     }
     held = held.replace(MORE_ANYWHERE, "");
     const found = STATUS.exec(held);
@@ -479,7 +493,7 @@ export async function runAnswerFromMail(transport: ModelTransport, input: Answer
       options.onDelta(t);
     },
     (label) => labels.has(label),
-    !!(input.offer?.all || input.offer?.search),
+    input.offer ?? null,
   );
   const result = await streamCompletion(
     transport,

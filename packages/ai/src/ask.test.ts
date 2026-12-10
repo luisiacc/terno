@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { machineSum, answerFilter, answerPrompt, askBudget, ASK_ALL_INPUT_TOKENS, ASK_ALL_MESSAGES, ASK_ANSWER_RULES, ASK_HINT_MAX, cleanAnswer, countLabels, fitAskPrompt, fitPlanEarlier, planAskPrompt, planAskTask } from "./ask";
+import type { AskMoreOffer } from "./ask";
+import { ASK_ANSWER_MAX } from "@terno/core";
+import { ASK_ALL_ANSWER_MAX_TOKENS, machineSum, answerFilter, answerPrompt, askBudget, ASK_ALL_INPUT_TOKENS, ASK_ALL_MESSAGES, ASK_ANSWER_RULES, ASK_HINT_MAX, cleanAnswer, countLabels, fitAskPrompt, fitPlanEarlier, planAskPrompt, planAskTask } from "./ask";
 import { createAi } from "./tasks";
 import { fakeTransport } from "./fake";
 import type { ProviderConfig } from "./types";
@@ -178,9 +180,14 @@ describe("the machine counts and adds (plan 154)", () => {
 });
 
 describe("reading what the question needs (plan 369)", () => {
-  const run = (chunks: string[], mayAsk: boolean, known: (l: string) => boolean = () => true) => {
+  it("what an every-match answer may write is kept whole (Codex review)", () => {
+    // four characters a token is a short token: an answer that long still fits what history keeps
+    expect(ASK_ANSWER_MAX).toBeGreaterThanOrEqual(ASK_ALL_ANSWER_MAX_TOKENS * 5);
+  });
+
+  const run = (chunks: string[], mayAsk: boolean | AskMoreOffer, known: (l: string) => boolean = () => true) => {
     let shown = "";
-    const f = answerFilter((t) => (shown += t), known, mayAsk);
+    const f = answerFilter((t) => (shown += t), known, mayAsk === true ? { all: true, search: true } : mayAsk || null);
     for (const c of chunks) f.push(c);
     f.finish();
     return { shown, more: f.more, calculations: f.calculations, status: f.status };
@@ -198,6 +205,10 @@ describe("reading what the question needs (plan 369)", () => {
   it("after words, or when it wasn't offered, a request is a tag like any other: dropped, and the words stay", () => {
     expect(run(["You paid 5 [m1]. <more>all</more>\n<status>answered</status>"], true)).toMatchObject({ shown: "You paid 5 [m1]. \n", more: null, status: "answered" });
     expect(run(["<more>all</more>"], false)).toMatchObject({ shown: "", more: null });
+    // Codex review: a kind that wasn't offered asks for nothing, and what follows it is the answer
+    expect(run(["<more>all</more>You paid 5 [m1].<status>answered</status>"], { all: false, search: true })).toMatchObject({ shown: "You paid 5 [m1].", more: null, status: "answered" });
+    expect(run(["<more>Acme</more>"], { all: true, search: false })).toMatchObject({ shown: "", more: null });
+    expect(run(["<more>Acme</more>"], { all: false, search: true }).more).toEqual({ kind: "search", hint: "Acme" });
     // cut off inside a request: nothing
     expect(run(["<more>al"], true)).toMatchObject({ shown: "", more: null });
   });
@@ -206,6 +217,10 @@ describe("reading what the question needs (plan 369)", () => {
     expect(countLabels("m1-m3 m5 m3")).toEqual(["m1", "m2", "m3", "m5"]);
     expect(countLabels("m4–m2")).toEqual(["m4"]);
     expect(countLabels("m1-m999999")).toEqual(["m1"]);
+    // past safe integers n++ stands still: the loop must never start (Codex review, plan 369)
+    expect(countLabels("m9007199254740993-m9007199254740995")).toEqual([]);
+    expect(countLabels("m9007199254740993")).toEqual([]);
+    expect(countLabels("m2-m99999999999999999999")).toEqual(["m2"]);
     expect(run(["I found <count>m1-m600</count> receipts."], false)).toMatchObject({ shown: "I found 600 receipts.", calculations: [{ result: "600" }] });
     expect(run(["<count>m1-m9</count>"], false, (l) => l === "m2" || l === "m3")).toMatchObject({ shown: "2", calculations: [{ labels: ["m2", "m3"] }] });
   });

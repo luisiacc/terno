@@ -169,8 +169,10 @@ async function settle(call: Promise<AiAskResult>, requestId: string, question: s
       usedAt: Date.now(),
     }));
   } catch (error) {
-    if (!mine()) return;
     const e = errorOf(error);
+    // Codex review (plan 369): the page stopped waiting; the backend stops too, or a retry would answer it twice
+    if (e.code === "TIMEOUT") void client.call("ai.cancel", { requestId }).catch(() => {});
+    if (!mine()) return;
     // plan 162 (after ai162-r03): stopped before a word came, the question stays (in the field, selected) and says so;
     // it was dropped, so Esc while it looked threw the question away
     if (e.code === "CANCELLED" || e.kind === "cancelled") return useAsk.setState({ running: null, notice: { question, text: t("ask.stoppedEarly") } });

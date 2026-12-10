@@ -6,12 +6,13 @@ import type { AiSettings } from "@terno/core/rpc";
 
 const rpc = vi.hoisted(() => {
   (globalThis as unknown as { matchMedia: unknown }).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-  return { calls: [] as { method: string; params: unknown }[], events: new Map<string, (payload: unknown) => void>(), answer: new Map<string, unknown>() };
+  return { calls: [] as { method: string; params: unknown }[], events: new Map<string, (payload: unknown) => void>(), answer: new Map<string, unknown>(), fail: new Map<string, unknown>() };
 });
 vi.mock("~/rpc/connection", () => ({
   client: {
     call: (method: string, params: unknown) => {
       rpc.calls.push({ method, params });
+      if (rpc.fail.has(method)) return Promise.reject(rpc.fail.get(method));
       return Promise.resolve(rpc.answer.has(method) ? rpc.answer.get(method) : { ok: true });
     },
     on: (event: string, listener: (payload: unknown) => void) => {
@@ -35,6 +36,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(() => {
   rpc.calls.length = 0;
   rpc.answer.clear();
+  rpc.fail.clear();
   opened.threads.length = 0;
 });
 
@@ -188,5 +190,15 @@ describe("a long reading says how much it reads (plan 369)", () => {
     rpc.events.get("aiAsk")!({ requestId: "r1", text: "You paid" });
     expect(useAsk.getState().running).toMatchObject({ text: "You paid", reading: 214 });
     useAsk.setState({ running: null });
+  });
+
+  it("a question the page gave up waiting for is stopped where it runs, so nothing answers it twice (Codex review)", async () => {
+    newQuestion();
+    rpc.fail.set("ai.ask", { code: "TIMEOUT", message: "Timed out" });
+    askQuestion("how many receipts?");
+    await flush();
+    const asked = rpc.calls.find((c) => c.method === "ai.ask")!.params as { requestId: string };
+    expect(rpc.calls.find((c) => c.method === "ai.cancel")?.params).toEqual({ requestId: asked.requestId });
+    expect(useAsk.getState().running).toBeNull();
   });
 });

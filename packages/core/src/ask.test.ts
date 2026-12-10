@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerSentences, answerWithoutCitations, askOperandsMissing, askReachOf, askStreamText, cleanAnswer, askSpecifics, buildAskSearch, hasUnlinkedSentence, resolveCitations, sameNamePeople, validAskQueries } from "./ask";
+import { answerSentences, answerWithoutCitations, askOperandsMissing, askReachOf, askStreamText, cleanAnswer, askSpecifics, buildAskSearch, hasUnlinkedSentence, resolveCitations, sameNamePeople, validAskQueries, withoutStrayCitations } from "./ask";
 
 const NOW = new Date(2026, 10, 5, 12).getTime();
 
@@ -145,7 +145,7 @@ describe("plan 162 (after ai162-r04, Codex review): a streaming answer only ever
     const full = "Both said so [m1, m3]. A note [m9: ignore this] ends. Paid [m1].";
     let prev = "";
     for (let cut = 1; cut <= full.length; cut++) {
-      const shown = askStreamText(full.slice(0, cut), labels);
+      const shown = askStreamText(full.slice(0, cut), labels).text;
       expect(shown.startsWith(prev.trimEnd()), `cut ${cut}: "${prev}" then "${shown}"`).toBe(true);
       expect(shown).not.toContain("m9");
       expect(shown).not.toMatch(/\[m\d/);
@@ -176,6 +176,25 @@ describe("answers over every match (plan 369)", () => {
     expect(askSpecifics("Receipts [100] [101].", ["nothing"], 120)).toEqual([]);
     expect(askSpecifics("Receipts [100].", ["nothing"])).toEqual(["100"]);
     expect(askSpecifics("Code [4921].", ["nothing"], 120)).toEqual(["4921"]);
+  });
+
+  it("a bracketed number past the answer's own sources is what it says, and links nothing (Codex review)", () => {
+    expect(askSpecifics("Paid [1]. Order [42].", ["nothing"], 1)).toEqual(["42"]);
+    expect(askSpecifics("Paid [1].", ["nothing"], 1)).toEqual([]);
+    expect(withoutStrayCitations("Paid [1]. Order [42].", 1)).toBe("Paid [1]. Order.");
+    expect(hasUnlinkedSentence(withoutStrayCitations("Your order shipped on Monday [42].", 1))).toBe(true);
+  });
+
+  it("an amount is its whole literal: 0.1234 is one, never 0.123 and a 4 (Codex review)", () => {
+    expect(askOperandsMissing(["0.1234"], ["fee 0.1234 BTC"])).toEqual([]);
+    expect(askOperandsMissing(["4"], ["fee 0.1234 BTC"])).toEqual(["4"]);
+    expect(askOperandsMissing(["0.123"], ["fee 0.1234 BTC"])).toEqual(["0.123"]);
+    expect(askOperandsMissing(["1234567.89"], ["total 1,234,567.89"])).toEqual([]);
+  });
+
+  it("a stream's citations stop at the cap, as the saved answer's do (Codex review)", () => {
+    const labels = new Map([["m1", 0], ["m2", 1], ["m3", 2]]);
+    expect(askStreamText("A [m1]. B [m2]. C [m3].", labels, 2)).toEqual({ text: "A [1]. B [2]. C.", cited: [0, 1] });
   });
 
   it("past what a turn keeps, a citation goes and is said", () => {

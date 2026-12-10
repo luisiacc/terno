@@ -35,7 +35,7 @@ import { PREFERENCES_TEXT_MAX, type WhatMattersPreferences } from "../preference
 import { DIGEST_CANDIDATES_MAX, HISTORY_PAGE, NOT_NEWSLETTERS_OVER, type DigestRow, type NotNewsletter, type ShownSender, type TodayHistoryPage, type TodayList, type TodaySetting } from "../today";
 import { REPLY_ANSWER_KINDS, REPLY_ANSWER_LABEL_MAX, type AiPrepareReply, type AiReplyEvent, type PreparedReply, type RepliesSetting } from "../replies";
 import type { ActionPreviewInfo, ActionRowTag, AiActionApplied, AiActionCheck, AiActionEvent, AiActionStart } from "../actions";
-import { ASK_QUESTION_MAX, ASK_SOURCES_MAX, type AiAskEvent, type AiAskResult, type AskConversationSummary, type AskOlderOffer, type AskSourceView, type AskTurn } from "../ask";
+import { ASK_QUESTION_MAX, ASK_RPC_TIMEOUT_MS, ASK_SOURCES_MAX, type AiAskEvent, type AiAskResult, type AskConversationSummary, type AskOlderOffer, type AskSourceView, type AskTurn } from "../ask";
 import { BODY_READ_MAX } from "../writing/body";
 import { FILL_GAPS_MAX, GENERATION_TEXT_MAX, WRITING_INSTRUCTIONS_MAX, WRITING_ONE_OFF_MAX, type AiComposeDelta, type AiFillDelta, type AiComposeResult, type AiIntentResult, type AiStudyProgress, type WritingPrefs, type WritingProfileView, type WritingStatus, type WritingStudyResult } from "../writing/contract";
 import type { AlwaysScope, CategoryModelStats, Prediction, QuickActions } from "../categorize/bulk";
@@ -1646,7 +1646,7 @@ export const contract = {
    * A question: the answer's text streams to this connection as `aiAsk` events, cancellable with `ai.cancel`.
    * `conversationId`: a follow-up.
    */
-  "ai.ask": m<AiAskResult>()(z.object({ requestId, question: z.string().trim().min(1).max(ASK_QUESTION_MAX), conversationId: id.optional(), timezone: z.string().min(1).max(100) }), { timeoutMs: 180_000 }),
+  "ai.ask": m<AiAskResult>()(z.object({ requestId, question: z.string().trim().min(1).max(ASK_QUESTION_MAX), conversationId: id.optional(), timezone: z.string().min(1).max(100) }), { timeoutMs: ASK_RPC_TIMEOUT_MS }),
   /** The user's own servers look further back for this turn's question; one more answer comes of it. Only on a click. */
   "ai.askOlder": m<AiAskResult>()(z.object({ requestId, conversationId: id, turnId: id, timezone: z.string().min(1).max(100) }), { timeoutMs: 300_000 }),
   /**

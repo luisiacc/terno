@@ -5,13 +5,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAi, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
+import { createAi, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig, type StreamEvent } from "@terno/ai";
 import { ASK_CLAUDE_MODEL, ASK_PLAN_CLAUDE_MODEL, type AiAskResult } from "@terno/core";
 import { createMemoryTransportPair, RpcClient, type RpcError } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
 import type { IncomingMessage } from "@terno/store";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 
 const NOW = new Date(2026, 10, 5, 12).getTime();
@@ -29,12 +29,14 @@ interface Model {
   /** queries by call, or a function of the request; plan 369: with how much to read */
   plan: (req: CompletionRequest, n: number) => unknown[] | { reach: string; queries: unknown[]; kind?: string } | Promise<unknown[] | { reach: string; queries: unknown[]; kind?: string }>;
   answer: (req: CompletionRequest) => Promise<Completion> | Completion;
+  /** with `streaming`: the answer in parts, as a provider streams it */
+  stream?: (req: CompletionRequest) => AsyncIterable<StreamEvent>;
 }
 
 const query = (o: Record<string, unknown> = {}) => ({ terms: [], anyOf: [], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null, ...o });
 const planOf = (plan: unknown[] | { reach: string; queries: unknown[]; kind?: string }): Completion => ({ text: JSON.stringify({ kind: "question", ...(Array.isArray(plan) ? { reach: "best", queries: plan } : plan) }), stop: "end" });
 
-async function setup(o: { cloud?: boolean; provider?: "fake" | "none" } = {}) {
+async function setup(o: { cloud?: boolean; provider?: "fake" | "none"; streaming?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-ask-"));
   const model: Model = { plans: [], answers: [], configs: [], sentTo: [], plan: () => [query({ terms: ["lease"] })], answer: () => ({ text: "It renews on 1 March 2027. [m1]\n<status>answered</status>", stop: "end" }) };
   const factory = (config: ProviderConfig, options: AiOptions) => {
@@ -48,6 +50,14 @@ async function setup(o: { cloud?: boolean; provider?: "fake" | "none" } = {}) {
           model.answers.push(req);
           return model.answer(req);
         },
+        ...(o.streaming
+          ? {
+              stream: (req: CompletionRequest) => {
+                model.answers.push(req);
+                return model.stream!(req);
+              },
+            }
+          : {}),
       },
     });
   };
@@ -523,13 +533,18 @@ describe("reading what the question needs (plan 369)", () => {
   it("one round at most: a second request is no answer, words before a request are the answer, and a command back is no search", async () => {
     const { model, put, ask } = await setup();
     await put();
+    // Codex review: every match is read already, so "all" isn't offered: it costs no second answer
     model.answer = () => ({ text: "<more>all</more>", stop: "end" });
+    const unoffered = done(await ask("How many lease mails?"));
+    expect(model.answers).toHaveLength(1);
+    expect(unoffered.turn).toMatchObject({ status: "not_found", answer: null });
+    model.answer = () => ({ text: "<more>lease letters</more>", stop: "end" });
     const twice = done(await ask("How many lease mails?"));
-    expect(model.answers).toHaveLength(2);
+    expect(model.answers).toHaveLength(3);
     expect(twice.turn).toMatchObject({ status: "not_found", answer: null });
     model.answer = () => ({ text: "It renews on 1 March 2027 [m1]. <more>all</more>\n<status>answered</status>", stop: "end" });
     expect(done(await ask()).turn!.answer).toBe("It renews on 1 March 2027 [1].");
-    expect(model.answers).toHaveLength(3);
+    expect(model.answers).toHaveLength(4);
     let n = 0;
     model.plan = (_req, i) => (i === 0 ? [query({ terms: ["lease"] })] : { kind: "command", reach: "best", queries: [query({ terms: ["password"] })] });
     model.plans.length = 0;
@@ -549,6 +564,108 @@ describe("reading what the question needs (plan 369)", () => {
     expect(turn!.checks.unsupported).toEqual(["100"]);
     // what was added is a source, cited or not
     expect(turn!.sources).toHaveLength(2);
+  });
+
+  it("a turn that found nothing keeps how much it meant to read, so older mail reads that much (Codex review)", async () => {
+    const { backend, client, model, account, ask } = await setup();
+    model.plan = () => ({ reach: "all", queries: [query({ terms: ["lease"] })] });
+    const first = done(await ask("How many lease invoices did I get?"));
+    expect(first.turn).toMatchObject({ status: "not_found", reach: "all" });
+    const provider = await backend.provider(account.id);
+    provider!.search = async () => (await invoices(backend, account.id, 35), { hits: [], partial: false });
+    done(await client.call("ai.askOlder", { requestId: crypto.randomUUID(), conversationId: first.turn!.conversationId, turnId: first.turn!.id, timezone: "UTC" }));
+    expect(mails(model.answers.at(-1)!)).toBeGreaterThan(30);
+  });
+
+  it("Search older mail replays both rounds' searches, the second's first (Codex review)", async () => {
+    const { backend, client, model, account, put, ask } = await setup();
+    await put();
+    model.plan = (_req, i) => (i === 0 ? [query({ terms: ["lease"] }), query({ terms: ["rent"] }), query({ terms: ["flat"] })] : [query({ terms: ["greenway"] }), query({ terms: ["office"] }), query({ terms: ["renewal"] })]);
+    let n = 0;
+    model.answer = () => (n++ === 0 ? { text: "<more>Greenway office</more>", stop: "end" } : { text: "It renews on 1 March 2027. [m1]\n<status>answered</status>", stop: "end" });
+    const first = done(await ask());
+    expect(first.turn!.queries.map((q) => q.terms[0])).toEqual(["greenway", "office", "renewal", "lease", "rent", "flat"]);
+    const provider = await backend.provider(account.id);
+    const searched: (readonly unknown[])[] = [];
+    provider!.search = async (i) => (searched.push(i.queries), { hits: [], partial: false });
+    done(await client.call("ai.askOlder", { requestId: crypto.randomUUID(), conversationId: first.turn!.conversationId, turnId: first.turn!.id, timezone: "UTC" }));
+    expect(searched[0]).toHaveLength(6);
+  });
+
+  it("a hint that asks for every match reads the first searches that deep too (Codex review)", async () => {
+    const { backend, model, account, put, ask } = await setup();
+    await invoices(backend, account.id, 45);
+    await put({ subject: "Zzalias", bodyText: "zzalias invoice: 10.00 charged.", providerMsgId: "alias" });
+    model.plan = (_req, i) => (i === 0 ? [query({ terms: ["lease"] })] : { reach: "all", queries: [query({ terms: ["zzalias"] })] });
+    let n = 0;
+    model.answer = () => (n++ === 0 ? { text: "<more>zzalias</more>", stop: "end" } : { text: "46 invoices [m1].\n<status>answered</status>", stop: "end" });
+    const r = done(await ask("How many invoices did I get?"));
+    expect(r.turn!.reach).toBe("all");
+    expect(mails(model.answers.at(-1)!)).toBe(46);
+  });
+
+  it("a server that stopped short, or found more than was fetched, never reads as everything (Codex review)", async () => {
+    const { backend, client, model, account, put, ask } = await setup();
+    await put();
+    const first = done(await ask());
+    const provider = await backend.provider(account.id);
+    provider!.search = async () => ({ hits: [], partial: true });
+    done(await client.call("ai.askOlder", { requestId: crypto.randomUUID(), conversationId: first.turn!.conversationId, turnId: first.turn!.id, timezone: "UTC" }));
+    expect(promptText(model.answers.at(-1)!.messages[0]!.content)).toMatch(/The search found 1 or more conversations/);
+  });
+
+  it("older mail isn't searched with words from an account whose AI went off since (Codex review)", async () => {
+    const { backend, client, model, account, put, ask } = await setup();
+    const other = (await backend.store.accounts.create({ kind: "imap", email: "b@terno.test", displayName: "Work", color: "brown", now: 0 })).account;
+    await put({ subject: "Project", bodyText: "PROJECT-CANARY starts in March." }, other.id);
+    model.plan = () => [query({ terms: ["project"] })];
+    const first = done(await ask("When does the project start?"));
+    expect(first.turn!.sources.map((s) => s.accountId)).toEqual([other.id]);
+    await client.call("accounts.update", { id: other.id, ai: false });
+    const provider = await backend.provider(account.id);
+    const searched: unknown[] = [];
+    provider!.search = async (i) => (searched.push(i), { hits: [], partial: false });
+    await expect(client.call("ai.askOlder", { requestId: crypto.randomUUID(), conversationId: first.turn!.conversationId, turnId: first.turn!.id, timezone: "UTC" })).rejects.toMatchObject({ details: { aiErrorKind: "not_configured" } });
+    expect(searched).toEqual([]);
+  });
+
+  it("a stopped answer keeps what its numbers point at (Codex review)", async () => {
+    const { client, model, put, ask } = await setup({ streaming: true });
+    const id = await put();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    model.stream = async function* () {
+      yield { type: "delta", text: "It renews on 1 March 2027 [m1]." };
+      await gate;
+      yield { type: "delta", text: " More." };
+      yield { type: "done", stop: "end" };
+    };
+    const shown: string[] = [];
+    client.on("aiAsk", (e) => {
+      if (e.text) shown.push(e.text);
+    });
+    const requestId = crypto.randomUUID();
+    const running = ask("When does my lease renew?", { requestId });
+    await expect.poll(() => shown.join("")).toContain("[1]");
+    await client.call("ai.cancel", { requestId });
+    release();
+    const r = done(await running);
+    expect(r.turn).toMatchObject({ status: "stopped", answer: "It renews on 1 March 2027 [1]." });
+    expect(r.turn!.sources.map((s) => s.messageId)).toEqual([id]);
+  });
+
+  it("a long reading's dates take one formatter, not one a message (Codex review)", async () => {
+    const { backend, model, account, ask } = await setup();
+    await invoices(backend, account.id, 45);
+    model.plan = () => ({ reach: "all", queries: [query({ terms: ["lease"] })] });
+    const made = vi.spyOn(Intl, "DateTimeFormat");
+    try {
+      done(await ask("How many lease invoices did I get?", {}));
+      expect(mails(model.answers.at(-1)!)).toBe(45);
+      expect(made.mock.calls.length).toBeLessThan(5);
+    } finally {
+      made.mockRestore();
+    }
   });
 
   it("Search older mail reads as much as the turn did", async () => {

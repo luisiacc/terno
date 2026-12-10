@@ -11,14 +11,19 @@ import type { AiProviderId } from "./ai";
 export const ASK_QUESTION_MAX = 1000;
 /** one to six terms a query, at most 3 queries (plan §2), and everything has a length (revision 11) */
 export const ASK_QUERIES_MAX = 3;
+/** plan 369: a turn's searches, its second round's first: what Search older mail replays */
+export const ASK_TURN_QUERIES_MAX = 2 * ASK_QUERIES_MAX;
 export const ASK_TERMS_MAX = 6;
 export const ASK_TERM_MAX = 100;
 export const ASK_GROUPS_MAX = 3;
 export const ASK_GROUP_TERMS_MAX = 8;
 export const ASK_CONVERSATIONS_MAX = 100;
 export const ASK_TURNS_MAX = 20;
+/** plan 369 (Codex review): a question may plan twice and answer twice (every match, or a second search); the page waits that long */
+export const ASK_RPC_TIMEOUT_MS = 420_000;
 export const ASK_TITLE_MAX = 200;
-export const ASK_ANSWER_MAX = 8000;
+// plan 369 (Codex review): room for an every-match answer's 4,000 tokens, so what streamed is what's kept
+export const ASK_ANSWER_MAX = 20_000;
 /** plan 369: an answer over every match cites and counts more than 30 (cited first, then counted) */
 export const ASK_SOURCES_MAX = 120;
 export const ASK_SOURCE_HEADER_MAX = 300;
@@ -182,8 +187,8 @@ export function askQueryWords(search: ResolvedSearch): string[] {
 }
 
 /** The parts of a plan a server search can use, with what validation dropped gone. */
-export function validAskQueries(plans: readonly AskPlanQuery[], now: number): { plan: AskPlanQuery; search: ResolvedSearch }[] {
-  return plans.slice(0, ASK_QUERIES_MAX).flatMap((plan) => {
+export function validAskQueries(plans: readonly AskPlanQuery[], now: number, most = ASK_QUERIES_MAX): { plan: AskPlanQuery; search: ResolvedSearch }[] {
+  return plans.slice(0, most).flatMap((plan) => {
     const search = buildAskSearch(plan, now);
     return search ? [{ plan, search }] : [];
   });
@@ -235,9 +240,13 @@ export function resolveCitations(text: string, labels: ReadonlyMap<string, numbe
  * its close (a citation "[m3", a list "[m1, m3", a note "[m9: …"): what's shown only ever grows, since the backend sends the
  * new part by its length, and nothing a later chunk would clean up is shown first.
  */
-export function askStreamText(raw: string, labels: ReadonlyMap<string, number>): string {
-  return resolveCitations(raw.replace(/\s*\[[^\][\n]*$/, ""), labels).text;
+export function askStreamText(raw: string, labels: ReadonlyMap<string, number>, most = Infinity): { text: string; cited: number[] } {
+  const { text, cited } = resolveCitations(raw.replace(/\s*\[[^\][\n]*$/, ""), labels, most);
+  return { text, cited };
 }
+
+/** Plan 369 (Codex review): a bracketed number the model wrote itself, past the answer's sources, links to nothing. */
+export const withoutStrayCitations = (text: string, citations: number): string => text.replace(/\s*\[(\d+)\]/g, (whole, n: string) => (Number(n) >= 1 && Number(n) <= citations ? whole : ""));
 
 /** One sentence of an answer, as written (its trailing space included, so the parts join back to the answer). */
 export interface AnswerSentence {
@@ -322,7 +331,8 @@ export interface AskOperand {
 function amountsIn(text: string): Map<string, number> {
   const out = new Map<string, number>();
   const seen = new Set<string>();
-  for (const m of text.matchAll(/\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+[.,]\d+/g)) {
+  // the whole literal, then its readings: 0.1234 is one amount, never 0.123 and a 4 (Codex review, plan 369)
+  for (const m of text.matchAll(/\d+(?:[.,]\d+)*/g)) {
     // the same digits read both ways count once where they stand
     const forms = new Set([foldNumber(m[0].replace(/[.,](?=\d{3}(?:\D|$))/g, "")), foldNumber(m[0])]);
     for (const f of forms) {
@@ -373,9 +383,10 @@ export const answerWithoutCitations = (text: string): string => text.replace(/\s
  * counts with its year, digits count exactly (leading zeros too), brackets are looked in, and nothing is exempt, since a
  * wrong door code is the failure that matters.
  */
-export function askSpecifics(answer: string, sources: readonly string[], citations = 0): string[] {
-  // a citation is a label or a source's number: a bracketed number past the sources (plan 369: an answer can have 120) is what it says
-  const most = Math.max(99, citations);
+export function askSpecifics(answer: string, sources: readonly string[], citations?: number): string[] {
+  // a citation is a label or a source's number: past the answer's own sources (plan 369: up to 120), a bracketed number is
+  // what it says; told none, the one or two digits a source's number has
+  const most = citations ?? 99;
   const clean = answer.replace(/\[m\d+\]|\[(\d{1,3})\]/g, (whole, n?: string) => (n === undefined || Number(n) <= most ? " " : whole));
   const said = new Set<string>();
   const source = sources.join("\n");

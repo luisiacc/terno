@@ -2,6 +2,7 @@ import { AiError, ASK_PROMPT_VERSION, askBudget, answerPrompt, fitAskPrompt, fit
 import {
   ASK_QUESTION_MAX,
   ASK_SOURCES_MAX,
+  ASK_TURN_QUERIES_MAX,
   ASK_TURNS_MAX,
   askReachOf,
   askOperandsMissing,
@@ -12,6 +13,7 @@ import {
   questionLanguage,
   resolveCitations,
   validAskQueries,
+  withoutStrayCitations,
   type AiAskResult,
   type AiErrorKind,
   type AskCheck,
@@ -64,13 +66,24 @@ interface Asking {
   conversationId: number | null;
 }
 
-const dayIn = (ms: number, timezone: string): string => {
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
-  } catch {
-    return new Date(ms).toISOString().slice(0, 10);
+const dayFormats = new Map<string, Intl.DateTimeFormat | null>();
+
+/** Plan 369 (Codex review): one formatter a zone, not one a message: 600 of them held the event loop ~28 ms. */
+function dayFormat(timezone: string): Intl.DateTimeFormat | null {
+  let format = dayFormats.get(timezone);
+  if (format === undefined) {
+    try {
+      format = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
+    } catch {
+      format = null;
+    }
+    if (dayFormats.size >= 16) dayFormats.clear();
+    dayFormats.set(timezone, format);
   }
-};
+  return format;
+}
+
+const dayIn = (ms: number, timezone: string): string => dayFormat(timezone)?.format(ms) ?? new Date(ms).toISOString().slice(0, 10);
 
 /** Up to what a provider's search can use of a plan: only real values, as Ask's own validation left them. */
 function providerQueryOf(plan: AskPlanQuery, search: ResolvedSearch): ProviderQuery {
@@ -134,6 +147,12 @@ interface Reading {
   queries: AskPlanQuery[];
   capped: boolean;
   reach: AskReach;
+}
+
+/** What an answer has shown so far, and the sources its numbers point at. */
+interface Streamed {
+  text: string;
+  sources: AskSourceRef[];
 }
 
 /** Plan 369: what the answer asked for, as a second reading; null: nothing more to read. */
@@ -231,9 +250,11 @@ export class AskService {
       await this.stillThere(destination, signal);
       this.b.server.emitTo(clientId, "aiAsk", { requestId: p.requestId, phase: "searching" });
       let queries: AskPlanQuery[] = [];
-      let text = "";
+      // plan 369 (Codex review): how much it read goes with every turn kept, found or not, stopped or failed
+      let reach: AskReach = "best";
+      const stream: Streamed = { text: "", sources: [] };
       const write = (status: AskTurnStatus, body: { answer: string | null; sources: readonly AskSourceRef[]; checks: AskCheck }) =>
-        this.keep({ conversationId: p.conversationId ?? null, question, status, queries, ai, clearGeneration, entry, ...body });
+        this.keep({ conversationId: p.conversationId ?? null, question, status, queries, reach, ai, clearGeneration, entry, ...body });
       try {
         const plan = await planner.planAsk(planInput, signal);
         // plan 143: nothing ran and nothing's kept: the sentence's own planning and preview take it from here
@@ -241,7 +262,7 @@ export class AskService {
         let valid = validAskQueries(plan.queries, now);
         queries = valid.map((v) => v.plan);
         // plan 369: how much of what matches to read, as the planner judged the question
-        const reach = askReachOf(plan.reach);
+        reach = askReachOf(plan.reach);
         if (!valid.length) {
           const turn = await write("failed", { answer: null, sources: [], checks: { unlinked: false, unsupported: [] } });
           return { status: "failed", turn, error: { kind: "invalid_output", message: L("errors.ai.askNoPlan").message, i18n: { key: "errors.ai.askNoPlan" } }, older: await this.offer(valid.map((v) => v.plan), now) };
@@ -277,13 +298,15 @@ export class AskService {
           const nextReach: AskReach = reading.reach === "all" || askReachOf(again.reach) === "all" ? "all" : "best";
           const hit = await this.search(next.map((v) => v.search), entry, nextReach);
           if (!hit.ids.length) return null;
+          // Codex review: promoted to every match, the first searches are read to the same depth, not left at their best few
+          const before = nextReach === "all" && reading.reach !== "all" ? await this.search(reading.searches, entry, "all") : { ids: reading.threadIds, capped: reading.capped };
           // what the new search found leads; what the first found stays in reach
-          return { threadIds: [...new Set([...hit.ids, ...reading.threadIds])], searches: [...next.map((v) => v.search), ...reading.searches], queries: [...next.map((v) => v.plan), ...reading.queries], capped: hit.capped || reading.capped, reach: nextReach };
+          return { threadIds: [...new Set([...hit.ids, ...before.ids])], searches: [...next.map((v) => v.search), ...reading.searches], queries: [...next.map((v) => v.plan), ...reading.queries], capped: hit.capped || before.capped, reach: nextReach };
         };
         const reading: Reading = { threadIds: found.ids, searches: valid.map((v) => v.search), queries, capped: found.capped, reach };
-        return await this.answer({ p, clientId, signal, ai, destination, entry, reading, first: [], earlier, before, today, question, clearGeneration, onText: (t) => (text = t), older: () => this.offer(queries, now), more, onQueries: (q) => (queries = q) });
+        return await this.answer({ p, clientId, signal, ai, destination, entry, reading, first: [], earlier, before, today, question, clearGeneration, stream, older: () => this.offer(queries, now), more, onReading: (r) => ((queries = r.queries), (reach = r.reach)) });
       } catch (error) {
-        return await this.failed(error, { signal, entry, text, write, ai, queries, now });
+        return await this.failed(error, { signal, entry, stream, write, ai, queries, now });
       }
     } catch (error) {
       if (!(error instanceof RpcError || error instanceof AiError)) captureError(scrubbed(error), { code: "ai.failed" });
@@ -295,17 +318,18 @@ export class AskService {
   }
 
   /** A stop keeps what's written so far, as `stopped`; one with nothing yet writes nothing. A failure is kept, with its kind. */
-  private async failed(error: unknown, o: { signal: AbortSignal; entry: Asking; text: string; write: (status: AskTurnStatus, body: { answer: string | null; sources: readonly AskSourceRef[]; checks: AskCheck }) => Promise<AskTurn | null>; ai: AiTasks; queries: AskPlanQuery[]; now: number }): Promise<AiAskResult> {
+  private async failed(error: unknown, o: { signal: AbortSignal; entry: Asking; stream: Streamed; write: (status: AskTurnStatus, body: { answer: string | null; sources: readonly AskSourceRef[]; checks: AskCheck }) => Promise<AskTurn | null>; ai: AiTasks; queries: AskPlanQuery[]; now: number }): Promise<AiAskResult> {
     const clean: AiError | RpcError = error instanceof RpcError || error instanceof AiError ? error : (captureError(scrubbed(error), { code: "ai.failed" }), new AiError(L("errors.ai.askFailed"), "unavailable"));
     if (o.signal.aborted || (clean instanceof AiError && clean.kind === "cancelled")) {
-      if (o.text && !o.entry.dead) {
-        const turn = await o.write("stopped", { answer: o.text, sources: [], checks: { unlinked: true, unsupported: [] } });
+      if (o.stream.text && !o.entry.dead) {
+        // Codex review (plan 369): what was shown keeps what its numbers point at
+        const turn = await o.write("stopped", { answer: o.stream.text, sources: o.stream.sources, checks: { unlinked: true, unsupported: [] } });
         if (turn) return { status: "done", turn, incomplete: false, older: await this.offer(o.queries, o.now) };
       }
       throw new AiError(L("errors.ai.cancelled"), "cancelled");
     }
     if (clean instanceof RpcError) throw clean;
-    const turn = o.entry.dead ? null : await o.write("failed", { answer: o.text || null, sources: [], checks: { unlinked: false, unsupported: [] } });
+    const turn = o.entry.dead ? null : await o.write("failed", { answer: o.stream.text || null, sources: o.stream.sources, checks: { unlinked: false, unsupported: [] } });
     return { status: "failed", turn, error: { kind: clean.kind as AiErrorKind, message: clean.message, ...(clean.i18n ? { i18n: clean.i18n } : {}) }, older: { kind: "none" } };
   }
 
@@ -337,14 +361,15 @@ export class AskService {
     today: string;
     question: string;
     clearGeneration: number;
-    onText: (text: string) => void;
+    /** what's shown so far, and what its numbers point at: a stop keeps both */
+    stream: Streamed;
     older: () => Promise<AskOlderOffer>;
     /** this answer is a new one on the turn a question already has: a follow-up can't take the place */
     conversationIdOverride?: number;
     /** what the answer may ask for; none: it answers (a second round, or Search older mail) */
     more?: MoreReading;
-    /** the searches a second reading used, for what's kept and for Search older mail */
-    onQueries?: (queries: AskPlanQuery[]) => void;
+    /** the second reading, for what's kept and for Search older mail: its searches and how much it read */
+    onReading?: (reading: Reading) => void;
     /** a second round: the page says what it reads */
     round?: number;
   }): Promise<AiAskResult> {
@@ -393,23 +418,26 @@ export class AskService {
           if (signal.aborted) return;
           raw += delta;
           // a citation still arriving waits for its end
-          const shown = askStreamText(raw, labels);
-          o.onText(shown);
-          if (shown.length > sent.length) {
-            emit.push(shown.slice(sent.length));
-            sent = shown;
+          // Codex review (plan 369): capped as the kept answer is, so a number never shows and then goes
+          const shown = askStreamText(raw, labels, ASK_SOURCES_MAX);
+          o.stream.text = shown.text;
+          o.stream.sources = shown.cited.map((i) => refOf(passages.messages[i]!));
+          if (shown.text.length > sent.length) {
+            emit.push(shown.text.slice(sent.length));
+            sent = shown.text;
           }
         },
       },
     );
     emit.flush();
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
-    if (result.more && o.more && !raw.trim()) {
+    // only what was offered: the filter takes nothing else as a request (Codex review)
+    if (result.more && o.more && offer && (result.more.kind === "all" ? offer.all : offer.search) && !raw.trim()) {
       // nothing was shown: the second reading is the answer, and it asks for nothing more
       await this.stillThere(o.destination, signal);
       const next = await o.more(result.more, reading);
       if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
-      if (next) o.onQueries?.(next.queries);
+      if (next) o.onReading?.(next);
       const { more: _more, ...rest } = o;
       return this.answer({ ...rest, reading: next ?? reading, round: 1 });
     }
@@ -417,7 +445,8 @@ export class AskService {
     const answered = result.status === "not_found" ? "not_found" : result.status === "partial" || result.stop === "length" ? "partial" : "answered";
     // plan 369 revision 7: an amount that names its message is looked for there
     const bySource = new Map(material.map((m) => [m.label, [m.text, m.from, m.subject, m.date].join("\n")]));
-    const checks: AskCheck = { unlinked: answered !== "not_found" && (resolved.dropped > 0 || hasUnlinkedSentence(resolved.text)), unsupported: answered === "not_found" ? [] : [...askSpecifics(resolved.text, [...authorized(material), String(reading.threadIds.length), ...result.calculations.map((c) => c.result)], resolved.cited.length), ...askOperandsMissing(result.calculations.flatMap((c) => c.operands), authorized(material), bySource)] };
+    // a bracketed number the model wrote past its sources links nothing (Codex review)
+    const checks: AskCheck = { unlinked: answered !== "not_found" && (resolved.dropped > 0 || hasUnlinkedSentence(withoutStrayCitations(resolved.text, resolved.cited.length))), unsupported: answered === "not_found" ? [] : [...askSpecifics(resolved.text, [...authorized(material), String(reading.threadIds.length), ...result.calculations.map((c) => c.result)], resolved.cited.length), ...askOperandsMissing(result.calculations.flatMap((c) => c.operands), authorized(material), bySource)] };
     // a count's and a sum's messages are its sources, cited in words or not
     const counted = result.calculations.flatMap((c) => c.labels).flatMap((label) => labels.get(label) ?? []);
     const sources = answered === "not_found" ? [] : [...new Set([...resolved.cited, ...counted])].map((i) => refOf(passages.messages[i]!));
@@ -450,7 +479,7 @@ export class AskService {
     const general = (await readSettings(store)).syncWindowDays;
     const covered = accounts.map((a) => (a.syncState.lastSyncAt === null ? now : now - (a.syncWindowDays ?? general) * 86_400_000));
     const since = Math.min(...covered);
-    const valid = validAskQueries([...queries], now);
+    const valid = validAskQueries([...queries], now, ASK_TURN_QUERIES_MAX);
     const after = valid.length && valid.every((v) => v.search.query.after !== undefined) ? Math.min(...valid.map((v) => v.search.query.after!)) : null;
     // the question only asks about a time this Mac already holds in full
     if (after !== null && covered.every((start) => after >= start)) return { kind: "none" };
@@ -465,7 +494,8 @@ export class AskService {
     const clearGeneration = store.ask.history.clearGeneration();
     const entry = this.underWay(await store.ask.history.accountsOf(p.conversationId), p.conversationId);
     const signal = AbortSignal.any([asked, entry.controller.signal]);
-    let text = "";
+    const stream: Streamed = { text: "", sources: [] };
+    let reach: AskReach = "best";
     try {
       const turns = await store.ask.history.turns(p.conversationId);
       const turn = turns.find((t) => t.id === p.turnId);
@@ -473,32 +503,37 @@ export class AskService {
       if (turns.length >= ASK_TURNS_MAX) throw new RpcError("BAD_REQUEST", L("errors.ai.askTooLong"));
       const settings = await readSettings(store);
       if (!settings.ask.enabled) throw new AiError(L("errors.ai.askOff"), "not_configured");
+      // Codex review (plan 369): a turn's searches may hold words from its mail (a second round's hint): one whose account's
+      // AI went off since never sends them to another server
+      if (!this.allowedTurns([turn]).length) throw new AiError(L("errors.ai.askAccountOff"), "not_configured");
       const { ai, destination } = await this.target();
       const now = this.b.now();
-      const valid = validAskQueries(turn.queries, now);
+      // both rounds' searches, each as it was checked
+      const valid = validAskQueries(turn.queries, now, ASK_TURN_QUERIES_MAX);
       if (!valid.length) throw new AiError(L("errors.ai.askNoPlan"), "invalid_output");
       const progress = (done: number, total: number) => this.b.server.emitTo(clientId, "aiAsk", { requestId: p.requestId, older: { done, total } });
       const fetched = await this.fetchOlder(valid.map((v) => providerQueryOf(v.plan, v.search)), entry, signal, progress);
       if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
       // plan 369 revision 8: as much as the turn read, and what the servers just fetched first
-      const reach = askReachOf(turn.reach);
+      reach = askReachOf(turn.reach);
       const local = await this.search(valid.map((v) => v.search), entry, reach);
       const threadIds = local.ids;
       const earlier = this.allowedTurns(turns).slice(-EARLIER_TURNS).filter((t) => t.id !== turn.id).map((t) => ({ question: t.question, answer: (t.answer ?? "").slice(0, EARLIER_ANSWER_CHARS) }));
       // the questions asked before this one: its language may be theirs, however far back
       const before = turns.slice(0, turns.indexOf(turn)).map((t) => t.question);
       if (!threadIds.length && !fetched.ids.length) {
-        const kept = await this.keep({ conversationId: p.conversationId, question: turn.question, status: "not_found", answer: null, sources: [], checks: { unlinked: false, unsupported: [] }, queries: turn.queries, ai, clearGeneration, entry });
+        const kept = await this.keep({ conversationId: p.conversationId, question: turn.question, status: "not_found", answer: null, sources: [], checks: { unlinked: false, unsupported: [] }, queries: turn.queries, reach, ai, clearGeneration, entry });
         return { status: "done", turn: kept, incomplete: false, older: { kind: "none" }, olderFound: 0, olderPartial: fetched.partial };
       }
-      const reading: Reading = { threadIds, searches: valid.map((v) => v.search), queries: turn.queries, capped: local.capped, reach };
-      const answer = await this.answer({ p: { requestId: p.requestId, conversationId: p.conversationId, timezone: p.timezone }, clientId, signal, ai, destination, entry, reading, first: fetched.ids, earlier, before, today: dayIn(now, p.timezone), question: turn.question, clearGeneration, onText: (t) => (text = t), older: async () => ({ kind: "none" }) });
+      // Codex review: a server that stopped short, failed, or found more than was fetched means more match than were read
+      const reading: Reading = { threadIds, searches: valid.map((v) => v.search), queries: turn.queries, capped: local.capped || fetched.partial || fetched.more, reach };
+      const answer = await this.answer({ p: { requestId: p.requestId, conversationId: p.conversationId, timezone: p.timezone }, clientId, signal, ai, destination, entry, reading, first: fetched.ids, earlier, before, today: dayIn(now, p.timezone), question: turn.question, clearGeneration, stream, older: async () => ({ kind: "none" }) });
       return answer.status === "done" ? { ...answer, olderFound: fetched.ids.length, olderPartial: fetched.partial } : answer;
     } catch (error) {
       if (signal.aborted || (error instanceof AiError && error.kind === "cancelled")) {
-        if (text && !entry.dead) {
+        if (stream.text && !entry.dead) {
           const ai = await this.b.aiService.forTask("ask", { foreground: true }).catch(() => null);
-          const turn = ai && (await this.keep({ conversationId: p.conversationId, question: (await store.ask.history.turns(p.conversationId)).find((t) => t.id === p.turnId)?.question ?? "", status: "stopped", answer: text, sources: [], checks: { unlinked: true, unsupported: [] }, queries: [], ai, clearGeneration, entry }));
+          const turn = ai && (await this.keep({ conversationId: p.conversationId, question: (await store.ask.history.turns(p.conversationId)).find((t) => t.id === p.turnId)?.question ?? "", status: "stopped", answer: stream.text, sources: stream.sources, checks: { unlinked: true, unsupported: [] }, queries: [], reach, ai, clearGeneration, entry }));
           if (turn) return { status: "done", turn, incomplete: false, older: { kind: "none" } };
         }
         throw toRpcError(new AiError(L("errors.ai.cancelled"), "cancelled"));
@@ -512,7 +547,7 @@ export class AskService {
   }
 
   /** Each account in its own slot, one at a time; the newest 50 across them; `partial` when a server's search stopped short. */
-  private async fetchOlder(queries: ProviderQuery[], entry: Asking, signal: AbortSignal, progress: (done: number, total: number) => void): Promise<{ ids: number[]; partial: boolean }> {
+  private async fetchOlder(queries: ProviderQuery[], entry: Asking, signal: AbortSignal, progress: (done: number, total: number) => void): Promise<{ ids: number[]; partial: boolean; more: boolean }> {
     const { store } = this.b;
     const accounts = await store.accounts.list();
     const general = (await readSettings(store)).syncWindowDays;
@@ -538,6 +573,8 @@ export class AskService {
       }
     }
     const newest = found.sort((a, b) => b.hit.date - a.hit.date).slice(0, OLDER_LIMIT);
+    // a server's own limit reached, or the newest 50 of more across them: more match than are fetched
+    const more = found.length > newest.length || found.length >= OLDER_LIMIT;
     progress(0, newest.length);
     const ids: number[] = [];
     let done = 0;
@@ -558,7 +595,7 @@ export class AskService {
         this.b.log("info", "ask: a server's mail couldn't be fetched", { error: error instanceof Error ? error.name : "error" });
       }
     }
-    return { ids: [...new Set(ids)], partial };
+    return { ids: [...new Set(ids)], partial, more };
   }
 
   // ─── §5: Previous AI questions ───────────────────────────────────────────

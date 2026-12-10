@@ -187,8 +187,8 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
     }
     for (const list of byThread.values()) list.sort((a, b) => b - a);
   }
-  // reading every match, a thread that matched needs no newest message for context: only one that didn't
-  const newest = threadIds.length ? await io.newest(all ? threadIds.filter((id) => !byThread.has(id)) : threadIds) : new Map<number, number>();
+  // reading every match, only matches are read: a thread none of whose mail matches (it moved, say) gives nothing (Codex review)
+  const newest = threadIds.length && !all ? await io.newest(threadIds) : new Map<number, number>();
   // what older mail fetched may lie outside every page of the search: its words are the whole plan's
   const allWords = req.queries.flatMap(askQueryWords);
   for (const id of req.first ?? []) wordsOf.set(id, new Set(allWords));
@@ -203,7 +203,6 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
   for (const id of req.first ?? []) list(id);
   if (all) {
     for (const ids of byThread.values()) for (const id of ids) list(id);
-    for (const threadId of threadIds) if (!byThread.has(threadId)) list(newest.get(threadId));
   } else {
     for (let turn = 0; turn < PER_THREAD; turn++) {
       for (const threadId of threadIds) {
