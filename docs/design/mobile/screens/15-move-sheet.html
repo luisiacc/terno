@@ -1,20 +1,21 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
 <style>
-.phone { background: #000; }
-.under { position: absolute; top: 54px; left: 0; right: 0; bottom: 0; background: var(--bg); padding: 60px 20px; }
+
+/* the conversation it came from, under the dim */
+.under { position: absolute; inset: 0; width: 393px; height: 852px; border: 0; pointer-events: none; }
 .dim { background: rgb(0 0 0 / .22); }
 .sheet { top: 300px; bottom: 0; }
 .sh { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 10px; }
 .sh .t { font: 600 17px/22px var(--font); text-align: center; } .sh .t small { display: block; font: 400 13px/16px var(--font); color: var(--ink-2); }
-.field { margin: 12px 16px 6px; height: 40px; border-radius: 20px; background: var(--fill); display: flex; align-items: center; gap: 8px; padding: 0 12px; font: 400 17px/1 var(--font); color: var(--ink-3); }
-.list .cell { margin: 0 4px; }
+.seg { margin: 0 16px; }
+.field { margin: 12px 16px 6px; color: var(--ink-2) !important; height: 40px; border-radius: 20px; background: var(--fill); display: flex; align-items: center; gap: 8px; padding: 0 12px; font: 400 17px/1 var(--font); color: var(--ink-3); }
+.list .cell { padding: 0 20px; }
 .list .cell .ic { color: inherit; }
 .list .chk { color: var(--accent); }
 .sheet .cell + .cell::before { left: 58px; }
 </style></head><body>
 <div class="phone">
-  <div data-status style="color:#fff"></div>
-  <div class="under"></div>
+  <iframe class="under" src="" data-src="04-reader.html" tabindex="-1"></iframe><script>document.querySelector("iframe.under").src=document.querySelector("iframe.under").dataset.src+location.search</script>
   <div class="dim"></div>
   <div class="sheet"><div class="grabber"></div>
     <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Move<small>Lease for Calle Fuencarral 12</small></span><span style="width:44px"></span></div>
@@ -25,7 +26,7 @@
       <div class="cell"><span class="ic"><i class="dot" style="background:var(--c3)"></i></span><span class="lbl">Bills</span></div>
       <div class="cell"><span class="ic"><i class="dot" style="background:var(--c7)"></i></span><span class="lbl">Travel</span></div>
       <div class="cell"><span class="ic"><i class="dot" style="background:var(--c1)"></i></span><span class="lbl">Newsletters</span></div>
-      <div class="cell"><span class="ic"><i class="dot" style="background:var(--c4)"></i></span><span class="lbl">Work</span></div>
+      <div class="cell"><span class="ic"><i class="dot" style="background:var(--c4)"></i></span><span class="lbl">Projects</span></div>
     </div>
   </div>
 </div></body></html>

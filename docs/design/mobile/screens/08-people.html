@@ -1,29 +1,28 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
 <style>
-.p { display: flex; gap: 14px; padding: 12px 20px; align-items: center; position: relative; }
-.p + .p::before { content: ""; position: absolute; top: 0; left: 78px; right: 0; height: .5px; background: var(--hair); }
-.p .avatar { width: 44px; height: 44px; font-size: 16px; }
+.p { display: flex; gap: 12px; padding: 12px 20px; align-items: center; position: relative; }
+.p + .p::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--hair); }
+.p .avatar { width: 40px; height: 40px; font-size: 15px; }
 .p .m { flex: 1; min-width: 0; }
 .p .l1 { display: flex; align-items: baseline; gap: 8px; }
 .p .l1 b { flex: 1; font: 600 17px/22px var(--font); }
-.p .l1 .w { font: 500 15px/20px var(--font); color: var(--ink-2); }
+.p .l1 .w { font: 500 15px/20px var(--font); color: var(--ink-read); }
 .p .l2 { font: 400 15px/20px var(--font); color: var(--sentence); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p .l2 em { font-style: normal; font-weight: 500; color: var(--ink); }
-.p.theirs .l1 b { font-weight: 500; color: var(--ink-read); } .p.theirs .l1 .w { font-weight: 400; color: var(--ink-3); }
-.p.quiet .l1 b { font-weight: 400; color: var(--ink-2); } .p.quiet .l2 { color: var(--ink-3); }
-.gap { height: 10px; }
+.p.theirs .l1 b { font-weight: 500; color: var(--ink-read); } .p.theirs .l1 .w { font-weight: 400; color: var(--ink-2); }
+.p.quiet .l1 b { font-weight: 400; color: var(--ink-2); } .p.quiet .l2 { color: var(--ink-2); }
+/* one list, longest wait first (owner, plan 281): no groups or gaps */
 </style></head><body>
 <div class="phone">
   <div data-status></div>
-  <div class="nav"><span class="gbtn space-btn">Everything<i data-i="chevron-down" class="xs muted"></i></span><div class="grp"><span class="gbtn"><i data-i="filter"></i></span><span class="avatar-btn">LA</span></div></div>
+  <div class="nav"><span class="gbtn space-btn">Everything<i data-i="chevron-down" class="xs muted"></i></span><div class="grp"><span class="gbtn pair"><span><i data-i="filter"></i></span><span><i data-i="compose"></i></span></span><span class="avatar-btn" data-c="5">LA</span></div></div>
   <div class="large">People</div>
   <div class="large-sub">Who's waiting, longest first</div>
-  <div class="p"><span class="avatar" style="background:var(--a1)">MR</span><div class="m"><div class="l1"><b>Marta Ruiz</b><span class="w">2 days</span></div><div class="l2"><em>Waiting on you</em> · the signed lease</div></div></div>
-  <div class="p"><span class="avatar" style="background:var(--a7)">JK</span><div class="m"><div class="l1"><b>Jonas Krüger</b><span class="w">Yesterday</span></div><div class="l2"><em>Waiting on you</em> · feedback on the Q1 brief</div></div></div>
-  <div class="p"><span class="avatar" style="background:var(--a4)">AN</span><div class="m"><div class="l1"><b>Ana Navarro</b><span class="w">Today</span></div><div class="l2"><em>Waiting on you</em> · Saturday dinner</div></div></div>
-  <div class="p theirs"><span class="avatar" style="background:var(--a3)">CB</span><div class="m"><div class="l1"><b>Carlos Benítez</b><span class="w">Dec 3</span></div><div class="l2">You're waiting · invoice 2026-118</div></div></div>
-  <div class="p theirs"><span class="avatar" style="background:var(--a2)">SP</span><div class="m"><div class="l1"><b>Sofía Peña</b><span class="w">Tue</span></div><div class="l2">You're waiting · the venue quote</div></div></div>
-  <div class="gap"></div>
-  <div class="p quiet"><span class="avatar" style="background:var(--a6)">EL</span><div class="m"><div class="l1"><b>Elena López</b><span class="w"></span></div><div class="l2">Nothing open · last email Nov 30</div></div></div>
+  <div class="p theirs"><span class="avatar" data-c="3">CB</span><div class="m"><div class="l1"><b>Carlos Benítez</b><span class="w">7 days</span></div><div class="l2">You're waiting · invoice 2026-118</div></div></div>
+  <div class="p"><span class="avatar" data-c="1">MR</span><div class="m"><div class="l1"><b>Marta Ruiz</b><span class="w">2 days</span></div><div class="l2"><em>Waiting on you</em> · the signed lease</div></div></div>
+  <div class="p theirs"><span class="avatar" data-c="2">SP</span><div class="m"><div class="l1"><b>Sofía Peña</b><span class="w">2 days</span></div><div class="l2">You're waiting · the venue quote</div></div></div>
+  <div class="p"><span class="avatar" data-c="7">JK</span><div class="m"><div class="l1"><b>Jonas Krüger</b><span class="w">1 day</span></div><div class="l2"><em>Waiting on you</em> · feedback on the Q1 brief</div></div></div>
+  <div class="p"><span class="avatar" data-c="4">AN</span><div class="m"><div class="l1"><b>Ana Navarro</b><span class="w">Today</span></div><div class="l2"><em>Waiting on you</em> · Saturday dinner</div></div></div>
+  <div class="p quiet"><span class="avatar" data-c="6">EL</span><div class="m"><div class="l1"><b>Elena López</b><span class="w"></span></div><div class="l2">Nothing open · last email Nov 30</div></div></div>
   <div class="tabbar"><div class="tabs"><div class="tab"><i data-i="matters"></i>What matters</div><div class="tab"><i data-i="tray"></i>Mail</div><div class="tab on"><i data-i="people"></i>People</div></div><div class="tab-search"><i data-i="search"></i></div></div>
 </div></body></html>

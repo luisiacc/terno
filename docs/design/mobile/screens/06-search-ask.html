@@ -1,26 +1,29 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
 <style>
-.ask-row { margin: 4px 16px 8px; padding: 14px 16px; border-radius: 22px; background: var(--tint); display: flex; gap: 12px; align-items: center; }
+.ask-row { margin: 4px 16px 8px; padding: 14px 16px 14px 4px; border-radius: 22px; background: var(--tint); display: flex; gap: 12px; align-items: center; }
+.ask-row .ib { width: 40px; display: flex; justify-content: center; flex: none; }
 .ask-row .q { flex: 1; font: 500 17px/22px var(--font); } .ask-row .q small { display: block; font: 400 13px/18px var(--font); color: var(--ink-2); }
 .ask-row svg { color: var(--ink-2); }
 .sec { padding: 14px 20px 4px; font: 400 13px/18px var(--font); color: var(--ink-2); }
 .hit .subj mark, .hit .snip mark { background: none; color: var(--ink); font-weight: 600; }
 .bar { position: absolute; left: 16px; right: 16px; bottom: 344px; display: flex; gap: 8px; z-index: 10; }
-.bar::before { content: ""; position: absolute; inset: -30px -16px -8px; background: linear-gradient(to bottom, transparent, var(--bg) 45%); z-index: -1; }
+.bar::before { content: ""; position: absolute; inset: -44px -16px -8px; background: linear-gradient(to bottom, transparent, var(--bg) 45%); z-index: -1; }
 .searchbar { flex: 1; height: 48px; border-radius: 24px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); border: .5px solid var(--glass-edge); display: flex; align-items: center; gap: 8px; padding: 0 7px 0 14px; font: 400 17px/1 var(--font); white-space: nowrap; overflow: hidden; }
-.searchbar .x { margin-left: auto; width: 22px; height: 22px; border-radius: 11px; background: var(--ink-3); color: var(--bg); display: flex; align-items: center; justify-content: center; flex: none; margin-right: 6px; }
-.searchbar .x svg { width: 11px; height: 11px; stroke-width: 2.6; }
-.searchbar .caret { width: 2px; height: 22px; background: var(--accent); margin-left: -7px; flex: none; }
+.searchbar .q { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; } /* a long query fades at its start, never at the caret */
+.searchbar .x { margin-left: auto; width: 18px; height: 18px; border-radius: 9px; background: var(--ink-3); color: var(--bg); display: flex; align-items: center; justify-content: center; flex: none; margin-right: 6px; }
+.searchbar .x svg { width: 10px; height: 10px; stroke-width: 2.6; }
+.searchbar .caret { width: 2px; height: 22px; background: var(--accent); margin-left: 1px; flex: none; }
 .dismiss { width: 48px; height: 48px; border-radius: 24px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); border: .5px solid var(--glass-edge); display: flex; align-items: center; justify-content: center; flex: none; }
 </style></head><body>
 <div class="phone">
   <div data-status></div>
-  <div class="large" style="padding-top:12px">Search</div>
+  <div class="nav"><span class="gbtn space-btn">Everything<i data-i="chevron-down" class="xs muted"></i></span><span></span></div>
+  <div class="large">Search</div>
   <div class="chips" style="padding-bottom:10px"><span class="pill">From people</span><span class="pill">Attachments</span><span class="pill">Unread</span><span class="pill">Starred</span></div>
-  <div class="ask-row"><i data-i="bubble" class="l"></i><div class="q">When is my flight to Lisbon?<small>Ask your mail</small></div><i data-i="chevron-right" class="s" style="color:var(--ink-3)"></i></div>
+  <div class="ask-row"><span class="ib"><i data-i="bubble" class="l"></i></span><div class="q">When is my flight to Lisbon?<small>Ask your mail</small></div><i data-i="chevron-right" class="s" style="color:var(--ink-3)"></i></div>
   <div class="sec">Messages</div>
-  <div class="row hit"><span class="avatar logo">✈︎</span><div class="main"><div class="l1"><span class="from">TAP Air Portugal</span><span class="date">Nov 28</span></div><div class="subj">Your booking to <mark>Lisbon</mark> is confirmed</div><div class="snip">TP 1023 · Madrid → <mark>Lisbon</mark> · Mon 14 Dec, 7:40</div></div></div>
-  <div class="row hit"><span class="avatar" style="background:var(--a2)">SP</span><div class="main"><div class="l1"><span class="from">Sofía Peña</span><span class="date">Tue</span></div><div class="subj">Venue options for the offsite</div><div class="snip">…all three are walking distance from the <mark>Lisbon</mark> office…</div></div></div>
-  <div class="bar"><div class="searchbar"><i data-i="search" class="s muted"></i>when is my flight to lisbon<span class="caret"></span><span class="x"><i data-i="x"></i></span></div><span class="dismiss"><i data-i="x"></i></span></div>
+  <div class="row hit"><span class="avatar logo">✈︎</span><div class="main"><div class="l1"><span class="from">TAP Air Portugal</span><span class="date">Nov 28</span></div><div class="subj">Your booking to <mark>Lisbon</mark> is confirmed</div><div class="snip">TP 1023 · Madrid → <mark>Lisbon</mark> · Mon, Dec 14, 7:40</div></div></div>
+  <div class="row hit"><span class="avatar" data-c="2">SP</span><div class="main"><div class="l1"><span class="from">Sofía Peña</span><span class="date">Tue</span></div><div class="subj">Venue options for the offsite</div><div class="snip">…all three are walking distance from the <mark>Lisbon</mark> office…</div></div></div>
+  <div class="bar"><div class="searchbar"><i data-i="search" class="s muted"></i><span class="q">when is my flight to lisbon<span class="caret"></span></span><span class="x"><i data-i="x"></i></span></div><span class="dismiss"><i data-i="x"></i></span></div>
   <div class="kbd"><div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div><div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div><div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div><div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">search</span></div></div>
 </div></body></html>

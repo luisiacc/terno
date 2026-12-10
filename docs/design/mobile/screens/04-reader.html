@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
 <style>
 
-.subject { padding: 4px 20px 3px; font: 700 24px/30px var(--font-display); letter-spacing: 0.05px; }
+.subject { padding: 8px 20px 3px; font: 700 24px/30px var(--font-display); letter-spacing: 0.05px; }
 .tags { display: flex; gap: 12px; padding: 2px 20px 12px; font: 400 13px/16px var(--font); color: var(--ink-2); }
 .tags span { display: inline-flex; gap: 5px; align-items: center; }
 
@@ -14,17 +14,17 @@
 
 /* Single-row horizontal rail of intent pills — saves ~84pt so the message & PDF breathe */
 .answers {
-  display: flex; flex-wrap: nowrap; gap: 8px;
+  display: flex; flex-wrap: nowrap; gap: 6px;
   margin: 8px -16px 0; padding: 0 16px;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to right, #000 92%, transparent 100%);
-  mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
 }
-.answers .pill { height: 34px; padding: 0 13px; font: 500 14.5px/1 var(--font); }
+.answers .pill { height: 34px; padding: 0 10px; font: 500 14px/1 var(--font); }
 
 /* Full-bleed hairlines for both folded earlier messages and current message */
 .folded {
-  padding: 11px 20px; display: flex; align-items: center; gap: 10px;
+  padding: 11px 20px; display: flex; align-items: center; gap: 12px;
   border-top: 0.5px solid var(--hair);
   font: 400 15px/20px var(--font); color: var(--ink-2);
 }
@@ -33,13 +33,15 @@
   width: 24px; height: 24px; font-size: 9.5px;
   border: 1.5px solid var(--bg);
 }
-.folded .stack .avatar + .avatar { margin-left: -7px; }
+.folded .stack { width: 40px; }
+.folded .stack .ab + .ab { margin-left: -8px; }
+.folded .stack .ab { border-radius: 50%; background: var(--bg); display: inline-flex; }
 .folded .lbl { flex: 1; }
 .folded .chev { color: var(--ink-3); }
 
 .msg { padding: 14px 20px 104px; border-top: 0.5px solid var(--hair); }
 .mh { display: flex; gap: 12px; align-items: center; }
-.mh .avatar { width: 38px; height: 38px; font-size: 14px; }
+.mh .avatar { width: 40px; height: 40px; font-size: 15px; }
 .mh .n { flex: 1; min-width: 0; }
 .mh .n b { font: 600 17px/22px var(--font); display: block; letter-spacing: -0.35px; }
 .mh .n span { font: 400 14px/18px var(--font); color: var(--ink-2); }
@@ -54,7 +56,7 @@
 }
 .att .ft {
   width: 34px; height: 42px; border-radius: 6px;
-  background: var(--danger); color: #fff;
+  background: var(--doc); color: #fff;
   font: 700 10px/42px var(--font); text-align: center; flex: none;
 }
 .att .info { flex: 1; min-width: 0; }
@@ -68,7 +70,7 @@
 }
 .toolbar::before {
   content: ""; position: absolute; inset: -24px 0 0 0; pointer-events: none;
-  background: linear-gradient(to bottom, transparent 0%, color-mix(in oklch, var(--bg) 82%, transparent) 55%, var(--bg) 100%);
+  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--bg) 82%, transparent) 55%, var(--bg) 100%);
 }
 .toolbar .gbtn { height: 48px; min-width: 48px; border-radius: 24px; position: relative; z-index: 1; }
 .toolbar .gbtn.pair { padding: 0 4px; }
@@ -96,21 +98,21 @@
     <div class="lead">Write a reply that says…</div>
     <div class="answers">
       <span class="pill"><i data-i="pen" class="xs muted"></i>Signed, attached</span>
-      <span class="pill"><i data-i="pen" class="xs muted"></i>I'll sign it tomorrow</span>
+      <span class="pill"><i data-i="pen" class="xs muted"></i>Sign tomorrow</span>
       <span class="pill"><i data-i="pen" class="xs muted"></i>One question first</span>
     </div>
   </div></div>
   <div class="folded">
     <span class="stack">
-      <span class="avatar" style="background:var(--a5)">LA</span>
-      <span class="avatar" style="background:var(--a1)">MR</span>
+      <span class="ab"><span class="avatar" data-c="5">LA</span></span>
+      <span class="ab"><span class="avatar" data-c="1">MR</span></span>
     </span>
     <span class="lbl">2 earlier messages</span>
     <i data-i="chevron-right" class="s chev"></i>
   </div>
   <div class="msg">
     <div class="mh">
-      <span class="avatar" style="background:var(--a1)">MR</span>
+      <span class="avatar" data-c="1">MR</span>
       <div class="n"><b>Marta Ruiz</b><span>to you</span></div>
       <span class="d">8:47</span>
     </div>
@@ -126,9 +128,9 @@
     </div>
   </div>
   <div class="toolbar">
-    <span class="gbtn pair"><span><i data-i="archive"></i></span><span><i data-i="trash"></i></span></span>
+    <span class="gbtn pair"><span><i data-i="archive"></i></span><span><i data-i="folder"></i></span></span>
     <span class="gbtn reply"><i data-i="reply"></i>Reply</span>
-    <span class="gbtn"><i data-i="folder"></i></span>
+    <span class="gbtn"><i data-i="trash"></i></span>
   </div>
 </div>
 </body></html>

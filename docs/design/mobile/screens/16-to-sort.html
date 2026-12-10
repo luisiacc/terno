@@ -1,0 +1,93 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
+<style>
+.intro { margin: 0 20px 10px; font: 400 15px/21px var(--font); color: var(--ink-2); }
+.sug { display: flex; gap: 12px; padding: 13px 20px 14px; position: relative; align-items: flex-start; }
+.sug + .sug::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--hair); }
+.sug .main { flex: 1; min-width: 0; }
+.sug .f { font: 600 17px/22px var(--font); letter-spacing: -0.41px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sug .s { font: 400 15px/20px var(--font); letter-spacing: -0.24px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.sug .more { font: 400 13px/18px var(--font); color: var(--ink-2); margin-top: 2px; }
+
+/* Decision row: Whisper-tinted editable category guess on left, crisp 44x36 decision buttons on right */
+.decide { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.cat-pick {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 36px; padding: 0 11px 0 13px; border-radius: 18px;
+  background: var(--tint);
+  font: 500 15px/1 var(--font); color: var(--ink);
+}
+[data-mode="dark"] .cat-pick { background: oklch(0.275 0 0); }
+.cat-pick .chev { color: var(--ink-2); margin-left: 1px; }
+
+.yn { display: flex; gap: 8px; flex: none; }
+.yn span {
+  width: 44px; height: 36px; border-radius: 18px;
+  background: var(--fill); color: var(--ink-read);
+  display: flex; align-items: center; justify-content: center;
+}
+.yn .y {
+  background: color-mix(in srgb, var(--ok) 15%, var(--bg));
+  color: var(--ok);
+}
+[data-mode="dark"] .yn span { background: oklch(0.30 0 0); color: var(--ink); }
+[data-mode="dark"] .yn .y {
+  background: color-mix(in srgb, var(--ok) 22%, var(--bg));
+  color: var(--ok);
+}
+
+</style></head><body>
+<div class="phone">
+  <div data-status></div>
+  <div class="nav">
+    <span class="gbtn" style="padding-left:6px;padding-right:14px"><i data-i="chevron-left"></i>Mailboxes</span>
+    <div class="grp"><span class="gbtn pill">Accept all</span></div>
+  </div>
+  <div class="large">To sort</div>
+  <div class="intro">Confirm to file and teach Terno, or tap a category to change it.</div>
+  <div class="sug">
+    <span class="avatar logo">◐</span>
+    <div class="main">
+      <div class="f">Iberdrola</div>
+      <div class="s">Your December bill is ready</div>
+      <div class="decide">
+        <span class="cat-pick"><i class="dot" style="background:var(--c3)"></i>Bills<i data-i="chevron-down" class="xs chev"></i></span>
+        <div class="yn"><span><i data-i="x" class="s"></i></span><span class="y"><i data-i="check" class="s"></i></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="sug">
+    <span class="avatar logo">a</span>
+    <div class="main">
+      <div class="f">Amazon</div>
+      <div class="s">Your order of Bosch drill has shipped</div>
+      <div class="more">and 3 more like it</div>
+      <div class="decide">
+        <span class="cat-pick"><i class="dot" style="background:var(--c6)"></i>Home<i data-i="chevron-down" class="xs chev"></i></span>
+        <div class="yn"><span><i data-i="x" class="s"></i></span><span class="y"><i data-i="check" class="s"></i></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="sug">
+    <span class="avatar logo">✈︎</span>
+    <div class="main">
+      <div class="f">Booking.com</div>
+      <div class="s">Your stay in Lisbon: check-in details</div>
+      <div class="decide">
+        <span class="cat-pick"><i class="dot" style="background:var(--c7)"></i>Travel<i data-i="chevron-down" class="xs chev"></i></span>
+        <div class="yn"><span><i data-i="x" class="s"></i></span><span class="y"><i data-i="check" class="s"></i></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="sug">
+    <span class="avatar" data-c="8">GY</span>
+    <div class="main">
+      <div class="f">Gym Ya</div>
+      <div class="s">December schedule and holiday hours</div>
+      <div class="decide">
+        <span class="cat-pick"><i class="dot" style="background:var(--c4)"></i>Projects<i data-i="chevron-down" class="xs chev"></i></span>
+        <div class="yn"><span><i data-i="x" class="s"></i></span><span class="y"><i data-i="check" class="s"></i></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="tabbar"><div class="tabs"><div class="tab"><i data-i="matters"></i>What matters</div><div class="tab on"><i data-i="tray"></i>Mail</div><div class="tab"><i data-i="people"></i>People</div></div><div class="tab-search"><i data-i="search"></i></div></div>
+</div></body></html>

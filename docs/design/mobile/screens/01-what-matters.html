@@ -1,36 +1,37 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
 <style>
-.item { display: flex; gap: 14px; padding: 11px 20px; align-items: flex-start; position: relative; }
-.item.one { align-items: center; }
-.item + .item::after { content: ""; position: absolute; top: 0; left: 70px; right: 0; height: .5px; background: var(--hair); }
-.item .s { flex: 1; min-width: 0; font: 400 16.5px/22px var(--font); letter-spacing: -0.38px; color: var(--sentence); }
-.item .s b { font-weight: 600; color: var(--ink); }
-.item .w { font: 400 14px/22px var(--font); color: var(--ink-3); flex: none; }
-.item .w.today { color: var(--ink-2); font-weight: 500; }
+/* the first line centers on the 40 pt face; a second line falls below it, so every row reads the same */
+.item { display: flex; gap: 12px; padding: 7px 20px 9px; align-items: flex-start; position: relative; }
+.item + .item::after { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--hair); }
+.item .sent { flex: 1; min-width: 0; font: 400 17px/22px var(--font); letter-spacing: -0.43px; color: var(--sentence); padding-top: 9px; }
+.item .sent b { font-weight: 600; color: var(--ink); }
+.item .w { font: 400 15px/22px var(--font); color: var(--ink-2); flex: none; padding-top: 9px; }
+.item .w.today { color: var(--ink-read); font-weight: 500; }
 .item .w.late { color: var(--danger); font-weight: 500; }
-.item .avatar { width: 36px; height: 36px; font-size: 13.5px; margin-top: 1px; }
-.item.one .avatar { margin-top: 0; }
-.nl-stack { width: 36px; height: 36px; position: relative; flex: none; }
-.mini { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 600 9.5px/1 var(--font-display); position: absolute; top: 7px; border: 1.5px solid var(--bg); }
-.mini.m1 { left: 0; background: var(--fill); color: var(--ink); } .mini.m2 { right: 0; background: var(--a3); color: #fff; }
-.item.nl .s { font-size: 15.5px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.earlier { display: flex; justify-content: center; padding: 14px 0 110px; }
+.item .avatar { width: 40px; height: 40px; font-size: 14px; }
+.item > .chev { margin-top: 12px; }
+.nl-stack { width: 40px; height: 40px; position: relative; flex: none; }
+.mini { width: 25px; height: 25px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 600 10px/1 var(--font-display); position: absolute; border: 1.5px solid var(--bg); }
+.mini.m1 { left: 0; top: 0; z-index: 2; background: oklch(0.96 0.012 15); color: oklch(0.44 0.09 15); } .mini.m2 { right: 0; bottom: 0; background: oklch(0.96 0.012 125); color: oklch(0.44 0.09 125); }
+[data-mode="dark"] .mini.m1 { background: oklch(0.32 0.03 15); color: oklch(0.84 0.08 15); } [data-mode="dark"] .mini.m2 { background: oklch(0.32 0.03 125); color: oklch(0.84 0.08 125); }
+.item.nl .sent { font-size: 16px; padding-top: 10px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.earlier { display: flex; justify-content: center; padding: 18px 0 110px; }
 .earlier .pill { height: 32px; font-size: 14px; color: var(--ink-2); padding: 0 13px; }
 </style></head><body>
 <div class="phone">
   <div data-status></div>
-  <div class="nav"><span class="gbtn space-btn">Everything<i data-i="chevron-down" class="xs muted"></i></span><div class="grp"><span class="gbtn"><i data-i="compose"></i></span><span class="avatar-btn">LA</span></div></div>
+  <div class="nav"><span class="gbtn space-btn">Everything<i data-i="chevron-down" class="xs muted"></i></span><div class="grp"><span class="gbtn"><i data-i="compose"></i></span><span class="avatar-btn" data-c="5">LA</span></div></div>
   <div class="large">What matters</div>
   <div class="large-sub">Thursday · 4 things need you today</div>
   <div>
-    <div class="item"><span class="avatar" style="background:var(--a1)">MR</span><div class="s">Send <b>Marta</b> the signed lease before the deposit is due</div><div class="w late">Yesterday</div></div>
-    <div class="item"><span class="avatar" style="background:var(--a4)">AN</span><div class="s">Confirm dinner with <b>Ana</b> for Saturday</div><div class="w today">Today</div></div>
-    <div class="item one"><span class="avatar logo">◐</span><div class="s">Pay the <b>Iberdrola</b> bill, €84.20</div><div class="w today">Today</div></div>
-    <div class="item"><span class="avatar" style="background:var(--a7)">JK</span><div class="s">Review <b>Jonas</b>'s draft of the Q1 brief</div><div class="w today">Today</div></div>
-    <div class="item one"><span class="avatar" style="background:var(--a2)">SP</span><div class="s"><b>Sofía</b> owes you the venue quote</div><div class="w">Waiting</div></div>
-    <div class="item one"><span class="avatar logo">✈︎</span><div class="s">Flight to <b>Lisbon</b>, TP 1023 at 7:40</div><div class="w">Mon</div></div>
-    <div class="item"><span class="avatar" style="background:var(--a6)">DT</span><div class="s">Dentist appointment with <b>Dr. Torres</b></div><div class="w">Dec 18</div></div>
-    <div class="item one nl"><span class="nl-stack"><span class="mini m1">N</span><span class="mini m2">S</span></span><div class="s"><b>5 newsletters</b> · Stratechery, Morning Brew…</div><i data-i="chevron-right" class="s" style="color:var(--ink-3)"></i></div>
+    <div class="item"><span class="avatar" data-c="1">MR</span><div class="sent">Send <b>Marta</b> the signed lease before the deposit is due</div><div class="w late">Overdue</div></div>
+    <div class="item"><span class="avatar" data-c="4">AN</span><div class="sent">Confirm dinner with <b>Ana</b> for Saturday</div><div class="w today">Today</div></div>
+    <div class="item"><span class="avatar logo">◐</span><div class="sent">Pay the <b>Iberdrola</b> bill, €84.20</div><div class="w today">Today</div></div>
+    <div class="item"><span class="avatar" data-c="7">JK</span><div class="sent">Review <b>Jonas</b>'s draft of the Q1 brief</div><div class="w today">Today</div></div>
+    <div class="item"><span class="avatar" data-c="2">SP</span><div class="sent"><b>Sofía</b> owes you the venue quote</div><div class="w">Waiting</div></div>
+    <div class="item"><span class="avatar logo">✈︎</span><div class="sent">Flight to <b>Lisbon</b>, TP 1023 at 7:40</div><div class="w">Mon</div></div>
+    <div class="item"><span class="avatar" data-c="6">DT</span><div class="sent">Dentist appointment with <b>Dr.&nbsp;Torres</b></div><div class="w">Dec 18</div></div>
+    <div class="item nl"><span class="nl-stack"><span class="mini m1">N</span><span class="mini m2">S</span></span><div class="sent"><b>5 newsletters</b> · Stratechery, Morning Brew…</div><i data-i="chevron-right" class="s chev" style="color:var(--ink-3)"></i></div>
   </div>
   <div class="earlier"><span class="pill">Earlier · 6 <i data-i="chevron-down" class="xs"></i></span></div>
   <div class="tabbar"><div class="tabs"><div class="tab on"><i data-i="matters"></i>What matters</div><div class="tab "><i data-i="tray"></i>Mail</div><div class="tab "><i data-i="people"></i>People</div></div><div class="tab-search"><i data-i="search"></i></div></div>

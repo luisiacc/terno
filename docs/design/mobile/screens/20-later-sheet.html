@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
+<style>
+.phone { background: var(--bg); }
+.dim { background: rgb(0 0 0 / .22); }
+.under { position: absolute; inset: 0; width: 393px; height: 852px; border: 0; pointer-events: none; }
+.sheet { top: 516px; bottom: 0; }
+.sh { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 10px; } .sh .t { text-align: center; } .sh b { font: 600 17px/22px var(--font); display: block; } .sh span { font: 400 13px/18px var(--font); color: var(--ink-2); }
+.opt { display: flex; align-items: center; height: 54px; padding: 0 20px; gap: 12px; position: relative; font: 400 17px/22px var(--font); }
+.opt + .opt::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; height: .5px; background: var(--hair); }
+.opt .ic { color: var(--ink-2); width: 24px; display: inline-flex; justify-content: center; }
+.opt .chev { margin-left: auto; color: var(--ink-3); }
+.opt .v { margin-left: auto; color: var(--ink-2); font-size: 15px; }
+</style></head><body>
+<div class="phone">
+  <iframe class="under" src="" data-src="01-what-matters.html" tabindex="-1"></iframe><script>document.querySelector("iframe.under").src=document.querySelector("iframe.under").dataset.src+location.search</script>
+  <div class="dim"></div>
+  <div class="sheet"><div class="grabber"></div>
+    <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t"><b>Later</b><span>Confirm dinner with Ana for Saturday</span></span><span style="width:44px"></span></div>
+    <div class="opt"><span class="ic"><i data-i="clock" class="s"></i></span>This evening<span class="v">18:00</span></div>
+    <div class="opt"><span class="ic"><i data-i="sun" class="s"></i></span>Tomorrow morning<span class="v">Fri 9:00</span></div>
+    <div class="opt"><span class="ic"><i data-i="calendar" class="s"></i></span>Saturday<span class="v">Sat 9:00</span></div>
+    <div class="opt"><span class="ic"><i data-i="calendar" class="s"></i></span>Pick a day…<i data-i="chevron-right" class="s chev"></i></div>
+  </div>
+</div></body></html>

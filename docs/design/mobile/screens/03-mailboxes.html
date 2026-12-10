@@ -1,10 +1,21 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
-<style>.spaces { display:flex; gap:8px; padding: 0 20px 14px; } .cell .val { min-width: 14px; justify-content: flex-end; }</style></head><body>
+<style>
+.cell .val { min-width: 14px; justify-content: flex-end; }
+.cell .ic .dot { width: 9px; height: 9px; }
+.cell .ic .diamond { width: 8px; height: 8px; }
+.gbtn.pair > span { width: 38px; }
+.large { padding-bottom: 12px; }
+</style></head><body>
 <div class="phone grouped">
   <div data-status></div>
-  <div class="nav"><span class="gbtn pill">Edit</span><div class="grp"><span class="gbtn"><i data-i="compose"></i></span><span class="avatar-btn">LA</span></div></div>
+  <div class="nav">
+    <span class="gbtn space-btn">Everything<i data-i="chevron-down" class="xs muted"></i></span>
+    <div class="grp">
+      <span class="gbtn pair"><span><i data-i="more"></i></span><span><i data-i="compose"></i></span></span>
+      <span class="avatar-btn" data-c="5">LA</span>
+    </div>
+  </div>
   <div class="large">Mailboxes</div>
-  <div class="spaces"><span class="pill on">Everything</span><span class="pill">Work</span><span class="pill">Home</span></div>
   <div class="group">
     <div class="cell"><span class="ic"><i data-i="tray"></i></span><span class="lbl">Inbox</span><span class="val">12</span><i data-i="chevron-right" class="s chev"></i></div>
     <div class="cell"><span class="ic"><i data-i="doc"></i></span><span class="lbl">Drafts</span><span class="val">2</span><i data-i="chevron-right" class="s chev"></i></div>
@@ -30,5 +41,5 @@
     <div class="cell"><span class="ic"><i data-i="spam"></i></span><span class="lbl">Spam</span><i data-i="chevron-right" class="s chev"></i></div>
     <div class="cell"><span class="ic"><i data-i="trash"></i></span><span class="lbl">Trash</span><i data-i="chevron-right" class="s chev"></i></div>
   </div>
-  <div class="tabbar"><div class="tabs"><div class="tab "><i data-i="matters"></i>What matters</div><div class="tab on"><i data-i="tray"></i>Mail</div><div class="tab "><i data-i="people"></i>People</div></div><div class="tab-search"><i data-i="search"></i></div></div>
+  <div class="tabbar"><div class="tabs"><div class="tab"><i data-i="matters"></i>What matters</div><div class="tab on"><i data-i="tray"></i>Mail</div><div class="tab"><i data-i="people"></i>People</div></div><div class="tab-search"><i data-i="search"></i></div></div>
 </div></body></html>

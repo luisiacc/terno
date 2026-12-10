@@ -1,23 +1,24 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
 <style>
 .q { padding: 6px 20px 14px; font: 700 26px/31px var(--font-display); }
-.ai-card { margin: 0 16px; padding: 16px 18px; }
+.ai-card { margin: 0 16px; }
 .ai-card p { font: 400 17px/25px var(--font); letter-spacing: -0.41px; }
 .ai-card p + p { margin-top: 10px; }
 .ai-card .prov { margin-top: 12px; font-size: 13px; }
-.cite { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 10px; background: color-mix(in oklch, var(--accent) 11%, transparent); color: var(--accent); font: 600 12px/1 var(--font); vertical-align: 2px; padding: 0 5px; }
+.cite { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--accent); font: 600 12px/1 var(--font); vertical-align: 2px; padding: 0 5px; }
 .sec { padding: 20px 20px 2px; font: 400 13px/18px var(--font); color: var(--ink-2); }
-.row .n { position: absolute; left: 46px; top: 38px; width: 18px; height: 18px; border-radius: 9px; background: var(--bg); box-shadow: 0 0 0 .5px var(--hair); font: 600 11px/18px var(--font); text-align: center; color: var(--ink-2); }
-.follow { position: absolute; left: 16px; right: 16px; bottom: 28px; height: 50px; border-radius: 25px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); border: .5px solid var(--glass-edge); display: flex; align-items: center; padding: 0 8px 0 18px; font: 400 17px/1 var(--font); color: color-mix(in oklch, var(--ink-2) 80%, transparent); z-index: 6; }
+.row .n { position: absolute; left: 46px; top: 38px; width: 19px; height: 19px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, var(--bg)); box-shadow: 0 0 0 1.5px var(--bg); font: 600 11px/19px var(--font); text-align: center; color: var(--accent); }
+.follow { position: absolute; left: 16px; right: 16px; bottom: 28px; height: 50px; border-radius: 25px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); border: .5px solid var(--glass-edge); display: flex; align-items: center; padding: 0 8px 0 18px; font: 400 17px/1 var(--font); color: var(--ink-2); z-index: 6; }
+[data-mode="dark"] .cite { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .follow .mic { margin-left: auto; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
 </style></head><body>
 <div class="phone">
   <div data-status></div>
   <div class="nav"><span class="gbtn" style="padding-left:6px;padding-right:14px"><i data-i="chevron-left"></i>Search</span><div class="grp"><span class="gbtn"><i data-i="more"></i></span></div></div>
   <div class="q">When is my flight to Lisbon?</div>
-  <div class="ai-card"><p>Monday, December 14 at 7:40 from Madrid, on TAP flight TP 1023 <span class="cite">1</span>. You land at 8:05 local time.</p><p>Sofía booked the return for Thursday at 19:10 and sent the hotel details separately <span class="cite">2</span>.</p><div class="prov">Written with AI from 2 emails</div></div>
+  <div class="ai-card"><p>Monday, December 14 at 7:40 from Madrid, on TAP flight TP <span style="white-space:nowrap">1023.&nbsp;<span class="cite">1</span></span> You land at 8:05 local time.</p><p>Sofía booked the return for Thursday at 19:10 and sent the hotel details <span style="white-space:nowrap">separately.&nbsp;<span class="cite">2</span></span></p><div class="prov">Written with AI from 2 emails</div></div>
   <div class="sec">Sources</div>
-  <div class="row"><span class="avatar logo">✈︎</span><span class="n">1</span><div class="main"><div class="l1"><span class="from">TAP Air Portugal</span><span class="date">Nov 28</span></div><div class="subj">Your booking to Lisbon is confirmed</div></div><i data-i="chevron-right" class="s" style="color:var(--ink-3);align-self:center"></i></div>
-  <div class="row"><span class="avatar" style="background:var(--a2)">SP</span><span class="n">2</span><div class="main"><div class="l1"><span class="from">Sofía Peña</span><span class="date">Dec 2</span></div><div class="subj">Offsite logistics: flights and hotel</div></div><i data-i="chevron-right" class="s" style="color:var(--ink-3);align-self:center"></i></div>
+  <div class="row"><span class="avatar logo">✈︎</span><span class="n">1</span><div class="main"><div class="l1"><span class="from">TAP Air Portugal</span><span class="date">Nov 28</span></div><div class="subj">Your booking to Lisbon is confirmed</div></div></div>
+  <div class="row"><span class="avatar" data-c="2">SP</span><span class="n">2</span><div class="main"><div class="l1"><span class="from">Sofía Peña</span><span class="date">Dec 2</span></div><div class="subj">Offsite logistics: flights and hotel</div></div></div>
   <div class="follow">Ask a follow-up<span class="mic"><i data-i="mic" class="s"></i></span></div>
 </div></body></html>

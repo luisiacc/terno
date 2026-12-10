@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script>
+<style>
+.empty { position: absolute; left: 0; right: 0; top: 330px; text-align: center; padding: 0 44px; }
+.empty b { display: block; font: 600 20px/25px var(--font-display); }
+.empty span { display: block; margin-top: 8px; font: 400 15px/21px var(--font); color: var(--ink-2); }
+.empty .pill { display: inline-flex; margin-top: 18px; height: 40px; padding: 0 18px; border-radius: 20px; font-size: 15px; }
+[data-mode="dark"] .bar { background: rgb(255 255 255 / .14); }
+.prog { position: absolute; left: 50%; transform: translateX(-50%); bottom: 112px; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--glass); backdrop-filter: blur(30px); box-shadow: var(--glass-shadow); border: .5px solid var(--glass-edge); display: flex; align-items: center; gap: 10px; font: 400 15px/1 var(--font); color: var(--ink-2); white-space: nowrap; z-index: 7; }
+.bar { width: 64px; height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; } .bar i { display: block; height: 100%; width: 38%; background: var(--accent); border-radius: 2px; }
+.ghost { margin: 6px 20px 0; }
+.ghost div { height: 14px; border-radius: 7px; background: var(--fill); margin: 22px 0 0 50px; }
+</style></head><body>
+<div class="phone">
+  <div data-status></div>
+  <div class="nav"><span></span><div class="grp"><span class="gbtn"><i data-i="compose"></i></span><span class="avatar-btn" data-c="5">LA</span></div></div>
+  <div class="large">What matters</div>
+  <div class="large-sub">Thursday</div>
+  <div class="empty"><b>Reading your mail</b><span>What needs you, dates and who's waiting will show up here as Terno reads. Your Inbox is ready now.</span><span class="pill">Open Inbox</span></div>
+  <div class="prog"><span class="bar"><i></i></span>2,140 of 5,600 emails</div>
+  <div class="tabbar"><div class="tabs"><div class="tab on"><i data-i="matters"></i>What matters</div><div class="tab"><i data-i="tray"></i>Mail</div><div class="tab"><i data-i="people"></i>People</div></div><div class="tab-search"><i data-i="search"></i></div></div>
+</div></body></html>

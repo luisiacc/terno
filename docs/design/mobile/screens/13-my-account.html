@@ -8,26 +8,34 @@
 .cell.tall { min-height: 62px; }
 .here { color: var(--ok); }
 .cell .lbl.wrap { white-space: normal; }
+.behind { position: absolute; top: 54px; left: 12px; right: 12px; height: 40px; border-radius: 38px 38px 0 0; background: var(--bg); opacity: .5; }
+.sheet .nav { padding: 4px 16px 0; height: 52px; }
+.cell .lbl.wrap { white-space: normal; padding: 12px 8px 12px 0; }
+.live { display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--ok); margin-right: 5px; vertical-align: 1px; }
 </style></head><body>
-<div class="phone grouped">
-  <div data-status></div>
-  <div class="nav"><span class="gbtn" style="padding-left:6px;padding-right:14px"><i data-i="chevron-left"></i>Settings</span><span class="ctitle">My Account</span><span></span></div>
+<div class="phone" style="background:#000">
+  <div data-status style="color:#fff"></div>
+  <div class="behind"></div>
+  <div class="sheet" style="top:64px;bottom:0;background:var(--grouped)">
+  <div class="grabber"></div>
+  <div class="nav"><span class="gbtn" style="padding-left:6px;padding-right:14px"><i data-i="chevron-left"></i>Settings</span><span class="ctitle">My Account</span><span style="width:44px"></span></div>
   <div style="height:12px"></div>
   <div class="plan"><div class="t">Terno <span class="pro">PRO</span></div><div class="s">luis@gmail.com · renews January 6</div></div>
   <div class="section-h">Devices</div>
   <div class="group">
-    <div class="cell tall"><span class="ic"><i data-i="laptop"></i></span><span class="lbl">MacBook Pro<span class="sub">Active now</span></span></div>
-    <div class="cell tall"><span class="ic"><i data-i="device"></i></span><span class="lbl">This iPhone<span class="sub">Joined today</span></span></div>
+    <div class="cell tall"><span class="ic"><i data-i="laptop"></i></span><span class="lbl">MacBook Pro<span class="sub"><i class="live"></i>Active now</span></span><i data-i="chevron-right" class="s chev"></i></div>
+    <div class="cell tall"><span class="ic"><i data-i="device"></i></span><span class="lbl">This iPhone<span class="sub">This device · joined today</span></span></div>
   </div>
   <div class="section-h">On every device</div>
-  <div class="group">
+  <div class="group plain">
     <div class="cell"><span class="lbl">Share AI work</span><span class="switch on"></span></div>
-    <div class="cell"><span class="lbl">Sync settings, categories and rules</span><span class="switch on"></span></div>
+    <div class="cell"><span class="lbl wrap">Sync settings, categories and rules</span><span class="switch on"></span></div>
   </div>
   <div class="foot">What one device's AI has read isn't read again by the others. Your mail stays on your devices; what they share is encrypted so only they can read it.</div>
   <div class="section-h"></div>
   <div class="group plain">
     <div class="cell"><span class="lbl">Manage subscription</span><i data-i="chevron-right" class="s chev"></i></div>
     <div class="cell"><span class="lbl" style="color:var(--danger)">Sign out of Terno Pro</span></div>
+  </div>
   </div>
 </div></body></html>
