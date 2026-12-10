@@ -1,7 +1,8 @@
 import type { SiteCopy } from "../copy";
 import { ORIGIN, pathIn } from "../site";
 import type { ReactNode } from "react";
-import { Apple, Check, ChevronDown, Copy, Download, Terminal } from "./icons";
+import { WINDOWS_STORE } from "../windows";
+import { Apple, Check, ChevronDown, Copy, Download, Terminal, Windows } from "./icons";
 
 /** where the header's Download takes you: the hero's buttons, so you choose your computer (plan 254) */
 export const DOWNLOAD_ANCHOR = "download";
@@ -12,6 +13,8 @@ const inLang = (copy: SiteCopy, path: string) => (copy.lang === "es" ? `${path}?
 export const macHref = (copy: SiteCopy) => inLang(copy, "/download/mac");
 export const macIntelHref = (copy: SiteCopy) => inLang(copy, "/download/mac-intel");
 export const linuxHref = (copy: SiteCopy) => pathIn(copy.lang === "es" ? "es" : "en", "linux");
+/** plan 367: Windows' (the Worker's /download/windows: the Microsoft Store's web installer) */
+export const windowsHref = (copy: SiteCopy) => inLang(copy, "/download/windows");
 
 /**
  * Plan 359: a Mac download is a choice, Apple chip or Intel, under one button: a native disclosure (`details[data-menu]`,
@@ -72,7 +75,35 @@ export function DownloadLinux({ copy, className = "", subClassName = "" }: { cop
   );
 }
 
-/** Windows' waitlist: the page's own section (`#waitlist`), or the waitlist's page (the calm page has no section, plan 341) */
+/**
+ * Plan 367: Windows, once it ships from the Microsoft Store (`WINDOWS_STORE`; nothing until then): one button, as
+ * Linux's, since the Store's installer picks the PC's processor itself. The design passes the classes it gives Linux's.
+ */
+/**
+ * Windows' and Linux's buttons, side by side: once Windows ships, one wrapper so the two wrap as a pair and neither is
+ * left alone on a line (Letter's 640 px column); until then Linux's alone, as it was.
+ */
+export function OtherDownloads({ className, children }: { className: string; children: ReactNode }) {
+  return WINDOWS_STORE ? <div className={className}>{children}</div> : <>{children}</>;
+}
+
+export function DownloadWindows({ copy, className = "", subClassName = "" }: { copy: SiteCopy; className?: string; subClassName?: string }) {
+  if (!WINDOWS_STORE) return null;
+  return (
+    <a href={windowsHref(copy)} className={className} data-testid="download-windows">
+      <Windows size="1.15em" />
+      <span className="flex flex-col items-start leading-tight">
+        <span>{copy.download.windows}</span>
+        <span className={subClassName}>{copy.download.windowsSub}</span>
+      </span>
+    </a>
+  );
+}
+
+/**
+ * Windows' waitlist: the page's own section (`#waitlist`), or the waitlist's page (the calm page has no section, plan
+ * 341). Plan 367: the designs show it only until Windows ships (`WINDOWS_STORE`), with what holds it.
+ */
 export function WaitlistLink({ copy, href = "#waitlist", className = "" }: { copy: SiteCopy; href?: string; className?: string }) {
   return (
     <a href={href} className={className}>

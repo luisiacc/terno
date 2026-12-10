@@ -3,7 +3,8 @@ import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { AgentsArt } from "../parts/agents-art";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
-import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
+import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, DownloadWindows, OtherDownloads, PhoneGet, WaitlistLink } from "../parts/download";
+import { WINDOWS_STORE } from "../windows";
 import { Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
@@ -90,7 +91,10 @@ function Downloads({ copy, id, className }: { copy: SiteCopy; id: string; classN
       <PhoneGet copy={copy} leadClassName="text-[17px] leading-snug text-(--l-ink) text-pretty" buttonClassName={`${button} mt-4`} />
       <div className="site-desktop-get flex flex-wrap items-center gap-3">
         <DownloadMac copy={copy} className={button} subClassName="text-[13px] font-normal opacity-80" />
-        <DownloadLinux copy={copy} className={quietButton} subClassName="text-[13px] font-normal text-(--l-muted)" />
+        <OtherDownloads className="flex flex-wrap items-center gap-3">
+          <DownloadWindows copy={copy} className={quietButton} subClassName="text-[13px] font-normal text-(--l-muted)" />
+          <DownloadLinux copy={copy} className={quietButton} subClassName="text-[13px] font-normal text-(--l-muted)" />
+        </OtherDownloads>
       </div>
     </div>
   );
@@ -139,7 +143,7 @@ export const Letter: HomeDesign = ({ copy }) => {
         <p className="letter-prose letter-lead mt-6">{c.hero.subtitle}</p>
         <Downloads copy={copy} id={DOWNLOAD_ANCHOR} className="mt-8" />
         {/* two short lines (the thirteenth round): trying it beside your own app, with what it works with; then what's free
-            and what's Pro (the price is pricing's), with pricing and Windows' waitlist (its own page) */}
+            and what's Pro (the price is pricing's), with pricing and, until Windows ships (plan 367), its waitlist's page */}
         <p className="mt-5 text-[15px] leading-relaxed text-(--l-soft)" data-testid="hero-try">
           {c.hero.tryIt}
         </p>
@@ -147,11 +151,16 @@ export const Letter: HomeDesign = ({ copy }) => {
           {c.hero.note}{" "}
           <a href="#pricing" className={`whitespace-nowrap ${link}`}>
             {copy.pro.seePricing}
-          </a>{" "}
-          ·{" "}
-          <a href={pathIn(copy.lang, "waitlist")} className={`whitespace-nowrap ${link}`}>
-            {c.hero.windows}
           </a>
+          {!WINDOWS_STORE && (
+            <>
+              {" "}
+              ·{" "}
+              <a href={pathIn(copy.lang, "waitlist")} className={`whitespace-nowrap ${link}`}>
+                {c.hero.windows}
+              </a>
+            </>
+          )}
         </p>
         {/* the owner (plan 341): the email app itself first, its Inbox with a conversation open (free: no Pro note) */}
         <AppWindow copy={copy} name={CALM_HERO} eager testId="hero-shot" />
@@ -278,9 +287,11 @@ export const Letter: HomeDesign = ({ copy }) => {
           </h2>
           <p className="letter-prose letter-lead mt-5">{c.closing.body}</p>
           <Downloads copy={copy} id={CLOSING_DOWNLOAD} className="mt-8" />
-          <p className="mt-5 text-[14px] text-(--l-muted)">
-            <WaitlistLink copy={copy} href={pathIn(copy.lang, "waitlist")} className={link} />
-          </p>
+          {!WINDOWS_STORE && (
+            <p className="mt-5 text-[14px] text-(--l-muted)">
+              <WaitlistLink copy={copy} href={pathIn(copy.lang, "waitlist")} className={link} />
+            </p>
+          )}
         </section>
       </main>
 

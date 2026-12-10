@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { SiteCopy } from "../copy";
-import { DOWNLOAD_ANCHOR, linuxHref, MacChooser } from "./download";
+import { WINDOWS_STORE } from "../windows";
+import { DOWNLOAD_ANCHOR, linuxHref, MacChooser, windowsHref } from "./download";
 import { Archive, Bot, CheckCheck, Download, Focus, HardDrive, Inbox, Keyboard, Laptop, Mails, MessageSquareText, Palette, PenLine, Repeat, Search, Sun, Tags, Users } from "./icons";
 import { Rich } from "./rich";
 
@@ -162,8 +163,12 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
  * A plan's button and, just below it, the other computer's (the twelfth round): the page says Mac and Linux, so with no
  * script the button is the Mac's choice of downloads (plan 359: Apple chip or Intel), Linux's link under it; client.ts
  * shows a link in its place on Linux (the packages, the Mac's choice then under it) and, on a phone, one that leads to the
- * closing's downloads, whose first action is the link to copy (no .dmg a phone can't open).
+ * closing's downloads, whose first action is the link to copy (no .dmg a phone can't open). Plan 367: once Windows ships
+ * (`WINDOWS_STORE`), Windows' link too, shown on Windows; the line under the button then names the other two computers
+ * and leads to the downloads, where each has its own button.
  */
+const otherLink = "site-plan-dim underline decoration-current/30 underline-offset-[0.2em] transition-colors duration-100 hover:decoration-current";
+
 function GetButton({ copy, className, label }: { copy: SiteCopy; className: string; label: string }) {
   const p = copy.pricing.pro;
   // its place in the card: the chooser holds it and its button fills it, as the link does
@@ -178,10 +183,22 @@ function GetButton({ copy, className, label }: { copy: SiteCopy; className: stri
         <Download size="1.15em" />
         {label}
       </a>
-      <p className="mx-3 mt-2 text-center text-[0.8rem] leading-snug">
-        <a href={linuxHref(copy)} className="site-plan-dim underline decoration-current/30 underline-offset-[0.2em] transition-colors duration-100 hover:decoration-current" data-get="other" data-mac={`#${DOWNLOAD_ANCHOR}`} data-linux={linuxHref(copy)} data-mac-label={p.alsoMac} data-linux-label={p.alsoLinux}>
-          {p.alsoLinux}
+      {WINDOWS_STORE && (
+        <a href={windowsHref(copy)} className={`${place} ${className}`} data-get="windows" hidden>
+          <Download size="1.15em" />
+          {label}
         </a>
+      )}
+      <p className="mx-3 mt-2 text-center text-[0.8rem] leading-snug">
+        {WINDOWS_STORE ? (
+          <a href={`#${DOWNLOAD_ANCHOR}`} className={otherLink} data-get="other" data-others data-windows-label={p.alsoOthers.windows} data-linux-label={p.alsoOthers.linux}>
+            {p.alsoOthers.mac}
+          </a>
+        ) : (
+          <a href={linuxHref(copy)} className={otherLink} data-get="other" data-mac={`#${DOWNLOAD_ANCHOR}`} data-linux={linuxHref(copy)} data-mac-label={p.alsoMac} data-linux-label={p.alsoLinux}>
+            {p.alsoLinux}
+          </a>
+        )}
       </p>
     </>
   );

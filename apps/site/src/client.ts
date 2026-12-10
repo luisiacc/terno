@@ -51,24 +51,38 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-c
 
 // pricing's buttons (parts/pricing.tsx `GetButton`): the Mac's choice of downloads without this (plan 359); on Linux a
 // link to the Linux packages in its place and the Mac's choice below; on a phone the closing's downloads, whose first
-// action is a link to copy (plan 341, the twelfth round)
+// action is a link to copy (plan 341, the twelfth round). Plan 367: once the page offers Windows (`a[data-get=windows]`,
+// only when it ships), Windows' link on Windows, and the line below names the other two computers (`data-others`).
+// A narrow window counts as a phone too (the places to download show it only the link to copy, styles.css), so the
+// phone's test comes first, and it's applied again whenever the window crosses that width (Codex review, plan 367)
 const agent = navigator.userAgent;
-// (a narrow window counts as a phone too: the places to download show it only the link to copy, styles.css, Codex review)
-const os = /Android|iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1) || matchMedia("(max-width: 639px)").matches ? "phone" : /Linux|X11/.test(agent) ? "linux" : "mac";
-if (os !== "mac") {
-  for (const chooser of document.querySelectorAll<HTMLDetailsElement>('details[data-get="mac"]')) chooser.hidden = true;
-  for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-get="primary"]')) {
-    a.href = os === "phone" ? (document.getElementById("get") ? "#get" : "#download") : (a.dataset.linux ?? a.href);
-    a.hidden = false;
+const narrow = matchMedia("(max-width: 639px)");
+const handheld = /Android|iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
+const computer = document.querySelector('a[data-get="windows"]') && /Windows/.test(agent) ? "windows" : /Linux|X11/.test(agent) ? "linux" : "mac";
+const choosers = [...document.querySelectorAll<HTMLDetailsElement>('details[data-get="mac"]')];
+const windowsLinks = [...document.querySelectorAll<HTMLAnchorElement>('a[data-get="windows"]')];
+// each as the page has it, the Mac's case, to return to
+const primaries = [...document.querySelectorAll<HTMLAnchorElement>('a[data-get="primary"]')].map((a) => ({ a, href: a.getAttribute("href")! }));
+const others = [...document.querySelectorAll<HTMLAnchorElement>('a[data-get="other"]')].map((a) => ({ a, href: a.getAttribute("href")!, text: a.textContent ?? "" }));
+function showGet() {
+  const os = handheld || narrow.matches ? "phone" : computer;
+  for (const chooser of choosers) chooser.hidden = os !== "mac";
+  for (const a of windowsLinks) a.hidden = os !== "windows";
+  for (const { a, href } of primaries) {
+    a.hidden = os === "mac" || os === "windows";
+    a.href = os === "phone" ? (document.getElementById("get") ? "#get" : "#download") : os === "linux" ? (a.dataset.linux ?? href) : href;
   }
-  for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-get="other"]')) {
-    if (os === "phone") a.parentElement!.hidden = true;
+  for (const { a, href, text } of others) {
+    a.parentElement!.hidden = os === "phone";
+    if (a.hasAttribute("data-others")) a.textContent = (os === "windows" ? a.dataset.windowsLabel : os === "linux" ? a.dataset.linuxLabel : text) ?? text;
     else {
-      a.href = a.dataset.mac ?? a.href;
-      a.textContent = a.dataset.macLabel ?? a.textContent;
+      a.href = os === "linux" ? (a.dataset.mac ?? href) : href;
+      a.textContent = os === "linux" ? (a.dataset.macLabel ?? text) : text;
     }
   }
 }
+showGet();
+narrow.addEventListener("change", showGet);
 
 // the header's Download (data-nearest): the page's downloads nearest to what's on screen, not always the top's
 const blocks = [...document.querySelectorAll<HTMLElement>("[data-downloads]")];

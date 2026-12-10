@@ -1,6 +1,7 @@
 import { JSDOM } from "jsdom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { COPY } from "./copy";
+import { POLICY_DATES } from "./copy/windows";
 import { BLOG_POSTS, blogMarkdownPath, blogPath } from "./blog/posts";
 import { render, routes, staticTextFiles } from "./entry-server";
 import { BUILTIN_THEMES, DEFAULT_AGENTS, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
@@ -15,6 +16,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import shots from "./shots.json";
 import { FILED_WINDOW, HERO_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "../shots/windows";
+
+// plan 367: these are the site before Windows ships (the waitlist, "Mac and Linux"), so they render it as such whatever
+// src/windows.ts says: setting the Store's ID mustn't fail the deploy's tests (Codex review). The site once it ships is
+// windows-ships.test.ts's.
+vi.mock("./windows", async (original) => ({ ...(await original<typeof import("./windows")>()), WINDOWS_STORE: null }));
 
 /** a home page in a language, in a design by name (the previews are English only; / and /es/ render SITE_DESIGN) */
 const homeIn = (lang: "en" | "es", design: (typeof DESIGNS)[number]): Route => ({ ...routes().find((r) => r.path === (lang === "es" ? "/es/" : "/"))!, design });
@@ -977,6 +983,14 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
 
 describe("the Privacy and Terms pages say what the app does (plan 341, Codex's review of the FAQ)", () => {
   const text = (path: string) => new JSDOM(render(routes().find((r) => r.path === path)!).body).window.document.body.textContent!;
+  it("plan 367: each policy's date is the one Windows' copy compares with (POLICY_DATES), in both languages", () => {
+    for (const [lang, locale, words] of [["en", "en-US", "Last updated: "], ["es", "es-ES", "Última actualización: "]] as const)
+      for (const page of ["terms", "privacy"] as const) {
+        const day = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${POLICY_DATES[page]}T00:00:00Z`));
+        expect(COPY[lang].pages[page].updated, `${lang} ${page}`).toBe(`${words}${day}`);
+      }
+  });
+
   it("name only the systems Terno runs on: Mac and Linux, never Windows (a waitlist, not an app)", () => {
     for (const path of ["/privacy/", "/es/privacy/", "/terms/", "/es/terms/"]) expect(text(path), path).not.toMatch(/Windows|%APPDATA%/);
     expect(COPY.en.pages.privacy.sections.flatMap((x) => x.body).join(" ")).toContain("on every system it runs on (Mac and Linux)");

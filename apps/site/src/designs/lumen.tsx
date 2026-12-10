@@ -3,7 +3,8 @@ import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { AgentsArt } from "../parts/agents-art";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
-import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, PhoneGet, WaitlistLink } from "../parts/download";
+import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, DownloadWindows, OtherDownloads, PhoneGet, WaitlistLink } from "../parts/download";
+import { WINDOWS_STORE } from "../windows";
 import { ChevronRight, Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
@@ -104,9 +105,12 @@ function Downloads({ copy, id, className = "" }: { copy: SiteCopy; id: string; c
   return (
     <div id={id} className={`flex scroll-mt-24 flex-col items-center ${className}`} data-downloads>
       <PhoneGet copy={copy} className="max-w-sm text-center" leadClassName="text-lg leading-snug text-pretty" buttonClassName="lumen-btn mt-4 h-12 gap-2 rounded-2xl px-5" />
-      <div className="site-desktop-get flex flex-col items-center gap-4 sm:flex-row">
+      <div className="site-desktop-get flex flex-col items-center gap-4 sm:flex-row sm:flex-wrap sm:justify-center">
         <DownloadMac copy={copy} menuClassName="site-mac-center" className="lumen-btn h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal" />
-        <DownloadLinux copy={copy} className="lumen-btn-quiet h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal text-(--l-muted)" />
+        <OtherDownloads className="flex flex-col items-center gap-4 sm:flex-row sm:flex-wrap sm:justify-center">
+          <DownloadWindows copy={copy} className="lumen-btn-quiet h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal text-(--l-muted)" />
+          <DownloadLinux copy={copy} className="lumen-btn-quiet h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal text-(--l-muted)" />
+        </OtherDownloads>
       </div>
     </div>
   );
@@ -162,11 +166,16 @@ export const Lumen: HomeDesign = ({ copy }) => {
               {c.hero.note}{" "}
               <a href="#pricing" className="lumen-link whitespace-nowrap">
                 {copy.pro.seePricing}
-              </a>{" "}
-              ·{" "}
-              <a href={pathIn(copy.lang, "waitlist")} className="lumen-quietlink whitespace-nowrap underline decoration-(--l-muted) underline-offset-4">
-                {c.hero.windows}
               </a>
+              {!WINDOWS_STORE && (
+                <>
+                  {" "}
+                  ·{" "}
+                  <a href={pathIn(copy.lang, "waitlist")} className="lumen-quietlink whitespace-nowrap underline decoration-(--l-muted) underline-offset-4">
+                    {c.hero.windows}
+                  </a>
+                </>
+              )}
             </p>
 
           </div>
@@ -356,9 +365,11 @@ export const Lumen: HomeDesign = ({ copy }) => {
           </h2>
           <p className={`mx-auto mt-5 max-w-xl ${lead}`}>{c.closing.body}</p>
           <Downloads copy={copy} id={CLOSING_DOWNLOAD} className="mt-8" />
-          <p className="mt-6 text-sm text-(--l-muted)">
-            <WaitlistLink copy={copy} href={pathIn(copy.lang, "waitlist")} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4" />
-          </p>
+          {!WINDOWS_STORE && (
+            <p className="mt-6 text-sm text-(--l-muted)">
+              <WaitlistLink copy={copy} href={pathIn(copy.lang, "waitlist")} className="lumen-quietlink underline decoration-(--l-muted) underline-offset-4" />
+            </p>
+          )}
         </section>
 
       </main>

@@ -10,8 +10,13 @@ import { AnnotatedShot } from "./annotated-shot";
 import { BlogIndexMasthead, BlogPostHeader, formatDate } from "./banner";
 import { BLOG_POSTS, blogMarkdownPath, blogPath, postBySlug } from "./posts";
 import { BLOG_CLUSTERS, clusterOf, type BlogBlock, type BlogPost } from "./types";
+import { WINDOWS_STORE } from "../windows";
 
 const prose = "mt-4 text-[1.0625rem] leading-[1.68] text-(--l-soft) text-pretty";
+
+/** the systems Terno runs on, in the blog's own commas (plan 367: Windows joins once the Store has it) */
+const SYSTEMS_AND = WINDOWS_STORE ? "Mac, Windows, and Linux" : "Mac and Linux";
+const SYSTEMS_OR = WINDOWS_STORE ? "Mac, Windows, or Linux" : "Mac or Linux";
 
 /** JSON-LD for /blog/ (Blog schema listing published guides). */
 export function blogIndexJsonLd() {
@@ -286,7 +291,7 @@ export function BlogIndexPage({ copy, route }: { copy: SiteCopy; route: Route })
       <aside className="mt-14 border-t border-(--plain-line) pt-8">
         <p className="text-[1.25rem] leading-[1.2] font-semibold tracking-[-0.02em] text-(--plain-fg)">See what needs you. Then close it.</p>
         <p className="mt-2 text-[15px] leading-[1.6] text-(--l-soft)">
-          The Terno email app is free for Mac and Linux, with no account and no card. Terno Pro adds the AI behind What matters, Follow-ups, People, and Ask your mail.
+          The Terno email app is free for {SYSTEMS_AND}, with no account and no card. Terno Pro adds the AI behind What matters, Follow-ups, People, and Ask your mail.
         </p>
         <p className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[14.5px] font-medium">
           <a href="/#download" className="text-[#2449d8] underline decoration-[#2449d8]/35 underline-offset-4 hover:decoration-[#2449d8]">
@@ -377,11 +382,11 @@ export function BlogPostPage({ copy, route, post }: { copy: SiteCopy; route: Rou
         <aside className="mt-14 border-t border-(--plain-line) pt-8">
           <p className="text-[1.25rem] leading-[1.2] font-semibold tracking-[-0.02em] text-(--plain-fg)">Try Terno beside your current email app.</p>
           <p className="mt-2 text-[15px] leading-[1.6] text-(--l-soft)">
-            Add Gmail, Outlook, iCloud, or any IMAP account on Mac or Linux. Your phone’s mail stays in sync. The email app is free, and Terno Pro adds Terno AI.
+            Add Gmail, Outlook, iCloud, or any IMAP account on {SYSTEMS_OR}. Your phone’s mail stays in sync. The email app is free, and Terno Pro adds Terno AI.
           </p>
           <p className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[14.5px] font-medium">
             <a href="/#download" className="inline-flex items-center gap-1 text-[#2449d8] underline decoration-[#2449d8]/35 underline-offset-4 hover:decoration-[#2449d8]">
-              Download for Mac or Linux
+              Download for {SYSTEMS_OR}
               <ChevronRight size="1em" aria-hidden="true" />
             </a>
             <a href="/#pricing" className="text-(--plain-muted) underline decoration-(--plain-line) underline-offset-4 hover:text-(--plain-fg)">

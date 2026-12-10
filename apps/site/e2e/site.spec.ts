@@ -3,6 +3,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { COPY } from "../src/copy";
 import { DESIGNS, SITE_DESIGN } from "../src/site";
+import { WINDOWS_STORE } from "../src/windows";
+
+/** plan 367: the waitlist's tests run until Windows ships (the Store's ID set in src/windows.ts); Windows' after */
+const WAITLIST = WINDOWS_STORE ? "the waitlist closes once Windows ships (plan 367)" : "";
+const SHIPS = WINDOWS_STORE ? "" : "Windows ships only once the Store's ID is set (plan 367)";
 
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
@@ -34,6 +39,8 @@ for (const design of DESIGNS)
         else {
           expect(reached).toContain("mac");
           expect(reached.indexOf("mac")).toBeLessThan(reached.indexOf("/download/linux/"));
+          // plan 367: Windows' between them, once it ships
+          if (WINDOWS_STORE) expect([reached.indexOf("mac") < reached.indexOf("/download/windows"), reached.indexOf("/download/windows") < reached.indexOf("/download/linux/")]).toEqual([true, true]);
           // closed, its two downloads aren't in the way
           expect(reached.filter((h) => h.startsWith("/download/mac"))).toEqual([]);
         }
@@ -43,6 +50,7 @@ for (const design of DESIGNS)
       });
 
 test("the waitlist joins in place with JS, from the hero's link to its own page (plan 341)", async ({ page }) => {
+  test.skip(!!WAITLIST, WAITLIST);
   await page.goto("/");
   await page.getByRole("link", { name: "Windows · Join the waitlist" }).click();
   await expect(page).toHaveURL(/\/waitlist\/$/);
@@ -56,6 +64,7 @@ test("the waitlist joins in place with JS, from the hero's link to its own page 
 });
 
 test("on /waitlist/ under a dark system, the in-place outcome reads in light's colors (Codex review, plan 341)", async ({ page }) => {
+  test.skip(!!WAITLIST, WAITLIST);
   await page.emulateMedia({ colorScheme: "dark" });
   // the outcome is the Worker's; here it's given, so both colors are seen
   let answer: Record<string, unknown> = { ok: true };
@@ -76,7 +85,7 @@ test("a light-only page stays light under Chrome's automatic dark theme (Codex r
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setAutoDarkModeOverride", { enabled: true });
   await page.emulateMedia({ colorScheme: "dark" });
-  for (const path of ["/waitlist/", "/privacy/"]) {
+  for (const path of [...(WINDOWS_STORE ? [] : ["/waitlist/"]), "/privacy/"]) {
     await page.goto(path);
     // a darkened page would paint its white as near-black; the screenshot is what the visitor sees
     const shot = await page.screenshot({ clip: { x: 0, y: 200, width: 20, height: 20 } });
@@ -96,6 +105,7 @@ test("a light-only page stays light under Chrome's automatic dark theme (Codex r
 });
 
 test("the waitlist works without JS and says how it went", async ({ browser }) => {
+  test.skip(!!WAITLIST, WAITLIST);
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   // from the hero's link (plan 341, ninth round)
@@ -124,6 +134,10 @@ test("routing: real 404s, trailing slashes, the download stand-in, robots and si
   expect((await request.get("/download/mac", { maxRedirects: 0 })).headers().location).toMatch(/\/download\/$|Terno-.*-arm64\.dmg$/);
   // plan 359: the Intel Mac's, or the Mac's stand-in while no release has it
   expect((await request.get("/download/mac-intel?lang=es", { maxRedirects: 0 })).headers().location).toMatch(/\/es\/download\/$|Terno-.*-x64\.dmg$/);
+  // plan 367: Windows' is the Store's web installer once it ships; before, the Mac's stand-in, never a 404
+  const windows = await request.get("/download/windows?lang=es", { maxRedirects: 0 });
+  expect([windows.status(), windows.headers()["cache-control"]]).toEqual([302, "no-store"]);
+  expect(windows.headers().location).toBe(WINDOWS_STORE ? `https://get.microsoft.com/installer/download/${WINDOWS_STORE.productId}` : new URL("/es/download/", windows.url()).href);
   // plan 254: the Linux page is a page in each language, each package a redirect to its file (or back to the page),
   // and only the Worker's own package paths exist
   for (const path of ["/download/linux/", "/es/download/linux/"]) expect((await request.get(path)).status(), path).toBe(200);
@@ -277,7 +291,7 @@ for (const colorScheme of ["light", "dark"] as const)
     test(`the download stand-in, the waitlist's outcomes and the 404 (system ${colorScheme}, ${width}px) are axe-clean and fit (plan 341)`, async ({ page }) => {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.setViewportSize({ width, height: 900 });
-      for (const path of ["/download/", "/es/download/", "/waitlist/", "/waitlist/#thanks", "/waitlist/#invalid", "/es/waitlist/#thanks", "/no-such-page/"]) {
+      for (const path of ["/download/", "/es/download/", ...(WINDOWS_STORE ? [] : ["/waitlist/", "/waitlist/#thanks", "/waitlist/#invalid", "/es/waitlist/#thanks"]), "/no-such-page/"]) {
         await page.goto(path);
         const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
         expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), path).toEqual([]);
@@ -299,7 +313,7 @@ test("on a 320 px phone each Linux command wraps beside its copy button, never u
   await page.goto("/download/linux/");
   for (const word of await page.locator(".site-cmd code .site-cmd-word").all()) expect(await word.evaluate((w) => w.getClientRects().length), await word.textContent() ?? "").toBe(1);
   await page.setViewportSize({ width: 320, height: 568 });
-  for (const target of ["thanks", "invalid"]) {
+  for (const target of WINDOWS_STORE ? [] : ["thanks", "invalid"]) {
     await page.goto(`/waitlist/#${target}`);
     const [top, bar] = await page.evaluate((id) => [document.getElementById(id)!.getBoundingClientRect().top, document.querySelector("header")!.getBoundingClientRect().bottom], target);
     expect(top, target).toBeGreaterThanOrEqual(bar);
@@ -450,7 +464,7 @@ test("on a phone the downloads are the link to copy alone; on Linux pricing down
     await expect(copy, design).toBeVisible();
     for (const where of ["#download", "#get"]) {
       await expect(page.locator(`${where} [data-testid=phone-get] button[data-copy]`), `${design} ${where}`).toBeVisible();
-      await expect(page.locator(`${where} a[href^="/download/"]`), `${design} ${where}`).toHaveCount(3);
+      await expect(page.locator(`${where} a[href^="/download/"]`), `${design} ${where}`).toHaveCount(WINDOWS_STORE ? 4 : 3);
       for (const a of await page.locator(`${where} a[href^="/download/"]`).all()) await expect(a, `${design} ${where}`).toBeHidden();
     }
     await copy.click();
@@ -477,7 +491,9 @@ test("on a phone the downloads are the link to copy alone; on Linux pricing down
     const other = page.locator(`[data-testid=${plan}] a[data-get=other]`);
     // plan 359: the Mac's line leads to the downloads, where its choice is (Apple chip or Intel)
     await expect(other, plan).toHaveAttribute("href", "#download");
-    await expect(other, plan).toHaveText(COPY.en.pricing.pro.alsoMac);
+    await expect(other, plan).toHaveText(WINDOWS_STORE ? COPY.en.pricing.pro.alsoOthers.linux : COPY.en.pricing.pro.alsoMac);
+    await expect(page.locator(`[data-testid=${plan}] a[data-get=windows]`), plan).toHaveCount(WINDOWS_STORE ? 1 : 0);
+    if (WINDOWS_STORE) await expect(page.locator(`[data-testid=${plan}] a[data-get=windows]`), plan).toBeHidden();
   }
   await linux.close();
 });
@@ -561,7 +577,11 @@ test("without JS the Mac's choice still opens and pricing's Linux link stays (pl
       for (const id of ["mac-apple", "mac-intel"]) await expect(chooser.getByTestId(id), `${width} ${where}`).toBeVisible();
       await chooser.locator("summary").click();
     }
-    await expect(page.locator("[data-testid=plan-free] a[data-get=other]"), String(width)).toHaveAttribute("href", "/download/linux/");
+    await expect(page.locator("[data-testid=plan-free] a[data-get=other]"), String(width)).toHaveAttribute("href", WINDOWS_STORE ? "#download" : "/download/linux/");
+    if (WINDOWS_STORE) {
+      await expect(page.locator("[data-testid=plan-free] a[data-get=other]"), String(width)).toHaveText(COPY.en.pricing.pro.alsoOthers.mac);
+      await expect(page.locator("[data-testid=plan-free] a[data-get=windows]"), String(width)).toBeHidden();
+    }
     await expect(page.locator("[data-testid=plan-free] a[data-get=primary]"), String(width)).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), String(width)).toBeLessThanOrEqual(width);
     await context.close();
@@ -903,4 +923,79 @@ test("the blog is linked only from the footer on /, renders light and axe-clean,
 
   expect((await request.get("/blog/does-not-exist/")).status()).toBe(404);
   expect((await request.get("/blog/does-not-exist.md")).status()).toBe(404);
+});
+
+// plan 367: once the Store's ID is set, Windows' download sits between the Mac's and Linux's on every home page, goes to
+// the Store's web installer, and pricing offers it on Windows; the waitlist's page leads to the downloads
+test("Windows' download: between Mac and Linux, to the Store; pricing on Windows offers it; the waitlist closed (plan 367)", async ({ browser }) => {
+  test.skip(!!SHIPS, SHIPS);
+  const edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, userAgent: edge, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  for (const path of ["/", "/es/", ...DESIGNS.map((d) => `/designs/${d}/`)]) {
+    await page.goto(path);
+    const lang = path === "/es/" ? "es" : "en";
+    const button = page.locator("#download [data-testid=download-windows]");
+    await expect(button, path).toBeVisible();
+    await expect(button, path).toContainText(COPY[lang].download.windows);
+    await expect(button, path).toHaveAttribute("href", lang === "es" ? "/download/windows?lang=es" : "/download/windows");
+    // the Mac's first; Windows' and Linux's side by side, on its line or the next (Letter's column), never Linux alone
+    const [mac, win, linux] = await Promise.all([page.locator("#download [data-testid=mac-menu] summary").boundingBox(), button.boundingBox(), page.locator('#download a[href$="/download/linux/"]').first().boundingBox()]);
+    expect([mac!.y <= win!.y + 1, win!.x < linux!.x, Math.abs(win!.y - linux!.y) < 2], path).toEqual([true, true, true]);
+    // Lumen's and Midnight's wide rows hold all three
+    if (path.startsWith("/designs/") && path !== "/designs/letter/") expect(Math.abs(mac!.y - win!.y) < 8 && mac!.x < win!.x, path).toBe(true);
+    await expect(page.locator("a[href*='waitlist'], form[data-waitlist]"), path).toHaveCount(0);
+  }
+  // the live page's closing, in each language: the pair beside or under the Mac's, never Linux alone
+  for (const path of ["/", "/es/"]) {
+    await page.goto(path);
+    const [win, linux] = await Promise.all([page.locator("#get [data-testid=download-windows]").boundingBox(), page.locator('#get a[href*="/download/linux/"]').first().boundingBox()]);
+    expect([win!.x < linux!.x, Math.abs(win!.y - linux!.y) < 2], path).toEqual([true, true]);
+  }
+  await page.goto("/");
+  for (const plan of ["plan-free", "plan-pro"]) {
+    await expect(page.locator(`[data-testid=${plan}] a[data-get=windows]`), plan).toBeVisible();
+    await expect(page.locator(`[data-testid=${plan}] [data-testid=plan-mac-menu]`), plan).toBeHidden();
+    await expect(page.locator(`[data-testid=${plan}] a[data-get=primary]`), plan).toBeHidden();
+    await expect(page.locator(`[data-testid=${plan}] a[data-get=other]`), plan).toHaveText(COPY.en.pricing.pro.alsoOthers.windows);
+  }
+  const download = await page.request.get("/download/windows", { maxRedirects: 0 });
+  expect(download.headers().location).toBe(`https://get.microsoft.com/installer/download/${WINDOWS_STORE!.productId}`);
+  await page.goto("/es/waitlist/");
+  await expect(page).toHaveURL(/\/es\/#download$/);
+  await context.close();
+});
+
+// pricing follows the window: a narrow one is a phone's (the downloads show only the link to copy), and widening it
+// again gives the computer's buttons back, each as it was (Codex review, plan 367)
+test("pricing's buttons follow the window across the phone's width, and back (plan 367)", async ({ browser }) => {
+  const agents = {
+    mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    ...(WINDOWS_STORE ? { windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" } : {}),
+  };
+  for (const [os, userAgent] of Object.entries(agents)) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, userAgent, reducedMotion: "reduce" });
+    const page = await context.newPage();
+    await page.goto("/");
+    const plan = page.locator("[data-testid=plan-free]");
+    const state = () =>
+      plan.evaluate((card) => {
+        const shown = (sel: string) => {
+          const el = card.querySelector<HTMLElement>(sel);
+          return el ? el.checkVisibility() : null;
+        };
+        const other = card.querySelector<HTMLAnchorElement>("a[data-get=other]")!;
+        return { mac: shown("[data-testid=plan-mac-menu]"), primary: shown("a[data-get=primary]") && card.querySelector("a[data-get=primary]")!.getAttribute("href"), windows: shown("a[data-get=windows]"), other: other.checkVisibility() && `${other.getAttribute("href")} ${other.textContent}` };
+      });
+    const wide = await state();
+    expect(wide.mac, os).toBe(os === "mac");
+    expect(wide.windows, os).toBe(WINDOWS_STORE ? os === "windows" : null);
+    expect(wide.primary, os).toBe(os === "linux" ? "/download/linux/" : false);
+    await page.setViewportSize({ width: 500, height: 900 });
+    await expect.poll(state, os).toEqual({ mac: false, primary: "#get", windows: WINDOWS_STORE ? false : null, other: false });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(state, os).toEqual(wide);
+    await context.close();
+  }
 });

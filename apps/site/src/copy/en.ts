@@ -1,4 +1,5 @@
 import type { Lang } from "../site";
+import { isLater, POLICY_DATES, type WindowsCopy } from "./windows";
 
 /** The site's copy (plan 97), English (the source language). `es.ts` must match this shape: the type check says so. */
 export const en = {
@@ -136,6 +137,9 @@ export const en = {
     linuxSub: ".deb · .rpm",
     other: "Windows",
     otherSub: "Join the waitlist",
+    /** plan 367: shown once Windows ships (`WINDOWS_STORE`): one button, the Store's installer picks the PC's processor */
+    windows: "Download for Windows",
+    windowsSub: "Windows 10+ · Microsoft Store",
   },
   /**
    * “What matters” (plan 224): the feed of what needs you (plan 210), Terno Pro's lead (it runs on AI). Quoted
@@ -330,6 +334,8 @@ export const en = {
       /** under each plan's button, the other computer (the button follows the visitor's, Mac by default) */
       alsoMac: "Also for Mac",
       alsoLinux: "Also for Linux (.deb · .rpm)",
+      /** plan 367: once Windows ships, the other two computers, by the visitor's (the line leads to the downloads) */
+      alsoOthers: { mac: "Also for Windows and Linux", windows: "Also for Mac and Linux", linux: "Also for Mac and Windows" },
       points: {
         everything: "Everything in Free",
         /** Pro is on every device at once (the owner, 2026-12-06; apps/cloud/src/codes.ts) */
@@ -798,3 +804,40 @@ export const en = {
 };
 
 export type SiteCopy = typeof en;
+
+/**
+ * Plan 367: what changes once Windows ships (`WINDOWS_STORE`, the day it went live as `since`): every place that names
+ * the systems Terno runs on, the policies' Windows facts (plans 365, 366), the waitlist's end, and their dates.
+ */
+export const enWindows = (since: Date): WindowsCopy => {
+  const format = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { ...o, timeZone: "UTC" }).format(since);
+  const updated = `Last updated: ${format({ dateStyle: "long" })}`;
+  return {
+    set: {
+      "hero.note": "The email app is free · Mac (Apple chip or Intel), Windows and Linux",
+      "pricing.free.note": "for Mac, Windows and Linux",
+      ...(isLater(since, POLICY_DATES.terms) && { "pages.terms.updated": updated }),
+      ...(isLater(since, POLICY_DATES.privacy) && { "pages.privacy.updated": updated }),
+    },
+    swaps: [
+      ["meta.description", "an email app for Mac and Linux that", "an email app for Mac, Windows and Linux that"],
+      ["calm.phone.lead", "Terno is for Mac and Linux.", "Terno is for Mac, Windows and Linux."],
+      ["calm.closing.body", "The email app is free for Mac and Linux. Terno Pro adds the AI.", "The email app is free for Mac, Windows and Linux. Terno Pro adds the AI."],
+      ["faq.items.4.a", "(macOS 13 or later) and on Linux. Windows has a waitlist.", "(macOS 13 or later), on Windows 10 and later (from the Microsoft Store) and on Linux."],
+      ["faq.items.4.a", " [Windows waitlist](/waitlist/)", ""],
+      ["pages.terms.sections.7.body.0", "learn about Terno, download it and join the waitlist. Don’t try to disrupt the site, get around its limits or submit someone else’s email to the waitlist.", "learn about Terno and download it. Don’t try to disrupt the site or get around its limits."],
+      ["pages.privacy.sections.0.body.0", "on every system it runs on (Mac and Linux)", "on every system it runs on (Mac, Windows and Linux)"],
+      ["pages.privacy.sections.1.body.0", "in the Keychain on a Mac, and in your keyring", "in the Keychain on a Mac, by Windows’ data protection for your account on Windows, and in your keyring"],
+      // the Store updates what it installs (the Store build leaves self-updating to it)
+      ["pages.privacy.sections.2.points.3", "In Settings → About you choose whether new versions download on their own.", "In Settings → About you choose whether new versions download on their own. On Windows, the Microsoft Store updates Terno, as it does its other apps."],
+      ["pages.privacy.sections.6.body.0", "On a Mac and on Linux, Terno includes a connector (MCP)", "Terno includes a connector (MCP)"],
+      // the folder the app picks on Windows (desktop profile.ts, plan 365), as the Mac's and Linux's are named
+      ["pages.privacy.sections.8.body.0", "`~/Library/Application Support/Terno` on a Mac, `~/.config/Terno` on Linux", "`~/Library/Application Support/Terno` on a Mac, `%LOCALAPPDATA%\\Terno` on Windows, `~/.config/Terno` on Linux"],
+      [
+        "pages.privacy.sections.9.body.2",
+        "Besides those counts, it stores only what you give the waitlist: your email address, the platform you chose and the time you joined. That is deleted once we write to tell you Terno is ready for your platform, or sooner if you ask. Your IP address is used for a moment to stop abuse and is not stored, and the server doesn’t log what you submit.",
+        `Until ${format({ month: "long", year: "numeric" })} the site also had a waitlist, which kept the email address, the platform chosen and the time of joining of each person who joined. It takes no new addresses. Each address we have is used once, to tell that person Terno is ready for the platform they chose, and is then deleted, or sooner if you ask. Your IP address is used for a moment to stop abuse and is not stored. The Windows download button takes you to the Microsoft Store’s installer, on Microsoft’s site and under Microsoft’s own privacy terms.`,
+      ],
+    ],
+  };
+};

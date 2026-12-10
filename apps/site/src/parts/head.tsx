@@ -4,6 +4,7 @@ import type { BlogPost } from "../blog/types";
 import { blogIndexJsonLd, blogPostJsonLd } from "../blog/views";
 import { designOf, GITHUB, ORIGIN, schemeOf, type Route, type SiteDesign } from "../site";
 import { faqJsonLd } from "./faq";
+import { WINDOWS_STORE } from "../windows";
 
 const jsonLd = (data: unknown) => JSON.stringify(data).replace(/</g, "\\u003c");
 
@@ -19,7 +20,7 @@ export function Head({ route, copy, title, description, post }: { route: Route; 
     "@type": "SoftwareApplication",
     name: "Terno",
     applicationCategory: "CommunicationApplication",
-    operatingSystem: "macOS, Linux",
+    operatingSystem: WINDOWS_STORE ? "macOS, Windows, Linux" : "macOS, Linux",
     description: copy.meta.description,
     url: ORIGIN,
     image: `${ORIGIN}/og.jpg`,

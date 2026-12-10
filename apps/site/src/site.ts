@@ -1,5 +1,6 @@
 import { BLOG_POSTS } from "./blog/posts";
 import { BLOG_PATH, FIXED_PAGES, LANGS, pagePath, prefix, type Lang } from "./paths";
+import { WINDOWS_STORE } from "./windows";
 
 export { pathIn, type Lang } from "./paths";
 
@@ -57,6 +58,8 @@ export function routes(): Route[] {
   for (const lang of LANGS) {
     const other = lang === "en" ? "es" : "en";
     for (const page of FIXED_PAGES) {
+      // plan 367: once Windows ships the waitlist has no page (the Worker sends its address to the downloads)
+      if (page === "waitlist" && WINDOWS_STORE) continue;
       const path = `${prefix(lang)}${pagePath(page)}`;
       // download and waitlist are where a form or a missing release sends you, not search results
       list.push({ path, file: `${path.slice(1)}index.html`, page, lang, design: SITE_DESIGN, noindex: page === "download" || page === "waitlist", alternate: `${prefix(other)}${pagePath(page)}` });

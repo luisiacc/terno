@@ -1,6 +1,7 @@
 import { GITHUB, ORIGIN, type Route } from "../site";
 import { BLOG_POSTS, blogMarkdownPath, blogPath } from "./posts";
 import { clusterOf, type BlogBlock, type BlogHero, type BlogPost } from "./types";
+import { WINDOWS_STORE } from "../windows";
 
 function heroToMarkdown(hero: BlogHero): string {
   if (hero.type === "shot") {
@@ -97,11 +98,14 @@ export function renderLlmsTxt(): string {
   const lines: string[] = [
     "# Terno",
     "",
-    "> Terno is a fast, local-first desktop email client for Mac (Apple chip and Intel) and Linux. All your accounts (Gmail, Outlook, iCloud, IMAP/SMTP) live in one inbox on your computer, searchable as you type, even offline.",
+    `> Terno is a fast, local-first desktop email client for Mac (Apple chip and Intel)${WINDOWS_STORE ? ", Windows" : ""} and Linux. All your accounts (Gmail, Outlook, iCloud, IMAP/SMTP) live in one inbox on your computer, searchable as you type, even offline.`,
     "",
     "## Key facts",
     "",
-    "- **Platforms:** macOS 13+ (Apple chip and Intel) and Linux (.deb and .rpm, x86-64 and arm64). Windows is waitlist only.",
+    // plan 367: Windows from the Microsoft Store once it ships
+    WINDOWS_STORE
+      ? "- **Platforms:** macOS 13+ (Apple chip and Intel), Windows 10+ (from the Microsoft Store) and Linux (.deb and .rpm, x86-64 and arm64)."
+      : "- **Platforms:** macOS 13+ (Apple chip and Intel) and Linux (.deb and .rpm, x86-64 and arm64). Windows is waitlist only.",
     "- **Pricing:** The email app is free for personal and work use at an organization of any size, with no Terno account and no card. Terno Pro (US$15/month or US$144/year) adds Terno AI (What matters, promises, Follow-ups, People, summaries, drafted replies, Ask your mail, newsletter digest). Without Pro, you can use your own Claude or OpenAI key, or a compatible local model on your computer, in Settings -> AI.",
     "- **Privacy:** Your mail syncs directly between your computer and your mail servers, never through Terno servers (0 Terno servers storing mail). With Terno Pro, each AI feature sends only the text it needs to Anthropic, OpenAI, or TypeSafe AI through Terno's relay, which keeps none of it; Anthropic and OpenAI do not train on API data. You can exclude any account in Settings -> Accounts (`Use AI with this account`).",
     "- **Measured performance (M-series Mac, docs/PERFORMANCE.md):** Backend search RPC ~0.7 ms typical (p95 target <= 5 ms) across 50,000+ messages in 8 accounts; keystroke to results rendered ~9 ms p50 / ~20 ms p95 (3,000 threads); warm start to first mail painted ~0.5 s.",

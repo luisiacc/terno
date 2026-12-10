@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, WaitlistLink } from "../parts/download";
+import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, DownloadWindows, OtherDownloads, WaitlistLink } from "../parts/download";
+import { WINDOWS_STORE } from "../windows";
 import { Check, ChevronRight, Github, Inbox, Mails, Search, Users, X } from "../parts/icons";
 import { PricingPlans } from "../parts/pricing";
 import { Kbd } from "../parts/kbd";
@@ -307,12 +308,21 @@ export const Midnight: HomeDesign = ({ copy }) => {
               <span className="mn-title">{copy.hero.title}</span>
             </h1>
             <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-balance text-(--mn-muted)">{copy.hero.subtitle}</p>
-            <div id={DOWNLOAD_ANCHOR} className="mt-9 flex scroll-mt-28 flex-col items-center justify-center gap-3 sm:flex-row">
+            <div id={DOWNLOAD_ANCHOR} className="mt-9 flex scroll-mt-28 flex-col items-center justify-center gap-3 sm:flex-row sm:flex-wrap">
               <DownloadMac copy={copy} menuClassName="site-mac-center" className="mn-btn mn-btn-primary h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-white" />
-              <DownloadLinux copy={copy} className="mn-btn mn-btn-ghost h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-(--mn-muted)" />
+              <OtherDownloads className="flex flex-col items-center justify-center gap-3 sm:flex-row sm:flex-wrap">
+                <DownloadWindows copy={copy} className="mn-btn mn-btn-ghost h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-(--mn-muted)" />
+                <DownloadLinux copy={copy} className="mn-btn mn-btn-ghost h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-(--mn-muted)" />
+              </OtherDownloads>
             </div>
             <p className={`${mono} mt-5 text-(--mn-dim) normal-case tracking-[0.04em]`}>
-              {copy.hero.note} · <WaitlistLink copy={copy} className="underline decoration-(--mn-line) underline-offset-4 transition-colors duration-100 hover:text-(--mn-fg)" />
+              {copy.hero.note}
+              {!WINDOWS_STORE && (
+                <>
+                  {" · "}
+                  <WaitlistLink copy={copy} className="underline decoration-(--mn-line) underline-offset-4 transition-colors duration-100 hover:text-(--mn-fg)" />
+                </>
+              )}
             </p>
 
           </div>
@@ -451,7 +461,7 @@ export const Midnight: HomeDesign = ({ copy }) => {
 
         <Pricing copy={copy} />
 
-        {/* closing and the waitlist */}
+        {/* closing and, until Windows ships (plan 367), the waitlist */}
         <section className={`${wrap} mt-28 sm:mt-36`} aria-labelledby="mn-closing">
           <div className="mn-closing relative rounded-3xl border border-(--mn-line) px-6 py-16 text-center sm:px-12 sm:py-24">
             <div className="flex justify-center gap-2.5" aria-hidden="true">
@@ -462,34 +472,39 @@ export const Midnight: HomeDesign = ({ copy }) => {
               {copy.closing.title}
             </h2>
             <p className="mx-auto mt-5 max-w-lg text-lg text-pretty text-(--mn-muted)">{copy.closing.body}</p>
-            <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row sm:flex-wrap">
               <DownloadMac copy={copy} menuClassName="site-mac-center" className="mn-btn mn-btn-primary h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-white" />
-              <DownloadLinux copy={copy} className="mn-btn mn-btn-ghost h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-(--mn-muted)" />
+              <OtherDownloads className="flex flex-col items-center justify-center gap-3 sm:flex-row sm:flex-wrap">
+                <DownloadWindows copy={copy} className="mn-btn mn-btn-ghost h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-(--mn-muted)" />
+                <DownloadLinux copy={copy} className="mn-btn mn-btn-ghost h-12 gap-2.5 px-5 text-[0.95rem]" subClassName="text-[0.7rem] font-normal text-(--mn-muted)" />
+              </OtherDownloads>
             </div>
           </div>
         </section>
 
-        <section id="waitlist" className={`${wrap} mt-6 scroll-mt-20`} aria-labelledby="mn-waitlist">
-          <div className="grid gap-10 rounded-3xl border border-(--mn-line) bg-(--mn-raised) px-6 py-10 sm:px-12 sm:py-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-            <div>
-              <h2 id="mn-waitlist" className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
-                {copy.waitlist.title}
-              </h2>
-              <p className="mt-3 leading-relaxed text-pretty text-(--mn-muted)">{copy.waitlist.body}</p>
+        {!WINDOWS_STORE && (
+          <section id="waitlist" className={`${wrap} mt-6 scroll-mt-20`} aria-labelledby="mn-waitlist">
+            <div className="grid gap-10 rounded-3xl border border-(--mn-line) bg-(--mn-raised) px-6 py-10 sm:px-12 sm:py-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+              <div>
+                <h2 id="mn-waitlist" className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+                  {copy.waitlist.title}
+                </h2>
+                <p className="mt-3 leading-relaxed text-pretty text-(--mn-muted)">{copy.waitlist.body}</p>
+              </div>
+              <Waitlist
+                copy={copy}
+                c={{
+                  form: "grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end",
+                  label: `${mono} text-[0.68rem] text-(--mn-muted)`,
+                  input: "mn-field h-11 rounded-lg px-3.5 text-base",
+                  button: "mn-btn mn-btn-primary h-11 justify-self-start px-5 text-[0.9rem]",
+                  note: "text-sm text-(--mn-dim) sm:col-span-2",
+                  status: "text-sm sm:col-span-2",
+                }}
+              />
             </div>
-            <Waitlist
-              copy={copy}
-              c={{
-                form: "grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end",
-                label: `${mono} text-[0.68rem] text-(--mn-muted)`,
-                input: "mn-field h-11 rounded-lg px-3.5 text-base",
-                button: "mn-btn mn-btn-primary h-11 justify-self-start px-5 text-[0.9rem]",
-                note: "text-sm text-(--mn-dim) sm:col-span-2",
-                status: "text-sm sm:col-span-2",
-              }}
-            />
-          </div>
-        </section>
+          </section>
+        )}
       </main>
 
       <footer className={`${wrap} mt-24 border-t border-(--mn-line) py-10 pb-28`}>

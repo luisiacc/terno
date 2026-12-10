@@ -1,4 +1,5 @@
 import type { SiteCopy } from "./en";
+import { isLater, POLICY_DATES, type WindowsCopy } from "./windows";
 
 export const es: SiteCopy = {
   lang: "es",
@@ -106,6 +107,8 @@ export const es: SiteCopy = {
     linuxSub: ".deb · .rpm",
     other: "Windows",
     otherSub: "Únete a la lista",
+    windows: "Descargar para Windows",
+    windowsSub: "Windows 10+ · Microsoft Store",
   },
   whatMatters: {
     name: "Lo importante",
@@ -277,6 +280,7 @@ export const es: SiteCopy = {
       cta: "Descargar y conseguir Pro",
       alsoMac: "También para Mac",
       alsoLinux: "También para Linux (.deb · .rpm)",
+      alsoOthers: { mac: "También para Windows y Linux", windows: "También para Mac y Linux", linux: "También para Mac y Windows" },
       points: {
         everything: "Todo lo de Gratis",
         devices: "Dispositivos ilimitados",
@@ -732,4 +736,36 @@ export const es: SiteCopy = {
   },
   shot: { appearance: "Apariencia de la imagen", light: "Claro", dark: "Oscuro", enlarge: "Ampliar imagen", close: "Cerrar" },
   preview: { label: "Vista previa del diseño", of: "de" },
+};
+
+/** Plan 367: lo que cambia cuando Windows sale (`WINDOWS_STORE`), como `enWindows` */
+export const esWindows = (since: Date): WindowsCopy => {
+  const format = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("es-ES", { ...o, timeZone: "UTC" }).format(since);
+  const updated = `Última actualización: ${format({ dateStyle: "long" })}`;
+  return {
+    set: {
+      "hero.note": "La app de correo es gratis · Mac (chip de Apple o Intel), Windows y Linux",
+      "pricing.free.note": "para Mac, Windows y Linux",
+      ...(isLater(since, POLICY_DATES.terms) && { "pages.terms.updated": updated }),
+      ...(isLater(since, POLICY_DATES.privacy) && { "pages.privacy.updated": updated }),
+    },
+    swaps: [
+      ["meta.description", "una app de correo para Mac y Linux que", "una app de correo para Mac, Windows y Linux que"],
+      ["calm.phone.lead", "Terno es para Mac y Linux.", "Terno es para Mac, Windows y Linux."],
+      ["calm.closing.body", "La app de correo es gratis para Mac y Linux. Terno Pro añade la IA.", "La app de correo es gratis para Mac, Windows y Linux. Terno Pro añade la IA."],
+      ["faq.items.4.a", "(macOS 13 o posterior) y en Linux. Windows tiene lista de espera.", "(macOS 13 o posterior), en Windows 10 y posterior (desde Microsoft Store) y en Linux."],
+      ["faq.items.4.a", " [Lista de espera de Windows](/es/waitlist/)", ""],
+      ["pages.terms.sections.7.body.0", "conocer Terno, descargarlo y unirte a la lista de espera. No intentes interrumpir el sitio, saltarte sus límites ni apuntar el correo de otra persona a la lista de espera.", "conocer Terno y descargarlo. No intentes interrumpir el sitio ni saltarte sus límites."],
+      ["pages.privacy.sections.0.body.0", "en todos los sistemas donde funciona (Mac y Linux)", "en todos los sistemas donde funciona (Mac, Windows y Linux)"],
+      ["pages.privacy.sections.1.body.0", "en el Llavero en un Mac, y en tu llavero", "en el Llavero en un Mac, con la protección de datos de Windows para tu cuenta en Windows, y en tu llavero"],
+      ["pages.privacy.sections.2.points.3", "En Ajustes → Acerca de eliges si las versiones nuevas se descargan solas.", "En Ajustes → Acerca de eliges si las versiones nuevas se descargan solas. En Windows, Microsoft Store actualiza Terno, como hace con sus otras aplicaciones."],
+      ["pages.privacy.sections.6.body.0", "En un Mac y en Linux, Terno incluye un conector (MCP)", "Terno incluye un conector (MCP)"],
+      ["pages.privacy.sections.8.body.0", "`~/Library/Application Support/Terno` en un Mac, `~/.config/Terno` en Linux", "`~/Library/Application Support/Terno` en un Mac, `%LOCALAPPDATA%\\Terno` en Windows, `~/.config/Terno` en Linux"],
+      [
+        "pages.privacy.sections.9.body.2",
+        "Aparte de esas cuentas, solo guarda lo que das a la lista de espera: tu dirección de correo, la plataforma que elegiste y cuándo te uniste. Se borra cuando te escribamos para decirte que Terno está listo para tu plataforma, o antes si lo pides. Tu dirección IP se usa un momento para frenar abusos y no se guarda, y el servidor no registra lo que envías.",
+        `Hasta ${format({ month: "long", year: "numeric" })} el sitio tuvo también una lista de espera, que guardaba la dirección de correo, la plataforma elegida y la fecha de alta de cada persona que se unió. Ya no admite direcciones nuevas. Cada dirección que tenemos se usa una vez, para decirle a esa persona que Terno está listo para la plataforma que eligió, y luego se borra, o antes si lo pides. Tu dirección IP se usa un momento para frenar abusos y no se guarda. El botón de descarga de Windows te lleva al instalador de Microsoft Store, en el sitio de Microsoft y bajo sus propios términos de privacidad.`,
+      ],
+    ],
+  };
 };
