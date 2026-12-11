@@ -48,3 +48,14 @@ export function signatureEncodings(transparent: boolean): SignatureEncoding[] {
 
 /** An encoded picture fits a signature. */
 export const fitsSignature = (bytes: number): boolean => bytes <= SIGNATURE_IMAGE_MAX;
+
+/**
+ * A picture's hash, as the backend keeps it by (`signatures.putImage`): SHA-256 of its bytes, the first 32 hex
+ * characters. Known before the upload, so the six-picture rule can tell a picture already in the signature from a new
+ * one (Astra's code review of plan 385 §5, 7).
+ */
+export async function signaturePictureHash(bytes: Uint8Array): Promise<string> {
+  const { subtle } = (globalThis as unknown as { crypto: { subtle: { digest(algorithm: string, data: Uint8Array): Promise<ArrayBuffer> } } }).crypto;
+  const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
+  return Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}

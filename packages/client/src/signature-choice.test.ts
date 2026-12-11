@@ -1,4 +1,4 @@
-import type { Account, Signature } from "@terno/core";
+import { signatureImages, type Account, type Signature } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import { toEmailHtml, parseHtml, schema, signatureText } from "@terno/richtext";
 import { JSDOM } from "jsdom";
@@ -97,7 +97,10 @@ describe("plan 385 §5: a signature as text and pictures", () => {
     expect(textAndPicturesHtml({ text: "Ana", pictures: [] }, { text: "Ana", html: rich })).toBe(rich);
     // the pictures any signature shows, with their widths, for its thumbnails
     expect(picturesIn(rich)).toEqual([{ hash: a, width: 120 }]);
-    expect(picturesIn(`<img src="cid:terno-sig-${a}@terno"><img src='cid:terno-sig-${b}@terno' width=60><img src="cid:terno-sig-${a}@terno">`)).toEqual([{ hash: a, width: null }, { hash: b, width: 60 }]);
+    // a logo shown twice shows twice, as the reader sees it (Astra's code review of plan 385 §5, 7); it's one picture to send
+    const twice = `<img src="cid:terno-sig-${a}@terno"><img src='cid:terno-sig-${b}@terno' width=60><img src="cid:terno-sig-${a}@terno">`;
+    expect(picturesIn(twice)).toEqual([{ hash: a, width: null }, { hash: b, width: 60 }, { hash: a, width: null }]);
+    expect(signatureImages(twice)).toEqual([a, b]);
   });
 
   it("holds six different pictures; the same one again counts once", () => {

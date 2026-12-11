@@ -1,6 +1,7 @@
 import { SIGNATURE_IMAGE_MAX } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { fitsSignature, keptAsIs, signatureEncodings, signatureSizes } from "./signature-image";
+import { createHash } from "node:crypto";
+import { fitsSignature, keptAsIs, signatureEncodings, signaturePictureHash, signatureSizes } from "./signature-image";
 
 describe("a signature's picture, as numbers (plan 351 revision 8, shared with the phone: plan 385 §5)", () => {
   it("goes as it is only as PNG, JPEG or GIF, small enough and not huge; WebP is always drawn again", () => {
@@ -28,5 +29,10 @@ describe("a signature's picture, as numbers (plan 351 revision 8, shared with th
     expect(signatureEncodings(false).map((e) => e.type)).toEqual(["image/png", "image/jpeg", "image/jpeg"]);
     expect(fitsSignature(SIGNATURE_IMAGE_MAX)).toBe(true);
     expect(fitsSignature(SIGNATURE_IMAGE_MAX + 1)).toBe(false);
+  });
+
+  it("is known by the backend's hash before it's kept (Astra's code review of plan 385 §5, 7)", async () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    expect(await signaturePictureHash(bytes)).toBe(createHash("sha256").update(bytes).digest("hex").slice(0, 32));
   });
 });

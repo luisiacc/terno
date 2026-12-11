@@ -168,12 +168,16 @@ export function textAndPicturesHtml(v: TextAndPictures, opened: { text: string; 
   return textHtml + v.pictures.map(pictureHtml).join("");
 }
 
-/** The pictures a signature's HTML shows, in order, once each, with the width its <img> gives (any signature's). */
+/**
+ * The pictures a signature's HTML shows, in order, each time it shows them (a logo twice is two, as the reader sees it:
+ * Astra's code review of plan 385 §5, 7), with the width its <img> gives (any signature's). Bytes are read and sent
+ * once a picture (`signatureImages`).
+ */
 export function picturesIn(html: string): SignaturePicture[] {
   const out: SignaturePicture[] = [];
   for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
     const hash = signatureImageHash(/\bsrc\s*=\s*["']?cid:([^"'\s>]+)/i.exec(m[0])?.[1] ?? "");
-    if (!hash || out.some((p) => p.hash === hash)) continue;
+    if (!hash) continue;
     const width = /\bwidth\s*=\s*["']?([1-9][0-9]{0,4})["'\s>]/i.exec(m[0])?.[1];
     out.push({ hash, width: width ? Number(width) : null });
   }

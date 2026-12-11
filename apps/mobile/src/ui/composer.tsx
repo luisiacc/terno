@@ -166,7 +166,8 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
   // as it goes: read through the editor's schema, as the desktop sends it (Astra's code review of §5, 2)
   const signature = sentSignature(resolveSignature(f, accounts, signatures));
   const signatureName = signature ? signatures?.find((s) => s.id === signature.id)?.name || t("signatures.untitled") : t("compose.signature.none");
-  // plan 385 §5: its pictures show under its text, as they'll go (a signature that is only a logo too), read while this is open
+  // plan 385 §5: its pictures show under its text, as they'll go (a signature that is only a logo too; a logo shown twice,
+  // twice: Astra's code review, 7), read while this is open
   const signaturePictures = picturesIn(signature?.html ?? "");
   const pictureImages = useSignaturePictures(signaturePictures.map((x) => x.hash));
   const { width: screenWidth } = useWindowDimensions();
@@ -492,8 +493,8 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
           {signature?.text.trim() ? <Text style={[styles.signature, { color: p.ink2 }]}>{signature.text.trim()}</Text> : null}
           {signaturePictures.length ? (
             <View style={styles.signaturePictures}>
-              {signaturePictures.map((x) => (
-                <SignatureImage key={x.hash} uri={pictureImages.uri(x.hash)} width={x.width} max={screenWidth - 2 * metrics.gutter} />
+              {signaturePictures.map((x, i) => (
+                <SignatureImage key={`${x.hash}-${i}`} uri={pictureImages.uri(x.hash)} width={x.width} max={screenWidth - 2 * metrics.gutter} />
               ))}
             </View>
           ) : null}
