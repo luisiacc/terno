@@ -183,6 +183,56 @@ describe("plan 372: the app root's transactions", () => {
   });
 });
 
+describe("plan 372, Astra's review 12: a Restore that didn't get every answer", () => {
+  const memoryMark = (on = false) => {
+    let value = on;
+    return { get: vi.fn(async () => value), set: vi.fn(async (next: boolean) => void (value = next)), now: () => value };
+  };
+
+  it("is marked before anything is sent, kept while the server is out of reach, and sent again on each drain (never syncing) until answered", async () => {
+    const { store } = fakeStore({ current: [tx("30"), tx("31")] });
+    let reachable = false;
+    const via = fakeVia(() => (reachable ? { finish: true, state: "active" } : { finish: false, state: "later" }));
+    const mark = memoryMark();
+    const f = createApplePurchase(store, via, () => {}, { mark });
+    await f.restore();
+    expect(f.state().outcome).toBe("later");
+    expect(mark.set).toHaveBeenNthCalledWith(1, true);
+    expect(mark.now()).toBe(true);
+
+    // the app's root, on the next wake: the subscriptions read again and sent as a restore's, with no App Store sync
+    const heard: string[] = [];
+    const follow = followTransactions(store, via, { mark, onAnswer: (a) => heard.push(a) });
+    await follow.drain();
+    expect(mark.now()).toBe(true);
+    reachable = true;
+    await follow.drain();
+    expect(heard.slice(-2)).toEqual(["active", "active"]);
+    expect(via.submit).toHaveBeenLastCalledWith("h.31.s", true);
+    expect(store.sync).toHaveBeenCalledTimes(1);
+    expect(mark.now()).toBe(false);
+    // answered: a drain no longer reads them
+    const reads = store.current.mock.calls.length;
+    await follow.drain();
+    expect(store.current.mock.calls.length).toBe(reads);
+    follow.stop();
+  });
+
+  it("nothing held clears it; a mark that can't be read never stops a drain", async () => {
+    const { store } = fakeStore({ current: [] });
+    const mark = memoryMark(true);
+    const follow = followTransactions(store, fakeVia(), { mark });
+    await follow.drain();
+    expect(mark.now()).toBe(false);
+    const broken = { get: vi.fn(async () => Promise.reject(new Error("keychain locked"))), set: vi.fn(async () => {}) };
+    const { store: other } = fakeStore({ unfinished: [tx("40")] });
+    const via = fakeVia();
+    await followTransactions(other, via, { mark: broken }).drain();
+    expect(via.submit).toHaveBeenCalledWith("h.40.s", false);
+    expect(other.current).not.toHaveBeenCalled();
+  });
+});
+
 describe("plan 372: the backend's half", () => {
   it("calls plan.applePrepare and plan.appleSubmit (restore only when asked)", async () => {
     const call = vi.fn(async () => ({}));

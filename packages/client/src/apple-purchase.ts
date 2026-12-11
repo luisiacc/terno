@@ -51,6 +51,16 @@ export interface AppleStore {
   onTransaction(listener: (transaction: StoreTransaction) => void): () => void;
 }
 
+/**
+ * Astra's review, 12: a Restore that hasn't had every subscription's final answer yet, kept by the host (the phone's
+ * keychain) so it survives a quit. While it's set, each drain reads the current subscriptions again and sends them,
+ * never asking the App Store again (`sync` stays on the person's own Restore). A host without one just doesn't retry.
+ */
+export interface RestoreMark {
+  get(): Promise<boolean>;
+  set(on: boolean): Promise<void>;
+}
+
 /** the backend's half: a purchase made ready, a transaction sent */
 export interface AppleVia {
   prepare(): Promise<ApplePurchase>;
@@ -118,7 +128,31 @@ const OUTCOME: Record<AppleSubmitState, AppleOutcome> = { active: "pro", ended: 
 /** Restore's outcome over several subscriptions: the best news first */
 const RANK: AppleOutcome[] = ["pro", "linked", "later", "ended", "refused"];
 
-export function createApplePurchase(store: AppleStore, via: AppleVia, publish: (state: ApplePurchaseState) => void): ApplePurchaseFlow {
+/** a mark that can't be read or written is the same as none: the restore still goes now */
+const quietly = <T>(p: Promise<T> | undefined, fallback: T): Promise<T> => (p ?? Promise.resolve(fallback)).catch(() => fallback);
+
+/**
+ * The subscriptions the Apple ID holds now, each sent as a Restore's. The mark is set before anything is sent and
+ * cleared only when every one has a final answer (one kept for later keeps it set). Null: none held.
+ */
+async function restoreHeld(store: AppleStore, via: AppleVia, mark: RestoreMark | undefined, heard?: (state: AppleSubmitState) => void): Promise<AppleSubmitState[] | null> {
+  const held = await store.current();
+  if (!held.length) {
+    await quietly(mark?.set(false), undefined);
+    return null;
+  }
+  await quietly(mark?.set(true), undefined);
+  const answers: AppleSubmitState[] = [];
+  for (const transaction of held) {
+    const answer = await settle(store, via, transaction, true);
+    heard?.(answer);
+    answers.push(answer);
+  }
+  if (!answers.includes("later")) await quietly(mark?.set(false), undefined);
+  return answers;
+}
+
+export function createApplePurchase(store: AppleStore, via: AppleVia, publish: (state: ApplePurchaseState) => void, o: { mark?: RestoreMark } = {}): ApplePurchaseFlow {
   let state: ApplePurchaseState = { product: null, missing: false, busy: null, outcome: null, error: null };
   let live = true;
   /** one gate for Get Pro and Restore (two taps never make two purchases) */
@@ -162,11 +196,10 @@ export function createApplePurchase(store: AppleStore, via: AppleVia, publish: (
     restore: () =>
       run("restore", async () => {
         await store.sync();
-        const held = await store.current();
-        if (!held.length) return "none";
-        const outcomes: AppleOutcome[] = [];
-        for (const transaction of held) outcomes.push(OUTCOME[await settle(store, via, transaction, true)]);
-        return RANK.find((o) => outcomes.includes(o)) ?? "none";
+        const answers = await restoreHeld(store, via, o.mark);
+        if (!answers) return "none";
+        const outcomes = answers.map((a) => OUTCOME[a]);
+        return RANK.find((r) => outcomes.includes(r)) ?? "none";
       }),
     dispose() {
       live = false;
@@ -177,9 +210,10 @@ export function createApplePurchase(store: AppleStore, via: AppleVia, publish: (
 /**
  * The app's root: every transaction StoreKit hasn't finished is sent now, and each one Transaction.updates brings while
  * the app runs. One at a time, each id once at a time; one not taken (unreachable) stays unfinished for `drain`, which the
- * host calls again on a wake. `onAnswer` hears each answer.
+ * host calls again on a wake. A Restore that didn't get every answer (`mark`, Astra's review 12) is sent again on each
+ * drain until it does: its subscriptions are already finished, so nothing else would. `onAnswer` hears each answer.
  */
-export function followTransactions(store: AppleStore, via: AppleVia, o: { onAnswer?: (state: AppleSubmitState) => void } = {}): { drain(): Promise<void>; stop(): void } {
+export function followTransactions(store: AppleStore, via: AppleVia, o: { onAnswer?: (state: AppleSubmitState) => void; mark?: RestoreMark } = {}): { drain(): Promise<void>; stop(): void } {
   let live = true;
   const sending = new Set<string>();
   let chain: Promise<void> = Promise.resolve();
@@ -198,14 +232,23 @@ export function followTransactions(store: AppleStore, via: AppleVia, o: { onAnsw
     return chain;
   };
   const off = store.onTransaction((transaction) => void send(transaction));
+  /** one Restore's retry at a time */
+  let restoring: Promise<unknown> | null = null;
   const drain = async () => {
-    let waiting: StoreTransaction[];
+    let waiting: StoreTransaction[] = [];
     try {
       waiting = await store.unfinished();
     } catch {
-      return;
+      // StoreKit didn't answer: nothing to send now
     }
     await Promise.all(waiting.map(send));
+    if (!live || restoring || !(await quietly(o.mark?.get(), false))) return;
+    restoring = restoreHeld(store, via, o.mark, (answer) => {
+      if (live) o.onAnswer?.(answer);
+    })
+      .catch(() => {})
+      .finally(() => (restoring = null));
+    await restoring;
   };
   return {
     drain,
