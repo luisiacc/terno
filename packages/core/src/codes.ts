@@ -28,7 +28,7 @@ const LABELS = [...new Set(Object.values(CODE_NOT_LABELS).flat().map(normalizeTe
  * "tu"…: "verify your account: 482913" introduces a code.
  */
 const LABEL_BEFORE = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])(?:(?:${LABELS})[ \t.:#-]*(?:no|nro|n°|number|numero|num)(?![\p{L}\p{N}])|(?<!(?:your|my|our|the|this|tu|su|mi|nuestra|nuestro|la|el|tus|sus) )(?:${LABELS}))[ \t.:#°-]*$`,
+  String.raw`(?<![\p{L}\p{N}])(?:(?:${LABELS})[ \t.:#-]*(?:(?:no|nro|n°|number|numero|num)(?![\p{L}\p{N}])|#)|(?<!(?:your|my|our|the|this|tu|su|mi|nuestra|nuestro|la|el|tus|sus) )(?:${LABELS}))[ \t.:#°-]*$`,
   "u",
 );
 /** Plan 394: a number such a phrase introduces ("Promo code: 482913") is its promo code, never the one-time one. */
@@ -55,7 +55,7 @@ const QUOTE_HEADER = new RegExp(
     String.raw`(?:am|op) .{0,120}? (?:schrieb|schreef) .{0,200}?(?:\n.{0,80}?)?:`,
     String.raw`-{2,} ?on .{0,200}? wrote ?-{2,}`,
     String.raw`-{2,} ?(?:mensaje (?:original|reenviado)|original message|forwarded message|message d'origine|ursprüngliche nachricht|messaggio (?:originale|inoltrato)|mensagem (?:original|encaminhada)|oorspronkelijk bericht|doorgestuurd bericht) ?-{2,}`,
-    String.raw`(?:from|de|von|da|van) ?: [^]{0,200}?\s(?:sent|date|enviado(?: el)?|enviada|fecha|gesendet|datum|envoyé|inviato|data|verzonden) ?: [^]{0,200}?\s(?:subject|asunto|betreff|objet|oggetto|assunto|onderwerp) ?:`,
+    String.raw`(?:from|de|von|da|van) ?:\s*[^]{0,200}?\s(?:sent|date|enviado(?: el)?|enviada|fecha|gesendet|datum|envoyé|inviato|data|verzonden) ?:\s*[^]{0,200}?\s(?:subject|asunto|betreff|objet|oggetto|assunto|onderwerp) ?:`,
   ].join("|") + ")",
   "i",
 );
