@@ -6,9 +6,8 @@ import { CLOSING_DOWNLOAD } from "../src/parts/calm";
 import { DESIGNS, SITE_DESIGN } from "../src/site";
 import { WINDOWS_STORE } from "../src/windows";
 
-/** plan 367: the waitlist's tests run until Windows ships (the Store's ID set in src/windows.ts); Windows' after */
+/** plan 367: the waitlist's tests run until Windows ships (the Store's ID set in src/windows.ts) */
 const WAITLIST = WINDOWS_STORE ? "the waitlist closes once Windows ships (plan 367)" : "";
-const SHIPS = WINDOWS_STORE ? "" : "Windows ships only once the Store's ID is set (plan 367)";
 
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
