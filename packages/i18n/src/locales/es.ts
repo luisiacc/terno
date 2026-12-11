@@ -4870,6 +4870,19 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.categories.color": "Color",
   "mobile.categories.saveFailed": "No se pudo guardar el cambio: {error}",
   "mobile.categories.askAi.hint": "Sugiere una categoría para el correo nuevo que ni las reglas ni el motor saben colocar, preguntando a tu IA.",
+  "mobile.rules.inactive": "No activas en este teléfono",
+  "mobile.rules.forwardsHint": "Para configurar uno o cambiar a quién va, usa Terno en tu ordenador.",
+  "mobile.rules.showAuto": "Mostrarlas",
+  "mobile.rules.hideAuto": "Ocultarlas",
+  "mobile.rules.newTitle": "Regla nueva",
+  "mobile.rules.when": "Cuando",
+  "mobile.rules.then": "Entonces",
+  "mobile.rules.matchAll": "Se cumplen todas las condiciones",
+  "mobile.rules.matchAny": "Se cumple alguna condición",
+  "mobile.rules.condition": "Condición",
+  "mobile.rules.matching": "Correo que coincide ahora",
+  "mobile.rules.matches": { one: "Coincide con # conversación", other: "Coincide con # conversaciones" },
+  "mobile.rules.forwardKept": "También reenvía el correo nuevo que coincide. Para cambiar a quién va, usa Terno en tu ordenador.",
 } as const;
 
 export default es satisfies LocaleCheck<typeof es>;

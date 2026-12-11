@@ -4939,6 +4939,19 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.categories.color": "Color",
   "mobile.categories.saveFailed": "Couldn’t save the change: {error}",
   "mobile.categories.askAi.hint": "Suggests a category for new mail the rules and the engine can’t place, by asking your AI.",
+  "mobile.rules.inactive": "Not active on this phone",
+  "mobile.rules.forwardsHint": "To set one up or change who it goes to, use Terno on your computer.",
+  "mobile.rules.showAuto": "Show Them",
+  "mobile.rules.hideAuto": "Hide Them",
+  "mobile.rules.newTitle": "New Rule",
+  "mobile.rules.when": "When",
+  "mobile.rules.then": "Then",
+  "mobile.rules.matchAll": "All conditions are met",
+  "mobile.rules.matchAny": "Any condition is met",
+  "mobile.rules.condition": "Condition",
+  "mobile.rules.matching": "Mail it matches now",
+  "mobile.rules.matches": { one: "Matches # conversation", other: "Matches # conversations" },
+  "mobile.rules.forwardKept": "It also forwards new mail it matches. To change who it goes to, use Terno on your computer.",
 } as const;
 
 export default en;
