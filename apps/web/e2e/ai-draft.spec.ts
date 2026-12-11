@@ -215,6 +215,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(row(page)).toHaveCount(0);
       expect(await body(page).evaluate((el) => getComputedStyle(el, "::before").content)).toContain("or what it should say, then press");
 
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       const commit = await recordCommit(page);
       fakeDraft.paceMs = 60;
       await ask(page, "say that this is just fine");
@@ -226,6 +227,7 @@ test.describe("drafting with AI (plan 133)", () => {
       expect((await row(page).locator("label").boundingBox())!.x).toBe((await labels.first().boundingBox())!.x);
       await expect(row(page)).toHaveCSS("min-height", "38px");
       await streaming(page);
+      await expect(preview(page).locator(".stream-piece").last()).toHaveCSS("animation-name", "stream-reveal");
 
       // the instruction is still the document until the commit, hidden under the stream; nothing new saved
       await expect(body(page)).toHaveText("say that this is just fine");

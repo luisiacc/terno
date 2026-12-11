@@ -1,0 +1,13 @@
+/* Reveal only the incoming piece. Inline text wraps at its final width from the first frame. */
+.stream-piece {
+  animation: stream-reveal var(--motion-slow) linear;
+}
+@keyframes stream-reveal {
+  from, to {
+    mask-image: linear-gradient(to right, black 33%, transparent 67%);
+    mask-size: 300% 100%;
+    mask-repeat: no-repeat;
+  }
+  from { mask-position: 100% 0; }
+  to { mask-position: 0 0; }
+}

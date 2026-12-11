@@ -1,3 +1,5 @@
+import { writePreview } from "./preview";
+import { motionMs } from "~/lib/appearance";
 import { parseAddressList } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -747,21 +749,6 @@ export function AiRow({ draftKey }: { draftKey: string }) {
   );
 }
 
-/** A line per paragraph, as the editor makes them; only what changed is touched (at 30 ms a delta, on long text). */
-export function writePreview(el: HTMLElement, text: string): void {
-  const lines = text.trim() === "" ? [] : text.replace(/\r\n?/g, "\n").trim().split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    let p = el.children[i] as HTMLElement | undefined;
-    if (!p) p = el.appendChild(document.createElement("p"));
-    const value = lines[i]!;
-    if (p.dataset.line === value && p.isConnected) continue;
-    p.dataset.line = value;
-    if (value) p.textContent = value;
-    else p.replaceChildren(document.createElement("br"));
-  }
-  while (el.children.length > lines.length) el.lastElementChild!.remove();
-}
-
 /**
  * The stream, in normal flow where the body will be, in the composer's type: not in the document, its history or
  * autosave. Hidden from screen readers while it's writing; a suggestion waiting for a choice can be read.
@@ -803,10 +790,10 @@ export function AiPreview({ draftKey, className }: { draftKey: string; className
       const limit = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight;
       const last = el.lastElementChild;
       const inView = !last || last.getBoundingClientRect().bottom <= limit + 1;
-      writePreview(el, previewText(draftKey));
+      writePreview(el, previewText(draftKey), s?.phase === "writing" && motionMs() > 0);
       if (inView) el.lastElementChild?.scrollIntoView({ block: "nearest" });
     });
-  }, [draftKey, mode]);
+  }, [draftKey, mode, s?.phase]);
   // the editor's cell shows it: without its placeholder or caret, its old text dimmed while it's rewritten, tight above it below
   useLayoutEffect(() => {
     const host = rootRef.current?.parentElement;

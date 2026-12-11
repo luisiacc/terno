@@ -1,6 +1,7 @@
 // first: diagnostics catch what fails while the rest loads
 import "./lib/diag";
 import "@terno/ui/styles/globals.css";
+import "./components/stream.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./app";
 import { AppBoundary } from "./components/diag/error-boundary";

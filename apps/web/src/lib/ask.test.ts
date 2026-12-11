@@ -189,6 +189,11 @@ describe("a long reading says how much it reads (plan 369)", () => {
     // the answer's words arrive over it, and the count stays what it was
     rpc.events.get("aiAsk")!({ requestId: "r1", text: "You paid" });
     expect(useAsk.getState().running).toMatchObject({ text: "You paid", reading: 214 });
+    for (const text of [" [1]", " on", " May", " 1", " by", " bank", " transfer"]) rpc.events.get("aiAsk")!({ requestId: "r1", text });
+    const { chunks, text } = useAsk.getState().running!;
+    expect(chunks).toHaveLength(6);
+    expect(text.slice(0, chunks[0]!.offset)).toBe("You paid [1]");
+    for (const piece of chunks) expect(text.startsWith(piece.text, piece.offset)).toBe(true);
     useAsk.setState({ running: null });
   });
 

@@ -24,8 +24,8 @@ export interface AskRunning {
   requestId: string;
   question: string;
   text: string;
-  /** plan 162 (the owner, 2026-11-08): the text as it came, a piece per delta, so each fades in on its own */
-  chunks: string[];
+  /** plan 162 (the owner, 2026-11-08): only the newest deltas need individual reveals */
+  chunks: { offset: number; text: string }[];
   /** still looking through older mail on the server */
   older: { done: number; total: number } | null;
   searchingOlder: boolean;
@@ -278,7 +278,7 @@ export function installAsk(): void {
   client.on("aiAsk", ({ requestId, text, older, reading }) => {
     const { running } = useAsk.getState();
     if (running?.requestId !== requestId) return;
-    useAsk.setState({ running: { ...running, ...(text ? { text: running.text + text, chunks: [...running.chunks, text] } : {}), ...(older ? { older } : {}), ...(reading !== undefined ? { reading } : {}) } });
+    useAsk.setState({ running: { ...running, ...(text ? { text: running.text + text, chunks: [...running.chunks.slice(-5), { offset: running.text.length, text }] } : {}), ...(older ? { older } : {}), ...(reading !== undefined ? { reading } : {}) } });
   });
 
   // another window deleted or cleared it, or its account went

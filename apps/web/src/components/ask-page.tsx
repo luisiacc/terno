@@ -387,6 +387,10 @@ function OlderLimit() {
   return partial ? <p className="text-xs text-muted-foreground" data-testid="ask-older-partial">{t("ask.older.partial")}</p> : null;
 }
 
+function streamingText(text: string) {
+  return text.split(/(\[\d+\])/).map((part, j) => (/^\[\d+\]$/.test(part) ? streamingMark(Number(part.slice(1, -1)), j) : part));
+}
+
 function Running({ ref, titled = true }: { ref?: React.Ref<HTMLElement>; /** plan 270: the header says this question (not words typed over it) */ titled?: boolean }) {
   const running = useAsk((s) => s.running);
   // plan 162 (after ai162-r05): a follow-up's question heads its answer from the start, as it will once done (the header
@@ -394,6 +398,7 @@ function Running({ ref, titled = true }: { ref?: React.Ref<HTMLElement>; /** pla
   const alone = useAsk((s) => s.turns.length === 0) && titled;
   if (!running) return null;
   const { older, searchingOlder, text, chunks, question, reading } = running;
+  const settled = chunks[0]?.offset ?? text.length;
   // plan 369: a long reading says how much it reads (after the servers' fetch, when there was one)
   const looking = reading !== undefined ? t("ask.reading", { count: reading }) : searchingOlder ? (older ? t("ask.older.progress", { done: older.done, total: older.total }) : t("ask.older.looking")) : t("ask.looking");
   return (
@@ -401,12 +406,11 @@ function Running({ ref, titled = true }: { ref?: React.Ref<HTMLElement>; /** pla
       <h3 className={alone ? "sr-only" : "text-sm font-medium"} data-testid="ask-question">{question}</h3>
       {text ? (
         // plan 162 (after ai162-r03): its citations as the marks they'll be, never "[1]" until the end
-        // the owner (2026-11-08): "a nice fading animation that brings the words": each piece fades in as it arrives (CSS on
-        // its own span, at the motion cap; none when motion is off or reduced), and what came before stays as it was
         <p className="whitespace-pre-wrap break-words text-sm leading-relaxed" data-testid="ask-streaming">
-          {chunks.map((chunk, i) => (
-            <span key={i} data-testid="ask-chunk" className="animate-in fade-in-0 duration-slow ease-motion">
-              {chunk.split(/(\[\d+\])/).map((part, j) => (/^\[\d+\]$/.test(part) ? streamingMark(Number(part.slice(1, -1)), j) : part))}
+          <span>{streamingText(text.slice(0, settled))}</span>
+          {chunks.map((chunk) => (
+            <span key={chunk.offset} data-testid="ask-chunk" className="stream-piece">
+              {streamingText(chunk.text)}
             </span>
           ))}
         </p>

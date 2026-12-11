@@ -723,10 +723,8 @@ test.describe("ask your mail (plan 141)", () => {
     await followUp(page).press("Enter");
     const chunk = page.getByTestId("ask-chunk").first();
     await expect(chunk).toBeAttached();
-    // the owner (2026-11-08): each piece fades in, at the motion cap (duration-slow, 100 ms); e2e asks for reduced motion,
-    // and then nothing animates
-    await expect(chunk).toHaveClass(/fade-in-0/);
-    await expect(chunk).toHaveClass(/duration-slow/);
+    // The reduced-motion browser receives the same pieces without a reveal.
+    await expect(chunk).toHaveClass(/stream-piece/);
     expect(await chunk.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
     fakeDraft.paceMs = 0;
     await expect(lastTurn(page)).toHaveAttribute("data-status", "answered");
