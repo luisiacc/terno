@@ -227,14 +227,14 @@ function composition(mode: Mode, files: { inbox: string; wm: string }, g: { inbo
   // the threads: from each of the three rows' right edge to one point on the sheet's edge, at the middle line
   const [, meetY] = at(0, g.wm.three[1]!.y + g.wm.three[1]!.height / 2);
   const meetX = sx - 1;
-  // A fine light edge keeps each curve visible over the darker ridges too.
+  const ink = mode === "light" ? "#284365" : "#b6d1f0";
   const threads = g.inbox.three
     .map((r) => {
       const x1 = ix + g.inbox.listRight * ki - 4;
       const y1 = iy + (r.y + r.height / 2) * ki;
       const mx = x1 + (meetX - x1) * 0.55;
       const curve = `M${n(x1)},${n(y1)} C${n(mx)},${n(y1)} ${n(mx)},${n(meetY)} ${n(meetX)},${n(meetY)}`;
-      return `<path fill="none" d="${curve}" stroke="white" stroke-opacity=".72" stroke-width="4"/><path fill="none" d="${curve}" stroke="#506c90" stroke-width="2"/><circle cx="${n(x1)}" cy="${n(y1)}" r="3.5"/>`;
+      return `<path fill="none" d="${curve}" stroke="${ink}" stroke-width="2"/><circle cx="${n(x1)}" cy="${n(y1)}" r="3.5"/>`;
     })
     .join("");
   const meet = `<circle cx="${n(meetX)}" cy="${n(meetY)}" r="4"/>`;
@@ -246,7 +246,7 @@ function composition(mode: Mode, files: { inbox: string; wm: string }, g: { inbo
 </style></head><body><div id="canvas">
 <div style="position:absolute;left:${ix}px;top:${iy}px;width:${n(inboxW)}px;height:${n(inboxH)}px;border-radius:${n(12 * ki)}px;overflow:hidden;box-shadow:${look.inboxShadow};background:url(&quot;${files.inbox}&quot;) 0 0/${n(INBOX_WINDOW.width * ki)}px auto no-repeat"><div class="tl">${lights}</div>${veil}</div>
 <div style="position:absolute;left:${n(sx)}px;top:${n(sy)}px;width:${n(sheetW)}px;height:${n(sheetH)}px;border-radius:${n(14 * ks)}px;overflow:hidden;box-shadow:${look.shadow};background:${g.wm.paper}"><div style="position:absolute;left:0;top:${n(above * ks)}px;width:100%;height:${n((c.height + 2 * P - above) * ks)}px;background:url(&quot;${files.wm}&quot;) ${n(-x0 * ks)}px ${n(-y0 * ks)}px/${n(WM_WINDOW.width * ks)}px auto no-repeat"></div></div>
-<svg style="position:absolute;inset:0;z-index:20" width="${CANVAS.width}" height="${CANVAS.height}" viewBox="0 0 ${CANVAS.width} ${CANVAS.height}"><g fill="#6284ad">${threads}${meet}</g></svg>
+<svg style="position:absolute;inset:0;z-index:20" width="${CANVAS.width}" height="${CANVAS.height}" viewBox="0 0 ${CANVAS.width} ${CANVAS.height}"><g fill="${ink}">${threads}${meet}</g></svg>
 </div></body></html>`;
 }
 

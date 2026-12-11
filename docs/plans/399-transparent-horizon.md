@@ -13,3 +13,13 @@ Keep one shared transparent artwork, check Lumen too and remove the lightbox sha
 ## Code review and verification
 
 The review caught invisible click targets in the lightbox. The new test reproduced the failure before the fix. A click on the enlarged hero now checks the single pixel under the pointer so clear space dismisses it, while either window stays open. The browser test also checks the gap and both individual shadows in all six files. No extra network requests. Checked the desktop and phone captures, Lumen, dark preview and enlarged view. Kept the original spacing. Site typecheck, lint, 182 rendering tests and six targeted browser tests passed.
+
+## Follow-up on the threads
+
+> i think the thread now lookks weird beause of its outlines
+
+The white underlay extends past both edges of the blue curve. Use one fine continuous stroke per connection, with matching endpoints, and keep the transparent background and window geometry. Check the six regenerated assets, the ridge background at desktop and mobile widths, the dark preview, Lumen and the enlarged view. No new runtime work.
+
+### Revisions after the Codex review
+
+Keep anchor positions and dot radii, use the same color for each curve and its endpoints. Check the dark preview at 320 px as well as desktop.
