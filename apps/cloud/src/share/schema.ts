@@ -42,6 +42,17 @@ const STEPS: readonly string[][] = [
       sweep_at INTEGER NOT NULL) WITHOUT ROWID`,
     "CREATE INDEX sends_sweep ON sends(sweep_at)",
   ],
+  // 7: plan 371, Astra's review 4: state 5, taken back by its scheduling device to send alone (`holder`); the state's CHECK
+  // guards behaviour, so the table is made again with it (a few small rows)
+  [
+    `CREATE TABLE sends_next (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, send_at INTEGER NOT NULL,
+      state INTEGER NOT NULL CHECK (state IN (0, 1, 2, 3, 4, 5)), holder TEXT, attempt TEXT, claimed_at INTEGER, sealed BLOB,
+      sweep_at INTEGER NOT NULL) WITHOUT ROWID`,
+    "INSERT INTO sends_next SELECT id, revision, send_at, state, holder, attempt, claimed_at, sealed, sweep_at FROM sends",
+    "DROP TABLE sends",
+    "ALTER TABLE sends_next RENAME TO sends",
+    "CREATE INDEX sends_sweep ON sends(sweep_at)",
+  ],
 ];
 export const SCHEMA_VERSION = STEPS.length;
 

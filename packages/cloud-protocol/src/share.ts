@@ -397,10 +397,12 @@ export type HomesSetResponse = z.infer<typeof homesSetResponse>;
 export const sendIdSchema = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 /**
  * Where a shared send stands. Only forward: `scheduled` ─claim→ `claimed` ─report→ `sent` | `givenBack`; `cancelled`
- * from `scheduled` alone. A claim with no report for SEND_CLAIM_LAPSE_MS reads as `unknown`: never granted again, and
- * the holder's late report still settles it (revision 4).
+ * from `scheduled` alone, and so is `local` (its scheduling device took it back to send alone, Astra's review 4). A claim
+ * with no report for SEND_CLAIM_LAPSE_MS reads as `unknown`: never granted again, and the holder's late report still
+ * settles it (revision 4). `expired` is never kept: a first put the object can't tell from one whose row it swept
+ * already (Astra's review 1) is answered so, and nothing is made of it.
  */
-export const SEND_STATES = ["scheduled", "claimed", "sent", "givenBack", "unknown", "cancelled"] as const;
+export const SEND_STATES = ["scheduled", "claimed", "sent", "givenBack", "unknown", "cancelled", "local", "expired"] as const;
 export type SendState = (typeof SEND_STATES)[number];
 /**
  * A send as the object keeps it: its revision and time, its state, who claimed it, and the outcome sealed under the
@@ -412,19 +414,25 @@ export const sendView = z.object({
   sendAt: ms,
   state: z.enum(SEND_STATES),
   holder: id.nullable().optional(),
+  /** while `claimed`: when, on the object's clock (it reads `unknown` SEND_CLAIM_LAPSE_MS later, Astra's review 15) */
+  claimedAt: ms.optional(),
   sealed: b64(SEND_OUTCOME_MAX_BYTES).optional(),
 });
 export type SendView = z.infer<typeof sendView>;
 
 /**
  * Signed. `put`: the scheduling device's revision and time (rescheduling raises the revision); taken only while the send
- * is `scheduled` and the revision isn't older than the object's. `cancel` (no Pro needed): from `scheduled`, final, and
- * kept even before any put arrived, so a late put never brings it back. `applied` false: the send as it is answers
- * (the device never assumes its own edit won: revision 2).
+ * is `scheduled` and the revision isn't older than the object's. `mintedAt` (Astra's review 1): when the send's id was
+ * minted, on the object's clock; a first put (or `local`) SENDS_KEEP_MS after it is answered `expired`, since its row
+ * may have been swept already. `cancel` (no Pro needed): from `scheduled`, final, and kept even before any put arrived, so a late put
+ * never brings it back. `local` (no Pro needed, Astra's review 4): the scheduling device takes it back to send alone,
+ * from `scheduled`, final, the same device's repeat taken again; a cancel before it wins. `applied` false: the send as it
+ * is answers (the device never assumes its own edit won: revision 2).
  */
 export const sendsSetRequest = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("put"), epoch, sendId: sendIdSchema, revision: z.number().int().positive(), sendAt: ms }),
+  z.strictObject({ op: z.literal("put"), epoch, sendId: sendIdSchema, revision: z.number().int().positive(), sendAt: ms, mintedAt: ms }),
   z.strictObject({ op: z.literal("cancel"), epoch, sendId: sendIdSchema }),
+  z.strictObject({ op: z.literal("local"), epoch, sendId: sendIdSchema, mintedAt: ms }),
 ]);
 export type SendsSetRequest = z.infer<typeof sendsSetRequest>;
 export const sendsSetResponse = shareMeta.and(z.object({ send: sendView, applied: z.boolean() }));

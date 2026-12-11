@@ -102,7 +102,7 @@ export const SHARE_REQUESTS: Readonly<Record<ShareRoute, Schema>> = {
 const FREE: ReadonlySet<ShareRoute> = new Set(["calls/lookup", "calls/release", "clear", "records/pull", "devices/list", "devices/remove", "start-over", "pair/cancel", "join/cancel", "sends/report", "sends/status"]);
 const FREE_HOME_OPS: ReadonlySet<string> = new Set(["confirm", "release"]);
 const needsPro = (route: ShareRoute, body: unknown) =>
-  !FREE.has(route) && !(route === "homes/set" && FREE_HOME_OPS.has((body as { op: string }).op)) && !(route === "sends/set" && (body as { op: string }).op === "cancel");
+  !FREE.has(route) && !(route === "homes/set" && FREE_HOME_OPS.has((body as { op: string }).op)) && !(route === "sends/set" && ((body as { op: string }).op === "cancel" || (body as { op: string }).op === "local"));
 
 /** the routes whose body bytes and signature header go to the object (always signed, or signed when they start an epoch) */
 const SIGNED: ReadonlySet<string> = new Set([...SHARE_SIGNED_ROUTES, ...SHARE_NEW_KEY_ROUTES]);

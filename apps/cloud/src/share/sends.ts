@@ -6,6 +6,10 @@
  * SEND_CLAIM_LAPSE_MS reads as unknown and is never granted again; its holder may still report (revision 4). The rows
  * survive a new epoch (revision 2) and are swept SENDS_KEEP_MS after their time, claim or outcome. The object never sees
  * the message: only the times and the state, and the outcome sealed under the epoch's key (revision 7).
+ *
+ * Astra's review: `local` is its scheduling device taking it back to send alone, from scheduled alone, so a cancel made
+ * on another device is never undone by it (4); and a first put SENDS_KEEP_MS after the send's id was minted is answered
+ * `expired`, never kept, since a row swept by then can't be told from one never put (1).
  */
 import { SEND_CLAIM_LAPSE_MS, SENDS_KEEP_MS, type SendState, type SendView } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
@@ -16,6 +20,7 @@ const CLAIMED = 1;
 const SENT = 2;
 const GIVEN_BACK = 3;
 const CANCELLED = 4;
+const LOCAL = 5;
 
 interface SendRow extends Record<string, SqlStorageValue> {
   id: string;
@@ -44,6 +49,8 @@ function stateOf(row: SendRow, now: number): SendState {
       return "sent";
     case GIVEN_BACK:
       return "givenBack";
+    case LOCAL:
+      return "local";
     default:
       return "cancelled";
   }
@@ -55,16 +62,24 @@ const viewOf = (row: SendRow, now: number): SendView => ({
   sendAt: row.send_at,
   state: stateOf(row, now),
   holder: row.holder,
+  ...(row.state === CLAIMED && row.claimed_at !== null ? { claimedAt: row.claimed_at } : {}),
   ...(row.sealed ? { sealed: b64(row.sealed) } : {}),
 });
 
-/** Signed. A put while scheduled and not older; a cancel from scheduled (kept before any put, so a late put can't revive it). */
+/**
+ * Signed. A put while scheduled and not older (a first one only within SENDS_KEEP_MS of its id); a cancel from scheduled
+ * (kept before any put, so a late put can't revive it); its scheduling device's `local` from scheduled.
+ */
 export function setSend(core: Core, call: ShareCall): ShareReply {
-  const body = call.body as { op: "put"; epoch: number; sendId: string; revision: number; sendAt: number } | { op: "cancel"; epoch: number; sendId: string };
+  const body = call.body as { op: "put"; epoch: number; sendId: string; revision: number; sendAt: number; mintedAt: number } | { op: "local"; epoch: number; sendId: string; mintedAt: number } | { op: "cancel"; epoch: number; sendId: string };
   requireMember(core, call.installId);
   requireEpoch(core, body.epoch);
   const now = core.now();
   const row = rowOf(core, body.sendId);
+  // its row may have been swept by now: never made again (the device reads it as unsure)
+  if (!row && body.op !== "cancel" && now - body.mintedAt >= SENDS_KEEP_MS) {
+    return ok(core, { send: { sendId: body.sendId, revision: body.op === "put" ? body.revision : 0, sendAt: body.op === "put" ? body.sendAt : now, state: "expired", holder: null }, applied: false });
+  }
   let applied = false;
   if (body.op === "put") {
     if (!row) {
@@ -74,6 +89,11 @@ export function setSend(core: Core, call: ShareCall): ShareReply {
       core.sql.exec("UPDATE sends SET revision = ?, send_at = ?, sweep_at = ? WHERE id = ?", body.revision, body.sendAt, Math.max(now, body.sendAt) + SENDS_KEEP_MS, body.sendId);
       applied = true;
     } else applied = row.state === SCHEDULED && body.revision === row.revision && body.sendAt === row.send_at;
+  } else if (body.op === "local") {
+    // never put: nobody else can claim it, and a cancel coming later finds it taken
+    if (!row) core.sql.exec(`INSERT INTO sends (${COLUMNS}) VALUES (?, 0, ?, ${LOCAL}, ?, NULL, NULL, NULL, ?)`, body.sendId, now, call.installId, now + SENDS_KEEP_MS);
+    else if (row.state === SCHEDULED) core.sql.exec(`UPDATE sends SET state = ${LOCAL}, holder = ?, sweep_at = ? WHERE id = ?`, call.installId, Math.max(now, row.send_at) + SENDS_KEEP_MS, body.sendId);
+    applied = !row || row.state === SCHEDULED || (row.state === LOCAL && row.holder === call.installId);
   } else if (!row) {
     core.sql.exec(`INSERT INTO sends (${COLUMNS}) VALUES (?, 0, ?, ${CANCELLED}, NULL, NULL, NULL, NULL, ?)`, body.sendId, now, now + SENDS_KEEP_MS);
     applied = true;

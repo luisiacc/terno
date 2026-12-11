@@ -18,6 +18,7 @@ import {
   recordsPullRequest,
   recordsPushRequest,
   SEND_CLAIM_LAPSE_MS,
+  SENDS_KEEP_MS,
   sendsClaimRequest,
   sendsReportRequest,
   sendsSetRequest,
@@ -44,7 +45,7 @@ import {
 type Rec = { id: string; kind: string; holds: string; hlc: string; seq: number; ct: string; expires?: number; thread?: number };
 type Pairing = { id: string; opener: string; nO: string; joiner: string | null; nN: string | null; msgs: { step: PairStep; data: string }[]; state: "open" | "joined" | "committed" | "ended"; commit: { epoch: number; sealed: string } | null; until: number; joinId?: string; boot?: string; sealedCode?: string };
 /** plan 371: a shared send as the object keeps it (`state` as stored: a lapsed claim reads `unknown`) */
-type Send = { id: string; revision: number; sendAt: number; state: "scheduled" | "claimed" | "sent" | "givenBack" | "cancelled"; holder: string | null; attempt: string | null; claimedAt: number | null; sealed: string | null };
+type Send = { id: string; revision: number; sendAt: number; state: "scheduled" | "claimed" | "sent" | "givenBack" | "cancelled" | "local"; holder: string | null; attempt: string | null; claimedAt: number | null; sealed: string | null };
 /** §4.7: a join as the fake keeps it (code mode is what the backend's unit tests drive; the mailbox runs on the real Worker) */
 type Join = { id: string; installN: string; mode: "mailbox" | "code"; nN: string; state: "open" | "ended"; until: number };
 
@@ -372,7 +373,7 @@ export class FakeShare {
   /** plan 371 §2: the object's claim, as apps/cloud's `share/sends.ts` keeps it */
   private sendsRoute(route: string, body: Record<string, unknown>, s: FakeSession): Response {
     const now = this.now();
-    const view = (x: Send) => ({ sendId: x.id, revision: x.revision, sendAt: x.sendAt, state: x.state === "claimed" && now - (x.claimedAt ?? 0) >= SEND_CLAIM_LAPSE_MS ? "unknown" : x.state, holder: x.holder, ...(x.sealed ? { sealed: x.sealed } : {}) });
+    const view = (x: Send) => ({ sendId: x.id, revision: x.revision, sendAt: x.sendAt, state: x.state === "claimed" && now - (x.claimedAt ?? 0) >= SEND_CLAIM_LAPSE_MS ? "unknown" : x.state, holder: x.holder, ...(x.state === "claimed" && x.claimedAt !== null ? { claimedAt: x.claimedAt } : {}), ...(x.sealed ? { sealed: x.sealed } : {}) });
     const fresh = (id: string, revision: number, sendAt: number, state: Send["state"]): Send => ({ id, revision, sendAt, state, holder: null, attempt: null, claimedAt: null, sealed: null });
     if (route === "sends/status") {
       const p = sendsStatusRequest.parse(body);
@@ -387,7 +388,7 @@ export class FakeShare {
       else if (x.state !== p.outcome) return this.err(409, "stale");
       return this.ok({ send: view(x) });
     }
-    if (!s.pro && !(route === "sends/set" && body.op === "cancel")) return this.err(403, "not_pro");
+    if (!s.pro && !(route === "sends/set" && (body.op === "cancel" || body.op === "local"))) return this.err(403, "not_pro");
     if (route === "sends/claim") {
       const p = sendsClaimRequest.parse(body);
       const x = this.sends.get(p.sendId);
@@ -400,8 +401,13 @@ export class FakeShare {
     }
     const p = sendsSetRequest.parse(body);
     const x = this.sends.get(p.sendId);
+    if (!x && p.op !== "cancel" && now - p.mintedAt >= SENDS_KEEP_MS) return this.ok({ send: { sendId: p.sendId, revision: p.op === "put" ? p.revision : 0, sendAt: p.op === "put" ? p.sendAt : now, state: "expired", holder: null }, applied: false });
     let applied: boolean;
-    if (p.op === "put") {
+    if (p.op === "local") {
+      if (!x) this.sends.set(p.sendId, { ...fresh(p.sendId, 0, now, "local"), holder: s.installId });
+      else if (x.state === "scheduled") Object.assign(x, { state: "local", holder: s.installId });
+      applied = !x || this.sends.get(p.sendId)!.state === "local" && this.sends.get(p.sendId)!.holder === s.installId;
+    } else if (p.op === "put") {
       if (!x) this.sends.set(p.sendId, fresh(p.sendId, p.revision, p.sendAt, "scheduled"));
       else if (x.state === "scheduled" && p.revision > x.revision) Object.assign(x, { revision: p.revision, sendAt: p.sendAt });
       applied = !x || (x.state === "scheduled" && p.revision >= x.revision && x.sendAt === p.sendAt);
