@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
-import { DraftDemo } from "../parts/draft-demo";
 import { AgentsAsk } from "../parts/agents-ask";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
 import { DOWNLOAD_ANCHOR, PhoneGet, PlatformDownloads, WaitlistLink } from "../parts/download";
@@ -65,6 +64,21 @@ function Detail({ copy, name, narrow }: { copy: SiteCopy; name: ShotName; narrow
     <div className={`letter-detail site-tools-none ${narrow ? "max-w-[440px]" : ""}`}>
       <Shot name={name} copy={copy} sizes={narrow ? "(min-width: 480px) 440px, calc(100vw - 2.5rem)" : "(min-width: 700px) 640px, calc(100vw - 2.5rem)"} className="block h-auto w-full" />
     </div>
+  );
+}
+
+/** The last frame is a normal zoomable screenshot, also available without scripting or motion. */
+function Recording({ copy, name }: { copy: SiteCopy; name: "demo-draft" | "demo-ask" }) {
+  return (
+    <figure data-recording={name}>
+      <div className="letter-detail site-tools-none">
+        <Shot name={name} copy={copy} sizes="(min-width: 700px) 640px, calc(100vw - 2.5rem)" className="block h-auto w-full" />
+        <video muted playsInline preload="none" aria-hidden="true" hidden className="pointer-events-none absolute inset-0 w-full" />
+      </div>
+      <figcaption className="mt-2 text-center text-sm text-(--l-link)">
+        <button type="button" hidden className="cursor-pointer px-3 py-1 hover:underline">{copy.horizon.replay}</button>
+      </figcaption>
+    </figure>
   );
 }
 
@@ -191,7 +205,11 @@ export const Letter: HomeDesign = ({ copy }) => {
           {/* the rest of the AI, each part saying it's Terno Pro's */}
           {CALM_AI.map(({ id, shots }) => (
             <Part key={id} id={id} f={c.reasons[id]} note={c.pro}>
-              {id === "replies" ? <DraftDemo copy={copy} /> : shots.map((shot) => (id === "people" ? <AppWindow key={shot} copy={copy} name={shot} /> : <Detail key={shot} copy={copy} name={shot} />))}
+              {id === "replies" || id === "ask" ? (
+                <Recording name={id === "replies" ? "demo-draft" : "demo-ask"} copy={copy} />
+              ) : (
+                shots.map((shot) => (id === "people" ? <AppWindow key={shot} copy={copy} name={shot} /> : <Detail key={shot} copy={copy} name={shot} />))
+              )}
             </Part>
           ))}
 

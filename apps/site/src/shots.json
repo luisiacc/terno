@@ -368,5 +368,21 @@
     "width": 1600,
     "height": 1000,
     "x3": true
+  },
+  "demo-draft-light": {
+    "width": 620,
+    "height": 576
+  },
+  "demo-draft-dark": {
+    "width": 620,
+    "height": 576
+  },
+  "demo-ask-light": {
+    "width": 680,
+    "height": 440
+  },
+  "demo-ask-dark": {
+    "width": 680,
+    "height": 440
   }
 }

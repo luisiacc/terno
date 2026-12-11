@@ -118,27 +118,3 @@
   .horizon header nav { gap: 9px; }
   .horizon-download { padding-inline: 9px; }
 }
-
-.draft-demo {
-  padding: clamp(18px, 2.5vw, 32px);
-  border: 1px solid var(--l-line);
-  border-radius: 18px;
-  background: light-dark(white, #162335);
-  box-shadow: var(--l-shadow);
-  font-size: clamp(15px, 1.25vw, 17px);
-  line-height: 1.5;
-}
-.draft-row { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 14px; font-weight: 550; }
-.draft-row :is(small, kbd, button) { margin-left: auto; font: inherit; font-size: 13px; font-weight: 450; color: var(--l-muted); }
-.draft-row button { color: var(--l-link); cursor: pointer; padding-block: 4px; }
-.draft-row button:hover { text-decoration: underline; }
-.draft-demo p { margin-top: 8px; }
-.draft-request {
-  margin-block: 22px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--l-link) 6%, transparent);
-}
-.draft-request .draft-row { color: var(--l-link); }
-.draft-request kbd { border: 1px solid var(--l-line); border-radius: 5px; padding: 1px 6px; background: var(--l-bg); }
-.draft-demo[data-waiting] span { opacity: 0; }

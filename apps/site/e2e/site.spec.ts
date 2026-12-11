@@ -748,9 +748,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       const count = await shots.count();
       // the hero's, “What matters”', who can read your mail's, the AI parts', the two looks and the free app's parts' (the
       // AI tools' connector is drawn, below)
-      const draft = page.locator("[data-illustration=draft]");
-      await expect(draft).toHaveCount(path.includes("lumen") ? 0 : 1);
-      expect(count + await draft.count(), path).toBeGreaterThanOrEqual(12);
+      expect(count, path).toBeGreaterThanOrEqual(12);
       for (let i = 0; i < count; i++) {
         // the mode shown (the page's light), loaded from its file and drawn at a real size; scrolled to by the image
         // itself (the slot adds no box: `display: contents`, Codex review)
@@ -1332,47 +1330,57 @@ test("the hero threads stay fine and readable on both the pale page and the dark
   }
 });
 
-test("Horizon drafts from last week’s note once, with keyboard replay and a static reduced-motion version", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.setViewportSize({ width: 320, height: 410 });
-  await page.goto("/es/");
-  const demo = page.locator("[data-illustration=draft]");
-  const d = COPY.es.horizon.drafting;
-  const last = demo.locator(".draft-response span").last();
-  const replay = demo.getByRole("button", { name: d.replay });
-  await expect(demo).toContainText(d.message);
-  await expect(demo.locator(".draft-request p")).toHaveText(d.prompt);
-  await expect(demo.locator(".draft-response p")).toHaveText([d.greeting, d.reply]);
-  await expect(last).toHaveCSS("opacity", "0");
-  await demo.scrollIntoViewIfNeeded();
-  await expect(demo.locator(".draft-request span").last()).toHaveCSS("opacity", "1");
-  await expect(last).toHaveCSS("opacity", "0");
-  await expect(last).toHaveCSS("opacity", "1");
-  await page.locator("h1").scrollIntoViewIfNeeded();
-  await demo.scrollIntoViewIfNeeded();
-  await expect(last).toHaveCSS("opacity", "1");
-  await replay.press("Enter");
-  await expect(last).toHaveCSS("opacity", "0");
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(last).toHaveCSS("opacity", "1");
-  await expect(replay).toBeHidden();
-});
-
-test("the complete draft is readable without JavaScript", async ({ browser }) => {
-  const page = await browser.newPage({ javaScriptEnabled: false });
-  await page.goto("/");
-  const demo = page.locator("[data-illustration=draft]");
-  await expect(demo).toContainText(COPY.en.horizon.drafting.reply);
-  await expect(demo.locator(".draft-response span").last()).toHaveCSS("opacity", "1");
-  await expect(demo.locator("button")).toBeHidden();
-  await page.close();
-});
-
-test("a short window can start drafting even when the whole example cannot fit", async ({ page }) => {
+test("Horizon plays both app recordings once, with localized keyboard replay in a short window", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 200 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/es/");
-  const prompt = page.locator(".draft-request");
-  await prompt.scrollIntoViewIfNeeded();
-  await expect(prompt.locator("span").first()).toHaveCSS("opacity", "1");
+  for (const name of ["demo-draft", "demo-ask"] as const) {
+    const demo = page.locator(`[data-recording=${name}]`);
+    const video = demo.locator("video");
+    await expect(video).not.toHaveAttribute("src");
+    await demo.scrollIntoViewIfNeeded();
+    await expect(video).toBeVisible();
+    await expect(video).toHaveAttribute("src", `/shots/${name}-light.mp4`);
+    expect(await video.evaluate((v: HTMLVideoElement) => v.muted && v.duration < 5 && v.videoWidth > 1000)).toBe(true);
+    await video.evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - 0.15; });
+    await expect(video).toBeHidden();
+    await page.locator("h1").scrollIntoViewIfNeeded();
+    await demo.scrollIntoViewIfNeeded();
+    await expect(video).toHaveJSProperty("ended", true);
+    await demo.getByRole("button", { name: COPY.es.horizon.replay }).press("Enter");
+    await expect(video).toBeVisible();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(video).toBeHidden();
+    await expect(demo.locator("figcaption button")).toBeHidden();
+    await expect(demo.getByAltText(COPY.es.alt[name]).filter({ visible: true })).toBeVisible();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  }
+});
+
+test("the app recordings match the preview theme and leave their results zoomable", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+  await page.goto("/designs/letter/");
+  const demo = page.locator("[data-recording=demo-ask]");
+  await demo.scrollIntoViewIfNeeded();
+  await expect(demo.locator("video")).toHaveAttribute("src", "/shots/demo-ask-dark.mp4");
+  await demo.locator('button[data-show="light"]').click();
+  await expect(demo.locator("video")).toBeHidden();
+  await demo.getByRole("button", { name: COPY.en.horizon.replay }).click();
+  await expect(demo.locator("video")).toHaveAttribute("src", "/shots/demo-ask-light.mp4");
+  await demo.locator("img:visible").click();
+  await expect(page.locator("dialog img")).toHaveAttribute("src", "/shots/demo-ask-light@2x.webp");
+});
+
+test("without JavaScript both complete results remain readable", async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  await page.goto("/");
+  for (const name of ["demo-draft", "demo-ask"] as const) {
+    const demo = page.locator(`[data-recording=${name}]`);
+    const result = demo.locator("img:visible");
+    await result.scrollIntoViewIfNeeded();
+    await expect(result).toHaveAttribute("alt", COPY.en.alt[name]);
+    await expect.poll(() => result.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(demo.locator("figcaption button")).toBeHidden();
+  }
+  await page.close();
 });

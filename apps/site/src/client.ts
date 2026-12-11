@@ -295,45 +295,42 @@ for (const ask of document.querySelectorAll<HTMLElement>("[data-ask]")) {
   still.addEventListener("change", run);
 }
 
-// Keep the server-rendered draft readable without motion or JavaScript. Only opacity changes as the words arrive.
-for (const demo of document.querySelectorAll<HTMLElement>("[data-illustration=draft]")) {
-  const replay = demo.querySelector("button")!;
-  const enter = demo.querySelector("kbd")!;
+// A silent recording covers its final screenshot only while playing. Keep zoom and theme controls on the shot.
+for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
+  const shot = demo.querySelector<HTMLElement>("[data-shot]")!;
+  const video = demo.querySelector("video")!;
+  const replay = demo.querySelector<HTMLButtonElement>("figcaption button")!;
   let visible = false;
-  const reset = () => {
-    observer.disconnect();
-    document.removeEventListener("visibilitychange", start);
-    delete demo.dataset.waiting;
-    demo.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+  let started = false;
+  const stop = () => {
+    video.pause();
+    video.hidden = true;
   };
   const play = () => {
-    reset();
-    const reveal = (selector: string, start: number, duration: number) => {
-      const words = demo.querySelectorAll(selector);
-      words.forEach((word, i) => word.animate({ opacity: [0, 1] }, { duration: 90, delay: start + duration * i / words.length, fill: "backwards" }));
-    };
-    reveal(".draft-request span", 200, 1700);
-    enter.animate({ transform: ["scale(1)", "scale(.9)", "scale(1)"] }, { duration: 100, delay: 2100 });
-    reveal(".draft-response span", 2450, 2300);
+    if (still.matches) return;
+    started = true;
+    const src = `/shots/${demo.dataset.recording}-${shownMode(shot)}.mp4`;
+    if (video.getAttribute("src") !== src) video.src = src;
+    else video.currentTime = 0;
+    video.muted = true;
+    void video.play().catch(() => { video.hidden = true; });
   };
-  const start = () => {
-    if (visible && !document.hidden && demo.hasAttribute("data-waiting")) play();
-  };
-  const observer = new IntersectionObserver(([entry]) => {
-    visible = entry!.intersectionRatio >= 0.45;
-    start();
-  }, { threshold: 0.45 });
-  const updateMotion = () => {
+  const update = () => {
     replay.hidden = still.matches;
-    if (still.matches) reset();
+    if (still.matches || !visible || document.hidden) stop();
+    else if (!started) play();
   };
+  video.addEventListener("playing", () => { video.hidden = false; });
+  video.addEventListener("ended", stop);
+  video.addEventListener("error", stop);
   replay.addEventListener("click", play);
-  still.addEventListener("change", updateMotion);
-  updateMotion();
-  if (!still.matches) {
-    demo.dataset.waiting = "";
-    // The complete thread can be taller than a zoomed viewport.
-    observer.observe(demo.querySelector(".draft-request")!);
-    document.addEventListener("visibilitychange", start);
-  }
+  shot.addEventListener("click", stop);
+  systemDark.addEventListener("change", stop);
+  still.addEventListener("change", update);
+  document.addEventListener("visibilitychange", update);
+  new IntersectionObserver(([entry]) => {
+    visible = entry!.isIntersecting;
+    update();
+  }, { rootMargin: "-48px 0px" }).observe(demo);
+  update();
 }
