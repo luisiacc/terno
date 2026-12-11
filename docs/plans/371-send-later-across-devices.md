@@ -150,3 +150,35 @@ Neon read the plan against the code and made 11 points. All 11 are taken, and th
     - `backend/src/sync/scheduled-sync.ts`: who publishes, claims, reports and settles, like `homes.ts`.
     - `ScheduledSends` keeps local timers, holds and fences, and hands shared sends over through one narrow hook.
     - The tests are Neon's list.
+
+## Built
+
+On `t3/sync-scheduled-sends`, as revision 11 lays it out:
+
+- **Cloud** (6c324a7bb): `sends/set`, `sends/claim`, `sends/report` and `sends/status` in `apps/cloud/src/share/sends.ts`, all signed. Report, status and a cancel need no Pro. The rows survive a new epoch and are swept after 30 days. `FakeShare` keeps the same rules.
+- **Stores** (ed6bd874a): SQL v94 and IndexedDB v48, shape only, no CHECK lists.
+  - `scheduled_sends` gains `sync_id`, `sync_rev` and `message_id`.
+  - New `shared_sends` and `send_reports`.
+  - `queueSend` sends a shared send only under a claim kept here, at the revision held, once, with the Message-ID and threading it was given.
+  - New `compose.threading`.
+  - Conformance tests cover both engines.
+- **Backend** (beeb97155, b848be6ac):
+  - The `sched` and `schedPart` adapters (`sync/kinds/scheduled.ts`) and `ScheduledSync` (`sync/scheduled-sync.ts`). `SendsLink` is served by the records engine, or by the light homes link without Pro.
+  - `ScheduledSends` hands over through one hook, `ScheduledShare`.
+  - New RPC `scheduled.cancelElsewhere`. The snapshot gains `here`, `unsure` and `elsewhere`.
+  - Thirteen two-Mac tests (SQLite and IndexedDB) cover Neon's list, the Message-ID in Sent, and leaving sync.
+- **Web** (635c2e120): another device's send is its own row in the drafts strip, "Scheduled on another device". It is counted with this Mac's scheduled sends and listed after them. Its popover offers only Don't send. The picker says "Sends from this device only", or that the message may not have been sent.
+- **Phone** (a4b99c09e): the phone has no Scheduled list yet (Send later's picker is Stage 6), so Drafts lists other devices' sends first, under the same heading, soonest first. A tap or VoiceOver's action offers Don't send only. Workers were rebuilt.
+
+Deviations:
+
+- **"Sends from this device only", not "this Mac".** The phone runs the same engine. The note shows in the picker and the strip, not as a separate note while composing an unscheduled message.
+- **The Durable Object grants the same holder's same attempt again, even after the 10 minutes.** A lost answer or a quit before queueing must not strand the send. It stays at most once: the attempt is queued once, linked to its op in the store. No one else is ever granted it. `ScheduledSync.abandoned` stays as a defensive path for a holder refused with no op kept.
+- **Reconciling own records is done on a wake.** This is cancelling a send whose draft went while offline. Sends are not checked on every pull.
+- **The 4 MB precheck runs before encoding**, on 3 MB of raw files. Base64 makes that 4 MB. The exact check is on the message's JSON bytes when it's encoded.
+
+Open:
+
+- No Codex code review of the series has run yet.
+- No screenshots of the new strip row or the phone section, in light or dark: showing one needs a second paired device.
+- The UI hasn't been rated.
