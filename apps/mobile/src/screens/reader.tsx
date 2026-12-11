@@ -7,13 +7,14 @@ import { messageParts, type AttachmentInfo, type MessageDetail, type ThreadDetai
 import type { Draft } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { openAttachment } from "../lib/attachment-open";
 import { offersReplyAll } from "../lib/compose-open";
 import { composer } from "../lib/composer";
 import { readOnOpen } from "../lib/read-on-open";
-import { placeOfParam } from "../routes";
+import { messageOfParam, placeOfParam } from "../routes";
 import { useBoot } from "../lib/boot";
 import { useRpc } from "../lib/use-rpc";
 import { useClient } from "../client-context";
@@ -46,7 +47,7 @@ export function Reader() {
   const client = useClient();
   const boot = useBoot();
   const navigation = useNavigation();
-  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
+  const { id, from, message } = useLocalSearchParams<{ id: string; from?: string; message?: string }>();
   const threadId = Number(id);
   const valid = Number.isInteger(threadId) && threadId > 0;
   const { data, error } = useRpc("threads.get", valid ? { threadId } : null, [threadsChanged([threadId])]);
@@ -97,7 +98,7 @@ export function Reader() {
         </View>
       ) : (
         <>
-          <Conversation data={data} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          <Conversation data={data} at={messageOfParam(message)} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
           {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back() }} />}
         </>
@@ -136,14 +137,17 @@ function Toolbar({ data, draft, ai, acts }: { data: ThreadDetail; draft: Draft |
   return <ReaderToolbar id={thread.id} buttons={buttons} />;
 }
 
-/** `ai`: the AI card's handle, null in a preview (which asks no AI: plan 380, nothing starts from a screen that isn't open) */
-function Conversation({ data, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+/**
+ * `ai`: the AI card's handle, null in a preview (which asks no AI: plan 380, nothing starts from a screen that isn't open).
+ * `at`: a message asked for (an Ask source's), open and scrolled to once it's laid out.
+ */
+function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
   const { thread, messages } = data;
   const last = messages[messages.length - 1];
-  const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id;
+  const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id || m.id === at;
   // each message keeps how it first showed: reading it (which this screen does) never folds it away
   const [shown, setShown] = useState(() => new Map(messages.map((m) => [m.id, opensAt(m)])));
   const [toggled, setToggled] = useState<ReadonlyMap<number, boolean>>(new Map());
@@ -153,8 +157,17 @@ function Conversation({ data, drafts, draftsRead, ai, remoteImages, appearance }
   }, [messages]);
   const isOpen = (m: MessageDetail) => toggled.get(m.id) ?? shown.get(m.id) ?? opensAt(m);
   const spam = spamConversation(thread);
+  // the message asked for, under the bar (iOS lays the content under it, inset by its height), once
+  const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const scrolled = useRef(false);
+  const header = useHeaderHeight();
+  const reached = (y: number) => {
+    if (scrolled.current) return;
+    scrolled.current = true;
+    scroll.current?.scrollTo({ y: Math.max(0, y - (Platform.OS === "ios" ? header : 0)), animated: false });
+  };
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: p.bg }} contentContainerStyle={styles.page}>
+    <ScrollView ref={scroll} contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: p.bg }} contentContainerStyle={styles.page}>
       <Text accessibilityRole="header" style={[styles.subject, { color: p.ink }]}>
         {thread.subject || t("common.noSubject")}
       </Text>
@@ -162,7 +175,7 @@ function Conversation({ data, drafts, draftsRead, ai, remoteImages, appearance }
       {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
       <ThreadFollowups thread={thread} messages={messages} />
       {messages.map((m, i) => (
-        <Message key={m.id} message={m} first={i === 0} open={isOpen(m)} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} />
+        <Message key={m.id} message={m} first={i === 0} onPlaced={m.id === at ? reached : undefined} open={isOpen(m)} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} />
       ))}
       {drafts.map((d) => (
         <Pressable
@@ -182,7 +195,7 @@ function Conversation({ data, drafts, draftsRead, ai, remoteImages, appearance }
   );
 }
 
-function Message({ message, first, open, toggle, spam, remoteImages, appearance }: { message: MessageDetail; first: boolean; open: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+function Message({ message, first, onPlaced, open, toggle, spam, remoteImages, appearance }: { message: MessageDetail; first: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const name = message.from.name || message.from.email;
   const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
@@ -197,7 +210,7 @@ function Message({ message, first, open, toggle, spam, remoteImages, appearance 
     [client, boot, message.accountId],
   );
   return (
-    <View style={[styles.message, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
+    <View onLayout={onPlaced && ((e) => onPlaced(e.nativeEvent.layout.y))} style={[styles.message, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${name}, ${messageDate(message.date)}`} onPress={toggle} style={styles.from}>
         <Avatar initials={initials(name)} color={colorOf(message.from.email || name)} />
         <View style={styles.who}>

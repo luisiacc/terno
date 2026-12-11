@@ -29,10 +29,18 @@ export interface AskState {
   turns: readonly AskTurn[];
   sources: Readonly<Record<number, AskSourceView>>;
   running: AskRunning | null;
-  /** an answer that couldn't be had, in words, with the question to ask again */
-  error: { question: string; message: string; kind: AiErrorKind | undefined } | null;
-  /** no answer and no failure: stopped before a word came, or a sentence that isn't a question */
-  notice: { question: string; text: string } | null;
+  /** a saved conversation being read (`open`): nothing is asked until it's shown, or it would be overwritten */
+  opening: boolean;
+  /**
+   * an answer that couldn't be had, in words, with what to ask again (`retry`): the question, or Search older mail for
+   * the turn it was asked for (`older`), never another search (Astra's review of steps 5 and 6, 8)
+   */
+  error: { question: string; message: string; kind: AiErrorKind | undefined; older?: { conversationId: number; turnId: number } } | null;
+  /**
+   * no answer and no failure: stopped before a word came (`stopped`: the question goes back in the field), or a sentence
+   * that isn't a question
+   */
+  notice: { question: string; text: string; stopped?: true } | null;
   older: AskOlderOffer;
   /** some of the mail it read has no text yet */
   incomplete: boolean;
@@ -41,9 +49,11 @@ export interface AskState {
   olderPartial: boolean;
   /** ups when conversations went (deleted, cleared, their account removed): history asks again */
   gone: number;
+  /** ups when a turn is saved (a new conversation, a follow-up): history asks again (Astra's review, 13) */
+  saved: number;
 }
 
-const EMPTY: Omit<AskState, "gone"> = { conversationId: null, turns: [], sources: {}, running: null, error: null, notice: null, older: { kind: "none" }, incomplete: false, olderFound: null, olderPartial: false };
+const EMPTY: Omit<AskState, "gone" | "saved"> = { conversationId: null, turns: [], sources: {}, running: null, opening: false, error: null, notice: null, older: { kind: "none" }, incomplete: false, olderFound: null, olderPartial: false };
 
 export interface AskSession {
   state(): AskState;
@@ -52,12 +62,23 @@ export interface AskSession {
   ask(question: string): boolean;
   /** Search older mail for the last question, only ever on the user's press */
   searchOlder(): boolean;
+  /** Try Again on a failure: what failed, asked once more (a question, or Search older mail for its turn) */
+  retry(): boolean;
   /** Stop: the backend stops, and the answer settles as stopped */
   stop(): void;
-  /** a saved conversation, as it was; false when it's gone (or another was asked for meanwhile) */
-  open(conversationId: number): Promise<boolean>;
+  /**
+   * a saved conversation, as it was. Until it's read, what's shown stays and nothing can be asked (`opening`); then it
+   * replaces what's shown. `gone`: it was deleted; `failed`: it couldn't be read (both leave what's shown as it was);
+   * `left`: another was opened, or a new question asked, meanwhile.
+   */
+  open(conversationId: number): Promise<"opened" | "gone" | "failed" | "left">;
   /** a new question: nothing shown, what was running stopped */
   reset(): void;
+  /**
+   * where a source is now, asked of the backend as it's opened (moved to Spam or Trash, its thread merged: Astra's review
+   * of steps 5 and 6, 5), kept with the rest; what was known when it can't be asked
+   */
+  sourceNow(messageId: number): Promise<AskSourceView | undefined>;
   history(): Promise<AskConversationSummary[]>;
   /** deletes one; its Undo is `restore` */
   remove(conversationId: number): Promise<void>;
@@ -75,7 +96,7 @@ export const askTimezone = (): string => {
   }
 };
 
-export const canAsk = (s: Pick<AskState, "running" | "turns">, question: string): boolean => !s.running && question.trim().length > 0 && question.trim().length <= ASK_QUESTION_MAX && s.turns.length < ASK_TURNS_MAX;
+export const canAsk = (s: Pick<AskState, "running" | "opening" | "turns">, question: string): boolean => !s.running && !s.opening && question.trim().length > 0 && question.trim().length <= ASK_QUESTION_MAX && s.turns.length < ASK_TURNS_MAX;
 
 /** "Written with AI from 2 emails": the sources a turn drew on, once each */
 export const sourcesOf = (turn: Pick<AskTurn, "sources">): AskSourceRef[] => {
@@ -89,10 +110,12 @@ type Failure = { code?: string; message?: string; details?: { aiErrorKind?: AiEr
 const randomId = (): string => (globalThis as unknown as { crypto: { randomUUID(): string } }).crypto.randomUUID();
 
 export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = askTimezone }: { newId?: () => string; timezone?: () => string } = {}): AskSession {
-  let state: AskState = { ...EMPTY, gone: 0 };
+  let state: AskState = { ...EMPTY, gone: 0, saved: 0 };
   let disposed = false;
-  /** ups with each open and reset: an answer to an older one changes nothing */
+  /** ups with each open and reset: a read for an open that was left changes nothing */
   let era = 0;
+  /** the conversation `open` is reading, and whether it went (deleted, cleared) meanwhile */
+  let opening: { id: number; went: boolean } | null = null;
   const listeners = new Set<() => void>();
   const set = (patch: Partial<AskState>) => {
     if (disposed) return;
@@ -101,7 +124,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
   };
   const mine = (requestId: string) => state.running?.requestId === requestId;
 
-  const settle = async (call: Promise<AiAskResult>, requestId: string, question: string) => {
+  const settle = async (call: Promise<AiAskResult>, requestId: string, question: string, older?: { conversationId: number; turnId: number }) => {
     try {
       const r = await call;
       if (!mine(requestId)) return;
@@ -119,7 +142,8 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
         incomplete: r.status === "done" ? r.incomplete : false,
         olderFound: r.status === "done" ? (r.olderFound ?? null) : null,
         olderPartial: r.status === "done" && r.olderPartial === true,
-        error: r.status === "failed" ? { question, message: localized(r.error.message, r.error.i18n), kind: r.error.kind } : null,
+        error: r.status === "failed" ? { question, message: localized(r.error.message, r.error.i18n), kind: r.error.kind, ...(older ? { older } : {}) } : null,
+        saved: turn ? state.saved + 1 : state.saved,
       });
     } catch (error) {
       const e = error as Failure;
@@ -127,8 +151,8 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       if (e.code === "TIMEOUT") void rpc.call("ai.cancel", { requestId }).catch(() => {});
       if (!mine(requestId)) return;
       const kind = e.details?.aiErrorKind;
-      if (e.code === "CANCELLED" || kind === "cancelled") return set({ running: null, notice: { question, text: t("mobile.ask.stoppedEarly") } });
-      set({ running: null, error: { question, message: localized(e.message ?? "", e.i18n) || t("mobile.ask.failed"), kind } });
+      if (e.code === "CANCELLED" || kind === "cancelled") return set({ running: null, notice: { question, text: t("mobile.ask.stoppedEarly"), ...(older ? {} : { stopped: true as const }) } });
+      set({ running: null, error: { question, message: localized(e.message ?? "", e.i18n) || t("mobile.ask.failed"), kind, ...(older ? { older } : {}) } });
     }
   };
 
@@ -148,13 +172,20 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
     rpc.on("aiAskGone", ({ conversationIds }) => {
       const shown = state.conversationId;
       const went = conversationIds === null || (shown !== null && conversationIds.includes(shown));
-      if (went) {
-        era++;
-        if (state.running) void rpc.call("ai.cancel", { requestId: state.running.requestId }).catch(() => {});
-      }
-      set({ ...(went ? EMPTY : {}), gone: state.gone + 1 });
+      // the one being opened went: what was read of it may be what's gone
+      if (opening && (conversationIds === null || conversationIds.includes(opening.id))) opening.went = true;
+      if (went && state.running) void rpc.call("ai.cancel", { requestId: state.running.requestId }).catch(() => {});
+      set({ ...(went ? EMPTY : {}), opening: opening !== null, gone: state.gone + 1 });
     }),
   ];
+
+  const readConversation = (conversationId: number) => rpc.call("ai.askConversation", { conversationId });
+
+  const older = (conversationId: number, turnId: number, question: string): boolean => {
+    const requestId = start(question, true);
+    void settle(rpc.call("ai.askOlder", { requestId, conversationId, turnId, timezone: timezone() }), requestId, question, { conversationId, turnId });
+    return true;
+  };
 
   const session: AskSession = {
     state: () => state,
@@ -171,11 +202,16 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
     },
     searchOlder() {
       const turn = state.turns.at(-1);
-      if (disposed || !turn || state.conversationId === null || state.running) return false;
-      const conversationId = state.conversationId;
-      const requestId = start(turn.question, true);
-      void settle(rpc.call("ai.askOlder", { requestId, conversationId, turnId: turn.id, timezone: timezone() }), requestId, turn.question);
-      return true;
+      if (disposed || !turn || state.conversationId === null || state.running || state.opening) return false;
+      return older(state.conversationId, turn.id, turn.question);
+    },
+    retry() {
+      const failed = state.error;
+      if (disposed || !failed || state.running || state.opening) return false;
+      if (!failed.older) return session.ask(failed.question);
+      // the turn it was asked for, while it's still the conversation shown
+      if (failed.older.conversationId !== state.conversationId || !state.turns.some((x) => x.id === failed.older!.turnId)) return false;
+      return older(failed.older.conversationId, failed.older.turnId, failed.question);
     },
     stop() {
       const running = state.running;
@@ -183,21 +219,36 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
     },
     async open(conversationId) {
       const mineEra = ++era;
-      session.stop();
-      set({ ...EMPTY, conversationId });
-      const saved = await rpc.call("ai.askConversation", { conversationId }).catch(() => null);
-      if (mineEra !== era || disposed) return false;
-      if (!saved) {
-        set({ ...EMPTY });
-        return false;
+      const mine = { id: conversationId, went: false };
+      opening = mine;
+      // nothing is asked while it's read: its turns would replace the answer (Astra's review, 3)
+      set({ opening: true });
+      let saved: Awaited<ReturnType<typeof readConversation>> | undefined;
+      try {
+        saved = await readConversation(conversationId);
+      } catch {
+        saved = undefined;
       }
+      if (mineEra !== era || disposed) return "left";
+      opening = null;
+      if (!saved || mine.went) {
+        set({ opening: false });
+        return mine.went || saved === null ? "gone" : "failed";
+      }
+      session.stop();
       set({ ...EMPTY, conversationId, turns: saved.turns, sources: saved.sources, older: saved.older });
-      return true;
+      return "opened";
     },
     reset() {
       era++;
+      opening = null;
       session.stop();
       set({ ...EMPTY });
+    },
+    async sourceNow(messageId) {
+      const fresh = await rpc.call("ai.askSources", { messageIds: [messageId] }).catch(() => null);
+      if (fresh) set({ sources: { ...state.sources, ...fresh } });
+      return state.sources[messageId];
     },
     history: () => rpc.call("ai.askHistory", {}),
     async remove(conversationId) {

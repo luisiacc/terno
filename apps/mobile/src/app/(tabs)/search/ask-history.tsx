@@ -1,10 +1,13 @@
+import { askOffered } from "@terno/client/ai-offer";
 import type { AskConversationSummary } from "@terno/core";
 import { listDate } from "@terno/client/format";
 import { t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
-import { Stack, useRouter, type Href } from "expo-router";
-import { memo, useEffect, useState } from "react";
+import { Stack, useFocusEffect, useNavigation, useRouter, type Href } from "expo-router";
+import { memo, useCallback, useEffect, useState } from "react";
 import { StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
+import { useBoot } from "../../../lib/boot";
+import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
 import { ASK_ROUTE } from "../../../routes";
 import { metrics, usePalette } from "../../../theme";
@@ -17,18 +20,32 @@ import { type } from "../../../ui/type";
 
 /**
  * Ask's past questions (plan 380 §6), from Search's ⋯: newest first, each with its follow-ups and its day. One opens as it
- * was; Delete (a swipe, or VoiceOver's action) takes it out at once, with its Undo in the snack. Read again whenever
- * conversations go or come back (`gone`), here or elsewhere.
+ * was, once it's read (a gone one or a failed read stays here and says so); Delete (a swipe, or VoiceOver's action) takes
+ * it out at once, with its Undo in the snack. Read again on each return here and whenever conversations go, come back
+ * or gain a turn (`gone`, `saved`), here or elsewhere. Only where Ask is offered: turned off, the page goes back and
+ * reads and does nothing (Astra's review of steps 5 and 6, 3, 11 and 13).
  */
 export default function AskHistory() {
   const p = usePalette();
   const router = useRouter();
+  const navigation = useNavigation();
+  const boot = useBoot();
+  const offered = boot !== null && askOffered(aiOffer(boot));
   const { session, state } = useAsk();
   const [list, setList] = useState<AskConversationSummary[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   // deleted here, out of the list until the backend's says so (or the delete fails)
   const [deleted, setDeleted] = useState<ReadonlySet<number>>(new Set());
+  // the one being opened: one at a time
+  const [opening, setOpening] = useState<number | null>(null);
   useEffect(() => {
+    if (boot && !offered && router.canGoBack()) router.back();
+  }, [boot, offered, router]);
+  // read on each focus too: a follow-up asked on the answer page moved its conversation to the top
+  const [focused, setFocused] = useState(0);
+  useFocusEffect(useCallback(() => setFocused((n) => n + 1), []));
+  useEffect(() => {
+    if (!offered || focused === 0) return;
     let live = true;
     session.history().then(
       (rows) => {
@@ -40,13 +57,22 @@ export default function AskHistory() {
       (error: unknown) => live && setFailed(error instanceof Error ? error.message : String(error)),
     );
     return () => void (live = false);
-  }, [session, state.gone]);
+  }, [session, offered, state.gone, state.saved, focused]);
 
   const open = (c: AskConversationSummary) => {
-    void session.open(c.id);
-    router.push(ASK_ROUTE as Href);
+    if (!offered || opening !== null) return;
+    setOpening(c.id);
+    void session.open(c.id).then((opened) => {
+      setOpening(null);
+      // left meanwhile (another opened, the page gone): nothing more
+      if (!navigation.isFocused()) return;
+      if (opened === "opened") router.push(ASK_ROUTE as Href);
+      else if (opened === "gone") snack.error(t("mobile.ask.gone"));
+      else if (opened === "failed") snack.error(t("mobile.ask.openFailed"));
+    });
   };
   const remove = (c: AskConversationSummary) => {
+    if (!offered) return;
     setDeleted((was) => new Set([...was, c.id]));
     session.remove(c.id).then(
       () => snack.show(t("ask.deleted", { title: c.title }), () => session.restore(c.id)),
@@ -61,7 +87,7 @@ export default function AskHistory() {
   return (
     <>
       <Stack.Screen options={{ title }} />
-      {list === null && failed === null ? (
+      {!offered || (list === null && failed === null) ? (
         <Loading label={title} />
       ) : (
         <FlashList

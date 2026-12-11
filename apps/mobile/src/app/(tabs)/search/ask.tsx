@@ -1,14 +1,14 @@
 import { askOffered } from "@terno/client/ai-offer";
-import { canAsk, sourcesOf } from "@terno/client/ask-session";
+import { canAsk, sourcesOf, type AskState } from "@terno/client/ask-session";
 import { initials, listDate } from "@terno/client/format";
 import type { AskSourceRef, AskSourceView } from "@terno/core";
 import { ASK_QUESTION_MAX, ASK_TURNS_MAX } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { askItems, type AskItem } from "../../../lib/ask";
+import { askItems, refill, tapSource, type AskItem } from "../../../lib/ask";
 import { useBoot } from "../../../lib/boot";
 import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
@@ -17,6 +17,7 @@ import { metrics, usePalette } from "../../../theme";
 import { AnswerCard, RunningCard } from "../../../ui/ask-answer";
 import { Avatar, colorOf } from "../../../ui/avatar";
 import { Pill } from "../../../ui/kit";
+import { snack } from "../../../ui/snack-store";
 import { useHidesTabBar } from "../../../ui/tab-bar";
 import { type } from "../../../ui/type";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -46,9 +47,15 @@ export default function AskPage() {
   // the follow-up field takes the foot, as the reader's toolbar does
   useHidesTabBar(true);
   const { bottom } = useSafeAreaInsets();
+  // where it is now is asked as it's tapped; one now in Spam or Trash opens on the second tap (Astra's review, 5)
+  const navigation = useNavigation();
   const openSource = (source: AskSourceRef, view: AskSourceView | undefined) => {
     if (view?.state === "gone") return;
-    router.push(readerHref("search", String(view?.threadId ?? source.threadId)));
+    void tapSource(session, source).then((tap) => {
+      if (!navigation.isFocused()) return;
+      if (tap.kind === "confirm") snack.show(tap.text);
+      else if (tap.kind === "open") router.push(readerHref("search", String(tap.threadId), undefined, tap.messageId));
+    });
   };
   const cite = (turnId: number) => (n: number) => {
     const turn = state.turns.find((x) => x.id === turnId);
@@ -74,15 +81,15 @@ export default function AskPage() {
           keyExtractor={(i) => i.key}
           getItemType={(i) => i.kind}
           ListEmptyComponent={empty ? <Text style={[type.callout, styles.empty, { color: p.ink2 }]}>{t("mobile.ask.empty")}</Text> : null}
-          renderItem={({ item }) => <Row item={item} onStop={() => session.stop()} onRetry={(q) => session.ask(q)} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />}
+          renderItem={({ item }) => <Row item={item} onStop={() => session.stop()} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />}
         />
-        <FollowUp bottom={bottom} first={state.turns.length === 0} disabled={!!state.running} full={state.turns.length >= ASK_TURNS_MAX} onSend={(q) => (canAsk(state, q) ? session.ask(q) : false)} />
+        <FollowUp bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={(q) => (canAsk(state, q) ? session.ask(q) : false)} />
       </KeyboardAvoidingView>
     </>
   );
 }
 
-function Row({ item, onStop, onRetry, onOlder, onSource, onCite }: { item: AskItem; onStop: () => void; onRetry: (question: string) => void; onOlder: () => void; onSource: (source: AskSourceRef, view: AskSourceView | undefined) => void; onCite: (turnId: number) => (n: number) => void }) {
+function Row({ item, onStop, onRetry, onOlder, onSource, onCite }: { item: AskItem; onStop: () => void; onRetry: () => void; onOlder: () => void; onSource: (source: AskSourceRef, view: AskSourceView | undefined) => void; onCite: (turnId: number) => (n: number) => void }) {
   const p = usePalette();
   switch (item.kind) {
     case "question":
@@ -93,6 +100,12 @@ function Row({ item, onStop, onRetry, onOlder, onSource, onCite }: { item: AskIt
       );
     case "answer":
       return <AnswerCard turn={item.turn} onCite={onCite(item.turn.id)} />;
+    case "check":
+      return (
+        <View style={styles.status}>
+          <Text style={[type.subhead, { color: p.danger }]}>{item.text}</Text>
+        </View>
+      );
     case "running":
       return <RunningCard running={item.running} onStop={onStop} />;
     case "sources":
@@ -113,9 +126,9 @@ function Row({ item, onStop, onRetry, onOlder, onSource, onCite }: { item: AskIt
       return (
         <View style={styles.status}>
           <Text style={[type.subhead, { color: p.ink2 }]}>{item.text}</Text>
-          {item.retry !== undefined && (
+          {item.retry && (
             <View style={styles.retry}>
-              <Pill label={t("ask.tryAgain")} onPress={() => onRetry(item.retry!)} />
+              <Pill label={t("ask.tryAgain")} onPress={onRetry} />
             </View>
           )}
         </View>
@@ -157,10 +170,14 @@ function SourceRow({ source, n, view, onPress }: { source: AskSourceRef; n: numb
   );
 }
 
-/** the field at the foot: the first question on an empty page, a follow-up after */
-function FollowUp({ bottom, first, disabled, full, onSend }: { bottom: number; first: boolean; disabled: boolean; full: boolean; onSend: (question: string) => boolean }) {
+/**
+ * the field at the foot: the first question on an empty page, a follow-up after. A question stopped before its first
+ * word comes back in it, unless something else was typed since (Astra's review, 12).
+ */
+function FollowUp({ bottom, first, disabled, full, notice, onSend }: { bottom: number; first: boolean; disabled: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean }) {
   const p = usePalette();
   const [text, setText] = useState("");
+  useEffect(() => setText((was) => refill(was, notice)), [notice]);
   const send = () => {
     if (onSend(text)) setText("");
   };

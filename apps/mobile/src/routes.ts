@@ -33,10 +33,16 @@ export const NEWSLETTERS_ROUTE = "/(matters)/newsletters";
 /**
  * A conversation in a tab's stack; `from`: the list it was opened from, so the reader acts as that list does (a move
  * names the folder it leaves, and the reader goes back only when the conversation left the list: Astra's step 3
- * review, 5)
+ * review, 5). `message`: the one to open at (an Ask source's: Astra's review of plan 380 steps 5 and 6, 5).
  */
-export function readerHref(tab: ListTab, id: string, from?: ListPlace) {
-  return { pathname: READER_ROUTES[tab], params: { id, ...(from ? { from: hexParam(JSON.stringify(from)) } : {}) } };
+export function readerHref(tab: ListTab, id: string, from?: ListPlace, message?: number) {
+  return { pathname: READER_ROUTES[tab], params: { id, ...(from ? { from: hexParam(JSON.stringify(from)) } : {}), ...(message !== undefined ? { message: String(message) } : {}) } };
+}
+
+/** The message a reader was asked to open at, as `readerHref` wrote it; null for none, or a param that isn't one */
+export function messageOfParam(param: string | undefined): number | null {
+  const id = param === undefined ? NaN : Number(param);
+  return Number.isInteger(id) && id > 0 ? id : null;
 }
 
 /** The list a reader was opened from, as `readerHref` wrote it; null for a param that isn't one */

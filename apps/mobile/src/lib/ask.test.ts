@@ -1,8 +1,8 @@
-import type { AskState } from "@terno/client/ask-session";
+import { createAskSession, type AskState } from "@terno/client/ask-session";
 import type { RpcLike } from "@terno/client/rpc";
 import type { AskTurn } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { askItems, askSession, clearAsk, lookingSaid } from "./ask";
+import { askItems, askSession, clearAsk, lookingSaid, refill, tapSource } from "./ask";
 
 const client = () => {
   const offs = vi.fn();
@@ -34,7 +34,7 @@ describe("the phone's Ask conversation (plan 380 §6)", () => {
 describe("Ask's page (design 07)", () => {
   const source = (messageId: number) => ({ messageId, threadId: messageId * 10, accountId: 1, fromName: "TAP", fromEmail: "tap@x.test", subject: "Booking", date: 1 });
   const turn = (o: Partial<AskTurn> = {}): AskTurn => ({ id: 5, conversationId: 9, kind: "question", question: "When is my flight?", answer: "Monday [1].", status: "answered", sources: [source(1), source(2), source(1)], queries: [], model: "demo", provider: "demo", createdAt: 1, checks: { unlinked: false, unsupported: [] }, ...o });
-  const base: AskState = { conversationId: 9, turns: [], sources: {}, running: null, error: null, notice: null, older: { kind: "none" }, incomplete: false, olderFound: null, olderPartial: false, gone: 0 };
+  const base: AskState = { conversationId: 9, turns: [], sources: {}, running: null, opening: false, error: null, notice: null, older: { kind: "none" }, incomplete: false, olderFound: null, olderPartial: false, gone: 0, saved: 0 };
   const kinds = (s: AskState) => askItems(s).map((i) => i.kind);
 
   it("the question as the title, the answer, then its sources numbered once each as cited", () => {
@@ -64,8 +64,53 @@ describe("Ask's page (design 07)", () => {
     expect(kinds({ ...base, turns: [turn()], olderFound: 0, olderPartial: true, incomplete: true, older: { kind: "offline", since: 1 } })).toEqual(["question", "answer", "sources", "source", "source", "status", "status", "status", "status"]);
   });
 
-  it("a failure keeps its question for Try Again; a notice (stopped, a command) says why", () => {
-    expect(askItems({ ...base, conversationId: null, error: { question: "Q", message: "Busy.", kind: undefined } })).toEqual([{ kind: "status", key: "error", text: "Busy.", retry: "Q" }]);
+  it("a failure offers Try Again; a notice (stopped, a command) says why", () => {
+    expect(askItems({ ...base, conversationId: null, error: { question: "Q", message: "Busy.", kind: undefined } })).toEqual([{ kind: "status", key: "error", text: "Busy.", retry: true }]);
     expect(askItems({ ...base, conversationId: null, notice: { question: "Archive all", text: "Questions only." } })).toEqual([{ kind: "status", key: "notice", text: "Questions only." }]);
+  });
+
+  it("says each value the answer gives that isn't in its messages, under the answer (Astra's review, 2)", () => {
+    const items = askItems({ ...base, turns: [turn({ checks: { unlinked: false, unsupported: ["€480", "14 March"] } })] });
+    expect(items.map((i) => i.kind)).toEqual(["question", "answer", "check", "check", "sources", "source", "source"]);
+    expect(items.filter((i) => i.kind === "check").map((i) => (i.kind === "check" ? i.text : null))).toEqual(["Check: €480 isn’t in these messages.", "Check: 14 March isn’t in these messages."]);
+  });
+
+  it("a question stopped before its first word goes back in the field, unless something else was typed (Astra's review, 12)", () => {
+    const stopped = { question: "When is my flight?", text: "Stopped.", stopped: true as const };
+    expect(refill("", stopped)).toBe("When is my flight?");
+    expect(refill("  ", stopped)).toBe("When is my flight?");
+    expect(refill("And the hotel?", stopped)).toBe("And the hotel?");
+    expect(refill("", { question: "Archive all", text: "Questions only." })).toBe("");
+    expect(refill("", null)).toBe("");
+  });
+});
+
+describe("a source tapped (Astra's review, 5)", () => {
+  const ref = (messageId: number) => ({ messageId, threadId: messageId * 10 });
+  const session = (views: Record<number, unknown>) => {
+    const rpc = { call: vi.fn(async (method: string) => (method === "ai.askSources" ? views : null)), on: () => () => {} } as unknown as RpcLike;
+    return { rpc, s: createAskSession(rpc) };
+  };
+
+  it("opens at its message in the thread it's in now, asked of the backend as it's tapped", async () => {
+    const { rpc, s } = session({ 1: { state: "ok", threadId: 77 } });
+    expect(await tapSource(s, ref(1))).toEqual({ kind: "open", threadId: 77, messageId: 1 });
+    expect(rpc.call).toHaveBeenCalledWith("ai.askSources", { messageIds: [1] });
+    expect(s.state().sources[1]).toEqual({ state: "ok", threadId: 77 });
+  });
+
+  it("one now in Spam or Trash says so, and opens on the next tap; one gone opens nothing", async () => {
+    const { s } = session({ 1: { state: "spam", threadId: 10 }, 2: { state: "trash", threadId: 20 }, 3: { state: "gone" } });
+    expect(await tapSource(s, ref(1))).toEqual({ kind: "confirm", text: "This email is now in Spam. Tap it again to open it." });
+    // another source tapped between disarms the first
+    expect(await tapSource(s, ref(2))).toMatchObject({ kind: "confirm", text: expect.stringMatching(/in Trash/) });
+    expect(await tapSource(s, ref(2))).toEqual({ kind: "open", threadId: 20, messageId: 2 });
+    expect(await tapSource(s, ref(1))).toMatchObject({ kind: "confirm" });
+    expect(await tapSource(s, ref(3))).toEqual({ kind: "none" });
+  });
+
+  it("where it was known is used when the backend can't be asked", async () => {
+    const rpc = { call: vi.fn(async () => Promise.reject(new Error("Offline"))), on: () => () => {} } as unknown as RpcLike;
+    expect(await tapSource(createAskSession(rpc), ref(4))).toEqual({ kind: "open", threadId: 40, messageId: 4 });
   });
 });

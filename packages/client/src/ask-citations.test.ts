@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerBlocks, boldParts, citationRuns } from "./ask-citations";
+import { answerBlocks, boldParts, citationRuns, markedSentences, unlinkedClaims } from "./ask-citations";
 
 describe("an answer's citations keep to their words (plan 161)", () => {
   it("binds a marker to the word before it and the punctuation after, the model's space gone", () => {
@@ -37,5 +37,23 @@ describe("plan 162 (after ai162-r04): an answer's lists and bold", () => {
   it("reads **bold** and nothing else; a lone ** is dropped", () => {
     expect(boldParts("Paid **USD 200** [1] on *Friday*")).toEqual([{ text: "Paid ", bold: false }, { text: "USD 200", bold: true }, { text: " [1] on *Friday*", bold: false }]);
     expect(boldParts("odd ** marker")).toEqual([{ text: "odd  marker", bold: false }]);
+  });
+});
+
+describe("claims no source backs (plan 162; the phone's, Astra's review of plan 380 steps 5 and 6, 2)", () => {
+  const answer = "Your flight leaves on Monday at 9 [1]. The hotel is booked for three nights. Thanks!";
+  it("are marked when an answer holds one, never in a stopped answer", () => {
+    expect(unlinkedClaims({ answer, status: "answered" })).toBe(true);
+    expect(unlinkedClaims({ answer, status: "stopped" })).toBe(false);
+    expect(unlinkedClaims({ answer: "Your flight leaves on Monday at 9 [1].", status: "answered" })).toBe(false);
+  });
+
+  it("each sentence says whether it's one, only where the answer's are marked", () => {
+    expect(markedSentences(answer, true)).toEqual([
+      { text: "Your flight leaves on Monday at 9 [1]. ", unlinked: false },
+      { text: "The hotel is booked for three nights. ", unlinked: true },
+      { text: "Thanks!", unlinked: false },
+    ]);
+    expect(markedSentences(answer, false).some((s) => s.unlinked)).toBe(false);
   });
 });

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { folderOfParam, folderParam, mailboxHref, NEWSLETTERS_ROUTE, personHref, personOfParams, placeOfParam, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
+import { folderOfParam, folderParam, mailboxHref, messageOfParam, NEWSLETTERS_ROUTE, personHref, personOfParams, placeOfParam, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
 
 /** the tabs live in a group under the root stack, so Settings can be a sheet over them (plan 377 §6) */
 const APP = join(dirname(fileURLToPath(import.meta.url)), "app", "(tabs)");
@@ -21,6 +21,9 @@ describe("reader routes", () => {
 
   it("a search result opens in the Search tab", () => {
     expect(readerHref("search", "7")).toEqual({ pathname: "/search/[id]", params: { id: "7" } });
+    // an Ask source opens at its message (Astra's review of plan 380 steps 5 and 6, 5)
+    expect(messageOfParam(readerHref("search", "7", undefined, 42).params.message)).toBe(42);
+    expect([undefined, "", "x", "0", "1.5"].map(messageOfParam)).toEqual([null, null, null, null, null]);
   });
 
   it("Astra's step 2 review, 2: a folder's key goes through the route as it is, whatever URL encoding it holds", () => {

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { askReady, routeOf } from "~/lib/ai";
 import { closePeek, showSource, usePeek, type Peek } from "~/lib/ask-peek";
 import { Marked } from "~/components/match-mark";
-import { answerBlocks, boldParts, citationRuns } from "~/lib/ask-citations";
+import { answerBlocks, boldParts, citationRuns, unlinkedClaims } from "~/lib/ask-citations";
 import { cn } from "@terno/ui/lib/utils";
 import { askConfigChanged, askPlace, askQuestion, atTurnLimit, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
 import { pinAnswer, unpinAnswer } from "~/lib/pinned-ask";
@@ -206,8 +206,8 @@ const streamingMark = (n: number, key: number) => (
   </span>
 );
 
-/** Plan 162 (after ai162-r03): marked inline and said once, only when the answer holds a claim no source backs (a stop says Stopped). */
-export const unlinkedClaims = (turn: Pick<AskTurn, "answer" | "status">): boolean => turn.status !== "stopped" && answerSentences(cleanAnswer(turn.answer ?? "")).some((s) => s.claim && !s.linked);
+/** Plan 162 (after ai162-r03): marked inline and said once, only when the answer holds a claim no source backs (a stop says Stopped). Moved to @terno/client (plan 380). */
+export { unlinkedClaims };
 
 /**
  * Plan 162 (after ai162-r03): one first name for several people among the sources, said from their senders. After

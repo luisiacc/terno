@@ -1,31 +1,32 @@
-import { answerBlocks, boldParts, citationRuns } from "@terno/client/ask-citations";
+import { answerBlocks, boldParts, citationRuns, markedSentences, unlinkedClaims } from "@terno/client/ask-citations";
 import { sourcesOf, type AskRunning } from "@terno/client/ask-session";
-import type { AskTurn } from "@terno/core";
+import { cleanAnswer, type AskTurn } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { Fragment } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { useReducedMotion } from "react-native-reanimated";
 import { lookingSaid } from "../lib/ask";
-import { useFadeTail } from "../lib/use-ask";
 import { usePalette } from "../theme";
 import { AiCard } from "./ai-card";
+import { FadeWords } from "./fade-words";
 import { Pill } from "./kit";
 
 /**
  * Plan 380 §6 (design 07): an answer on its Whisper card: its paragraphs and lists (the desktop's `answerBlocks`, bold
- * and nothing else of markdown), each citation a numbered mark that opens its source, and "Written with AI from N
- * emails" under it. While it streams, the words come in by the frame and fade in within the motion cap (none with Reduce
- * Motion), with Stop.
+ * and nothing else of markdown), each citation a numbered mark that opens its source, a claim no source backs followed
+ * by "no source" (the desktop's, Astra's review of steps 5 and 6, 2), and "Written with AI from N emails" under it. While
+ * it streams, the words come in by the frame and fade in within the motion cap (`FadeWords`: none with Reduce Motion),
+ * with Stop.
  */
 export function AnswerCard({ turn, onCite }: { turn: AskTurn; onCite: (n: number) => void }) {
   const p = usePalette();
   const count = sourcesOf(turn).length;
+  const marked = unlinkedClaims(turn);
   return (
     <AiCard within="edge">
-      {answerBlocks(turn.answer ?? "").map((block, i) =>
+      {answerBlocks(cleanAnswer(turn.answer ?? "")).map((block, i) =>
         block.kind === "p" ? (
           <Text key={i} style={[styles.p, i > 0 && styles.next, { color: p.ink }]}>
-            <Runs text={block.text} onCite={onCite} count={count} />
+            <Sentences text={block.text} marked={marked} onCite={onCite} count={count} />
           </Text>
         ) : (
           <View key={i} style={i > 0 && styles.next}>
@@ -33,7 +34,7 @@ export function AnswerCard({ turn, onCite }: { turn: AskTurn; onCite: (n: number
               <View key={j} style={styles.item}>
                 <Text style={[styles.p, styles.bullet, { color: p.ink2 }]}>{block.kind === "ol" ? `${formatNumber(j + 1)}.` : "•"}</Text>
                 <Text style={[styles.p, styles.itemText, { color: p.ink }]}>
-                  <Runs text={item} onCite={onCite} count={count} />
+                  <Sentences text={item} marked={marked} onCite={onCite} count={count} />
                 </Text>
               </View>
             ))}
@@ -42,6 +43,27 @@ export function AnswerCard({ turn, onCite }: { turn: AskTurn; onCite: (n: number
       )}
       <Text style={[styles.prov, { color: p.ink2 }]}>{count ? t("mobile.ask.writtenFrom", { count }) : t("ai.provenance.label")}</Text>
     </AiCard>
+  );
+}
+
+/** a block's sentences, each claim no source backs followed by its "no source" mark (read as part of the text) */
+function Sentences({ text, marked, onCite, count }: { text: string; marked: boolean; onCite: (n: number) => void; count: number }) {
+  const p = usePalette();
+  return (
+    <>
+      {markedSentences(text, marked).map((sentence, i) => {
+        if (!sentence.unlinked) return <Runs key={i} text={sentence.text} onCite={onCite} count={count} />;
+        const words = sentence.text.trimEnd();
+        return (
+          <Fragment key={i}>
+            <Runs text={words} onCite={onCite} count={count} />
+            {"\u00a0"}
+            <Text style={[styles.unlinked, { color: p.ink2, backgroundColor: p.fill }]}>{` ${t("ask.unlinked.mark")} `}</Text>
+            {sentence.text.slice(words.length)}
+          </Fragment>
+        );
+      })}
+    </>
   );
 }
 
@@ -90,19 +112,12 @@ function Bold({ text }: { text: string }) {
 /** what streams: the words so far (citation marks left out until it's done), or what it's doing while none have come */
 export function RunningCard({ running, onStop }: { running: AskRunning; onStop: () => void }) {
   const p = usePalette();
-  const reduced = useReducedMotion();
   const text = running.text.replace(/\s*\[\d+\]/g, "");
-  const { settled, fresh, alpha } = useFadeTail(text, reduced);
-  const fade = Math.round(alpha * 255)
-    .toString(16)
-    .padStart(2, "0");
   return (
     <AiCard within="edge">
       {text ? (
-        <Text style={[styles.p, { color: p.ink }]}>
-          {settled}
-          {fresh ? <Text style={{ color: `${p.ink}${fade}` }}>{fresh}</Text> : null}
-        </Text>
+        // the one word fade (its steps keep their pace as words stream in, and Reduce Motion shows them at once): Astra's review, 15
+        <FadeWords text={text} color={p.ink} style={styles.p} />
       ) : (
         <View accessible accessibilityLiveRegion="polite" style={styles.looking}>
           <ActivityIndicator size="small" />
@@ -124,6 +139,7 @@ const styles = StyleSheet.create({
   itemText: { flex: 1 },
   bold: { fontWeight: "600" },
   cite: { fontSize: 12, fontWeight: "600" },
+  unlinked: { fontSize: 13, fontWeight: "500" },
   prov: { marginTop: 12, fontSize: 13, lineHeight: 18 },
   looking: { flexDirection: "row", alignItems: "center", gap: 10 },
   lookingText: { fontSize: 15, lineHeight: 20 },

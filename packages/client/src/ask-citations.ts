@@ -1,3 +1,5 @@
+import { answerSentences, cleanAnswer, type AskTurn } from "@terno/core";
+
 /** A run of an answer: plain text, or a citation with the word it follows and the punctuation after it, which never part. */
 export type AnswerRun = { text: string } | { lead: string; cites: number[]; trail: string };
 
@@ -86,4 +88,19 @@ export function boldParts(text: string): { text: string; bold: boolean }[] {
   }
   if (at < text.length) parts.push({ text: text.slice(at), bold: false });
   return parts.map((p) => ({ ...p, text: p.text.replace(/\*\*/g, "") })).filter((p) => p.text);
+}
+
+/**
+ * Plan 162 (after ai162-r03; moved from the web for every host, plan 380): an answer's unlinked claims are marked only when
+ * it holds one no source backs, and never in a stopped answer (a stop says Stopped).
+ */
+export const unlinkedClaims = (turn: Pick<AskTurn, "answer" | "status">): boolean => turn.status !== "stopped" && answerSentences(cleanAnswer(turn.answer ?? "")).some((s) => s.claim && !s.linked);
+
+/**
+ * A block's words as its sentences, each claim with no citation marked (`unlinked`) when the answer's are (`marked`,
+ * from `unlinkedClaims`): the phone's "no source" mark after it, as the desktop's (Astra's review of plan 380 steps 5
+ * and 6, 2).
+ */
+export function markedSentences(text: string, marked: boolean): { text: string; unlinked: boolean }[] {
+  return answerSentences(text).map((s) => ({ text: s.text, unlinked: marked && s.claim && !s.linked }));
 }

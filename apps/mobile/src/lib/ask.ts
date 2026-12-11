@@ -22,6 +22,7 @@ export function askSession(client: RpcLike): AskSession {
 
 /** another mailbox opens: the conversation, its stream and its events go */
 export function clearAsk(): void {
+  armed = null;
   held.session?.dispose();
   held.session = null;
   held.client = null;
@@ -35,10 +36,13 @@ export function clearAsk(): void {
 export type AskItem =
   | { kind: "question"; key: string; text: string; first: boolean }
   | { kind: "answer"; key: string; turn: AskTurn }
+  /** a value the answer gives that isn't in the messages it read: said under it, as the desktop does */
+  | { kind: "check"; key: string; text: string }
   | { kind: "sources"; key: string; count: number }
   | { kind: "source"; key: string; source: AskSourceRef; n: number; view: AskSourceView | undefined }
   | { kind: "running"; key: string; running: AskRunning }
-  | { kind: "status"; key: string; text: string; retry?: string }
+  /** `retry`: Try Again, which asks once more what failed (`session.retry`) */
+  | { kind: "status"; key: string; text: string; retry?: true }
   | { kind: "older"; key: string };
 
 export function askItems(s: AskState): AskItem[] {
@@ -46,6 +50,7 @@ export function askItems(s: AskState): AskItem[] {
   s.turns.forEach((turn, i) => {
     items.push({ kind: "question", key: `q${turn.id}`, text: turn.question, first: i === 0 });
     if (turn.answer) items.push({ kind: "answer", key: `a${turn.id}`, turn });
+    turn.checks.unsupported.forEach((value, i) => items.push({ kind: "check", key: `c${turn.id}:${i}`, text: t("ask.check.unsupported", { value }) }));
     if (turn.status === "stopped") items.push({ kind: "status", key: `stopped${turn.id}`, text: t("ask.stopped") });
     const sources = sourcesOf(turn);
     if (sources.length && turn.answer) {
@@ -60,7 +65,7 @@ export function askItems(s: AskState): AskItem[] {
     items.push({ kind: "running", key: `r:${s.running.requestId}`, running: s.running });
     return items;
   }
-  if (s.error) items.push({ kind: "status", key: "error", text: s.error.message, retry: s.error.question });
+  if (s.error) items.push({ kind: "status", key: "error", text: s.error.message, retry: true });
   if (s.notice) items.push({ kind: "status", key: "notice", text: s.notice.text });
   if (!last || s.error || s.notice) return items;
   const since = "since" in s.older && s.older.since ? s.older.since : null;
@@ -79,4 +84,34 @@ export function lookingSaid(running: AskRunning): string {
   if (running.reading !== null) return t("ask.reading", { count: running.reading });
   if (running.searchingOlder) return running.older ? t("ask.older.progress", { done: running.older.done, total: running.older.total }) : t("ask.older.looking");
   return t("ask.looking");
+}
+
+/**
+ * The field after a stop before the first word: the question back in it, so it isn't lost (Astra's review of steps 5 and
+ * 6, 12), unless something else was typed since.
+ */
+export const refill = (field: string, notice: AskState["notice"]): string => (notice?.stopped && !field.trim() ? notice.question : field);
+
+/** a source tapped once while in Spam or Trash, by its conversation's session: the next tap on it opens it */
+let armed: { session: AskSession; messageId: number } | null = null;
+
+export type SourceTap = { kind: "open"; threadId: number; messageId: number } | { kind: "confirm"; text: string } | { kind: "none" };
+
+/**
+ * A source or citation tapped (Astra's review of steps 5 and 6, 5): where its message is now is asked of the backend
+ * (moved, or its thread merged since the answer), and it opens at that message in the thread it's in now. One gone opens
+ * nothing; one now in Spam or Trash says so first, and opens on the next tap (the desktop's "press again"). Nothing
+ * opens when the page moved to another conversation meanwhile.
+ */
+export async function tapSource(session: AskSession, source: Pick<AskSourceRef, "messageId" | "threadId">): Promise<SourceTap> {
+  const conversationId = session.state().conversationId;
+  const view = await session.sourceNow(source.messageId);
+  if (session.state().conversationId !== conversationId || view?.state === "gone") return { kind: "none" };
+  const where = view?.state ?? "ok";
+  if ((where === "spam" || where === "trash") && !(armed?.session === session && armed.messageId === source.messageId)) {
+    armed = { session, messageId: source.messageId };
+    return { kind: "confirm", text: t(where === "spam" ? "mobile.ask.sourceSpam" : "mobile.ask.sourceTrash") };
+  }
+  armed = null;
+  return { kind: "open", threadId: view?.threadId ?? source.threadId, messageId: source.messageId };
 }
