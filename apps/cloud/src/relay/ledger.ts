@@ -1,4 +1,5 @@
 import { RELAY_DEADLINE_MS } from "@terno/cloud-protocol";
+import { SANDBOX_GUARD_MICROS } from "../apple/state";
 import { Refusal } from "../http";
 import type { TokenUsage } from "./usage";
 
@@ -27,19 +28,24 @@ export interface Reservation {
   subscriptionId: string;
   periodEnd: number;
   guardMicros: number;
+  /** Astra's review, 9: whether this environment takes App Store Sandbox purchases now (`sandboxTaken`) */
+  sandbox: boolean;
   now: number;
 }
 
 /** what the account has spent or holds in flight this period: one row the ledger's triggers keep (migration 0003) */
 const SPENT = "(SELECT COALESCE((SELECT settled_micros + in_flight_micros FROM ai_spend WHERE account_id = ?1 AND period = ?2), 0))";
-const ELIGIBLE = "EXISTS (SELECT 1 FROM subscriptions WHERE id = ?9 AND account_id = ?1 AND eligible_until > ?7)";
+/** plan 372 (Astra's review, 9): an App Store Sandbox row only while the environment takes Sandbox (`?11`) */
+const ELIGIBLE = "EXISTS (SELECT 1 FROM subscriptions WHERE id = ?9 AND account_id = ?1 AND eligible_until > ?7 AND (store_env IS NOT 'sandbox' OR ?11 = 1))";
 /** plan 301: what the admin added to this period's guard */
 const LIFTED = "(SELECT COALESCE(SUM(micros), 0) FROM ai_guard_lifts WHERE account_id = ?1 AND period = ?2)";
 /**
  * Plan 308 (Codex code review #8): the subscription's tier's limit as it is when the row is written, so an admin's edit
  * can't race a request that read the catalog before it; `?8` (the tier's default) where the tier has no row.
  */
-const GUARD = "COALESCE((SELECT guard_micros FROM plan_tiers WHERE id = (SELECT COALESCE(tier, 'pro') FROM subscriptions WHERE id = ?9)), ?8)";
+const TIER_GUARD = "COALESCE((SELECT guard_micros FROM plan_tiers WHERE id = (SELECT COALESCE(tier, 'pro') FROM subscriptions WHERE id = ?9)), ?8)";
+/** plan 372 (Astra's review, 2): an App Store Sandbox purchase's $1, inside the same statement, whatever the tier's row says */
+const GUARD = `(CASE WHEN (SELECT store_env FROM subscriptions WHERE id = ?9) = 'sandbox' THEN MIN(${TIER_GUARD}, ${SANDBOX_GUARD_MICROS}) ELSE ${TIER_GUARD} END)`;
 
 /**
  * Reserves the request's maximum, written already as `dispatched`: the relay calls the provider straight after with
@@ -48,7 +54,7 @@ const GUARD = "COALESCE((SELECT guard_micros FROM plan_tiers WHERE id = (SELECT 
  * reservations once and tries again, so what a lost Worker left never blocks a request (revision 11).
  */
 export async function reserve(db: D1Database, r: Reservation, swept = false): Promise<Slot> {
-  const args = [r.accountId, r.period, r.requestId, r.upstream, r.model, r.micros, r.now, r.guardMicros, r.subscriptionId, r.feature] as const;
+  const args = [r.accountId, r.period, r.requestId, r.upstream, r.model, r.micros, r.now, r.guardMicros, r.subscriptionId, r.feature, r.sandbox ? 1 : 0] as const;
   const fresh = await db
     .prepare(
       `INSERT INTO ai_ledger (account_id, period, request_id, upstream, model, attempt, reserved_micros, settled_micros, state, created_at, feature)
@@ -83,7 +89,7 @@ export async function reserve(db: D1Database, r: Reservation, swept = false): Pr
       .first<{ attempt: number }>();
     if (again) return { ...slot, attempt: again.attempt };
   }
-  const eligible = await db.prepare("SELECT 1 FROM subscriptions WHERE id = ? AND account_id = ? AND eligible_until > ?").bind(r.subscriptionId, r.accountId, r.now).first();
+  const eligible = await db.prepare("SELECT 1 FROM subscriptions WHERE id = ?9 AND account_id = ?1 AND eligible_until > ?7 AND (store_env IS NOT 'sandbox' OR ?11 = 1)").bind(...args).first();
   if (!eligible) throw new Refusal("not_pro", 403);
   // the room may be held by reservations a lost Worker never settled: cleared, then once more
   if (!swept && (await sweep(db, r.accountId, r.now)) > 0) return reserve(db, r, true);

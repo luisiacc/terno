@@ -267,10 +267,10 @@ describe("plan 301: one row makes an account Pro (review #3)", () => {
     // active ending end - 14 days (plus its grace) ties a cancellation ending at end
     const a = row("sub_a", "active", end - 14 * DAY);
     const b = row("sub_b", "scheduled_cancel", end);
-    expect(choosePro([a, b], now)!.row.id).toBe("sub_b");
-    expect(choosePro([b, a], now)!.row.id).toBe("sub_b");
+    expect(choosePro([a, b], now, { sandbox: true })!.row.id).toBe("sub_b");
+    expect(choosePro([b, a], now, { sandbox: true })!.row.id).toBe("sub_b");
     const c = row("sub_c", "scheduled_cancel", end);
-    expect(choosePro([b, c], now)!.row.id).toBe(choosePro([c, b], now)!.row.id);
+    expect(choosePro([b, c], now, { sandbox: true })!.row.id).toBe(choosePro([c, b], now, { sandbox: true })!.row.id);
   });
 });
 

@@ -73,6 +73,13 @@ export interface ProRow {
   suspended_at: number | null;
   /** plan 372: an Apple row's window (the others' is decided from their status and period) */
   eligible_until?: number;
+  /** plan 372: where Apple sold it ('sandbox': TestFlight, App Review) */
+  store_env?: string | null;
+}
+
+/** Astra's review, 9: what the environment takes now; `sandbox` is `apple/state.ts`'s `sandboxTaken(env)` */
+export interface ProPolicy {
+  sandbox: boolean;
 }
 
 export const factsOf = (row: ProRow): SubscriptionFacts => ({
@@ -87,11 +94,14 @@ export const factsOf = (row: ProRow): SubscriptionFacts => ({
 /**
  * Plan 301 revisions 2 and 3: which of an account's rows makes it Pro now, for the entitlement, the relay's budget and
  * the admin page alike. A paid (Creem or Apple) subscription wins over a grant while it applies, so its period and $50 bucket
- * hold; among rows of one kind, the one that lasts longest.
+ * hold; among rows of one kind, the one that lasts longest. Plan 372 (Astra's review, 9): App Store Sandbox rows count only
+ * under a policy that takes Sandbox.
  */
-export function choosePro<R extends ProRow>(rows: readonly R[], now: number): { row: R; elig: Eligibility } | null {
+export function choosePro<R extends ProRow>(rows: readonly R[], now: number, policy: ProPolicy): { row: R; elig: Eligibility } | null {
   let best: { row: R; elig: Eligibility } | null = null;
   for (const row of rows) {
+    // Astra's review, 9: a Sandbox purchase gives Pro only while this environment takes Sandbox
+    if (row.source === "apple" && row.store_env === "sandbox" && !policy.sandbox) continue;
     const elig = eligibility(factsOf(row));
     if (!elig || now >= elig.until) continue;
     const paid = row.source !== "grant";

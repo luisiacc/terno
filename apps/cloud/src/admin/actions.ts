@@ -3,7 +3,7 @@
  * change logs only when it happened (`changes()` of the statement before, inside the same transaction).
  */
 import { APPLE_PRO_PRODUCT, codeRequest } from "@terno/cloud-protocol";
-import { appleUntil } from "../apple/state";
+import { appleExtraOf, appleUntil, sandboxTaken } from "../apple/state";
 import { BILLING_SQL, claimPayment, FINAL, fetchSubscription, writeSubscription, type ClaimRow, type SubscriptionRow } from "../billing";
 import { redeemStatements } from "../claims";
 import type { Ctx } from "../context";
@@ -166,15 +166,16 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       if (!row.account_id) throw new AdminError("That subscription isn't linked to an account.");
       if (row.suspended_at === null) throw new AdminError("Pro wasn't ended there by the admin.");
       // the rule again, without the suspension (a refund or dispute still counts); plan 372: an App Store row's window
-      // went with the suspension, so it's worked out again from its status and period (Apple's billing grace aside)
-      const until = row.source === "apple" ? (row.revoked ? 0 : appleUntil(row.status, row.period_end ?? 0)) : (eligibility({ ...factsOf(row), suspended: false })?.until ?? 0);
+      // went with the suspension, so it's worked out again from Apple's latest word, its billing grace included, which
+      // the row keeps apart from the suspension (Astra's review, 13)
+      const until = row.source === "apple" ? (row.revoked ? 0 : appleUntil(row.status, row.period_end ?? 0, appleExtraOf(row.apple_facts).grace)) : (eligibility({ ...factsOf(row), suspended: false })?.until ?? 0);
       return commit(
         c,
         [
           // review #1: only over the row as it was read (a renewal or refund since then: try again)
           db
-            .prepare("UPDATE subscriptions SET suspended_at = NULL, eligible_until = ?1 WHERE id = ?2 AND suspended_at = ?3 AND creem_updated_at = ?4 AND revoked IS ?5")
-            .bind(until, row.id, row.suspended_at, row.creem_updated_at, row.revoked),
+            .prepare("UPDATE subscriptions SET suspended_at = NULL, eligible_until = ?1 WHERE id = ?2 AND suspended_at = ?3 AND creem_updated_at = ?4 AND revoked IS ?5 AND status = ?6 AND period_end IS ?7 AND apple_facts IS ?8")
+            .bind(until, row.id, row.suspended_at, row.creem_updated_at, row.revoked, row.status, row.period_end, row.apple_facts ?? null),
           logStatement(c, { action: "undo_end", accountId: row.account_id, subject: row.id, reason }, true),
         ],
         row.account_id,
@@ -290,7 +291,7 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
     case "lift": {
       const accountId = await account(c, input.get("account"));
       const rows = (await db.prepare("SELECT * FROM subscriptions WHERE account_id = ?").bind(accountId).all<SubscriptionRow>()).results;
-      const pro = choosePro(rows, c.now);
+      const pro = choosePro(rows, c.now, { sandbox: sandboxTaken(c.env) });
       if (!pro) throw new AdminError("This account isn't Pro now, so it has no AI limit to lift.");
       const { period } = budgetOf({ sub: pro.row, elig: pro.elig }, c.now);
       // revision 4: only settled spend not already lifted, so pressing it twice adds nothing (plan 305: the period's counter,

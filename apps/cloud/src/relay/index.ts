@@ -7,7 +7,7 @@ import { credential, readCapped, Refusal } from "../http";
 import { logRequest } from "../log";
 import { needsResync, resyncStale, type SubscriptionRow } from "../billing";
 import { choosePro } from "../eligibility";
-import { guardFor } from "../apple/state";
+import { guardFor, sandboxTaken } from "../apple/state";
 import { budgetOf, proFor, RESYNC_MS, type ProNow } from "../pro";
 import { reportError, reportProviderLimit } from "../report";
 import { featureOf } from "./feature";
@@ -69,7 +69,7 @@ async function access(c: Ctx, token: string): Promise<{ accountId: string; subs:
  */
 async function proNow(c: Ctx, accountId: string, subs: SubscriptionRow[]): Promise<{ pro: ProNow; resync: boolean } | null> {
   const isStale = (row: SubscriptionRow) => needsResync(row, c.now, RESYNC_MS);
-  const best = choosePro(subs, c.now);
+  const best = choosePro(subs, c.now, { sandbox: sandboxTaken(c.env) });
   if (best) return { pro: { sub: best.row, elig: best.elig }, resync: subs.some(isStale) };
   const fresh = subs.some(isStale) ? await proFor(c, accountId) : null;
   return fresh && { pro: fresh, resync: false };
@@ -132,6 +132,7 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
       // a period already over (a renewal not heard of yet): the pause it implies is short, never a date in the past
       periodEnd: budget.end > c.now ? budget.end : c.now + RENEWAL_RETRY_MS,
       guardMicros: guardOf(p),
+      sandbox: sandboxTaken(c.env),
       // the moment it's written (Codex review #4): the sweep ages it from here, after the body was read
       now: Date.now(),
     });

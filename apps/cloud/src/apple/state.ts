@@ -72,10 +72,23 @@ export function storeEnvOf(env: { ENVIRONMENT?: string; APPLE_ALLOW_SANDBOX?: st
   return null;
 }
 
+/**
+ * Astra's review, 9: whether a Sandbox purchase gives Pro here now. Read whenever rows are chosen (entitlements, the
+ * relay's reservation), so turning `APPLE_ALLOW_SANDBOX` off ends the Pro its rows gave, not only new purchases.
+ */
+export const sandboxTaken = (env: { ENVIRONMENT?: string; APPLE_ALLOW_SANDBOX?: string }): boolean => storeEnvOf(env, "Sandbox") !== null;
+
 /** Terno Pro, for this app: the bundle and the product, as the server sells them */
 export const ours = (tx: Pick<AppleTransaction, "bundleId" | "productId">): boolean => tx.bundleId === APPLE_BUNDLE_ID && tx.productId === APPLE_PRO_PRODUCT;
 
-/** What a row holds of Apple's word (the columns this plan writes). */
+/** Astra's review, 8: the latest refund decision about a transaction (a refund, a revoke, or Apple taking one back) */
+export interface RefundDecision {
+  tx: string;
+  /** its signedDate: an older decision about the same transaction changes nothing */
+  at: number;
+}
+
+/** What a row holds of Apple's word (the columns this plan writes, and `apple_facts`). */
 export interface AppleFacts {
   status: "active" | "scheduled_cancel" | "past_due" | "expired";
   periodStart: number;
@@ -84,11 +97,45 @@ export interface AppleFacts {
   revoked: string | null;
   /** …and which transaction: replaying it never brings Pro back, a newer one (a resubscription) does */
   revokedTx: string | null;
-  /** the newest App Store word applied (its signedDate): an older one changes nothing */
+  /** the newest notification applied (its signedDate; the row's creem_updated_at): an older one changes no status */
   signedAt: number;
+  /** Astra's review, 7: the newest phone transaction applied (its signedDate), the phone's own clock */
+  txAt: number;
+  /**
+   * Astra's review, 6: Apple's billing grace deadline, kept until Apple says another, the period renews, or the
+   * subscription expires or is revoked (null: none)
+   */
+  grace: number | null;
+  /** Astra's review, 8: the latest refund decision, whichever order Apple's notifications arrive in */
+  refund: RefundDecision | null;
   /** Pro until then (before an admin's suspension): the row's eligible_until */
   until: number;
 }
+
+/** `apple_facts` as stored: what the row's other columns don't hold */
+const storedFacts = z
+  .object({
+    grace: ms.nullable().optional(),
+    txAt: ms.optional(),
+    refund: z.object({ tx: z.string().min(1).max(64), at: ms }).nullable().optional(),
+  })
+  .loose();
+
+/** the stored JSON read (a row from before it, or one it can't read: none of them) */
+export function appleExtraOf(text: string | null | undefined): Pick<AppleFacts, "grace" | "txAt" | "refund"> {
+  let raw: unknown = null;
+  try {
+    raw = text ? JSON.parse(text) : null;
+  } catch {
+    raw = null;
+  }
+  const parsed = storedFacts.safeParse(raw ?? {});
+  const f = parsed.success ? parsed.data : {};
+  return { grace: f.grace ?? null, txAt: f.txAt ?? 0, refund: f.refund ?? null };
+}
+
+/** …and written, always in this order, so the row's guard compares it as text */
+export const appleExtraText = (f: Pick<AppleFacts, "grace" | "txAt" | "refund">): string => JSON.stringify({ grace: f.grace, txAt: f.txAt, refund: f.refund && { tx: f.refund.tx, at: f.refund.at } });
 
 /** What happened: a transaction the phone sent, or a notification with what it carried. */
 export interface AppleWord {
@@ -101,13 +148,16 @@ export interface AppleWord {
   signedAt: number;
 }
 
-/** revision 5: Pro's window for a status, Creem's grace on an active one, Apple's own on a failed renewal */
+/**
+ * Revision 5: Pro's window for a status (Creem's grace on an active one), and Apple's own billing grace while it holds
+ * (Astra's review, 6: whatever the status, until Apple ends it).
+ */
 export function untilOf(status: AppleFacts["status"], periodEnd: number, grace: number | null): number {
   switch (status) {
     case "active":
-      return periodEnd + GRACE_MS;
+      return Math.max(periodEnd + GRACE_MS, grace ?? 0);
     case "scheduled_cancel":
-      return periodEnd;
+      return Math.max(periodEnd, grace ?? 0);
     case "past_due":
       return Math.max(grace ?? periodEnd, periodEnd);
     case "expired":
@@ -117,37 +167,79 @@ export function untilOf(status: AppleFacts["status"], periodEnd: number, grace: 
 
 const renewing = (w: AppleWord, otherwise: AppleFacts["status"]): AppleFacts["status"] => (w.renewal?.autoRenewStatus === 0 ? "scheduled_cancel" : w.renewal?.autoRenewStatus === 1 ? "active" : otherwise);
 
+/** Astra's review, 9: the words that end a subscription, which close a Sandbox row even once Sandbox isn't taken */
+const CLOSING = new Set(["EXPIRED", "GRACE_PERIOD_EXPIRED", "REFUND", "REVOKE"]);
+
 /**
- * The row after `w`, from the row as read (null: none yet), at `now`. Revision 4 and 5:
- * - a refund or revoke ends Pro whatever the order it arrives in, unless it's for a period older than the row's;
+ * Where a notification of `type` from Apple's `environment` applies here: the store it's kept under, and whether it may
+ * only close a row that's already there (a Sandbox word that ends a subscription, once Sandbox isn't taken: Astra's
+ * review, 9). Null: not taken here.
+ */
+export function noticeEnv(env: { ENVIRONMENT?: string; APPLE_ALLOW_SANDBOX?: string }, environment: string, type: string): { env: StoreEnv; closeOnly: boolean } | null {
+  const taken = storeEnvOf(env, environment);
+  if (taken) return { env: taken, closeOnly: false };
+  return environment === "Sandbox" && CLOSING.has(type) ? { env: "sandbox", closeOnly: true } : null;
+}
+
+/**
+ * The row after `w`, from the row as read (null: none yet), at `now`. Revisions 4 and 5, and Astra's review:
+ * - a refund or revoke ends Pro, unless it's for a period older than the row's, or older than the latest decision
+ *   about the same transaction (a REFUND_REVERSED signed after it);
  * - a refunded transaction stays refunded when it's sent again; a newer one (a resubscription) clears it;
- * - anything else moves forward only, by signedDate;
- * - a transaction never shortens the period, and one for a newer period means it renewed.
+ * - a notification moves forward only by the notifications' signedDate, the phone's transaction by the phone's, and a
+ *   notification about an older period than the row's changes no status (7);
+ * - a transaction never shortens the period, and one for a newer period means it renewed;
+ * - Apple's billing grace holds until Apple says another, the period renews, or it expires or is revoked (6).
  */
 export function nextApple(row: AppleFacts | null, w: AppleWord, now: number): AppleFacts {
   const { tx } = w;
+  const phone = w.type === undefined;
+  // each source's clock moves with its own words only (7)
+  const signedAt = phone ? (row?.signedAt ?? 0) : Math.max(row?.signedAt ?? 0, w.signedAt);
+  const txAt = phone ? Math.max(row?.txAt ?? 0, w.signedAt) : (row?.txAt ?? 0);
   const revoking = tx.revocationDate !== undefined || w.type === "REFUND" || w.type === "REVOKE";
-  const newer = !row || tx.purchaseDate > row.periodStart;
+  const reversing = w.type === "REFUND_REVERSED";
+  // an older decision about the same transaction than the one kept: nothing (8)
+  const staleDecision = (revoking || reversing) && row?.refund?.tx === tx.transactionId && w.signedAt < row.refund.at;
   if (revoking) {
     // a refund of an earlier period leaves the period paid for now as it is
-    if (row && tx.purchaseDate < row.periodStart) return row;
+    if (row && (tx.purchaseDate < row.periodStart || staleDecision)) return row;
     const periodStart = Math.max(tx.purchaseDate, row?.periodStart ?? 0);
     const periodEnd = Math.max(tx.expiresDate, row?.periodEnd ?? 0);
-    return { status: row?.status ?? "expired", periodStart, periodEnd, revoked: w.type === "REVOKE" ? "revoke" : "refund", revokedTx: tx.transactionId, signedAt: Math.max(row?.signedAt ?? 0, w.signedAt), until: 0 };
+    return {
+      status: row?.status ?? "expired",
+      periodStart,
+      periodEnd,
+      revoked: w.type === "REVOKE" ? "revoke" : "refund",
+      revokedTx: tx.transactionId,
+      signedAt,
+      txAt,
+      grace: null,
+      refund: { tx: tx.transactionId, at: w.signedAt },
+      until: 0,
+    };
   }
-  // Apple took the refund back: the transaction it named gives Pro again
-  const reversed = w.type === "REFUND_REVERSED" && row?.revokedTx === tx.transactionId;
+  if (staleDecision) return row!;
+  // Apple took the refund back: the transaction it named gives Pro again, and the decision is kept (8)
+  const reversed = reversing && row?.revokedTx === tx.transactionId;
+  const refund = reversing ? { tx: tx.transactionId, at: w.signedAt } : (row?.refund ?? null);
+  const newer = !row || tx.purchaseDate > row.periodStart;
   if (row?.revoked && !reversed) {
     // revision 12: a replay after a refund (the same transaction, or an older one) changes nothing
     if (tx.transactionId === row.revokedTx || !newer) return row;
   }
-  // older than what's applied: nothing (out of order). A revoked row a newer transaction clears goes on whatever its date
-  if (row && !row.revoked && w.signedAt < row.signedAt) return row;
+  // older than what its own source said last (out of order): nothing but the decision it carries.
+  // A revoked row a newer transaction clears goes on whatever its date
+  if (row && !row.revoked && w.signedAt < (phone ? row.txAt : row.signedAt)) return refund === row.refund ? row : { ...row, refund };
+  // a notification about an older period than the row's (the phone already sent the renewal): its status is stale (7)
+  if (row && !phone && !row.revoked && tx.expiresDate < row.periodEnd) return { ...row, signedAt, refund };
   const renewed = !row || tx.expiresDate > row.periodEnd;
   const periodStart = renewed ? tx.purchaseDate : row.periodStart;
   const periodEnd = renewed ? tx.expiresDate : row.periodEnd;
   let status: AppleFacts["status"];
-  let grace: number | null = null;
+  // a renewal ends the grace; otherwise Apple's last word on it stands, or the one this carries
+  let grace = renewed ? null : (row?.grace ?? null);
+  if (w.renewal?.gracePeriodExpiresDate !== undefined) grace = w.renewal.gracePeriodExpiresDate;
   switch (w.type) {
     case "SUBSCRIBED":
     case "DID_RENEW":
@@ -158,6 +250,7 @@ export function nextApple(row: AppleFacts | null, w: AppleWord, now: number): Ap
       break;
     case "DID_FAIL_TO_RENEW":
       status = "past_due";
+      // Apple's own word on the grace: its date, or none (a failure with no grace period)
       grace = w.renewal?.gracePeriodExpiresDate ?? null;
       break;
     case "GRACE_PERIOD_EXPIRED":
@@ -172,16 +265,17 @@ export function nextApple(row: AppleFacts | null, w: AppleWord, now: number): Ap
       else status = row.revoked ? "active" : renewing(w, row.status === "expired" && tx.expiresDate > now ? "active" : row.status);
   }
   // a period already over by its own date (a late word) is no longer active, whatever was said
-  if ((status === "active" || status === "scheduled_cancel") && periodEnd + (status === "active" ? GRACE_MS : 0) <= now) status = "expired";
-  return { status, periodStart, periodEnd, revoked: null, revokedTx: null, signedAt: Math.max(row?.signedAt ?? 0, w.signedAt), until: untilOf(status, periodEnd, grace) };
+  if ((status === "active" || status === "scheduled_cancel") && untilOf(status, periodEnd, grace) <= now) status = "expired";
+  if (status === "expired") grace = null;
+  return { status, periodStart, periodEnd, revoked: null, revokedTx: null, signedAt, txAt, grace, refund, until: untilOf(status, periodEnd, grace) };
 }
 
 /** Pro from this row now (an admin's suspension aside) */
 export const appleGivesPro = (f: AppleFacts, now: number): boolean => !f.revoked && f.status !== "expired" && f.until > now;
 
-/** a stored row's window again, Apple's billing grace aside (the admin's Undo End Pro) */
-export const appleUntil = (status: string, periodEnd: number): number =>
-  status === "active" || status === "scheduled_cancel" || status === "past_due" ? untilOf(status, periodEnd, null) : 0;
+/** a stored row's window again from Apple's latest word, its billing grace included (the admin's Undo End Pro: Astra's review, 13) */
+export const appleUntil = (status: string, periodEnd: number, grace: number | null): number =>
+  status === "active" || status === "scheduled_cancel" || status === "past_due" ? untilOf(status, periodEnd, grace) : 0;
 
 /** the entitlement's `store` (revision 8): where the row's purchase is managed */
 export const storeOf = (sub: { source: string }): "apple" | "web" => (sub.source === "apple" ? "apple" : "web");

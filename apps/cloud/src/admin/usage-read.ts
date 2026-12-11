@@ -4,7 +4,7 @@
  */
 import { AI_GUARD_MICROS } from "@terno/cloud-protocol";
 import type { SubscriptionRow } from "../billing";
-import { choosePro } from "../eligibility";
+import { choosePro, type ProPolicy } from "../eligibility";
 import { budgetOf } from "../pro";
 import { monthOf } from "../relay/ledger";
 import { ACCOUNT_LABEL_SQL } from "./read";
@@ -108,7 +108,7 @@ export interface UsageOverview {
   dbBytes: number | null;
 }
 
-export async function usageOverview(db: D1Database, month: string, by: Grouping, now: number): Promise<UsageOverview> {
+export async function usageOverview(db: D1Database, month: string, by: Grouping, now: number, policy: ProPolicy): Promise<UsageOverview> {
   const months = twelveMonths(month);
   const first = months[0]!;
   const grouped =
@@ -159,13 +159,13 @@ export async function usageOverview(db: D1Database, month: string, by: Grouping,
     byModel: byModel!.results as GroupRow[],
     rows: by === "user" ? list.slice(0, TOP) : list,
     more: by === "user" && list.length > TOP,
-    near: await currentNear(db, near!.results as { account_id: string; period: string; spent: number; email: string; lifted: number }[], now),
+    near: await currentNear(db, near!.results as { account_id: string; period: string; spent: number; email: string; lifted: number }[], now, policy),
     dbBytes: typeof totals!.meta.size_after === "number" ? totals!.meta.size_after : null,
   };
 }
 
 /** Of the candidates, those whose row is their current period's, near its ceiling (the tier's limit plus what was lifted). */
-async function currentNear(db: D1Database, rows: { account_id: string; period: string; spent: number; email: string; lifted: number }[], now: number): Promise<NearGuard[]> {
+async function currentNear(db: D1Database, rows: { account_id: string; period: string; spent: number; email: string; lifted: number }[], now: number, policy: ProPolicy): Promise<NearGuard[]> {
   if (!rows.length) return [];
   const ids = [...new Set(rows.map((r) => r.account_id))];
   const subs: SubscriptionRow[] = [];
@@ -181,6 +181,7 @@ async function currentNear(db: D1Database, rows: { account_id: string; period: s
     const pro = choosePro(
       subs.filter((s) => s.account_id === r.account_id),
       now,
+      policy,
     );
     if (!pro) continue;
     const budget = budgetOf({ sub: pro.row, elig: pro.elig }, now);

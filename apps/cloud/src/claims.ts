@@ -1,5 +1,5 @@
 import { CLAIM_REUSE_MS, CLAIM_REDEEM_MS, SESSION_TTL_MS, UNPROVEN_DOMAIN, checkoutRequest, claimRequest, claimStartRequest, type CheckoutResponse, type ClaimStartResponse, type ClaimStatus, type EntitlementResponse, type InstallResponse } from "@terno/cloud-protocol";
-import { requireInstall, requireSession } from "./auth";
+import { heldSession, requireInstall, requireSession } from "./auth";
 import { reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
 import { catalogOf, sellingProduct, tierById } from "./catalog";
 import { creemModeOk } from "./config";
@@ -8,7 +8,7 @@ import { CreemError, isCreemPage } from "./creem";
 import { randomId, randomToken, sameText, sha256 } from "./crypto";
 import { json, readJson, Refusal } from "./http";
 import { codeFromOf } from "./codes";
-import { mint, proFor } from "./pro";
+import { mint, paysThrough, proFor } from "./pro";
 import { networkKey, throttle } from "./throttle";
 
 const HOUR = 60 * 60_000;
@@ -45,6 +45,9 @@ export async function checkout(c: Ctx): Promise<Response> {
   if (!product) throw new Refusal("unavailable", 503);
   const productId = product.productId;
   const db = c.env.DB;
+  // plan 372 (Astra's review, 5): an account paying through the App Store never buys a second subscription here
+  const holder = await heldSession(c, installId, asked.session);
+  if (holder && (await paysThrough(c, holder, ["apple"]))) throw new Refusal("already_subscribed", 409);
   // review 2026-11-28 #10: every checkout request counts, a reused one too (it asks Creem and rotates the proof)
   await throttle(db, `checkout:${installId}`, 10, HOUR, c.now);
   const recent = await db

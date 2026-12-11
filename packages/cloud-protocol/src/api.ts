@@ -23,7 +23,12 @@ export const PRO_TIER = "pro";
  * Plan 308: `tier` (none: Pro) and `revision`, the catalog the app showed: a checkout on a catalog that changed since is
  * refused `offer_changed`, so a price or a plan the app shows is the one bought.
  */
-export const checkoutRequest = z.object({ interval: z.enum(PRO_INTERVALS).optional(), tier: tierId.optional(), revision: z.number().int().nonnegative().optional() });
+/**
+ * Plan 372 (Astra's review, 2 and 5): the session this install holds, when it's signed in, so the server knows which
+ * Terno account asks. Counted only when it's live and this install's; never inferred from the install's past sessions.
+ */
+const heldSession = z.string().min(32).max(128);
+export const checkoutRequest = z.object({ interval: z.enum(PRO_INTERVALS).optional(), tier: tierId.optional(), revision: z.number().int().nonnegative().optional(), session: heldSession.optional() });
 
 /**
  * Revision 3: the claim's secret is the install's proof it bought it; kept in the backend's secret store, hashed by the
@@ -139,14 +144,19 @@ export const APPLE_BUNDLE_ID = "dev.terno.mobile";
  * `POST /v1/apple/claim` (install): a purchase made through Apple, bound to this install as a checkout's is (revision 2).
  * `appAccountToken` goes to StoreKit with the purchase, so Apple's signed transaction names the claim it pays.
  */
+export const appleClaimRequest = z.object({ session: heldSession.optional() });
 export const appleClaimResponse = z.object({ claimId: id, claimSecret: z.string().min(32).max(128), appAccountToken: z.string().uuid(), productId: z.string().min(1).max(128) });
 export type AppleClaimResponse = z.infer<typeof appleClaimResponse>;
 /** an App Store signed payload (three base64url parts) */
 const appleJws = z.string().min(16).max(32_768).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
 /** `POST /v1/apple/transactions` (install): a transaction StoreKit gave (`jwsRepresentation`), for the server to verify and keep */
-export const appleTransactionRequest = z.object({ jws: appleJws });
+export const appleTransactionRequest = z.object({ jws: appleJws, session: heldSession.optional() });
 /** …answered with whether it gives Pro now: once answered, the phone finishes the transaction (revision 10) */
-export const appleTransactionResponse = z.object({ state: z.enum(["active", "ended"]) });
+/**
+ * `claim`: the purchase's proof, given again with a fresh 30-day window when the transaction gives Pro on the install that
+ * bought it and the purchase isn't on an account yet (Astra's review, 11): kept, it starts Pro as a paid checkout does
+ */
+export const appleTransactionResponse = z.object({ state: z.enum(["active", "ended"]), claim: claimRequest.optional() });
 export type AppleTransactionResponse = z.infer<typeof appleTransactionResponse>;
 /** `POST /v1/apple/notifications`: App Store Server Notifications V2, as Apple posts them */
 export const appleNotificationRequest = z.object({ signedPayload: z.string().min(16).max(65_536) });
@@ -214,6 +224,11 @@ export const CLOUD_ERRORS = [
    * sign in to the Terno account that has it
    */
   "already_linked",
+  /**
+   * Plan 372, Astra's review 5: this Terno account already pays for Pro in the other store (terno.app, or the App
+   * Store): one subscription is enough, and it's managed where it was bought
+   */
+  "already_subscribed",
 ] as const;
 export type CloudError = (typeof CLOUD_ERRORS)[number];
 /**

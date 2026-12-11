@@ -3,7 +3,7 @@
  */
 import { AI_GUARD_MICROS } from "@terno/cloud-protocol";
 import { BILLING_SQL, type ClaimRow, type SubscriptionRow } from "../billing";
-import { choosePro, eligibility, factsOf, type Eligibility } from "../eligibility";
+import { choosePro, eligibility, factsOf, type Eligibility, type ProPolicy } from "../eligibility";
 import { guardFor } from "../apple/state";
 import { budgetOf } from "../pro";
 import { monthOf } from "../relay/ledger";
@@ -59,7 +59,7 @@ export interface Overview {
   recent: (AccountRow & { pro: Eligibility | null; periodEnd: number | null })[];
 }
 
-export async function overview(db: D1Database, now: number): Promise<Overview> {
+export async function overview(db: D1Database, now: number, policy: ProPolicy): Promise<Overview> {
   const [accounts, pro, waiting, spent, unredeemed, recent] = await db.batch([
     db.prepare("SELECT COUNT(*) AS n FROM accounts"),
     db.prepare("SELECT COUNT(DISTINCT account_id) AS n FROM subscriptions WHERE account_id IS NOT NULL AND eligible_until > ?").bind(now),
@@ -85,6 +85,7 @@ export async function overview(db: D1Database, now: number): Promise<Overview> {
       const pro = choosePro(
         subs.filter((s) => s.account_id === p.id),
         now,
+        policy,
       );
       return { ...p, pro: pro?.elig ?? null, periodEnd: pro?.row.period_end ?? null };
     }),
@@ -137,7 +138,7 @@ export interface AccountView {
   log: LogEntry[];
 }
 
-export async function accountView(db: D1Database, id: string, now: number): Promise<AccountView | null> {
+export async function accountView(db: D1Database, id: string, now: number, policy: ProPolicy): Promise<AccountView | null> {
   const account = await db.prepare("SELECT * FROM accounts WHERE id = ?").bind(id).first<AccountRow>();
   if (!account) return null;
   const [subs, claims, sessions, log] = await db.batch([
@@ -147,7 +148,7 @@ export async function accountView(db: D1Database, id: string, now: number): Prom
     db.prepare("SELECT * FROM admin_actions WHERE account_id = ? ORDER BY id DESC LIMIT 50").bind(id),
   ]);
   const rows = (subs?.results ?? []) as SubscriptionRow[];
-  const pro = choosePro(rows, now);
+  const pro = choosePro(rows, now, policy);
   let budget: AccountView["budget"] = null;
   if (pro) {
     const { period, end } = budgetOf({ sub: pro.row, elig: pro.elig }, now);

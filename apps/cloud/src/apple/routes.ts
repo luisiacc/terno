@@ -1,13 +1,14 @@
-import { APPLE_BUNDLE_ID, APPLE_PRO_PRODUCT, appleNotificationRequest, appleTransactionRequest, CLAIM_REDEEM_MS, CLAIM_REUSE_MS, type AppleClaimResponse, type AppleTransactionResponse } from "@terno/cloud-protocol";
-import { requireInstall } from "../auth";
+import { APPLE_BUNDLE_ID, APPLE_PRO_PRODUCT, appleClaimRequest, appleNotificationRequest, appleTransactionRequest, CLAIM_REDEEM_MS, CLAIM_REUSE_MS, type AppleClaimResponse, type AppleTransactionResponse } from "@terno/cloud-protocol";
+import { heldSession, requireInstall } from "../auth";
 import type { ClaimRow, SubscriptionRow } from "../billing";
 import type { Ctx } from "../context";
 import { randomId, randomToken, sha256 } from "../crypto";
-import { json, readCapped, readJson, Refusal } from "../http";
+import { json, readJson, Refusal } from "../http";
+import { paysThrough } from "../pro";
 import { throttle } from "../throttle";
 import { AppleJwsError, rootDer, verifyAppleJws } from "./jws";
 import { APPLE_ROOT_CA_G3 } from "./root";
-import { appleGivesPro, appleNotice, appleRenewal, appleTransaction, nextApple, ours, storeEnvOf, type AppleFacts, type AppleRenewal, type AppleTransaction, type AppleWord, type StoreEnv } from "./state";
+import { appleExtraOf, appleExtraText, appleGivesPro, appleNotice, appleRenewal, appleTransaction, nextApple, noticeEnv, ours, storeEnvOf, type AppleFacts, type AppleRenewal, type AppleTransaction, type AppleWord, type StoreEnv } from "./state";
 
 /**
  * Plan 372 §2–3: Pro bought through Apple. A purchase is a claim, as a checkout is (`/v1/apple/claim`); the App Store's
@@ -58,12 +59,16 @@ function acceptedEnv(c: Ctx, tx: AppleTransaction): StoreEnv {
 /**
  * `POST /v1/apple/claim` (install): a claim for a purchase through Apple, and the appAccountToken StoreKit buys with.
  * Revision 7: throttled per install, and a pending one under a day old is offered again (the same token, a new proof).
+ * Astra's review, 5: refused (`already_subscribed`) when the session this install holds is for an account that already
+ * pays for Pro, on terno.app or here: one person is never billed twice.
  */
 export async function appleClaim(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
-  await readCapped(c.req, 16_384);
+  const { session } = await readJson(c.req, appleClaimRequest, 16_384);
   const db = c.env.DB;
   await throttle(db, `apple-claim:${installId}`, CLAIMS_PER_HOUR, HOUR, c.now);
+  const holder = await heldSession(c, installId, session);
+  if (holder && (await paysThrough(c, holder, ["creem", "apple"]))) throw new Refusal("already_subscribed", 409);
   const claimSecret = randomToken();
   const recent = await db
     .prepare(
@@ -99,6 +104,7 @@ function factsOf(row: SubscriptionRow): AppleFacts {
     revoked: row.revoked,
     revokedTx: row.revoked_tx ?? null,
     signedAt: row.creem_updated_at,
+    ...appleExtraOf(row.apple_facts),
     until: row.eligible_until,
   };
 }
@@ -109,11 +115,13 @@ interface Write {
   claimId: string | null;
 }
 
+type Guard = { sql: string; args: unknown[] };
+
 /** `EXISTS` over the row holding exactly `w`: what every other statement of the batch waits on */
-function holding(id: string, w: Write): { sql: string; args: unknown[] } {
+function holding(id: string, w: Write): Guard {
   return {
-    sql: "EXISTS (SELECT 1 FROM subscriptions WHERE id = ? AND status = ? AND period_start IS ? AND period_end IS ? AND creem_updated_at = ? AND revoked IS ? AND revoked_tx IS ? AND account_id IS ? AND claim_id IS ?)",
-    args: [id, w.next.status, w.next.periodStart, w.next.periodEnd, w.next.signedAt, w.next.revoked, w.next.revokedTx, w.accountId, w.claimId],
+    sql: "EXISTS (SELECT 1 FROM subscriptions WHERE id = ? AND status = ? AND period_start IS ? AND period_end IS ? AND creem_updated_at = ? AND revoked IS ? AND revoked_tx IS ? AND account_id IS ? AND claim_id IS ? AND apple_facts IS ?)",
+    args: [id, w.next.status, w.next.periodStart, w.next.periodEnd, w.next.signedAt, w.next.revoked, w.next.revokedTx, w.accountId, w.claimId, appleExtraText(w.next)],
   };
 }
 
@@ -126,47 +134,57 @@ const same = (a: Write, b: Write) =>
   a.next.periodEnd === b.next.periodEnd &&
   a.next.revoked === b.next.revoked &&
   a.next.revokedTx === b.next.revokedTx &&
-  a.next.signedAt === b.next.signedAt;
+  a.next.signedAt === b.next.signedAt &&
+  appleExtraText(a.next) === appleExtraText(b.next);
 
 /**
  * Writes `to` over the row exactly as it was read (`from`; null: none yet), with `more` (statements over the guard, in
- * the same batch), or nothing when the row changed meanwhile: false, and the caller reads it again. A word that changes
- * nothing still runs `more` (marking a notification), on the row as read.
+ * the same batch), or nothing when the row changed meanwhile: `held` false, and the caller reads it again. A word that
+ * changes nothing still runs `more` (marking a notification), on the row as read. `results`: what `more`'s statements did.
+ *
+ * The purchase's claim follows the row in the same batch: a refund voids it (the purchase goes with the money, as
+ * Creem's refund webhook does); a row that no longer gives Pro puts a paid claim nobody redeemed back to pending, so it
+ * never blocks buying or restoring again (Astra's review, 10).
  */
-async function commit(c: Ctx, otx: string, env: StoreEnv, from: SubscriptionRow | null, to: Write, more: (guard: { sql: string; args: unknown[] }) => D1PreparedStatement[]): Promise<boolean> {
+async function commit(c: Ctx, otx: string, env: StoreEnv, from: SubscriptionRow | null, to: Write, more: (guard: Guard) => D1PreparedStatement[]): Promise<{ held: boolean; results: D1Result[] }> {
   const db = c.env.DB;
   const id = subId(otx);
   const guard = holding(id, to);
   const before: Write | null = from && { next: factsOf(from), accountId: from.account_id, claimId: from.claim_id ?? null };
   const f = to.next;
-  if (before && same(before, to) && (f.until === from!.eligible_until || from!.suspended_at !== null)) {
-    const extra = more(guard);
-    if (extra.length) await db.batch(extra);
-    return true;
+  const extra = more(guard);
+  const claim = f.revoked
+    ? db.prepare(`UPDATE claims SET status = 'void' WHERE subscription_id = ? AND status IN ('pending', 'paid') AND ${guard.sql}`).bind(id, ...guard.args)
+    : appleGivesPro(f, c.now)
+      ? null
+      : db.prepare(`UPDATE claims SET status = 'pending' WHERE subscription_id = ? AND status = 'paid' AND ${guard.sql}`).bind(id, ...guard.args);
+  const after = [...extra, ...(claim ? [claim] : [])];
+  // (a row from before `apple_facts` holds NULL there: written once, so the guard below finds what it compares)
+  if (before && same(before, to) && from!.apple_facts === appleExtraText(f) && (f.until === from!.eligible_until || from!.suspended_at !== null)) {
+    const results = after.length ? await db.batch(after) : [];
+    return { held: true, results: results.slice(0, extra.length) };
   }
+  const extraText = appleExtraText(f);
   const write = !from
     ? db
         .prepare(
-          `INSERT INTO subscriptions (id, claim_id, account_id, customer_id, status, period_start, period_end, creem_updated_at, eligible_until, revoked, revoked_tx, synced_at, source, interval, tier, apple_original_tx, store_env)
-           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'apple', 'month', 'pro', ?, ?) ON CONFLICT DO NOTHING`,
+          `INSERT INTO subscriptions (id, claim_id, account_id, customer_id, status, period_start, period_end, creem_updated_at, eligible_until, revoked, revoked_tx, synced_at, source, interval, tier, apple_original_tx, store_env, apple_facts)
+           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'apple', 'month', 'pro', ?, ?, ?) ON CONFLICT DO NOTHING`,
         )
-        .bind(id, to.claimId, to.accountId, f.status, f.periodStart, f.periodEnd, f.signedAt, f.until, f.revoked, f.revokedTx, c.now, otx, env)
+        .bind(id, to.claimId, to.accountId, f.status, f.periodStart, f.periodEnd, f.signedAt, f.until, f.revoked, f.revokedTx, c.now, otx, env, extraText)
     : db
         .prepare(
-          `UPDATE subscriptions SET status = ?, period_start = ?, period_end = ?, creem_updated_at = ?, revoked = ?, revoked_tx = ?, account_id = ?, claim_id = ?, synced_at = ?,
+          `UPDATE subscriptions SET status = ?, period_start = ?, period_end = ?, creem_updated_at = ?, revoked = ?, revoked_tx = ?, account_id = ?, claim_id = ?, synced_at = ?, apple_facts = ?,
              eligible_until = CASE WHEN suspended_at IS NULL THEN ? ELSE 0 END
-           WHERE id = ? AND source = 'apple' AND status = ? AND period_start IS ? AND period_end IS ? AND creem_updated_at = ? AND revoked IS ? AND revoked_tx IS ? AND account_id IS ? AND claim_id IS ?`,
+           WHERE id = ? AND source = 'apple' AND status = ? AND period_start IS ? AND period_end IS ? AND creem_updated_at = ? AND revoked IS ? AND revoked_tx IS ? AND account_id IS ? AND claim_id IS ? AND apple_facts IS ?`,
         )
-        .bind(f.status, f.periodStart, f.periodEnd, f.signedAt, f.revoked, f.revokedTx, to.accountId, to.claimId, c.now, f.until, id, from.status, from.period_start, from.period_end, from.creem_updated_at, from.revoked, from.revoked_tx ?? null, from.account_id, from.claim_id ?? null);
-  const extra = more(guard);
-  // a refund before anyone took it: the purchase goes with the money, as Creem's refund webhook does
-  if (f.revoked) extra.push(db.prepare(`UPDATE claims SET status = 'void' WHERE subscription_id = ? AND status IN ('pending', 'paid') AND ${guard.sql}`).bind(id, ...guard.args));
-  const [done] = await db.batch([write, ...extra]);
-  return (done?.meta.changes ?? 0) === 1;
+        .bind(f.status, f.periodStart, f.periodEnd, f.signedAt, f.revoked, f.revokedTx, to.accountId, to.claimId, c.now, extraText, f.until, id, from.status, from.period_start, from.period_end, from.creem_updated_at, from.revoked, from.revoked_tx ?? null, from.account_id, from.claim_id ?? null, from.apple_facts ?? null);
+  const [done, ...results] = await db.batch([write, ...after]);
+  return { held: (done?.meta.changes ?? 0) === 1, results: results.slice(0, extra.length) };
 }
 
 /** a pending claim marked paid by this row (void with a refund already applied), over the guard */
-function paidStatement(c: Ctx, claimId: string, otx: string, revoked: boolean, guard: { sql: string; args: unknown[] }): D1PreparedStatement {
+function paidStatement(c: Ctx, claimId: string, otx: string, revoked: boolean, guard: Guard): D1PreparedStatement {
   return c.env.DB.prepare(`UPDATE claims SET status = ?, subscription_id = ?, paid_at = ?, expires_at = ? WHERE id = ? AND status = 'pending' AND ${guard.sql}`).bind(revoked ? "void" : "paid", subId(otx), c.now, c.now + CLAIM_REDEEM_MS, claimId, ...guard.args);
 }
 
@@ -181,72 +199,75 @@ async function tokenClaim(c: Ctx, token: string | undefined): Promise<ClaimRow |
 // ───────────────────────────── the phone's transaction ─────────────────────────────
 
 /**
- * `POST /v1/apple/transactions` (install): a transaction StoreKit gave, verified, applied to its subscription's row,
- * and the purchase put where it belongs (revision 3, one App Store subscription for one Terno account):
- * - linked to an account: this install's if it's signed in to it, else `409 already_linked` (the row still takes a
- *   renewal);
- * - not yet linked: on the claim the purchase was made for when it's this install's (paid now, started or redeemed as
- *   the desktop's is), else on the Terno account this install is signed in to, else `409 already_linked` (another
- *   install's purchase, waiting for it);
- * - with no claim anywhere (no token, an unknown one): this install's own pending Apple claim, else the account it's
- *   signed in to, else `404 not_found` (the phone makes a claim and sends it again).
+ * `POST /v1/apple/transactions` (install, and the session it holds when signed in): a transaction StoreKit gave,
+ * verified, applied to its subscription's row, and the purchase put where it belongs (revision 3, one App Store
+ * subscription for one Terno account; Astra's review, 1 and 4):
+ * - linked to an account: only under a session for that account that this install holds; else `409 already_linked`
+ *   (the row still takes a renewal);
+ * - not yet linked, with its own claim (the one its signed appAccountToken names): that claim stays the buyer's. The
+ *   install that bought it proves it (paid now, started or redeemed as the desktop's is); any other gets
+ *   `409 already_linked`, signed in or not, and the claim is never voided or moved for it;
+ * - with no claim of its own (no token, an unknown one, or this install's own void one): this install's pending Apple
+ *   claim, else the account of the session it holds, else `404 not_found` (the phone makes a claim and sends it again).
+ * A claim is paid only by a transaction that gives Pro now (Astra's review, 10). A transaction that gives Pro on the
+ * install that bought it, while the purchase is on no account yet, gives the claim's proof again with a fresh 30-day
+ * window (Astra's review, 11), so a subscription that outlives its first window can still start.
  */
 export async function appleTransactions(c: Ctx): Promise<Response> {
   const { installId } = await requireInstall(c);
   const db = c.env.DB;
   await throttle(db, `apple-tx:${installId}`, TRANSACTIONS_PER_HOUR, HOUR, c.now);
-  const { jws } = await readJson(c.req, appleTransactionRequest, 40_000);
+  const { jws, session } = await readJson(c.req, appleTransactionRequest, 40_000);
   const tx = await verified(c, jws, appleTransaction);
   const env = acceptedEnv(c, tx);
   const otx = tx.originalTransactionId;
-  const caller = (await db.prepare("SELECT account_id FROM sessions WHERE install_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY used_at DESC LIMIT 1").bind(installId, c.now).first<{ account_id: string }>())?.account_id ?? null;
+  const caller = await heldSession(c, installId, session);
+  const proof = randomToken();
+  const proofHash = await sha256(proof);
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const row = await readRow(c, otx);
     const next = nextApple(row && factsOf(row), { tx, signedAt: tx.signedDate }, c.now);
+    const pro = appleGivesPro(next, c.now);
     let accountId = row?.account_id ?? null;
     let claimId = row?.claim_id ?? null;
-    let link: string | null = null;
-    let drop: string | null = null;
+    /** the claim this transaction pays or renews, when it's this install's */
+    let own: ClaimRow | null = null;
+    let other: ClaimRow | null = null;
     let outcome: "ok" | "linked" | "orphan" = "ok";
     if (accountId) {
       if (accountId !== caller) outcome = "linked";
     } else {
-      let k = claimId ? await claimRow(c, claimId) : null;
-      if (k?.status === "void") k = null;
-      if (!k) {
-        const t = await tokenClaim(c, tx.appAccountToken);
-        if (t?.status === "pending") k = t;
-      }
-      if (!k) {
-        k = await db
+      const k = claimId ? await claimRow(c, claimId) : await tokenClaim(c, tx.appAccountToken);
+      if (k && k.install_id === installId && k.status !== "void") own = k;
+      else if (k && k.install_id !== installId) {
+        // another install's purchase: its claim stays as it is (paid, if this gives Pro), and it's not this one's
+        other = k;
+        outcome = "linked";
+      } else {
+        const mine = await db
           .prepare("SELECT k.* FROM claims k JOIN apple_claims a ON a.claim_id = k.id WHERE k.install_id = ? AND k.status = 'pending' ORDER BY k.created_at DESC LIMIT 1")
           .bind(installId)
           .first<ClaimRow>();
+        if (mine) own = mine;
+        else if (caller) accountId = caller;
+        else outcome = "orphan";
       }
-      if (k && k.install_id === installId) {
-        claimId = k.id;
-        if (k.status === "pending") link = k.id;
-      } else if (caller) {
-        // another install's purchase it never took up: the account signed in here takes it, and that claim goes
-        accountId = caller;
-        if (k) drop = k.id;
-      } else if (k) {
-        claimId = k.id;
-        if (k.status === "pending") link = k.id;
-        outcome = "linked";
-      } else outcome = "orphan";
+      claimId = own?.id ?? other?.id ?? claimId;
     }
+    const pays = own ?? other;
     const to: Write = { next, accountId, claimId };
-    const held = await commit(c, otx, env, row, to, (guard) => [
-      ...(link ? [paidStatement(c, link, otx, next.revoked !== null, guard)] : []),
-      ...(drop ? [db.prepare(`UPDATE claims SET status = 'void' WHERE id = ? AND status IN ('pending', 'paid') AND ${guard.sql}`).bind(drop, ...guard.args)] : []),
+    const { held, results } = await commit(c, otx, env, row, to, (guard) => [
+      ...(pays?.status === "pending" && pro ? [paidStatement(c, pays.id, otx, false, guard)] : []),
+      // the buyer's own install, the purchase on no account yet: its proof and 30 days again (Astra's review, 11)
+      ...(own && pro ? [db.prepare(`UPDATE claims SET secret_hash = ?, expires_at = ? WHERE id = ? AND install_id = ? AND status = 'paid' AND ${guard.sql}`).bind(proofHash, c.now + CLAIM_REDEEM_MS, own.id, installId, ...guard.args)] : []),
     ]);
     if (!held) continue;
     if (outcome === "linked") throw new Refusal("already_linked", 409);
     if (outcome === "orphan") throw new Refusal("not_found", 404);
     const after = await readRow(c, otx);
-    const pro = !!after && after.suspended_at === null && appleGivesPro(factsOf(after), c.now);
-    return json({ state: pro ? "active" : "ended" } satisfies AppleTransactionResponse);
+    const active = !!after && after.suspended_at === null && appleGivesPro(factsOf(after), c.now);
+    const reissued = own && pro && (results.at(-1)?.meta.changes ?? 0) === 1;
+    return json({ state: active ? "active" : "ended", ...(reissued ? { claim: { claimId: own!.id, claimSecret: proof } } : {}) } satisfies AppleTransactionResponse);
   }
   // the row kept changing under it: Apple's word arriving at the same moment; the phone sends it again
   throw new Refusal("unavailable", 503);
@@ -276,8 +297,10 @@ export async function appleNotifications(c: Ctx): Promise<Response> {
   }
   const data = notice.data;
   const signedTx = data?.signedTransactionInfo;
-  // nothing to apply: a TEST, a notice about something else (a consumption request), or another app's or environment's
-  const env = data?.environment ? storeEnvOf(c.env, data.environment) : null;
+  // nothing to apply: a TEST, a notice about something else (a consumption request), or another app's or environment's.
+  // Astra's review, 9: a word that ends a subscription still closes a Sandbox row once Sandbox isn't taken here
+  const where = data?.environment ? noticeEnv(c.env, data.environment, notice.notificationType) : null;
+  const env = where?.env ?? null;
   if (notice.notificationType === "TEST" || !signedTx || !env || data?.bundleId !== APPLE_BUNDLE_ID) {
     if (notice.notificationType !== "TEST" && signedTx) c.notes.push("apple_refused");
     await mark().run();
@@ -286,7 +309,7 @@ export async function appleNotifications(c: Ctx): Promise<Response> {
   const tx = await verified(c, signedTx, appleTransaction);
   const renewal: AppleRenewal | undefined = data.signedRenewalInfo ? await verified(c, data.signedRenewalInfo, appleRenewal) : undefined;
   // the transaction's own word must be this environment's Terno Pro, and the renewal info the same subscription's
-  if (!ours(tx) || storeEnvOf(c.env, tx.environment) !== env || (renewal && renewal.originalTransactionId !== tx.originalTransactionId)) {
+  if (!ours(tx) || noticeEnv(c.env, tx.environment, notice.notificationType)?.env !== env || (renewal && renewal.originalTransactionId !== tx.originalTransactionId)) {
     c.notes.push("apple_refused");
     await mark().run();
     return json({ ok: true });
@@ -295,14 +318,24 @@ export async function appleNotifications(c: Ctx): Promise<Response> {
   const otx = tx.originalTransactionId;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const row = await readRow(c, otx);
+    // only closing an existing Sandbox row, where Sandbox isn't taken: nothing new is kept
+    if (where?.closeOnly && row?.store_env !== env) {
+      c.notes.push("apple_refused");
+      await mark().run();
+      return json({ ok: true });
+    }
     const next = nextApple(row && factsOf(row), word, c.now);
     let claimId = row?.claim_id ?? null;
     let link: string | null = null;
     if (!row?.account_id && !claimId) {
       const t = await tokenClaim(c, tx.appAccountToken);
-      if (t?.status === "pending") claimId = link = t.id;
+      // paid only by a word that gives Pro now (Astra's review, 10)
+      if (t?.status === "pending") {
+        claimId = t.id;
+        if (appleGivesPro(next, c.now)) link = t.id;
+      }
     }
-    const held = await commit(c, otx, env, row, { next, accountId: row?.account_id ?? null, claimId }, (guard) => [...(link ? [paidStatement(c, link, otx, next.revoked !== null, guard)] : []), mark(guard)]);
+    const { held } = await commit(c, otx, env, row, { next, accountId: row?.account_id ?? null, claimId }, (guard) => [...(link ? [paidStatement(c, link, otx, false, guard)] : []), mark(guard)]);
     if (held) return json({ ok: true });
   }
   throw new Refusal("unavailable", 503);

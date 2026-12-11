@@ -1,7 +1,7 @@
 import { signEntitlement, type ProInterval } from "@terno/cloud-protocol";
 import { needsResync, resyncStale, type SubscriptionRow } from "./billing";
 import type { Ctx } from "./context";
-import { storeOf } from "./apple/state";
+import { sandboxTaken, storeOf } from "./apple/state";
 import { choosePro, type Eligibility } from "./eligibility";
 import { monthOf } from "./months";
 import { reportError } from "./report";
@@ -35,8 +35,17 @@ export async function proFor(c: Ctx, accountId: string): Promise<ProNow | null> 
     if (done) rows = await read();
     else c.notes.push("creem_failed");
   }
-  const best = choosePro(rows, c.now);
+  const best = choosePro(rows, c.now, { sandbox: sandboxTaken(c.env) });
   return best && { sub: best.row, elig: best.elig };
+}
+
+/**
+ * Plan 372 (Astra's review, 5): whether the account pays for Pro now through one of `sources` ('creem': terno.app,
+ * 'apple': the App Store), on the rows as stored. A grant isn't paying: it never stops a purchase.
+ */
+export async function paysThrough(c: Ctx, accountId: string, sources: readonly string[]): Promise<boolean> {
+  const rows = (await c.env.DB.prepare("SELECT * FROM subscriptions WHERE account_id = ?").bind(accountId).all<SubscriptionRow>()).results;
+  return choosePro(rows.filter((r) => sources.includes(r.source)), c.now, { sandbox: sandboxTaken(c.env) }) !== null;
 }
 
 /** The AI guard's billing period for the row that makes the account Pro: its id, and when it ends. */

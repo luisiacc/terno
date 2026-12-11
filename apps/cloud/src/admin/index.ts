@@ -13,6 +13,7 @@ import { accountUsagePage, usagePage } from "./usage-pages";
 import { PLAN_ACTIONS, plansHref, plansPage, runPlanAction, type PlanAction } from "./plans";
 import { catalogOf } from "../catalog";
 import { html as htmlT } from "./html";
+import { sandboxTaken } from "../apple/state";
 import { accountUsage, GROUPINGS, parseMonth, usageOverview, type Grouping } from "./usage-read";
 import { monthOf } from "../relay/ledger";
 
@@ -52,7 +53,7 @@ export async function admin(c: Ctx): Promise<Response> {
       const q = p.get("q") ?? "";
       const found = q ? await search(c.env.DB, q) : null;
       if (found && "go" in found) return redirect(target(found.go));
-      return htmlResponse(c, overviewPage(await overview(c.env.DB, c.now), c.now, q, found ? found.accounts : null, await needsLook(c.env.DB, c.now)));
+      return htmlResponse(c, overviewPage(await overview(c.env.DB, c.now, { sandbox: sandboxTaken(c.env) }), c.now, q, found ? found.accounts : null, await needsLook(c.env.DB, c.now)));
     }
     case "GET /admin/account":
       return accountResponse(c, p.get("id") ?? "", await doneNotice(c));
@@ -61,10 +62,10 @@ export async function admin(c: Ctx): Promise<Response> {
     case "GET /admin/usage": {
       const month = parseMonth(p.get("month")) ?? monthOf(c.now);
       const by = (GROUPINGS as readonly string[]).includes(p.get("by") ?? "") ? (p.get("by") as Grouping) : "user";
-      return htmlResponse(c, usagePage(await usageOverview(c.env.DB, month, by, c.now), by));
+      return htmlResponse(c, usagePage(await usageOverview(c.env.DB, month, by, c.now, { sandbox: sandboxTaken(c.env) }), by));
     }
     case "GET /admin/usage/account": {
-      const view = await accountView(c.env.DB, p.get("id") ?? "", c.now);
+      const view = await accountView(c.env.DB, p.get("id") ?? "", c.now, { sandbox: sandboxTaken(c.env) });
       if (!view) return htmlResponse(c, messagePage("Not found", "There's no such account."), 404);
       const month = parseMonth(p.get("month")) ?? monthOf(c.now);
       return htmlResponse(c, accountUsagePage(view, await accountUsage(c.env.DB, view.account.id, month), monthOf(c.now)));
@@ -97,7 +98,7 @@ async function doneNotice(c: Ctx): Promise<Notice> {
 }
 
 async function accountResponse(c: Ctx, id: string, n: Notice, status = 200): Promise<Response> {
-  const view = await accountView(c.env.DB, id, c.now);
+  const view = await accountView(c.env.DB, id, c.now, { sandbox: sandboxTaken(c.env) });
   return view ? htmlResponse(c, accountPage(view, c.now, n), status) : htmlResponse(c, messagePage("Not found", "There's no such account."), 404);
 }
 

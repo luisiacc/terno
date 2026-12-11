@@ -12,6 +12,7 @@ import type { SubscriptionRow } from "./billing";
 import { joinHints } from "./codes";
 import type { Ctx } from "./context";
 import { sha256 } from "./crypto";
+import { sandboxTaken } from "./apple/state";
 import { choosePro } from "./eligibility";
 import { json, readCapped, readJson, Refusal } from "./http";
 import type { ShareReply } from "./share/core";
@@ -28,7 +29,7 @@ async function sharedAccount(c: Ctx, email: string): Promise<string | null> {
     db.prepare("SELECT * FROM subscriptions WHERE account_id = (SELECT id FROM accounts WHERE email = ?1)").bind(email),
   ]);
   const id = (account!.results[0] as { id: string } | undefined)?.id;
-  return id && choosePro(subs!.results as SubscriptionRow[], c.now) !== null ? id : null;
+  return id && choosePro(subs!.results as SubscriptionRow[], c.now, { sandbox: sandboxTaken(c.env) }) !== null ? id : null;
 }
 
 /**

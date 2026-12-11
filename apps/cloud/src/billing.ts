@@ -60,6 +60,8 @@ export interface SubscriptionRow {
   apple_original_tx?: string | null;
   /** plan 372: 'production' or 'sandbox', where Apple sold it (null: not Apple's) */
   store_env?: string | null;
+  /** plan 372, Astra's review: an App Store row's other facts, as JSON (apple/state.ts `appleFactsOf`) */
+  apple_facts?: string | null;
 }
 
 /**

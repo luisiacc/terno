@@ -1,7 +1,8 @@
 /** Plan 372 revision 5: what each word of the App Store does to the row (the mapping alone). */
 import { describe, expect, it } from "vitest";
 import { GRACE_MS } from "../src/eligibility";
-import { appleGivesPro, appleTransaction, guardFor, nextApple, SANDBOX_GUARD_MICROS, storeEnvOf, storeOf, type AppleFacts, type AppleWord } from "../src/apple/state";
+import { appleExtraOf, appleExtraText, appleGivesPro, appleTransaction, appleUntil, guardFor, nextApple, noticeEnv, SANDBOX_GUARD_MICROS, sandboxTaken, storeEnvOf, storeOf, type AppleFacts, type AppleWord } from "../src/apple/state";
+import { choosePro } from "../src/eligibility";
 import { renewal, transaction } from "./apple-kit";
 
 const DAY = 86_400_000;
@@ -124,5 +125,93 @@ describe("plan 372 revision 1: a Sandbox purchase's AI guard; the token's store"
     expect(guardFor({ store_env: null }, 50_000_000)).toBe(50_000_000);
     expect(storeOf({ source: "apple" })).toBe("apple");
     expect(storeOf({ source: "creem" })).toBe("web");
+  });
+});
+
+describe("plan 372, Astra's review: the facts Apple's words leave", () => {
+  const signed = (n: number) => NOW + n * 1000;
+  const notice = (row: AppleFacts, type: string, o: { subtype?: string; grace?: number; at?: number; expires?: number; purchase?: number; tx?: string } = {}) =>
+    nextApple(row, word({ otx: "1", tx: o.tx, purchase: o.purchase ?? row.periodStart, expires: o.expires ?? row.periodEnd }, { type, subtype: o.subtype, signedAt: signed(o.at ?? 1), ...(o.grace ? { renewal: renewal({ otx: "1", grace: o.grace }) as never } : {}) }), NOW);
+  const phone = (row: AppleFacts, o: { at: number; tx?: string; purchase?: number; expires?: number }) => nextApple(row, word({ otx: "1", tx: o.tx, purchase: o.purchase ?? row.periodStart, expires: o.expires ?? row.periodEnd }, { signedAt: signed(o.at) }), NOW);
+
+  it("6: Apple's billing grace survives a same-period transaction; a renewal or an expiry ends it", () => {
+    const row = first(NOW - 29 * DAY);
+    const grace = row.periodEnd + 16 * DAY;
+    const failing = notice(row, "DID_FAIL_TO_RENEW", { subtype: "GRACE_PERIOD", grace });
+    expect(failing).toMatchObject({ status: "past_due", grace, until: grace });
+    // the phone sends the same period's transaction, signed later
+    const resent = phone(failing, { at: 5 });
+    expect(resent).toMatchObject({ status: "past_due", grace, until: grace });
+    expect(appleGivesPro(resent, row.periodEnd + 10 * DAY)).toBe(true);
+    // billing recovered: a new period, no grace
+    const recovered = notice(resent, "DID_RENEW", { subtype: "BILLING_RECOVERY", tx: "2", at: 6, purchase: row.periodEnd, expires: row.periodEnd + 30 * DAY });
+    expect(recovered).toMatchObject({ status: "active", grace: null, until: row.periodEnd + 30 * DAY + GRACE_MS });
+    expect(notice(resent, "GRACE_PERIOD_EXPIRED", { at: 7 })).toMatchObject({ status: "expired", grace: null, until: 0 });
+  });
+
+  it("7: a phone transaction signed later never makes a delayed billing notification be dropped; each source keeps its own clock", () => {
+    const row = notice(first(NOW - 29 * DAY), "SUBSCRIBED", { at: 1 });
+    // the phone re-sends the current period at 9 (Apple signed it then); the failure was signed at 5 and arrives after
+    const resent = phone(row, { at: 9 });
+    expect(resent).toMatchObject({ signedAt: signed(1), txAt: signed(9), status: "active" });
+    const grace = row.periodEnd + 16 * DAY;
+    expect(notice(resent, "DID_FAIL_TO_RENEW", { at: 5, grace })).toMatchObject({ status: "past_due", until: grace, signedAt: signed(5) });
+    // an older phone transaction than the phone's last changes nothing
+    expect(phone(resent, { at: 8 })).toBe(resent);
+    // a notification about an older period than the row's (the phone already sent the renewal) changes no status
+    const renewed = phone(row, { at: 10, tx: "2", purchase: row.periodEnd, expires: row.periodEnd + 30 * DAY });
+    const old = { purchase: row.periodStart, expires: row.periodEnd };
+    expect(notice(renewed, "DID_FAIL_TO_RENEW", { at: 6, grace, ...old }).status).toBe("active");
+    expect(notice(renewed, "EXPIRED", { at: 7, ...old }).status).toBe("active");
+  });
+
+  it("8: a refund and its reversal leave the latest decision, in either delivery order", () => {
+    const row = first();
+    // in order: refunded, then taken back
+    const refunded = notice(row, "REFUND", { at: 2 });
+    const reversed = notice(refunded, "REFUND_REVERSED", { at: 3 });
+    expect(reversed).toMatchObject({ revoked: null, status: "active", refund: { tx: "1", at: signed(3) } });
+    expect(appleGivesPro(reversed, NOW)).toBe(true);
+    // out of order: the reversal first, the older refund after it changes nothing
+    const early = notice(row, "REFUND_REVERSED", { at: 3 });
+    expect(early).toMatchObject({ revoked: null, refund: { tx: "1", at: signed(3) } });
+    expect(notice(early, "REFUND", { at: 2 })).toBe(early);
+    // a refund signed after the reversal is a new decision
+    expect(notice(early, "REFUND", { at: 4 })).toMatchObject({ revoked: "refund", until: 0 });
+    // a phone transaction carrying the old revocation, signed before the reversal, changes nothing either
+    expect(nextApple(reversed, word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd, revoked: NOW }, { signedAt: signed(2) }), NOW)).toBe(reversed);
+  });
+
+  it("the stored facts read back as written, and a row from before them reads as none", () => {
+    const f = { grace: 5, txAt: 7, refund: { tx: "9", at: 11 } };
+    expect(appleExtraOf(appleExtraText(f))).toEqual(f);
+    expect(appleExtraOf(null)).toEqual({ grace: null, txAt: 0, refund: null });
+    expect(appleExtraOf("not json")).toEqual({ grace: null, txAt: 0, refund: null });
+  });
+
+  it("13: Undo End Pro's window keeps Apple's grace", () => {
+    expect(appleUntil("past_due", NOW, NOW + 16 * DAY)).toBe(NOW + 16 * DAY);
+    expect(appleUntil("past_due", NOW, null)).toBe(NOW);
+    expect(appleUntil("expired", NOW, NOW + 16 * DAY)).toBe(0);
+  });
+});
+
+describe("plan 372, Astra's review 9: Sandbox, read under the environment's policy now", () => {
+  it("a Sandbox App Store row is chosen only while Sandbox is taken", () => {
+    const sandbox = { id: "apl_1", status: "active", period_end: NOW + DAY, revoked: null, source: "apple", suspended_at: null, eligible_until: NOW + 15 * DAY, store_env: "sandbox" };
+    expect(choosePro([sandbox], NOW, { sandbox: true })?.row.id).toBe("apl_1");
+    expect(choosePro([sandbox], NOW, { sandbox: false })).toBeNull();
+    expect(choosePro([{ ...sandbox, store_env: "production" }], NOW, { sandbox: false })?.row.id).toBe("apl_1");
+    expect(sandboxTaken({ ENVIRONMENT: "production" })).toBe(false);
+    expect(sandboxTaken({ ENVIRONMENT: "production", APPLE_ALLOW_SANDBOX: "1" })).toBe(true);
+  });
+
+  it("with the flag off, only a word that ends a subscription reaches a Sandbox row, and only to close it", () => {
+    const off = { ENVIRONMENT: "production" };
+    for (const type of ["EXPIRED", "GRACE_PERIOD_EXPIRED", "REFUND", "REVOKE"]) expect(noticeEnv(off, "Sandbox", type)).toEqual({ env: "sandbox", closeOnly: true });
+    for (const type of ["SUBSCRIBED", "DID_RENEW", "REFUND_REVERSED", "DID_CHANGE_RENEWAL_STATUS"]) expect(noticeEnv(off, "Sandbox", type)).toBeNull();
+    expect(noticeEnv(off, "Production", "DID_RENEW")).toEqual({ env: "production", closeOnly: false });
+    expect(noticeEnv({ ENVIRONMENT: "production", APPLE_ALLOW_SANDBOX: "1" }, "Sandbox", "DID_RENEW")).toEqual({ env: "sandbox", closeOnly: false });
+    expect(noticeEnv({ ENVIRONMENT: "staging" }, "Production", "EXPIRED")).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { AI_GUARD_MICROS, RELAY_MAX_BODY_BYTES, priceOf } from "@terno/cloud-pro
 import { anthropicTransport, openaiChatTransport, relayConfig } from "@terno/ai";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { SANDBOX_GUARD_MICROS } from "../src/apple/state";
 import { requestIdFor } from "../src/relay/request-id";
 import { usageMicros } from "../src/relay/usage";
 import { maxMicros } from "../src/relay/validate";
@@ -411,6 +412,19 @@ describe("plan 298: the $50 guard (revision 10)", () => {
     expect([res.status, json.error]).toEqual([429, "ai_busy"]);
     expect(json.until - Date.now()).toBeGreaterThan(0);
     expect(json.until - Date.now()).toBeLessThan(60_000);
+  });
+
+  it("plan 372, Astra's review 2: an App Store Sandbox purchase stops at $1 inside the reservation, whatever its tier's stored limit", async () => {
+    h.setUpstream(() => Response.json({ content: [] }));
+    const sandbox = await guarded("guard-sandbox@example.com", SANDBOX_GUARD_MICROS - Math.floor(each() / 2));
+    // the tier's own stored row says far more than $1
+    await h.db.prepare("INSERT INTO plan_tiers (id, rank, offered, guard_micros, prompt_micros, copy, updated_at) VALUES ('sandbox_372', 40, 0, ?, NULL, '{}', 0)").bind(AI_GUARD_MICROS).run();
+    await h.db.prepare("UPDATE subscriptions SET source = 'apple', store_env = 'sandbox', apple_original_tx = 'relay-sandbox', tier = 'sandbox_372' WHERE id = ?").bind(sandbox.account.subscriptionId).run();
+    const res = await asAnthropic(sandbox.account, body);
+    expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([429, "ai_guard"]);
+    expect(h.upstreamCalls).toHaveLength(0);
+    const spent = (await ledger(sandbox.account.accountId)).reduce((n, r) => n + r.settled_micros + r.reserved_micros, 0);
+    expect(spent).toBeLessThanOrEqual(SANDBOX_GUARD_MICROS);
   });
 
   it("a refusal clears what a lost Worker left first, inline: its stale reservation settles and the answer is the true one (ai_guard, not ai_busy)", async () => {

@@ -1,5 +1,5 @@
 /** Plan 372: Pro bought through Apple, on the real Worker with an App Store of our own (apple-kit's chain). */
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { appleClaimResponse, claimStartResponse, claimStatusResponse, entitlementResponse, verifyEntitlement } from "@terno/cloud-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { appleStore, notification, renewal, transaction, type Store } from "./apple-kit";
@@ -23,9 +23,14 @@ const claim = async (ins: Install) => {
   expect(res.status).toBe(200);
   return appleClaimResponse.parse(await res.json());
 };
-const submit = async (ins: Install, jws: string) => {
-  const res = await h.post("/v1/apple/transactions", { jws }, ins.auth);
+const submit = async (ins: Install, jws: string, session?: string) => {
+  const res = await h.post("/v1/apple/transactions", { jws, ...(session ? { session } : {}) }, ins.auth);
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+};
+/** the answer's state alone (a reissued proof aside) */
+const sent = async (ins: Install, jws: string, session?: string) => {
+  const r = await submit(ins, jws, session);
+  return { status: r.status, state: r.body.state ?? r.body.error };
 };
 const notify = (signedPayload: string) => h.fetch("/v1/apple/notifications", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ signedPayload }) });
 const row = (otx: string) => h.db.prepare("SELECT * FROM subscriptions WHERE apple_original_tx = ?").bind(otx).first<Record<string, unknown>>();
@@ -49,10 +54,12 @@ async function bought(o: { otx?: string; expires?: number } = {}) {
   const c = await claim(ins);
   const otx = o.otx ?? otxNew();
   const jws = await store.sign(transaction({ otx, token: c.appAccountToken, ...(o.expires ? { expires: o.expires } : {}) }));
-  const sent = await submit(ins, jws);
-  expect(sent).toEqual({ status: 200, body: { state: "active" } });
-  const started = await start(ins, c);
-  return { ins, c, otx, jws, ...started };
+  const answer = await submit(ins, jws);
+  expect(answer).toMatchObject({ status: 200, body: { state: "active", claim: { claimId: c.claimId } } });
+  // the proof the answer gave again (Astra's review, 11) is the one the phone keeps
+  const proof = answer.body.claim as { claimId: string; claimSecret: string };
+  const started = await start(ins, proof);
+  return { ins, c: { ...c, claimSecret: proof.claimSecret }, otx, jws, ...started };
 }
 
 describe("plan 372: the claim", () => {
@@ -94,7 +101,8 @@ describe("plan 372: a purchase", () => {
     expect(payload.periodEnd).toBe(sub!.period_end);
     // the same transaction again: nothing moves twice
     const paidAt = (await claimRow(c.claimId))!.paid_at;
-    expect(await submit(ins, jws)).toEqual({ status: 200, body: { state: "active" } });
+    // started: on an account, so no proof is given again
+    expect(await submit(ins, jws, session)).toEqual({ status: 200, body: { state: "active" } });
     expect((await claimRow(c.claimId))!.paid_at).toBe(paidAt);
     expect((await h.db.prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE apple_original_tx = ?").bind(otx).first<{ n: number }>())!.n).toBe(1);
     expect(await payloadOf(await entitlement(session))).toMatchObject({ store: "apple" });
@@ -107,7 +115,7 @@ describe("plan 372: a purchase", () => {
     const tx = transaction({ otx, token: c.appAccountToken });
     expect((await notify(await notification(store, { type: "SUBSCRIBED", subtype: "INITIAL_BUY", tx, renewal: renewal({ otx }) }))).status).toBe(200);
     expect(await status(ins, c)).toBe("paid");
-    expect(await submit(ins, await store.sign(tx))).toEqual({ status: 200, body: { state: "active" } });
+    expect(await sent(ins, await store.sign(tx))).toEqual({ status: 200, state: "active" });
     expect((await row(otx))!.claim_id).toBe(c.claimId);
   });
 
@@ -155,24 +163,121 @@ describe("plan 372: one App Store subscription, one Terno account (revision 3)",
     // a new install signed in to that account: restored
     const again = await install(h);
     await h.db.prepare("UPDATE accounts SET email = ?, started_by = NULL WHERE id = ?").bind(`restore-${otx}@example.com`, accountId).run();
-    const { accountId: signedTo } = await signIn(h, again, `restore-${otx}@example.com`);
+    const { accountId: signedTo, session } = await signIn(h, again, `restore-${otx}@example.com`);
     expect(signedTo).toBe(accountId);
-    expect(await submit(again, renewalTx)).toEqual({ status: 200, body: { state: "active" } });
+    // Astra's review, 4: only with the session it holds, never by the install's sessions on the server
+    expect((await submit(again, renewalTx)).status).toBe(409);
+    expect(await submit(again, renewalTx, session)).toEqual({ status: 200, body: { state: "active" } });
+    // a session that isn't this install's proves nothing here
+    expect((await submit(stranger, renewalTx, session)).status).toBe(409);
   });
 
-  it("a purchase nobody took up goes to the account a restoring install is signed in to", async () => {
+  it("Astra's review, 1: a paid purchase nobody started yet stays its buyer's: another install, signed in or not, can't take it", async () => {
     const buyer = await install(h);
     const c = await claim(buyer);
     const otx = otxNew();
     const jws = await store.sign(transaction({ otx, token: c.appAccountToken }));
-    expect((await submit(buyer, jws)).status).toBe(200);
+    const first = await submit(buyer, jws);
+    expect(first).toMatchObject({ status: 200, body: { state: "active" } });
     const restoring = await install(h);
-    const { accountId, session } = await signIn(h, restoring, `taker-${otx}@example.com`);
-    expect(await submit(restoring, jws)).toEqual({ status: 200, body: { state: "active" } });
+    const { session } = await signIn(h, restoring, `taker-${otx}@example.com`);
+    expect(await submit(restoring, jws, session)).toEqual({ status: 409, body: { error: "already_linked" } });
+    expect(await submit(restoring, jws)).toEqual({ status: 409, body: { error: "already_linked" } });
+    // with its own pending purchase too: the transaction names the buyer's
+    await claim(restoring);
+    expect((await submit(restoring, jws, session)).status).toBe(409);
+    const sub = (await row(otx))!;
+    expect(sub).toMatchObject({ account_id: null, claim_id: c.claimId });
+    expect((await claimRow(c.claimId))!.status).toBe("paid");
+    // the buyer still starts it
+    const proof = first.body.claim as { claimId: string; claimSecret: string };
+    const started = await start(buyer, proof);
+    expect(await payloadOf(started.token)).toMatchObject({ store: "apple" });
+  });
+
+  it("Astra's review, 1 and 4: on a new install, the account that has it restores it with its session; a session signed out of doesn't", async () => {
+    const { otx, jws, accountId } = await bought();
+    await h.db.prepare("UPDATE accounts SET email = ?, started_by = NULL WHERE id = ?").bind(`owner-${otx}@example.com`, accountId).run();
+    const fresh = await install(h);
+    const { session } = await signIn(h, fresh, `owner-${otx}@example.com`);
+    expect(await sent(fresh, jws, session)).toEqual({ status: 200, state: "active" });
+    // signed out (the server's session ended): the install's past sessions prove nothing
+    expect((await h.post("/v1/auth/signout", {}, `Session ${session}`)).status).toBeLessThan(300);
+    expect((await submit(fresh, jws, session)).status).toBe(409);
     expect((await row(otx))!.account_id).toBe(accountId);
-    // the buyer's claim can no longer start it elsewhere
-    expect((await claimRow(c.claimId))!.status).toBe("void");
-    expect(await payloadOf(await entitlement(session))).toMatchObject({ store: "apple" });
+  });
+
+  it("Astra's review, 4: a purchase with no claim of its own binds only to the session the install sends, never one it held on the server", async () => {
+    const ins = await install(h);
+    const { session, accountId } = await signIn(h, ins, `orphan-${seq}@example.com`);
+    const otx = otxNew();
+    // no appAccountToken (bought outside Get Pro), and no pending purchase on this install
+    const jws = await store.sign(transaction({ otx }));
+    expect(await submit(ins, jws)).toEqual({ status: 404, body: { error: "not_found" } });
+    expect(await row(otx)).toMatchObject({ account_id: null });
+    expect(await sent(ins, jws, session)).toEqual({ status: 200, state: "active" });
+    expect((await row(otx))!.account_id).toBe(accountId);
+  });
+});
+
+describe("plan 372, Astra's review 5: one subscription, whichever store", () => {
+  it("an account paying on terno.app gets no App Store purchase; one paying through the App Store gets no terno.app checkout", async () => {
+    const creem = await proAccount(h, `web-${otxNew()}@example.com`);
+    const refused = await h.post("/v1/apple/claim", { session: creem.session }, creem.ins.auth);
+    expect([refused.status, await refused.json()]).toEqual([409, { error: "already_subscribed" }]);
+    // the same install without a session (signed out) isn't an account the server knows
+    expect((await h.post("/v1/apple/claim", {}, creem.ins.auth)).status).toBe(200);
+
+    const { ins, session } = await bought();
+    const checkout = await h.post("/v1/checkout", { session }, ins.auth);
+    expect([checkout.status, await checkout.json()]).toEqual([409, { error: "already_subscribed" }]);
+    // a second App Store purchase for the same account is refused too
+    expect((await h.post("/v1/apple/claim", { session }, ins.auth)).status).toBe(409);
+  });
+});
+
+describe("plan 372, Astra's review 10 and 11: a paid claim means Pro now", () => {
+  it("an expired transaction leaves its purchase pending (Get Pro and Restore stay); a current one pays it, an expiry puts it back", async () => {
+    const ins = await install(h);
+    const c = await claim(ins);
+    const otx = otxNew();
+    const lapsed = await store.sign(transaction({ otx, token: c.appAccountToken, purchase: Date.now() - 90 * DAY, expires: Date.now() - 60 * DAY }));
+    expect(await submit(ins, lapsed)).toEqual({ status: 200, body: { state: "ended" } });
+    expect(await claimRow(c.claimId)).toMatchObject({ status: "pending" });
+    expect((await row(otx))!.claim_id).toBe(c.claimId);
+    // a resubscription pays the same purchase
+    const back = await store.sign(transaction({ otx, tx: `${otx}-2`, token: c.appAccountToken, signed: Date.now() + 1000 }));
+    const paid = await submit(ins, back);
+    expect(paid).toMatchObject({ status: 200, body: { state: "active", claim: { claimId: c.claimId } } });
+    expect((await claimRow(c.claimId))!.status).toBe("paid");
+    // Apple says it expired (refunded nothing) before anyone started it: pending again, never a paid purchase that can't start
+    const end = (await row(otx))!.period_end as number;
+    expect((await notify(await notification(store, { type: "EXPIRED", subtype: "VOLUNTARY", tx: transaction({ otx, tx: `${otx}-2`, expires: end }), signed: Date.now() + 5000 }))).status).toBe(200);
+    expect((await row(otx))!.status).toBe("expired");
+    expect((await claimRow(c.claimId))!.status).toBe("pending");
+    const proof = paid.body.claim as { claimId: string; claimSecret: string };
+    expect(await status(ins, proof)).toBe("pending");
+  });
+
+  it("a subscription that outlives its purchase's 30 days gets its proof and window again on the buying install, and starts", async () => {
+    const ins = await install(h);
+    const c = await claim(ins);
+    const otx = otxNew();
+    const jws = await store.sign(transaction({ otx, token: c.appAccountToken }));
+    const first = await submit(ins, jws);
+    const kept = first.body.claim as { claimId: string; claimSecret: string };
+    await h.db.prepare("UPDATE claims SET expires_at = ? WHERE id = ?").bind(Date.now() - 1000, c.claimId).run();
+    expect(await status(ins, kept)).toBe("none");
+    // the renewal (or Restore) from the install that bought it
+    const renewed = await submit(ins, await store.sign(transaction({ otx, tx: `${otx}-2`, purchase: Date.now() + 1000, expires: Date.now() + 31 * DAY, signed: Date.now() + 2000 })));
+    expect(renewed).toMatchObject({ status: 200, body: { state: "active", claim: { claimId: c.claimId } } });
+    const proof = renewed.body.claim as { claimId: string; claimSecret: string };
+    expect((await claimRow(c.claimId))!.expires_at as number).toBeGreaterThan(Date.now() + 29 * DAY);
+    // the old proof is gone, the new one starts Pro
+    expect((await h.post("/v1/claims/status", kept, ins.auth)).status).toBe(404);
+    expect(await payloadOf((await start(ins, proof)).token)).toMatchObject({ store: "apple" });
+    // another install gets nothing of it
+    expect((await submit(await install(h), jws)).body).toEqual({ error: "already_linked" });
   });
 });
 
@@ -193,8 +298,8 @@ describe("plan 372: Apple's notifications (revision 5)", () => {
     expect(await row(otx)).toMatchObject({ revoked: "refund", revoked_tx: `${otx}-2`, eligible_until: 0 });
     expect(await entitlement(session)).toBeNull();
     // the phone sends the refunded transaction again, and the first one: still no Pro
-    expect(await submit(ins, await store.sign({ ...next, signedDate: Date.now() + 9000 }))).toEqual({ status: 200, body: { state: "ended" } });
-    expect(await submit(ins, jws)).toEqual({ status: 200, body: { state: "ended" } });
+    expect(await submit(ins, await store.sign({ ...next, signedDate: Date.now() + 9000 }), session)).toEqual({ status: 200, body: { state: "ended" } });
+    expect(await submit(ins, jws, session)).toEqual({ status: 200, body: { state: "ended" } });
     expect(await entitlement(session)).toBeNull();
 
     // revision 12: a resubscription (a transaction newer than the refunded one) clears it
@@ -220,6 +325,12 @@ describe("plan 372: Apple's notifications (revision 5)", () => {
     expect((await notify(await notification(store, { type: "DID_RENEW", uuid: late, tx: transaction({ otx }), signed: Date.now() - 60_000 }))).status).toBe(200);
     expect((await row(otx))!.status).toBe("expired");
     expect(await h.db.prepare("SELECT 1 AS x FROM webhook_events WHERE id = ?").bind(`apple:${late}`).first()).toEqual({ x: 1 });
+    // a row kept before migration 0012 (no apple_facts): an older notice is still marked, and the row gets its facts
+    await h.db.prepare("UPDATE subscriptions SET apple_facts = NULL WHERE apple_original_tx = ?").bind(otx).run();
+    const older = crypto.randomUUID();
+    expect((await notify(await notification(store, { type: "DID_RENEW", uuid: older, tx: transaction({ otx }), signed: Date.now() - 120_000 }))).status).toBe(200);
+    expect(await h.db.prepare("SELECT 1 AS x FROM webhook_events WHERE id = ?").bind(`apple:${older}`).first()).toEqual({ x: 1 });
+    expect((await row(otx))!.apple_facts).toEqual(expect.stringContaining('"txAt"'));
 
     expect((await notify(await notification(store, { type: "TEST" }))).status).toBe(200);
   });
@@ -265,5 +376,52 @@ describe("plan 372 revision 6: the admin knows the App Store", () => {
 
     const creem = await proAccount(h, `creem-${otx}@example.com`);
     expect(await payloadOf(await entitlement(creem.session))).toMatchObject({ store: "web", interval: "month" });
+  });
+
+  it("Astra's review, 13: Undo End Pro gives back Apple's billing grace, which the row keeps apart from the suspension", async () => {
+    const { otx, accountId, session } = await bought({ expires: Date.now() + 2 * DAY });
+    const end = (await row(otx))!.period_end as number;
+    const grace = end + 16 * DAY;
+    await notify(await notification(store, { type: "DID_FAIL_TO_RENEW", subtype: "GRACE_PERIOD", tx: transaction({ otx, expires: end }), renewal: renewal({ otx, grace }), signed: Date.now() + 1000 }));
+    expect(await row(otx)).toMatchObject({ status: "past_due", eligible_until: grace });
+    const c = await cookie();
+    const act = (action: string) =>
+      h.fetch("/admin/action", { method: "POST", redirect: "manual", headers: { cookie: c, "content-type": "application/x-www-form-urlencoded", origin: "http://localhost:8789" }, body: new URLSearchParams({ action, subscription: `apl_${otx}`, back: `account:${accountId}`, reason: "testing the admin" }).toString() });
+    expect((await act("end")).status).toBe(303);
+    expect((await row(otx))!.eligible_until).toBe(0);
+    expect((await act("undo_end")).status).toBe(303);
+    expect((await row(otx))!.eligible_until).toBe(grace);
+    expect(await payloadOf(await entitlement(session))).toMatchObject({ status: "past_due", graceUntil: grace });
+  });
+});
+
+describe("plan 372, Astra's review 9: Sandbox follows the flag when rows are read", () => {
+  let p: Harness;
+  beforeAll(async () => {
+    p = await startWorker({ production: true });
+  });
+  afterAll(() => p.dispose());
+
+  it("on production without APPLE_ALLOW_SANDBOX, a Sandbox App Store row gives no entitlement and no Terno AI", async () => {
+    // a TestFlight purchase kept while Sandbox was taken, on an account signed in here; the flag since turned off
+    const now = Date.now();
+    const session = "s".repeat(48);
+    await p.db.batch([
+      p.db.prepare("INSERT INTO installs (id, secret_hash, created_at) VALUES ('ins_sandbox_left', 'x', ?)").bind(now),
+      p.db.prepare("INSERT INTO accounts (id, email, created_at) VALUES ('acct_sandbox_left', 'tester@terno.app', ?)").bind(now),
+      p.db.prepare("INSERT INTO sessions (token_hash, account_id, install_id, created_at, used_at, expires_at) VALUES (?, 'acct_sandbox_left', 'ins_sandbox_left', ?, ?, ?)").bind(createHash("sha256").update(session).digest("hex"), now, now, now + DAY),
+      p.db
+        .prepare(
+          `INSERT INTO subscriptions (id, claim_id, account_id, customer_id, status, period_start, period_end, creem_updated_at, eligible_until, revoked, synced_at, source, interval, tier, apple_original_tx, store_env)
+           VALUES ('apl_77', NULL, 'acct_sandbox_left', NULL, 'active', ?, ?, ?, ?, NULL, ?, 'apple', 'month', 'pro', '77', 'sandbox')`,
+        )
+        .bind(now - DAY, now + 29 * DAY, now, now + 43 * DAY, now),
+    ]);
+    const token = async () => entitlementResponse.parse(await (await p.post("/v1/entitlement", {}, `Session ${session}`)).json()).token;
+    expect(await token()).toBeNull();
+    expect((await p.post("/v1/ai/credential", {}, `Session ${session}`)).status).toBe(403);
+    // the same row, sold in Production: Pro
+    await p.db.prepare("UPDATE subscriptions SET store_env = 'production' WHERE id = 'apl_77'").run();
+    expect(await token()).not.toBeNull();
   });
 });

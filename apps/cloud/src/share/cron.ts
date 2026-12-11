@@ -5,6 +5,7 @@
  */
 import { PRO_RETENTION_MS } from "@terno/cloud-protocol";
 import type { SubscriptionRow } from "../billing";
+import { sandboxTaken } from "../apple/state";
 import { choosePro } from "../eligibility";
 import type { Env } from "../env";
 import { shareObject } from "./routes";
@@ -18,7 +19,7 @@ export async function sweepShareObjects(env: Env, now: number): Promise<{ delete
   let deleted = 0;
   for (const { account_id: accountId } of lapsed) {
     const subs = (await db.prepare("SELECT * FROM subscriptions WHERE account_id = ?").bind(accountId).all<SubscriptionRow>()).results;
-    if (choosePro(subs, now)) {
+    if (choosePro(subs, now, { sandbox: sandboxTaken(env) })) {
       // Pro now: its use counts from tonight
       await db.prepare("UPDATE share_objects SET pro_seen_at = ? WHERE account_id = ?").bind(now, accountId).run();
       continue;

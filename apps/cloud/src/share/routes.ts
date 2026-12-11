@@ -49,6 +49,7 @@ import {
 import { LIVE_SESSION, sessionHash, slide, unauthorized } from "../auth";
 import type { SubscriptionRow } from "../billing";
 import type { Ctx } from "../context";
+import { sandboxTaken } from "../apple/state";
 import { choosePro } from "../eligibility";
 import type { Env } from "../env";
 import { json, readCapped, Refusal } from "../http";
@@ -139,7 +140,7 @@ export async function shareSession(c: Ctx): Promise<ShareSession> {
     installId: row.install_id,
     stepUp: row.step_up_at !== null && c.now - row.step_up_at < STEP_UP_MS,
     fresh: c.now - row.created_at < STEP_UP_MS,
-    pro: choosePro(subs!.results as SubscriptionRow[], c.now) !== null,
+    pro: choosePro(subs!.results as SubscriptionRow[], c.now, { sandbox: sandboxTaken(c.env) }) !== null,
     proSeenAt: (share!.results[0] as { pro_seen_at: number } | undefined)?.pro_seen_at ?? null,
   };
 }
