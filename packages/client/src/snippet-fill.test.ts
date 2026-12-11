@@ -62,6 +62,9 @@ it("Undo takes back only what still holds what the snippet put there", () => {
   expect(out.undo({ ...typed, subject: "Mine" })).toBeNull();
 });
 
-it("drops an HTML body the plain text replaces", () => {
-  expect(insertSnippet(draft({ bodyText: "a", bodyHtml: "<div>a</div>" }), intro, { start: 1, end: 1 }, me).patch.bodyHtml).toBe("");
+it("drops an HTML body the plain text replaces, and its Undo puts it back", () => {
+  const d = draft({ bodyText: "a", bodyHtml: "<div><b>a</b></div>" });
+  const out = insertSnippet(d, intro, { start: 1, end: 1 }, me);
+  expect(out.patch.bodyHtml).toBe("");
+  expect(out.undo({ ...d, ...out.patch } as DraftFields)).toMatchObject({ bodyText: "a", bodyHtml: "<div><b>a</b></div>" });
 });

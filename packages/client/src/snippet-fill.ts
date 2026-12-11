@@ -90,7 +90,11 @@ export function insertSnippet(d: DraftFields, snippet: Pick<Snippet, "bodyText" 
         back.subjectEdited = false;
       }
       // the text, while nothing was typed since
-      if (text && now.bodyText === body) back.bodyText = bodyBefore;
+      if (text && now.bodyText === body) {
+        back.bodyText = bodyBefore;
+        // the rich body the insert let go goes back with its text (Neon's review, 8)
+        if (d.bodyHtml && !now.bodyHtml) back.bodyHtml = d.bodyHtml;
+      }
       return Object.keys(back).length ? back : null;
     },
   };
