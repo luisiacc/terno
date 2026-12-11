@@ -257,3 +257,21 @@ The spike proves the riskiest unknown: that imapflow, unchanged, runs where the 
 | 6 · presets, the form and i18n | about 500 lines |
 
 That comes to about **3,000 lines including tests**, or roughly six to eight agent sessions with reviews and device runs. The owner's real-account test in step 7 is the last gate.
+
+## Revisions after Astra's review
+
+All taken. The owner decided point 9 (2026-12-11).
+
+1. **No Bcc header on the SMTP wire.** `buildRawPortable` gets an SMTP mode that leaves the Bcc header out, as nodemailer's does: Bcc recipients travel in the envelope only. A test sends with a Bcc and checks it's in RCPT TO but absent from the DATA bytes and from the Sent copy that's saved.
+2. **Native reads are demand-driven.** The native side reads from the network only when JS asks (`read(id)`), with no read-ahead thread or buffer, on both platforms. So nothing is pending on the cleartext stream when STARTTLS's `startSecureConnection()` (iOS) or `createSocket(plain, …)` (Android) takes it over, and the TLS handshake never stalls behind a plaintext read. This replaces the 256 KB read-ahead buffer in §2.
+3. **Verified TLS is a condition of `opened`.** The adapter resolves `open`'s or `upgrade`'s `opened` only with `tls.authorized: true` (trust and host name). With TLS absent or unauthorized it rejects with the TLS code and closes the socket. Tests: a certificate for the wrong name on the upgraded connection, and a server that refuses STARTTLS, on each adapter (Node and the phone's), each asserting that no credential was written.
+4. **imap-join.ts's `Buffer.from`** goes through the runtime's `bytes` too. A test runs a join APPEND with no global `Buffer`.
+5. **Sign in again for password accounts.** Phone Settings offers "Sign in again" on an IMAP account whose password was refused. The form calls `accounts.reconnect` with the existing account id, so queued sends and drafts survive.
+6. **Background passes are bounded.** A pass that the background refresh owns gets one shared deadline, picks a bounded set of accounts (least recently checked first), and may close a stalled handshake or FETCH at the deadline. It never cancels a pass the foreground has taken over.
+7. **Leaving the screen suspends IDLE first.** `suspend()` stops each IDLE watcher, cancels its pending connection and its reconnect timer, and only then closes the sockets, so nothing reconnects behind the app. Test: leaving while the login is in flight, then waking, gives exactly one IDLE session.
+8. **Measured as shipped.** The final, statically imported artifact (no lazy loading) is measured under release Hermes: cold launch and bytecode size, with and without an IMAP account in the mailbox. The charset stand-in satisfies libmime's `iconv.getCodec()` at module init.
+9. **One SMTP sender for the desktop and the phone** (the owner overrode "keep nodemailer"). The desktop moves onto the portable client as the **last** step, and only when it matches nodemailer's sending for what Terno uses: AUTH PLAIN, LOGIN and CRAM-MD5; PIPELINING when the server offers it; STARTTLS and implicit TLS; 8BITMIME and SMTPUTF8 as now; the same timeouts. The gate is the existing SMTP suites, moved to the transport boundary (point 11), passing against it, plus `pnpm test:smoke` after `pnpm dist:mac` if the packaged path changes. If parity can't be reached, the desktop stays on nodemailer and that's reported.
+10. **Acceptance is the final DATA 250.** The client records acceptance at the 250 after the message's dot, before QUIT. Tests: a server that disconnects before QUIT's reply (accepted), and one that disconnects before DATA's reply (unknown).
+11. **The SMTP test hooks move to the transport boundary** before those suites gate the desktop: injecting the fixture's CA, and the failure-after-acceptance factory, no longer spy on `nodemailer.createTransport`.
+
+**The form** is its own route and component (`settings/add-account-imap` and a shared `ImapAccountForm`), so plan 386's `ConnectChoices` (built in parallel) plugs it in. `MOBILE_HOST.imap` turns true only once the whole path works.
