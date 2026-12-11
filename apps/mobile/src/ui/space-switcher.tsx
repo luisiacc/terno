@@ -25,9 +25,10 @@ export function SpaceSwitcher() {
     { key: "edit", label: t("space.edit"), icon: "spaces", onPress: () => router.push("/settings/spaces" as Href) },
   ];
   if (Platform.OS === "ios") {
+    // the space's name is the button (a bar button with an icon shows only the icon, and nothing said which space this is)
     return (
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Menu icon={sfSymbol("spaces")} title={name} accessibilityLabel={t("space.switcher", { name })} accessibilityHint={t("space.switcherHint")}>
+        <Stack.Toolbar.Menu title={name} accessibilityLabel={t("space.switcher", { name })} accessibilityHint={t("space.switcherHint")}>
           {entries.map((e) => (
             <Stack.Toolbar.MenuAction key={e.key} {...(e.icon ? { icon: sfSymbol(e.icon) } : {})} {...(e.checked ? { isOn: true } : {})} onPress={() => e.onPress?.()}>
               {e.label}
