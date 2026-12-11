@@ -9,6 +9,8 @@ import { startEngine, type Engine, type EngineOptions } from "./engine";
 import { expoFileSystem, fileUrl, mobilePlatform, pathOf, secureKeyStore } from "./expo";
 import { TernoSqlite } from "terno-sqlite";
 import { jsiSqliteDriver } from "./sqlite-driver";
+import { phoneBodyPreparation, phoneIncomingProcessor, phoneSigningWorker } from "./worker-port";
+import { openWorklet } from "./worklets";
 import app from "../../app.json";
 
 /** Where the engine is: opening (the screens' calls wait for it), ready, or failed (the screens give way to a retry). */
@@ -30,12 +32,18 @@ export const engineState = {
   },
 };
 
+/**
+ * Plan 376 step 5: the engine's work off the JS thread, each on a worklet runtime made when first needed. Body preparation
+ * and signing keep theirs for the app's life (a runtime can't be ended), so there's one of each for every engine opened.
+ */
+const workers = { bodyPreparation: phoneBodyPreparation(openWorklet), signingWorker: phoneSigningWorker(openWorklet) };
+
 /** The phone's engine as the app runs it: its mailbox in the app's own Documents, the demo account on a first launch. */
 function phoneOptions(): EngineOptions {
   const dir = `${pathOf(Paths.document.uri)}/terno`;
   expoFileSystem().makeDirectory(dir);
   return {
-    driver: jsiSqliteDriver(TernoSqlite),
+    driver: jsiSqliteDriver(TernoSqlite, workers.bodyPreparation),
     path: `${dir}/terno.db`,
     platform: mobilePlatform(),
     cipher: () => mobileCipher(secureKeyStore),
@@ -43,6 +51,8 @@ function phoneOptions(): EngineOptions {
     providers: mobileRegistry({ receiver: async () => { throw new Error("Signing in isn't on the phone yet"); } }),
     version: app.expo.version,
     demoAi: true,
+    incomingProcessor: () => phoneIncomingProcessor(openWorklet),
+    signingWorker: workers.signingWorker,
     seed: (_store, backend) => seedPhoneDemo(backend, () => readCorpus(DEMO_CORPUS_GZ), Date.now()),
     // a first seed the app ended part way: the folder holds only that mailbox and its caches, never anything of the person's
     stale: demoSeedStopped,

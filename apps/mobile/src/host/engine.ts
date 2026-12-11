@@ -1,9 +1,11 @@
 import { BackendCore, type SecretCipher } from "@terno/backend/portable";
 import type { HostInfo, Transport } from "@terno/core/rpc";
 import { openDatabaseWith, SqlMailStore, type SqliteDriver } from "@terno/db/portable";
+import type { IncomingProcessor } from "@terno/mail/incoming-processing";
 import type { ProviderRegistry } from "@terno/mail/portable";
 import type { MailStore, Platform } from "@terno/store";
 import { PHONE_SEARCH_MEMORY } from "@terno/store/instant";
+import type { SignerPort } from "@terno/sync/ml-dsa-worker";
 
 /**
  * What the phone's engine is, as the screens are told: IMAP and agents not yet, checks in the background (Stage 5), and
@@ -34,6 +36,13 @@ export interface EngineOptions {
    */
   stale?: (store: MailStore) => Promise<boolean>;
   discard?: () => void;
+  /**
+   * The incoming processor (the mail's parse off this thread) for each backend built: a backend's stop closes its own,
+   * and a stale mailbox's retry builds a second
+   */
+  incomingProcessor?: () => IncomingProcessor;
+  /** where ML-DSA signs (the keyring makes it once a run): the app's worker runtime */
+  signingWorker?: () => SignerPort;
   /** offer the offline demo model in Settings (the demo build) */
   demoAi?: boolean;
   log?: (level: "info" | "warn" | "error", message: string, extra?: unknown) => void;
@@ -99,6 +108,8 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         host: MOBILE_HOST,
         sliceBudgetMs: PHONE_SLICE_MS,
         demoAi: options.demoAi,
+        ...(options.incomingProcessor ? { incomingProcessor: options.incomingProcessor() } : {}),
+        ...(options.signingWorker ? { signingWorker: options.signingWorker } : {}),
         log,
       });
       // ready first: the seed writes through the backend's services (Astra's review of step 3, 6)

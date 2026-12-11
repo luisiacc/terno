@@ -1,5 +1,5 @@
 import type { CacheStatus, Row, SqlValue, SqliteConnection, SqliteDriver, SqliteStatement } from "@terno/db/portable";
-import { inThreadBodyPreparationFactory } from "@terno/store";
+import { inThreadBodyPreparationFactory, type BodyPreparationFactory } from "@terno/store";
 import type { TernoSqliteModule } from "terno-sqlite";
 
 /** The module's calls this driver uses (a fake stands in for it under Node). */
@@ -79,12 +79,13 @@ class JsiConnection implements SqliteConnection {
 /**
  * Plan 376 §2: the phone's SQLite (`terno-sqlite`, 3.53.4 as on the desktop) under the engine's driver contract. One
  * connection, WAL in the app's own files; no checkpoint worker (autocheckpoint, and a TRUNCATE when the app leaves the
- * screen), no mmap, a 16 MB page cache given back at rest. Bodies are prepared on this thread until the worklet runtime.
+ * screen), no mmap, a 16 MB page cache given back at rest. A long body's words are prepared by `bodyPreparation`: the app's
+ * worker runtime (worker-port.ts), or this thread (the conformance runs).
  */
-export function jsiSqliteDriver(native: NativeSqlite): SqliteDriver {
+export function jsiSqliteDriver(native: NativeSqlite, bodyPreparation: BodyPreparationFactory = inThreadBodyPreparationFactory): SqliteDriver {
   return {
     id: "jsi-sqlite",
-    bodyPreparation: inThreadBodyPreparationFactory,
+    bodyPreparation,
     open(path, { readonly }) {
       return new JsiConnection(native, native.open(path, readonly));
     },

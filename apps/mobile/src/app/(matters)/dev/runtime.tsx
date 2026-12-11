@@ -2,7 +2,12 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { Redirect, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
+import { inThreadBodyPreparationFactory, prepareBodyTokens, type BodyPreparationFactory } from "@terno/store";
+import { MlDsaWorker, mlDsaWorkerMain, type SignerPort } from "@terno/sync/ml-dsa-worker";
+import { createWorkletRuntime, runOnRuntimeAsync } from "react-native-worklets";
 import { devTools } from "../../../host/dev-tools";
+import { phoneBodyPreparation, phoneIncomingProcessor, phoneSigningWorker } from "../../../host/worker-port";
+import { openWorklet } from "../../../host/worklets";
 import { metrics, usePalette } from "../../../theme";
 
 const g = globalThis as Record<string, unknown>;
@@ -83,6 +88,17 @@ const PROBES: [string, () => unknown][] = [
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
 const unhex = (s: string) => Uint8Array.from(s.match(/../g)!, (h) => parseInt(h, 16));
 
+/** the signer on this thread, for the key a seed makes */
+function inThreadSigner(): SignerPort {
+  const to = { host: [] as ((e: { data: unknown }) => void)[], worker: [] as ((e: { data: unknown }) => void)[] };
+  const end = (self: "host" | "worker", other: "host" | "worker"): SignerPort => ({
+    postMessage: (value) => void setTimeout(() => to[other].forEach((fn) => fn({ data: value }))),
+    addEventListener: (_type, fn) => void to[self].push(fn),
+  });
+  mlDsaWorkerMain(end("worker", "host"));
+  return end("host", "worker");
+}
+
 /** crypto.subtle's subset at work on the device, against known answers (FIPS 180's "abc", RFC 8032's first vector) */
 async function subtleChecks(): Promise<[string, string][]> {
   const s = crypto.subtle;
@@ -162,6 +178,61 @@ async function subtleChecks(): Promise<[string, string][]> {
     ["ml-dsa falls back", async () => s.importKey("raw-seed" as "raw", new Uint8Array(32), { name: "ML-DSA-65" }, false, ["sign"]).then(() => "imported", (e: unknown) => (e instanceof DOMException ? e.name : String(e)))],
     ["randomUUID", async () => /^[0-9a-f-]{36}$/.test(crypto.randomUUID())],
     ["segmenter words", async () => [...new Intl.Segmenter("en", { granularity: "word" }).segment("Send the lease")].filter((x) => x.isWordLike).length],
+    // plan 376 step 5: what a worker runtime lacks (worker-port.test.ts hides the same from the bundles; the loader gives URL and Blob)
+    ["worker runtime lacks", async () => runOnRuntimeAsync(createWorkletRuntime({ name: "terno-probe" }), () => {
+      "worklet";
+      // through globalThis: the worklets plugin would bring a bare name it doesn't know from this thread
+      const g2 = globalThis as unknown as Record<string, unknown> & { Intl?: Record<string, unknown> };
+      const names = ["URL", "URLSearchParams", "Blob", "structuredClone", "AbortController", "AbortSignal", "DOMException", "Response", "ReadableStream", "Event", "EventTarget", "crypto", "TextDecoder", "TextEncoder", "atob", "setTimeout", "queueMicrotask"];
+      const intl = ["PluralRules", "Segmenter", "Locale", "ListFormat", "NumberFormat", "DateTimeFormat", "Collator"];
+      return [...names.filter((n) => typeof g2[n] === "undefined"), ...intl.filter((n) => typeof g2.Intl?.[n] === "undefined").map((n) => `Intl.${n}`)].join(", ");
+    })],
+    // plan 376 step 5: the engine's workers, each in its worklet runtime, through the port the engine uses
+    ["worker: incoming parse, ms", async () => {
+      const processor = phoneIncomingProcessor(openWorklet);
+      const input = (subject: string) => ({ kind: "mime" as const, bodyFormat: "parts" as const, chunks: [new TextEncoder().encode(`From: Ana <ana@example.com>\r\nTo: me@example.com\r\nSubject: ${subject}\r\nMessage-ID: <1@example.com>\r\nContent-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nCaf=E9 at noon\r\n`)] });
+      try {
+        let start = Date.now();
+        const first = await processor.run(input("Lunch"), new AbortController().signal);
+        const opening = Date.now() - start;
+        start = Date.now();
+        await processor.run(input("Tea"), new AbortController().signal);
+        return `${opening} first (runtime and bundle), ${Date.now() - start} next: ${first.message.subject} / ${first.message.text?.trim()}`;
+      } finally {
+        await processor.close();
+      }
+    }],
+    ["worker: a long body's words, ms", async () => {
+      const text = "Éclair crème brûlée, naïve façade ".repeat(20000);
+      const words = async (factory: BodyPreparationFactory) => {
+        let all = "";
+        for await (const part of prepareBodyTokens(text, async () => {}, factory)) all += String.fromCharCode(...part);
+        return all;
+      };
+      const start = Date.now();
+      const there = await words(phoneBodyPreparation(openWorklet));
+      const ms = Date.now() - start;
+      const s1 = Date.now();
+      const here = await words(inThreadBodyPreparationFactory);
+      return `${ms} (${text.length} chars; this thread ${Date.now() - s1}), ${there === here ? "the same as this thread's" : "NOT this thread's"}`;
+    }],
+    ["worker: ML-DSA-65 keygen, sign p50 / max of 20, ms", async () => {
+      const seed = () => new Uint8Array(32).fill(7);
+      let start = Date.now();
+      const key = await new MlDsaWorker(phoneSigningWorker(openWorklet)()).key(seed());
+      const keygen = Date.now() - start;
+      const times: number[] = [];
+      let signature: Uint8Array = new Uint8Array();
+      for (let i = 0; i < 20; i++) {
+        start = Date.now();
+        signature = await key.sign(new TextEncoder().encode(`records/push ${i}`));
+        times.push(Date.now() - start);
+      }
+      times.sort((a, b) => a - b);
+      const here = await new MlDsaWorker(inThreadSigner()).key(seed());
+      const same = here.publicKey.every((b, i) => b === key.publicKey[i]);
+      return `keygen ${keygen} (with the runtime), sign ${times[10]} / ${times[19]}; the seed's key: ${same}, ${signature.length} bytes`;
+    }],
   ];
   const results: [string, string][] = [];
   for (const [name, work] of checks) results.push(await run(name, work));

@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
-  // the demo dataset's script and the demo's tests run on Node (tsx, vitest); the app never sees Node's types
+  // the build scripts and these tests run on Node (tsx, vitest), the workers' entries in their own runtimes; the app never sees Node's types
   "compilerOptions": { "types": ["node"] },
-  "include": ["scripts/demo-dataset.ts", "src/demo/*.test.ts"]
+  "include": ["scripts/demo-dataset.ts", "scripts/build-workers.ts", "scripts/build-workers.test.ts", "src/demo/*.test.ts", "src/host/worker-port.test.ts", "worker/*.ts"]
 }

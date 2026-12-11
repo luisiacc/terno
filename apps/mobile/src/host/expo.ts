@@ -1,4 +1,4 @@
-import { inThreadBodyPreparationFactory, type Platform } from "@terno/store";
+import type { Platform } from "@terno/store";
 import { Directory, File } from "expo-file-system";
 import { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, getItemAsync, setItemAsync } from "expo-secure-store";
 import type { KeyStore } from "./cipher";
@@ -49,12 +49,14 @@ export const secureKeyStore: KeyStore = {
   set: (name, value) => setItemAsync(name, value, { keychainAccessible: AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }),
 };
 
-/** The phone's Platform: ids from the device's CSPRNG, the RuntimeScheduler's low-priority tasks, cache files beside the database. */
+/**
+ * The phone's Platform: ids from the device's CSPRNG, the RuntimeScheduler's low-priority tasks, cache files beside the
+ * database. Bodies are prepared by the SQLite driver's worker (`jsiSqliteDriver`), not here.
+ */
 export function mobilePlatform(): Platform {
   return {
     uuid: () => crypto.randomUUID(),
     yield: nextTask,
     files: platformFiles(expoFileSystem()),
-    bodyPreparation: inThreadBodyPreparationFactory,
   };
 }

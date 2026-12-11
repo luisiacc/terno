@@ -6,6 +6,8 @@ vi.mock("expo-file-system", () => ({ Paths: { document: { uri: "file:///nowhere/
 vi.mock("react-native", () => ({ AppState: { addEventListener: () => ({ remove() {} }) } }));
 vi.mock("terno-sqlite", () => ({ TernoSqlite: {} }));
 vi.mock("../demo/corpus", () => ({ DEMO_CORPUS_GZ: "" }));
+// the worker runtimes are made when a job first needs one: never, here
+vi.mock("./worklets", () => ({ openWorklet: () => { throw new Error("no worker runtime in this test"); } }));
 vi.mock("./expo", () => ({
   pathOf: (url: string) => url.replace(/^file:\/\//, "").replace(/\/$/, ""),
   fileUrl: (path: string) => `file://${path}`,

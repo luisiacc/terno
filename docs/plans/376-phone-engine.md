@@ -323,3 +323,120 @@ Taken up where they belong:
   - Export the OAuth client and cloud config parsers from the portable entry.
   - `mobileRegistry` takes Android's Gmail token broker and, in Stage 7, an IMAP factory.
 - **The worklet step:** `jsiSqliteDriver` takes its body preparation as a parameter, so one worklet runtime supplies it with the incoming processor and the signing worker.
+
+## Step 5 (design): the phone's worker runtime
+
+§6 puts the incoming processor and the signing worker in a worklet runtime. With the engine on the device, the question is how.
+
+**What exists.** Each of the three jobs that leave the engine's thread elsewhere already has its worker side as a shared function on a message port:
+- the incoming processor: `runIncomingWorkerRequest` in `@terno/mail/incoming-processing-worker`, behind `createIncomingProcessor(factory)`;
+- body preparation: `bodyPreparationWorkerMain(scope)` in `@terno/store`, behind a `BodyPreparationFactory`;
+- ML-DSA-65 signing: `mlDsaWorkerMain(port)` in `@terno/sync`, behind a `SignerPort`.
+
+The web gives each one its own Web Worker bundle. The desktop gives the incoming processor a Node worker built by esbuild (`packages/backend/scripts/build-incoming-worker.mjs`, 1.7 MB minified). The phone runs all three on the engine's thread today (in place for body preparation; the others not at all).
+
+**Two ways onto a second runtime with react-native-worklets 0.13:**
+- **A. Worklets' bundle mode.** The worklet runtime evaluates the app's whole bundle, so a worklet can call any imported function. It changes the app's Metro config: its own module ids, a React Native shim, and `inlineRequires` forced on for every module. That defers module evaluation, against the no-lazy-loading rule in spirit. It's marked experimental, and every worklet runtime holds a second copy of the whole app.
+- **B. A worker bundle evaluated in a worklet runtime** (recommended). Build one small bundle with esbuild, as the desktop does: `apps/mobile/worker/main.ts` holds the three worker sides behind one dispatcher. It is generated into the app as a string module, as the demo corpus is. At the engine's start, one `createWorkletRuntime` evaluates it once, with Hermes' `eval` inside a worklet. `host/worker-port.ts` then gives a `postMessage`/`onmessage` pair, so the three factories plug in unchanged:
+  - messages to the runtime go through `scheduleOnRuntime`, ArrayBuffers copied;
+  - messages back go through `scheduleOnRN`.
+
+  The app's Metro config doesn't change; the worker bundle is the only code that runs in that runtime, and it's checked like the desktop's (no external imports).
+
+**To measure before building:**
+- that `eval` (or `new Function`) works in a release build's worklet runtime;
+- the bundle's evaluation time and memory;
+- the round trip for a 1 MB message;
+- the ML-DSA signing time there (plan 370's 150 ms bar).
+
+**Lifecycle.** One runtime for all three jobs. It's made on first use, not at launch (nothing runs until a feature needs it). An idle runtime can't be ended (worklets have no `destroy` in 0.13), so it stays for the app's life. The incoming processor's `idleRetireMs` only drops its job state. A fault answers every waiting job with `worker-fault`, as the web worker's does.
+
+**Measured (release build, simulator, `terno://dev/runtime`):**
+- making a worklet runtime: 4 ms;
+- `eval` and `new Function` both work in it;
+- its globals: `setTimeout`, `queueMicrotask`, `setImmediate`, `TextDecoder`, `TextEncoder`, `performance` and `console`, but **no `crypto`**. The worker's randomness has to come from the engine's side, with the request, or from its own polyfill;
+- a 1 MB `Uint8Array` there and back: 3 ms, copied, and it arrives as a `Uint8Array`;
+- evaluating 1.7 MB of source: 320 ms, once, on the runtime's thread;
+- globals set by one call are there for the next.
+
+B holds.
+- ML-DSA-65 (`@noble/post-quantum`, 24 KB bundled), evaluated in a worklet runtime, 30 signatures with the randomness supplied: keygen 83 ms, signing **p50 108 ms, p95 109 ms, max 110 ms**. That is inside plan 370's 150 ms bar, even though `eval` compiles without Hermes' optimizer (`OptimizedEval` is off). The same source on the JS thread took 316 ms, because it shares that thread with the screens.
+
+### Revisions after Neon's review of step 5
+
+Neon read worklets 0.13's source and confirmed B. These decisions follow from its points:
+
+1. **Two runtimes, each with its own bundle.**
+   - *incoming* holds the incoming processor and body preparation.
+   - *signing* holds ML-DSA.
+
+   One runtime has one thread, so a large parse would hold a signature behind it. A fault or an abandoned parse must also never cost the signer its keys. This also mirrors the web, which gives each job its own worker.
+2. **Ending a job means leaving its runtime.** A worklet runtime can't be stopped mid-call. When the incoming processor ends a job (a timeout, an abort), the port drops that runtime and the next job starts a new one. The old runtime finishes its bounded parse and is collected (`RuntimeManager` holds runtimes weakly).
+3. **Nothing can throw out of a runtime.** In a release build, a JS error that escapes a worklet ends the app (`std::terminate`). The port guards every call into the runtime, the bundle's evaluation and every reply: a failure becomes a `fault` message, and the host's jobs fail with `worker-fault`. The worker side catches its own rejections too, since worklets track none.
+4. **Each message's bytes are sent as new arrays.** Worklets caches what it serialized by identity, so a typed array sent twice would arrive with its first bytes. Each `post` copies its arrays (about 3 ms a MB, measured). Signing seeds are wiped after sending.
+5. **Signing randomness comes with the request.** The worklet runtime has no `crypto`. `MlDsaWorker` sends 32 fresh bytes with each signature (`extraEntropy`), and `mlDsaWorkerMain` signs with them. A request without them keeps the worker's own randomness, so the web and the desktop are unchanged.
+6. **Body preparation gets its own session for each message.** The store ends the worker after each message, so each one gets a session id and a fresh scope. Ending a session drops only that session's state.
+7. **The runtimes are made without networking** (`enableNetworking: false`), when first used. Each bundle is evaluated by a scheduled call on the runtime's own thread, never in `initializer`, which runs on the caller's thread.
+8. **The bundles ship gzipped and in base64**, as generated modules, as the demo corpus does. The source never sits in the app's string table as JavaScript, and the architecture scan doesn't read it as code.
+9. **Layout.** The worker bodies stay in `@terno/mail`, `@terno/store` and `@terno/sync`. The phone's entries go in `apps/mobile/worker/`, the build in `apps/mobile/scripts/build-workers.ts`, and the port in `apps/mobile/src/host/worker-port.ts`, a plain module tested under Node, with a thin worklets adapter. There is no shared dispatcher package: running several jobs on one runtime is the phone's need only.
+10. **When to drop worklets:** if signing misses the 150 ms bar on a real phone, or if copying a large message makes iOS end the app for memory. The fallback is a small JSI module of our own that makes a Hermes runtime, like `terno-sqlite`: optimized bytecode, real termination, and no copies. Option A doesn't fix any of these.
+
+## Step 5 (built): the phone's worker runtime
+
+The incoming processor, body preparation and ML-DSA signing run off the JS thread, each in a worklet runtime of its own, through the same factories the web and the desktop use.
+
+- **Three runtimes, not two.** Neon's point 2 ends the incoming runtime with its job, so body preparation can't share it: a body would lose its runtime to a parse's timeout. Each is made when a job first needs it:
+  - *incoming*: one for each of the processor's workers. A job's timeout or abort, or a rest after `INCOMING_IDLE_RETIRE_MS`, leaves the runtime to finish its bounded parse unheard. The next job opens another.
+  - *prepare*: one for the app's life. Each body the store prepares is a session on it.
+  - *signing*: one for the app's life, made once a run by the keyring.
+- **`apps/mobile/worker/`** holds the entries.
+  - `incoming.ts`, `prepare.ts` and `signing.ts` each call `serve()`, which leaves `__ternoWorker` (`start`, `message`) on the runtime's global. A message its job can't take becomes the job's fault. Each reply's arrays go as new ones (`copy.ts`, shared with the port).
+  - `load.ts` is evaluated first in every runtime. It gives the runtime what the bundles use and a worklet runtime lacks, and opens the gzipped bundles there.
+- **The incoming server is shared.** The web's, the desktop's and the phone's incoming workers each kept their own copy of the one-job-at-a-time rule, "worker-busy" and the fault replies. It is now `incomingWorkerServer` in `@terno/mail/incoming-processing-worker`, and each worker wraps it in its own scope.
+- **Body preparation's worker side has its own module** (`@terno/store/body-preparation`, `body-preparation-worker.ts`). The phone's bundle was 1.1 MB, because the host's half imports the RPC errors and their catalog; it is 2 KB now.
+- **`scripts/build-workers.ts`** (`pnpm --filter @terno/mobile workers`) bundles each entry with esbuild into `src/host/worker-bundles.ts`, with nothing external, the same check the desktop's incoming worker gets.
+  - Each bundle's SHA-256 goes into the generated module. `build-workers.test.ts` builds again and compares, so a change to mail, store or sync code that a worker runs fails until the bundles are rebuilt.
+  - The loader ships as plain base64, 46 KB. The others ship gzipped in base64: incoming 1,465 KB becomes 501 KB; signing 24 KB becomes 13 KB; prepare 2 KB becomes 1 KB.
+- **`src/host/worker-port.ts`** has the host's side, a plain module tested under Node:
+  - `phoneIncomingProcessor` is `createIncomingProcessor` over runtimes;
+  - `phoneBodyPreparation` is a `BodyPreparationFactory` of sessions. A runtime's fault fails only its own sessions, and the next body opens a new runtime;
+  - `phoneSigningWorker` is a `SignerPort`. A key's seed and a signature's randomness are wiped once sent.
+- **`src/host/worklets.ts` (`openWorklet`)** is the only file that touches worklets. It evaluates the loader and then the bundle in one scheduled call on the runtime's thread, sends messages in with `scheduleOnRuntime`, and gets replies back with `scheduleOnRN`. Every call in and every reply out is guarded, and a failure is a `{ fault: true }` reply.
+- **The engine takes them** as `EngineOptions.incomingProcessor`, a factory, because a stale mailbox's retry builds a second backend and a backend's stop closes its processor, and `signingWorker`. `jsiSqliteDriver` takes `bodyPreparation` as a parameter (Neon on organization, 6); the conformance runs keep this thread's. `mobilePlatform` no longer names one, since the SQLite store reads the driver's.
+- **The keyring recovers from a stopped signer.**
+  - `MlDsaWorker` takes a `stopped` callback. Asks after a stop fail at once instead of waiting forever.
+  - `ShareKeyring` drops the worker and every derived key when it stops, so the next call derives again on a new worker. The keys lived in the old one.
+
+**Found on the device (all in a release build):**
+- **The worklets Babel plugin captures a global it doesn't know from the screens' runtime.** `TextDecoder` is not on its list, so `new TextDecoder()` inside a worklet called the RN thread's copy, which can't be called there ("undefined is not a function"). The error came from the worklet's own setup, outside any `try`, and ended the app (`std::terminate` on `terno-incoming_queue`).
+  - The worklets in `worklets.ts` now name no global beyond the plugin's list. The loader is read as ASCII (`charset: "ascii"`, checked by the test).
+  - The eval'd bundles aren't transformed, so they reach the runtime's own globals. Its own `TextDecoder` knows the same charsets as the screens' thread: UTF-8, windows-1252, latin1, the ISO-8859 family and UTF-16LE; Shift_JIS waits for the text module.
+- **A worklet runtime lacks** `URL`, `URLSearchParams`, `Blob`, `structuredClone`, `AbortController`, `AbortSignal`, `DOMException`, `Response`, `ReadableStream`, `Event`, `EventTarget`, `crypto`, and `Intl`'s `PluralRules`, `Segmenter`, `Locale` and `ListFormat`. `terno://dev/runtime` lists them ("worker runtime lacks").
+  - The parse failed with `worker-fault`, because postal-mime joins a part's decoded chunks in a `Blob`.
+  - Without `URL`, every https List-Unsubscribe link would have been dropped without a sound.
+  - The loader gives `URL` and `URLSearchParams`: Expo's `whatwg-url-minimum`, the same as the screens' thread. It also gives a bytes-only `Blob` (`worker/blob.ts`).
+  - Nothing else on the list is called by the parse. `Intl.PluralRules` appears only in the catalog's plurals, and the worker never formats a message.
+  - `worker-port.test.ts` hides the same list from the bundles it evaluates. It failed with `worker-fault` without the loader's gifts.
+- **Timings.** The machine was busy (load average 7 to 9 on 12 cores, other sessions' builds), so these are slower than the quiet probe's 108 ms:
+  - incoming: the first parse takes 375 to 380 ms (making the runtime, opening and evaluating the 1.4 MB bundle), the next 0 to 1 ms;
+  - body words for 680,000 characters: 2.0 s on the worker against 3.0 s on the JS thread, with identical output;
+  - signing: p50 164 to 238 ms through the port, against 248 ms for the same 20 signatures inside a runtime in the same run. The port's crossings cost under 0.3 ms each (`scheduleOnRuntime` there, `scheduleOnRN` back).
+
+  The 150 ms bar is still to be checked on a real phone (Neon's point 10).
+- A first launch seeds the demo through the prepare worker, and "What matters" reads as before.
+
+**Tests:**
+- `worker-port.test.ts` evaluates the shipped bundles in a stand-in runtime, with the runtime's missing globals hidden. It covers:
+  - a Latin-1, quoted-printable message parsed, with its unsubscribe link kept;
+  - a canceled job leaving its runtime, with the next on a new one;
+  - a fault failing a job as `worker-fault`;
+  - body words equal to this thread's, for a long accented body;
+  - a prepare fault failing only its sessions, with a new runtime after;
+  - arrays sent as new ones;
+  - a signature with the seed's key, the seed and randomness wiped.
+- `build-workers.test.ts`: the bundles are current, and the loader is ASCII.
+- `ml-dsa-worker.test.ts` (`@terno/sync`):
+  - the host's randomness is used and wiped;
+  - a stop fails pending asks, fails later asks at once, and is told once.
+- `keys.test.ts` (`@terno/backend`): after a stop, the epoch derives again on a new worker with the same public key, and signs.
+- The desktop's incoming worker tests run on the shared server: `incoming-worker`, `.large`, `-default`, `-admission` and `-imap-profile`.
