@@ -3,6 +3,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { bytesToNumberLE } from "@noble/curves/utils.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256, sha384, sha512 } from "@noble/hashes/sha2.js";
+import { nextTask } from "./yield";
 
 /**
  * Plan 376 §3: the part of WebCrypto's `crypto.subtle` the engine uses, for Hermes, which has none. It covers SHA-256,
@@ -109,7 +110,6 @@ export type NativeDigest = (hash: HashName, data: Bytes) => Promise<ArrayBuffer>
 export const DIGEST_SLICE = 64 * 1024;
 /** A run of slices before the thread goes: one of the engine's own slices (PHONE_SLICE_MS) */
 const DIGEST_RUN_MS = 8;
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
  * Plan 376, Astra's review of step 2 (3): an 18 MB attachment's fingerprint held the thread for over 100 ms at once, and

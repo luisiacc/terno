@@ -13,6 +13,11 @@ export const DESKTOP_SEARCH_MEMORY = { steadyBytes: 192 * MiB, peakBytes: 256 * 
  * The index holds only what the mailbox needs: a small one stays small.
  */
 export const WEB_SEARCH_MEMORY = { steadyBytes: 192 * MiB, peakBytes: 256 * MiB };
+/**
+ * Plan 376: the phone's caps. Its engine shares the app's memory with the screens, and iOS ends an app that holds too
+ * much: instant search up to roughly 95k messages (where 96 MiB turned it off on the web), the FTS engine past that.
+ */
+export const PHONE_SEARCH_MEMORY = { steadyBytes: 96 * MiB, peakBytes: 128 * MiB };
 
 export interface InstantSearchOptions {
   feed: SearchFeed;

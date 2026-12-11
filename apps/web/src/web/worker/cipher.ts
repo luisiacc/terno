@@ -1,9 +1,8 @@
-import type { SecretCipher } from "@terno/backend/portable";
+import { aesGcmSecretCipher, type SecretCipher } from "@terno/backend/portable";
 
 const DB = "terno-keys";
 const STORE = "keys";
 const KEY_ID = "secrets-v1";
-const VERSION = 1;
 
 function request<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -44,29 +43,10 @@ async function installKey(): Promise<CryptoKey> {
 }
 
 /**
- * Secrets at rest on the web (Gmail sessions, AI keys): AES-GCM with a
- * random 96-bit IV per value under a non-extractable key. It protects the
- * stored mailbox and its exports; it does not protect against script running
- * in this origin (CSP and the sandboxed mail frame do that).
- * Format: [version, iv(12), ciphertext+tag].
+ * Secrets at rest on the web (Gmail sessions, AI keys): the shared AES-GCM format (aesGcmSecretCipher) under a
+ * non-extractable key. It protects the stored mailbox and its exports; it does not protect against script running in
+ * this origin (CSP and the sandboxed mail frame do that).
  */
 export async function webCipher(): Promise<SecretCipher> {
-  const key = await installKey();
-  return {
-    async encrypt(plain) {
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plain)));
-      const out = new Uint8Array(1 + iv.length + sealed.length);
-      out[0] = VERSION;
-      out.set(iv, 1);
-      out.set(sealed, 1 + iv.length);
-      return out;
-    },
-    async decrypt(blob) {
-      if (blob[0] !== VERSION || blob.length < 1 + 12 + 16) throw new Error("Unknown secret format");
-      const bytes = blob.slice();
-      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(1, 13) }, key, bytes.subarray(13));
-      return new TextDecoder().decode(plain);
-    },
-  };
+  return aesGcmSecretCipher(await installKey());
 }

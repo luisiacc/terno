@@ -1,4 +1,5 @@
 import { Gunzip, Inflate, Unzlib } from "fflate";
+import { nextTask } from "./yield";
 
 /**
  * Plan 376, Astra's review of step 2 (8): `DecompressionStream` for an engine with none, on fflate, so the shared Gmail
@@ -19,7 +20,6 @@ const DECODERS: Record<Format, new () => Decoder> = { gzip: Gunzip, deflate: Unz
 const INPUT_SLICE = 1024;
 /** Output between turns of the thread, for the reader to read and, past its bound, cancel */
 const OUTPUT_RUN = 256 * 1024;
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function bytesOf(chunk: unknown): Uint8Array {
   if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk);

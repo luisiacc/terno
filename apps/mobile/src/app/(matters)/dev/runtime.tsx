@@ -132,6 +132,25 @@ async function subtleChecks(): Promise<[string, string][]> {
       for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
       return Date.now() - start;
     }],
+    ["runtime scheduler x 20 (low), ms", async () => {
+      const rs = g.nativeRuntimeScheduler as { unstable_scheduleCallback(p: number, cb: () => void): unknown; unstable_LowPriority: number } | undefined;
+      if (!rs) return "none";
+      const start = Date.now();
+      for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => rs.unstable_scheduleCallback(rs.unstable_LowPriority, resolve));
+      return Date.now() - start;
+    }],
+    ["runtime scheduler x 20 (normal), ms", async () => {
+      const rs = g.nativeRuntimeScheduler as { unstable_scheduleCallback(p: number, cb: () => void): unknown; unstable_NormalPriority: number } | undefined;
+      if (!rs) return "none";
+      const start = Date.now();
+      for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => rs.unstable_scheduleCallback(rs.unstable_NormalPriority, resolve));
+      return Date.now() - start;
+    }],
+    ["setImmediate x 20, ms", async () => {
+      const start = Date.now();
+      for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+      return Date.now() - start;
+    }],
     ["gunzip", async () => {
       const gzip = unhex("1f8b08000000000000132b492dcacb0700fd308eb705000000");
       const stream = new ReadableStream<Uint8Array>({ start: (c) => (c.enqueue(gzip), c.close()) }).pipeThrough(new DecompressionStream("gzip") as unknown as TransformStream<Uint8Array, Uint8Array>);

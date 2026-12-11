@@ -204,3 +204,24 @@ Astra (GPT-6.2, high) made 11 points. Nine are fixed, each with a test that fail
 Until then, Japanese, Chinese and Korean mail on the phone reads with the fallbacks above. The demo has none.
 
 **AES-GCM and HMAC stay on @noble.** The protocol seals small records, so this hasn't been measured on large inputs. If sync ever seals large blobs, measure it first.
+
+## Step 3 (built): the host
+
+The host's logic is in modules tested under Node. Their native adapters (`expo.ts`) are thin and only load in the app.
+
+- **`files.ts` (`platformFiles`):** `Platform.files` over a small `FileSystem` interface. A replace writes a temporary file in the same directory, moves it over the old one, and deletes the temporary on failure. `expo.ts` gives the interface on expo-file-system's `File` and `Directory`, with paths turned into URLs one encoded segment at a time.
+- **`cipher.ts` (`mobileCipher`):** the phone's secrets at rest, in the web's format. That format moved to `@terno/backend/portable` as `aesGcmSecretCipher`, and the web's `webCipher` uses it too, so one implementation serves both.
+  - The 256-bit key is made on first launch and kept in the Keychain or Keystore (`secureKeyStore`).
+  - A value there that isn't a Terno key fails plainly and is never replaced: replacing it would orphan every sealed secret.
+  - **Accessibility is `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`, not §4's `WHEN_UNLOCKED`.** A check in the background (plan 370 Stage 5) runs while the phone is locked, and it needs the sessions. The key never leaves the device, and isn't in a backup.
+- **`yield.ts` (`hostYield`):** `Platform.yield` on React Native's RuntimeScheduler, at normal priority. `setTimeout(0)` costs a frame there (~16 ms), which would leave an 8 ms slice waiting twice as long as it works. A scheduler task costs ~0.05 ms, after the input and rendering of higher priority. `setImmediate` runs with the microtasks, so it doesn't yield. The host's own long work (the digest fallback, decompression) yields the same way.
+- **`engine.ts` (`startEngine`):**
+  - opens and migrates the database, then builds `BackendCore` with `MOBILE_HOST`: no IMAP or agents yet, background checks, and the browser's network policy, since the phone has no DNS of its own to pin names with;
+  - takes `PHONE_SLICE_MS = 8` and gives the instant search `PHONE_SEARCH_MEMORY` (96 MB steady, 128 MB peak, ~95k messages);
+  - seeds when asked, starts, and connects the screens' transport.
+
+  A failure stops what was built: the backend if there is one, otherwise the store.
+- **The memory transport holds early messages** (`@terno/core/rpc`). Messages sent before the other side listens are held and handed over in order on its first listener, so the screens can be given their client at once while the engine opens.
+- **The lifecycle: no pause, no close.** This replaces §4's pause and resume (and Neon's 9). iOS ends a suspended app for a file lock (`0xdead10cc`) only for a file in a shared container (an App Group). Terno's database is in the app's own Documents, so the engine stays open across a suspension, and `BackendCore` needs no `pause()` or `resume()`. The engine's own timers are frozen with the app. When the app comes back to the screen it syncs, as the desktop does after sleep. If an extension (a widget, a share sheet) ever reads the database from a shared container, this changes.
+
+The screens still talk to the demo server. Step 4 connects them to the engine, with the demo mailbox as its seed, along with the engine's loading and failure states.
