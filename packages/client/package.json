@@ -7,6 +7,7 @@
   "exports": {
     "./account-status": "./src/account-status.ts",
     "./attachment-bytes": "./src/attachment-bytes.ts",
+    "./attachment-stage": "./src/attachment-stage.ts",
     "./boot": "./src/boot.ts",
     "./cid": "./src/cid.ts",
     "./compose-fields": "./src/compose-fields.ts",

@@ -1,15 +1,14 @@
-import { ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, MAX_MIME_BYTES, attachmentFilename, attachmentMessageBudgetAsync, browserPreviewType, bytesBase64, opensInPlace, type AttachmentRef } from "@terno/core";
+import { MAX_ATTACHMENT_BYTES, MAX_MIME_BYTES, attachmentFilename, attachmentMessageBudgetAsync, browserPreviewType, opensInPlace, type AttachmentRef } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { readAttachment } from "@terno/client/attachment-bytes";
+import { fileTooLarge, gmailRefusal, incomingRef, stageFiles, type FileSource } from "@terno/client/attachment-stage";
 import { textToHtml, textToHtmlChunks } from "@terno/richtext/quote";
 import { signatureBudget, signatureStamp } from "./signatures";
 import { getApp, useApp } from "~/state/app";
 import { mergeAttachmentRefs } from "./compose-fields";
 import { client } from "~/rpc/connection";
 import { beginDraftWork, editDraft, fieldsOf, flushDraft, materialize, sendBody, sendHtml, useDrafts, type DraftFields, type LocalDraft } from "./drafts";
-import { formatBytes } from "./format";
-import { gmailRefusal } from "./gmail-attachments";
 import { outOfText } from "./inline-images";
 import { snack } from "./snack";
 
@@ -111,7 +110,7 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
     const total = files.reduce((n, f) => n + f.size, 0);
     if (getApp().accounts.find((a) => a.id === draft.accountId)?.kind === "gmail" && total <= MAX_ATTACHMENT_BYTES) {
       const refusals: (string | null)[] = [];
-      for (const f of files) refusals.push(await gmailRefusal(f));
+      for (const f of files) refusals.push(await gmailRefusal(fileSource(f)));
       if (refusals.some(Boolean)) {
         snack.error(refusals.filter(Boolean).join(" "));
         const kept = files.flatMap((_, i) => (refusals[i] ? [] : [i]));
@@ -130,10 +129,10 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
       }
     }
     // plan 76: one file mail can't carry at all is named, with the limit (nothing to remove would help)
-    const huge = files.find((f) => f.size > MAX_ATTACHMENT_BYTES);
-    if (huge) throw new Error(t("attachments.fileTooLarge", { name: huge.name, size: formatBytes(huge.size), limit: formatBytes(MAX_ATTACHMENT_BYTES) }));
-    const contentId = (i: number) => o.contentIds?.[i] ?? null;
-    const incoming = files.map((f, i) => ({ assetId: "", filename: f.name, mime: f.type || "application/octet-stream", size: f.size, contentId: contentId(i) }));
+    const huge = fileTooLarge(files);
+    if (huge) throw new Error(huge);
+    const sources = files.map(fileSource);
+    const incoming = sources.map((f, i) => incomingRef(f, o.contentIds?.[i] ?? null));
     // plan 76: images taken out of the text are kept for Undo, until a drop needs their room
     const spare = outOfText(draft.attachments ?? [], materialize(key)?.bodyHtml);
     if (spare.length && !await draftAttachmentBudget({ ...fieldsOf(draft), attachments: [...(draft.attachments ?? []), ...incoming] })) {
@@ -142,20 +141,7 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
     // plan 76: typing while the budget is checked doesn't refuse the files: it is checked again against what is there now
     const admitted = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: [...(d.attachments ?? []), ...incoming] }));
     if (!admitted) throw new Error(t("attachments.tooLarge"));
-    for (const [i, file] of files.entries()) {
-      current();
-      const ref = await client.call("attachments.create", { accountId: draft.accountId, filename: file.name, mime: file.type || "application/octet-stream", size: file.size, ...(contentId(i) ? { contentId: contentId(i) } : {}) });
-      staged.push(ref);
-      current();
-      for (let offset = 0, index = 0; offset < file.size; offset += ATTACHMENT_CHUNK, index++) {
-        const bytes = new Uint8Array(await file.slice(offset, offset + ATTACHMENT_CHUNK).arrayBuffer());
-        current();
-        await client.call("attachments.append", { accountId: draft.accountId, assetId: ref.assetId, index, dataBase64: bytesBase64(bytes) });
-        current();
-      }
-      await client.call("attachments.seal", { accountId: draft.accountId, assetId: ref.assetId });
-      current();
-    }
+    staged.push(...await stageFiles(client, draft.accountId, sources, { ...(o.contentIds && { contentIds: o.contentIds }), check: () => { current(); } }));
     const fits = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: mergeAttachmentRefs(d.attachments ?? [], staged) }));
     if (!fits) throw new Error(t("attachments.tooLarge"));
     const live = current(true);
@@ -195,6 +181,9 @@ async function settledBudget(read: () => LocalDraft, check: (d: LocalDraft) => P
   }
   throw new Error(t("attachments.unavailable"));
 }
+
+/** A dropped or picked file, read by range for staging */
+const fileSource = (f: File): FileSource => ({ name: f.name, mime: f.type, size: f.size, slice: async (start, end) => new Uint8Array(await f.slice(start, end).arrayBuffer()) });
 
 export async function attachmentBlob(accountId: number, ref: AttachmentRef): Promise<Blob> {
   return new Blob(await readAttachment(client, accountId, ref), { type: ref.mime });
