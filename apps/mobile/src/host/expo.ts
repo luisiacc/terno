@@ -1,3 +1,4 @@
+import type { RestoreMark } from "@terno/client/apple-purchase";
 import type { Platform } from "@terno/store";
 import { Directory, File } from "expo-file-system";
 import { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, getItemAsync, setItemAsync } from "expo-secure-store";
@@ -49,6 +50,12 @@ export function expoFileSystem(): FileSystem {
 export const secureKeyStore: KeyStore = {
   get: (name) => getItemAsync(name, { keychainAccessible: AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }),
   set: (name, value) => setItemAsync(name, value, { keychainAccessible: AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }),
+};
+
+/** Plan 372 (Astra's review, 12): a Restore still owed an answer, kept across a quit for the root's next drain */
+export const restoreMark: RestoreMark = {
+  get: async () => (await secureKeyStore.get("terno.apple.restore")) === "1",
+  set: (on) => secureKeyStore.set("terno.apple.restore", on ? "1" : "0"),
 };
 
 /**

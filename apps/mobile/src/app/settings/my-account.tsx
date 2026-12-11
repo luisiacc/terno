@@ -12,6 +12,7 @@ import { Stack, useNavigation, useRouter, type Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { appStore } from "../../../modules/terno-iap";
+import { restoreMark } from "../../host/expo";
 import { useBoot } from "../../lib/boot";
 import { codeHandoff } from "../../lib/code-handoff";
 import { devicesStore } from "../../lib/devices-store";
@@ -200,7 +201,7 @@ function AppleOffer() {
   // one purchase flow per mailbox's client, made in the effect so a remount never keeps one already disposed
   useEffect(() => {
     if (!appStore) return;
-    const made = createApplePurchase(appStore, appleVia(client), setState);
+    const made = createApplePurchase(appStore, appleVia(client), setState, { mark: restoreMark });
     setFlow(made);
     void made.load(APPLE_PRO_PRODUCT_ID);
     return () => made.dispose();
