@@ -5,7 +5,7 @@
  * sheet previews it, fits wide mail to the page, and prints or exports
  * exactly what it previewed. Only the print sheet imports it.
  */
-import type { Address } from "@terno/core";
+import type { Address, MessageDetail } from "@terno/core";
 import { localeTag, t } from "@terno/i18n";
 import { PRINT_INK as INK } from "@terno/ui/themes/print";
 import DOMPurify from "dompurify";
@@ -14,6 +14,7 @@ import { csp, cssUrls, fitMailWrap, WRAP_CSS } from "~/lib/mail";
 import { applyMailStyles, MAIL_BODY_ATTR } from "~/lib/mail-css";
 import { splitTextQuote } from "~/lib/quote";
 import { stripTrailingQuote } from "~/lib/quote-html";
+import { keepAnswers } from "~/lib/inline-answers";
 import { exposeForTests, renderProbe } from "~/lib/render-probe";
 
 export type Paper = "letter" | "a4";
@@ -36,6 +37,8 @@ export interface PrintMessage {
   attachments: readonly { filename: string; size: number }[];
   /** the reader's answer for this message: the setting or its "Cargar contenido", never in local mode */
   allowRemote: boolean;
+  /** plan 394: the earlier message it quotes, when the conversation holds it (answers inside the history stay) */
+  original?: Pick<MessageDetail, "bodyHtml" | "bodyText"> | null;
 }
 
 /** Paper and margins, in mm: one geometry for the preview, the browser's print and the desktop PDF. */
@@ -163,17 +166,17 @@ function stripResources(root: ParentNode, allowRemote: boolean) {
  * One HTML body, safe and print-ready: remote resources only where allowed, cid: images as their alt text, lazy loading
  * off. Plan 315: its stylesheet as the reader applies it, its layout scoped to this message (`scope`) for the head.
  */
-function htmlBody(html: string, allowRemote: boolean, hideQuoted: boolean, scope: string): { html: string; css: string } {
+function htmlBody(html: string, allowRemote: boolean, hideQuoted: boolean, scope: string, keep: (history: readonly string[]) => boolean): { html: string; css: string } {
   const body = DOMPurify.sanitize(html, { ...PURIFY, FORCE_BODY: true, RETURN_DOM: true }) as HTMLElement;
   // (no width queries: the preview frame and the printed page aren't one width, and both must show the same layout)
   const { css } = applyMailStyles(body, scope, { widths: false });
-  if (hideQuoted) stripTrailingQuote(body);
+  if (hideQuoted) stripTrailingQuote(body, keep);
   stripResources(body, allowRemote);
   return { html: body.innerHTML, css };
 }
 
-function textBody(text: string, hideQuoted: boolean): string {
-  const { main, quoted } = splitTextQuote(text);
+function textBody(text: string, hideQuoted: boolean, keep: (history: readonly string[]) => boolean): string {
+  const { main, quoted } = splitTextQuote(text, keep);
   if (!quoted) return `<div class="body-text">${textToHtml(text)}</div>`;
   return `<div class="body-text">${textToHtml(main)}</div>${hideQuoted ? "" : `<div class="body-text quote">${textToHtml(quoted)}</div>`}`;
 }
@@ -182,9 +185,10 @@ const person = (a: Address) => (a.name && a.name !== a.email ? `${esc(a.name)} <
 
 function messageHtml(m: PrintMessage, o: PrintOptions, scope: string): { html: string; css: string } {
   const hide = o.quoted === "hide";
-  const rich = m.bodyHtml ? htmlBody(m.bodyHtml, m.allowRemote, hide, scope) : null;
+  const keep = keepAnswers(m.original);
+  const rich = m.bodyHtml ? htmlBody(m.bodyHtml, m.allowRemote, hide, scope, keep) : null;
   const css = rich?.css ?? "";
-  const body = rich ? `<div class="body-html"${m.allowRemote ? " data-remote" : ""}>${rich.html}</div>` : m.bodyText !== null ? textBody(m.bodyText, hide) : `<p class="missing">${esc(t("print.doc.notDownloaded"))}</p>`;
+  const body = rich ? `<div class="body-html"${m.allowRemote ? " data-remote" : ""}>${rich.html}</div>` : m.bodyText !== null ? textBody(m.bodyText, hide, keep) : `<p class="missing">${esc(t("print.doc.notDownloaded"))}</p>`;
   if (o.content === "body") return { html: `<article class="msg">${body}</article>`, css };
   const line = (label: string, list: Address[]) => (list.length ? `<div class="line"><span class="k">${esc(label)}</span> ${list.map(person).join(", ")}</div>` : "");
   const head = `<header class="head"><div class="from"><span class="name">${esc(m.from.name || m.from.email)}</span>${m.from.name && m.from.name !== m.from.email ? `<span class="addr">${esc(m.from.email)}</span>` : ""}<span class="date">${esc(fullDate(m.date))}</span></div>${line(t("print.doc.to"), m.to)}${line(t("print.doc.cc"), m.cc)}</header>`;

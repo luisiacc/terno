@@ -51,6 +51,23 @@ function lineStart(leaves: { node: Node }[], end: number): number {
   return start;
 }
 
+/** What ends a line of the history's text, as drawn. */
+const LINE_ENDS = new Set(["BR", "P", "DIV", "LI", "TR", "TD", "TH", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "TABLE", "HR", "PRE", "UL", "OL"]);
+/** The most history read as lines (plan 394): what `keep` compares is its start, where answers sit. */
+const HISTORY_CHARS = 100_000;
+
+/** The text from `node` to the end of `root`, in lines as drawn (plan 394: the history a fold would hide). */
+function linesFrom(node: Node, root: Node): string[] {
+  const walker = root.ownerDocument!.createTreeWalker(root, 0x5 /* elements and text */);
+  walker.currentNode = node;
+  let text = "";
+  for (let n: Node | null = node; n && text.length < HISTORY_CHARS; n = walker.nextNode()) {
+    if (n.nodeType === 3) text += n.nodeValue;
+    else if (LINE_ENDS.has(n.nodeName)) text += "\n";
+  }
+  return text.split("\n");
+}
+
 /** Removes a node and everything after it in document order, up to the root. */
 function removeFrom(node: Node, root: Node) {
   for (let n: Node | null = node; n && n !== root; n = n.parentNode) while (n.nextSibling) n.nextSibling.remove();
@@ -67,13 +84,14 @@ function removeFrom(node: Node, root: Node) {
  * alone it's a quote the sender chose to write. Says whether it removed anything.
  * The reader folds by it, printing and copying as text leave out by it (plan 318).
  */
-export function stripTrailingQuote(root: Element | DocumentFragment): boolean {
+export function stripTrailingQuote(root: Element | DocumentFragment, keep?: (history: readonly string[]) => boolean): boolean {
   const outlook = root.querySelector("#appendonsend, #divRplyFwdMsg");
   if (outlook) {
     const walker = root.ownerDocument!.createTreeWalker(root, 0x5 /* elements and text */);
     let said = false;
     for (let n = walker.nextNode(); n && n !== outlook && !said; n = walker.nextNode()) said = says(n);
     if (!said) return false;
+    if (keep?.(linesFrom(outlook, root))) return false;
     const prev = outlook.previousElementSibling;
     if (prev?.tagName === "HR") prev.remove();
     removeFrom(outlook, root);
@@ -112,7 +130,7 @@ export function stripTrailingQuote(root: Element | DocumentFragment): boolean {
     }
     if (n === root) break;
   }
-  if (stripOutlookHeader(root, leaves)) return true;
+  if (stripOutlookHeader(root, leaves, keep)) return true;
   if (!quotes.length) return false;
   // boilerplate under the last quote (the disclaimer every message of the chain carries, a signature placed below the
   // quote) stays where it is; the quote above it still folds. Anything else there may be the reply: kept whole.
@@ -158,7 +176,7 @@ export function stripTrailingQuote(root: Element | DocumentFragment): boolean {
  * Subject header goes, from the highest element that starts with the header and holds nothing of the reply. The first
  * such header outside any quote; one in a quote is that quote's history. Nothing said above it: a bare forward, kept.
  */
-function stripOutlookHeader(root: Element | DocumentFragment, leaves: { node: Node; quote: Element | null }[]): boolean {
+function stripOutlookHeader(root: Element | DocumentFragment, leaves: { node: Node; quote: Element | null }[], keep?: (history: readonly string[]) => boolean): boolean {
   // each label starts a line ("the <b>From:</b> field" is the reply talking); the header ends at a quote or at prose
   const at = leaves.findIndex((l, k) => {
     if (l.node.nodeType !== 3 || !FROM_LABEL.test(textOf(l.node)) || l.node.parentElement?.closest(QUOTES) || !newLine(leaves[k - 1]?.node, l.node)) return false;
@@ -185,6 +203,7 @@ function stripOutlookHeader(root: Element | DocumentFragment, leaves: { node: No
   while (cut.parentNode && cut.parentNode !== root && !cut.parentNode.contains(reply)) cut = cut.parentNode;
   // a header in a cell beside the reply: the rest of the table may be the reply's (another column), kept whole
   if (cut.parentElement?.closest("td, th")?.contains(reply)) return false;
+  if (keep?.(linesFrom(cut, root))) return false;
   // the divider and the blank lines that only separated it from the reply
   for (let prev = cut.previousSibling; prev && (prev.nodeName === "HR" || prev.nodeName === "BR" || (prev.nodeType === 3 && !prev.nodeValue!.trim())); prev = cut.previousSibling) prev.remove();
   removeFrom(cut, root);
@@ -197,8 +216,8 @@ export function mayHaveQuote(html: string): boolean {
 }
 
 /** Sanitized mail HTML without its trailing history, or null when it has none to fold (most mail: answered without parsing). */
-export function withoutTrailingQuote(html: string): string | null {
+export function withoutTrailingQuote(html: string, keep?: (history: readonly string[]) => boolean): string | null {
   if (!mayHaveQuote(html)) return null;
   const { body } = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html");
-  return stripTrailingQuote(body) ? body.innerHTML : null;
+  return stripTrailingQuote(body, keep) ? body.innerHTML : null;
 }

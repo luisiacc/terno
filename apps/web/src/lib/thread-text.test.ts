@@ -306,4 +306,13 @@ describe("the conversation", () => {
     const { text } = await threadText(thread([message(1, { bodyText: "Hola" })], "Contrato"));
     expect(text).toMatch(/^Asunto: Contrato\n\nDe: Ana Ruiz <ana@acme\.com>\nPara: Luis <l@x\.io>\nFecha: /);
   });
+
+  // plan 394: answers written inside the history a reply quotes stay, as the reader shows them
+  it("keeps answers written inside the quoted history of the mail above", async () => {
+    const asked = "Can you send the signed contract by Wednesday?\nIs the budget still forty thousand for the second phase?\nWho joins the call?";
+    const reply = `Answers inline.\n\n-----Original Message-----\nFrom: Ana Ruiz <ana@acme.com>\nSent: Monday\nSubject: S\n\n${asked.replace("Wednesday?", "Wednesday?\n[Luis] Sent this morning, see attached.")}`;
+    const { text } = await threadText(thread([message(1, { bodyText: asked, rfcMessageId: "a@x" }), message(2, { bodyText: reply, references: ["a@x"] })]));
+    expect(text).toContain("[Luis] Sent this morning");
+  });
 });
+

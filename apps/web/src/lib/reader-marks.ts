@@ -4,6 +4,7 @@ import { searchOfKey, useList } from "~/state/list";
 import { topCover } from "./reader-scroll";
 import { splitTextQuote } from "./quote";
 import { withoutTrailingQuote } from "./quote-html";
+import { keepAnswers, repliedTo } from "./inline-answers";
 
 /**
  * Plan 158: a search's words in the open conversation. Marked where the mail is drawn (React's marks in a plain-text body,
@@ -215,12 +216,14 @@ export const textHolds = (text: string, match: BodyMatch): boolean => match.part
  * budget in all. `shown`: only what the reader shows of it, its quoted history left out (plan 318: a search never opens
  * the history, so a message holding the words only there would open with nothing marked).
  */
-export function firstHolding<M extends Pick<MessageDetail, "bodyHtml" | "bodyText">>(messages: readonly M[], match: BodyMatch, shown = false): M | undefined {
+export function firstHolding<M extends Pick<MessageDetail, "bodyHtml" | "bodyText"> & Partial<Pick<MessageDetail, "rfcMessageId" | "references">>>(messages: readonly M[], match: BodyMatch, shown = false): M | undefined {
   let left = MAX_CHARS;
   for (const m of messages) {
     const whole = m.bodyHtml ?? m.bodyText;
     if (whole === null || left <= 0) continue;
-    const body = !shown ? whole : m.bodyHtml ? (withoutTrailingQuote(m.bodyHtml) ?? m.bodyHtml) : splitTextQuote(whole).main;
+    // plan 394: a history holding answers written into it is shown, as the reader shows it
+    const keep = shown ? keepAnswers(repliedTo(messages, m)) : undefined;
+    const body = !shown ? whole : m.bodyHtml ? (withoutTrailingQuote(m.bodyHtml, keep) ?? m.bodyHtml) : splitTextQuote(whole, keep).main;
     const read = body.slice(0, left);
     left -= read.length;
     if (m.bodyHtml ? htmlHolds(read, match) : textHolds(read, match)) return m;

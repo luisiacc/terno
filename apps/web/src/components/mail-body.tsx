@@ -1,4 +1,4 @@
-import { cidImageSources, type AttachmentInfo } from "@terno/core";
+import { cidImageSources, type AttachmentInfo, type MessageDetail } from "@terno/core";
 import DOMPurify from "dompurify";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { frameHeight, rememberHeight } from "~/lib/frame-heights";
@@ -20,6 +20,7 @@ import { exposeForTests } from "~/lib/render-probe";
 import { showOriginal, useMailOriginal } from "~/lib/mail-original";
 import { splitTextQuote } from "~/lib/quote";
 import { withoutTrailingQuote } from "~/lib/quote-html";
+import { answersInside, keepAnswers, quotedText } from "~/lib/inline-answers";
 import { forwardPrintKey, ownsLinkMenu, wantsNativeMenu } from "~/lib/print-open";
 import { forwardMouseNav, forwardNavKey } from "~/lib/page";
 import { chooseOpenThread } from "~/state/app";
@@ -167,9 +168,9 @@ function paint(root: HTMLElement, look: MailLook): void {
   root.dataset.mail = look.mail;
 }
 
-export interface HtmlBodyProps { /** plan 158: a search's words (plan 317: or the find bar's phrase), marked in the loaded mail */ marks?: BodyMatch | null; attachments?: AttachmentInfo[]; accountId?: number; html: string; messageId: number; /** spam never loads on its own, whatever the setting */ spam?: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; section?: boolean; onExit?: () => void; onSectionHeight?: (height: number) => boolean; hydrate?: (doc: Document, signal: AbortSignal) => Promise<void>; onHydrationError?: () => void; /** plan 188: the frame's name, whose message it is ("Message from Ana, …"); else "Message content" */ label?: string; /** plan 315: the whole mail's kept stylesheet, for a full view's section (its slice has none) */ styles?: MailStyles; /** plan 351: the user's own mail (sent, held): its inline pictures show at once */ inlineImages?: boolean }
+export interface HtmlBodyProps { /** plan 158: a search's words (plan 317: or the find bar's phrase), marked in the loaded mail */ marks?: BodyMatch | null; attachments?: AttachmentInfo[]; accountId?: number; html: string; messageId: number; /** spam never loads on its own, whatever the setting */ spam?: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; section?: boolean; onExit?: () => void; onSectionHeight?: (height: number) => boolean; hydrate?: (doc: Document, signal: AbortSignal) => Promise<void>; onHydrationError?: () => void; /** plan 188: the frame's name, whose message it is ("Message from Ana, …"); else "Message content" */ label?: string; /** plan 315: the whole mail's kept stylesheet, for a full view's section (its slice has none) */ styles?: MailStyles; /** plan 351: the user's own mail (sent, held): its inline pictures show at once */ inlineImages?: boolean; /** plan 394: the earlier mail this one quotes, when the conversation holds it: answers written inside the history keep it in view */ quotes?: Pick<MessageDetail, "bodyHtml" | "bodyText"> | null }
 
-export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, appearance, attachments = [], accountId, section = false, onExit, onSectionHeight, hydrate, onHydrationError, label, styles: given, inlineImages = false }: HtmlBodyProps) {
+export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, appearance, attachments = [], accountId, section = false, onExit, onSectionHeight, hydrate, onHydrationError, label, styles: given, inlineImages = false, quotes }: HtmlBodyProps) {
   const ref = useRef<HTMLIFrameElement>(null);
   const loaded = useRef<{ markup: string; doc: Document; tabs: WeakMap<Node, string | null> } | null>(null);
   const hydrateRef = useRef(hydrate);
@@ -209,7 +210,9 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   const clean = prepared.clean;
   // one rule for quoted history, in text and in HTML: a trailing block is folded behind the same control
   const [quoteShown, setQuoteShown] = useState(false);
-  const main = prepared.main;
+  // plan 394: a history that holds answers written into it isn't folded (the earlier mail is read only for such a history)
+  const answered = useMemo(() => prepared.history !== null && answersInside(prepared.history, quotedText(quotes)), [prepared, quotes]);
+  const main = answered ? null : prepared.main;
   const folded = main !== null && !quoteShown;
   // plan 317: the find bar's only match is in the folded history: it opens, or the find would seem wrong (a search's never
   // does, plan 318: history starts folded, whatever brought the reader here)
@@ -678,9 +681,9 @@ function findsHistory(marks: BodyMatch | null | undefined): marks is BodyMatch {
 }
 
 /** Plain-text body: trailing quoted history folded, links clickable. */
-export function TextBody({ text, marks }: { text: string; /** plan 158: a search's words (plan 317: or the find bar's phrase) */ marks?: BodyMatch | null }) {
+export function TextBody({ text, marks, quotes }: { text: string; /** plan 158: a search's words (plan 317: or the find bar's phrase) */ marks?: BodyMatch | null; /** plan 394: the earlier mail this one quotes (see HtmlBody) */ quotes?: Pick<MessageDetail, "bodyHtml" | "bodyText"> | null }) {
   const [showQuoted, setShowQuoted] = useState(false);
-  const { main, quoted } = useMemo(() => splitTextQuote(text), [text]);
+  const { main, quoted } = useMemo(() => splitTextQuote(text, keepAnswers(quotes)), [text, quotes]);
   // plan 395: where a link goes, on the view's line, as in HTML mail (its words are its address: no description needed)
   const peek = useMailReaderView()?.peek;
   const bodyRef = useRef<HTMLDivElement>(null);

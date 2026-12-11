@@ -60,6 +60,7 @@ import { conversationKeys } from "~/lib/conversation-keys";
 import { copyThreadText } from "~/lib/copy-thread";
 import { openPrint } from "~/lib/print-open";
 import { HtmlBody, TextBody } from "./mail-body";
+import { repliedTo } from "~/lib/inline-answers";
 import { Marked } from "./match-mark";
 import { atOrAfter, firstHolding, MAIL_INTERACTION, markAt, readerMarks, revealMark, setCurrentMark, useReaderMarks, useSearchMarks, visibleTop, type BodyMatch } from "~/lib/reader-marks";
 import { closeFind, findHost, forgetFind, leaveFind, matchSteps, useBodyMatch, useFinding, useReaderFind } from "~/lib/reader-find";
@@ -463,7 +464,7 @@ const previewFor = (snippet: string) => (snippet.length > 80 ? `${snippet.slice(
  * A header is one family, open or folded: the same avatar column, the same name column, dates on the column's edge. The
  * open one's weight, recipients and body are what say it's open; its actions sit under the date, in a place kept for them.
  */
-const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, person, headless, solo, timed, current, onLeave, marks, dayLabel }: { m: MessageDetail; threadId: number; expanded: boolean; onToggle: (id: number, now: boolean) => void; icons: boolean; person: boolean; headless: boolean; solo: boolean; timed: boolean; current: boolean; onLeave: (id: number) => void; marks: BodyMatch | null; dayLabel?: string }) {
+const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, person, headless, solo, timed, current, onLeave, marks, dayLabel, quotes }: { m: MessageDetail; threadId: number; expanded: boolean; onToggle: (id: number, now: boolean) => void; icons: boolean; person: boolean; headless: boolean; solo: boolean; timed: boolean; current: boolean; onLeave: (id: number) => void; marks: BodyMatch | null; dayLabel?: string; /** plan 394: the earlier message this one quotes */ quotes?: MessageDetail }) {
   renderProbe("Message");
   const remoteImages = useApp((s) => s.settings?.remoteImages ?? "ask");
   const mailAppearance = useApp((s) => s.settings?.htmlMailAppearance ?? "auto");
@@ -544,9 +545,9 @@ const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, 
         <Expand open={open} onOpening={(el) => keepInView(el.closest("article") ?? el)}>
           <div className={cn("pb-4", headless ? "pt-3" : "pt-2")}>
             {m.bodyHtml ? (
-              <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: full })} />
+              <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: full })} quotes={quotes} />
             ) : m.bodyText !== null ? (
-              <TextBody text={m.bodyText} marks={marks} />
+              <TextBody text={m.bodyText} marks={marks} quotes={quotes} />
             ) : (
               <p className="text-sm text-muted-foreground italic">{m.bodyUnavailable ? t("attachments.bodyUnavailable") : m.bodyState === "full" ? t("attachments.noBody") : t("reader.downloading")}</p>
             )}
@@ -693,7 +694,7 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
       {items.map((it) =>
         it.kind === "message" ? (
           // the only one is open whatever it was before the others went (folded, nothing would open it again)
-          <Message key={it.m.id} m={it.m} marks={marks} threadId={threadId} icons={icons} person={personFor(it.m, people)} headless={headless && messages.length === 1} solo={messages.length === 1} dayLabel={messageDays[it.index]} timed={(days.get(messageDays[it.index]!) ?? 0) > 1} current={current === it.m.id} onLeave={leaveCurrent} expanded={messages.length === 1 || isOpen(it.m)} onToggle={toggle} />
+          <Message key={it.m.id} m={it.m} marks={marks} threadId={threadId} icons={icons} person={personFor(it.m, people)} headless={headless && messages.length === 1} solo={messages.length === 1} dayLabel={messageDays[it.index]} timed={(days.get(messageDays[it.index]!) ?? 0) > 1} current={current === it.m.id} onLeave={leaveCurrent} expanded={messages.length === 1 || isOpen(it.m)} onToggle={toggle} quotes={repliedTo(messages, it.m)} />
         ) : (
           <div key={`more-${it.ids[0]}`} className="hairline-b">
             <button

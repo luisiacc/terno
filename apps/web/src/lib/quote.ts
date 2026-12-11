@@ -19,7 +19,11 @@ const OUTLOOK_FROM = /^(from|de|von|da|van)\s?:\s/i;
 const blank = (l: string | undefined) => !l?.trim();
 const quoted = (l: string) => l.startsWith(">");
 
-export function splitTextQuote(text: string): { main: string; quoted: string } {
+/**
+ * `keep` (plan 394): asked with the history's lines when it starts at a mail program's header (its rule and From line),
+ * where answers may be written inside it; true keeps the mail whole.
+ */
+export function splitTextQuote(text: string, keep?: (history: readonly string[]) => boolean): { main: string; quoted: string } {
   const lines = text.split("\n");
   const none = { main: text, quoted: "" };
   let end = lines.length;
@@ -37,6 +41,7 @@ export function splitTextQuote(text: string): { main: string; quoted: string } {
       break;
     }
   }
+  if (cut !== -1 && keep?.(lines.slice(cut, end))) return none;
   if (cut === -1) {
     // the trailing run of "> " lines (blank lines inside it belong to it)
     let start = end;

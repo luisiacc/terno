@@ -95,4 +95,16 @@ describe("prepareMailHtml (plan 360)", () => {
     expect(cache.size).toBe(2);
     expect(cache.bytesApprox).toBeLessThanOrEqual(500);
   });
+
+  // plan 394: the reader compares a header's history with the mail it quotes, so it is kept with the prepared mail
+  it("keeps the lines of a history folded at a header, and none for a quote", () => {
+    const opts = { section: false, protocolRelative: false, cache: null };
+    const header = prepareMailHtml("<p>Thanks.</p><div><p><b>From:</b> Ana<br><b>Sent:</b> Monday<br><b>Subject:</b> Review</p></div><p>Can you send it?</p><p>Yes.</p>", parseBody, opts);
+    expect(header.main).toContain("Thanks.");
+    expect(header.history?.map((l) => l.trim()).filter(Boolean)).toEqual(["From: Ana", "Sent: Monday", "Subject: Review", "Can you send it?", "Yes."]);
+    const gmail = prepareMailHtml('<p>Thanks.</p><div class="gmail_quote"><div class="gmail_attr">On Mon, Ana wrote:</div><blockquote class="gmail_quote">Old</blockquote></div>', parseBody, opts);
+    expect(gmail.main).toContain("Thanks.");
+    expect(gmail.history).toBeNull();
+  });
 });
+

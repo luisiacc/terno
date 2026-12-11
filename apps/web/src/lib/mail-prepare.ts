@@ -15,6 +15,11 @@ export interface PreparedMail {
   remoteMain: boolean;
   /** Whether the sanitized DOM contains any `<img src="cid:...">` (gates `resolveCidHtml`). */
   hasCidInClean: boolean;
+  /**
+   * Plan 394: the folded history's lines when it starts at a mail program's header (where answers may be written inside
+   * it), for the reader to compare with the mail it quotes; null otherwise.
+   */
+  history: string[] | null;
 }
 
 const MAX_ENTRIES = 64;
@@ -47,7 +52,7 @@ export class MailPrepareCache {
   }
 
   set(key: string, value: PreparedMail): void {
-    const chars = key.length + value.clean.length + (value.main?.length ?? 0) + value.styles.css.length + value.styles.watched.length;
+    const chars = key.length + value.clean.length + (value.main?.length ?? 0) + value.styles.css.length + value.styles.watched.length + (value.history?.reduce((n, l) => n + l.length + 1, 0) ?? 0);
     if (chars > this.maxChars) return;
     const prev = this.entries.get(key);
     if (prev) {
@@ -128,11 +133,13 @@ function buildPrepared(
   }
   let main: string | null = null;
   let remoteMain = remoteFull;
-  if (!section && mayHaveQuote(clean) && stripTrailingQuote(body)) {
+  let history: string[] | null = null;
+  // (folded here whatever its history holds: the reader decides with the mail it quotes, which the cache doesn't key on)
+  if (!section && mayHaveQuote(clean) && stripTrailingQuote(body, (lines) => ((history = [...lines]), false))) {
     main = body.innerHTML;
     remoteMain = remoteFull && REMOTE_HINT.test(main) ? hasRemoteContentDom(body, protocolRelative) : false;
   }
-  return { styles: { css, watched }, designed, clean, main, remoteFull, remoteMain, hasCidInClean };
+  return { styles: { css, watched }, designed, clean, main, remoteFull, remoteMain, hasCidInClean, history };
 }
 
 /** Tests only: clear the shared prepared-HTML cache. */

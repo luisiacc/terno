@@ -10,6 +10,7 @@ import { t } from "@terno/i18n";
 import { fullDate } from "~/lib/format";
 import { splitTextQuote } from "~/lib/quote";
 import { stripTrailingQuote } from "~/lib/quote-html";
+import { keepAnswers, repliedTo } from "~/lib/inline-answers";
 
 const SKIP = new Set("head title meta link base script style noscript template svg math select datalist object embed iframe frame frameset audio video canvas".split(" "));
 const BLOCK = new Set("address article aside center dd details dialog dir div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu nav ol p pre search section summary ul".split(" "));
@@ -273,18 +274,21 @@ function walkChildren(parent: Element, out: Lines, walk: Walk): void {
   }
 }
 
-const render = (html: string, strip: boolean): string => {
+const render = (html: string, strip: boolean, keep?: (history: readonly string[]) => boolean): string => {
   const { body } = new DOMParser().parseFromString(html, "text/html");
   // first: what can't be seen isn't words after a quote that make it an inline reply (a tracking footer, a `<style>`)
   for (const el of body.querySelectorAll<HTMLElement>("*")) if (SKIP.has(el.localName) || gone(el)) el.remove();
-  if (strip) stripTrailingQuote(body);
+  if (strip) stripTrailingQuote(body, keep);
   return linesOf(body, within(body, START)).join("\n");
 };
 
-/** An HTML body as marked lines. `keepHistory`: nothing above in the conversation repeats its quotes. */
-function htmlBodyLines(html: string, keepHistory: boolean): string {
+/**
+ * An HTML body as marked lines. `keepHistory`: nothing above in the conversation repeats its quotes. `keep` (plan 394):
+ * whether a history holds answers written into it, which stays.
+ */
+function htmlBodyLines(html: string, keepHistory: boolean, keep?: (history: readonly string[]) => boolean): string {
   // no words left without the history (a picture with no description above it): it stays
-  return keepHistory ? render(html, false) : render(html, true) || render(html, false);
+  return keepHistory ? render(html, false) : render(html, true, keep) || render(html, false);
 }
 
 interface Run {
@@ -379,9 +383,9 @@ function htmlOf(marked: string): string {
 }
 
 /** A plain-text body, tidied: line ends and blank runs, indentation untouched. */
-export function plainBodyText(raw: string, keepHistory: boolean): string {
+export function plainBodyText(raw: string, keepHistory: boolean, keep?: (history: readonly string[]) => boolean): string {
   const text = raw.replace(/\r\n?/g, "\n");
-  const body = keepHistory ? text : splitTextQuote(text).main;
+  const body = keepHistory ? text : splitTextQuote(text, keep).main;
   return body
     .replace(INVISIBLE, "")
     .replace(/\u00a0/g, " ")
@@ -394,8 +398,8 @@ export function plainBodyText(raw: string, keepHistory: boolean): string {
 const person = (a: Address) => (a.name && a.name !== a.email ? `${a.name} <${a.email}>` : a.email);
 
 /** What the message says, and whether part of it couldn't be had. */
-function bodyOf(m: MessageDetail, keepHistory: boolean): { text: string; missing: boolean } {
-  const text = (m.bodyHtml ? htmlBodyLines(m.bodyHtml, keepHistory) : "") || (m.bodyText ? plainBodyText(m.bodyText, keepHistory) : "");
+function bodyOf(m: MessageDetail, keepHistory: boolean, keep?: (history: readonly string[]) => boolean): { text: string; missing: boolean } {
+  const text = (m.bodyHtml ? htmlBodyLines(m.bodyHtml, keepHistory, keep) : "") || (m.bodyText ? plainBodyText(m.bodyText, keepHistory, keep) : "");
   if (text) return m.bodyState === "partial" ? { text: `${text}\n\n[${t("threadText.partial")}]`, missing: true } : { text, missing: false };
   if (m.bodyUnavailable) return { text: `[${t("attachments.bodyUnavailable")}]`, missing: true };
   if (m.bodyState === "full") return { text: `[${t("attachments.noBody")}]`, missing: false };
@@ -437,7 +441,7 @@ export async function threadText(detail: ThreadDetail): Promise<ThreadText> {
   for (const [i, m] of detail.messages.entries()) {
     // one parse each: a long conversation doesn't freeze the window
     if (i > 0) await new Promise((resolve) => setTimeout(resolve));
-    const body = bodyOf(m, !covered);
+    const body = bodyOf(m, !covered, keepAnswers(repliedTo(detail.messages, m)));
     if (body.missing) missing++;
     covered = i === 0 ? !body.missing : covered && !body.missing;
     parts.push(`${headOf(m).join("\n")}\n\n${body.text}`);

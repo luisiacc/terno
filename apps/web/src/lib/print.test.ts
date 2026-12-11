@@ -281,4 +281,14 @@ describe("paper and file name", () => {
     expect(printFileName("😀".repeat(80))).toBe("😀".repeat(50));
     expect(printFileName("Reunión 🎉 東京")).toBe("Reunión 🎉 東京");
   });
+
+  // plan 394: answers written inside the history stay when quoted text is hidden
+  it("keeps a history that holds answers to the mail it quotes, folds an ordinary one", () => {
+    const asked = "Can you send the signed contract by Wednesday?\nIs the budget still forty thousand for the second phase?\nWho joins the call?";
+    const reply = (inside: string) => `Answers inline.\n\n-----Original Message-----\nFrom: Ana Ruiz <ana@acme.com>\nSent: Monday\nSubject: S\n\n${asked.replace("Wednesday?", `Wednesday?${inside}`)}`;
+    const original = { bodyHtml: null, bodyText: asked };
+    expect(shown(build([msg({ bodyText: reply("\n[Luis] Sent this morning, see attached."), original })], { quoted: "hide" })).textContent).toContain("Sent this morning");
+    expect(shown(build([msg({ bodyText: reply(""), original })], { quoted: "hide" })).textContent).not.toContain("forty thousand");
+  });
 });
+

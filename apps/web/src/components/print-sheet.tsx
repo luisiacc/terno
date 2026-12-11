@@ -1,3 +1,4 @@
+import { repliedTo } from "~/lib/inline-answers";
 import { captureUi, log } from "~/lib/diag";
 import { messageParts, type ThreadDetail } from "@terno/core";
 import { Button } from "@terno/ui/components/button";
@@ -61,6 +62,8 @@ function printMessages(detail: ThreadDetail | undefined, scope: Scope, messageId
     // plan 220: a picture the text shows isn't listed as a file
     attachments: messageParts(m.bodyHtml, m.attachments).files,
     allowRemote: remoteAllowed(m.id, { ...policy, spam: detail?.thread.inSpam === true || detail?.thread.hasSpam === true }, allowed),
+    // (from the whole conversation: "this message" alone still has the mail it quotes)
+    original: repliedTo(all, m) ?? null,
   }));
 }
 
