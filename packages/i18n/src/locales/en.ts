@@ -1886,6 +1886,7 @@ const en = {
   "reader.message.moreFrom": "More for {name}’s message, {date}",
   "reader.to": "To:",
   "reader.cc": "Cc:",
+  "reader.bcc": "Bcc:",
   "reader.downloadFailed": "Couldn’t download this message.",
   "reader.downloading": "Downloading…",
   "reader.attachments": "Attachments",

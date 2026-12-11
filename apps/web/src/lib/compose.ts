@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { shallow } from "zustand/shallow";
 import { windowAccountList } from "~/state/space-scope";
-import { formatAddressList, MAX_RECIPIENTS, mergeHandoffs, UNDO_SEND_DEFAULT, type Address, type AttachmentRef, type Handoff, type ThreadDetail } from "@terno/core";
+import { formatAddressList, hasRecipient, MAX_RECIPIENTS, mergeHandoffs, UNDO_SEND_DEFAULT, type Address, type AttachmentRef, type Handoff, type ThreadDetail } from "@terno/core";
 import { attachmentUploading, draftAttachmentBudget } from "./attachments";
 import { breadcrumb, captureUi } from "~/lib/diag";
 import { useDraftRecovery } from "~/lib/draft-recovery-ui";
@@ -1304,11 +1304,12 @@ function showRecipient(key: string, field: "to" | "cc" | "bcc") {
   );
 }
 
-/** Nobody to send to, or something typed that isn't an address: said at the field when it's on screen (plan 158), its first invalid chip selected. */
+/** Nobody to send to (in To, Cc or Bcc), or something typed that isn't an address: said at the field when it's on screen (plan 158), its first invalid chip selected. */
 function recipientProblem(d: LocalDraft): { field: "to" | "cc" | "bcc"; message: string } | null {
   const bad = (["to", "cc", "bcc"] as const).map((field) => ({ field, entry: firstInvalid(d[`${field}Text`]) })).find((b) => b.entry !== null);
   if (bad) return { field: bad.field, message: t("compose.invalidRecipient", { entry: bad.entry! }) };
-  return validRecipients(d.toText).length === 0 ? { field: "to", message: t("compose.noRecipient") } : null;
+  // plan 392: anyone in To, Cc or Bcc (Bcc alone goes); nobody anywhere is said at To
+  return hasRecipient({ to: validRecipients(d.toText), cc: validRecipients(d.ccText), bcc: validRecipients(d.bccText) }) ? null : { field: "to", message: t("compose.noRecipient") };
 }
 function sayRecipientProblem(key: string, problem: { field: "to" | "cc" | "bcc"; message: string }): void {
   // Send ends the typing: the strip and Send's tooltip name the wrong entry again (plan 209)
@@ -1450,6 +1451,7 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
           subject: d.subject,
           to,
           cc,
+          bcc,
           bodyHtml: bodyHtml ?? null,
           bodyText: params.bodyText,
           attachments,

@@ -6,7 +6,7 @@ import { PAIR_CODE_RE, type DevicesState } from "../devices";
 import type { PlanState } from "../plan";
 import { LANGUAGE_SETTINGS, LOCALE_IDS, t, type LanguageSetting } from "@terno/i18n";
 import { z } from "zod";
-import { isValidEmail, MAX_RECIPIENTS } from "../address";
+import { hasRecipient, isValidEmail, MAX_RECIPIENTS } from "../address";
 import { TABS } from "../tabs";
 import { FORWARD_ADDRESSES_MAX_CHARS } from "../forwarding";
 import { MESSAGE_ID_MAX } from "../mail-link";
@@ -845,10 +845,10 @@ const peopleFilter = z
   })
   .refine((f) => !(f.within && f.range));
 
-/** compose.send's parameters (plan 94's compose.schedule adds the moment and requires the draft) */
-const composeSend = z.object({
+/** compose.send's parameters (plan 94's compose.schedule adds the moment and requires the draft); `withRecipient` refines each */
+const composeSendFields = z.object({
   accountId: id,
-  to: z.array(address).min(1).max(MAX_RECIPIENTS),
+  to: z.array(address).max(MAX_RECIPIENTS),
   cc: z.array(address).max(MAX_RECIPIENTS).default([]),
   bcc: z.array(address).max(MAX_RECIPIENTS).default([]),
   subject: z.string().max(998),
@@ -864,6 +864,9 @@ const composeSend = z.object({
   /** plan 133 §8: the body as the user left it, before signature and quote: what provenance compares with what the model wrote (renderer only) */
   authoredText: z.string().max(10_000_000).optional(),
 });
+/** plan 392: somebody in To, Cc or Bcc (a Bcc-only message goes); zod 4 won't extend a refined object, so each method refines its own */
+const withRecipient = <S extends z.ZodType<{ to: unknown[]; cc: unknown[]; bcc: unknown[] }>>(schema: S) => schema.refine(hasRecipient, { message: "Add at least one recipient", path: ["to"] });
+const composeSend = withRecipient(composeSendFields);
 
 const requestId = z.string().min(1).max(64);
 const writingInstructions = z.string().max(WRITING_INSTRUCTIONS_MAX);
@@ -1274,9 +1277,9 @@ export const contract = {
   /** `messageId`: the sent copy shown in the thread until the server's replaces it */
   "compose.send": m<{ opId: string; threadId: number; messageId: number }>()(composeSend),
   /** plan 94: the same send, prepared now, sent at `sendAt` (its draft stays until then; past: at once) */
-  "compose.schedule": m<{ ok: true }>()(composeSend.extend({ draftId: id, draftGeneration: z.string().min(1).max(64), draftRevision: z.number().int().positive(), sendAt: z.number().int().nonnegative() })),
+  "compose.schedule": m<{ ok: true }>()(withRecipient(composeSendFields.extend({ draftId: id, draftGeneration: z.string().min(1).max(64), draftRevision: z.number().int().positive(), sendAt: z.number().int().nonnegative() }))),
   /** plan 158: Send's Undo window: a schedule of the user's undoSendSeconds (plan 188), on the backend's clock, that isn't listed as one (`scheduled.cancel` takes it back). With no room to hold it, it's queued as a plain send */
-  "compose.hold": m<{ held: true } | { held: false; threadId: number; messageId: number }>()(composeSend.extend({ draftId: id, draftGeneration: z.string().min(1).max(64), draftRevision: z.number().int().positive(), holdSeconds: undoSendSeconds.optional() })),
+  "compose.hold": m<{ held: true } | { held: false; threadId: number; messageId: number }>()(withRecipient(composeSendFields.extend({ draftId: id, draftGeneration: z.string().min(1).max(64), draftRevision: z.number().int().positive(), holdSeconds: undoSendSeconds.optional() }))),
   /** plan 116: what is waiting to be forwarded, held, going, and what settled lately; the questions past the cap */
   "forwards.list": m<import("../forwarding").ForwardSnapshot>()(empty),
   /** the user's Cancel (those still waiting or held) */

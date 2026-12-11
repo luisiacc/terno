@@ -1,3 +1,4 @@
+import { hasRecipient } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { CloseButton } from "@terno/ui/components/close-button";
@@ -23,9 +24,13 @@ export const openSendLater = (key: string) => useSendLater.setState({ open: key 
 /** ⌘⇧↩ (before ⌘↩: both are a modified Enter) */
 export const isSendLaterKey = (e: React.KeyboardEvent) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.shiftKey;
 
-/** Whether the draft has what a send needs: somebody to go to, and nothing typed that isn't an address. */
+/** Whether the draft has what a send needs: somebody to go to (To, Cc or Bcc), and nothing typed that isn't an address. */
 export const canSendTo = (d: Pick<LocalDraft, "toText" | "ccText" | "bccText">): boolean =>
-  validRecipients(d.toText).length > 0 && firstInvalid(d.toText) === null && firstInvalid(d.ccText) === null && firstInvalid(d.bccText) === null;
+  anyRecipient(d) && firstInvalid(d.toText) === null && firstInvalid(d.ccText) === null && firstInvalid(d.bccText) === null;
+
+/** Plan 392: somebody in To, Cc or Bcc (a Bcc-only message goes). */
+const anyRecipient = (d: Pick<LocalDraft, "toText" | "ccText" | "bccText">): boolean =>
+  hasRecipient({ to: validRecipients(d.toText), cc: validRecipients(d.ccText), bcc: validRecipients(d.bccText) });
 
 /**
  * Send, and joined to its right the clock that schedules it (plan 94): one
@@ -69,7 +74,7 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (s
       : invalid !== null
         ? t("compose.invalidRecipient", { entry: invalid })
         : // only the entry being typed stands in the way
-          validRecipients(d.toText).length > 0
+          anyRecipient(d)
           ? t("compose.finishRecipient")
           : t("compose.noRecipient");
   return (

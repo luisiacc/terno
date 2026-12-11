@@ -1866,6 +1866,7 @@ const es = {
   "reader.message.moreFrom": "Más opciones del mensaje de {name}, {date}",
   "reader.to": "Para:",
   "reader.cc": "Cc:",
+  "reader.bcc": "Cco:",
   "reader.downloadFailed": "No se pudo descargar este mensaje.",
   "reader.downloading": "Descargando el contenido…",
   "reader.attachments": "Adjuntos",

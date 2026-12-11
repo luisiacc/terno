@@ -84,7 +84,8 @@ export async function buildRawPortable(p: SendPayload, options: { now?: Date } =
   const attachments = await checkedAttachments(p);
   const headers: string[] = [
     `From: ${formatAddress(p.from)}`,
-    `To: ${addressList(p.to)}`,
+    // plan 392: a Bcc-only message has no To (RFC 5322 makes it optional), as buildRaw writes it
+    ...(p.to.length ? [`To: ${addressList(p.to)}`] : []),
     ...(p.cc.length ? [`Cc: ${addressList(p.cc)}`] : []),
     ...(p.bcc.length ? [`Bcc: ${addressList(p.bcc)}`] : []),
     `Subject: ${encodeWords(p.subject)}`,

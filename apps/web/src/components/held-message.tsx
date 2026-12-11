@@ -61,7 +61,7 @@ export function HeldMessage({ held, icons }: { held: HeldSend; icons: boolean })
       <div className="relative">
         {/* an open message's header, at its place and height: nothing to open or fold yet */}
         <div className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-2.5 px-2 pt-3 pb-1.5">
-          <OpenHead from={from} to={held.to} cc={held.cc} icon={icons} person trailing={<HeldStatus held={held} />} />
+          <OpenHead from={from} to={held.to} cc={held.cc} bcc={held.bcc} icon={icons} person trailing={<HeldStatus held={held} />} />
         </div>
 
       </div>

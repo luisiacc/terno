@@ -18,6 +18,10 @@ const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u{200B}\u{200E}\u{200F}\u{202A}-\
 /** Recipients per field a draft keeps and a send takes (plan 34: a reply-all to hundreds must save; Gmail allows 500, Workspace 2,000). */
 export const MAX_RECIPIENTS = 1000;
 
+/** Plan 392: a message goes when any of To, Cc and Bcc names someone (Bcc alone is a message too). */
+export const hasRecipient = (r: { to: readonly unknown[]; cc?: readonly unknown[]; bcc?: readonly unknown[] }): boolean =>
+  r.to.length + (r.cc?.length ?? 0) + (r.bcc?.length ?? 0) > 0;
+
 /** What can't be in an address: an entry holding one isn't an address, and is written as one quoted string. */
 const NOT_AN_ADDRESS = /[\s,;<>"()\\]/;
 const quoted = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;

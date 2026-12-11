@@ -3543,6 +3543,18 @@ describe("IMAP identity and safety (review fixes)", () => {
 });
 
 describe("sending through SMTP", () => {
+  it("plan 392: sends a message with only Bcc recipients, with no To line and the Bcc kept off the wire", async () => {
+    const t = await setup();
+    const account = await t.addAccount(t.imap.port);
+    await expect(t.client.call("compose.send", { accountId: account.id, to: [], subject: "Nobody", bodyText: "Synthetic" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const { opId } = await t.client.call("compose.send", { accountId: account.id, to: [], bcc: [{ name: "", email: "hidden@example.com" }], subject: "Only Bcc", bodyText: "Synthetic" });
+    await t.backend.runWorker();
+    expect((await t.backend.store.ops.get(opId))?.state).toBe("succeeded");
+    expect(t.smtp.received).toHaveLength(1);
+    expect(t.smtp.received[0]!.rcpt).toEqual(["hidden@example.com"]);
+    expect(t.smtp.received[0]!.raw).not.toMatch(/^(To|Bcc):/mi);
+  });
+
   it.each([
     { append: false, partial: true, fault: "rollback" }, { append: true, partial: true, fault: "rollback" },
     { append: false, partial: false, fault: "rollback" }, { append: true, partial: false, fault: "rollback" },

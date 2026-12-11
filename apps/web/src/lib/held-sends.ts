@@ -27,6 +27,8 @@ export interface HeldSend {
   subject: string;
   to: Address[];
   cc: Address[];
+  /** plan 392: shown to the sender while it's held (a Bcc-only message has no one else to show) */
+  bcc?: Address[];
   /** the message as it goes (signature and quote included), so it reads as its copy will */
   bodyHtml: string | null;
   bodyText: string;

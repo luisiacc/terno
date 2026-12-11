@@ -167,3 +167,14 @@ it("large bodies preserve UTF-8 and CRLF at preparation chunk boundaries", async
 it("portable final wire ceiling refuses CRLF expansion before allocating an oversized wire buffer", async () => {
   await expect(buildRawPortable({ ...base, text: "\n".repeat(10 * 1024 * 1024) })).rejects.toMatchObject({ retryable: false });
 });
+
+it("plan 392: a message to Bcc alone has no To line, in both builders, and keeps its Bcc for the API", async () => {
+  const { buildRaw } = await import("./compose");
+  const p = { ...base, to: [], bcc: [{ name: "", email: "hidden@example.com" }] };
+  for (const raw of [await buildRawPortable(p), await buildRaw(p, { keepBcc: true })]) {
+    const head = new TextDecoder().decode(raw).split("\r\n\r\n")[0]!;
+    expect(head).not.toMatch(/^To:/im);
+    expect(head).toMatch(/^Bcc: hidden@example\.com$/im);
+    expect((await parseRaw(raw)).to).toEqual([]);
+  }
+});
