@@ -1,6 +1,6 @@
 import { initials } from "@terno/client/format";
 import type { PagedThreads } from "@terno/client/paged";
-import { swipeActs, type ListPlace } from "@terno/client/thread-actions";
+import { actLeaves, swipeActs, type ListPlace } from "@terno/client/thread-actions";
 import type { ThreadAction, ThreadSummary } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { useRouter } from "expo-router";
@@ -24,7 +24,8 @@ export interface RowActs {
   list: PagedThreads | null;
 }
 
-const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" ? p.danger : action === "archive" ? p.later : action === "markRead" || action === "markUnread" ? p.unread : p.done);
+/** a swipe's fill by what it does (iOS Mail's hues: theme's \`swipe\`) */
+const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || action === "spam" ? p.swipe.trash : action === "archive" ? p.swipe.archive : action === "markRead" || action === "markUnread" ? p.swipe.read : p.swipe.back);
 
 /**
  * One conversation in a list (design 02-inbox): avatar, sender and date, subject, two lines of preview. It opens in the
@@ -51,8 +52,8 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
     const swipe = swipeActs(thread);
     // a swipe's button has a word's room: Read, Unread, Restore (iOS Mail's)
     const short = (action: ThreadAction) => (action === "markRead" ? t("mobile.swipe.read") : action === "markUnread" ? t("mobile.swipe.unread") : action === "moveToInbox" ? t("mobile.swipe.restore") : t(ACT[action]!.label));
-    leading = { color: swipeColor(swipe.leading, p), icon: ACT[swipe.leading]!.icon, label: short(swipe.leading), run: () => act(swipe.leading) };
-    trailing = { color: swipeColor(swipe.trailing, p), icon: thread.inTrash ? "restore" : ACT[swipe.trailing]!.icon, label: short(swipe.trailing), run: () => act(swipe.trailing) };
+    leading = { color: swipeColor(swipe.leading, p), icon: ACT[swipe.leading]!.icon, label: short(swipe.leading), run: () => act(swipe.leading), leaves: actLeaves(acts.place, swipe.leading), destructive: swipe.leading === "trash" };
+    trailing = { color: swipeColor(swipe.trailing, p), icon: thread.inTrash ? "restore" : ACT[swipe.trailing]!.icon, label: short(swipe.trailing), run: () => act(swipe.trailing), leaves: actLeaves(acts.place, swipe.trailing), destructive: swipe.trailing === "trash" };
     menu = threadMenu(thread, { client, boot, place: acts.place, list: acts.list, newCategory: (id) => router.push(newCategoryHref(id)) });
   }
   const voice = menu?.map((m) => ({ name: m.key, label: m.label }));

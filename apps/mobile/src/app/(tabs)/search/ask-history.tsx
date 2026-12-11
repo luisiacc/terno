@@ -15,6 +15,8 @@ import { Empty } from "../../../ui/empty";
 import { Loading } from "../../../ui/kit";
 import { RowSurface } from "../../../ui/row-surface";
 import { snack } from "../../../ui/snack-store";
+import { animateNextListChange, useFlashListMotion } from "../../../ui/list-motion";
+import { swipeOpen } from "../../../ui/swipe-open";
 import { SwipeRow } from "../../../ui/swipe-row";
 import { type } from "../../../ui/type";
 
@@ -73,16 +75,20 @@ export default function AskHistory() {
   };
   const remove = (c: AskConversationSummary) => {
     if (!offered) return;
+    // the row leaves at once and the rest glide up (list-motion); a failed delete brings it back the same way
+    animateNextListChange();
     setDeleted((was) => new Set([...was, c.id]));
     session.remove(c.id).then(
       () => snack.show(t("ask.deleted", { title: c.title }), () => session.restore(c.id)),
       () => {
+        animateNextListChange();
         setDeleted((was) => new Set([...was].filter((id) => id !== c.id)));
         snack.error(t("mobile.ask.deleteFailed"));
       },
     );
   };
   const rows = (list ?? []).filter((c) => !deleted.has(c.id));
+  const flash = useFlashListMotion<AskConversationSummary>();
   const title = t("palette.askHistory");
   return (
     <>
@@ -91,6 +97,8 @@ export default function AskHistory() {
         <Loading label={title} />
       ) : (
         <FlashList
+          ref={flash}
+          onScrollBeginDrag={swipeOpen.closeAny}
           contentInsetAdjustmentBehavior="automatic"
           style={{ backgroundColor: p.bg }}
           contentContainerStyle={styles.content}
@@ -111,7 +119,7 @@ const HistoryRow = memo(function HistoryRow({ conversation, first, onOpen, onDel
   const del = t("mobile.ask.delete");
   const onAction = (e: AccessibilityActionEvent) => e.nativeEvent.actionName === "delete" && onDelete(conversation);
   return (
-    <SwipeRow id={conversation.id} trailing={{ color: p.danger, icon: "trash", label: del, run: () => onDelete(conversation) }}>
+    <SwipeRow id={conversation.id} trailing={{ color: p.swipe.trash, icon: "trash", label: del, run: () => onDelete(conversation), leaves: true, destructive: true }}>
       <RowSurface first={first} label={[conversation.title, more, date].filter(Boolean).join(", ")} actions={[{ name: "delete", label: del }]} onAction={onAction} onPress={() => onOpen(conversation)} style={styles.row}>
         <View style={styles.l1}>
           <Text numberOfLines={2} style={[type.body, styles.title, { color: p.ink }]}>

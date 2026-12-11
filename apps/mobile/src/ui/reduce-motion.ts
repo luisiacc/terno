@@ -40,6 +40,19 @@ export function systemSetting(event: "reduceMotionChanged" | "screenReaderChange
 const reduceMotion = systemSetting("reduceMotionChanged", () => AccessibilityInfo.isReduceMotionEnabled());
 const screenReader = systemSetting("screenReaderChanged", () => AccessibilityInfo.isScreenReaderEnabled());
 
+/**
+ * Reduce Motion as the system says it now, for code outside a component (a list's next change): kept current by one
+ * listener held from the first ask, for the app's life (an event, never a poll).
+ */
+let held = false;
+export function reducedNow(): boolean {
+  if (!held) {
+    held = true;
+    reduceMotion.subscribe(() => {});
+  }
+  return reduceMotion.known() ?? false;
+}
+
 export function useReduceMotion(): boolean {
   const atLaunch = useReducedMotion();
   return useSyncExternalStore(reduceMotion.subscribe, () => reduceMotion.known() ?? atLaunch);

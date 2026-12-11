@@ -10,6 +10,8 @@ import type { ListTab } from "../routes";
 import { usePalette } from "../theme";
 import { Empty } from "./empty";
 import { Pill } from "./kit";
+import { useFlashListMotion } from "./list-motion";
+import { swipeOpen } from "./swipe-open";
 import { type } from "./type";
 import { ThreadRow, type RowActs } from "./thread-row";
 
@@ -28,6 +30,8 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
   const { items, loading, error, list, stale } = usePaged(source, keep);
   const [pulling, setPulling] = useState(false);
   const acts = useMemo<RowActs | undefined>(() => (place && list ? { place, list } : undefined), [place, list]);
+  // a row archived or brought back by Undo: the rows below glide into place (list-motion)
+  const flash = useFlashListMotion<(typeof items)[number]>();
   const refresh = async () => {
     setPulling(true);
     await client.call("sync.now", { reason: "user" }).catch(() => {});
@@ -41,6 +45,7 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
   );
   return (
     <FlashList
+      ref={flash}
       contentInsetAdjustmentBehavior="automatic"
       style={{ backgroundColor: p.bg }}
       contentContainerStyle={styles.content}
@@ -49,6 +54,8 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
       keyExtractor={(x) => String(x.id)}
       onEndReached={() => list?.more()}
       onEndReachedThreshold={1}
+      // a row left swiped open closes as the list moves (swipe-open)
+      onScrollBeginDrag={swipeOpen.closeAny}
       ListHeaderComponent={header}
       {...(source && list ? { refreshing: pulling, onRefresh: () => void refresh() } : {})}
       ListEmptyComponent={

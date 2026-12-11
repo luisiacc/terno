@@ -4,7 +4,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { RpcLike } from "./rpc";
-import { actOnThreads, categoryTargets, folderTargetOk, moveToCategory, moveToFolder, placeActionsOf, staysInView, swipeActs, type ListPlace } from "./thread-actions";
+import { actLeaves, actOnThreads, categoryTargets, folderTargetOk, moveToCategory, moveToFolder, placeActionsOf, staysInView, swipeActs, type ListPlace } from "./thread-actions";
 
 const INBOX: ListPlace = { view: "inbox", categoryId: null, reviewCategoryId: null, folder: null, query: "" };
 const row = (id: number, extra: Partial<ThreadSummary> = {}) => ({ id, unread: true, inInbox: true, ...extra }) as ThreadSummary;
@@ -154,5 +154,14 @@ describe("a row's acts by where it is (Astra's step 2 review, 7)", () => {
     const promo = row(1, { accountId: 1, tab: 2 });
     expect(acts(promo)).toEqual(["moveToInbox", "archive", "trash", "spam"]);
     expect(acts(promo, [{ id: 1, kind: "gmail", separateTabs: false } as Account])).toEqual(["archive", "trash", "spam"]);
+  });
+});
+
+describe("an act that takes its row out of the list (plan 399 §1)", () => {
+  it("leaves where the list wouldn't hold it, never in a search's results", () => {
+    const inbox: ListPlace = { view: "inbox", query: "", folder: null, categoryId: null, reviewCategoryId: null };
+    expect(actLeaves(inbox, "archive")).toBe(true);
+    expect(actLeaves(inbox, "markRead")).toBe(false);
+    expect(actLeaves({ ...inbox, query: "invoice" }, "archive")).toBe(false);
   });
 });

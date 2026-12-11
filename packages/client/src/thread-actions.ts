@@ -30,6 +30,9 @@ export function inPlainInbox(s: ListPlace): boolean {
   return s.view === "inbox" && s.categoryId === null && s.reviewCategoryId === null && s.folder === null && !s.gmailTab && s.query.trim() === "";
 }
 
+/** Whether an act takes its rows out of the list it's done in (a search's results keep them: what they match is still them) */
+export const actLeaves = (place: ListPlace, action: ThreadAction): boolean => !place.query.trim() && !staysInView(place, action);
+
 /** Does a thread still belong in the current list after an action? */
 export function staysInView(s: ListPlace, action: ThreadAction): boolean {
   // plans 218, 277: a deleted or spam conversation's follow-ups go: it leaves the Follow-ups list (archived, they stay)
@@ -237,7 +240,7 @@ export type Acted = false | "left" | "stayed";
 export async function actOnThreads(rpc: RpcLike, rows: readonly ThreadSummary[], action: ThreadAction, place: ListPlace, list: ListHolds | null, say: ActSaid): Promise<Acted> {
   const ids = rows.map((r) => r.id);
   if (!ids.length) return false;
-  const leaves = place.query.trim() ? false : !staysInView(place, action);
+  const leaves = actLeaves(place, action);
   const held = list ? (leaves ? list.hide(ids) : list.patch(ids, (r) => patched(r, action), patchKey(action))) : null;
   try {
     const { undoId } = await rpc.call("threads.act", { threadIds: ids, action });

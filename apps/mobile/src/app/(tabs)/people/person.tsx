@@ -7,6 +7,7 @@ import { PERSON_CONVERSATIONS_MAX, personItemId, personItemThread, type PersonIt
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { ScrollView, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
+import Animated from "react-native-reanimated";
 import { useClient } from "../../../client-context";
 import { actOnPersonItem } from "../../../lib/act";
 import { useBoot } from "../../../lib/boot";
@@ -20,7 +21,10 @@ import { Avatar, colorOf } from "../../../ui/avatar";
 import { ContextRow, type MenuEntry } from "../../../ui/context-row";
 import { Empty } from "../../../ui/empty";
 import { Loading, Pill } from "../../../ui/kit";
+import { LeaveProvider, ROW_MOVE, ROW_OUT, useLeave, useLeaving } from "../../../ui/leaving";
 import { useOwnedMenu } from "../../../ui/menu-store";
+import { useReduceMotion } from "../../../ui/reduce-motion";
+import { swipeOpen } from "../../../ui/swipe-open";
 import { SwipeRow } from "../../../ui/swipe-row";
 import { ThreadRow } from "../../../ui/thread-row";
 import { whenBeside } from "../../../ui/row-layout";
@@ -36,6 +40,7 @@ const PEOPLE_PLACE: ListPlace = { view: "all", query: "", folder: null, category
  * A person (plan 281, design 11): who they are, Email (a new message to them, from the account of your last conversation),
  * what's open between you (each in People's words, opening its conversation; Done and Later on a swipe, a long press
  * and VoiceOver's actions), what's put off under Later, then your last conversations. In the list's accounts (plan 356).
+ * An item acted on leaves at once and what's below glides up (plan 399 §3, `useLeaving`).
  */
 export default function Person() {
   const p = usePalette();
@@ -46,6 +51,9 @@ export default function Person() {
   const person = personOfParams(useLocalSearchParams<{ email: string; name: string }>());
   const filter = usePeopleScope();
   const { data, error } = useRpc("people.person", person ? { email: person.email, conversations: PERSON_CONVERSATIONS_MAX, filter } : null, ["todayChanged", "changed", "personRules"]);
+  const { gone, leave } = useLeaving(data);
+  const reduced = useReduceMotion();
+  const move = reduced ? undefined : ROW_MOVE;
   const title = <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false }} />;
   // a route that names nobody, or a person the backend has no page for (one of your own addresses): said, with a way back
   if (!person || data === null) {
@@ -71,56 +79,61 @@ export default function Person() {
   // (the newest conversation's account, as the desktop's page writes: Astra's step 5 review, 4; in a space, one of its
   // accounts: plan 382, Astra's review, 7)
   const write = () => void composer.open(client, { kind: "new", to: person.email, accountId: data?.conversations[0]?.accountId ?? null }, boot?.accounts ?? [], space.ids);
-  const open = data?.items.filter((i) => !itemWhen(i, now).later) ?? [];
-  const later = data?.items.filter((i) => itemWhen(i, now).later) ?? [];
+  const shown = data?.items.filter((i) => !gone.has(personItemId(i))) ?? [];
+  const open = shown.filter((i) => !itemWhen(i, now).later);
+  const later = shown.filter((i) => itemWhen(i, now).later);
+  const item = (it: PersonItem, i: number) => (
+    <Animated.View key={personItemId(it)} layout={move} exiting={reduced ? undefined : ROW_OUT}>
+      <Item item={it} first={i === 0} now={now} />
+    </Animated.View>
+  );
   return (
     <>
       {title}
       {!data ? (
         <Loading label={name} />
       ) : (
-        <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: p.bg }} contentContainerStyle={styles.page}>
-          <View style={styles.head}>
-            <Avatar initials={initials(name)} color={colorOf(person.email || name)} size={64} />
-            <Text accessibilityRole="header" style={[type.title3, styles.center, { color: p.ink }]}>
-              {name}
-            </Text>
-            <Text selectable style={[type.subhead, styles.center, { color: p.ink2 }]}>
-              {person.email}
-            </Text>
-            <View style={styles.pills}>
-              <Pill filled icon="compose" label={t("mobile.people.email")} onPress={write} />
-            </View>
-          </View>
-          {/* what's shown stays when a refresh fails; it says so (Astra's step 5 review, 13) */}
-          {error ? <Text style={[type.subhead, styles.none, { color: p.danger }]}>{t("people.pageFailed")}</Text> : null}
-          <Text accessibilityRole="header" style={[type.footnote, styles.section, { color: p.ink2 }]}>
-            {t("people.between")}
-          </Text>
-          {open.length ? (
-            open.map((item, i) => <Item key={personItemId(item)} item={item} first={i === 0} now={now} />)
-          ) : (
-            <Text style={[type.subhead, styles.none, { color: p.ink2 }]}>{t("people.noOpen")}</Text>
-          )}
-          {later.length > 0 && (
-            <>
-              <Text accessibilityRole="header" style={[type.footnote, styles.section, { color: p.ink2 }]}>
-                {t("people.laterGroup")}
+        <LeaveProvider value={leave}>
+          <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: p.bg }} contentContainerStyle={styles.page} onScrollBeginDrag={swipeOpen.closeAny}>
+            <View style={styles.head}>
+              <Avatar initials={initials(name)} color={colorOf(person.email || name)} size={64} />
+              <Text accessibilityRole="header" style={[type.title3, styles.center, { color: p.ink }]}>
+                {name}
               </Text>
-              {later.map((item, i) => (
-                <Item key={personItemId(item)} item={item} first={i === 0} now={now} />
-              ))}
-            </>
-          )}
-          <Text accessibilityRole="header" style={[type.footnote, styles.section, { color: p.ink2 }]}>
-            {t("people.recent")}
-          </Text>
-          {data.conversations.length ? (
-            data.conversations.map((thread, i) => <ThreadRow key={thread.id} thread={thread} tab="people" first={i === 0} acts={{ place: PEOPLE_PLACE, list: null }} />)
-          ) : (
-            <Text style={[type.subhead, styles.none, { color: p.ink2 }]}>{t("people.noConversations")}</Text>
-          )}
-        </ScrollView>
+              <Text selectable style={[type.subhead, styles.center, { color: p.ink2 }]}>
+                {person.email}
+              </Text>
+              <View style={styles.pills}>
+                <Pill filled icon="compose" label={t("mobile.people.email")} onPress={write} />
+              </View>
+            </View>
+            {/* what's shown stays when a refresh fails; it says so (Astra's step 5 review, 13) */}
+            {error ? <Text style={[type.subhead, styles.none, { color: p.danger }]}>{t("people.pageFailed")}</Text> : null}
+            <Text accessibilityRole="header" style={[type.footnote, styles.section, { color: p.ink2 }]}>
+              {t("people.between")}
+            </Text>
+            {open.length ? open.map(item) : <Text style={[type.subhead, styles.none, { color: p.ink2 }]}>{t("people.noOpen")}</Text>}
+            {later.length > 0 && (
+              <Animated.View layout={move}>
+                <Text accessibilityRole="header" style={[type.footnote, styles.section, { color: p.ink2 }]}>
+                  {t("people.laterGroup")}
+                </Text>
+                {later.map(item)}
+              </Animated.View>
+            )}
+            {/* what's below the items glides up as one when an item leaves */}
+            <Animated.View layout={move}>
+              <Text accessibilityRole="header" style={[type.footnote, styles.section, { color: p.ink2 }]}>
+                {t("people.recent")}
+              </Text>
+              {data.conversations.length ? (
+                data.conversations.map((thread, i) => <ThreadRow key={thread.id} thread={thread} tab="people" first={i === 0} acts={{ place: PEOPLE_PLACE, list: null }} />)
+              ) : (
+                <Text style={[type.subhead, styles.none, { color: p.ink2 }]}>{t("people.noConversations")}</Text>
+              )}
+            </Animated.View>
+          </ScrollView>
+        </LeaveProvider>
       )}
     </>
   );
@@ -142,7 +155,12 @@ function Item({ item, first, now }: { item: PersonItem; first: boolean; now: num
   const presets = personLaterPresets(item, now);
   // (a reply owed to you always; one of What matters' when it has an act: the row's own rule)
   const actable = item.kind === "awaiting" || taskOf(item.item.why, now, thread) !== null;
-  const act = (action: "done" | "later", at?: number) => void actOnPersonItem(client, item, action, at);
+  const leave = useLeave();
+  // either act takes the item out of where it's listed: it leaves at once, and comes back if the act fails (leaving)
+  const act = (action: "done" | "later", at?: number) => {
+    const work = actOnPersonItem(client, item, action, at);
+    leave?.(personItemId(item), work);
+  };
   const href = readerHref("people", String(thread.id), PEOPLE_PLACE) as Href;
   const openMenu = useOwnedMenu(personItemId(item));
   const menu: MenuEntry[] | null = actable
@@ -156,8 +174,8 @@ function Item({ item, first, now }: { item: PersonItem; first: boolean; now: num
   return (
     <SwipeRow
       id={personItemId(item)}
-      leading={menu ? { color: p.done, icon: "check", label: t("dated.done"), run: () => act("done") } : null}
-      trailing={menu && presets[0] ? { color: p.later, icon: "later", label: t("dated.later"), run: () => act("later", presets[0]!.at) } : null}
+      leading={menu ? { color: p.swipe.done, icon: "check", label: t("dated.done"), run: () => act("done"), leaves: true } : null}
+      trailing={menu && presets[0] ? { color: p.swipe.later, icon: "later", label: t("dated.later"), run: () => act("later", presets[0]!.at), leaves: true } : null}
       more={menu ? () => openMenu(menu) : null}
     >
       <ContextRow href={href} menu={menu} first={first} style={styles.item} label={[parts.label, parts.text, when.text].filter(Boolean).join(", ")} actions={actions} onAction={onAction} onPress={() => router.push(href)}>

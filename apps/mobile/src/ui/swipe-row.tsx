@@ -1,36 +1,52 @@
 import { t } from "@terno/i18n";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
+import Animated, { cancelAnimation, Easing, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { haptic } from "../lib/haptics";
 import { metrics, usePalette } from "../theme";
 import { Icon, type IconName } from "./icon";
-import { ripple } from "./kit";
+import { ripple, showsPressed } from "./kit";
+import { reducedNow, useReduceMotion } from "./reduce-motion";
+import { armedAt, released } from "./swipe-math";
+import { swipeOpen } from "./swipe-open";
 
 /**
- * Plan 397 §1: a row that swipes, as iOS Mail's do. A short swipe opens its buttons and the row stays open: leading the
- * one act, trailing More (the row's menu) and the act, each tapped or not (Astra's step 2 review, 6: a swipe meant to
- * reach More deleted the conversation). A long one, past half the row, does that side's act at once: the row leaves with
- * it, its snack has the Undo. A tap on the open row closes it. Swipes are a shortcut: the same acts are in the row's menu
- * and its screen reader actions, so the buttons are hidden from VoiceOver. A row with no act on a side doesn't swipe
- * that way. A recycled row (a list's `id` changes under it) is a new row, made before it's drawn, so a half-swiped row
- * never shows on another conversation and a late gesture's callback reaches only its own (Astra's review, 9).
+ * Plan 397 §1, reworked in plan 399: a row that swipes, as iOS Mail's do. A short swipe opens its buttons and the row
+ * stays open: leading the one act, trailing More (the row's menu) and the act, each tapped or not (Astra's step 2
+ * review, 6: a swipe meant to reach More deleted the conversation). A long one, past half the row by the finger itself
+ * (never by a flick's speed: `swipe-math`), arms that side's act: its button takes the whole side, its glyph swells and
+ * the phone ticks, and letting go does it; coming back disarms it the same way. An act that takes the row out of its list
+ * slides it off first (the list closes the gap: list-motion). One row is open at a time, and a scroll closes it
+ * (`swipe-open`). A tap on the open row closes it. Swipes are a shortcut: the same acts are in the row's menu and its
+ * screen reader actions, so the buttons are hidden from VoiceOver. A row with no act on a side doesn't swipe that way. A
+ * recycled row (a list's `id` changes under it) is a new row, made before it's drawn, so a half-swiped row never shows
+ * on another conversation and a late gesture's callback reaches only its own (Astra's review, 9).
  */
 export interface SwipeAct {
   color: string;
   icon: IconName;
   label: string;
   run: () => void;
+  /** it takes the row out of the list it's in (Archive from the Inbox, Done in What matters): the row slides off first */
+  leaves?: boolean;
+  /** Delete: a firmer tap when the button is pressed */
+  destructive?: boolean;
 }
 
-/** a button's width */
+/** a button's room: its rounded face and half the gap on each side */
 const BUTTON = 76;
-/** past this share of the row, letting go does the act */
-const FULL = 0.5;
-/** a toss: the speed the release adds to where the row is */
-const TOSS = 0.08;
-const SPRING = { damping: 40, stiffness: 400, mass: 0.6, overshootClamping: true } as const;
+/** the gap between buttons, and round them */
+const GAP = 6;
+/** the screen's leading edge belongs to Back: a swipe that starts this close to it is the stack's */
+const EDGE = 24;
+/** settling open or shut after a finger: no overshoot past the buttons, the release's speed carried on */
+const SETTLE = { duration: 260, dampingRatio: 1, overshootClamping: true } as const;
+/** a leaving row's way off: quick, decelerating (iOS's strong ease-out) */
+const OFF = { duration: 180, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
+/** the act's button taking the side or giving it back, and its glyph's swell */
+const TAKE = { duration: 140, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
 
 export function SwipeRow(props: { id: number | string; leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; children: ReactNode }) {
   if (!props.leading && !props.trailing) return props.children;
@@ -39,65 +55,130 @@ export function SwipeRow(props: { id: number | string; leading?: SwipeAct | null
 
 function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; children: ReactNode }) {
   const p = usePalette();
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const x = useSharedValue(0);
   const start = useSharedValue(0);
   const width = useSharedValue(0);
+  /** the side whose act letting go would do: 1 leading, -1 trailing, 0 neither */
+  const armed = useSharedValue<1 | -1 | 0>(0);
   const [open, setOpen] = useState(false);
-  const left = leading ? BUTTON : 0;
-  const right = trailing ? BUTTON * (more ? 2 : 1) : 0;
+  const left = leading ? BUTTON + GAP : 0;
+  const right = trailing ? BUTTON * (more ? 2 : 1) + GAP : 0;
+  // plain values for the gesture's worklets (the acts' functions stay on this side)
+  const leadLeaves = !!leading?.leaves;
+  const trailLeaves = !!trailing?.leaves;
 
-  const commit = useCallback((side: 1 | -1) => (side === 1 ? leading : trailing)?.run(), [leading, trailing]);
+  /** shut from outside: another row opened, the list scrolled */
+  const shut = useCallback(() => {
+    x.value = reducedNow() ? 0 : withSpring(0, SETTLE);
+    armed.value = 0;
+    setOpen(false);
+  }, [x, armed]);
+  useEffect(() => () => swipeOpen.closed(shut), [shut]);
+  const began = useCallback(() => swipeOpen.opened(shut), [shut]);
+  const rested = useCallback(
+    (isOpen: boolean) => {
+      setOpen(isOpen);
+      if (!isOpen) swipeOpen.closed(shut);
+    },
+    [shut],
+  );
+  const commit = useCallback(
+    (side: 1 | -1) => {
+      swipeOpen.closed(shut);
+      (side === 1 ? leading : trailing)?.run();
+    },
+    [leading, trailing, shut],
+  );
+
   const pan = usePanGesture({
     activeOffsetX: [-14, 14],
     failOffsetY: [-10, 10],
+    hitSlop: { left: -EDGE },
     onActivate: () => {
       "worklet";
+      // grabbing a row still settling takes it where it is
+      cancelAnimation(x);
       start.value = x.value;
+      armed.value = 0;
+      scheduleOnRN(began);
     },
     onUpdate: (e) => {
       "worklet";
       const next = start.value + e.translationX;
       x.value = next > 0 ? (left ? next : 0) : right ? next : 0;
+      // the line: felt once each way, on the frame it's crossed (never per frame)
+      const now = armedAt(x.value, { left, right, width: width.value }, armed.value);
+      if (now !== armed.value) {
+        armed.value = now;
+        scheduleOnRN(haptic.armed);
+      }
     },
     onDeactivate: (e) => {
       "worklet";
-      const at = x.value + e.velocityX * TOSS;
-      const full = Math.max(width.value * FULL, (left || right) + 40);
-      let to = 0;
-      if (left && x.value > 0 && at >= full) scheduleOnRN(commit, 1);
-      else if (right && x.value < 0 && -at >= full) scheduleOnRN(commit, -1);
-      else if (left && x.value > 0 && at > left / 2) to = left;
-      else if (right && x.value < 0 && -at > right / 2) to = -right;
-      x.value = reduced ? to : withSpring(to, SPRING);
-      scheduleOnRN(setOpen, to !== 0);
+      const end = released(x.value, e.velocityX, { left, right, width: width.value }, armed.value, e.canceled, start.value);
+      if (end.act !== 0) {
+        const side = end.act;
+        if ((side === 1 ? leadLeaves : trailLeaves) && !reduced) {
+          // off the edge, then the act (and the list's glide): the row never snaps back before it goes
+          x.value = withTiming(side * width.value, OFF, (finished) => {
+            if (finished) scheduleOnRN(commit, side);
+          });
+        } else {
+          armed.value = 0;
+          x.value = reduced ? 0 : withSpring(0, { ...SETTLE, velocity: e.velocityX });
+          scheduleOnRN(commit, side);
+        }
+        scheduleOnRN(setOpen, false);
+        return;
+      }
+      armed.value = 0;
+      x.value = reduced ? end.to : withSpring(end.to, { ...SETTLE, velocity: e.velocityX });
+      scheduleOnRN(rested, end.to !== 0);
     },
   });
 
-  const close = () => {
-    x.value = reduced ? 0 : withSpring(0, SPRING);
-    setOpen(false);
+  /** a tapped button: an act that takes the row sends it off the way it was opened, then runs (`commit`) */
+  const tap = (side: 1 | -1) => () => {
+    const act = side === 1 ? leading : trailing;
+    if (act?.destructive) haptic.destructive();
+    else haptic.act();
+    if ((side === 1 ? leadLeaves : trailLeaves) && !reduced) {
+      armed.value = side;
+      x.value = withTiming(side * width.value, OFF, (finished) => {
+        if (finished) scheduleOnRN(commit, side);
+      });
+      setOpen(false);
+      return;
+    }
+    shut();
+    commit(side);
   };
-  const tap = (run: () => void) => () => {
-    close();
-    run();
+  const tapMore = () => {
+    shut();
+    swipeOpen.closed(shut);
+    more?.();
   };
 
   const moved = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   return (
     <View onLayout={(e: LayoutChangeEvent) => (width.value = e.nativeEvent.layout.width)} style={styles.clip}>
-      {leading && <Side x={x} side={1} min={left} color={leading.color}><Button act={leading} onPress={tap(leading.run)} grow /></Side>}
+      {leading && (
+        <Side x={x} side={1} min={left}>
+          <Button act={leading} x={x} armed={armed} side={1} onPress={tap(1)} />
+        </Side>
+      )}
       {trailing && (
-        <Side x={x} side={-1} min={right} color={trailing.color}>
-          {more && <Button act={{ color: p.more, icon: "more", label: t("threadMenu.more"), run: more }} onPress={tap(more)} />}
-          <Button act={trailing} onPress={tap(trailing.run)} grow />
+        <Side x={x} side={-1} min={right}>
+          {more && <MoreButton x={x} armed={armed} color={p.swipe.more} onPress={tapMore} />}
+          <Button act={trailing} x={x} armed={armed} side={-1} onPress={tap(-1)} />
         </Side>
       )}
       <GestureDetector gesture={pan}>
         {/* opaque under the finger: the buttons show only where the row has moved off them */}
         <Animated.View style={[moved, { backgroundColor: p.bg }]}>
           {children}
-          {open && <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />}
+          {open && <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={shut} />}
         </Animated.View>
       </GestureDetector>
     </View>
@@ -105,10 +186,10 @@ function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | nu
 }
 
 /** One side's buttons, behind the row: as wide as the row has moved, never narrower than its buttons */
-function Side({ x, side, min, color, children }: { x: SharedValue<number>; side: 1 | -1; min: number; color: string; children: ReactNode }) {
+function Side({ x, side, min, children }: { x: SharedValue<number>; side: 1 | -1; min: number; children: ReactNode }) {
   const style = useAnimatedStyle(() => ({ width: Math.max(min, side * x.value), opacity: side * x.value > 0 ? 1 : 0 }));
   return (
-    <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.side, side === 1 ? styles.left : styles.right, { backgroundColor: color }, style]}>
+    <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.side, side === 1 ? styles.left : styles.right, style]}>
       {children}
     </Animated.View>
   );
@@ -117,23 +198,71 @@ function Side({ x, side, min, color, children }: { x: SharedValue<number>; side:
 /** Android's ripple on a filled action: white's state layer, as the words */
 const ON_FILL_PRESSED = "#ffffff3d";
 
-function Button({ act, onPress, grow = false }: { act: SwipeAct; onPress: () => void; grow?: boolean }) {
+/**
+ * The act's button: a rounded face that fills what the row uncovers, its glyph and word held beside the row's edge (as
+ * iOS Mail's ride along), growing in from 0.6 as its own width is uncovered, so the glyph is never cut by the edge. Armed,
+ * the glyph swells a little: the picture's half of the tick.
+ */
+function Button({ act, x, armed, side, onPress }: { act: SwipeAct; x: SharedValue<number>; armed: SharedValue<1 | -1 | 0>; side: 1 | -1; onPress: () => void }) {
+  const reveal = useAnimatedStyle(() => {
+    const u = interpolate(side * x.value, [0, BUTTON], [0, 1], "clamp");
+    return { opacity: u, transform: [{ scale: 0.6 + 0.4 * u }, { scale: withTiming(armed.value === side ? 1.12 : 1, TAKE) }] };
+  });
   return (
-    <Pressable {...ripple({ hair: ON_FILL_PRESSED })} onPress={onPress} style={[styles.button, { backgroundColor: act.color }, grow && styles.grow]}>
-      <Icon name={act.icon} size={22} color={metrics.onFill} />
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.text}>
-        {act.label}
-      </Text>
+    <Pressable {...ripple({ hair: ON_FILL_PRESSED })} onPress={onPress} style={styles.slot}>
+      {({ pressed }) => (
+        <View style={[styles.face, side === 1 ? styles.towardRight : styles.towardLeft, { backgroundColor: act.color }, showsPressed(pressed) && styles.pressed]}>
+          <Animated.View style={[styles.words, reveal]}>
+            <Icon name={act.icon} size={21} color={metrics.onFill} />
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.text}>
+              {act.label}
+            </Text>
+          </Animated.View>
+        </View>
+      )}
     </Pressable>
+  );
+}
+
+/** More, beside the trailing act: it gives its room to the act while the act is armed, and takes it back */
+function MoreButton({ x, armed, color, onPress }: { x: SharedValue<number>; armed: SharedValue<1 | -1 | 0>; color: string; onPress: () => void }) {
+  const room = useAnimatedStyle(() => ({ width: withTiming(armed.value === -1 ? 0 : BUTTON, TAKE), opacity: withTiming(armed.value === -1 ? 0 : 1, TAKE) }));
+  const reveal = useAnimatedStyle(() => {
+    const u = interpolate(-x.value, [BUTTON, BUTTON * 2], [0, 1], "clamp");
+    return { opacity: u, transform: [{ scale: 0.6 + 0.4 * u }] };
+  });
+  return (
+    <Animated.View style={[styles.moreRoom, room]}>
+      <Pressable {...ripple({ hair: ON_FILL_PRESSED })} onPress={onPress} style={styles.moreSlot}>
+        {({ pressed }) => (
+          <View style={[styles.face, { backgroundColor: color }, showsPressed(pressed) && styles.pressed]}>
+            <Animated.View style={[styles.words, reveal]}>
+              <Icon name="more" size={21} color={metrics.onFill} />
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.text}>
+                {t("threadMenu.more")}
+              </Text>
+            </Animated.View>
+          </View>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   clip: { overflow: "hidden" },
-  side: { position: "absolute", top: 0, bottom: 0, flexDirection: "row" },
+  side: { position: "absolute", top: 0, bottom: 0, flexDirection: "row", paddingVertical: GAP, paddingHorizontal: GAP / 2 },
   left: { left: 0 },
   right: { right: 0 },
-  button: { width: BUTTON, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 4 },
-  grow: { flexGrow: 1 },
-  text: { color: metrics.onFill, fontSize: 13, fontWeight: "600" },
+  // the act's room grows with the swipe; More's stays a button wide
+  slot: { flexGrow: 1, minWidth: BUTTON, paddingHorizontal: GAP / 2 },
+  moreRoom: { overflow: "hidden" },
+  moreSlot: { width: BUTTON, flex: 1, paddingHorizontal: GAP / 2 },
+  face: { flex: 1, borderRadius: 14, borderCurve: "continuous", overflow: "hidden", justifyContent: "center", alignItems: "center" },
+  // the glyph beside the row's edge: the leading side's edge is on its right, the trailing's on its left
+  towardRight: { alignItems: "flex-end" },
+  towardLeft: { alignItems: "flex-start" },
+  words: { width: BUTTON - GAP, alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 4 },
+  pressed: { opacity: 0.82 },
+  text: { color: metrics.onFill, fontSize: 12, fontWeight: "600", letterSpacing: -0.06 },
 });

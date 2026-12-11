@@ -1,13 +1,14 @@
 import { addToCategory, inAllOf, removeFromCategory } from "@terno/client/categories";
 import { folderRows } from "@terno/client/folder-tree";
 import type { PagedThreads } from "@terno/client/paged";
-import { actOnThreads, categoryTargets, folderTargetOk, movable, moveToCategory, moveToFolder, placeActionsOf, type ActSaid, type ListPlace } from "@terno/client/thread-actions";
+import { actLeaves, actOnThreads, categoryTargets, folderTargetOk, movable, moveToCategory, moveToFolder, placeActionsOf, type ActSaid, type ListPlace } from "@terno/client/thread-actions";
 import type { RpcLike } from "@terno/client/rpc";
 import type { Category, Folder, ThreadAction, ThreadSummary } from "@terno/core";
 import type { Bootstrap } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import type { MenuEntry } from "./context-row";
 import type { IconName } from "./icon";
+import { animateNextListChange } from "./list-motion";
 import { snack } from "./snack-store";
 
 /**
@@ -48,6 +49,8 @@ export const actName = (thread: ThreadSummary, action: ThreadAction) => (action 
 export const actIcon = (thread: ThreadSummary, action: ThreadAction): IconName => (action === "moveToInbox" && thread.inTrash ? "restore" : ACT[action]!.icon);
 
 export function actOn(thread: ThreadSummary, action: ThreadAction, o: ThreadActs): void {
+  // the row leaving its list on screen: the rows below glide up into its place
+  if (o.list && actLeaves(o.place, action)) animateNextListChange();
   void actOnThreads(o.client, [thread], action, o.place, o.list, SAY).then((done) => {
     if (done === "left") o.left?.();
   });
@@ -87,6 +90,7 @@ export function categoryEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry |
           label: c.name,
           checked: on,
           onPress: () => {
+            if (o.list) animateNextListChange();
             const run = on ? removeFromCategory(o.client, [thread], c, o.place, o.list, SAY) : addToCategory(o.client, [thread], c, o.place, o.list, SAY);
             void run.then((done) => {
               if (done === "left") o.left?.();
@@ -105,6 +109,7 @@ export function moveEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry | nul
   if (!boot || !movable([thread])) return null;
   const choices = () =>
     moveChoices(thread, o.place, boot.categories, boot.folders, (choice) => {
+      if (o.list) animateNextListChange();
       const run = choice.kind === "category" ? moveToCategory(o.client, [thread], choice.category, o.place, o.list, SAY) : moveToFolder(o.client, [thread], choice.folder, o.place, boot.categories, o.list, SAY);
       void run.then((done) => {
         if (done === "left") o.left?.();

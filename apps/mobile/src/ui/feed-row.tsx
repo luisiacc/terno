@@ -19,6 +19,7 @@ import { useOwnedMenu } from "./menu-store";
 import { whenBeside } from "./row-layout";
 import { RowStill, RowSurface as Surface } from "./row-surface";
 import { feedRowText, type FeedLineText, type FeedOpenText } from "./row-text";
+import { useLeave } from "./leaving";
 import { SwipeRow } from "./swipe-row";
 
 /**
@@ -33,7 +34,7 @@ import { SwipeRow } from "./swipe-row";
 /** the when's ink and weight by its tone (the desktop's WHEN_INK) */
 const whenStyle = (tone: TodayTone, later: boolean, p: Palette) => (later || tone === "later" || tone === "none" ? { color: p.ink2 } : tone === "missed" ? { color: p.danger, fontWeight: "500" as const } : { color: p.inkRead, fontWeight: "500" as const });
 
-export const FeedItem = memo(function FeedItem({ row, now, first }: { row: FeedRow; now: number; first: boolean }) {
+export const FeedItem = memo(function FeedItem({ row, now, first, leaveKey }: { row: FeedRow; now: number; first: boolean; leaveKey?: string }) {
   const router = useRouter();
   const text = feedRowText(row, now);
   if (!text) return null;
@@ -43,7 +44,7 @@ export const FeedItem = memo(function FeedItem({ row, now, first }: { row: FeedR
         <LineView text={text} />
       </Surface>
     );
-  return <OpenItem row={row} text={text} now={now} first={first} />;
+  return <OpenItem row={row} text={text} now={now} first={first} leaveKey={leaveKey} />;
 });
 
 /**
@@ -118,8 +119,9 @@ function Sentence({ when, whenStyle: ink, children }: { when: string | null; whe
 
 const MENU_ICONS: Record<TaskMenuItem["id"], IconName> = { open: "open", done: "done", later: "later", remove: "remove" };
 
-function OpenItem({ row, text, now, first }: { row: FeedRow; text: FeedOpenText; now: number; first: boolean }) {
+function OpenItem({ row, text, now, first, leaveKey }: { row: FeedRow; text: FeedOpenText; now: number; first: boolean; leaveKey: string | undefined }) {
   const router = useRouter();
+  const leave = useLeave();
   const client = useClient();
   const p = usePalette();
   const { entry, task } = row;
@@ -129,8 +131,11 @@ function OpenItem({ row, text, now, first }: { row: FeedRow; text: FeedOpenText;
   const href = readerHref("matters", String(thread.id)) as Href;
   const open = () => router.push(href);
 
+  // each act takes the row out of the open list: it leaves at once, and comes back if the act fails (leaving)
   const act = (action: "done" | "dismiss" | "later", at?: number) => {
-    if (task) void actOnTask(client, task, action, at);
+    if (!task) return;
+    const work = actOnTask(client, task, action, at);
+    if (leave && leaveKey) leave(leaveKey, work);
   };
   const run = (id: TaskMenuItem["id"]) => (id === "open" ? open() : id === "done" ? act("done") : id === "remove" ? act("dismiss") : choices[0] && act("later", choices[0].at));
   const named = (id: TaskMenuItem["id"]) => t(id === "open" ? "common.open" : id === "done" ? "dated.done" : id === "later" ? "dated.later" : "dated.remove");
@@ -151,8 +156,8 @@ function OpenItem({ row, text, now, first }: { row: FeedRow; text: FeedOpenText;
   return (
     <SwipeRow
       id={thread.id}
-      leading={task ? { color: p.done, icon: "check", label: t("dated.done"), run: () => act("done") } : null}
-      trailing={task && choices[0] ? { color: p.later, icon: "later", label: t("dated.later"), run: () => act("later", choices[0]!.at) } : null}
+      leading={task ? { color: p.swipe.done, icon: "check", label: t("dated.done"), run: () => act("done"), leaves: true } : null}
+      trailing={task && choices[0] ? { color: p.swipe.later, icon: "later", label: t("dated.later"), run: () => act("later", choices[0]!.at), leaves: true } : null}
       more={sheet ? () => openMenu(sheet) : null}
     >
       <ContextRow href={href} menu={sheet} style={styles.row} first={first} label={text.label} actions={actions} onAction={onAction} onPress={open}>

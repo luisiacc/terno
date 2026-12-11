@@ -5,6 +5,20 @@
 import { CATEGORY_COLORS, categoryColor } from "@terno/core";
 import { Platform, useColorScheme } from "react-native";
 
+export interface SwipeFills {
+  read: string;
+  archive: string;
+  trash: string;
+  /** back where it was: Restore, Not spam, Move to Inbox */
+  back: string;
+  done: string;
+  later: string;
+  more: string;
+}
+
+/** white over each at least 5:1 (#1463D6 5.6, #8A3FD1 5.7, #D1281D 5.2, #1A7F37 5.1, #5856D6 5.7, #6E6E73 5.1) */
+const SWIPE: SwipeFills = { read: "#1463D6", archive: "#8A3FD1", trash: "#D1281D", back: "#1A7F37", done: "#1A7F37", later: "#5856D6", more: "#6E6E73" };
+
 export type Palette = {
   bg: string;
   grouped: string;
@@ -25,11 +39,11 @@ export type Palette = {
   sentence: string;
   /** a missed item's when (kit.css --danger), over 5:1 on the page */
   danger: string;
-  /** the swipe actions' fills under white words: Done's green and Later's indigo, as iOS's own, over 5:1 */
-  done: string;
-  later: string;
-  /** a swipe's More: grey under white words, over 5:1 */
-  more: string;
+  /**
+   * The swipe actions' fills, under white words: iOS Mail's own hues (Read blue, Archive purple, Delete red, Done green,
+   * Later indigo, More grey), each deepened until white reads over 5:1. The same in light and dark, as iOS's are.
+   */
+  swipe: SwipeFills;
   /** under a sheet */
   scrim: string;
   /**
@@ -64,9 +78,7 @@ const light: Palette = {
   ai: "#4668e2",
   sentence: "#6c6a62",
   danger: "#c13e2e",
-  done: "#1a7f37",
-  later: "#5856d6",
-  more: "#6b6962",
+  swipe: SWIPE,
   scrim: "#00000052",
   aiCard: "#f2f1eea6",
   aiPill: "#ffffff",
@@ -95,9 +107,7 @@ const dark: Palette = {
   ai: "#7498ff",
   sentence: "#b8b8b8",
   danger: "#f76d6e",
-  done: "#1a7f37",
-  later: "#5856d6",
-  more: "#5c5c5c",
+  swipe: SWIPE,
   scrim: "#0000008a",
   aiCard: "#4bb6f20d",
   aiPill: "#ffffff17",
@@ -124,7 +134,7 @@ export const metrics = {
    * Material 3's 80 dp navigation bar, which pads itself for the gesture area edge to edge (plan 384, Neon 7)
    */
   tabBar: Platform.OS === "android" ? 80 : 49,
-  /** words on a filled swipe action, over 5:1 on `done` and `later` */
+  /** words on a filled swipe action, over 5:1 on each of `swipe`'s fills */
   onFill: "#ffffff",
 } as const;
 
