@@ -57,7 +57,7 @@ function mail(accountId: number, over: Partial<IncomingMessage> = {}): IncomingM
 /** you wrote to Carlos once: he is someone you have written to */
 const wroteToCarlos = (a: number) => [mail(a, { from: { name: "Me", email: ME }, to: [{ name: "Carlos", email: "carlos@acme.com" }], isSent: true, inInbox: false, isRead: true, date: Date.now() - 86_400_000 * 3 })];
 
-async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }) {
+async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { catchUpIsNews?: boolean; providers?: ProviderRegistry } = {}) {
   const badges: number[] = [];
   const notices: MailNotice[] = [];
   /** plan 335: the digits beside each code notice */
@@ -68,8 +68,9 @@ async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(j
     dbPath: join(dir, "terno.db"),
     version: "test",
     cipher: plaintextCipher,
-    providers: scripted(passes),
+    providers: extra.providers ?? scripted(passes),
     autoSync: false,
+    ...(extra.catchUpIsNews && { catchUpIsNews: true }),
     attention: { badge: (c) => badges.push(c), notify: (x, code) => void (notices.push(x), code !== undefined && codes.push(code)) },
     ...(aiFactory && { demoAi: true, aiFactory }),
   });
@@ -312,3 +313,56 @@ describe("plan 273: with What matters first, notifications follow it", () => {
   });
 });
 
+
+describe("plan 381: a background check on the phone", () => {
+  const until = (ms = 25_000) => performance.now() + ms;
+
+  it("a cold engine's check says what came since the last life (catch-up is news), sets the badge, and a first sync stays quiet", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "terno-notify-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    // a first sync in a check: the mailbox, not news
+    const first = await setup([{ messages: (a) => [...wroteToCarlos(a), mail(a)], live: true }], dir, true, undefined, { catchUpIsNews: true });
+    const accountId = createAccount(sqlDb(first.backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" }).id;
+    await first.backend.start();
+    await expect(first.backend.backgroundCheck({ until: until() })).resolves.toEqual({ finished: true });
+    expect(first.notices).toEqual([]);
+    await first.backend.stop();
+
+    // the app was ended; iOS launches it for a refresh: a new engine, and Carlos wrote meanwhile
+    const second = await setup([{ messages: (a) => [mail(a, { subject: "Presupuesto" })], live: true }], dir, true, undefined, { catchUpIsNews: true });
+    await second.backend.start();
+    await expect(second.backend.backgroundCheck({ until: until() })).resolves.toEqual({ finished: true });
+    // said before the check returns: no gather, no gap
+    expect(second.notices).toHaveLength(1);
+    expect(second.notices[0]).toMatchObject({ count: 1, senders: ["Carlos Ruiz"], subject: "Presupuesto", accountId });
+    expect(second.badges.at(-1)).toBe(2);
+  });
+
+  it("without catchUpIsNews (the desktop), the same check is quiet: the rule is unchanged", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "terno-notify-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const first = await setup([{ messages: (a) => wroteToCarlos(a), live: false }], dir, true);
+    const accountId = createAccount(sqlDb(first.backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" }).id;
+    await first.backend.start();
+    await first.backend.syncAccount(accountId);
+    await first.backend.stop();
+    const second = await setup([{ messages: (a) => [mail(a)], live: true }], dir, true);
+    await second.backend.start();
+    await second.backend.backgroundCheck({ until: until() });
+    expect(second.notices).toEqual([]);
+  });
+
+  it("a pass that outlasts the time says finished: false, settling before the end", async () => {
+    let release!: () => void;
+    const hanging = new Promise<void>((r) => (release = r));
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, async sync() { await hanging; }, async execute() {}, async close() {} }) };
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, providers });
+    createAccount(sqlDb(t.backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" });
+    await t.backend.start();
+    const started = performance.now();
+    await expect(t.backend.backgroundCheck({ until: until(4300) })).resolves.toEqual({ finished: false });
+    // BACKGROUND_SETTLE_MS before the end, not at it
+    expect(performance.now() - started).toBeLessThan(2000);
+    release();
+  });
+});

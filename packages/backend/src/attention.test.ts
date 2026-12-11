@@ -921,3 +921,104 @@ describe("plan 335: a verification code is said at once, in a notice of its own"
     expect(t.notices.map((n) => n.messageId)).toEqual(ids.slice(-MAX_CODES).reverse());
   });
 });
+
+describe("plan 381: a background wake settles what's queued before the app is suspended", () => {
+  const alert = (id: number) => person(id, { fromName: "Alerts", fromEmail: "alerts-noreply@example.com", written: false, isBulk: true });
+
+  function pass(t: ReturnType<typeof setup>, ids: number[]) {
+    const p = t.attention.beginPass(1);
+    p.add(ids);
+    p.end();
+  }
+
+  it("says what a pass brought at once, without the gather, and the next notice keeps the gap", async () => {
+    const t = setup({ rows: new Map([[1, person(1)], [2, person(2)]]) });
+    await primed(t);
+    pass(t, [1]);
+    await t.attention.settle();
+    expect(t.notices).toHaveLength(1);
+    expect(t.timers()).toBe(0);
+    // what comes after the settle waits for the gap, as ever
+    pass(t, [2]);
+    await t.advance(GATHER_MS);
+    expect(t.notices).toHaveLength(1);
+    await t.advance(NOTICE_GAP_MS);
+    expect(t.notices).toHaveLength(2);
+  });
+
+  it("inside the gap, what's queued is said now rather than after it", async () => {
+    const t = setup({ rows: new Map([[1, person(1)], [2, person(2)]]) });
+    await primed(t);
+    pass(t, [1]);
+    await t.advance(GATHER_MS);
+    pass(t, [2]);
+    await t.advance(GATHER_MS);
+    expect(t.notices).toHaveLength(1);
+    await t.attention.settle();
+    expect(t.notices.map((n) => n.threadId)).toEqual([101, 102]);
+  });
+
+  it("What matters first: mail its reader hasn't read is said by plan 41's rule; unimportant mail keeps waiting for the reader", async () => {
+    const t = setup({ settings: { firstScreen: "whatMatters" }, rows: new Map([[1, person(1)], [2, alert(2)], [3, person(3, { written: false })]]) });
+    await primed(t);
+    t.whatMatters.reading = new Set([1, 2]);
+    t.whatMatters.counted = new Set([3]);
+    pass(t, [1, 2, 3]);
+    await t.attention.settle();
+    // 3 counted by What matters, 1 important to plan 41; 2 neither
+    expect(t.notices).toHaveLength(1);
+    expect(t.notices[0]).toMatchObject({ count: 2, senderCount: 2 });
+    // in front later, the reader counts 2: it's said then; 1 isn't said again
+    t.whatMatters.reading.clear();
+    t.whatMatters.counted = new Set([1, 2, 3]);
+    t.attention.readerLooked(2);
+    await t.advance(NOTICE_GAP_MS + GATHER_MS);
+    expect(t.notices).toHaveLength(2);
+    expect(t.notices[1]).toMatchObject({ count: 1, threadId: 102 });
+  });
+
+  it("outside a settle, mail waiting for the reader is never said by plan 41's rule", async () => {
+    const t = setup({ settings: { firstScreen: "whatMatters" }, rows: new Map([[1, person(1)]]) });
+    await primed(t);
+    t.whatMatters.reading = new Set([1]);
+    pass(t, [1]);
+    await t.advance(GATHER_MS + NOTICE_GAP_MS);
+    expect(t.notices).toEqual([]);
+  });
+
+  it("nothing queued, notifications off or stopped: it settles at once and says nothing", async () => {
+    const empty = setup();
+    await primed(empty);
+    await empty.attention.settle();
+    expect(empty.reads).toEqual([]);
+
+    const off = setup({ settings: { notifications: false }, rows: new Map([[1, person(1)]]) });
+    await primed(off);
+    pass(off, [1]);
+    await off.attention.settle();
+    expect(off.notices).toEqual([]);
+
+    const stopped = setup({ rows: new Map([[1, person(1)]]) });
+    await primed(stopped);
+    pass(stopped, [1]);
+    stopped.attention.stop();
+    await stopped.attention.settle();
+    expect(stopped.notices).toEqual([]);
+  });
+
+  it("waits for a screen still reading the store", async () => {
+    const t = setup({ rows: new Map([[1, person(1)]]) });
+    await primed(t);
+    let release!: () => void;
+    t.hold(new Promise<void>((r) => (release = r)));
+    pass(t, [1]);
+    let settled = false;
+    const done = t.attention.settle().then(() => (settled = true));
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    expect(settled).toBe(false);
+    t.hold(null);
+    release();
+    await done;
+    expect(t.notices).toHaveLength(1);
+  });
+});

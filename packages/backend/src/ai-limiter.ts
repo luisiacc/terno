@@ -108,6 +108,8 @@ export interface AiLimiterHost {
   beforeAhead?(task: LimiterTask): Promise<void>;
   /** plan 298: where the book is kept; Terno AI's requests have their own, outside the user's spend and ceiling */
   bookKey?: string;
+  /** plan 381: resolves once the phone is on the screen (a background task's model call waits while it's away); absent: never away */
+  untilFront?(signal: AbortSignal): Promise<void>;
 }
 
 const cancelledError = (error: unknown): boolean => error instanceof AiError && error.kind === "cancelled";
@@ -278,6 +280,8 @@ export class AiLimiter {
     const worst = { inputTokens: estimateInputTokens(req), outputTokens: req.maxTokens, usd: worstCaseUsd(price, req) };
     const task = o.task as BackgroundTask;
     if (!o.foreground) {
+      // plan 381: a phone behind other apps calls no model; the work goes once it's back in front
+      if (this.host.untilFront) await this.host.untilFront(req.signal).catch(() => { throw stoppedBy(req.signal); });
       const book = await this.bookFor(false);
       this.checkCeilings(book!, task, worst, await this.host.monthlyLimitUsd());
       // (a preempted request going again already had its share: Codex critique #2)

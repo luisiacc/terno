@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { AiError, newPriority, type CompletionRequest, type ModelTransport } from "@terno/ai";
 import { AiLimiter, DAILY_GUARD, DailyLimitError, MonthlyLimitError } from "./ai-limiter";
+import { FrontGate } from "./front-gate";
 
 const dayKey = (ms: number) => {
   const d = new Date(ms);
@@ -29,6 +30,32 @@ const req = (signal = new AbortController().signal): CompletionRequest => ({ sys
 const free: ModelTransport = { complete: async () => ({ text: "", stop: "end", usage: { inputTokens: 1, outputTokens: 1 } }) };
 
 describe("AiLimiter", () => {
+  it("plan 381: while the phone is away a background task's call waits for the front; a person's goes; an abort ends the wait", async () => {
+    const gate = new FrontGate();
+    let calls = 0;
+    const counting: ModelTransport = { complete: async () => (calls++, { text: "", stop: "end", usage: { inputTokens: 1, outputTokens: 1 } }) };
+    const limiter = new AiLimiter({ ...host(), untilFront: (signal) => gate.wait(signal) });
+    const background = limiter.wrap(counting, { task: "summary", model: "gpt-6-luna", local: false, foreground: false });
+    const person = limiter.wrap(counting, { task: "writing", model: "gpt-6-luna", local: false, foreground: true });
+    gate.set(true);
+    let done = false;
+    const held = background.complete(req()).then(() => (done = true));
+    const stop = new AbortController();
+    const abandoned = background.complete(req(stop.signal));
+    await person.complete(req());
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(calls).toBe(1);
+    expect(done).toBe(false);
+    stop.abort();
+    await expect(abandoned).rejects.toMatchObject({ kind: "cancelled" });
+    gate.set(false);
+    await held;
+    expect(calls).toBe(2);
+    // in front, nothing waits
+    await background.complete(req());
+    expect(calls).toBe(3);
+  });
+
   it("plan 239: no daily budget: background tasks go on past the old ceilings (300 summaries, 600k tokens of What matters' reading)", async () => {
     const h = host();
     const limiter = new AiLimiter(h);

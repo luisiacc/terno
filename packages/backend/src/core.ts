@@ -42,6 +42,7 @@ import { SummaryWorker } from "./summaries";
 import { WritingService } from "./writing";
 import { SignatureBook } from "./signatures";
 import { Attention, type AttentionHost } from "./attention";
+import { FrontGate } from "./front-gate";
 import { assertGmailSendable, hydrateSendAttachments } from "./attachments";
 import { Categorizer } from "./categorizer";
 import { FactsBackfill } from "./facts";
@@ -205,7 +206,15 @@ export interface BackendCoreOptions {
   contactPhotos?: ContactPhotoSource | null;
   /** plan 41: a host that shows the Dock badge and notifications itself (desktop main); without one, notices go to the page */
   attention?: AttentionHost;
+  /**
+   * Plan 381: what a launch's first pass brings is news (the phone: its engine starts afresh on every wake, a background
+   * check's included). An account that finished a pass in an earlier life is primed at start; a first sync stays quiet.
+   */
+  catchUpIsNews?: boolean;
 }
+
+/** Plan 381: how long before a background check's end its passes stop being waited for, so what they found is said in time */
+export const BACKGROUND_SETTLE_MS = 4000;
 
 class StatusHeld extends RequestNotDispatchedError {
   constructor() { super(L("errors.waitingForSignIn")); }
@@ -467,6 +476,8 @@ export class BackendCore {
   readonly photos: ContactPhotos;
   /** plan 41: the Dock badge and notifications for important new mail */
   readonly attention: Attention;
+  /** plan 381: the phone behind other apps: background tasks' model calls wait for the front */
+  readonly front = new FrontGate();
   /** plan 87: reminders: one timer for the next one, a snapshot to the windows when they change */
   readonly reminders: Reminders;
   /** plan 179: conversations pinned to the Inbox's top: a snapshot to the windows when they change */
@@ -1266,6 +1277,8 @@ export class BackendCore {
     // plan 41: the badge as it is now (a restarted backend puts it back), before any sync changes it
     await this.attention.start().catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
     if (this.stopped) return;
+    // plan 381: an account synced in an earlier life brings news from its first pass in this one (a first sync doesn't)
+    if (this.options.catchUpIsNews) for (const account of await this.store.accounts.list()) if (account.syncState.lastSyncAt != null) this.attention.prime(account.id);
     // plan 17: old mail's facts, and threads requeued before a quit, in slices
     this.facts.wake();
     // plan 321 §1: categories and filters made before v91 get their name on every device, in slices
@@ -1392,6 +1405,55 @@ export class BackendCore {
     if (focused) this.pro.focused();
     // plan 320 §4.5: a paired Mac pulls its devices' records when it comes to the front
     if (focused) this.devices.wake();
+  }
+
+  /**
+   * Plan 381: the phone left the screen (true) or came back (false). Away, background tasks' model calls wait for the
+   * front (plan 370 §3): a phone behind other apps makes none and takes no leases.
+   */
+  away(away: boolean): void {
+    this.front.set(away && !this.stopped);
+  }
+
+  /**
+   * Plan 381: one bounded look for a background wake (iOS's app refresh), `until` on the monotonic clock (performance.now).
+   * What a wake can't leave for the screen goes first (reminders that came due, scheduled sends, queued actions); then a
+   * pass of every account that may sync, waited for until BACKGROUND_SETTLE_MS before `until`; then the counts (the badge)
+   * and what the passes found is said at once (Attention.settle). `finished` is false when `until` came first: the passes
+   * go on until the app is suspended, and finish on the next wake or in front. Never the Pro account's records or a join:
+   * those are for the screen (plan 370 §3).
+   */
+  async backgroundCheck(o: { until: number }): Promise<{ finished: boolean }> {
+    if (this.stopped) return { finished: true };
+    this.refreshReminders();
+    this.today.wake();
+    this.scheduled.poke();
+    this.kickWorker();
+    const passes: Promise<void>[] = [];
+    if (this.connectivity.online) {
+      for (const account of await this.store.accounts.list()) {
+        if (this.stopped) break;
+        // one waiting out a retry or a cooldown keeps its own time (a frozen timer that's overdue fires as the app wakes)
+        const retryAt = this.connectivity.retryAt(account.id);
+        if (this.connectivity.pending(account.id) && retryAt !== null && retryAt > this.now()) continue;
+        if ((await this.accountStatus(account.id)).signInRequired) continue;
+        passes.push(this.syncAccount(account.id).catch(() => {}));
+      }
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finished = await Promise.race([
+      Promise.all(passes).then(() => true),
+      new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), Math.max(0, o.until - BACKGROUND_SETTLE_MS - performance.now())))),
+    ]);
+    if (timer) clearTimeout(timer);
+    if (this.stopped) return { finished };
+    // the badge now, not after the counts' coalescing
+    await this.sendCounts().catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
+    // bounded too: a screen still reading the store when iOS's time ends says its notice on the next wake
+    let left: ReturnType<typeof setTimeout> | null = null;
+    await Promise.race([this.attention.settle(), new Promise<void>((resolve) => (left = setTimeout(resolve, Math.max(0, o.until - performance.now()))))]);
+    if (left) clearTimeout(left);
+    return { finished };
   }
 
   /** Plan 335: how a copied code's conversation is read (the handlers' own read: the reader's journal and undo). */
@@ -1823,6 +1885,7 @@ export class BackendCore {
     if (this.idleTimer) clearInterval(this.idleTimer);
     if (this.countsTimer) clearTimeout(this.countsTimer);
     this.attention.stop();
+    this.front.set(false);
     this.reminders.stop();
     this.pins.stop();
     this.threadSync.stop();

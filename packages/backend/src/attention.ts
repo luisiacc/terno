@@ -131,6 +131,8 @@ export class Attention {
   /** plan 335: codes said (by message, oldest first, bounded) */
   private readonly codesSaid = new Set<number>();
   private stopped = false;
+  /** plan 381: a background wake is settling: what waits for What matters' reader (held until the front) may be said by plan 41's rule */
+  private settling = false;
   private readonly timers: NonNullable<AttentionOptions["timers"]>;
 
   constructor(private readonly o: AttentionOptions) {
@@ -273,9 +275,11 @@ export class Attention {
       if (policy === this.policy && !fresh.some((m) => !whatMatters?.counted.has(m.id) && this.lookedSince(m.id, seq))) break;
     }
     for (const m of fresh) {
-      const said = whatMatters ? whatMatters.counted.has(m.id) : !waited(m.id) && importance(m) !== null;
+      const reading = whatMatters?.reading.has(m.id) === true;
+      // plan 381: settling a background wake, mail its reader hasn't read (the reader waits for the front) goes by plan 41's rule
+      const said = whatMatters ? whatMatters.counted.has(m.id) || (this.settling && reading && importance(m) !== null) : !waited(m.id) && importance(m) !== null;
       if (said) verdicts.set(m.id, bodyFilters && m.bodyPending ? "body" : "say");
-      else if (whatMatters?.reading.has(m.id)) verdicts.set(m.id, "reading");
+      else if (reading) verdicts.set(m.id, "reading");
     }
     return { verdicts, seq };
   }
@@ -426,11 +430,45 @@ export class Attention {
     }, at - now);
   }
 
-  /** The queue read once more (read elsewhere, archived, its account gone meanwhile), then one notice for all of it. */
-  private async flush(): Promise<void> {
+  /**
+   * Plan 381: a background wake is about to end (iOS suspends the app): the passes' screens finish, then what's queued is said
+   * now, without the gather or the gap, in one notice. Mail waiting for What matters' reader is judged with it: counted, or
+   * important by plan 41's rule (the reader's model call waits for the front), is said; the rest keeps waiting for the reader.
+   * Mail waiting for its body keeps waiting.
+   */
+  async settle(): Promise<void> {
+    for (let screening = this.screening; ; screening = this.screening) {
+      await screening;
+      await this.flushing;
+      if (screening === this.screening && !this.flushing) break;
+    }
+    if (this.stopped || !this.notifications || (this.important.size === 0 && this.reading.size === 0)) return;
+    if (this.timer !== null) this.timers.clearTimeout(this.timer);
+    this.timer = null;
+    this.settling = true;
+    const flushing = this.flush({ reading: true }).catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
+    this.flushing = flushing;
+    try {
+      await flushing;
+    } finally {
+      this.settling = false;
+      this.flushing = null;
+      this.schedule();
+    }
+  }
+
+  /**
+   * The queue read once more (read elsewhere, archived, its account gone meanwhile), then one notice for all of it.
+   * `reading` (plan 381, a settle): what waits for What matters' reader is judged with it.
+   */
+  private async flush(o: { reading?: boolean } = {}): Promise<void> {
     const generation = this.generation;
     const queued = new Map(this.important);
     this.important.clear();
+    if (o.reading) {
+      for (const [id, r] of this.reading) if (!queued.has(id)) queued.set(id, r);
+      this.reading.clear();
+    }
     // bodyFilters: one that reads bodies, turned on since the screen: mail whose body hasn't come waits for it (Codex re-review #3)
     const [rows, bodyFilters] = await Promise.all([this.o.store.sync.arrivals([...queued.keys()]), this.bodyFilters()]);
     if (generation !== this.generation || this.stopped) return;
