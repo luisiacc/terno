@@ -1,10 +1,11 @@
 import { writeFileSync } from "node:fs";
 import { ml_kem768_x25519 } from "@noble/post-quantum/hybrid.js";
-import { buildJoinMessage, isJoinEnvelope, parseJoinHeader, readJoinMessage } from "@terno/core";
+import { isJoinEnvelope, parseJoinHeader } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import vectors from "./__vectors__/join-v1.json";
 import xwing from "./__vectors__/xwing-draft10.json";
-import { answerBind, joinContext, joinData, JoinError, joinKey, joinProof, joinPublicKey, openHandover, requestBind, sealHandover, type JoinContext } from "./join";
+import { answerBind, joinContext, joinData, JoinError, joinProof, joinPublicKey, openHandover, requestBind, sealHandover, type JoinContext } from "./join";
+import { checkJoinVectors, computeJoinVectors, fromBase64, toBase64, toHex, type JoinVectors } from "./join-vectors";
 
 /**
  * Plan 320 §4.7 item 3 and item 10: the join's handover against X-Wing's own vectors and Terno's canonical ones
@@ -13,9 +14,7 @@ import { answerBind, joinContext, joinData, JoinError, joinKey, joinProof, joinP
  */
 
 const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16));
-const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const fill = (n: number, v: number) => new Uint8Array(n).fill(v);
-const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
 
 describe("X-Wing (draft-connolly-cfrg-xwing-kem-10, Appendix C) in @noble/post-quantum 0.7.1", () => {
   it("keygen, encapsulation and decapsulation give the draft's answers", () => {
@@ -32,7 +31,7 @@ describe("X-Wing (draft-connolly-cfrg-xwing-kem-10, Appendix C) in @noble/post-q
   });
 });
 
-/** the canonical inputs: fixed seeds and values, one join end to end */
+/** the canonical inputs, as the file keeps them */
 const inputs = {
   accountId: "acct_join_vectors",
   installO: "inst_member_o",
@@ -51,69 +50,31 @@ const inputs = {
   expiresAt: 1_812_345_678_000,
   date: 1_812_259_278_000,
 };
-
-async function compute() {
-  const i = inputs;
-  const ek = joinPublicKey(i.seed);
-  const bindN = requestBind(i.accountId, i.installN, i.joinId, i.nN, ek);
-  const proof = joinProof(i.cN, i.joinId);
-  const sealedAll = await sealHandover({ accountId: i.accountId, installO: i.installO, installN: i.installN, joinId: i.joinId, epoch: i.epoch, nN: i.nN, nO: i.nO, ek }, { cN: i.cN, bindN, m: i.m, root: i.root, eseed: i.eseed, iv: i.iv });
-  const ctx: JoinContext = { accountId: i.accountId, installO: i.installO, installN: i.installN, joinId: i.joinId, epoch: i.epoch, nN: i.nN, nO: i.nO, ek, ct: sealedAll.ct };
-  const ss = ml_kem768_x25519.decapsulate(sealedAll.ct, i.seed);
-  const ctxBytes = joinContext(ctx);
-  const k = joinKey(ss.slice(), i.cN, i.m, ctxBytes);
-  const message = (kind: "request" | "answer", secret: Uint8Array, bind: Uint8Array, subject: string, body: string) =>
-    buildJoinMessage({ address: i.address, kind, joinId: i.joinId, data: joinData(kind, i.joinId, secret, bind, i.expiresAt), subject, body, date: i.date });
-  const request = message("request", i.cN, bindN, "Terno: adding a device to your account", "Terno wrote this message to add a device you signed in on to your Terno account.");
-  const answer = message("answer", i.m, sealedAll.bindO, "Terno: añadiendo un dispositivo a tu cuenta", "Terno escribió este mensaje para añadir a tu cuenta de Terno un dispositivo en el que iniciaste sesión.");
-  return { ek, ct: sealedAll.ct, ss, ctx: ctxBytes, k, proof, bindN, bindO: sealedAll.bindO, sealed: sealedAll.sealed, request, answer };
-}
+const hexInputs = Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v instanceof Uint8Array ? toHex(v) : v])) as JoinVectors["inputs"];
 
 describe("the join's canonical vectors (join-v1.json)", () => {
+  // plan 384 §3: computed by the same runner the phone runs in Hermes (join-vectors.ts), no Node in it
   it("every value from the fixed inputs, byte for byte", async () => {
-    const got = await compute();
-    const out = {
-      about: "Plan 320 §4.7: joining by signing in. Inputs are hex (strings as UTF-8); messages are base64 of the exact MIME bytes. A client must reproduce every output and parse both messages to the same header fields.",
-      inputs: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v instanceof Uint8Array ? toHex(v) : v])),
-      outputs: {
-        ek: toHex(got.ek),
-        ct: toHex(got.ct),
-        ss: toHex(got.ss),
-        ctx: toHex(got.ctx),
-        K: toHex(got.k),
-        proof: toHex(got.proof),
-        bindN: toHex(got.bindN),
-        bindO: toHex(got.bindO),
-        sealed: toHex(got.sealed),
-        requestMime: b64(got.request),
-        answerMime: b64(got.answer),
-      },
-      parsed: {
-        request: { kind: "request", joinId: toHex(inputs.joinId), secret: toHex(inputs.cN), bind: toHex(got.bindN), expiresAt: inputs.expiresAt, isJoin: true },
-        answer: { kind: "answer", joinId: toHex(inputs.joinId), secret: toHex(inputs.m), bind: toHex(got.bindO), expiresAt: inputs.expiresAt, isJoin: true },
-        requestForAnotherAddress: { isJoin: false },
-      },
-    };
+    const out = await computeJoinVectors(hexInputs);
     if (process.env.WRITE_JOIN_VECTORS === "1") writeFileSync(new URL("./__vectors__/join-v1.json", import.meta.url), `${JSON.stringify(out, null, 1)}\n`);
     expect(out).toEqual(vectors);
   });
 
-  it("both messages parse to the fields the vectors list, and only for the account's own address", () => {
-    for (const kind of ["request", "answer"] as const) {
-      const raw = Buffer.from(vectors.outputs[`${kind}Mime`], "base64");
-      const h = readJoinMessage(raw, vectors.inputs.address)!;
-      const want = vectors.parsed[kind];
-      expect({ kind: h.kind, joinId: toHex(h.joinId), secret: toHex(h.secret), bind: toHex(h.bind), expiresAt: h.expiresAt, isJoin: true }).toEqual(want);
-      expect(readJoinMessage(raw, "bob@example.com")).toBeNull();
-    }
+  it("the runner's own check passes here: both messages parse to the fields the vectors list, only for the account's own address, and N opens what O sealed", async () => {
+    expect(await checkJoinVectors(vectors as JoinVectors)).toEqual([]);
+    // it does notice: one changed output, one changed parse
+    const wrong = structuredClone(vectors) as JoinVectors;
+    wrong.outputs.proof = wrong.outputs.proof.replace(/^../, "00");
+    wrong.parsed.answer.expiresAt += 1;
+    expect(await checkJoinVectors(wrong)).toEqual(["output proof", "parse answer"]);
   });
 
-  it("N opens what O sealed, with the vectors' values", async () => {
-    const v = vectors.outputs;
-    const c: JoinContext = { accountId: inputs.accountId, installO: inputs.installO, installN: inputs.installN, joinId: inputs.joinId, epoch: inputs.epoch, nN: inputs.nN, nO: inputs.nO, ek: hex(v.ek), ct: hex(v.ct) };
-    const got = await openHandover(c, { seed: inputs.seed, cN: inputs.cN, m: inputs.m, bindO: hex(v.bindO), sealed: hex(v.sealed) });
-    expect(got.epoch).toBe(3);
-    expect(toHex(got.root)).toBe(toHex(inputs.root));
+  it("its base64 is Node's", () => {
+    for (const n of [0, 1, 2, 3, 4, 5, 64, 1000]) {
+      const b = Uint8Array.from({ length: n }, (_, i) => (i * 37 + 11) & 255);
+      expect(toBase64(b)).toBe(Buffer.from(b).toString("base64"));
+      expect(fromBase64(toBase64(b))).toEqual(b);
+    }
   });
 });
 

@@ -7,7 +7,8 @@
   "description": "Plan 320 \u00a74\u20135: the account key, tokens and record ids, sealing, signing, the hybrid clock and CPace pairing; platform-neutral (WebCrypto and @noble only)",
   "exports": {
     ".": "./src/index.ts",
-    "./ml-dsa-worker": "./src/ml-dsa-worker.ts"
+    "./ml-dsa-worker": "./src/ml-dsa-worker.ts",
+    "./join-vectors": "./src/join-vectors.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
@@ -16,10 +17,10 @@
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1",
-    "@terno/cloud-protocol": "workspace:*"
+    "@terno/cloud-protocol": "workspace:*",
+    "@terno/core": "workspace:*"
   },
   "devDependencies": {
-    "@terno/core": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:"
   }
