@@ -10,6 +10,7 @@ import { ClientProvider } from "../client-context";
 import { BootProvider, useBoot } from "../lib/boot";
 import { MailboxProvider, type MailboxControl } from "../lib/mailbox-context";
 import { useNoticeOpen } from "../lib/notice-open";
+import { thisLaunch } from "../lib/onboarding";
 import { landsOnMail, welcomeShown } from "../lib/sign-in";
 import { noticeOpen } from "../host/phone-notices";
 import { mailbox } from "../rpc";
@@ -23,6 +24,7 @@ import { DevicesWatch } from "../ui/devices-watch";
 import { EngineFailed } from "../ui/engine-failed";
 import { HeldSendPill } from "../ui/held-send";
 import { Overlay } from "../ui/overlay";
+import { useReduceMotion } from "../ui/reduce-motion";
 import { Snack } from "../ui/snack";
 
 /** a link straight to Settings still has the tabs under it, so Done goes back to them (Astra's step 6 review, 4) */
@@ -30,7 +32,7 @@ export const unstable_settings = { initialRouteName: "(tabs)" };
 
 /**
  * The app: the open mailbox's tabs (`(tabs)`), with Settings as a sheet over them, the composer and the held send's pill
- * over both; Welcome in their place while your mailbox has no account (plan 379 §2).
+ * over both; Welcome in their place while your mailbox has no account (plan 379 §2; its onboarding steps, plan 386).
  */
 export default function RootLayout() {
   const dark = useColorScheme() === "dark";
@@ -92,6 +94,12 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
   const router = useRouter();
   const accounts = boot?.accounts ?? null;
   const welcome = welcomeShown(which, accounts);
+  const reduced = useReduceMotion();
+  // plan 386: mail was shown this launch, so a Welcome after it (the sample mail left, the last account removed) opens on
+  // Add your mail
+  useEffect(() => {
+    if (boot && !welcome) thisLaunch.noteMailShown();
+  }, [boot, welcome]);
   useEffect(() => {
     if (!landsOnMail(landing, welcome, accounts)) return;
     onLanded();
@@ -108,8 +116,9 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
           {/* Settings (plan 377 §6, design 09): a page sheet over everything, with its own stack */}
           <Stack.Screen name="settings" options={{ presentation: "modal" }} />
         </Stack.Protected>
+        {/* plan 386: the onboarding's steps, a stack of their own inside this slot */}
         <Stack.Protected guard={welcome}>
-          <Stack.Screen name="welcome" options={{ animation: "fade" }} />
+          <Stack.Screen name="welcome" options={{ animation: reduced ? "none" : "fade" }} />
         </Stack.Protected>
       </Stack>
       {!welcome && <ComposerHost />}

@@ -1,0 +1,184 @@
+import { onboardingSample, type OnboardingSample } from "@terno/client/onboarding-sample";
+import { t } from "@terno/i18n";
+import { useRouter, type Href } from "expo-router";
+import { useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { onboardingRecord } from "../host/onboarding-record";
+import { useMailbox } from "../lib/mailbox-context";
+import { afterIntro, PRO_STEP_BUILT } from "../lib/onboarding";
+import { metrics, usePalette } from "../theme";
+import { BrandMark } from "./brand-mark";
+import { ConnectChoices } from "./connect-choices";
+import { FeedItemStill } from "./feed-row";
+import { ripple, showsPressed } from "./kit";
+import { PrimaryButton } from "./primary-button";
+import { AiCardView } from "./reader-ai";
+import { useReduceMotion } from "./reduce-motion";
+import { ThreadRowStill } from "./thread-row";
+import { type } from "./type";
+
+const ADD_MAIL = "/welcome/add-mail" as Href;
+const PAGES = 2;
+const none = () => {};
+
+/** the intro's seen: Skip, or page 2 finished (plan 386, Astra's review 6) */
+const introSeen = () => onboardingRecord.write({ introSeen: true });
+
+/**
+ * Plan 386's intro: two pages, swiped or stepped with Continue (page 1, Terno; page 2, What matters), each a preview of the
+ * real rows over its words. Skip (page 1) and page 2's Continue go on to Add your mail, or to the Terno Pro step once it's
+ * built and the App Store offers it (§3: `afterIntro`'s `offerPro`, false until then). With Reduce Motion, Continue
+ * changes the page without moving it.
+ */
+export function IntroPager() {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const reduced = useReduceMotion();
+  const { width, height, fontScale } = useWindowDimensions();
+  const scroller = useRef<ScrollViewInstance>(null);
+  const [page, setPage] = useState(0);
+  // built once as the pages open: their dates don't move while they show
+  const [sample] = useState(onboardingSample);
+  // a small phone or large text: two rows, so the words keep their room (at accessibility sizes the page scrolls)
+  const rows = height < 700 || fontScale > 1.3 ? 2 : 3;
+
+  const goTo = (n: number) => {
+    const next = Math.max(0, Math.min(PAGES - 1, n));
+    setPage(next);
+    scroller.current?.scrollTo({ x: next * width, animated: !reduced });
+  };
+  const onward = () => {
+    introSeen();
+    // plan 386 §3's seam: `PRO_STEP_BUILT && appleOffered` once the Pro step lands, and its route with it
+    if (afterIntro({ offerPro: PRO_STEP_BUILT }) === "addMail") router.push(ADD_MAIL);
+  };
+  const settled = (e: NativeSyntheticEvent<NativeScrollEvent>) => setPage(Math.round(e.nativeEvent.contentOffset.x / width));
+  const adjust = (e: AccessibilityActionEvent) => goTo(page + (e.nativeEvent.actionName === "increment" ? 1 : -1));
+  const pageStyle = { width, paddingTop: insets.top + 52 };
+
+  return (
+    <View style={[styles.screen, { backgroundColor: p.bg }]}>
+      <ScrollView
+        ref={scroller}
+        horizontal
+        pagingEnabled
+        bounces={false}
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={settled}
+        contentOffset={{ x: page * width, y: 0 }}
+        style={styles.screen}
+      >
+        <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 0} importantForAccessibility={page !== 0 ? "no-hide-descendants" : "auto"}>
+          <InboxPreview sample={sample} rows={rows} />
+          <View style={styles.words}>
+            <BrandMark size={56} />
+            {/* i18n-ignore: the product's name */}
+            <Text accessibilityRole="header" style={[type.largeTitle, styles.center, { color: p.ink }]}>Terno</Text>
+            <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.intro.lede")}</Text>
+          </View>
+        </ScrollView>
+        <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 1} importantForAccessibility={page !== 1 ? "no-hide-descendants" : "auto"}>
+          <MattersPreview sample={sample} rows={rows} />
+          <View style={styles.words}>
+            <Text accessibilityRole="header" style={[type.largeTitle, styles.center, { color: p.ink }]}>{t("today.title")}</Text>
+            <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.matters.lede")}</Text>
+            <Text style={[type.footnote, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.matters.pro")}</Text>
+          </View>
+        </ScrollView>
+      </ScrollView>
+      {page === 0 ? (
+        <Pressable
+          {...ripple(p, "icon")}
+          accessibilityRole="button"
+          onPress={() => {
+            introSeen();
+            router.push(ADD_MAIL);
+          }}
+          hitSlop={8}
+          style={({ pressed }) => [styles.skip, { top: insets.top + 6 }, showsPressed(pressed) && styles.pressed]}
+        >
+          <Text style={[type.body, { color: p.accent }]}>{t("mobile.onboarding.skip")}</Text>
+        </Pressable>
+      ) : null}
+      <View style={[styles.bar, { paddingBottom: insets.bottom + 16 }]}>
+        <View
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={t("mobile.onboarding.page", { page: page + 1, pages: PAGES })}
+          accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+          onAccessibilityAction={adjust}
+          style={styles.dots}
+        >
+          {Array.from({ length: PAGES }, (_, i) => (
+            <View key={i} style={[styles.dot, { backgroundColor: i === page ? p.ink : p.ink3 }]} />
+          ))}
+        </View>
+        <PrimaryButton label={t("common.continue")} onPress={() => (page < PAGES - 1 ? goTo(page + 1) : onward())} />
+      </View>
+    </View>
+  );
+}
+
+/** Page 1's picture: the real Inbox rows (two unread, one read), still and hidden from screen readers */
+function InboxPreview({ sample, rows }: { sample: OnboardingSample; rows: number }) {
+  return (
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {sample.inbox.slice(0, rows).map((thread, i) => (
+        <ThreadRowStill key={thread.id} thread={thread} first={i === 0} />
+      ))}
+    </View>
+  );
+}
+
+/** Page 2's picture: What matters' real rows, and Maya's card with its summary and two answers */
+function MattersPreview({ sample, rows }: { sample: OnboardingSample; rows: number }) {
+  return (
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {sample.feed.slice(0, rows).map((row, i) => (
+        <FeedItemStill key={row.id} row={row} now={sample.now} first={i === 0} />
+      ))}
+      <View style={styles.card}>
+        <AiCardView still summary={{ kind: "ready", summary: sample.card.summary }} reply={{ phase: "ready", row: sample.card.reply }} onRetry={none} onAnswer={none} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Plan 386 step 4: Add your mail. The mark, the title, where your mail is, and the choices Settings' Add account shares
+ * (`ConnectChoices`), with the sample mail under them. Connected: Mail opens once the account is there, whichever comes
+ * first (the root's `landOnMail`), even when this page has already gone.
+ */
+export function AddYourMail() {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const { landOnMail } = useMailbox();
+  return (
+    <ScrollView style={{ backgroundColor: p.bg }} contentContainerStyle={[styles.addMail, { paddingTop: insets.top + 44, paddingBottom: insets.bottom + 16 }]}>
+      <View style={styles.top}>
+        <BrandMark size={84} />
+        <Text accessibilityRole="header" style={[type.largeTitle, styles.center, styles.title, { color: p.ink }]}>{t("mobile.onboarding.addMail.title")}</Text>
+        <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.addMail.lede")}</Text>
+      </View>
+      <ConnectChoices sample onConnected={landOnMail} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  page: { flexGrow: 1, paddingBottom: 24 },
+  words: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: metrics.gutter + 12, paddingTop: 28 },
+  center: { textAlign: "center" },
+  title: { marginTop: 6 },
+  card: { paddingHorizontal: metrics.gutter, paddingTop: 12 },
+  skip: { position: "absolute", right: metrics.gutter, minHeight: 44, justifyContent: "center" },
+  pressed: { opacity: 0.6 },
+  bar: { paddingHorizontal: metrics.gutter, paddingTop: 12, gap: 16 },
+  dots: { flexDirection: "row", alignSelf: "center", gap: 8, padding: 6 },
+  dot: { width: 7, height: 7, borderRadius: 3.5 },
+  addMail: { flexGrow: 1, paddingHorizontal: metrics.gutter },
+  top: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 12, paddingBottom: 24 },
+});

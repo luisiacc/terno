@@ -30,13 +30,16 @@ export const useMailbox = (): MailboxControl => useContext(MailboxContext);
  * Welcome's, never a page of the last one's (Neon on plan 379, 4). A refusal (a send under way, a draft unsaved) is said;
  * a snippet or signature that couldn't be saved asks: fix it (its list), or discard what wasn't saved and switch (plan
  * 382, Astra's review, 6), never a switch held for good.
+ *
+ * `dismiss: false` (Welcome's steps, plan 386): nothing is dismissed first. Welcome leaves by the root's guard once the
+ * switch went through; dismissing before the answer would drop a refused switch back on the first page.
  */
-export function useSwitchMailbox(): (which: Which) => Promise<boolean> {
+export function useSwitchMailbox({ dismiss = true }: { dismiss?: boolean } = {}): (which: Which) => Promise<boolean> {
   const { switchTo } = useMailbox();
   const router = useRouter();
   const run = useCallback(
     async (which: Which): Promise<boolean> => {
-      if (router.canDismiss()) router.dismissAll();
+      if (dismiss && router.canDismiss()) router.dismissAll();
       const result = await switchTo(which);
       const stuck = typeof result === "object" ? stuckWriting() : null;
       if (stuck)
@@ -56,7 +59,7 @@ export function useSwitchMailbox(): (which: Which) => Promise<boolean> {
       else if (result === "busy") snack.error(t("mobile.mailbox.busy"));
       return result === "switched" || result === "already";
     },
-    [switchTo, router],
+    [switchTo, router, dismiss],
   );
   return run;
 }

@@ -110,8 +110,8 @@ function useCard<S>(card: { state: S; subscribe: (l: () => void) => () => void }
   );
 }
 
-/** The card from what it shows alone: the summary's part, then the reply's */
-export function AiCardView({ summary, reply, onRetry, onAnswer }: { summary: SummaryShown; reply: ReplyShown; onRetry: () => void; onAnswer: (answer: ReplyAnswerOffer | null) => void }) {
+/** The card from what it shows alone: the summary's part, then the reply's; `still` (plan 386's preview): words already there */
+export function AiCardView({ summary, reply, onRetry, onAnswer, still = false }: { summary: SummaryShown; reply: ReplyShown; onRetry: () => void; onAnswer: (answer: ReplyAnswerOffer | null) => void; still?: boolean }) {
   const p = usePalette();
   const answers = reply?.phase === "ready" && !reply.row.body ? reply.row.answers : [];
   const written = reply?.phase === "ready" && reply.row.body ? reply.row.body : null;
@@ -127,7 +127,11 @@ export function AiCardView({ summary, reply, onRetry, onAnswer }: { summary: Sum
               {summary.kind === "ready" ? <Text style={[type.caption, { color: p.ink2 }]}>{t("ai.provenance.label")}</Text> : null}
             </View>
             {summary.kind === "ready" ? (
-              <FadeWords selectable text={summary.summary.summary} color={p.ink} style={styles.text} />
+              still ? (
+                <Text style={[styles.text, { color: p.ink }]}>{summary.summary.summary}</Text>
+              ) : (
+                <FadeWords selectable text={summary.summary.summary} color={p.ink} style={styles.text} />
+              )
             ) : summary.kind === "writing" ? (
               <View accessibilityLiveRegion="polite" style={styles.line}>
                 <Text style={[type.subhead, { color: p.ink2 }]}>{t("summary.running")}</Text>
