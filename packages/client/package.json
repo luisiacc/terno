@@ -9,6 +9,7 @@
     "./ai-offer": "./src/ai-offer.ts",
     "./ai-write": "./src/ai-write.ts",
     "./ask-citations": "./src/ask-citations.ts",
+    "./ask-session": "./src/ask-session.ts",
     "./attachment-bytes": "./src/attachment-bytes.ts",
     "./attachment-stage": "./src/attachment-stage.ts",
     "./boot": "./src/boot.ts",
