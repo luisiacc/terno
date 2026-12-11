@@ -1,6 +1,5 @@
-import { initials, listDate } from "@terno/client/format";
+import { initials } from "@terno/client/format";
 import type { PagedThreads } from "@terno/client/paged";
-import { threadLabel } from "@terno/client/thread-label";
 import { swipeActs, type ListPlace } from "@terno/client/thread-actions";
 import type { ThreadAction, ThreadSummary } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
@@ -14,6 +13,8 @@ import { markOf, metrics, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { ContextRow, type MenuEntry } from "./context-row";
 import { useOwnedMenu } from "./menu-store";
+import { RowStill } from "./row-surface";
+import { threadRowText } from "./row-text";
 import { SwipeRow, type SwipeAct } from "./swipe-row";
 import { ACT, actOn, threadMenu } from "./thread-menu";
 
@@ -38,8 +39,6 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   const router = useRouter();
   const client = useClient();
   const boot = useBoot();
-  const date = listDate(thread.lastDate);
-  const from = thread.fromName || thread.fromEmail;
   const href = readerHref(tab, String(thread.id), acts?.place);
   const open = () => router.push(href);
   const act = (action: ThreadAction) => acts && actOn(thread, action, { client, boot, place: acts.place, list: acts.list });
@@ -65,35 +64,56 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   const more = menu ? () => openMenu(menu) : null;
   return (
     <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more}>
-      <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first={first} label={threadLabel({ ...thread, from, date })} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
-        <View style={styles.line}>
-          {thread.unread && <View style={[styles.unread, { backgroundColor: p.unread }]} />}
-          <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} />
-          <View style={styles.main}>
-            <View style={styles.l1}>
-              <Text numberOfLines={1} style={[styles.from, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.bold]}>
-                {from}
-              </Text>
-              {thread.messageCount > 1 && (
-                <View style={[styles.count, { backgroundColor: p.fill }]}>
-                  <Text style={[styles.countText, { color: p.ink2 }]}>{formatNumber(thread.messageCount)}</Text>
-                </View>
-              )}
-              <Text style={[styles.date, { color: p.ink2 }]}>{date}</Text>
-            </View>
-            <Text numberOfLines={1} style={[styles.subject, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.medium]}>
-              {thread.starred ? <Text style={{ color: markOf(p, "amber") }}>★ </Text> : null}
-              {thread.subject || t("common.noSubject")}
-            </Text>
-            <Text numberOfLines={2} style={[styles.snippet, { color: p.ink2 }]}>
-              {thread.snippet}
-            </Text>
-          </View>
-        </View>
+      <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first={first} label={threadRowText(thread).label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
+        <ThreadRowView thread={thread} />
       </ContextRow>
     </SwipeRow>
   );
 });
+
+/**
+ * The row's look from its conversation alone (plan 386): the live row draws it inside its swipe and menu, the onboarding's
+ * preview still. Props only: no router, client or boot.
+ */
+export function ThreadRowView({ thread }: { thread: ThreadSummary }) {
+  const p = usePalette();
+  const { from, date, subject } = threadRowText(thread);
+  return (
+    <View style={styles.line}>
+      {thread.unread && <View style={[styles.unread, { backgroundColor: p.unread }]} />}
+      <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} />
+      <View style={styles.main}>
+        <View style={styles.l1}>
+          <Text numberOfLines={1} style={[styles.from, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.bold]}>
+            {from}
+          </Text>
+          {thread.messageCount > 1 && (
+            <View style={[styles.count, { backgroundColor: p.fill }]}>
+              <Text style={[styles.countText, { color: p.ink2 }]}>{formatNumber(thread.messageCount)}</Text>
+            </View>
+          )}
+          <Text style={[styles.date, { color: p.ink2 }]}>{date}</Text>
+        </View>
+        <Text numberOfLines={1} style={[styles.subject, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.medium]}>
+          {thread.starred ? <Text style={{ color: markOf(p, "amber") }}>★ </Text> : null}
+          {subject}
+        </Text>
+        <Text numberOfLines={2} style={[styles.snippet, { color: p.ink2 }]}>
+          {thread.snippet}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** The row as a picture (plan 386's previews): the live row's surface and look, nothing to press or say */
+export function ThreadRowStill({ thread, first }: { thread: ThreadSummary; first: boolean }) {
+  return (
+    <RowStill style={styles.row} first={first}>
+      <ThreadRowView thread={thread} />
+    </RowStill>
+  );
+}
 
 const PAD_TOP = 12;
 const DOT = 8;

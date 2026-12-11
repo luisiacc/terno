@@ -1,7 +1,7 @@
-import { digestLabel, faceOf, itemWho, type FeedRow } from "@terno/client/feed";
+import { digestLabel, type FeedRow } from "@terno/client/feed";
 import { initials } from "@terno/client/format";
 import { taskMenu, type TaskMenuItem } from "@terno/client/today-actions";
-import { historySentence, historyWhen, todaySentence, todayWhen, type TodayTone } from "@terno/client/today-sentence";
+import type { TodayTone } from "@terno/client/today-sentence";
 import { presetLabel, presetWhen } from "@terno/client/when";
 import type { DigestRow } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -17,7 +17,8 @@ import { ContextRow, type MenuEntry } from "./context-row";
 import { Icon, type IconName } from "./icon";
 import { useOwnedMenu } from "./menu-store";
 import { whenBeside } from "./row-layout";
-import { RowSurface as Surface } from "./row-surface";
+import { RowStill, RowSurface as Surface } from "./row-surface";
+import { feedRowText, type FeedLineText, type FeedOpenText } from "./row-text";
 import { SwipeRow } from "./swipe-row";
 
 /**
@@ -33,36 +34,73 @@ import { SwipeRow } from "./swipe-row";
 const whenStyle = (tone: TodayTone, later: boolean, p: Palette) => (later || tone === "later" || tone === "none" ? { color: p.ink2 } : tone === "missed" ? { color: p.danger, fontWeight: "500" as const } : { color: p.inkRead, fontWeight: "500" as const });
 
 export const FeedItem = memo(function FeedItem({ row, now, first }: { row: FeedRow; now: number; first: boolean }) {
-  const p = usePalette();
   const router = useRouter();
-  const thread = row.entry?.thread ?? row.line?.thread;
-  if (!thread) return null;
-  if (row.line) {
-    const done = row.line.outcome === "done";
-    const from = thread.fromName || thread.fromEmail;
-    const when = historyWhen(row.line, now);
+  const text = feedRowText(row, now);
+  if (!text) return null;
+  if (text.kind === "line")
     return (
-      <Surface style={styles.row} first={first} label={`${historySentence(row.line)}, ${from}, ${when}`} onPress={() => router.push(readerHref("matters", String(thread.id)))}>
-        {/* plan 244: faded, below AA on purpose (the owner's call) */}
-        <View style={[styles.line, styles.faded]}>
-          {done ? (
-            <View style={[styles.check, { backgroundColor: p.fill }]}>
-              <Icon name="check" size={16} color={p.ink2} />
-            </View>
-          ) : (
-            <Avatar initials={initials(from)} color={NEUTRAL} />
-          )}
-          <Sentence when={when} whenStyle={{ color: p.ink2 }}>
-            <Text numberOfLines={2} style={[styles.sentence, { color: p.ink2 }, done && styles.struck]}>
-              {historySentence(row.line)}
-            </Text>
-          </Sentence>
-        </View>
+      <Surface style={styles.row} first={first} label={text.label} onPress={() => router.push(readerHref("matters", String(row.line!.thread.id)))}>
+        <LineView text={text} />
       </Surface>
     );
-  }
-  return <OpenItem row={row} now={now} first={first} />;
+  return <OpenItem row={row} text={text} now={now} first={first} />;
 });
+
+/**
+ * The row's look from its props alone (plan 386): the live row draws it inside its swipe and menu, the onboarding's preview
+ * still. No router or client.
+ */
+export function FeedItemView({ row, now }: { row: FeedRow; now: number }) {
+  const text = feedRowText(row, now);
+  return !text ? null : text.kind === "line" ? <LineView text={text} /> : <OpenView text={text} />;
+}
+
+/** The row as a picture (plan 386's previews): the live row's surface and look, nothing to press or say */
+export function FeedItemStill({ row, now, first }: { row: FeedRow; now: number; first: boolean }) {
+  return (
+    <RowStill style={styles.row} first={first}>
+      <FeedItemView row={row} now={now} />
+    </RowStill>
+  );
+}
+
+/** a history line: faded, a done one checked and struck through */
+function LineView({ text }: { text: FeedLineText }) {
+  const p = usePalette();
+  return (
+    // plan 244: faded, below AA on purpose (the owner's call)
+    <View style={[styles.line, styles.faded]}>
+      {text.done ? (
+        <View style={[styles.check, { backgroundColor: p.fill }]}>
+          <Icon name="check" size={16} color={p.ink2} />
+        </View>
+      ) : (
+        <Avatar initials={initials(text.from)} color={NEUTRAL} />
+      )}
+      <Sentence when={text.when} whenStyle={{ color: p.ink2 }}>
+        <Text numberOfLines={2} style={[styles.sentence, { color: p.ink2 }, text.done && styles.struck]}>
+          {text.sentence}
+        </Text>
+      </Sentence>
+    </View>
+  );
+}
+
+/** an open item: the face, the sentence and its when in its tone */
+function OpenView({ text }: { text: FeedOpenText }) {
+  const p = usePalette();
+  return (
+    <View style={styles.line}>
+      <Avatar initials={text.face.initials} color={colorOf(text.face.seed)} />
+      <Sentence when={text.when.text} whenStyle={whenStyle(text.when.tone, text.later, p)}>
+        <Text numberOfLines={2} style={[styles.sentence, styles.medium, { color: p.sentence }]}>
+          {text.sentence}
+          {text.also ? <Text style={styles.regular}> {text.also}</Text> : null}
+        </Text>
+      </Sentence>
+    </View>
+  );
+}
 
 /** the sentence and its when: beside it when short, under it when long */
 function Sentence({ when, whenStyle: ink, children }: { when: string | null; whenStyle: object; children: ReactNode }) {
@@ -80,21 +118,14 @@ function Sentence({ when, whenStyle: ink, children }: { when: string | null; whe
 
 const MENU_ICONS: Record<TaskMenuItem["id"], IconName> = { open: "open", done: "done", later: "later", remove: "remove" };
 
-function OpenItem({ row, now, first }: { row: FeedRow; now: number; first: boolean }) {
-  const p = usePalette();
+function OpenItem({ row, text, now, first }: { row: FeedRow; text: FeedOpenText; now: number; first: boolean }) {
   const router = useRouter();
   const client = useClient();
-  const { entry, task, group } = row;
+  const p = usePalette();
+  const { entry, task } = row;
   const thread = entry!.thread;
-  const later = row.ahead === true;
-  const sentence = todaySentence(entry!);
-  const when = todayWhen(entry!, now, group, later);
-  const face = faceOf(thread, task, entry);
-  const who = itemWho(thread, task, entry);
   const menu = taskMenu(task, now);
   const choices = menu.find((m) => m.id === "later")?.choices ?? [];
-  const also = task?.also;
-  const label = [sentence, also, who, when.text].filter(Boolean).join(", ");
   const href = readerHref("matters", String(thread.id)) as Href;
   const open = () => router.push(href);
 
@@ -106,18 +137,6 @@ function OpenItem({ row, now, first }: { row: FeedRow; now: number; first: boole
   // the screen reader's: Open is the row's own activation
   const actions = task ? menu.filter((m) => m.id !== "open").map((m) => ({ name: m.id, label: named(m.id) })) : undefined;
   const onAction = (e: AccessibilityActionEvent) => run(e.nativeEvent.actionName as TaskMenuItem["id"]);
-
-  const content = (
-    <View style={styles.line}>
-      <Avatar initials={initials(face.name || face.email)} color={colorOf(face.email || face.name)} />
-      <Sentence when={when.text} whenStyle={whenStyle(when.tone, later, p)}>
-        <Text numberOfLines={2} style={[styles.sentence, styles.medium, { color: p.sentence }]}>
-          {sentence}
-          {also ? <Text style={styles.regular}> {also}</Text> : null}
-        </Text>
-      </Sentence>
-    </View>
-  );
 
   const openMenu = useOwnedMenu(thread.id);
   const sheet: MenuEntry[] | null = task
@@ -136,8 +155,8 @@ function OpenItem({ row, now, first }: { row: FeedRow; now: number; first: boole
       trailing={task && choices[0] ? { color: p.later, icon: "later", label: t("dated.later"), run: () => act("later", choices[0]!.at) } : null}
       more={sheet ? () => openMenu(sheet) : null}
     >
-      <ContextRow href={href} menu={sheet} style={styles.row} first={first} label={label} actions={actions} onAction={onAction} onPress={open}>
-        {content}
+      <ContextRow href={href} menu={sheet} style={styles.row} first={first} label={text.label} actions={actions} onAction={onAction} onPress={open}>
+        <OpenView text={text} />
       </ContextRow>
     </SwipeRow>
   );

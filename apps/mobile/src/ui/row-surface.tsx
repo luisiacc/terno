@@ -31,6 +31,20 @@ export function RowSurface({ label, style, actions, onAction, onLongPress, onPre
   );
 }
 
+/**
+ * A row's surface as a picture (plan 386's onboarding previews): the same ground and hairline, nothing to press, and hidden
+ * from screen readers (the page's words carry the meaning).
+ */
+export function RowStill({ style, first, children }: { style?: StyleProp<ViewStyle>; first: boolean; children: ReactNode }) {
+  const p = usePalette();
+  return (
+    <View style={[style, { backgroundColor: p.bg }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {!first && <View style={[styles.hair, { backgroundColor: p.hair }]} />}
+      {children}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   hair: { position: "absolute", top: 0, left: metrics.hairInset, right: 0, height: StyleSheet.hairlineWidth },
 });
