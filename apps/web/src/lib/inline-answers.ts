@@ -34,7 +34,8 @@ export function repliedTo<M extends Held>(messages: readonly M[], m: M): M | und
   let best = -1;
   for (const ref of m.references ?? []) {
     const i = byId.get(ref);
-    if (i !== undefined && i < at && i > best) best = i;
+    // (a parent dated after its reply, by a sender's clock, is still the parent)
+    if (i !== undefined && i !== at && i > best) best = i;
   }
   return best >= 0 ? messages[best] : at > 0 ? messages[at - 1] : undefined;
 }
@@ -63,7 +64,7 @@ export function quotedText(m: Pick<MessageDetail, "bodyHtml" | "bodyText"> | nul
 const HEADER_LINE = /^(?:(?:from|de|von|da|van|sent|date|enviado(?: el)?|enviada|fecha|gesendet|datum|envoyé|inviato|data|verzonden|to|para|an|à|a|aan|cc|bcc|cco|subject|asunto|betreff|objet|oggetto|assunto|onderwerp)\s*:|-{2,}|_{4,})/i;
 const SUBJECT_LINE = /^(?:subject|asunto|betreff|objet|oggetto|assunto|onderwerp)\s*:/i;
 /** What the text says, not how it's drawn: links, pictures' placeholders and addresses in brackets go. */
-const NOISE = /\[cid:[^[\]]*\]|<[^<>\s]*[@:][^<>\s]*>|\b(?:https?:\/\/|www\.|mailto:)\S+/gi;
+const NOISE = /\[cid:[^[\]]*\]|<[^<>\s@:]*[@:][^<>\s]*>|\b(?:https?:\/\/|www\.|mailto:)\S+/gi;
 const MARKS = /\p{M}/gu;
 const NOT_WORD = /[^\p{L}\p{N}]+/u;
 
@@ -99,6 +100,17 @@ function run(w: readonly string[], index: Index): boolean {
   if (w.length === 2) return index.two.has(`${w[0]} ${w[1]}`);
   for (let i = 0; i + 2 < w.length; i++) if (!index.three.has(`${w[i]} ${w[i + 1]} ${w[i + 2]}`)) return false;
   return w.length >= 2;
+}
+
+/** How many of a line's words sit in a run of three of the original's. */
+function covered(w: readonly string[], index: Index): number {
+  let count = 0, upTo = 0;
+  for (let i = 0; i + 2 < w.length; i++) {
+    if (!index.three.has(`${w[i]} ${w[i + 1]} ${w[i + 2]}`)) continue;
+    count += i + 3 - Math.max(upTo, i);
+    upTo = i + 3;
+  }
+  return count;
 }
 
 /** Whether a history line (its words) is the original's; `before`: the words of the line above it. */
@@ -138,6 +150,8 @@ export function answersInside(history: readonly string[], original: string | nul
       if (pending) sandwiched = true;
       matchedBefore = true;
     } else {
+      // an answer on its question's line: the question's words still count as the original's
+      found += covered(w, index);
       if (w.length >= 3 || w.join("").length >= 15) long = true;
       if (matchedBefore) pending = true;
     }

@@ -89,6 +89,15 @@ describe("answers written inside quoted history (plan 394)", () => {
     expect(repliedTo(all, d)).toBe(c);
     expect(repliedTo(all, e)).toBe(a);
     expect(repliedTo(all, a)).toBeUndefined();
+    // a parent dated after its reply by a sender's clock is still the parent (round 2)
+    const late = { id: 6, rfcMessageId: "late@x", references: [], bodyHtml: null, bodyText: "late" };
+    const early = { id: 7, rfcMessageId: "early@x", references: ["late@x"], bodyHtml: null, bodyText: "early" };
+    expect(repliedTo([early, late], early)).toBe(late);
+  });
+
+  it("an answer on its question's line keeps the history; an address's brackets with no end read at once (round 2)", () => {
+    expect(withoutTrailingQuote(`<p>Done.</p>${header}<p>Can you send the signed contract by Wednesday? <span style="color:#C00000">Yes, sent today.</span></p><p>Who from your team joins the call? <span>Marta.</span></p>`, keepAnswers(original))).toBeNull();
+    expect(answersInside(["x y z"], "<" + "@".repeat(50_000))).toBe(false);
   });
 
   // Codex code review
