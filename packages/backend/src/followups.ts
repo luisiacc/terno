@@ -9,6 +9,7 @@ import { arrivedNewestFirst, madeNewestFirst } from "./content-order";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { ReaderRetry } from "./ai-retry";
 import { UI_LOCALE_KEY } from "./forwarding";
+import { inWords } from "./in-words";
 import { contextOf, directsReader, namingWords, norm as plain, paidSaid, plainEvidence, saidClauses, sameObject, sentencesOf, sentencesWith } from "./dated-evidence";
 import { promiseMoment } from "./promise-time";
 import { untrustedSenders } from "./suspicious-sender";
@@ -69,13 +70,6 @@ export interface FollowupHost {
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
 }
 
-const inWords = (ms: number, language: string): string => {
-  try {
-    return new Intl.DateTimeFormat(language === "es" ? "es" : "en-GB", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(ms);
-  } catch {
-    return new Date(ms).toISOString();
-  }
-};
 
 /** A recipient is someone who can owe a reply: not a list or an automated address (plan 17). */
 const isPerson = (email: string) => automatedLevel(addressOnly(email)) < 2;

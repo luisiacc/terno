@@ -18,6 +18,7 @@ import { sameEvent } from "./today-links";
 import type { AccountGate } from "./account-gate";
 import { AccountChecks, DATED_CHECKED_KEY } from "./account-checks";
 import { byDueThenMade } from "./content-order";
+import { inWords } from "./in-words";
 
 /**
  * Plan 204 §3: the dated reader. Reads live mail the user got (and, with a yes, the last 14 days), oldest first, and keeps
@@ -79,13 +80,8 @@ const clockOf = (ms: number): string => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-export const inWords = (ms: number, language: string): string => {
-  try {
-    return new Intl.DateTimeFormat(language === "es" ? "es" : "en-GB", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(ms);
-  } catch {
-    return new Date(ms).toISOString();
-  }
-};
+// one formatter for every prompt and host (plan 384 §3)
+export { inWords };
 
 /** prompt v10: the reader's zone, the machine's, in which `inWords`, `clockOf` and `datedTiming` read days and times, and a time the mail gives in another is converted to; read each time, as a trip changes it */
 export const readerZone = (): string => {
