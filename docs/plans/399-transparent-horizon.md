@@ -9,3 +9,7 @@ Regenerate from the seeded local demo with the existing script. Test clear gaps 
 ## Revisions after the Codex review
 
 Keep one shared transparent artwork, check Lumen too and remove the lightbox shadow for this artwork alone. Use a pale outline behind the blue-gray curves so they read over light and dark backgrounds. Check the 320 px composition before changing spacing. Test alpha in all six files and both frame shadows.
+
+## Code review and verification
+
+The review caught invisible click targets in the lightbox. The new test reproduced the failure before the fix. A click on the enlarged hero now checks the single pixel under the pointer so clear space dismisses it, while either window stays open. The browser test also checks the gap and both individual shadows in all six files. No extra network requests. Checked the desktop and phone captures, Lumen, dark preview and enlarged view. Kept the original spacing. Site typecheck, lint, 182 rendering tests and six targeted browser tests passed.

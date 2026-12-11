@@ -1245,12 +1245,22 @@ test("Horizon loads its landscape and links to the example and downloads in both
 });
 
 test("Horizon leaves the landscape visible around both windows in every hero image", async ({ page }) => {
+  await page.clock.install();
   await page.goto("/");
   const hero = page.getByTestId("hero-shot");
   await expect(hero).toHaveCSS("box-shadow", "none");
   await hero.locator("img:visible").click();
-  await expect(page.locator("dialog[open] img")).toHaveCSS("box-shadow", "none");
-  await page.keyboard.press("Escape");
+  const enlarged = page.locator("dialog[open] img");
+  await expect(enlarged).toHaveCSS("box-shadow", "none");
+  await enlarged.evaluate((img: HTMLImageElement) => img.decode());
+  await page.clock.fastForward(500);
+  const box = (await enlarged.boundingBox())!;
+  for (const x of [0.2, 0.75]) {
+    await enlarged.click({ position: { x: box.width * x, y: box.height * 0.5 } });
+    await expect(enlarged).toBeVisible();
+  }
+  await enlarged.click({ position: { x: box.width * 0.75, y: box.height * 0.1 } });
+  await expect(enlarged).toBeHidden({ timeout: 1500 });
   for (const mode of ["light", "dark"]) {
     const results = await hero.locator(`img[data-mode=${mode}]`).evaluate(async (image: HTMLImageElement) => {
       const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
@@ -1262,13 +1272,24 @@ test("Horizon leaves the landscape visible around both windows in every hero ima
         const alpha = (x: number, y: number) => {
           ctx.clearRect(0, 0, 1, 1);
           ctx.drawImage(img, img.width * x, img.height * y, 1, 1, 0, 0, 1, 1);
-          return ctx.getImageData(0, 0, 1, 1).data[3];
+          return ctx.getImageData(0, 0, 1, 1).data[3]!;
         };
-        // Open sky above and ground below the summary, then the Inbox and summary themselves.
-        results.push([alpha(.75, .1), alpha(.75, .95), alpha(.2, .5), alpha(.75, .5)]);
+        results.push({
+          sky: alpha(0.75, 0.1), ground: alpha(0.75, 0.95), gap: alpha(0.455, 0.38),
+          windows: [alpha(0.2, 0.5), alpha(0.75, 0.5)],
+          shadows: [alpha(0.035, 0.55), alpha(0.75, 0.72)],
+        });
       }
       return results;
     });
-    expect(results, mode).toEqual(Array(3).fill([0, 0, 255, 255]));
+    expect(results).toHaveLength(3);
+    for (const { sky, ground, gap, windows, shadows } of results) {
+      expect([sky, ground, ...windows], mode).toEqual([0, 0, 255, 255]);
+      expect(gap, mode).toBeLessThanOrEqual(1);
+      for (const shadow of shadows) {
+        expect(shadow, mode).toBeGreaterThan(0);
+        expect(shadow, mode).toBeLessThan(255);
+      }
+    }
   }
 });

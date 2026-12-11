@@ -181,10 +181,26 @@ function enlarge(shot: HTMLElement) {
   openedAt = performance.now();
   lightbox.showModal();
 }
+// The spaces between the hero windows look like backdrop. Sample only the clicked pixel.
+function onClearSpace(image: HTMLImageElement, event: MouseEvent) {
+  if (!image.getAttribute("src")?.startsWith("/shots/hero-") || !image.naturalWidth) return false;
+  const bounds = image.getBoundingClientRect();
+  const x = (event.clientX - bounds.left) * image.naturalWidth / bounds.width;
+  const y = (event.clientY - bounds.top) * image.naturalHeight / bounds.height;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return false;
+  ctx.drawImage(image, x, y, 1, 1, 0, 0, 1, 1);
+  return ctx.getImageData(0, 0, 1, 1).data[3]! <= 1;
+}
+
 lightbox?.addEventListener("click", (e) => {
   // the close button always; anywhere but the picture once the opening click (or double-click) is over
   const onClose = (e.target as Element).closest("[data-close]");
-  if (onClose || (e.target !== big && performance.now() - openedAt > 400)) lightbox.close();
+  if (!onClose && performance.now() - openedAt <= 400) return;
+  if (big && e.target === big && !onClearSpace(big, e)) return;
+  lightbox.close();
 });
 // Esc closes it whatever happened before (the browser's own handling can need a second press after a double-click)
 document.addEventListener("keydown", (e) => {
