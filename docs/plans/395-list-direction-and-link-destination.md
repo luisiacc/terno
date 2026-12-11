@@ -1,6 +1,6 @@
 # Plan 395: the list's direction, no Unread in Sent, and where a link goes
 
-- **Status:** building.
+- **Status:** built (awaiting landing).
 - **Builds on:** 871d4bed1.
 
 ## The request
@@ -20,7 +20,7 @@ Three bugs from our own audit, in plain words:
 - **Selection provenance** lives in `state/app.ts`: `openedSelf` says whether the app opened the row; every `setApp` write of `selectedId` makes it the user's (`noteSelectionWrite`). Undo captures the selection in `selectionBefore()` and puts it back with `restoreSelection` (`actions.ts`), only while nothing newer was chosen.
 - **Coverage today:** `page.test.ts` ("an action that takes the open thread away returns to the list, the cursor on the next thread", "an action on the list page, or in Split, changes no page") and `e2e/triage.spec.ts` ("e archives, advances to the next thread, and Undo restores it"). Nothing covers the direction.
 - **The quick filters** (plan 12, generalized in plan 15): `activeFilter` in `lib/unread-filter.ts` reads the mailbox's remembered filter, none in Review, Reminders, Follow-ups, Put away, What matters, People and a preview. `setListFilter`/`toggleUnreadFilter` in `lib/unread.ts` write it (⇧U, ⇧A, the palette, the controls). The header shows them as a segmented All | Unread plus a More filters menu (`FilterControl`, designs with `quickFilters: "menu"`) or as chips (`QuickChips`, `"chips"`). `useOfferedFilters` already leaves Starred out of the Starred view, but only in the controls: a remembered filter still applies.
-- **Drafts:** Terno has no Drafts mailbox. Drafts are the strip over the list (`drafts-strip.tsx`); the server's Drafts folder is a role folder kept out of an account's folder list (`packages/mail/src/imap.ts`, Gmail's system labels likewise). So the switch only reaches the Sent view (every account's, one account's, a favorite of it).
+- **Drafts:** Terno has no Drafts mailbox. Drafts are the strip over the list (`drafts-strip.tsx`); the server's Drafts folder is a role folder kept out of an account's folder list (`packages/mail/src/imap.ts`; a provider's own system labels likewise). So the switch only reaches the Sent view (every account's, one account's, a favorite of it).
 - **Mail bodies:** HTML mail is a sandboxed frame without scripts (`components/mail-body.tsx`, `MailFrame`'s `finish()` wires the frame's document from the parent: clicks, the menu, keys). Plain text is `TextBody`, its URLs made `<a>`s. Both live under `MailReaderView` (`components/mail-reader-view.tsx`), the reader's wrapper that also hosts the full message view; held messages (plan 182) have their own.
 - **Plan 284** (the link menu) left "a link's destination shown" out of scope. This plan takes it up, for hover and focus (not in the menu).
 
