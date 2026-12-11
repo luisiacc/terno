@@ -57,8 +57,20 @@ const STREAM_EVERY_MS = 30;
 type AskParams = ParsedParamsOf<"ai.ask">;
 type OlderParams = ParsedParamsOf<"ai.askOlder">;
 
+/**
+ * Plan 382 (Astra's review, 2): a space's Ask (the accounts it was asked in; null: every account). Only they're named to
+ * the planner, searched, looked in for older mail and recalled as earlier turns.
+ */
+type AskScope = ReadonlySet<number> | null;
+const scopeOf = (accounts: readonly number[] | undefined): AskScope => (accounts ? new Set(accounts) : null);
+const inScope = (scope: AskScope, accountId: number): boolean => scope === null || scope.has(accountId);
+/** a turn drew on nothing outside the scope (what it read, not only what it cited) */
+const turnInScope = (scope: AskScope, t: Pick<AskTurn, "accountIds" | "sources">): boolean => scope === null || [...(t.accountIds ?? []), ...t.sources.map((s) => s.accountId)].every((id) => scope.has(id));
+
 interface Asking {
   accounts: Set<number>;
+  /** plan 382: the accounts outside its space, never searched (none: every account) */
+  outside: number[];
   /** plan 211: the accounts named to the planner (not what the answer drew on, which `accounts` keeps for the history) */
   named: Set<number>;
   controller: AbortController;
@@ -166,7 +178,7 @@ export class AskService {
   constructor(private readonly b: Backend) {}
 
   private underWay(accounts: Iterable<number>, conversationId: number | null): Asking {
-    const entry: Asking = { accounts: new Set(accounts), named: new Set(), controller: new AbortController(), dead: false, conversationId };
+    const entry: Asking = { accounts: new Set(accounts), outside: [], named: new Set(), controller: new AbortController(), dead: false, conversationId };
     this.asking.add(entry);
     return entry;
   }
@@ -196,8 +208,8 @@ export class AskService {
     const score = new Map<number, number>();
     const now = this.b.now();
     let capped = false;
-    // plan 211: an account the AI may not read is never searched, whatever the plan named
-    const off = this.b.gate.aiOff;
+    // plan 211: an account the AI may not read is never searched, whatever the plan named; plan 382: nor one outside the space
+    const off = [...this.b.gate.aiOff, ...entry.outside];
     for (const plain of searches) {
       const search = off.length ? { ...plain, excludeAccountIds: [...new Set([...plain.excludeAccountIds, ...off])] } : plain;
       const page = await this.b.store.threads.search({ search, limit: reach === "all" ? ALL_THREADS_PER_QUERY : THREADS_PER_QUERY });
@@ -220,7 +232,10 @@ export class AskService {
     const question = p.question.trim().slice(0, ASK_QUESTION_MAX);
     const entry = this.underWay([], p.conversationId ?? null);
     const signal = AbortSignal.any([asked, entry.controller.signal]);
+    const scope = scopeOf(p.accounts);
     try {
+      const all = await store.accounts.list();
+      entry.outside = all.filter((a) => !inScope(scope, a.id)).map((a) => a.id);
       const settings = await readSettings(store);
       if (!settings.ask.enabled) throw new AiError(L("errors.ai.askOff"), "not_configured");
       const { ai, planner, destination } = await this.target();
@@ -232,13 +247,14 @@ export class AskService {
         if (count >= ASK_TURNS_MAX) throw new RpcError("BAD_REQUEST", L("errors.ai.askTooLong"));
         for (const id of await store.ask.history.accountsOf(p.conversationId)) entry.accounts.add(id);
         const turns = await store.ask.history.turns(p.conversationId);
-        earlier = this.allowedTurns(turns).slice(-EARLIER_TURNS).map((t) => ({ question: t.question, answer: (t.answer ?? "").slice(0, EARLIER_ANSWER_CHARS) }));
+        earlier = this.allowedTurns(turns, scope).slice(-EARLIER_TURNS).map((t) => ({ question: t.question, answer: (t.answer ?? "").slice(0, EARLIER_ANSWER_CHARS) }));
         before = turns.map((t) => t.question);
       }
       const now = this.b.now();
       const today = dayIn(now, p.timezone);
-      // plan 211: only the accounts the AI may read, by name and address; each one's switch going off stops the plan
-      const named = (await store.accounts.list()).filter((a) => this.b.gate.ai(a.id));
+      // plan 211: only the accounts the AI may read, by name and address; each one's switch going off stops the plan; plan
+      // 382: only the space's
+      const named = all.filter((a) => this.b.gate.ai(a.id) && inScope(scope, a.id));
       for (const a of named) entry.named.add(a.id);
       const planInput = {
         question,
@@ -266,7 +282,7 @@ export class AskService {
         reach = askReachOf(plan.reach);
         if (!valid.length) {
           const turn = await write("failed", { answer: null, sources: [], checks: { unlinked: false, unsupported: [] } });
-          return { status: "failed", turn, error: { kind: "invalid_output", message: L("errors.ai.askNoPlan").message, i18n: { key: "errors.ai.askNoPlan" } }, older: await this.offer(valid.map((v) => v.plan), now) };
+          return { status: "failed", turn, error: { kind: "invalid_output", message: L("errors.ai.askNoPlan").message, i18n: { key: "errors.ai.askNoPlan" } }, older: await this.offer(valid.map((v) => v.plan), now, scope) };
         }
         let found = await this.search(valid.map((v) => v.search), entry, reach);
         if (!found.ids.length) {
@@ -281,7 +297,7 @@ export class AskService {
         }
         if (!found.ids.length) {
           const turn = await write("not_found", { answer: null, sources: [], checks: { unlinked: false, unsupported: [] } });
-          return { status: "done", turn, incomplete: false, older: await this.offer(queries, now) };
+          return { status: "done", turn, incomplete: false, older: await this.offer(queries, now, scope) };
         }
         // plan 369: the answer may ask once for every match, or for another search with words it suggests
         const more: MoreReading = async (request, reading) => {
@@ -305,9 +321,9 @@ export class AskService {
           return { threadIds: [...new Set([...hit.ids, ...before.ids])], searches: [...next.map((v) => v.search), ...reading.searches], queries: [...next.map((v) => v.plan), ...reading.queries], capped: hit.capped || before.capped, reach: nextReach };
         };
         const reading: Reading = { threadIds: found.ids, searches: valid.map((v) => v.search), queries, capped: found.capped, reach };
-        return await this.answer({ p, clientId, signal, ai, destination, entry, reading, first: [], earlier, before, today, question, clearGeneration, stream, older: () => this.offer(queries, now), more, onReading: (r) => ((queries = r.queries), (reach = r.reach)) });
+        return await this.answer({ p, clientId, signal, ai, destination, entry, reading, first: [], earlier, before, today, question, clearGeneration, stream, older: () => this.offer(queries, now, scope), more, onReading: (r) => ((queries = r.queries), (reach = r.reach)) });
       } catch (error) {
-        return await this.failed(error, { signal, entry, stream, write, ai, queries, now });
+        return await this.failed(error, { signal, entry, stream, write, ai, queries, now, scope });
       }
     } catch (error) {
       if (!(error instanceof RpcError || error instanceof AiError)) captureError(scrubbed(error), { code: "ai.failed" });
@@ -319,13 +335,13 @@ export class AskService {
   }
 
   /** A stop keeps what's written so far, as `stopped`; one with nothing yet writes nothing. A failure is kept, with its kind. */
-  private async failed(error: unknown, o: { signal: AbortSignal; entry: Asking; stream: Streamed; write: (status: AskTurnStatus, body: { answer: string | null; sources: readonly AskSourceRef[]; checks: AskCheck }) => Promise<AskTurn | null>; ai: AiTasks; queries: AskPlanQuery[]; now: number }): Promise<AiAskResult> {
+  private async failed(error: unknown, o: { signal: AbortSignal; entry: Asking; stream: Streamed; write: (status: AskTurnStatus, body: { answer: string | null; sources: readonly AskSourceRef[]; checks: AskCheck }) => Promise<AskTurn | null>; ai: AiTasks; queries: AskPlanQuery[]; now: number; scope: AskScope }): Promise<AiAskResult> {
     const clean: AiError | RpcError = error instanceof RpcError || error instanceof AiError ? error : (captureError(scrubbed(error), { code: "ai.failed" }), new AiError(L("errors.ai.askFailed"), "unavailable"));
     if (o.signal.aborted || (clean instanceof AiError && clean.kind === "cancelled")) {
       if (o.stream.text && !o.entry.dead) {
         // Codex review (plan 369): what was shown keeps what its numbers point at
         const turn = await o.write("stopped", { answer: o.stream.text, sources: o.stream.sources, checks: { unlinked: true, unsupported: [] } });
-        if (turn) return { status: "done", turn, incomplete: false, older: await this.offer(o.queries, o.now) };
+        if (turn) return { status: "done", turn, incomplete: false, older: await this.offer(o.queries, o.now, o.scope) };
       }
       throw new AiError(L("errors.ai.cancelled"), "cancelled");
     }
@@ -474,9 +490,10 @@ export class AskService {
    * Whether older mail is worth offering (revision 8). There's no "all" window: an account's coverage is what its window
    * reached once its first sync is done. A pending backfill says it's still downloading; an empty result never counts.
    */
-  private async offer(queries: readonly AskPlanQuery[], now: number): Promise<AskOlderOffer> {
+  private async offer(queries: readonly AskPlanQuery[], now: number, scope: AskScope = null): Promise<AskOlderOffer> {
     const { store } = this.b;
-    const accounts = await store.accounts.list();
+    // plan 382: a space's older mail is its accounts'
+    const accounts = (await store.accounts.list()).filter((a) => inScope(scope, a.id));
     if (!accounts.length) return { kind: "none" };
     if (accounts.some((a) => (a.backfillSince ?? null) !== null)) return { kind: "downloading" };
     const general = (await readSettings(store)).syncWindowDays;
@@ -499,7 +516,9 @@ export class AskService {
     const signal = AbortSignal.any([asked, entry.controller.signal]);
     const stream: Streamed = { text: "", sources: [] };
     let reach: AskReach = "best";
+    const scope = scopeOf(p.accounts);
     try {
+      entry.outside = (await store.accounts.list()).filter((a) => !inScope(scope, a.id)).map((a) => a.id);
       const turns = await store.ask.history.turns(p.conversationId);
       const turn = turns.find((t) => t.id === p.turnId);
       if (!turn) throw new RpcError("NOT_FOUND", L("errors.ai.askGone"));
@@ -521,7 +540,7 @@ export class AskService {
       reach = askReachOf(turn.reach);
       const local = await this.search(valid.map((v) => v.search), entry, reach);
       const threadIds = local.ids;
-      const earlier = this.allowedTurns(turns).slice(-EARLIER_TURNS).filter((t) => t.id !== turn.id).map((t) => ({ question: t.question, answer: (t.answer ?? "").slice(0, EARLIER_ANSWER_CHARS) }));
+      const earlier = this.allowedTurns(turns, scope).slice(-EARLIER_TURNS).filter((t) => t.id !== turn.id).map((t) => ({ question: t.question, answer: (t.answer ?? "").slice(0, EARLIER_ANSWER_CHARS) }));
       // the questions asked before this one: its language may be theirs, however far back
       const before = turns.slice(0, turns.indexOf(turn)).map((t) => t.question);
       if (!threadIds.length && !fetched.ids.length) {
@@ -559,8 +578,8 @@ export class AskService {
     const found: { accountId: number; hit: import("@terno/mail").ProviderHit }[] = [];
     for (const account of accounts) {
       if (signal.aborted) break;
-      // plan 211: what it would find there could never be read
-      if (!this.b.gate.ai(account.id)) continue;
+      // plan 211: what it would find there could never be read; plan 382: a space looks only in its accounts
+      if (!this.b.gate.ai(account.id) || entry.outside.includes(account.id)) continue;
       const before = now - (account.syncWindowDays ?? general) * 86_400_000;
       // nothing older than this account's window can match what the plan's dates allow
       if (queries.every((q) => q.after !== undefined && q.after >= before)) continue;
@@ -603,8 +622,14 @@ export class AskService {
 
   // ─── §5: Previous AI questions ───────────────────────────────────────────
 
-  history() {
-    return this.b.store.ask.history.list();
+  /** Plan 382 (Astra's review, 2): in a space (`accounts`), only the conversations that drew on nothing outside it. */
+  async history(accounts?: readonly number[]) {
+    const list = await this.b.store.ask.history.list();
+    const scope = scopeOf(accounts);
+    if (scope === null) return list;
+    const kept = [];
+    for (const c of list) if ((await this.b.store.ask.history.accountsOf(c.id)).every((id) => scope.has(id))) kept.push(c);
+    return kept;
   }
 
   /** A saved conversation: no request. Each source is looked up as it's shown, since the mail may have gone or moved. */
@@ -657,9 +682,9 @@ export class AskService {
    * Plan 211: an earlier turn that drew on an account whose AI is off isn't sent again as context (it quotes that mail);
    * the conversation keeps it, and it's sent again once the account's AI is back on.
    */
-  private allowedTurns(turns: readonly AskTurn[]): AskTurn[] {
-    // what it drew on, not only what it cited: a stopped or failed answer cites nothing
-    return turns.filter((t) => [...(t.accountIds ?? []), ...t.sources.map((s) => s.accountId)].every((id) => this.b.gate.ai(id)));
+  private allowedTurns(turns: readonly AskTurn[], scope: AskScope = null): AskTurn[] {
+    // what it drew on, not only what it cited: a stopped or failed answer cites nothing; plan 382: in a space, only its own
+    return turns.filter((t) => [...(t.accountIds ?? []), ...t.sources.map((s) => s.accountId)].every((id) => this.b.gate.ai(id)) && turnInScope(scope, t));
   }
 
   /** Plan 211: the account's AI went off: what's asking on its mail stops (what it already answered stays). */

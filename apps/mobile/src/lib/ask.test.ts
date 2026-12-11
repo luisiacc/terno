@@ -29,6 +29,19 @@ describe("the phone's Ask conversation (plan 380 §6)", () => {
     expect(askSession(b.rpc)).not.toBe(next);
     clearAsk();
   });
+
+  it("is the space's: asks in its accounts, and another space starts its own (plan 382, Astra's review, 2)", () => {
+    const a = client();
+    const inSpace = askSession(a.rpc, [2, 3]);
+    expect(askSession(a.rpc, [2, 3])).toBe(inSpace);
+    inSpace.ask("When is my flight?");
+    expect(a.rpc.call).toHaveBeenCalledWith("ai.ask", expect.objectContaining({ accounts: [2, 3] }));
+    const all = askSession(a.rpc);
+    expect(all).not.toBe(inSpace);
+    expect(all.state().running).toBeNull();
+    expect(a.rpc.call).toHaveBeenCalledWith("ai.cancel", { requestId: expect.any(String) });
+    clearAsk();
+  });
 });
 
 describe("Ask's page (design 07)", () => {

@@ -783,6 +783,46 @@ describe("plan 211: an account with AI off", () => {
   });
 });
 
+describe("plan 382: a space's Ask (Astra's review, 2)", () => {
+  it("names, searches and recalls only the space's accounts, looks for older mail only in them, and lists only its conversations", async () => {
+    const { backend, client, model, put, ask, account } = await setup();
+    const other = (await backend.store.accounts.create({ kind: "imap", email: "b@terno.test", displayName: "Side job", color: "brown", now: 0 })).account;
+    await put({ subject: "Parking", bodyText: "PARKING-CANARY: your space is P4." }, other.id);
+    model.plan = () => [query({ terms: ["parking"] })];
+    // asked outside the space: it finds the other account's mail
+    const outside = done(await ask("Where do I park?"));
+    expect(outside.turn!.sources.map((s) => s.accountId)).toEqual([other.id]);
+    // in a space of the first account: nothing of the other is named, searched or found
+    const inSpace = (question: string, extra: { conversationId?: number } = {}) => client.call("ai.ask", { requestId: crypto.randomUUID(), question, timezone: "UTC", accounts: [account.id], ...extra });
+    const first = done(await inSpace("Where do I park?"));
+    expect(first.turn!.status).toBe("not_found");
+    const plan = promptText(model.plans.at(-1)!.messages[0]!.content);
+    expect(plan).not.toContain("b@terno.test");
+    // a follow-up in the space on the conversation asked outside: its turn isn't recalled
+    const here = await put();
+    model.plan = () => [query({ terms: ["lease"] }), query({ terms: ["parking"] })];
+    const follow = done(await inSpace("When does my lease renew?", { conversationId: outside.turn!.conversationId }));
+    expect(follow.turn!.sources.map((s) => s.messageId)).toEqual([here]);
+    for (const sent of [promptText(model.plans.at(-1)!.messages[0]!.content), promptText(model.answers.at(-1)!.messages[0]!.content)]) {
+      expect(sent).not.toContain("PARKING-CANARY");
+      expect(sent).not.toContain("Where do I park?");
+    }
+    // older mail: only the space's servers are searched
+    const searched: number[] = [];
+    for (const a of [account, other]) {
+      const provider = await backend.provider(a.id);
+      provider!.search = async () => (searched.push(a.id), { hits: [], partial: false });
+    }
+    done(await client.call("ai.askOlder", { requestId: crypto.randomUUID(), conversationId: first.turn!.conversationId, turnId: first.turn!.id, timezone: "UTC", accounts: [account.id] }));
+    expect(searched).toEqual([account.id]);
+    // the history in the space: only what drew on nothing outside it
+    const all = await client.call("ai.askHistory", {});
+    const mine = await client.call("ai.askHistory", { accounts: [account.id] });
+    expect(all.map((c) => c.id).sort()).toEqual([outside.turn!.conversationId, first.turn!.conversationId].sort());
+    expect(mine.map((c) => c.id)).toEqual([first.turn!.conversationId]);
+  });
+});
+
 describe("plan 211: older mail and an account with AI off", () => {
   it("its server isn't searched for older mail", async () => {
     const { backend, client, model, ask, account } = await setup();

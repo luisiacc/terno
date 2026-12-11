@@ -38,6 +38,28 @@ const ids = () => {
   return () => `r${++n}`;
 };
 
+describe("a space's Ask (plan 382, Astra's review, 2)", () => {
+  it("asks, follows up, looks for older mail and lists its history in the space's accounts", async () => {
+    const f = fake({ "ai.askHistory": [], "ai.askSources": {} });
+    const s = createAskSession(f.rpc, { newId: ids(), timezone: () => "UTC", accounts: [2, 3] });
+    s.ask("When is my flight?");
+    expect(f.pending("ai.ask").params).toEqual({ requestId: "r1", question: "When is my flight?", timezone: "UTC", accounts: [2, 3] });
+    f.pending("ai.ask").resolve(done(turn()));
+    await flush();
+    s.ask("And the hotel?");
+    expect(f.calls.filter((c) => c.method === "ai.ask")[1]!.params).toMatchObject({ conversationId: 9, accounts: [2, 3] });
+    f.calls.filter((c) => c.method === "ai.ask")[1]!.resolve(done(turn({ id: 6 })));
+    await flush();
+    s.searchOlder();
+    expect(f.pending("ai.askOlder").params).toMatchObject({ conversationId: 9, accounts: [2, 3] });
+    const asked: unknown[] = [];
+    const g = { ...f.rpc, call: (m: string, p: unknown) => (asked.push([m, p]), Promise.resolve([])) } as unknown as RpcLike;
+    await createAskSession(g, { accounts: [2] }).history();
+    await createAskSession(g).history();
+    expect(asked).toEqual([["ai.askHistory", { accounts: [2] }], ["ai.askHistory", {}]]);
+  });
+});
+
 describe("Ask's turns from its events (plan 380 §6)", () => {
   it("streams the answer by its aiAsk events, then keeps the turn, its sources and the conversation", async () => {
     const f = fake({ "ai.askSources": { 1: { state: "ok", threadId: 10 }, 2: { state: "trash", threadId: 20 } } });

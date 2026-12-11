@@ -1678,9 +1678,10 @@ export const contract = {
    * A question: the answer's text streams to this connection as `aiAsk` events, cancellable with `ai.cancel`.
    * `conversationId`: a follow-up.
    */
-  "ai.ask": m<AiAskResult>()(z.object({ requestId, question: z.string().trim().min(1).max(ASK_QUESTION_MAX), conversationId: id.optional(), timezone: z.string().min(1).max(100) }), { timeoutMs: ASK_RPC_TIMEOUT_MS }),
+  /** plan 382 (Astra's review, 2): `accounts`, a space's Ask: only they're named, searched, recalled and looked in for older mail */
+  "ai.ask": m<AiAskResult>()(z.object({ requestId, question: z.string().trim().min(1).max(ASK_QUESTION_MAX), conversationId: id.optional(), timezone: z.string().min(1).max(100), accounts: spaceAccounts.optional() }), { timeoutMs: ASK_RPC_TIMEOUT_MS }),
   /** The user's own servers look further back for this turn's question; one more answer comes of it. Only on a click. */
-  "ai.askOlder": m<AiAskResult>()(z.object({ requestId, conversationId: id, turnId: id, timezone: z.string().min(1).max(100) }), { timeoutMs: 300_000 }),
+  "ai.askOlder": m<AiAskResult>()(z.object({ requestId, conversationId: id, turnId: id, timezone: z.string().min(1).max(100), accounts: spaceAccounts.optional() }), { timeoutMs: 300_000 }),
   /**
    * Plan 145: what needs you. Local, and live: asked again as things change. Plan 210 (iteration 2): a row per item; `held`,
    * the rows (their ids) the feed keeps in place while open or checked, which are never a history line.
@@ -1769,7 +1770,8 @@ export const contract = {
   "ai.actionCancel": m<{ ok: true }>()(z.object({ previewId: z.string().min(1).max(64) })),
   "ai.actionUndo": m<{ restored: number }>()(z.object({ token: z.string().min(1).max(32), jobId: z.string().min(1).max(64).optional() }), { timeoutMs: 600_000 }),
   /** Previous AI questions: newest first, at most 100. */
-  "ai.askHistory": m<AskConversationSummary[]>()(empty),
+  /** plan 382: with `accounts`, a space's: only conversations that drew on nothing outside them */
+  "ai.askHistory": m<AskConversationSummary[]>()(z.object({ accounts: spaceAccounts.optional() }).strict()),
   /** A saved conversation, with no request. Null: it's gone. */
   "ai.askConversation": m<{ turns: AskTurn[]; sources: Record<number, AskSourceView>; older: AskOlderOffer } | null>()(z.object({ conversationId: id })),
   "ai.askSources": m<Record<number, AskSourceView>>()(z.object({ messageIds: z.array(id).max(ASK_SOURCES_MAX) })),

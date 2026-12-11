@@ -2145,7 +2145,7 @@ export function createHandlers(b: Backend): Handlers {
     },
     "ai.actionUndo": (p) => b.actions.undo(p.token, p.jobId),
     "ai.askOlder": (p, ctx) => b.ask.older(p, ctx.clientId),
-    "ai.askHistory": () => b.ask.history(),
+    "ai.askHistory": ({ accounts }) => b.ask.history(accounts),
     "ai.askConversation": ({ conversationId }) => b.ask.conversation(conversationId),
     "ai.askSources": ({ messageIds }) => b.ask.sourceViews(messageIds),
     "ai.askDelete": async ({ conversationId }) => {

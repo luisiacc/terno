@@ -10,13 +10,19 @@ import { t } from "@terno/i18n";
  * nothing. It's its mailbox's: another mailbox opening lets it go (`clearAsk`, from `putAwayForSwitch`), so nothing of
  * the sample mail's questions shows in yours.
  */
-const held: { client: RpcLike | null; session: AskSession | null } = { client: null, session: null };
+const held: { client: RpcLike | null; scope: string; session: AskSession | null } = { client: null, scope: "", session: null };
 
-export function askSession(client: RpcLike): AskSession {
-  if (held.session && held.client === client) return held.session;
+/**
+ * `accounts`: the space's (plan 382, Astra's review, 2): Ask's questions, follow-ups, older mail and history are its
+ * accounts', and another space starts a conversation of its own (the last one's stops: it was about other mail).
+ */
+export function askSession(client: RpcLike, accounts?: readonly number[]): AskSession {
+  const scope = accounts ? accounts.join(",") : "";
+  if (held.session && held.client === client && held.scope === scope) return held.session;
   held.session?.dispose();
   held.client = client;
-  held.session = createAskSession(client);
+  held.scope = scope;
+  held.session = createAskSession(client, accounts ? { accounts } : {});
   return held.session;
 }
 

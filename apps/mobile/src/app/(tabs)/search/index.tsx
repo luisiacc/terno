@@ -35,7 +35,8 @@ export default function Search() {
   const place = useMemo<ListPlace>(() => ({ view: "all", categoryId: null, reviewCategoryId: null, folder: null, query: q }), [q]);
   const asks = boot !== null && askOffered(aiOffer(boot));
   const ask = () => {
-    const session = askSession(client);
+    // the space's Ask: its accounts only (plan 382, Astra's review, 2)
+    const session = askSession(client, reads.accounts);
     // a new question each time: the words typed, or Ask's own page to type one
     session.reset();
     if (q) session.ask(q);

@@ -109,7 +109,12 @@ type Failure = { code?: string; message?: string; details?: { aiErrorKind?: AiEr
 /** a request's id: the host's crypto (the desktop's, the phone's polyfill) */
 const randomId = (): string => (globalThis as unknown as { crypto: { randomUUID(): string } }).crypto.randomUUID();
 
-export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = askTimezone }: { newId?: () => string; timezone?: () => string } = {}): AskSession {
+/**
+ * `accounts`: a space's Ask (plan 382, Astra's review, 2): its questions, follow-ups, older mail and history are only
+ * those accounts'. A session is one scope's: another space is another session.
+ */
+export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = askTimezone, accounts }: { newId?: () => string; timezone?: () => string; accounts?: readonly number[] } = {}): AskSession {
+  const scope = accounts ? { accounts: [...accounts] } : {};
   let state: AskState = { ...EMPTY, gone: 0, saved: 0 };
   let disposed = false;
   /** ups with each open and reset: a read for an open that was left changes nothing */
@@ -183,7 +188,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
 
   const older = (conversationId: number, turnId: number, question: string): boolean => {
     const requestId = start(question, true);
-    void settle(rpc.call("ai.askOlder", { requestId, conversationId, turnId, timezone: timezone() }), requestId, question, { conversationId, turnId });
+    void settle(rpc.call("ai.askOlder", { requestId, conversationId, turnId, timezone: timezone(), ...scope }), requestId, question, { conversationId, turnId });
     return true;
   };
 
@@ -197,7 +202,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       const text = question.trim();
       if (disposed || !canAsk(state, text)) return false;
       const requestId = start(text, false);
-      void settle(rpc.call("ai.ask", { requestId, question: text, ...(state.conversationId !== null ? { conversationId: state.conversationId } : {}), timezone: timezone() }), requestId, text);
+      void settle(rpc.call("ai.ask", { requestId, question: text, ...(state.conversationId !== null ? { conversationId: state.conversationId } : {}), timezone: timezone(), ...scope }), requestId, text);
       return true;
     },
     searchOlder() {
@@ -250,7 +255,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       if (fresh) set({ sources: { ...state.sources, ...fresh } });
       return state.sources[messageId];
     },
-    history: () => rpc.call("ai.askHistory", {}),
+    history: () => rpc.call("ai.askHistory", scope),
     async remove(conversationId) {
       await rpc.call("ai.askDelete", { conversationId });
       if (state.conversationId === conversationId) session.reset();
