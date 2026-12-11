@@ -197,3 +197,9 @@ Fifteen findings, all fixed (a844f1c4d); each one Node can reach has a test that
 13. **The pill sits above a snack.**
 14. **Suggestions answer only the token they were asked for** (keyed by account, the token's place and its text).
 15. **The reader shows the conversation's draft** after the messages ("Draft" and its first line), and Reply reopens it rather than starting another.
+
+## Step 5 (built, f9aabb186): People
+
+- **Shared:** People's words (`itemParts`, `waited`, `itemWhen`) moved from the web's `person-item.tsx` to `@terno/client/people` with their tests, and `personRow` (a row's name, its first open thing in People's words, how long it's waited, or the last email) is new there; the web re-exports them.
+- **The list** (`app/people/index.tsx`, design 08): one list, longest wait first (plan 281): who has something open, then everyone else you write to with your last email's date, each with the person's tint. A FlashList, refreshed on People's events.
+- **A person** (`app/people/person.tsx`, design 11): their name and address, Email (a new message to them), what's open between you (Done and Later on a swipe, as What matters' rows, through `actOnTask`), and your last conversations, each opening in People's own reader (`app/people/[id].tsx`, `personHref`).
