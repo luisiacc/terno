@@ -432,6 +432,28 @@ describe("plan 381: a background check on the phone", () => {
     await expect(check).resolves.toEqual({ finished: false });
   });
 
+  it("Astra's review, 6: iOS's expiry ends the check's waits at once, unfinished; one expired before it began does nothing", async () => {
+    let release!: () => void;
+    const hanging = new Promise<void>((r) => (release = r));
+    let syncs = 0;
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, async sync() { syncs++; await hanging; }, async execute() {}, async close() {} }) };
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, providers, away: true });
+    createAccount(sqlDb(t.backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" });
+    await t.backend.start();
+    const expired = new AbortController();
+    expired.abort();
+    await expect(t.backend.backgroundCheck({ until: until(), signal: expired.signal })).resolves.toEqual({ finished: false });
+    expect(syncs).toBe(0);
+    const stop = new AbortController();
+    const started = performance.now();
+    const check = t.backend.backgroundCheck({ until: until(), signal: stop.signal });
+    await expect.poll(() => syncs).toBe(1);
+    stop.abort();
+    await expect(check).resolves.toEqual({ finished: false });
+    expect(performance.now() - started).toBeLessThan(3000);
+    release();
+  });
+
   it("Astra's review, 12: started away, reminders are read once the check's passes are in (a reply ends a no-reply reminder first), not at start", async () => {
     const order: string[] = [];
     const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, async sync() { order.push("pass"); }, async execute() {}, async close() {} }) };

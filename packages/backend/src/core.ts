@@ -227,13 +227,23 @@ export const BACKGROUND_SETTLE_MS = 4000;
  */
 export const BACKGROUND_DRAIN_MS = 5000;
 
-/** Plan 381: `work`'s answer, or undefined once the monotonic clock passes `by` */
-async function within<T>(work: Promise<T>, by: number): Promise<T | undefined> {
+/** Plan 381: `work`'s answer, or undefined once the monotonic clock passes `by` or `signal` aborts (iOS's time is up) */
+async function within<T>(work: Promise<T>, by: number, signal?: AbortSignal): Promise<T | undefined> {
+  if (signal?.aborted) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   try {
-    return await Promise.race([work, new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), Math.max(0, by - performance.now()))))]);
+    return await Promise.race([
+      work,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), Math.max(0, by - performance.now()));
+        onAbort = () => resolve(undefined);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]);
   } finally {
     clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -1503,15 +1513,18 @@ export class BackendCore {
    * go on until the app is suspended, and finish on the next wake or in front. Never the Pro account's records or a join:
    * those are for the screen (plan 370 §3).
    */
-  async backgroundCheck(o: { until: number }): Promise<{ finished: boolean }> {
+  async backgroundCheck(o: { until: number; signal?: AbortSignal }): Promise<{ finished: boolean }> {
     if (this.stopped) return { finished: true };
+    // iOS's expiry (Astra's review, 6): nothing more is waited for, and the ops go quiet with what time is left
+    const signal = o.signal;
+    if (signal?.aborted) return { finished: false };
     const settleBy = o.until - BACKGROUND_SETTLE_MS;
     // a send started here has BACKGROUND_DRAIN_MS to finish before the settle (Astra's review, 4)
     const drainFrom = settleBy - BACKGROUND_DRAIN_MS;
     // the ops a check before this one left quiet (below) go again
     this.resumeBehind();
     // scheduled sends that came due while the phone slept go now (plan 370 §8 4), queued actions with them
-    await within(this.scheduled.refresh().catch(() => undefined), drainFrom);
+    await within(this.scheduled.refresh().catch(() => undefined), drainFrom, signal);
     this.kickWorker();
     const passes: Promise<void>[] = [];
     if (this.connectivity.online) {
@@ -1529,18 +1542,18 @@ export class BackendCore {
     // no send left talking to its server when iOS suspends the app (it would come back unknown): the worker goes quiet
     // once the passes are in or at drainFrom, whichever is first, with the drain's time still ahead (Neon's review, 4;
     // Astra's, 4), and stays quiet until the next wake or the front; the passes themselves may go on to settleBy
-    const drained = within(all, drainFrom).then(() => this.quietForBackground(Math.max(0, settleBy - performance.now())));
-    let finished = (await within(all, settleBy)) ?? false;
+    const drained = within(all, drainFrom, signal).then(() => this.quietForBackground(signal?.aborted ? 0 : Math.max(0, settleBy - performance.now())));
+    let finished = (await within(all, settleBy, signal)) ?? false;
     // after the passes: a reply this wake brought settles a no-reply reminder before it's said (Neon's review, 4)
-    if (!this.stopped) await within(this.reminders.refresh().catch((error: unknown) => void captureError(error, { code: "reminders.failed" })), settleBy);
+    if (!this.stopped) await within(this.reminders.refresh().catch((error: unknown) => void captureError(error, { code: "reminders.failed" })), settleBy, signal);
     // a send still under way isn't a finished check: iOS hears so
     if ((await drained) === "sending") finished = false;
     if (this.stopped) return { finished };
     // the badge now, not after the counts' coalescing
     await this.sendCounts().catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
     // bounded too: a screen still reading the store when iOS's time ends says its notice on the next wake
-    await within(this.attention.settle(), o.until);
-    return { finished };
+    await within(this.attention.settle(), o.until, signal);
+    return { finished: finished && !signal?.aborted };
   }
 
   /** Plan 335: how a copied code's conversation is read (the handlers' own read: the reader's journal and undo). */
