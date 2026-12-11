@@ -528,6 +528,17 @@ describe("sending", () => {
       expect(getOp(sqlDb(backend.store), opId)!.state).toBe("unknown");
     });
 
+    it("the whole check is bounded: a provider that can't be made in time refuses the retry (round 2 #5)", async () => {
+      const { backend, client, p, opId } = await unknownSend();
+      p.sentMessage = async () => false;
+      const made = vi.spyOn(backend, "provider").mockImplementation(() => new Promise(() => {}));
+      await expect(client.call("ops.resolveUnknown", { opId, resolution: "retry" })).rejects.toMatchObject({ code: "UNAVAILABLE" });
+      made.mockRestore();
+      await backend.runWorker();
+      expect(p.executed).toEqual([]);
+      expect(getOp(sqlDb(backend.store), opId)!.state).toBe("unknown");
+    });
+
     it("a copy synced while the server was asked marks it sent (Codex code review #3)", async () => {
       const { backend, client, p, accountId, opId, messageId } = await unknownSend();
       p.sentMessage = async () => {

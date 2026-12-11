@@ -4122,23 +4122,25 @@ export class BackendCore {
     // the store's own refusals come first (accepted, a recovery's send): the check never widens what may be retried
     if ((await this.store.ops.sendSubmission(opId))?.accepted || (await this.store.sendCopies.get(opId))?.submission === "accepted") return false;
     if (typeof (JSON.parse(op.target_json) as { recoveryParentId?: unknown }).recoveryParentId === "string") return false;
-    if (await this.store.ops.sentSeen(opId)) return true;
-    const provider = await this.provider(op.account_id);
-    if (!provider?.sentMessage) return false;
     const messageId = (JSON.parse(op.payload_json) as Partial<SendPayload> | null)?.messageId;
-    if (typeof messageId !== "string" || !messageId) return false;
-    // (Codex code review #4) bounded here, well inside the caller's own wait, whether or not the provider heeds the
-    // signal: a lookup the caller gave up on never goes on to send it again
+    // (Codex code review #4, round 2 #5) the whole check is bounded, well inside the caller's own wait, whether or not
+    // the provider heeds the signal: a check the caller gave up on never goes on to send it again
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.options.sentCheckMs ?? SENT_CHECK_MS)]);
-    let found: boolean;
+    const timedOut = new Promise<never>((_, reject) => { const stop = () => reject(signal.reason); if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true }); });
+    timedOut.catch(() => {});
+    const bounded = <T>(work: Promise<T>) => Promise.race([work, timedOut]);
     try {
-      found = await Promise.race([provider.sentMessage(messageId, signal), new Promise<never>((_, reject) => { const stop = () => reject(signal.reason); if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true }); })]);
+      if (await bounded(this.store.ops.sentSeen(opId))) return true;
+      const provider = await bounded(this.provider(op.account_id));
+      if (!provider?.sentMessage || typeof messageId !== "string" || !messageId) return false;
+      if (await bounded(provider.sentMessage(messageId, signal))) return true;
+      // (Codex code review #3) a sync may have brought its copy while the server was asked
+      if (await bounded(this.store.ops.sentSeen(opId))) return true;
     } catch (error) {
       this.log("warn", "a send couldn't be looked for before its retry", error instanceof Error ? error.message : error);
       throw new RpcError("UNAVAILABLE", L("errors.send.checkFailed"));
     }
-    // (Codex code review #3) a sync may have brought its copy while the server was asked
-    return found || await this.store.ops.sentSeen(opId);
+    return false;
   }
 
   /**

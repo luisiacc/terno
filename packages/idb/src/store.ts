@@ -1551,7 +1551,8 @@ export class IdbMailStore implements MailStore {
       const op = getOp(this.c, id);
       return op?.kind === "send" ? { state: op.state, accepted: submissionAccepted(op) } : null;
     }),
-    sentSeen: (id) => this.early(() => {
+    // (Codex code review round 2 #3) a loaded read: the messages table may still be loading for an early one
+    sentSeen: (id) => this.read(() => {
       const op = getOp(this.c, id);
       const messageId = op?.kind === "send" ? (JSON.parse(op.payload_json) as { messageId?: unknown } | null)?.messageId : undefined;
       const rfc = typeof messageId === "string" ? canonicalMessageId(messageId) : null;
