@@ -206,7 +206,8 @@ test("a formatted new message arrives as written: multipart/alternative, inline 
   await row.dispatchEvent("mousedown");
   const frame = page.getByTestId("message").last().locator("iframe").contentFrame();
   await expect(frame.locator("b")).toHaveText("negrita");
-  await expect(frame.locator("a")).toHaveAttribute("href", "https://acme.example/propuesta");
+  // plan 394 links the address written as text too: the web link is the one with a web address
+  await expect(frame.locator('a[href^="http"]')).toHaveAttribute("href", "https://acme.example/propuesta");
 });
 
 test("a formatted reply: the signature and the quote as HTML (attribution, blockquote), threaded; the text part quotes with >", async ({ app: page, server }) => {
