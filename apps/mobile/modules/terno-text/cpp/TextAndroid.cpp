@@ -84,11 +84,21 @@ const std::unordered_map<std::string, const char*>& charsets() {
   return table;
 }
 
-/** an exception thrown by the last call, cleared; true if there was one */
+/**
+ * An exception thrown by the last call (an allocation's OutOfMemoryError among them), cleared and turned into the call's
+ * failure; true if there was one. Checked after every call that can throw and before its result goes to another call:
+ * JNI allows nothing else while an exception is pending (Astra's review of plan 384, 6).
+ */
 bool threw(JNIEnv* env) {
   if (!env->ExceptionCheck()) return false;
   env->ExceptionClear();
   return true;
+}
+
+/** `s` as a Java string, or null (nothing pending) if it couldn't be made */
+jstring string(JNIEnv* env, const char* s) {
+  jstring made = env->NewStringUTF(s);
+  return threw(env) ? nullptr : made;
 }
 
 /** Java's UTF-16 as it is */
@@ -99,11 +109,16 @@ std::u16string chars(JNIEnv* env, jstring s) {
   return out;
 }
 
-/** Local references die with the frame, whatever the call returns */
+/** Local references die with the frame, whatever the call returns; `ok` is false when the frame couldn't be made */
 struct Frame {
   JNIEnv* env;
-  explicit Frame(JNIEnv* e, jint capacity) : env(e) { env->PushLocalFrame(capacity); }
-  ~Frame() { env->PopLocalFrame(nullptr); }
+  bool ok;
+  explicit Frame(JNIEnv* e, jint capacity) : env(e), ok(e->PushLocalFrame(capacity) == 0) {
+    if (!ok) threw(env);
+  }
+  ~Frame() {
+    if (ok) env->PopLocalFrame(nullptr);
+  }
 };
 
 } // namespace
@@ -115,7 +130,10 @@ bool supports(const std::string& name) {
   JNIEnv* env = jni::Environment::current();
   const Java& j = java(env);
   Frame frame(env, 4);
-  jboolean yes = env->CallStaticBooleanMethod(j.charset, j.isSupported, env->NewStringUTF(it->second));
+  if (!frame.ok) return false;
+  jstring charsetName = string(env, it->second);
+  if (!charsetName) return false;
+  jboolean yes = env->CallStaticBooleanMethod(j.charset, j.isSupported, charsetName);
   return !threw(env) && yes;
 }
 
@@ -127,18 +145,25 @@ bool decode(const uint8_t* data, size_t size, const std::string& name, bool fata
   JNIEnv* env = jni::Environment::current();
   const Java& j = java(env);
   Frame frame(env, 16);
-  jobject charset = env->CallStaticObjectMethod(j.charset, j.forName, env->NewStringUTF(it->second));
+  if (!frame.ok) return false;
+  jstring charsetName = string(env, it->second);
+  if (!charsetName) return false;
+  jobject charset = env->CallStaticObjectMethod(j.charset, j.forName, charsetName);
   if (threw(env) || !charset) return false;
   jobject action = fatal ? j.report : j.replace;
   jobject decoder = env->CallObjectMethod(charset, j.newDecoder);
-  if (threw(env)) return false;
+  if (threw(env) || !decoder) return false;
   env->CallObjectMethod(decoder, j.onMalformed, action);
+  if (threw(env)) return false;
   env->CallObjectMethod(decoder, j.onUnmappable, action);
   if (threw(env)) return false;
   jbyteArray bytes = env->NewByteArray(static_cast<jsize>(size));
-  if (!bytes || threw(env)) return false;
+  // a failed allocation returns null with OutOfMemoryError pending: cleared before anything else
+  if (threw(env) || !bytes) return false;
   env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(size), reinterpret_cast<const jbyte*>(data));
+  if (threw(env)) return false;
   jobject buffer = env->CallStaticObjectMethod(j.byteBuffer, j.wrap, bytes);
+  if (threw(env) || !buffer) return false;
   // REPORT throws CharacterCodingException for the first invalid sequence: fatal's "not valid"
   jobject decoded = env->CallObjectMethod(decoder, j.decodeBuffer, buffer);
   if (threw(env) || !decoded) return false;
@@ -155,17 +180,25 @@ std::vector<int32_t> wordBreaks(const std::u16string& text, const std::string& l
   JNIEnv* env = jni::Environment::current();
   const Java& j = java(env);
   Frame frame(env, 8);
-  jobject loc = env->CallStaticObjectMethod(j.uLocale, j.forLanguageTag, env->NewStringUTF(locale.c_str()));
-  if (threw(env)) return out;
+  if (!frame.ok) return out;
+  jstring tag = string(env, locale.c_str());
+  if (!tag) return out;
+  jobject loc = env->CallStaticObjectMethod(j.uLocale, j.forLanguageTag, tag);
+  if (threw(env) || !loc) return out;
   jobject words = env->CallStaticObjectMethod(j.breakIterator, j.getWordInstance, loc);
   if (threw(env) || !words) return out;
   jstring s = env->NewString(reinterpret_cast<const jchar*>(text.data()), static_cast<jsize>(text.size()));
+  if (threw(env) || !s) return out;
   env->CallVoidMethod(words, j.setText, s);
   if (threw(env)) return out;
   // ICU's UBRK_WORD_NONE_LIMIT: a status of 100 or more is a word (letters, numbers, kana, ideographs)
-  for (jint end = env->CallIntMethod(words, j.next); end != -1 && !threw(env); end = env->CallIntMethod(words, j.next)) {
+  for (;;) {
+    jint end = env->CallIntMethod(words, j.next);
+    if (threw(env) || end == -1) break;
+    jint status = env->CallIntMethod(words, j.ruleStatus);
+    if (threw(env)) break;
     out.push_back(end);
-    out.push_back(env->CallIntMethod(words, j.ruleStatus) >= 100 ? 1 : 0);
+    out.push_back(status >= 100 ? 1 : 0);
   }
   return out;
 }
