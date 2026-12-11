@@ -26,9 +26,17 @@
     "postal-mime": "^4.1.3"
   },
   "devDependencies": {
+    "@noble/hashes": "2.4.0",
     "@types/css-tree": "3.2.0",
     "@types/node": "catalog:",
     "@types/nodemailer": "^8.0.2",
-    "esbuild": "catalog:"
+    "buffer": "6.0.3",
+    "esbuild": "catalog:",
+    "events": "3.3.0",
+    "imapkit": "5.1.0",
+    "process": "0.11.10",
+    "readable-stream": "4.7.0",
+    "smtp-server": "^3.21.0",
+    "string_decoder": "1.3.0"
   }
 }
