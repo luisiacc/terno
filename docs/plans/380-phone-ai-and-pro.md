@@ -220,3 +220,36 @@ Decisions:
 - **The Write button and Attach share one capsule in the bar.** The centred title keeps 97 pt on a 393 pt phone. Design 05's keyboard accessory bar is left for later.
 
 For the simulator (the parent): the card and the sheet in light and dark on the sample mail, the keyboard lift inside the page sheet, the title beside the pair on a small phone, and Android's Back with the sheet open (it closes the composer, not the sheet).
+
+### Built: steps 5 and 6
+
+Built with Neon's review of the plan folded in (it overrides the plan where they differ).
+
+- **Moved to `@terno/client`, the web re-exporting them, with their tests:** `ask-citations` (an answer's citations, lists and bold), `followups` (`followupLine`, `followupWhen`, `withoutPerson`, `owedLate`, `countsLate`, `mayHaveArrived`) and `review` (`foldReview`, `groupKey`, `reviewTotals`, `mostWaiting`, `nextToSort`).
+- **Ask (§6)** is a controller with no framework, over any host's connection (`@terno/client/ask-session`), unit-tested:
+  - turns come from `aiAsk`, and `timezone` goes with `ai.ask` and `ai.askOlder`;
+  - a timeout sends `ai.cancel`, and `aiAskGone` empties the page and makes history ask again;
+  - a plan 143 command (`status: "command"`) runs nothing. It says the phone answers questions only.
+- **Ask on the phone:**
+  - **One conversation per mailbox.** It's made when Ask first opens (`lib/ask.ts`) and let go by `putAwayForSwitch`.
+  - **Search's row** asks the field's words, or opens Ask empty. Ask history is in Search's ⋯.
+  - **The page is a FlashList of items** (`askItems`). Each source is numbered once, as the answer cites it. "Not found" says "on this phone".
+  - **Streaming** paints once a frame. New words fade in over three steps within 100 ms, and with Reduce Motion they don't fade.
+  - **Citation marks are left out while the answer streams.** They come with the finished turn.
+  - **History's Delete** is a swipe or a VoiceOver action, with the snack's Undo (`ai.askRestore`).
+- **Follow-ups (§7):**
+  - **In the reader:** a conversation's open follow-ups come from `followups.list` and its event, filtered by thread. They show on Whisper cards (the new palette token `aiCard`, `ui/ai-card.tsx`) with Done and Later, and Later offers any moment ahead.
+  - **Mailboxes** shows Follow-ups with the late count (`countsLate`). Its list is `followups.threads { onTop: false }`, leaving out accounts kept out of all accounts' Inbox.
+  - **Gates:** both follow `followupsOffered`, and nothing shows for mail in Trash or Spam.
+  - **The reader change** is one separate insertion under the subject, `ThreadFollowups`, where the summary card will sit.
+- **To sort (§7, design 16)** shows the rows folded by `foldReview`.
+  - **Add:** `categories.addThreads { source: "suggestion" }`, with `categorize.undo` as the snack's Undo.
+  - **Changing the category first** makes Add the user's own filing (`source: "picker"`) and also sends no to the suggested category, so it doesn't come back. That no has no Undo, as on the desktop.
+  - **Not:** `categorize.feedback` for one conversation, `categorize.reject` for a folded group.
+  - **Add All** files each row, with one Undo. Rows that failed come back.
+  - **The Mailboxes row** shows `reviewTotals(…).total` and is hidden at 0.
+- **Settings → AI:**
+  - **The state line** reads `settings.ai.managed`: on, paused until a date, or waiting for consent in My Account. Without Pro it says AI comes with Pro, and the sample mail says it uses the demo model.
+  - **Four switches:** Summaries, Reply answers, Ask and Follow-ups. Follow-ups is added because both its places need it on. A Free mailbox doesn't show them (`aiFeaturesOffered`).
+  - **No `ai.usage`.** Under Terno AI it's always 0.
+  - **The account page** gains Use AI and Show in "What matters" (`accounts.update { ai | feed }`).
