@@ -220,7 +220,19 @@ export interface SendCommand {
   forward?: { id: number; chunk: number };
   /** plan 133 §8: a draft's generation becomes this message's, in this transaction */
   writing?: import("./writing").GenerationTransfer;
+  /**
+   * Plan 392: a reply marks what it answers read, in this transaction: the unread messages of the answered message's
+   * conversation dated up to it (date, then id), as their own messages (a Gmail op names only those), with their flag
+   * ops; never a learning signal. A message that came after it stays unread.
+   */
+  readAnswered?: boolean;
   now: number;
+}
+
+/** Plan 392: what a reply's read changed (SendCommand.readAnswered). */
+export interface AnsweredRead extends FlagReconciliation {
+  threadIds: number[];
+  opIds: string[];
 }
 
 /** Replaces ProviderContext.db: what providers read and write besides syncing through the backend. */
@@ -596,7 +608,7 @@ export interface MailStore {
 
   compose: {
     /** optimistic local copy (`messageId`) + durable send op (+ draft removal, reply signal), atomically */
-    queueSend(c: SendCommand): Promise<{ opId: string; threadId: number; messageId: number; deltas: ModelDelta[] }>;
+    queueSend(c: SendCommand): Promise<{ opId: string; threadId: number; messageId: number; deltas: ModelDelta[]; /** plan 392 */ read?: AnsweredRead }>;
   };
 
   /** plan 116 */

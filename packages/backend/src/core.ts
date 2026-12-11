@@ -1906,7 +1906,7 @@ export class BackendCore {
     if (!hasRecipient(p)) throw new RpcError("BAD_REQUEST", L("compose.noRecipient"));
     // plan 293 (CASA 5.2.1): never queue for Gmail what Gmail won't send (a send now, Undo Send's fallback, a scheduled send's turn)
     await this.assertGmailSendable(p.accountId, p.attachments);
-    const { opId, threadId, messageId, deltas } = await this.store.compose.queueSend({
+    const { opId, threadId, messageId, deltas, read } = await this.store.compose.queueSend({
       accountId: p.accountId,
       to: p.to,
       cc: p.cc,
@@ -1924,11 +1924,17 @@ export class BackendCore {
       ...(o.scheduledAt !== undefined && { scheduledAt: o.scheduledAt }),
       // plan 133 §8: only the renderer knows what was typed; a scheduled send kept what it said in its params
       ...(p.draftId !== undefined && { writing: { authored: o.renderer && p.authoredText !== undefined ? canonicalAuthored(p.authoredText) : null } }),
+      // plan 392: a reply (the person's or an agent's) marks what it answers read, when it goes
+      readAnswered: true,
       now: this.now(),
     });
     try {
       this.categorizer.apply(deltas);
-      this.notifyChanged([threadId]);
+      if (read) {
+        this.opsQueued(read.opIds);
+        this.reconcileFlags(read.flagReconcileAccounts);
+      }
+      this.notifyChanged([threadId, ...(read?.threadIds ?? [])]);
       // a reply of the user's is kept as a learning signal (it holds back archiving its sender)
       if (o.renderer && p.inReplyToMessageId !== undefined) this.learningChanged();
       this.kickWorker();

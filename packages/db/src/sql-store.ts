@@ -24,7 +24,7 @@ import { requireSqlGmailRefresh } from "./ingest";
 import { prepareRecipientCorrespondents, prepareRecipientFts } from "./recipient-fts-preparation";
 import { recipientReceiptParts, reserveRecipientReceipt, publishRecipientReceipt, retireRecipientSlice, finishRecipientRetirement, requireRecoverySource, rejectedRecipientSelection } from "@terno/store";
 import { sqlRecipientReceipts } from "./recipient-receipts";
-import { detachedReply, withoutJoinMessages } from "@terno/store";
+import { detachedReply, withoutJoinMessages, type AnsweredRead } from "@terno/store";
 import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
 import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
 import { sqlSendCopies } from "./send-copies";
@@ -549,6 +549,17 @@ export class SqlMailStore implements MailStore {
       }),
     leaveFolder: async (c) => this.db.tx(() => leaveFolder(this.db, c)),
   };
+
+  /** Plan 392 (SendCommand.readAnswered): inside queueSend's transaction. */
+  private readAnswered(messageId: number, now: number): AnsweredRead {
+    const flagBefore = flagEpochs(sqlFlags(this.db));
+    const ref = this.db.get<{ thread_id: number; date: number }>("SELECT thread_id, date FROM messages WHERE id = ?", messageId);
+    // the cutoff comes first: a later message never reaches the flag intents or a Gmail op (they take what they're given)
+    const ids = ref ? this.db.all<{ id: number }>("SELECT id FROM messages INDEXED BY messages_thread WHERE thread_id = ? AND is_read = 0 AND (date < ? OR (date = ? AND id <= ?))", ref.thread_id, ref.date, ref.date, messageId).map((r) => r.id) : [];
+    if (!ids.length) return { threadIds: [], opIds: [] };
+    const r = applyMessageAction(this.db, ids, "markRead");
+    return { threadIds: r.threadIds, opIds: this.queueActionOps(r, "markRead", now), ...flagReconciliation(sqlFlags(this.db), flagBefore) };
+  }
 
   /** Provider ops for a locally applied action, one per account. */
   private queueActionOps(result: ActionResult, action: ThreadAction, now: number): string[] {
@@ -1190,12 +1201,15 @@ export class SqlMailStore implements MailStore {
         let references: string[] = [];
         let providerThreadId: string | null = null;
         let replyThreadId: number | null = null;
+        // plan 392: the message a reply answers (one whose new subject sends it apart from the thread still answers it)
+        let answered: number | null = null;
         if (p.inReplyToMessageId && draft?.mode !== "forward") {
           const original = this.db.get<{ rfc_message_id: string | null; references_json: string; thread_id: number; account_id: number }>(
             "SELECT rfc_message_id, references_json, thread_id, account_id FROM messages WHERE id = ?",
             p.inReplyToMessageId,
           );
           if (!original || (context && original.account_id !== context.sourceAccountId)) throw new RpcError("BAD_REQUEST", L("errors.replySourceGone"));
+          answered = p.inReplyToMessageId;
           if (!context || !detachedReply(p.subject, context)) {
             inReplyTo = original.rfc_message_id;
             references = [...(JSON.parse(original.references_json) as string[]), ...(original.rfc_message_id ? [original.rfc_message_id] : [])];
@@ -1262,7 +1276,8 @@ export class SqlMailStore implements MailStore {
         if (p.forward) linkForwardSend(this.db, p.forward, opId, p.now);
         if (replyThreadId && p.recordReply) recordUserActions(this.db, [replyThreadId], "reply", p.now);
         const threadId = this.db.get<{ thread_id: number }>("SELECT thread_id FROM messages WHERE id = ?", localId)!.thread_id;
-        return { opId, threadId, messageId: localId, deltas: ingest.deltas };
+        const read = answered !== null && p.readAnswered ? this.readAnswered(answered, p.now) : undefined;
+        return { opId, threadId, messageId: localId, deltas: ingest.deltas, ...(read && { read }) };
       });
       } finally { if (body.bodyCapture) await finishBodyStage(this.db, body.bodyCapture.id, this.yieldTo); }
     }),

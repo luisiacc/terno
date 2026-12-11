@@ -31,7 +31,7 @@ import { completeCapture, retryCapture } from "@terno/store";
 class CredentialAdmissionExpired extends Error {}
 import { recipientReceiptParts, reserveRecipientReceipt, publishRecipientReceipt, retireRecipientSlice, finishRecipientRetirement, requireRecoverySource, rejectedRecipientSelection } from "@terno/store";
 import { idbRecipientReceipts } from "./recipient-receipts";
-import { detachedReply } from "@terno/store";
+import { detachedReply, type AnsweredRead } from "@terno/store";
 import { idbSendCopies } from "./send-copies";
 import { reserveSendCopy, startCopyWire, appendCopyWire, sealCopyWire, acceptCopySubmission, recordCopy, forgetCopySlice, pruneSavedCopySlice, resetCopyWireSlice, copyWarningText, clearRecipientWarning, sendWarningFlags, submissionAccepted } from "@terno/store";
 import { addMessageLabels, carryFolder, clearFolder, confirmRebuilt, countFolderMessages, fillSentDates, listFolders, rebuildFolders, replaceFolders, sentDatesPending, startSentDates } from "./folders";
@@ -1170,6 +1170,17 @@ export class IdbMailStore implements MailStore {
     leaveFolder: (o) => this.command(() => leaveFolder(this.c, o)),
   };
 
+  /** Plan 392 (SendCommand.readAnswered): inside queueSend's command. */
+  private readAnswered(messageId: number, now: number): AnsweredRead {
+    const flagBefore = flagEpochs(idbFlags(this.c));
+    const ref = T(this.c, "messages").get(messageId);
+    // the cutoff comes first: a later message never reaches the flag intents or a Gmail op (they take what they're given)
+    const ids = ref ? T(this.c, "messages").by("fk_thread_id", ref.thread_id).filter((m) => !m.is_read && ((m.date as number) < (ref.date as number) || (m.date === ref.date && (m.id as number) <= messageId))).map((m) => m.id as number).sort((x, y) => x - y) : [];
+    if (!ids.length) return { threadIds: [], opIds: [] };
+    const r = applyMessageAction(this.c, ids, "markRead");
+    return { threadIds: r.threadIds, opIds: this.queueActionOps(r, "markRead", now), ...flagReconciliation(idbFlags(this.c), flagBefore) };
+  }
+
   private queueActionOps(result: ActionResult, action: ThreadAction, now: number): string[] {
     const ids: string[] = [];
     for (const target of result.targets) {
@@ -1827,9 +1838,12 @@ export class IdbMailStore implements MailStore {
         let references: string[] = [];
         let providerThreadId: string | null = null;
         let replyThreadId: number | null = null;
+        // plan 392: the message a reply answers (one whose new subject sends it apart from the thread still answers it)
+        let answered: number | null = null;
         if (p.inReplyToMessageId && draft?.mode !== "forward") {
           const original = T(this.c, "messages").get(p.inReplyToMessageId);
           if (!original || (context && original.account_id !== context.sourceAccountId)) throw new RpcError("BAD_REQUEST", L("errors.replySourceGone"));
+          answered = p.inReplyToMessageId;
           if (!context || !detachedReply(p.subject, context)) {
             inReplyTo = original.rfc_message_id;
             references = [...(JSON.parse(original.references_json) as string[]), ...(original.rfc_message_id ? [original.rfc_message_id] : [])];
@@ -1890,7 +1904,8 @@ export class IdbMailStore implements MailStore {
         if (p.draftId) T(this.c, "drafts").delete(p.draftId);
         if (p.forward) linkForwardSend(this.c, p.forward, opId, p.now);
         if (replyThreadId && p.recordReply) recordUserActions(this.c, [replyThreadId], "reply", p.now);
-        return { opId, threadId: T(this.c, "messages").get(localId)!.thread_id as number, messageId: localId, deltas: ingest.deltas };
+        const read = answered !== null && p.readAnswered ? this.readAnswered(answered, p.now) : undefined;
+        return { opId, threadId: T(this.c, "messages").get(localId)!.thread_id as number, messageId: localId, deltas: ingest.deltas, ...(read && { read }) };
       });
       } finally { if (body.bodyCapture && this.isOpen && !this.unusable) await this.finishBodyStage(body.bodyCapture.id); }
     }),

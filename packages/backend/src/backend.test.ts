@@ -515,6 +515,26 @@ describe("sending", () => {
     });
   });
 
+  it("plan 392: a reply marks the conversation read up to the message it answers, through a flag op", async () => {
+    const { backend, client, events, accountId } = await setup();
+    await backend.provider(accountId);
+    const from = { name: "Ana", email: "ana@corp.io" };
+    await backend.ingestSliced([
+      incoming(accountId, { rfcMessageId: "<r1@x>", subject: "Plans", from, listId: null, date: NOW - 3_000 }),
+      incoming(accountId, { rfcMessageId: "<r2@x>", subject: "Re: Plans", inReplyTo: "<r1@x>", references: ["<r1@x>"], from, listId: null, date: NOW - 2_000 }),
+      incoming(accountId, { rfcMessageId: "<r3@x>", subject: "Re: Plans", inReplyTo: "<r2@x>", references: ["<r1@x>", "<r2@x>"], from, listId: null, date: NOW - 1_000 }),
+    ]);
+    const row = (rfc: string) => sqlDb(backend.store).get<{ id: number; is_read: number }>("SELECT id, is_read FROM messages WHERE subject LIKE '%Plans' AND rfc_message_id IN (?, ?)", rfc, rfc.slice(1, -1))!;
+    events.length = 0;
+    await client.call("compose.send", { accountId, to: [from], subject: "Re: Plans", bodyText: "Yes", inReplyToMessageId: row("<r2@x>").id });
+    expect(row("<r1@x>").is_read).toBe(1);
+    expect(row("<r2@x>").is_read).toBe(1);
+    expect(row("<r3@x>").is_read).toBe(0);
+    expect(sqlDb(backend.store).all<{ kind: string }>("SELECT kind FROM ops WHERE kind = 'markRead'")).toHaveLength(1);
+    await tick();
+    expect(events.some((e) => e.name === "changed")).toBe(true);
+  });
+
   it("plan 335: a code copied from its notification reads its conversation, unless newer mail came after it (Codex critique #10)", async () => {
     const { backend, accountId } = await setup();
     const code = (o: Partial<IncomingMessage> = {}) => incoming(accountId, { listId: null, from: { name: "GitHub", email: "noreply@github.com" }, subject: "Your sign-in code", bodyText: "Your code is 482913.", ...o });
