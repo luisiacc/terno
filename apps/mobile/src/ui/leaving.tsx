@@ -1,12 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Easing, FadeOut, LinearTransition } from "react-native-reanimated";
 
 /**
  * Rows that leave at once (plan 399 §3). What matters' acts (Done, Later, Remove) go to the backend and the list comes
  * back with the next `todayChanged`: waiting for that, a swiped row sprang back and then vanished, and the rows below
  * jumped. A screen that lists such rows keeps the keys of the ones acted on and leaves them out while the act runs; a
- * failed act brings its row back. A done one stays out until the list next comes back (it isn't in it then, or it is
- * somewhere else: Later's Coming up; an Undo brings it back). The rows that stay glide into the gap (`ROW_MOVE`) and one
+ * failed act brings its row back. A done one stays out until the list's first answer after it was done (it isn't in it
+ * then, or it is somewhere else: Later's Coming up; an Undo brings it back). An answer that came while the act ran may
+ * predate it (another row's refresh), so it never lets the row back (Astra's code review of plan 399, 3). The rows that stay glide into the gap (`ROW_MOVE`) and one
  * leaving without a swipe (from its menu) fades (`ROW_OUT`).
  */
 export type Leave = (key: string, work: Promise<boolean>) => void;
@@ -27,11 +28,11 @@ export type Acted = ReadonlyMap<string, State>;
 /** the act on `key` began: its row is out */
 export const began = (was: Acted, key: string): Acted => new Map(was).set(key, "running");
 
-/** the act ended: done with no answer since, out until the next one; failed, or answered meanwhile (the answer has it), back */
-export function ended(was: Acted, key: string, holdOut: boolean): Acted {
+/** the act ended: done, out until the list's next answer; failed, back at once */
+export function ended(was: Acted, key: string, done: boolean): Acted {
   if (!was.has(key)) return was;
   const next = new Map(was);
-  if (holdOut) next.set(key, "done");
+  if (done) next.set(key, "done");
   else next.delete(key);
   return next;
 }
@@ -48,16 +49,11 @@ export function answered(was: Acted): Acted {
  */
 export function useLeaving(data: unknown): { gone: ReadonlySet<string>; leave: Leave } {
   const [acted, setActed] = useState<Acted>(() => new Map());
-  const answer = useRef(data);
-  useEffect(() => {
-    answer.current = data;
-    setActed(answered);
-  }, [data]);
+  useEffect(() => setActed(answered), [data]);
   const leave = useCallback<Leave>((key, work) => {
-    const asked = answer.current;
     setActed((was) => began(was, key));
     void work.then(
-      (ok) => setActed((was) => ended(was, key, ok && answer.current === asked)),
+      (ok) => setActed((was) => ended(was, key, ok)),
       () => setActed((was) => ended(was, key, false)),
     );
   }, []);

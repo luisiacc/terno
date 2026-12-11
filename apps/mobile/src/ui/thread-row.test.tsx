@@ -7,13 +7,13 @@ vi.mock("react-native", () => ({ StyleSheet: { create: <T,>(s: T) => s, hairline
 vi.mock("expo-router", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("../client-context", () => ({ useClient: () => ({}) }));
 vi.mock("../lib/boot", () => ({ useBoot: () => null }));
-vi.mock("../theme", () => ({ usePalette: () => ({}), markOf: () => "", metrics: { gutter: 16, face: 40 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({ swipe: {} }), markOf: () => "", metrics: { gutter: 16, face: 40 } }));
 vi.mock("./avatar", () => ({ Avatar: "Avatar", colorOf: () => 1 }));
 vi.mock("./context-row", () => ({ ContextRow: "ContextRow" }));
 vi.mock("./menu-store", () => ({ useOwnedMenu: () => () => {} }));
 vi.mock("./row-surface", () => ({ RowStill: "RowStill" }));
 vi.mock("./swipe-row", () => ({ SwipeRow: "SwipeRow" }));
-vi.mock("./thread-menu", () => ({ ACT: {}, actOn() {}, threadMenu: () => [] }));
+vi.mock("./thread-menu", () => ({ ACT: new Proxy({}, { get: () => ({ icon: "archive", label: "common.undo" }) }), actOn() {}, threadMenu: () => [] }));
 vi.mock("./row-text", async (actual) => {
   const m = await actual<typeof import("./row-text")>();
   return { ...m, threadRowText: vi.fn(m.threadRowText) };
@@ -43,5 +43,18 @@ describe("a conversation row (plan 386)", () => {
     expect(threadRowText).toHaveBeenCalledTimes(1);
     const row = [...elements(tree)].find((e) => e.type === "ContextRow")!;
     expect(row.props.label).toBe(threadRowText(thread).label);
+  });
+});
+
+describe("a conversation row's swipe (plan 399)", () => {
+  it("slides off only where its list takes it out, never on a page with no list (Astra's code review, 2)", () => {
+    const thread = onboardingSample().inbox[0]!;
+    const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
+    const place = { view: "inbox", query: "", folder: null, categoryId: null, reviewCategoryId: null };
+    const swipe = (list: object | null) => [...elements(render({ thread, tab: "mail", first: true, acts: { place, list } }))].find((e) => e.type === "SwipeRow")!.props as { leading: { leaves: boolean }; trailing: { leaves: boolean } };
+    const listed = swipe({});
+    expect([listed.leading.leaves, listed.trailing.leaves]).toContain(true);
+    const unlisted = swipe(null);
+    expect([unlisted.leading.leaves, unlisted.trailing.leaves]).toEqual([false, false]);
   });
 });

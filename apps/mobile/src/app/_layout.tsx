@@ -131,7 +131,7 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
         <Stack.Protected guard={!welcome}>
           <Stack.Screen name="(tabs)" />
           {/* Settings (plan 397 §6, design 09): a page sheet over everything, with its own stack */}
-          <Stack.Screen name="settings" options={{ presentation: "modal" }} />
+          <Stack.Screen name="settings" options={{ presentation: "modal", ...(reduced ? { animation: "none" } : {}) }} />
         </Stack.Protected>
         {/* plan 386: the onboarding's steps, a stack of their own inside this slot */}
         <Stack.Protected guard={welcome}>

@@ -50,10 +50,13 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   let trailing: SwipeAct | null = null;
   if (acts && !inert) {
     const swipe = swipeActs(thread);
+    // slides off only where its list takes it out at once (and puts it back if the act fails); a page with no list (a
+    // person's conversations) keeps the row, so a failed Delete never leaves it off screen (Astra's code review of plan 399, 2)
+    const leaves = (action: ThreadAction) => acts.list !== null && actLeaves(acts.place, action);
     // a swipe's button has a word's room: Read, Unread, Restore (iOS Mail's)
     const short = (action: ThreadAction) => (action === "markRead" ? t("mobile.swipe.read") : action === "markUnread" ? t("mobile.swipe.unread") : action === "moveToInbox" ? t("mobile.swipe.restore") : t(ACT[action]!.label));
-    leading = { color: swipeColor(swipe.leading, p), icon: ACT[swipe.leading]!.icon, label: short(swipe.leading), run: () => act(swipe.leading), leaves: actLeaves(acts.place, swipe.leading), destructive: swipe.leading === "trash" };
-    trailing = { color: swipeColor(swipe.trailing, p), icon: thread.inTrash ? "restore" : ACT[swipe.trailing]!.icon, label: short(swipe.trailing), run: () => act(swipe.trailing), leaves: actLeaves(acts.place, swipe.trailing), destructive: swipe.trailing === "trash" };
+    leading = { color: swipeColor(swipe.leading, p), icon: ACT[swipe.leading]!.icon, label: short(swipe.leading), run: () => act(swipe.leading), leaves: leaves(swipe.leading), destructive: swipe.leading === "trash" };
+    trailing = { color: swipeColor(swipe.trailing, p), icon: thread.inTrash ? "restore" : ACT[swipe.trailing]!.icon, label: short(swipe.trailing), run: () => act(swipe.trailing), leaves: leaves(swipe.trailing), destructive: swipe.trailing === "trash" };
     menu = threadMenu(thread, { client, boot, place: acts.place, list: acts.list, newCategory: (id) => router.push(newCategoryHref(id)) });
   }
   const voice = menu?.map((m) => ({ name: m.key, label: m.label }));

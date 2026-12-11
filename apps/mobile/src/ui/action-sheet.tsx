@@ -58,48 +58,52 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
   };
   const dim = useAnimatedStyle(() => ({ opacity: k.value }));
   const rise = useAnimatedStyle(() => ({ transform: [{ translateY: `${(1 - k.value) * 100}%` }] }));
+  // closing, it keeps what it shows (the submenu chosen from) and takes no more taps, so nothing else can be done on its
+  // way out (Astra's code review of plan 399, 5); a new menu is a new sheet, with its submenu closed
   const close = () => {
-    setInside(null);
-    onClose();
+    if (open) onClose();
   };
   const shown = inside?.choices ?? entries;
   return (
     <Modal visible={mounted} transparent animationType="none" onShow={shownUp} onRequestClose={inside ? () => setInside(null) : close} statusBarTranslucent navigationBarTranslucent>
-      <Animated.View style={[styles.scrim, { backgroundColor: p.scrim }, dim]}>
-        <Pressable accessibilityLabel={t("common.close")} style={styles.fill} onPress={close} />
-      </Animated.View>
-      <Animated.View style={[styles.sheet, { backgroundColor: p.cell, paddingBottom: bottom + 8 }, rise]}>
-        {(inside || title) && <Text style={[styles.heading, { color: p.ink2 }]}>{inside?.entry.label ?? title}</Text>}
-        {inside?.entry.note ? <Text style={[styles.note, { color: p.ink2 }]}>{inside.entry.note}</Text> : null}
-        <ScrollView style={{ maxHeight: height * 0.6 }} bounces={false}>
-        {shown.map((e) => (
-          <Pressable
-            {...ripple(p)}
-            key={e.key}
-            accessibilityRole="button"
-            accessibilityLabel={e.subtitle ? `${e.label}, ${e.subtitle}` : e.label}
-            accessibilityState={e.checked !== undefined ? { selected: e.checked } : undefined}
-            style={({ pressed }) => [styles.entry, showsPressed(pressed) && { backgroundColor: p.fill }]}
-            onPress={() => {
-              const choices = choicesOf(e);
-              if (choices) return setInside({ entry: e, choices });
-              close();
-              e.onPress?.();
-            }}
-          >
-            {e.icon && <Icon name={e.icon} size={22} color={e.destructive ? p.danger : p.ink2} />}
-            <View style={styles.words}>
-              <Text style={[styles.label, { color: e.destructive ? p.danger : p.ink }]}>{e.label}</Text>
-              {e.subtitle ? <Text style={[styles.subtitle, { color: p.ink2 }]}>{e.subtitle}</Text> : null}
-            </View>
-            {e.checked && <Icon name="check" size={18} color={p.accent} />}
+      <View pointerEvents={open ? "auto" : "none"} accessibilityElementsHidden={!open} importantForAccessibility={open ? "auto" : "no-hide-descendants"} style={styles.fill}>
+        <Animated.View style={[styles.scrim, { backgroundColor: p.scrim }, dim]}>
+          <Pressable accessibilityLabel={t("common.close")} style={styles.fill} onPress={close} />
+        </Animated.View>
+        <Animated.View style={[styles.sheet, { backgroundColor: p.cell, paddingBottom: bottom + 8 }, rise]}>
+          {(inside || title) && <Text style={[styles.heading, { color: p.ink2 }]}>{inside?.entry.label ?? title}</Text>}
+          {inside?.entry.note ? <Text style={[styles.note, { color: p.ink2 }]}>{inside.entry.note}</Text> : null}
+          <ScrollView style={{ maxHeight: height * 0.6 }} bounces={false}>
+          {shown.map((e) => (
+            <Pressable
+              {...ripple(p)}
+              key={e.key}
+              accessibilityRole="button"
+              accessibilityLabel={e.subtitle ? `${e.label}, ${e.subtitle}` : e.label}
+              accessibilityState={e.checked !== undefined ? { selected: e.checked } : undefined}
+              style={({ pressed }) => [styles.entry, showsPressed(pressed) && { backgroundColor: p.fill }]}
+              onPress={() => {
+                if (!open) return;
+                const choices = choicesOf(e);
+                if (choices) return setInside({ entry: e, choices });
+                close();
+                e.onPress?.();
+              }}
+            >
+              {e.icon && <Icon name={e.icon} size={22} color={e.destructive ? p.danger : p.ink2} />}
+              <View style={styles.words}>
+                <Text style={[styles.label, { color: e.destructive ? p.danger : p.ink }]}>{e.label}</Text>
+                {e.subtitle ? <Text style={[styles.subtitle, { color: p.ink2 }]}>{e.subtitle}</Text> : null}
+              </View>
+              {e.checked && <Icon name="check" size={18} color={p.accent} />}
+            </Pressable>
+          ))}
+          </ScrollView>
+          <Pressable {...ripple(p)} accessibilityRole="button" style={({ pressed }) => [styles.entry, showsPressed(pressed) && { backgroundColor: p.fill }]} onPress={inside ? () => setInside(null) : close}>
+            <Text style={[styles.label, { color: p.ink2 }]}>{t(inside ? "menu.back" : "common.cancel")}</Text>
           </Pressable>
-        ))}
-        </ScrollView>
-        <Pressable {...ripple(p)} accessibilityRole="button" style={({ pressed }) => [styles.entry, showsPressed(pressed) && { backgroundColor: p.fill }]} onPress={inside ? () => setInside(null) : close}>
-          <Text style={[styles.label, { color: p.ink2 }]}>{t(inside ? "menu.back" : "common.cancel")}</Text>
-        </Pressable>
-      </Animated.View>
+        </Animated.View>
+      </View>
     </Modal>
   );
 }

@@ -16,7 +16,15 @@ import { snack } from "./snack-store";
  * its place offers by the desktop's rules (`placeActionsOf`), Move to (none from Trash or Spam), each with the
  * desktop's words and Undo (through @terno/client's actOnThreads, moveToCategory and moveToFolder).
  */
-export const SAY: ActSaid = { done: (text, undo) => snack.show(text, undo), failed: (text, undo) => (undo ? snack.failedWithUndo(text, undo) : snack.error(text)) };
+/**
+ * An act's Undo first lets its rows back into the list they left (the hold ends at once, before the server's answer):
+ * the list makes room for them by gliding (plan 399, Astra's code review, 4)
+ */
+const gliding = (undo: () => Promise<unknown>) => () => {
+  animateNextListChange();
+  return undo();
+};
+export const SAY: ActSaid = { done: (text, undo) => snack.show(text, undo && gliding(undo)), failed: (text, undo) => (undo ? snack.failedWithUndo(text, gliding(undo)) : snack.error(text)) };
 
 type ActLabel = "actions.archive" | "actions.trash" | "actions.markSpam" | "actions.notSpam" | "actions.moveToInbox" | "actions.markRead" | "actions.markUnread" | "actions.star" | "actions.unstar";
 

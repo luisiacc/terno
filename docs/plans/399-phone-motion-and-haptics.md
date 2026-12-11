@@ -33,3 +33,14 @@ A 23-point review; this plan takes the swipe, list and haptic points (its P0 1â€
 ## Out of scope (Astra's other points, follow-ups)
 
 Pull-to-refresh that waits for its sync and offers Retry (12), the reader's anchor as HTML grows (13) and message expansion (14), composer errors at their field and the keyboard bar (15â€“16), one measured stack for Undo Send above a snack (17), Drafts keeping its list through a refresh (18), the reel's haptics trimmed to two (19), disclosure chevrons and settings ticks (20), Newsletters' and Ask History's loading and failure states (21), scrolling to a new Ask follow-up (22), success on reconnect and purchase in Settings (23), a drag-down to dismiss the More sheet.
+
+## Revisions after Astra's code review (gpt-6.3-astra, 8 findings, all taken)
+
+1. An accepted swipe ran its act only if the slide-off animation finished; a scroll, another row or recycling could cancel it after the person had felt it. The act now runs on a timer the length of the slide, which outlives the row, and the row takes no gesture once leaving.
+2. A row slid off where nothing would take it out (a person's conversations, `list: null`): a failed Delete left it off screen. It slides off only where its list hides it and puts it back on failure (`thread-row.test.tsx`).
+3. `useLeaving` let a done row back on any answer that came while its act ran, which could predate the act (another row's refresh). A done row now waits for the first answer after it's done (`leaving.test.ts`).
+4. The snack's Undo armed the list animation for every Undo, including Ask History's, whose row comes back only after two round trips. Only the thread acts' Undo arms it now, just as their hold ends.
+5. The closing More sheet still took taps and dropped back to its parent menu. Closing, it keeps what it shows, takes no taps, and is hidden from the screen reader.
+6. The swipe faces' swell and More's room still animated with Reduce Motion turned on mid-session; they take the live setting.
+7. Undo Send's border went on draining when Reduce Motion was turned on; the deadline and announcement are now separate from the drain, which fills or resumes from what's left.
+8. Settings' own sheet still slid in under Reduce Motion.

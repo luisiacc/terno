@@ -22,6 +22,14 @@ describe("plan 399 §3: rows that leave at once", () => {
     expect(answered(done).size).toBe(0);
   });
 
+  it("an answer while the act runs never lets the row back: it may predate the act (Astra's code review, 3)", () => {
+    const running = answered(began(new Map(), "b"));
+    expect(answered(running).has("b")).toBe(true);
+    const done = ended(running, "b", true);
+    expect(done.has("b")).toBe(true);
+    expect(answered(done).has("b")).toBe(false);
+  });
+
   it("an act ending after its row was already let back in changes nothing", () => {
     const empty = new Map();
     expect(ended(empty, "a", true)).toBe(empty);

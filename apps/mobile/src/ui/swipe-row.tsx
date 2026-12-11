@@ -62,6 +62,9 @@ function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | nu
   /** the side whose act letting go would do: 1 leading, -1 trailing, 0 neither */
   const armed = useSharedValue<1 | -1 | 0>(0);
   const [open, setOpen] = useState(false);
+  /** an act accepted and sliding the row off: nothing takes the row back now */
+  const leaving = useSharedValue(false);
+  const [gone, setGone] = useState(false);
   const left = leading ? BUTTON + GAP : 0;
   const right = trailing ? BUTTON * (more ? 2 : 1) + GAP : 0;
   // plain values for the gesture's worklets (the acts' functions stay on this side)
@@ -70,10 +73,11 @@ function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | nu
 
   /** shut from outside: another row opened, the list scrolled */
   const shut = useCallback(() => {
+    if (leaving.value) return;
     x.value = reducedNow() ? 0 : withSpring(0, SETTLE);
     armed.value = 0;
     setOpen(false);
-  }, [x, armed]);
+  }, [x, armed, leaving]);
   useEffect(() => () => swipeOpen.closed(shut), [shut]);
   const began = useCallback(() => swipeOpen.opened(shut), [shut]);
   const rested = useCallback(
@@ -90,13 +94,28 @@ function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | nu
     },
     [leading, trailing, shut],
   );
+  /**
+   * An accepted act that takes the row: it runs when the slide would end, by the clock, not the animation's callback, so a
+   * scroll, another row or the list recycling this one can't cancel what the person already felt (Astra's code review of
+   * plan 399, 1). The timer outlives the row on purpose.
+   */
+  const offThen = useCallback(
+    (side: 1 | -1) => {
+      setGone(true);
+      setOpen(false);
+      setTimeout(() => commit(side), OFF.duration);
+    },
+    [commit],
+  );
 
   const pan = usePanGesture({
+    enabled: !gone,
     activeOffsetX: [-14, 14],
     failOffsetY: [-10, 10],
     hitSlop: { left: -EDGE },
     onActivate: () => {
       "worklet";
+      if (leaving.value) return;
       // grabbing a row still settling takes it where it is
       cancelAnimation(x);
       start.value = x.value;
@@ -105,6 +124,7 @@ function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | nu
     },
     onUpdate: (e) => {
       "worklet";
+      if (leaving.value) return;
       const next = start.value + e.translationX;
       x.value = next > 0 ? (left ? next : 0) : right ? next : 0;
       // the line: felt once each way, on the frame it's crossed (never per frame)
@@ -116,19 +136,20 @@ function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | nu
     },
     onDeactivate: (e) => {
       "worklet";
+      if (leaving.value) return;
       const end = released(x.value, e.velocityX, { left, right, width: width.value }, armed.value, e.canceled, start.value);
       if (end.act !== 0) {
         const side = end.act;
         if ((side === 1 ? leadLeaves : trailLeaves) && !reduced) {
           // off the edge, then the act (and the list's glide): the row never snaps back before it goes
-          x.value = withTiming(side * width.value, OFF, (finished) => {
-            if (finished) scheduleOnRN(commit, side);
-          });
-        } else {
-          armed.value = 0;
-          x.value = reduced ? 0 : withSpring(0, { ...SETTLE, velocity: e.velocityX });
-          scheduleOnRN(commit, side);
+          leaving.value = true;
+          x.value = withTiming(side * width.value, OFF);
+          scheduleOnRN(offThen, side);
+          return;
         }
+        armed.value = 0;
+        x.value = reduced ? 0 : withSpring(0, { ...SETTLE, velocity: e.velocityX });
+        scheduleOnRN(commit, side);
         scheduleOnRN(setOpen, false);
         return;
       }
@@ -145,10 +166,9 @@ function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | nu
     else haptic.act();
     if ((side === 1 ? leadLeaves : trailLeaves) && !reduced) {
       armed.value = side;
-      x.value = withTiming(side * width.value, OFF, (finished) => {
-        if (finished) scheduleOnRN(commit, side);
-      });
-      setOpen(false);
+      leaving.value = true;
+      x.value = withTiming(side * width.value, OFF);
+      offThen(side);
       return;
     }
     shut();
@@ -165,13 +185,13 @@ function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | nu
     <View onLayout={(e: LayoutChangeEvent) => (width.value = e.nativeEvent.layout.width)} style={styles.clip}>
       {leading && (
         <Side x={x} side={1} min={left}>
-          <Button act={leading} x={x} armed={armed} side={1} onPress={tap(1)} />
+          <Button act={leading} x={x} armed={armed} side={1} reduced={reduced} onPress={tap(1)} />
         </Side>
       )}
       {trailing && (
         <Side x={x} side={-1} min={right}>
-          {more && <MoreButton x={x} armed={armed} color={p.swipe.more} onPress={tapMore} />}
-          <Button act={trailing} x={x} armed={armed} side={-1} onPress={tap(-1)} />
+          {more && <MoreButton x={x} armed={armed} color={p.swipe.more} reduced={reduced} onPress={tapMore} />}
+          <Button act={trailing} x={x} armed={armed} side={-1} reduced={reduced} onPress={tap(-1)} />
         </Side>
       )}
       <GestureDetector gesture={pan}>
@@ -203,9 +223,11 @@ const ON_FILL_PRESSED = "#ffffff3d";
  * iOS Mail's ride along), growing in from 0.6 as its own width is uncovered, so the glyph is never cut by the edge. Armed,
  * the glyph swells a little: the picture's half of the tick.
  */
-function Button({ act, x, armed, side, onPress }: { act: SwipeAct; x: SharedValue<number>; armed: SharedValue<1 | -1 | 0>; side: 1 | -1; onPress: () => void }) {
+function Button({ act, x, armed, side, reduced, onPress }: { act: SwipeAct; x: SharedValue<number>; armed: SharedValue<1 | -1 | 0>; side: 1 | -1; reduced: boolean; onPress: () => void }) {
   const reveal = useAnimatedStyle(() => {
     const u = interpolate(side * x.value, [0, BUTTON], [0, 1], "clamp");
+    // Reduce Motion: the swell and the reveal's growth go; the reveal's fade stays (it follows the finger)
+    if (reduced) return { opacity: u, transform: [{ scale: 1 }] };
     return { opacity: u, transform: [{ scale: 0.6 + 0.4 * u }, { scale: withTiming(armed.value === side ? 1.12 : 1, TAKE) }] };
   });
   return (
@@ -225,11 +247,15 @@ function Button({ act, x, armed, side, onPress }: { act: SwipeAct; x: SharedValu
 }
 
 /** More, beside the trailing act: it gives its room to the act while the act is armed, and takes it back */
-function MoreButton({ x, armed, color, onPress }: { x: SharedValue<number>; armed: SharedValue<1 | -1 | 0>; color: string; onPress: () => void }) {
-  const room = useAnimatedStyle(() => ({ width: withTiming(armed.value === -1 ? 0 : BUTTON, TAKE), opacity: withTiming(armed.value === -1 ? 0 : 1, TAKE) }));
+function MoreButton({ x, armed, color, reduced, onPress }: { x: SharedValue<number>; armed: SharedValue<1 | -1 | 0>; color: string; reduced: boolean; onPress: () => void }) {
+  const room = useAnimatedStyle(() => {
+    const away = armed.value === -1;
+    if (reduced) return { width: away ? 0 : BUTTON, opacity: away ? 0 : 1 };
+    return { width: withTiming(away ? 0 : BUTTON, TAKE), opacity: withTiming(away ? 0 : 1, TAKE) };
+  });
   const reveal = useAnimatedStyle(() => {
     const u = interpolate(-x.value, [BUTTON, BUTTON * 2], [0, 1], "clamp");
-    return { opacity: u, transform: [{ scale: 0.6 + 0.4 * u }] };
+    return { opacity: u, transform: [{ scale: reduced ? 1 : 0.6 + 0.4 * u }] };
   });
   return (
     <Animated.View style={[styles.moreRoom, room]}>

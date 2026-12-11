@@ -6,7 +6,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptic } from "../lib/haptics";
 import { metrics, usePalette } from "../theme";
 import { ripple, showsPressed } from "./kit";
-import { animateNextListChange } from "./list-motion";
 import { useReduceMotion } from "./reduce-motion";
 import { snack } from "./snack-store";
 
@@ -65,9 +64,7 @@ export function Snack() {
               hitSlop={8}
               style={({ pressed }) => showsPressed(pressed) && styles.pressed}
               onPress={() => {
-                // what the act took comes back into its list: the rows make room for it
                 haptic.act();
-                animateNextListChange();
                 snack.undo(shown);
               }}
             >

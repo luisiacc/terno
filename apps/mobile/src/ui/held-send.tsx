@@ -1,7 +1,7 @@
 import { t } from "@terno/i18n";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
-import Animated, { Easing, useAnimatedProps, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { cancelAnimation, Easing, useAnimatedProps, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { useClient } from "../client-context";
@@ -54,15 +54,26 @@ function Pill({ held }: { held: HeldSend }) {
   const reduced = useReduceMotion();
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [busy, setBusy] = useState(false);
-  const left = Math.max(0, held.goesAt - Date.now());
-  const drawn = useSharedValue(reduced ? 100 : (left / held.windowMs) * 100);
+  const drawn = useSharedValue(100);
 
+  // the deadline and its announcement are the send's: once, whatever the motion setting does meanwhile
   useEffect(() => {
+    const left = Math.max(0, held.goesAt - Date.now());
     const timer = setTimeout(() => heldSend.done(held.draftId), left);
-    if (!reduced) drawn.value = withTiming(0, { duration: left, easing: Easing.linear });
     AccessibilityInfo.announceForAccessibility(t("compose.held.status", { count: Math.max(1, Math.round(left / 1000)) }));
     return () => clearTimeout(timer);
-  }, [held.draftId]);
+  }, [held.draftId, held.goesAt]);
+  // the border drains from what's left now; Reduce Motion turned on mid-way shows it whole, and off again resumes (plan 399, Astra's code review, 7)
+  useEffect(() => {
+    cancelAnimation(drawn);
+    if (reduced) {
+      drawn.value = 100;
+      return;
+    }
+    const left = Math.max(0, held.goesAt - Date.now());
+    drawn.value = (left / held.windowMs) * 100;
+    drawn.value = withTiming(0, { duration: left, easing: Easing.linear });
+  }, [reduced, held.goesAt, held.windowMs, drawn]);
 
   // the svg package has no pathLength: the dash is measured on the pill's own edge
   const edge = size ? perimeter(size.w, size.h) : 0;
