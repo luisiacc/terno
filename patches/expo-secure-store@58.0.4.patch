@@ -1,0 +1,17 @@
+diff --git a/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt b/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt
+index a8e50e8874b775ca852765ee0f782e3c44a95f1d..a9bac0ad85710ce1d933fcb4dc0192d16e3daf47 100644
+--- a/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt
++++ b/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt
+@@ -208,7 +208,11 @@ open class SecureStoreModule : Module() {
+         authenticationHelper
+       )
+       encryptedItem.put(SCHEME_PROPERTY, AESEncryptor.NAME)
+-      saveEncryptedItem(encryptedItem, prefs, keychainAwareKey, options.requireAuthentication, options.keychainService)
++      // Terno (plan 384): a value SharedPreferences didn't write is a failed write, never a silent success (a key sealed
++      // under and then lost would orphan everything it sealed)
++      if (!saveEncryptedItem(encryptedItem, prefs, keychainAwareKey, options.requireAuthentication, options.keychainService)) {
++        throw WriteException("Could not save the value to SecureStore's storage", key, options.keychainService)
++      }
+ 
+       // If a legacy value exists under this key we remove it to avoid unexpected errors in the future
+       if (prefs.contains(key)) {

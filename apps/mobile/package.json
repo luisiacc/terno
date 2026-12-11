@@ -13,7 +13,8 @@
     "testflight": "node scripts/testflight.mjs",
     "demo:dataset": "TZ=Europe/London tsx scripts/demo-dataset.ts",
     "workers": "tsx scripts/build-workers.ts",
-    "reader": "tsx scripts/build-reader.ts"
+    "reader": "tsx scripts/build-reader.ts",
+    "android:build": "node scripts/android.mjs"
   },
   "dependencies": {
     "@expo/metro-runtime": "^58.0.19",
