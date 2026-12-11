@@ -28,6 +28,12 @@ const OPENING: Record<string, string[]> = {
   "packages/backend/src/incoming.worker.ts": ["nodeSqliteDriver", "nodePlatform", "openDatabaseWith", "upgradeLegacyBodies", "classifyOpenError", "type BodyUpgradeProgress"],
 };
 
+/**
+ * the made-up demo mailbox's writer (plan 376: the phone's offline demo, seeded once on a first launch) sets what no mail
+ * could, straight into a corpus it has just seeded: never a person's mailbox, so it may write SQL
+ */
+const DEMO_SEED = new Set(["packages/backend/src/demo-feed.ts"]);
+
 const DB_ACCESS = /\b(?:db|db\(\))\.(?:all|get|run|tx|exec|prepare)\s*[<(]|\.db\b(?!\w)/;
 
 it("backend, providers and MCP never touch the database directly", () => {
@@ -41,6 +47,7 @@ it("backend, providers and MCP never touch the database directly", () => {
       const allowed = names.every((n) => OPENING[rel]?.includes(n));
       if (!allowed) offenders.push(`${rel}: imports ${names.join(", ")} from @terno/db`);
     }
+    if (DEMO_SEED.has(rel)) continue;
     code.split("\n").forEach((line, i) => {
       if (DB_ACCESS.test(line)) offenders.push(`${rel}:${i + 1}: ${line.trim()}`);
     });
