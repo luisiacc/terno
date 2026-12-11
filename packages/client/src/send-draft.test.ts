@@ -213,4 +213,23 @@ describe("Astra's code review of plan 385 §5", () => {
     expect(asSent(own, () => { throw new Error("too deep"); })).toMatchObject({ text: "Ana", html: "", images: [] });
   });
 
+  // 4: a send whose pictures couldn't all be staged left files behind on every retry
+  it("4: files staged for a send that the draft couldn't take go again", async () => {
+    const calls: [string, Record<string, unknown>][] = [];
+    let s!: DraftSession;
+    const rpc = {
+      call: async (method: string, p: Record<string, unknown>) => {
+        calls.push([method, p]);
+        if (method === "drafts.save") return { id: 7, generation: "g1", revision: 1 };
+        // the composer closed while the picture was made
+        if (method === "signatures.attach") s.sent();
+        return { assetId: "sig-cccc", filename: "signature.png", mime: "image/png", size: 900, contentId: cid(hash) };
+      },
+    } as unknown as RpcLike;
+    s = new DraftSession(rpc, fields());
+    s.edit({ bodyText: "x" });
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: sig("", `<div>A</div>${picture(hash)}`, [hash]) })).toMatchObject({ kind: "failed", message: en["attachments.unavailable"] });
+    expect(calls.map((c) => c[0])).toEqual(["drafts.save", "signatures.attach", "attachments.discard"]);
+    expect(calls[2]![1]).toEqual({ accountId: 1, assetId: "sig-cccc" });
+  });
 });

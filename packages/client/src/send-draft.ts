@@ -6,7 +6,7 @@ import { recipientProblem, sendBody, sendHtml, validRecipients, type DraftFields
 import type { DraftSession } from "./draft-session";
 import type { RpcLike } from "./rpc";
 import type { ResolvedSignature } from "./signature-choice";
-import { signatureAttachments } from "./signature-list";
+import { discardStaged, signatureAttachments } from "./signature-list";
 
 /**
  * Plan 377 §4: a composer's Send, as the desktop's (plan 158): the recipients checked, the draft stored first (the
@@ -103,6 +103,7 @@ export function sendParams(d: DraftFields, signature: SentSignature | null) {
  * Plan 351 (revision 3), on the phone (plan 385 §5): each picture the signature names becomes one of the draft's files
  * before its last save, so the draft (then the send, or the held send its Undo gives back) owns it. One a send undone
  * left is kept. A From changed and not stored yet is stored first: a store never takes both in one save (round 2 #2).
+ * Files made here that the draft couldn't take go again (Astra's code review, 4).
  */
 async function stagePictures(rpc: RpcLike, session: DraftSession, sig: SentSignature | null): Promise<string | null> {
   const d = session.fields;
@@ -114,7 +115,10 @@ async function stagePictures(rpc: RpcLike, session: DraftSession, sig: SentSigna
     return [t("signatures.error.imageMissing"), message(error)].join(" ");
   }
   if (!refs.length) return null;
-  if (!session.editHeld({ attachments: mergeAttachmentRefs(session.fields.attachments ?? [], refs) })) return t("attachments.unavailable");
+  if (!session.editHeld({ attachments: mergeAttachmentRefs(session.fields.attachments ?? [], refs) })) {
+    await discardStaged(rpc, d.accountId, refs);
+    return t("attachments.unavailable");
+  }
   return null;
 }
 

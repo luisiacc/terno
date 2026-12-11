@@ -60,6 +60,28 @@ describe("a signature's pictures as a draft's files (plan 351 revision 3, shared
     expect(await signatureAttachments(rpc, 3, null, [])).toEqual([]);
   });
 
+  it("Astra's code review of plan 385 §5, 4: a picture that can't be staged takes back what this attempt made, never the draft's own", async () => {
+    const three = { ...sig, images: ["a".repeat(32), "b".repeat(32), "c".repeat(32), "b".repeat(32)] };
+    const calls: [string, unknown][] = [];
+    const rpc = {
+      call: async (m: string, p: { hash?: string }) => {
+        calls.push([m, p]);
+        if (m === "signatures.attach" && p.hash === "c".repeat(32)) throw new Error("gone");
+        return m === "signatures.attach" ? ref(p.hash!) : { ok: true };
+      },
+    } as unknown as RpcLike;
+    await expect(signatureAttachments(rpc, 3, three, [ref("a".repeat(32))])).rejects.toThrow("gone");
+    expect(calls).toEqual([
+      ["signatures.attach", { accountId: 3, hash: "b".repeat(32) }],
+      ["signatures.attach", { accountId: 3, hash: "c".repeat(32) }],
+      ["attachments.discard", { accountId: 3, assetId: "xb" }],
+    ]);
+    // a picture shown twice is one file
+    calls.length = 0;
+    const twice = await signatureAttachments(rpc, 3, { ...sig, images: ["b".repeat(32), "b".repeat(32)] }, []);
+    expect(twice).toHaveLength(1);
+  });
+
   it("counts the pictures not yet staged at their known size, else the largest a picture can be", () => {
     const counted = unstagedPictures(sig, [ref("a".repeat(32))], (h) => (h === "z" ? 1 : undefined));
     expect(counted).toEqual([{ assetId: `signature-${"b".repeat(32)}`, filename: "signature", mime: "image/png", size: SIGNATURE_IMAGE_MAX, contentId: `terno-sig-${"b".repeat(32)}@terno` }]);

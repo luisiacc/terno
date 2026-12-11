@@ -68,16 +68,28 @@ export function usedFor(s: Signature, accounts: readonly Account[]): string | nu
 /**
  * Plan 351 §2.6 (revision 3), moved for the phone (plan 385 §5): before a draft goes, each picture its signature names
  * becomes one of its files (one already there, a send undone, is kept), so the draft and then the send own them like
- * any image in its text. The refs to add.
+ * any image in its text. The refs to add. One that can't be made takes back those this call made (Astra's code review of
+ * §5, 4: each retry left more); the draft's own are never touched.
  */
 export async function signatureAttachments(rpc: RpcLike, accountId: number, sig: ResolvedSignature | null, have: readonly AttachmentRef[]): Promise<AttachmentRef[]> {
   if (!sig?.images.length) return [];
   const out: AttachmentRef[] = [];
-  for (const hash of sig.images) {
-    if (have.some((r) => r.contentId === signatureImageCid(hash))) continue;
-    out.push(await rpc.call("signatures.attach", { accountId, hash }));
+  try {
+    // one file a picture, however often the signature shows it
+    for (const hash of new Set(sig.images)) {
+      if (have.some((r) => r.contentId === signatureImageCid(hash))) continue;
+      out.push(await rpc.call("signatures.attach", { accountId, hash }));
+    }
+  } catch (error) {
+    await discardStaged(rpc, accountId, out);
+    throw error;
   }
   return out;
+}
+
+/** Files staged for a draft that it never took: let go (one that can't be now is left to expire unowned). */
+export async function discardStaged(rpc: RpcLike, accountId: number, refs: readonly AttachmentRef[]): Promise<void> {
+  for (const ref of refs) await rpc.call("attachments.discard", { accountId, assetId: ref.assetId }).catch(() => {});
 }
 
 /**
