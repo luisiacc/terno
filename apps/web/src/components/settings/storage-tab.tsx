@@ -1,4 +1,5 @@
-import { REMOVABLE_BUCKETS, STORAGE_AGES, STORAGE_BUCKETS, type CategoryColor, type StorageAge, type StorageAmount, type StorageBucket, type StorageReport } from "@terno/core";
+import { REMOVABLE_BUCKETS, STORAGE_AGES, STORAGE_BUCKETS, type StorageAge, type StorageBucket, type StorageReport } from "@terno/core";
+import { ageLabel, amountText, chosenBuckets, mailShares, removableIn, selectedAmount, STORAGE_COLOR } from "@terno/client/storage-view";
 import { formatList, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { CategoryDot } from "@terno/ui/components/category-dot";
@@ -19,14 +20,9 @@ import { ConfirmDialog, SettingsGroup, SettingsRow } from "./parts";
 const WEB = import.meta.env.VITE_TARGET === "web";
 const device = () => t(WEB ? "storage.device.web" : "storage.device.mac");
 
-/** Each view's color, the same in the bar and its legend (category tokens: never a raw color). */
-const COLOR: Record<StorageBucket, CategoryColor> = { inbox: "violet", archive: "cyan", sent: "emerald", spam: "amber", trash: "rose" };
+/** Each view's color as a class (STORAGE_COLOR's, the legend's) */
 const BAR: Record<StorageBucket, string> = { inbox: "bg-cat-violet", archive: "bg-cat-cyan", sent: "bg-cat-emerald", spam: "bg-cat-amber", trash: "bg-cat-rose" };
 
-const AGE_KEYS = { 30: "storage.age.30", 90: "storage.age.90", 180: "storage.age.180", 365: "storage.age.365", 730: "storage.age.730" } as const satisfies Record<StorageAge, string>;
-const ageLabel = (days: StorageAge) => t(AGE_KEYS[days]);
-
-const amountText = (a: StorageAmount) => t("storage.removable", { conversations: t("common.conversations", { count: a.threads }), size: formatBytes(a.bytes) });
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -60,16 +56,9 @@ export function StorageTab() {
     void load();
   }, [load, finished]);
 
-  const ageIndex = STORAGE_AGES.indexOf(age);
   const bucket = (b: StorageBucket) => report?.buckets.find((x) => x.bucket === b);
-  const chosen = REMOVABLE_BUCKETS.filter((b) => picked.has(b));
-  const selected = chosen.reduce<StorageAmount>(
-    (sum, b) => {
-      const a = bucket(b)?.removable[ageIndex];
-      return a ? { threads: sum.threads + a.threads, messages: sum.messages + a.messages, bytes: sum.bytes + a.bytes } : sum;
-    },
-    { threads: 0, messages: 0, bytes: 0 },
-  );
+  const chosen = chosenBuckets(picked);
+  const selected = selectedAmount(report, picked, age);
 
   const remove = async () => {
     useStorageJob.setState({ removing: true, percent: 0 });
@@ -114,7 +103,7 @@ export function StorageTab() {
                   testId={`storage-bucket-${b}`}
                   label={
                     <span className="flex items-center gap-2">
-                      <CategoryDot color={COLOR[b]} />
+                      <CategoryDot color={STORAGE_COLOR[b]} />
                       {viewLabel(b)}
                     </span>
                   }
@@ -144,7 +133,7 @@ export function StorageTab() {
               )}
             </SettingsRow>
             {REMOVABLE_BUCKETS.map((b) => {
-              const a = bucket(b)?.removable[ageIndex];
+              const a = removableIn(report, b, age);
               return (
                 <SettingsRow find={false} key={b} testId={`storage-pick-${b}`} label={viewLabel(b)} hint={!a ? <Skeleton shape="text" className="mt-1 w-32" /> : a.threads ? amountText(a) : t("storage.nothingOld")}>
                   {(a11y) => (
@@ -224,8 +213,7 @@ export function StorageTab() {
 
 /** The measured footprint, and the mail's share of it by view (a picture; its text says the same). */
 function Usage({ report }: { report: StorageReport | null }) {
-  const total = report?.buckets.reduce((n, b) => n + b.bytes, 0) ?? 0;
-  const shown = report?.buckets.filter((b) => b.bytes > 0) ?? [];
+  const { total, shown } = mailShares(report);
   const free = report?.disk?.free ?? 0;
   return (
     <section className="mb-6 px-1" data-testid="storage-usage-summary">

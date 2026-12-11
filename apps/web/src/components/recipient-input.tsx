@@ -6,7 +6,7 @@ import { CircleAlert, X } from "@terno/ui/icons";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { prefetchRecipientInitials, recipientInitials, suggestRecipients, warmAutocomplete } from "~/lib/autocomplete";
-import { chipLabel, chipName, chipNoReply, commit, derive, edit, insert, remove, SELECT_INVALID, serialize, summaryNames, typedAddresses, type Chip, type FieldState } from "~/lib/recipient-field";
+import { chipLabel, chipName, chipNoReply, commit, derive, edit, insert, remove, SELECT_INVALID, serialize, summaryNames, typedAddresses, unclosed, type Chip, type FieldState } from "~/lib/recipient-field";
 import { emailsIn, highlight, pastedAddresses, tokenAt, type TypedToken } from "~/lib/recipients";
 import { renderProbe } from "~/lib/render-probe";
 import { setTyping, typingOf, type RecipientField } from "~/lib/recipient-typing";
@@ -406,12 +406,7 @@ export function RecipientInput({
       return;
     }
     if (mod(e) || e.altKey) return;
-    const unclosed = (() => {
-      const tail = el.value;
-      const quotes = (tail.match(/(?<!\\)"/g) ?? []).length;
-      return quotes % 2 === 1 || tail.lastIndexOf("<") > tail.lastIndexOf(">");
-    })();
-    if ((e.key === "," || e.key === ";") && !unclosed) {
+    if ((e.key === "," || e.key === ";") && !unclosed(el.value)) {
       own();
       close();
       commitTyped();
