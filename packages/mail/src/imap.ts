@@ -1887,14 +1887,20 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
     try {
       const uids = await c.search({ header: { "message-id": `<${messageId}>` } }, { uid: true });
       // (Codex code review #1) a refused SEARCH is no answer, never "not there": a retry must not send it again
-      if (uids === false) searchRefused(c);
+      if (!uids) searchRefused(c);
       // SEARCH HEADER matches a substring: only a copy whose Message-ID is exactly this one counts
-      for (const uid of uids ? [...uids].sort((x, y) => x - y).slice(0, 4) : []) {
+      const candidates = [...uids].sort((x, y) => x - y).slice(0, 4);
+      let incomplete = candidates.length < uids.length;
+      for (const uid of candidates) {
         const m = await c.fetchOne(uid, { envelope: true }, { uid: true });
-        if (!m || messageKey(m.envelope?.messageId) !== messageKey(messageId)) continue;
+        const found = m && messageKey(m.envelope?.messageId);
+        if (!found) { incomplete = true; continue; }
+        if (found !== messageKey(messageId)) continue;
         const validity = c.mailbox ? c.mailbox.uidValidity : undefined;
         return { mailbox: sent, ...(validity && { uidValidity: String(validity) }), uid };
       }
+      // A hit we couldn't verify leaves delivery unknown. Retry must never take it as permission to resend.
+      if (incomplete) throw new ProviderError(L("errors.imap.listRefused"), false);
       return null;
     } finally {
       lock.release();

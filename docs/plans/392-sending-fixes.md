@@ -194,3 +194,7 @@ Round 2 (6 findings):
 6. **A reopened forward saved with no conversation (`threadId` null)** asks without looking at the original → not changed: it asks, never sends without. Known limit.
 
 **Tests.** `forward-files.test.ts`, `send-button.test.ts`, `account-signature.test.ts`, `forward-source-continuity.test.tsx` and the 22 unit files around Send all pass. So do the e2e specs `reply-identity`, `reply-subject`, `hand-to` and `forward-capture`.
+
+## Astra review
+
+**High.** Retry could queue a second send when Sent returned a matching UID but the envelope fetch came back empty. A search with an unverified hit now leaves the send unknown unless another hit confirms delivery. This also covers hits beyond the four-envelope limit. A completed search with no hits still allows Retry, and the first Sent copy after acceptance keeps its existing fallback. The lost-after-DATA integration test in `imap.int.test.ts` withholds the envelope, checks that Retry refuses, then restores it and confirms the send without resubmission.

@@ -3933,6 +3933,13 @@ describe("sending through SMTP", () => {
     // the server had taken it and filed it: Retry finds it and marks it sent
     const messageId = (JSON.parse((await backend.store.ops.get(opId))!.payload_json) as { messageId: string }).messageId;
     imap.server.control.addMessage("Sent", { raw: `Message-ID: <${messageId}>\r\nFrom: me@example.com\r\nTo: ana@example.com\r\nSubject: Lost after DATA\r\n\r\ny\r\n` });
+    // A search hit without the requested envelope leaves delivery unknown.
+    let omit = true;
+    const incomplete = imap.server.script.add({ on: "command", command: "UID FETCH", when: () => omit, send: "$TAG OK done\r\n" });
+    await expect(client.call("ops.resolveUnknown", { opId, resolution: "retry" })).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    expect(incomplete!.hits).toBeGreaterThan(0);
+    omit = false;
+    expect(state()).toBe("unknown");
     expect(await client.call("ops.resolveUnknown", { opId, resolution: "retry" })).toEqual({ ok: true, sent: true });
     expect(state()).toBe("succeeded");
   });
