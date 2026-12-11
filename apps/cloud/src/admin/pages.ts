@@ -1,6 +1,7 @@
 /**
  * Plan 301: the admin's pages, in English (the owner's tool, not the product: revision 11 and the plan's Copy).
  */
+import { APPLE_PRO_PRODUCT } from "@terno/cloud-protocol";
 import type { SubscriptionRow } from "../billing";
 import type { Eligibility } from "../eligibility";
 import type { ActionName } from "./actions";
@@ -46,13 +47,13 @@ function creemIds(c: { customer_id: string | null; subscription_id: string | nul
 }
 
 function searchForm(q = ""): Html {
-  return html`<form class="search" method="get" action="/admin"><label class="muted" for="q" style="align-self:center">Find</label><input id="q" name="q" value="${q}" placeholder="Email, or an id: account, purchase, or Creem customer, subscription or checkout" autocomplete="off"><button type="submit">Search</button></form>`;
+  return html`<form class="search" method="get" action="/admin"><label class="muted" for="q" style="align-self:center">Find</label><input id="q" name="q" value="${q}" placeholder="Email, or an id: account, purchase, Creem customer, subscription or checkout, or an App Store original transaction" autocomplete="off"><button type="submit">Search</button></form>`;
 }
 
 /** Plan 349: a listed subscription: its id, who holds it (or nobody), its purchase, and when Creem was last read */
 function lookRow(s: LookSubscription, next: Html | string): Html {
   const where = s.account_id ? accountLink(s.account_id, s.label ?? s.account_id) : s.claim_id ? html`nobody · ${claimLink(s.claim_id)}` : html`<span class="muted">nobody, no purchase here</span>`;
-  return html`<tr><td class="mono">${s.id}${s.customer_id ? html`<div class="muted">customer ${s.customer_id}</div>` : ""}</td><td>${where}</td><td>${s.status}${s.revoked ? html` · <span class="bad">${s.revoked}</span>` : ""}${s.suspended_at ? html` · <span class="bad">ended here</span>` : ""}</td><td>${time(s.synced_at)}</td><td class="muted">${next}</td></tr>`;
+  return html`<tr><td class="mono">${s.id}${subIds(s)}</td><td>${where}</td><td>${s.status}${s.revoked ? html` · <span class="bad">${s.revoked}</span>` : ""}${s.suspended_at ? html` · <span class="bad">ended here</span>` : ""}</td><td>${time(s.synced_at)}</td><td class="muted">${next}</td></tr>`;
 }
 
 const LOOK_HEAD = html`<thead><tr><th>Subscription</th><th>Held by</th><th>As last read</th><th>Read from Creem</th><th>Next</th></tr></thead>`;
@@ -152,7 +153,23 @@ function subscriptionState(s: AccountView["subscriptions"][number], now: number)
 
 /** where it came from, and for Creem's how it's billed (plan 307; a row from before plan 307 doesn't say) */
 const sourceLabel = (s: SubscriptionRow) =>
-  (s.source === "grant" ? "Given here" : s.interval === "year" ? "Creem · yearly" : s.interval === "month" ? "Creem · monthly" : "Creem") + (s.tier && s.tier !== "pro" ? ` · ${s.tier}` : "");
+  (s.source === "grant"
+    ? "Given here"
+    : // plan 372: bought through Apple, and a TestFlight or App Review purchase says so ($1 of AI)
+      s.source === "apple"
+      ? `App Store · monthly${s.store_env === "sandbox" ? " · Sandbox" : ""}`
+      : s.interval === "year"
+        ? "Creem · yearly"
+        : s.interval === "month"
+          ? "Creem · monthly"
+          : "Creem") + (s.tier && s.tier !== "pro" ? ` · ${s.tier}` : "");
+
+/** plan 372: what Pro comes from, in a sentence */
+const fromLabel = (s: SubscriptionRow) => (s.source === "grant" ? "Pro given here" : s.source === "apple" ? "an App Store subscription" : "a Creem subscription");
+
+/** a subscription's own ids: Creem's customer, or (plan 372) the App Store's original transaction, which App Store Connect finds */
+const subIds = (s: SubscriptionRow) =>
+  html`${s.customer_id ? html`<div class="muted">customer ${s.customer_id}</div>` : ""}${s.apple_original_tx ? html`<div class="muted">original transaction ${s.apple_original_tx}</div>` : ""}`;
 
 function logTable(rows: (LogEntry & { email?: string | null })[], withAccount: boolean): Html {
   if (!rows.length) return html`<p class="muted">Nothing yet.</p>`;
@@ -174,7 +191,7 @@ export function accountPage(v: AccountView, now: number, n: Notice): PageContent
       <p class="muted"><span class="mono">${v.account.id}</span> · since ${day(v.account.created_at)}${unproven(v.account) ? html` · made by the purchase ${claimLink(v.account.started_by!)}; a code to its address proves it` : v.account.adopted_at ? html` · proven by a code ${day(v.account.adopted_at)}` : ""}</p>
       ${notice(n)}
       <p>${v.pro
-        ? html`<span class="pill good">Pro</span> ${proWhen(v.pro.elig, v.pro.row.period_end)} · from ${v.pro.row.source === "grant" ? "Pro given here" : "a Creem subscription"}`
+        ? html`<span class="pill good">Pro</span> ${proWhen(v.pro.elig, v.pro.row.period_end)} · from ${fromLabel(v.pro.row)}`
         : html`<span class="pill">Free</span>`}</p>
 
       <h2>Subscriptions</h2>
@@ -182,7 +199,7 @@ export function accountPage(v: AccountView, now: number, n: Notice): PageContent
         ? html`<p class="muted">None.</p>`
         : html`<table><thead><tr><th>Subscription</th><th>From</th><th>Status</th><th>Period</th><th>State</th><th>Read from Creem</th></tr></thead><tbody>${v.subscriptions.map(
             (s) =>
-              html`<tr><td class="mono">${s.id}${s.customer_id ? html`<div class="muted">customer ${s.customer_id}</div>` : ""}</td><td>${sourceLabel(s)}</td><td>${s.status}</td><td>${day(s.period_start)} – ${day(s.period_end)}</td><td>${subscriptionState(s, now)}</td><td>${s.source === "creem" ? time(s.synced_at) : "—"}</td></tr>`,
+              html`<tr><td class="mono">${s.id}${subIds(s)}</td><td>${sourceLabel(s)}</td><td>${s.status}</td><td>${day(s.period_start)} – ${day(s.period_end)}</td><td>${subscriptionState(s, now)}</td><td>${s.source === "creem" ? time(s.synced_at) : s.source === "apple" ? html`<span class="muted">Apple's word</span> ${time(s.synced_at)}` : "—"}</td></tr>`,
           )}</tbody></table>`}
 
       <h2>Actions</h2>
@@ -199,7 +216,12 @@ export function accountPage(v: AccountView, now: number, n: Notice): PageContent
               ? actionForm({
                   action: "end",
                   title: `End Pro now on ${s.id}`,
-                  hint: s.source === "creem" ? `Ends Pro here only. Billing isn't touched: cancel or refund it in Creem's dashboard too (customer ${s.customer_id ?? "unknown"}).` : "The grant stops now.",
+                  hint:
+                    s.source === "creem"
+                      ? `Ends Pro here only. Billing isn't touched: cancel or refund it in Creem's dashboard too (customer ${s.customer_id ?? "unknown"}).`
+                      : s.source === "apple"
+                        ? "Ends Pro here only. Apple keeps billing: the person cancels in their Apple ID's subscriptions, and refunds are Apple's (reportaproblem.apple.com)."
+                        : "The grant stops now.",
                   back,
                   target: { subscription: s.id },
                   danger: true,
@@ -257,7 +279,9 @@ function moveForm(s: SubscriptionRow, back: string): Html {
     hint:
       s.source === "grant"
         ? "The account for that address is made if there's none."
-        : "Its purchase, renewals, receipts and Manage subscription go with it, and so do this Creem customer's other subscriptions here. The account for that address is made if there's none; its AI limit starts fresh this period. Check it's the payer first (Creem's receipt).",
+        : s.source === "apple"
+          ? "Its purchase and renewals go with it (one App Store subscription, one account). The account for that address is made if there's none; its AI limit starts fresh this period. Check it's the payer first (Apple's receipt email)."
+          : "Its purchase, renewals, receipts and Manage subscription go with it, and so do this Creem customer's other subscriptions here. The account for that address is made if there's none; its AI limit starts fresh this period. Check it's the payer first (Creem's receipt).",
     back,
     target: { subscription: s.id },
     button: "Move",
@@ -299,7 +323,7 @@ export function claimPage(v: ClaimView, now: number, n: Notice): PageContent {
       </tbody></table>
       <h2>Actions</h2>
       <div class="actions">
-        ${c.checkout_id || c.subscription_id
+        ${(c.checkout_id || c.subscription_id) && c.product !== APPLE_PRO_PRODUCT
           ? actionForm({ action: "check_claim", title: "Check with Creem", hint: c.status === "pending" ? "Asks Creem whether its checkout was paid, for a payment the app never confirmed." : "Reads its subscription from Creem again now.", back, target: { claim: c.id }, button: "Check" })
           : ""}
         ${c.status === "paid"

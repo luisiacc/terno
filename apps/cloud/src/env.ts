@@ -38,6 +38,9 @@ export interface Env extends CloudConfig {
   GOOGLE_AUDIENCES?: string;
   MICROSOFT_AUDIENCES?: string;
   PROVIDER_TEST_JWKS?: string;
+  /** plan 372: see CloudConfig */
+  APPLE_ALLOW_SANDBOX?: string;
+  APPLE_TEST_ROOT?: string;
   /** plan 320: one share object per Terno account */
   SHARE: DurableObjectNamespace<AccountShare>;
 }

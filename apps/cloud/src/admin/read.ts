@@ -4,6 +4,7 @@
 import { AI_GUARD_MICROS } from "@terno/cloud-protocol";
 import { BILLING_SQL, type ClaimRow, type SubscriptionRow } from "../billing";
 import { choosePro, eligibility, factsOf, type Eligibility } from "../eligibility";
+import { guardFor } from "../apple/state";
 import { budgetOf } from "../pro";
 import { monthOf } from "../relay/ledger";
 
@@ -104,7 +105,8 @@ export async function search(db: D1Database, raw: string): Promise<Found> {
   // a customer with a purchase nobody redeemed: that purchase (Creem's dashboard finds customers by the payer's email)
   const unredeemed = await one("SELECT id FROM claims WHERE customer_id = ? AND account_id IS NULL ORDER BY paid_at DESC LIMIT 1");
   if (unredeemed) return { go: `claim:${unredeemed.id}` };
-  const sub = await one("SELECT account_id, claim_id FROM subscriptions WHERE id = ? OR customer_id = ?1 ORDER BY account_id IS NULL LIMIT 1");
+  // plan 372: an App Store subscription by its original transaction id (App Store Connect's and Apple's receipts show it)
+  const sub = await one("SELECT account_id, claim_id FROM subscriptions WHERE id = ? OR customer_id = ?1 OR apple_original_tx = ?1 ORDER BY account_id IS NULL LIMIT 1");
   if (sub?.account_id) return { go: `account:${sub.account_id}` };
   if (sub?.claim_id) return { go: `claim:${sub.claim_id}` };
   // an address: exactly (its page), then by its start (LIKE's wildcards in it taken literally)
@@ -161,7 +163,8 @@ export async function accountView(db: D1Database, id: string, now: number): Prom
       .bind(id, period, pro.row.tier ?? "pro", AI_GUARD_MICROS)
       .first<{ spent: number; inFlight: number; lifted: number; guard: number }>();
     const s = row ?? { spent: 0, inFlight: 0, lifted: 0, guard: AI_GUARD_MICROS };
-    budget = { period, end, spent: s.spent, inFlight: s.inFlight, lifted: s.lifted, ceiling: s.guard + s.lifted };
+    // plan 372: an App Store Sandbox purchase's $1
+    budget = { period, end, spent: s.spent, inFlight: s.inFlight, lifted: s.lifted, ceiling: guardFor(pro.row, s.guard) + s.lifted };
   }
   return {
     account,
@@ -248,8 +251,8 @@ const LOOK_SELECT = `s.*, ${ACCOUNT_LABEL_SQL} AS label, k.id AS claim_id, k.sta
 const UNPROVEN = (x: string) => `${x}.started_by IS NOT NULL AND ${x}.adopted_at IS NULL`;
 /** what a code would prove for an account (over `x`): the claimed address of an unproven one, else its own */
 const ADDRESS = (x: string) => `CASE WHEN ${UNPROVEN(x)} THEN ${x}.claimed_email ELSE ${x}.email END`;
-/** a Creem subscription Creem still charges, as last read (over `x`) */
-const BILLS = (x: string) => `${x}.source = 'creem' AND ${x}.status IN ${BILLING_SQL}`;
+/** a paid subscription still charging, as last read (over `x`): Creem's, or (plan 372) the App Store's */
+const BILLS = (x: string) => `${x}.source IN ('creem', 'apple') AND ${x}.status IN ${BILLING_SQL}`;
 
 /** Plan 349: the overview's "Needs a look": what the stored state shows going wrong, each list bounded. */
 export async function needsLook(db: D1Database, now: number): Promise<NeedsLook> {
@@ -257,13 +260,14 @@ export async function needsLook(db: D1Database, now: number): Promise<NeedsLook>
     db
       .prepare(
         `SELECT ${LOOK_SELECT}
-         WHERE ${BILLS("s")} AND (s.revoked IS NOT NULL OR s.suspended_at IS NOT NULL)
+         -- plan 372: an App Store refund leaves the subscription renewing (a renewal gives Pro back by itself): only Creem's counts
+         WHERE ${BILLS("s")} AND (s.suspended_at IS NOT NULL OR (s.source = 'creem' AND s.revoked IS NOT NULL))
          ORDER BY s.synced_at DESC LIMIT ${LOOK_LIMIT}`,
       ),
     db
       .prepare(
         `SELECT ${LOOK_SELECT}
-         WHERE s.source = 'creem' AND s.account_id IS NULL AND s.revoked IS NULL AND s.suspended_at IS NULL AND s.status IN ('active', 'past_due', 'scheduled_cancel')
+         WHERE s.source IN ('creem', 'apple') AND s.account_id IS NULL AND s.revoked IS NULL AND s.suspended_at IS NULL AND s.status IN ('active', 'past_due', 'scheduled_cancel')
            AND NOT COALESCE(k.status = 'paid' AND k.expires_at > ?1, 0)
          ORDER BY s.synced_at DESC LIMIT ${LOOK_LIMIT}`,
       )

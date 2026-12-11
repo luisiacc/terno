@@ -7,6 +7,7 @@ import { credential, readCapped, Refusal } from "../http";
 import { logRequest } from "../log";
 import { needsResync, resyncStale, type SubscriptionRow } from "../billing";
 import { choosePro } from "../eligibility";
+import { guardFor } from "../apple/state";
 import { budgetOf, proFor, RESYNC_MS, type ProNow } from "../pro";
 import { reportError, reportProviderLimit } from "../report";
 import { featureOf } from "./feature";
@@ -116,7 +117,7 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   const requestId = await requestIdOf(c.req);
   const feature = featureOf(c.req.headers);
   /** plan 308: the tier's monthly limit (a grant, or a tier the catalog doesn't know: the default $50) */
-  const guardOf = (p: ProNow) => tierById(cat, p.sub.tier)?.guardMicros ?? AI_GUARD_MICROS;
+  const guardOf = (p: ProNow) => guardFor(p.sub, tierById(cat, p.sub.tier)?.guardMicros ?? AI_GUARD_MICROS);
   const reserveIn = (p: ProNow) => {
     const budget = budgetOf(p, c.now);
     return reserve(db, {

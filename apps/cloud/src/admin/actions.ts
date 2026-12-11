@@ -2,7 +2,8 @@
  * Plan 301: the admin's actions. Each is named, needs a reason, and runs as one batch with its log row; a conditional
  * change logs only when it happened (`changes()` of the statement before, inside the same transaction).
  */
-import { codeRequest } from "@terno/cloud-protocol";
+import { APPLE_PRO_PRODUCT, codeRequest } from "@terno/cloud-protocol";
+import { appleUntil } from "../apple/state";
 import { BILLING_SQL, claimPayment, FINAL, fetchSubscription, writeSubscription, type ClaimRow, type SubscriptionRow } from "../billing";
 import { redeemStatements } from "../claims";
 import type { Ctx } from "../context";
@@ -164,8 +165,9 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       const row = await subscription(c, input.get("subscription"));
       if (!row.account_id) throw new AdminError("That subscription isn't linked to an account.");
       if (row.suspended_at === null) throw new AdminError("Pro wasn't ended there by the admin.");
-      // the rule again, without the suspension (a refund or dispute still counts)
-      const until = eligibility({ ...factsOf(row), suspended: false })?.until ?? 0;
+      // the rule again, without the suspension (a refund or dispute still counts); plan 372: an App Store row's window
+      // went with the suspension, so it's worked out again from its status and period (Apple's billing grace aside)
+      const until = row.source === "apple" ? (row.revoked ? 0 : appleUntil(row.status, row.period_end ?? 0)) : (eligibility({ ...factsOf(row), suspended: false })?.until ?? 0);
       return commit(
         c,
         [
@@ -187,8 +189,9 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       // plan 349 (supersedes plan 301 revision 6): a Creem subscription moves too, with its purchases, so renewals, receipts
       // and the portal follow it. The portal is the Creem customer's (plan 298's portal_shared): the customer's
       // subscriptions on this account move together, and a customer split across accounts is refused (Codex critique #4)
+      // plan 372: an App Store subscription moves alone (Apple bills it, there's no Creem customer to keep together)
       let ids = [row.id];
-      if (row.source !== "grant") {
+      if (row.source === "creem") {
         if (!row.customer_id) throw new AdminError("That subscription has no Creem customer stored. Read it again from Creem first.");
         const same = (await db.prepare("SELECT id, account_id, status FROM subscriptions WHERE customer_id = ?").bind(row.customer_id).all<{ id: string; account_id: string | null; status: string }>()).results;
         // one ended for good elsewhere doesn't block (the portal ignores it too)
@@ -198,7 +201,7 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       }
       const existing = await db.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
       if (existing && existing.id === from) throw new AdminError("That's already this subscription's account.");
-      if (existing && row.source !== "grant") {
+      if (existing && row.source === "creem") {
         const other = await db
           .prepare(`SELECT 1 FROM subscriptions WHERE account_id = ? AND source = 'creem' AND customer_id IS NOT ? AND status IN ${BILLING_SQL} AND revoked IS NULL LIMIT 1`)
           .bind(existing.id, row.customer_id)
@@ -247,6 +250,16 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       if (claim.status !== "paid" || !claim.subscription_id) throw new AdminError("Only a paid purchase that nobody has redeemed can be given.");
       // review #4: refused before an account is made for the address
       const email = emailOf(input);
+      // plan 372: bought through Apple, on its row as Apple's last verified word left it (nothing to ask Creem)
+      if (claim.product === APPLE_PRO_PRODUCT) {
+        const row = await db.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(claim.subscription_id).first<SubscriptionRow>();
+        const elig = row && eligibility(factsOf(row));
+        if (!row || !elig || elig.until <= c.now) throw new AdminError(`The purchase can't be given: its App Store subscription is ${row?.status ?? "unknown"} and gives no Pro now.`);
+        const accountId = await accountFor(c, email);
+        if (row.account_id !== null && row.account_id !== accountId) throw new AdminError("The purchase can't be given: its subscription belongs to another account.");
+        const [claimed, linked] = redeemStatements(db, claim.id, accountId, c.now, { anyAge: true });
+        return commit(c, [claimed!, logStatement(c, { action: "give_claim", accountId, subject: claim.id, reason }, true), linked!], accountId, "The purchase wasn't given (it changed meanwhile).", 1);
+      }
       // plan 349: after its 30 days too (the window guards the purchase's secret, which the admin doesn't use), on Creem's
       // word now rather than what was stored (Codex critique #9)
       const now = await fromCreem(c, claim.subscription_id);
@@ -402,6 +415,8 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
     case "check_claim": {
       const claim = await db.prepare("SELECT * FROM claims WHERE id = ?").bind(input.get("claim")).first<ClaimRow>();
       if (!claim) throw new AdminError("There's no such purchase.");
+      // plan 372: Apple's word comes by its notifications and the phone; there's nothing to ask
+      if (claim.product === APPLE_PRO_PRODUCT) throw new AdminError("Nothing to check: a purchase through Apple is kept by Apple's notifications and the phone, never asked about.");
       let statements: D1PreparedStatement[];
       try {
         if (claim.status === "pending" && !claim.checkout_id) throw new AdminError("Nothing to check: this purchase never reached Creem.");

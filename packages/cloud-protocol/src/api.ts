@@ -129,6 +129,28 @@ export const portalResponse = z.object({ url: z.string().url().max(2048) });
 export const aiCredentialResponse = z.object({ token: z.string().min(32).max(256), expiresAt: z.number().int() });
 export type AiCredential = z.infer<typeof aiCredentialResponse>;
 
+/**
+ * Plan 372: Pro bought through Apple's in-app purchase on the phone. One auto-renewable subscription, sold under the
+ * phone's bundle; the server verifies the App Store's signed transactions offline (Apple Root CA G3, pinned).
+ */
+export const APPLE_PRO_PRODUCT = "app.terno.pro.monthly";
+export const APPLE_BUNDLE_ID = "dev.terno.mobile";
+/**
+ * `POST /v1/apple/claim` (install): a purchase made through Apple, bound to this install as a checkout's is (revision 2).
+ * `appAccountToken` goes to StoreKit with the purchase, so Apple's signed transaction names the claim it pays.
+ */
+export const appleClaimResponse = z.object({ claimId: id, claimSecret: z.string().min(32).max(128), appAccountToken: z.string().uuid(), productId: z.string().min(1).max(128) });
+export type AppleClaimResponse = z.infer<typeof appleClaimResponse>;
+/** an App Store signed payload (three base64url parts) */
+const appleJws = z.string().min(16).max(32_768).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+/** `POST /v1/apple/transactions` (install): a transaction StoreKit gave (`jwsRepresentation`), for the server to verify and keep */
+export const appleTransactionRequest = z.object({ jws: appleJws });
+/** …answered with whether it gives Pro now: once answered, the phone finishes the transaction (revision 10) */
+export const appleTransactionResponse = z.object({ state: z.enum(["active", "ended"]) });
+export type AppleTransactionResponse = z.infer<typeof appleTransactionResponse>;
+/** `POST /v1/apple/notifications`: App Store Server Notifications V2, as Apple posts them */
+export const appleNotificationRequest = z.object({ signedPayload: z.string().min(16).max(65_536) });
+
 /** What went wrong, as a code the app words itself (never server text shown as is). */
 export const CLOUD_ERRORS = [
   "bad_request",
@@ -187,6 +209,11 @@ export const CLOUD_ERRORS = [
   "locked",
   /** plan 320 §4.7 item 5: another device shows the code for this join (`opener`), or another join's pairing is live (`until`) */
   "pairing_busy",
+  /**
+   * Plan 372 revision 3: this App Store subscription belongs to another Terno account (one subscription, one account):
+   * sign in to the Terno account that has it
+   */
+  "already_linked",
 ] as const;
 export type CloudError = (typeof CLOUD_ERRORS)[number];
 /**
@@ -277,6 +304,10 @@ export const CLOUD_ROUTES = {
   "POST /v1/ai/credential": "session",
   "GET /v1/plans": "none",
   "POST /v1/subscription/change": "session",
+  // plan 372: Pro through Apple; the notifications are verified by Apple's own signature (the pinned root)
+  "POST /v1/apple/claim": "install",
+  "POST /v1/apple/transactions": "install",
+  "POST /v1/apple/notifications": "apple-signature",
   // plan 320 §3.4: the substrate's auth routes and every share route (`share.ts`), each also checked for membership,
   // Pro, step-up and a signature as its route says
   "POST /v1/auth/step-up/verify": "session",

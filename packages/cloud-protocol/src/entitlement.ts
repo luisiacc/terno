@@ -17,8 +17,15 @@ export const entitlementPayload = z.object({
    * strict), so a new tier never takes Pro away from an installed app.
    */
   tierId: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).optional(),
-  /** plan 308: how a Creem subscription is billed (absent: a grant, or a server from before it): an upgrade keeps it */
+  /** plan 308: how a paid subscription is billed (absent: a grant, or a server from before it): an upgrade keeps it */
   interval: z.enum(["month", "year"]).optional(),
+  /**
+   * Plan 372 revision 8: where a paid subscription was bought, `web` (terno.app) or `apple` (the App Store), so it's
+   * managed there. Any short word passes the schema and the app reads one it doesn't know as unknown (checked in code,
+   * like `tierId`), so a store added later never makes an installed app refuse the token. Absent: a grant, or a server
+   * from before plan 372 (`interval` then says it was bought on terno.app).
+   */
+  store: z.string().regex(/^[a-z]{1,16}$/).optional(),
   /** Creem's subscription status, as reconciled (plan 50 revision 6) */
   status: z.enum(["active", "trialing", "past_due", "scheduled_cancel"]),
   /** when the paid period ends (ms) */

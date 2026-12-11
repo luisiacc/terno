@@ -31,6 +31,13 @@ export interface CloudConfig {
   ADMIN_TARGET?: string;
   /** plan 320: the share object's test hooks, in the Worker's tests only */
   SHARE_TEST?: string;
+  /**
+   * Plan 372 revision 1: production takes the App Store's Sandbox purchases (TestFlight, App Review) only while this is
+   * "1"; staging and dev take only Sandbox, whatever it says
+   */
+  APPLE_ALLOW_SANDBOX?: string;
+  /** plan 372: the Worker's tests' own App Store root (DER, base64), in dev only; elsewhere Apple's pinned root alone */
+  APPLE_TEST_ROOT?: string;
 }
 
 /**
@@ -61,6 +68,8 @@ export function configProblem(env: CloudConfig): string | null {
   // only a local admin's Worker is marked with whose data it shows, and only the deployed environments have one
   if (env.ADMIN_TARGET !== undefined && (env.ENVIRONMENT !== "dev" || !["Staging", "Production"].includes(env.ADMIN_TARGET))) return "ADMIN_TARGET is only for a local admin (Staging or Production)";
   if (env.SHARE_TEST !== undefined && env.ENVIRONMENT !== "dev") return "SHARE_TEST is for the Worker's tests only";
+  if (env.APPLE_TEST_ROOT !== undefined && env.ENVIRONMENT !== "dev") return "APPLE_TEST_ROOT is for the Worker's tests only";
+  if (env.APPLE_ALLOW_SANDBOX !== undefined && env.APPLE_ALLOW_SANDBOX !== "0" && env.APPLE_ALLOW_SANDBOX !== "1") return "APPLE_ALLOW_SANDBOX must be 0 or 1";
   if (liveBilling(env)) {
     // plan 340: Creem's live keys are `creem_…`, its test keys `creem_test_…`
     if (!env.CREEM_API_KEY?.startsWith("creem_") || env.CREEM_API_KEY.startsWith("creem_test_")) return "CREEM_API_KEY must be Creem's live key in production";

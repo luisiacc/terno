@@ -6,6 +6,7 @@
 import { DEVICE_ROUTES, devicePath, SHARE_ROUTES, sharePath } from "@terno/cloud-protocol";
 import { aiCredential, checkoutReturn, entitlement, home, portal } from "./account";
 import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
+import { appleClaim, appleNotifications, appleTransactions } from "./apple/routes";
 import { webhook } from "./billing";
 import { plans } from "./catalog";
 import { changePlan } from "./change";
@@ -52,6 +53,10 @@ const ROUTES: Readonly<Record<string, Handler>> = {
   // plan 308
   "GET /v1/plans": plans,
   "POST /v1/subscription/change": changePlan,
+  // plan 372: Pro through Apple's in-app purchase
+  "POST /v1/apple/claim": appleClaim,
+  "POST /v1/apple/transactions": appleTransactions,
+  "POST /v1/apple/notifications": appleNotifications,
   // plan 320 §3.4
   "POST /v1/auth/step-up/verify": stepUpVerify,
   "POST /v1/auth/signout-others": signOutOthers,

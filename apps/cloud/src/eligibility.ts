@@ -12,10 +12,15 @@ export interface SubscriptionFacts {
   periodEnd: number | null;
   /** a refund or dispute ended it */
   revoked: boolean;
-  /** plan 301: 'creem', or 'grant' when the admin gave it (absent: Creem's) */
+  /** plan 301: 'creem', or 'grant' when the admin gave it (absent: Creem's); plan 372: 'apple' */
   source?: string;
   /** plan 301: the admin ended it ("End Pro now"), apart from any refund */
   suspended?: boolean;
+  /**
+   * Plan 372: an App Store row's window, decided when Apple's signed word was verified (`apple/state.ts`: Apple's own
+   * billing grace on a failed renewal, which the row's period doesn't say)
+   */
+  eligibleUntil?: number;
 }
 
 export interface Eligibility {
@@ -34,6 +39,11 @@ export function eligibility(sub: SubscriptionFacts): Eligibility | null {
   if (sub.revoked || sub.suspended || sub.periodEnd === null) return null;
   // plan 301: Pro the admin gave, until its date: no grace, no renewal (the app says "Pro until …")
   if (sub.source === "grant") return { status: "active", until: sub.periodEnd, renews: false };
+  // plan 372: bought through Apple, by the window stored with Apple's word (its statuses are the same three)
+  if (sub.source === "apple") {
+    if (sub.status !== "active" && sub.status !== "scheduled_cancel" && sub.status !== "past_due") return null;
+    return { status: sub.status, until: sub.eligibleUntil ?? 0, renews: sub.status !== "scheduled_cancel" };
+  }
   switch (sub.status) {
     case "active":
       return { status: "active", until: sub.periodEnd + GRACE_MS, renews: true };
@@ -61,6 +71,8 @@ export interface ProRow {
   revoked: string | null;
   source: string;
   suspended_at: number | null;
+  /** plan 372: an Apple row's window (the others' is decided from their status and period) */
+  eligible_until?: number;
 }
 
 export const factsOf = (row: ProRow): SubscriptionFacts => ({
@@ -69,11 +81,12 @@ export const factsOf = (row: ProRow): SubscriptionFacts => ({
   revoked: row.revoked !== null,
   source: row.source,
   suspended: row.suspended_at !== null,
+  ...(row.source === "apple" ? { eligibleUntil: row.eligible_until ?? 0 } : {}),
 });
 
 /**
  * Plan 301 revisions 2 and 3: which of an account's rows makes it Pro now, for the entitlement, the relay's budget and
- * the admin page alike. A paid (Creem) subscription wins over a grant while it applies, so its period and $50 bucket
+ * the admin page alike. A paid (Creem or Apple) subscription wins over a grant while it applies, so its period and $50 bucket
  * hold; among rows of one kind, the one that lasts longest.
  */
 export function choosePro<R extends ProRow>(rows: readonly R[], now: number): { row: R; elig: Eligibility } | null {

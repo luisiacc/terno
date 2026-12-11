@@ -19,7 +19,9 @@ export type LogNote =
   | "share_unpair_failed"
   | "pre_join_failed"
   /** plan 320: the daily cron's sweep of lapsed share objects failed */
-  | "share_sweep_failed";
+  | "share_sweep_failed"
+  /** plan 372: an App Store payload that didn't verify, or isn't this environment's Terno Pro */
+  | "apple_refused";
 
 export interface RequestLine {
   rid: string;

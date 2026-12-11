@@ -151,6 +151,14 @@ describe("plan 298 §1: production stays out of reach", () => {
     expect(configProblem({ ...production, ENVIRONMENT: "prod" })).toBeTypeOf("string");
   });
 
+  it("plan 372: a test App Store root only in dev; Sandbox on production only by an explicit 0 or 1", () => {
+    expect(configProblem({ ...good, APPLE_TEST_ROOT: "MIIB" })).toBeNull();
+    const staging = { ...good, ENVIRONMENT: "staging", PUBLIC_ORIGIN: "https://cloud.staging.terno.app", MAIL_FROM: "signin@staging.terno.app", CREEM_PRODUCT_ID_YEARLY: "prod_test_yearly" };
+    expect(configProblem({ ...staging, APPLE_TEST_ROOT: "MIIB" })).toBeTypeOf("string");
+    expect(configProblem({ ...good, APPLE_ALLOW_SANDBOX: "1" })).toBeNull();
+    expect(configProblem({ ...good, APPLE_ALLOW_SANDBOX: "yes" })).toBeTypeOf("string");
+  });
+
   it("plan 340: only a local admin on production's data may hold the live key, and the local server never", () => {
     const admin = { ...good, ADMIN_TARGET: "Production", CREEM_API_KEY: PRODUCTION_VARS.CREEM_API_KEY, CREEM_BASE_URL: "https://api.creem.io" };
     expect(configProblem(admin)).toBeNull();

@@ -1,0 +1,309 @@
+import { APPLE_BUNDLE_ID, APPLE_PRO_PRODUCT, appleNotificationRequest, appleTransactionRequest, CLAIM_REDEEM_MS, CLAIM_REUSE_MS, type AppleClaimResponse, type AppleTransactionResponse } from "@terno/cloud-protocol";
+import { requireInstall } from "../auth";
+import type { ClaimRow, SubscriptionRow } from "../billing";
+import type { Ctx } from "../context";
+import { randomId, randomToken, sha256 } from "../crypto";
+import { json, readCapped, readJson, Refusal } from "../http";
+import { throttle } from "../throttle";
+import { AppleJwsError, rootDer, verifyAppleJws } from "./jws";
+import { APPLE_ROOT_CA_G3 } from "./root";
+import { appleGivesPro, appleNotice, appleRenewal, appleTransaction, nextApple, ours, storeEnvOf, type AppleFacts, type AppleRenewal, type AppleTransaction, type AppleWord, type StoreEnv } from "./state";
+
+/**
+ * Plan 372 §2–3: Pro bought through Apple. A purchase is a claim, as a checkout is (`/v1/apple/claim`); the App Store's
+ * signed transaction comes from the phone (`/v1/apple/transactions`) and its notifications from Apple
+ * (`/v1/apple/notifications`), each verified offline and applied to one subscription row per App Store subscription.
+ * From the paid claim on, it's the desktop's flow: started with no code (plan 344) or redeemed by a sign-in.
+ */
+
+const HOUR = 60 * 60_000;
+/** revision 7: claims per install an hour (each Get Pro tap reuses a pending one, so this is a misbehaving client) */
+const CLAIMS_PER_HOUR = 10;
+/** a phone sends its unfinished transactions at each wake; renewals are a few a month */
+const TRANSACTIONS_PER_HOUR = 60;
+/** a write over a row that changed since it was read is tried again this many times */
+const ATTEMPTS = 4;
+
+const subId = (otx: string) => `apl_${otx}`;
+
+async function verified<T>(c: Ctx, jws: string, schema: { safeParse(v: unknown): { success: true; data: T } | { success: false } }): Promise<T> {
+  let payload: Record<string, unknown>;
+  try {
+    payload = await verifyAppleJws(jws, rootDer(APPLE_ROOT_CA_G3, c.env.APPLE_TEST_ROOT, c.env.ENVIRONMENT));
+  } catch (error) {
+    if (!(error instanceof AppleJwsError)) throw error;
+    c.notes.push("apple_refused");
+    throw new Refusal("bad_request", 400);
+  }
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) {
+    c.notes.push("apple_refused");
+    throw new Refusal("bad_request", 400);
+  }
+  return parsed.data;
+}
+
+/** Terno Pro, from an App Store this environment takes: where it was sold; otherwise refused as unreadable */
+function acceptedEnv(c: Ctx, tx: AppleTransaction): StoreEnv {
+  const env = ours(tx) ? storeEnvOf(c.env, tx.environment) : null;
+  if (!env) {
+    c.notes.push("apple_refused");
+    throw new Refusal("bad_request", 400);
+  }
+  return env;
+}
+
+// ───────────────────────────── the claim ─────────────────────────────
+
+/**
+ * `POST /v1/apple/claim` (install): a claim for a purchase through Apple, and the appAccountToken StoreKit buys with.
+ * Revision 7: throttled per install, and a pending one under a day old is offered again (the same token, a new proof).
+ */
+export async function appleClaim(c: Ctx): Promise<Response> {
+  const { installId } = await requireInstall(c);
+  await readCapped(c.req, 16_384);
+  const db = c.env.DB;
+  await throttle(db, `apple-claim:${installId}`, CLAIMS_PER_HOUR, HOUR, c.now);
+  const claimSecret = randomToken();
+  const recent = await db
+    .prepare(
+      `SELECT k.id, a.app_account_token FROM claims k JOIN apple_claims a ON a.claim_id = k.id
+       WHERE k.install_id = ? AND k.status = 'pending' AND k.created_at > ? ORDER BY k.created_at DESC LIMIT 1`,
+    )
+    .bind(installId, c.now - CLAIM_REUSE_MS)
+    .first<{ id: string; app_account_token: string }>();
+  if (recent) {
+    await db.prepare("UPDATE claims SET secret_hash = ? WHERE id = ? AND status = 'pending'").bind(await sha256(claimSecret), recent.id).run();
+    return json({ claimId: recent.id, claimSecret, appAccountToken: recent.app_account_token, productId: APPLE_PRO_PRODUCT } satisfies AppleClaimResponse);
+  }
+  const claimId = randomId("clm");
+  const token = crypto.randomUUID();
+  await db.batch([
+    db
+      .prepare("INSERT INTO claims (id, install_id, secret_hash, status, created_at, expires_at, interval, tier, product) VALUES (?, ?, ?, 'pending', ?, ?, 'month', 'pro', ?)")
+      .bind(claimId, installId, await sha256(claimSecret), c.now, c.now + CLAIM_REDEEM_MS, APPLE_PRO_PRODUCT),
+    db.prepare("INSERT INTO apple_claims (app_account_token, claim_id, product_id, created_at) VALUES (?, ?, ?, ?)").bind(token, claimId, APPLE_PRO_PRODUCT, c.now),
+  ]);
+  return json({ claimId, claimSecret, appAccountToken: token, productId: APPLE_PRO_PRODUCT } satisfies AppleClaimResponse);
+}
+
+// ───────────────────────────── the row ─────────────────────────────
+
+const STATUSES = new Set<AppleFacts["status"]>(["active", "scheduled_cancel", "past_due", "expired"]);
+
+function factsOf(row: SubscriptionRow): AppleFacts {
+  return {
+    status: STATUSES.has(row.status as AppleFacts["status"]) ? (row.status as AppleFacts["status"]) : "expired",
+    periodStart: row.period_start ?? 0,
+    periodEnd: row.period_end ?? 0,
+    revoked: row.revoked,
+    revokedTx: row.revoked_tx ?? null,
+    signedAt: row.creem_updated_at,
+    until: row.eligible_until,
+  };
+}
+
+interface Write {
+  next: AppleFacts;
+  accountId: string | null;
+  claimId: string | null;
+}
+
+/** `EXISTS` over the row holding exactly `w`: what every other statement of the batch waits on */
+function holding(id: string, w: Write): { sql: string; args: unknown[] } {
+  return {
+    sql: "EXISTS (SELECT 1 FROM subscriptions WHERE id = ? AND status = ? AND period_start IS ? AND period_end IS ? AND creem_updated_at = ? AND revoked IS ? AND revoked_tx IS ? AND account_id IS ? AND claim_id IS ?)",
+    args: [id, w.next.status, w.next.periodStart, w.next.periodEnd, w.next.signedAt, w.next.revoked, w.next.revokedTx, w.accountId, w.claimId],
+  };
+}
+
+/** the same row, its window aside (recomputed from the same facts, or zero under an admin's suspension) */
+const same = (a: Write, b: Write) =>
+  a.accountId === b.accountId &&
+  a.claimId === b.claimId &&
+  a.next.status === b.next.status &&
+  a.next.periodStart === b.next.periodStart &&
+  a.next.periodEnd === b.next.periodEnd &&
+  a.next.revoked === b.next.revoked &&
+  a.next.revokedTx === b.next.revokedTx &&
+  a.next.signedAt === b.next.signedAt;
+
+/**
+ * Writes `to` over the row exactly as it was read (`from`; null: none yet), with `more` (statements over the guard, in
+ * the same batch), or nothing when the row changed meanwhile: false, and the caller reads it again. A word that changes
+ * nothing still runs `more` (marking a notification), on the row as read.
+ */
+async function commit(c: Ctx, otx: string, env: StoreEnv, from: SubscriptionRow | null, to: Write, more: (guard: { sql: string; args: unknown[] }) => D1PreparedStatement[]): Promise<boolean> {
+  const db = c.env.DB;
+  const id = subId(otx);
+  const guard = holding(id, to);
+  const before: Write | null = from && { next: factsOf(from), accountId: from.account_id, claimId: from.claim_id ?? null };
+  const f = to.next;
+  if (before && same(before, to) && (f.until === from!.eligible_until || from!.suspended_at !== null)) {
+    const extra = more(guard);
+    if (extra.length) await db.batch(extra);
+    return true;
+  }
+  const write = !from
+    ? db
+        .prepare(
+          `INSERT INTO subscriptions (id, claim_id, account_id, customer_id, status, period_start, period_end, creem_updated_at, eligible_until, revoked, revoked_tx, synced_at, source, interval, tier, apple_original_tx, store_env)
+           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'apple', 'month', 'pro', ?, ?) ON CONFLICT DO NOTHING`,
+        )
+        .bind(id, to.claimId, to.accountId, f.status, f.periodStart, f.periodEnd, f.signedAt, f.until, f.revoked, f.revokedTx, c.now, otx, env)
+    : db
+        .prepare(
+          `UPDATE subscriptions SET status = ?, period_start = ?, period_end = ?, creem_updated_at = ?, revoked = ?, revoked_tx = ?, account_id = ?, claim_id = ?, synced_at = ?,
+             eligible_until = CASE WHEN suspended_at IS NULL THEN ? ELSE 0 END
+           WHERE id = ? AND source = 'apple' AND status = ? AND period_start IS ? AND period_end IS ? AND creem_updated_at = ? AND revoked IS ? AND revoked_tx IS ? AND account_id IS ? AND claim_id IS ?`,
+        )
+        .bind(f.status, f.periodStart, f.periodEnd, f.signedAt, f.revoked, f.revokedTx, to.accountId, to.claimId, c.now, f.until, id, from.status, from.period_start, from.period_end, from.creem_updated_at, from.revoked, from.revoked_tx ?? null, from.account_id, from.claim_id ?? null);
+  const extra = more(guard);
+  // a refund before anyone took it: the purchase goes with the money, as Creem's refund webhook does
+  if (f.revoked) extra.push(db.prepare(`UPDATE claims SET status = 'void' WHERE subscription_id = ? AND status IN ('pending', 'paid') AND ${guard.sql}`).bind(id, ...guard.args));
+  const [done] = await db.batch([write, ...extra]);
+  return (done?.meta.changes ?? 0) === 1;
+}
+
+/** a pending claim marked paid by this row (void with a refund already applied), over the guard */
+function paidStatement(c: Ctx, claimId: string, otx: string, revoked: boolean, guard: { sql: string; args: unknown[] }): D1PreparedStatement {
+  return c.env.DB.prepare(`UPDATE claims SET status = ?, subscription_id = ?, paid_at = ?, expires_at = ? WHERE id = ? AND status = 'pending' AND ${guard.sql}`).bind(revoked ? "void" : "paid", subId(otx), c.now, c.now + CLAIM_REDEEM_MS, claimId, ...guard.args);
+}
+
+const readRow = (c: Ctx, otx: string) => c.env.DB.prepare("SELECT * FROM subscriptions WHERE apple_original_tx = ?").bind(otx).first<SubscriptionRow>();
+const claimRow = (c: Ctx, id: string) => c.env.DB.prepare("SELECT * FROM claims WHERE id = ?").bind(id).first<ClaimRow>();
+/** the claim the purchase was made for, by the appAccountToken Apple signed into it */
+async function tokenClaim(c: Ctx, token: string | undefined): Promise<ClaimRow | null> {
+  if (!token) return null;
+  return c.env.DB.prepare("SELECT k.* FROM apple_claims a JOIN claims k ON k.id = a.claim_id WHERE a.app_account_token = ?").bind(token.toLowerCase()).first<ClaimRow>();
+}
+
+// ───────────────────────────── the phone's transaction ─────────────────────────────
+
+/**
+ * `POST /v1/apple/transactions` (install): a transaction StoreKit gave, verified, applied to its subscription's row,
+ * and the purchase put where it belongs (revision 3, one App Store subscription for one Terno account):
+ * - linked to an account: this install's if it's signed in to it, else `409 already_linked` (the row still takes a
+ *   renewal);
+ * - not yet linked: on the claim the purchase was made for when it's this install's (paid now, started or redeemed as
+ *   the desktop's is), else on the Terno account this install is signed in to, else `409 already_linked` (another
+ *   install's purchase, waiting for it);
+ * - with no claim anywhere (no token, an unknown one): this install's own pending Apple claim, else the account it's
+ *   signed in to, else `404 not_found` (the phone makes a claim and sends it again).
+ */
+export async function appleTransactions(c: Ctx): Promise<Response> {
+  const { installId } = await requireInstall(c);
+  const db = c.env.DB;
+  await throttle(db, `apple-tx:${installId}`, TRANSACTIONS_PER_HOUR, HOUR, c.now);
+  const { jws } = await readJson(c.req, appleTransactionRequest, 40_000);
+  const tx = await verified(c, jws, appleTransaction);
+  const env = acceptedEnv(c, tx);
+  const otx = tx.originalTransactionId;
+  const caller = (await db.prepare("SELECT account_id FROM sessions WHERE install_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY used_at DESC LIMIT 1").bind(installId, c.now).first<{ account_id: string }>())?.account_id ?? null;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const row = await readRow(c, otx);
+    const next = nextApple(row && factsOf(row), { tx, signedAt: tx.signedDate }, c.now);
+    let accountId = row?.account_id ?? null;
+    let claimId = row?.claim_id ?? null;
+    let link: string | null = null;
+    let drop: string | null = null;
+    let outcome: "ok" | "linked" | "orphan" = "ok";
+    if (accountId) {
+      if (accountId !== caller) outcome = "linked";
+    } else {
+      let k = claimId ? await claimRow(c, claimId) : null;
+      if (k?.status === "void") k = null;
+      if (!k) {
+        const t = await tokenClaim(c, tx.appAccountToken);
+        if (t?.status === "pending") k = t;
+      }
+      if (!k) {
+        k = await db
+          .prepare("SELECT k.* FROM claims k JOIN apple_claims a ON a.claim_id = k.id WHERE k.install_id = ? AND k.status = 'pending' ORDER BY k.created_at DESC LIMIT 1")
+          .bind(installId)
+          .first<ClaimRow>();
+      }
+      if (k && k.install_id === installId) {
+        claimId = k.id;
+        if (k.status === "pending") link = k.id;
+      } else if (caller) {
+        // another install's purchase it never took up: the account signed in here takes it, and that claim goes
+        accountId = caller;
+        if (k) drop = k.id;
+      } else if (k) {
+        claimId = k.id;
+        if (k.status === "pending") link = k.id;
+        outcome = "linked";
+      } else outcome = "orphan";
+    }
+    const to: Write = { next, accountId, claimId };
+    const held = await commit(c, otx, env, row, to, (guard) => [
+      ...(link ? [paidStatement(c, link, otx, next.revoked !== null, guard)] : []),
+      ...(drop ? [db.prepare(`UPDATE claims SET status = 'void' WHERE id = ? AND status IN ('pending', 'paid') AND ${guard.sql}`).bind(drop, ...guard.args)] : []),
+    ]);
+    if (!held) continue;
+    if (outcome === "linked") throw new Refusal("already_linked", 409);
+    if (outcome === "orphan") throw new Refusal("not_found", 404);
+    const after = await readRow(c, otx);
+    const pro = !!after && after.suspended_at === null && appleGivesPro(factsOf(after), c.now);
+    return json({ state: pro ? "active" : "ended" } satisfies AppleTransactionResponse);
+  }
+  // the row kept changing under it: Apple's word arriving at the same moment; the phone sends it again
+  throw new Refusal("unavailable", 503);
+}
+
+// ───────────────────────────── Apple's notifications ─────────────────────────────
+
+/**
+ * `POST /v1/apple/notifications`: App Store Server Notifications V2 (revision 5). The payload and the transaction and
+ * renewal info inside it are verified; `notificationUUID` is marked in `webhook_events` in the same batch as the change
+ * it made (a failure leaves it unmarked, so Apple's retry redoes it), a duplicate is a quiet 200, `TEST` too. A
+ * notification never links an account: only a new purchase's own claim (by its appAccountToken) is paid by it.
+ */
+export async function appleNotifications(c: Ctx): Promise<Response> {
+  const { signedPayload } = await readJson(c.req, appleNotificationRequest, 80_000);
+  const notice = await verified(c, signedPayload, appleNotice);
+  const db = c.env.DB;
+  const eventId = `apple:${notice.notificationUUID}`;
+  const eventType = `apple.${notice.notificationType}${notice.subtype ? `.${notice.subtype}` : ""}`.slice(0, 64);
+  const mark = (guard?: { sql: string; args: unknown[] }) =>
+    guard
+      ? db.prepare(`INSERT OR IGNORE INTO webhook_events (id, event_type, received_at) SELECT ?, ?, ? WHERE ${guard.sql}`).bind(eventId, eventType, c.now, ...guard.args)
+      : db.prepare("INSERT OR IGNORE INTO webhook_events (id, event_type, received_at) VALUES (?, ?, ?)").bind(eventId, eventType, c.now);
+  if (await db.prepare("SELECT 1 FROM webhook_events WHERE id = ?").bind(eventId).first()) {
+    c.notes.push("webhook_duplicate");
+    return json({ ok: true });
+  }
+  const data = notice.data;
+  const signedTx = data?.signedTransactionInfo;
+  // nothing to apply: a TEST, a notice about something else (a consumption request), or another app's or environment's
+  const env = data?.environment ? storeEnvOf(c.env, data.environment) : null;
+  if (notice.notificationType === "TEST" || !signedTx || !env || data?.bundleId !== APPLE_BUNDLE_ID) {
+    if (notice.notificationType !== "TEST" && signedTx) c.notes.push("apple_refused");
+    await mark().run();
+    return json({ ok: true });
+  }
+  const tx = await verified(c, signedTx, appleTransaction);
+  const renewal: AppleRenewal | undefined = data.signedRenewalInfo ? await verified(c, data.signedRenewalInfo, appleRenewal) : undefined;
+  // the transaction's own word must be this environment's Terno Pro, and the renewal info the same subscription's
+  if (!ours(tx) || storeEnvOf(c.env, tx.environment) !== env || (renewal && renewal.originalTransactionId !== tx.originalTransactionId)) {
+    c.notes.push("apple_refused");
+    await mark().run();
+    return json({ ok: true });
+  }
+  const word: AppleWord = { tx, ...(renewal ? { renewal } : {}), type: notice.notificationType, ...(notice.subtype ? { subtype: notice.subtype } : {}), signedAt: notice.signedDate };
+  const otx = tx.originalTransactionId;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const row = await readRow(c, otx);
+    const next = nextApple(row && factsOf(row), word, c.now);
+    let claimId = row?.claim_id ?? null;
+    let link: string | null = null;
+    if (!row?.account_id && !claimId) {
+      const t = await tokenClaim(c, tx.appAccountToken);
+      if (t?.status === "pending") claimId = link = t.id;
+    }
+    const held = await commit(c, otx, env, row, { next, accountId: row?.account_id ?? null, claimId }, (guard) => [...(link ? [paidStatement(c, link, otx, next.revoked !== null, guard)] : []), mark(guard)]);
+    if (held) return json({ ok: true });
+  }
+  throw new Refusal("unavailable", 503);
+}

@@ -206,10 +206,11 @@ export function accountUsagePage(v: AccountView, u: AccountUsage, now: string): 
     const r = byMonth.get(m);
     return { label: axisLabel(m, i), value: r?.cost_micros ?? 0, current: m === u.month, title: `${longMonth(m)}: ${money(r?.cost_micros ?? 0)}, ${count(r?.requests ?? 0)} calls` };
   });
-  const paid = v.subscriptions.some((s) => s.source === "creem");
+  // bought (Creem, or plan 372's App Store), not given
+  const paid = v.subscriptions.some((s) => s.source !== "grant");
   // plan 307: their latest purchase's billing sets what a month brings
   // (one refunded never before one that holds: Codex review #8)
-  const latest = v.subscriptions.filter((s) => s.source === "creem").sort((a, b) => Number(a.revoked !== null) - Number(b.revoked !== null) || (b.period_end ?? 0) - (a.period_end ?? 0))[0];
+  const latest = v.subscriptions.filter((s) => s.source !== "grant").sort((a, b) => Number(a.revoked !== null) - Number(b.revoked !== null) || (b.period_end ?? 0) - (a.period_end ?? 0))[0];
   const price = monthPrice(latest?.interval);
   return {
     title: `Usage · ${accountLabel(v.account)}`,

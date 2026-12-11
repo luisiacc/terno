@@ -34,6 +34,8 @@ export interface ClaimRow {
 
 export interface SubscriptionRow {
   id: string;
+  /** the claim whose purchase made it (null: a grant, or one reconciled before its claim was known) */
+  claim_id?: string | null;
   account_id: string | null;
   customer_id: string | null;
   status: string;
@@ -44,7 +46,7 @@ export interface SubscriptionRow {
   synced_at: number;
   /** Creem's updated_at as last stored (0 for a grant) */
   creem_updated_at: number;
-  /** plan 301: 'creem' or 'grant' */
+  /** plan 301: 'creem' or 'grant'; plan 372: 'apple' */
   source: string;
   /** plan 301: the admin's "End Pro now" */
   suspended_at: number | null;
@@ -54,6 +56,10 @@ export interface SubscriptionRow {
   interval?: string | null;
   /** plan 308: its tier, by its product (null: a grant, or a row from before plan 308: Pro) */
   tier?: string | null;
+  /** plan 372: the App Store subscription it keeps (its originalTransactionId), for `source = 'apple'` */
+  apple_original_tx?: string | null;
+  /** plan 372: 'production' or 'sandbox', where Apple sold it (null: not Apple's) */
+  store_env?: string | null;
 }
 
 /**
