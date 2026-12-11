@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { onboardingRecord } from "../../host/onboarding-record";
-import { onboardingStart, thisLaunch } from "../../lib/onboarding";
+import { onboardingStart } from "../../lib/onboarding";
 import { AddYourMail, IntroPager } from "../../ui/onboarding";
 
 /**
@@ -9,6 +9,6 @@ import { AddYourMail, IntroPager } from "../../ui/onboarding";
  * last account, or kept sample mail from before the record). Decided once, as it opens.
  */
 export default function Welcome() {
-  const [start] = useState(() => onboardingStart({ introSeen: onboardingRecord.read().introSeen, mailShownThisLaunch: thisLaunch.mailShown(), sampleKept: onboardingRecord.sampleKept() }));
+  const [start] = useState(() => onboardingStart({ ...onboardingRecord.read(), sampleKept: onboardingRecord.sampleKept() }));
   return start === "intro" ? <IntroPager /> : <AddYourMail />;
 }

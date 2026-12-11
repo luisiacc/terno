@@ -11,16 +11,22 @@ import type { Connected, ConnectMethod } from "./sign-in";
 export interface OnboardingRecord {
   /** Skip was pressed, or page 2 finished */
   introSeen: boolean;
+  /**
+   * This install has shown mail (yours, or the sample mail): a Welcome after it, the sample mail left or the last account
+   * removed, opens on Add your mail on any later launch too (Astra's code review, 3: an install that had mail before the
+   * record existed)
+   */
+  mailShown: boolean;
 }
 
-export const NO_RECORD: OnboardingRecord = { introSeen: false };
+export const NO_RECORD: OnboardingRecord = { introSeen: false, mailShown: false };
 
-/** the record as the file has it; anything unreadable is a phone that hasn't seen the intro */
+/** the record as the file has it; anything unreadable is a phone that hasn't seen the intro nor shown mail */
 export function onboardingRecordOf(text: string | null): OnboardingRecord {
   if (!text) return NO_RECORD;
   try {
     const v = JSON.parse(text) as Partial<OnboardingRecord> | null;
-    return { introSeen: v?.introSeen === true };
+    return { introSeen: v?.introSeen === true, mailShown: v?.mailShown === true };
   } catch {
     return NO_RECORD;
   }
@@ -28,25 +34,12 @@ export function onboardingRecordOf(text: string | null): OnboardingRecord {
 
 /**
  * Where Welcome opens: the intro the first time; Add your mail (as the stack's root, nothing behind it) once the intro was
- * seen, or with no record but a known reason the person has been here before: this launch showed their mail or the sample
- * mail (they left the sample mail, or removed their last account), or the install keeps a sample mailbox from before the
- * record existed.
+ * seen, or with a known reason the person has been here before: this install showed their mail or the sample mail (they
+ * left the sample mail, or removed their last account), or it keeps a sample mailbox from before the record existed.
  */
-export function onboardingStart(o: { introSeen: boolean; mailShownThisLaunch: boolean; sampleKept: boolean }): "intro" | "addMail" {
-  return o.introSeen || o.mailShownThisLaunch || o.sampleKept ? "addMail" : "intro";
+export function onboardingStart(o: { introSeen: boolean; mailShown: boolean; sampleKept: boolean }): "intro" | "addMail" {
+  return o.introSeen || o.mailShown || o.sampleKept ? "addMail" : "intro";
 }
-
-/**
- * This launch: whether mail was shown (yours, or the sample mail). A Welcome after that, the sample mail left or the last
- * account removed, opens on Add your mail. Noted by the root while the tabs show; the app's life is the launch.
- */
-let mailShown = false;
-export const thisLaunch = {
-  noteMailShown(): void {
-    mailShown = true;
-  },
-  mailShown: (): boolean => mailShown,
-};
 
 /**
  * Page 2's Continue: the Terno Pro step when the App Store offers it (plan 386 §3), otherwise Add your mail. `offerPro` is

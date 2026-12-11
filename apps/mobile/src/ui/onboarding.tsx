@@ -23,7 +23,7 @@ const PAGES = 2;
 const none = () => {};
 
 /** the intro's seen: Skip, or page 2 finished (plan 386, Astra's review 6) */
-const introSeen = () => onboardingRecord.write({ introSeen: true });
+const introSeen = () => onboardingRecord.note({ introSeen: true });
 
 /**
  * Plan 386's intro: two pages, swiped or stepped with Continue (page 1, Terno; page 2, What matters), each a preview of the

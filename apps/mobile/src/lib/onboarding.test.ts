@@ -7,22 +7,22 @@ vi.mock("../host/sign-in-sheet", () => ({ SIGN_IN_CLOSED: "mobile.signIn.closed"
 
 describe("plan 386: the onboarding record", () => {
   it("reads what was written, and anything else as a phone that hasn't seen the intro", () => {
-    expect(onboardingRecordOf(JSON.stringify({ introSeen: true }))).toEqual({ introSeen: true });
-    expect(onboardingRecordOf(JSON.stringify({ introSeen: false }))).toEqual({ introSeen: false });
-    for (const text of [null, "", "{", "null", "[]", JSON.stringify({ introSeen: "yes" }), JSON.stringify({ other: 1 })]) expect(onboardingRecordOf(text)).toEqual({ introSeen: false });
+    expect(onboardingRecordOf(JSON.stringify({ introSeen: true }))).toEqual({ introSeen: true, mailShown: false });
+    expect(onboardingRecordOf(JSON.stringify({ introSeen: false, mailShown: true }))).toEqual({ introSeen: false, mailShown: true });
+    for (const text of [null, "", "{", "null", "[]", JSON.stringify({ introSeen: "yes", mailShown: 1 }), JSON.stringify({ other: 1 })]) expect(onboardingRecordOf(text)).toEqual({ introSeen: false, mailShown: false });
   });
 });
 
 describe("plan 386: where Welcome opens", () => {
-  const none = { introSeen: false, mailShownThisLaunch: false, sampleKept: false };
+  const none = { introSeen: false, mailShown: false, sampleKept: false };
   it("on the intro the first time, and on Add your mail once seen", () => {
     expect(onboardingStart(none)).toBe("intro");
     expect(onboardingStart({ ...none, introSeen: true })).toBe("addMail");
   });
 
   it("on Add your mail without a record when the person has been past Welcome (Astra's review 6)", () => {
-    // left the sample mail, or removed the last account: this launch showed mail
-    expect(onboardingStart({ ...none, mailShownThisLaunch: true })).toBe("addMail");
+    // left the sample mail, or removed the last account: this install showed mail
+    expect(onboardingStart({ ...none, mailShown: true })).toBe("addMail");
     // an install from before the record, with sample mail opened
     expect(onboardingStart({ ...none, sampleKept: true })).toBe("addMail");
   });

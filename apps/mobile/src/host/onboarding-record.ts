@@ -6,19 +6,31 @@ import { fileUrl, pathOf } from "./expo";
 const documents = () => pathOf(Paths.document.uri);
 const file = () => new File(fileUrl(`${documents()}/onboarding.json`));
 
+/** read once a launch; what's noted is held here too, so a file that can't be written still counts for this launch */
+let held: OnboardingRecord | null = null;
+
 export const onboardingRecord = {
   read(): OnboardingRecord {
+    if (held) return held;
     try {
       const f = file();
-      return onboardingRecordOf(f.exists ? f.textSync() : null);
+      held = onboardingRecordOf(f.exists ? f.textSync() : null);
     } catch {
-      return onboardingRecordOf(null);
+      held = onboardingRecordOf(null);
     }
+    return held;
   },
-  /** one that can't be written shows the intro again next launch, at most: never a failure the person sees */
-  write(record: OnboardingRecord): void {
+  /**
+   * What's new, kept with the rest; written only when it changes something. One that can't be written shows the intro
+   * again next launch, at most: never a failure the person sees.
+   */
+  note(change: Partial<OnboardingRecord>): void {
+    const now = onboardingRecord.read();
+    const next = { ...now, ...change };
+    if (next.introSeen === now.introSeen && next.mailShown === now.mailShown) return;
+    held = next;
     try {
-      file().write(JSON.stringify(record));
+      file().write(JSON.stringify(next));
     } catch {
       // the intro again on a later launch
     }

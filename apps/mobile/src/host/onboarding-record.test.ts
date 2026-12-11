@@ -24,7 +24,13 @@ vi.mock("expo-secure-store", () => ({}));
 vi.mock("expo-web-browser", () => ({}));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
-const { onboardingRecord } = await import("./onboarding-record");
+/** a cold launch: the module (and what it held) anew, over the same disk */
+async function launch() {
+  vi.resetModules();
+  return (await import("./onboarding-record")).onboardingRecord;
+}
+
+const { onboardingStart } = await import("../lib/onboarding");
 
 beforeEach(() => {
   disk.clear();
@@ -32,23 +38,43 @@ beforeEach(() => {
 });
 
 describe("plan 386: this phone's onboarding record (Documents/onboarding.json)", () => {
-  it("reads what it wrote; none yet is a phone that hasn't seen the intro", () => {
-    expect(onboardingRecord.read()).toEqual({ introSeen: false });
-    onboardingRecord.write({ introSeen: true });
+  it("reads what it noted, on a later launch too; none yet is a phone that hasn't seen the intro", async () => {
+    const onboardingRecord = await launch();
+    expect(onboardingRecord.read()).toEqual({ introSeen: false, mailShown: false });
+    onboardingRecord.note({ introSeen: true });
     expect([...disk.keys()]).toEqual(["file:///phone/Documents/onboarding.json"]);
-    expect(onboardingRecord.read()).toEqual({ introSeen: true });
+    expect(onboardingRecord.read()).toEqual({ introSeen: true, mailShown: false });
+    expect((await launch()).read()).toEqual({ introSeen: true, mailShown: false });
   });
 
-  it("falls back quietly: an unreadable file or a broken disk shows the intro, a failed write throws nothing", () => {
+  it("an install that had mail, its last account removed, then quit: the next launch opens on Add your mail (Astra's code review, 3)", async () => {
+    // upgraded with real mail, never the sample mail, and no record: the tabs show, so the root notes it
+    const first = await launch();
+    first.note({ mailShown: true });
+    // the last account removed: Welcome this launch, and after a cold launch
+    expect(onboardingStart({ ...first.read(), sampleKept: first.sampleKept() })).toBe("addMail");
+    const next = await launch();
+    expect(next.read()).toEqual({ introSeen: false, mailShown: true });
+    expect(onboardingStart({ ...next.read(), sampleKept: next.sampleKept() })).toBe("addMail");
+    // noted once: the intro seen later keeps it
+    next.note({ mailShown: true });
+    next.note({ introSeen: true });
+    expect((await launch()).read()).toEqual({ introSeen: true, mailShown: true });
+  });
+
+  it("falls back quietly: an unreadable file or a broken disk shows the intro, a failed write throws nothing and holds for this launch", async () => {
     disk.set("file:///phone/Documents/onboarding.json", "{not json");
-    expect(onboardingRecord.read()).toEqual({ introSeen: false });
+    expect((await launch()).read()).toEqual({ introSeen: false, mailShown: false });
     broken = true;
-    expect(onboardingRecord.read()).toEqual({ introSeen: false });
-    expect(() => onboardingRecord.write({ introSeen: true })).not.toThrow();
+    const onboardingRecord = await launch();
+    expect(onboardingRecord.read()).toEqual({ introSeen: false, mailShown: false });
+    expect(() => onboardingRecord.note({ mailShown: true })).not.toThrow();
+    expect(onboardingRecord.read()).toEqual({ introSeen: false, mailShown: true });
     expect(onboardingRecord.sampleKept()).toBe(false);
   });
 
-  it("knows an install that opened the sample mail before the record existed", () => {
+  it("knows an install that opened the sample mail before the record existed", async () => {
+    const onboardingRecord = await launch();
     expect(onboardingRecord.sampleKept()).toBe(false);
     disk.set("file:///phone/Documents/demo/terno.db", "");
     expect(onboardingRecord.sampleKept()).toBe(true);

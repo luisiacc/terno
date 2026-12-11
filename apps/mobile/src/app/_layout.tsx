@@ -10,8 +10,8 @@ import { ClientProvider } from "../client-context";
 import { BootProvider, useBoot } from "../lib/boot";
 import { MailboxProvider, type MailboxControl } from "../lib/mailbox-context";
 import { useNoticeOpen } from "../lib/notice-open";
-import { thisLaunch } from "../lib/onboarding";
 import { landsOnMail, welcomeShown } from "../lib/sign-in";
+import { onboardingRecord } from "../host/onboarding-record";
 import { noticeOpen } from "../host/phone-notices";
 import { mailbox } from "../rpc";
 import { palettes, usePalette } from "../theme";
@@ -112,10 +112,10 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
   const accounts = boot?.accounts ?? null;
   const welcome = welcomeShown(which, accounts);
   const reduced = useReduceMotion();
-  // plan 386: mail was shown this launch, so a Welcome after it (the sample mail left, the last account removed) opens on
-  // Add your mail
+  // plan 386: this install has shown mail, so a Welcome after it (the sample mail left, the last account removed) opens on
+  // Add your mail, on this launch and any later one (Astra's code review, 3)
   useEffect(() => {
-    if (boot && !welcome) thisLaunch.noteMailShown();
+    if (boot && !welcome) onboardingRecord.note({ mailShown: true });
   }, [boot, welcome]);
   useEffect(() => {
     if (!landsOnMail(landing, welcome, accounts)) return;
