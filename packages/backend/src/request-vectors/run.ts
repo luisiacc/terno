@@ -143,9 +143,11 @@ export async function sharedRequestVectors(o: VectorsRun): Promise<SharedRequest
 /** a job's requests as `__vectors__/<schema>.txt` keeps them */
 export const vectorsText = (list: readonly string[]): string => `${list.map((r) => JSON.stringify(JSON.parse(r), null, 1)).join("\n\n")}\n`;
 
-/** What differs from the committed vectors, a line each (none: they pass) */
+/** What differs from the committed vectors, a line each (none: they pass): the same schemas, then the same bytes */
 export function checkSharedRequests(got: SharedRequests, files: Readonly<Record<string, string>>): string[] {
   const problems: string[] = [];
+  // a job the vectors don't have is a difference too (Astra's review of plan 384, 8)
+  for (const schema of Object.keys(got).sort()) if (!Object.hasOwn(files, schema)) problems.push(`${schema}: not in the vectors`);
   for (const schema of Object.keys(files).sort()) {
     const list = got[schema];
     if (!list) problems.push(`${schema}: not asked`);
