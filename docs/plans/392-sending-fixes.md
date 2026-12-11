@@ -160,3 +160,37 @@ Round 2 (7 findings, on round 1's fixes) and what each changed:
 5. **Only the server lookup was bounded** (making the provider and the reads around it weren't) → the whole check runs inside `SENT_CHECK_MS`. Backend test with a provider that never gets made fails without it.
 6. **The forward e2e still sent on the first click** → `forward-capture.spec.ts` now waits through "Attaching files…", sees nothing sent, answers "Send without the attachments?", then sees one message without the file.
 7. **Tests for an upload during the wait and for a reopened forward** → an upload still going when the files settle stops the send (unit test, fails without the check). The draft object replaced by a save during the look isn't tested on its own: the guard compares what the draft forwards, and the failed-look test covers the outcome that mattered (never sending without asking).
+
+## After landing: the forward wait
+
+A full `pnpm test:all` after plans 391–395 landed showed forwards that never sent (`reply-identity.spec.ts`, `reply-subject.spec.ts`, `hand-to.spec.ts`): the composer showed "Getting the original's files…", then "Attaching files…", and nothing reached SMTP.
+
+**Cause.** These specs ingest their mail without an attachment capture, so every message reads `attachmentState: "pending"` with no parts. A forward of one started its tries, and each try waits on a capture retry (`attachments.retry`, a 120 s RPC, three tries). Send waited on all of it, unbounded: minutes, then "Send without the attachments?". Before plan 392 the same forward showed the same note but sent at once.
+
+**What changed.**
+
+- **Send's wait is bounded** (`FORWARD_SEND_WAIT_MS`, 30 s, the whole wait including a first look after a reload). Past it, Send asks "Send without the attachments?" as for files that failed. The timer exists only while a Send waits.
+- **The specs' mail says it has no files** the way a captured message does (`attachments: []`), so a forward of it is `ready` at once. A first attempt treated "no attachment part, nothing known, no `cid:` in the body" as having no files. Codex's review showed this drops files silently: IMAP's `hasAttachments` counts only parts marked as attachments, so an inline PDF would go missing. The shortcut was removed. An uncaptured original's files are always looked for, and Send waits for them (bounded) or asks.
+- Two unit fixtures were stale: `account-signature.test.ts` reopened a forward whose original its mock couldn't read, so Send asked as designed (Codex code review #5); it now reads one. `forward-source-continuity.test.tsx`'s original says it has files.
+
+The Codex review of these fixes, two rounds:
+
+Round 1 (6 findings):
+
+1. **The no-files shortcut could drop inline parts** → removed (above). A unit test checks that an uncaptured original saying it has no files is still looked for.
+2. **A Send cancelled during its first look, and a second Send, could race.** The first look answered late, replaced the newer session, and the restart briefly read as "nothing owed", so the second Send went without the files. Fixes: `ensureForwardFiles` takes the wait's signal and a per-draft generation, so a look overtaken by a newer one, or by a Cancel, starts nothing. `fetchForwardFiles` starts over without telling waiters. Unit test (Try again while Send waits on a check still out) fails without it.
+3. **"Send without the attachments?" was answered by draft key alone** → the answer holds only for the original it was asked about (`forwardOf` in `useEmptySend`). A draft that now forwards another message has that message's files looked at again. Unit test fails without it.
+4. **A Cancel in the same turn as the bound still asked** → a separate "put away" flag wins over the bound. Unit test fails without it.
+5. **The bound moved focus from the wait's Cancel to the question's Send**, so a pressed Enter would send without the files → a files question asked after a wait (`waited`) focuses its Cancel. A render test fails without it.
+6. **The tests missed the first-look race** → tests where the bound and Cancel each end a Send whose look hasn't answered, and that look starts nothing late. Each fails without the `Promise.race` or the signal.
+
+Round 2 (6 findings):
+
+1. **Try again after the files failed**: the old `failed` status hid the new try, so Send asked at once → starting over turns `failed` into `fetching`. Unit test fails without it.
+2. **A timed-out forward's `waited` carried into another draft's question** (zustand merges) → every question replaces the one before whole, and only the files question uses `waited`. Unit and render tests fail without it.
+3. **The original deleted by a sync while Send waits** wakes it as "nothing owed" (plan 60: the original gone, nothing to bring) → not changed: it needs a deletion inside the wait. Known limit.
+4. **A held ⌘↵ repeats Send** and can answer a question that just appeared → not changed: it applies to every question (plan 158), not only this one. Known limit.
+5. **A Send Later question kept through Forward on another message** sends at the time chosen before → not changed: the files are checked again (round 1 #3), and the time is the person's choice for that draft. Known limit.
+6. **A reopened forward saved with no conversation (`threadId` null)** asks without looking at the original → not changed: it asks, never sends without. Known limit.
+
+**Tests.** `forward-files.test.ts`, `send-button.test.ts`, `account-signature.test.ts`, `forward-source-continuity.test.tsx` and the 22 unit files around Send all pass. So do the e2e specs `reply-identity`, `reply-subject`, `hand-to` and `forward-capture`.
