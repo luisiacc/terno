@@ -56,6 +56,8 @@ describe("the portable entry points (plan 370)", () => {
     const { nodeOnly } = await reach("registry.ts");
     expect(nodeOnly.some((n) => n.endsWith("→ node:http"))).toBe(true);
     expect(nodeOnly.some((n) => n.endsWith("→ imapflow"))).toBe(true);
-    expect(nodeOnly.some((n) => n.endsWith("→ nodemailer"))).toBe(true);
+    // plan 387: nodemailer only builds MIME now (its composer, a deep import); SMTP goes over Node's own sockets
+    expect(nodeOnly.some((n) => /→ nodemailer\//.test(n))).toBe(true);
+    expect(nodeOnly.some((n) => n.endsWith("node-mail-socket.ts → node:tls"))).toBe(true);
   }, 30_000);
 });

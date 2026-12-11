@@ -6,6 +6,8 @@ vi.mock("expo-file-system", () => ({ Paths: { document: { uri: "file:///nowhere/
 vi.mock("react-native", () => ({ AppState: { addEventListener: () => ({ remove() {} }) }, Linking: {}, Platform: { OS: "ios" } }));
 vi.mock("expo-device", () => ({ modelName: "iPhone 16 Pro", deviceName: "iPhone" }));
 vi.mock("terno-sqlite", () => ({ TernoSqlite: {} }));
+// plan 387: a build without the mail socket module (no IMAP)
+vi.mock("../../modules/terno-socket", () => ({ ternoSocket: null }));
 vi.mock("../demo/corpus", () => ({ DEMO_CORPUS_GZ: "" }));
 vi.mock("../demo/seed", () => ({ demoSeedStopped: () => false, readCorpus: () => null, seedPhoneDemo: async () => {} }));
 const disk = { full: true };
@@ -49,6 +51,8 @@ describe("plan 379 §1: opening one of the phone's mailboxes", () => {
     expect(started[0]!.cloud?.cloudUrl).toBe("https://cloud.terno.app");
     expect(started[1]!.cloud).toBeUndefined();
     expect(started[0]!.deviceName).toBe("iPhone 16 Pro");
+    // plan 387: no mail socket module in this build, so no IMAP
+    expect(started[0]!.imap).toBe(false);
     // plan 381 §4: yours notifies and badges; the sample mail does neither. Both know the network
     // the host names each notice's message through yours' store (Astra's review, 1)
     const attention = started[0]!.attention as (store: unknown) => unknown;
