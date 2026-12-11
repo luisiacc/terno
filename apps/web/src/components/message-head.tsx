@@ -8,27 +8,18 @@ import { SenderAvatar } from "./sender-avatar";
 const named = (a: Address) => Boolean(a.name) && a.name !== a.email;
 
 /**
- * Who a message went to: To, then Cc, on one quiet line. One person by name has their address beside it, as the sender
- * has; several have everyone's, name and address, on hover (those the cut line hides too).
+ * Who a message went to: To, then Cc, on one quiet line of names (owner: addresses only on hover). Hovering it shows
+ * everyone's name and address, those the cut line hides too.
  */
 export function Recipients({ m, className }: { m: { to: readonly Address[]; cc: readonly Address[]; /** plan 392: the sender's own view (a held send) */ bcc?: readonly Address[] }; className?: string }) {
   const people = (list: readonly Address[]) => list.map((a) => a.name || a.email).join(", ");
   // plan 392: a Bcc-only message has nobody in To: the line starts with whoever it goes to
   const parts = [[t("reader.to"), m.to] as const, [t("reader.cc"), m.cc] as const, [t("reader.bcc"), m.bcc ?? []] as const].filter(([, list], i) => i === 0 ? list.length > 0 || (!m.cc.length && !m.bcc?.length) : list.length > 0);
   const everyone = parts.flatMap(([, list]) => list);
-  const sole = everyone.length === 1 && named(everyone[0]!) ? everyone[0]! : null;
   const text = parts.map(([label, list]) => `${label} ${people(list)}`).join(" · ");
   const line = cn("block truncate text-xs text-muted-foreground", className);
-  if (sole) {
-    return (
-      // the address keeps its place beside a long name (each cut on its own)
-      <span data-testid="recipients" className={cn(line, "flex gap-2")}>
-        <span className="min-w-0 truncate">{text}</span>
-        <span data-testid="recipient-address" className="max-w-[60%] min-w-0 shrink-0 truncate">{sole.email}</span>
-      </span>
-    );
-  }
-  if (everyone.length < 2) return <span data-testid="recipients" className={line}>{text}</span>;
+  // one address alone says it all on the line
+  if (everyone.length < 2 && !everyone.some(named)) return <span data-testid="recipients" className={line}>{text}</span>;
   return (
     <Tooltip>
       {/* as wide as its words: the hover is on the names, not the empty end of the line */}

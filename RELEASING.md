@@ -160,7 +160,17 @@ gh secret set STORE_CLIENT_ID --env release --repo luisiacc/terno
 gh secret set STORE_CLIENT_SECRET --env release --repo luisiacc/terno   # paste the key; it never goes in a file or the chat
 ```
 
-The key reaches only the submit step, which prints ids, statuses and Microsoft's error codes, never a response's text (the submission's notes hold the test mailbox's sign-in). When the key expires (Partner Center shows its end date), add a new one and set `STORE_CLIENT_SECRET` again.
+The key reaches only the submit step, which prints ids, statuses and Microsoft's error codes, never a response's text (the submission's notes hold the test mailbox's sign-in).
+
+**Done 2026-12-11.** The application is **Terno Store Submit** (client ID `107a1076-f990-4678-a063-3d517de39f67`) in the tenant luisluisiacc.onmicrosoft.com (`a5255075-a663-4169-90c3-739f70da7763`), the one Partner Center's account belongs to. It was made with `az ad app create` and `az ad sp create`, then added in Partner Center with the Manager role. Its key, `github-release-store-submit`, **expires 2028-12-11**. To renew it before then, signed in to that tenant with `az login`, pipe a new key straight into GitHub so nobody sees it:
+
+```bash
+az ad app credential reset --id 107a1076-f990-4678-a063-3d517de39f67 --append \
+  --display-name github-release-store-submit --years 2 --query password -o tsv \
+  | tr -d '\r\n' | gh secret set STORE_CLIENT_SECRET --env release --repo luisiacc/terno
+```
+
+Then remove the old key (Entra → App registrations → Terno Store Submit → Certificates & secrets).
 
 Locally, for looking or sideloading in a VM: `TERNO_STORE_TEST_IDENTITY=1 TERNO_MINGW=/tmp/mingw-bin pnpm dist:win:store` writes `apps/desktop/release/store-<arch>/` (on a Mac it stops there; on Windows it also packs with the SDK's makeappx, or `TERNO_MAKEAPPX`). A test-identity package is never uploaded.
 

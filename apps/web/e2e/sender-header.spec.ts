@@ -26,9 +26,11 @@ test.describe("Lumen's sender card", () => {
       await selectThread(page, id, 'subject:"Propuesta de marca"');
       await expect(card(page)).toContainText("Yuki Gutiérrez");
       await expect(card(page)).toContainText(YUKI);
-      // one person by name: their address beside it, as the sender's
-      await expect(card(page).getByTestId("recipients")).toContainText("To: Luis Cordero");
-      await expect(card(page).getByTestId("recipient-address")).toHaveText(ownerEmail(server));
+      // names on the line; the address on hover
+      await expect(card(page).getByTestId("recipients")).toHaveText("To: Luis Cordero");
+      await card(page).getByTestId("recipients").hover();
+      await expect(page.getByTestId("recipients-addresses")).toHaveText(`To:Luis Cordero <${ownerEmail(server)}>`);
+      await page.mouse.move(0, 0);
       const date = card(page).getByTestId("message-date");
       await expect(date).toHaveAttribute("title", /Oct 22, 2026.*8:30\sAM/);
       await expect(date).toHaveAttribute("datetime", new Date(ONLY).toISOString());
@@ -58,8 +60,7 @@ test.describe("Lumen's sender card", () => {
       await selectThread(page, id, 'subject:"Seguimiento enviado"');
       await expect(card(page)).toContainText("Luis Cordero");
       await expect(card(page)).toContainText(ownerEmail(server));
-      await expect(card(page).getByTestId("recipients")).toContainText("To: Yuki Gutiérrez");
-      await expect(card(page).getByTestId("recipient-address")).toHaveText(YUKI);
+      await expect(card(page).getByTestId("recipients")).toHaveText("To: Yuki Gutiérrez");
       await expect(reader(page).getByTestId("message-toggle")).toHaveCount(0);
     });
     await scenario("a reply draft leaves the card alone; a second message brings back a header per message without reloading the first", async () => {
