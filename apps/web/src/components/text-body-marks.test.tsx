@@ -29,6 +29,16 @@ it("a 500,000-character body repeating the words, links among them: a few hundre
   await act(async () => root.unmount());
 });
 
+it("a link's address is the text as written, not as normalized (Codex code review, round 2)", async () => {
+  const text = "See https://cafe\u0301.example/menu today";
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => root.render(<TextBody text={text} />));
+  expect(host.querySelector("a")?.getAttribute("href")).toBe("https://cafe\u0301.example/menu");
+  expect(host.textContent).toBe(text);
+  await act(async () => root.unmount());
+});
+
 it("history starts folded under a search whose words are only there; the find bar's match opens it (plan 318)", async () => {
   const text = "Listo, firmado.\n\nOn Monday, Ana wrote:\n> ¿Firmas el zzcontrato hoy?";
   const search = needlesMatch(rowMatchOf("zzcontrato")!.body)!;

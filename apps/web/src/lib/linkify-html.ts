@@ -48,7 +48,9 @@ export function linkifyHtml(root: HTMLElement): void {
     const text = node.nodeValue!;
     const links = textLinks(text).filter((l) => {
       // a link that a neighbouring element's text carries on, before or after, isn't the whole of it: left as text
-      if (l.end === text.length && GOES_ON.test(beside(root, node, true) ?? " ")) return false;
+      // (the punctuation the tokenizer left after it counts with what follows: "https://example.com.<b>au</b>")
+      const tail = text.slice(l.end);
+      if (/^[.,;:!?…)\]}'*]*$/.test(tail) && GOES_ON.test(tail + (beside(root, node, true) ?? " "))) return false;
       if (l.start === 0 && GOES_ON.test(beside(root, node, false) ?? " ")) return false;
       return true;
     });

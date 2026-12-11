@@ -66,6 +66,9 @@ describe("links written as text in HTML mail (plan 394)", () => {
     expect(linkify("<p>https://example.com<span>.au/reset</span></p>").querySelectorAll("a")).toHaveLength(0);
     expect(linkify("<p>https://acme.example</p><span>Thanks</span>").querySelector("a")?.getAttribute("href")).toBe("https://acme.example");
     expect(linkify("<p>Write to _ops@acme.example</p>").querySelector("a")?.getAttribute("href")).toBe("mailto:_ops@acme.example");
+    // (round 2) the punctuation the URL's own text ends in carries on into the next element
+    expect(linkify("<p><span>https://example.com.</span><b>au</b></p>").querySelectorAll("a")).toHaveLength(0);
+    expect(linkify("<p><span>https://example.com.</span> <b>Next</b></p>").querySelector("a")?.getAttribute("href")).toBe("https://example.com");
   });
 
   it("leaves text with nothing to link as it is", () => {
