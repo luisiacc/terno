@@ -52,6 +52,15 @@ export function serviceLabel(kind: AccountKind): string {
   }
 }
 
+/**
+ * Plan 79: an account's first pass is running (it never finished one). Not while it can't reach its server, needs a
+ * sign-in or failed: the connection pill and the sign-in notice speak then, and this comes back with the retry.
+ */
+export function firstSyncing(a: Account): boolean {
+  const s = a.syncState;
+  return s.status === "syncing" && s.lastSyncAt === null && !s.connection && !s.authRequired;
+}
+
 /** What a sign-in or connection attempt's failure says: `detail` is the server's own words (a refused password) */
 export interface AttemptError {
   message: string;

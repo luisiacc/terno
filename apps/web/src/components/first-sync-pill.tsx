@@ -1,3 +1,4 @@
+import { firstSyncing } from "@terno/client/account-status";
 import type { Account, SyncProgress } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { Spinner } from "@terno/ui/components/spinner";
@@ -11,14 +12,7 @@ import { useSyncProgress } from "~/state/sync-progress";
 
 const DAY = 86_400_000;
 
-/**
- * Plan 79: an account's first pass is running (it never finished one). Not while it can't reach its server, needs a
- * sign-in or failed: the connection pill and the sign-in notice speak then, and this comes back with the retry.
- */
-export function firstSyncing(a: Account): boolean {
-  const s = a.syncState;
-  return s.status === "syncing" && s.lastSyncAt === null && !s.connection && !s.authRequired;
-}
+export { firstSyncing };
 
 /**
  * Plan 101: an account's widened window is still downloading its older mail. Like a first sync, not while it can't
