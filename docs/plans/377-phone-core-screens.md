@@ -230,3 +230,16 @@ Thirteen findings, all fixed (3bec21264); `people-list.test.ts`, `routes.test.ts
 - **General:** Undo send and its time, Always load remote images, HTML mail (Match theme or Always paper), the settings the phone acts on, in the desktop's words. A change shows at once and is put back, with a snack, if it can't be saved (`changeSettings`).
 - **About:** the version and build as the system has them (`expo-application`), Terms, Privacy, License and Source (`@terno/client/terno-links`, opened only on a tap), and the licence line.
 - **The account button** (your initials, `ui/header-actions.tsx`) is on What matters, Mailboxes and People; Compose joins it there, since a screen has one toolbar a side. A grouped-list kit (`ui/grouped.tsx`: 26 pt cards, 52 pt rows, the hairline under the text) draws the pages.
+
+### Astra's review of step 6
+
+Eight findings, all fixed (ea5a9011f); `boot.test.ts` and `terno-links.test.ts` cover the store and the links, the simulator the rest.
+
+1. **A later change was undone by an earlier one's refusal**: the screen put back the whole settings it had before. Now `changeSettings` (in `@terno/client/boot`, the phone's `useChangeSettings`) lays each pending change over the confirmed settings and drops only its own on a refusal.
+2. **Two refused changes went back to the first one's value**, not what was saved: the confirmed settings are the base, never a screen's copy.
+3. **The Settings sheet hid the held-send pill and the snack**: both now sit in a `FullWindowOverlay` (`ui/overlay.tsx`), above any native sheet.
+4. **A cold link into Settings had no tabs under it**: `unstable_settings` anchors the root and the sheet on `(tabs)`.
+5. **Search had no account button**: it has, as the other tabs.
+6. **A row with nothing to open was announced as a dimmed button**: it's text now (`ui/grouped.tsx`).
+7. **Terms and Privacy opened in English for a Spanish phone**: `legalPage(page, locale)` gives the site's `/es/` page.
+8. **A link that couldn't open did nothing**: a snack says which address it couldn't open.
