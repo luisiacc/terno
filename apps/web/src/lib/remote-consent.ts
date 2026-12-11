@@ -1,3 +1,4 @@
+import { remoteAllowed as remoteAllowedBy } from "@terno/client/remote-consent";
 import { create } from "zustand";
 
 /**
@@ -11,7 +12,6 @@ export function allowRemoteFor(messageId: number): void {
   if (!allowed.has(messageId)) useRemoteConsent.setState({ allowed: new Set(allowed).add(messageId) });
 }
 
-/** The setting says always, or this message was allowed. Local mode doesn't decide this (plan 37): loading is the user's explicit choice in either mode. "Always" never reaches spam (plan 154); a click still does. */
 export function remoteAllowed(messageId: number, settings: { remoteImages: "ask" | "always"; spam?: boolean }, allowed: ReadonlySet<number> = useRemoteConsent.getState().allowed): boolean {
-  return (settings.remoteImages === "always" && !settings.spam) || allowed.has(messageId);
+  return remoteAllowedBy(messageId, settings, allowed);
 }

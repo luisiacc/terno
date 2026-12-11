@@ -5,7 +5,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./attachment-bytes": "./src/attachment-bytes.ts",
     "./boot": "./src/boot.ts",
+    "./cid": "./src/cid.ts",
     "./dated": "./src/dated.ts",
     "./feed": "./src/feed.ts",
     "./folder-rules": "./src/folder-rules.ts",
@@ -15,6 +17,7 @@
     "./places": "./src/places.ts",
     "./query": "./src/query.ts",
     "./quote": "./src/quote.ts",
+    "./remote-consent": "./src/remote-consent.ts",
     "./rpc": "./src/rpc.ts",
     "./thread-actions": "./src/thread-actions.ts",
     "./thread-label": "./src/thread-label.ts",

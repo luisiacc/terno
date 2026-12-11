@@ -1,6 +1,7 @@
-import { ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, MAX_MIME_BYTES, attachmentFilename, attachmentMessageBudgetAsync, base64Bytes, browserPreviewType, bytesBase64, opensInPlace, type AttachmentRef } from "@terno/core";
+import { ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, MAX_MIME_BYTES, attachmentFilename, attachmentMessageBudgetAsync, browserPreviewType, bytesBase64, opensInPlace, type AttachmentRef } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
+import { readAttachment } from "@terno/client/attachment-bytes";
 import { textToHtml, textToHtmlChunks } from "@terno/richtext/quote";
 import { signatureBudget, signatureStamp } from "./signatures";
 import { getApp, useApp } from "~/state/app";
@@ -196,19 +197,7 @@ async function settledBudget(read: () => LocalDraft, check: (d: LocalDraft) => P
 }
 
 export async function attachmentBlob(accountId: number, ref: AttachmentRef): Promise<Blob> {
-  const info = await client.call("attachments.info", { accountId, assetId: ref.assetId });
-  if (info.size !== ref.size || info.mime !== ref.mime || info.filename !== ref.filename || info.size > MAX_ATTACHMENT_BYTES) throw new Error(t("attachments.unavailable"));
-  const chunks: Uint8Array<ArrayBuffer>[] = [];
-  let size = 0;
-  for (let index = 0; size < ref.size; index++) {
-    const { dataBase64 } = await client.call("attachments.read", { accountId, assetId: ref.assetId, index });
-    if (dataBase64 === null) throw new Error(t("attachments.unavailable"));
-    const bytes = base64Bytes(dataBase64);
-    if (!bytes.length || size + bytes.length > ref.size) throw new Error(t("attachments.unavailable"));
-    chunks.push(new Uint8Array(bytes));
-    size += bytes.length;
-  }
-  return new Blob(chunks, { type: ref.mime });
+  return new Blob(await readAttachment(client, accountId, ref), { type: ref.mime });
 }
 
 export async function downloadAttachment(accountId: number, ref: AttachmentRef): Promise<void> {
