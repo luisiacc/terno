@@ -2,7 +2,7 @@ import { userLabels, writeFolders, type FoldedThread } from "./folders";
 import { oneFolderAccounts, placeMessage } from "./message-folders";
 import { insertAttachments, replaceAttachments } from "./attachments";
 import { addressKey, canonicalMessageId, BODY_TAIL_TOKENS, baseSubject, categoryOf, threadTabState, emailDomain, unsubscribeJson, featuresFromBlob, normalizeText, threadFacts, trailingTokens, type Address, type FactContext, type FactRow } from "@terno/core";
-import { bodyCode, codeSubject, incomingCode, storedReply, requireGmailRefresh, acceptFlagObservation, ThreadMerges, flagObservationValid, type LocalFlagField, type FlagObservation, type IncomingMessage, type ModelDelta } from "@terno/store";
+import { bodyCode, codeSubject, incomingCode, makeSnippet, storedReply, requireGmailRefresh, acceptFlagObservation, ThreadMerges, flagObservationValid, type LocalFlagField, type FlagObservation, type IncomingMessage, type ModelDelta } from "@terno/store";
 import { bindSqlPromotedFlags, sqlFlags } from "./flag-intents";
 
 export type { IncomingAttachment, IncomingLocation, IncomingMessage } from "@terno/store";
@@ -36,40 +36,6 @@ export function recipientsText(to: Address[], cc: Address[], bcc: Address[]): st
   return [...to, ...cc, ...bcc].map((a) => (a.name ? `${a.name} ${a.email}` : a.email)).join(" ");
 }
 
-const SNIPPET_MAX = 200;
-/** Unquoted lines, whitespace collapsed, cut at SNIPPET_MAX; reads a long body only as far as the snippet needs. */
-export function makeSnippet(text: string | null | undefined): string {
-  if (!text) return "";
-  let joined = "";
-  let first = true;
-  for (let start = 0; start <= text.length; ) {
-    let end = text.indexOf("\n", start);
-    if (end === -1) end = text.length;
-    const line = text.slice(start, end);
-    start = end + 1;
-    if (line.trimStart().startsWith(">")) continue;
-    joined += first ? line : ` ${line}`;
-    first = false;
-    if (joined.length > SNIPPET_MAX) {
-      const head = longHead(joined);
-      if (head) return head;
-    }
-  }
-  return longHead(joined) ?? joined.replace(/\s+/g, " ").trim();
-}
-
-/**
- * The cut snippet if the collapsed text is longer than SNIPPET_MAX. Collapsing
- * a prefix gives a prefix of the collapsed whole, so only as much text as the
- * snippet needs is scanned.
- */
-function longHead(joined: string): string | null {
-  for (let size = SNIPPET_MAX + 56; ; size *= 4) {
-    const head = joined.slice(0, size).replace(/\s+/g, " ").trimStart();
-    if (head.length > SNIPPET_MAX) return `${head.slice(0, SNIPPET_MAX - 1)}…`;
-    if (size >= joined.length) return null;
-  }
-}
 
 /** plan 201: the canonical form, which links name messages by */
 const normalizeMessageId = canonicalMessageId;

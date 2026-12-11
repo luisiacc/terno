@@ -48,5 +48,6 @@ export * from "./body-parts";
 export * from "./body-preparation";
 
 export { unsubscribeBodyParts } from "./body-parts";
+export { cleanSnippetLine, makeSnippet, prepareBodySnippet } from "./snippet";
 
 export * from "./body-protocol";

@@ -188,38 +188,6 @@ export function incomingCode(msg: Pick<IncomingMessage, "isSent" | "isDraft" | "
   return bodyCode(codeSubject(msg.subject, msg), msg.bodyText ?? msg.snippet, msg.bodyParts?.text);
 }
 
-/** The existing unquoted 200-unit snippet, scanning even whitespace/quoted runs in bounded turns. */
-export async function prepareBodySnippet(text: string | null | undefined, yieldTo: () => Promise<void>, parts?: readonly string[]): Promise<string> {
-  if (!text && !parts?.length) return "";
-  let result = "", line: "leading" | "quoted" | "text" = "leading", accepted = false, leadingSpace = false;
-  const append = (character: string): boolean => {
-    if (/\s/.test(character)) { if (result && !result.endsWith(" ")) result += " "; }
-    else result += character;
-    return result.length > 200;
-  };
-  const chunks = parts ?? (function* () { for (let start = 0; start < (text?.length ?? 0); start += BODY_PART_UNITS) yield text!.slice(start, start + BODY_PART_UNITS); })();
-  for (const chunk of chunks) {
-    for (let at = 0; at < chunk.length; at++) {
-      const c = chunk[at]!;
-      if (c === "\n") {
-        if (line === "leading") { if (accepted && append(" ")) return `${result.slice(0, 199)}…`; accepted = true; }
-        line = "leading"; leadingSpace = false; continue;
-      }
-      if (line === "quoted") continue;
-      if (line === "leading") {
-        if (/\s/.test(c)) { leadingSpace = true; continue; }
-        if (c === ">") { line = "quoted"; continue; }
-        if ((accepted || leadingSpace) && append(" ")) return `${result.slice(0, 199)}…`;
-        accepted = true; line = "text";
-      }
-      if (append(c)) return `${result.slice(0, 199)}…`;
-    }
-    await yieldTo();
-  }
-  if (line === "leading" && accepted && append(" ")) return `${result.slice(0, 199)}…`;
-  return result.trim();
-}
-
 /** Existing bounded sent-text projection; SQL counts code points, IDB code units. */
 export async function bodyPrefix(source: BodyPartSource, limit: number, codePoints = false): Promise<string> {
   let result = "", count = 0, high = "";

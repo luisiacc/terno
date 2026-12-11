@@ -1,6 +1,6 @@
 import { categoryReferenceCeiling, nextCategoryId, reserveCategoryIds } from "./category-identities";
 import type { ClosedOrder } from "./closed-order";
-import { bodyCode, codeSubject, incomingCode, readRuleState, storedReply } from "@terno/store";
+import { bodyCode, codeSubject, incomingCode, makeSnippet, readRuleState, storedReply } from "@terno/store";
 import { saveFilterForward } from "./forwards";
 import { folderPage, folderScopeIds, folderUnreadCounts, oneFolderFolders, refreshFolders } from "./folders";
 import { placeMessage } from "./message-folders";
@@ -626,35 +626,6 @@ export function recipientsText(to: Address[], cc: Address[], bcc: Address[]): st
   return [...to, ...cc, ...bcc].map((a) => (a.name ? `${a.name} ${a.email}` : a.email)).join(" ");
 }
 
-const SNIPPET_MAX = 200;
-
-export function makeSnippet(text: string | null | undefined): string {
-  if (!text) return "";
-  let joined = "";
-  let first = true;
-  for (let start = 0; start <= text.length; ) {
-    let end = text.indexOf("\n", start);
-    if (end === -1) end = text.length;
-    const line = text.slice(start, end);
-    start = end + 1;
-    if (line.trimStart().startsWith(">")) continue;
-    joined += first ? line : ` ${line}`;
-    first = false;
-    if (joined.length > SNIPPET_MAX) {
-      const head = longHead(joined);
-      if (head) return head;
-    }
-  }
-  return longHead(joined) ?? joined.replace(/\s+/g, " ").trim();
-}
-
-function longHead(joined: string): string | null {
-  for (let size = SNIPPET_MAX + 56; ; size *= 4) {
-    const head = joined.slice(0, size).replace(/\s+/g, " ").trimStart();
-    if (head.length > SNIPPET_MAX) return `${head.slice(0, SNIPPET_MAX - 1)}…`;
-    if (size >= joined.length) return null;
-  }
-}
 
 /** plan 201: the canonical form, which links name messages by */
 const normalizeMessageId = canonicalMessageId;
