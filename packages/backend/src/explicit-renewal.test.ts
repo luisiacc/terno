@@ -6,7 +6,7 @@ import { ownerHistory, sqlDb } from "@terno/db";
 import { IdbMailStore } from "@terno/idb";
 import { IDBFactory } from "fake-indexeddb";
 import { ProviderAuthError, type GmailConnectResult, type GmailRenewalProof, type ProviderRegistry } from "@terno/mail";
-import { signInEnded } from "@terno/mail/portable";
+import { ProviderError, signInEnded } from "@terno/mail/portable";
 import { L } from "@terno/i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
@@ -399,6 +399,11 @@ describe.each(["SQL", "IndexedDB"] as const)("%s deliberate credential renewal",
     expect(closed).toMatchObject({ error: { i18n: { key: "mobile.signIn.closed" } } });
     t.connect.mockImplementationOnce(async () => { throw new Error("synthetic consent declined"); });
     expect(await outcome(t.client.call("accounts.reconnect", { id: t.account.id }))).toMatchObject({ error: { i18n: { key: "errors.google.invalidResponse" } } });
+    // Google's own refusals reach the person in its words (Astra's plan 379 review)
+    for (const key of ["errors.google.denied", "errors.google.adminPolicy"] as const) {
+      t.connect.mockImplementationOnce(async () => { throw new ProviderError(L(key), false); });
+      expect(await outcome(t.client.call("accounts.reconnect", { id: t.account.id }))).toMatchObject({ error: { i18n: { key } } });
+    }
     expect(await t.backend.provider(t.account.id)).not.toBeNull();
   });
 

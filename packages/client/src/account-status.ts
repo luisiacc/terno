@@ -1,4 +1,4 @@
-import { unhandled, type Account, type AccountKind } from "@terno/core";
+import { inAllInbox, unhandled, type Account, type AccountKind } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { isLocalized, localeTag, t, translate } from "@terno/i18n";
 
@@ -60,6 +60,10 @@ export function firstSyncing(a: Account): boolean {
   const s = a.syncState;
   return s.status === "syncing" && s.lastSyncAt === null && !s.connection && !s.authRequired;
 }
+
+/** An Inbox still waiting on a first download: one account's, or All Inboxes' accounts only (Astra's plan 379 review) */
+export const inboxArriving = (accounts: readonly Account[], accountId: number | null): boolean =>
+  accounts.some((a) => (accountId === null ? inAllInbox(a) : a.id === accountId) && firstSyncing(a));
 
 /** What a sign-in or connection attempt's failure says: `detail` is the server's own words (a refused password) */
 export interface AttemptError {

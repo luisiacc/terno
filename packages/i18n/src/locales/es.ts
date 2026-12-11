@@ -4550,6 +4550,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.signIn.busy": "Ya hay un inicio de sesión abierto. Termínalo o ciérralo primero.",
   "mobile.signIn.androidNotYet": "Iniciar sesión aún no está en Android. Llegará con la app de Android.",
   "mobile.loading": "Cargando…",
+  "mobile.ok": "Aceptar",
   "mobile.search.hint": "Encuentra correo por quién lo envió, su asunto o cualquier palabra que contenga.",
   "mobile.dev.runtime": "Entorno de ejecución",
   "mobile.compose.ccBccFrom": "Cc/Cco, De:",

@@ -118,4 +118,25 @@ describe("plan 379 §1: putting the composer away before another mailbox opens (
     (rpc.call as ReturnType<typeof vi.fn>).mockImplementation(async () => ({}));
     await composer.discard(back);
   });
+
+  it("waits for a close still storing: one that couldn't be stored comes back and holds the switch (Astra's review)", async () => {
+    let fail!: () => void;
+    const gate = new Promise<void>((r) => (fail = r));
+    const rpc = { call: vi.fn(async () => { await gate; throw new Error("offline"); }) } as unknown as RpcLike;
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const open = composer.current()!;
+    open.session.edit({ bodyText: "only copy" });
+    const closing = composer.close(open);
+    expect(composer.current()).toBeNull();
+    const away = composer.putAway();
+    await Promise.resolve();
+    fail();
+    await closing;
+    // it came back, and the switch tried it again rather than leaving it behind
+    expect(await away).toBe(false);
+    expect(composer.current()!.session).toBe(open.session);
+    (rpc.call as ReturnType<typeof vi.fn>).mockImplementation(async () => ({}));
+    await composer.discard(composer.current()!);
+  });
 });
+

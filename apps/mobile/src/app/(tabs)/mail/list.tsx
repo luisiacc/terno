@@ -1,4 +1,4 @@
-import { firstSyncing } from "@terno/client/account-status";
+import { inboxArriving } from "@terno/client/account-status";
 import type { ListPlace } from "@terno/client/thread-actions";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams } from "expo-router";
@@ -24,7 +24,7 @@ export default function Mailbox() {
   // an Inbox whose accounts are still on their first download says it's coming (plan 379 §7)
   const boot = useBoot();
   const inbox = view === "inbox" && categoryId === null && folder === null;
-  const arriving = inbox && boot?.accounts.some((a) => (accountId === null || a.id === accountId) && firstSyncing(a)) ? t("firstSync.title") : undefined;
+  const arriving = inbox && boot && inboxArriving(boot.accounts, accountId) ? t("firstSync.title") : undefined;
   return (
     <>
       <Stack.Screen options={{ title }} />

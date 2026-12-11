@@ -4618,6 +4618,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.signIn.busy": "A sign-in is already open. Finish or close it first.",
   "mobile.signIn.androidNotYet": "Signing in isn’t on Android yet. It comes with the Android app.",
   "mobile.loading": "Loading…",
+  "mobile.ok": "OK",
   "mobile.search.hint": "Find mail by who sent it, its subject or any word in it.",
   "mobile.dev.runtime": "Runtime",
   "mobile.compose.ccBccFrom": "Cc/Bcc, From:",

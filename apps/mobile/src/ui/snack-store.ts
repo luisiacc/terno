@@ -25,6 +25,8 @@ let current: SnackShown | null = null;
 /** a failed Undo's Retry, waiting for the snack in front of it to go */
 let waiting: SnackShown | null = null;
 let nextId = 1;
+/** bumped by `clear`: an Undo still running from before says nothing after it (Astra's plan 379 review) */
+let era = 0;
 let announce: (text: string) => void = () => {};
 const listeners = new Set<() => void>();
 const publish = (s: SnackShown | null) => {
@@ -50,6 +52,7 @@ export const snack = {
   },
   /** another mailbox opened: no Undo of the last one's is offered in it (plan 379 §1) */
   clear(): void {
+    era++;
     waiting = null;
     publish(null);
   },
@@ -64,7 +67,9 @@ export const snack = {
     const undo = shown.undo;
     if (!undo) return;
     snack.dismiss(shown.id);
+    const mine = era;
     runOnce(undo).catch((error: unknown) => {
+      if (mine !== era) return;
       const text = t("snack.undoFailed", { error: error instanceof Error ? error.message : String(error) });
       if (current?.undo && current.undo !== undo) waiting = { id: nextId++, text, error: true, undo, retry: true };
       else snack.error(text, undo);

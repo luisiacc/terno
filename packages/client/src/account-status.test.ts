@@ -4,7 +4,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { describe, expect, it } from "vitest";
 import { RpcError } from "@terno/core/rpc";
-import { accountStatus, accountTroubled, attemptError, localized, retryIn, serviceLabel } from "./account-status";
+import { accountStatus, accountTroubled, attemptError, inboxArriving, localized, retryIn, serviceLabel } from "./account-status";
 
 setLocale("en", en);
 
@@ -56,5 +56,16 @@ describe("attemptError", () => {
   it("gives anything else as it came", () => {
     expect(attemptError(new Error("Google said no"))).toEqual({ message: "Google said no" });
     expect(attemptError("offline")).toEqual({ message: "offline" });
+  });
+});
+
+describe("inboxArriving", () => {
+  it("All Inboxes waits only on the accounts it shows; an account's Inbox on its own", () => {
+    const downloading = { ...account({ status: "syncing", lastSyncAt: null }), id: 2 };
+    const hidden = { ...downloading, unified: false } as Account;
+    expect(inboxArriving([account({ lastSyncAt: 1 }), downloading], null)).toBe(true);
+    expect(inboxArriving([account({ lastSyncAt: 1 }), hidden], null)).toBe(false);
+    expect(inboxArriving([hidden], 2)).toBe(true);
+    expect(inboxArriving([hidden], 1)).toBe(false);
   });
 });

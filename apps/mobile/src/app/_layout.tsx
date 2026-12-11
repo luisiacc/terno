@@ -2,14 +2,14 @@ import { t } from "@terno/i18n";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, useColorScheme, View } from "react-native";
 import type { Which } from "../host/mailbox";
 import { clearOpenedAttachments } from "../lib/attachment-open";
 import { ClientProvider } from "../client-context";
 import { BootProvider, useBoot } from "../lib/boot";
 import { MailboxProvider, type MailboxControl } from "../lib/mailbox-context";
-import { welcomeShown } from "../lib/sign-in";
+import { landsOnMail, welcomeShown } from "../lib/sign-in";
 import { mailbox } from "../rpc";
 import { palettes, usePalette } from "../theme";
 import { MenuSheetHost } from "../ui/action-sheet";
@@ -40,9 +40,10 @@ export default function RootLayout() {
   // files opened last time are copies: they go at launch (plan 377 §3)
   useEffect(clearOpenedAttachments, []);
   const box = useSyncExternalStore(mailbox.subscribe, mailbox.get);
-  // set by a sign-in on Welcome: the tabs open on Mail once the account arrives
-  const landing = useRef(false);
-  const control = useMemo<MailboxControl>(() => ({ which: box.which, switchTo: mailbox.switchTo, landOnMail: () => (landing.current = true) }), [box.which]);
+  // set by a sign-in on Welcome, for the client it signed in on: the tabs open on Mail once the account is there, whichever
+  // comes first, the accounts' event or the sign-in's answer (Astra's plan 379 review)
+  const [landing, setLanding] = useState<object | null>(null);
+  const control = useMemo<MailboxControl>(() => ({ which: box.which, switchTo: mailbox.switchTo, landOnMail: () => setLanding(box.client) }), [box.which, box.client]);
   return (
     // gesture handler's root, for What matters' swipes (plan 375)
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -52,7 +53,7 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       {box.engine === "failed" ? <EngineFailed onRetry={mailbox.retry} /> : box.engine === "opening" ? <Opening /> : (
       <BootProvider>
-        <Screens which={box.which} landing={landing} />
+        <Screens which={box.which} landing={landing === box.client} onLanded={() => setLanding(null)} />
         {/* above a native sheet too (Settings): Undo while it holds (Astra's step 6 review, 3) */}
         <Overlay>
           <HeldSendPill />
@@ -74,16 +75,16 @@ export default function RootLayout() {
  * The stack, once the mailbox's accounts are known: Welcome or the tabs, by a guard rather than a redirect, so the router
  * itself leaves a screen that's no longer there (Neon on plan 379, 4).
  */
-function Screens({ which, landing }: { which: Which; landing: { current: boolean } }) {
+function Screens({ which, landing, onLanded }: { which: Which; landing: boolean; onLanded: () => void }) {
   const boot = useBoot();
   const router = useRouter();
   const accounts = boot?.accounts ?? null;
   const welcome = welcomeShown(which, accounts);
   useEffect(() => {
-    if (welcome || !landing.current || !accounts?.length) return;
-    landing.current = false;
+    if (!landsOnMail(landing, welcome, accounts)) return;
+    onLanded();
     router.navigate("/mail");
-  }, [welcome, accounts, landing, router]);
+  }, [welcome, accounts, landing, onLanded, router]);
   if (!boot) return <Opening />;
   return (
     <>

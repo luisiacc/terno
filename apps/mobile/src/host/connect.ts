@@ -43,7 +43,8 @@ function phoneOptions(which: Which): EngineOptions {
     cipher: () => mobileCipher(secureKeyStore),
     // plan 379 §4, §5: iOS's sign-in sheet on the build's own public clients
     providers: mobileRegistry({ receiver: signInSheet(systemAuthBrowser, { os: Platform.OS, bundleId: app.expo.ios.bundleIdentifier }) }),
-    oauth: phoneClients(app.expo.extra?.oauth),
+    // only yours connects accounts: the sample mail has no clients to sign in with (Astra's plan 379 review)
+    ...(!demo && { oauth: phoneClients(app.expo.extra?.oauth) }),
     // the sign-in itself is the sheet's; this is the browser for anything else the backend opens
     openExternal: async (url) => {
       await Linking.openURL(url);
@@ -88,9 +89,21 @@ export const phoneMailboxFiles = {
       return "mail";
     }
   },
-  /** remembered once it's open; a write that fails opens yours next time, the safe way round */
-  writeOpen(which: Which): void {
-    new File(fileUrl(OPEN_FILE())).write(JSON.stringify({ open: which })).catch(() => {});
+  /**
+   * Remembered once it's open. Yours is the file's absence, so the sample mail is the only thing ever written; one that
+   * can't be written takes the file away, and yours opens next time, the safe way round (Astra's plan 379 review).
+   */
+  async writeOpen(which: Which): Promise<void> {
+    const f = new File(fileUrl(OPEN_FILE()));
+    if (which === "demo") {
+      try {
+        return await f.write(JSON.stringify({ open: which }));
+      } catch (error) {
+        if (f.exists) f.delete();
+        throw error;
+      }
+    }
+    if (f.exists) f.delete();
   },
   /** `terno/` only ever held the demo (plan 376's builds): it goes, quietly if it can't (Neon 7) */
   removeLegacy(): void {

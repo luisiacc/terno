@@ -164,3 +164,22 @@ Neon (Gemini 4 Neon, high) gave twelve points, nine blocking. Taken:
 - **Accounts** (§6): each account's page (`settings/account`: Sign In Again, Remove after the system's confirm, in the phone's words), Add account (`settings/add-account`), and the grouped kit's `tone` and note-only section.
 - **First sync** (§7): the Inbox says "Downloading your mail" with the spinner while its accounts' first download hasn't brought anything.
 - **On the simulator:** Welcome in light and dark; the system's consent prompt, then Google's "Sign in to continue to Terno" and Microsoft's sign-in page for the phone's clients (no client or redirect error); Cancel and the sheet's close say nothing; Look around opens the sample mail, remembered across a relaunch; Settings' sample section, Accounts and an account's page; Add your own account closes Settings and brings Welcome back. Signing in with a real account is the owner's, on TestFlight.
+
+### Astra's review of steps 1–3
+
+Astra (GPT-6.2, high) made 11 points. All are fixed, each with a test that fails without its fix:
+
+1. **P0: a sign-in on the phone never finished.** Gmail's and Outlook's token exchanges, and every Gmail API read, came back with an empty body. The network policy put the provider's stream into a new `Response`, and React Native's `Response` drops a stream it's given (plan 376 measured this). `streamResponse` (in `net-policy.ts`) now makes the stream the response's body, and its readers (`text`, `json`, `arrayBuffer`, `bytes`) read from it. The test runs on the phone's `Request` and `Response`.
+2. **Provider requests followed redirects.** React Native's `Request` drops `redirect`, and Expo's fetch then uses `follow`. `redirect: "error"` now goes to the fetch in its init too, which is where Expo's fetch reads it first.
+3. **The sample mail could connect a real account** through a link to Add Account. That page now sends the sample mail back to Settings, and only your mailbox's engine gets the clients it signs in with.
+4. **A draft still closing could come back in the next mailbox,** on a closed client. Close and Delete Draft now record their pending store, and `putAway` waits for it. A draft that comes back holds the switch.
+5. **Removing a Gmail account said "removed"** even when Google kept Terno's access. When Google couldn't be told, the system's alert now says so and offers "Check at Google". The alert outlives the page and the last account's Welcome alike.
+6. **A failed engine stop stranded the app** on a disconnected client. The screens now go to Opening before the stop, and a stop that fails is logged; the other mailbox still opens.
+7. **Welcome could miss its landing on Mail.** The landing is now state, kept for the client that signed in, so Mail opens whichever comes first: the accounts' event or the sign-in's answer.
+8. **Add Account could go back from another screen** when the person had already left. It now goes back only while it's still the focused page.
+9. **Gmail's Sign In Again called Google's refusals an invalid answer.** Being declined, an administrator's policy and no mail access now come through in Google's words. Anything else is still the invalid answer.
+10. **An Undo still running at a switch could bring its Retry back,** bound to the closed client. `snack.clear()` now starts a new era, and a late failure from an earlier one says nothing.
+11. **`mailbox.json` could be left stale.** Your mailbox is now the file's absence, so only the sample mail is ever written. A write that fails takes the file away, so yours opens next time. The write finishes before the mailbox shows, and a failure is logged.
+12. **P3: All Inboxes said "Downloading your mail"** for an account it doesn't show. It now waits only on its own accounts (`inboxArriving` in `@terno/client/account-status`).
+
+One unit test fails with or without these fixes: `account-lifecycle.test.ts` › "removal fences provider construction already waiting on account configuration". It isn't from this series.

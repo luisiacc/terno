@@ -31,7 +31,8 @@ export interface MailboxClient {
 export interface MailboxDeps<C extends MailboxClient> {
   /** which mailbox was open last; anything unreadable is `mail` */
   readOpen(): Which;
-  writeOpen(which: Which): void;
+  /** remembered for the next launch; one that can't be written leaves yours to open (Astra's plan 379 review) */
+  writeOpen(which: Which): Promise<void>;
   /** the folder builds before plan 379 wrote (only ever the demo): gone, quietly if it can't be */
   removeLegacy(): void;
   makeClient(): C;
@@ -78,12 +79,12 @@ export function mailboxes<C extends MailboxClient>(deps: MailboxDeps<C>): Mailbo
     client.attach(clientSide);
     set({ which, client, engine: "opening" });
     running = deps.start(which, serverSide).then(
-      (engine) => {
+      async (engine) => {
+        if (mine === generation) await deps.writeOpen(which).catch((error: unknown) => deps.log?.("[mailbox] not remembered", error));
         if (mine !== generation) {
-          void engine.stop();
+          void engine.stop().catch(() => {});
           return null;
         }
-        deps.writeOpen(which);
         set({ which, client, engine: "ready" });
         return engine;
       },
@@ -123,8 +124,11 @@ export function mailboxes<C extends MailboxClient>(deps: MailboxDeps<C>): Mailbo
           const reason = await deps.beforeSwitch();
           if (reason) return { refused: reason };
         }
+        // the screens leave the open mailbox before its engine stops: a stop that fails still opens the other (Astra's plan
+        // 379 review: it stranded the app on a closed client)
+        set({ ...state, engine: "opening" });
         const engine = await running;
-        await engine?.stop();
+        await engine?.stop().catch((error: unknown) => deps.log?.("[engine] didn't stop", error));
         state.client.close();
         open(which, deps.makeClient());
         return "switched";

@@ -59,4 +59,14 @@ describe("plan 379 §1: another mailbox opened", () => {
     snack.dismiss(snack.current()!.id);
     expect(snack.current()).toBeNull();
   });
+
+  it("an Undo still running when it opened says nothing after (Astra's review)", async () => {
+    let fail!: () => void;
+    snack.show("Archived", () => new Promise((_, reject) => (fail = () => reject(new Error("closed")))));
+    snack.undo(snack.current()!);
+    snack.clear();
+    fail();
+    await settle();
+    expect(snack.current()).toBeNull();
+  });
 });

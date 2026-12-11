@@ -22,9 +22,14 @@ function harness(last: Which = "mail") {
   const written: Which[] = [];
   const order: string[] = [];
   let reason: string | null = null;
+  let stopFails = false, writeFails = false;
+  let stopping: (() => void) | null = null;
   const deps = {
     readOpen: () => last,
-    writeOpen: (w: Which) => written.push(w),
+    writeOpen: async (w: Which) => {
+      if (writeFails) throw new Error("disk full");
+      written.push(w);
+    },
     removeLegacy: vi.fn(),
     makeClient: () => new FakeClient(),
     start: (which: Which) =>
@@ -37,6 +42,10 @@ function harness(last: Which = "mail") {
               stop: async () => {
                 entry.stopped = true;
                 order.push(`stop ${which}`);
+                if (stopFails) {
+                  await new Promise<void>((r) => (stopping = r));
+                  throw new Error("cleanup failed");
+                }
               },
             }),
           reject,
@@ -49,7 +58,10 @@ function harness(last: Which = "mail") {
   };
   const m = mailboxes(deps);
   const settle = () => new Promise((r) => setTimeout(r, 0));
-  return { m, deps, opens, written, order, settle, refuse: (r: string | null) => (reason = r) };
+  return {
+    m, deps, opens, written, order, settle, refuse: (r: string | null) => (reason = r),
+    failStop: () => (stopFails = true), failWrite: () => (writeFails = true), finishStop: () => stopping?.(),
+  };
 }
 
 describe("whichOf", () => {
@@ -153,5 +165,35 @@ describe("plan 379 §1: the phone's two mailboxes", () => {
     await h.settle();
     h.m.retry();
     expect(h.opens).toHaveLength(1);
+  });
+
+  it("leaves the open mailbox's screens before its engine stops, and a stop that fails still opens the other (Astra's review)", async () => {
+    const h = harness();
+    h.m.boot();
+    h.opens[0]!.resolve();
+    await h.settle();
+    const before = h.m.get().client;
+    h.failStop();
+    const switching = h.m.switchTo("demo");
+    await h.settle();
+    expect(h.m.get()).toMatchObject({ which: "mail", engine: "opening" });
+    h.finishStop();
+    expect(await switching).toBe("switched");
+    expect(h.deps.log).toHaveBeenCalledWith("[engine] didn't stop", expect.any(Error));
+    expect(before.closed).toBe(true);
+    expect(h.m.get()).toMatchObject({ which: "demo", engine: "opening" });
+    h.opens[1]!.resolve();
+    await h.settle();
+    expect(h.m.get().engine).toBe("ready");
+  });
+
+  it("is remembered before it's shown; a write that fails is logged and the mailbox still opens (Astra's review)", async () => {
+    const h = harness();
+    h.failWrite();
+    h.m.boot();
+    h.opens[0]!.resolve();
+    await h.settle();
+    expect(h.m.get().engine).toBe("ready");
+    expect(h.deps.log).toHaveBeenCalledWith("[mailbox] not remembered", expect.any(Error));
   });
 });

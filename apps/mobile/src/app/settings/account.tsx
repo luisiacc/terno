@@ -1,13 +1,13 @@
-import { accountStatus, accountTroubled, attemptError, needsSignIn, serviceLabel } from "@terno/client/account-status";
+import { accountStatus, accountTroubled, needsSignIn, serviceLabel } from "@terno/client/account-status";
 import { signInMethod } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { useClient } from "../../client-context";
 import { useBoot } from "../../lib/boot";
 import { useMailbox } from "../../lib/mailbox-context";
-import { connectAccount } from "../../lib/sign-in";
+import { connectAccount, GOOGLE_PERMISSIONS, removeAccount } from "../../lib/sign-in";
 import { markOf, usePalette } from "../../theme";
 import { Row, Section } from "../../ui/grouped";
 import { Loading } from "../../ui/kit";
@@ -54,13 +54,18 @@ export default function AccountPage() {
 
   const remove = async () => {
     setBusy("remove");
-    try {
-      await client.call("accounts.remove", { id: account.id });
-      snack.show(t("account.removed"));
-    } catch (error) {
+    const result = await removeAccount(client, account.id);
+    if (result.kind === "failed") {
       setBusy(null);
-      snack.error(t("mobile.account.removeFailed", { email: account.email, error: attemptError(error).message }));
+      return snack.error(t("mobile.account.removeFailed", { email: account.email, error: result.error.message }));
     }
+    // the system's alert, as it outlives this page and the last account's Welcome alike
+    if (result.googleFailed)
+      Alert.alert(t("account.removed"), t("account.removed.googleFailedHint"), [
+        { text: t("mobile.ok"), style: "cancel" },
+        { text: t("account.removed.googleOpen"), onPress: () => void Linking.openURL(GOOGLE_PERMISSIONS) },
+      ]);
+    else snack.show(t("account.removed"));
   };
 
   const confirmRemove = () =>

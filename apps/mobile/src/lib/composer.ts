@@ -33,6 +33,15 @@ const publish = (c: ComposerOpen | null) => {
   for (const l of listeners) l();
 };
 let said: (closed: Closed) => void = () => {};
+/** a close or delete still storing: a switch waits for it, as it can bring the composer back (Astra's plan 379 review) */
+let settling: Promise<void> | null = null;
+const settle = (work: Promise<void>): Promise<void> => {
+  const mine = work.finally(() => {
+    if (settling === mine) settling = null;
+  });
+  settling = mine;
+  return mine;
+};
 /** the open composer is sending: it can't be pulled down or put away (review, 1) */
 let busy = false;
 
@@ -64,19 +73,24 @@ export const composer = {
     return true;
   },
   /** pulled down, or Close's Save: the draft kept (or gone, with nothing in it); back with why when it couldn't be stored */
-  async close(open: ComposerOpen): Promise<void> {
-    if (current?.session !== open.session || open.session.isFrozen) return;
+  close(open: ComposerOpen): Promise<void> {
+    if (current?.session !== open.session || open.session.isFrozen) return Promise.resolve();
     publish(null);
-    const closed = await open.session.close();
-    bump();
-    if (closed !== "unsaved") return said(closed);
-    if (current === null) back(open, t("mobile.compose.notSaved"));
+    return settle(
+      (async () => {
+        const closed = await open.session.close();
+        bump();
+        if (closed !== "unsaved") return said(closed);
+        if (current === null) back(open, t("mobile.compose.notSaved"));
+      })(),
+    );
   },
   /**
    * Before another mailbox opens (plan 379 §1, Neon 5): the open draft saved and closed, so nothing of this mailbox comes
    * back in the next. False, with the composer back and why, when it couldn't be saved or a send is under way.
    */
   async putAway(): Promise<boolean> {
+    while (settling) await settling;
     const open = current;
     if (!open) return true;
     if (busy || open.session.isFrozen) return false;
@@ -88,13 +102,17 @@ export const composer = {
     return false;
   },
   /** Close's Delete Draft: back with why when it couldn't be deleted */
-  async discard(open: ComposerOpen): Promise<void> {
-    if (current?.session !== open.session || open.session.isFrozen) return;
+  discard(open: ComposerOpen): Promise<void> {
+    if (current?.session !== open.session || open.session.isFrozen) return Promise.resolve();
     publish(null);
-    const ok = await open.session.discard();
-    bump();
-    if (ok) return said("deleted");
-    if (current === null) back(open, t("mobile.compose.notDeleted"));
+    return settle(
+      (async () => {
+        const ok = await open.session.discard();
+        bump();
+        if (ok) return said("deleted");
+        if (current === null) back(open, t("mobile.compose.notDeleted"));
+      })(),
+    );
   },
   /** sent or held: the session is done (`sendDraft` ended it) */
   sent(open: ComposerOpen): void {

@@ -30,3 +30,23 @@ export async function connectAccount(rpc: RpcLike, method: ConnectMethod, again?
 
 /** Welcome takes the tabs' place: your own mailbox is open, booted, and has no account yet */
 export const welcomeShown = (which: "mail" | "demo", accounts: readonly unknown[] | null): boolean => which === "mail" && accounts !== null && accounts.length === 0;
+
+/** After a sign-in on Welcome: Mail opens once the tabs are back with the account, in whichever order the two came */
+export const landsOnMail = (pending: boolean, welcome: boolean, accounts: readonly unknown[] | null): boolean => pending && !welcome && !!accounts?.length;
+
+export const GOOGLE_PERMISSIONS = "https://myaccount.google.com/permissions";
+
+export type Removed = { kind: "removed"; googleFailed: boolean } | { kind: "failed"; error: AttemptError };
+
+/**
+ * Settings' Remove (plan 379 §6): the account is gone from the phone either way; when Google couldn't be told (plan 125),
+ * the person is told to withdraw Terno's access there (Astra's plan 379 review).
+ */
+export async function removeAccount(rpc: RpcLike, id: number): Promise<Removed> {
+  try {
+    const removed = await rpc.call("accounts.remove", { id });
+    return { kind: "removed", googleFailed: removed.google === "failed" };
+  } catch (error) {
+    return { kind: "failed", error: attemptError(error) };
+  }
+}
