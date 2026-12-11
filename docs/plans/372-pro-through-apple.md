@@ -330,3 +330,14 @@ One more fix came out of my own review of the change: a row from before migratio
 
 - Production needs migration `0012_apple_facts.sql` with 0011 when the Pro server is deployed.
 - Neither this series nor this section has had a Codex code review (step 4).
+
+## App Store Connect, set up (2026-12-11)
+
+Done through the App Store Connect API with the team's Admin key (the one the TestFlight upload uses), under the owner's authorization for the product; nothing was signed, paid or deleted.
+
+- Subscription group "Terno Pro" (22691912), its name in en-US, es-MX and es-ES.
+- Auto-renewable subscription "Terno Pro Monthly", `app.terno.pro.monthly` (6846011084): one month, group level 1, Family Sharing off, multi-seat off, App Store market only (no Apple Business or School seats: Pro is one person's).
+- Display name "Terno Pro" and the description "AI that reads your mail and shows what matters." / "IA que lee tu correo y te muestra lo importante." in en-US, es-MX and es-ES.
+- Price: the US $17.99 point (proceeds $15.29, the Small Business rate), and each of the other 174 territories at Apple's equalized point for it; available in every territory and in new ones.
+- App Store Server Notifications V2, production and sandbox: `https://cloud.terno.app/v1/apple/notifications`.
+- Still "Missing Metadata": the review screenshot. The purchase screen shows only with a real account (never in the sample mail), so it's taken from a TestFlight build and added with the first submission.
