@@ -74,6 +74,7 @@ For `from`, `fromDomain` and `recipients`, an `endsWith` whose normalized value 
 ## Out of scope
 
 - Search's `from:@example.com` (its own parser and plan).
+- Folding an internationalized domain and its ASCII (punycode) form (Codex round 2, item 5).
 - Widening the existing-mail domain sweeps to subdomains (Decisions).
 - Changing the AI prompts.
 
@@ -107,7 +108,7 @@ Codex (read-only, against the code) raised 12 points on the plan:
 
 **Round 1** (`git diff 871d4bed1..HEAD`, 10 findings):
 
-1. **Act on similar offered the parent of your own domain** (an account at `staff.example.com`, mail from `example.com`): its rule would now take your colleagues' mail. Fixed: `domainReaches` (core) hides a domain whose rule would reach an own domain, in Similar's scopes (both stores), bulk categorizing's filter draft (both stores) and the feature extractor's `domain`. Regression: a conformance test in both stores and a features unit test.
+1. **Act on similar offered the parent of your own domain** (an account at `staff.example.com`, mail from `example.com`): its rule would now take your colleagues' mail. Fixed: `domainReaches` (core) hides a domain whose rule would reach an own domain, in Similar's scopes and bulk categorizing's domain chip and filter draft (both stores). Regression: a conformance test in both stores. (Round 1 also changed the classifier's domain feature; round 2 took that back, below.)
 2. **An embedded NUL in a sender's domain** (SQLite's `substr` stops at it): skipped, very rare.
 3. **A recipients value that normalizes to empty** (a lone combining mark): skipped, very rare; both stores now agree through the one function.
 4. **The learned veto and plan 143's check read raw domains**, which differ from the emitted rule only for a domain with a leading dot (no real sender has one) or one without a dot (`localhost`: the checks err on the safe side). Skipped.
@@ -117,3 +118,13 @@ Codex (read-only, against the code) raised 12 points on the plan:
 8. **`sameRule`:** "From ends with @shop.com" and "Domain is shop.com" are one test; now one rule. Tested.
 9. **The learned veto scanned every valued domain per candidate** (seconds on a synthetic 50k actions). Fixed with item 5: valued domains and their parents go in a set, one lookup per candidate.
 10. **Dense recipient lists** (20 recipients a message, the value in every list but never at a recipient's start): the matcher now first needs an occurrence on word boundaries, which most such rows lack. The fully adversarial case (the value at a word start inside every name, 20 recipients each) is skipped as very rare; the preview gate's two recipients rules are what the lead runs.
+
+**Round 2** (the same diff, round 1's skips not re-raised; 5 findings):
+
+1. **A domain's support stayed exact while its confidence took the subtree:** two more archives at `news.shop.com` lowered `shop.com`'s confidence below the bar. Fixed: a domain's action, support and confidence all come from its subtree's counts. Tested.
+2. **Learning could propose the parent of your own domain** (no own-domain guard there). Fixed: `proposeLearnedFilters` takes `ownDomains` (the backend passes its accounts' domains for both proposals and accept) and never proposes a domain that reaches one. Tested.
+3. **Changing the classifier's domain feature without a feature version** left old models and training blobs on the old policy. Taken back: the classifier's features are as before (a learning signal, not a rule); the snackbar's domain chip and draft are guarded directly in `quickActions` (both stores), tested in the conformance test above.
+4. **A handle in a recipient's name** ("Julia Doe (@juliadoe)") read as an address. Fixed: a word holding a name's punctuation (parentheses, brackets, angle brackets, quotes, commas, semicolons) is never an address (`addressAt`, shared by the split and the domain walk). Tested.
+5. **An internationalized domain against its ASCII (punycode) form** ("Domain is bücher.de" vs `xn--bcher-kva.de`): missed before this change as well; skipped here, a follow-up if the owner wants rules to fold the two.
+
+Review stopped after round 2 (the owner's cap).

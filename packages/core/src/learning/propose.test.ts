@@ -101,6 +101,14 @@ describe("a domain's subdomains (plan 393)", () => {
     expect(proposeLearnedFilters([...corp, act("star", "news@badshop.com")], { now: NOW }).map((p) => p.key)).toContain("domain:shop.com:archive");
   });
 
+  it("a domain's own subdomains' matching actions support it; your own domain's parent is never proposed", () => {
+    const corp = [...times(3, () => act("archive", "a@shop.com")), ...times(3, () => act("archive", "b@shop.com"))];
+    const more = [...corp, ...times(2, () => act("archive", "c@news.shop.com"))];
+    expect(proposeLearnedFilters(more, { now: NOW }).find((p) => p.key === "domain:shop.com:archive")).toMatchObject({ support: 8, confidence: 1 });
+    expect(proposeLearnedFilters(corp, { now: NOW, ownDomains: new Set(["staff.shop.com"]) }).map((p) => p.key)).not.toContain("domain:shop.com:archive");
+    expect(proposeLearnedFilters(corp, { now: NOW, ownDomains: new Set(["badshop.com"]) }).map((p) => p.key)).toContain("domain:shop.com:archive");
+  });
+
   it("a domain's confidence is over the mail its rule reaches, its subdomains' too", () => {
     const parent = [...times(3, () => act("archive", "a@shop.com")), ...times(3, () => act("archive", "b@shop.com"))];
     const child = [...times(3, () => act("spam", "a@news.shop.com")), ...times(3, () => act("spam", "b@news.shop.com"))];

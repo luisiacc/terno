@@ -121,7 +121,9 @@ export function quickActions(db: Db, categoryId: number, threadIds: readonly num
   };
   const senderEmail = shared((s) => s.features.sender);
   const sender = senderEmail ? { email: senderEmail, name: sets[0]!.root.source.fromName || senderEmail } : null;
-  const domain = shared((s) => s.features.domain);
+  // plan 393: a domain whose rule would reach one of your own (its parent) is never offered, chip or filter
+  const shownDomain = shared((s) => s.features.domain);
+  const domain = shownDomain && !CONSUMER_DOMAINS.has(shownDomain) && !domainReaches(shownDomain, own.domains) ? shownDomain : null;
   const list = shared((s) => s.features.list);
 
   // words every selected thread has (one thread: all of its words)
@@ -153,7 +155,7 @@ export function quickActions(db: Db, categoryId: number, threadIds: readonly num
         : null;
   return {
     sender,
-    domain: domain && !CONSUMER_DOMAINS.has(domain) && !domainReaches(domain, own.domains) ? domain : null,
+    domain,
     list,
     terms: ranked.map((r, i) => ({ term: r.term, preselected: i < 2 })),
     filterDraft: strongest

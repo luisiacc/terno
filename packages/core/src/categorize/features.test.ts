@@ -69,9 +69,6 @@ describe("categorize features", () => {
   it("skips the domain feature for consumer and own domains, but keeps the raw domain", () => {
     expect(extractFeatures(src({ fromEmail: "Ana.Perez@Gmail.com" }), ctx)).toMatchObject({ sender: "ana.perez@gmail.com", domain: null, rawDomain: "gmail.com" });
     expect(extractFeatures(src({ fromEmail: "lucia@acme.studio" }), ctx)).toMatchObject({ domain: null, rawDomain: "acme.studio" });
-    // plan 393: a domain's rule takes its subdomains, so the parent of an own domain is own too; a sibling isn't
-    expect(extractFeatures(src({ fromEmail: "promo@studio" }), { ownDomains: new Set(["acme.studio"]) })).toMatchObject({ domain: null, rawDomain: "studio" });
-    expect(extractFeatures(src({ fromEmail: "promo@news.studio" }), { ownDomains: new Set(["acme.studio"]) })).toMatchObject({ domain: "news.studio" });
     expect(extractFeatures(src(), ctx)).toMatchObject({ domain: "uber.com", list: null, name: "uber receipts" });
   });
 

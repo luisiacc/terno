@@ -2,7 +2,7 @@ import { log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
 import { planState } from "./plan";
-import { accountScope, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -100,6 +100,8 @@ const PUT_AWAY_SEEN = "putAway.seen";
 
 export function createHandlers(b: Backend): Handlers {
   const store = b.store;
+  /** plan 393: the domains of the user's own addresses (a learned domain rule never reaches one) */
+  const ownDomains = async () => new Set((await store.accounts.list()).map((a) => emailDomain(a.email)));
   /** One search, its query read with the quick filter, stopped by `abort` on the slow paths that honour it. */
   const searchThreads = async ({ unreadOnly, filter: asked, accountId: oneAccount, accounts, ...p }: ParsedParamsOf<"threads.search">, ctx: CallContext, abort: AbortController) => {
     const started = performance.now();
@@ -1309,9 +1311,10 @@ export function createHandlers(b: Backend): Handlers {
       proposeLearnedFilters(await store.learning.actionsSince(b.now() - 60 * 86_400_000), {
         now: b.now(),
         excludedKeys: await store.learning.excludedKeys(),
+        ownDomains: await ownDomains(),
       }),
     "learning.accept": async ({ key, name }) => {
-      const proposal = proposeLearnedFilters(await store.learning.actionsSince(b.now() - 60 * 86_400_000), { now: b.now() }).find((p) => p.key === key);
+      const proposal = proposeLearnedFilters(await store.learning.actionsSince(b.now() - 60 * 86_400_000), { now: b.now(), ownDomains: await ownDomains() }).find((p) => p.key === key);
       if (!proposal) throw new RpcError("NOT_FOUND", L("errors.suggestionGone"));
       const fallback = capFilterName(L(LEARNED_FILTER_NAME[proposal.action], { value: proposal.value }).message);
       const filter = await rules.filters.save({ name: name ?? fallback, enabled: true, source: "learned", rule: proposal.rule, learnedKey: key }, b.now());

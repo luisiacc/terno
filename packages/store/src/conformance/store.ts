@@ -743,6 +743,12 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         const kinds = async (id: string) => (await store.similar.scopes([await threadOf(store, id)])).scopes.map((sc) => sc.kind === "domain" ? `domain:${sc.domain}` : sc.kind);
         expect(await kinds("parent")).toEqual(["sender", "subject"]);
         expect(await kinds("sibling")).toEqual(["sender", "subject", "domain:news.shop.test"]);
+        // filing two senders of it: neither the domain chip nor a filter for it
+        await ingest(store, [msg({ accountId: account.id, providerMsgId: "parent2", from: { name: "Shop", email: "deals@shop.test" }, subject: "Más" })]);
+        const cat = (await store.categories.create("Compras", "amber")).id;
+        const quick = await store.categorize.quickActions(cat, [await threadOf(store, "parent"), await threadOf(store, "parent2")], null);
+        expect(quick.domain).toBeNull();
+        expect(quick.filterDraft).toBeNull();
       });
     });
 

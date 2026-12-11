@@ -1110,7 +1110,9 @@ export function quickActions(c: Ctx, categoryId: number, threadIds: readonly num
   };
   const senderEmail = shared((s) => s.features.sender);
   const sender = senderEmail ? { email: senderEmail, name: sets[0]!.root.source.fromName || senderEmail } : null;
-  const domain = shared((s) => s.features.domain);
+  // plan 393: a domain whose rule would reach one of your own (its parent) is never offered, chip or filter
+  const shownDomain = shared((s) => s.features.domain);
+  const domain = shownDomain && !CONSUMER_DOMAINS.has(shownDomain) && !domainReaches(shownDomain, own.domains) ? shownDomain : null;
   const list = shared((s) => s.features.list);
   let words = new Map<string, string>(sets[0]!.features.tokens.filter((t) => !t.slice(2).startsWith("#")).map((t) => [t.slice(2), t]));
   for (const s of sets.slice(1)) {
@@ -1139,7 +1141,7 @@ export function quickActions(c: Ctx, categoryId: number, threadIds: readonly num
         : null;
   return {
     sender,
-    domain: domain && !CONSUMER_DOMAINS.has(domain) && !domainReaches(domain, own.domains) ? domain : null,
+    domain,
     list,
     terms: ranked.map((r, i) => ({ term: r.term, preselected: i < 2 })),
     filterDraft: strongest ? { name: strongest.label.slice(0, 120), rule: { match: "all", conditions: [{ field: strongest.field, op: "equals", value: strongest.value }], actions: [{ type: "addCategory", categoryId }] } } : null,

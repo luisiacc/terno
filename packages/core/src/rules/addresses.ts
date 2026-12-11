@@ -26,23 +26,31 @@ function matchesAt(op: "equals" | "startsWith" | "endsWith", text: string, start
 
 const isSpaceAt = (text: string, i: number) => i < 0 || i >= text.length || isSpace(text.charCodeAt(i));
 
-/**
- * An address in the text is at `domain` or a subdomain: an occurrence that ends its word, after its word's last "@" or a
- * "." of the domain after it. A word is an address when that "@" has something before it ("Sales @ Home" is a name).
- */
+/** Characters a name wraps a handle in ("(@handle)", "<@team>"), never in an address as mail stores it. */
+const NOT_IN_ADDRESS = new Set([40, 41, 60, 62, 91, 93, 34, 44, 59]);
+
+/** The word text[start, end) is an address: its last "@" has something before and after it, and no name's punctuation. That "@", or -1. */
+function addressAt(text: string, start: number, end: number): number {
+  let at = -1;
+  for (let i = start; i < end; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 64) at = i;
+    else if (NOT_IN_ADDRESS.has(c)) return -1;
+  }
+  return at > start && at < end - 1 ? at : -1;
+}
+
+/** An address in the text is at `domain` or a subdomain: an occurrence that ends an address word, right after its "@" or after a "." past it. */
 function anyAddressIn(text: string, domain: string): boolean {
   for (let i = text.indexOf(domain, 1); i !== -1; i = text.indexOf(domain, i + 1)) {
-    if (!isSpaceAt(text, i + domain.length)) continue;
+    const end = i + domain.length;
     const before = text.charCodeAt(i - 1);
-    // the domain holds no "@": one right before it is the word's last
-    if (before === 64) {
-      if (!isSpaceAt(text, i - 2)) return true;
-      continue;
-    }
-    if (before !== 46) continue;
-    let j = i - 2;
-    while (j >= 0 && !isSpace(text.charCodeAt(j)) && text.charCodeAt(j) !== 64) j--;
-    if (j >= 0 && text.charCodeAt(j) === 64 && !isSpaceAt(text, j - 1)) return true;
+    if ((before !== 64 && before !== 46) || !isSpaceAt(text, end)) continue;
+    let start = i - 1;
+    while (start > 0 && !isSpace(text.charCodeAt(start - 1))) start--;
+    const at = addressAt(text, start, end);
+    // the domain holds no "@": the word's last is right before it, or before a "." that is
+    if (at !== -1 && (at === i - 1 || (before === 46 && at < i - 1))) return true;
   }
   return false;
 }
@@ -57,7 +65,7 @@ function onWordBoundary(op: "equals" | "startsWith" | "endsWith", text: string, 
 
 /**
  * Any recipient matches (plan 393). The stored text joins every recipient as "name address" or "address" with spaces,
- * so an address word (an "@" with something before and after it) closes an entry and the words before it are its name.
+ * so an address word (`addressAt`) closes an entry and the words before it are its name.
  * A domain is tested against each address's domain; any other value against the whole text (what this always meant,
  * so no rule loses a match), each entry, its name or its address. `contains` and `matches` don't come here: they keep
  * testing the joined text.
@@ -73,10 +81,9 @@ export function recipientsMatch(op: "equals" | "startsWith" | "endsWith", text: 
     while (i < text.length && isSpace(text.charCodeAt(i))) i++;
     if (i >= text.length) break;
     const start = i;
-    let at = -1;
-    for (; i < text.length && !isSpace(text.charCodeAt(i)); i++) if (text.charCodeAt(i) === 64 && i > start) at = i;
+    while (i < text.length && !isSpace(text.charCodeAt(i))) i++;
     if (entry === -1) entry = start;
-    if (at === -1 || at === i - 1) {
+    if (addressAt(text, start, i) === -1) {
       nameEnd = i;
       continue;
     }

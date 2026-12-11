@@ -1,5 +1,6 @@
 import type { TextKey } from "@terno/i18n";
 import type { FilterRule } from "../rules/schema";
+import { domainReaches } from "../text";
 
 import type { UserActionKind } from "../types";
 
@@ -41,6 +42,8 @@ export interface LearningOptions {
   minConfidence?: number;
   /** proposal keys the user dismissed or already turned into filters */
   excludedKeys?: ReadonlySet<string>;
+  /** the user's own addresses' domains: a domain rule that would reach one (its parent's) is never proposed (plan 393) */
+  ownDomains?: ReadonlySet<string>;
 }
 
 const DESTRUCTIVE: ReadonlySet<UserActionKind> = new Set(["archive", "trash", "spam"]);
@@ -102,6 +105,7 @@ export function proposeLearnedFilters(
   const minSupport = options.minSupport ?? 5;
   const minConfidence = options.minConfidence ?? 0.85;
   const excluded = options.excludedKeys ?? new Set<string>();
+  const ownDomains = options.ownDomains ?? new Set<string>();
   const since = options.now - windowMs;
 
   const buckets = new Map<string, Bucket>();
@@ -151,17 +155,17 @@ export function proposeLearnedFilters(
   for (const scope of order) {
     for (const b of buckets.values()) {
       if (b.scope !== scope || b.protective > 0) continue;
-      if (scope === "domain" && (b.senders.size < 2 || valued.has(b.value))) continue;
+      if (scope === "domain" && (b.senders.size < 2 || valued.has(b.value) || domainReaches(b.value, ownDomains))) continue;
       if (scope === "sender" && coveredSenders.has(b.value)) continue;
-      const total = b.counts.archive + b.counts.trash + b.counts.spam;
-      if (total === 0) continue;
-      const action = (Object.keys(b.counts) as DestructiveAction[]).reduce((best, k) =>
-        b.counts[k] > b.counts[best] ? k : best,
+      if (b.counts.archive + b.counts.trash + b.counts.spam === 0) continue;
+      // a domain answers for all the mail its rule reaches, its subdomains' too
+      const counts = scope === "domain" ? reached.get(b.value) ?? b.counts : b.counts;
+      const total = counts.archive + counts.trash + counts.spam;
+      const action = (Object.keys(counts) as DestructiveAction[]).reduce((best, k) =>
+        counts[k] > counts[best] ? k : best,
       );
-      const support = b.counts[action];
-      // a domain's confidence is over all the mail its rule reaches, its subdomains' too
-      const all = scope === "domain" ? reached.get(b.value) ?? b.counts : b.counts;
-      const confidence = support / (all.archive + all.trash + all.spam);
+      const support = counts[action];
+      const confidence = support / total;
       if (support < minSupport || confidence < minConfidence) continue;
       const key = proposalKey(scope, b.value, action);
       // A domain proposal is redundant when every sender in it is already covered.

@@ -286,6 +286,11 @@ describe("domains and recipients (plan 393)", () => {
     expect(hits({ field: "recipients", op: "equals", value: "Sales @ Home" }, sales)).toBe(true);
     expect(hits({ field: "recipients", op: "endsWith", value: "@example.com" }, msg({ recipients: "@example.com fan@other.test" }))).toBe(false);
     expect(hits({ field: "recipients", op: "endsWith", value: "example.com" }, msg({ recipients: "@news.example.com fan@other.test" }))).toBe(false);
+    // a handle a name wraps isn't an address: the entry runs on to the address
+    const julia = msg({ recipients: "Julia Doe (@juliadoe) julia@other.test bob@x.test" });
+    expect(hits({ field: "recipients", op: "equals", value: "Julia Doe" }, julia)).toBe(false);
+    expect(hits({ field: "recipients", op: "equals", value: "Julia Doe (@juliadoe) julia@other.test" }, julia)).toBe(true);
+    expect(hits({ field: "recipients", op: "endsWith", value: "@juliadoe.com" }, msg({ recipients: "Julia (@juliadoe.com) julia@other.test" }))).toBe(false);
     // a value no recipient holds
     expect(yes("startsWith", "ruiz")).toBe(false);
     expect(yes("equals", "ana")).toBe(false);
