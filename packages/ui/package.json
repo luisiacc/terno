@@ -11,6 +11,7 @@
     "./styles/globals.css": "./src/styles/globals.css",
     "./themes/*": "./src/themes/*.ts",
     "./designs/*": "./src/designs/*.ts",
+    "./brand/shapes": "./src/brand/provider-mark-shapes.ts",
     "./brand/*": "./src/brand/*.tsx",
     "./icons": "./src/icons.ts"
   },
