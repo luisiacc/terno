@@ -1,13 +1,14 @@
 import { WRITE_TONES, type WriteTone } from "@terno/client/ai-write";
 import { WRITING_ONE_OFF_MAX } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated, { FadeIn, useAnimatedKeyboard, useAnimatedStyle, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { metrics, usePalette } from "../theme";
 import { Icon } from "./icon";
 import { type } from "./type";
 import { ripple, showsPressed } from "./kit";
+import { sheetBottom } from "./sheet-inset";
 
 /**
  * Plan 380 §5 (design 14): Write with AI's sheet, drawn over the composer inside its own sheet (never a second modal over
@@ -20,7 +21,8 @@ export function WriteSheet({ reply, words, said, tone, onSaid, onTone, onWrite, 
   const reduced = useReducedMotion();
   const keyboard = useAnimatedKeyboard();
   const insets = useSafeAreaInsets();
-  const lifted = useAnimatedStyle(() => ({ paddingBottom: Math.max(keyboard.height.value, insets.bottom) }));
+  const os = Platform.OS;
+  const lifted = useAnimatedStyle(() => ({ paddingBottom: sheetBottom(os, keyboard.height.value, insets.bottom) }));
   // a reply can be written from the conversation alone; a new message needs something to say, or its own words (a tone alone rewrites them)
   const can = reply || words || said.trim().length > 0;
   return (
