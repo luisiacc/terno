@@ -286,3 +286,17 @@ Branch `t3/phone-signature-pictures`. Astra's points 1–5 and Neon's 1–3 and 
 4. **The Free row left VoiceOver behind.** `Section` takes a `titleRef` (the title's native view). The Free row scrolls to the card, then sends VoiceOver's focus to its heading with `AccessibilityInfo.sendAccessibilityEvent`, as the composer does for Write. `my-account.test.tsx` checks both, in the sample mail and with your own.
 
 Checks: typecheck is clean for apps/mobile (both configs) and packages/client (both). oxlint is clean. Unit tests pass: `my-account.test.tsx` (6), `apple-purchase.test.ts`, `fold-file.test.ts` (3). Each new test fails without its fix. `pnpm --filter @terno/mobile workers` was run. Nothing was run on the simulator.
+- **Known divergence:** the phone sends the signature's stored HTML as it is. It can't read it through the schema without a DOM. The HTML is the desktop's or phone's own output, and it is what the budget already counted. (Closed by Astra's code review of §5, 2, below.)
+
+## Astra's code review of §5
+
+Seven findings, all fixed, each with a regression test that fails without it (branch `t3/fix-signature-review-findings`).
+
+1. **High, From after Undo send:** `changeFrom` (`@terno/client/send-draft`) removes the old signature's pictures from the draft and stores that under the old account before changing account; Send stages the new signature's. A save that fails leaves From as it was and says so (`mobile.compose.fromUnsaved`, en and es).
+2. **High, unfiltered signature HTML:** the phone reads a signature through the editor's schema, as the desktop does. `@terno/richtext/inert-dom` is a small DOM over parse5, enough for `parseHtml`, and `schemaHtml` is the one rule (the desktop's `signatureParts` uses it too). `asSent` gives a `SentSignature` whose pictures come from the filtered HTML; send, budget, staging and the composer's preview take only that type. A parity test checks it against jsdom on the editor's own, imported and hostile HTML. `@terno/client` stays DOM-free: the phone passes the reader (`lib/sent-signature.ts`).
+3. **High, a large photo's memory:** `pick-picture.ts` decodes once with load-time `maxWidth`/`maxHeight` at the ladder's first long side. It draws each size from that one image and saves each encoding from each drawing. Every native image and context is released, even when `renderAsync` rejects. The picker asks for iOS's current representation, so HEIC converts on the bounded path.
+4. **Medium, files left by a failed staging:** `signatureAttachments` discards the files its own attempt made when one picture fails. `sendDraft` does the same when the draft can't take them. Files the draft already owned stay.
+5. **Medium, upload after the session ended:** `EditedValue.later()` gives `live()` as well as `apply`. `addSignaturePicture` checks it before the upload, and again before the result or the error shows.
+6. **Medium, a missing picture never retried:** `SignaturePictures` listens for the backend's `signatures` event while the screen is open. It reads misses again, along with reads in flight that come back empty, and keeps hits.
+7. **Medium, repeated logos:** `picturesIn` keeps every occurrence, so the composer shows a logo twice where it goes twice. Bytes, files and MIME parts stay one per hash. `signaturePictureHash` (the backend's hash) is computed before the upload, so the six-picture rule lets one already in the signature in again at six. The check before the picker opens is gone.
+
