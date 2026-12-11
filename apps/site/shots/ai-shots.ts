@@ -594,23 +594,34 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     await page.setViewportSize(VIEWPORT);
     await page.getByTestId("person-row").first().waitFor({ timeout: JOB_MS }).catch(() => {});
     const rows = await page.getByTestId("person-row").count();
-    let pick = { i: -1, items: 0, distinct: 0 };
-    for (let i = 0; i < Math.min(rows, 8); i++) {
-      await page.getByTestId("person-row").nth(i).click();
+    // each person by their key, never their place: the list re-sorts while the AI still reads (a run's pick by place opened
+    // someone else, plan 388)
+    const keys = (await page.getByTestId("person-row").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.key ?? ""))).slice(0, 8);
+    const row = (key: string) => page.locator(`[data-testid=person-row][data-key="${key.replace(/["\\]/g, "\\$&")}"]`);
+    // each a different ask: its words' first few after the kind's label (plan 388: "Asked you · …" leads every line, so
+    // the label never counts; several asks from one conversation are still different ones)
+    const asks = async () => {
+      const said = await page.getByTestId("person-item-open").allInnerTexts();
+      return { items: said.length, distinct: new Set(said.map((t) => t.trim().replace(/^[^·]*·\s*/, "").split(/\s+/).slice(0, 4).join(" "))).size };
+    };
+    let pick = { key: "", i: -1, items: 0, distinct: 0 };
+    for (const [i, key] of keys.entries()) {
+      if (!key || !(await row(key).count())) continue;
+      await row(key).click();
       await page.getByTestId("person-items").waitFor({ timeout: 10_000 }).catch(() => {});
       await page.waitForTimeout(400);
-      const said = await page.getByTestId("person-item").allInnerTexts();
-      // each a different ask: its line's first words (several asks from one conversation are still different ones)
-      const distinct = new Set(said.map((t) => t.trim().split(/\s+/).slice(0, 4).join(" "))).size;
-      const items = said.length;
-      if (distinct === items && distinct > pick.distinct) pick = { i, items, distinct };
+      const { items, distinct } = await asks();
+      if (distinct === items && distinct > pick.distinct) pick = { key, i, items, distinct };
     }
     console.log(`  people: ${rows} rows; person #${pick.i + 1}, ${pick.items} items, all different`);
     if (pick.i >= 0) {
-      await page.getByTestId("person-row").nth(pick.i).click();
+      await row(pick.key).click();
       await page.getByTestId("person-items").waitFor();
       await page.waitForTimeout(500);
-      await both("ai-people", undefined, rows >= 2 && rows <= 10 && pick.items >= 2);
+      // again as the picture is taken: the page shown is the one picked, its asks still as many and all different
+      const now = await asks();
+      console.log(`  people, as taken: ${now.items} items, ${now.distinct} different`);
+      await both("ai-people", undefined, rows >= 2 && rows <= 10 && now.items >= 2 && now.distinct === now.items);
     } else console.log("  ai-people: nobody with something open: nothing taken");
   }
   await page.setViewportSize(VIEWPORT);
