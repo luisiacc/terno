@@ -19,6 +19,8 @@ import { notices } from "./phone-notices";
 import { signInSheet } from "./sign-in-sheet";
 import { TernoSqlite } from "terno-sqlite";
 import { jsiSqliteDriver } from "./sqlite-driver";
+import { ternoSocket } from "../../modules/terno-socket";
+import { nativeMailSockets } from "./mail-socket";
 import { phoneBodyPreparation, phoneIncomingProcessor, phoneSigningWorker } from "./worker-port";
 import { openWorklet } from "./worklets";
 import app from "../../app.json";
@@ -53,6 +55,8 @@ function phoneOptions(which: Which): EngineOptions {
     // plan 379 §4, §5: iOS's sign-in sheet on the build's own public clients; Android's Custom Tab on its signature (plan 384 §5)
     providers: mobileRegistry({
       receiver: signInSheet(systemAuthBrowser, { os: Platform.OS, bundleId: app.expo.ios.bundleIdentifier, androidPackage: app.expo.android.package, androidSignatureHash: app.expo.extra?.oauth?.androidSignatureHash ?? null }),
+      // plan 387: IMAP and SMTP on the app's TLS sockets (a build from before the module has none)
+      ...(ternoSocket && { mailSockets: nativeMailSockets(ternoSocket) }),
     }),
     // only yours connects accounts: the sample mail has no clients to sign in with (Astra's plan 379 review)
     ...(!demo && { oauth: phoneClients(app.expo.extra?.oauth) }),

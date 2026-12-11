@@ -8,6 +8,7 @@ export * from "./smtp";
 export * from "./imap";
 export * from "./imap-runtime";
 export { nodeImapRuntime } from "./imap-runtime-node";
+export { nodeMailSockets, type NodeMailSocketOptions } from "./node-mail-socket";
 export * from "./gmail";
 export * from "./microsoft";
 export * from "./microsoft-scopes";

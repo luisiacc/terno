@@ -45,6 +45,13 @@ describe("the portable entry points (plan 370)", () => {
     for (const m of ["gmail-session.ts", "gmail-sign-in.ts", "gmail-renewal.ts", "google-revoke.ts", "graph-api.ts", "microsoft-sign-in.ts", "compose-portable.ts"]) expect(inputs, m).toContain(m);
   }, 30_000);
 
+  it("plan 387: and IMAP with SMTP: imap.ts on imapflow's phone build, the portable SMTP client, never smtp.ts or the Node socket", async () => {
+    const { inputs, nodeOnly } = await reach("mobile.ts");
+    expect(nodeOnly).toEqual([]);
+    for (const m of ["imap.ts", "imap-join.ts", "imap-runtime-phone.ts", "phone-imapflow/imapflow.phone.js", "smtp-client.ts", "smtp-send.ts", "smtp-outcomes.ts", "smtp-wire.ts"]) expect(inputs, m).toContain(m);
+    for (const m of ["smtp.ts", "imap-runtime-node.ts", "node-mail-socket.ts"]) expect(inputs, m).not.toContain(m);
+  }, 30_000);
+
   it("the desktop's registry is caught (the check sees through package imports and every spelling)", async () => {
     const { nodeOnly } = await reach("registry.ts");
     expect(nodeOnly.some((n) => n.endsWith("→ node:http"))).toBe(true);
