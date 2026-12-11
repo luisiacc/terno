@@ -1,3 +1,4 @@
+import type { SpacesSnapshot } from "@terno/core";
 import type { AppSettings, Bootstrap, Events, ParamsOf } from "@terno/core/rpc";
 
 /** a settings change as `settings.update` takes it; shown over what's confirmed key by key (a nested setting whole) */
@@ -25,6 +26,8 @@ export interface LiveBootstrap {
   changeSettings(patch: SettingsChange): Promise<boolean>;
   /** an answer that carries what an event would (the plan a code brings), laid in as the event would be */
   take<K extends Patched>(key: K, value: Bootstrap[K]): void;
+  /** plan 382 (Neon's review, 6): a `spaces.edit` answer's snapshot, laid in as the `spaces` event would be */
+  takeSpaces(snapshot: SpacesSnapshot): void;
   /** ask again after a failure was said */
   retry(): void;
   stop(): void;
@@ -46,7 +49,13 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
   let nextChange = 0;
   /** Terno AI's settings heard while an ask was on its way, unless a whole `settings` came after them */
   let heardAi: AppSettings["ai"] | null = null;
-  const shown = (b: Bootstrap): Bootstrap => (pending.size ? { ...b, settings: [...pending.values()].reduce<AppSettings>(layered, b.settings) } : b);
+  /**
+   * Plan 382 (Neon's review, 6): the newest spaces heard, by revision. Spaces change only through `spaces.edit`, announced
+   * as `spaces`; a settings answer or event may carry an older list, so this one is laid over every settings shown.
+   */
+  let spaces: SpacesSnapshot | null = null;
+  const withSpaces = (settings: AppSettings): AppSettings => (spaces ? { ...settings, spaces: spaces.spaces } : settings);
+  const shown = (b: Bootstrap): Bootstrap => ({ ...b, settings: withSpaces(pending.size ? [...pending.values()].reduce<AppSettings>(layered, b.settings) : b.settings) });
   const publish = () => boot && live && push(shown(boot));
   /** confirmed settings: the backend's answer or event */
   const confirm = (settings: AppSettings) => {
@@ -100,6 +109,12 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
     publish();
   };
   const offs = PATCHED.map((key) => rpc.on(key, (value: unknown) => hear(key, value)));
+  const takeSpaces = (snapshot: SpacesSnapshot) => {
+    if (!live || (spaces && snapshot.revision <= spaces.revision)) return;
+    spaces = snapshot;
+    publish();
+  };
+  offs.push(rpc.on("spaces", takeSpaces));
   // plan 380 (Neon's review, 2): Pro starting, Terno AI's yes, a pause or an end come as Terno AI's settings alone
   offs.push(
     rpc.on("aiSettings", ({ ai }) => {
@@ -131,6 +146,7 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
       );
     },
     take: (key, value) => hear(key, value),
+    takeSpaces,
     retry() {
       if (live && !asking && !boot) ask();
     },

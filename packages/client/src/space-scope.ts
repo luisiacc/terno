@@ -4,6 +4,8 @@
  */
 import { inAllInbox, spacesOffered, type Space } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
+import type { PeopleFilter } from "@terno/core";
+import { allAccountsFilter } from "./people";
 
 /** (the spaces are the window's own slot, `spaces`, kept by their revision: a settings reply never brings an older list back) */
 export type SpaceInput = { settings: Pick<AppSettings, "useSpaces"> | null; spaces: readonly Space[]; spaceId: string | null; accounts: readonly { id: number }[] };
@@ -33,6 +35,21 @@ export function spaceAccounts(s: SpaceInput): readonly number[] | null {
 
 /** A read's accounts when it names none: the space's, or nothing (every account). */
 export const windowAccounts = (s: SpaceInput): readonly number[] | undefined => spaceAccounts(s) ?? undefined;
+
+/** Plan 382: a read's accounts as its params take them: the space's, or none named (every account). */
+export function spaceReadParams(s: SpaceInput): { accounts?: number[] } {
+  const ids = spaceAccounts(s);
+  return ids ? { accounts: [...ids] } : {};
+}
+
+/**
+ * Plan 382 (Neon's review, 3): People's bound for the window: a space's accounts, else the all-accounts Inbox's (plan 356),
+ * as `peopleAllAccounts` reads them.
+ */
+export function spacePeopleFilter(s: Omit<SpaceInput, "accounts"> & { accounts: readonly { id: number; unified?: boolean }[] }): PeopleFilter {
+  const ids = spaceAccounts(s);
+  return ids ? { accounts: [...ids] } : allAccountsFilter(s.accounts);
+}
 
 /** The window's space as part of a list's identity ("" with none): another space is another list. */
 export const spaceKey = (s: SpaceInput): string => spaceAccounts(s)?.join(",") ?? "";

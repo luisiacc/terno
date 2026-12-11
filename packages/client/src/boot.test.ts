@@ -173,3 +173,30 @@ describe("Terno AI's settings (Neon's plan 380 review, 2)", () => {
     expect((seen.at(-1)!.settings as unknown as { designFonts: object }).designFonts).toEqual({});
   });
 });
+
+describe("spaces (plan 382, Neon's review, 6)", () => {
+  const space = (id: string) => ({ id, name: id, accounts: [1] });
+  const settings = { useSpaces: true, spaces: [space("old")] } as unknown as Bootstrap["settings"];
+
+  it("keeps the newest snapshot by revision, laid over every settings shown: an answer, an event, a change", async () => {
+    const f = fake();
+    const seen: Bootstrap[] = [];
+    const live = liveBootstrap(f.rpc, (b) => seen.push(b));
+    f.emit("spaces", { spaces: [space("a")], revision: 2 });
+    f.asks[0]!({ ...boot(1), settings });
+    await settle();
+    const names = () => seen.at(-1)!.settings.spaces.map((s) => s.id);
+    expect(names()).toEqual(["a"]);
+    // a settings event carries the list it had: the snapshot stays over it
+    f.emit("settings", settings);
+    expect(names()).toEqual(["a"]);
+    void live.changeSettings({ useSpaces: false });
+    expect(seen.at(-1)!.settings).toMatchObject({ useSpaces: false });
+    expect(names()).toEqual(["a"]);
+    // an edit's own answer, then the event it announced: an older revision is never laid back
+    live.takeSpaces({ spaces: [space("b")], revision: 3 });
+    expect(names()).toEqual(["b"]);
+    f.emit("spaces", { spaces: [space("a")], revision: 2 });
+    expect(names()).toEqual(["b"]);
+  });
+});
