@@ -10,6 +10,7 @@ export const es: SiteCopy = {
   },
   skip: "Ir al contenido",
   horizon: {
+    gallery: { title: "Temas de color", previous: "Tema anterior", next: "Tema siguiente", ternoLight: "Terno claro", ternoDark: "Terno oscuro" },
     transcript: "Transcripción",
     recordings: {
       "demo-ask": "¿Qué dijo Isabella sobre el pago?\n\nEl 18 de octubre, Isabella dijo que Larch and Pine pagaría la factura en dos partes: 4200 dólares ese mes y el resto cuando se publicaran las páginas de producto [1]. El 27 de octubre escribió que había enviado los primeros 4200 dólares esa mañana por transferencia bancaria y que deberían llegarte a más tardar el viernes. La segunda mitad se pagará cuando se publiquen las páginas de producto [2].\n\n[1] Isabella Grant · Re: Factura 2026-044 · 18 oct\n[2] Isabella Grant · El primer pago está en camino · 27 oct",

@@ -11,6 +11,7 @@ export const en = {
   },
   skip: "Skip to content",
   horizon: {
+    gallery: { title: "Color themes", previous: "Previous theme", next: "Next theme", ternoLight: "Terno Light", ternoDark: "Terno Dark" },
     transcript: "Transcript",
     recordings: {
       "demo-ask": "What did Isabella say about the payment?\n\nIsabella said on 18 October that Larch and Pine would pay the invoice in two halves: $4,200 that month, and the rest once the product pages are live [1]. On 27 October she wrote that the first $4,200 went out that morning by bank transfer and should reach you by Friday, with the second half following when the product pages go live [2].\n\n[1] Isabella Grant · Re: Invoice 2026-044 · Oct 18\n[2] Isabella Grant · First payment is on its way · Oct 27",

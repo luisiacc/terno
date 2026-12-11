@@ -18,6 +18,8 @@ import { startDevServer } from "@terno/backend-dev/src/server";
 import type { DesignId } from "@terno/core";
 import { around, type Box, checkLook, ctx, dispose, encode, fencedPage, openApp, out, pictureSettings, seedProfile, serveWeb, site } from "./lib";
 import { AGENTS_WINDOW, FILED_WINDOW, HERO_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "./windows";
+import { THEME_PAIRS } from "./themes";
+import { themePreviews } from "./previews";
 import { SHOWCASE_NOW } from "./showcase";
 
 const raw = join(site, ".shots-raw");
@@ -126,19 +128,11 @@ const SHOTS: Shot[] = [
     setup: (p) => open(p, "Homepage concepts, round two"),
     details: { unified: async (p) => around([p.getByTestId("sidebar-add-account"), rows(p, 6)], { pad: 0, x: [0, (await listPane(p))[1]], top: 0 }) },
   },
-  { name: "inbox-macos", design: "macos", setup: (p) => open(p, "Homepage concepts, round two") },
-  // the pictures are Atelier (plan 341), so Lumen, the app's default, has a picture of its own for the designs' range
-  { name: "inbox-lumen", design: "lumen", setup: (p) => open(p, "Homepage concepts, round two") },
-  { name: "inbox-atelier", design: "atelier", setup: (p) => open(p, "Homepage concepts, round two") },
-  { name: "inbox-luma", design: "luma", setup: (p) => open(p, "Homepage concepts, round two") },
-  { name: "inbox-graphite", design: "graphite", setup: (p) => open(p, "Homepage concepts, round two") },
-  { name: "inbox-relief", design: "relief", setup: (p) => open(p, "Homepage concepts, round two") },
-  // color themes, each a light and dark pair, in a design that isn't theirs: any palette works with any design
-  { name: "palette-dracula", design: "macos", palette: { light: "apple-light", dark: "dracula" }, setup: (p) => open(p, "Lisbon offsite: flights and the plan") },
-  { name: "palette-nord", design: "lumen", palette: { light: "terno-light", dark: "nord" }, setup: (p) => open(p, "Lisbon offsite: flights and the plan") },
-  { name: "palette-solarized", design: "macos", palette: { light: "solarized-light", dark: "tokyo-night" }, setup: (p) => open(p, "Lisbon offsite: flights and the plan") },
-  { name: "palette-catppuccin", design: "lumen", palette: { light: "catppuccin-latte", dark: "catppuccin-mocha" }, setup: (p) => open(p, "Lisbon offsite: flights and the plan") },
-  { name: "palette-gruvbox", design: "atelier", palette: { light: "gruvbox-light", dark: "gruvbox-dark" }, setup: (p) => open(p, "Lisbon offsite: flights and the plan") },
+  ...THEME_PAIRS.map((pair): Shot => ({
+    ...pair,
+    modes: "light" in pair.palette ? ["light", "dark"] : ["dark"],
+    setup: (p) => open(p, pair.name.startsWith("inbox-") ? "Homepage concepts, round two" : "Lisbon offsite: flights and the plan"),
+  })),
   {
     name: "code",
     setup: async (p) => {
@@ -362,6 +356,7 @@ async function main() {
   }
   if (blocked.size) console.log(`(aborted requests to: ${[...blocked].join(", ")})`);
   encode(raw, { og: !only || only.includes("inbox") });
+  if (THEME_PAIRS.some(({ name }) => !only || only.includes(name))) themePreviews(out);
 }
 
 await main();

@@ -384,5 +384,17 @@
   "demo-ask-dark": {
     "width": 680,
     "height": 440
+  },
+  "palette-github-dark": {
+    "width": 1280,
+    "height": 800
+  },
+  "palette-github-light": {
+    "width": 1280,
+    "height": 800
+  },
+  "palette-monokai-dark": {
+    "width": 1280,
+    "height": 800
   }
 }

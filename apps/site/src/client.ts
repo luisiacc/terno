@@ -173,11 +173,13 @@ const big = lightbox?.querySelector<HTMLImageElement>("[data-lightbox-img]");
 // a double-click opens it with the first click; the second, landing on the backdrop, mustn't close it
 let openedAt = 0;
 function enlarge(shot: HTMLElement) {
-  if (!lightbox || !big) return;
   const img = shot.querySelector<HTMLImageElement>(`img[data-mode="${shownMode(shot)}"]`);
-  if (!img) return;
-  big.src = img.dataset.full ?? img.currentSrc;
-  big.alt = img.alt;
+  if (img) showPicture(img.dataset.full ?? img.currentSrc, img.alt);
+}
+function showPicture(src: string, alt: string) {
+  if (!lightbox || !big) return;
+  big.src = src;
+  big.alt = alt;
   openedAt = performance.now();
   lightbox.showModal();
 }
@@ -336,4 +338,73 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
     update();
   }).observe(demo.querySelector("[data-midpoint]")!);
   update();
+}
+
+// Only the center needs a large image. Its neighbors reuse the thumbnail grid's small files.
+for (const gallery of document.querySelectorAll<HTMLElement>(".theme-gallery")) {
+  const stage = gallery.querySelector<HTMLElement>(".theme-stage")!;
+  const center = stage.querySelector<HTMLAnchorElement>("[data-selected]")!;
+  const picks = [...gallery.querySelectorAll<HTMLAnchorElement>("[data-theme-id]")];
+  const neighbors = stage.querySelectorAll<HTMLAnchorElement>("[data-offset]");
+  const wrap = (i: number) => (i + picks.length) % picks.length;
+  let index = 0;
+  picks.forEach((pick, i) => { pick.tabIndex = i === 0 ? 0 : -1; });
+  const select = (i: number) => {
+    picks[index]!.tabIndex = -1;
+    picks[index]!.removeAttribute("aria-current");
+    index = wrap(i);
+    const pick = picks[index]!;
+    pick.tabIndex = 0;
+    pick.setAttribute("aria-current", "true");
+    center.href = pick.href;
+    const image = center.querySelector("img")!;
+    image.alt = pick.title;
+    image.src = pick.href.replace("@2x.webp", ".webp");
+    gallery.querySelector(".theme-nav strong")!.textContent = pick.dataset.name!;
+    gallery.querySelector(".theme-nav span")!.textContent = `${pick.dataset.meta} · ${index + 1} / ${picks.length}`;
+    for (const side of neighbors) {
+      const item = picks[wrap(index + Number(side.dataset.offset))]!;
+      side.href = item.href;
+      const preview = side.querySelector("img")!;
+      preview.alt = item.title;
+      preview.src = item.querySelector("img")!.src;
+    }
+  };
+  for (const step of gallery.querySelectorAll<HTMLButtonElement>("[data-step]")) {
+    step.hidden = false;
+    step.addEventListener("click", () => select(index + Number(step.dataset.step)));
+  }
+  gallery.addEventListener("click", (event) => {
+    const link = (event.target as Element).closest("a");
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (link === center) showPicture(center.href, picks[index]!.title);
+    else if (link.dataset.offset) select(index + Number(link.dataset.offset));
+    else select(picks.indexOf(link));
+  });
+  gallery.addEventListener("keydown", (event) => {
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    const pick = picks.indexOf(event.target as HTMLAnchorElement);
+    const from = pick < 0 ? index : pick;
+    const keys: Record<string, number> = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: picks.length - 1 };
+    if (pick >= 0 && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      const columns = getComputedStyle(picks[0]!.parentElement!).gridTemplateColumns.split(" ").length;
+      keys[event.key] = from + (event.key === "ArrowUp" ? -columns : columns);
+    }
+    if (!Object.hasOwn(keys, event.key)) return;
+    event.preventDefault();
+    select(keys[event.key]!);
+    if (pick >= 0) picks[index]!.focus();
+  });
+  let startX: number | undefined;
+  stage.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "touch") startX = event.isPrimary ? event.clientX : undefined;
+  });
+  stage.addEventListener("pointercancel", () => { startX = undefined; });
+  stage.addEventListener("pointerup", (event) => {
+    if (startX === undefined) return;
+    const delta = event.clientX - startX;
+    startX = undefined;
+    if (Math.abs(delta) > 36) select(index + (delta > 0 ? -1 : 1));
+  });
 }

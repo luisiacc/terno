@@ -748,7 +748,13 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       const count = await shots.count();
       // the hero's, “What matters”', who can read your mail's, the AI parts', the two looks and the free app's parts' (the
       // AI tools' connector is drawn, below)
-      expect(count, path).toBeGreaterThanOrEqual(12);
+      const gallery = page.locator(".theme-gallery");
+      await expect(gallery).toHaveCount(path.includes("lumen") ? 0 : 1);
+      expect(count, path).toBeGreaterThanOrEqual(path.includes("lumen") ? 12 : 10);
+      if (!path.includes("lumen")) {
+        await gallery.scrollIntoViewIfNeeded();
+        await gallery.locator("img").evaluateAll((imgs) => Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())));
+      }
       for (let i = 0; i < count; i++) {
         // the mode shown (the page's light), loaded from its file and drawn at a real size; scrolled to by the image
         // itself (the slot adds no box: `display: contents`, Codex review)
@@ -1408,4 +1414,53 @@ test("Spanish transcripts include the reply and both payment sources", async ({ 
     await demo.locator("summary").click();
     await expect(demo.locator("details")).toContainText(text!);
   }
+});
+
+test("Horizon cycles through the real themes, swaps neighbors and enlarges the selection", async ({ page }) => {
+  const loaded = new Set<string>();
+  page.on("request", (req) => {
+    const path = decodeURIComponent(new URL(req.url()).pathname);
+    if (/^\/shots\/(inbox|palette)-.+-(light|dark)(@2x)?\.webp$/.test(path)) loaded.add(path);
+  });
+  await page.goto("/");
+  const gallery = page.getByTestId("looks");
+  await gallery.scrollIntoViewIfNeeded();
+  const picks = gallery.locator("[data-theme-id]");
+  const selected = gallery.locator("[aria-current=true]");
+  await expect(picks).toHaveCount(24);
+  await expect(selected).toHaveAttribute("data-theme-id", "nord");
+  await gallery.locator("[data-selected] img").evaluate((i: HTMLImageElement) => i.decode());
+  expect([...loaded]).toEqual(["/shots/palette-nord-dark.webp"]);
+  await gallery.getByRole("button", { name: "Previous theme" }).click();
+  await expect(selected).toHaveAttribute("data-theme-id", "luma-light");
+  await gallery.getByRole("button", { name: "Next theme" }).click();
+  await expect(selected).toHaveAttribute("data-theme-id", "nord");
+  const right = gallery.locator('[data-offset="1"]');
+  const side = (await right.boundingBox())!;
+  await right.click({ position: { x: side.width - 14, y: side.height / 2 } });
+  await expect(selected).toHaveAttribute("data-theme-id", "solarized-light");
+  await gallery.locator('[data-theme-id="tokyo-night"]').click();
+  await expect(gallery.locator(".theme-nav strong")).toHaveText("Tokyo Night");
+  await gallery.locator("[data-selected]").click();
+  await expect(page.locator("dialog img")).toHaveAttribute("src", /palette-solarized-dark@2x.webp$/);
+  await page.keyboard.press("Escape");
+  await selected.press("ArrowRight");
+  await expect(selected).toBeFocused();
+  await expect(selected).toHaveAttribute("data-theme-id", "gruvbox-light");
+  await selected.press("ArrowDown");
+  await expect(selected).toHaveAttribute("data-theme-id", "github-light");
+  await selected.press("End");
+  await expect(selected).toHaveAttribute("data-theme-id", "luma-light");
+  await selected.press("Home");
+  await expect(selected).toHaveAttribute("data-theme-id", "nord");
+});
+
+test("theme choices remain full-size links without script", async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  await page.goto("/es/");
+  const gallery = page.getByTestId("looks");
+  await expect(gallery.locator("button:visible")).toHaveCount(0);
+  await gallery.locator('[data-theme-id="monokai"]').click();
+  await expect(page).toHaveURL(/palette-monokai-dark(@|%40)2x.webp$/);
+  await page.close();
 });

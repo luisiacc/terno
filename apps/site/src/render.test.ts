@@ -16,6 +16,7 @@ import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import shots from "./shots.json";
+import { THEME_SLIDES } from "../shots/themes";
 import { FILED_WINDOW, HERO_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "../shots/windows";
 
 // plan 367: these are the site before Windows ships (the waitlist, "Mac and Linux"), so they render it as such whatever
@@ -784,12 +785,30 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         // the free app's break: its looks, large (two to a row on a desk), each named and started in its own mode
         const free = heading(doc, c.free.title, "h2")!.closest("section")!;
         const looks = free.querySelector("[data-testid=looks]")!;
-        expect(looks.querySelectorAll("li"), `${lang} ${design}`).toHaveLength(CALM_LOOKS.length);
-        for (const { id, shot: name, mode } of CALM_LOOKS) {
-          const img = looks.querySelector(`img[src="/shots/${name}-light.webp"]`)!;
-          expect(img.closest("[data-shot]")?.getAttribute("data-show"), `${lang} ${design} ${name}`).toBe(mode);
-          expect(img.getAttribute("sizes"), `${lang} ${design} ${name}`).toMatch(/^\(min-width: 11\d\dpx\) 5\d\dpx/);
-          expect([...looks.querySelectorAll("figcaption")].some((f) => f.textContent === c.free.looks[id]), `${lang} ${design} ${id}`).toBe(true);
+        if (design === "letter") {
+          const links = [...looks.querySelectorAll<HTMLAnchorElement>("[data-theme-id]")];
+          expect(links.map((a) => a.dataset.themeId).sort()).toEqual(BUILTIN_THEMES.map((t) => t.id).sort());
+          expect(new Set(THEME_SLIDES.map((slide) => slide.design))).toEqual(new Set(DESIGN_IDS));
+          let bytes = 0;
+          for (const { id, mode } of BUILTIN_THEMES) {
+            const link = links.find((a) => a.dataset.themeId === id)!;
+            expect(link.title).toContain(COPY[lang].shot[mode]);
+            expect(link.href).toMatch(new RegExp(`-${mode}@2x.webp$`));
+            for (const path of [link.href, link.href.replace("@2x", ""), link.querySelector("img")!.src]) {
+              const size = readFileSync(join(import.meta.dirname, "../public", path)).length;
+              expect(size).toBeGreaterThan(0);
+              if (path.endsWith("-preview.webp")) bytes += size;
+            }
+          }
+          expect(bytes).toBeLessThan(250000);
+        } else {
+          expect(looks.querySelectorAll("li"), `${lang} ${design}`).toHaveLength(CALM_LOOKS.length);
+          for (const { id, shot: name, mode } of CALM_LOOKS) {
+            const img = looks.querySelector(`img[src="/shots/${name}-light.webp"]`)!;
+            expect(img.closest("[data-shot]")?.getAttribute("data-show"), `${lang} ${design} ${name}`).toBe(mode);
+            expect(img.getAttribute("sizes"), `${lang} ${design} ${name}`).toMatch(/^\(min-width: 11\d\dpx\) 5\d\dpx/);
+            expect([...looks.querySelectorAll("figcaption")].some((f) => f.textContent === c.free.looks[id]), `${lang} ${design} ${id}`).toBe(true);
+          }
         }
         // search's picture, a list pane, near its own size (the twelfth round: calmer, never blown up to the column)
         const find = doc.querySelector('img[src^="/shots/find-detail-"]')!.closest(design === "letter" ? ".letter-detail" : ".lumen-card")!;

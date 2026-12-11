@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
+import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
+import { ThemeGallery } from "../parts/theme-gallery";
 import { AgentsAsk } from "../parts/agents-ask";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
 import { DOWNLOAD_ANCHOR, PhoneGet, PlatformDownloads, WaitlistLink } from "../parts/download";
@@ -218,22 +219,10 @@ export const Letter: HomeDesign = ({ copy }) => {
             </Part>
           ))}
 
-          {/* the free app's break: two more looks beside the hero's, large enough to read */}
           <section aria-labelledby="free-title" className="horizon-wide">
             <h2 id="free-title">{c.free.title}</h2>
             <p className="horizon-copy">{c.free.body}</p>
-            <ul className="grid gap-6 sm:grid-cols-2 sm:gap-5" data-testid="looks">
-              {CALM_LOOKS.map(({ id, shot, mode }) => (
-                <li key={id}>
-                  <figure>
-                    <Window className="letter-window letter-window-small">
-                      <Shot name={shot} copy={copy} show={mode} sizes="(min-width: 1180px) 534px, (min-width: 640px) 48vw, 100vw" />
-                    </Window>
-                    <figcaption className="letter-caption">{c.free.looks[id]}</figcaption>
-                  </figure>
-                </li>
-              ))}
-            </ul>
+            <ThemeGallery copy={copy} />
           </section>
           {CALM_FREE.map(({ id, shot, narrow }) => (
             <Part key={id} id={id} f={c.reasons[id]}>
