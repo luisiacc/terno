@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { contrast as ratio, type Rgb } from "@terno/ui/themes/color";
+import { contrast as ratio, type Rgb } from "@terno/core/color";
 import { darkenMail, mailColor, pictureFix, type DarkPalette } from "./mail-dark";
 
 // Dracula's painted tokens as mailColors gives them (hex)

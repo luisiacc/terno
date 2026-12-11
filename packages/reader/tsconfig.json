@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // the DOM half of the reader: the desktop's renderer and the phone's WebView page; no Node, no React
+  "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"] },
+  "include": ["src", "../core/src/env.d.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

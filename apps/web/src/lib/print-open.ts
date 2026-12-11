@@ -6,7 +6,7 @@
  */
 import { chordOf } from "@terno/core";
 import { isMac } from "~/lib/select";
-import { linkAt, type MenuLink } from "~/lib/menu-link";
+import { linkAt, type MenuLink } from "@terno/reader/menu-link";
 import { getApp, setApp } from "~/state/app";
 
 export type PrintIntent = "print" | "pdf";

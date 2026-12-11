@@ -11,7 +11,7 @@ import { useMemo, useRef, useState, type MouseEvent, type ReactElement } from "r
 import { composeLanding, type ComposeLanding } from "~/lib/compose";
 import { identitiesIn, reachesSeveral } from "~/lib/compose-fields";
 import { copyThreadText } from "~/lib/copy-thread";
-import { linkAt, type MenuLink } from "~/lib/menu-link";
+import { linkAt, type MenuLink } from "@terno/reader/menu-link";
 import { menuOrigin } from "~/lib/menu-origin";
 import { openLink } from "~/lib/open-link";
 import { searchConversationsWith } from "~/lib/people";

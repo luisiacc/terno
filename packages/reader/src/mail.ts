@@ -1,5 +1,4 @@
 /** Rules for rendering HTML mail, kept apart from the component (the CSP and remote checks are tested in Node, the color check in the browser). */
-import { exposeForTests } from "~/lib/render-probe";
 
 /**
  * Remote images load only once the user opts in (tracking pixels included);
@@ -244,5 +243,3 @@ export function fitMailWrap(root: HTMLElement, room: number, zoom = false): void
   state.zoom = Math.max(MIN_FIT_ZOOM, Math.floor((room / still) * 1000) / 1000);
   root.style.zoom = String(state.zoom);
 }
-
-exposeForTests({ mailDesign, hasRemoteContent });

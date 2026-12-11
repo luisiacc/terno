@@ -12,25 +12,26 @@ import { cn } from "@terno/ui/lib/utils";
 import { READ_MAX_CSS, READ_MEASURE } from "~/lib/pane-lines";
 import { t } from "@terno/i18n";
 import { mailColors, useAppearance } from "~/lib/appearance";
-import { csp, fitMailWrap, forgetMailWrap, QUIET_ATTR, WRAP_CSS } from "~/lib/mail";
-import { darkenMail, darkenPictures } from "~/lib/mail-dark";
-import { applyMailStyles, type MailStyles } from "~/lib/mail-css";
-import { prepareMailHtml } from "~/lib/mail-prepare";
+import { csp, fitMailWrap, forgetMailWrap, hasRemoteContent, mailDesign } from "@terno/reader/mail";
+import { FRAME_MAX_HEIGHT, holdHeight, mailBaseCss, pictureSettled, sanitizeReaderBody as sanitizeBody, THEMED_CSS, watchedIn } from "@terno/reader/frame";
+import { darkenMail, darkenPictures } from "@terno/reader/mail-dark";
+import { applyMailStyles, type MailStyles } from "@terno/reader/mail-css";
+import { prepareMailHtml } from "@terno/reader/mail-prepare";
 import { exposeForTests } from "~/lib/render-probe";
 import { showOriginal, useMailOriginal } from "~/lib/mail-original";
-import { splitTextQuote } from "~/lib/quote";
-import { withoutTrailingQuote } from "~/lib/quote-html";
+import { splitTextQuote } from "@terno/client/quote";
+import { withoutTrailingQuote } from "@terno/reader/quote-html";
 import { answersInside, keepAnswers, quotedText } from "~/lib/inline-answers";
 import { forwardPrintKey, ownsLinkMenu, wantsNativeMenu } from "~/lib/print-open";
 import { forwardMouseNav, forwardNavKey } from "~/lib/page";
 import { chooseOpenThread } from "~/state/app";
 import { allowRemoteFor, remoteAllowed, useRemoteConsent } from "~/lib/remote-consent";
-import { FRAME_MAX_HEIGHT, htmlHolds, MAIL_INTERACTION, markDocument, markTextParts, marksChanged, textHolds, type BodyMatch, type TextPart } from "~/lib/reader-marks";
+import { htmlHolds, MAIL_INTERACTION, markDocument, markTextParts, marksChanged, textHolds, type BodyMatch, type TextPart } from "~/lib/reader-marks";
 import { linkPieces } from "~/lib/text-links";
 import { Marked } from "./match-mark";
 
 import { openLink } from "~/lib/open-link";
-import { linkAt, menuLink } from "~/lib/menu-link";
+import { linkAt, menuLink } from "@terno/reader/menu-link";
 import { replayMenu } from "~/lib/menu-origin";
 import { writeTo } from "~/lib/write-to";
 import { describeLinkFor, describeLinks, destinationOf } from "~/lib/link-peek";
@@ -47,6 +48,7 @@ function idle(work: () => void): () => void {
 }
 
 const MAX_HEIGHT = FRAME_MAX_HEIGHT;
+const MAIL_FONT = '14px/1.55 -apple-system,BlinkMacSystemFont,"Geist Variable",sans-serif';
 const WEB = import.meta.env.VITE_TARGET === "web";
 
 /**
@@ -56,9 +58,7 @@ const WEB = import.meta.env.VITE_TARGET === "web";
 const purify = DOMPurify(window);
 if (!WEB) purify.addHook("afterSanitizeAttributes", (node) => { if (node.nodeName === "IMG") node.setAttribute("crossorigin", "anonymous"); });
 
-function sanitizeReaderBody(html: string): HTMLElement {
-  return purify.sanitize(html, { WHOLE_DOCUMENT: false, FORCE_BODY: true, FORBID_TAGS: ["link"], FORBID_ATTR: ["srcset"], ADD_ATTR: ["target"], RETURN_DOM: true }) as HTMLElement;
-}
+const sanitizeReaderBody = (html: string): HTMLElement => sanitizeBody(purify, html);
 
 /**
  * A mail as the reader shows it: sanitized, its stylesheet's paint written onto its elements and its layout handed back
@@ -69,7 +69,7 @@ function readerHtml(html: string): MailStyles & { html: string } {
   const { css, watched } = applyMailStyles(body);
   return { css, watched, html: body.innerHTML };
 }
-exposeForTests({ readerHtml });
+exposeForTests({ readerHtml, mailDesign, hasRemoteContent });
 
 
 /**
@@ -107,37 +107,6 @@ function plainAgain(event: Event): void {
   const img = event.target as Element | null;
   // (changing the attribute is enough: the picture is fetched again, without CORS)
   if (img?.nodeName === "IMG" && img.hasAttribute("crossorigin")) img.removeAttribute("crossorigin");
-}
-
-/** Plan 315: the elements a mail's sheet positions or crops (a selector list from `applyMailStyles`). */
-function watchedIn(body: HTMLElement, watched: string): HTMLElement[] {
-  if (!watched) return [];
-  try {
-    return [...body.querySelectorAll<HTMLElement>(watched)];
-  } catch {
-    return []; // (one selector the engine refuses refuses the list: none of them positions anything here then)
-  }
-}
-
-/** Plan 315: a picture whose height the frame took from its tag, while it isn't loaded. */
-const HELD_HEIGHT = "data-terno-held-height";
-/**
- * Plan 315: a picture that didn't load (blocked until "Load content", refused, gone) keeps the height its tag gives it,
- * as in any browser. The frame's `height:auto` (there so a picture scaled to fit keeps its shape) would otherwise let a
- * mail's own `width:auto` stretch it into a blank square as wide as the mail, or wrap its description a letter a line.
- */
-function holdHeight(img: HTMLImageElement): void {
-  const height = img.getAttribute("height")?.trim();
-  if (!height || !/^\d+(?:\.\d+)?$/.test(height) || img.style.height) return;
-  img.style.height = `${height}px`;
-  img.setAttribute(HELD_HEIGHT, "");
-}
-/** A picture's load or failure: one that loads after all (asked for again) gets its own shape back. */
-function pictureSettled(event: Event): void {
-  const img = event.target as HTMLImageElement | null;
-  if (img?.nodeName !== "IMG") return;
-  if (event.type === "error") holdHeight(img);
-  else if (img.hasAttribute(HELD_HEIGHT)) { img.style.removeProperty("height"); img.removeAttribute(HELD_HEIGHT); }
 }
 
 /**
@@ -271,15 +240,11 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   // a search's mark: the tint under the mail's own ink, weight as well as color; the one in hand outlined (no color of its own, so it holds on any mail)
   // (plan 317: a match split by the mail's styling is a mark per piece, drawn alike)
   const markStyle = "mark:is([data-reader-match],[data-reader-part]){background:color-mix(in srgb,var(--m-mark) 30%,transparent);color:inherit;font-weight:600;border-radius:2px}mark[data-reader-current]{outline:1.5px solid var(--m-mark)}";
-  // a simple mail in the theme's colors: its greys and white page give way to the theme's ink, quiet ink and page, its links to the theme's link
-  // (and no picture or gradient behind: a simple mail has none, and a darkened mail's full view would put the theme's ink on them)
-  // (keyed on the root's data-mail, so "Always paper" shows it as written, without a rebuild)
-  const themedStyle = `html[data-mail=themed] [data-terno-flow] *:not(:where(mark[data-reader-match],mark[data-reader-part])){color:inherit!important;background-color:transparent!important;background-image:none!important}html[data-mail=themed] [data-terno-flow] a,html[data-mail=themed] [data-terno-flow] a *{color:var(--m-link)!important}html[data-mail=themed] [data-terno-flow] [${QUIET_ATTR}]{color:var(--m-quiet)!important}`;
   // plan 315: the mail's own layout in the head; a full view's section takes it without its !important, so the section's
   // reflow always wins over it (Codex review: a sender's scroller came back inside the view that opens it)
   const doc = useMemo(
     () =>
-      `<!doctype html><html data-mail="${built.look.mail}" style="${built.look.style}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp(built.allowRemote)}"><base target="_blank"><style>${section ? themedStyle : markStyle + themedStyle}${measured ? `[data-terno-flow]{max-width:${READ_MAX_CSS}}[data-terno-flow] img,[data-terno-flow] table{max-width:100vw}` : ""}html{overflow-y:clip}html,body{margin:0;padding:0;background:var(--m-bg);color:var(--m-fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Geist Variable",sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;overflow-wrap:break-word;color-scheme:var(--m-scheme)}${WRAP_CSS}body{padding:var(--m-pad);${section ? "" : "max-height:20000px;overflow:clip;box-sizing:border-box;position:relative;contain:paint"}}[data-terno-flow]{display:flow-root}img{max-width:100%;height:auto;overflow-wrap:normal}a{color:var(--m-link)}table{max-width:100%}[data-terno-flow] blockquote[type=cite]{margin:0 0 0 .8ex;padding-left:1ex;border-left:1px solid color-mix(in srgb,currentColor 30%,transparent)}[data-terno-flow] pre{white-space:pre-wrap}${section ? "body{padding:0}body *:not(svg,svg *){position:static!important;float:none!important;transform:none!important;zoom:1!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important;min-width:0!important;max-width:100%!important;margin:0!important;padding:0!important;border-width:0!important;border-spacing:0!important;text-indent:0!important;letter-spacing:normal!important;word-spacing:normal!important;overflow:visible!important;font-size:14px!important;line-height:1.55!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}body img,body svg,body video,body canvas,body input,body select{max-width:100%!important;max-height:2048px!important;object-fit:contain}body table{table-layout:auto}" : ""}</style>${styles.css ? `<style>${section ? styles.css.replace(/!\s*important/gi, "") : styles.css}</style>` : ""}</head><body><div data-terno-flow data-terno-document="${sourceId}">${built.html}</div></body></html>`,
+      `<!doctype html><html data-mail="${built.look.mail}" style="${built.look.style}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp(built.allowRemote)}"><base target="_blank"><style>${section ? THEMED_CSS : markStyle + THEMED_CSS}${measured ? `[data-terno-flow]{max-width:${READ_MAX_CSS}}[data-terno-flow] img,[data-terno-flow] table{max-width:100vw}` : ""}${mailBaseCss(MAIL_FONT, !section)}${section ? "body{padding:0}body *:not(svg,svg *){position:static!important;float:none!important;transform:none!important;zoom:1!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important;min-width:0!important;max-width:100%!important;margin:0!important;padding:0!important;border-width:0!important;border-spacing:0!important;text-indent:0!important;letter-spacing:normal!important;word-spacing:normal!important;overflow:visible!important;font-size:14px!important;line-height:1.55!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}body img,body svg,body video,body canvas,body input,body select{max-width:100%!important;max-height:2048px!important;object-fit:contain}body table{table-layout:auto}" : ""}</style>${styles.css ? `<style>${section ? styles.css.replace(/!\s*important/gi, "") : styles.css}</style>` : ""}</head><body><div data-terno-flow data-terno-document="${sourceId}">${built.html}</div></body></html>`,
     [built, section, sourceId, measured, styles.css],
   );
   const source = useCallback((signal: AbortSignal) => new Promise<{ root: HTMLElement; tabs: WeakMap<Node, string | null> }>((resolve, reject) => {

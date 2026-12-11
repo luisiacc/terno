@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { expect, test } from "@playwright/test";
 
-type MailCss = typeof import("../src/lib/mail-css");
+type MailCss = typeof import("../../../packages/reader/src/mail-css");
 
 /**
  * Plan 315: a mail's stylesheet's paint is written onto its elements (and its layout handed back as a sheet) on the main thread when it opens, once (memoized with the
@@ -12,7 +12,7 @@ type MailCss = typeof import("../src/lib/mail-css");
  * sheet stays inside a slow frame.
  */
 test("applying a mail's stylesheet: a newsletter ≤ 10 ms, 20,000 elements under 600 rules ≤ 120 ms, 20,000 elements each reached by many rules ≤ 150 ms (median of 5)", async ({ page }) => {
-  const bundle = await build({ configFile: false, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' }, build: { write: false, lib: { entry: fileURLToPath(new URL("../src/lib/mail-css.ts", import.meta.url)), name: "TernoMailCss", formats: ["iife"] } } });
+  const bundle = await build({ configFile: false, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' }, build: { write: false, lib: { entry: fileURLToPath(new URL("../../../packages/reader/src/mail-css.ts", import.meta.url)), name: "TernoMailCss", formats: ["iife"] } } });
   const output = Array.isArray(bundle) ? bundle[0]!.output : "output" in bundle ? bundle.output : [];
   const code = output.find((chunk) => chunk.type === "chunk")!;
   if (code.type !== "chunk") throw new Error("Missing browser bundle");

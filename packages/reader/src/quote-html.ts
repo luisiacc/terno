@@ -3,7 +3,7 @@
  * conversation as text, and the reader, which folds it (`quote.ts` is the plain-text half).
  */
 import { FORWARDED } from "@terno/core";
-import { ATTRIBUTION } from "~/lib/quote";
+import { ATTRIBUTION } from "@terno/client/quote";
 
 const says = (n: Node) => (n.nodeType === 3 ? Boolean(n.nodeValue!.trim()) : (n as Element).tagName === "IMG");
 /** Where history is quoted; the containers hold their own attribution, a plain blockquote needs one above it. */

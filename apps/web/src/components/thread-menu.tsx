@@ -97,7 +97,7 @@ import { actOnTodayRow, openTodayLater } from "~/lib/today-task";
 import { handTo, othersOfTask, seenOfTask } from "~/lib/hand-to";
 import { ItemActionItems, type ItemMenuParts } from "./item-actions";
 import { fitWholeRows } from "@terno/ui/lib/whole-rows";
-import { linkAt } from "~/lib/menu-link";
+import { linkAt } from "@terno/reader/menu-link";
 import { replayMenu } from "~/lib/menu-origin";
 
 /** What the open menu acts on: explicit threads, or a "select all N" scope. Set at right-click; rows never read it. */

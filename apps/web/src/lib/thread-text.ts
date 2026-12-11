@@ -8,8 +8,8 @@
 import { messageParts, type Address, type MessageDetail, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { fullDate } from "~/lib/format";
-import { splitTextQuote } from "~/lib/quote";
-import { stripTrailingQuote } from "~/lib/quote-html";
+import { splitTextQuote } from "@terno/client/quote";
+import { stripTrailingQuote } from "@terno/reader/quote-html";
 import { keepAnswers, repliedTo } from "~/lib/inline-answers";
 
 const SKIP = new Set("head title meta link base script style noscript template svg math select datalist object embed iframe frame frameset audio video canvas".split(" "));

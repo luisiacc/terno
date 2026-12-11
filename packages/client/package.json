@@ -13,6 +13,7 @@
     "./paged": "./src/paged.ts",
     "./places": "./src/places.ts",
     "./query": "./src/query.ts",
+    "./quote": "./src/quote.ts",
     "./rpc": "./src/rpc.ts",
     "./thread-actions": "./src/thread-actions.ts",
     "./thread-label": "./src/thread-label.ts",

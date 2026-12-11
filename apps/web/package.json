@@ -29,6 +29,7 @@
     "@terno/idb": "workspace:*",
     "@terno/mail": "workspace:*",
     "@terno/mock-data": "workspace:*",
+    "@terno/reader": "workspace:*",
     "@terno/richtext": "workspace:*",
     "@terno/store": "workspace:*",
     "@terno/sync": "workspace:*",

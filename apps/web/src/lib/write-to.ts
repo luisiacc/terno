@@ -7,7 +7,7 @@ import { composeLanding, leaveNewDraft, type ComposeLanding } from "./compose";
 import { leaveStyleEditors } from "~/components/settings/writing-style";
 import { attachmentUploading } from "./attachments";
 import { discardDraft, materialize, useDrafts, type LocalDraft } from "./drafts";
-import type { MenuLink } from "./menu-link";
+import type { MenuLink } from "@terno/reader/menu-link";
 import { snack } from "./snack";
 
 /**

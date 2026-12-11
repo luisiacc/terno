@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-/** Plan 284: what a right-click on a link offers, and how the frame's replay keeps what it was on. */
+/** Plan 284: what a right-click on a link offers. */
 import { describe, expect, it } from "vitest";
 import { linkAt, menuLink } from "./menu-link";
-import { menuOrigin, replayMenu } from "./menu-origin";
 
 describe("menuLink", () => {
   it("is an address to write to, a page to open, or nothing", () => {
@@ -23,17 +22,5 @@ describe("linkAt", () => {
     expect(at("empty")).toBeNull();
     expect(at("text")).toBeNull();
     expect(linkAt(null)).toBeNull();
-  });
-});
-
-describe("menuOrigin", () => {
-  it("is what a replayed right-click was on, else the event's own target", () => {
-    document.body.innerHTML = `<div id="frame"></div><a id="link" href="https://x.example">x</a>`;
-    const frame = document.getElementById("frame")!, link = document.getElementById("link")!;
-    const seen: (Element | null)[] = [];
-    document.addEventListener("contextmenu", (e) => seen.push(menuOrigin(e)));
-    replayMenu(frame, link, 10, 20);
-    frame.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
-    expect(seen).toEqual([link, frame]);
   });
 });

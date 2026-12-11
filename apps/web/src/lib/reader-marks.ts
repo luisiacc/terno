@@ -2,8 +2,9 @@ import { matchParts, rowMatchOf, type MatchNeedle, type MatchPart, type MessageD
 import { create } from "zustand";
 import { searchOfKey, useList } from "~/state/list";
 import { topCover } from "./reader-scroll";
-import { splitTextQuote } from "./quote";
-import { withoutTrailingQuote } from "./quote-html";
+import { splitTextQuote } from "@terno/client/quote";
+import { FRAME_MAX_HEIGHT } from "@terno/reader/frame";
+import { withoutTrailingQuote } from "@terno/reader/quote-html";
 import { keepAnswers, repliedTo } from "./inline-answers";
 
 /**
@@ -57,8 +58,6 @@ const PIECES = "mark[data-reader-match], mark[data-reader-part]";
 /** A mail is marked once it's loaded, on the main thread: bounded, however long the mail is or however one text node runs. */
 const MAX_CHARS = 400_000;
 const MAX_MARKS = 300;
-/** The most an HTML mail's frame shows (it clips past it, and never scrolls inside). */
-export const FRAME_MAX_HEIGHT = 20_000;
 
 /** What ends a line of text, as a browser draws it: a match never runs from one block into the next. */
 const BLOCK = new Set(["ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "BODY", "BR", "CAPTION", "CENTER", "DD", "DETAILS", "DIALOG", "DIV", "DL", "DT", "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "FORM", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HR", "HTML", "IMG", "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION", "SUMMARY", "TABLE", "TBODY", "TD", "TFOOT", "TH", "THEAD", "TR", "UL"]);

@@ -1,4 +1,4 @@
-import { composite, luminance, oklabToRgb, rgbToOklab, type Oklab, type Rgb } from "@terno/ui/themes/color";
+import { composite, luminance, oklabToRgb, rgbToOklab, type Oklab, type Rgb } from "@terno/core/color";
 
 /**
  * Plan 295: a designed mail in a dark theme, rewritten onto the theme's palette instead of shown on light paper.

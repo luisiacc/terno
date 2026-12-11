@@ -10,7 +10,7 @@ import es from "@terno/i18n/locales/es";
 import { afterEach, describe, expect, it } from "vitest";
 import { autoRecipients, convertFields, quoteFor, reachesSeveral, replyFields, subjectFor } from "./compose-fields";
 import { fullDate } from "./format";
-import { splitTextQuote } from "./quote";
+import { splitTextQuote } from "@terno/client/quote";
 
 const when = new Date(2026, 9, 20, 10, 12).getTime();
 const yuki = { name: "Yuki", email: "yuki@acme.studio" };

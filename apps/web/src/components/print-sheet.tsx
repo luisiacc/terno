@@ -11,7 +11,7 @@ import { CircleAlert, FileDown, ImageOff, Info, Printer } from "@terno/ui/icons"
 import { Spinner } from "@terno/ui/components/spinner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { snack } from "~/lib/snack";
-import { hasRemoteContent } from "~/lib/mail";
+import { hasRemoteContent } from "@terno/reader/mail";
 import { buildPrintDocument, defaultPaper, dropPendingImages, fitPrintDocument, PAGE, printFileName, remoteUrls, serializePrintDocument, settlePrintDocument, type Paper, type PrintMessage, type PrintOptions } from "~/lib/print";
 import type { PrintIntent, PrintTarget } from "~/lib/print-open";
 import { remoteAllowed, useRemoteConsent } from "~/lib/remote-consent";

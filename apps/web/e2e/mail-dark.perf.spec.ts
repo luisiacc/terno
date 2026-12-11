@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { expect, test } from "@playwright/test";
 
-type Dark = typeof import("../src/lib/mail-dark");
+type Dark = typeof import("../../../packages/reader/src/mail-dark");
 
 /**
  * Plan 295: a designed mail is darkened on the main thread when it opens in a dark theme, before its first frame. In
@@ -12,7 +12,7 @@ type Dark = typeof import("../src/lib/mail-dark");
  * and one over it bails out without walking.
  */
 test("darkening a designed mail: a newsletter ≤ 8 ms, 39,000 elements ≤ 150 ms, over the bound a cheap bail-out (median of 5)", async ({ page }) => {
-  const bundle = await build({ configFile: false, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' }, build: { write: false, lib: { entry: fileURLToPath(new URL("../src/lib/mail-dark.ts", import.meta.url)), name: "TernoDark", formats: ["iife"] } } });
+  const bundle = await build({ configFile: false, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' }, build: { write: false, lib: { entry: fileURLToPath(new URL("../../../packages/reader/src/mail-dark.ts", import.meta.url)), name: "TernoDark", formats: ["iife"] } } });
   const output = Array.isArray(bundle) ? bundle[0]!.output : "output" in bundle ? bundle.output : [];
   const code = output.find((chunk) => chunk.type === "chunk")!;
   if (code.type !== "chunk") throw new Error("Missing browser bundle");

@@ -10,10 +10,10 @@ import { localeTag, t } from "@terno/i18n";
 import { PRINT_INK as INK } from "@terno/ui/themes/print";
 import DOMPurify from "dompurify";
 import { formatBytes, fullDate } from "~/lib/format";
-import { csp, cssUrls, fitMailWrap, WRAP_CSS } from "~/lib/mail";
-import { applyMailStyles, MAIL_BODY_ATTR } from "~/lib/mail-css";
-import { splitTextQuote } from "~/lib/quote";
-import { stripTrailingQuote } from "~/lib/quote-html";
+import { csp, cssUrls, fitMailWrap, WRAP_CSS } from "@terno/reader/mail";
+import { applyMailStyles, MAIL_BODY_ATTR } from "@terno/reader/mail-css";
+import { splitTextQuote } from "@terno/client/quote";
+import { stripTrailingQuote } from "@terno/reader/quote-html";
 import { keepAnswers } from "~/lib/inline-answers";
 import { exposeForTests, renderProbe } from "~/lib/render-probe";
 

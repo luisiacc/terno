@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
  * marks (brand/provider-marks.tsx).
  */
 const ROOT = join(import.meta.dirname, "../../../..");
-const SCANNED = ["packages/ui/src", "apps/web/src"];
+const SCANNED = ["packages/ui/src", "apps/web/src", "packages/reader/src"];
 // plan 276: a sign-in provider's own mark keeps its company's colors in every palette (BoardUI's Social Button); `pnpm brand`
 // draws the app's icon files at build time, never on screen in a palette (its DEV badge, 565e58643, is system orange)
 const EXEMPT = [/\/themes\//, /\.test\.tsx?$/, /themes\.generated\.css$/, /\/brand\/provider-marks\.tsx$/, /\/brand\/generate\.ts$/];
