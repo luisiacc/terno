@@ -23,7 +23,8 @@ export interface LinkDestination {
  * after it or not ("www.bank.test — sign in").
  */
 function namedSite(words: string): string | null {
-  const w = /^\s*((?:https?:\/\/|www\.)\S+)/i.exec(words)?.[1];
+  // (prose punctuation after it isn't part of it: "www.bank.test, our help site", Codex code review round 2)
+  const w = /^\s*((?:https?:\/\/|www\.)\S+)/i.exec(words)?.[1]?.replace(/[.,;:!?)\]]+$/, "");
   if (!w) return null;
   try {
     return new URL(/^www\./i.test(w) ? `http://${w}` : w).hostname || null;
@@ -116,6 +117,8 @@ export interface LinkPeek {
   show(kind: PeekKind, source: Element, link: LinkDestination): void;
   /** only if `source` is still the one that set it (a newer link's line stays) */
   hide(kind: PeekKind, source: Element): void;
+  /** the pointer moved over the hovered link after a Tab elsewhere: its link is the one said again */
+  pointerMoved(): void;
   /** a scroll: the pointer is over something else now; a focused link is still focused */
   hideHover(): void;
   /** a mail's document or a body going: whatever its links set */
@@ -152,6 +155,11 @@ export function createLinkPeek(): LinkPeek {
     hide(kind, source) {
       if (entries[kind]?.source !== source) return;
       entries[kind] = null;
+      publish();
+    },
+    pointerMoved() {
+      if (latest === "hover" || !entries.hover) return;
+      latest = "hover";
       publish();
     },
     hideHover() {

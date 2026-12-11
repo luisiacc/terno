@@ -473,6 +473,8 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           const a = linkIn(e.target);
           if (a && linkIn(e.relatedTarget) !== a) peekRef.current?.hide("hover", a);
         };
+        // (the pointer moving on a link after a Tab elsewhere: the hovered link is said again)
+        const onMove = () => peekRef.current?.pointerMoved();
         const onFocusIn = (e: FocusEvent) => {
           const a = linkIn(e.target);
           if (!a || !a.matches(":focus-visible")) return;
@@ -488,6 +490,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
         const describing = idle(() => describeLinks(d.body));
         d.addEventListener("mouseover", onOver);
         d.addEventListener("mouseout", onOut);
+        d.addEventListener("mousemove", onMove, { passive: true });
         d.addEventListener("focusin", onFocusIn);
         d.addEventListener("focusout", onFocusOut);
         d.addEventListener("click", onClick);
@@ -534,6 +537,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           describing();
           d.removeEventListener("mouseover", onOver);
           d.removeEventListener("mouseout", onOut);
+          d.removeEventListener("mousemove", onMove);
           d.removeEventListener("focusin", onFocusIn);
           d.removeEventListener("focusout", onFocusOut);
           peekRef.current?.forget(d);
@@ -690,6 +694,7 @@ export function TextBody({ text, marks }: { text: string; /** plan 158: a search
   };
   const linkEvents = {
     onMouseEnter: (e: React.MouseEvent<HTMLAnchorElement>) => show("hover", e.currentTarget),
+    onMouseMove: () => peek?.pointerMoved(),
     onMouseLeave: (e: React.MouseEvent<HTMLAnchorElement>) => peek?.hide("hover", e.currentTarget),
     onFocus: (e: React.FocusEvent<HTMLAnchorElement>) => { if (e.currentTarget.matches(":focus-visible")) show("focus", e.currentTarget); },
     onBlur: (e: React.FocusEvent<HTMLAnchorElement>) => peek?.hide("focus", e.currentTarget),

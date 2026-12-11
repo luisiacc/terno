@@ -132,11 +132,20 @@ One round (11 findings). Fixed, each with a regression test unless said:
 1. **Tab to a link while the pointer rests on another showed the hovered one,** while Enter opens the focused one. The link the user went to last (pointer or Tab) now wins; the pointer moving to a link takes it back (`link-peek.test.ts`).
 2. **A mail's own `aria-describedby` is heard before `aria-description`,** so it could hide the destination. It's removed from a link that gets its destination (`link-peek.test.ts`).
 3. **A `//host/path` link opens with the page's scheme but showed nothing.** The line and the description now read the link as the click does: the resolved address, nothing for an empty or in-page link (`link-peek.test.ts`).
-4. **A long claimed site could squeeze out the real host** in a narrow pane. The host keeps up to 60 % of the line and the claimed site is cut first (layout only; seen in the screenshots).
-5. **A search looks everywhere (plan 64),** so from Sent or Starred every filter means something there: the rule offers them all while there's a query (`unread-filter.test.ts`).
+4. **A long claimed site could squeeze out the real host** in a narrow pane. The host gives way last: the rest and the claimed site are cut first (layout only; seen in the screenshots).
+5. **A search looks everywhere (plan 64),** so from Sent or Starred every filter means something there. *(Built, then taken back in round 2, below:)* a search inherits its mailbox's filter, so this brought a hidden remembered Unread back in Sent's searches.
 6. **A search for the open row, and back, kept the direction** when both lists opened the same row. Another list now forgets it, whatever it opens (`page.test.ts`).
 7. **⇧K kept the direction, against revision 2's words.** Kept as built: the revision now says why (above).
 8. **The line sat over a snack in the full message and held message views.** The line reads the snack's and the pinned draft's inset itself, in every view (layout only).
 9. **A `mailto:` link said its address only on screen.** A screen reader now hears "New message to …" when the words aren't the address (`link-peek.test.ts`).
 10. **An address followed by a caption** ("www.bank.test — sign in") wasn't read as naming a site. The first word is read (`link-peek.test.ts`).
 11. **The first line snapped in:** it mounted already opaque. The box is always there (empty and transparent until the first link), so the first one fades in too (motion; looked at, no test).
+
+### Round 2 (8 findings)
+
+- **Fixed:** the pointer moving on the link it rests on, after a Tab elsewhere, says that link again (`pointerMoved`, `link-peek.test.ts`). Punctuation after an address in a link's words ("www.example.test, our help site") isn't read as part of it (`link-peek.test.ts`). The host no longer has a width cap: it gives way last. Cancelling an action preview forgets the direction moved in it (the preview is another list).
+- **Taken back:** round 1's "a search offers every filter". A search inherits the mailbox's filter (plan 12), so a hidden Unread remembered in Sent came back in Sent's searches and hid read results that the palette had just previewed. A search from Sent or Starred now follows its mailbox's rule (`unread-filter.test.ts`). Typing `is:unread` still works there.
+- **Not changed (rare, or the click's own behaviour):**
+  - an address link whose words contain the address inside a longer one, and a name given by `aria-labelledby`;
+  - a `//host` link in the packaged desktop app, which resolves against the app's own scheme, so a click does nothing there either (a follow-up for the click and the line together);
+  - a `mailto:` to several addresses, which plan 284's parser doesn't read as one draft, so the line says nothing there.

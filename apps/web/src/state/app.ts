@@ -243,7 +243,7 @@ export const travelOf = (id: number | null): Travel => (id !== null && travel.id
 export const forgetTravel = (): void => noteTravel(null, 1);
 useApp.subscribe((s, prev) => {
   // (another list too, even one that opens on the same row: a search for it, and back, Codex code review)
-  const otherList = s.query !== prev.query || s.view !== prev.view || s.accountId !== prev.accountId || s.categoryId !== prev.categoryId || s.folder !== prev.folder || s.gmailTab !== prev.gmailTab || s.reviewCategoryId !== prev.reviewCategoryId || s.reminders !== prev.reminders || s.followups !== prev.followups || s.putAway !== prev.putAway || s.today !== prev.today || s.people !== prev.people;
+  const otherList = s.query !== prev.query || s.view !== prev.view || s.accountId !== prev.accountId || s.categoryId !== prev.categoryId || s.folder !== prev.folder || s.gmailTab !== prev.gmailTab || s.reviewCategoryId !== prev.reviewCategoryId || s.reminders !== prev.reminders || s.followups !== prev.followups || s.putAway !== prev.putAway || s.today !== prev.today || s.people !== prev.people || s.actionPreview !== prev.actionPreview;
   if (otherList || (s.selectedId !== prev.selectedId && travel.id !== s.selectedId)) forgetTravel();
 });
 

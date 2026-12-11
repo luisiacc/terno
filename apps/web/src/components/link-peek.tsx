@@ -37,13 +37,13 @@ export function LinkPeekLine({ column }: { column: string }) {
           {link && (
             <>
               {link.scheme && <span className="shrink-0">{link.scheme}</span>}
-              {/* a long host is cut at its start (its end is the site), and always keeps room beside the rest and a claimed site */}
-              <span dir="rtl" data-testid="link-peek-host" className="max-w-[60%] min-w-0 shrink-0 truncate font-medium text-foreground">
+              {/* a long host is cut at its start (its end is the site), and last: the rest and a claimed site give way first */}
+              <span dir="rtl" data-testid="link-peek-host" className="min-w-0 shrink-[0.1] truncate font-medium text-foreground">
                 <bdi dir="ltr">{link.host}</bdi>
               </span>
               {link.rest && <span data-testid="link-peek-rest" className="min-w-0 truncate">{link.rest}</span>}
               {link.not && (
-                <span data-testid="link-peek-not" className="min-w-0 shrink-0 truncate ps-2 font-medium text-destructive-ink max-w-[40%]">
+                <span data-testid="link-peek-not" className="min-w-0 truncate ps-2 font-medium text-destructive-ink">
                   {t("reader.link.not", { host: link.not })}
                 </span>
               )}

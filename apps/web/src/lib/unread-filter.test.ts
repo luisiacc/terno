@@ -84,11 +84,8 @@ describe("the quick filter's state (plan 12's unread filter, generalized in plan
     expect(activeFilter({ ...sent, accountId: 2, listFilters: remembered })).toBe("starred");
   });
 
-  it("plan 395 (Codex code review): a search looks everywhere, so from Sent or Starred every filter means something", () => {
-    expect(offersFilter({ view: "sent", query: "invoice" }, "unread")).toBe(true);
-    expect(offersFilter({ view: "sent", query: "  " }, "unread")).toBe(false);
-    const remembered = new Map([["starred||", "starred" as const]]);
-    expect(activeFilter({ ...inbox, view: "starred", query: "invoice", listFilters: remembered })).toBe("starred");
-    expect(activeFilter({ ...inbox, view: "starred", listFilters: remembered })).toBeUndefined();
+  it("plan 395 (Codex code review round 2): a search from Sent never brings back the Unread remembered there", () => {
+    const remembered = new Map([["sent||", "unread" as const]]);
+    expect(activeFilter({ ...inbox, view: "sent", query: "invoice", listFilters: remembered } as Parameters<typeof activeFilter>[0])).toBeUndefined();
   });
 });

@@ -44,6 +44,8 @@ describe("where a link goes", () => {
     expect(web("https://evil.test/", "bank.test")?.not).toBeNull();
     // (Codex code review) an address with a caption after it
     expect(web("https://evil.test/", "www.bank.test — sign in")?.not).toBe("www.bank.test");
+    // (round 2) prose punctuation after it isn't part of it
+    expect(web("https://www.example.test/", "www.example.test, our help site")?.not).toBeNull();
     expect(sameSite("www.Bank.test", "bank.test")).toBe(true);
     expect(sameSite("notbank.test", "bank.test")).toBe(false);
   });
@@ -111,6 +113,12 @@ describe("whose line it is", () => {
     expect(peek.get().shown).toBe(link);
     peek.hide("hover", c);
     expect(peek.get().shown).toBe(other);
+    // round 2: Tab away, then the pointer moving on the link it rests on says that link again
+    peek.show("hover", c, link);
+    peek.show("focus", a, other);
+    expect(peek.get().shown).toBe(other);
+    peek.pointerMoved();
+    expect(peek.get().shown).toBe(link);
   });
 
   it("a scroll takes the hovered one only; a document or body going takes only what its links set", () => {
