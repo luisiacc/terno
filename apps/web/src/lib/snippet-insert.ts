@@ -1,4 +1,5 @@
-import { fillText, nameParts, parseAddressList, SNIPPET_HTML_MAX, SNIPPET_TEXT_MAX, snippetPreview, type Account, type Snippet, type SnippetValues } from "@terno/core";
+import { fillText, parseAddressList, SNIPPET_HTML_MAX, SNIPPET_TEXT_MAX, snippetPreview, type Snippet } from "@terno/core";
+import { snippetValues } from "@terno/client/snippet-fill";
 import { t } from "@terno/i18n";
 import { controllerFor } from "~/components/composer/controller";
 import { filledBody } from "~/components/composer/rich";
@@ -19,20 +20,8 @@ import { openSnippetEditor } from "./snippet-editor-state";
 type Field = "to" | "cc" | "bcc";
 const FIELDS: readonly Field[] = ["to", "cc", "bcc"];
 
-/** The values a snippet's variables take: the first To recipient's, and the sending account's own. */
-export function snippetValues(toText: string, account: Pick<Account, "senderName" | "displayName"> | undefined): SnippetValues {
-  const first = parseAddressList(toText)[0];
-  const them = nameParts(first?.name);
-  const me = nameParts(account?.senderName || account?.displayName);
-  return {
-    first_name: them?.first,
-    last_name: them?.last,
-    full_name: them?.full,
-    email: first?.email,
-    my_first_name: me?.first,
-    my_name: me?.full,
-  };
-}
+/** plan 382: shared with the phone's composer */
+export { snippetValues } from "@terno/client/snippet-fill";
 
 const accountOf = (id: number) => getApp().accounts.find((a) => a.id === id);
 const emails = (text: string) => parseAddressList(text).map((a) => a.email.toLowerCase());
