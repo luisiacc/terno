@@ -1,4 +1,4 @@
-import { SENDS_STATUS_MAX, sendsClaimResponse, sendsReportResponse, sendsSetResponse, sendsStatusResponse, type SendView } from "@terno/cloud-protocol";
+import { SEND_CLAIM_LAPSE_MS, SENDS_KEEP_MS, SENDS_STATUS_MAX, sendsClaimResponse, sendsReportResponse, sendsSetResponse, sendsStatusResponse, type SendView } from "@terno/cloud-protocol";
 import { ATTACHMENT_CHUNK, type AttachmentRef, type DevicesStatus } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import { contract, RpcError, type ScheduledSnapshot } from "@terno/core/rpc";
@@ -15,30 +15,43 @@ import type { SendsLink } from "./sends-link";
  * Plan 371: Send later kept by every device that holds the mail account, at most once.
  *
  * - **Publishing.** A send scheduled here while this Mac syncs (paired, Pro, "Sync settings" on) and whose message fits
- *   is shared: its id, revision and Message-ID are kept on its row first, then its parts and its `sched` record go up,
- *   then its revision and time to the account's object (`sends/set`). Otherwise it stays this Mac's, and the list says
- *   "Sends from this Mac" (revision 9).
- * - **Claiming.** At its time (on the server's clock, revision 3), the first device awake claims it (`sends/claim`). A
- *   device claims only when it could send at once: the account can send, every part is here and matches, its files are
- *   made, and Gmail's rules pass (revision 4). The claim's attempt is kept first, so a lost answer or a restart asks with
- *   the same one and is granted again (revision 1). Granted, the send is queued in its own fence (`queueSend` with the
- *   send's id); refused, the send as the object keeps it says what became of it.
- * - **Reporting.** The queued send's op names its claim (`send_reports`); when the op settles, the claim reports `sent`
- *   or `givenBack` (sealed: the Message-ID or why) until the object took it, then the send's records are tombstoned. An
- *   op whose outcome is unknown reports nothing: its claim lapses to `unknown`, never granted again.
+ *   is shared: its id, revision, Message-ID, Terno account and the server's time its id was minted are kept on its row
+ *   first, then its parts and its `sched` record go up, then its revision and time to the account's object
+ *   (`sends/set`). The revision the object took is kept too, so one a quit or a failed put left behind is published
+ *   again before it's claimed (Astra's review 7). Otherwise it stays this Mac's, and the list says "Sends from this Mac".
+ * - **Claiming.** At its time (on the server's clock, revision 3; the timer too, Astra's review 12), the first device
+ *   awake claims it (`sends/claim`). A device claims only when it could send at once: online, the account can send and
+ *   holds no send (a sign-in, a pause), every part is here and matches, its files are made, and Gmail's rules pass
+ *   (revision 4; the scheduling Mac too, Astra's review 10). The claim's attempt is kept first and is never given up on
+ *   an answer that may have been a grant, so a lost answer, a restart or a lapse asks with the same one (Astra's
+ *   review 8). Granted, the send is queued in its own fence (`queueSend` with the send's id: a plain send of it is
+ *   refused, whatever asks, Astra's review 2); refused, the send as the object keeps it says what became of it.
+ * - **Reporting.** The queued send's op names its claim (`send_reports`), and the op's end settles it in the same
+ *   transaction (Astra's review 9); the claim reports `sent` or `givenBack` (sealed: the Message-ID or why) until the
+ *   object took it, then the send's records are tombstoned. An op whose outcome is unknown reports nothing: its claim
+ *   lapses to `unknown`, never granted again.
  * - **The scheduling device** learns what became of its send from `sends/status` on a wake, after a pull, and when its
  *   own claim is refused: sent (the draft goes), given back (a draft again, saying why), cancelled elsewhere (a draft
- *   again, quietly), unknown ("This message may not have been sent", until its Message-ID turns up in Sent).
- * - **Leaving.** Pro lapsed: a due send is cancelled on the object first (no Pro needed) and goes from here alone.
- *   Syncing off, unpairing: this Mac's shared sends are cancelled there and go local; the others' copies are dropped.
- * - **Idle is idle:** one timer for the soonest of other devices' sends, none without any; status reads only while one of
- *   this Mac's is shared and unsettled.
+ *   again, quietly), unknown ("This message may not have been sent", until its Message-ID turns up in Sent). Each
+ *   outcome settles only the send it was about (Astra's review 11). One the object no longer knows, past its history,
+ *   is unknown, never sent again (Astra's review 1).
+ * - **Cancelling.** "Don't send" and "Edit message" ask the object first: a draft again only once it's cancelled there;
+ *   claimed by another device, it says so; unreachable, the cancel is kept and the draft comes back once it went
+ *   (Astra's review 3). An edit or a deletion of the draft leaves its cancel in the same transaction, sent at once
+ *   (Astra's review 6).
+ * - **Leaving.** A send taken back to this Mac (Pro lapsed, syncing off, unpairing, signing out before the account goes,
+ *   too large) is made `local` on the object, apart from the person's cancel, so one cancelled elsewhere stays cancelled
+ *   (Astra's review 4); one bound to another Terno account is given back, unchecked (Astra's review 5).
+ * - **Idle is idle:** one timer for the soonest of other devices' sends (or a claim's lapse), none without any; status
+ *   reads only while a send is shared and unsettled.
  */
 
 /** how long a failed request waits at least before it's tried again */
 const RETRY_MS = 60_000;
-/** another device's send is dropped here this long past its time (its records have expired by then) */
-const KEEP_PAST_MS = 2 * 86_400_000;
+/** another device's send this long past its time is asked about before anything is made for it */
+const LATE_MS = 2 * 86_400_000;
+/** a send's parts are sent again when the server would keep them less than this past its time (Astra's review 13) */
+const PARTS_MARGIN_MS = 12 * 3_600_000;
 /** setTimeout's longest delay */
 const MAX_DELAY = 2 ** 31 - 1;
 /** what a given-back reason keeps of its words (the sealed outcome is at most 512 bytes) */
@@ -53,14 +66,14 @@ export interface ScheduledSyncHost {
   /** the account's object: the engine, or while Pro is lapsed the light link (no Pro needed for a report, a status, a cancel) */
   link(): Promise<SendsLink | null>;
   standing(): DevicesStatus;
-  /** the account can send now (connected, no sign-in asked for) */
+  /** the account could send now: online, connected, no sign-in asked for, sends not held (the worker's own admission) */
   canSend(accountId: number): Promise<boolean>;
   /** Gmail's own rules for what it sends (plan 293): throws as a send would */
   sendable(accountId: number, refs: readonly AttachmentRef[]): Promise<void>;
   /** another device's send queued here under this Mac's claim, with its effects (the Sent copy shown, the worker woken) */
   queue(params: ComposeSendParams, o: { shared: { sendId: string; revision: number }; messageId: string; threading: SendThreading }): Promise<void>;
-  /** this Mac's shared send was settled elsewhere */
-  settled(draftId: number, outcome: SettledElsewhere): Promise<void>;
+  /** this Mac's shared send was settled elsewhere (only that send: a replacement stays) */
+  settled(draftId: number, sendId: string, outcome: SettledElsewhere): Promise<void>;
   /** what a shared send waits on may have changed (ScheduledSends asks again) */
   waitsChanged(): void;
   /** the Scheduled list may read differently */
@@ -72,6 +85,9 @@ export interface ScheduledSyncHost {
 type Outcome = { m?: string; r?: string };
 
 const isFinal = (state: SendView["state"]) => state === "sent" || state === "givenBack" || state === "cancelled";
+/** the object can't say: a claimer gone quiet, or a send past its history */
+const isUnsure = (state: SendView["state"]) => state === "unknown" || state === "expired";
+const elsewhereError = (key: "errors.scheduledSending" | "errors.scheduledSentElsewhere" | "errors.scheduledMaybeSent") => new RpcError("STALE", L(key), { reason: "elsewhere" });
 
 export class ScheduledSync implements ScheduledShare {
   /** what the object last said of each send (in memory: a restart asks again) */
@@ -102,11 +118,17 @@ export class ScheduledSync implements ScheduledShare {
     void this.wake();
   }
 
-  /** A wake, a pull, the network back: reports kept go, this Mac's shared sends' outcomes are read, the others' looked at. */
+  /**
+   * A wake, a pull, the network back: reports and cancels kept go, this Mac's shared sends' outcomes are read (one a
+   * quit left unpublished goes up), the others' looked at.
+   */
   wake(): Promise<void> {
     if (!this.ready || this.stopped) return Promise.resolve();
+    // what waited on the network, a sign-in or a pull is tried again now (a mismatch that can't change still waits)
+    for (const [sendId, at] of this.notBefore) if (Number.isFinite(at)) this.notBefore.delete(sendId);
     const read = this.serial(async () => {
       await this.flushReports();
+      await this.flushCancels();
       await this.readOwn();
       await this.reconcile();
     }).catch((error: unknown) => this.warn("scheduled sends couldn't be read", error));
@@ -120,56 +142,42 @@ export class ScheduledSync implements ScheduledShare {
     this.timer = null;
   }
 
+  /** how far the server's clock is ahead of this Mac's (a shared send is due on its clock, Astra's review 12) */
+  skew(): number {
+    const engine = this.host.engine();
+    return engine ? engine.serverNow() - this.host.now() : 0;
+  }
+
   // ───────────────────────────── this Mac's sends (the hook) ─────────────────────────────
 
   async scheduled(draftId: number): Promise<void> {
     await this.serial(() => this.publish(draftId));
   }
 
-  async unscheduled(row: ScheduledRow): Promise<void> {
-    if (!row.syncId) return;
-    const syncId = row.syncId;
-    await this.serial(async () => {
-      const view = await this.cancel(syncId);
-      // cancelled there (or never put): its records go; not reached: the next look cancels it (its record still lives)
-      if (view === null || view?.state === "cancelled") await this.retire(syncId);
+  /**
+   * "Don't send" or "Edit message" of a shared send: cancelled on the object first, a draft again only then. Unreachable,
+   * the cancel is kept on its row (nothing sends it meanwhile) and goes on the next wake. Claimed, sent or unsure
+   * elsewhere: an error saying so (sent: its draft goes as a send here would take it).
+   */
+  async cancel(row: ScheduledRow): Promise<"cancelled" | "pending"> {
+    const sendId = row.syncId!;
+    const result = await this.serial(async (): Promise<"cancelled" | "pending"> => {
+      const view = await this.cancelOn(sendId, row.syncAcct);
+      if (view === undefined) {
+        await this.host.store.scheduled.cancelLater(row.draftId, sendId, this.host.now());
+        return "pending";
+      }
+      await this.cancelled(row, view);
+      return "cancelled";
     });
+    this.host.changed();
+    return result;
   }
 
   async due(row: ScheduledRow): Promise<SharedTurn> {
     if (!row.syncId || !row.messageId) return { local: true };
-    const sendId = row.syncId;
-    const messageId = row.messageId;
-    const known = this.views.get(sendId);
-    if (known && known.state !== "scheduled" && !(known.state === "claimed" && known.holder === this.installId())) return { done: true };
     if (!this.ready) return { wait: RETRY_MS };
-    return this.serial(async (): Promise<SharedTurn> => {
-      const link = await this.host.link();
-      if (!link) return this.unlinked(row);
-      const engine = this.host.engine();
-      // Pro lapsed: nobody can claim it; cancelled there first (no Pro needed), it goes from here alone
-      if (!engine) return this.goLocal(row);
-      const revision = row.syncRev ?? 1;
-      const attempt = await this.attempt(sendId, row, revision);
-      let res = await engine.sends("sends/claim", { sendId, revision, attempt }, sendsClaimResponse);
-      // its put never arrived: put now, and claim again
-      if (res?.ok && res.value.result === "gone" && (await this.put(engine, sendId, revision, row.sendAt))) res = await engine.sends("sends/claim", { sendId, revision, attempt }, sendsClaimResponse);
-      if (!res) return { wait: RETRY_MS };
-      if (!res.ok) {
-        await this.host.store.sharedSends.reports.delete(sendId);
-        if (res.failure.kind === "notPro" || res.failure.kind === "gone") return this.goLocal(row);
-        if (res.failure.kind === "notMember" || res.failure.kind === "signedOut") return this.unlinked(row);
-        return { wait: retryDelay(link.serverNow() - row.sendAt) };
-      }
-      const r = res.value;
-      if (r.result === "granted") return { go: { sendId, messageId } };
-      if (r.result === "refused" && (await this.abandoned(sendId, r.send))) return { done: true };
-      await this.host.store.sharedSends.reports.delete(sendId);
-      if (r.result === "early") return { wait: Math.max(1_000, r.sendAt - link.serverNow()) };
-      if (r.result === "gone") return { wait: retryDelay(link.serverNow() - row.sendAt) };
-      await this.apply(row, r.send);
-      return { done: true };
-    });
+    return this.serial(() => this.claimOwn(row));
   }
 
   async failed(row: ScheduledRow, error: unknown): Promise<void> {
@@ -190,34 +198,38 @@ export class ScheduledSync implements ScheduledShare {
     const items = snapshot.items.map((item) => {
       const s = list.find((x) => x.draftId === item.draftId);
       const view = s?.syncId ? this.views.get(s.syncId) : undefined;
-      return { ...item, ...(devices && !s?.syncId && { here: true as const }), ...(view?.state === "unknown" && { unsure: true as const }) };
+      const unsure = !!view && isUnsure(view.state);
+      return { ...item, ...(devices && !s?.syncId && { here: true as const }), ...(unsure && { unsure: true as const }), ...(!unsure && s?.cancelAt != null && { cancelling: true as const }) };
     });
     const elsewhere = (await this.host.store.sharedSends.list()).flatMap((row) => {
       const v = readSched(row.recordJson);
-      return v ? [{ sendId: row.sendId, sendAt: row.sendAt, accountId: row.accountId, to: v.to, subject: v.subject, ...(this.views.get(row.sendId)?.state === "unknown" && { unsure: true as const }) }] : [];
+      const view = this.views.get(row.sendId);
+      return v ? [{ sendId: row.sendId, sendAt: row.sendAt, accountId: row.accountId, to: v.to, subject: v.subject, ...(view && isUnsure(view.state) && { unsure: true as const }) }] : [];
     });
     return { ...snapshot, items, ...(elsewhere.length && { elsewhere }) };
   }
 
   // ───────────────────────────── a send queued under a claim ─────────────────────────────
 
-  /** an op settled: a send queued under this Mac's claim reports what became of it (an unknown outcome reports nothing) */
-  opSettled(op: { id: string; kind: string; state: string; last_error: string | null; payload_json: string }): void {
+  /** an op settled: its claim's report was settled in the op's own transaction (Astra's review 9); it goes now */
+  opSettled(op: { kind: string; state: string }): void {
     if (op.kind !== "send" || (op.state !== "succeeded" && op.state !== "failed")) return;
-    void this.serial(async () => {
-      const report = await this.host.store.sharedSends.reports.byOp(op.id);
-      if (!report || report.outcome !== null) return;
-      const sent = op.state === "succeeded";
-      await this.host.store.sharedSends.reports.settle(report.sendId, sent ? "sent" : "givenBack", sent ? null : (op.last_error ?? "").slice(0, REASON_CHARS));
-      await this.flushReports();
-    }).catch((error: unknown) => this.warn("a shared send's report couldn't be kept", error));
+    void this.serial(() => this.flushReports()).catch((error: unknown) => this.warn("a shared send's report couldn't be sent", error));
+  }
+
+  // ───────────────────────────── cancels kept ─────────────────────────────
+
+  /** a draft's edit or deletion left its shared send's cancel (Astra's review 6): it goes now */
+  cancelsChanged(): void {
+    if (!this.ready || this.stopped) return;
+    void this.serial(() => this.flushCancels()).catch((error: unknown) => this.warn("a scheduled send's cancel couldn't be sent", error));
   }
 
   // ───────────────────────────── another device's send ─────────────────────────────
 
   /** cancelled from here (another device's: it may be cancelled, never edited); false: it had gone, or was being sent */
   async cancelElsewhere(sendId: string): Promise<boolean> {
-    const view = await this.serial(() => this.cancel(sendId));
+    const view = await this.serial(() => this.cancelOn(sendId, null));
     if (view === undefined) throw new RpcError("UNAVAILABLE", L("errors.scheduledUnreachable"));
     if (view && view.state !== "cancelled") return false;
     await this.serial(async () => {
@@ -229,29 +241,39 @@ export class ScheduledSync implements ScheduledShare {
     return true;
   }
 
-  /** this Mac leaves sync (the switch off, unpairing, signing out): its shared sends go local, cancelled there first */
+  /**
+   * This Mac leaves sync (the switch off, unpairing, signing out before the account goes): its shared sends are made
+   * this Mac's alone on the object first (one cancelled or claimed elsewhere is what it is there), what it owes the
+   * object goes, and the others' copies are dropped. One not reached is given back at its time, unchecked.
+   */
   async leaveSync(): Promise<void> {
     await this.serial(async () => {
+      const link = await this.host.link();
       for (const s of await this.host.store.scheduled.list()) {
-        if (!s.syncId) continue;
-        const view = await this.cancel(s.syncId);
-        if (view === null || view?.state === "cancelled") {
-          await this.retire(s.syncId);
-          await this.host.store.scheduled.share(s.draftId, null);
+        const row = s.syncId ? await this.host.store.scheduled.get(s.draftId) : null;
+        if (!row?.syncId || !link || (row.syncAcct && row.syncAcct !== link.acct)) continue;
+        if (row.cancelAt !== null) {
+          const view = await this.cancelOn(row.syncId, row.syncAcct);
+          if (view !== undefined) await this.cancelled(row, view).catch(() => {});
+          continue;
         }
-        else if (view) await this.apply((await this.host.store.scheduled.get(s.draftId))!, view);
+        const view = await this.localOn(link, row);
+        if (view !== undefined) await this.localized(row, view, link);
       }
+      await this.flushReports();
+      await this.flushCancels();
       for (const row of await this.host.store.sharedSends.list()) await this.host.store.sharedSends.delete(row.sendId);
     });
     this.host.changed();
   }
 
   private async held(sendId: string, holds: string, value: SchedValue, raw: string): Promise<void> {
+    const engine = this.host.engine();
     const ref = accountOfKey(holds);
-    if (!ref) return;
+    if (!engine || !ref) return;
     const account = (await this.host.store.accounts.list()).find((a) => a.kind === ref.kind && normalizeAddress(a.email) === ref.email);
     if (!account) return;
-    if (await this.host.store.sharedSends.put({ sendId, accountId: account.id, revision: value.revision, sendAt: value.sendAt, recordJson: raw }, this.host.now())) {
+    if (await this.host.store.sharedSends.put({ sendId, acct: engine.acct, accountId: account.id, revision: value.revision, sendAt: value.sendAt, recordJson: raw }, this.host.now())) {
       this.notBefore.delete(sendId);
       this.views.delete(sendId);
       this.host.changed();
@@ -286,25 +308,47 @@ export class ScheduledSync implements ScheduledShare {
 
   private async look(): Promise<void> {
     const engine = this.host.engine();
-    const rows = await this.host.store.sharedSends.list();
+    if (!engine) return this.arm(null);
+    const store = this.host.store.sharedSends;
+    const now = engine.serverNow();
+    const rows: SharedSendRow[] = [];
+    for (const row of await store.list()) {
+      // another Terno account's (signed in to another since), or past the object's history: nothing can claim it
+      if ((row.acct && row.acct !== engine.acct) || row.sendAt + SENDS_KEEP_MS <= now) await store.delete(row.sendId);
+      else rows.push(row);
+    }
     if (!rows.length) return this.arm(null);
-    const now = engine?.serverNow() ?? this.host.now();
-    for (const row of rows) {
-      if (row.sendAt + KEEP_PAST_MS < now) {
-        await this.host.store.sharedSends.delete(row.sendId);
-        continue;
-      }
-      if (!engine || row.sendAt > now || (this.notBefore.get(row.sendId) ?? 0) > now) continue;
+    // the object first, for each due one not heard of since a start and each claim past its lapse (Astra's reviews 14, 15)
+    const ask = rows.filter((row) => {
       const view = this.views.get(row.sendId);
-      if (view && view.state !== "scheduled") continue;
+      return row.sendAt <= now && (!view || (view.state === "claimed" && lapseOf(view) <= now));
+    });
+    for (let i = 0; i < ask.length; i += SENDS_STATUS_MAX) {
+      const page = ask.slice(i, i + SENDS_STATUS_MAX);
+      const res = await engine.sends("sends/status", { sendIds: page.map((r) => r.sendId) }, sendsStatusResponse);
+      if (!res?.ok) break;
+      const byId = new Map(res.value.sends.map((v) => [v.sendId, v]));
+      for (const row of page) {
+        const view = byId.get(row.sendId);
+        if (view) this.views.set(row.sendId, view);
+        if (view && isFinal(view.state)) await store.delete(row.sendId);
+        // not on the object: a put still to come, unless it's long past its time
+        else if (!view && row.sendAt + LATE_MS <= now) await store.delete(row.sendId);
+      }
+      this.host.changed();
+    }
+    for (const row of await store.list()) {
+      const view = this.views.get(row.sendId);
+      if ((row.acct && row.acct !== engine.acct) || row.sendAt > now || (this.notBefore.get(row.sendId) ?? 0) > now || (view && view.state !== "scheduled")) continue;
+      // past its time by days and never heard of: asked above, and not reached
+      if (!view && row.sendAt + LATE_MS <= now) continue;
       await this.claimElsewhere(engine, row);
     }
     let next: number | null = null;
-    for (const row of await this.host.store.sharedSends.list()) {
+    for (const row of await store.list()) {
       const view = this.views.get(row.sendId);
-      if (!engine || (view && view.state !== "scheduled")) continue;
-      const at = Math.max(row.sendAt, this.notBefore.get(row.sendId) ?? 0);
-      if (next === null || at < next) next = at;
+      const at = !view || view.state === "scheduled" ? Math.max(row.sendAt, this.notBefore.get(row.sendId) ?? 0) : view.state === "claimed" ? lapseOf(view) : null;
+      if (at !== null && (next === null || at < next)) next = at;
     }
     this.arm(next === null ? null : next - now);
   }
@@ -339,15 +383,16 @@ export class ScheduledSync implements ScheduledShare {
       this.host.log("warn", "a shared scheduled send can't go from here", error instanceof Error ? error.message : error);
       return wait(Infinity);
     }
-    const attempt = await this.attempt(row.sendId, null, v.revision, row.accountId);
+    const attempt = await this.attempt(row.sendId, row.accountId, v.revision, engine.acct);
     const res = await engine.sends("sends/claim", { sendId: row.sendId, revision: v.revision, attempt }, sendsClaimResponse);
     if (!res?.ok || res.value.result !== "granted") {
       await this.discard(row.accountId, refs);
-      if (res?.ok && res.value.result === "refused" && (await this.abandoned(row.sendId, res.value.send))) return wait(Infinity);
-      await store.sharedSends.reports.delete(row.sendId);
+      // no answer, or a failure: it may have been granted, so the attempt stays for the next ask (Astra's review 8)
       if (!res) return wait(RETRY_MS);
       if (!res.ok) return wait(retryDelay(engine.serverNow() - row.sendAt));
       const r = res.value;
+      if (r.result === "refused" && (await this.abandoned(row.sendId, r.send))) return wait(Infinity);
+      if (r.result !== "refused" || r.send.holder !== engine.installId) await store.sharedSends.reports.delete(row.sendId);
       if (r.result === "early") return wait(Math.max(1_000, r.sendAt - engine.serverNow()));
       if (r.result !== "refused") return wait(retryDelay(engine.serverNow() - row.sendAt));
       this.views.set(row.sendId, r.send);
@@ -393,6 +438,95 @@ export class ScheduledSync implements ScheduledShare {
     for (const ref of refs) await this.host.store.attachments.discard(accountId, ref.assetId).catch(() => {});
   }
 
+  // ───────────────────────────── this Mac's send at its time ─────────────────────────────
+
+  private async claimOwn(asked: ScheduledRow): Promise<SharedTurn> {
+    const store = this.host.store;
+    const row = await store.scheduled.get(asked.draftId);
+    // changed meanwhile (made local, settled, scheduled again): the next look reads it as it is
+    if (!row || row.syncId !== asked.syncId) return { wait: 1_000 };
+    const sendId = row.syncId!;
+    const link = await this.host.link();
+    if (!link) return this.unchecked(row);
+    // scheduled under another Terno account: its object can't be asked from here (Astra's review 5)
+    if (row.syncAcct && row.syncAcct !== link.acct) return this.unchecked(row);
+    // a cancel kept: it goes first, and the send never does (Astra's review 3)
+    if (row.cancelAt !== null) {
+      const view = await this.cancelOn(sendId, row.syncAcct);
+      if (view === undefined) return { wait: RETRY_MS };
+      await this.cancelled(row, view).catch(() => {});
+      return { done: true };
+    }
+    const known = this.views.get(sendId);
+    if (known && known.holder !== link.installId) {
+      if (isFinal(known.state) || isUnsure(known.state)) return { done: true };
+      // claimed elsewhere: asked again at its lapse (Astra's review 15)
+      if (known.state === "claimed") {
+        const left = lapseOf(known) - link.serverNow();
+        if (left > 0) return { wait: left + 1_000 };
+        const view = await this.status(link, sendId);
+        if (view === undefined) return { wait: RETRY_MS };
+        if (view) await this.apply(row, view, link);
+        return view?.state === "claimed" ? { wait: RETRY_MS } : { done: true };
+      }
+    }
+    if (known?.state === "local" && known.holder === link.installId) return this.localized(row, known, link);
+    let params: ComposeSendParams;
+    try {
+      params = contract["compose.send"].params.parse(JSON.parse(row.paramsJson)) as ComposeSendParams;
+    } catch {
+      // its own send gives it back, saying why
+      return this.toLocal(row, link);
+    }
+    const engine = this.host.engine();
+    // Pro lapsed: nobody can claim it; made local there first (no Pro needed), it goes from here alone
+    if (!engine) return this.toLocal(row, link);
+    // the worker's own admission, before the object is asked (Astra's review 10)
+    const late = retryDelay(engine.serverNow() - row.sendAt);
+    if (!(await this.host.canSend(params.accountId))) return { wait: late };
+    try {
+      await this.host.sendable(params.accountId, params.attachments ?? []);
+    } catch (error) {
+      // it can't go from any device as it is: from here alone, where its send gives it back saying why
+      if (error instanceof RpcError) return this.toLocal(row, link);
+      return { wait: late };
+    }
+    // a revision the object never took (a quit, a failed put): published again before it's claimed (Astra's review 7)
+    let current = row;
+    if (current.pubRev !== current.syncRev) {
+      await this.publish(current.draftId);
+      const after = await store.scheduled.get(current.draftId);
+      if (!after || after.syncId !== sendId) return { wait: 1_000 };
+      if (after.pubRev !== after.syncRev) {
+        const view = this.views.get(sendId);
+        return view && view.state !== "scheduled" ? { done: true } : { wait: late };
+      }
+      current = after;
+    }
+    const revision = current.syncRev ?? 1;
+    const attempt = await this.attempt(sendId, params.accountId, revision, engine.acct);
+    const res = await engine.sends("sends/claim", { sendId, revision, attempt }, sendsClaimResponse);
+    // no answer: it may have been granted; the attempt stays (Astra's review 8)
+    if (!res) return { wait: RETRY_MS };
+    if (!res.ok) {
+      if (res.failure.kind === "notPro") return this.toLocal(current, link);
+      if (res.failure.kind === "gone" || res.failure.kind === "notMember" || res.failure.kind === "signedOut") return this.unchecked(current);
+      return { wait: late };
+    }
+    const r = res.value;
+    if (r.result === "granted") return { go: { sendId, messageId: current.messageId! } };
+    if (r.result === "refused" && (await this.abandoned(sendId, r.send))) return { done: true };
+    if (r.result !== "refused" || r.send.holder !== engine.installId) await store.sharedSends.reports.delete(sendId);
+    if (r.result === "early") return { wait: Math.max(1_000, r.sendAt - engine.serverNow()) };
+    // never put (or past its history): put now; the next look claims it
+    if (r.result === "gone") return (await this.put(engine, current)) ? { wait: 1_000 } : this.views.get(sendId)?.state === "expired" ? { done: true } : { wait: late };
+    await this.apply(current, r.send, link);
+    if (r.send.state === "claimed" && r.send.holder !== engine.installId) return { wait: Math.max(1_000, lapseOf(r.send) - engine.serverNow() + 1_000) };
+    // a revision the object holds that isn't this one: published again first
+    if (r.send.state === "scheduled") return { wait: late };
+    return { done: true };
+  }
+
   // ───────────────────────────── publishing ─────────────────────────────
 
   private async publish(draftId: number): Promise<void> {
@@ -400,21 +534,16 @@ export class ScheduledSync implements ScheduledShare {
     if (!engine) return;
     const store = this.host.store;
     const row = await store.scheduled.get(draftId);
-    if (!row) return;
+    // cancelled (it waits for the object) or another Terno account's: never published from here
+    if (!row || row.cancelAt !== null || (row.syncAcct && row.syncAcct !== engine.acct)) return;
     const params = contract["compose.send"].params.parse(JSON.parse(row.paramsJson)) as ComposeSendParams;
     const account = await store.accounts.get(params.accountId);
     if (!account) return;
     const message = await this.message(params);
     const encoded = message && (await encodeMessage(message));
     if (!encoded) {
-      // too large (or a file is missing): it sends from here alone, and a shared one before goes from the other devices
-      if (row.syncId) {
-        const view = await this.cancel(row.syncId);
-        if (view === null || view?.state === "cancelled") {
-          await this.retire(row.syncId);
-          await store.scheduled.share(draftId, null);
-        }
-      }
+      // too large (or a file is missing): it sends from here alone, and a shared one before is made local first
+      if (row.syncId) await this.toLocal(row, engine);
       return;
     }
     let threading: SendThreading;
@@ -424,40 +553,44 @@ export class ScheduledSync implements ScheduledShare {
       // what it answers is gone: it's given back at its time, here
       return;
     }
-    let { syncId, syncRev, messageId } = row;
-    if (!syncId || !messageId) {
-      syncId = newSendId();
-      syncRev = 1;
-      messageId = `${globalThis.crypto.randomUUID()}@${account.email.split("@")[1] || "terno.local"}`;
-      // kept on the row before anything goes up: a quit after this asks the object, never sends it twice
-      if (!(await store.scheduled.share(draftId, { syncId, syncRev, messageId }))) return;
+    let shared = row;
+    if (!row.syncId || !row.messageId) {
+      const syncId = newSendId();
+      const messageId = `${globalThis.crypto.randomUUID()}@${account.email.split("@")[1] || "terno.local"}`;
+      // kept on the row before anything goes up: a quit after this asks the object, never sends it twice; minted on the
+      // server's clock, so the object can tell a first put from one past its history (Astra's review 1)
+      if (!(await store.scheduled.share(draftId, { syncId, syncRev: 1, messageId, acct: engine.acct, mintedAt: engine.serverNow() }))) return;
+      const kept = await store.scheduled.get(draftId);
+      if (!kept || kept.syncId !== syncId) return;
+      shared = kept;
     }
-    const revision = syncRev ?? 1;
+    const syncId = shared.syncId!;
+    const revision = shared.syncRev ?? 1;
     const holds = { kind: account.kind, email: account.email };
     const at = this.host.now();
-    const x = schedTtl(row.sendAt, at);
+    const x = schedTtl(shared.sendAt, at);
     const before = await engine.current(SCHED_KIND, syncId);
     const prev = before && !before.deleted ? readSched(before.value) : null;
-    // parts first (a new time sends none again), then the record naming them
-    if (prev?.body !== encoded.body) {
+    // parts first (a new time sends none again, unless the server would drop them before it: Astra's review 13), then
+    // the record naming them
+    let kept = prev?.kept ?? 0;
+    if (prev?.body !== encoded.body || kept < shared.sendAt + PARTS_MARGIN_MS) {
       for (let i = 0; i < encoded.parts.length; i++) await engine.writeLocal(SCHED_PART_KIND, partKey(syncId, encoded.body, i), { value: { d: encoded.parts[i], x } }, { holds });
-      if (prev) for (let i = 0; i < prev.parts.length; i++) await engine.writeLocal(SCHED_PART_KIND, partKey(syncId, prev.body, i), { deleted: true });
+      if (prev && prev.body !== encoded.body) for (let i = 0; i < prev.parts.length; i++) await engine.writeLocal(SCHED_PART_KIND, partKey(syncId, prev.body, i), { deleted: true });
+      kept = at + x;
     }
-    const value: SchedValue = { revision, sendAt: row.sendAt, at, from: engine.installId, messageId, threading, to: message!.to, subject: message!.subject, mode: (await this.modeOf(params)) ?? "new", body: encoded.body, parts: encoded.hashes, size: encoded.size };
+    const value: SchedValue = { revision, sendAt: shared.sendAt, at, from: engine.installId, messageId: shared.messageId!, threading, to: message!.to, subject: message!.subject, mode: (await this.modeOf(params)) ?? "new", body: encoded.body, parts: encoded.hashes, size: encoded.size, kept };
     await engine.writeLocal(SCHED_KIND, syncId, { value }, { holds });
-    await this.put(engine, syncId, revision, row.sendAt);
+    if (await this.put(engine, shared)) await store.scheduled.published(draftId, syncId, revision);
   }
 
-  /** the object's row for it: its revision and time; refused (claimed, cancelled), what it is decides */
-  private async put(engine: RecordsEngine, sendId: string, revision: number, sendAt: number): Promise<boolean> {
-    const res = await engine.sends("sends/set", { op: "put", sendId, revision, sendAt }, sendsSetResponse);
+  /** the object's row for it: its revision and time; refused (claimed, cancelled, past its history), what it is decides */
+  private async put(engine: RecordsEngine, row: ScheduledRow): Promise<boolean> {
+    const sendId = row.syncId!;
+    const res = await engine.sends("sends/set", { op: "put", sendId, revision: row.syncRev ?? 1, sendAt: row.sendAt, mintedAt: row.mintedAt ?? row.setAt }, sendsSetResponse);
     if (!res?.ok) return false;
     this.views.set(sendId, res.value.send);
-    if (!res.value.applied) {
-      const s = (await this.host.store.scheduled.list()).find((x) => x.syncId === sendId);
-      const row = s && (await this.host.store.scheduled.get(s.draftId));
-      if (row) await this.apply(row, res.value.send);
-    }
+    if (!res.value.applied) await this.apply(row, res.value.send);
     return res.value.applied;
   }
 
@@ -492,6 +625,15 @@ export class ScheduledSync implements ScheduledShare {
   private async readOwn(): Promise<void> {
     const link = await this.host.link();
     if (!link) return;
+    // the person's cancels kept while Terno couldn't be reached (Astra's review 3): each a draft again once it's done
+    for (const s of await this.host.store.scheduled.list()) {
+      if (!s.syncId || s.cancelAt === null) continue;
+      const row = await this.host.store.scheduled.get(s.draftId);
+      if (!row?.syncId || row.cancelAt === null) continue;
+      const view = await this.cancelOn(row.syncId, row.syncAcct);
+      if (view === undefined) return;
+      await this.cancelled(row, view).catch(() => {});
+    }
     const rows = (await this.host.store.scheduled.list()).filter((s) => s.syncId && !isFinal(this.views.get(s.syncId)?.state ?? "scheduled"));
     for (let i = 0; i < rows.length; i += SENDS_STATUS_MAX) {
       const page = rows.slice(i, i + SENDS_STATUS_MAX);
@@ -500,13 +642,18 @@ export class ScheduledSync implements ScheduledShare {
       const byId = new Map(res.value.sends.map((v) => [v.sendId, v]));
       for (const s of page) {
         const row = await this.host.store.scheduled.get(s.draftId);
-        if (!row?.syncId) continue;
+        if (!row?.syncId || (row.syncAcct && row.syncAcct !== link.acct)) continue;
         const view = byId.get(row.syncId);
-        if (view) await this.apply(row, view, link);
-        // never put (a quit, no network): put now
-        else {
+        if (view) {
+          await this.apply(row, view, link);
+          // a new time the object hasn't taken yet: up again
+          if (view.state === "scheduled" && row.cancelAt === null && (view.revision !== row.syncRev || row.pubRev !== row.syncRev)) await this.publish(row.draftId);
+        }
+        // never put (a quit, no network), or past the object's history (expired: unsure, never sent again)
+        else if (row.cancelAt === null) {
           const engine = this.host.engine();
-          if (engine) await this.put(engine, row.syncId, row.syncRev ?? 1, row.sendAt);
+          if (engine && row.pubRev !== row.syncRev) await this.publish(row.draftId);
+          else if (engine) await this.put(engine, row);
         }
       }
     }
@@ -516,34 +663,68 @@ export class ScheduledSync implements ScheduledShare {
   private async apply(row: ScheduledRow, view: SendView, link?: SendsLink): Promise<void> {
     const sendId = row.syncId!;
     this.views.set(sendId, view);
-    if (view.state === "unknown" && row.messageId) {
+    const cancelling = row.cancelAt !== null;
+    if (isUnsure(view.state) && row.messageId) {
       // it turned up in Sent (a sync's copy): it was sent after all; not finding it never proves it wasn't
       const params = contract["compose.send"].params.safeParse(JSON.parse(row.paramsJson));
       if (params.success && (await this.host.store.drafts.findMessage(params.data.accountId, row.messageId))) return this.settle(row, { kind: "sent" });
     }
-    if (view.state === "unknown") this.host.changed();
+    if (isUnsure(view.state) || view.state === "claimed") this.host.changed();
     if (view.state === "sent") return this.settle(row, { kind: "sent" });
     if (view.state === "cancelled") return this.settle(row, { kind: "cancelled" });
     if (view.state === "givenBack") {
+      // the person cancelled it meanwhile: a draft again, quietly
+      if (cancelling) return this.settle(row, { kind: "cancelled" });
       const plain = view.sealed && link ? await link.openOutcome(sendId, view.revision, view.sealed) : null;
       const why = readOutcome(plain)?.r;
       return this.settle(row, { kind: "givenBack", message: why || L("errors.scheduledElsewhereFailed").message });
+    }
+    if (view.state === "local" && view.holder === (link?.installId ?? this.installId())) {
+      // made this Mac's alone, and its row didn't hear it (a quit): its own now, unless it was cancelled meanwhile
+      await this.retire(sendId);
+      if (cancelling) return this.settle(row, { kind: "cancelled" });
+      await this.host.store.scheduled.share(row.draftId, null);
+      this.host.waitsChanged();
     }
   }
 
   private async settle(row: ScheduledRow, outcome: SettledElsewhere): Promise<void> {
     await this.retire(row.syncId!);
-    await this.host.settled(row.draftId, outcome);
+    await this.host.settled(row.draftId, row.syncId!, outcome);
+  }
+
+  /** the object's answer to this Mac's cancel: a draft again, or an error saying what became of it */
+  private async cancelled(row: ScheduledRow, view: SendView | null): Promise<void> {
+    const sendId = row.syncId!;
+    const mine = this.host.engine()?.installId ?? (await this.host.link())?.installId ?? null;
+    if (view) this.views.set(sendId, view);
+    if (!view || view.state === "cancelled" || view.state === "givenBack" || (view.state === "local" && view.holder === mine)) return this.settle(row, { kind: "cancelled" });
+    if (view.state === "sent") {
+      await this.settle(row, { kind: "sent" });
+      throw elsewhereError("errors.scheduledSentElsewhere");
+    }
+    if (view.state === "claimed") {
+      this.host.changed();
+      throw elsewhereError("errors.scheduledSending");
+    }
+    this.host.changed();
+    throw elsewhereError("errors.scheduledMaybeSent");
   }
 
   /** reports kept until the object took them; then the send's records go */
   private async flushReports(): Promise<void> {
     const store = this.host.store.sharedSends;
-    const pending = (await store.reports.list()).filter((r) => r.outcome === "sent" || r.outcome === "givenBack");
+    const all = await store.reports.list();
+    const pending = all.filter((r) => r.outcome === "sent" || r.outcome === "givenBack");
     if (!pending.length) return;
     const link = await this.host.link();
     if (!link) return;
     for (const r of pending) {
+      // another Terno account's: it goes when that one is signed in again (or the object forgot it)
+      if (r.acct && r.acct !== link.acct) {
+        if (r.at + SENDS_KEEP_MS <= this.host.now()) await store.reports.delete(r.sendId);
+        continue;
+      }
       const plain: Outcome = r.outcome === "sent" ? { m: await this.messageIdOf(r.opId) } : { r: (r.detail ?? "").slice(0, REASON_CHARS) };
       const sealed = await link.sealOutcome(r.sendId, r.revision, JSON.stringify(plain));
       const res = await link.sends("sends/report", { sendId: r.sendId, attempt: r.attempt, outcome: r.outcome, sealed }, sendsReportResponse);
@@ -554,6 +735,24 @@ export class ScheduledSync implements ScheduledShare {
         await store.reports.delete(r.sendId);
         await this.retire(r.sendId);
       } else return;
+    }
+  }
+
+  /** cancels a draft's edit or deletion left (Astra's review 6): each goes to its object, and its records with it */
+  private async flushCancels(): Promise<void> {
+    const store = this.host.store.sharedSends;
+    const pending = await store.cancels.list();
+    if (!pending.length) return;
+    const link = await this.host.link();
+    if (!link) return;
+    for (const c of pending) {
+      if (c.acct && c.acct !== link.acct) continue;
+      const view = await this.cancelOn(c.sendId, c.acct);
+      if (view === undefined) return;
+      // claimed or sent elsewhere before the edit reached it: what it was is what went
+      if (view && view.state !== "cancelled") this.host.log("warn", "an edited scheduled send had already been claimed by another device", view.state);
+      await store.cancels.delete(c.sendId);
+      if (!view || view.state !== "claimed") await this.retire(c.sendId);
     }
   }
 
@@ -579,7 +778,7 @@ export class ScheduledSync implements ScheduledShare {
         if (rec.deleted || own.has(rec.key) || readSched(rec.value)?.from !== engine.installId) continue;
         // queued here under its claim: its report retires it
         if (await store.sharedSends.reports.get(rec.key)) continue;
-        const view = await this.cancel(rec.key);
+        const view = await this.cancelOn(rec.key, null);
         if (view === null || (view && view.state !== "scheduled" && view.state !== "claimed")) await this.retire(rec.key);
       }
       if (page.length < 100) return;
@@ -589,14 +788,55 @@ export class ScheduledSync implements ScheduledShare {
 
   // ───────────────────────────── helpers ─────────────────────────────
 
-  /** cancelled on the object: the send as it is now (null: it has none), undefined: not reached */
-  private async cancel(sendId: string): Promise<SendView | null | undefined> {
+  /** cancelled on the object: the send as it is now (null: it has none), undefined: not reached (or another account's) */
+  private async cancelOn(sendId: string, acct: string | null): Promise<SendView | null | undefined> {
     const link = await this.host.link();
-    if (!link) return undefined;
+    if (!link || (acct && acct !== link.acct)) return undefined;
     const res = await link.sends("sends/set", { op: "cancel", sendId }, sendsSetResponse);
     if (!res?.ok) return res && !res.ok && res.failure.kind === "gone" ? null : undefined;
     this.views.set(sendId, res.value.send);
     return res.value.send;
+  }
+
+  /** made this Mac's alone on the object (Astra's review 4): the send as it is now; "gone": no object; undefined: not reached */
+  private async localOn(link: SendsLink, row: ScheduledRow): Promise<SendView | "gone" | undefined> {
+    const sendId = row.syncId!;
+    const res = await link.sends("sends/set", { op: "local", sendId, mintedAt: row.mintedAt ?? row.setAt }, sendsSetResponse);
+    if (!res?.ok) return res && !res.ok && res.failure.kind === "gone" ? "gone" : undefined;
+    this.views.set(sendId, res.value.send);
+    return res.value.send;
+  }
+
+  /** what the object's answer to `local` makes of this Mac's send: its own now, or what it is elsewhere */
+  private async localized(row: ScheduledRow, view: SendView | "gone", link: SendsLink): Promise<SharedTurn> {
+    const sendId = row.syncId!;
+    // no object any more: nobody can claim it from now, and nobody could have before its time
+    const mine = view === "gone" ? row.sendAt > link.serverNow() : view.state === "local" && view.holder === link.installId;
+    if (mine) {
+      await this.retire(sendId);
+      await this.host.store.scheduled.share(row.draftId, null);
+      return { local: true };
+    }
+    if (view === "gone") return this.unchecked(row);
+    await this.apply(row, view, link);
+    if (view.state === "claimed") return { wait: Math.max(1_000, lapseOf(view) - link.serverNow() + 1_000) };
+    return { done: true };
+  }
+
+  /** made local on the object (Pro lapsed, too large, it can't go from any device): it goes from here alone */
+  private async toLocal(row: ScheduledRow, link: SendsLink): Promise<SharedTurn> {
+    const view = await this.localOn(link, row);
+    if (view === undefined) return { wait: RETRY_MS };
+    return this.localized(row, view, link);
+  }
+
+  /** one send's view on the object; null: it has none; undefined: not reached */
+  private async status(link: SendsLink, sendId: string): Promise<SendView | null | undefined> {
+    const res = await link.sends("sends/status", { sendIds: [sendId] }, sendsStatusResponse);
+    if (!res?.ok) return undefined;
+    const view = res.value.sends.find((v) => v.sendId === sendId) ?? null;
+    if (view) this.views.set(sendId, view);
+    return view;
   }
 
   /** a send's records tombstoned (the engine's, while this Mac syncs) */
@@ -627,35 +867,20 @@ export class ScheduledSync implements ScheduledShare {
     return true;
   }
 
-  /** the claim's attempt: the one kept, if this revision's claim wasn't queued yet (a lost answer, a restart), or a new one */
-  private async attempt(sendId: string, row: ScheduledRow | null, revision: number, accountId?: number): Promise<string> {
+  /**
+   * The claim's attempt: the one kept while it wasn't queued yet, whatever happened since (a lost answer, a restart, a
+   * lapse, a new revision: the object grants its holder's attempt again, Astra's review 8), or a new one.
+   */
+  private async attempt(sendId: string, accountId: number, revision: number, acct: string): Promise<string> {
     const store = this.host.store.sharedSends;
     const had = await store.reports.get(sendId);
-    if (had && had.revision === revision && had.opId === null && had.outcome === null) return had.attempt;
-    const account = accountId ?? (row ? (contract["compose.send"].params.safeParse(JSON.parse(row.paramsJson)).data?.accountId ?? 0) : 0);
-    return (await store.reports.begin({ sendId, accountId: account, revision, attempt: globalThis.crypto.randomUUID(), at: this.host.now() })).attempt;
+    if (had && had.opId === null && had.outcome === null) return had.attempt;
+    return (await store.reports.begin({ sendId, acct, accountId, revision, attempt: globalThis.crypto.randomUUID(), at: this.host.now() })).attempt;
   }
 
-  /** Pro lapsed (or the account's sharing gone): cancelled there, it goes from here alone; refused, what it is decides */
-  private async goLocal(row: ScheduledRow): Promise<SharedTurn> {
-    const view = await this.cancel(row.syncId!);
-    if (view === undefined) return { wait: RETRY_MS };
-    if (view === null || view.state === "cancelled") {
-      await this.retire(row.syncId!);
-      await this.host.store.scheduled.share(row.draftId, null);
-      return { local: true };
-    }
-    await this.apply(row, view);
-    return { done: true };
-  }
-
-  /** no way to the object (signed out, removed): only a sharing that's gone lets it go from here alone; else it's given back */
-  private async unlinked(row: ScheduledRow): Promise<SharedTurn> {
-    if (this.host.standing() === "gone") {
-      await this.host.store.scheduled.share(row.draftId, null);
-      return { local: true };
-    }
-    await this.host.settled(row.draftId, { kind: "givenBack", message: L("errors.scheduledUnchecked").message });
+  /** its object can't be asked (signed out, removed, another Terno account): it's given back, never sent unchecked */
+  private async unchecked(row: ScheduledRow): Promise<SharedTurn> {
+    await this.host.settled(row.draftId, row.syncId!, { kind: "givenBack", message: L("errors.scheduledUnchecked").message });
     return { done: true };
   }
 
@@ -686,6 +911,11 @@ export class ScheduledSync implements ScheduledShare {
   }
 }
 
+/** when a claim reads as unknown on the object's clock (a moment after, so a look then finds it so) */
+function lapseOf(view: SendView): number {
+  return (view.claimedAt ?? 0) + SEND_CLAIM_LAPSE_MS + 1_000;
+}
+
 function reasonOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, REASON_CHARS);
 }
@@ -699,4 +929,3 @@ function readOutcome(plain: string | null): Outcome | null {
     return null;
   }
 }
-

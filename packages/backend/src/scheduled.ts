@@ -59,14 +59,20 @@ export type SettledElsewhere = { kind: "sent" } | { kind: "givenBack"; message: 
 export interface ScheduledShare {
   /** scheduled here (or again, or at a new time): shared when it may be */
   scheduled(draftId: number): Promise<void>;
-  /** a shared send this Mac unscheduled (cancelled, or edited): the other devices' copies go */
-  unscheduled(row: ScheduledRow): Promise<void>;
+  /**
+   * "Don't send" or "Edit message" of a shared send (Astra's review 3): cancelled on the object first, then the draft is
+   * a draft again; "pending": Terno can't be reached, so the cancel is kept on its row (nothing sends it) and the draft
+   * comes back once it's done. Throws when another device has it (claimed, sent, or unsure).
+   */
+  cancel(row: ScheduledRow): Promise<"cancelled" | "pending">;
   /** a shared send is due: whether it goes from here */
   due(row: ScheduledRow): Promise<SharedTurn>;
   /** it went under this Mac's claim but couldn't be queued, for good: the claim reports it given back */
   failed(row: ScheduledRow, error: unknown): Promise<void>;
   /** what the windows show of the list: where each sends from, what's unsure, the other devices' sends */
   decorate(snapshot: ScheduledSnapshot, list: readonly ScheduledSend[]): Promise<ScheduledSnapshot>;
+  /** how far the server's clock is ahead of this Mac's: a shared send is due on its clock (Astra's review 12) */
+  skew(): number;
 }
 
 export interface ScheduledHost {
@@ -93,6 +99,9 @@ const toInfo = (s: ScheduledSend): ScheduledInfo => ({
   error: s.error,
   retryAt: s.retryAt,
 });
+
+/** when it's due on this Mac's clock: a shared one at its time on the server's (Astra's review 12) */
+const dueAt = (s: ScheduledSend, skew: number): number => s.retryAt ?? (s.syncId ? s.sendAt - skew : s.sendAt);
 
 /** refusals that a later try would meet again: what it answers is gone, it's too large, a file is missing */
 const NEVER_GOES = new Set(["errors.replySourceGone", "attachments.tooLarge", "attachments.unavailable"]);
@@ -230,18 +239,25 @@ export class ScheduledSends {
     return ok;
   }
 
-  async cancel(draftId: number): Promise<boolean> {
+  /** Unscheduled: false if it wasn't; "pending" while a shared one's cancel waits for Terno (plan 371) */
+  async cancel(draftId: number): Promise<"cancelled" | "pending" | false> {
     const row = await this.host.store.scheduled.get(draftId);
+    if (!row) return false;
+    // plan 371: a shared one is cancelled on the object first (Astra's review 3)
+    if (row.syncId && this.share) {
+      const r = await this.share.cancel(row);
+      if (r === "cancelled") this.ids.delete(draftId);
+      this.poke();
+      return r;
+    }
     const ok = await this.host.store.scheduled.delete(draftId);
-    // plan 371: a shared one's copies go on the other devices (its claim refused there from now)
-    if (ok && row?.syncId) await this.share?.unscheduled(row).catch((error: unknown) => captureError(error, { code: "scheduled.failed" }));
     if (ok) {
       this.ids.delete(draftId);
       this.poke();
       // no snapshot told the other windows it was gone, so none will tell them it's back
       if (this.holds.delete(draftId)) this.host.draftsBack();
     }
-    return ok;
+    return ok && "cancelled";
   }
 
   /** plan 371: what a shared send waits on may have changed (a wake, a pull, the network back): it's asked again */
@@ -253,15 +269,15 @@ export class ScheduledSends {
 
   /**
    * Plan 371: this Mac's shared send was settled by another device: sent (its draft goes, as a send here would take it),
-   * given back (a draft again, saying why), or cancelled there (a draft again, quietly).
+   * given back (a draft again, saying why), or cancelled (a draft again, quietly). Only that send: a draft edited or
+   * scheduled again since keeps its own (Astra's review 11).
    */
-  async settledElsewhere(draftId: number, outcome: SettledElsewhere): Promise<void> {
+  async settledElsewhere(draftId: number, sendId: string, outcome: SettledElsewhere): Promise<void> {
     const store = this.host.store;
     const s = (await store.scheduled.list()).find((x) => x.draftId === draftId);
-    if (!s) return;
-    if (outcome.kind === "givenBack") return this.giveBack(s, new Error(outcome.message));
-    await store.scheduled.delete(draftId);
-    if (outcome.kind === "sent") await store.drafts.delete(draftId);
+    if (!s || !(await store.scheduled.settle(draftId, sendId, outcome.kind === "sent" ? "sent" : "back"))) return;
+    this.ids.delete(draftId);
+    if (outcome.kind === "givenBack") await this.noteFailure(s, new Error(outcome.message));
     this.host.draftsBack();
     this.poke();
   }
@@ -277,7 +293,8 @@ export class ScheduledSends {
     // only these can be judged by what's about to be read: a hold made while this runs isn't in it, and isn't gone
     const heldAtStart = [...this.holds];
     let list = await store.scheduled.list();
-    const due = list.filter((s) => (s.retryAt ?? s.sendAt) <= this.host.now() && !((this.waits.get(s.draftId) ?? 0) > this.host.now()));
+    const skew = this.share?.skew() ?? 0;
+    const due = list.filter((s) => dueAt(s, skew) <= this.host.now() && !((this.waits.get(s.draftId) ?? 0) > this.host.now()));
     const tried = new Set(due.map((s) => s.draftId));
     // one that couldn't even note its failure (the store refused) waits a minute, in memory; the others go on
     const held = new Map<number, number>();
@@ -336,7 +353,10 @@ export class ScheduledSends {
       // plan 371: the claim was this Mac's, so the other devices hear it won't go from here (never silence)
       if (shared && (permanent(error) || error instanceof RpcError)) await this.share?.failed(row, error);
       // a cancel or a new time won the race: nothing to say
-      if (error instanceof RpcError && error.code === "STALE" && (error.details as { reason?: string } | undefined)?.reason === "unscheduled") return;
+      const reason = error instanceof RpcError && error.code === "STALE" ? (error.details as { reason?: string } | undefined)?.reason : undefined;
+      if (reason === "unscheduled") return;
+      // plan 371: shared meanwhile, or its cancel waits: it goes (or doesn't) through its claim, at the next look (Astra's review 2)
+      if (reason === "shared") return void this.waits.set(s.draftId, this.host.now() + 1_000);
       if (permanent(error)) return this.giveBack(s, error);
       const now = this.host.now();
       const message = error instanceof Error ? error.message : String(error);
@@ -348,13 +368,17 @@ export class ScheduledSends {
 
   /** It won't go: the row goes, the draft (if any) is a draft again, and the user is told until they saw it. */
   private async giveBack(s: ScheduledSend, error: unknown): Promise<void> {
+    await this.host.store.scheduled.delete(s.draftId);
+    await this.noteFailure(s, error);
+    this.host.draftsBack();
+  }
+
+  private async noteFailure(s: ScheduledSend, error: unknown): Promise<void> {
     const store = this.host.store;
-    await store.scheduled.delete(s.draftId);
     const now = this.host.now();
     const failure: ScheduledFailure = { id: `${s.draftId}-${now.toString(36)}`, draftId: s.draftId, subject: s.subject, message: error instanceof Error ? error.message : String(error), at: now };
     await store.settings.update<ScheduledFailure[], void>(FAILED_KEY, [], (list) => ({ value: [...list, failure].slice(-FAILED_MAX), result: undefined }));
     captureError(error, { code: "scheduled.given_back", expected: true });
-    this.host.draftsBack();
   }
 
   /** One timer, for the soonest one (a failed one at its retry; one just tried and still due, a minute on, never a spin). */
@@ -365,8 +389,9 @@ export class ScheduledSends {
     const now = this.host.now();
     let next = Infinity;
     for (const [draftId] of this.waits) if (!list.some((s) => s.draftId === draftId)) this.waits.delete(draftId);
+    const skew = this.share?.skew() ?? 0;
     for (const s of list) {
-      const at = held.get(s.draftId) ?? this.waits.get(s.draftId) ?? s.retryAt ?? s.sendAt;
+      const at = held.get(s.draftId) ?? this.waits.get(s.draftId) ?? dueAt(s, skew);
       const when = at <= now && tried.has(s.draftId) ? now + 60_000 : at;
       if (when < next) next = when;
     }

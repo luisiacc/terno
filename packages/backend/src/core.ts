@@ -568,6 +568,7 @@ export class BackendCore {
       onSignedIn: () => this.devices.signedIn(),
       onSignedOut: (accountId) => this.devices.signedOut(accountId),
       onSigningOut: (accountId) => this.devices.leaving(accountId),
+      beforeSigningOut: (accountId) => this.devices.beforeLeaving(accountId),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     this.devices = new DevicesService({
@@ -854,10 +855,15 @@ export class BackendCore {
       engine: () => this.devices.records(),
       link: () => this.devices.homesLink(),
       standing: () => this.devices.standing(),
-      canSend: async (accountId) => !!(await this.store.accounts.get(accountId)) && !(await this.accountStatus(accountId)).signInRequired,
+      // the worker's own admission (Astra's review 10): a claim is asked only when the send could go at once
+      canSend: async (accountId) => {
+        if (!this.connectivity.online || !(await this.store.accounts.get(accountId))) return false;
+        const status = await this.accountStatus(accountId);
+        return !status.signInRequired && !status.holds("send");
+      },
       sendable: (accountId, refs) => this.assertGmailSendable(accountId, [...refs]),
       queue: async (params, o) => void (await this.queueComposeSend(params, { renderer: true, ...o })),
-      settled: (draftId, outcome) => this.scheduled.settledElsewhere(draftId, outcome),
+      settled: (draftId, sendId, outcome) => this.scheduled.settledElsewhere(draftId, sendId, outcome),
       waitsChanged: () => this.scheduled.sharedChanged(),
       changed: () => this.scheduled.poke(),
       now: () => this.now(),

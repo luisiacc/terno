@@ -1452,8 +1452,10 @@ export function createHandlers(b: Backend): Handlers {
       return { ok: true as const };
     },
     "scheduled.cancel": async ({ draftId }) => {
-      if (!(await b.scheduled.cancel(draftId))) throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));
-      return { ok: true as const };
+      const r = await b.scheduled.cancel(draftId);
+      if (!r) throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));
+      // plan 371 (Astra's review 3): a shared one's cancel waits for Terno; the draft comes back once it's done
+      return r === "pending" ? { ok: true as const, pending: true as const } : { ok: true as const };
     },
     "scheduled.cancelElsewhere": async ({ sendId }) => ({ ok: await b.scheduledSync.cancelElsewhere(sendId) }),
     "scheduled.ackFailed": async ({ ids }) => {
@@ -1495,10 +1497,12 @@ export function createHandlers(b: Backend): Handlers {
       // (plan 210, iteration 4: a hand-off is set only by Hand to… in the app; an agent's save keeps what's stored)
       // (plan 351: and a signature is chosen only in the app's composer)
       const saved = await store.drafts.save(ctx.origin === "renderer" ? p : { ...p, bodyHtml: "", handoff: undefined, signature: undefined }, b.now());
-      // plan 94: an edit to a scheduled draft (another window still had it open) wins: it is a draft again
+      // plan 94: an edit to a scheduled draft (another window still had it open) wins: it is a draft again (the store
+      // unschedules it in the save's own transaction, leaving a shared one's cancel: plan 371, Astra's review 6)
       if (saved && (b.scheduled.has(saved.id) || (p.id !== undefined && b.scheduled.has(p.id)))) {
-        if (await store.scheduled.delete(saved.id)) b.server.emit("drafts", { reason: "scheduled" });
+        b.server.emit("drafts", { reason: "scheduled" });
         b.scheduled.poke();
+        b.scheduledSync.cancelsChanged();
       }
       // plan 299: an agent's draft shows in an open window at once (the windows merge in what they don't have)
       if (saved && ctx.origin === "mcp") b.server.emit("drafts", { reason: "agent" });
@@ -1544,6 +1548,8 @@ export function createHandlers(b: Backend): Handlers {
     "drafts.delete": async ({ id, generation, revision }, ctx) => {
       await store.drafts.delete(id, generation ?? "", revision);
       b.scheduled.touched();
+      // plan 371 (Astra's review 6): a shared scheduled send went with it: its cancel goes now
+      b.scheduledSync.cancelsChanged();
       // plan 299: an agent's delete leaves the windows that hold the draft unchanged (an edited one stays theirs)
       if (ctx.origin === "mcp") b.server.emit("drafts", { reason: "agent", removed: [id] });
       return { ok: true as const };

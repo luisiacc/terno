@@ -53,6 +53,8 @@ export interface SchedValue {
   parts: string[];
   /** the message's bytes */
   size: number;
+  /** until when the server keeps its parts, on the writer's clock: a later time sends them again (Astra's review 13) */
+  kept?: number;
 }
 
 /** a `schedPart` record's value: its characters, and how long the server keeps it */
@@ -89,7 +91,8 @@ export function readSched(value: unknown): SchedValue | null {
   const ok =
     isInt(v.revision, 1) && isInt(v.sendAt) && isInt(v.at) && typeof v.from === "string" && typeof v.messageId === "string" && MESSAGE_ID_RE.test(v.messageId) && threadingOk &&
     Array.isArray(v.to) && v.to.every(isAddress) && typeof v.subject === "string" && (MODES as readonly string[]).includes(v.mode as string) && typeof v.body === "string" && BODY_RE.test(v.body) &&
-    Array.isArray(v.parts) && v.parts.length >= 1 && v.parts.length <= PARTS_MAX && v.parts.every((h) => typeof h === "string" && HEX64.test(h)) && isInt(v.size) && v.size <= SHARED_SEND_BYTES_MAX;
+    Array.isArray(v.parts) && v.parts.length >= 1 && v.parts.length <= PARTS_MAX && v.parts.every((h) => typeof h === "string" && HEX64.test(h)) && isInt(v.size) && v.size <= SHARED_SEND_BYTES_MAX &&
+    (v.kept === undefined || isInt(v.kept));
   return ok ? (v as SchedValue) : null;
 }
 

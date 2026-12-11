@@ -1733,6 +1733,14 @@ export class DevicesService {
   }
 
   /**
+   * ProHost.beforeSigningOut (plan 371, Astra's review 5): while this Mac is still paired and signed in, what it shares
+   * under the account it's leaving is taken back first (its scheduled sends made its own on the object).
+   */
+  async beforeLeaving(accountId: string): Promise<void> {
+    if (this.acct === accountId) await this.host.leavingSync?.().catch(() => {});
+  }
+
+  /**
    * ProHost.onSigningOut, before Pro forgets the account (A5): this Mac notes it's leaving it, so a quit midway still
    * deletes its key and rows on the next start; a join under way ends while its session can still say so (A2).
    */

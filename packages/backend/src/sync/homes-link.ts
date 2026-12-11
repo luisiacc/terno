@@ -31,6 +31,10 @@ export class HomesLink implements HomesEngine, SendsLink {
     return this.o.installId;
   }
 
+  get acct(): string {
+    return this.o.transport.access.accountId;
+  }
+
   get access(): ShareTransport["access"] {
     return this.o.transport.access;
   }

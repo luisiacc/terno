@@ -110,6 +110,11 @@ export interface ProHost {
    * sync engine can note it and still clear the account's key and rows on the next start if a quit cuts the sign-out short.
    */
   onSigningOut?(accountId: string): Promise<void>;
+  /**
+   * Plan 371 (Astra's review 5): heard, and waited for, before the server's session ends and this Mac is unpaired, while
+   * the account's object can still be asked: a scheduled send shared under it is made this Mac's alone there first.
+   */
+  beforeSigningOut?(accountId: string): Promise<void>;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
 
@@ -590,6 +595,7 @@ export class ProService implements ProAccess {
    */
   private async leave(record: CloudRecord): Promise<CloudRecord> {
     const left = record.accountId;
+    if (left) await this.host.beforeSigningOut?.(left).catch((error: unknown) => this.host.log("warn", "a Pro sign-out hook failed", error instanceof Error ? error.name : error));
     this.sessionEnded();
     // review 2026-11-28 (Fable #12): the server's session ends too
     const session = await this.secret(this.names.session);

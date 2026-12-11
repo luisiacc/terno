@@ -13,6 +13,8 @@ export type SendsRoute = "sends/set" | "sends/claim" | "sends/report" | "sends/s
 
 export interface SendsLink {
   readonly installId: string;
+  /** the Terno account whose object this is (a send is bound to the one it was scheduled under, Astra's review 5) */
+  readonly acct: string;
   /** the server's time now (a claim is granted on its clock, revision 3) */
   serverNow(): number;
   /** a signed `sends/*` call in this epoch (its epoch added); null once stopped or with no transport */

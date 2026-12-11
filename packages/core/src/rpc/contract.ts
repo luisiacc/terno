@@ -812,6 +812,8 @@ export interface ScheduledInfo {
   here?: true;
   /** plan 371: the device that claimed it went quiet: this message may not have been sent */
   unsure?: true;
+  /** plan 371 (Astra's review 3): cancelled here while Terno couldn't be reached; nothing sends it, and the draft comes back once the cancel is done */
+  cancelling?: true;
 }
 /** Plan 371: a send another device scheduled, kept here too (it may send from here at its time); it can be cancelled, never edited */
 export interface ScheduledElsewhere {
@@ -1334,7 +1336,7 @@ export const contract = {
   "scheduled.list": m<ScheduledSnapshot>()(empty),
   "scheduled.reschedule": m<{ ok: true }>()(z.object({ draftId: id, sendAt: z.number().int().nonnegative() }).strict()),
   /** the draft is an ordinary draft again */
-  "scheduled.cancel": m<{ ok: true }>()(z.object({ draftId: id }).strict()),
+  "scheduled.cancel": m<{ ok: true; pending?: true }>()(z.object({ draftId: id }).strict()),
   /** plan 371: another device's send cancelled from here (false: it had gone already, or was being sent) */
   "scheduled.cancelElsewhere": m<{ ok: boolean }>()(z.object({ sendId: z.string().regex(/^[A-Za-z0-9_-]{22}$/) }).strict()),
   /** failures the user has seen */

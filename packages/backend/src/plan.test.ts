@@ -977,6 +977,19 @@ describe("plan 320 §3.5: Sign out, chosen", () => {
     expect(order).toEqual(["leaving, still held: true", "key gone"]);
   });
 
+  it("plan 371 (Astra's review 5): what's shared under the account is taken back before its session ends and this Mac is unpaired", async () => {
+    const fake = await cloud();
+    const { client, backend } = await proRun(fake);
+    const host = (backend.pro as unknown as { host: ProHost }).host;
+    let signedOutBefore: boolean | null = null;
+    host.beforeSigningOut = async () => {
+      signedOutBefore = fake.calls.some((c) => c.path === "/v1/auth/signout");
+    };
+    await client.call("plan.signOut", {});
+    expect(signedOutBefore).toBe(false);
+    expect(fake.calls.some((c) => c.path === "/v1/auth/signout")).toBe(true);
+  });
+
   it("signing in to another Terno account leaves the one held here first (its session ended and unpaired)", async () => {
     const fake = await cloud();
     const { client, backend } = await proRun(fake);
