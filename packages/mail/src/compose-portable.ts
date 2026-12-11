@@ -78,16 +78,17 @@ const boundary = (messageId: string) => `=_terno_${base64(messageId).replace(/[^
  * the API with it; desktop keeps nodemailer): a single text/plain part, or
  * with html (plan 16) multipart/alternative, text first and the HTML last
  * (the preferred one). Bcc stays in the headers: the Gmail API reads
- * recipients from them and strips it.
+ * recipients from them and strips it. For SMTP (plan 387) it doesn't: Bcc
+ * travels in the envelope only, and these same bytes become the Sent copy.
  */
-export async function buildRawPortable(p: SendPayload, options: { now?: Date } = {}): Promise<Uint8Array> {
+export async function buildRawPortable(p: SendPayload, options: { now?: Date; smtp?: boolean } = {}): Promise<Uint8Array> {
   const attachments = await checkedAttachments(p);
   const headers: string[] = [
     `From: ${formatAddress(p.from)}`,
     // plan 392: a Bcc-only message has no To (RFC 5322 makes it optional), as buildRaw writes it
     ...(p.to.length ? [`To: ${addressList(p.to)}`] : []),
     ...(p.cc.length ? [`Cc: ${addressList(p.cc)}`] : []),
-    ...(p.bcc.length ? [`Bcc: ${addressList(p.bcc)}`] : []),
+    ...(p.bcc.length && !options.smtp ? [`Bcc: ${addressList(p.bcc)}`] : []),
     `Subject: ${encodeWords(p.subject)}`,
     `Date: ${rfc5322Date(options.now ?? new Date())}`,
     `Message-ID: <${oneLine(p.messageId)}>`,
