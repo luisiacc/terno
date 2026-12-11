@@ -132,7 +132,7 @@ describe("the portable SMTP client (plan 387)", () => {
     expect(result).toMatchObject({ rejected: [], outcomes: [{ email: "a@example.test", outcome: "accepted" }, { email: "b@example.test", outcome: "accepted" }] });
     expect(accepted).toHaveBeenCalledOnce();
     // PIPELINING: MAIL FROM, both RCPT TO and DATA left in one write
-    expect(sockets.writes.some((w) => /^MAIL FROM:<sender@example\.test> SIZE=\d+\r\nRCPT TO:<a@example\.test>\r\nRCPT TO:<b@example\.test>\r\nDATA\r\n$/.test(w))).toBe(true);
+    expect(sockets.writes.some((w) => /^MAIL FROM:<sender@example\.test>\r\nRCPT TO:<a@example\.test>\r\nRCPT TO:<b@example\.test>\r\nDATA\r\n$/.test(w))).toBe(true);
     // no credentials before TLS: only EHLO and STARTTLS went in clear
     const starttls = sockets.writes.indexOf("STARTTLS\r\n");
     expect(sockets.writes.slice(0, starttls + 1)).toEqual(["EHLO [127.0.0.1]\r\n", "STARTTLS\r\n"]);
@@ -142,7 +142,7 @@ describe("the portable SMTP client (plan 387)", () => {
     const s = await smtpServer({ hidePIPELINING: true });
     const sockets = recording(nodeMailSockets({ ca: certificates.ca }));
     await sendOverSmtp(s.config, payload(), undefined, { sockets: sockets.api, buildRaw: portable });
-    expect(sockets.writes).toEqual(expect.arrayContaining([expect.stringMatching(/^MAIL FROM:<sender@example\.test> SIZE=\d+\r\n$/), "RCPT TO:<recipient@example.test>\r\n", "DATA\r\n"]));
+    expect(sockets.writes).toEqual(expect.arrayContaining(["MAIL FROM:<sender@example.test>\r\n", "RCPT TO:<recipient@example.test>\r\n", "DATA\r\n"]));
     const verify = recording(nodeMailSockets({ ca: certificates.ca }));
     await verifyOverSmtp(s.config, { sockets: verify.api });
     expect(verify.writes.at(-1)).toBe("QUIT\r\n");
@@ -176,7 +176,9 @@ describe("the portable SMTP client (plan 387)", () => {
     const raw = Buffer.from("From: josé@example.test\r\nSubject: dots\r\n\r\n.one\r\n..two\r\nmid.dle\r\n.\r\nCafé\r\n");
     const result = await sendOverSmtp(s.config, payload({ from: { name: "", email: "josé@example.test" } }), undefined, { ...deps, buildRaw: async () => raw });
     expect(s.received[0]!.body.equals(raw)).toBe(true);
-    expect(s.received[0]!.args).toMatchObject({ BODY: "8BITMIME", SMTPUTF8: true, SIZE: String(raw.length) });
+    expect(s.received[0]!.args).toMatchObject({ BODY: "8BITMIME", SMTPUTF8: true });
+    // no SIZE=, as nodemailer sends a raw message: the server's own refusal decides (smtp-size-idb-recovery.int)
+    expect(s.received[0]!.args).not.toHaveProperty("SIZE");
     expect(Buffer.from(result.raw).equals(raw)).toBe(true);
     await sendOverSmtp(s.config, payload(), undefined, { ...deps, buildRaw: portable });
     expect(s.received[1]!.args).not.toHaveProperty("BODY");

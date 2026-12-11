@@ -1,10 +1,10 @@
 import { createRequire } from "node:module";
-import nodemailer from "nodemailer";
 import { afterEach, expect, it, vi } from "vitest";
 import { setLocale, L, translate } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
-import { sendViaSmtp, smtpRecipientOutcomes } from "./smtp";
+import { nodeMailSockets } from "./node-mail-socket";
+import { sendViaSmtp, smtpRecipientOutcomes, type SmtpSockets } from "./smtp";
 import { sentCopyWarning } from "./sent-copy";
 
 const { SMTPServer } = createRequire(new URL("../../backend/src/imap.int.test.ts", import.meta.url))("smtp-server") as typeof import("../../backend/node_modules/@types/smtp-server");
@@ -19,19 +19,16 @@ it("latches real SMTP acceptance before normalization and preserves recipient un
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   closes.push(() => new Promise<void>((resolve) => server.close(resolve)));
   const port = (server.server.address() as { port: number }).port;
-  const create = nodemailer.createTransport.bind(nodemailer);
-  const factory = vi.spyOn(nodemailer, "createTransport").mockImplementation((...args: Parameters<typeof nodemailer.createTransport>) => {
-    const transport = create(...args);
-    const send = transport.sendMail.bind(transport);
-    transport.sendMail = (async (input: Parameters<typeof send>[0]) => {
-      const info = await send(input);
-      return Object.defineProperty(info, "rejected", { get() { throw new Error("Synthetic normalization failure after acceptance"); } });
-    }) as typeof transport.sendMail;
-    return transport;
-  });
-  const accepted = vi.fn();
-  const result = await sendViaSmtp({ host: "127.0.0.1", port, secure: false, user: "synthetic", password: "synthetic", allowInsecure: true }, { from: { name: "", email: "sender@example.test" }, to: [{ name: "", email: "recipient@example.test" }], cc: [], bcc: [], subject: "Synthetic", text: "Once", messageId: "once@example.test", inReplyTo: null, references: [], providerThreadId: null }, { accepted });
-  expect(factory).toHaveBeenCalledOnce(); expect(accepted).toHaveBeenCalledOnce(); expect(received).toHaveLength(1);
+  // plan 387 (Astra's review, 11): the failure after acceptance is Terno's own latch failing as the server's 250 is
+  // read (nodemailer's result normalizer is gone with nodemailer's SMTP), counted at the transport: one connection
+  let opens = 0;
+  const sockets: SmtpSockets = (config) => {
+    const api = nodeMailSockets({ allowInsecure: config.allowInsecure });
+    return { ...api, open: (o) => (opens++, api.open(o)) };
+  };
+  const accepted = vi.fn(() => { throw new Error("Synthetic latch failure after acceptance"); });
+  const result = await sendViaSmtp({ host: "127.0.0.1", port, secure: false, user: "synthetic", password: "synthetic", allowInsecure: true }, { from: { name: "", email: "sender@example.test" }, to: [{ name: "", email: "recipient@example.test" }], cc: [], bcc: [], subject: "Synthetic", text: "Once", messageId: "once@example.test", inReplyTo: null, references: [], providerThreadId: null }, { accepted }, sockets);
+  expect(opens).toBe(1); expect(accepted).toHaveBeenCalledOnce(); expect(received).toHaveLength(1);
   expect(result).toMatchObject({ recipientOutcomeUnknown: true, rejected: [] });
   for (const copy of ["saved", "rejected", "unknown"] as const) {
     const warning = sentCopyWarning(copy, L("errors.smtp.recipientOutcomeUnknown"))!;

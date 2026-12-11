@@ -80,8 +80,22 @@ function opening(socket: Socket, event: "connect" | "secureConnect", options: No
 const wrap = (socket: Socket, opened: Promise<MailSocketInfo>): MailSocket => ({
   opened,
   closed: new Promise((done) => socket.once("close", done)),
-  close: () => socket.destroy(),
+  close: () => end(socket),
 });
+
+/**
+ * Closes as a mail client should: what the server still sends is read and dropped (bytes left unread make the kernel
+ * answer with a reset), our side ends with a FIN, and a peer that never closes is cut after a moment.
+ */
+function end(socket: Socket): void {
+  if (socket.destroyed) return;
+  socket.on("data", () => {});
+  socket.resume();
+  socket.end();
+  const cut = setTimeout(() => socket.destroy(), 2000);
+  cut.unref?.();
+  socket.once("close", () => clearTimeout(cut));
+}
 
 const sockets = new WeakMap<MailSocket, Socket>();
 

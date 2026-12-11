@@ -1,7 +1,6 @@
-import nodemailer from "nodemailer";
-import type SMTPTransport from "nodemailer/lib/smtp-transport/index.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { sendViaSmtp, verifySmtp, type SmtpConfig } from "./smtp";
+import { nodeMailSockets } from "./node-mail-socket";
+import { sendViaSmtp, verifySmtp, type SmtpConfig, type SmtpSockets } from "./smtp";
 import { ProviderAuthError, ProviderError, type SendPayload } from "./types";
 import { smtpCertificates, startSmtpFixture, type SmtpScript, type SmtpSession } from "./test/smtp-starttls.fixture";
 
@@ -23,17 +22,16 @@ const payload: SendPayload = {
   inReplyTo: null, references: [], providerThreadId: null,
 };
 const accepted = () => vi.fn();
+/** the sockets this test's fixture is reached through (setup sets them) */
+let sockets: SmtpSockets;
 async function setup(script?: (connection: number) => SmtpScript, options: { trust?: boolean; wrongSan?: boolean } = {}) {
   const fixture = await startSmtpFixture({ ...certificates, cert: options.wrongSan ? certificates.wrongCert : certificates.cert }, script);
   fixtures.push(fixture);
-  if (options.trust !== false) {
-    const create = nodemailer.createTransport.bind(nodemailer);
-    vi.spyOn(nodemailer, "createTransport").mockImplementation((...args: Parameters<typeof nodemailer.createTransport>) => {
-      const transportOptions = args[0] as SMTPTransport.Options;
-      if (transportOptions.host !== "127.0.0.1" || transportOptions.port !== fixture.port) throw new Error("Test CA must remain scoped to its loopback fixture");
-      return create({ ...transportOptions, tls: { ...transportOptions.tls, ca: certificates.ca } });
-    });
-  }
+  // plan 387 (Astra's review, 11): the fixture's CA goes in at the transport boundary, scoped to its loopback port
+  sockets = (config) => {
+    if (config.host !== "127.0.0.1" || config.port !== fixture.port) throw new Error("Test CA must remain scoped to its loopback fixture");
+    return nodeMailSockets({ allowInsecure: config.allowInsecure, ...(options.trust !== false && { ca: certificates.ca }) });
+  };
   const config: SmtpConfig = { host: "127.0.0.1", port: fixture.port, secure: false, user: "synthetic-user", password: "synthetic-password", socketTimeoutMs: 1000 };
   return { ...fixture, config };
 }
@@ -56,15 +54,17 @@ function authTrace(mechanism: "PLAIN" | "LOGIN", encrypted = true) {
   return mechanism === "PLAIN" ? [`${phase}:AUTH PLAIN`] : [`${phase}:AUTH LOGIN`, `${phase}:[username]`, `${phase}:[password]`];
 }
 const envelopeTrace = ["tls:MAIL FROM:<sender@example.test>", "tls:RCPT TO:<recipient@example.test>", "tls:DATA"];
+/** plan 387: the portable client says QUIT once the message is in (nodemailer dropped the socket) */
+const sentTrace = [...envelopeTrace, "tls:QUIT"];
 function noSubmission(session: SmtpSession) {
   expect(session.events.filter(({ command }) => /^(AUTH|MAIL|RCPT|DATA)\b/.test(command))).toEqual([]);
   expect(session.credentials).toEqual([]);
   expect(session.bodies).toEqual([]);
 }
 
-describe.each(["send", "verify"] as const)("real Nodemailer STARTTLS: %s", (operation) => {
+describe.each(["send", "verify"] as const)("plan 387: the portable SMTP client's STARTTLS on Node's sockets: %s", (operation) => {
   const invoke = (config: SmtpConfig, callback: () => void) => operation === "send"
-    ? sendViaSmtp(config, payload, { accepted: callback }) : verifySmtp(config);
+    ? sendViaSmtp(config, payload, { accepted: callback }, sockets) : verifySmtp(config, sockets);
 
   it.each(["PLAIN", "LOGIN"] as const)("uses only the post-upgrade %s capabilities", async (postAuth) => {
     const fixture = await setup(() => ({ preAuth: postAuth === "PLAIN" ? "LOGIN" : "PLAIN", postAuth }));
@@ -74,13 +74,13 @@ describe.each(["send", "verify"] as const)("real Nodemailer STARTTLS: %s", (oper
     const session = fixture.sessions[0]!; await closed(session);
     expect(trace(session)).toEqual([
       "plain:EHLO", "plain:STARTTLS", "tls:[TLS established]", "tls:EHLO", ...authTrace(postAuth),
-      ...(operation === "send" ? envelopeTrace : ["tls:QUIT"]),
+      ...(operation === "send" ? sentTrace : ["tls:QUIT"]),
     ]);
     expect(session.credentials).toEqual([{ tls: true, mechanism: postAuth, user: "synthetic-user", password: "synthetic-password" }]);
     expect(session.handshakes).toBe(1); expect(session.tlsErrors).toEqual([]);
     expect(session.bodies).toHaveLength(operation === "send" ? 1 : 0);
     expect(onAccepted).toHaveBeenCalledTimes(operation === "send" ? 1 : 0);
-    if (operation === "send") expect(session.bodies[0]!.equals((result as { raw: Buffer }).raw)).toBe(true);
+    if (operation === "send") expect(session.bodies[0]!.equals(Buffer.from((result as { raw: Uint8Array }).raw))).toBe(true);
   });
 
   it("upgrades required TLS even without an advertisement", async () => {
@@ -136,7 +136,7 @@ describe.each(["send", "verify"] as const)("real Nodemailer STARTTLS: %s", (oper
     expect(fixture.sessions).toHaveLength(1);
     const session = fixture.sessions[0]!; await closed(session);
     expect(trace(session)).toEqual(["plain:EHLO", ...authTrace("PLAIN", false),
-      ...(operation === "send" ? envelopeTrace.map((entry) => entry.replace("tls:", "plain:")) : ["plain:QUIT"])]);
+      ...(operation === "send" ? sentTrace.map((entry) => entry.replace("tls:", "plain:")) : ["plain:QUIT"])]);
     expect(session.handshakes).toBe(0);
     expect(session.credentials).toEqual([{ tls: false, mechanism: "PLAIN", user: "synthetic-user", password: "synthetic-password" }]);
     expect(session.bodies).toHaveLength(operation === "send" ? 1 : 0);
@@ -148,7 +148,7 @@ describe.each(["send", "verify"] as const)("real Nodemailer STARTTLS: %s", (oper
     expect(fixture.sessions).toHaveLength(1);
     const session = fixture.sessions[0]!; await closed(session);
     expect(trace(session)).toEqual(["tls:[TLS established]", "tls:EHLO", ...authTrace("LOGIN"),
-      ...(operation === "send" ? envelopeTrace : ["tls:QUIT"])]);
+      ...(operation === "send" ? sentTrace : ["tls:QUIT"])]);
     expect(session.handshakes).toBe(1); expect(session.tlsErrors).toEqual([]);
     expect(session.bodies).toHaveLength(operation === "send" ? 1 : 0);
   });
@@ -171,22 +171,22 @@ describe.each(["send", "verify"] as const)("real Nodemailer STARTTLS: %s", (oper
 it("retains definitive recipient refusal after TLS", async () => {
   const fixture = await setup(() => ({ fault: "rcpt550" }));
   const onAccepted = accepted();
-  const error = await sendViaSmtp(fixture.config, payload, { accepted: onAccepted }).catch((failure: unknown) => failure);
+  const error = await sendViaSmtp(fixture.config, payload, { accepted: onAccepted }, sockets).catch((failure: unknown) => failure);
   expect(error).toBeInstanceOf(ProviderError);
   expect(error).toMatchObject({ retryable: false, ambiguous: false });
   expect(fixture.sessions).toHaveLength(1);
   const session = fixture.sessions[0]!; await closed(session);
-  expect(trace(session)).toEqual(["plain:EHLO", "plain:STARTTLS", "tls:[TLS established]", "tls:EHLO", ...authTrace("LOGIN"), ...envelopeTrace.slice(0, 2)]);
+  expect(trace(session)).toEqual(["plain:EHLO", "plain:STARTTLS", "tls:[TLS established]", "tls:EHLO", ...authTrace("LOGIN"), ...envelopeTrace.slice(0, 2), "tls:QUIT"]);
   expect(session.bodies).toEqual([]); expect(onAccepted).not.toHaveBeenCalled();
 });
 
 it("allows a caller retry after a pre-354 drop with fresh capabilities and no first body", async () => {
   const fixture = await setup((connection) => connection === 0 ? { fault: "before354", postAuth: "LOGIN" } : { postAuth: "PLAIN" });
   const onAccepted = accepted();
-  await expect(sendViaSmtp(fixture.config, payload, { accepted: onAccepted })).rejects.toMatchObject({ retryable: true, ambiguous: false });
+  await expect(sendViaSmtp(fixture.config, payload, { accepted: onAccepted }, sockets)).rejects.toMatchObject({ retryable: true, ambiguous: false });
   expect(fixture.sessions).toHaveLength(1); await closed(fixture.sessions[0]!);
   expect(fixture.sessions[0]!.bodies).toEqual([]); expect(onAccepted).not.toHaveBeenCalled();
-  await sendViaSmtp(fixture.config, payload, { accepted: onAccepted });
+  await sendViaSmtp(fixture.config, payload, { accepted: onAccepted }, sockets);
   expect(fixture.sessions).toHaveLength(2); await closed(fixture.sessions[1]!);
   expect(fixture.sessions.map((session) => session.credentials[0]!.mechanism)).toEqual(["LOGIN", "PLAIN"]);
   expect(fixture.sessions.flatMap((session) => session.bodies)).toHaveLength(1);
@@ -196,7 +196,7 @@ it("allows a caller retry after a pre-354 drop with fresh capabilities and no fi
 it("retains ambiguity after complete TLS DATA with a lost final reply, without an internal reconnect", async () => {
   const fixture = await setup(() => ({ fault: "afterBody" }));
   const onAccepted = accepted();
-  await expect(sendViaSmtp(fixture.config, payload, { accepted: onAccepted })).rejects.toMatchObject({ retryable: false, ambiguous: true });
+  await expect(sendViaSmtp(fixture.config, payload, { accepted: onAccepted }, sockets)).rejects.toMatchObject({ retryable: false, ambiguous: true });
   expect(fixture.sessions).toHaveLength(1);
   const session = fixture.sessions[0]!; await closed(session);
   expect(trace(session)).toEqual(["plain:EHLO", "plain:STARTTLS", "tls:[TLS established]", "tls:EHLO", ...authTrace("LOGIN"), ...envelopeTrace]);

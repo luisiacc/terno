@@ -1,4 +1,3 @@
-import nodemailer from "../../mail/node_modules/nodemailer/dist/esm/nodemailer.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,8 +64,14 @@ async function setup() {
   let holdNext = false;
   let release = () => {};
   const noop = () => {};
+  /** plan 387: connections the client opened, counted at the server (the transport boundary) */
+  const smtpOpened = { count: 0 };
   const smtp = new SMTPServer({
     disabledCommands: ["STARTTLS"], allowInsecureAuth: true, closeTimeout: 250,
+    onConnect(_session, cb) {
+      smtpOpened.count++;
+      cb();
+    },
     logger: { trace: noop, info: noop, warn: noop, error: noop, fatal: noop,
       debug(entry: { tnx?: string; command?: string }) {
         if (entry.tnx !== "command") return;
@@ -152,7 +157,7 @@ async function setup() {
     return account;
   };
   const reopen = async () => { await session.stop(); session = open(); await session.backend.ready; };
-  return { imap, imapCommands, imapWire, idling, smtpCommands, auths, received, state, ops, send, add, reopen,
+  return { imap, imapCommands, imapWire, idling, smtpCommands, smtpOpened, auths, received, state, ops, send, add, reopen,
     get backend() { return session.backend; }, get client() { return session.client; },
     refuse() { refuse = true; },
     replacePassword() { refuse = false; password = "replacement-pass"; imap.control.updateUser("testuser", { password }); },
@@ -256,7 +261,7 @@ describe("S21: real SMTP authentication is isolated from receiving", () => {
     vi.stubGlobal("scheduler", { yield: async () => {
       if (sealed && !held) { held = true; arrive(); await resumed; }
     } });
-    const transport = vi.spyOn(nodemailer, "createTransport");
+    const opened = t.smtpOpened.count;
     const worker = t.backend.runWorker();
     try {
       await bounded(reached);
@@ -264,7 +269,7 @@ describe("S21: real SMTP authentication is isolated from receiving", () => {
       await t.client.call("accounts.remove", { id: account.id });
       expect((await t.client.call("app.bootstrap", {})).accounts).toHaveLength(0);
     } finally { release(); await worker; }
-    expect(transport).not.toHaveBeenCalled();
+    expect(t.smtpOpened.count).toBe(opened);
     expect(t.auths).toHaveLength(1); expect(t.received).toHaveLength(0);
     expect(t.smtpCommands).not.toContain("MAIL"); expect(t.smtpCommands).not.toContain("DATA");
   });

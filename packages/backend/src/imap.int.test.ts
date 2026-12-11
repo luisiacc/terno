@@ -1,6 +1,5 @@
-import nodemailer from "../../mail/node_modules/nodemailer/dist/esm/nodemailer.js";
 /**
- * Real imapflow ↔ in-process ImapKit (strict RFC server) and nodemailer ↔
+ * Real imapflow ↔ in-process ImapKit (strict RFC server) and the portable SMTP client (plan 387) ↔
  * in-process smtp-server, driven through the real Backend.
  */
 import { mkdtempSync, rmSync } from "node:fs";
@@ -80,9 +79,15 @@ interface Captured {
   rcpt: string[];
 }
 
-async function startSmtp(behaviour: { rejectRcpt?: string; dropDuringData?: boolean; tempFailRcpt?: string; /** plan 392: a server that files sent mail itself */ received?: (raw: string) => void } = {}) {
+async function startSmtp(behaviour: { rejectRcpt?: string; dropDuringData?: boolean; tempFailRcpt?: string; dropAfterAccept?: boolean; /** plan 392: a server that files sent mail itself */ received?: (raw: string) => void } = {}) {
   const received: Captured[] = [];
+  /** plan 387: connections the client opened, counted at the server (the transport boundary) */
+  const opened = { count: 0 };
   const server = new SMTPServer({
+    onConnect(_session, cb) {
+      opened.count++;
+      cb();
+    },
     authOptional: true,
     disabledCommands: ["STARTTLS"],
     logger: false,
@@ -104,6 +109,8 @@ async function startSmtp(behaviour: { rejectRcpt?: string; dropDuringData?: bool
         received.push({ raw: data, rcpt: session.envelope.rcptTo.map((r) => r.address) });
         behaviour.received?.(data);
         cb();
+        // the 250 went; the connection drops before anything else is heard (QUIT's reply)
+        if (behaviour.dropAfterAccept) setImmediate(() => (session as unknown as { _socket?: { destroy(): void } })._socket?.destroy());
       });
     },
   });
@@ -113,7 +120,7 @@ async function startSmtp(behaviour: { rejectRcpt?: string; dropDuringData?: bool
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.server.address() as { port: number }).port;
   cleanups.push(() => new Promise<void>((r) => server.close(() => r())));
-  return { received, port, server };
+  return { received, port, server, opened };
 }
 
 /**
@@ -149,7 +156,7 @@ async function startDroppingSmtp() {
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   cleanups.push(() => new Promise<void>((r) => server.close(() => r())));
-  return { received: [] as Captured[], port: (server.address() as { port: number }).port };
+  return { received: [] as Captured[], port: (server.address() as { port: number }).port, opened: { count: 0 } };
 }
 
 async function setup(opts: { smtp?: Parameters<typeof startSmtp>[0]; imap?: Record<string, unknown>; attention?: import("./attention").AttentionHost; bodiesPerSync?: number } = {}) {
@@ -3592,26 +3599,17 @@ describe("sending through SMTP", () => {
   it.each([
     { append: false, partial: true, fault: "rollback" }, { append: true, partial: true, fault: "rollback" },
     { append: false, partial: false, fault: "rollback" }, { append: true, partial: false, fault: "rollback" },
-    { append: false, partial: true, fault: "normalizer" }, { append: true, partial: true, fault: "normalizer" },
+    { append: false, partial: true, fault: "dropped after acceptance" }, { append: true, partial: true, fault: "dropped after acceptance" },
     { append: false, partial: true, fault: "committed rejection" }, { append: true, partial: true, fault: "committed rejection" },
   ] as const)("proven SMTP acceptance fences public retry after reopen: %j", async ({ append, partial, fault }) => {
-    const t = await setup({ smtp: { rejectRcpt: "nadie@example.com", tempFailRcpt: "luego@example.com" } });
+    // plan 387: the connection drops as DATA's 250 goes (QUIT unanswered): accepted all the same
+    const t = await setup({ smtp: { rejectRcpt: "nadie@example.com", tempFailRcpt: "luego@example.com", dropAfterAccept: fault === "dropped after acceptance" } });
     const account = await t.addAccount(t.imap.port);
     if (!append) {
       await t.backend.dropAccount(account.id);
       await t.backend.store.accounts.setProviderConfig(account.id, { ...(await t.backend.store.accounts.config<Record<string, unknown>>(account.id))!.config, appendToSent: false });
       await t.backend.signedIn(account.id);
     }
-    let normalizations = 0;
-    const create = nodemailer.createTransport.bind(nodemailer);
-    const factory = fault === "normalizer" ? vi.spyOn(nodemailer, "createTransport").mockImplementation((...args: Parameters<typeof nodemailer.createTransport>) => {
-      const transport = create(...args), send = transport.sendMail.bind(transport);
-      transport.sendMail = (async (input: Parameters<typeof send>[0]) => {
-        const result = await send(input); normalizations++;
-        return Object.defineProperty(result, "rejected", { get() { throw new Error("Synthetic post-acceptance normalization failed"); } });
-      }) as typeof transport.sendMail;
-      return transport;
-    }) : null;
     let opId = "", faults = 0;
     const db = sqlDb(t.backend.store);
     const inject = () => {
@@ -3622,8 +3620,8 @@ describe("sending through SMTP", () => {
     try {
       ({ opId } = await t.client.call("compose.send", { accountId: account.id, to: [{ name: "", email: "ana@example.com" }, ...(partial ? [{ name: "", email: "nadie@example.com" }] : [])], cc: partial ? [{ name: "", email: "luego@example.com" }] : [], bcc: [{ name: "", email: "hidden@example.com" }], subject: "Proven acceptance", bodyText: "Original synthetic bytes" }));
       await t.backend.runWorker();
-    } finally { factory?.mockRestore(); }
-    expect(faults).toBe(1); expect(normalizations).toBe(fault === "normalizer" ? 1 : 0);
+    } finally { /* the faults are the store's */ }
+    expect(faults).toBe(1);
     expect(t.smtp.received).toHaveLength(1); expect(t.smtp.received[0]!.rcpt).toEqual(["ana@example.com", "hidden@example.com"]);
     expect(t.smtp.received[0]!.raw).not.toMatch(/^Bcc:/mi);
     const copies = t.imap.server.control.listMessages("Sent", { raw: true }) as { raw: Buffer }[];
@@ -3658,7 +3656,7 @@ describe("sending through SMTP", () => {
     let arrive = () => {}, release = () => {}, held = false;
     const reached = new Promise<void>((r) => { arrive = r; }), resumed = new Promise<void>((r) => { release = r; });
     vi.stubGlobal("scheduler", { yield: async () => { if (!held) { held = true; arrive(); await resumed; } } });
-    const transport = vi.spyOn(nodemailer, "createTransport");
+    const opened = t.smtp.opened.count;
     const { opId } = await t.client.call("compose.send", { accountId: account.id, to: [{ name: "", email: "ana@example.com" }], subject: "Late proof", bodyText: "Synthetic" });
     const worker = t.backend.runWorker();
     try {
@@ -3666,7 +3664,8 @@ describe("sending through SMTP", () => {
       const op = (await t.backend.store.ops.get(opId))!;
       sqlDb(t.backend.store).run("UPDATE ops SET target_json=? WHERE id=?", JSON.stringify({ ...JSON.parse(op.target_json), submissionAccepted: true }), opId);
     } finally { release(); await worker; vi.unstubAllGlobals(); }
-    expect(transport).not.toHaveBeenCalled(); transport.mockRestore();
+    // no SMTP connection was opened (plan 387: counted at the server, the transport boundary)
+    expect(t.smtp.opened.count).toBe(opened);
     expect(t.smtp.received).toHaveLength(0);
     expect((await t.backend.store.ops.get(opId))?.state).toBe("unknown");
   });
@@ -3685,9 +3684,9 @@ describe("sending through SMTP", () => {
       if (!retired && id === opId) { retired = true; while (await t.backend.store.sendCopies.forgetSlice(id)) { /* atomic transfer before deletion */ } }
       return get(id);
     });
-    const transport = vi.spyOn(nodemailer, "createTransport");
+    const opened = t.smtp.opened.count;
     try { await t.backend.runWorker(); } finally { proof.mockRestore(); }
-    expect(retired).toBe(true); expect(transport).not.toHaveBeenCalled(); transport.mockRestore();
+    expect(retired).toBe(true); expect(t.smtp.opened.count).toBe(opened);
     expect(t.smtp.received).toHaveLength(0);
     expect(JSON.parse((await t.backend.store.ops.get(opId))!.target_json).submissionAccepted).toBe(true);
     expect((await t.backend.store.ops.get(opId))?.state).toBe("unknown");

@@ -99,8 +99,6 @@ interface Extensions {
   pipelining: boolean;
   eightBit: boolean;
   smtpUtf8: boolean;
-  /** SIZE offered; its limit (0: none said) */
-  size: number | null;
   auth: AuthMechanism[];
 }
 
@@ -108,12 +106,10 @@ function parseEhlo(reply: string): Extensions {
   const lines = reply.split(/\r?\n/).slice(1).map((line) => line.slice(4).trim().toUpperCase());
   const has = (word: string) => lines.some((line) => line === word || line.startsWith(`${word} `) || line.startsWith(`${word}=`));
   const authLine = lines.filter((line) => /^AUTH[ =]/.test(line)).map((line) => line.slice(5)).join(" ").split(/[\s=]+/);
-  const sizeLine = lines.find((line) => /^SIZE\b/.test(line));
   return {
     pipelining: has("PIPELINING"),
     eightBit: has("8BITMIME"),
     smtpUtf8: has("SMTPUTF8"),
-    size: sizeLine === undefined ? null : Number(/\d+/.exec(sizeLine)?.[0] ?? 0),
     auth: AUTH_ORDER.filter((m) => authLine.includes(m)),
   };
 }
@@ -148,7 +144,7 @@ export class SmtpSession {
   private reader: MailSocketReader | null = null;
   private writer: MailSocketWriter | null = null;
   private buffered = new Uint8Array(0);
-  private extensions: Extensions = { pipelining: false, eightBit: false, smtpUtf8: false, size: null, auth: [] };
+  private extensions: Extensions = { pipelining: false, eightBit: false, smtpUtf8: false, auth: [] };
   private readonly timeouts: SmtpTimeouts;
   private closed = false;
   /** the server answered DATA with 354: from here a lost connection may have delivered the message */
@@ -260,12 +256,12 @@ export class SmtpSession {
     if (/[\r\n<>]/.test(envelope.from)) throw smtpError(`Invalid sender ${JSON.stringify(envelope.from)}`, "EENVELOPE", null, "API");
     for (const to of envelope.to) if (!to || /[\r\n<>]/.test(to)) throw smtpError(`Invalid recipient ${JSON.stringify(to)}`, "EENVELOPE", null, "API");
     const ext = this.extensions;
-    if (ext.size && raw.byteLength > ext.size) throw this.fail(smtpError(`Message size larger than allowed ${ext.size}`, "EMESSAGE", null, "MAIL FROM"));
+    // no SIZE= and no check against the advertised SIZE, as nodemailer sends a raw message: the server's own refusal
+    // (552 at MAIL FROM or after DATA) is the answer Terno keeps, a permanent one with the staged attachments kept
     const international = [envelope.from, ...envelope.to].some((a) => /[\u0080-\uffff]/.test(a));
     const args = [
       ...(international && ext.smtpUtf8 ? ["SMTPUTF8"] : []),
       ...(ext.eightBit && raw.some((b) => b >= 0x80) ? ["BODY=8BITMIME"] : []),
-      ...(ext.size !== null ? [`SIZE=${raw.byteLength}`] : []),
     ];
     const mailFrom = `MAIL FROM:<${envelope.from}>${args.length ? ` ${args.join(" ")}` : ""}`;
     const result: SmtpSubmission = { accepted: [], rejected: [], rejectedErrors: [], response: "" };
