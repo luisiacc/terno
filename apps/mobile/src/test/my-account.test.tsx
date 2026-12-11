@@ -59,26 +59,26 @@ vi.mock("expo-router", () => {
   const router = { push: (to: unknown) => h.pushed.push(to), back() {}, canDismiss: () => false, dismissAll() {} };
   return { Stack, useRouter: () => router, useNavigation: () => ({ isFocused: () => true }) };
 });
-vi.mock("../../ui/icon", () => ({ Icon: () => null }));
-vi.mock("../../../modules/terno-iap", () => ({
+vi.mock("../ui/icon", () => ({ Icon: () => null }));
+vi.mock("../../modules/terno-iap", () => ({
   get appStore() {
     const none = async () => [];
     h.store ??= { product: h.product, purchase: vi.fn(), unfinished: none, current: none, sync: async () => {}, finish: async () => {}, onTransaction: () => () => {}, showManageSubscriptions: async () => {} };
     return h.storeKit ? h.store : null;
   },
 }));
-vi.mock("../../host/expo", () => ({ restoreMark: { get: async () => false, set: async () => {} } }));
-vi.mock("../../lib/boot", () => ({ useBoot: () => h.boot }));
-vi.mock("../../lib/mailbox-context", () => ({ useMailbox: () => ({ which: h.which }), useSwitchMailbox: () => async () => true }));
-vi.mock("../../lib/pro", () => ({
+vi.mock("../host/expo", () => ({ restoreMark: { get: async () => false, set: async () => {} } }));
+vi.mock("../lib/boot", () => ({ useBoot: () => h.boot }));
+vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which: h.which }), useSwitchMailbox: () => async () => true }));
+vi.mock("../lib/pro", () => ({
   usePro: () => h.pro,
   useDevicesCommands: () => h.devices,
   useDevicesState: () => ({ state: null, notMe: false }),
 }));
-vi.mock("../../client-context", () => ({ useClient: () => h.client }));
+vi.mock("../client-context", () => ({ useClient: () => h.client }));
 
-const { default: Settings } = await import("./index");
-const { default: MyAccount } = await import("./my-account");
+const { default: Settings } = await import("../app/settings/index");
+const { default: MyAccount } = await import("../app/settings/my-account");
 
 // Free with a server whose catalog sells, as the phone's sample mail can boot with (its `demo` is false: plan 385, Astra's review)
 const free = { plan: { tier: "free" }, offer: { available: true, tiers: [{ id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: null, yearly: null }], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } };

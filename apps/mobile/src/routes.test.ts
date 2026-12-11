@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -75,5 +75,21 @@ describe("a person's route (Astra's step 5 review, 1)", () => {
   it("a route that isn't one is none", () => {
     expect(personOfParams({})).toBeNull();
     expect(personOfParams({ email: "zz" })).toBeNull();
+  });
+});
+
+describe("the router's folder", () => {
+  it("holds screens only: expo-router bundles every file under app/, so a test there pulls vitest into the app", () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "app");
+    const strays: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const at = join(dir, e.name);
+        if (e.isDirectory()) walk(at);
+        else if (/\.(test|spec)\.[jt]sx?$/.test(e.name)) strays.push(at.slice(root.length + 1));
+      }
+    };
+    walk(root);
+    expect(strays).toEqual([]);
   });
 });
