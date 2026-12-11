@@ -1,4 +1,5 @@
-import type { AiErrorKind, AiSummary, MessageDetail, ThreadSummary } from "@terno/core";
+import { nextShownUnread, type Shown, type ShownUnread } from "@terno/client/summaries";
+import type { AiErrorKind, AiSummary } from "@terno/core";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { forgetAsk } from "~/lib/ask";
@@ -73,31 +74,12 @@ function put(threadId: number, ui: SummaryUi): void {
  * the showing ends counts (a cached copy drawn read can come back unread inside the dwell: Codex review 2); the earliest
  * wins. Kept past the showing, so Try again from elsewhere still has it.
  */
-/** where the run began, and how many messages the conversation had then: what came after is mail that arrived since */
-const shownUnread = new Map<number, { id: number; count: number }>();
-
-type Shown = Pick<MessageDetail, "id" | "isRead" | "isSent" | "isTrash" | "isSpam" | "isDraft">;
+const shownUnread = new Map<number, ShownUnread>();
 
 export function noteShown(threadId: number, all: readonly Shown[], fresh: boolean): void {
-  // drafts aren't the conversation either: a draft synced from elsewhere would end the run (Astra review 9)
-  const messages = all.filter((m) => !m.isTrash && !m.isSpam && !m.isDraft);
-  let anchor = messages.length - 1;
-  while (anchor >= 0 && !messages[anchor]!.isRead && !messages[anchor]!.isSent) anchor--;
-  const start = anchor + 1;
-  const run = start < messages.length ? { id: messages[start]!.id, count: messages.length } : null;
-  const was = shownUnread.get(threadId);
-  const at = was ? messages.findIndex((m) => m.id === was.id) : -1;
-  if (fresh) {
-    // shown again with nothing unread (read in the last showing, back a moment later): the last one holds while nothing
-    // has arrived since (Fable review, round 2: 10)
-    if (run) shownUnread.set(threadId, run);
-    else if (at < 0 || messages.length !== was!.count) shownUnread.delete(threadId);
-    return;
-  }
-  if (!run) return;
-  // within a showing an earlier start wins (a cached copy drawn read came back unread), but a run of only mail that
-  // arrived during the showing, after what was read in it, starts afresh (Fable review, round 2: 9)
-  if (at < 0 || start < at || (start > at && start >= was!.count)) shownUnread.set(threadId, run);
+  const next = nextShownUnread(shownUnread.get(threadId), all, fresh);
+  if (next) shownUnread.set(threadId, next);
+  else shownUnread.delete(threadId);
 }
 
 const reads = new Map<number, number>();
@@ -220,5 +202,4 @@ export async function clearSummaries(): Promise<{ sharedPending: boolean }> {
   return { sharedPending: done.shared === "pending" };
 }
 
-/** Never offered in spam or trash, nor with one spam message in the thread (plan 132 revision 1). */
-export const summarizable = (t: Pick<ThreadSummary, "inSpam" | "inTrash" | "hasSpam"> | undefined): boolean => !!t && !t.inSpam && !t.inTrash && !t.hasSpam;
+export { summarizable } from "@terno/client/summaries";

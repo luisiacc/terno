@@ -58,7 +58,7 @@ describe("what the AI features offer (plan 147)", () => {
 
   it("plan 211: on a conversation, its account's own AI switch too; an account not known, or none named, is on", () => {
     const accounts = [{ id: 1, ai: false }, { id: 2, ai: true }, { id: 3 }];
-    for (const offered of [summariesOffered, followupsOffered, repliesOffered]) {
+    for (const offered of [summariesOffered, followupsOffered, repliesOffered, draftingOffered]) {
       const s = { devAi: null, settings: settings(ownKey), accounts };
       expect([offered(s, 1), offered(s, 2), offered(s, 3), offered(s, 9), offered(s)]).toEqual([false, true, true, true, true]);
     }

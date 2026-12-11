@@ -1,4 +1,5 @@
-import { WAITING_WINDOW_MS, type PreparedReply, type ReplyAnswerOffer, type ThreadDetail } from "@terno/core";
+import { waitsForReply } from "@terno/client/ai-write";
+import { type PreparedReply, type ReplyAnswerOffer, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { repliesOffered } from "~/lib/ai";
@@ -71,10 +72,7 @@ function leave(): void {
   if (id !== null) void client.call("ai.replyLeave", { threadId: id }).catch(() => {});
 }
 
-const waits = (detail: ThreadDetail): boolean => {
-  const since = detail.thread.waitingSince;
-  return since !== null && since !== undefined && Date.now() - since <= WAITING_WINDOW_MS;
-};
+const waits = (detail: ThreadDetail): boolean => waitsForReply(detail.thread);
 
 /** a composer open here, blank or not, is someone writing */
 const hasDraft = (threadId: number): boolean => shownDraftKey(useDrafts.getState().drafts, threadId, getApp().draftShown) !== null;

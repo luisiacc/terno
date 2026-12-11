@@ -1,4 +1,5 @@
 import { BODY_READ_MAX, bodyAction, FILL_GAPS_MAX, formatAddressList, parseAddressList, readBody, settleBody, WRITING_ONE_OFF_MAX, type BodyGap, type BodyRead, type BodyVerdict, type AiComposeResult, type AiErrorKind, type PreparedReply, type ReplyAnswerOffer, type AiIntentResult, type IntentPerson, type IntentQuestion } from "@terno/core";
+import { SHORTER, WARMER } from "@terno/client/ai-write";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { controllerFor, focusBody } from "~/components/composer/controller";
@@ -1524,8 +1525,7 @@ function recordProvenance(key: string, text: string) {
 
 // ── the strip
 
-export const SHORTER = "Shorter. Keep every fact and commitment.";
-export const WARMER = "Warmer, the way this person would be. Keep every fact and commitment.";
+export { SHORTER, WARMER };
 
 export function refine(key: string, how: "regenerate" | "shorter" | "warmer") {
   // plan 163: a fill's only rewrite is Fill again: Shorter or Warmer would rewrite the user's own words

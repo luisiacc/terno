@@ -7,6 +7,7 @@
   "exports": {
     "./account-status": "./src/account-status.ts",
     "./ai-offer": "./src/ai-offer.ts",
+    "./ai-write": "./src/ai-write.ts",
     "./attachment-bytes": "./src/attachment-bytes.ts",
     "./attachment-stage": "./src/attachment-stage.ts",
     "./boot": "./src/boot.ts",
@@ -34,6 +35,7 @@
     "./rpc": "./src/rpc.ts",
     "./send-draft": "./src/send-draft.ts",
     "./signature-choice": "./src/signature-choice.ts",
+    "./summaries": "./src/summaries.ts",
     "./terno-links": "./src/terno-links.ts",
     "./thread-actions": "./src/thread-actions.ts",
     "./thread-label": "./src/thread-label.ts",

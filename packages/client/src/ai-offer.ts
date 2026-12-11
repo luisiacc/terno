@@ -35,7 +35,8 @@ export const managedState = (ai: AiSettings | null | undefined) => ai?.managed?.
  * the way in. Plan 211: on a conversation, only where its account's AI is on (`accountId`).
  */
 export const summariesOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && summaryReady(s.settings?.ai);
-export const draftingOffered = (s: AiOffer): boolean => aiAllowed(s) && aiCanRun("writing", s.settings?.ai);
+/** Plan 380 (Neon's review, 2): with `accountId`, the draft's account must let the AI read its mail too (plan 211). */
+export const draftingOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && aiCanRun("writing", s.settings?.ai);
 export const askOffered = (s: AiOffer): boolean => aiAllowed(s) && s.settings?.ask?.enabled === true && askReady(s.settings?.ai);
 /** The AI features' own rule (plan 145, Today's first), with Dev mode's switch: what Settings shows of them. */
 export const aiFeaturesOffered = (s: AiOffer): boolean => aiAllowed(s) && aiFeaturesAvailable(s.settings);
