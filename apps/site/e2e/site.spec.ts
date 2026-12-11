@@ -1432,7 +1432,18 @@ test("Horizon cycles through the real themes, swaps neighbors and enlarges the s
   await expect(gallery.locator("img:not([fetchpriority=low])")).toHaveCount(0);
   await expect(selected).toHaveAttribute("data-theme-id", "nord");
   await gallery.locator("[data-selected] img").evaluate((i: HTMLImageElement) => i.decode());
-  expect([...loaded]).toEqual(["/shots/palette-nord-dark.webp"]);
+  const windows = gallery.locator(".theme-stage img");
+  const assertSharp = async () => {
+    const urls = await windows.evaluateAll(async (images: HTMLImageElement[]) => Promise.all(images.map(async (image) => {
+      await image.decode();
+      return new URL(image.currentSrc).pathname;
+    })));
+    expect(urls).toHaveLength(5);
+    expect(urls.every(url => !url.endsWith("-preview.webp"))).toBe(true);
+    return urls;
+  };
+  expect(loaded).toEqual(new Set(await assertSharp()));
+  expect(loaded.size).toBe(5);
   await gallery.getByRole("button", { name: "Previous theme" }).click();
   await expect(selected).toHaveAttribute("data-theme-id", "luma-light");
   await gallery.getByRole("button", { name: "Next theme" }).click();
@@ -1443,6 +1454,7 @@ test("Horizon cycles through the real themes, swaps neighbors and enlarges the s
   await expect(selected).toHaveAttribute("data-theme-id", "solarized-light");
   await gallery.locator('[data-theme-id="tokyo-night"]').click();
   await expect(gallery.locator(".theme-nav strong")).toHaveText("Tokyo Night");
+  await assertSharp();
   await gallery.locator("[data-selected]").click();
   await expect(page.locator("dialog img")).toHaveAttribute("src", /palette-solarized-dark@2x.webp$/);
   await page.keyboard.press("Escape");
@@ -1455,6 +1467,22 @@ test("Horizon cycles through the real themes, swaps neighbors and enlarges the s
   await expect(selected).toHaveAttribute("data-theme-id", "luma-light");
   await selected.press("Home");
   await expect(selected).toHaveAttribute("data-theme-id", "nord");
+});
+
+test("the full-resolution neighbor moves to center, with no animation under reduced motion", async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, reducedMotion: "no-preference" });
+  await page.goto("/");
+  const gallery = page.getByTestId("looks");
+  const step = () => gallery.evaluate((el) => {
+    const next = el.querySelector<HTMLImageElement>('[data-offset="1"] img')!;
+    el.querySelector<HTMLButtonElement>('[data-step="1"]')!.click();
+    const current = el.querySelector<HTMLImageElement>("[data-selected] img")!;
+    return { moved: current === next, url: current.currentSrc, moving: current.parentElement!.getAnimations().length > 0 };
+  });
+  await expect(step()).resolves.toEqual({ moved: true, url: expect.stringMatching(/solarized-light@2x.webp$/), moving: true });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(step()).resolves.toMatchObject({ moved: true, moving: false });
+  await page.close();
 });
 
 test("theme choices remain full-size links without script", async ({ browser }) => {
@@ -1474,6 +1502,8 @@ test("swiping the theme gallery switches the inbox without opening the lightbox"
   const stage = gallery.locator(".theme-stage");
   await stage.scrollIntoViewIfNeeded();
   const box = (await stage.boundingBox())!;
+  const sources = await stage.locator("img").evaluateAll((images: HTMLImageElement[]) => images.map(image => image.currentSrc.endsWith("-preview.webp")));
+  expect(sources).toEqual([true, false, false, true, false]);
   const y = box.y + box.height / 2;
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 240, y }] });

@@ -146,6 +146,7 @@
 html[data-design="letter"] .theme-stage .letter-window {
   box-shadow: 0 0 0 1px #828b9c38, 0 3px 8px #0e1b3420, 0 18px 48px -16px #0e1b3455;
   transition: translate 100ms ease;
+  pointer-events: none;
 }
 .theme-stage [data-offset]:hover .site-window { translate: 0 -5px; }
 .theme-nav, .theme-nav button:not([hidden]) { display: flex; align-items: center; justify-content: center; }

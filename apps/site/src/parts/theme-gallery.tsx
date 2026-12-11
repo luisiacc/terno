@@ -17,24 +17,24 @@ export function ThemeGallery({ copy }: { copy: SiteCopy }) {
     return { id, name, label, design, mode, base: `/shots/${base}` };
   });
   const current = slides[0]!;
+  const sources = (base: string) => `${base}-preview.webp 384w, ${base}.webp 1280w, ${base}@2x.webp 2560w`;
   return (
     <div className="theme-gallery" data-illustration="themes" data-testid="looks" role="group" aria-label={text.title}>
       <div className="theme-stage">
-        {[-2, -1, 1, 2].map((offset) => {
+        {[-2, -1, 1, 2, 0].map((offset) => {
           const slide = slides.at(offset)!;
+          const target = offset ? { "data-offset": offset, tabIndex: -1 } : { "data-selected": true, "aria-label": copy.shot.enlarge };
+          const hidden = Math.abs(offset) === 2 ? "(max-width: 760px) 1px, " : "";
           return (
-            <a key={offset} data-offset={offset} href={`${slide.base}@2x.webp`} tabIndex={-1}>
+            <a key={offset} {...target} href={`${slide.base}@2x.webp`}>
               <Window className="letter-window">
-                <img fetchPriority="low" src={`${slide.base}-preview.webp`} alt={slide.label} width="384" height="240" draggable={false} />
+                <img fetchPriority="low" src={`${slide.base}.webp`} srcSet={sources(slide.base)}
+                  sizes={`${hidden}(max-width: 760px) max(400px, 80vw), clamp(400px, 53vw, 696px)`}
+                  alt={slide.label} width="1280" height="800" draggable={false} />
               </Window>
             </a>
           );
         })}
-        <a data-selected href={`${current.base}@2x.webp`} aria-label={copy.shot.enlarge}>
-          <Window className="letter-window">
-            <img fetchPriority="low" src={`${current.base}.webp`} width="1280" height="800" alt={current.label} draggable={false} />
-          </Window>
-        </a>
       </div>
       <div className="theme-nav">
         <button type="button" data-step="-1" aria-label={text.previous} hidden><ArrowLeft size={18} /></button>
@@ -46,7 +46,7 @@ export function ThemeGallery({ copy }: { copy: SiteCopy }) {
       </div>
       <div className="theme-strip">
         {slides.map(({ id, name, label, base, mode, design }, i) => (
-          <a key={id} data-theme-id={id} data-name={name} data-meta={`${copy.shot[mode]} · ${copy.designs[design]}`}
+          <a key={id} data-theme-id={id} data-sources={sources(base)} data-name={name} data-meta={`${copy.shot[mode]} · ${copy.designs[design]}`}
             href={`${base}@2x.webp`} aria-current={i === 0 ? "true" : undefined} title={label}>
             <img fetchPriority="low" src={`${base}-preview.webp`} alt={label} width="384" height="240" draggable={false} />
           </a>

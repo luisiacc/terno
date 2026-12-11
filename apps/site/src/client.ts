@@ -391,34 +391,57 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   update();
 }
 
-// Only the center needs a large image. Its neighbors reuse the thumbnail grid's small files.
+// Keep links and focus in place while the windows travel between them.
 for (const gallery of document.querySelectorAll<HTMLElement>(".theme-gallery")) {
   const stage = gallery.querySelector<HTMLElement>(".theme-stage")!;
   const center = stage.querySelector<HTMLAnchorElement>("[data-selected]")!;
   const picks = [...gallery.querySelectorAll<HTMLAnchorElement>("[data-theme-id]")];
-  const neighbors = stage.querySelectorAll<HTMLAnchorElement>("[data-offset]");
+  const slots = [...stage.querySelectorAll<HTMLAnchorElement>("a")];
   const wrap = (i: number) => (i + picks.length) % picks.length;
   let index = 0;
   picks.forEach((pick, i) => { pick.tabIndex = i === 0 ? 0 : -1; });
   const select = (i: number) => {
+    if (wrap(i) === index) return;
+    const forward = wrap(i - index) <= picks.length / 2;
+    const before = new Map(slots.map((slot) => {
+      const frame = slot.querySelector<HTMLElement>(".site-window")!;
+      return [slot.href, { frame, rect: frame.getBoundingClientRect() }];
+    }));
     picks[index]!.tabIndex = -1;
     picks[index]!.removeAttribute("aria-current");
     index = wrap(i);
     const pick = picks[index]!;
     pick.tabIndex = 0;
     pick.setAttribute("aria-current", "true");
-    center.href = pick.href;
-    const image = center.querySelector("img")!;
-    image.alt = pick.title;
-    image.src = pick.href.replace("@2x.webp", ".webp");
     gallery.querySelector(".theme-nav strong")!.textContent = pick.dataset.name!;
     gallery.querySelector(".theme-nav span")!.textContent = `${pick.dataset.meta} · ${index + 1} / ${picks.length}`;
-    for (const side of neighbors) {
-      const item = picks[wrap(index + Number(side.dataset.offset))]!;
-      side.href = item.href;
-      const preview = side.querySelector("img")!;
-      preview.alt = item.title;
-      preview.src = item.querySelector("img")!.src;
+    // Recycle only windows leaving the deck. The browser retains their pixels until the next capture loads.
+    const incoming = slots.map((slot) => picks[wrap(index + Number(slot.dataset.offset ?? 0))]!);
+    const spare = slots.filter((slot) => !incoming.some((item) => item.href === slot.href));
+    const moves = slots.map((slot, position) => {
+      const item = incoming[position]!;
+      const old = before.get(item.href);
+      const frame = old?.frame ?? before.get(spare.shift()!.href)!.frame;
+      const image = frame.querySelector("img")!;
+      const sizes = slot.querySelector("img")!.sizes;
+      return { slot, item, frame, image, sizes, from: old?.rect, to: slot.getBoundingClientRect() };
+    });
+    for (const { slot, item, frame, image, sizes, from, to } of moves) {
+      slot.href = item.href;
+      frame.getAnimations().forEach((animation) => animation.cancel());
+      image.sizes = sizes;
+      if (!from) {
+        image.alt = item.title;
+        image.srcset = item.dataset.sources!;
+        image.src = item.href.replace("@2x.webp", ".webp");
+      }
+      if (frame.parentElement !== slot) slot.replaceChildren(frame);
+      if (still.matches || !to.width) continue;
+      const midpoint = (rect: DOMRect) => rect.left + rect.width / 2;
+      const start = from?.width
+        ? { transform: `translateX(${100 * (midpoint(from) - midpoint(to)) / to.width}%) scale(${from.width / to.width})`, opacity: slot === center ? .45 : 1 }
+        : { transform: `translateX(${forward ? 5 : -5}%) scale(.96)`, opacity: 0 };
+      frame.animate([start, { transform: "none", opacity: 1 }], { duration: 100, easing: "cubic-bezier(.25,.35,.25,1)" });
     }
   };
   for (const step of gallery.querySelectorAll<HTMLButtonElement>("[data-step]")) {
