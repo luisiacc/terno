@@ -13,7 +13,7 @@ import { markOf, usePalette } from "../../theme";
 import { CommitField } from "../../ui/commit-field";
 import { Row, Section } from "../../ui/grouped";
 import { Icon } from "../../ui/icon";
-import { Loading } from "../../ui/kit";
+import { Loading, ripple } from "../../ui/kit";
 import { snack } from "../../ui/snack-store";
 import { statsLine } from "../../lib/category-stats";
 
@@ -123,7 +123,7 @@ function ColorChoice({ value, onChange }: { value: CategoryColor; onChange: (c: 
   return (
     <View accessibilityRole="radiogroup" style={styles.colors}>
       {CATEGORY_COLORS.map((c) => (
-        <Pressable key={c} accessibilityRole="radio" accessibilityLabel={t(COLOR_LABEL[c])} accessibilityState={{ checked: c === value }} onPress={() => c !== value && onChange(c)} style={styles.swatch} hitSlop={2}>
+        <Pressable {...ripple(p, "icon")} key={c} accessibilityRole="radio" accessibilityLabel={t(COLOR_LABEL[c])} accessibilityState={{ checked: c === value }} onPress={() => c !== value && onChange(c)} style={styles.swatch} hitSlop={2}>
           <View style={[styles.circle, { backgroundColor: markOf(p, c) }]}>{c === value && <Icon name="check" size={14} color={p.cell} />}</View>
         </Pressable>
       ))}

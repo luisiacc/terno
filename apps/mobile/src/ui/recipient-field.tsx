@@ -7,6 +7,7 @@ import { useClient } from "../client-context";
 import { backspace, commitText, pickPerson, tapChip, typed, type Selection, type Typed } from "../lib/recipient-entry";
 import { metrics, usePalette } from "../theme";
 import { Icon } from "./icon";
+import { ripple, showsPressed } from "./kit";
 import { type } from "./type";
 
 /** more chips than this fold into "Ana, Bob and 3 more" while the field isn't being edited (the desktop's) */
@@ -138,7 +139,7 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
       <View style={[styles.field, { borderBottomColor: p.hair }]}>
         <Text style={[type.body, styles.label, { color: p.ink2 }]}>{label}:</Text>
         {collapsed ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${formatList(field.chips.map(chipName))}`} disabled={!editable} onPress={() => input.current?.focus()} style={styles.summary}>
+          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${label}: ${formatList(field.chips.map(chipName))}`} disabled={!editable} onPress={() => input.current?.focus()} style={styles.summary}>
             <Text numberOfLines={1} style={[type.body, { color: p.ink }]}>
               {t("compose.recipients.summary", { count: field.chips.length - 2, names: formatList(summaryNames(field.chips, 2)) })}
             </Text>
@@ -192,7 +193,7 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
       {items.length > 0 ? (
         <View accessibilityLabel={t("compose.suggest.list")} style={{ borderBottomColor: p.hair, borderBottomWidth: StyleSheet.hairlineWidth }}>
           {items.map((person) => (
-            <Pressable key={person.email} accessibilityRole="button" accessibilityLabel={person.name ? `${person.name}, ${person.email}` : person.email} onPress={() => pick(person)} style={({ pressed }) => [styles.suggestion, pressed && { backgroundColor: p.fill }]}>
+            <Pressable {...ripple(p)} key={person.email} accessibilityRole="button" accessibilityLabel={person.name ? `${person.name}, ${person.email}` : person.email} onPress={() => pick(person)} style={({ pressed }) => [styles.suggestion, showsPressed(pressed) && { backgroundColor: p.fill }]}>
               {person.name ? <Text numberOfLines={1} style={[type.body, { color: p.ink }]}>{person.name}</Text> : null}
               <Text numberOfLines={1} style={[type.subhead, { color: p.ink2 }]}>
                 {person.email}
@@ -221,6 +222,7 @@ const ChipView = memo(function ChipView({ chip, selected, editable, onTap, onRem
   };
   return (
     <Pressable
+      {...ripple(p)}
       accessibilityRole="button"
       accessibilityLabel={name}
       hitSlop={{ top: 8, bottom: 8 }}
@@ -237,7 +239,7 @@ const ChipView = memo(function ChipView({ chip, selected, editable, onTap, onRem
       </Text>
       {/* selected, its own way out: no keyboard's Backspace needed (Neon's review, 10); VoiceOver has the Remove action */}
       {selected && editable ? (
-        <Pressable accessibilityElementsHidden importantForAccessibility="no-hide-descendants" hitSlop={10} onPress={() => onRemove(chip)}>
+        <Pressable {...ripple(p)} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" hitSlop={10} onPress={() => onRemove(chip)}>
           <Icon name="close" size={11} color={ink} />
         </Pressable>
       ) : null}

@@ -4,6 +4,7 @@ import { Platform, Pressable, StyleSheet, Text } from "react-native";
 import { useSpace } from "../lib/space";
 import { usePalette } from "../theme";
 import { Icon, sfSymbol } from "./icon";
+import { ripple } from "./kit";
 import { menuSheet, type MenuEntry } from "./menu-store";
 import { type } from "./type";
 
@@ -40,7 +41,7 @@ export function SpaceSwitcher() {
     <Stack.Screen
       options={{
         headerLeft: () => (
-          <Pressable accessibilityRole="button" accessibilityLabel={t("space.switcher", { name })} accessibilityHint={t("space.switcherHint")} hitSlop={8} onPress={() => menuSheet.open(entries, t("space.squares"))} style={styles.button}>
+          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("space.switcher", { name })} accessibilityHint={t("space.switcherHint")} hitSlop={8} onPress={() => menuSheet.open(entries, t("space.squares"))} style={styles.button}>
             <Text numberOfLines={1} style={[type.headline, styles.name, { color: p.accent }]}>
               {name}
             </Text>
