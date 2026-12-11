@@ -4683,6 +4683,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.allInboxes": "Todas las bandejas",
   "mobile.drafts": "Borradores",
   "mobile.folders": "Carpetas",
+  "mobile.mailboxes.more": "Mostrar más",
+  "mobile.mailboxes.less": "Mostrar menos",
   "mobile.swipe.read": "Leído",
   "mobile.swipe.unread": "No leído",
   "mobile.swipe.restore": "Restaurar",

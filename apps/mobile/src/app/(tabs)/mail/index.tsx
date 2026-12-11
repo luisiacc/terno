@@ -1,12 +1,13 @@
 import { formatNumber, t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
 import { Stack, useFocusEffect, useNavigation, useRouter, type Href } from "expo-router";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useBoot } from "../../../lib/boot";
 import { reviewTotals } from "@terno/client/review";
 import { followupsQuestion, followupsShown, lateCount } from "../../../lib/followups";
-import { firstInbox, mailboxRows, type MailboxRow, type Page } from "../../../lib/mailboxes";
+import { phoneFoldFile } from "../../../host/fold-file";
+import { firstInbox, mailboxRows, shownRows, type MailboxRow, type Page } from "../../../lib/mailboxes";
 import { aiOffer } from "../../../lib/offer";
 import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
@@ -39,7 +40,16 @@ export default function Mailboxes() {
   const question = useMemo(() => (followups && boot ? followupsQuestion(space.accounts, space.ids !== null) : null), [followups, boot, space.accounts, space.ids]);
   const { data: listed } = useRpc("followups.threads", question, ["followups", "changed"]);
   const late = useMemo(() => lateCount(open?.rows, listed?.items), [open, listed]);
-  const rows = useMemo(() => (boot && counts ? mailboxRows({ ...boot, accounts: space.accounts, counts }, { followups: followups ? late : null, toSort: reviewTotals(boot.categories, counts.categorySuggestions).total }) : []), [boot, counts, space.accounts, followups, late]);
+  // plan 385 §1: Follow-ups only while its list has conversations
+  const shown = listed?.items.length ?? 0;
+  const all = useMemo(() => (boot && counts ? mailboxRows({ ...boot, accounts: space.accounts, counts }, { followups: followups ? { late, listed: shown } : null, toSort: reviewTotals(boot.categories, counts.categorySuggestions).total }) : []), [boot, counts, space.accounts, followups, late, shown]);
+  // Show more, as it was left on this device
+  const [more, setMore] = useState(() => phoneFoldFile.read());
+  const toggle = useCallback(() => {
+    setMore(!more);
+    void phoneFoldFile.write(!more);
+  }, [more]);
+  const rows = useMemo(() => shownRows(all, more), [all, more]);
   const navigation = useNavigation();
   // the stack as it was made: a link that opened another of the tab's screens put this one under it
   const opened = useRef<boolean | null>(null);
@@ -69,14 +79,15 @@ export default function Mailboxes() {
           data={rows}
           keyExtractor={(r) => r.key}
           getItemType={(r) => r.kind}
-          renderItem={({ item, index }) => <Row row={item} first={index === 0 || rows[index - 1]?.kind === "header"} />}
+          extraData={more}
+          renderItem={({ item, index }) => <Row row={item} first={index === 0 || rows[index - 1]?.kind === "header"} more={more} onToggle={toggle} />}
         />
       )}
     </>
   );
 }
 
-function Row({ row, first }: { row: MailboxRow; first: boolean }) {
+function Row({ row, first, more, onToggle }: { row: MailboxRow; first: boolean; more: boolean; onToggle: () => void }) {
   const p = usePalette();
   const router = useRouter();
   if (row.kind === "header") {
@@ -84,6 +95,23 @@ function Row({ row, first }: { row: MailboxRow; first: boolean }) {
       <Text accessibilityRole="header" style={[type.footnote, styles.header, { color: p.ink2 }]}>
         {row.label}
       </Text>
+    );
+  }
+  if (row.kind === "more") {
+    // plan 385 §1: the chevron in the icons' column, turned down while open; the words on the labels' line
+    const label = t(more ? "mobile.mailboxes.less" : "mobile.mailboxes.more");
+    return (
+      <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: more }} onPress={onToggle} style={({ pressed }) => [styles.row, { paddingLeft: metrics.gutter, backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
+        {!first && <View style={[styles.hair, { left: metrics.gutter + 40, backgroundColor: p.hair }]} />}
+        <View style={styles.icon}>
+          <View style={more ? styles.turned : null}>
+            <Icon name="next" size={16} color={p.accent} />
+          </View>
+        </View>
+        <Text numberOfLines={1} style={[type.body, styles.label, { color: p.ink2 }]}>
+          {label}
+        </Text>
+      </Pressable>
     );
   }
   const to = row.open;
@@ -115,4 +143,5 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5 },
   diamond: { width: 9, height: 9, borderRadius: 1.5, transform: [{ rotate: "45deg" }] },
   label: { flex: 1 },
+  turned: { transform: [{ rotate: "90deg" }] },
 });

@@ -4751,6 +4751,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.allInboxes": "All Inboxes",
   "mobile.drafts": "Drafts",
   "mobile.folders": "Folders",
+  "mobile.mailboxes.more": "Show more",
+  "mobile.mailboxes.less": "Show less",
   "mobile.swipe.read": "Read",
   "mobile.swipe.unread": "Unread",
   "mobile.swipe.restore": "Restore",

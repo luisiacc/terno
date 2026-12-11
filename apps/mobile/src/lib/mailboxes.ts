@@ -9,26 +9,33 @@ import type { MailboxParams } from "../routes";
  * there are several, then each one's), the standard places, Drafts, the categories, then each account's own folders. An
  * account's mark is a diamond, a category's a dot, as on the desktop (plan 194). A box that `open`s nothing (null) is a
  * folder that only groups others.
+ *
+ * Plan 385 §1: the places used less (Sent, Drafts, Archive, Spam, Trash) are one group after Starred and the AI's rows,
+ * `folded` under a "Show more" row (`more`); the screen shows them as the choice it remembers says (`shownRows`). Unread
+ * mail in one never unfolds it (Spam's count least of all: spam triggers nothing).
  */
 export type MailboxRow =
   | { kind: "header"; key: string; label: string }
-  | { kind: "box"; key: string; label: string; icon: IconName | null; mark: { color: string; shape: "diamond" | "dot" } | null; count: number; open: MailboxParams | Page | null; depth: number };
+  | { kind: "more"; key: "more" }
+  | { kind: "box"; key: string; label: string; icon: IconName | null; mark: { color: string; shape: "diamond" | "dot" } | null; count: number; open: MailboxParams | Page | null; depth: number; folded?: true };
 
 /** a Mail tab page that isn't a mailbox's list: Drafts, and (plan 380 §7) Follow-ups and To sort */
 export type Page = "drafts" | "followups" | "toSort";
 
 /**
  * Plan 380 §7: the AI's two places, each shown only where it's offered: Follow-ups with the conversations late (null: not
- * offered), To sort with the suggestions waiting (shown only when there are some).
+ * offered), To sort with the suggestions waiting (shown only when there are some). Plan 385 §1 (Astra's review, 8):
+ * Follow-ups shows only while its list has conversations (`listed`, the current space's), and returns when one arrives.
  */
 export interface AiPlaces {
-  followups: number | null;
+  followups: { late: number; listed: number } | null;
   toSort: number;
 }
 
-const PLACES = [
-  ["starred", "view.starred", "starred"],
+/** the places folded under Show more, in their order; Starred stays out */
+const FOLDED = [
   ["sent", "view.sent", "sent"],
+  ["drafts", "mobile.drafts", "drafts"],
   ["archive", "view.archive", "archive"],
   ["spam", "view.spam", "spam"],
   ["trash", "view.trash", "trash"],
@@ -53,17 +60,16 @@ export function mailboxRows(boot: { accounts: readonly Account[]; categories: re
       rows.push({ kind: "box", key: `inbox:${a.id}`, label: a.displayName || a.email, icon: null, mark: { color: a.color, shape: "diamond" }, count: counts.inboxUnreadByAccount[a.id] ?? 0, open: { view: "inbox", title: a.displayName || a.email, accountId: String(a.id) }, depth: 1 });
     }
   }
+  rows.push({ kind: "box", key: "starred", label: t("view.starred"), icon: "starred", mark: null, count: 0, open: { view: "starred", title: t("view.starred") }, depth: 0 });
+  if (ai.followups && ai.followups.listed > 0) rows.push({ kind: "box", key: "followups", label: t("followups.title"), icon: "later", mark: null, count: ai.followups.late, open: "followups", depth: 0 });
+  if (ai.toSort > 0) rows.push({ kind: "box", key: "toSort", label: t("sidebar.toSort"), icon: "tag", mark: null, count: ai.toSort, open: "toSort", depth: 0 });
+  rows.push({ kind: "more", key: "more" });
   // Archive's and Spam's unread, every account's (Astra's step 2 review, 17)
   const unreadIn = (view: CountedView) => accounts.reduce((n, a) => n + (counts.viewUnread?.[viewRef(a.id, view)] ?? 0), 0);
-  for (const [view, key, icon] of PLACES) rows.push({ kind: "box", key: view, label: t(key), icon, mark: null, count: view === "archive" || view === "spam" ? unreadIn(view) : 0, open: { view, title: t(key) }, depth: 0 });
-  rows.splice(several ? accounts.length + 3 : 3, 0, { kind: "box", key: "drafts", label: t("mobile.drafts"), icon: "drafts", mark: null, count: 0, open: "drafts", depth: 0 });
-  // after Starred and before Archive, as design 03 has them
-  const archive = rows.findIndex((r) => r.key === "archive");
-  const aiRows: MailboxRow[] = [
-    ...(ai.followups !== null ? [{ kind: "box" as const, key: "followups", label: t("followups.title"), icon: "later" as const, mark: null, count: ai.followups, open: "followups" as const, depth: 0 }] : []),
-    ...(ai.toSort > 0 ? [{ kind: "box" as const, key: "toSort", label: t("sidebar.toSort"), icon: "tag" as const, mark: null, count: ai.toSort, open: "toSort" as const, depth: 0 }] : []),
-  ];
-  rows.splice(archive, 0, ...aiRows);
+  for (const [view, key, icon] of FOLDED) {
+    const open = view === "drafts" ? "drafts" : { view, title: t(key) };
+    rows.push({ kind: "box", key: view, label: t(key), icon, mark: null, count: view === "archive" || view === "spam" ? unreadIn(view) : 0, open, depth: 0, folded: true });
+  }
   const categories = [...boot.categories].sort((a, b) => a.position - b.position);
   if (categories.length) {
     rows.push({ kind: "header", key: "h:categories", label: t("sidebar.categories") });
@@ -87,3 +93,6 @@ export function mailboxRows(boot: { accounts: readonly Account[]; categories: re
   }
   return rows;
 }
+
+/** the rows the screen draws: the folded places only while Show more is open */
+export const shownRows = (rows: readonly MailboxRow[], more: boolean): MailboxRow[] => (more ? [...rows] : rows.filter((r) => !(r.kind === "box" && r.folded)));
