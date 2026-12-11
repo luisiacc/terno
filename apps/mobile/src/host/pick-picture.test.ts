@@ -3,28 +3,49 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-file-system", () => ({ File: class {}, Paths: { cache: { uri: "file:///cache/" } } }));
 vi.mock("expo-image-manipulator", () => ({ ImageManipulator: {}, SaveFormat: { PNG: "png", JPEG: "jpeg" } }));
-vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: vi.fn(), UIImagePickerPreferredAssetRepresentationMode: { Compatible: "compatible" } }));
+const launch = vi.fn(async (_options: Record<string, unknown>) => ({ canceled: true, assets: [] }));
+vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: (o: Record<string, unknown>) => launch(o), UIImagePickerPreferredAssetRepresentationMode: { Compatible: "compatible", Current: "current" } }));
 
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 setLocale("en", en);
-const { base64Size, readyPicture } = await import("./pick-picture");
+const { base64Size, pickSignaturePicture, readyPicture, rendered } = await import("./pick-picture");
 
 /** base64 of `n` bytes */
 const b64 = (n: number) => Buffer.alloc(n, 7).toString("base64");
 
-function system(o: { size: number | null; drawn: (size: { width: number }, type: string) => number }) {
+function system(o: { size: number | null; drawn: (size: { width: number }, type: string) => number; failAt?: number }) {
   const draws: [number, string][] = [];
   const reads: string[] = [];
+  /** what was decoded, at what bound, and what's still held */
+  const opened: number[] = [];
+  const held = new Set<string>();
   return {
     draws,
     reads,
+    opened,
+    held,
     io: {
       size: () => o.size,
       read: async (uri: string) => (reads.push(uri), new Uint8Array(o.size ?? 0)),
-      draw: async (_uri: string, size: { width: number; height: number }, e: { type: string }) => {
-        draws.push([size.width, e.type]);
-        return { base64: b64(o.drawn(size, e.type)), ...size };
+      open: async (_uri: string, bound: number) => {
+        opened.push(bound);
+        held.add("source");
+        return {
+          draw: async (size: { width: number; height: number }) => {
+            const key = `drawn-${size.width}`;
+            held.add(key);
+            return {
+              encode: async (e: { type: string }) => {
+                draws.push([size.width, e.type]);
+                if (draws.length === o.failAt) throw new Error("out of memory");
+                return { base64: b64(o.drawn(size, e.type)), ...size };
+              },
+              release: () => held.delete(key),
+            };
+          },
+          release: () => held.delete("source"),
+        };
       },
     },
   };
@@ -49,6 +70,25 @@ describe("plan 385 §5: a picture made ready for a signature on the phone", () =
     expect(s.reads).toEqual([]);
     expect(s.draws).toEqual([[800, "image/png"], [800, "image/jpeg"], [800, "image/jpeg"], [600, "image/png"], [600, "image/jpeg"], [600, "image/jpeg"], [450, "image/png"], [450, "image/jpeg"]]);
     expect(out).toMatchObject({ mime: "image/jpeg", width: 450, height: 338 });
+    // Astra's code review, 3: decoded once, no larger than the first size, and every native image let go
+    expect(s.opened).toEqual([800]);
+    expect(s.held.size).toBe(0);
+  });
+
+  it("Astra's code review, 3: a failed drawing lets every native image go; a context goes even when it doesn't render", async () => {
+    const s = system({ size: 9_000_000, drawn: () => SIGNATURE_IMAGE_MAX + 1, failAt: 2 });
+    await expect(readyPicture({ uri: "u", mime: "image/heic", width: 3000, height: 4000 }, s.io)).rejects.toThrow("out of memory");
+    expect(s.opened).toEqual([800]);
+    expect(s.held.size).toBe(0);
+    const released: string[] = [];
+    const context = { renderAsync: async () => Promise.reject(new Error("decode failed")), release: () => released.push("context") };
+    await expect(rendered(context as never)).rejects.toThrow("decode failed");
+    expect(released).toEqual(["context"]);
+  });
+
+  it("Astra's code review, 3: asks the picker for the photo as it is (a HEIC one is converted on the bounded path, not whole)", async () => {
+    expect(await pickSignaturePicture()).toBeNull();
+    expect(launch).toHaveBeenCalledWith(expect.objectContaining({ mediaTypes: ["images"], allowsMultipleSelection: false, quality: 1, preferredAssetRepresentationMode: "current" }));
   });
 
   it("a PNG keeps its transparency: drawn as PNG only; WebP is always drawn again", async () => {
