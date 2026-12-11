@@ -17,10 +17,13 @@ export default function Search() {
       <Stack.Screen
         options={{
           title: t("common.search"),
-          headerSearchBarOptions: { placeholder: t("common.search"), onChangeText: (e) => setQuery(e.nativeEvent.text) },
+          // the title stays while searching, so the results start below the bar, not under the status bar
+          headerSearchBarOptions: { placeholder: t("common.search"), hideNavigationBar: false, onChangeText: (e) => setQuery(e.nativeEvent.text) },
         }}
       />
-      {q && found.length === 0 ? (
+      {!q ? (
+        <Empty text={t("mobile.search.hint")} />
+      ) : found.length === 0 ? (
         <Empty text={t("list.empty.searchTitle", { query: query.trim() })} />
       ) : (
         <FlatList

@@ -49,10 +49,15 @@ export function ThreadRow({ thread, tab, first }: { thread: DemoThread; tab: Lis
   );
 }
 
+const PAD_TOP = 12;
+const AVATAR = 40;
+const DOT = 8;
+
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", gap: 12, paddingTop: 12, paddingBottom: 13, paddingHorizontal: 20 },
+  row: { flexDirection: "row", gap: 12, paddingTop: PAD_TOP, paddingBottom: 13, paddingHorizontal: 20 },
   hair: { position: "absolute", top: 0, left: 72, right: 0, height: StyleSheet.hairlineWidth },
-  unread: { position: "absolute", left: 6, top: 19, width: 8, height: 8, borderRadius: 4 },
+  // on the avatar's middle
+  unread: { position: "absolute", left: 6, top: PAD_TOP + (AVATAR - DOT) / 2, width: DOT, height: DOT, borderRadius: DOT / 2 },
   main: { flex: 1, minWidth: 0 },
   l1: { flexDirection: "row", alignItems: "baseline", gap: 6 },
   from: { flex: 1, fontSize: 17, lineHeight: 22, letterSpacing: -0.41 },

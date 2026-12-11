@@ -20,9 +20,10 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
-      <NativeTabs tintColor={p.accent}>
+      <NativeTabs tintColor={p.tab}>
         <NativeTabs.Trigger name="(matters)">
-          <NativeTabs.Trigger.Icon sf={{ default: "sparkles", selected: "sparkles" }} md="auto_awesome" />
+          {/* SF Symbols has no outline sparkles: the selected tab shows by its capsule and tint */}
+          <NativeTabs.Trigger.Icon sf="sparkles" md="auto_awesome" />
           <NativeTabs.Trigger.Label>{t("today.title")}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="mail">

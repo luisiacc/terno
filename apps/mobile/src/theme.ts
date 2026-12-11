@@ -15,6 +15,8 @@ export type Palette = {
   hair: string;
   fill: string;
   accent: string;
+  /** the selected tab: the accent, brighter in light so it stands apart from the ink beside it (over 6:1 on the bar) */
+  tab: string;
   onAccent: string;
   unread: string;
   ai: string;
@@ -35,6 +37,7 @@ const light: Palette = {
   hair: "#1d1c1a1f",
   fill: "#f3f2ef",
   accent: "#1e3553",
+  tab: "#245da5",
   onAccent: "#ffffff",
   unread: "#1e3553",
   ai: "#4668e2",
@@ -56,6 +59,7 @@ const dark: Palette = {
   hair: "#ffffff1c",
   fill: "#2b2b2b",
   accent: "#4bb6f2",
+  tab: "#4bb6f2",
   onAccent: "#161616",
   unread: "#4bb6f2",
   ai: "#7498ff",
