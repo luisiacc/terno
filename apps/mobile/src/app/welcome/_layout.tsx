@@ -1,3 +1,4 @@
+import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import { usePalette } from "../../theme";
 import { useReduceMotion } from "../../ui/reduce-motion";
@@ -14,8 +15,12 @@ export default function WelcomeStack() {
   const bare = { headerShown: true, headerTransparent: true, headerTitle: "", headerShadowVisible: false, headerTintColor: p.accent, headerBackButtonDisplayMode: "minimal" } as const;
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg }, animation: reduced ? "none" : "default" }}>
+      {/* each step's title names the system's Back for VoiceOver on the step after it (the bar shows no words); the
+          file names would be read otherwise ("index") */}
+      {/* i18n-ignore: the app's name, the same in every language */}
+      <Stack.Screen name="index" options={{ title: "Terno" }} />
       {/* Back to the pages (or Terno Pro): the system's own back, on a bar that shows nothing else */}
-      <Stack.Screen name="pro" options={bare} />
+      <Stack.Screen name="pro" options={{ ...bare, title: t("mobile.pro.title") }} />
       <Stack.Screen name="add-mail" options={bare} />
     </Stack>
   );
