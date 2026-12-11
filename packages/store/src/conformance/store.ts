@@ -342,6 +342,41 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         await store.debug.verify();
       });
 
+      it("plan 391: two replies to an original neither store holds are one conversation, in either order and in one batch", async () => {
+        const store = await fresh();
+        const [, a] = await withAccounts(store);
+        // apart, one after the other
+        await ingest(store, [msg({ accountId: a!, providerMsgId: "sib1", inReplyTo: "<gone@x>", references: ["<gone@x>"] })]);
+        await ingest(store, [msg({ accountId: a!, providerMsgId: "sib2", inReplyTo: "gone@x", references: ["gone@x"] })]);
+        expect(await threadOf(store, "sib2")).toBe(await threadOf(store, "sib1"));
+        // a reply to one sibling only joins the same conversation
+        await ingest(store, [msg({ accountId: a!, providerMsgId: "nephew", inReplyTo: "m-unknown@x", references: ["gone@x", "m-unknown@x"] })]);
+        expect(await threadOf(store, "nephew")).toBe(await threadOf(store, "sib1"));
+        // in one batch, the root shared past a long References list (beyond the probe's tail)
+        const chain = Array.from({ length: 40 }, (_, i) => `hop${i}@x`);
+        await ingest(store, [
+          msg({ accountId: a!, providerMsgId: "far1", inReplyTo: "hop39@x", references: ["lost-root@x", ...chain] }),
+          msg({ accountId: a!, providerMsgId: "far2", inReplyTo: "other@x", references: ["lost-root@x", "other@x"] }),
+        ]);
+        expect(await threadOf(store, "far2")).toBe(await threadOf(store, "far1"));
+        expect(await threadOf(store, "far1")).not.toBe(await threadOf(store, "sib1"));
+        expect((await store.debug.snapshot()).threads).toHaveLength(2);
+        await store.debug.verify();
+      });
+
+      it("plan 391: a shared reference never joins Gmail conversations nor another account's", async () => {
+        const store = await fresh();
+        const [g, i] = await withAccounts(store);
+        await ingest(store, [
+          msg({ accountId: g!, providerMsgId: "g1", providerThreadId: "T1", inReplyTo: "gone@x", references: ["gone@x"] }),
+          msg({ accountId: g!, providerMsgId: "g2", providerThreadId: "T2", inReplyTo: "gone@x", references: ["gone@x"] }),
+          msg({ accountId: i!, providerMsgId: "i1", inReplyTo: "gone@x", references: ["gone@x"] }),
+        ]);
+        expect(await threadOf(store, "g2")).not.toBe(await threadOf(store, "g1"));
+        expect(await threadOf(store, "i1")).not.toBe(await threadOf(store, "g1"));
+        expect(await threadOf(store, "i1")).not.toBe(await threadOf(store, "g2"));
+      });
+
       it("never merges on subject alone, nor across accounts", async () => {
         const store = await fresh();
         const [a, b] = await withAccounts(store);

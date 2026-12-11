@@ -2,7 +2,7 @@ import { userLabels, writeFolders, type FoldedThread } from "./folders";
 import { oneFolderAccounts, placeMessage } from "./message-folders";
 import { insertAttachments, replaceAttachments } from "./attachments";
 import { addressKey, canonicalMessageId, BODY_TAIL_TOKENS, baseSubject, categoryOf, threadTabState, emailDomain, unsubscribeJson, featuresFromBlob, normalizeText, threadFacts, trailingTokens, type Address, type FactContext, type FactRow } from "@terno/core";
-import { bodyCode, codeSubject, incomingCode, makeSnippet, storedReply, requireGmailRefresh, acceptFlagObservation, ThreadMerges, flagObservationValid, type LocalFlagField, type FlagObservation, type IncomingMessage, type ModelDelta } from "@terno/store";
+import { bodyCode, codeSubject, incomingCode, makeSnippet, referenceProbe, storedReply, requireGmailRefresh, acceptFlagObservation, ThreadMerges, flagObservationValid, type LocalFlagField, type FlagObservation, type IncomingMessage, type ModelDelta } from "@terno/store";
 import { bindSqlPromotedFlags, sqlFlags } from "./flag-intents";
 
 export type { IncomingAttachment, IncomingLocation, IncomingMessage } from "@terno/store";
@@ -43,7 +43,7 @@ const normalizeMessageId = canonicalMessageId;
 /**
  * Finds or creates the thread for a new message. Uses the provider thread id
  * when present (Gmail); otherwise RFC 5322 Message-ID / In-Reply-To / References,
- * including messages that arrived earlier and reference *this* one. Never merges
+ * including messages that arrived earlier and reference *this* one or share a reference with it (plan 391). Never merges
  * on subject alone: a false merge makes destructive triage dangerous.
  */
 function resolveThread(db: Db, msg: IncomingMessage, rfcId: string | null, refs: string[], result: IngestResult): number {
@@ -71,12 +71,14 @@ function resolveThread(db: Db, msg: IncomingMessage, rfcId: string | null, refs:
       candidates.add(row.thread_id);
     }
   }
-  if (rfcId) {
+  // messages that reference this one, or (plan 391) share one of its references: replies to an original we don't hold
+  const probe = referenceProbe(rfcId, refs);
+  if (probe.length > 0) {
     for (const row of db.all<{ thread_id: number }>(
       `SELECT DISTINCT m.thread_id FROM message_refs r JOIN messages m ON m.id = r.message_id
-       WHERE r.account_id = ? AND r.ref = ?`,
+       WHERE r.account_id = ? AND r.ref IN (${placeholders(probe.length)})`,
       msg.accountId,
-      rfcId,
+      ...probe,
     )) {
       candidates.add(row.thread_id);
     }
@@ -250,11 +252,14 @@ export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now
     // plan 259: an Outlook message's folder, its account's kind read once
     const oneFolder = oneFolderAccounts(db);
     const pendingRefs: [number, string, number][] = [];
+    // the pending refs' keys (account, ref): a message that probes one waits for them to be written
+    const pendingKeys = new Set<string>();
     const flushRefs = () => {
       if (!pendingRefs.length) return;
       db.run(`INSERT OR IGNORE INTO message_refs (account_id, ref, message_id)
         SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(?)`, JSON.stringify(pendingRefs));
       pendingRefs.length = 0;
+      pendingKeys.clear();
     };
     for (const [index, msg] of messages.entries()) {
       if (msg.bodyCapture) requireBodyCapture(db, msg.accountId, msg.bodyCapture);
@@ -285,8 +290,8 @@ export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now
       }
       const rfcId = normalizeMessageId(msg.rfcMessageId);
       const refs = [...new Set([msg.inReplyTo, ...msg.references].map(normalizeMessageId).filter((r): r is string => !!r && r !== rfcId))];
-      // RFC threading reads reverse references; provider thread ids do not.
-      if (!msg.providerThreadId && rfcId && pendingRefs.some(([accountId, ref]) => accountId === msg.accountId && ref === rfcId)) flushRefs();
+      // RFC threading reads reverse and shared references (plan 391: a sibling earlier in this batch); provider thread ids do not
+      if (!msg.providerThreadId && pendingKeys.size && referenceProbe(rfcId, refs).some((ref) => pendingKeys.has(`${msg.accountId}\u0000${ref}`))) flushRefs();
       const threadId = resolveThread(db, msg, rfcId, refs, result);
       const fromEmail = normalizeText(msg.from.email.trim());
       const recipients = preparedRecipients?.text ?? recipientsText(msg.to, msg.cc, msg.bcc);
@@ -345,6 +350,7 @@ export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now
       if (preparedRecipients?.ftsTokens !== undefined) db.run("DELETE FROM recipient_fts_stage WHERE message_id=?", allocated);
       for (const ref of refs) {
         pendingRefs.push([msg.accountId, ref, id]);
+        pendingKeys.add(`${msg.accountId}\u0000${ref}`);
         if (pendingRefs.length === 128) flushRefs();
       }
       // plan 17: sent mail teaches your addresses and who you write to; mail of yours may answer another thread
