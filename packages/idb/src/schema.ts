@@ -74,6 +74,8 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * SQL v94 (plan 391) adds `threads.sent_date`, Sent's order: an absent one reads as the thread's last date (the order from
  * before), so no version change; a mailbox from before (logical schema below 94) asks folders.rebuild's slices to fill it
  * (store.ts), and SQL's `threads_sent_on` is an in-memory order here (`Ctx.sentOrder`).
+ * Version 48 adds other devices' shared sends and this device's claims (SQL v95, plan 371); v95's `scheduled_sends.sync_id`,
+ * `sync_rev` and `message_id` read as none when absent (a send from here alone).
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
@@ -143,6 +145,9 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   { name: "drafts", early: true, key: ["id"], autoId: true, indexes: { ...fk("account_id"), ...fk("thread_id") } },
   // plan 94: a draft's scheduled send (a handful; the backend reads them at startup)
   { name: "scheduled_sends", early: true, key: ["draft_id"] },
+  // plan 371: another device's shared send held here, and each claim this device asked for (`op`: the send it queued)
+  { name: "shared_sends", early: true, key: ["send_id"], indexes: fk("account_id") },
+  { name: "send_reports", early: true, key: ["send_id"], indexes: { op: ["op_id"] } },
   // plan 116: new mail that may be forwarded, the forwards (the backend reads them at startup) and who got what
   // ordered (plan 321's final review, A15): a take-over's backlog pages by message id and a move reads the newest mark
   { name: "forward_eligible", key: ["message_id"], indexes: fk("message_id"), ordered: true },
@@ -271,6 +276,7 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   c("op_targets", "op_id", "ops"),
   c("drafts", "account_id", "accounts"),
   c("scheduled_sends", "draft_id", "drafts"),
+  c("shared_sends", "account_id", "accounts"),
   c("forward_eligible", "message_id", "messages"),
   c("filter_live", "message_id", "messages"),
   c("forwards", "message_id", "messages"),
@@ -517,6 +523,7 @@ export async function openIdb(factory: IDBFactory, name: string): Promise<IDBDat
       if (event.oldVersion < 46) upgradeSyncValues(db, tx, track, scan, event.oldVersion === 45);
       // plan 321 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 47 && !db.objectStoreNames.contains("filter_live")) db.createObjectStore("filter_live");
+      if (event.oldVersion >= 1 && event.oldVersion < 48) for (const name of ["shared_sends", "send_reports"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       // plan 144 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 31 && !db.objectStoreNames.contains("ai_prepared_replies")) db.createObjectStore("ai_prepared_replies");
       // plan 142 (likewise)

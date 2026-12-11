@@ -24,7 +24,7 @@ import { requireSqlGmailRefresh } from "./ingest";
 import { prepareRecipientCorrespondents, prepareRecipientFts } from "./recipient-fts-preparation";
 import { recipientReceiptParts, reserveRecipientReceipt, publishRecipientReceipt, retireRecipientSlice, finishRecipientRetirement, requireRecoverySource, rejectedRecipientSelection } from "@terno/store";
 import { sqlRecipientReceipts } from "./recipient-receipts";
-import { detachedReply, withoutJoinMessages, type AnsweredRead } from "@terno/store";
+import { MESSAGE_ID_RE, withoutJoinMessages, type AnsweredRead } from "@terno/store";
 import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
 import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
 import { sqlSendCopies } from "./send-copies";
@@ -114,7 +114,8 @@ import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusH
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
 import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThrough, settledThrough, unfinishedSince } from "./forwards";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
-import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
+import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, shareScheduled, stillScheduled } from "./scheduled";
+import { assertSharedOpen, beginSendReport, deleteSendReport, deleteSharedSend, draftThreading, getSendReport, getSharedSend, linkSharedSend, listSendReports, listSharedSends, putSharedSend, replyThreading, sendReportByOp, settleSendReport } from "./shared-sends";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
@@ -1189,6 +1190,8 @@ export class SqlMailStore implements MailStore {
         if (p.draftId !== undefined && (!draft || (draft.generation ?? "") !== (p.draftGeneration ?? ""))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftMissing" });
         if (p.scheduledAt !== undefined && !stillScheduled(this.db, p.draftId, p.scheduledAt)) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
         if (p.forward && !forwardSendOpen(this.db, p.forward)) throw new RpcError("STALE", L("errors.forwardGone"), { reason: "forwardGone" });
+        // plan 371: a shared send goes only under this device's claim, and another device's only while it's held here as claimed
+        if (p.shared) assertSharedOpen(this.db, p.shared);
         if (draft && (draft.account_id !== p.accountId || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
         const account = getAccount(this.db, p.accountId);
         if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
@@ -1196,31 +1199,12 @@ export class SqlMailStore implements MailStore {
         const from: Address = { name: cfg.config.senderName || account.displayName, email: account.email };
         if (draft && p.attachments === undefined && JSON.parse(draft.attachments_json ?? "[]").length) throw assetError();
         const attachments = validateAssets(sqlAssets(this.db), p.accountId, p.attachments ?? []);
-        const context = draft?.reply_context_json ? JSON.parse(draft.reply_context_json) as import("@terno/core/rpc").ReplyContext : null;
-        if (context && (p.draftRevision === undefined || p.subject !== draft?.subject || draft?.in_reply_to_message_id !== context.sourceId || p.inReplyToMessageId !== context.sourceId || (draft.mode !== "reply" && draft.mode !== "replyAll"))) throw new RpcError("BAD_REQUEST", L("errors.replySourceGone"));
-        let inReplyTo: string | null = null;
-        let references: string[] = [];
-        let providerThreadId: string | null = null;
-        let replyThreadId: number | null = null;
-        // plan 392: the message a reply answers (one whose new subject sends it apart from the thread still answers it)
-        let answered: number | null = null;
-        if (p.inReplyToMessageId && draft?.mode !== "forward") {
-          const original = this.db.get<{ rfc_message_id: string | null; references_json: string; thread_id: number; account_id: number }>(
-            "SELECT rfc_message_id, references_json, thread_id, account_id FROM messages WHERE id = ?",
-            p.inReplyToMessageId,
-          );
-          if (!original || (context && original.account_id !== context.sourceAccountId)) throw new RpcError("BAD_REQUEST", L("errors.replySourceGone"));
-          answered = p.inReplyToMessageId;
-          if (!context || !detachedReply(p.subject, context)) {
-            inReplyTo = original.rfc_message_id;
-            references = [...(JSON.parse(original.references_json) as string[]), ...(original.rfc_message_id ? [original.rfc_message_id] : [])];
-            replyThreadId = original.thread_id;
-            if (original.account_id === p.accountId) {
-              providerThreadId = this.db.get<{ provider_thread_id: string | null }>("SELECT provider_thread_id FROM threads WHERE id = ?", original.thread_id)?.provider_thread_id ?? null;
-            }
-          }
-        }
-        const messageId = `${this.db.uuid()}@${account.email.split("@")[1] || "terno.local"}`;
+        // plan 371 revision 5: another device's send comes with its threading worked out where it was scheduled
+        // plan 392: `answered`, the message it answers here (none for another device's send: no local source)
+        const { inReplyTo, references, providerThreadId, replyThreadId, answered } = p.threading ? { ...p.threading, replyThreadId: null, answered: null } : replyThreading(this.db, p, draft);
+        // i18n-ignore: a caller's mistake, never shown
+        if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
+        const messageId = p.messageId ?? `${this.db.uuid()}@${account.email.split("@")[1] || "terno.local"}`;
         const payload = { ...(attachments.length ? { attachments } : {}), from, to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.db,
@@ -1275,6 +1259,7 @@ export class SqlMailStore implements MailStore {
         if (p.draftId) transferGeneration(this.db, { draftId: p.draftId, draftGeneration: p.draftGeneration ?? "", messageId: localId, opId, transfer: p.writing, now: p.now });
         if (p.draftId) deleteDraft(this.db, p.draftId);
         if (p.forward) linkForwardSend(this.db, p.forward, opId, p.now);
+        if (p.shared) linkSharedSend(this.db, p.shared, opId);
         if (replyThreadId && p.recordReply) recordUserActions(this.db, [replyThreadId], "reply", p.now);
         const threadId = this.db.get<{ thread_id: number }>("SELECT thread_id FROM messages WHERE id = ?", localId)!.thread_id;
         const read = answered !== null && p.readAnswered ? this.readAnswered(answered, p.now) : undefined;
@@ -1282,6 +1267,10 @@ export class SqlMailStore implements MailStore {
       });
       } finally { if (body.bodyCapture) await finishBodyStage(this.db, body.bodyCapture.id, this.yieldTo); }
     }),
+    threading: async (p) => {
+      const t = replyThreading(this.db, p, draftThreading(this.db, p.draftId));
+      return { inReplyTo: t.inReplyTo, references: t.references, providerThreadId: t.providerThreadId };
+    },
   };
 
   // ───────────────────────────── AI on new mail (plans 131, 132) ─────────────────────────────
@@ -1839,6 +1828,23 @@ export class SqlMailStore implements MailStore {
     reschedule: async (draftId, sendAt) => rescheduleScheduled(this.db, draftId, sendAt),
     fail: async (draftId, sendAt, error, retryAt) => failScheduled(this.db, draftId, sendAt, error, retryAt),
     delete: async (draftId) => deleteScheduled(this.db, draftId),
+    share: async (draftId, shared) => shareScheduled(this.db, draftId, shared),
+  };
+
+  // plan 371
+  readonly sharedSends: MailStore["sharedSends"] = {
+    list: async () => listSharedSends(this.db),
+    get: async (sendId) => getSharedSend(this.db, sendId),
+    put: async (row, now) => putSharedSend(this.db, row, now),
+    delete: async (sendId) => deleteSharedSend(this.db, sendId),
+    reports: {
+      list: async () => listSendReports(this.db),
+      get: async (sendId) => getSendReport(this.db, sendId),
+      byOp: async (opId) => sendReportByOp(this.db, opId),
+      begin: async (r) => beginSendReport(this.db, r),
+      settle: async (sendId, outcome, detail) => settleSendReport(this.db, sendId, outcome, detail),
+      delete: async (sendId) => deleteSendReport(this.db, sendId),
+    },
   };
 
   readonly similar: MailStore["similar"] = {

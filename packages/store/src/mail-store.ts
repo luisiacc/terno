@@ -218,6 +218,16 @@ export interface SendCommand {
   scheduledAt?: number;
   /** plan 116: one send of a claimed forward: only while that send isn't queued yet (STALE "forwardGone" otherwise) */
   forward?: { id: number; chunk: number };
+  /** plan 371 revision 5: the Message-ID minted when it was scheduled, so every device sends the same message (`MESSAGE_ID_RE`) */
+  messageId?: string;
+  /** plan 371 revision 5: another device's send: its threading as worked out where it was scheduled (no local reply source) */
+  threading?: import("./shared-sends").SendThreading;
+  /**
+   * plan 371: a shared send under this device's claim (kept first, `sharedSends.reports.begin`): its op is linked to the
+   * claim in this transaction. `revision`: another device's send, only while it's still held here at that revision (its
+   * row goes with it; STALE "unscheduled" otherwise)
+   */
+  shared?: { sendId: string; revision?: number };
   /** plan 133 §8: a draft's generation becomes this message's, in this transaction */
   writing?: import("./writing").GenerationTransfer;
   /**
@@ -609,6 +619,11 @@ export interface MailStore {
   compose: {
     /** optimistic local copy (`messageId`) + durable send op (+ draft removal, reply signal), atomically */
     queueSend(c: SendCommand): Promise<{ opId: string; threadId: number; messageId: number; deltas: ModelDelta[]; /** plan 392 */ read?: AnsweredRead }>;
+    /**
+     * plan 371 revision 5: a reply's threading as `queueSend` would work it out now (BAD_REQUEST errors.replySourceGone as
+     * it would refuse); none for a new message or a forward
+     */
+    threading(c: Pick<SendCommand, "accountId" | "subject" | "inReplyToMessageId" | "draftId" | "draftRevision">): Promise<import("./shared-sends").SendThreading>;
   };
 
   /** plan 116 */
@@ -810,14 +825,25 @@ export interface MailStore {
     /** every scheduled send (at most SCHEDULED_MAX), soonest first */
     list(): Promise<ScheduledSend[]>;
     get(draftId: number): Promise<ScheduledRow | null>;
-    /** "stale": the draft is gone or isn't that generation and revision; "full": `cap.count` others are scheduled, or the params would pass `cap.bytes` together */
-    put(row: Omit<ScheduledRow, "error" | "retryAt"> & { generation: string; revision: number }, cap: { count: number; bytes: number }): Promise<"ok" | "full" | "stale">;
+    /**
+     * "stale": the draft is gone or isn't that generation and revision; "full": `cap.count` others are scheduled, or the
+     * params would pass `cap.bytes` together. Scheduled again, a shared send keeps its sync id and Message-ID, its revision raised (plan 371)
+     */
+    put(row: Omit<ScheduledRow, "error" | "retryAt" | "syncId" | "syncRev" | "messageId"> & { generation: string; revision: number }, cap: { count: number; bytes: number }): Promise<"ok" | "full" | "stale">;
     /** a new moment; a failure noted before is forgotten */
     reschedule(draftId: number, sendAt: number): Promise<boolean>;
     /** it couldn't go yet: why, and when to try again (only if still scheduled for `sendAt`) */
     fail(draftId: number, sendAt: number, error: string, retryAt: number): Promise<boolean>;
     delete(draftId: number): Promise<boolean>;
+    /**
+     * plan 371: the send shared with the account's other devices (its sync id, revision and Message-ID), or local again
+     * (null); false: it isn't scheduled. A new moment (`reschedule`) raises a shared send's revision by itself
+     */
+    share(draftId: number, shared: { syncId: string; syncRev: number; messageId: string } | null): Promise<boolean>;
   };
+
+  /** plan 371: other devices' shared sends held here, and this device's claims (shared-sends.ts) */
+  sharedSends: import("./shared-sends").SharedSendsStore;
 
   /** plan 68: the accounts' own folders, as their providers list them (membership is the store's own: see refreshFolders) */
   folders: {

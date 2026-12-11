@@ -22,6 +22,7 @@ import { defineThreadSyncConformance } from "./thread-sync";
 import { defineAiActsConformance } from "./ai-acts";
 import { defineCategorySyncConformance } from "./category-sync";
 import { defineScheduledConformance } from "./scheduled";
+import { defineSharedSendsConformance } from "./shared-sends";
 import { defineForwardsConformance } from "./forwards";
 import { defineAiSummariesConformance } from "./ai-summaries";
 import { defineSmartCategorizationConformance } from "./smart-categorization";
@@ -157,6 +158,11 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
     defineViewUnreadConformance(fresh);
     defineImapAdoptConformance(fresh);
     defineScheduledConformance(fresh, async (s) => {
+      const next = await harness.reopen(s);
+      open.push(next);
+      return next;
+    });
+    defineSharedSendsConformance(fresh, async (s) => {
       const next = await harness.reopen(s);
       open.push(next);
       return next;

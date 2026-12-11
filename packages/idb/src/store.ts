@@ -31,7 +31,7 @@ import { completeCapture, retryCapture } from "@terno/store";
 class CredentialAdmissionExpired extends Error {}
 import { recipientReceiptParts, reserveRecipientReceipt, publishRecipientReceipt, retireRecipientSlice, finishRecipientRetirement, requireRecoverySource, rejectedRecipientSelection } from "@terno/store";
 import { idbRecipientReceipts } from "./recipient-receipts";
-import { detachedReply, type AnsweredRead } from "@terno/store";
+import { MESSAGE_ID_RE, type AnsweredRead } from "@terno/store";
 import { idbSendCopies } from "./send-copies";
 import { reserveSendCopy, startCopyWire, appendCopyWire, sealCopyWire, acceptCopySubmission, recordCopy, forgetCopySlice, pruneSavedCopySlice, resetCopyWireSlice, copyWarningText, clearRecipientWarning, sendWarningFlags, submissionAccepted } from "@terno/store";
 import { addMessageLabels, carryFolder, clearFolder, confirmRebuilt, countFolderMessages, fillSentDates, listFolders, rebuildFolders, replaceFolders, sentDatesPending, startSentDates } from "./folders";
@@ -211,7 +211,8 @@ import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThroug
 import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
 import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
-import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, stillScheduled } from "./scheduled";
+import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, shareScheduled, stillScheduled } from "./scheduled";
+import { assertSharedOpen, beginSendReport, deleteSendReport, deleteSharedSend, getSendReport, getSharedSend, linkSharedSend, listSendReports, listSharedSends, putSharedSend, replyThreading, sendReportByOp, settleSendReport } from "./shared-sends";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
@@ -1827,6 +1828,8 @@ export class IdbMailStore implements MailStore {
         if (p.draftId !== undefined && (!draft || (draft.generation ?? "") !== (p.draftGeneration ?? ""))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftMissing" });
         if (p.scheduledAt !== undefined && !stillScheduled(this.c, p.draftId, p.scheduledAt)) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
         if (p.forward && !forwardSendOpen(this.c, p.forward)) throw new RpcError("STALE", L("errors.forwardGone"), { reason: "forwardGone" });
+        // plan 371: a shared send goes only under this device's claim, and another device's only while it's held here as claimed
+        if (p.shared) assertSharedOpen(this.c, p.shared);
         if (draft && (draft.account_id !== p.accountId || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
         const account = getAccount(this.c, p.accountId);
         if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
@@ -1834,26 +1837,12 @@ export class IdbMailStore implements MailStore {
         const from: Address = { name: cfg.config.senderName || account.displayName, email: account.email };
         if (draft && p.attachments === undefined && JSON.parse(draft.attachments_json ?? "[]").length) throw assetError();
         const attachments = validateAssets(idbAssets(this.db), p.accountId, p.attachments ?? []);
-        const context = draft?.reply_context_json ? JSON.parse(draft.reply_context_json) as import("@terno/core/rpc").ReplyContext : null;
-        if (context && (p.draftRevision === undefined || p.subject !== draft?.subject || draft?.in_reply_to_message_id !== context.sourceId || p.inReplyToMessageId !== context.sourceId || (draft.mode !== "reply" && draft.mode !== "replyAll"))) throw new RpcError("BAD_REQUEST", L("errors.replySourceGone"));
-        let inReplyTo: string | null = null;
-        let references: string[] = [];
-        let providerThreadId: string | null = null;
-        let replyThreadId: number | null = null;
-        // plan 392: the message a reply answers (one whose new subject sends it apart from the thread still answers it)
-        let answered: number | null = null;
-        if (p.inReplyToMessageId && draft?.mode !== "forward") {
-          const original = T(this.c, "messages").get(p.inReplyToMessageId);
-          if (!original || (context && original.account_id !== context.sourceAccountId)) throw new RpcError("BAD_REQUEST", L("errors.replySourceGone"));
-          answered = p.inReplyToMessageId;
-          if (!context || !detachedReply(p.subject, context)) {
-            inReplyTo = original.rfc_message_id;
-            references = [...(JSON.parse(original.references_json) as string[]), ...(original.rfc_message_id ? [original.rfc_message_id] : [])];
-            replyThreadId = original.thread_id;
-            if (original.account_id === p.accountId) providerThreadId = T(this.c, "threads").get(original.thread_id)?.provider_thread_id ?? null;
-          }
-        }
-        const messageId = `${this.c.uuid()}@${account.email.split("@")[1] || "terno.local"}`;
+        // plan 371 revision 5: another device's send comes with its threading worked out where it was scheduled
+        // plan 392: `answered`, the message it answers here (none for another device's send: no local source)
+        const { inReplyTo, references, providerThreadId, replyThreadId, answered } = p.threading ? { ...p.threading, replyThreadId: null, answered: null } : replyThreading(this.c, p, draft);
+        // i18n-ignore: a caller's mistake, never shown
+        if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
+        const messageId = p.messageId ?? `${this.c.uuid()}@${account.email.split("@")[1] || "terno.local"}`;
         const payload = { ...(attachments.length ? { attachments } : {}), from, to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.c,
@@ -1905,11 +1894,16 @@ export class IdbMailStore implements MailStore {
         if (p.draftId) transferGeneration(this.c, { draftId: p.draftId, draftGeneration: p.draftGeneration ?? "", messageId: localId, opId, transfer: p.writing, now: p.now });
         if (p.draftId) T(this.c, "drafts").delete(p.draftId);
         if (p.forward) linkForwardSend(this.c, p.forward, opId, p.now);
+        if (p.shared) linkSharedSend(this.c, p.shared, opId);
         if (replyThreadId && p.recordReply) recordUserActions(this.c, [replyThreadId], "reply", p.now);
         const read = answered !== null && p.readAnswered ? this.readAnswered(answered, p.now) : undefined;
         return { opId, threadId: T(this.c, "messages").get(localId)!.thread_id as number, messageId: localId, deltas: ingest.deltas, ...(read && { read }) };
       });
       } finally { if (body.bodyCapture && this.isOpen && !this.unusable) await this.finishBodyStage(body.bodyCapture.id); }
+    }),
+    threading: (p) => this.read(() => {
+      const t = replyThreading(this.c, p, p.draftId === undefined ? undefined : T(this.c, "drafts").get(p.draftId));
+      return { inReplyTo: t.inReplyTo, references: t.references, providerThreadId: t.providerThreadId };
     }),
   };
 
@@ -2689,6 +2683,23 @@ export class IdbMailStore implements MailStore {
     reschedule: (draftId, sendAt) => this.command(() => rescheduleScheduled(this.c, draftId, sendAt), { early: true }),
     fail: (draftId, sendAt, error, retryAt) => this.command(() => failScheduled(this.c, draftId, sendAt, error, retryAt), { early: true }),
     delete: (draftId) => this.command(() => deleteScheduled(this.c, draftId), { early: true }),
+    share: (draftId, shared) => this.command(() => shareScheduled(this.c, draftId, shared), { early: true }),
+  };
+
+  // plan 371
+  readonly sharedSends: MailStore["sharedSends"] = {
+    list: () => this.early(() => listSharedSends(this.c)),
+    get: (sendId) => this.early(() => getSharedSend(this.c, sendId)),
+    put: (row, now) => this.command(() => putSharedSend(this.c, row, now), { early: true }),
+    delete: (sendId) => this.command(() => deleteSharedSend(this.c, sendId), { early: true }),
+    reports: {
+      list: () => this.early(() => listSendReports(this.c)),
+      get: (sendId) => this.early(() => getSendReport(this.c, sendId)),
+      byOp: (opId) => this.early(() => sendReportByOp(this.c, opId)),
+      begin: (r) => this.command(() => beginSendReport(this.c, r), { early: true }),
+      settle: (sendId, outcome, detail) => this.command(() => settleSendReport(this.c, sendId, outcome, detail), { early: true }),
+      delete: (sendId) => this.command(() => deleteSendReport(this.c, sendId), { early: true }),
+    },
   };
 
   readonly categories: MailStore["categories"] = {

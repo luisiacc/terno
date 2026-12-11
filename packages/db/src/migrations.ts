@@ -2134,6 +2134,36 @@ CREATE INDEX threads_acct_sent_on ON threads(account_id, coalesce(sent_date, las
 CREATE TABLE sent_dates_backfill (after_id INTEGER NOT NULL);
 INSERT INTO sent_dates_backfill (after_id) SELECT 0 WHERE EXISTS (SELECT 1 FROM threads WHERE has_sent = 1 AND in_trash = 0 AND in_spam = 0);
 ` },
+  // plan 371: a scheduled send kept by every device holding its account. The scheduling device's row keeps the send's sync
+  // id, revision and Message-ID (null: it sends from here alone); another device's send is a row of its own here, never a
+  // made-up draft; and each claim this device asks for is kept first, linked to the send it queued, until the server took
+  // its report. `outcome` is a descriptive value (plan 267): no CHECK list, the store reads anything else as not known yet.
+  // Shape only.
+  { version: 95, name: "Send later kept by every device (plan 371)", sql: `
+ALTER TABLE scheduled_sends ADD COLUMN sync_id TEXT;
+ALTER TABLE scheduled_sends ADD COLUMN sync_rev INTEGER;
+ALTER TABLE scheduled_sends ADD COLUMN message_id TEXT;
+CREATE TABLE shared_sends (
+  send_id TEXT PRIMARY KEY,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  send_at INTEGER NOT NULL,
+  record_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX shared_sends_account ON shared_sends(account_id);
+CREATE TABLE send_reports (
+  send_id TEXT PRIMARY KEY,
+  account_id INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  attempt TEXT NOT NULL,
+  op_id TEXT,
+  outcome TEXT,
+  detail TEXT,
+  at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX send_reports_op ON send_reports(op_id) WHERE op_id IS NOT NULL;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

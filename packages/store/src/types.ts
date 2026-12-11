@@ -418,6 +418,8 @@ export interface ScheduledSend {
   error: string | null;
   /** when it is tried again after that (null: at sendAt) */
   retryAt: number | null;
+  /** plan 371: shared with the account's other devices, by this id (null: it sends from this device alone) */
+  syncId: string | null;
 }
 
 /** Plan 94: a scheduled send as stored: the exact compose.send parameters, as JSON. */
@@ -428,6 +430,10 @@ export interface ScheduledRow {
   paramsJson: string;
   error: string | null;
   retryAt: number | null;
+  /** plan 371: the shared send's id, revision and the Message-ID minted for it (all null: not shared) */
+  syncId: string | null;
+  syncRev: number | null;
+  messageId: string | null;
 }
 
 /** What drafts.save writes. Omitted fields keep their stored value on an update, their default on an insert. */
