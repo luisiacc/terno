@@ -1428,6 +1428,7 @@ test("Horizon cycles through the real themes, swaps neighbors and enlarges the s
   const picks = gallery.locator("[data-theme-id]");
   const selected = gallery.locator("[aria-current=true]");
   await expect(picks).toHaveCount(24);
+  await expect(gallery.locator("img:not([fetchpriority=low])")).toHaveCount(0);
   await expect(selected).toHaveAttribute("data-theme-id", "nord");
   await gallery.locator("[data-selected] img").evaluate((i: HTMLImageElement) => i.decode());
   expect([...loaded]).toEqual(["/shots/palette-nord-dark.webp"]);
@@ -1462,5 +1463,24 @@ test("theme choices remain full-size links without script", async ({ browser }) 
   await expect(gallery.locator("button:visible")).toHaveCount(0);
   await gallery.locator('[data-theme-id="monokai"]').click();
   await expect(page).toHaveURL(/palette-monokai-dark(@|%40)2x.webp$/);
+  await page.close();
+});
+
+test("swiping the theme gallery switches the inbox without opening the lightbox", async ({ browser }) => {
+  const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  await page.goto("/es/");
+  const gallery = page.getByTestId("looks");
+  const stage = gallery.locator(".theme-stage");
+  await stage.scrollIntoViewIfNeeded();
+  const box = (await stage.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 240, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 135, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(gallery.locator("[aria-current]")).toHaveAttribute("data-theme-id", "solarized-light");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await gallery.getByRole("button", { name: COPY.es.horizon.gallery.previous }).tap();
+  await expect(gallery.locator("[aria-current]")).toHaveAttribute("data-theme-id", "nord");
   await page.close();
 });

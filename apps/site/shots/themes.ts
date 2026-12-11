@@ -28,5 +28,5 @@ const order: BuiltinThemeId[] = [
 export const THEME_SLIDES = order.map((id) => {
   const pair = THEME_PAIRS.find(({ palette }) => palette.dark === id || ("light" in palette && palette.light === id))!;
   const mode = pair.palette.dark === id ? "dark" : "light";
-  return { id, design: pair.design, mode, base: `${pair.name}-${mode}` } as const;
+  return { id, design: pair.design, mode, shot: pair.name, base: `${pair.name}-${mode}` } as const;
 });

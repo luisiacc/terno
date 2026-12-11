@@ -25,14 +25,14 @@ export function ThemeGallery({ copy }: { copy: SiteCopy }) {
           return (
             <a key={offset} data-offset={offset} href={`${slide.base}@2x.webp`} tabIndex={-1}>
               <Window className="letter-window">
-                <img src={`${slide.base}-preview.webp`} alt={slide.label} width="384" height="240" draggable={false} />
+                <img fetchPriority="low" src={`${slide.base}-preview.webp`} alt={slide.label} width="384" height="240" draggable={false} />
               </Window>
             </a>
           );
         })}
         <a data-selected href={`${current.base}@2x.webp`} aria-label={copy.shot.enlarge}>
           <Window className="letter-window">
-            <img src={`${current.base}.webp`} width="1280" height="800" alt={current.label} draggable={false} />
+            <img fetchPriority="low" src={`${current.base}.webp`} width="1280" height="800" alt={current.label} draggable={false} />
           </Window>
         </a>
       </div>
@@ -48,7 +48,7 @@ export function ThemeGallery({ copy }: { copy: SiteCopy }) {
         {slides.map(({ id, name, label, base, mode, design }, i) => (
           <a key={id} data-theme-id={id} data-name={name} data-meta={`${copy.shot[mode]} · ${copy.designs[design]}`}
             href={`${base}@2x.webp`} aria-current={i === 0 ? "true" : undefined} title={label}>
-            <img src={`${base}-preview.webp`} alt={label} width="384" height="240" draggable={false} />
+            <img fetchPriority="low" src={`${base}-preview.webp`} alt={label} width="384" height="240" draggable={false} />
           </a>
         ))}
       </div>

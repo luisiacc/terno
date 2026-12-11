@@ -9,3 +9,9 @@ Check coverage against the registry, screenshots, selection and wrapping, keyboa
 ## Revisions after the Codex review
 
 One slide per theme ID, distributed across all six designs. Share palette mappings with the checked app capture runner, including the Tokyo Night side of Solarized. Capture the missing GitHub pair and Monokai with the existing showcase tooling. Generate 384 px previews for the strip and neighboring windows, under 250 KB combined, and request only the selected large image. The links open full pictures without script. With script the center opens the selected theme in the existing lightbox.
+
+## Code review and verification
+
+The review found that a targeted capture regenerated unrelated thumbnails. The preview generator now filters by the same shot names as the capture runner. It also flagged initial transfer. Kept the gallery directly in HTML per the repository’s no-lazy-loading rule, gave its images low fetch priority and tested the 250 KB cap. The 24 previews total 188,096 bytes and the initial full-size request is Nord alone. Tests for priority and targeted regeneration failed before the fixes.
+
+Inspected desktop and mobile light and dark screenshots, loaded every selection, and checked touch swipes, keyboard navigation, zoom, no-script links and English and Spanish accessibility. All 192 rendering tests and 18 targeted browser cases passed, along with lint, typecheck and the site build.

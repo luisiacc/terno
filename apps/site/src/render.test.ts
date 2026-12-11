@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import shots from "./shots.json";
 import { THEME_SLIDES } from "../shots/themes";
+import { previewFiles } from "../shots/previews";
 import { FILED_WINDOW, HERO_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "../shots/windows";
 
 // plan 367: these are the site before Windows ships (the waitlist, "Mac and Linux"), so they render it as such whatever
@@ -1069,6 +1070,13 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     expect([COPY.en.calm.agentsArt.read, COPY.es.calm.agentsArt.read]).toEqual([APP_EN["settings.agents.access.read"], APP_ES["settings.agents.access.read"]]);
     expect(COPY.en.calm.agentsArt.running).toBe("Only while Terno is running");
     for (const lang of LANGS) expect(COPY[lang].calm.agentsArt.label, lang).not.toMatch(/all your mail|todo tu correo|spam|papelera|trash/i);
+  });
+
+  it("refreshes only the theme preview files requested by a targeted capture", () => {
+    expect(previewFiles(["palette-github"])).toEqual(["palette-github-dark", "palette-github-light"]);
+    expect(previewFiles(["palette-monokai"])).toEqual(["palette-monokai-dark"]);
+    expect(previewFiles(["inbox"])).toEqual([]);
+    expect(previewFiles()).toHaveLength(BUILTIN_THEMES.length);
   });
 
   it("counts the app's designs and palettes as the app has them", () => {

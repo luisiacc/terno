@@ -356,7 +356,7 @@ async function main() {
   }
   if (blocked.size) console.log(`(aborted requests to: ${[...blocked].join(", ")})`);
   encode(raw, { og: !only || only.includes("inbox") });
-  if (THEME_PAIRS.some(({ name }) => !only || only.includes(name))) themePreviews(out);
+  themePreviews(out, only);
 }
 
 await main();
