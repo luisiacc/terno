@@ -139,6 +139,8 @@ export interface TestMacHost {
   joinMailbox?(email: string): Promise<JoinBox | null>;
   others?(): Promise<number | null>;
   inFront?(): boolean;
+  /** plan 381: the phone behind other apps (Devices reaches nothing until its front) */
+  away?(): boolean;
   /** plan 320, the one-code design (A): Pro's half of a device signing in by the code another device shows */
   device?: Pick<DevicesPro, "deviceIntent" | "preJoinFor" | "deviceCommitted" | "deviceSession">;
   /** the host's signing worker (the web's, the phone's) */
@@ -206,6 +208,7 @@ export function testMac(o: TestMacHost) {
     log: () => {},
     ...(o.joinMailbox ? { joinMailbox: o.joinMailbox } : {}),
     inFront: o.inFront ?? (() => true),
+    ...(o.away ? { away: o.away } : {}),
     ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}),
   });
   closers.push(() => devices.stop());
@@ -216,7 +219,7 @@ export function testMac(o: TestMacHost) {
  * A Mac with Devices: its own store and secrets, signed in to the one Terno account of a `FakeShare`. `ahead`: its clock
  * runs this far past the server's. `again()`: the same Mac after a quit (a new Devices on its store and secrets).
  */
-export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; signingWorker?: () => SignerPort }) {
+export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean; away?: () => boolean; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; signingWorker?: () => SignerPort }) {
   let acc = access(share, o.install, { pro: o.pro });
   let signedIn = true;
   const refreshes: number[] = [];
@@ -227,7 +230,7 @@ export function macOn(share: FakeShare, o: { install: string; name: string; kind
       // the server had ended this Mac's session (a lost-or-stolen removal): Pro's refresh is where it learns so
       if (o.refreshSignsOut) signedIn = false;
       if (o.refreshFails?.on) throw new Error("unreachable");
-    }, sessionRefused: async (session) => void sessionsRefused.push(session), ...(o.others ? { others: o.others } : {}), ...(o.inFront ? { inFront: o.inFront } : {}), ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}) });
+    }, sessionRefused: async (session) => void sessionsRefused.push(session), ...(o.others ? { others: o.others } : {}), ...(o.inFront ? { inFront: o.inFront } : {}), ...(o.away ? { away: o.away } : {}), ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}) });
   const mac = testMac(host());
   return {
     ...mac,

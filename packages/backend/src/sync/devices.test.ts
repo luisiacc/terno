@@ -24,7 +24,7 @@ async function showCode(o: TestMac, n: TestMac): Promise<string> {
  * Two Macs, O with its settings, joined by a code (N asks, O shows it, N types it). O's seed lands first (N's is held
  * until it has), so the account's values are O's: the order the commit leaves to a race (A4), fixed for the assertions.
  */
-async function paired(nMore: { refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; signingWorker?: () => SignerPort } = {}) {
+async function paired(nMore: { refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; away?: () => boolean; signingWorker?: () => SignerPort } = {}) {
   const share = new FakeShare();
   const oSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
   oSet.table.set("theme", "dark");
@@ -106,6 +106,44 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     const asks = share.calls.filter((c) => c.route === "join/ask").length;
     await n.devices.proChanged();
     expect(share.calls.filter((c) => c.route === "join/ask")).toHaveLength(asks);
+  });
+
+  it("plan 381 (Astra's review, 5): away (a phone's background check), Pro arriving asks nothing of the server; the front does what was asked", async () => {
+    const share = new FakeShare();
+    let away = false;
+    const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop", pro: false, others: async () => 1, away: () => away });
+    await n.devices.start();
+    await n.devices.signedIn();
+    away = true;
+    // a background launch's Pro check reads the stored entitlement: Pro is on
+    Object.assign(share.sessions.get(n.access.session)!, { pro: true, stepUpUntil: share.now() + 10 * 60_000 });
+    n.access.pro = true;
+    const before = share.calls.length;
+    await n.devices.proChanged();
+    n.devices.wake();
+    n.devices.knock();
+    await n.devices.beforeIngest();
+    await n.devices.front();
+    expect(share.calls.slice(before)).toEqual([]);
+    away = false;
+    await n.devices.front();
+    await until(() => share.calls.some((c) => c.route === "join/ask" && c.installId === "inst_nnnnnnnn"), () => share.calls);
+  });
+
+  it("plan 381 (Astra's review, 5): a paired phone away pulls nothing when woken; back in front it pulls", async () => {
+    let away = false;
+    const { share, n } = await paired({ away: () => away });
+    const pulls = () => share.calls.filter((c) => c.route === "records/pull" && c.installId === "inst_nnnnnnnn").length;
+    await n.devices.records()?.settled();
+    away = true;
+    const before = share.calls.filter((c) => c.installId === "inst_nnnnnnnn").length;
+    n.devices.wake();
+    await n.devices.records()?.settled();
+    expect(share.calls.filter((c) => c.installId === "inst_nnnnnnnn").length).toBe(before);
+    const pulled = pulls();
+    away = false;
+    await n.devices.front();
+    await until(() => pulls() > pulled, () => share.calls.slice(-5));
   });
 
   it("one device creates and sends nothing: starting, waking, a window to the front and new mail make no request", async () => {

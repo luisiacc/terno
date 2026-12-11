@@ -128,6 +128,11 @@ export interface DevicesHost {
   joinMailbox?(email: string): Promise<JoinBox | null>;
   /** §4.7 item 5: a window of this Mac's is in front (a code prompt opens only there) */
   inFront?(): boolean;
+  /**
+   * plan 381 (Astra's review, 5): the phone is behind other apps (a background check, a notification's action): Devices
+   * reaches nothing of Terno's server until `front()`, which does what was asked meanwhile
+   */
+  away?(): boolean;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
 
@@ -181,6 +186,8 @@ export class DevicesService {
   private codeShownOn: ({ joinId: string; installId: string; until: number } & JoinTag) | null = null;
   /** O's warning (item 7): a join this Mac couldn't confirm, until dismissed or every other device signed out (G12) */
   private suspected = false;
+  /** plan 381: what was asked while the phone was away, done at the front */
+  private deferred = { proChanged: false, wake: false, knock: false };
 
   constructor(private readonly host: DevicesHost) {
     this.keyring = new ShareKeyring(host.secrets, host.store, {
@@ -383,14 +390,38 @@ export class DevicesService {
     return this.status;
   }
 
-  /** Plan 320 §4.5: before a sync pass ingests new mail (a no-op unless syncing and the last pull is over 30 s old). */
+  /**
+   * Plan 320 §4.5: before a sync pass ingests new mail (a no-op unless syncing and the last pull is over 30 s old). Away
+   * (plan 381), none: the front's wake pulls.
+   */
   beforeIngest(): Promise<void> {
+    if (this.behind()) return Promise.resolve();
     return this.records()?.beforeIngest() ?? Promise.resolve();
   }
 
   /** …and before a body that arrived runs body filters (asked only when such a filter exists) */
   beforeBodyFilters(hasBodyFilters: () => Promise<boolean>): Promise<void> {
+    if (this.behind()) return Promise.resolve();
     return this.records()?.beforeBodyFilters(hasBodyFilters) ?? Promise.resolve();
+  }
+
+  /** plan 381: the phone is behind other apps; nothing here reaches Terno's server until the front */
+  private behind(): boolean {
+    return this.host.away?.() === true;
+  }
+
+  /**
+   * Plan 381 (Astra's review, 5): the phone is in front again: what was asked while it was away goes now (Pro's change,
+   * a wake, a knock), and what the person changed meanwhile is pushed.
+   */
+  async front(): Promise<void> {
+    if (this.behind()) return;
+    const asked = this.deferred;
+    this.deferred = { proChanged: false, wake: false, knock: false };
+    if (asked.proChanged) await this.proChanged().catch(() => {});
+    if (asked.wake) this.wake();
+    if (asked.knock) this.knock();
+    this.records()?.changed();
   }
 
   /**
@@ -398,6 +429,7 @@ export class DevicesService {
    * device list (the added notice reaches it even with both switches off, A5). Nothing for a lone device.
    */
   wake(): void {
+    if (this.behind()) return void (this.deferred.wake = true);
     void this.records()?.pull();
     // set up again elsewhere (a lost-or-stolen removal, G4): this Mac rejoins by itself, whatever `others` last said, once
     // its session is confirmed (the Codex review: never on cached access)
@@ -412,6 +444,7 @@ export class DevicesService {
    * member, or a signed-in device of an account not set up yet that holds the Pro mailbox, answers.
    */
   knock(o: { wait?: boolean } = {}): void {
+    if (this.behind()) return void (this.deferred.knock = true);
     if (!this.access?.pro || this.local.stopped) return;
     if (!this.isMember() && this.local.epoch !== null) return;
     void this.responder.check({ wait: o.wait ?? true }).then(() => this.publish(), () => {});
@@ -504,6 +537,8 @@ export class DevicesService {
    * nothing (the staging run); a purchase paid after the sign-in is the same. Otherwise only a refresh.
    */
   async proChanged(): Promise<void> {
+    // plan 381 (Astra's review, 5): a background launch's Pro check (its stored entitlement) starts nothing until the front
+    if (this.behind()) return void (this.deferred.proChanged = true);
     const before = this.settled;
     await this.refresh();
     const now = this.settled;
@@ -699,6 +734,8 @@ export class DevicesService {
 
   /** a transport as the account signed in now (Pro needed for anything but the reads Devices makes) */
   private async transport(listen: MetaListener): Promise<ShareTransport | null> {
+    // plan 381: away, the engine's pushes and pulls wait for the front (`front()` kicks them)
+    if (this.behind()) return null;
     const access = await this.host.pro.shareAccess();
     if (!access || access.accountId !== this.acct) return null;
     return new ShareTransport(access, this.time, listen, () => this.host.now());
@@ -927,7 +964,7 @@ export class DevicesService {
       live,
       transport: async (s) => {
         const a = this.access;
-        if (!a || !live(s)) return null;
+        if (!a || !live(s) || this.behind()) return null;
         return new ShareTransport(a, this.time, (meta, route) => this.checkEpoch(meta, route), () => this.host.now());
       },
       state: {
