@@ -1,6 +1,6 @@
-import { CODE_WORDS, LOCALE_IDS } from "@terno/i18n";
+import { CODE_NOT_LABELS, CODE_NOT_WORDS, CODE_WORDS, LOCALE_IDS } from "@terno/i18n";
 import { describe, expect, it } from "vitest";
-import { CODE_MAX_AGE, codeFresh, findCode } from "./codes";
+import { CODE_MAX_AGE, codeFresh, findCode, namesCode } from "./codes";
 
 const text = (body: string, subject = "Hello") => findCode(subject, body);
 
@@ -140,8 +140,50 @@ describe("verification codes (plan 72)", () => {
     ]) expect(text(reply), reply).toBeNull();
   });
 
+  // plan 394: our own audit's false positives
+  it("a code word that names something else announces nothing", () => {
+    expect(text("Use promo code SAVE20 at checkout. Invoice 482913 attached.")).toBeNull();
+    expect(text("Use promo code SAVE20 at checkout. Your total for order 482913 is below.")).toBeNull();
+    expect(text("Ship to: Calle 5, postal code 110001, Bogotá")).toBeNull();
+    expect(text("Dirección: Calle 5, código postal 110001, Bogotá")).toBeNull();
+    expect(text("Your ZIP code 482913 is not served")).toBeNull();
+    expect(text("Scan the QR code. Ticket 482913.")).toBeNull();
+    expect(text("Gracias por tu compra.\n\nAcme S.A. · Código de conducta · Inscrita en el Registro Mercantil, folio 482913")).toBeNull();
+    expect(text("Código de descuento: VERANO. Tu pedido 482913 está en camino.")).toBeNull();
+    expect(findCode("Your discount code inside", "Hi,\n\nUse it on 482913 products")).toBeNull();
+  });
+
+  it("a number labelled as something else is no code", () => {
+    expect(text("Your code is ready. Invoice No. 482913")).toBeNull();
+    expect(text("Code of the day. Order number: 482913")).toBeNull();
+    expect(text("Código de cliente en el pie. Factura Nº 482913")).toBeNull();
+    expect(text("código: ver abajo\nNIF 482913")).toBeNull();
+    expect(text("Your code\n\nAccount #: 482 913")).toBeNull();
+  });
+
+  it("a number a phrase like \"promo code\" introduces is never the one-time code (Codex review of the plan)", () => {
+    expect(text("Promo code: 482913. Your verification code follows. Keep this message for your records.\n654321")).toBe("654321");
+    expect(text("Código postal: 110001. Tu código de acceso:\n\n482913")).toBe("482913");
+  });
+
+  it("still finds a real code beside them", () => {
+    expect(text("Use promo code SAVE20 later. Your verification code is 482913.")).toBe("482913");
+    expect(text("Invoice 777888 is paid. Your sign-in code: 482913")).toBe("482913");
+    // a label after "your" introduces the code
+    expect(text("Use this code to verify your account: 482913")).toBe("482913");
+    expect(text("Usa este código para confirmar tu cuenta:\n\n482913")).toBe("482913");
+    // the subject's one-candidate rule no longer counts a labelled number
+    expect(findCode("Your sign-in code", "Order 777888 is on its way.\n\nEnter 482913 to continue")).toBe("482913");
+  });
+
+  it("names a code only with a word that announces one (plan 243)", () => {
+    expect(namesCode("Copy the promo code", "482913")).toBe(false);
+    expect(namesCode("Copy the code", "482913")).toBe(true);
+  });
+
   it("has words for every language Terno ships", () => {
     for (const id of LOCALE_IDS) expect(CODE_WORDS[id].length).toBeGreaterThan(0);
+    for (const id of LOCALE_IDS) expect(CODE_NOT_WORDS[id].length + CODE_NOT_LABELS[id].length).toBeGreaterThan(0);
   });
 });
 

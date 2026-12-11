@@ -9,7 +9,7 @@ import { DEFAULT_LOCALE, LOCALES, LOCALE_IDS, type LocaleId } from "./locales/in
 import type { Key, Message, Messages, ParamsArg, Plural, RichKey, RichParams, TextKey } from "./types";
 
 export { LOCALES, LOCALE_IDS, DEFAULT_LOCALE, type LocaleId };
-export { CODE_WORDS } from "./code-words";
+export { CODE_NOT_LABELS, CODE_NOT_WORDS, CODE_WORDS } from "./code-words";
 export { FOOTER_WORDS } from "./footer-words";
 export type { Key, Message, Messages, Params, ParamsArg, Plural, RichKey, RichParams, TextKey, LocaleCheck, Catalog } from "./types";
 

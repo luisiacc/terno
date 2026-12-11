@@ -1,4 +1,4 @@
-import { CODE_WORDS } from "@terno/i18n";
+import { CODE_NOT_LABELS, CODE_NOT_WORDS, CODE_WORDS } from "@terno/i18n";
 import { baseSubject, normalizeText } from "./text";
 
 /** A code is offered only on mail at most this old (plan 72). */
@@ -13,11 +13,25 @@ const BODY_CAP = CODE_TEXT_MAX;
 /** Scripts written without spaces: their words match anywhere, not only between word boundaries. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Each language's phrases as one alternation, matched as words (anywhere, in a script written without spaces). */
+const wordsOf = (byLanguage: Record<string, readonly string[]>) =>
+  [...new Set(Object.values(byLanguage).flat().map(normalizeText))].map((w) => (UNSPACED.test(w) ? escape(w) : `(?<![\\p{L}\\p{N}])${escape(w)}(?![\\p{L}\\p{N}])`)).join("|");
 // every language's words, whatever the UI's: the mail's language is what counts
-const WORDS = new RegExp(
-  [...new Set(Object.values(CODE_WORDS).flat().map(normalizeText))].map((w) => (UNSPACED.test(w) ? escape(w) : `(?<![\\p{L}\\p{N}])${escape(w)}(?![\\p{L}\\p{N}])`)).join("|"),
-  "gu",
+const WORDS = new RegExp(wordsOf(CODE_WORDS), "gu");
+/** Plan 394: phrases where the word names something else ("promo code", "código postal"). */
+const NOT_WORDS = new RegExp(wordsOf(CODE_NOT_WORDS), "gu");
+/**
+ * Plan 394: a label naming another kind of number right before a candidate, on its line ("Invoice No. 482913", "Factura
+ * nº: 482913"). Not after "your", "the", "tu"…: "verify your account: 482913" introduces a code.
+ */
+const LABEL_BEFORE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?<!(?:your|my|our|the|this|tu|su|mi|nuestra|nuestro|la|el|tus|sus) )(?:${[...new Set(Object.values(CODE_NOT_LABELS).flat().map(normalizeText))].map(escape).join("|")})(?:[ \t.:#-]*(?:no|nro|n°|number|numero|num)(?![\p{L}\p{N}]))?[ \t.:#°-]*$`,
+  "u",
 );
+/** Plan 394: a number such a phrase introduces ("Promo code: 482913") is its promo code, never the one-time one. */
+const NOT_WORD_BEFORE = new RegExp(`(?:${wordsOf(CODE_NOT_WORDS)})[ \\t.:#-]*$`, "u");
+/** How far back a candidate's label or phrase is looked for. */
+const LABEL_REACH = 48;
 /**
  * Six digits standing alone: together, split 3+3 by one space or hyphen, or one per box ("1 2 3 4 5 6", as HTML
  * templates lay them out). Not inside an id ("A123456", "#123456"), an amount ("$123456", "12.123456"), a phone
@@ -66,9 +80,29 @@ function ownText(text: string): string {
  * In one stretch of text: the code closest to a word that announces it, at any distance (plan 261: the word and a code
  * are enough). One pass: both lists come in order.
  */
-function closest(text: string): { code: string | null; announced: boolean; codes: Set<string> } {
+/** The words that announce a code, less those inside a phrase that means something else (both lists in order: one pass). */
+function announcing(text: string): Span[] {
   const words = spans(WORDS, text);
-  const candidates = spans(CANDIDATE, text);
+  if (!words.length) return words;
+  const not = spans(NOT_WORDS, text);
+  let k = 0;
+  return words.filter((w) => {
+    while (k < not.length && not[k]!.end < w.end) k++;
+    // the phrases in order by start; one that ends at or after this word's end and starts at or before it holds it
+    for (let j = k; j < not.length && not[j]!.start <= w.start; j++) if (not[j]!.end >= w.end) return false;
+    return true;
+  });
+}
+
+/** A candidate the text labels as some other number ("Invoice No. 482913", "Promo code: 482913"). */
+function labelled(text: string, c: Span): boolean {
+  const before = text.slice(Math.max(0, c.start - LABEL_REACH), c.start);
+  return LABEL_BEFORE.test(before) || NOT_WORD_BEFORE.test(before);
+}
+
+function closest(text: string): { code: string | null; announced: boolean; codes: Set<string> } {
+  const words = announcing(text);
+  const candidates = spans(CANDIDATE, text).filter((c) => !labelled(text, c));
   const codes = new Set(candidates.map((c) => c.value.replace(/\D/g, "")));
   let best: string | null = null;
   let bestGap = Infinity;
@@ -104,15 +138,13 @@ export function findCode(subject: string, body: string | null): string | null {
   return head.announced && own.codes.size === 1 ? [...own.codes][0]! : null;
 }
 
-const NAMES_CODE = new RegExp(WORDS.source, "u");
-
 /**
  * Plan 243: whether some words (an item's, the reader's) name the code a message carries: a word that announces one, or
  * its digits as `CANDIDATE` reads them (together, 3+3, one per box or line), never inside an id, an amount or a reference.
  */
 export function namesCode(text: string, code: string): boolean {
   const said = normalizeText(text);
-  if (NAMES_CODE.test(said)) return true;
+  if (announcing(said).length) return true;
   const digits = new RegExp(String.raw`(?<![\p{L}\p{N}_#$€£¥+/@=]|[\p{L}\p{N}][.,-]|\p{N}\s)(?:${code.slice(0, 3)}[ -]?${code.slice(3)}|${code.split("").join(String.raw`\s`)})(?![\p{L}\p{N}_%]|[.,/:-]? ?\p{N})`, "u");
   return digits.test(said);
 }
