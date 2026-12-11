@@ -10,16 +10,30 @@ export interface Undo {
 
 export const createUndo = (run: () => unknown): Undo => ({ run, state: "ready" });
 
-/** Runs it if it's ready: false when it isn't (running or done already); a failure makes it ready again and rethrows. */
-export async function runOnce(undo: Undo): Promise<boolean> {
+/**
+ * Takes it to run (`running`) if it's ready: false when it isn't. A host claims it before it tidies what offered it (the
+ * desktop's dock drops the snack, which may show the next one offering the same token: it must already read as taken).
+ */
+export function claim(undo: Undo): boolean {
   if (undo.state !== "ready") return false;
   undo.state = "running";
+  return true;
+}
+
+/** Runs one this host claimed: `done` after, `ready` again when it fails (and rethrows). */
+export async function runClaimed(undo: Undo): Promise<void> {
   try {
     await undo.run();
     undo.state = "done";
-    return true;
   } catch (error) {
     undo.state = "ready";
     throw error;
   }
+}
+
+/** Runs it if it's ready: false when it isn't (running or done already); a failure makes it ready again and rethrows. */
+export async function runOnce(undo: Undo): Promise<boolean> {
+  if (!claim(undo)) return false;
+  await runClaimed(undo);
+  return true;
 }

@@ -4,7 +4,8 @@ import { t } from "@terno/i18n";
 /**
  * The phone's snack, without its drawing (plan 375): what an act did, in words, with its Undo, one at a time (a new one
  * replaces the last). The Undo is the shared token (@terno/client/undo): pressed twice, it runs once; when it fails, the
- * snack says so and offers the same Undo again (Neon's review, 11). Each is said once to VoiceOver and TalkBack, by
+ * snack says so and offers the same Undo again (Neon's review, 11), after any newer snack with an Undo of its own, which
+ * it never takes away (the phone has no other way to reach it: Astra's review). Each is said once to VoiceOver and TalkBack, by
  * `announce`, never also as a live region (it was heard twice on Android).
  */
 
@@ -19,6 +20,8 @@ export interface SnackShown {
 }
 
 let current: SnackShown | null = null;
+/** a failed Undo's Retry, waiting for the snack in front of it to go */
+let waiting: SnackShown | null = null;
 let nextId = 1;
 let announce: (text: string) => void = () => {};
 const listeners = new Set<() => void>();
@@ -36,14 +39,21 @@ export const snack = {
     publish({ id: nextId++, text, error: true, ...(retry ? { undo: retry, retry: true } : {}) });
   },
   dismiss(id: number): void {
-    if (current?.id === id) publish(null);
+    if (current?.id !== id) return;
+    const next = waiting;
+    waiting = null;
+    publish(next);
   },
   /** its button: the snack goes and the Undo runs, once; a failure says so with a retry */
   undo(shown: SnackShown): void {
     const undo = shown.undo;
     if (!undo) return;
     snack.dismiss(shown.id);
-    runOnce(undo).catch((error: unknown) => snack.error(t("snack.undoFailed", { error: error instanceof Error ? error.message : String(error) }), undo));
+    runOnce(undo).catch((error: unknown) => {
+      const text = t("snack.undoFailed", { error: error instanceof Error ? error.message : String(error) });
+      if (current?.undo && current.undo !== undo) waiting = { id: nextId++, text, error: true, undo, retry: true };
+      else snack.error(text, undo);
+    });
   },
   current: (): SnackShown | null => current,
   subscribe(l: () => void): () => void {

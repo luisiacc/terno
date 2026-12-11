@@ -144,3 +144,25 @@ Changed from Neon's advice:
 - **No `@terno/client/react`, `ClientProvider` or `createClientRuntime` yet.** `@terno/client` doesn't depend on React: a `react` peer there would resolve to the catalog's 19.3.1 beside the phone's pinned 19.3.0, and two Reacts in one bundle break hooks. The framework-free part (`watchRpc`) is shared, and each app keeps its own few-line hook. A runtime container waits for the first stateful store to move (Stage 2), when it has something to hold.
 
 Left for later stages: the Atelier and WCAG test of the phone's palette, a reactive language, the RN component harness, the HTML reader spike, and `pause()`/`resume()` with `EngineHost` in Stage 1.
+
+## Astra's review of the fix round (708648f98, f46d317f5)
+
+Astra found 11 issues. Eight are fixed, each with a test that fails without its fix:
+
+- **The web's `z`** claimed the Undo token only after its snack had gone, so a queued snack offering the same token showed it ready, spent. `@terno/client/undo` now has `claim` and `runClaimed`, and the web claims before it tidies the dock, as it did before the move.
+- **The phone's snack:** a late Undo failure replaced a newer snack's Undo, which the phone has no other way to reach. The failure's Retry now waits behind it.
+- **The demo server:**
+  - Archive all leaves alone a sender said not to be a newsletter after the list was drawn, and counts each thread once.
+  - A thread's Undo puts back a field only while its own act still owns it. Archive, back, Archive again, then Undo the first: nothing moves.
+  - Every act and Undo moves its row's revision, and an act at an older one is STALE. A waiting row checks its message and record revision too.
+  - An Undo refused as STALE isn't spent, so it can run once its act is the row's again.
+  - A row's record holds no chain of earlier acts; the Undo holds what it replaced.
+  - `threads.undo` says how many threads it put back.
+
+Not fixed: the demo server goes when the engine runs on the phone (plan 376). Its clock problems go with it:
+
+- a Later that comes due while What matters is open doesn't refresh it;
+- after midnight, yesterday's rows stay under Today;
+- a time in the repeated hour of a DST change moves to its first occurrence.
+
+The engine already handles all three: it emits `todayChanged` on its clock, and the projection reads the device's day.

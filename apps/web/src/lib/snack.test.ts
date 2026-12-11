@@ -426,6 +426,19 @@ describe("the undo token", () => {
     expect(current()?.action).toMatchObject({ label: "Reintentar", name: "Reintentar deshacer" });
   });
 
+  // plan 375, Astra's review: the token claimed only once its snack had gone, the next snack offering it stayed up, spent
+  it("is taken before its snack goes, so the next snack offering it never shows it ready", async () => {
+    const undo = registerUndo(() => {});
+    snack("Archivado", { action: { label: "Deshacer", undo } });
+    const seen: string[] = [];
+    const off = useSnack.subscribe((s, before) => {
+      if (s.current !== before.current) seen.push(undo.state);
+    });
+    await runUndo(undo);
+    off();
+    expect(seen[0]).toBe("running");
+  });
+
   it("a failed undo doesn't take z back from a newer one", async () => {
     const undo = registerUndo(() => Promise.reject(new Error("sin conexión")));
     const pending = runUndo(undo);

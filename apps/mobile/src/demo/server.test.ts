@@ -103,13 +103,19 @@ describe("the phone's demo server (plan 375)", () => {
   });
 
   // Astra's review, 3: Archive's Undo put back the whole state it took, reading the conversation unread again
-  it("an Undo puts back only what its act changed, and only where it's still what the act set", async () => {
+  it("an Undo puts back only what its act changed, and only while its act still holds it", async () => {
     const { client } = connect();
     const archived = await client.call("threads.act", { threadIds: [1], action: "archive" });
     await client.call("threads.act", { threadIds: [1], action: "markRead" });
-    await client.call("threads.undo", { undoId: archived.undoId! });
+    expect(await client.call("threads.undo", { undoId: archived.undoId! })).toEqual({ restored: 1 });
     const t = (await client.call("threads.get", { threadId: 1 })).thread;
     expect(t).toMatchObject({ inInbox: true, unread: false });
+    // Astra's review: archived, back, archived again: the first Archive's Undo no longer holds it
+    const first = await client.call("threads.act", { threadIds: [2], action: "archive" });
+    await client.call("threads.act", { threadIds: [2], action: "moveToInbox" });
+    await client.call("threads.act", { threadIds: [2], action: "archive" });
+    expect(await client.call("threads.undo", { undoId: first.undoId! })).toEqual({ restored: 0 });
+    expect((await client.call("threads.get", { threadId: 2 })).thread.inInbox).toBe(false);
     // nothing to change, nothing to undo
     expect(await client.call("threads.act", { threadIds: [1], action: "markRead" })).toEqual({ affected: 0, undoId: null });
   });
@@ -180,13 +186,20 @@ describe("the phone's demo server (plan 375)", () => {
     const { client, tick, now } = connect();
     const later = await client.call("dated.act", { id: 7, revision: 2, action: "later", until: now() + HOUR });
     tick(2 * HOUR);
-    const done = await client.call("dated.act", { id: 7, revision: 2, action: "done" });
+    // Astra's review: an act at the revision drawn before the last one is refused
+    await expect(client.call("dated.act", { id: 7, revision: 2, action: "done" })).rejects.toMatchObject({ code: "STALE" });
+    const revision = (await client.call("today.list", {})).sections[0]!.items[0]!.why.item!.revision;
+    expect(revision).toBe(3);
+    const done = await client.call("dated.act", { id: 7, revision, action: "done" });
     await expect(client.call("dated.undo", { undoId: later.undoId! })).rejects.toMatchObject({ code: "STALE", message: "This item changed in the meantime. Look at it again." });
     await client.call("dated.undo", { undoId: done.undoId! });
     const list = await client.call("today.list", {});
     // back as it was before Done: its Later over, in its own place
     expect(list.sections[0]!.items.map((i) => i.id)).toEqual(["dated:7"]);
     expect(list.history!.items).toEqual([]);
+    // the refused Undo wasn't spent: its act is the row's again, so it runs now (Astra's review)
+    await client.call("dated.undo", { undoId: later.undoId! });
+    expect((await client.call("today.list", {})).sections[0]!.items[0]!.why.item!.revision).toBe(6);
   });
 
   // Astra's review, 1 and 8: Archive all took newsletters read since, and Not a newsletter left the digest's numbers behind
@@ -203,6 +216,13 @@ describe("the phone's demo server (plan 375)", () => {
     expect((await client.call("today.list", {})).digest).toMatchObject({ liveIds: [], readIds: [6] });
     await client.call("threads.undo", { undoId: archived.undoId! });
     expect((await client.call("today.list", {})).digest).toMatchObject({ liveIds: [5], readIds: [6] });
+
+    // Astra's review: Archive all on a list drawn before a sender was said not to be a newsletter leaves theirs alone
+    const drawn = (await client.call("today.list", {})).digest!.items.map((i) => ({ threadId: i.threadId, messageId: i.messageId, lastDate: i.lastDate, messageCount: i.messageCount }));
+    await client.call("today.notNewsletter", { senders: [{ email: "p5@x.example", name: "Person 5" }] });
+    expect(await client.call("today.digestArchive", { items: [...drawn, ...drawn] })).toMatchObject({ archived: 0, spared: 2 });
+    expect((await client.call("threads.get", { threadId: 5 })).thread.inInbox).toBe(true);
+    await client.call("today.newsletterAgain", { email: "p5@x.example" });
 
     const { added } = await client.call("today.notNewsletter", { senders: [{ email: "P6@x.example", name: "Person 6" }] });
     digest = (await client.call("today.list", {})).digest!;

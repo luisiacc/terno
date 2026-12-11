@@ -1,4 +1,4 @@
-import { createUndo, runOnce, type Undo } from "@terno/client/undo";
+import { claim, createUndo, runClaimed, type Undo } from "@terno/client/undo";
 import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
 import { t } from "@terno/i18n";
 import type { ReactNode } from "react";
@@ -353,13 +353,14 @@ export function registerUndo(run: () => unknown): Undo {
  * points back at it unless a newer undo took its place, and it rethrows.
  */
 export async function runUndo(undo: Undo): Promise<void> {
-  if (undo.state !== "ready") return;
+  // taken before its snack goes: the queue may show another offering this token next (Astra's review)
+  if (!claim(undo)) return;
   const s = useSnack.getState();
   if (s.current?.action?.undo === undo) dismissSnack(s.current.id);
   if (useSnack.getState().undo === undo) useSnack.setState({ undo: null });
   useSnack.setState((s) => ({ undoing: s.undoing + 1 }));
   try {
-    await runOnce(undo);
+    await runClaimed(undo);
   } catch (error) {
     if (useSnack.getState().undo === null) useSnack.setState({ undo });
     throw error;

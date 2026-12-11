@@ -36,8 +36,6 @@ interface RowAct {
   line?: TodayHistoryItem;
   /** this act's number: an Undo whose act was replaced since is refused */
   seq: number;
-  /** what it replaced (a Later come back, then Done): its Undo puts that back */
-  prev?: RowAct;
 }
 
 /** A row of the snapshot and the section it's in. */
@@ -78,25 +76,44 @@ export function createDemoServer(snapshot: DemoSnapshot, clock: () => number = D
   const threads = new Map<number, ThreadState>();
   for (const t of summaries.values()) threads.set(t.id, { unread: t.unread, inInbox: t.inInbox ?? true, starred: t.starred });
   const acts = new Map<FeedRowId, RowAct>();
+  /** the act that set each thread's field last ("id:field"): an Undo puts back only what its own act still holds */
+  const fieldOwner = new Map<string, number>();
+  /** each row's revision as drawn: the snapshot's, plus one for every act and Undo on it since */
+  const bumps = new Map<FeedRowId, number>();
+  const bump = (id: FeedRowId) => bumps.set(id, (bumps.get(id) ?? 0) + 1);
+  /** a row's reasons at its live revision: what its next act must name (an act at an older one is STALE) */
+  const drawnWhy = (item: TodayItem): TodayItem["why"] => {
+    const b = bumps.get(item.id);
+    if (!b) return item.why;
+    const why = item.why;
+    return {
+      ...why,
+      ...(why.item ? { item: { ...why.item, revision: why.item.revision + b } } : {}),
+      ...(why.promise ? { promise: { ...why.promise, revision: why.promise.revision + b } } : {}),
+      ...(why.reply ? { reply: { ...why.reply, rev: why.reply.rev + b } } : {}),
+    };
+  };
   /** senders said not to be newsletters, by address */
   const notNewsletters = new Map<string, NotNewsletter>();
   let seq = 0;
 
   // ── Undo ──
 
-  const undos = new Map<string, () => void>();
+  const undos = new Map<string, () => number>();
   let nextUndo = 1;
-  const keepUndo = (run: () => void): string => {
+  const keepUndo = (run: () => number): string => {
     const id = String(nextUndo++);
     undos.set(id, run);
     while (undos.size > UNDOS_KEPT) undos.delete(undos.keys().next().value!);
     return id;
   };
-  const runUndo = (undoId: string | number): void => {
+  /** runs it; it's spent only once it worked (a STALE one can be retried when its act is back: Astra's review) */
+  const runUndo = (undoId: string | number): number => {
     const run = undos.get(String(undoId));
     if (!run) throw new RpcError("NOT_FOUND", L("errors.undoGone"));
+    const restored = run();
     undos.delete(String(undoId));
-    run();
+    return restored;
   };
 
   let server: RpcServer;
@@ -121,6 +138,7 @@ export function createDemoServer(snapshot: DemoSnapshot, clock: () => number = D
    */
   const setThreads = (ids: readonly number[], patch: Partial<ThreadState>): { affected: number; undoId: number | null } => {
     const before = new Map<number, Partial<ThreadState>>();
+    const mine = ++seq;
     for (const id of new Set(ids)) {
       const s = threads.get(id);
       if (!s) continue;
@@ -129,19 +147,27 @@ export function createDemoServer(snapshot: DemoSnapshot, clock: () => number = D
       if (!Object.keys(was).length) continue;
       before.set(id, was);
       threads.set(id, { ...s, ...patch });
+      for (const k of Object.keys(was)) fieldOwner.set(`${id}:${k}`, mine);
     }
     if (!before.size) return { affected: 0, undoId: null };
     threadsChanged([...before.keys()]);
     // threads.undo names it by number
     const undoId = Number(
       keepUndo(() => {
+        const restored: number[] = [];
         for (const [id, was] of before) {
-          const s = threads.get(id)!;
           const back: Partial<ThreadState> = {};
-          for (const k of Object.keys(was) as (keyof ThreadState)[]) if (s[k] === patch[k]) back[k] = was[k];
-          threads.set(id, { ...s, ...back });
+          for (const k of Object.keys(was) as (keyof ThreadState)[]) {
+            if (fieldOwner.get(`${id}:${k}`) !== mine) continue;
+            back[k] = was[k];
+            fieldOwner.delete(`${id}:${k}`);
+          }
+          if (!Object.keys(back).length) continue;
+          threads.set(id, { ...threads.get(id)!, ...back });
+          restored.push(id);
         }
-        threadsChanged([...before.keys()]);
+        if (restored.length) threadsChanged(restored);
+        return restored.length;
       }),
     );
     return { affected: before.size, undoId };
@@ -214,7 +240,7 @@ export function createDemoServer(snapshot: DemoSnapshot, clock: () => number = D
       counts,
       digest: digestNow(),
       history: historyNow(),
-      sections: sections.filter((s) => s.items.length).map((s) => ({ ...s, items: s.items.map((i) => ({ ...i, thread: live(i.thread) })) })),
+      sections: sections.filter((s) => s.items.length).map((s) => ({ ...s, items: s.items.map((i) => ({ ...i, thread: live(i.thread), why: drawnWhy(i) })) })),
     };
   };
 
@@ -246,14 +272,17 @@ export function createDemoServer(snapshot: DemoSnapshot, clock: () => number = D
           ? // plan 216: Remove takes a waiting row off What matters only, no line in Earlier
             { state: "removed", seq: ++seq }
           : { state: action === "done" ? "done" : "dismissed", line: lineOf(p.item, action === "done" ? "done" : "dismissed", ref, src), seq: ++seq };
-    if (prev) mine.prev = prev;
     acts.set(id, mine);
+    bump(id);
     todayChanged();
+    // what it replaced (a Later come back, then Done) is its Undo's alone: the live record holds no history
     return keepUndo(() => {
       if (acts.get(id)?.seq !== mine.seq) throw changed();
-      if (mine.prev) acts.set(id, mine.prev);
+      if (prev) acts.set(id, prev);
       else acts.delete(id);
+      bump(id);
       todayChanged();
+      return 1;
     });
   };
 
@@ -287,10 +316,7 @@ export function createDemoServer(snapshot: DemoSnapshot, clock: () => number = D
       if (!patch) throw new RpcError("BAD_REQUEST", L("mobile.demo.notHere"));
       return setThreads(threadIds, patch);
     },
-    "threads.undo": ({ undoId }) => {
-      runUndo(undoId);
-      return { restored: 1 };
-    },
+    "threads.undo": ({ undoId }) => ({ restored: runUndo(undoId) }),
 
     "today.list": () => todayNow(),
     // the first page holds every line the demo has
@@ -298,28 +324,30 @@ export function createDemoServer(snapshot: DemoSnapshot, clock: () => number = D
     "today.digest": () => digestNow(),
     "dated.act": ({ id, revision, action, until }) => {
       const p = openRow((i) => i.why.item?.id === id);
-      if (!p || p.item.why.item!.revision !== revision) throw datedChanged();
+      if (!p || drawnWhy(p.item).item!.revision !== revision) throw datedChanged();
       return { undoId: act(p, action, until, { source: "dated", id }, 0, datedChanged), row: null };
     },
     "dated.undo": ({ undoId }) => (runUndo(undoId), { ok: true }),
     "followups.act": ({ id, revision, action, dueAt }) => {
       const p = openRow((i) => i.why.promise?.id === id);
-      if (!p || p.item.why.promise!.revision !== revision) throw promiseChanged();
+      if (!p || drawnWhy(p.item).promise!.revision !== revision) throw promiseChanged();
       return { undoId: act(p, action, dueAt, { source: "promise", id }, 1, promiseChanged), row: null };
     },
     "followups.undo": ({ undoId }) => (runUndo(undoId), { ok: true }),
-    "today.waitingAct": ({ threadId, since, action, until }) => {
+    "today.waitingAct": ({ threadId, since, message, rev, action, until }) => {
       const p = openRow((i) => i.why.kind === "waiting" && i.thread.id === threadId);
-      const reply = p?.item.why.reply;
-      if (!p || !reply || reply.since !== since) throw datedChanged();
+      const reply = p && drawnWhy(p.item).reply;
+      if (!p || !reply || reply.since !== since || reply.message !== message || reply.rev !== rev) throw datedChanged();
       return { undoId: act(p, action, until, { source: "waiting", messageId: reply.message }, 4, datedChanged) };
     },
     "today.waitingUndo": ({ undoId }) => (runUndo(undoId), { ok: true }),
     "today.digestArchive": ({ items }) => {
       // plan 145: only what's still in the Inbox and unread, as it is now (one read since the list was drawn stays)
-      const ids = items.map((i) => i.threadId).filter((id) => threads.get(id)?.inInbox && threads.get(id)!.unread);
+      // and never a sender said not to be a newsletter meanwhile (plan 166), each thread once
+      const shown = new Set(digestNow()?.items.map((i) => i.threadId));
+      const ids = [...new Set(items.map((i) => i.threadId))].filter((id) => shown.has(id) && threads.get(id)?.inInbox && threads.get(id)!.unread);
       const { undoId } = setThreads(ids, { inInbox: false });
-      return { undoId, archived: ids.length, archivedIds: ids, changed: 0, spared: items.length - ids.length };
+      return { undoId, archived: ids.length, archivedIds: ids, changed: 0, spared: new Set(items.map((i) => i.threadId)).size - ids.length };
     },
     "today.notNewsletter": ({ senders }) => {
       const added: NotNewsletter[] = [];

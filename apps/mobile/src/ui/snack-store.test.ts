@@ -28,4 +28,18 @@ describe("the phone's snack (plan 375)", () => {
     expect(snack.current()).toBeNull();
     expect(said).toEqual(["Marked done", "Couldn’t undo: It changed meanwhile."]);
   });
+
+  // Astra's review: a late failure replaced a newer snack's Undo, which the phone has no other way to reach
+  it("a late failure waits behind a newer snack's Undo, then offers its Retry", async () => {
+    let fail!: (e: Error) => void;
+    snack.show("Archived", () => new Promise((_, reject) => (fail = reject)));
+    snack.undo(snack.current()!);
+    snack.show("Marked done", async () => {});
+    const newer = snack.current()!;
+    fail(new Error("down"));
+    await settle();
+    expect(snack.current()).toBe(newer);
+    snack.dismiss(newer.id);
+    expect(snack.current()).toMatchObject({ retry: true, text: "Couldn’t undo: down" });
+  });
 });
