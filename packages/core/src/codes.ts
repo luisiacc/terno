@@ -23,7 +23,7 @@ const WORDS = new RegExp(wordsOf(CODE_WORDS), "gu");
 const NOT_WORDS = new RegExp(wordsOf(CODE_NOT_WORDS), "gu");
 const LABELS = [...new Set(Object.values(CODE_NOT_LABELS).flat().map(normalizeText))].map(escape).join("|");
 /**
- * Plan 394: a label naming another kind of number right before a candidate, on its line ("Invoice No. 482913", "Factura
+ * Plan 394: a label naming another kind of number right before a candidate, even across a line break ("Invoice No. 482913", "Factura
  * nº: 482913"). With its number sign it always counts ("your invoice number: 482913"); bare, not after "your", "the",
  * "tu"…: "verify your account: 482913" introduces a code.
  */
@@ -100,7 +100,7 @@ function announcing(text: string): Span[] {
 
 /** A candidate the text labels as some other number ("Invoice No. 482913", "Promo code: 482913"). */
 function labelled(text: string, c: Span): boolean {
-  const before = text.slice(Math.max(0, c.start - LABEL_REACH), c.start);
+  const before = text.slice(Math.max(0, c.start - LABEL_REACH), c.start).replace(/[ \t]*\r?\n[ \t]*/g, " ");
   return LABEL_BEFORE.test(before) || NOT_WORD_BEFORE.test(before);
 }
 

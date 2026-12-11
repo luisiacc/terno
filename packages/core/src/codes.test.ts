@@ -177,6 +177,12 @@ describe("verification codes (plan 72)", () => {
     expect(text("Your invoice # 482913. Your verification code follows.\nPlease keep this message for your records.\n654321.")).toBe("654321");
   });
 
+  it("keeps a number with its label across a line break", () => {
+    expect(text("Your code is ready. Invoice No.:\r\n482913")).toBeNull();
+    expect(findCode("Your sign-in code", "Order number:\n777888\nEnter 482913 to continue")).toBe("482913");
+    expect(findCode("Tu código de acceso", "Código postal:\n110001\nEscribe 482913 para continuar")).toBe("482913");
+  });
+
   it("history under a header dated Data, Datum, Fecha or Date ends the text too", () => {
     expect(text("OK\nDa: Acme\nData: lunedì\nOggetto: Accesso\nYour code: 111111")).toBeNull();
     expect(text("OK\r\nVan: Acme\r\nDatum: maandag\r\nOnderwerp: Toegang\r\nJe code: 111111")).toBeNull();

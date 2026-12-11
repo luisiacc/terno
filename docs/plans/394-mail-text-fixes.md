@@ -135,3 +135,7 @@ Two rounds (the owner's cap). Every finding came with a regression test that fai
 - Inline answers: an answer on its question's line (`Can you deploy? Yes.`) keeps the history, because the question's three-word runs count as the original's; a parent dated after its reply by a sender's clock is still the one it quotes; an address bracket with no end (`<@@@…`) is read at once.
 - Codes: a history header reads with no space after its colons (`Date:Monday`); a number sign alone (`Your invoice # 482913`) marks a label.
 - Previews: a Markdown link with a bracketed target (`[Docs](<https://…>)`) or a target padded with spaces keeps its words (the bracketed-URL rule had run first and eaten the target).
+
+## Astra review
+
+**Medium.** An invoice, order or postal number on the line below its label could appear as a verification code or prevent the real code from appearing. The existing 48-character label check now treats a line break and its indentation as a space. The regression in `codes.test.ts` covers a wrapped invoice number and a real code alongside a wrapped order or postal number in both languages.
