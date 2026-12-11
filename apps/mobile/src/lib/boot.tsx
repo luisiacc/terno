@@ -13,6 +13,7 @@ import { bootShown } from "./client-scope";
  */
 const BootContext = createContext<Bootstrap | null>(null);
 const ChangeContext = createContext<LiveBootstrap["changeSettings"]>(async () => false);
+const TakeContext = createContext<LiveBootstrap["take"]>(() => {});
 
 export function BootProvider({ children }: { children: ReactNode }) {
   const client = useClient();
@@ -39,7 +40,9 @@ export function BootProvider({ children }: { children: ReactNode }) {
   }
   return (
     <ChangeContext.Provider value={mine ? mine.changeSettings : async () => false}>
-      <BootContext.Provider value={boot}>{children}</BootContext.Provider>
+      <TakeContext.Provider value={mine ? mine.take : () => {}}>
+        <BootContext.Provider value={boot}>{children}</BootContext.Provider>
+      </TakeContext.Provider>
     </ChangeContext.Provider>
   );
 }
@@ -47,3 +50,5 @@ export function BootProvider({ children }: { children: ReactNode }) {
 export const useBoot = (): Bootstrap | null => useContext(BootContext);
 /** saves a settings change, shown at once over what the backend confirmed; false when it wasn't saved */
 export const useChangeSettings = (): LiveBootstrap["changeSettings"] => useContext(ChangeContext);
+/** lays in an answer that carries what an event would (the plan a code brings) */
+export const useTakeBoot = (): LiveBootstrap["take"] => useContext(TakeContext);

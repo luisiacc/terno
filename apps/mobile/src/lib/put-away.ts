@@ -4,6 +4,7 @@ import { snack } from "../ui/snack-store";
 import { clearOpenedAttachments } from "./attachment-open";
 import { composer } from "./composer";
 import { heldSend } from "./held-send";
+import { codeHandoff } from "./code-handoff";
 import { clearRemoteConsent } from "./remote-consent";
 
 /**
@@ -20,5 +21,6 @@ export async function putAwayForSwitch(): Promise<string | null> {
   menuSheet.clear();
   clearRemoteConsent();
   clearOpenedAttachments();
+  codeHandoff.clear();
   return null;
 }

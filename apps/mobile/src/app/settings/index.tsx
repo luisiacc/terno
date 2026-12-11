@@ -1,23 +1,25 @@
 import { initials } from "@terno/client/format";
 import { formatNumber, t } from "@terno/i18n";
+import { proStanding, type ProStanding } from "@terno/client/pro";
 import { Stack, useRouter, type Href } from "expo-router";
+import { useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useBoot } from "../../lib/boot";
 import { useMailbox, useSwitchMailbox } from "../../lib/mailbox-context";
 import { whoAmI } from "../../lib/settings";
 import { usePalette } from "../../theme";
 import { Avatar, colorOf } from "../../ui/avatar";
+import { Icon } from "../../ui/icon";
 import { Row, Section } from "../../ui/grouped";
 import { Loading } from "../../ui/kit";
 import { type } from "../../ui/type";
 
 /**
  * Settings (plan 377 §6, design 09): who you are (in the sample mail, what it is and the way to your own: plan 379 §3), then Mail (Accounts, General) and App (About Terno). A section comes
- * when what it opens is built (no dead rows): My Account and Pro with Stage 4, Notifications with 5, Signatures, Snippets
- * and Rules with 6.
+ * when what it opens is built (no dead rows): Notifications with Stage 5, Signatures, Snippets and Rules with 6. The card
+ * opens My Account: Terno Pro and the account's devices (plan 380 §3).
  */
 export default function Settings() {
-  const p = usePalette();
   const router = useRouter();
   const boot = useBoot();
   const { which } = useMailbox();
@@ -44,19 +46,7 @@ export default function Settings() {
               <Row first icon="accounts" label={t("mobile.sample.add")} accessory={{ kind: "next" }} onPress={() => void switchMailbox("mail")} />
             </Section>
           )}
-          {me && (
-            <View accessible accessibilityLabel={`${me.name}, ${me.email}`} style={[styles.me, { backgroundColor: p.cell }]}>
-              <Avatar initials={initials(me.name)} color={colorOf(me.email)} size={54} />
-              <View style={styles.meWords}>
-                <Text style={[type.title3, { color: p.ink }]} numberOfLines={1}>
-                  {me.name}
-                </Text>
-                <Text style={[type.subhead, { color: p.ink2 }]} numberOfLines={1}>
-                  {me.email}
-                </Text>
-              </View>
-            </View>
-          )}
+          {me && <MeCard me={me} plan={proStanding(boot.plan, !!boot.owner)} onPress={() => router.push("/settings/my-account" as Href)} />}
           <Section title={t("mobile.tab.mail")}>
             <Row first icon="accounts" label={t("settings.tab.accounts")} value={formatNumber(boot.accounts.length)} accessory={{ kind: "next" }} onPress={() => router.push("/settings/accounts" as Href)} />
             <Row first={false} icon="general" label={t("settings.tab.general")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/general" as Href)} />
@@ -67,6 +57,43 @@ export default function Settings() {
         </ScrollView>
       )}
     </>
+  );
+}
+
+/**
+ * Who you are, and where you stand with Terno Pro (plan 380 §3): Terno Pro when it's on, else the way to sign in; it opens
+ * My Account
+ */
+function MeCard({ me, plan, onPress }: { me: { name: string; email: string }; plan: ProStanding; onPress: () => void }) {
+  const p = usePalette();
+  const [pressed, setPressed] = useState(false);
+  const line = plan.kind === "pro" ? t("mobile.pro.title") : plan.kind === "signInAgain" ? t("mobile.pro.confirmAgain") : plan.kind === "free" && plan.canSignIn ? t("mobile.pro.signIn") : plan.kind === "starting" ? t("pro.starting.title") : null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[me.name, me.email, line].filter(Boolean).join(", ")}
+      accessibilityHint={t("settings.tab.account")}
+      onPress={onPress}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[styles.me, { backgroundColor: pressed ? p.fill : p.cell }]}
+    >
+      <Avatar initials={initials(me.name)} color={colorOf(me.email)} size={54} />
+      <View style={styles.meWords}>
+        <Text style={[type.title3, { color: p.ink }]} numberOfLines={1}>
+          {me.name}
+        </Text>
+        <Text style={[type.subhead, { color: p.ink2 }]} numberOfLines={1}>
+          {me.email}
+        </Text>
+        {line && (
+          <Text style={[type.subhead, { color: plan.kind === "pro" ? p.ink2 : p.accent }]} numberOfLines={1}>
+            {line}
+          </Text>
+        )}
+      </View>
+      <Icon name="next" size={14} color={p.ink3} />
+    </Pressable>
   );
 }
 
