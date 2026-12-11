@@ -45,7 +45,13 @@ export async function attachToDraft(to: AttachTo, picked: readonly FileSource[])
   if (account.kind === "gmail" && files.reduce((n, f) => n + f.size, 0) <= MAX_ATTACHMENT_BYTES) {
     const kept: FileSource[] = [];
     for (const f of files) {
-      const refusal = await gmailRefusal(f);
+      let refusal: string | null;
+      try {
+        refusal = await gmailRefusal(f);
+      } catch {
+        // a copy that can't be read is said by name, never a rejection the screen can't show (Astra's review of step 4)
+        refusal = t("mobile.compose.unreadable", { name: f.name });
+      }
       if (refusal) said.push(refusal);
       else kept.push(f);
     }
@@ -56,9 +62,18 @@ export async function attachToDraft(to: AttachTo, picked: readonly FileSource[])
   const huge = fileTooLarge(files);
   if (huge) return { added: 0, problem: say(huge) };
 
-  const fits = (refs: readonly AttachmentRef[]) => {
-    const d = to.session.fields;
-    return attachmentMessageBudgetAsync(sendBody(d, to.signature), undefined, [...sentFiles(d.attachments), ...refs], to.yieldTo);
+  /**
+   * The size check, against the draft as it is when the check ends: one typed into while it ran (the count yields) is
+   * checked again, a few times; a draft that keeps changing faster is refused (the desktop's settledBudget; Astra's
+   * review of step 4)
+   */
+  const fits = async (refs: readonly AttachmentRef[]): Promise<boolean> => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const d = to.session.fields;
+      const ok = await attachmentMessageBudgetAsync(sendBody(d, to.signature), undefined, [...sentFiles(d.attachments), ...refs], to.yieldTo);
+      if (to.session.fields === d) return ok;
+    }
+    return false;
   };
   if (!(await fits(files.map((f) => incomingRef(f))))) return { added: 0, problem: say(t("attachments.tooLarge")) };
 

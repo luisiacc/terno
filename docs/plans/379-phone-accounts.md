@@ -198,3 +198,20 @@ Astra (GPT-6.2, high) made 12 points. All are fixed, each with a test that fails
 12. **P3: All Inboxes said "Downloading your mail"** for an account it doesn't show. It now waits only on its own accounts (`inboxArriving` in `@terno/client/account-status`).
 
 One unit test fails with or without these fixes: `account-lifecycle.test.ts` › "removal fences provider construction already waiting on account configuration". It isn't from this series.
+
+### Astra's review of step 4 and of the fixes above
+
+Astra (GPT-6.2, high) made 12 points. All are fixed, each with a test that fails without its fix:
+
+1. **The web discarded a file another draft held.** Staging's own clean-up (`stageFiles`) didn't ask the web's ownership rule. It now takes `held`, and the web passes it.
+2. **Two closes at once hid the first.** A switch and the next open now wait for every close and delete still storing, not only the last.
+3. **Send could go before the picked photos arrived.** iOS's picker closes before its copies are made. The composer is now held from the moment a picker opens until its files are in, or nothing came.
+4. **Android's picker can hand over the original file,** and releasing it deleted it. Only a copy in the app's own cache is ever deleted.
+5. **A wrong size from the picker could seal an empty attachment.** A pick's size is now the copy's own length. Staging checks that every read gives the bytes it asked for, and says otherwise: "{name} changed while it was being added."
+6. **A pull or Back during staging closed the draft.** iOS asks `onRequestClose` even when swiping is off. Close, delete and opening another are all refused while files are being added.
+7. **A Gmail check that couldn't read the copy rejected unseen.** It's now said by name: "Couldn't read {name} on this phone."
+8. **Text pasted during the last size check got past it.** The check now runs again when the draft changed while it counted, as the desktop's does, and a draft that never holds still is refused.
+9. **A failed engine stop could leave SQLite open across a switch.** The backend's stop now closes the store whatever failed before it, and the phone closes it again if that failed. The path is let go only once the database is closed.
+10. **A body read in part wasn't counted as used, and `clone` broke on the phone.** Any reader marks the body used now, and `clone` and `blob` read the same stream.
+11. **A body changed after the call could be sent on the phone.** React Native's `Request` keeps the caller's `URLSearchParams` or bytes, and Expo's fetch reads them at dispatch. The policy now freezes them (`frozenBody`).
+12. **Android's three-choice menu had no Cancel.** It's now cancelable, by a tap outside or Back.

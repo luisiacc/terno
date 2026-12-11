@@ -141,7 +141,8 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
     // plan 76: typing while the budget is checked doesn't refuse the files: it is checked again against what is there now
     const admitted = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: [...(d.attachments ?? []), ...incoming] }));
     if (!admitted) throw new Error(t("attachments.tooLarge"));
-    staged.push(...await stageFiles(client, draft.accountId, sources, { ...(o.contentIds && { contentIds: o.contentIds }), check: () => { current(); } }));
+    const held = (ref: AttachmentRef) => Object.values(useDrafts.getState().drafts).some((d) => d.attachments?.some((a) => a.assetId === ref.assetId));
+    staged.push(...await stageFiles(client, draft.accountId, sources, { ...(o.contentIds && { contentIds: o.contentIds }), check: () => { current(); }, held }));
     const fits = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: mergeAttachmentRefs(d.attachments ?? [], staged) }));
     if (!fits) throw new Error(t("attachments.tooLarge"));
     const live = current(true);

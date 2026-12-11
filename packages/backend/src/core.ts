@@ -1832,9 +1832,14 @@ export class BackendCore {
       this.log("warn", "could not persist the categorization model", error instanceof Error ? error.message : error);
     }
     const failedRetirement = await retirement;
-    await this.cooldown?.close();
-    await agentWaitsStopped;
-    await this.store.close();
+    // the store closes whatever came before it: a cooldown that couldn't confirm its last write still lets the database
+    // go, so the phone can open it again (Astra's plan 379 review)
+    try {
+      await this.cooldown?.close();
+    } finally {
+      await agentWaitsStopped;
+      await this.store.close();
+    }
     if (failedRetirement) throw failedRetirement.error;
   }
 

@@ -151,5 +151,39 @@ describe("plan 379 §1: putting the composer away before another mailbox opens (
     expect(await composer.putAway()).toBe(true);
     expect(composer.attaching()).toBe(false);
   });
+
+  it("waits for every close still storing, not only the last (Astra's review of step 4)", async () => {
+    let fail!: () => void;
+    const gate = new Promise<void>((r) => (fail = r));
+    const rpc = { call: vi.fn(async () => { await gate; throw new Error("offline"); }) } as unknown as RpcLike;
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const a = composer.current()!;
+    a.session.edit({ bodyText: "only copy" });
+    const closingA = composer.close(a);
+    // B opens only once A's close has come out
+    const opening = composer.open(store().rpc, { kind: "new" }, accounts);
+    const away = composer.putAway();
+    fail();
+    await closingA;
+    expect(await opening).toBe(false);
+    expect(await away).toBe(false);
+    expect(composer.current()!.session).toBe(a.session);
+    (rpc.call as ReturnType<typeof vi.fn>).mockImplementation(async () => ({}));
+    await composer.discard(composer.current()!);
+  });
+
+  it("files being added hold it against every close, delete and replacement", async () => {
+    const { rpc } = store();
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const open = composer.current()!;
+    open.session.edit({ bodyText: "x" });
+    composer.setAttaching(open, true);
+    await composer.close(open);
+    await composer.discard(open);
+    expect(await composer.open(rpc, { kind: "new" }, accounts)).toBe(false);
+    expect(composer.current()).toBe(open);
+    composer.setAttaching(open, false);
+    await composer.discard(open);
+  });
 });
 

@@ -86,6 +86,8 @@ export async function startEngine(options: EngineOptions, transport: Transport):
   cipherReady.catch(() => {});
   let store: SqlMailStore | null = null;
   let backend: BackendCore | null = null;
+  /** the database itself: the path is let go only once it's closed (Astra's plan 379 review) */
+  let database: { readonly isOpen: boolean } | null = null;
   /** what was built goes: a backend stops its own work and closes the store; otherwise the store closes alone */
   const close = async () => {
     const built = backend;
@@ -97,6 +99,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
   try {
     for (let attempt = 0; ; attempt++) {
       const db = openDatabaseWith(options.driver, options.path, { uuid: () => options.platform.uuid() });
+      database = db;
       try {
         store = new SqlMailStore(db, { instantSearch: { memory: PHONE_SEARCH_MEMORY }, platform: options.platform, log });
       } catch (error) {
@@ -136,6 +139,8 @@ export async function startEngine(options: EngineOptions, transport: Transport):
     const disconnect = started.connect(transport, { clientId: "phone", origin: "renderer" });
     const stopWaking = options.onForeground?.(() => started.networkChanged(true, "wake")) ?? (() => {});
     let stopping: Promise<void> | null = null;
+    const opened = store!;
+    const db = database!;
     const stop = () =>
       (stopping ??= (async () => {
         stopWaking();
@@ -143,11 +148,16 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         transport.close();
         try {
           await started.stop();
+        } catch (error) {
+          // a stop that failed part way still closes the database, so the mailbox can open again
+          await opened.close().catch(() => {});
+          throw error;
         } finally {
-          owned.delete(options.path);
+          // still open: never opened twice; the next open of it says so, with Try Again
+          if (!db.isOpen) owned.delete(options.path);
         }
       })());
-    return { backend: started, store: store!, seeded, stop };
+    return { backend: started, store: opened, seeded, stop };
   } catch (error) {
     transport.close();
     await close();

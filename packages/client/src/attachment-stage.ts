@@ -49,9 +49,10 @@ export const incomingRef = (f: Pick<FileSource, "name" | "mime" | "size">, conte
 /**
  * Stores each file into `accountId`'s attachments, in order, and gives their refs. `check` runs between the engine's
  * calls and throws to stop (the draft went, or moved to another account). Anything that stops it part way discards what
- * it stored (nothing of it was given to a draft yet) and throws.
+ * it stored and throws, except a file `held` says a draft holds already (the web's drafts can share one: Astra's plan 379
+ * review). A read that gives other than the bytes asked for stops it too: the file changed, or its size was wrong.
  */
-export async function stageFiles(rpc: RpcLike, accountId: number, files: readonly FileSource[], o: { contentIds?: readonly (string | null)[]; check?: () => void } = {}): Promise<AttachmentRef[]> {
+export async function stageFiles(rpc: RpcLike, accountId: number, files: readonly FileSource[], o: { contentIds?: readonly (string | null)[]; check?: () => void; held?: (ref: AttachmentRef) => boolean } = {}): Promise<AttachmentRef[]> {
   const check = o.check ?? (() => {});
   const staged: AttachmentRef[] = [];
   try {
@@ -62,7 +63,9 @@ export async function stageFiles(rpc: RpcLike, accountId: number, files: readonl
       staged.push(ref);
       check();
       for (let offset = 0, index = 0; offset < file.size; offset += ATTACHMENT_CHUNK, index++) {
-        const bytes = await file.slice(offset, Math.min(file.size, offset + ATTACHMENT_CHUNK));
+        const end = Math.min(file.size, offset + ATTACHMENT_CHUNK);
+        const bytes = await file.slice(offset, end);
+        if (bytes.length !== end - offset) throw new Error(t("attachments.changed", { name: file.name }));
         check();
         await rpc.call("attachments.append", { accountId, assetId: ref.assetId, index, dataBase64: bytesBase64(bytes) });
         check();
@@ -72,7 +75,10 @@ export async function stageFiles(rpc: RpcLike, accountId: number, files: readonl
     check();
     return staged;
   } catch (error) {
-    for (const ref of staged) await rpc.call("attachments.discard", { accountId, assetId: ref.assetId }).catch(() => {});
+    for (const ref of staged) {
+      if (o.held?.(ref)) continue;
+      await rpc.call("attachments.discard", { accountId, assetId: ref.assetId }).catch(() => {});
+    }
     throw error;
   }
 }

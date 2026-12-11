@@ -34,14 +34,18 @@ const publish = (c: ComposerOpen | null) => {
   for (const l of listeners) l();
 };
 let said: (closed: Closed) => void = () => {};
-/** a close or delete still storing: a switch waits for it, as it can bring the composer back (Astra's plan 379 review) */
-let settling: Promise<void> | null = null;
+/**
+ * Closes and deletes still storing: each can bring its composer back, so a switch and the next open wait for all of them
+ * (Astra's plan 379 reviews: one at a time, a second close hid the first).
+ */
+const settling = new Set<Promise<void>>();
 const settle = (work: Promise<void>): Promise<void> => {
-  const mine = work.finally(() => {
-    if (settling === mine) settling = null;
-  });
-  settling = mine;
+  const mine = work.finally(() => settling.delete(mine));
+  settling.add(mine);
   return mine;
+};
+const settled = async (): Promise<void> => {
+  while (settling.size) await Promise.all(settling);
 };
 /** the open composer is sending: it can't be pulled down or put away (review, 1) */
 let busy = false;
@@ -59,9 +63,10 @@ export const composer = {
   async open(rpc: RpcLike, req: ComposeRequest, accounts: readonly Account[]): Promise<boolean> {
     const start = composeStart(req, accounts);
     if (!start) return false;
+    await settled();
     const before = current;
     if (before) {
-      if (before.session.isFrozen) return false;
+      if (before.session.isFrozen || attaching) return false;
       const closed = await before.session.close();
       if (current !== before) return false;
       if (closed === "unsaved") {
@@ -77,7 +82,8 @@ export const composer = {
   },
   /** pulled down, or Close's Save: the draft kept (or gone, with nothing in it); back with why when it couldn't be stored */
   close(open: ComposerOpen): Promise<void> {
-    if (current?.session !== open.session || open.session.isFrozen) return Promise.resolve();
+    // files being added hold it, whichever way it's asked to go (a pull the sheet refused still asks; Back on Android)
+    if (current?.session !== open.session || open.session.isFrozen || attaching) return Promise.resolve();
     publish(null);
     return settle(
       (async () => {
@@ -93,7 +99,7 @@ export const composer = {
    * back in the next. False, with the composer back and why, when it couldn't be saved or a send is under way.
    */
   async putAway(): Promise<boolean> {
-    while (settling) await settling;
+    await settled();
     const open = current;
     if (!open) return true;
     if (busy || attaching || open.session.isFrozen) return false;
@@ -106,7 +112,7 @@ export const composer = {
   },
   /** Close's Delete Draft: back with why when it couldn't be deleted */
   discard(open: ComposerOpen): Promise<void> {
-    if (current?.session !== open.session || open.session.isFrozen) return Promise.resolve();
+    if (current?.session !== open.session || open.session.isFrozen || attaching) return Promise.resolve();
     publish(null);
     return settle(
       (async () => {

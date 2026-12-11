@@ -73,7 +73,9 @@ function Composer({ open }: { open: ComposerOpen }) {
   const [focus, setFocus] = useState<"to" | "cc" | "bcc" | null>(null);
   /** how many files are being added: Send, Close and From wait for them (plan 379 §8) */
   const [adding, setAdding] = useState(0);
-  const held = sending || adding > 0;
+  /** a picker is open, or its copies are being made */
+  const [picking, setPicking] = useState(false);
+  const held = sending || adding > 0 || picking;
 
   const edit = (patch: Partial<DraftFields>) => {
     if (!session.edit(patch)) return;
@@ -126,34 +128,38 @@ function Composer({ open }: { open: ComposerOpen }) {
   };
 
   // files belong to the account they came to: another From can't carry them (the desktop's rule; review, 10)
-  const fromLocked = files.length > 0 || adding > 0;
+  const fromLocked = files.length > 0 || adding > 0 || picking;
   const pickFrom = () => {
     if (accounts.length < 2) return;
     if (fromLocked) return setProblem(t("mobile.compose.fromFiles", { email: account?.email ?? "" }));
     choose(accounts.map((a) => ({ label: a.email, run: () => edit({ accountId: a.id }) })));
   };
 
+  /**
+   * The composer is held from the moment a picker opens: iOS's closes before its copies are made, and a Send in that gap
+   * went without them (Astra's review of step 4). It's let go once they're in, or nothing came, whatever happened.
+   */
   const attachFrom = async (from: PickFrom) => {
-    let picked: Picked;
-    try {
-      picked = await pickFiles(from);
-    } catch (error) {
-      return setProblem(t("mobile.compose.pickFailed", { error: error instanceof Error ? error.message : String(error) }));
-    }
-    if (picked.denied) {
-      Alert.alert(t("mobile.compose.cameraDenied"), undefined, [
-        { text: t("common.cancel"), style: "cancel" },
-        { text: t("mobile.compose.openSettings"), onPress: () => void Linking.openSettings() },
-      ]);
-      return;
-    }
-    if (!picked.files.length) return;
+    if (held || composer.attaching()) return;
     const still = () => composer.current()?.session === session;
-    // picked while it closed or sent: nothing goes in, and the copies go
-    if (!still() || sending) return picked.files.forEach((x) => x.release());
-    setAdding(picked.files.length);
     composer.setAttaching(open, true);
+    setPicking(true);
+    let picked: Picked = { files: [] };
     try {
+      try {
+        picked = await pickFiles(from);
+      } catch (error) {
+        return setProblem(t("mobile.compose.pickFailed", { error: error instanceof Error ? error.message : String(error) }));
+      }
+      if (picked.denied) {
+        Alert.alert(t("mobile.compose.cameraDenied"), undefined, [
+          { text: t("common.cancel"), style: "cancel" },
+          { text: t("mobile.compose.openSettings"), onPress: () => void Linking.openSettings() },
+        ]);
+        return;
+      }
+      if (!picked.files.length || !still()) return;
+      setAdding(picked.files.length);
       const result = await attachToDraft({ rpc: client, session, accounts, signature: signature?.text ?? "", open: still, yieldTo: nextTask }, picked.files);
       if (still()) {
         setF(session.fields);
@@ -161,6 +167,7 @@ function Composer({ open }: { open: ComposerOpen }) {
       } else if (result.problem) snack.error(result.problem);
     } finally {
       for (const x of picked.files) x.release();
+      setPicking(false);
       setAdding(0);
       composer.setAttaching(open, false);
     }
@@ -188,7 +195,7 @@ function Composer({ open }: { open: ComposerOpen }) {
         <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
           <Icon name="attachment" size={18} color={p.ink} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={t("common.send")} accessibilityState={{ busy: sending, disabled: held }} disabled={adding > 0} hitSlop={6} onPress={() => void send()} style={[styles.round, { backgroundColor: p.accent }, adding > 0 && styles.dim]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("common.send")} accessibilityState={{ busy: sending, disabled: held }} disabled={held} hitSlop={6} onPress={() => void send()} style={[styles.round, { backgroundColor: p.accent }, held && !sending && styles.dim]}>
           {sending ? <ActivityIndicator color={p.onAccent} /> : <Icon name="send" size={18} color={p.onAccent} />}
         </Pressable>
       </View>
@@ -370,7 +377,9 @@ function choose(options: { label: string; destructive?: boolean; run: () => void
     ActionSheetIOS.showActionSheetWithOptions({ options: labels, cancelButtonIndex: options.length, ...(destructive >= 0 ? { destructiveButtonIndex: destructive } : {}) }, (i) => options[i]?.run());
     return;
   }
-  Alert.alert("", undefined, [...options.map((o) => ({ text: o.label, style: o.destructive ? ("destructive" as const) : ("default" as const), onPress: o.run })), { text: t("common.cancel"), style: "cancel" }]);
+  // Android's dialog shows three buttons at most: with three choices, Cancel is the tap outside or Back (Astra's review of step 4)
+  const buttons = options.map((o) => ({ text: o.label, style: o.destructive ? ("destructive" as const) : ("default" as const), onPress: o.run }));
+  Alert.alert("", undefined, options.length < 3 ? [...buttons, { text: t("common.cancel"), style: "cancel" }] : buttons, { cancelable: true });
 }
 
 const styles = StyleSheet.create({

@@ -1,6 +1,7 @@
 import type { FileSource } from "@terno/client/attachment-stage";
 import { getDocumentAsync } from "expo-document-picker";
-import { File } from "expo-file-system";
+import { File, Paths } from "expo-file-system";
+import { t } from "@terno/i18n";
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync, UIImagePickerPreferredAssetRepresentationMode } from "expo-image-picker";
 
 /**
@@ -25,8 +26,11 @@ export interface ReadHandle {
   close(): void;
 }
 
-/** A picked file read from its copy by range; `release` deletes the copy (quietly: the cache is the system's to clear) */
-export function pickedFile(entry: { uri: string; name: string; mime: string; size: number }, io: { open(uri: string): ReadHandle; remove(uri: string): void }): PickedFile {
+/**
+ * A picked file read from its copy by range. `release` deletes the copy, and only a copy in the app's own cache: a picker
+ * can hand over the original (Android's, for a type it doesn't know), which is the person's (Astra's plan 379 review).
+ */
+export function pickedFile(entry: { uri: string; name: string; mime: string; size: number }, io: { open(uri: string): ReadHandle; remove(uri: string): void; owned(uri: string): boolean }): PickedFile {
   return {
     name: entry.name,
     mime: entry.mime,
@@ -41,6 +45,7 @@ export function pickedFile(entry: { uri: string; name: string; mime: string; siz
       }
     },
     release() {
+      if (!io.owned(entry.uri)) return;
       try {
         io.remove(entry.uri);
       } catch {
@@ -63,20 +68,53 @@ export function nameOf(given: string | null | undefined, uri: string, now: Date)
 const io = {
   open: (uri: string): ReadHandle => new File(uri).open(),
   remove: (uri: string) => new File(uri).delete(),
+  owned: (uri: string) => uri.startsWith(Paths.cache.uri),
 };
-const sizeOf = (uri: string, known: number | null | undefined) => known ?? new File(uri).size ?? 0;
+/** the copy's own length, never only the picker's word for it (Android's can say 0 for a size it doesn't know) */
+export function sizeOf(actual: number | null | undefined, known: number | null | undefined, name: string): number {
+  if (typeof actual === "number") return actual;
+  if (typeof known === "number" && known > 0) return known;
+  throw new Error(t("mobile.compose.unreadable", { name }));
+}
+const lengthOf = (uri: string, known: number | null | undefined, name: string) => {
+  let actual: number | null = null;
+  try {
+    actual = new File(uri).size;
+  } catch {
+    // not a file this app can stat: the picker's size, if it gave one
+  }
+  return sizeOf(actual, known, name);
+};
+
+/** each asset as a picked file; one that can't be read releases those made before it, and says which */
+function collect<A>(assets: readonly A[], make: (a: A) => PickedFile): Picked {
+  const files: PickedFile[] = [];
+  try {
+    for (const a of assets) files.push(make(a));
+  } catch (error) {
+    for (const f of files) f.release();
+    throw error;
+  }
+  return { files };
+}
 
 export async function pickFiles(from: PickFrom): Promise<Picked> {
   const now = new Date();
   if (from === "files") {
     const result = await getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
     if (result.canceled) return { files: [] };
-    return { files: result.assets.map((a) => pickedFile({ uri: a.uri, name: nameOf(a.name, a.uri, now), mime: a.mimeType ?? "", size: sizeOf(a.uri, a.size) }, io)) };
+    return collect(result.assets, (a) => {
+      const name = nameOf(a.name, a.uri, now);
+      return pickedFile({ uri: a.uri, name, mime: a.mimeType ?? "", size: lengthOf(a.uri, a.size, name) }, io);
+    });
   }
   if (from === "camera" && !(await requestCameraPermissionsAsync()).granted) return { files: [], denied: true };
   // the most compatible form: a HEIC photo comes as a JPEG anyone can open
   const options = { mediaTypes: ["images", "videos"] as ("images" | "videos")[], quality: 1, exif: false, preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Compatible };
   const result = from === "camera" ? await launchCameraAsync({ ...options, mediaTypes: ["images"] }) : await launchImageLibraryAsync({ ...options, allowsMultipleSelection: true, selectionLimit: 0 });
   if (result.canceled) return { files: [] };
-  return { files: result.assets.map((a) => pickedFile({ uri: a.uri, name: nameOf(a.fileName, a.uri, now), mime: a.mimeType ?? "", size: sizeOf(a.uri, a.fileSize) }, io)) };
+  return collect(result.assets, (a) => {
+    const name = nameOf(a.fileName, a.uri, now);
+    return pickedFile({ uri: a.uri, name, mime: a.mimeType ?? "", size: lengthOf(a.uri, a.fileSize, name) }, io);
+  });
 }

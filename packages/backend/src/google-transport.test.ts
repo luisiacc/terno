@@ -63,6 +63,40 @@ it("on the phone a provider's answer keeps its body, read as a stream or whole, 
   expect(net.providerPending()).toBe(0);
 });
 
+it("on the phone a body read in part is used, and a clone reads the whole (Astra's review of step 4)", async () => {
+  const stream = () => new Response('{"a":1}').body!;
+  const partly = streamResponse(PhoneResponse, stream(), { status: 200 });
+  const reader = partly.body!.getReader();
+  await reader.read();
+  reader.releaseLock();
+  expect(partly.bodyUsed).toBe(true);
+  await expect(partly.text()).rejects.toThrow(TypeError);
+  const whole = streamResponse(PhoneResponse, stream(), { status: 200, headers: { "content-type": "application/json" } });
+  const copy = whole.clone();
+  expect(await copy.text()).toBe('{"a":1}');
+  expect(await whole.json()).toEqual({ a: 1 });
+  expect((await streamResponse(PhoneResponse, stream(), { headers: { "content-type": "application/json" } }).blob()).type).toBe("application/json");
+});
+
+it("on the phone a body changed after the call is never what's sent (Astra's review of step 4)", async () => {
+  /** React Native's Request: it keeps the body it was given, and Expo's fetch sends that one */
+  class KeepingRequest extends Request {
+    readonly _bodyInit: unknown;
+    constructor(input: ConstructorParameters<typeof Request>[0], init?: ConstructorParameters<typeof Request>[1]) { super(input, init); this._bodyInit = init?.body; }
+  }
+  vi.stubGlobal("Request", KeepingRequest);
+  let net: ReturnType<typeof createNetworkPolicy>;
+  const sent: string[] = [];
+  try {
+    net = createNetworkPolicy({ fetch: async (input) => { sent.push(String((input as KeepingRequest)._bodyInit)); return new Response("{}"); } });
+  } finally { vi.unstubAllGlobals(); }
+  const body = new URLSearchParams({ code: "original" });
+  const result = net.fetchProvider(await policy(), descriptor)("https://oauth2.googleapis.com/token", { method: "POST", body });
+  body.set("code", "mutated");
+  await result;
+  expect(sent).toEqual(["code=original"]);
+});
+
 it("streamResponse keeps a Response that holds its stream as it is", () => {
   const body = new ReadableStream<Uint8Array>();
   const response = streamResponse(Response, body, { status: 201 });

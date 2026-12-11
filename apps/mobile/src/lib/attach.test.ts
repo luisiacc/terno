@@ -115,4 +115,26 @@ describe("plan 379 §8: files picked on the phone go into its draft", () => {
     const { to } = target(e.rpc, []);
     expect((await attachToDraft(to, [file("a.txt", new Uint8Array([1]))])).problem).toMatch(/no longer connected/);
   });
+
+  it("a Gmail copy that can't be read is said by name, never thrown (Astra's review of step 4)", async () => {
+    const e = engine();
+    const { to } = target(e.rpc, gmail);
+    const broken: FileSource = { name: "scan.pdf", mime: "", size: 10, slice: async () => { throw new Error("gone"); } };
+    const result = await attachToDraft(to, [broken]);
+    expect(result).toEqual({ added: 0, problem: expect.stringMatching(/scan\.pdf/) });
+  });
+
+  it("a size check the person typed through is checked again; a draft that never holds still is refused (Astra's review of step 4)", async () => {
+    const e = engine();
+    const long = "x".repeat(20_000);
+    let edits = 0;
+    const once = target(e.rpc, outlook, { yieldTo: async () => { if (edits++ === 0) once.session.edit({ bodyText: long + "y" }); } });
+    once.session.edit({ bodyText: long });
+    expect((await attachToDraft(once.to, [file("a.txt", new Uint8Array([1]))])).added).toBe(1);
+    const restless = target(e.rpc, outlook, { yieldTo: async () => void restless.session.edit({ bodyText: restless.session.fields.bodyText + "z" }) });
+    restless.session.edit({ bodyText: long });
+    const refused = await attachToDraft(restless.to, [file("a.txt", new Uint8Array([1]))]);
+    expect(refused.added).toBe(0);
+  });
 });
+

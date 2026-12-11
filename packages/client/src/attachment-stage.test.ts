@@ -71,6 +71,21 @@ describe("stageFiles", () => {
   });
 });
 
+describe("stageFiles keeps what it must (Astra's plan 379 review)", () => {
+  it("never discards a file a draft holds already", async () => {
+    const e = engine((m) => m === "attachments.seal");
+    await expect(stageFiles(e.rpc, 3, [source("a", new Uint8Array([1]))], { held: (ref) => ref.assetId === "a1" })).rejects.toThrow();
+    expect(e.of("attachments.discard")).toHaveLength(0);
+  });
+  it("a read short of what it asked for stops it, and what was stored goes", async () => {
+    const e = engine();
+    const short: FileSource = { name: "photo.jpg", mime: "", size: 10, slice: async () => new Uint8Array(0) };
+    await expect(stageFiles(e.rpc, 3, [short])).rejects.toThrow(/photo\.jpg changed/);
+    expect(e.of("attachments.append")).toHaveLength(0);
+    expect(e.of("attachments.discard")).toHaveLength(1);
+  });
+});
+
 describe("what mail can't carry", () => {
   it("a file past the limit is named with its size and the limit", () => {
     expect(fileTooLarge([{ name: "ok", size: 10 }])).toBeNull();

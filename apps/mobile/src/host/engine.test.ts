@@ -85,6 +85,30 @@ describe("plan 376: the phone's engine", () => {
     await second.stop();
   });
 
+  it("a stop that fails part way still closes the database, so the mailbox opens again (Astra's plan 379 review)", async () => {
+    const path = join(dir, "failed-stop.db");
+    const first = await startEngine(options(path), createMemoryTransportPair()[1]);
+    // the provider cooldown's last write can't be confirmed: the backend's stop throws, and still closes the store
+    const cooldown = (first.backend as unknown as { cooldown?: { close(): Promise<void> } }).cooldown;
+    expect(cooldown).toBeDefined();
+    vi.spyOn(cooldown!, "close").mockRejectedValueOnce(new Error("cooldown write unconfirmed"));
+    await expect(first.stop()).rejects.toThrow("cooldown write unconfirmed");
+    expect(first.store.isOpen).toBe(false);
+    const second = await startEngine(options(path), createMemoryTransportPair()[1]);
+    await second.stop();
+  });
+
+  it("a store that doesn't close the first time is closed again by the engine before the path is let go", async () => {
+    const path = join(dir, "failed-close.db");
+    const first = await startEngine(options(path), createMemoryTransportPair()[1]);
+    const real = first.store.close.bind(first.store);
+    vi.spyOn(first.store, "close").mockImplementationOnce(async () => { throw new Error("checkpoint failed"); }).mockImplementation(real);
+    await expect(first.stop()).rejects.toThrow("checkpoint failed");
+    expect(first.store.isOpen).toBe(false);
+    const second = await startEngine(options(path), createMemoryTransportPair()[1]);
+    await second.stop();
+  });
+
   it("Astra's review of step 3 (4): a failed start fails the screens' waiting calls at once; a stop detaches and closes them", async () => {
     const [c1, s1] = createMemoryTransportPair();
     const asked = expect(new RpcClient(c1).call("app.bootstrap", {})).rejects.toThrow("closed");

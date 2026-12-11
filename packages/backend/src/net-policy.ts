@@ -119,14 +119,20 @@ function requestUrl(input: Parameters<typeof fetch>[0]): URL {
 /**
  * A Response that carries `body`, a stream. React Native's (whatwg-fetch's) drops a stream it's given (plan 376's
  * measurement): there the stream becomes the response's body, and its readers read it (Astra's plan 379 review, P0).
+ * Once anything has read from it (a reader taken, even one let go), it's used; `clone` splits it (Astra's review of step 4).
  */
-export function streamResponse(Native: typeof Response, body: ReadableStream<Uint8Array>, init: ResponseInit): Response {
-  const response = new Native(body, init);
-  if (response.body === body) return response;
-  let used = false;
+export function streamResponse(Native: typeof Response, stream: ReadableStream<Uint8Array>, init: ResponseInit): Response {
+  const response = new Native(stream, init);
+  if (response.body === stream) return response;
+  let touched = false;
+  const watched = (s: ReadableStream<Uint8Array>) => {
+    const take = s.getReader.bind(s) as (...a: unknown[]) => ReadableStreamDefaultReader<Uint8Array>;
+    Object.defineProperty(s, "getReader", { configurable: true, value: (...a: unknown[]) => ((touched = true), take(...a)) });
+    return s;
+  };
+  let body = watched(stream);
   const bytes = async (): Promise<Uint8Array<ArrayBuffer>> => {
-    if (used || body.locked) throw new TypeError("Body has already been consumed.");
-    used = true;
+    if (touched || body.locked) throw new TypeError("Body has already been consumed.");
     const reader = body.getReader();
     const parts: Uint8Array[] = [];
     let size = 0;
@@ -139,13 +145,38 @@ export function streamResponse(Native: typeof Response, body: ReadableStream<Uin
   const text = async () => new TextDecoder().decode(await bytes());
   Object.defineProperties(response, {
     body: { get: () => body },
-    bodyUsed: { get: () => used || body.locked },
+    bodyUsed: { get: () => touched || body.locked },
     bytes: { value: bytes },
     arrayBuffer: { value: async () => (await bytes()).buffer },
+    blob: { value: async () => new Blob([await bytes()], { type: response.headers.get("content-type") ?? "" }) },
     text: { value: text },
     json: { value: async () => JSON.parse(await text()) as unknown },
+    clone: {
+      value: () => {
+        if (touched || body.locked) throw new TypeError("Body has already been consumed.");
+        const [mine, theirs] = body.tee();
+        body = watched(mine);
+        return streamResponse(Native, theirs, { status: response.status, statusText: response.statusText, headers: response.headers });
+      },
+    },
   });
   return response;
+}
+
+/**
+ * A request's body as it is now: React Native's Request keeps the caller's URLSearchParams or bytes themselves, and Expo's
+ * fetch reads them at dispatch, after admission's awaits, so a later change would be sent (Astra's review of step 4).
+ */
+export function frozenBody(init: RequestInit | undefined): RequestInit | undefined {
+  const body = init?.body;
+  if (body instanceof URLSearchParams) {
+    const headers = new Headers(init!.headers);
+    if (!headers.has("content-type")) headers.set("content-type", "application/x-www-form-urlencoded;charset=UTF-8");
+    return { ...init, body: body.toString(), headers };
+  }
+  if (ArrayBuffer.isView(body)) return { ...init, body: new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength)) };
+  if (body instanceof ArrayBuffer) return { ...init, body: body.slice(0) };
+  return init;
 }
 
 export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolicy {
@@ -269,7 +300,7 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
     fetchProvider(policy, descriptor) {
       return (input, init) => {
         // Snapshot mutable init/Headers/body before the first asynchronous policy step.
-        const request = new NativeRequest(input, { ...init, redirect: "error" });
+        const request = new NativeRequest(input, { ...frozenBody(init), redirect: "error" });
         const run = async () => {
           await assert("mail", new URL(request.url));
           let tracked: Tracked | undefined;
