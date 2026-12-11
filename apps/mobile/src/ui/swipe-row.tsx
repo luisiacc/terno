@@ -6,6 +6,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSprin
 import { scheduleOnRN } from "react-native-worklets";
 import { metrics, usePalette } from "../theme";
 import { Icon, type IconName } from "./icon";
+import { ripple } from "./kit";
 
 /**
  * Plan 377 §1: a row that swipes, as iOS Mail's do. A short swipe opens its buttons and the row stays open: leading the
@@ -113,9 +114,12 @@ function Side({ x, side, min, color, children }: { x: SharedValue<number>; side:
   );
 }
 
+/** Android's ripple on a filled action: white's state layer, as the words */
+const ON_FILL_PRESSED = "#ffffff3d";
+
 function Button({ act, onPress, grow = false }: { act: SwipeAct; onPress: () => void; grow?: boolean }) {
   return (
-    <Pressable onPress={onPress} style={[styles.button, { backgroundColor: act.color }, grow && styles.grow]}>
+    <Pressable {...ripple({ hair: ON_FILL_PRESSED })} onPress={onPress} style={[styles.button, { backgroundColor: act.color }, grow && styles.grow]}>
       <Icon name={act.icon} size={22} color={metrics.onFill} />
       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.text}>
         {act.label}

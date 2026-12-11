@@ -3,7 +3,7 @@
  * docs/design/mobile/kit.css (oklch converted to sRGB hex; React Native takes hex).
  */
 import { CATEGORY_COLORS, categoryColor } from "@terno/core";
-import { useColorScheme } from "react-native";
+import { Platform, useColorScheme } from "react-native";
 
 export type Palette = {
   bg: string;
@@ -119,8 +119,11 @@ export const metrics = {
   face: 40,
   /** where a row's hairline starts: under the text, past the face (gutter + face + 12) */
   hairInset: 72,
-  /** UIKit's tab bar content height; the floating iOS 26 bar sits on the safe area's bottom inset */
-  tabBar: 49,
+  /**
+   * The tab bar's height over the safe area's bottom inset: UIKit's 49 (the floating iOS 26 bar sits on the inset), or
+   * Material 3's 80 dp navigation bar, which pads itself for the gesture area edge to edge (plan 384, Neon 7)
+   */
+  tabBar: Platform.OS === "android" ? 80 : 49,
   /** words on a filled swipe action, over 5:1 on `done` and `later` */
   onFill: "#ffffff",
 } as const;

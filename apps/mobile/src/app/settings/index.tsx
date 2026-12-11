@@ -11,7 +11,7 @@ import { usePalette } from "../../theme";
 import { Avatar, colorOf } from "../../ui/avatar";
 import { Icon } from "../../ui/icon";
 import { Row, Section } from "../../ui/grouped";
-import { Loading } from "../../ui/kit";
+import { Loading, ripple, showsPressed } from "../../ui/kit";
 import { type } from "../../ui/type";
 
 /**
@@ -82,13 +82,14 @@ function MeCard({ me, plan, onPress }: { me: { name: string; email: string }; pl
   const line = plan.kind === "pro" ? t("mobile.pro.title") : plan.kind === "signInAgain" ? t("mobile.pro.confirmAgain") : plan.kind === "free" && plan.canSignIn ? t("mobile.pro.signIn") : plan.kind === "starting" ? t("pro.starting.title") : null;
   return (
     <Pressable
+      {...ripple(p)}
       accessibilityRole="button"
       accessibilityLabel={[me.name, me.email, line].filter(Boolean).join(", ")}
       accessibilityHint={t("settings.tab.account")}
       onPress={onPress}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
-      style={[styles.me, { backgroundColor: pressed ? p.fill : p.cell }]}
+      style={[styles.me, { backgroundColor: showsPressed(pressed) ? p.fill : p.cell }]}
     >
       <Avatar initials={initials(me.name)} color={colorOf(me.email)} size={54} />
       <View style={styles.meWords}>
@@ -113,7 +114,7 @@ function MeCard({ me, plan, onPress }: { me: { name: string; email: string }; pl
 function DoneButton({ onPress }: { onPress: () => void }) {
   const p = usePalette();
   return (
-    <Pressable accessibilityRole="button" hitSlop={8} onPress={onPress}>
+    <Pressable {...ripple(p)} accessibilityRole="button" hitSlop={8} onPress={onPress}>
       <Text style={[type.headline, { color: p.accent }]}>{t("reader.find.done")}</Text>
     </Pressable>
   );

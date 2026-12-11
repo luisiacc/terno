@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePalette } from "../theme";
 import { Icon, sfSymbol } from "./icon";
 import { choicesOf, useOwnedMenu, type MenuEntry } from "./menu-store";
+import { ripple } from "./kit";
 
 /**
  * Plan 377 §3: the reader's bottom bar. On iOS the system's own toolbar (`Stack.Toolbar`), each button an SF Symbol and
@@ -56,6 +57,7 @@ function Bar({ id, buttons }: { id: number; buttons: MenuEntry[] }) {
     <View style={[styles.bar, { paddingBottom: insets.bottom, backgroundColor: p.bg, borderTopColor: p.hair }]}>
       {buttons.map((b) => (
         <Pressable
+          {...ripple(p, "icon")}
           key={b.key}
           accessibilityRole="button"
           accessibilityLabel={b.label}

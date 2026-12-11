@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { metrics, usePalette } from "../theme";
 import { Icon } from "./icon";
 import { choicesOf, menuSheet, type MenuEntry } from "./menu-store";
+import { ripple } from "./kit";
+import { type } from "./type";
 
 /**
  * The menu sheet (`menuSheet`), one at the root: from the bottom, the entries in their order; an entry with choices opens
@@ -36,11 +38,11 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
         <ScrollView style={{ maxHeight: height * 0.6 }} bounces={false}>
         {shown.map((e) => (
           <Pressable
+            {...ripple(p)}
             key={e.key}
             accessibilityRole="button"
             accessibilityLabel={e.subtitle ? `${e.label}, ${e.subtitle}` : e.label}
             accessibilityState={e.checked !== undefined ? { selected: e.checked } : undefined}
-            android_ripple={{ color: p.fill }}
             style={styles.entry}
             onPress={() => {
               const choices = choicesOf(e);
@@ -58,7 +60,7 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
           </Pressable>
         ))}
         </ScrollView>
-        <Pressable accessibilityRole="button" android_ripple={{ color: p.fill }} style={styles.entry} onPress={inside ? () => setInside(null) : close}>
+        <Pressable {...ripple(p)} accessibilityRole="button" style={styles.entry} onPress={inside ? () => setInside(null) : close}>
           <Text style={[styles.label, { color: p.ink2 }]}>{t(inside ? "menu.back" : "common.cancel")}</Text>
         </Pressable>
       </View>
@@ -69,10 +71,10 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
 const styles = StyleSheet.create({
   scrim: { flex: 1 },
   sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 12 },
-  heading: { paddingHorizontal: metrics.gutter, paddingVertical: 8, fontSize: 14, fontWeight: "500" },
-  note: { paddingHorizontal: metrics.gutter, marginTop: -6, paddingBottom: 8, fontSize: 13, lineHeight: 18 },
+  heading: { ...type.subhead, fontWeight: "500", paddingHorizontal: metrics.gutter, paddingVertical: 8 },
+  note: { ...type.footnote, paddingHorizontal: metrics.gutter, marginTop: -6, paddingBottom: 8 },
   entry: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 56, paddingHorizontal: metrics.gutter },
   words: { flex: 1, paddingVertical: 8 },
-  label: { fontSize: 16, lineHeight: 22 },
-  subtitle: { fontSize: 13, lineHeight: 18 },
+  label: type.body,
+  subtitle: type.subhead,
 });

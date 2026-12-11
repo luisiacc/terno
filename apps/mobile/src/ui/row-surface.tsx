@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from "react-native";
 import { metrics, usePalette } from "../theme";
+import { ripple, showsPressed } from "./kit";
 
 /**
  * A list row's surface: one control for the screen reader, opaque (a swipe's actions show only where the row has moved
@@ -13,6 +14,7 @@ export function RowSurface({ label, style, actions, onAction, onLongPress, onPre
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
+      {...ripple(p)}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityActions={actions}
@@ -21,7 +23,7 @@ export function RowSurface({ label, style, actions, onAction, onLongPress, onPre
       onLongPress={onLongPress}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
-      style={[style, { backgroundColor: pressed ? p.fill : p.bg }]}
+      style={[style, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}
     >
       {!first && <View style={[styles.hair, { backgroundColor: p.hair }]} />}
       {children}

@@ -8,6 +8,7 @@ import { askSession } from "../../../lib/ask";
 import { useBoot } from "../../../lib/boot";
 import { aiOffer } from "../../../lib/offer";
 import { useSpace } from "../../../lib/space";
+import { usePalette } from "../../../theme";
 import { ASK_HISTORY_ROUTE, ASK_ROUTE } from "../../../routes";
 import { AskRow } from "../../../ui/ask-row";
 import { Empty } from "../../../ui/empty";
@@ -24,6 +25,7 @@ export default function Search() {
   const client = useClient();
   const router = useRouter();
   const boot = useBoot();
+  const p = usePalette();
   const [query, setQuery] = useState("");
   const q = query.trim();
   // plan 382 §6: a search in a space looks in its accounts
@@ -47,7 +49,17 @@ export default function Search() {
         options={{
           title: t("common.search"),
           // the title stays while searching, so the results start below the bar, not under the status bar
-          headerSearchBarOptions: { placeholder: t("common.search"), hideNavigationBar: false, onChangeText: (e) => setQuery(e.nativeEvent.text) },
+          headerSearchBarOptions: {
+            placeholder: t("common.search"),
+            hideNavigationBar: false,
+            onChangeText: (e) => setQuery(e.nativeEvent.text),
+            // Android's bar closes by its ←, leaving the words behind: closing it ends the search (plan 384, Neon 8)
+            onClose: () => setQuery(""),
+            textColor: p.ink,
+            hintTextColor: p.ink3,
+            headerIconColor: p.accent,
+            tintColor: p.accent,
+          },
         }}
       />
       {/* the account button, on every tab's root (Astra's step 6 review, 5) */}

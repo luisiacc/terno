@@ -16,7 +16,7 @@ import { readerHref } from "../../../routes";
 import { metrics, usePalette } from "../../../theme";
 import { AnswerCard, RunningCard } from "../../../ui/ask-answer";
 import { Avatar, colorOf } from "../../../ui/avatar";
-import { Pill } from "../../../ui/kit";
+import { Pill, ripple, showsPressed } from "../../../ui/kit";
 import { snack } from "../../../ui/snack-store";
 import { useHidesTabBar } from "../../../ui/tab-bar";
 import { type } from "../../../ui/type";
@@ -144,7 +144,7 @@ function SourceRow({ source, n, view, onPress }: { source: AskSourceRef; n: numb
   const where = gone ? t("ask.source.gone") : view?.state === "spam" ? t("ask.source.spam") : view?.state === "trash" ? t("ask.source.trash") : null;
   const subject = source.subject || t("common.noSubject");
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={[t("mobile.ask.source", { n }), from, subject, where].filter(Boolean).join(", ")} accessibilityState={{ disabled: gone }} disabled={gone} onPress={onPress} style={({ pressed }) => [styles.source, { backgroundColor: pressed ? p.fill : p.bg }]}>
+    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[t("mobile.ask.source", { n }), from, subject, where].filter(Boolean).join(", ")} accessibilityState={{ disabled: gone }} disabled={gone} onPress={onPress} style={({ pressed }) => [styles.source, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
       <View>
         <Avatar initials={initials(from)} color={colorOf(source.fromEmail || from)} />
         <View style={[styles.n, { backgroundColor: p.bg }]}>
@@ -206,7 +206,7 @@ function FollowUp({ bottom, first, disabled, full, notice, onSend }: { bottom: n
 function NewButton({ onPress }: { onPress: () => void }) {
   const p = usePalette();
   return (
-    <Pressable accessibilityRole="button" hitSlop={8} onPress={onPress}>
+    <Pressable {...ripple(p)} accessibilityRole="button" hitSlop={8} onPress={onPress}>
       <Text style={[type.headline, { color: p.accent }]}>{t("mobile.ask.new")}</Text>
     </Pressable>
   );

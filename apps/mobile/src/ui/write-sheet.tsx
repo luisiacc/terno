@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { metrics, usePalette } from "../theme";
 import { Icon } from "./icon";
 import { type } from "./type";
+import { ripple, showsPressed } from "./kit";
 
 /**
  * Plan 380 §5 (design 14): Write with AI's sheet, drawn over the composer inside its own sheet (never a second modal over
@@ -27,7 +28,7 @@ export function WriteSheet({ reply, words, said, tone, onSaid, onTone, onWrite, 
       <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: p.scrim }]} />
       <Animated.View entering={reduced ? undefined : FadeIn.duration(100)} accessibilityViewIsModal style={[styles.sheet, { backgroundColor: p.cell }, lifted]}>
         <View style={styles.head}>
-          <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} hitSlop={6} onPress={onClose} style={[styles.round, { backgroundColor: p.fill }]}>
+          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("common.close")} hitSlop={6} onPress={onClose} style={[styles.round, { backgroundColor: p.fill }]}>
             <Icon name="close" size={17} color={p.ink} />
           </Pressable>
           <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, styles.title, { color: p.ink }]}>
@@ -54,19 +55,20 @@ export function WriteSheet({ reply, words, said, tone, onSaid, onTone, onWrite, 
               const on = tone === each;
               return (
                 <Pressable
+                  {...ripple(p)}
                   key={each}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: on }}
                   // the chosen one again: none, the user's own voice
                   onPress={() => onTone(on ? null : each)}
-                  style={({ pressed }) => [styles.tone, { backgroundColor: on ? `${p.accent}${TONE_ON}` : pressed ? p.hair : p.fill }]}
+                  style={({ pressed }) => [styles.tone, { backgroundColor: on ? `${p.accent}${TONE_ON}` : showsPressed(pressed) ? p.hair : p.fill }]}
                 >
                   <Text style={[styles.toneText, { color: on ? p.accent : p.inkRead }, on && styles.toneOn]}>{t(`mobile.write.tone.${each}`)}</Text>
                 </Pressable>
               );
             })}
           </View>
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !can }} disabled={!can} onPress={onWrite} style={[styles.go, { backgroundColor: p.accent }, !can && styles.dim]}>
+          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityState={{ disabled: !can }} disabled={!can} onPress={onWrite} style={[styles.go, { backgroundColor: p.accent }, !can && styles.dim]}>
             <Icon name="pen" size={14} color={p.onAccent} />
             <Text style={[styles.goText, { color: p.onAccent }]}>{t("aiDraft.submit")}</Text>
           </Pressable>

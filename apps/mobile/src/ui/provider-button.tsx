@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import Svg, { Path } from "react-native-svg";
 import type { ConnectMethod } from "../lib/sign-in";
 import { usePalette } from "../theme";
+import { ripple, showsPressed } from "./kit";
 
 const MARKS: Record<ConnectMethod, { mark: ProviderMarkShape; size: number; label: () => string }> = {
   google: { mark: GOOGLE_MARK, size: 20, label: () => t("account.continueGoogle") },
@@ -31,12 +32,13 @@ export function ProviderButton({ method, onPress, busy, disabled }: { method: Co
   const m = MARKS[method];
   return (
     <Pressable
+      {...ripple(p)}
       accessibilityRole="button"
       accessibilityLabel={m.label()}
       accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: pressed ? p.fill : p.cell, borderColor: p.hair }, disabled && !busy && styles.dim]}
+      style={({ pressed }) => [styles.button, { backgroundColor: showsPressed(pressed) ? p.fill : p.cell, borderColor: p.hair }, disabled && !busy && styles.dim]}
     >
       <View style={styles.mark}>{busy ? <ActivityIndicator /> : <ProviderMark mark={m.mark} size={m.size} />}</View>
       <Text style={[styles.label, { color: p.ink }]}>{m.label()}</Text>

@@ -11,6 +11,7 @@ import { heldSend, undoHeldSend, type HeldSend } from "../lib/held-send";
 import { watchScheduledFailures } from "../lib/scheduled-failures";
 import { metrics, usePalette } from "../theme";
 import { snack } from "./snack-store";
+import { ripple } from "./kit";
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 /** a snack's height and the gap above it */
@@ -98,7 +99,7 @@ function Pill({ held }: { held: HeldSend }) {
           <Text style={styles.name}>{held.to}</Text>
           {after}
         </Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={t("compose.undoSend")} accessibilityState={{ busy }} hitSlop={6} onPress={undo} style={[styles.undo, { backgroundColor: p.fill }]}>
+        <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("compose.undoSend")} accessibilityState={{ busy }} hitSlop={6} onPress={undo} style={[styles.undo, { backgroundColor: p.fill }]}>
           <Text style={[styles.undoText, { color: p.accent }]}>{t("common.undo")}</Text>
         </Pressable>
         {size && (

@@ -6,6 +6,9 @@ import { rippleFor, type RippleShape } from "./press";
 /** Android's ripple for a Pressable (plan 384 §4, `rippleFor`): spread it on, `{...ripple(p)}`; nothing on iOS */
 export const ripple = (p: Pick<Palette, "hair">, shape?: RippleShape) => rippleFor(Platform.OS, p.hair, shape);
 
+/** A pressed fill or fade is iOS's feedback; on Android the ripple is, so a control doesn't show both (plan 384 §4) */
+export const showsPressed = (pressed: boolean): boolean => pressed && Platform.OS === "ios";
+
 /**
  * Plan 377 §1: the phone's small controls, drawn once. `Pill` is the quiet outlined pill (What matters' Earlier, Try
  * Again); `filled` is the tinted one (a reader's answer, Go to Inbox). `Loading` is the system's spinner in the middle
@@ -24,7 +27,7 @@ export function Pill({ label, icon, onPress, filled = false, expanded, disabled 
       {...ripple(p)}
       style={({ pressed }) => [
         filled ? styles.filled : styles.pill,
-        filled ? { backgroundColor: pressed ? p.hair : p.fill } : { borderColor: p.hair, backgroundColor: pressed ? p.fill : "transparent" },
+        filled ? { backgroundColor: showsPressed(pressed) ? p.hair : p.fill } : { borderColor: p.hair, backgroundColor: showsPressed(pressed) ? p.fill : "transparent" },
         disabled && styles.disabled,
       ]}
     >

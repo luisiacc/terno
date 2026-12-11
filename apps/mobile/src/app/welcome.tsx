@@ -10,6 +10,7 @@ import { metrics, usePalette } from "../theme";
 import { ProviderButton } from "../ui/provider-button";
 import { snack } from "../ui/snack-store";
 import { type } from "../ui/type";
+import { ripple, showsPressed } from "../ui/kit";
 
 const METHODS: readonly ConnectMethod[] = ["google", "microsoft"];
 
@@ -63,7 +64,7 @@ export default function Welcome() {
             {error.detail ? <Text style={[type.footnote, styles.center, { color: p.ink2 }]}>{error.detail}</Text> : null}
           </View>
         )}
-        <Pressable accessibilityRole="button" disabled={busy !== null} onPress={() => void lookAround()} hitSlop={4} style={({ pressed }) => [styles.sample, pressed && styles.pressed]}>
+        <Pressable {...ripple(p)} accessibilityRole="button" disabled={busy !== null} onPress={() => void lookAround()} hitSlop={4} style={({ pressed }) => [styles.sample, showsPressed(pressed) && styles.pressed]}>
           <Text style={[type.subhead, { color: p.accent }, busy !== null && busy !== "sample" && styles.dim]}>{t("mobile.welcome.lookAround")}</Text>
         </Pressable>
         <Text style={[type.footnote, styles.center, { color: p.ink2 }]}>{t("mobile.welcome.private")}</Text>

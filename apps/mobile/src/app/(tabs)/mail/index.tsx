@@ -15,7 +15,7 @@ import { markOf, metrics, usePalette } from "../../../theme";
 import { HeaderActions } from "../../../ui/header-actions";
 import { SpaceSwitcher } from "../../../ui/space-switcher";
 import { Icon } from "../../../ui/icon";
-import { Loading } from "../../../ui/kit";
+import { Loading, ripple, showsPressed } from "../../../ui/kit";
 import { type } from "../../../ui/type";
 
 /**
@@ -92,7 +92,7 @@ function Row({ row, first }: { row: MailboxRow; first: boolean }) {
   const unread = !(row.open === "followups" || row.open === "toSort");
   const label = row.count ? `${row.label}, ${unread ? `${t("list.row.unread")} ` : ""}${formatNumber(row.count)}` : row.label;
   return (
-    <Pressable accessibilityRole={open ? "button" : "text"} accessibilityLabel={label} disabled={!open} onPress={open} style={({ pressed }) => [styles.row, { paddingLeft: metrics.gutter + row.depth * 20, backgroundColor: pressed ? p.fill : p.bg }]}>
+    <Pressable {...ripple(p)} accessibilityRole={open ? "button" : "text"} accessibilityLabel={label} disabled={!open} onPress={open} style={({ pressed }) => [styles.row, { paddingLeft: metrics.gutter + row.depth * 20, backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
       {!first && <View style={[styles.hair, { left: metrics.gutter + 40 + row.depth * 20, backgroundColor: p.hair }]} />}
       <View style={styles.icon}>{row.icon ? <Icon name={row.icon} size={22} color={open ? p.accent : p.ink3} /> : <View style={[row.mark?.shape === "diamond" ? styles.diamond : styles.dot, { backgroundColor: markOf(p, row.mark?.color) }]} />}</View>
       <Text numberOfLines={1} style={[type.body, styles.label, { color: open ? p.ink : p.ink2 }]}>

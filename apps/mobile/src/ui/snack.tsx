@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { metrics, usePalette } from "../theme";
 import { snack } from "./snack-store";
+import { ripple } from "./kit";
 
 /** The snack's view (its store, what every act calls, is `snack-store`): over the tab bar, gone by itself after a few seconds. */
 
@@ -31,6 +32,7 @@ export function Snack() {
         </Text>
         {shown.undo && (
           <Pressable
+            {...ripple(p)}
             accessibilityRole="button"
             accessibilityLabel={shown.action ?? t(shown.retry ? "snack.retryUndo" : "common.undo")}
             hitSlop={8}

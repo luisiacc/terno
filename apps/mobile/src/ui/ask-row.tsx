@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { usePalette } from "../theme";
 import { Icon } from "./icon";
 import { type } from "./type";
+import { ripple, showsPressed } from "./kit";
 
 /**
  * Plan 380 §6 (design 06): Search's "Ask your mail" row, over the results: the field's words as the question, asked as
@@ -12,7 +13,7 @@ export function AskRow({ question, onPress }: { question: string; onPress: () =>
   const p = usePalette();
   const title = t("ai.ask.title");
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={question ? `${title}: ${question}` : title} onPress={onPress} style={({ pressed }) => [styles.row, { backgroundColor: pressed ? p.hair : p.fill }]}>
+    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={question ? `${title}: ${question}` : title} onPress={onPress} style={({ pressed }) => [styles.row, { backgroundColor: showsPressed(pressed) ? p.hair : p.fill }]}>
       <View style={styles.icon}>
         <Icon name="ask" size={22} color={p.ink2} />
       </View>

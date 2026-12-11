@@ -22,7 +22,7 @@ import { metrics, usePalette } from "../theme";
 import { Avatar, colorOf } from "../ui/avatar";
 import { Empty } from "../ui/empty";
 import { Icon } from "../ui/icon";
-import { Pill } from "../ui/kit";
+import { Pill, ripple, showsPressed } from "../ui/kit";
 import { MailFrame, openWebLink } from "../ui/mail-frame";
 import { ReaderAi, type ReaderAiHandle } from "../ui/reader-ai";
 import { ReaderToolbar } from "../ui/reader-toolbar";
@@ -33,6 +33,7 @@ import type { MenuEntry } from "../ui/menu-store";
 import { categoryEntry, moveEntry, threadMenu, type ThreadActs } from "../ui/thread-menu";
 import type { ReaderLink } from "../lib/reader-protocol";
 import { notices } from "../host/phone-notices";
+import { type } from "../ui/type";
 
 /**
  * The conversation (design 04-reader), pushed with iOS's own transition in whichever tab's stack opened it: its subject,
@@ -184,11 +185,12 @@ function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearan
       ))}
       {drafts.map((d) => (
         <Pressable
+          {...ripple(p)}
           key={d.id}
           accessibilityRole="button"
           accessibilityLabel={`${t("compose.draft")}, ${d.bodyText.trim()}`}
           onPress={() => void composer.open(client, { kind: "draft", draft: d }, boot?.accounts ?? [])}
-          style={({ pressed }) => [styles.message, styles.draft, { borderTopColor: p.hair, backgroundColor: pressed ? p.fill : p.bg }]}
+          style={({ pressed }) => [styles.message, styles.draft, { borderTopColor: p.hair, backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}
         >
           <Text style={[styles.draftLabel, { color: p.danger }]}>{t("compose.draft")}</Text>
           <Text numberOfLines={2} style={[styles.snippet, { color: p.ink2 }]}>
@@ -216,7 +218,7 @@ function Message({ message, first, onPlaced, open, toggle, spam, remoteImages, a
   );
   return (
     <View onLayout={onPlaced && ((e) => onPlaced(e.nativeEvent.layout.y))} style={[styles.message, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${name}, ${messageDate(message.date)}`} onPress={toggle} style={styles.from}>
+      <Pressable {...ripple(p)} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${name}, ${messageDate(message.date)}`} onPress={toggle} style={styles.from}>
         <Avatar initials={initials(name)} color={colorOf(message.from.email || name)} />
         <View style={styles.who}>
           <View style={styles.l1}>
@@ -283,7 +285,7 @@ function Files({ message, files }: { message: MessageDetail; files: readonly Att
   return (
     <View accessibilityRole="list" accessibilityLabel={t("reader.attachments")} style={[styles.files, { borderColor: p.hair }]}>
       {files.map((a, i) => (
-        <Pressable key={a.id} accessibilityRole="button" accessibilityLabel={t("attachments.open", { name: a.filename })} accessibilityState={{ disabled: !a.assetId, busy: opening === a.id }} disabled={!a.assetId} onPress={() => open(a)} style={({ pressed }) => [styles.file, i > 0 && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }, pressed && { backgroundColor: p.fill }]}>
+        <Pressable {...ripple(p)} key={a.id} accessibilityRole="button" accessibilityLabel={t("attachments.open", { name: a.filename })} accessibilityState={{ disabled: !a.assetId, busy: opening === a.id }} disabled={!a.assetId} onPress={() => open(a)} style={({ pressed }) => [styles.file, i > 0 && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }, showsPressed(pressed) && { backgroundColor: p.fill }]}>
           <Icon name="attachment" size={18} color={p.ink2} />
           <Text numberOfLines={1} style={[styles.fileName, { color: a.assetId ? p.ink : p.ink2 }]}>
             {a.filename}
@@ -298,22 +300,22 @@ function Files({ message, files }: { message: MessageDetail; files: readonly Att
 const styles = StyleSheet.create({
   page: { paddingHorizontal: metrics.gutter, paddingBottom: 40 },
   wait: { flex: 1, alignItems: "center", justifyContent: "center" },
-  subject: { fontSize: 28, lineHeight: 34, fontWeight: "700", letterSpacing: 0.36, marginTop: 8, marginBottom: 8 },
+  subject: { ...type.title, marginTop: 8, marginBottom: 8 },
   message: { paddingVertical: 14 },
   draft: { borderTopWidth: StyleSheet.hairlineWidth, gap: 2 },
-  draftLabel: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
+  draftLabel: { ...type.subhead, fontWeight: type.headline.fontWeight },
   from: { flexDirection: "row", alignItems: "center", gap: 12 },
   who: { flex: 1, minWidth: 0 },
   l1: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  name: { flex: 1, fontSize: 17, fontWeight: "600" },
-  date: { fontSize: 15 },
-  snippet: { fontSize: 15, lineHeight: 20, marginTop: 2 },
+  name: { ...type.headline, flex: 1 },
+  date: type.subhead,
+  snippet: { ...type.subhead, marginTop: 2 },
   body: { marginTop: 14 },
-  text: { fontSize: 17, lineHeight: 24 },
+  text: { ...type.body, lineHeight: 24 },
   quoted: { marginTop: 10, paddingLeft: 12, borderLeftWidth: 2 },
   pills: { flexDirection: "row", marginTop: 12 },
   files: { marginTop: 16, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, overflow: "hidden" },
   file: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 14 },
-  fileName: { flex: 1, fontSize: 16 },
-  fileSize: { fontSize: 14 },
+  fileName: { ...type.callout, flex: 1 },
+  fileSize: type.footnote,
 });

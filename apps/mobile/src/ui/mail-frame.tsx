@@ -12,7 +12,7 @@ import { allowRemoteFor, useRemoteAllowed } from "../lib/remote-consent";
 import type { ReaderConfig, ReaderEvent, ReaderLink } from "../lib/reader-protocol";
 import { allowsLoad, pageKey, picturesCall, readerInjection, readerShell } from "../lib/reader-shell";
 import { metrics, usePalette } from "../theme";
-import { Pill } from "./kit";
+import { Pill, ripple } from "./kit";
 
 /** the reader's type, as the native text beside it (17/24, the system face) */
 const FONT = "17px/24px -apple-system, system-ui, sans-serif";
@@ -200,7 +200,7 @@ function FullMessage({ allowed, config, onLink, onClose }: { allowed: boolean; c
           <Text accessibilityRole="header" style={[styles.sheetTitle, { color: p.ink }]}>
             {t("reader.full.title")}
           </Text>
-          <Pressable accessibilityRole="button" hitSlop={10} onPress={onClose}>
+          <Pressable {...ripple(p)} accessibilityRole="button" hitSlop={10} onPress={onClose}>
             <Text style={[styles.done, { color: p.accent }]}>{t("reader.find.done")}</Text>
           </Pressable>
         </View>

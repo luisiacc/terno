@@ -23,7 +23,7 @@ import { markOf, metrics, usePalette } from "../theme";
 import { FadeWords } from "./fade-words";
 import { Icon } from "./icon";
 import { KEYBOARD_BAR_HEIGHT, KeyboardBar } from "./keyboard-bar";
-import { Pill } from "./kit";
+import { Pill, ripple } from "./kit";
 import { menuSheet, type MenuEntry } from "./menu-store";
 import { RecipientField } from "./recipient-field";
 import { snack } from "./snack-store";
@@ -322,7 +322,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
       {/* under Write's sheet, nothing here is read out or reached (it's modal) */}
       <View style={styles.grow} accessibilityElementsHidden={sheetShown} importantForAccessibility={sheetShown ? "no-hide-descendants" : "auto"}>
         <View style={styles.bar}>
-          <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
+          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("common.close")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
             <Icon name="close" size={17} color={p.ink} />
           </Pressable>
           {/* centred on the sheet, as iOS's own bars, whatever sits on each side (clear of Write's pair when it's there) */}
@@ -335,19 +335,19 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
           {offered ? (
             // Write and Attach share one capsule, as the design's paired glass buttons: the title keeps its room
             <View style={[styles.pair, { backgroundColor: p.fill }, held && styles.dim]}>
-              <Pressable ref={writeButton} accessibilityRole="button" accessibilityLabel={t("aiDraft.button")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={() => setSheet(true)} style={styles.half}>
+              <Pressable {...ripple(p)} ref={writeButton} accessibilityRole="button" accessibilityLabel={t("aiDraft.button")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={() => setSheet(true)} style={styles.half}>
                 <Icon name="write" size={18} color={p.ink} />
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={styles.half}>
+              <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={styles.half}>
                 <Icon name="attachment" size={18} color={p.ink} />
               </Pressable>
             </View>
           ) : (
-            <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
+            <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
               <Icon name="attachment" size={18} color={p.ink} />
             </Pressable>
           )}
-          <Pressable accessibilityRole="button" accessibilityLabel={t("common.send")} accessibilityState={{ busy: sending, disabled: held }} disabled={held} hitSlop={6} onPress={() => void send()} style={[styles.round, { backgroundColor: p.accent }, held && !sending && styles.dim]}>
+          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("common.send")} accessibilityState={{ busy: sending, disabled: held }} disabled={held} hitSlop={6} onPress={() => void send()} style={[styles.round, { backgroundColor: p.accent }, held && !sending && styles.dim]}>
             {sending ? <ActivityIndicator color={p.onAccent} /> : <Icon name="send" size={18} color={p.onAccent} />}
           </Pressable>
         </View>
@@ -361,7 +361,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
           ) : null}
           <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} others={[f.ccText, f.bccText]} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} onState={liveState("to")} />
           {folded ? (
-            <Pressable accessibilityRole="button" onPress={() => setFolded(false)} style={[styles.field, { borderBottomColor: p.hair }]}>
+            <Pressable {...ripple(p)} accessibilityRole="button" onPress={() => setFolded(false)} style={[styles.field, { borderBottomColor: p.hair }]}>
               <Text numberOfLines={1} style={[type.body, { color: p.ink2 }]}>
                 {t("mobile.compose.ccBccFrom")} <Text style={{ color: p.inkRead }}>{account?.email ?? ""}</Text>
               </Text>
@@ -370,7 +370,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
             <>
               <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} others={[f.toText, f.bccText]} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onState={liveState("cc")} />
               <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} others={[f.toText, f.ccText]} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onState={liveState("bcc")} />
-              <Pressable accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={accounts.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
+              <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={accounts.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
                 <Text style={[type.body, { color: p.ink2 }]}>{t("compose.from")}:</Text>
                 {account ? <AccountMark account={account} /> : null}
                 <Text numberOfLines={1} style={[type.body, styles.grow, { color: p.ink }]}>
@@ -446,7 +446,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
                   <Text numberOfLines={1} style={[type.subhead, styles.grow, { color: p.ink }]}>
                     {a.filename} <Text style={{ color: p.ink2 }}>{formatBytes(a.size)}</Text>
                   </Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.removeFile", { name: a.filename })} disabled={held} hitSlop={8} onPress={() => edit({ attachments: (f.attachments ?? []).filter((x) => x.assetId !== a.assetId) })}>
+                  <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("mobile.compose.removeFile", { name: a.filename })} disabled={held} hitSlop={8} onPress={() => edit({ attachments: (f.attachments ?? []).filter((x) => x.assetId !== a.assetId) })}>
                     <Icon name="close" size={14} color={p.ink2} />
                   </Pressable>
                 </View>
@@ -461,7 +461,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
             </View>
           ) : null}
           {signatures?.length ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={`${t("compose.signature")}: ${signatureName}`} accessibilityState={{ disabled: held }} disabled={held} onPress={pickSignature} style={[styles.signatureChoice, held && styles.dim]}>
+            <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${t("compose.signature")}: ${signatureName}`} accessibilityState={{ disabled: held }} disabled={held} onPress={pickSignature} style={[styles.signatureChoice, held && styles.dim]}>
               <Text style={[type.footnote, { color: p.ink2 }]}>
                 {t("compose.signature")}: {signatureName}
               </Text>
@@ -524,6 +524,9 @@ function choose(options: { label: string; destructive?: boolean; run: () => void
   Alert.alert("", undefined, options.length < 3 ? [...buttons, { text: t("common.cancel"), style: "cancel" }] : buttons, { cancelable: true });
 }
 
+/** what's written, a little airier than reading's body: 25 on iOS (as before), 27 on Android */
+const WRITING_LINE = type.body.lineHeight! + 3;
+
 const styles = StyleSheet.create({
   sheet: { flex: 1 },
   bar: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
@@ -544,15 +547,15 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   input: { paddingVertical: 10 },
   diamond: { width: 8, height: 8, transform: [{ rotate: "45deg" }], borderRadius: 1.5 },
-  body: { fontSize: 17, lineHeight: 25, letterSpacing: -0.41, paddingHorizontal: metrics.gutter, paddingTop: 12, minHeight: 160 },
+  body: { ...type.body, lineHeight: WRITING_LINE, paddingHorizontal: metrics.gutter, paddingTop: 12, minHeight: 160 },
   streaming: { paddingHorizontal: metrics.gutter, paddingTop: 12, minHeight: 160, gap: 12 },
-  streamText: { fontSize: 17, lineHeight: 25, letterSpacing: -0.41 },
+  streamText: { ...type.body, lineHeight: WRITING_LINE },
   aiNote: { marginHorizontal: metrics.gutter - 8, marginTop: 12, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 16, gap: 10 },
   undo: { paddingHorizontal: metrics.gutter, marginTop: 10, gap: 8, alignItems: "flex-start" },
-  signature: { fontSize: 15, lineHeight: 21, paddingHorizontal: metrics.gutter, marginTop: 14 },
+  signature: { ...type.subhead, lineHeight: type.subhead.lineHeight! + 1, paddingHorizontal: metrics.gutter, marginTop: 14 },
   quote: { paddingHorizontal: metrics.gutter, marginTop: 16, gap: 10 },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  quoted: { fontSize: 15, lineHeight: 21 },
+  quoted: { ...type.subhead, lineHeight: type.subhead.lineHeight! + 1 },
   files: { paddingHorizontal: metrics.gutter, marginTop: 14, gap: 8 },
   file: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14 },
   dim: { opacity: 0.4 },

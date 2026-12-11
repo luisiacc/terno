@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { usePalette } from "../theme";
 import { Icon, type IconName } from "./icon";
 import { type } from "./type";
+import { ripple, showsPressed } from "./kit";
 
 /**
  * Plan 377 §6 (design 09): iOS's inset grouped list, drawn once for Settings: a section is a rounded card on the grouped
@@ -81,6 +82,7 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
   }
   const row = (
     <Pressable
+      {...ripple(p)}
       accessibilityRole={toggle ? "switch" : accessory.kind === "open" ? "link" : "button"}
       accessibilityLabel={label_}
       accessibilityValue={value ? { text: value } : undefined}
@@ -90,7 +92,7 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
       onPress={press}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
-      style={[styles.row, { backgroundColor: pressed && !toggle ? p.fill : "transparent" }]}
+      style={[styles.row, { backgroundColor: showsPressed(pressed) && !toggle ? p.fill : "transparent" }]}
     >
       {body}
       {accessory.kind === "next" && <Icon name="next" size={14} color={p.ink3} />}

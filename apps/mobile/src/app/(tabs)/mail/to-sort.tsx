@@ -16,7 +16,7 @@ import { markOf, metrics, usePalette } from "../../../theme";
 import { Avatar, colorOf } from "../../../ui/avatar";
 import { Empty } from "../../../ui/empty";
 import { Icon } from "../../../ui/icon";
-import { Loading } from "../../../ui/kit";
+import { Loading, ripple, showsPressed } from "../../../ui/kit";
 import { useOwnedMenu } from "../../../ui/menu-store";
 import { type } from "../../../ui/type";
 
@@ -114,7 +114,7 @@ export default function ToSort() {
 function AddAllButton({ label, onPress }: { label: string; onPress: () => void }) {
   const p = usePalette();
   return (
-    <Pressable accessibilityRole="button" hitSlop={8} onPress={onPress}>
+    <Pressable {...ripple(p)} accessibilityRole="button" hitSlop={8} onPress={onPress}>
       <Text style={[type.headline, { color: p.accent }]}>{label}</Text>
     </Pressable>
   );
@@ -139,7 +139,7 @@ const SortRowView = memo(function SortRowView({ row, first, category, suggested,
   return (
     <View style={styles.row}>
       {!first && <View style={[styles.hair, { backgroundColor: p.hair }]} />}
-      <Pressable accessibilityRole="button" accessibilityLabel={`${from}, ${subject}${many ? `, ${t("mobile.toSort.count", { count: row.threadIds.length })}` : ""}`} onPress={() => router.push(readerHref("mail", String(thread.id)))} style={styles.top}>
+      <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${from}, ${subject}${many ? `, ${t("mobile.toSort.count", { count: row.threadIds.length })}` : ""}`} onPress={() => router.push(readerHref("mail", String(thread.id)))} style={styles.top}>
         <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} />
         <View style={styles.main}>
           <View style={styles.l1}>
@@ -152,7 +152,7 @@ const SortRowView = memo(function SortRowView({ row, first, category, suggested,
         </View>
       </Pressable>
       <View style={styles.decide}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${t("mobile.toSort.category")}, ${name}`} onPress={pick} style={({ pressed }) => [styles.pick, { backgroundColor: pressed ? p.hair : p.fill }]}>
+        <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${t("mobile.toSort.category")}, ${name}`} onPress={pick} style={({ pressed }) => [styles.pick, { backgroundColor: showsPressed(pressed) ? p.hair : p.fill }]}>
           <View style={[styles.dot, { backgroundColor: markOf(p, category?.color) }]} />
           <Text numberOfLines={1} style={[styles.pickText, { color: p.ink }]}>
             {name}
@@ -160,10 +160,10 @@ const SortRowView = memo(function SortRowView({ row, first, category, suggested,
           <Icon name="down" size={12} color={p.ink2} />
         </Pressable>
         <View style={styles.acts}>
-          <Pressable accessibilityRole="button" accessibilityLabel={t("review.reject", { category: suggestedName })} hitSlop={6} onPress={() => onReject(row)} style={({ pressed }) => [styles.skip, pressed && { opacity: 0.6 }]}>
+          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("review.reject", { category: suggestedName })} hitSlop={6} onPress={() => onReject(row)} style={({ pressed }) => [styles.skip, showsPressed(pressed) && { opacity: 0.6 }]}>
             <Text style={[styles.actText, { color: p.ink2 }]}>{t("review.reject", { category: suggestedName })}</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={many ? t("review.acceptGroup", { count: row.threadIds.length, category: name }) : t("review.accept", { category: name })} hitSlop={6} onPress={() => onAdd(row)} style={({ pressed }) => [styles.add, { backgroundColor: `${p.accent}${pressed ? "33" : "1f"}` }]}>
+          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={many ? t("review.acceptGroup", { count: row.threadIds.length, category: name }) : t("review.accept", { category: name })} hitSlop={6} onPress={() => onAdd(row)} style={({ pressed }) => [styles.add, { backgroundColor: `${p.accent}${showsPressed(pressed) ? "33" : "1f"}` }]}>
             <Text style={[styles.actText, styles.addText, { color: p.accent }]}>{t("mobile.toSort.add")}</Text>
           </Pressable>
         </View>

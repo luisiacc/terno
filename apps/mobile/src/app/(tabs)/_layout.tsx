@@ -3,12 +3,23 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { usePalette } from "../../theme";
 import { useTabBarHidden } from "../../ui/tab-bar";
 
-/** The phone's tabs (design 01–08): What matters, Mail, People, and iOS's own Search tab apart. */
+/**
+ * The phone's tabs (design 01–08): What matters, Mail, People, and iOS's own Search tab apart. On Android a Material
+ * navigation bar in the page's own colors (plan 384 §4): the selected tab's ink on a quiet indicator, not Material's lavender.
+ */
 export default function Tabs() {
   const p = usePalette();
   const hidden = useTabBarHidden();
   return (
-    <NativeTabs tintColor={p.tab} hidden={hidden}>
+    <NativeTabs
+      tintColor={p.tab}
+      hidden={hidden}
+      backgroundColor={p.bg}
+      indicatorColor={p.fill}
+      rippleColor={p.hair}
+      iconColor={{ default: p.ink2, selected: p.tab }}
+      labelStyle={{ default: { color: p.ink2 }, selected: { color: p.tab } }}
+    >
       <NativeTabs.Trigger name="(matters)">
         {/* SF Symbols has no outline sparkles: the selected tab shows by its capsule and tint */}
         <NativeTabs.Trigger.Icon sf="sparkles" md="auto_awesome" />
@@ -23,6 +34,8 @@ export default function Tabs() {
         <NativeTabs.Trigger.Label>{t("people.title")}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="search" role="search">
+        {/* iOS draws its own Search tab; Android needs the glyph */}
+        <NativeTabs.Trigger.Icon md="search" />
         <NativeTabs.Trigger.Label>{t("common.search")}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>

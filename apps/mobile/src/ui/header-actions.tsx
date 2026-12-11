@@ -12,6 +12,7 @@ import { usePalette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { Icon, sfSymbol } from "./icon";
 import { useOwnedMenu, type MenuEntry } from "./menu-store";
+import { ripple } from "./kit";
 
 /**
  * Plan 377 (designs 02, 03, 08): a screen's bar buttons at its end, drawn together (a screen has one toolbar a side).
@@ -32,7 +33,7 @@ export function HeaderActions({ compose, settings = false, more }: { compose?: {
   const openMenu = useOwnedMenu("header");
   const showMore = more?.length ? () => openMenu(more) : null;
   const you = (
-    <Pressable accessibilityRole="button" accessibilityLabel={t("common.settings")} hitSlop={6} onPress={open}>
+    <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("common.settings")} hitSlop={6} onPress={open}>
       {me ? <Avatar initials={initials(me.name)} color={colorOf(me.email)} size={32} /> : <Icon name="general" size={22} color={p.accent} />}
     </Pressable>
   );
@@ -51,12 +52,12 @@ export function HeaderActions({ compose, settings = false, more }: { compose?: {
         headerRight: () => (
           <View style={styles.row}>
             {showMore && (
-              <Pressable accessibilityRole="button" accessibilityLabel={t("threadMenu.more")} hitSlop={8} onPress={showMore}>
+              <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("threadMenu.more")} hitSlop={8} onPress={showMore}>
                 <Icon name="more" size={22} color={p.accent} />
               </Pressable>
             )}
             {compose && (
-              <Pressable accessibilityRole="button" accessibilityLabel={t("compose.newMessage")} hitSlop={8} onPress={write}>
+              <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("compose.newMessage")} hitSlop={8} onPress={write}>
                 <Icon name="compose" size={22} color={p.accent} />
               </Pressable>
             )}

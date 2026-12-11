@@ -17,7 +17,7 @@ import { usePalette } from "../theme";
 import { FadeWords } from "./fade-words";
 import { AiCard } from "./ai-card";
 import { Icon } from "./icon";
-import { Pill } from "./kit";
+import { Pill, ripple, showsPressed } from "./kit";
 import { snack } from "./snack-store";
 import { type } from "./type";
 
@@ -183,7 +183,7 @@ export function AiCardView({ summary, reply, onRetry, onAnswer }: { summary: Sum
 function Answer({ label, onPress }: { label: string; onPress: () => void }) {
   const p = usePalette();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} style={({ pressed }) => [styles.answer, { backgroundColor: pressed ? p.fill : p.aiPill, borderColor: p.hair }]}>
+    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} style={({ pressed }) => [styles.answer, { backgroundColor: showsPressed(pressed) ? p.fill : p.aiPill, borderColor: p.hair }]}>
       <Icon name="pen" size={13} color={p.ink2} />
       <Text numberOfLines={1} style={[styles.answerText, { color: p.ink }]}>
         {label}

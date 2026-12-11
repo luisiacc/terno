@@ -13,6 +13,7 @@ import { ContextRow } from "../../../ui/context-row";
 import { Avatar, colorOf } from "../../../ui/avatar";
 import { Empty } from "../../../ui/empty";
 import { snack } from "../../../ui/snack-store";
+import { ripple } from "../../../ui/kit";
 
 const TODAY = {};
 
@@ -45,7 +46,7 @@ export default function Newsletters() {
           headerLargeTitleEnabled: false,
           headerRight: archivable.length
             ? () => (
-                <Pressable accessibilityRole="button" onPress={() => void archive()} hitSlop={8}>
+                <Pressable {...ripple(p)} accessibilityRole="button" onPress={() => void archive()} hitSlop={8}>
                   <Text style={[styles.action, { color: p.accent }]}>{t("today.digest.archiveAll", { count: archivable.length })}</Text>
                 </Pressable>
               )
