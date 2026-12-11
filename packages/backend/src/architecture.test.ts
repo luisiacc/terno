@@ -40,7 +40,6 @@ const ALLOWED: Record<string, { patterns: string[]; why: string }> = {
   "packages/backend/src/icons/node-transport.ts": { patterns: ["node:http client imports"], why: "plan 22: one GET per hop for sender icons, each asserted by the policy (purpose icons) in fetcher.ts, to public addresses only" },
   "packages/backend/src/unsubscribe-node.ts": { patterns: ["node:http client imports"], why: "plan 96: one POST per click on Unsubscribe, asserted by the policy (purpose unsubscribe) in unsubscribe.ts, to public addresses only, no redirects" },
   "packages/mail/src/imap.ts": { patterns: ["IMAP client"], why: "IMAP to the account's own server (purpose mail, always allowed)" },
-  "packages/mail/src/smtp.ts": { patterns: ["SMTP client"], why: "SMTP to the account's own server" },
   "packages/mail/src/node-mail-socket.ts": { patterns: ["raw sockets"], why: "plan 387: the mail socket under the portable SMTP client, to the account's own server (TLS verified unless the account allows a local bridge)" },
   "packages/ai/src/anthropic.ts": { patterns: ["Anthropic client"], why: "constructed with the policy fetch (checked below)" },
   "packages/ai/src/openai-chat.ts": { patterns: ["OpenAI client"], why: "constructed with the policy fetch (checked below)" },
