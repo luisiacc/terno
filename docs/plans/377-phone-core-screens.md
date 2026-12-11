@@ -118,3 +118,26 @@ Twelve findings, all fixed; each Node-testable one has a test that fails without
 - **Rows act** (`ui/thread-row.tsx`, the shared `actOnThreads`, `moveToCategory`, `moveToFolder` and `swipeActs` in `@terno/client/thread-actions`, tested): leading swipe Read or Unread; trailing Archive, or Delete from the archive, Restore from Trash, Not spam from Spam; the long press's menu (read, star, archive or back to the Inbox, delete, spam, Move to: the categories and the account's folders, never from Trash or Spam), each with the desktop's words and Undo. The web's `folder-rules.ts` moved to `@terno/client` for it.
 - **Drafts** lists them; opening one comes with the composer (step 4).
 - Seen on the simulator: Mailboxes, swipe Archive then Undo, Move to Inbox from the menu with its preview.
+
+### Astra's review of step 2
+
+Eighteen findings, all fixed; each one Node can reach has a test that fails without its fix (the swipe, the menu sheet, Back and the footer are checked on the simulator).
+
+1. **A category's mailbox is all its mail**, archived too (`view: "all"`, as the desktop's): an archived conversation counted in Bills but wasn't listed there.
+2. **A folder's key goes through the route as hex** of its UTF-16 units: the router decodes a param again as it reads it, so an IMAP folder named `Work%2FQ4` opened `Work/Q4`.
+3. **Every act that changed mail says so with its Undo**, one conversation's read and star too: the phone has no keyboard Undo, and toggling back marks only the newest message unread.
+4. **Move to never offers the folder on screen**, and `moveToFolder` refuses it (`folderTargetOk`): the move would only clear the Inbox flag.
+5. **A folder move stored before a later step failed** keeps its Undo on the failure (`RpcError.details.undoId`, as the desktop's).
+6. **A short swipe opens the row's buttons**, More and the act, and stays open; only a long one, past half the row, does the act. A swipe meant to reach More deleted the conversation. `SwipeRow` is now its own pan gesture (React Native Gesture Handler 3's `usePanGesture`), not `ReanimatedSwipeable`, which can't tell a release past the buttons from one past half the row.
+7. **The menu's acts follow the desktop's rules** (`placeActionsOf` over `placeActions`): Spam offers Not spam and never Move to Inbox too; a Promotions row its account keeps apart can go to the Inbox (`inSeparateTab`, moved to `@terno/client`); nothing is moved out of Trash or Spam.
+8. **A conversation in two categories can move to one of them alone** (`categoryTargets`): only its only category is left out.
+9. **Holds supersede only the same change** (`patch(ids, change, key)`): Read then Star, both running, show both.
+10. **Back from a link into the Mail tab** (Drafts, Trash) goes to Mailboxes: the Inbox goes over it only when the tab opened on it.
+11. **One account kept out of all accounts' Inbox** has its own as the Inbox (`firstInbox`), with its own count.
+12. **A list's rows, a question's answer** are shown only for the client that gave them, kept or live (`lib/client-scope.ts`).
+13. **The bootstrap's failure and Try Again** are the current client's: an older client's snapshot no longer hides them.
+14. **Move to's choices are built as the submenu opens**, from a folder tree made once per catalog (the first 250, as the desktop's), and the menu sheet scrolls.
+15. **A row owns every sheet it opens** (`useOwnedMenu`): VoiceOver's Move and the swipe's More close with the row, as the long press's did.
+16. **A failure with rows shown says so below them**, with Retry.
+17. **Archive's and Spam's unread** are every account's (`viewUnread`).
+18. **Folders are the desktop's tree** (`folderRows`, moved to `@terno/client/folder-tree` with its tests and perf gate): a nested label whose parent isn't a label sits under its parent, drawn once.

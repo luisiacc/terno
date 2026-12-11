@@ -8,8 +8,8 @@ import type { RpcLike } from "./rpc";
  * asks again from the top for as many rows as are shown, page after page past the backend's 500, so the rows stay where
  * they were. An act's rows change at once, before the backend answers: `hide` takes them out (Archive), `patch` changes
  * them in place (Read, Star). If the act fails or is undone, `end` puts them back now; once it's `done` they stay as the
- * act left them until an answer asked after it; a newer act on a row takes it from an older one, so the older can't
- * bring back what the newer changed. An answer an ask from the top overtook is dropped. A search's cursor holds the
+ * act left them until an answer asked after it; a newer act changing the same thing on a row (its `key`) takes it from
+ * an older one, so the older can't bring back what the newer changed, and one changing something else lays over it. An answer an ask from the top overtook is dropped. A search's cursor holds the
  * mailbox's revision: once mail changed under it the backend says STALE, and the list asks again from the top, as deep.
  * Any change can bring a search a new match (a body arrives), so a search asks again on every change.
  */
@@ -46,7 +46,8 @@ export interface PagedThreads {
   /** ask again from the top (pull to refresh) */
   refresh(): void;
   hide(ids: readonly number[]): Held;
-  patch(ids: readonly number[], change: (row: ThreadSummary) => ThreadSummary): Held;
+  /** `key`: what the change is to (read, star, place): a newer patch with the same key takes the rows from an older one */
+  patch(ids: readonly number[], change: (row: ThreadSummary) => ThreadSummary, key: string): Held;
   stop(): void;
 }
 
@@ -57,6 +58,7 @@ interface Hold {
   ids: Set<number>;
   /** null: the rows leave */
   change: ((row: ThreadSummary) => ThreadSummary) | null;
+  key: string;
   /** once done: the generation an answer must be newer than to end it */
   after: number | null;
 }
@@ -177,10 +179,12 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
   });
   top();
 
-  const hold = (ids: readonly number[], change: Hold["change"]): Held => {
-    const h: Hold = { ids: new Set(ids), change, after: null };
-    // the newest act on a row is what it shows: an older one, still running, lets go of it
-    for (const older of holds) for (const id of ids) older.ids.delete(id);
+  const hold = (ids: readonly number[], change: Hold["change"], key: string): Held => {
+    const h: Hold = { ids: new Set(ids), change, key, after: null };
+    // the newest act on a row's read state (its star, its place) is what it shows: an older one changing the same, still
+    // running, lets go of it; one changing something else stays under it (Read, then Star: Astra's step 2 review, 9).
+    // Holds apply in the order they were made.
+    for (const older of holds) if (older.key === key) for (const id of ids) older.ids.delete(id);
     holds.add(h);
     publish();
     return {
@@ -199,8 +203,8 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
   return {
     more,
     refresh: () => top(),
-    hide: (ids) => hold(ids, null),
-    patch: (ids, change) => hold(ids, change),
+    hide: (ids) => hold(ids, null, "hide"),
+    patch: (ids, change, key) => hold(ids, change, key),
     stop() {
       live = false;
       off();

@@ -1,8 +1,8 @@
 import { Link, type Href } from "expo-router";
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Platform, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from "react-native";
 import { sfSymbol } from "./icon";
-import { menuSheet, type MenuEntry } from "./menu-store";
+import { choicesOf, useOwnedMenu, type MenuEntry } from "./menu-store";
 import { RowSurface } from "./row-surface";
 
 export type { MenuEntry };
@@ -15,18 +15,10 @@ export type { MenuEntry };
  * on iOS too. VoiceOver has the same acts as the row's own actions. `onPress` null: drawn, never opened.
  */
 export function ContextRow({ href, menu, label, actions, onAction, onPress, first, style, children }: { href: Href | null; menu: MenuEntry[] | null; label: string; actions?: { name: string; label: string }[]; onAction?: (e: AccessibilityActionEvent) => void; onPress: (() => void) | null; first: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
-  const opened = useRef<number | null>(null);
-  const identity = href === null ? label : JSON.stringify(href);
-  useEffect(
-    () => () => {
-      if (opened.current !== null) menuSheet.close(opened.current);
-      opened.current = null;
-    },
-    [identity],
-  );
+  const openMenu = useOwnedMenu(href === null ? label : JSON.stringify(href));
   const preview = Platform.OS === "ios" && href !== null && !!menu?.length;
   const surface = (
-    <RowSurface style={style} first={first} label={label} actions={actions} onAction={onAction} {...(preview || !onPress ? {} : { onPress })} {...(menu?.length && !preview ? { onLongPress: () => (opened.current = menuSheet.open(menu)) } : {})}>
+    <RowSurface style={style} first={first} label={label} actions={actions} onAction={onAction} {...(preview || !onPress ? {} : { onPress })} {...(menu?.length && !preview ? { onLongPress: () => openMenu(menu) } : {})}>
       {children}
     </RowSurface>
   );
@@ -41,10 +33,11 @@ export function ContextRow({ href, menu, label, actions, onAction, onPress, firs
 }
 
 function entry(m: MenuEntry): ReactNode {
-  if (m.choices) {
+  const choices = choicesOf(m);
+  if (choices) {
     return (
       <Link.Menu key={m.key} title={m.label} {...(m.icon ? { icon: sfSymbol(m.icon) } : {})}>
-        {m.choices.map(entry)}
+        {choices.map(entry)}
       </Link.Menu>
     );
   }

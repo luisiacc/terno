@@ -28,6 +28,8 @@ export type Palette = {
   /** the swipe actions' fills under white words: Done's green and Later's indigo, as iOS's own, over 5:1 */
   done: string;
   later: string;
+  /** a swipe's More: grey under white words, over 5:1 */
+  more: string;
   /** under a sheet */
   scrim: string;
   /** category and account marks, c1…c8 */
@@ -55,6 +57,7 @@ const light: Palette = {
   danger: "#c13e2e",
   done: "#1a7f37",
   later: "#5856d6",
+  more: "#6b6962",
   scrim: "#00000052",
   marks: ["#b35660", "#ad7130", "#6f834d", "#5b7f5a", "#4a7c84", "#86563b", "#7d6a92", "#77746d"],
   avatars: [
@@ -82,6 +85,7 @@ const dark: Palette = {
   danger: "#f76d6e",
   done: "#1a7f37",
   later: "#5856d6",
+  more: "#5c5c5c",
   scrim: "#0000008a",
   marks: ["#ea8189", "#ebb25f", "#9ac86d", "#62c197", "#64c2cc", "#c39277", "#cd85d8", "#9a9fa5"],
   avatars: [

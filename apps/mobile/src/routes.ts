@@ -30,7 +30,26 @@ export interface MailboxParams {
 }
 
 export function mailboxHref(params: MailboxParams) {
-  return { pathname: MAILBOX_ROUTE, params: { ...params } };
+  return { pathname: MAILBOX_ROUTE, params: { ...params, ...(params.folder !== undefined ? { folder: folderParam(params.folder) } : {}) } };
+}
+
+/**
+ * A folder's key as a route param: its UTF-16 units in hex, which no URL decoding changes. The router decodes a param
+ * once more as it reads it: an IMAP folder named "Work%2FQ4" came back as "Work/Q4", another folder (Astra's step 2
+ * review, 2).
+ */
+export function folderParam(key: string): string {
+  let out = "";
+  for (let i = 0; i < key.length; i++) out += key.charCodeAt(i).toString(16).padStart(4, "0");
+  return out;
+}
+
+/** The folder key a route param names, or null for a param that isn't one */
+export function folderOfParam(param: string): string | null {
+  if (!/^(?:[0-9a-f]{4})+$/.test(param)) return null;
+  let out = "";
+  for (let i = 0; i < param.length; i += 4) out += String.fromCharCode(parseInt(param.slice(i, i + 4), 16));
+  return out;
 }
 
 /** Plan 377: the Mail tab's drafts */

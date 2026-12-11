@@ -15,6 +15,7 @@ import { metrics, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf, NEUTRAL } from "./avatar";
 import { ContextRow, type MenuEntry } from "./context-row";
 import { Icon, type IconName } from "./icon";
+import { useOwnedMenu } from "./menu-store";
 import { whenBeside } from "./row-layout";
 import { RowSurface as Surface } from "./row-surface";
 import { SwipeRow } from "./swipe-row";
@@ -118,6 +119,7 @@ function OpenItem({ row, now, first }: { row: FeedRow; now: number; first: boole
     </View>
   );
 
+  const openMenu = useOwnedMenu(thread.id);
   const sheet: MenuEntry[] | null = task
     ? menu.map((m) => ({
         key: m.id,
@@ -132,6 +134,7 @@ function OpenItem({ row, now, first }: { row: FeedRow; now: number; first: boole
       id={thread.id}
       leading={task ? { color: p.done, icon: "check", label: t("dated.done"), run: () => act("done") } : null}
       trailing={task && choices[0] ? { color: p.later, icon: "later", label: t("dated.later"), run: () => act("later", choices[0]!.at) } : null}
+      more={sheet ? () => openMenu(sheet) : null}
     >
       <ContextRow href={href} menu={sheet} style={styles.row} first={first} label={label} actions={actions} onAction={onAction} onPress={open}>
         {content}

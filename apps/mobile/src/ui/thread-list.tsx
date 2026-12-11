@@ -2,12 +2,15 @@ import type { PageSource } from "@terno/client/paged";
 import type { ListPlace } from "@terno/client/thread-actions";
 import { FlashList } from "@shopify/flash-list";
 import { useMemo, useState, type ReactElement } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { t } from "@terno/i18n";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
 import { usePaged } from "../lib/use-paged";
 import type { ListTab } from "../routes";
 import { usePalette } from "../theme";
 import { Empty } from "./empty";
+import { Pill } from "./kit";
+import { type } from "./type";
 import { ThreadRow, type RowActs } from "./thread-row";
 
 /**
@@ -16,7 +19,8 @@ import { ThreadRow, type RowActs } from "./thread-row";
  * list stays mounted from the start, its spinner inside it, so the native header's insets never change under it (Astra's
  * review, 10). `empty` is what it says with no rows; `hint` stands in while there's nothing to ask (Search before typing);
  * `keep` shows the last source's rows until the new one's come, shown but not opened or acted on (Astra's review, 3).
- * With `place` its rows act (swipes, menu) through the list.
+ * With `place` its rows act (swipes, menu) through the list. A failure with rows shown says so below them, with Retry
+ * (a later page that couldn't be had: Astra's step 2 review, 16).
  */
 export function ThreadList({ source, tab, label, empty, hint, keep = false, place }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace }) {
   const p = usePalette();
@@ -47,6 +51,14 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
       onEndReachedThreshold={1}
       {...(source && list ? { refreshing: pulling, onRefresh: () => void refresh() } : {})}
       ListEmptyComponent={!source ? hint : loading ? waiting : <Empty inList text={error ?? empty} />}
+      ListFooterComponent={
+        items.length > 0 && error && list ? (
+          <View style={styles.failed}>
+            <Text style={[type.footnote, styles.failedText, { color: p.ink2 }]}>{t("list.loadFailed.title")}</Text>
+            <Pill label={t("common.retry")} onPress={() => list.refresh()} />
+          </View>
+        ) : null
+      }
       renderItem={({ item, index }) => <ThreadRow thread={item} tab={tab} first={index === 0} {...(acts ? { acts } : {})} inert={stale} />}
     />
   );
@@ -55,4 +67,6 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
 const styles = StyleSheet.create({
   content: { flexGrow: 1 },
   wait: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 80 },
+  failed: { alignItems: "center", gap: 10, paddingVertical: 24, paddingHorizontal: 20 },
+  failedText: { textAlign: "center" },
 });

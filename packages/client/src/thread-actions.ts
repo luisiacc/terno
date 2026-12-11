@@ -1,6 +1,8 @@
-import { isCategoryAction, TAB_ACTION, TAB_CODE, type Category, type ThreadAction, type ThreadSummary, type Tab, type View } from "@terno/core";
+import { isCategoryAction, separatesTabs, TAB_ACTION, TAB_CODE, type Account, type Category, type ThreadAction, type ThreadSummary, type Tab, type View } from "@terno/core";
+import { RpcError } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
-import { leavesList, sourceFolder, type FolderDrop } from "./folder-rules";
+import { factsOf, leavesList, listingFolder, refusesFolder, sourceFolder, type FolderDrop } from "./folder-rules";
+import { placeActions } from "./places";
 import type { RpcLike } from "./rpc";
 
 /**
@@ -164,16 +166,63 @@ export function patched(t: ThreadSummary, action: ThreadAction): ThreadSummary {
 }
 
 
-/** The rows an act holds in a list while it runs (`@terno/client/paged`'s holds) */
+/**
+ * The rows an act holds in a list while it runs (`@terno/client/paged`'s holds). A patch's `key` says what it changes:
+ * a newer patch with the same key takes its rows from an older one, a different key lays over it (Read, then Star).
+ */
 export interface ListHolds {
   hide(ids: readonly number[]): { end(): void; done(): void };
-  patch(ids: readonly number[], change: (row: ThreadSummary) => ThreadSummary): { end(): void; done(): void };
+  patch(ids: readonly number[], change: (row: ThreadSummary) => ThreadSummary, key: string): { end(): void; done(): void };
 }
 
-/** What a host shows after an act: its words and the Undo, or what failed */
+/** What a host shows after an act: its words and the Undo, or what failed (with the Undo of what was done before it did) */
 export interface ActSaid {
   done(text: string, undo: (() => Promise<unknown>) | null): void;
-  failed(text: string): void;
+  failed(text: string, undo?: () => Promise<unknown>): void;
+}
+
+/** What an act's patch changes, for `ListHolds.patch`: read state, the star, or where the row is */
+export function patchKey(action: ThreadAction): "read" | "star" | "place" {
+  return action === "markRead" || action === "markUnread" ? "read" : action === "star" || action === "unstar" ? "star" : "place";
+}
+
+/** A row in a Gmail tab (or Outlook's Other) its account keeps apart from the Inbox (plan 86) */
+export function inSeparateTab(t: { accountId?: number; tab?: number }, accounts: readonly Pick<Account, "id" | "kind" | "separateTabs">[]): boolean {
+  if (!t.tab || t.accountId === undefined) return false;
+  const account = accounts.find((a) => a.id === t.accountId);
+  return !!account && separatesTabs(account);
+}
+
+/**
+ * One conversation's acts by where it is, in the desktop's order and by its rules (`placeActions`): the way back (Not
+ * spam from Spam, Restore from Trash, Move to Inbox from the archive or a tab kept apart), Archive, Delete, Spam. Never
+ * both Move to Inbox and Not spam, which are different acts (Astra's step 2 review, 7).
+ */
+export function placeActionsOf(row: Pick<ThreadSummary, "id" | "inInbox" | "inSpam" | "inTrash"> & Partial<Pick<ThreadSummary, "accountId" | "tab">>, accounts: readonly Pick<Account, "id" | "kind" | "separateTabs">[]): { action: ThreadAction; restore: boolean }[] {
+  const p = placeActions([{ ...row, inInbox: row.inInbox ?? true }], (r) => inSeparateTab(r, accounts))!;
+  const out: { action: ThreadAction; restore: boolean }[] = [];
+  if (p.notSpam.length) out.push({ action: "notSpam", restore: false });
+  if (p.toInbox.length) out.push({ action: "moveToInbox", restore: p.restoreOnly });
+  if (p.archive.length) out.push({ action: "archive", restore: false });
+  if (p.trash.length) out.push({ action: "trash", restore: false });
+  if (p.spam.length) out.push({ action: "spam", restore: false });
+  return out;
+}
+
+/** Whether rows may be moved at all (to a category or a folder): none out of Trash or Spam (plan 127) */
+export const movable = (rows: readonly ThreadSummary[]): boolean => rows.length > 0 && !factsOf(rows).disposed;
+
+/**
+ * Move to's categories for one conversation: every one but the one it's only in. A conversation in Bills and Travel may
+ * move to Bills alone (the move is exclusive, and journals Travel's removal: Astra's step 2 review, 8).
+ */
+export const categoryTargets = <C extends Pick<Category, "id">>(row: Pick<ThreadSummary, "categoryIds">, categories: readonly C[]): C[] =>
+  categories.filter((c) => !(row.categoryIds.length === 1 && row.categoryIds[0] === c.id));
+
+/** Move to's folders: the account's own, not the one listed on screen (a move there would only clear the Inbox flag) */
+export function folderTargetOk(rows: readonly ThreadSummary[], place: ListPlace, to: Pick<FolderDrop, "accountId" | "key">): boolean {
+  const s = { accountId: place.accountId ?? null, folder: place.folder, query: place.query };
+  return movable(rows) && !refusesFolder(factsOf(rows), to.accountId) && !listingFolder(s, to.accountId, to.key);
 }
 
 /**
@@ -186,11 +235,13 @@ export async function actOnThreads(rpc: RpcLike, rows: readonly ThreadSummary[],
   const ids = rows.map((r) => r.id);
   if (!ids.length) return false;
   const leaves = place.query.trim() ? false : !staysInView(place, action);
-  const held = list ? (leaves ? list.hide(ids) : list.patch(ids, (r) => patched(r, action))) : null;
+  const held = list ? (leaves ? list.hide(ids) : list.patch(ids, (r) => patched(r, action), patchKey(action))) : null;
   try {
     const { undoId } = await rpc.call("threads.act", { threadIds: ids, action });
     held?.done();
-    if (SNACK_ALWAYS.has(action) || ids.length > 1) {
+    // the phone has no keyboard Undo: an act that changed mail always says so with its Undo, read and star too, whose
+    // Undo is exact where a toggle isn't (it marks only the newest message unread: Astra's step 2 review, 3)
+    if (SNACK_ALWAYS.has(action) || ids.length > 1 || undoId !== null) {
       say.done(said(action, ids.length), undoId === null ? null : async () => {
         held?.end();
         return rpc.call("threads.undo", { undoId });
@@ -222,7 +273,7 @@ export async function moveToCategory(rpc: RpcLike, rows: readonly ThreadSummary[
   const ids = rows.map((r) => r.id);
   if (!ids.length) return false;
   const leaves = !place.query.trim() && ((place.categoryId !== null && place.categoryId !== to.id) || (inPlainInbox(place) && !to.showInInbox));
-  const held = list ? (leaves ? list.hide(ids) : list.patch(ids, (r) => ({ ...r, categoryIds: [to.id] }))) : null;
+  const held = list ? (leaves ? list.hide(ids) : list.patch(ids, (r) => ({ ...r, categoryIds: [to.id] }), "category")) : null;
   try {
     const { batchId } = await rpc.call("categories.moveThreads", { to: to.id, threadIds: ids, source: "picker" });
     held?.done();
@@ -245,7 +296,7 @@ export async function moveToCategory(rpc: RpcLike, rows: readonly ThreadSummary[
  */
 export async function moveToFolder(rpc: RpcLike, rows: readonly ThreadSummary[], to: FolderDrop, place: ListPlace, categories: readonly Pick<Category, "id" | "showInInbox">[], list: ListHolds | null, say: ActSaid): Promise<boolean> {
   const ids = rows.map((r) => r.id);
-  if (!ids.length) return false;
+  if (!ids.length || !folderTargetOk(rows, place, to)) return false;
   const s = { accountId: place.accountId ?? null, folder: place.folder, query: place.query, view: place.view };
   const leaving = rows.filter((r) => leavesList(s, r, categories, to.key)).map((r) => r.id);
   const hidden = list && leaving.length ? list.hide(leaving) : null;
@@ -260,7 +311,11 @@ export async function moveToFolder(rpc: RpcLike, rows: readonly ThreadSummary[],
     return true;
   } catch (error) {
     hidden?.end();
-    say.failed(t("folder.move.failed", { folder: to.name, error: errorText(error) }));
+    // stored, then failed after (its Inbox pin): the backend gives the move's Undo with the error (Astra's step 2 review, 5)
+    const partial = error instanceof RpcError ? (error.details as { undoId?: number } | undefined)?.undoId : undefined;
+    const text = t("folder.move.failed", { folder: to.name, error: errorText(error) });
+    if (typeof partial === "number") say.failed(text, () => rpc.call("threads.undo", { undoId: partial }));
+    else say.failed(text);
     return false;
   }
 }

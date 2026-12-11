@@ -1,17 +1,7 @@
 import { pagedThreads, type PagedState, type PagedThreads, type PageSource } from "@terno/client/paged";
+import { pagedShown, type Held } from "./client-scope";
 import { useEffect, useState } from "react";
 import { useClient } from "../client-context";
-
-const START: PagedState = { items: [], loading: true, done: false, error: null };
-
-interface Held {
-  /** the subscription that pushed it: a later one for the same question is another (Astra's review, 4) */
-  list: PagedThreads;
-  key: string;
-  state: PagedState;
-  /** its subscription ended: its rows may still be shown (`keep`), never acted on */
-  ended: boolean;
-}
 
 /**
  * A mailbox's or a search's rows for a screen (`pagedThreads`): `source` is compared by value, `null` asks nothing. The
@@ -27,12 +17,11 @@ export function usePaged(source: PageSource | null, keep = false): PagedState & 
   useEffect(() => {
     if (key === null) return;
     const box: { list: PagedThreads | null } = { list: null };
-    box.list = pagedThreads(client, JSON.parse(key) as PageSource, (state) => box.list && setHeld({ list: box.list, key, state, ended: false }));
+    box.list = pagedThreads(client, JSON.parse(key) as PageSource, (state) => box.list && setHeld({ list: box.list, client, key, state, ended: false }));
     return () => {
       box.list?.stop();
       setHeld((h) => (h && h.list === box.list ? { ...h, ended: true } : h));
     };
   }, [client, key]);
-  if (held && !held.ended && held.key === key) return { ...held.state, list: held.list, stale: false };
-  return keep && held && key !== null ? { ...held.state, loading: true, list: null, stale: true } : { ...START, list: null, stale: false };
+  return pagedShown(held, client, key, keep);
 }

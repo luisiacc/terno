@@ -1,14 +1,15 @@
 import { t } from "@terno/i18n";
 import { useState, useSyncExternalStore } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { metrics, usePalette } from "../theme";
 import { Icon } from "./icon";
-import { menuSheet, type MenuEntry } from "./menu-store";
+import { choicesOf, menuSheet, type MenuEntry } from "./menu-store";
 
 /**
  * The menu sheet (`menuSheet`), one at the root: from the bottom, the entries in their order; an entry with choices opens
- * them in place (Later's, Move's). A tap outside, Back, or Cancel closes it.
+ * them in place (Later's, Move's), built as they open. More than fits scrolls, under its heading and above Cancel (a long
+ * list of folders: Astra's step 2 review, 14). A tap outside, Back, or Cancel closes it.
  */
 export function MenuSheetHost() {
   const shown = useSyncExternalStore(menuSheet.subscribe, menuSheet.current);
@@ -19,7 +20,8 @@ export function MenuSheetHost() {
 function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; title?: string | undefined; open: boolean; onClose: () => void }) {
   const p = usePalette();
   const { bottom } = useSafeAreaInsets();
-  const [inside, setInside] = useState<MenuEntry | null>(null);
+  const { height } = useWindowDimensions();
+  const [inside, setInside] = useState<{ entry: MenuEntry; choices: MenuEntry[] } | null>(null);
   const close = () => {
     setInside(null);
     onClose();
@@ -29,7 +31,8 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
     <Modal visible={open} transparent animationType="slide" onRequestClose={inside ? () => setInside(null) : close} statusBarTranslucent navigationBarTranslucent>
       <Pressable accessibilityLabel={t("common.close")} style={[styles.scrim, { backgroundColor: p.scrim }]} onPress={close} />
       <View style={[styles.sheet, { backgroundColor: p.cell, paddingBottom: bottom + 8 }]}>
-        {(inside || title) && <Text style={[styles.heading, { color: p.ink2 }]}>{inside?.label ?? title}</Text>}
+        {(inside || title) && <Text style={[styles.heading, { color: p.ink2 }]}>{inside?.entry.label ?? title}</Text>}
+        <ScrollView style={{ maxHeight: height * 0.6 }} bounces={false}>
         {shown.map((e) => (
           <Pressable
             key={e.key}
@@ -38,7 +41,8 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
             android_ripple={{ color: p.fill }}
             style={styles.entry}
             onPress={() => {
-              if (e.choices) return setInside(e);
+              const choices = choicesOf(e);
+              if (choices) return setInside({ entry: e, choices });
               close();
               e.onPress?.();
             }}
@@ -50,6 +54,7 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
             </View>
           </Pressable>
         ))}
+        </ScrollView>
         <Pressable accessibilityRole="button" android_ripple={{ color: p.fill }} style={styles.entry} onPress={inside ? () => setInside(null) : close}>
           <Text style={[styles.label, { color: p.ink2 }]}>{t(inside ? "menu.back" : "common.cancel")}</Text>
         </Pressable>

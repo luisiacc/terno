@@ -38,6 +38,10 @@ export const snack = {
   error(text: string, retry?: Undo): void {
     publish({ id: nextId++, text, error: true, ...(retry ? { undo: retry, retry: true } : {}) });
   },
+  /** a failure after part of the act was stored: says so, with that part's Undo (Astra's step 2 review, 5) */
+  failedWithUndo(text: string, run: () => Promise<unknown>): void {
+    publish({ id: nextId++, text, error: true, undo: createUndo(run) });
+  },
   dismiss(id: number): void {
     if (current?.id !== id) return;
     const next = waiting;

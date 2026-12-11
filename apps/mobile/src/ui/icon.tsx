@@ -30,6 +30,7 @@ const ICONS = {
   restore: { ios: "tray.and.arrow.up", android: "restore_from_trash" },
   move: { ios: "folder", android: "drive_file_move" },
   reply: { ios: "arrowshape.turn.up.left", android: "reply" },
+  more: { ios: "ellipsis.circle", android: "more_horiz" },
 } as const;
 
 export type IconName = keyof typeof ICONS;

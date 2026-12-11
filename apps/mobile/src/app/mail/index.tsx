@@ -1,10 +1,10 @@
 import { formatNumber, t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
-import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { Stack, useFocusEffect, useNavigation, useRouter, type Href } from "expo-router";
 import { useCallback, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useBoot } from "../../lib/boot";
-import { mailboxRows, type MailboxRow } from "../../lib/mailboxes";
+import { firstInbox, mailboxRows, type MailboxRow } from "../../lib/mailboxes";
 import { DRAFTS_ROUTE, mailboxHref } from "../../routes";
 import { markOf, metrics, usePalette } from "../../theme";
 import { Icon } from "../../ui/icon";
@@ -14,22 +14,27 @@ import { type } from "../../ui/type";
 /**
  * Mailboxes (design 03), the Mail tab's root: the Inbox (all accounts', then each one's), the places, Drafts, the
  * categories and each account's folders, with unread counts. As the tab is first shown, the Inbox is put over it without
- * the push's motion, as Apple Mail opens, so Back from the Inbox says Mailboxes.
+ * the push's motion, as Apple Mail opens, so Back from the Inbox says Mailboxes; not when the tab opened on another of its
+ * screens (a link to Drafts or Trash), whose Back comes here (Astra's step 2 review, 10).
  */
 export default function Mailboxes() {
   const p = usePalette();
   const router = useRouter();
   const boot = useBoot();
   const rows = useMemo(() => (boot ? mailboxRows(boot) : []), [boot]);
-  const opened = useRef(false);
+  const navigation = useNavigation();
+  // the stack as it was made: a link that opened another of the tab's screens put this one under it
+  const opened = useRef<boolean | null>(null);
+  opened.current ??= (navigation.getState()?.routes.length ?? 1) > 1;
   // on the tab's first focus, not on mounting: every tab mounts at launch, and a push from an unfocused one moves the app
-  // to its tab
+  // to its tab. The accounts say which Inbox (one kept out of all accounts' has its own: Astra's step 2 review, 11)
+  const accounts = boot?.accounts ?? null;
   useFocusEffect(
     useCallback(() => {
-      if (opened.current) return;
+      if (opened.current || !accounts) return;
       opened.current = true;
-      router.push(mailboxHref({ view: "inbox", title: t("view.inbox"), instant: "1" }) as Href);
-    }, [router]),
+      router.push(mailboxHref({ ...firstInbox(accounts), instant: "1" }) as Href);
+    }, [router, accounts]),
   );
   return (
     <>
@@ -61,17 +66,18 @@ function Row({ row, first }: { row: MailboxRow; first: boolean }) {
       </Text>
     );
   }
-  const open = () => router.push((row.open === "drafts" ? DRAFTS_ROUTE : mailboxHref(row.open)) as Href);
+  const to = row.open;
+  const open = to === null ? undefined : () => router.push((to === "drafts" ? DRAFTS_ROUTE : mailboxHref(to)) as Href);
   const label = row.count ? `${row.label}, ${t("list.row.unread")} ${formatNumber(row.count)}` : row.label;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={open} style={({ pressed }) => [styles.row, { paddingLeft: metrics.gutter + row.depth * 20, backgroundColor: pressed ? p.fill : p.bg }]}>
+    <Pressable accessibilityRole={open ? "button" : "text"} accessibilityLabel={label} disabled={!open} onPress={open} style={({ pressed }) => [styles.row, { paddingLeft: metrics.gutter + row.depth * 20, backgroundColor: pressed ? p.fill : p.bg }]}>
       {!first && <View style={[styles.hair, { left: metrics.gutter + 40 + row.depth * 20, backgroundColor: p.hair }]} />}
-      <View style={styles.icon}>{row.icon ? <Icon name={row.icon} size={22} color={p.accent} /> : <View style={[row.mark?.shape === "diamond" ? styles.diamond : styles.dot, { backgroundColor: markOf(p, row.mark?.color) }]} />}</View>
-      <Text numberOfLines={1} style={[type.body, styles.label, { color: p.ink }]}>
+      <View style={styles.icon}>{row.icon ? <Icon name={row.icon} size={22} color={open ? p.accent : p.ink3} /> : <View style={[row.mark?.shape === "diamond" ? styles.diamond : styles.dot, { backgroundColor: markOf(p, row.mark?.color) }]} />}</View>
+      <Text numberOfLines={1} style={[type.body, styles.label, { color: open ? p.ink : p.ink2 }]}>
         {row.label}
       </Text>
       {row.count > 0 && <Text style={[type.body, { color: p.ink2 }]}>{formatNumber(row.count)}</Text>}
-      <Icon name="next" size={14} color={p.ink3} />
+      {open && <Icon name="next" size={14} color={p.ink3} />}
     </Pressable>
   );
 }

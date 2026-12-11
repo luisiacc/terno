@@ -3,10 +3,8 @@
  * at a time: never a frame's work between two pauses (the sidebar gives the frame back at each).
  */
 import type { Folder } from "@terno/core";
-import { expect, it, vi } from "vitest";
-
-vi.mock("~/state/app", () => ({ getApp: () => ({}), navigate: () => {} }));
-const { folderRowSteps } = await import("./account-folders");
+import { expect, it } from "vitest";
+import { folderRowSteps } from "./folder-tree";
 
 const longestStep = (many: readonly Folder[]) => {
   const longest = () => {

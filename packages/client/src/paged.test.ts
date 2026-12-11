@@ -105,7 +105,7 @@ describe("pagedThreads (plan 377)", () => {
     const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 5);
     f.asks[0]!.answer(page([1, 2], null));
     await settle();
-    const read = list.patch([2], (r) => ({ ...r, unread: false }));
+    const read = list.patch([2], (r) => ({ ...r, unread: false }), "read");
     expect(last!.items[1]).toEqual({ id: 2, unread: false });
     f.change({ threadIds: [7], views: false });
     expect(f.asks).toHaveLength(1);
@@ -231,12 +231,30 @@ describe("pagedThreads (plan 377)", () => {
       const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 5);
       f.asks[0]!.answer(page([1], null));
       await settle();
-      list.patch([1], (r) => ({ ...r, unread: false }));
-      const unread = list.patch([1], (r) => ({ ...r, unread: true }));
+      list.patch([1], (r) => ({ ...r, unread: false }), "read");
+      const unread = list.patch([1], (r) => ({ ...r, unread: true }), "read");
       unread.done();
       f.asks[1]!.answer({ items: [{ id: 1, unread: true } as ThreadSummary], nextCursor: null });
       await settle();
       expect(last!.items[0]).toEqual({ id: 1, unread: true });
+    });
+  });
+
+  describe("Astra's review of step 2", () => {
+    it("9: a newer act changing something else lays over an older one still running (Read, then Star)", async () => {
+      const f = fake();
+      let last: PagedState | undefined;
+      const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 5);
+      f.asks[0]!.answer({ items: [{ id: 1, unread: true, starred: false } as ThreadSummary], nextCursor: null });
+      await settle();
+      list.patch([1], (r) => ({ ...r, unread: false }), "read");
+      const star = list.patch([1], (r) => ({ ...r, starred: true }), "star");
+      expect(last!.items[0]).toMatchObject({ unread: false, starred: true });
+      // the star is stored and an answer asked after it comes before the read's: the read still shows
+      star.done();
+      f.asks[1]!.answer({ items: [{ id: 1, unread: true, starred: true } as ThreadSummary], nextCursor: null });
+      await settle();
+      expect(last!.items[0]).toMatchObject({ unread: false, starred: true });
     });
   });
 });

@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from "react";
 import type { IconName } from "./icon";
 
 /**
@@ -12,8 +13,8 @@ export interface MenuEntry {
   subtitle?: string;
   destructive?: boolean;
   onPress?: () => void;
-  /** a submenu (Later's choices, Move's places), opened in place */
-  choices?: MenuEntry[];
+  /** a submenu (Later's choices, Move's places), opened in place; a function builds them only as they're shown */
+  choices?: MenuEntry[] | (() => MenuEntry[]);
 }
 
 export interface MenuShown {
@@ -47,3 +48,25 @@ export const menuSheet = {
     return () => listeners.delete(l);
   },
 };
+
+/** An entry's submenu, built now if it's built on demand */
+export const choicesOf = (m: MenuEntry): MenuEntry[] | null => (m.choices === undefined ? null : typeof m.choices === "function" ? m.choices() : m.choices);
+
+/**
+ * A row's way to the menu sheet: what it opens (its long press, a swipe's More, VoiceOver's Move) is closed when the row
+ * goes or becomes another (`identity`), so a sheet never acts on a conversation that left (Astra's review 8; step 2's, 15).
+ */
+export function useOwnedMenu(identity: unknown): (entries: MenuEntry[], title?: string) => void {
+  const opened = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (opened.current !== null) menuSheet.close(opened.current);
+      opened.current = null;
+    },
+    [identity],
+  );
+  return useCallback((entries: MenuEntry[], title?: string) => {
+    if (opened.current !== null) menuSheet.close(opened.current);
+    opened.current = menuSheet.open(entries, title);
+  }, []);
+}

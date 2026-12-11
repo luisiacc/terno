@@ -7,6 +7,8 @@ export type { Answer };
 
 /** An answer kept with the question it answers. */
 export interface Kept<M extends MethodName> {
+  /** the connection that answered: another client's answer is never shown (Astra's step 2 review, 12) */
+  client: object;
   key: string;
   answer: Answer<M>;
 }
@@ -17,7 +19,7 @@ const NONE = { data: undefined, error: null };
 export const questionKey = (method: MethodName, params: unknown): string | null => (params === null ? null : `${method} ${JSON.stringify(params)}`);
 
 /** What a screen asking `key` shows: the answer kept for that question, else nothing yet (never another question's) */
-export const answerFor = <M extends MethodName>(kept: Kept<M> | null, key: string | null): Answer<M> => (kept && kept.key === key ? kept.answer : NONE);
+export const answerFor = <M extends MethodName>(kept: Kept<M> | null, client: object, key: string | null): Answer<M> => (kept && kept.client === client && kept.key === key ? kept.answer : NONE);
 
 /**
  * A method's answer for a screen (`watchRpc`, from the phone's connection). `params` is compared by value, so an inline
@@ -32,7 +34,7 @@ export function useRpc<M extends MethodName>(method: M, params: ParamsOf<M> | nu
   const events = on.map((w) => (typeof w === "string" ? w : w.event)).join();
   useEffect(() => {
     if (key === null || params === null) return;
-    const stop = watchRpc(client, method, params, on, (answer) => setKept({ key, answer }));
+    const stop = watchRpc(client, method, params, on, (answer) => setKept({ client, key, answer }));
     // its answers go with it: the same question asked again, or of another client, waits for its own (Astra's review, 4)
     return () => {
       stop();
@@ -41,5 +43,5 @@ export function useRpc<M extends MethodName>(method: M, params: ParamsOf<M> | nu
     // `params` and `on` are the question's (`key`, `events`)
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [client, method, key, events]);
-  return answerFor(kept, key);
+  return answerFor(kept, client, key);
 }

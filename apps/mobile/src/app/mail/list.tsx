@@ -2,7 +2,7 @@ import type { ListPlace } from "@terno/client/thread-actions";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
-import type { MailboxParams } from "../../routes";
+import { folderOfParam, type MailboxParams } from "../../routes";
 import { ThreadList } from "../../ui/thread-list";
 
 /** One mailbox (plan 377 §2): a view, an account's Inbox, a category's or a folder's list, a page at a time, its rows acting through it. */
@@ -11,7 +11,7 @@ export default function Mailbox() {
   const view = (["inbox", "starred", "sent", "archive", "spam", "trash", "all"] as const).find((v) => v === params.view) ?? "inbox";
   const accountId = params.accountId ? Number(params.accountId) : null;
   const categoryId = params.categoryId ? Number(params.categoryId) : null;
-  const folder = params.folder ?? null;
+  const folder = params.folder ? folderOfParam(params.folder) : null;
   const source = useMemo(
     () => ({ list: { view, ...(accountId !== null ? { accountId } : {}), ...(categoryId !== null ? { categoryId } : {}), ...(folder !== null ? { folder } : {}) } }),
     [view, accountId, categoryId, folder],

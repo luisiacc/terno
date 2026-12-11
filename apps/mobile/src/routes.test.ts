@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { NEWSLETTERS_ROUTE, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
+import { folderOfParam, folderParam, mailboxHref, NEWSLETTERS_ROUTE, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "app");
 
@@ -20,5 +20,17 @@ describe("reader routes", () => {
 
   it("a search result opens in the Search tab", () => {
     expect(readerHref("search", "7")).toEqual({ pathname: "/search/[id]", params: { id: "7" } });
+  });
+
+  it("Astra's step 2 review, 2: a folder's key goes through the route as it is, whatever URL encoding it holds", () => {
+    const keys = ["Work%2FQ4", "Work/Q4", "INBOX.Ñandú 🦤", "a+b c&d=e?#", ""];
+    for (const key of keys) {
+      const param = mailboxHref({ view: "all", title: "x", folder: key }).params.folder!;
+      expect(param).toMatch(/^[0-9a-f]*$/);
+      expect(decodeURIComponent(param)).toBe(param);
+      if (key) expect(folderOfParam(param)).toBe(key);
+    }
+    expect(folderParam("Work%2FQ4")).not.toBe(folderParam("Work/Q4"));
+    expect(folderOfParam("Work")).toBeNull();
   });
 });
