@@ -10,6 +10,7 @@ import { dontSendElsewhere, elsewhereSoonest } from "../../../lib/scheduled-else
 import { HeaderActions } from "../../../ui/header-actions";
 import { useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
 import { metrics, usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
@@ -33,8 +34,10 @@ export default function Drafts() {
   const touched = useSyncExternalStore(composer.subscribe, composer.touched);
   const { data, error } = useRpc("drafts.list", NONE, ["drafts", "changed"], touched);
   const scheduled = useRpc("scheduled.list", NONE, ["scheduled"]).data;
-  const elsewhere = elsewhereSoonest(scheduled?.elsewhere);
-  const drafts = [...(data ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
+  // plan 382 §6: a space's drafts are its accounts' (another device's sends, plan 371, are its accounts' too)
+  const { ids } = useSpace();
+  const elsewhere = elsewhereSoonest(scheduled?.elsewhere).filter((s) => ids === null || ids.includes(s.accountId));
+  const drafts = (data ?? []).filter((d) => ids === null || ids.includes(d.accountId)).sort((a, b) => b.updatedAt - a.updatedAt);
   const rows: Row[] = [...(elsewhere.length ? [{ kind: "heading" } as const] : []), ...elsewhere.map((send) => ({ kind: "elsewhere", send }) as const), ...drafts.map((draft) => ({ kind: "draft", draft }) as const)];
   return (
     <>

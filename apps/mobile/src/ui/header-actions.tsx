@@ -4,7 +4,9 @@ import { Stack, useRouter, type Href } from "expo-router";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
+import { newMessageAccount } from "../lib/compose-open";
 import { composer } from "../lib/composer";
+import { useSpace } from "../lib/space";
 import { whoAmI } from "../lib/settings";
 import { usePalette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
@@ -23,7 +25,9 @@ export function HeaderActions({ compose, settings = false, more }: { compose?: {
   const boot = useBoot();
   const router = useRouter();
   const me = boot ? whoAmI(boot) : null;
-  const write = () => void composer.open(client, { kind: "new", accountId: compose?.accountId ?? null }, boot?.accounts ?? []);
+  // plan 382 §6: from a space, a new message is from one of its accounts
+  const space = useSpace();
+  const write = () => void composer.open(client, { kind: "new", accountId: compose?.accountId ?? (space.ids ? (newMessageAccount(space.accounts)?.id ?? null) : null) }, boot?.accounts ?? []);
   const open = () => router.push("/settings" as Href);
   const openMenu = useOwnedMenu("header");
   const showMore = more?.length ? () => openMenu(more) : null;

@@ -1,29 +1,30 @@
-import { allAccountsFilter } from "@terno/client/people";
 import { peopleListStore, type PeopleListState, type PeopleListStore } from "@terno/client/people-list";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useClient } from "../client-context";
-import { useBoot } from "./boot";
+import { useSpace } from "./space";
 
 /**
  * People's list for the screen (plan 377 §5): the shared store (`peopleListStore`), one for the phone's connection, read
- * only while the screen is focused, in the accounts of the all-accounts Inbox (plan 356), read again when they change.
+ * only while the screen is focused, in the space's accounts or else the all-accounts Inbox's (plan 356, plan 382), read again
+ * when they change.
  */
 export function usePeopleList(): { state: PeopleListState; store: PeopleListStore } {
   const client = useClient();
-  const accounts = useBoot()?.accounts ?? null;
-  const scope = useRef(accounts ?? []);
+  // plan 382 §6 (Neon's review, 3): a space's accounts, else the all-accounts Inbox's
+  const filter = useSpace().people;
+  const scope = useRef(filter);
   // another connection gets its own store (never another's rows)
-  const [mine, setMine] = useState(() => ({ client, store: peopleListStore(client, () => allAccountsFilter(scope.current)) }));
+  const [mine, setMine] = useState(() => ({ client, store: peopleListStore(client, () => scope.current) }));
   useEffect(() => {
     if (mine.client === client) return;
-    setMine({ client, store: peopleListStore(client, () => allAccountsFilter(scope.current)) });
+    setMine({ client, store: peopleListStore(client, () => scope.current) });
   }, [client, mine.client]);
   useEffect(() => () => mine.store.stop(), [mine]);
-  const key = JSON.stringify(allAccountsFilter(accounts ?? []));
+  const key = JSON.stringify(filter);
   const first = useRef(true);
   useEffect(() => {
-    scope.current = accounts ?? [];
+    scope.current = filter;
     if (first.current) {
       first.current = false;
       return;
@@ -43,4 +44,4 @@ export function usePeopleList(): { state: PeopleListState; store: PeopleListStor
 }
 
 /** The scope a person's page reads in: the list's (a question compared by value: `useRpc`) */
-export const usePeopleScope = () => allAccountsFilter(useBoot()?.accounts ?? []);
+export const usePeopleScope = () => useSpace().people;

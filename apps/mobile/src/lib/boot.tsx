@@ -15,6 +15,7 @@ import { bootShown } from "./client-scope";
 const BootContext = createContext<Bootstrap | null>(null);
 const ChangeContext = createContext<LiveBootstrap["changeSettings"]>(async () => false);
 const TakeContext = createContext<LiveBootstrap["take"]>(() => {});
+const SpacesContext = createContext<LiveBootstrap["takeSpaces"]>(() => {});
 
 export function BootProvider({ children }: { children: ReactNode }) {
   const client = useClient();
@@ -45,7 +46,9 @@ export function BootProvider({ children }: { children: ReactNode }) {
   return (
     <ChangeContext.Provider value={mine ? mine.changeSettings : async () => false}>
       <TakeContext.Provider value={mine ? mine.take : () => {}}>
-        <BootContext.Provider value={boot}>{children}</BootContext.Provider>
+        <SpacesContext.Provider value={mine ? mine.takeSpaces : () => {}}>
+          <BootContext.Provider value={boot}>{children}</BootContext.Provider>
+        </SpacesContext.Provider>
       </TakeContext.Provider>
     </ChangeContext.Provider>
   );
@@ -56,3 +59,5 @@ export const useBoot = (): Bootstrap | null => useContext(BootContext);
 export const useChangeSettings = (): LiveBootstrap["changeSettings"] => useContext(ChangeContext);
 /** lays in an answer that carries what an event would (the plan a code brings) */
 export const useTakeBoot = (): LiveBootstrap["take"] => useContext(TakeContext);
+/** plan 382: lays in a `spaces.edit` answer's spaces at once (its event follows) */
+export const useTakeSpaces = (): LiveBootstrap["takeSpaces"] => useContext(SpacesContext);

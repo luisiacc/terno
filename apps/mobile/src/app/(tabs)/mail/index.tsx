@@ -8,10 +8,12 @@ import { reviewTotals } from "@terno/client/review";
 import { followupsQuestion, followupsShown, lateCount } from "../../../lib/followups";
 import { firstInbox, mailboxRows, type MailboxRow, type Page } from "../../../lib/mailboxes";
 import { aiOffer } from "../../../lib/offer";
+import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
 import { DRAFTS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, TO_SORT_ROUTE } from "../../../routes";
 import { markOf, metrics, usePalette } from "../../../theme";
 import { HeaderActions } from "../../../ui/header-actions";
+import { SpaceSwitcher } from "../../../ui/space-switcher";
 import { Icon } from "../../../ui/icon";
 import { Loading } from "../../../ui/kit";
 import { type } from "../../../ui/type";
@@ -26,21 +28,25 @@ export default function Mailboxes() {
   const p = usePalette();
   const router = useRouter();
   const boot = useBoot();
+  // plan 382 §6: in a space, its accounts' boxes and their counts (the bootstrap's are every account's)
+  const space = useSpace();
+  const spaceCounts = useRpc("counts.get", space.ids ? { accounts: [...space.ids] } : null, ["counts"]).data;
+  const counts = space.ids ? spaceCounts : boot?.counts;
   // plan 380 §7: Follow-ups where they're offered, with the conversations late (the desktop's sidebar number) among those
-  // its list shows (Astra's review of steps 5 and 6, 10); To sort with the suggestions waiting
+  // its list shows (Astra's review of steps 5 and 6, 10); To sort with the suggestions waiting; a space's, in one
   const followups = boot !== null && followupsShown(aiOffer(boot));
   const { data: open } = useRpc("followups.list", followups ? {} : null, ["followups"]);
-  const question = useMemo(() => (followups && boot ? followupsQuestion(boot.accounts) : null), [followups, boot]);
+  const question = useMemo(() => (followups && boot ? followupsQuestion(space.accounts, space.ids !== null) : null), [followups, boot, space.accounts, space.ids]);
   const { data: listed } = useRpc("followups.threads", question, ["followups", "changed"]);
   const late = useMemo(() => lateCount(open?.rows, listed?.items), [open, listed]);
-  const rows = useMemo(() => (boot ? mailboxRows(boot, { followups: followups ? late : null, toSort: reviewTotals(boot.categories, boot.counts.categorySuggestions).total }) : []), [boot, followups, late]);
+  const rows = useMemo(() => (boot && counts ? mailboxRows({ ...boot, accounts: space.accounts, counts }, { followups: followups ? late : null, toSort: reviewTotals(boot.categories, counts.categorySuggestions).total }) : []), [boot, counts, space.accounts, followups, late]);
   const navigation = useNavigation();
   // the stack as it was made: a link that opened another of the tab's screens put this one under it
   const opened = useRef<boolean | null>(null);
   opened.current ??= (navigation.getState()?.routes.length ?? 1) > 1;
   // on the tab's first focus, not on mounting: every tab mounts at launch, and a push from an unfocused one moves the app
   // to its tab. The accounts say which Inbox (one kept out of all accounts' has its own: Astra's step 2 review, 11)
-  const accounts = boot?.accounts ?? null;
+  const accounts = boot ? space.accounts : null;
   useFocusEffect(
     useCallback(() => {
       if (opened.current || !accounts) return;
@@ -51,8 +57,9 @@ export default function Mailboxes() {
   return (
     <>
       <Stack.Screen options={{ title: t("mobile.mailboxes") }} />
+      <SpaceSwitcher />
       <HeaderActions compose={{}} settings />
-      {!boot ? (
+      {!boot || !counts ? (
         <Loading label={t("mobile.mailboxes")} />
       ) : (
         <FlashList

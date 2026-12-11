@@ -6,6 +6,7 @@ import { StyleSheet } from "react-native";
 import { useBoot } from "../../../lib/boot";
 import { followupsQuestion, followupsShown } from "../../../lib/followups";
 import { aiOffer } from "../../../lib/offer";
+import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
 import { usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
@@ -23,7 +24,9 @@ export default function Followups() {
   const router = useRouter();
   const boot = useBoot();
   const shown = boot !== null && followupsShown(aiOffer(boot));
-  const question = useMemo(() => (shown && boot ? followupsQuestion(boot.accounts) : null), [shown, boot]);
+  // plan 382 §6: a space's, as Mailboxes' number
+  const space = useSpace();
+  const question = useMemo(() => (shown && boot ? followupsQuestion(space.accounts, space.ids !== null) : null), [shown, boot, space.accounts, space.ids]);
   const { data, error } = useRpc("followups.threads", question, ["followups", "changed"]);
   useEffect(() => {
     if (boot && !shown && router.canGoBack()) router.back();

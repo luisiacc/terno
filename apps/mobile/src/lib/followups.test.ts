@@ -91,4 +91,10 @@ describe("the Follow-ups list's question", () => {
     expect(inboxAccounts([{ id: 1 }, { id: 2, unified: false }])).toEqual({ accounts: [1] });
     expect(inboxAccounts([{ id: 2, unified: false }])).toEqual({});
   });
+
+  it("names a space's accounts always, those kept out of the Inbox left out while any is in it (plan 382 §6)", () => {
+    expect(inboxAccounts([{ id: 1 }, { id: 2, unified: true }], true)).toEqual({ accounts: [1, 2] });
+    expect(inboxAccounts([{ id: 1 }, { id: 2, unified: false }], true)).toEqual({ accounts: [1] });
+    expect(inboxAccounts([{ id: 2, unified: false }], true)).toEqual({ accounts: [2] });
+  });
 });

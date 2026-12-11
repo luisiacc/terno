@@ -4,6 +4,7 @@ import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
+import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
 import { usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
@@ -22,7 +23,9 @@ const ASK = { held: [], history: { through: null } };
  */
 export default function WhatMatters() {
   const p = usePalette();
-  const { data: list, error } = useRpc("today.list", ASK, ["todayChanged"]);
+  // plan 382 §6: a space's What matters
+  const { reads } = useSpace();
+  const { data: list, error } = useRpc("today.list", { ...ASK, ...reads }, ["todayChanged"]);
   const [comingOpen, setComingOpen] = useState(false);
   const [earlierOpen, setEarlierOpen] = useState(false);
   const now = list?.now ?? Date.now();

@@ -17,6 +17,7 @@ import { palettes, usePalette } from "../theme";
 import { MenuSheetHost } from "../ui/action-sheet";
 import { NotifyAsk } from "../ui/notify-ask";
 import { StoreWatch } from "../ui/store-watch";
+import { SpaceProvider } from "../lib/space";
 import { ComposerHost } from "../ui/composer";
 import { DevicesWatch } from "../ui/devices-watch";
 import { EngineFailed } from "../ui/engine-failed";
@@ -58,7 +59,9 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       {box.engine === "failed" ? <EngineFailed onRetry={mailbox.retry} /> : box.engine === "opening" ? <Opening /> : (
       <BootProvider>
-        <Screens which={box.which} landing={landing === box.client} onLanded={() => setLanding(null)} />
+        <SpaceProvider key={box.which} which={box.which}>
+          <Screens which={box.which} landing={landing === box.client} onLanded={() => setLanding(null)} />
+        </SpaceProvider>
         {/* plan 380 §3: what the account's devices ask, said on every screen (yours only: the sample mail has no account) */}
         {box.which === "mail" && <DevicesWatch />}
         {/* plan 372: the App Store's transactions, sent to Terno's server and finished on its word (yours only) */}

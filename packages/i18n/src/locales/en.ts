@@ -4998,6 +4998,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.snippets.showFills": "Add Subject or Recipients",
   "mobile.snippets.empty": "No snippets yet. Save a reply you write often, then put it into any draft from the Snippets button above the keyboard.",
   "mobile.compose.snippetUndo": "Take Out “{name}”",
+  "mobile.spaces.order": "{position} of {total} in the space switcher on Mailboxes.",
+  "mobile.spaces.accounts": "Accounts in it",
 } as const;
 
 export default en;

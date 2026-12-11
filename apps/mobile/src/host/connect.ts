@@ -111,6 +111,7 @@ export async function phoneStart(which: Which, transport: Transport): Promise<En
 
 const OPEN_FILE = () => `${documents()}/mailbox.json`;
 
+
 /** Which mailbox was open last (`mailbox.json`), and the folder builds before plan 379 wrote */
 export const phoneMailboxFiles = {
   readOpen(): Which {

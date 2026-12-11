@@ -7,6 +7,7 @@ import { useClient } from "../../../client-context";
 import { askSession } from "../../../lib/ask";
 import { useBoot } from "../../../lib/boot";
 import { aiOffer } from "../../../lib/offer";
+import { useSpace } from "../../../lib/space";
 import { ASK_HISTORY_ROUTE, ASK_ROUTE } from "../../../routes";
 import { AskRow } from "../../../ui/ask-row";
 import { Empty } from "../../../ui/empty";
@@ -25,7 +26,9 @@ export default function Search() {
   const boot = useBoot();
   const [query, setQuery] = useState("");
   const q = query.trim();
-  const source = useMemo(() => (q ? { search: { query: q } } : null), [q]);
+  // plan 382 §6: a search in a space looks in its accounts
+  const { reads } = useSpace();
+  const source = useMemo(() => (q ? { search: { query: q, ...reads } } : null), [q, reads]);
   // a search looks everywhere and keeps its rows where they are after an act (they show where they went)
   const place = useMemo<ListPlace>(() => ({ view: "all", categoryId: null, reviewCategoryId: null, folder: null, query: q }), [q]);
   const asks = boot !== null && askOffered(aiOffer(boot));

@@ -4,6 +4,7 @@ import type { DigestItem } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useRouter, type Href } from "expo-router";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
 import { readerHref } from "../../../routes";
 import { useClient } from "../../../client-context";
@@ -24,7 +25,8 @@ const TODAY = {};
 export default function Newsletters() {
   const p = usePalette();
   const client = useClient();
-  const { data: digest } = useRpc("today.digest", TODAY, ["todayChanged", "changed"]);
+  const { reads } = useSpace();
+  const { data: digest } = useRpc("today.digest", { ...TODAY, ...reads }, ["todayChanged", "changed"]);
   const live = new Set(digest?.liveIds ?? []);
   const archivable = digest?.items.filter((i) => live.has(i.threadId)) ?? [];
   const archive = async () => {
