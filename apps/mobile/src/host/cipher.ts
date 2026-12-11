@@ -15,6 +15,14 @@ const unhex = (text: string) => Uint8Array.from(text.match(/../g) ?? [], (h) => 
 const installing = new WeakMap<KeyStore, Promise<string>>();
 
 /**
+ * Stores whose key write failed this run. Android's SharedPreferences takes a value into memory before its disk commit,
+ * so after a failed first write the next read gives that value back though the disk never got it: sealing under it
+ * would orphan the secrets at the next launch (Astra's review of plan 384, 3). Such a store must write what it holds
+ * again, and succeed, before its key is used.
+ */
+const unsaved = new WeakSet<KeyStore>();
+
+/**
  * The install's key, made on first launch. One read and at most one write per store a run, shared by every caller: two
  * opens that both found none would otherwise each make one, and the second write would orphan what the first sealed
  * (Astra's review of step 3, 1). A failure isn't kept, so a later open tries again.
@@ -24,10 +32,16 @@ function installKey(store: KeyStore): Promise<string> {
   if (!pending) {
     pending = (async () => {
       const stored = await store.get(SECRET_KEY_NAME);
-      if (stored !== null) return stored;
-      const made = hex(crypto.getRandomValues(new Uint8Array(32)));
-      await store.set(SECRET_KEY_NAME, made);
-      return made;
+      if (stored !== null && !unsaved.has(store)) return stored;
+      const key = stored ?? hex(crypto.getRandomValues(new Uint8Array(32)));
+      try {
+        await store.set(SECRET_KEY_NAME, key);
+      } catch (error) {
+        unsaved.add(store);
+        throw error;
+      }
+      unsaved.delete(store);
+      return key;
     })();
     installing.set(store, pending);
     pending.catch(() => installing.delete(store));

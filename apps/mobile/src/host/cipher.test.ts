@@ -61,4 +61,33 @@ describe("plan 376: the phone's secrets", () => {
     fail = false;
     await expect(mobileCipher(flaky)).resolves.toBeDefined();
   });
+
+  it("Astra's review of plan 384 (3): after a failed first write, the key is sealed under only once a write of it lands on disk", async () => {
+    // Android's SharedPreferences: a write reaches memory before its disk commit, so a failed commit is still read back
+    const disk = new Map<string, string>();
+    const memory = new Map<string, string>();
+    let commits = 0;
+    let failCommits = 2;
+    const prefs: KeyStore = {
+      get: async (name) => memory.get(name) ?? null,
+      set: async (name, value) => {
+        memory.set(name, value);
+        commits++;
+        if (failCommits-- > 0) throw new Error("Could not save the value");
+        disk.set(name, value);
+      },
+    };
+    await expect(mobileCipher(prefs)).rejects.toThrow("Could not save");
+    // the cached value alone isn't enough: the next open writes it again, and that write failing fails the open too
+    await expect(mobileCipher(prefs)).rejects.toThrow("Could not save");
+    const cipher = await mobileCipher(prefs);
+    expect(commits).toBe(3);
+    expect(disk.get(SECRET_KEY_NAME)).toBe(memory.get(SECRET_KEY_NAME));
+    const sealed = await cipher.encrypt("refresh-token");
+    const restarted = await mobileCipher(memoryStore(Object.fromEntries(disk)));
+    expect(await restarted.decrypt(sealed)).toBe("refresh-token");
+    // once it landed, later opens only read
+    await mobileCipher(prefs);
+    expect(commits).toBe(3);
+  });
 });
