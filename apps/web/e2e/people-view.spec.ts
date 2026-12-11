@@ -3,7 +3,7 @@
  * a person's page (what's open, Done and its Undo, a conversation opened and Esc back), the person card in a chip's menu
  * and Open in People; List layout's page in the list pane; axe in light and dark.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { sqlDb } from "../../backend-dev/src/server";
 import { E2E_NOW } from "./constants";
 import { axeBothModes, chipsOf, expect, fresh, ingestConversation, scenario, selectThread, test, type DevServerFixture } from "./fixtures";
@@ -73,11 +73,13 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     await expect(page.getByTestId("people")).toBeVisible();
     await expect(page.getByTestId("list-title")).toHaveText("People");
     await expect(page.getByTestId("nav-people")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByTestId("people-heading").first()).toContainText("Open");
-    // longest waiting first (owner, after the QA panel): the section says so, and Ana's row leads with what has waited
-    // longest, its kind and then what, under her name (never naming her again), and how long it's been
-    await expect(page.getByTestId("people-heading").first()).toContainText("Longest waiting first");
+    // plan 388: the heading names the section alone (its order is the filter menu's), and nothing counts above it
+    await expect(page.getByTestId("people-heading").first()).toHaveText("Open");
+    await expect(page.getByTestId("people-line")).toHaveCount(0);
+    // longest waiting first (owner, after the QA panel): Ana's row leads with what has waited longest, its kind and then
+    // what, under her name (never naming her again), how much more is open, and how long it's been
     await expect(row(page, "Ana Ruiz").first()).toContainText("Owes you a reply · The signed contract");
+    await expect(row(page, "Ana Ruiz").first().getByTestId("person-row-more")).toHaveText("and 1 more");
     await expect(row(page, "Ana Ruiz").first().getByTestId("person-row-when")).toHaveText("6 daysOpen for 6 days");
     // rows never touch: a lit row and the one under it keep the lists' gap (two pixels, each inset one)
     const [a, b] = await page.getByTestId("person-row").evaluateAll((els) => els.slice(0, 2).map((e) => e.getBoundingClientRect()));
@@ -103,9 +105,11 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     await expect(page.getByTestId("people-heading").first()).toBeVisible();
   });
 
-  await scenario("a person's page: what's open, both kinds, and the conversations", async () => {
+  await scenario("a person's page: the brief, what's open, both kinds, and the conversations", async () => {
     await openPerson(page, "Ana Ruiz");
     await page.getByTestId("people-search").fill("");
+    // plan 388: a sentence per kind, longest kind first, then how long the oldest has waited
+    await expect(page.getByTestId("person-brief")).toContainText("Ana is waiting on your reply in Phase 2 scope. Ana owes you a reply in");
     await expect(items(page)).toHaveCount(2);
     // longest waiting first, each saying its kind in words
     await expect(items(page).nth(0)).toContainText("Owes you a reply");
@@ -115,6 +119,15 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     await expect(page.getByTestId("person-conversation").filter({ hasText: "Phase 2 scope" })).toBeVisible();
     const [i, j] = await items(page).evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
     expect(j!.top - i!.bottom).toBe(2);
+    // plan 388: at rest an item's when ends on the conversations' dates' edge; on hover Done and ⋯ take its place
+    await page.mouse.move(0, 0);
+    const first = items(page).nth(0);
+    const right = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().right);
+    await expect(first.getByTestId("person-item-done")).toBeHidden();
+    expect(Math.abs((await right(first.getByTestId("person-item-when"))) - (await right(page.getByTestId("person-conversation-when").first())))).toBeLessThanOrEqual(1);
+    await first.hover();
+    await expect(first.getByTestId("person-item-done")).toBeVisible();
+    await expect(first.getByTestId("person-item-when")).toBeHidden();
     await axeBothModes(page, '[data-testid="people"]', '[data-testid="person-page"]');
   });
 
@@ -138,8 +151,9 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
   await scenario("Later's Pick a date…: What matters' picker, the item put off to that moment", async () => {
     const waiting = items(page).filter({ hasText: "Phase 2 scope" });
     await waiting.hover();
-    await waiting.getByTestId("person-item-later").click();
-    await page.getByTestId("person-item-later-pick").click();
+    await waiting.getByTestId("person-item-more").click();
+    await page.getByTestId("person-item-menu-later").click();
+    await page.getByTestId("person-item-menu-later-pick").click();
     const dialog = page.getByTestId("person-later-dialog");
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Move" }).click();
@@ -147,6 +161,28 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     await expect(page.getByTestId("person-later-items").getByTestId("person-item")).toHaveCount(1, { timeout: 8000 });
     await page.getByTestId("snack").last().getByRole("button", { name: "Undo" }).click();
     await expect(page.getByTestId("person-later-items")).toHaveCount(0, { timeout: 8000 });
+  });
+
+  await scenario("plan 388: the round tick is Done too; b opens ⋯ with Later; Remove from ⋯ by the keyboard lands on the next item", async () => {
+    const owed = items(page).filter({ hasText: "The signed contract" });
+    await owed.getByTestId("person-item-tick").click();
+    await expect(items(page)).toHaveCount(1);
+    await page.getByTestId("snack").last().getByRole("button", { name: "Undo" }).click();
+    await expect(items(page)).toHaveCount(2, { timeout: 8000 });
+    // the keyboard on the first item: b is its ⋯, Later's choices first
+    await items(page).first().getByTestId("person-item-open").focus();
+    await page.keyboard.press("b");
+    const menu = page.getByTestId("person-item-menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem").first()).toHaveAttribute("data-testid", "person-item-menu-later");
+    await axeBothModes(page, '[data-testid="person-item-menu"]');
+    // Remove by the keyboard: the menu goes with the item, the keyboard on the one after it, never on nothing
+    await menu.getByTestId("person-item-menu-dismiss").focus();
+    await page.keyboard.press("Enter");
+    await expect(items(page)).toHaveCount(1);
+    await expect(items(page).first().getByTestId("person-item-open")).toBeFocused();
+    await page.getByTestId("snack").last().getByRole("button", { name: "Undo" }).click();
+    await expect(items(page)).toHaveCount(2, { timeout: 8000 });
   });
 
   await scenario("an item opens its conversation in the reader; Esc is the person's page again", async () => {
@@ -271,10 +307,13 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     const onItem = page.locator("[data-testid=person-page] [data-testid=person-item-open]:focus");
     await expect(onItem).toHaveCount(1);
     const id = await onItem.evaluate((el) => el.closest<HTMLElement>("[data-testid=person-item]")!.dataset.item);
-    // Later: the item stays (further on), and so does the keyboard
+    // Later: the item stays (further on), and so does the keyboard. b is ⋯ (plan 388, as on the reader's card), Later first
     await page.keyboard.press("b");
-    await expect(page.getByRole("menuitem").first()).toBeVisible();
-    await page.getByRole("menuitem").first().press("Enter");
+    await expect(page.getByTestId("person-item-menu-later")).toBeFocused();
+    await page.keyboard.press("Enter");
+    const presets = page.getByTestId("person-item-menu-later-list").getByRole("menuitem");
+    await expect(presets.first()).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page.locator(`[data-testid=person-item][data-item="${id}"] [data-testid=person-item-open]`)).toBeFocused({ timeout: 8000 });
     await expect(page.getByTestId("snack").last()).toBeVisible();
     await page.keyboard.press("z");
@@ -383,56 +422,70 @@ test.describe("People's filter and People in a focused account (plan 287)", () =
     await expect(row(page, olga.name)).toBeVisible();
     await page.getByTestId("people-search").fill("");
 
-    await scenario("plan 354: Open's order is a menu on its heading: most recent first brings Bob (2 hours) up and the longest waiting down, remembered, and back by the keyboard", async () => {
+    await scenario("plan 388 (Codex review): choosing another person redraws their row and the one left, never the list", async () => {
+      const rows = page.getByTestId("person-row");
+      const renders = () => page.evaluate(() => (window as unknown as { __renders?: Record<string, number> }).__renders?.PeopleRow ?? 0);
+      await expect.poll(() => rows.count()).toBeGreaterThan(6);
+      const drawn = await rows.count();
+      await rows.nth(1).click();
+      await expect(page.getByTestId("person-page")).toBeVisible();
+      // (the page's read lands, and its last-email date with it)
+      await page.waitForTimeout(500);
+      const before = await renders();
+      await rows.nth(3).click();
+      await expect(rows.nth(3)).toHaveAttribute("aria-current", "true");
+      await page.waitForTimeout(500);
+      expect(await renders() - before).toBeLessThanOrEqual(4);
+      expect(drawn).toBeGreaterThan(4);
+      await fresh(page);
+      await page.getByTestId("nav-people").click();
+    });
+
+    await scenario("plan 354, in the filter menu since plan 388: most recent first brings Bob (2 hours) up and the longest waiting down, remembered, and back by the keyboard", async () => {
       // (Open is long, drawn from its top: the order decides who is drawn)
       const drawn = () => page.locator("[data-testid=person-row]").evaluateAll((els) => els.map((e) => e.getAttribute("data-key")));
-      const order = page.getByTestId("people-order");
-      await expect(order).toHaveText("Longest waiting first");
-      await expect(order).toHaveAccessibleName("Sort Open: Longest waiting first");
+      const longestItem = page.getByTestId("people-order-longest");
+      const recentItem = page.getByTestId("people-order-recent");
       await expect.poll(async () => (await drawn()).length).toBeGreaterThan(1);
       const longest = (await drawn())[0]!;
       expect(await drawn()).not.toContain(bob.email);
-      await order.click();
-      await expect(page.getByTestId("people-order-menu")).toBeVisible();
-      await axeBothModes(page, '[data-testid="people-order-menu"]', '[data-testid="people-heading"]');
-      await page.getByTestId("people-order-recent").click();
-      await expect(page.getByTestId("people-order-menu")).toBeHidden();
-      await expect(order).toHaveText("Most recent first");
-      await expect(order).toHaveAccessibleName("Sort Open: Most recent first");
+      await openMenu(page);
+      await expect(longestItem).toHaveAttribute("aria-checked", "true");
+      await axeBothModes(page, '[data-testid="people-filter-menu"]', '[data-testid="people-heading"]');
+      await recentItem.click();
+      await expect(menu(page)).toBeHidden();
+      // the order isn't a filter: the button doesn't say one is on
+      await expect(page.getByTestId("people-filter")).not.toHaveAttribute("data-active");
       await expect.poll(async () => (await drawn()).slice(0, 5)).toContain(bob.email);
       expect(await drawn()).not.toContain(longest);
-      // the words and the chevron end on the rows' line (the hover shape sits outside it), as the dates under it do
-      const [end, when] = await Promise.all([order.locator("svg").evaluate((e) => e.getBoundingClientRect().right), page.getByTestId("person-row-when").first().evaluate((e) => e.getBoundingClientRect().right)]);
-      expect(Math.abs(end - when)).toBeLessThanOrEqual(1);
       await fresh(page);
       await page.getByTestId("nav-people").click();
-      await expect(order).toHaveText("Most recent first");
       await expect.poll(async () => (await drawn()).slice(0, 5)).toContain(bob.email);
+      await openMenu(page);
+      await expect(recentItem).toHaveAttribute("aria-checked", "true");
+      await page.keyboard.press("Escape");
       // with a conversation open beside it (Split), the menu is the keyboard's: ⌘⌫ on its items trashes nothing (Codex code review)
       await openPerson(page, ana.name);
       await items(page).filter({ hasText: "Phase 2 scope" }).getByTestId("person-item-open").click();
       await expect(page.getByTestId("reader-subject")).toContainText("Phase 2 scope");
-      // one Tab from the search field, as the title line's order has it
       await page.getByTestId("people-search").fill("");
-      await page.getByTestId("people-search").focus();
-      await page.keyboard.press("Tab");
-      await expect(order).toBeFocused();
+      await page.getByTestId("people-filter").focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByTestId("people-order-menu")).toBeVisible();
+      await expect(menu(page)).toBeVisible();
       await page.keyboard.press("ControlOrMeta+Backspace");
       await page.keyboard.press("Escape");
-      await expect(page.getByTestId("people-order-menu")).toBeHidden();
-      await expect(order).toBeFocused();
+      await expect(menu(page)).toBeHidden();
+      await expect(page.getByTestId("people-filter")).toBeFocused();
       await expect(page.getByTestId("reader-subject")).toContainText("Phase 2 scope");
       await expect(page.getByTestId("snack").filter({ hasText: "Trash" })).toHaveCount(0);
       await page.keyboard.press("Enter");
-      await expect(page.getByTestId("people-order-menu")).toBeVisible();
+      await expect(menu(page)).toBeVisible();
       await page.keyboard.press("Home");
-      await expect(page.getByTestId("people-order-longest")).toBeFocused();
+      await expect(longestItem).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(order).toHaveText("Longest waiting first");
+      await expect(menu(page)).toBeHidden();
       await expect.poll(async () => (await drawn())[0]).toBe(longest);
-      await expect(order).toBeFocused();
+      await expect(page.getByTestId("people-filter")).toBeFocused();
       await expect(page.getByTestId("reader-subject")).toContainText("Phase 2 scope");
       // (nobody chosen for what follows)
       await fresh(page);

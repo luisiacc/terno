@@ -78,7 +78,8 @@ describe("People's PersonRow and Heading", () => {
         <PersonRow row={{ kind: "person", id: "sara", key: "sara", email: "sara@example.com", name: "Sara Holm", last: 0, open: null, openCount: 0 }} selected={false} tabbable={false} query="" lastEmail={undefined} />
       </>,
     );
-    expect(host.querySelector("[data-testid=people-heading]")!.textContent).toContain("1");
+    // plan 388: the heading is its words alone (the rows say how many)
+    expect(host.querySelector("[data-testid=people-heading]")!.textContent).toBe("Open");
     expect(host.querySelector("[data-testid=person-row]")!.textContent).toContain("Sara Holm");
     expect(text()).toContain("sara@example.com");
   });

@@ -1,4 +1,4 @@
-import { PEOPLE_WITHIN, type PeopleWithin } from "@terno/core";
+import { PEOPLE_OPEN_ORDERS, PEOPLE_WITHIN, type PeopleOpenOrder, type PeopleWithin } from "@terno/core";
 import { t } from "@terno/i18n";
 import { peopleAllAccounts, windowAccountList } from "~/state/space-scope";
 import { ListFilter } from "@terno/ui/icons";
@@ -8,15 +8,18 @@ import { Chip } from "@terno/ui/components/chip";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
-import { useRef, useState } from "react";
-import { peopleSolo, setPeopleFilter } from "~/lib/people";
+import { useEffect, useRef, useState } from "react";
+import { peopleSolo, setPeopleFilter, setPeopleOrder } from "~/lib/people";
 import { accountsLabel, chosenAccounts, dateLabel, filterSummary, hasDate, NO_PEOPLE_FILTER, rangeLabel, toggleAccount, withinLabel, withoutDate } from "~/lib/people-filter";
-import { useApp } from "~/state/app";
+import { setApp, useApp } from "~/state/app";
 import { usePeople } from "~/state/people";
 import { PeopleRangePicker } from "./people-range";
 
 const ANY = "any";
 const CUSTOM = "custom";
+
+/** An order's words (plan 354). */
+export const openOrderLabel = (order: PeopleOpenOrder): string => t(order === "recent" ? "people.openOrder.recent" : "people.openOrder");
 
 /** Where the keyboard goes when a chip it was on goes: the filter's button (plan 287) */
 const focusButton = () => document.querySelector<HTMLElement>("[data-testid=people-filter]")?.focus({ preventScroll: true });
@@ -41,9 +44,23 @@ export function PeopleFilterButton() {
   const button = useRef<HTMLButtonElement>(null);
   const [picking, setPicking] = useState(false);
   const pick = useRef(false);
+  const order = usePeople((s) => s.order);
+  // plan 354: the mail's shortcuts wait while it's open (a letter on an item never archives the conversation beside it),
+  // and never stay blocked behind it
+  const open = useRef(false);
+  useEffect(
+    () => () => {
+      if (open.current) setApp({ menuOpen: false });
+    },
+    [],
+  );
   return (
     <>
     <DropdownMenu
+      onOpenChange={(next) => {
+        open.current = next;
+        setApp({ menuOpen: next });
+      }}
       onOpenChangeComplete={(open) => {
         if (open || !pick.current) return;
         pick.current = false;
@@ -73,6 +90,18 @@ export function PeopleFilterButton() {
         <TooltipContent>{name}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" data-testid="people-filter-menu" className="max-h-(--available-height) w-auto max-w-72 min-w-52 overflow-y-auto">
+        {/* plan 388: Open's order (plan 354), first: it was the heading's, which now only names the section */}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t("people.sort")}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={order} onValueChange={(v) => setPeopleOrder(v as PeopleOpenOrder)}>
+            {PEOPLE_OPEN_ORDERS.map((o) => (
+              <DropdownMenuRadioItem key={o} value={o} closeOnClick data-testid={`people-order-${o}`}>
+                {openOrderLabel(o)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuLabel>{t("people.filter.date")}</DropdownMenuLabel>
           {/* a period clears a range, as a range clears a period; Custom range… opens its picker, chosen or not */}

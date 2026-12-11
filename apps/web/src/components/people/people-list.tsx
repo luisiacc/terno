@@ -1,7 +1,6 @@
 import { PEOPLE_SEARCH_MAX } from "@terno/core";
-import { formatNumber, t } from "@terno/i18n";
+import { t } from "@terno/i18n";
 import { peopleAllAccounts, windowAccountList } from "~/state/space-scope";
-import { Badge } from "@terno/ui/components/badge";
 import { Button } from "@terno/ui/components/button";
 import { SearchField } from "@terno/ui/components/search-field";
 import { Shortcut } from "@terno/ui/components/shortcut";
@@ -17,14 +16,13 @@ import { installScrollHairline } from "~/lib/scroll-hairline";
 import { useAppearance } from "~/lib/appearance";
 import { useDesign } from "~/lib/design";
 import { useApp } from "~/state/app";
-import { indexOf, matchedParts, openNow, peopleRows, usePeople, type PeopleRow } from "~/state/people";
+import { indexOf, matchedParts, peopleRows, usePeople, type PeopleRow } from "~/state/people";
 import { Marked } from "../match-mark";
 import { SenderAvatar } from "../sender-avatar";
 import { personItemSince } from "@terno/core";
-import { itemGlyph, itemParts, itemTone, itemWhen, waited } from "./person-item";
+import { itemSaid, itemWhen, waited } from "./person-item";
 import { chosenAccounts, hasDate } from "~/lib/people-filter";
 import { PeopleFilterButton, PeopleFilterChips, PeopleFilterEmpty } from "./people-filter";
-import { OpenOrderMenu } from "./people-order";
 import { PersonPage } from "./person-page";
 
 /** where the list was left, by place (a focused account's People apart, plan 287): coming back to People finds it there */
@@ -179,7 +177,6 @@ function PeopleList({ wide }: { wide: boolean }) {
   });
   const plainKeys = plain.map((r) => r.key).join("\n");
   useEffect(() => askLastEmails(plain), [plainKeys, lastRev]);
-  const openCount = openNow(state);
   const index = indexOf(state);
   const searching = query.trim() !== "";
   const empty = state !== null && rows.length === 0;
@@ -193,16 +190,6 @@ function PeopleList({ wide }: { wide: boolean }) {
   const all = useApp(peopleAllAccounts);
   const choice = usePeople((s) => s.filter);
   const filtered = hasDate(choice) || (soloAccount === null && chosenAccounts(choice, accounts, all).length > 0);
-  const everyoneCount = (rows.find((r) => r.kind === "heading" && r.id === "everyone") as Extract<PeopleRow, { kind: "heading" }> | undefined)?.count ?? 0;
-  /** a section's heading to the top of the list (the header's jump) */
-  const jump = (id: "open" | "everyone") => {
-    const i = rows.findIndex((r) => r.kind === "heading" && r.id === id);
-    if (i < 0) return;
-    virtualizer.scrollToIndex(i, { align: "start" });
-    // and the keyboard to its first person (else it stays on the jump, and Tab has the rows to find)
-    const first = rows[i + 1];
-    if (first?.kind === "person") requestAnimationFrame(() => peopleList.toKey?.(first.key, true));
-  };
   return (
     <section className="relative flex h-full min-h-0 flex-col bg-pane" data-testid="people">
       <header ref={headerRef} className={cn("drag-region scroll-hairline shrink-0 pr-4 pb-2 pl-2", wide && WIDE_HEADER)}>
@@ -214,26 +201,12 @@ function PeopleList({ wide }: { wide: boolean }) {
           </h1>
           <PeopleFilterButton />
         </div>
-        {/* what's here: a search's count, or each section's, each a jump to it (Everyone is under the whole of Open) */}
-        <p data-testid="people-line" aria-live={searching ? "polite" : undefined} className="type-list-subtitle -mt-1.5 flex min-h-[1lh] items-center gap-1 pb-2 pl-3 text-muted-foreground tabular">
-          {searching ? (
-            hits && (hits.hits.length >= PEOPLE_SEARCH_MAX ? t("people.foundFirst", { count: hits.hits.length }) : t(filtered ? "people.foundIn" : "people.found", { count: hits.hits.length }))
-          ) : (
-            <>
-              {openCount > 0 && (
-                <Button variant="link-secondary" size="xs" data-testid="people-jump-open" className="no-drag h-auto px-0 text-[length:inherit] font-normal" onClick={() => jump("open")}>
-                  {t("people.openLine", { count: openCount })}
-                </Button>
-              )}
-              {openCount > 0 && everyoneCount > 0 && <span aria-hidden>·</span>}
-              {everyoneCount > 0 && (
-                <Button variant="link-secondary" size="xs" data-testid="people-jump-everyone" className="no-drag h-auto px-0 text-[length:inherit] font-normal" onClick={() => jump("everyone")}>
-                  {t("people.everyoneLine", { count: everyoneCount })}
-                </Button>
-              )}
-            </>
-          )}
-        </p>
+        {/* a search's count (plan 388: at rest the headings say what's here) */}
+        {searching && (
+          <p data-testid="people-line" aria-live="polite" className="type-list-subtitle -mt-1.5 flex min-h-[1lh] items-center gap-1 pb-2 pl-3 text-muted-foreground tabular">
+            {hits && (hits.hits.length >= PEOPLE_SEARCH_MAX ? t("people.foundFirst", { count: hits.hits.length }) : t(filtered ? "people.foundIn" : "people.found", { count: hits.hits.length }))}
+          </p>
+        )}
         <PeopleFilterChips />
         <SearchField
           className="no-drag"
@@ -280,7 +253,7 @@ function PeopleList({ wide }: { wide: boolean }) {
             const row = rows[v.index]!;
             return (
               <li key={v.key} ref={virtualizer.measureElement} data-index={v.index} aria-setsize={rows.length} aria-posinset={v.index + 1} className={cn("absolute inset-x-0 top-0", row.kind !== "heading" && ROW_GAP)} style={{ transform: `translateY(${v.start}px)` }}>
-                {row.kind === "heading" ? <Heading row={row} orderMenu /> : <PersonRow row={row} selected={row.key === selected} tabbable={row.key === tabKey} query={searching ? query : ""} lastEmail={row.open === null ? lastEmails.get(row.key) : undefined} />}
+                {row.kind === "heading" ? <Heading row={row} /> : <PersonRow row={row} selected={row.key === selected} tabbable={row.key === tabKey} query={searching ? query : ""} lastEmail={row.open === null ? lastEmails.get(row.key) : undefined} />}
               </li>
             );
           })}
@@ -308,18 +281,13 @@ function PeopleList({ wide }: { wide: boolean }) {
 }
 
 /**
- * A section's heading: its title in the list's section type, its count in BoardUI's neutral badge (What matters' own);
- * each says its order, Open's a menu to change it (plan 354) where `orderMenu` (first-run's picture of People says it only).
+ * A section's heading (plan 388): its name in the list's quiet label type, nothing else (Open's order is the filter menu's,
+ * Everyone's said in its name).
  */
-export function Heading({ row, orderMenu = false }: { row: Extract<PeopleRow, { kind: "heading" }>; orderMenu?: boolean }) {
+export function Heading({ row }: { row: Extract<PeopleRow, { kind: "heading" }> }) {
   return (
-    <h2 data-testid="people-heading" data-kind={row.id} className="flex items-baseline gap-2 px-3 pt-5 pb-1.5 text-base font-semibold text-foreground">
-      {t(row.id === "open" ? "people.section.open" : "people.section.everyone")}
-      <Badge variant="neutral" className="tabular self-center">
-        {formatNumber(row.count)}
-      </Badge>
-      {/* each section says its order */}
-      {row.id === "open" && orderMenu ? <OpenOrderMenu /> : <span className="ms-auto min-w-0 truncate text-xs font-normal text-muted-foreground">{t(row.id === "open" ? "people.openOrder" : "people.everyoneOrder")}</span>}
+    <h2 data-testid="people-heading" data-kind={row.id} className="px-3 pt-5 pb-1.5 text-sm font-medium text-muted-foreground">
+      {t(row.id === "open" ? "people.section.open" : "people.section.everyoneYouWrite")}
     </h2>
   );
 }
@@ -334,8 +302,8 @@ export const PersonRow = memo(function PersonRow({ row, selected, tabbable, quer
   // a search hit found by its address (a domain, say) shows that address, marked: it's why the row is here
   const byAddress = query !== "" && matchedParts(row.name, query) === null && matchedParts(row.email, query) !== null;
   const first = byAddress ? undefined : (row.open?.items.find((i) => !itemWhen(i).later) ?? row.open?.items[0]);
-  const parts = first ? itemParts(first) : null;
-  const Glyph = first ? itemGlyph(first) : null;
+  // plan 388: one clause, the kind and the task without their name
+  const said = first ? itemSaid(first, row.name) : null;
   // the right column: how long what's open has waited (Open is longest waiting first), red when it's late; what's put off,
   // when it's back; with nothing open, none (the page says when you last wrote each other)
   const when = first ? itemWhen(first) : { text: null, late: false, later: false };
@@ -395,20 +363,17 @@ export const PersonRow = memo(function PersonRow({ row, selected, tabbable, quer
             </span>
           )}
         </span>
-        <span className={cn("mt-0.5 flex min-w-0 items-center gap-1.5 text-sm", selected ? "text-row-selected-foreground" : "text-row-preview")}>
-          {first && Glyph ? (
+        <span className={cn("mt-0.5 flex min-w-0 items-baseline text-sm", selected ? "text-row-selected-foreground" : "text-row-preview")}>
+          {first && said ? (
             <>
-              <Glyph aria-hidden className={cn("size-[1.15em] shrink-0", !selected && itemTone(first))} />
-              {/* what's open, in words: its kind, then what */}
-              {/* (the +N right after it, not across the row) */}
+              {/* what's open, in words: its kind, then what; the rest counted after it, never cut (plan 388) */}
               <span className="min-w-0 truncate">
-                <span className="font-medium">{parts!.label}</span> · {parts!.text}
+                <span className="font-medium">{said.label}</span> · {said.text}
               </span>
               {more > 0 && (
-                <Badge variant="neutral" className="shrink-0 tabular" title={t("people.moreSaid", { count: more })}>
-                  <span aria-hidden>{t("people.more", { count: more })}</span>
-                  <span className="sr-only">{t("people.moreSaid", { count: more })}</span>
-                </Badge>
+                <span data-testid="person-row-more" className="ms-[0.3em] shrink-0">
+                  {t("people.andMore", { count: more })}
+                </span>
               )}
             </>
           ) : cleared ? (
@@ -418,11 +383,7 @@ export const PersonRow = memo(function PersonRow({ row, selected, tabbable, quer
               <Marked text={row.email} needles={undefined} parts={query ? matchedParts(row.email, query) : null} testId="people-match" />
             </span>
           )}
-          {!first && openNow > 0 && (
-            <Badge variant="neutral" className="tabular">
-              {t("people.openCount", { count: openNow })}
-            </Badge>
-          )}
+          {!first && openNow > 0 && <span className="shrink-0 whitespace-pre"> · {t("people.openCount", { count: openNow })}</span>}
         </span>
       </span>
       {!selected && <span aria-hidden className="hairline-b pointer-events-none absolute start-14 end-3 -bottom-px group-hover/row:invisible" />}

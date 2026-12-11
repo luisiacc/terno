@@ -561,16 +561,17 @@ async function peoplePass(design, mode, dir, ai) {
   try {
     await page.getByTestId("nav-people").click();
     await page.getByTestId("people").waitFor();
-    // settled: Open's count holds for 10 s (the readers on the stand-in take seconds), 3 minutes at most
+    // settled: the list holds for 10 s (the readers on the stand-in take seconds), 3 minutes at most (plan 388: the rows'
+    // words, the count line went)
     let last = "";
     let since = Date.now();
     for (const end = Date.now() + 180_000; Date.now() < end; await page.waitForTimeout(1000)) {
-      const now = `${await page.getByTestId("people-line").textContent()}|${await rows.count()}`;
+      const now = `${(await page.getByTestId("people-rows").textContent()) ?? ""}|${await rows.count()}`;
       if (now !== last) [last, since] = [now, Date.now()];
       else if (Date.now() - since > 10_000 && (await rows.count()) > 0) break;
     }
-    // the first person with two or more things open (a "+N" on their row), else the first
-    const several = rows.filter({ has: page.locator("[data-slot=badge]") }).first();
+    // the first person with two or more things open (", and N more" on their row, plan 388), else the first
+    const several = rows.filter({ has: page.getByTestId("person-row-more") }).first();
     await ((await several.count()) ? several : rows.first()).click();
     await page.getByTestId("person-name").waitFor();
     await items.first().waitFor();

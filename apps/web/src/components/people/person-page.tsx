@@ -1,7 +1,7 @@
 import { formatAddressList, personItemId, type PersonPage as Page } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
-import { Badge } from "@terno/ui/components/badge";
 import { Button } from "@terno/ui/components/button";
+import { IconButton } from "@terno/ui/components/icon-button";
 import { Skeleton } from "@terno/ui/components/skeleton";
 import { ChevronLeft, Copy, SquarePen, Users } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
@@ -15,7 +15,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { SenderAvatar } from "../sender-avatar";
 import { copyAddress } from "../sender-menu-items";
 import { firstName } from "~/lib/thread-overview";
-import { itemWhen, PersonItemLine } from "./person-item";
+import { itemWhen, PersonItemLine, waited } from "./person-item";
+import { oldestSince, personBrief } from "~/lib/people-text";
 
 /**
  * Plan 281: a person's page: who they are and when you last wrote each other, a new message to them, what's open between
@@ -104,18 +105,21 @@ function Loading() {
 
 /** a page draws this many open items, then this many more each time it's asked */
 const ITEMS_STEP = 30;
-/** two pixels between lines, as the lists' rows have (each inset a pixel): two lit lines never touch */
-const ROWS_GAP = "flex flex-col gap-0.5";
+/** a section's heading, quiet (the brief says what's open; these only name what follows) */
+const SECTION = "pb-1 text-sm font-medium text-muted-foreground";
 
 function Body({ page }: { page: Page }) {
   const accounts = useApp((s) => s.accounts);
   const name = page.name || page.email;
   const [shown, setShown] = useState(ITEMS_STEP);
   const [laterShown, setLaterShown] = useState(ITEMS_STEP);
-  // what's put off with Later, apart: it's still open, further on
+  // what's put off with Later, apart: it's still open, further on (one moment for the page's split and its brief)
   const stamp = Date.now();
   const now = page.items.filter((i) => !itemWhen(i, stamp).later);
   const later = page.items.filter((i) => itemWhen(i, stamp).later);
+  const brief = personBrief(now, page);
+  const oldest = oldestSince(now);
+  const age = oldest === null ? null : waited(oldest, stamp);
   const newest = page.conversations[0];
   // a group email they were only on says so (owner, after the QA panel): "between you" is what they wrote in too
   const wrote = page.wrote ? new Set(page.wrote) : null;
@@ -124,9 +128,9 @@ function Body({ page }: { page: Page }) {
   const write = () => void composeLanding("new", null, 0, () => ({ toText: formatAddressList([{ name: page.name, email: page.email }]) }), peopleSolo(getApp()) ?? newest?.accountId ?? peopleFilter().accounts?.[0]);
   return (
     <>
-      {/* who, and what to do with them, on one band: the page's first screen is what's open, not its header */}
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-3 pb-5">
-        <SenderAvatar name={name} email={page.email} person icon className="size-11 text-sm" />
+      {/* who, and what to do with them, on one band */}
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <SenderAvatar name={name} email={page.email} person icon className="size-12 text-base" />
         {/* (the identity keeps 18rem: in a narrow pane the actions go under it rather than cutting the name or address) */}
         <div className="min-w-0 flex-1 basis-[18rem]">
           <h1 className={cn(PANE_TITLE, "truncate")} data-testid="person-name">
@@ -138,83 +142,77 @@ function Body({ page }: { page: Page }) {
             {newest ? t("people.lastEmail", { when: listDate(newest.lastDate) }) : null}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           <Button variant="outline" size="sm" data-testid="person-write" onClick={write}>
             <SquarePen data-icon="inline-start" />
             {t("people.write")}
           </Button>
-          <Button variant="ghost" size="sm" data-testid="person-copy" onClick={() => copyAddress(page.email)} className="text-foreground-soft">
-            <Copy data-icon="inline-start" />
-            {t("threadMenu.copyAddress")}
-          </Button>
+          <IconButton label={t("threadMenu.copyAddress")} data-testid="person-copy" onClick={() => copyAddress(page.email)}>
+            <Copy />
+          </IconButton>
         </div>
       </header>
-      <section aria-labelledby="person-between" className="border-t border-hairline pt-5">
-        <h2 id="person-between" className="flex items-center gap-2 pb-1.5 text-base font-semibold">
+      {/* plan 388: the brief, what's open between you in a sentence or two, made from the items below (no AI request) */}
+      <section aria-labelledby="person-between" className="pt-7">
+        <h2 id="person-between" className="sr-only">
           {t("people.between")}
-          {now.length > 0 && (
-            <Badge variant="neutral" className="tabular">
-              {formatNumber(now.length)}
-            </Badge>
-          )}
         </h2>
-        {page.items.length ? (
+        <p data-testid="person-brief" className="max-w-[36rem] text-lg text-pretty text-foreground">
+          {brief ?? t("people.noOpen")}
+          {age && <span className="text-muted-foreground"> {age.said}.</span>}
+        </p>
+        {now.length > 0 && (
+          <ul data-testid="person-items" className="@container/items -mx-3 mt-3 flex flex-col gap-0.5">
+            {now.slice(0, shown).map((item) => (
+              <PersonItemLine key={personItemId(item)} item={item} name={name} morphName={morphName("i", personItemId(item))} />
+            ))}
+          </ul>
+        )}
+        {/* one person can hold much of what's open: drawn a step at a time */}
+        {now.length > shown && (
+          <Button variant="link-secondary" size="xs" data-testid="person-more-items" className="mt-2 px-0 font-normal" onClick={() => setShown((n) => n + ITEMS_STEP)}>
+            {t("people.showMore", { count: Math.min(ITEMS_STEP, now.length - shown) })}
+          </Button>
+        )}
+        {later.length > 0 && (
           <>
-            <ul data-testid="person-items" className={cn("-mx-3", ROWS_GAP)}>
-              {now.slice(0, shown).map((item) => (
-                <PersonItemLine key={personItemId(item)} item={item} morphName={morphName("i", personItemId(item))} />
+            <h3 className={cn(SECTION, "flex items-center gap-2 pt-6")} data-testid="person-later-heading">
+              {t("people.laterGroup")}
+              <span className="tabular">{formatNumber(later.length)}</span>
+            </h3>
+            <ul data-testid="person-later-items" className="@container/items -mx-3 flex flex-col gap-0.5">
+              {later.slice(0, laterShown).map((item) => (
+                <PersonItemLine key={personItemId(item)} item={item} name={name} morphName={morphName("i", personItemId(item))} />
               ))}
             </ul>
-            {/* one person can hold much of what's open: drawn a step at a time */}
-            {now.length > shown && (
-              <Button variant="link-secondary" size="xs" data-testid="person-more-items" className="mt-2 px-0 font-normal" onClick={() => setShown((n) => n + ITEMS_STEP)}>
-                {t("people.showMore", { count: Math.min(ITEMS_STEP, now.length - shown) })}
+            {later.length > laterShown && (
+              <Button variant="link-secondary" size="xs" data-testid="person-more-later" className="mt-2 px-0 font-normal" onClick={() => setLaterShown((n) => n + ITEMS_STEP)}>
+                {t("people.showMore", { count: Math.min(ITEMS_STEP, later.length - laterShown) })}
               </Button>
             )}
-            {later.length > 0 && (
-              <>
-                <h3 className="flex items-center gap-2 pt-4 pb-1 text-sm font-medium text-muted-foreground" data-testid="person-later-heading">
-                  {t("people.laterGroup")}
-                  <span className="tabular">{formatNumber(later.length)}</span>
-                </h3>
-                <ul data-testid="person-later-items" className={cn("-mx-3", ROWS_GAP)}>
-                  {later.slice(0, laterShown).map((item) => (
-                    <PersonItemLine key={personItemId(item)} item={item} morphName={morphName("i", personItemId(item))} />
-                  ))}
-                </ul>
-                {later.length > laterShown && (
-                  <Button variant="link-secondary" size="xs" data-testid="person-more-later" className="mt-2 px-0 font-normal" onClick={() => setLaterShown((n) => n + ITEMS_STEP)}>
-                    {t("people.showMore", { count: Math.min(ITEMS_STEP, later.length - laterShown) })}
-                  </Button>
-                )}
-              </>
-            )}
           </>
-        ) : (
-          <p data-testid="person-nothing" className="py-2 text-sm text-muted-foreground">
-            {t("people.noOpen")}
-          </p>
         )}
       </section>
-      <section aria-labelledby="person-recent" className="pt-6">
-        <h2 id="person-recent" className="pb-1.5 text-base font-semibold">
+      {/* plan 388: proposal 3's rows, more room around each, a hairline between */}
+      <section aria-labelledby="person-recent" className="pt-10">
+        <h2 id="person-recent" className={SECTION}>
           {t("people.recent")}
         </h2>
         {page.conversations.length ? (
-          <ul data-testid="person-conversations" className={cn("-mx-3", ROWS_GAP)}>
+          <ul data-testid="person-conversations" className="-mx-3 flex flex-col">
             {page.conversations.map((c) => (
               <li key={c.id} className="group/conv relative rounded-lg hover:bg-row-hover">
-                <button type="button" data-testid="person-conversation" data-place={`conv:${c.id}`} onClick={() => openFromPerson(c.id)} className="block w-full min-w-0 rounded-lg px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <button type="button" data-testid="person-conversation" data-place={`conv:${c.id}`} onClick={() => openFromPerson(c.id)} className="block w-full min-w-0 rounded-lg px-3 py-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <span className="relative flex min-w-0 items-baseline gap-3">
                     {/* unread: a dot in the gutter, so every subject starts on the same line */}
                     {c.unread && <span aria-hidden className="absolute top-[calc(0.5lh-3px)] -start-2.5 size-1.5 rounded-full bg-unread" />}
-                    <span className={cn("min-w-0 flex-1 truncate", c.unread ? "type-row-subject font-semibold" : "type-row-subject")}>
+                    <span className={cn("type-row-subject min-w-0 flex-1 truncate", c.unread ? "font-semibold" : "font-medium")}>
                       {c.unread && <span className="sr-only">{t("people.unread")} </span>}
                       {c.subject || t("common.noSubject")}
                     </span>
-                    <span className="shrink-0 text-sm text-row-preview tabular">{listDate(c.lastDate)}</span>
+                    <span data-testid="person-conversation-when" className="shrink-0 text-sm text-row-preview tabular">{listDate(c.lastDate)}</span>
                   </span>
-                  <span className="type-row-snippet mt-0.5 block truncate text-row-preview">
+                  <span className="type-row-snippet mt-1 block truncate text-row-preview">
                     {/* a group email they never wrote in: who did (r04: "Not from" said who didn't) */}
                     {wrote && !wrote.has(c.id) && (
                       <span data-testid="person-conversation-by">
@@ -225,7 +223,7 @@ function Body({ page }: { page: Page }) {
                     {c.snippet}
                   </span>
                 </button>
-                <span aria-hidden className="hairline-b pointer-events-none absolute start-3 end-3 -bottom-px group-hover/conv:invisible" />
+                <span aria-hidden className="hairline-b pointer-events-none absolute start-3 end-3 -bottom-px group-hover/conv:invisible group-last/conv:hidden" />
               </li>
             ))}
           </ul>
@@ -233,7 +231,7 @@ function Body({ page }: { page: Page }) {
           <p className="py-2 text-sm text-muted-foreground">{t("people.noConversations")}</p>
         )}
         {page.conversations.length > 0 && (
-          <Button variant="link-secondary" size="xs" data-testid="person-all" className="mt-2 px-0 font-normal" onClick={() => setApp({ query: page.email, view: "all", categoryId: null, reviewCategoryId: null, checked: new Set(), scope: null })}>
+          <Button variant="link-secondary" size="xs" data-testid="person-all" className="mt-3 px-0 font-normal" onClick={() => setApp({ query: page.email, view: "all", categoryId: null, reviewCategoryId: null, checked: new Set(), scope: null })}>
             {t("people.allConversations", { name })}
           </Button>
         )}

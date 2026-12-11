@@ -374,16 +374,17 @@ export async function actOnPersonItem(item: PersonItem, action: "done" | "dismis
   // (a click may have focused the button first: the guard goes by how it was pressed)
   if (gone && via === "pointer") shieldPointer();
   if (gone) {
-    // the keyboard goes to the next item (else the one before, else the page's New message), never to nowhere
-    const items = usePeople.getState().page?.items ?? [];
-    const i = items.findIndex((x) => personItemId(x) === id);
-    const next = items[i + 1] ?? items[i - 1];
-    const hadFocus = document.activeElement?.closest("[data-testid=person-item]") !== null;
+    // the keyboard goes to the next item drawn (else the one before, else the page's New message), never to nowhere;
+    // the ⋯ menu's Remove counts as the item's own (its menu is drawn apart from the row)
+    const row = document.querySelector<HTMLElement>(`[data-testid=person-item][data-item="${CSS.escape(id)}"]`);
+    const next = ((row?.nextElementSibling ?? row?.previousElementSibling) as HTMLElement | null)?.dataset.item;
+    const was = document.activeElement;
+    const hadFocus = was?.closest("[data-testid=person-item]") != null || was?.closest("[data-testid=person-item-menu]") != null;
     takeOff(id);
     if (hadFocus) {
       requestAnimationFrame(() =>
         next
-          ? focusItem(personItemId(next))
+          ? focusItem(next)
           : listLayout()
             ? document.querySelector<HTMLElement>("[data-testid=person-back]")?.focus({ preventScroll: true })
             : (() => {
@@ -399,8 +400,12 @@ export async function actOnPersonItem(item: PersonItem, action: "done" | "dismis
     async undo(run) {
       settling++;
       const back = keepKeyboard();
-      await run();
-      await settle([]);
+      try {
+        await run();
+      } finally {
+        // (settle gives the count back, a failed Undo too: else a later sync would never be read)
+        await settle([]);
+      }
       back(id);
     },
     // (a failure reads the truth again: another act may have landed meanwhile)
@@ -484,7 +489,7 @@ function holdPerson(): void {
 }
 
 /**
- * D, ⇧D and b on an item of a person's page with the keyboard on it: Done, Remove and its Later menu, as What matters'
+ * D, ⇧D and b on an item of a person's page with the keyboard on it: Done, Remove and its ⋯ menu (Later first), as What matters'
  * keys do on its rows. False when the keyboard isn't on one (the keys are What matters' then).
  */
 export function personKeyAct(action: "done" | "dismiss" | "later"): boolean {
@@ -493,8 +498,12 @@ export function personKeyAct(action: "done" | "dismiss" | "later"): boolean {
   const id = el?.dataset.item;
   const item = id ? usePeople.getState().page?.items.find((x) => personItemId(x) === id) : undefined;
   if (!el || !item) return false;
-  if (action === "later") el.querySelector<HTMLElement>("[data-testid=person-item-later]")?.click();
-  else void actOnPersonItem(item, action);
+  if (action === "later") {
+    // b opens the item's ⋯ menu, Later's choices first; an item that can't be put off leaves b to What matters
+    const more = el.querySelector<HTMLElement>("[data-testid=person-item-more]");
+    if (!more) return false;
+    more.click();
+  } else void actOnPersonItem(item, action);
   return true;
 }
 

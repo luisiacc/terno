@@ -1,31 +1,20 @@
-import { isPersonRequest, personItemAhead, personItemBack, personItemId, personItemThread, type PersonItem } from "@terno/core";
+import { personItemAhead, personItemBack, personItemId, personItemThread, type PersonItem } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Button } from "@terno/ui/components/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
-import { CalendarClock, Check, ChevronDown, Clock, ListChecks, MessageSquareReply } from "@terno/ui/icons";
+import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from "@terno/ui/components/dropdown-menu";
+import { CalendarClock, Clock, ListChecks, MessageSquareReply } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
-import { useId, type ComponentType } from "react";
+import type { ComponentType } from "react";
 import { shortcutFor } from "@terno/core";
-import { Shortcut } from "@terno/ui/components/shortcut";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { laterChoices, laterPresets, taskOf } from "~/lib/dated";
 import { listDate } from "~/lib/format";
 import { actOnCardItem, actOnPersonItem, openFromPerson, pickPersonLater } from "~/lib/people";
+import { briefKind, withoutName } from "~/lib/people-text";
+import { TASK_REST_GIVES_WAY, TaskBody, TaskControls, TaskDone, TaskMenu, TaskRow, TaskTick, TaskTickSpace } from "../task-row";
 import { presetLabel, presetWhen } from "~/lib/reminders";
 import { todaySentence, todayWhen } from "~/lib/today-sentence";
 
-/** Done and Later: quiet, the control itself brought up under the pointer or open */
-const QUIET = "text-muted-foreground hover:text-foreground aria-expanded:text-foreground";
-
-/**
- * Done and Later show on the line's hover only (the owner, after rating round 7), or while the keyboard is on the line or
- * Later's menu is open: never a row of buttons down the page at rest.
- */
-export const ON_HOVER = "opacity-0 transition-opacity duration-fast ease-motion group-hover/item:opacity-100 group-focus-within/item:opacity-100 has-[[aria-expanded=true]]:opacity-100";
-
-/** What matters' own keys for Done and Later, on the item the keyboard is on (plan 281) */
+/** What matters' own key for Done, shown in the Done button's tooltip (plan 281) */
 const DONE_KEY = shortcutFor("today.done") ?? "d";
-const LATER_KEY = shortcutFor("today.later") ?? "b";
 
 /** Plan 281: what an item is, in a glyph: your promise, their conversation waiting on you, a reply they owe you, their request. */
 export function itemGlyph(item: PersonItem): ComponentType<{ className?: string }> {
@@ -50,15 +39,26 @@ const capital = (s: string): string => s.charAt(0).toLocaleUpperCase() + s.slice
  * An item in a few words, under its person's name (never naming them again): what kind of thing it is ("You promised",
  * "Waiting on you", "Owes you a reply", "Asked you") and what: the promise's words, the conversation's subject, the reply
  * you're owed, a request as What matters says it. Every kind in words (the owner, after rating round 4: a glyph alone
- * didn't say it); the glyph's tint sets the promise and the reply owed apart.
+ * didn't say it). `task`: the words are the AI's for the item (plan 388: only those lose the person's name; a subject is
+ * the conversation's own and stays as it is).
  */
-export function itemParts(item: PersonItem): { label: string; text: string } {
-  if (item.kind === "awaiting") return { label: t("people.kind.awaiting"), text: capital(item.row.text.trim() || item.thread.subject || t("common.noSubject")) };
+export function itemParts(item: PersonItem): { label: string; text: string; task: boolean } {
+  if (item.kind === "awaiting") {
+    const said = item.row.text.trim();
+    return { label: t("people.kind.awaiting"), text: capital(said || item.thread.subject || t("common.noSubject")), task: said !== "" };
+  }
   const { why, thread } = item.item;
   const subject = thread.subject?.trim() || t("common.noSubject");
-  if (why.kind === "promise") return { label: t("people.kind.promise"), text: capital(why.text?.trim() || subject) };
-  if (why.kind === "waiting") return { label: t("people.kind.waiting"), text: subject };
-  return { label: t(isPersonRequest(why.item?.kind) ? "people.kind.asked" : "people.kind.todo"), text: todaySentence(item.item) };
+  if (why.kind === "promise") return { label: t("people.kind.promise"), text: capital(why.text?.trim() || subject), task: Boolean(why.text?.trim()) };
+  if (why.kind === "waiting") return { label: t("people.kind.waiting"), text: subject, task: false };
+  // (the kind the brief names it by: one rule for both)
+  return { label: t(`people.kind.${briefKind(item)}`), text: todaySentence(item.item), task: why.kind === "dated" && Boolean(why.text?.trim()) };
+}
+
+/** Plan 388: an item's words under its person, their name taken out of the AI's (`withoutName`): the list's and the page's. */
+export function itemSaid(item: PersonItem, name: string): { label: string; text: string } {
+  const parts = itemParts(item);
+  return { label: parts.label, text: parts.task ? withoutName(parts.text, name) : parts.text };
 }
 
 const DAY = 86_400_000;
@@ -91,80 +91,64 @@ export function itemWhen(item: PersonItem, now = Date.now()): { text: string | n
 }
 
 /**
- * One thing open between you, on a person's page: what it is, then its kind, the conversation it's in and when, on one
- * quiet line (as the card says it); Done and Later at its end, always there (this page is for acting on these), quiet
- * until the line is hovered or has the keyboard. The line opens its conversation. `data-morph` names it for the act's
- * morph (plan 251): it leaves, and the lines under it glide up. One put off with Later reads quieter, with when it's back.
+ * One thing open between you, on a person's page (plan 388): the shared task row (`TaskRow`), as the reader's items are, on
+ * the page itself: a round tick, the words ("Asked you · Answer them about…") as one button opening its conversation, when
+ * at the end (Missed's ink when late), and on hover Done and ⋯ (Later ▸, Remove). The tick and Done are one act; an item
+ * with no act of What matters' (`actable`) shows no tick and no controls. `data-morph` names it for the act's morph (plan
+ * 251): it leaves, and the lines under it glide up. One put off with Later reads quieter, with when it's back.
  */
-export function PersonItemLine({ item, morphName }: { item: PersonItem; morphName: string }) {
-  const textId = useId();
-  const Glyph = itemGlyph(item);
+export function PersonItemLine({ item, morphName, name }: { item: PersonItem; morphName: string; /** whose page: their name comes out of the words */ name: string }) {
   const thread = personItemThread(item);
-  const parts = itemParts(item);
-  const { text } = parts;
-  const subject = thread.subject?.trim() || t("common.noSubject");
+  const { label, text } = itemSaid(item, name);
   const when = itemWhen(item);
   const now = Date.now();
   const task = item.kind === "today" ? taskOf(item.item.why, now, item.item.thread) : null;
-  const presets = personLaterPresets(item, now);
   const actable = item.kind === "awaiting" || task !== null;
+  const said = `${label} · ${text}`;
   return (
-    <li data-morph={morphName} data-testid="person-item" data-item={personItemId(item)} data-later={when.later || undefined} className="group/item relative flex items-center gap-2 rounded-lg pe-2 hover:bg-row-hover">
-      <button type="button" data-testid="person-item-open" data-place={`item:${personItemId(item)}`} onClick={() => openFromPerson(thread.id)} className="flex min-w-0 flex-1 items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <Glyph aria-hidden className={cn("mt-[calc((1lh-1.15em)/2)] size-[1.15em] shrink-0", itemTone(item))} />
-        <span className="min-w-0 flex-1">
-          <span id={textId} className={cn("block text-base text-pretty", when.later ? "text-foreground-soft" : "text-foreground")}>
-            {text}
+    <TaskRow
+      label={said}
+      done={(via) => actOnPersonItem(item, "done", undefined, via)}
+      data-morph={morphName}
+      data-testid="person-item"
+      data-item={personItemId(item)}
+      data-later={when.later || undefined}
+      className="rounded-lg px-3 hover:bg-row-hover"
+      lineClassName="py-1.5 text-base"
+    >
+      {actable ? <TaskTick testId="person-item-tick" /> : <TaskTickSpace />}
+      <TaskBody className="@min-[480px]/items:items-center">
+        <button
+          type="button"
+          data-testid="person-item-open"
+          data-place={`item:${personItemId(item)}`}
+          onClick={() => openFromPerson(thread.id)}
+          className={cn("min-w-0 flex-1 rounded-sm py-1 text-left text-pretty wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring", when.later ? "text-foreground-soft" : "text-foreground")}
+        >
+          <span className="font-medium">{label}</span>
+          <span className="text-muted-foreground"> · </span>
+          {text}
+        </button>
+        {when.text && (
+          <span data-testid="person-item-when" className={cn("shrink-0 text-sm tabular", actable && TASK_REST_GIVES_WAY, when.late ? "font-medium text-destructive-ink" : "text-muted-foreground")}>
+            {when.text}
           </span>
-          {/* (its when is never what a long subject cuts) */}
-          <span className="mt-0.5 flex min-w-0 text-sm whitespace-pre text-row-preview">
-            <span className="min-w-0 truncate">
-              <span className="font-medium">{parts.label}</span>
-              {text !== subject && <> · {subject}</>}
-            </span>
-            {when.text && (
-              <span className="shrink-0">
-                {" · "}
-                <span className={cn("tabular", when.late && "font-medium text-destructive-ink")}>{when.text}</span>
-              </span>
-            )}
-          </span>
-        </span>
-      </button>
-      <span aria-hidden className="hairline-b pointer-events-none absolute start-3 end-3 -bottom-px group-hover/item:invisible" />
-      {actable && (
-        <div data-testid="person-item-actions" className={cn("flex shrink-0 items-center gap-1", ON_HOVER)}>
-          <Tooltip>
-            <TooltipTrigger render={<Button variant="ghost" size="sm" data-testid="person-item-done" aria-describedby={textId} aria-keyshortcuts={DONE_KEY} className={QUIET} onClick={(e) => void actOnPersonItem(item, "done", undefined, e.detail > 0 ? "pointer" : "keyboard")} />}>
-              <Check data-icon="inline-start" />
-              {t("dated.done")}
-            </TooltipTrigger>
-            <TooltipContent>
-              {t("dated.done")} <Shortcut keys={DONE_KEY} />
-            </TooltipContent>
-          </Tooltip>
-          {actable && (
-            <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger
-                  render={<DropdownMenuTrigger render={<Button variant="ghost" size="sm" data-testid="person-item-later" aria-describedby={textId} aria-keyshortcuts={LATER_KEY} className={QUIET} />} />}
-                >
-                  <Clock data-icon="inline-start" />
-                  {t("dated.later")}
-                  <ChevronDown data-icon="inline-end" />
-                </TooltipTrigger>
-                <TooltipContent>
-                  {t("dated.later")} <Shortcut keys={LATER_KEY} />
-                </TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end" sideOffset={4} className="w-max min-w-60" data-testid="person-item-later-menu">
-                <LaterChoices item={item} presets={presets} now={now} />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
-      )}
-    </li>
+        )}
+        {actable && (
+          <TaskControls data-testid="person-item-actions" rest="none">
+            <TaskDone testId="person-item-done" shortcut={DONE_KEY} />
+            <TaskMenu
+              testPrefix="person-item"
+              span={{ before: null, limit: null }}
+              presets={personLaterPresets(item, now)}
+              pickLater={() => pickPersonLater(item)}
+              words={{ remove: t("people.menu.remove"), removeNote: t("people.menu.removeNote"), laterNote: t("people.menu.laterNote") }}
+              acts={{ later: (at) => void actOnPersonItem(item, "later", at), hand: null, remove: () => void actOnPersonItem(item, "dismiss") }}
+            />
+          </TaskControls>
+        )}
+      </TaskBody>
+    </TaskRow>
   );
 }
 

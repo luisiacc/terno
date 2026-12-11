@@ -1,6 +1,5 @@
 import type { MessageDetail } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Button } from "@terno/ui/components/button";
 import type { DesignDefinition } from "@terno/ui/designs/index";
 import { rowHeight } from "@terno/ui/designs/rows";
 import { Sparkles } from "@terno/ui/icons";
@@ -73,18 +72,13 @@ const WhatMatters: ProExample = ({ sample, design }) => {
 
 /** People (people/people-list.tsx): its header, then Open and Everyone, each person's row. */
 const People: ProExample = ({ sample, design }) => {
-  const { rows, open, everyone } = sample.people;
+  const { rows } = sample.people;
   return (
     <section className="flex flex-col pb-3">
       <header className="shrink-0 pr-4 pb-2 pl-2">
         <div className="flex h-(--pane-bar) items-center pr-1.5 pl-3">
           <PaneTitle design={design}>{t("people.title")}</PaneTitle>
         </div>
-        <p className="type-list-subtitle -mt-1.5 flex min-h-[1lh] items-center gap-1 pb-2 pl-3 text-muted-foreground tabular">
-          <Button variant="link-secondary" size="xs" className="h-auto px-0 text-[length:inherit] font-normal">{t("people.openLine", { count: open })}</Button>
-          <span aria-hidden>·</span>
-          <Button variant="link-secondary" size="xs" className="h-auto px-0 text-[length:inherit] font-normal">{t("people.everyoneLine", { count: everyone })}</Button>
-        </p>
       </header>
       <div className="px-2">
         <ul className="w-full">

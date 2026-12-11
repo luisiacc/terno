@@ -22,7 +22,7 @@ const { loadPeopleOrder } = await import("~/lib/people-order");
 installPeople();
 const { closePage } = await import("~/lib/page");
 const { useAppearance } = await import("~/lib/appearance");
-const { itemParts, waited } = await import("~/components/people/person-item");
+const { itemParts, itemSaid, waited } = await import("~/components/people/person-item");
 
 const thread = (id: number, subject: string, fromName = "Ana Ruiz", fromEmail = "ana@x.test") => ({ id, accountId: 1, subject, fromName, fromEmail, lastDate: 0 }) as ThreadSummary;
 const waiting = (id: number, subject: string): PersonItem => ({ kind: "today", item: { id: `waiting:${id}`, thread: thread(id, subject), why: { kind: "waiting", reply: { since: 1, rev: 0, message: id } } } });
@@ -102,10 +102,16 @@ describe("what a search matched", () => {
 
 describe("an item in a few words", () => {
   it("its kind and what, never naming the person again", () => {
-    expect(itemParts(waiting(1, "Phase 2"))).toEqual({ label: "Waiting on you", text: "Phase 2" });
-    expect(itemParts(owed(2, "the signed contract"))).toEqual({ label: "Owes you a reply", text: "The signed contract" });
+    expect(itemParts(waiting(1, "Phase 2"))).toEqual({ label: "Waiting on you", text: "Phase 2", task: false });
+    expect(itemParts(owed(2, "the signed contract"))).toEqual({ label: "Owes you a reply", text: "The signed contract", task: true });
     const promise: PersonItem = { kind: "today", item: { id: "promise:3", thread: thread(3, "SOW"), why: { kind: "promise", text: "send the revised SOW", personEmail: "ana@x.test" } } };
-    expect(itemParts(promise)).toEqual({ label: "You promised", text: "Send the revised SOW" });
+    expect(itemParts(promise)).toEqual({ label: "You promised", text: "Send the revised SOW", task: true });
+  });
+
+  it("plan 388: the AI's task words lose the person's name (under it already); a subject never does", () => {
+    const promise: PersonItem = { kind: "today", item: { id: "promise:3", thread: thread(3, "SOW"), why: { kind: "promise", text: "send Ana the revised SOW", personEmail: "ana@x.test" } } };
+    expect(itemSaid(promise, "Ana Ruiz")).toEqual({ label: "You promised", text: "Send them the revised SOW" });
+    expect(itemSaid(waiting(4, "Lunch with Ana"), "Ana Ruiz").text).toBe("Lunch with Ana");
   });
 
   it("how long it's waited: today, days, then weeks, then months", () => {
