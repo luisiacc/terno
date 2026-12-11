@@ -1,12 +1,15 @@
 import BackgroundTasks
 import ExpoModulesCore
 import UIKit
+import UniformTypeIdentifiers
 import UserNotifications
 
 /** the app refresh task's identifier, as app.json's BGTaskSchedulerPermittedIdentifiers lists it */
 let refreshIdentifier = "dev.terno.mobile.refresh"
 /** a response kept for JS (an action that doesn't open the app) is let go after this, whatever JS does */
 let responseTimeout: TimeInterval = 25
+/** actions JS hasn't said it stored, kept across launches (Astra's review, 9) */
+let pendingActionsKey = "dev.terno.lifecycle.pendingActions"
 
 /**
  * Plan 381: the state iOS hands the app before (or without) JS: the refresh task it's running and the notification
@@ -26,6 +29,10 @@ final class LifecycleCenter: NSObject, UNUserNotificationCenterDelegate, @unchec
 
   /** at launch, before it ends (iOS's rule for both) */
   func launch() {
+    // actions an earlier launch let iOS go of before JS stored them come to JS again, with the same keys
+    lock.lock()
+    for body in Self.pendingActions().values { queued.append(("response", body)) }
+    lock.unlock()
     UNUserNotificationCenter.current().delegate = self
     BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshIdentifier, using: nil) { [weak self] task in
       guard let self, let refresh = task as? BGAppRefreshTask else {
@@ -91,7 +98,8 @@ final class LifecycleCenter: NSObject, UNUserNotificationCenterDelegate, @unchec
     earlier?.setTaskCompleted(success: false)
     // iOS's time is up: ended here at once, never waiting on JS
     refresh.expirationHandler = { [weak self] in self?.end(id, success: false, expired: true) }
-    emit("refresh", ["id": id])
+    // when iOS granted it: JS's time counts from here, not from when the headless start reached it (Astra's review, 6)
+    emit("refresh", ["id": id, "at": Date().timeIntervalSince1970 * 1000])
     wakeJS()
   }
 
@@ -138,31 +146,71 @@ final class LifecycleCenter: NSObject, UNUserNotificationCenterDelegate, @unchec
       return
     default: action = response.actionIdentifier
     }
-    // Copy is the pasteboard's, done here: the digits are the notification's own
-    // (never a code past its life: the notification may have stayed on the lock screen; Neon's review, 6)
-    if action == "copy", let code = content.userInfo["code"] as? String, let expires = content.userInfo["expiresAt"] as? Double, Date().timeIntervalSince1970 * 1000 < expires {
-      UIPasteboard.general.string = code
+    // Copy is the pasteboard's, done here: the digits are the notification's own. Never a code past its life (the
+    // notification may have stayed on the lock screen; Neon's review, 6), and then JS isn't told: nothing was copied, so
+    // the conversation isn't read. On this phone only, gone when the code is (never to Universal Clipboard: Astra's review, 10)
+    if action == "copy" {
+      guard let code = content.userInfo["code"] as? String, let expires = content.userInfo["expiresAt"] as? Double, Date().timeIntervalSince1970 * 1000 < expires else {
+        completionHandler()
+        return
+      }
+      UIPasteboard.general.setItems([[UTType.plainText.identifier: code]], options: [.localOnly: true, .expirationDate: Date(timeIntervalSince1970: expires / 1000)])
     }
     let key = UUID().uuidString
-    let body: [String: Any] = ["key": key, "id": response.notification.request.identifier, "action": action, "data": content.userInfo["data"] as? String ?? "{}"]
+    let body: [String: String] = ["key": key, "id": response.notification.request.identifier, "action": action, "data": content.userInfo["data"] as? String ?? "{}"]
     if action == "open" {
       // the app comes to the front: nothing to hold it awake for
       completionHandler()
     } else {
-      // kept until JS has stored what it did (iOS may suspend the app once it's called), at most responseTimeout
+      // written down before anything else, so an action iOS lets go of (the 25 s, the app ended) is done at the next
+      // launch (Astra's review, 9); kept until JS has stored what it did (iOS may suspend the app once it's called)
+      Self.keepAction(key, body)
       lock.lock()
       responses[key] = completionHandler
       lock.unlock()
-      DispatchQueue.main.asyncAfter(deadline: .now() + responseTimeout) { [weak self] in self?.answered(key) }
+      DispatchQueue.main.asyncAfter(deadline: .now() + responseTimeout) { [weak self] in self?.letGo(key) }
     }
     emit("response", body)
     wakeJS()
   }
 
+  /** JS stored what the action did: it's done, here and at every later launch */
   func answered(_ key: String) {
+    Self.dropAction(key)
+    letGo(key)
+  }
+
+  /** iOS may suspend the app again (the action stays written down until JS says it's stored) */
+  private func letGo(_ key: String) {
     lock.lock()
     let done = responses.removeValue(forKey: key)
     lock.unlock()
     if let done { DispatchQueue.main.async { done() } }
+  }
+
+  // MARK: actions kept across launches (a small list in the app's own defaults)
+
+  private static let defaultsLock = NSLock()
+
+  private static func pendingActions() -> [String: [String: String]] {
+    defaultsLock.lock()
+    defer { defaultsLock.unlock() }
+    return UserDefaults.standard.dictionary(forKey: pendingActionsKey) as? [String: [String: String]] ?? [:]
+  }
+
+  private static func keepAction(_ key: String, _ body: [String: String]) {
+    defaultsLock.lock()
+    defer { defaultsLock.unlock() }
+    var all = UserDefaults.standard.dictionary(forKey: pendingActionsKey) as? [String: [String: String]] ?? [:]
+    all[key] = body
+    UserDefaults.standard.set(all, forKey: pendingActionsKey)
+  }
+
+  private static func dropAction(_ key: String) {
+    defaultsLock.lock()
+    defer { defaultsLock.unlock() }
+    var all = UserDefaults.standard.dictionary(forKey: pendingActionsKey) as? [String: [String: String]] ?? [:]
+    guard all.removeValue(forKey: key) != nil else { return }
+    UserDefaults.standard.set(all, forKey: pendingActionsKey)
   }
 }
