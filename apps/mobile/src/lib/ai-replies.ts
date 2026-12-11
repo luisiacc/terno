@@ -1,0 +1,177 @@
+import { localTimezone, waitsForReply } from "@terno/client/ai-write";
+import { autoRecipients } from "@terno/client/compose-fields";
+import type { RpcLike } from "@terno/client/rpc";
+import type { PreparedReply, ThreadDetail } from "@terno/core";
+
+/**
+ * Plan 380 §4 (plan 144, plan 339; the web's lib/replies.ts): the reply prepared for a conversation the phone's reader
+ * has open, framework-free over the connection. Asked once the reader opens on a conversation that waits for the user's
+ * answer (never a preview, Spam or Trash, nor one with a draft); `aiReply` brings it as it's written and when it's ready.
+ * Leaving sends `ai.replyLeave`. Another message in the conversation, or one that stopped waiting, takes it away.
+ *
+ * Use and a pill (`take`) mark the row used (`ai.replyAct use`, once at a time) and the card goes; `giveBack` (the
+ * draft it landed in taken back to nothing, or deleted) brings it back while it still answers the newest message.
+ */
+export type ReplyShown = { phase: "writing"; text: string } | { phase: "ready"; row: PreparedReply } | null;
+
+export interface ReplyContext {
+  /** `repliesOffered` for the conversation's account */
+  offered: boolean;
+  preview: boolean;
+  /** a draft of this conversation exists, or a composer is open on it */
+  drafted: boolean;
+  /** the user's own addresses */
+  mine: readonly string[];
+}
+
+/** Whether a reply is prepared for this conversation as the reader shows it (the web's rules, plan 144 and 215). */
+export function prepares(detail: ThreadDetail, c: Omit<ReplyContext, "mine">, now = Date.now()): boolean {
+  return c.offered && !c.preview && !c.drafted && !detail.thread.inSpam && !detail.thread.inTrash && waitsForReply(detail.thread, now);
+}
+
+export class ReplyCard {
+  private shown: ReplyShown = null;
+  private readonly listeners = new Set<() => void>();
+  /** told the backend it's reading this conversation */
+  private reading = false;
+  /** the message the reply was asked for; another newest means it's out of date */
+  private newest: number | null = null;
+  /** the conversation's newest message as last shown */
+  private latest: number | null = null;
+  /** its text was downloading: asked again once that message's body is here */
+  private waitingFor: number | null = null;
+  private off: (() => void) | null = null;
+  private taking = false;
+  private closed = false;
+  private asks = 0;
+
+  constructor(
+    private readonly rpc: RpcLike,
+    readonly threadId: number,
+    private readonly o: { timezone?: () => string; now?: () => number } = {},
+  ) {}
+
+  get state(): ReplyShown {
+    return this.shown;
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** The reader showed the conversation (and again whenever it changes): asks, waits on, or takes the card away. */
+  shows(detail: ThreadDetail, c: ReplyContext): void {
+    if (this.closed) return;
+    const newest = detail.messages.at(-1)?.id ?? null;
+    this.latest = newest;
+    if (this.reading) {
+      // another message came in, or it no longer waits: what's shown answered the last one, and nothing starts again
+      if ((this.newest !== null && newest !== this.newest) || !waitsForReply(detail.thread, this.now()) || !c.offered) this.leave();
+      else if (this.waitingFor !== null && detail.messages.find((m) => m.id === this.waitingFor)?.bodyState === "full") {
+        this.waitingFor = null;
+        void this.ask(detail, c);
+      }
+      return;
+    }
+    if (this.asks > 0 || !prepares(detail, c, this.now())) return;
+    void this.ask(detail, c);
+  }
+
+  /** Reply opened by hand while it writes: they asked for something else (the web's `composing`) */
+  composing(): void {
+    if (!this.reading || this.shown?.phase !== "writing") return;
+    this.show(null);
+    void this.rpc.call("ai.replyStop", { threadId: this.threadId, dismiss: false }).catch(() => {});
+  }
+
+  /**
+   * Use or a pill: the row marked used, so it's this draft's, and the card goes. Null when it can't be (another press
+   * under way, or the row moved on: out of date).
+   */
+  async take(row: PreparedReply, detail: ThreadDetail, mine: readonly string[]): Promise<PreparedReply | null> {
+    if (this.closed) return null;
+    // the words were written for Reply's people: the backend holds Use to them
+    const { to, cc } = autoRecipients("reply", detail, [...mine]);
+    const used = await this.rpc.call("ai.replyAct", { threadId: this.threadId, rowId: row.rowId, revision: row.revision, action: "use", to, cc, timezone: this.timezone() }).catch(() => null);
+    if (this.shown?.phase === "ready" && this.shown.row.rowId === row.rowId) this.show(null);
+    return used;
+  }
+
+  /** One Use or pill at a time: a second press meanwhile (Yes, then No) does nothing (Fable's review of plan 339). */
+  async landing(run: () => Promise<void>): Promise<void> {
+    if (this.taking || this.closed) return;
+    this.taking = true;
+    try {
+      await run();
+    } finally {
+      this.taking = false;
+    }
+  }
+
+  /** The draft it landed in went back to nothing: the card again, if the row is still what Use left and still current. */
+  async giveBack(used: Pick<PreparedReply, "rowId" | "revision">): Promise<void> {
+    const row = await this.rpc.call("ai.replyAct", { threadId: this.threadId, rowId: used.rowId, revision: used.revision, action: "restore" }).catch(() => null);
+    if (!row || this.closed) return;
+    // any message since (theirs or the user's own) and it answers what's no longer the last word
+    if (this.latest !== null && row.answeringMessageId && row.answeringMessageId !== this.latest) return;
+    this.newest = this.latest;
+    this.reading = true;
+    this.listen();
+    this.show({ phase: "ready", row });
+  }
+
+  /** The reader went: the backend stops what hasn't begun, and nothing more is shown. */
+  close(): void {
+    this.leave();
+    this.closed = true;
+    this.listeners.clear();
+  }
+
+  private async ask(detail: ThreadDetail, c: ReplyContext): Promise<void> {
+    const seq = ++this.asks;
+    this.newest = detail.messages.at(-1)?.id ?? null;
+    this.reading = true;
+    this.listen();
+    const { to, cc } = autoRecipients("reply", detail, [...c.mine]);
+    const r = await this.rpc.call("ai.prepareReply", { threadId: this.threadId, accountId: detail.thread.accountId, to, cc, timezone: this.timezone() }).catch(() => ({ status: "none" as const }));
+    if (this.closed || !this.reading || seq !== this.asks) return;
+    if (r.status === "ready") this.show(r.row.state === "ready" ? { phase: "ready", row: r.row } : null);
+    else if (r.status === "waitingBody") this.waitingFor = r.messageId;
+  }
+
+  private listen(): void {
+    if (this.off) return;
+    this.off = this.rpc.on("aiReply", (event) => {
+      if (event.phase === "cleared") return this.show(null);
+      if (event.threadId !== this.threadId || !this.reading) return;
+      if (event.phase === "writing") this.show({ phase: "writing", text: event.text });
+      else if (event.phase === "ready") this.show(event.row.state === "ready" ? { phase: "ready", row: event.row } : null);
+      else this.show(null);
+    });
+  }
+
+  private leave(): void {
+    this.off?.();
+    this.off = null;
+    this.waitingFor = null;
+    const was = this.reading;
+    this.reading = false;
+    this.show(null);
+    if (was) void this.rpc.call("ai.replyLeave", { threadId: this.threadId }).catch(() => {});
+  }
+
+  private timezone(): string {
+    return (this.o.timezone ?? localTimezone)();
+  }
+
+  private now(): number {
+    return (this.o.now ?? Date.now)();
+  }
+
+  private show(next: ReplyShown): void {
+    if (this.closed || this.shown === next) return;
+    this.shown = next;
+    for (const l of this.listeners) l();
+  }
+}

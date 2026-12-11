@@ -1,0 +1,47 @@
+import { nothingTyped, type DraftFields } from "@terno/client/draft-fields";
+import type { RpcLike } from "@terno/client/rpc";
+import type { Account, ReplyAnswerOffer, ThreadDetail } from "@terno/core";
+import type { ReplyCard } from "./ai-replies";
+import { composer } from "./composer";
+
+/**
+ * Plan 380 §4 (plan 339): Use or a pill, from the reader's card. The reply composer opens as Reply opens it, the row is
+ * marked used, and the words go in: Use's as written ahead, a pill's written now by `ai.compose` with its answer, through
+ * the composer's own Write. Taking that draft back to nothing, or deleting it, gives the card back. Nothing is sent.
+ *
+ * `stale`: what's said when the row moved on (out of date); the composer it opened goes again if nothing's in it.
+ */
+export async function landReply(o: {
+  rpc: RpcLike;
+  card: ReplyCard;
+  detail: ThreadDetail;
+  accounts: readonly Account[];
+  /** Use (null), or the answer a pill gives */
+  answer: ReplyAnswerOffer | null;
+  /** the text of the signature a draft goes with */
+  signature: (fields: DraftFields) => string | null;
+  stale: () => void;
+}): Promise<void> {
+  const { card } = o;
+  await card.landing(async () => {
+    const shown = card.state;
+    if (shown?.phase !== "ready") return;
+    const row = shown.row;
+    if (o.answer === null && !row.body?.trim()) return;
+    if (!(await composer.open(o.rpc, { kind: "reply", detail: o.detail }, o.accounts))) return;
+    const open = composer.current();
+    if (!open) return;
+    const used = await card.take(row, o.detail, o.accounts.map((a) => a.email));
+    const here = composer.current()?.session === open.session;
+    if (!used) {
+      o.stale();
+      if (here && nothingTyped(open.session.fields)) void composer.close(open);
+      return;
+    }
+    // the composer went meanwhile: nothing lands, and the card is offered again
+    if (!here) return void card.giveBack(used);
+    open.write.linked(() => void card.giveBack(used));
+    if (o.answer === null) open.write.place(row.body ?? "");
+    else open.write.write({ said: "", tone: null, decision: o.answer, signature: o.signature(open.session.fields) });
+  });
+}

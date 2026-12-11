@@ -187,3 +187,67 @@ describe("plan 379 §1: putting the composer away before another mailbox opens (
   });
 });
 
+
+describe("plan 380 §5: Write with AI in the open composer", () => {
+  const engine = () => {
+    const calls: string[] = [];
+    const rpc = {
+      call: vi.fn(async (m: string) => (calls.push(m), m === "drafts.save" ? { id: 9, generation: "g", revision: 1 } : m === "ai.compose" ? new Promise(() => {}) : {})),
+      on: () => () => {},
+    } as unknown as RpcLike;
+    return { rpc, calls };
+  };
+
+  it("while it writes, nothing closes, deletes, replaces or puts it away; the host hears it start and stop", async () => {
+    const { rpc } = engine();
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const open = composer.current()!;
+    open.session.edit({ bodyText: "notes" });
+    let heard = 0;
+    const off = composer.subscribe(() => heard++);
+    expect(open.write.write({ said: "x", tone: null, signature: null })).toBe(true);
+    expect(composer.writing()).toBe(true);
+    expect(heard).toBeGreaterThan(0);
+    await composer.close(open);
+    await composer.discard(open);
+    expect(await composer.open(rpc, { kind: "new" }, accounts)).toBe(false);
+    expect(await composer.putAway()).toBe(false);
+    expect(composer.current()).toBe(open);
+    open.write.stop();
+    expect(composer.writing()).toBe(false);
+    off();
+    await composer.discard(open);
+  });
+
+  it("lets the AI's session go however it closes: kept, deleted, put away or sent", async () => {
+    for (const how of ["close", "discard", "putAway", "sent"] as const) {
+      const { rpc, calls } = engine();
+      await composer.open(rpc, { kind: "new" }, accounts);
+      const open = composer.current()!;
+      open.session.edit({ bodyText: "words" });
+      open.write.write({ said: "x", tone: null, signature: null });
+      open.write.stop();
+      if (how === "close") await composer.close(open);
+      else if (how === "discard") await composer.discard(open);
+      else if (how === "putAway") await composer.putAway();
+      else composer.sent(open);
+      expect(composer.current()).toBeNull();
+      expect(calls.filter((m) => m === "ai.composeEnd")).toHaveLength(1);
+    }
+  });
+
+  it("a draft that couldn't be stored comes back with its Write still going", async () => {
+    let fail = true;
+    const rpc = { call: vi.fn(async (m: string) => (fail && m === "drafts.save" ? Promise.reject(new Error("offline")) : {})), on: () => () => {} } as unknown as RpcLike;
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const open = composer.current()!;
+    open.session.edit({ bodyText: "only copy" });
+    open.write.place("written");
+    await composer.close(open);
+    const back = composer.current()!;
+    expect(back.write).toBe(open.write);
+    expect(back.write.state.canUndo).toBe(true);
+    fail = false;
+    await composer.discard(back);
+  });
+});

@@ -4700,6 +4700,21 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.swipe.restore": "Restore",
   "mobile.move.title": "Move to",
   "mobile.engine.failed": "Terno couldn’t open the mail on this phone. Try again, and if it keeps happening, restart the app.",
+  // plan 380 §4–5: the reader's summary and reply answers, and Write with AI in the composer
+  "mobile.summary.failed": "Couldn’t summarize this conversation.",
+  "mobile.replies.stale": "That reply is out of date. Tap Reply to write one.",
+  "mobile.replies.ready": "A reply is ready",
+  "mobile.mailbox.writingFirst": "AI is still writing in your draft. Wait for it to finish, or stop it, then try again.",
+  "mobile.write.placeholder": "What should it say?",
+  "mobile.write.hintReply": "Writes in your draft, in your voice, from this conversation.",
+  "mobile.write.hintNew": "Writes in your draft, in your voice.",
+  "mobile.write.tones": "Tone",
+  "mobile.write.tone.brief": "Brief",
+  "mobile.write.tone.warm": "Warm",
+  "mobile.write.tone.formal": "Formal",
+  "mobile.write.writing": "Writing your draft…",
+  "mobile.write.undo": "Restore what you wrote",
+  "mobile.write.restored": "Your words are back.",
   "web.provider.gmailInPage": "In the browser, Gmail connects with Google sign-in on this page.",
 
   // ── system notifications (plan 41)
