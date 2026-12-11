@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { appStore } from "../../modules/terno-iap";
+import { onboardingRecord } from "../host/onboarding-record";
 import { appleAct } from "../lib/apple-purchase";
 import { useBoot } from "../lib/boot";
 import { successHaptic } from "../lib/haptics";
@@ -60,6 +61,8 @@ export function ProStep() {
     if (next.kind === "stay") return setSaid(next.line);
     if (next.bought) successHaptic();
     snack.show(t(next.line));
+    // Back from Add your mail and Continue again never offers it a second time, though the plan may read Free until it's confirmed
+    onboardingRecord.note({ proHandedOff: true });
     router.replace(ADD_MAIL);
   };
   const addMail = () => router.push(ADD_MAIL);

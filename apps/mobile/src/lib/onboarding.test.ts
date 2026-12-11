@@ -8,9 +8,10 @@ vi.mock("../host/sign-in-sheet", () => ({ SIGN_IN_CLOSED: "mobile.signIn.closed"
 
 describe("plan 386: the onboarding record", () => {
   it("reads what was written, and anything else as a phone that hasn't seen the intro", () => {
-    expect(onboardingRecordOf(JSON.stringify({ introSeen: true }))).toEqual({ introSeen: true, mailShown: false });
-    expect(onboardingRecordOf(JSON.stringify({ introSeen: false, mailShown: true }))).toEqual({ introSeen: false, mailShown: true });
-    for (const text of [null, "", "{", "null", "[]", JSON.stringify({ introSeen: "yes", mailShown: 1 }), JSON.stringify({ other: 1 })]) expect(onboardingRecordOf(text)).toEqual({ introSeen: false, mailShown: false });
+    expect(onboardingRecordOf(JSON.stringify({ introSeen: true }))).toEqual({ introSeen: true, mailShown: false, proHandedOff: false });
+    expect(onboardingRecordOf(JSON.stringify({ introSeen: false, mailShown: true }))).toEqual({ introSeen: false, mailShown: true, proHandedOff: false });
+    expect(onboardingRecordOf(JSON.stringify({ introSeen: true, proHandedOff: true }))).toEqual({ introSeen: true, mailShown: false, proHandedOff: true });
+    for (const text of [null, "", "{", "null", "[]", JSON.stringify({ introSeen: "yes", mailShown: 1, proHandedOff: "true" }), JSON.stringify({ other: 1 })]) expect(onboardingRecordOf(text)).toEqual({ introSeen: false, mailShown: false, proHandedOff: false });
   });
 });
 
@@ -31,6 +32,12 @@ describe("plan 386: where Welcome opens", () => {
   it("page 2's Continue goes to the Pro step when it's offered, otherwise to Add your mail", () => {
     expect(afterIntro({ offerPro: false })).toBe("addMail");
     expect(afterIntro({ offerPro: true })).toBe("pro");
+  });
+
+  it("once the Pro step handed a purchase off, Add your mail even while the plan still offers Pro (Astra's code review of step 3, 2)", () => {
+    expect(afterIntro({ offerPro: true, proHandedOff: true })).toBe("addMail");
+    expect(afterIntro({ offerPro: false, proHandedOff: true })).toBe("addMail");
+    expect(afterIntro({ offerPro: true, proHandedOff: false })).toBe("pro");
   });
 });
 

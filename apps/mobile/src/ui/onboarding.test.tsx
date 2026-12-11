@@ -39,7 +39,8 @@ vi.mock("../../modules/terno-iap", () => ({
   },
 }));
 vi.mock("../lib/boot", () => ({ useBoot: () => ({ plan }) }));
-vi.mock("../host/onboarding-record", () => ({ onboardingRecord: { note() {} } }));
+const record = { introSeen: false, mailShown: false, proHandedOff: false };
+vi.mock("../host/onboarding-record", () => ({ onboardingRecord: { read: () => record, note: (change: Partial<typeof record>) => Object.assign(record, change) } }));
 vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({}) }));
 vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 16 } }));
 vi.mock("./brand-mark", () => ({ BrandMark: "BrandMark" }));
@@ -69,6 +70,7 @@ const render = () => {
 };
 
 beforeEach(() => {
+  Object.assign(record, { introSeen: false, mailShown: false, proHandedOff: false });
   states = [];
   scrollTo.mockClear();
   pushed.length = 0;
@@ -117,4 +119,19 @@ describe("plan 386 §3: page 2's Continue", () => {
     finish();
     expect(pushed).toEqual(["/welcome/add-mail", "/welcome/add-mail"]);
   });
+
+  // the step noted it (pro-step.test.tsx): Ask to Buy, or a purchase Terno couldn't confirm yet, leaves the plan Free and offered
+  for (const outcome of ["pending", "later"]) {
+    it(`after the Pro step handed a purchase off (${outcome}), Back from Add your mail and Continue go to Add your mail, not Get Pro (Astra's code review of step 3, 2)`, () => {
+      plan = free;
+      storeKit = true;
+      finish();
+      expect(pushed).toEqual(["/welcome/pro"]);
+      // the step's purchase: Add your mail in its place, and noted
+      record.proHandedOff = true;
+      // Back from Add your mail: page 2 again, still offered as the plan reads, and Continue
+      (render().next.props.onPress as () => void)();
+      expect(pushed).toEqual(["/welcome/pro", "/welcome/add-mail"]);
+    });
+  }
 });

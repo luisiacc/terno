@@ -20,16 +20,22 @@ export interface OnboardingRecord {
    * record existed)
    */
   mailShown: boolean;
+  /**
+   * The Terno Pro step handed a purchase on to Add your mail (bought, Terno's word to come, or waiting for approval): page
+   * 2's Continue goes straight to Add your mail after it, since the plan may still read Free until the purchase is
+   * confirmed and Get Pro would only bring the same purchase back (Astra's code review of step 3, 2)
+   */
+  proHandedOff: boolean;
 }
 
-export const NO_RECORD: OnboardingRecord = { introSeen: false, mailShown: false };
+export const NO_RECORD: OnboardingRecord = { introSeen: false, mailShown: false, proHandedOff: false };
 
 /** the record as the file has it; anything unreadable is a phone that hasn't seen the intro nor shown mail */
 export function onboardingRecordOf(text: string | null): OnboardingRecord {
   if (!text) return NO_RECORD;
   try {
     const v = JSON.parse(text) as Partial<OnboardingRecord> | null;
-    return { introSeen: v?.introSeen === true, mailShown: v?.mailShown === true };
+    return { introSeen: v?.introSeen === true, mailShown: v?.mailShown === true, proHandedOff: v?.proHandedOff === true };
   } catch {
     return NO_RECORD;
   }
@@ -44,9 +50,12 @@ export function onboardingStart(o: { introSeen: boolean; mailShown: boolean; sam
   return o.introSeen || o.mailShown || o.sampleKept ? "addMail" : "intro";
 }
 
-/** Page 2's Continue: the Terno Pro step when the App Store offers it (plan 386 §3), otherwise Add your mail */
-export function afterIntro(o: { offerPro: boolean }): "pro" | "addMail" {
-  return o.offerPro ? "pro" : "addMail";
+/**
+ * Page 2's Continue: the Terno Pro step when the App Store offers it (plan 386 §3), otherwise Add your mail; Add your mail
+ * too once the step handed a purchase off (`proHandedOff`), whatever the plan reads meanwhile
+ */
+export function afterIntro(o: { offerPro: boolean; proHandedOff?: boolean }): "pro" | "addMail" {
+  return o.offerPro && !o.proHandedOff ? "pro" : "addMail";
 }
 
 /** Plan 386 §3: the Terno Pro step is built (the seam it was until then; a build can still turn it off here) */

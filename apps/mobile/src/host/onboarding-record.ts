@@ -27,7 +27,7 @@ export const onboardingRecord = {
   note(change: Partial<OnboardingRecord>): void {
     const now = onboardingRecord.read();
     const next = { ...now, ...change };
-    if (next.introSeen === now.introSeen && next.mailShown === now.mailShown) return;
+    if ((Object.keys(next) as (keyof OnboardingRecord)[]).every((k) => next[k] === now[k])) return;
     held = next;
     try {
       file().write(JSON.stringify(next));

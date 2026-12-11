@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   client: null as unknown,
   pro: null as unknown,
   store: null as unknown,
+  noted: [] as unknown[],
 }));
 h.pro = { readPlans: h.readPlans };
 h.client = {
@@ -73,6 +74,7 @@ vi.mock("expo-router", () => {
 });
 vi.mock("../../modules/terno-iap", () => ({ appStore: h.store }));
 vi.mock("../host/expo", () => ({ restoreMark: { get: async () => false, set: async () => {} } }));
+vi.mock("../host/onboarding-record", () => ({ onboardingRecord: { note: (change: unknown) => h.noted.push(change) } }));
 vi.mock("../lib/boot", () => ({ useBoot: () => h.boot }));
 vi.mock("../lib/pro", () => ({ usePro: () => h.pro }));
 vi.mock("../lib/haptics", () => ({ successHaptic: h.haptic }));
@@ -114,7 +116,7 @@ beforeEach(() => {
   h.purchase = async () => ({ kind: "purchased", transaction: { id: "1", jws: "h.1.s" } });
   h.submit = async () => ({ finish: true, state: "active" });
   h.current = [];
-  for (const list of [h.pushed, h.replaced, h.shown, h.errors, h.prevent]) list.length = 0;
+  for (const list of [h.pushed, h.replaced, h.shown, h.errors, h.prevent, h.noted]) list.length = 0;
   h.screen = {};
   vi.clearAllMocks();
 });
@@ -168,6 +170,7 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     expect(h.shown).toEqual([t("mobile.onboarding.pro.received")]);
     expect(h.shown).not.toContain(t("mobile.pro.apple.bought"));
     expect(h.haptic).toHaveBeenCalledTimes(1);
+    expect(h.noted).toEqual([{ proHandedOff: true }]);
   });
 
   it("waiting for approval, or bought with Terno's word to come: their lines, then Add your mail in this step's place", async () => {
@@ -179,6 +182,8 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     await press(GET);
     expect(h.shown).toEqual([t("mobile.onboarding.pro.pending"), t("mobile.onboarding.pro.later")]);
     expect(h.replaced).toEqual([ADD_MAIL, ADD_MAIL]);
+    // noted with the onboarding, so Back from Add your mail and page 2's Continue skip this step (Astra's code review of step 3, 2)
+    expect(h.noted).toEqual([{ proHandedOff: true }, { proHandedOff: true }]);
     // the haptic is a purchase's: not for one still waiting for approval
     expect(h.haptic).toHaveBeenCalledTimes(1);
   });
@@ -192,6 +197,7 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     expect(h.errors).toEqual([]);
     expect(alert()).toBeNull();
     expect(button(GET)).toBeDefined();
+    expect(h.noted).toEqual([]);
   });
 
   it("a failure, or a subscription that's another account's, is said under the buttons; the step stays", async () => {
@@ -207,6 +213,7 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     expect(alert()).toBe(t("mobile.pro.apple.linked"));
     expect(h.replaced).toEqual([]);
     expect(h.shown).toEqual([]);
+    expect(h.noted).toEqual([]);
   });
 
   it("Restore Purchases that finds a subscription goes on as a purchase; one that finds none says so", async () => {
