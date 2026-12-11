@@ -1504,6 +1504,10 @@ export class BackendCore {
   /** plan 381: the ops are quiet because the phone went behind (not for a quit or an update) */
   private quietBehind = false;
 
+  /** plan 387 (Codex code review 7): when a background check last took each IMAP account (in memory: a cold launch
+   * orders by the last pass that worked) */
+  private readonly behindAdmitted = new Map<number, number>();
+
   /**
    * Plan 381 (Astra's review, 3): the ops go quiet as the phone's background work ends (a check, a notification's
    * action), so no send is left talking to its server when iOS suspends the app. Only while away: back in front meanwhile
@@ -1569,12 +1573,14 @@ export class BackendCore {
         // a pass already running (the launch's own) is waited for, not followed by another (Neon's review, 3)
         const running = this.syncing.get(account.id);
         if (running) passes.push(running.catch(() => {}));
-        else if (account.kind === "imap") imap.push({ id: account.id, lastSyncAt: status.project().lastSyncAt ?? 0 });
+        // the last time a check took it, too: a pass the settle cut keeps its old lastSyncAt (Codex code review 7)
+        else if (account.kind === "imap") imap.push({ id: account.id, lastSyncAt: Math.max(status.project().lastSyncAt ?? 0, this.behindAdmitted.get(account.id) ?? 0) });
         else passes.push(this.syncAccount(account.id).catch(() => {}));
       }
       // a TLS connect and a login take a second or two each: a few accounts a check, the least recently checked first
       for (const { id } of imap.sort((a, b) => a.lastSyncAt - b.lastSyncAt).slice(0, BACKGROUND_IMAP_ACCOUNTS)) {
         owned.push(id);
+        this.behindAdmitted.set(id, this.now());
         passes.push(this.syncAccount(id, undefined, { signal: behind.signal }).catch(() => {}));
       }
     }
@@ -1592,6 +1598,9 @@ export class BackendCore {
     // Astra's, 4), and stays quiet until the next wake or the front; the passes themselves may go on to settleBy
     const drained = within(all, drainFrom, signal).then(() => this.quietForBackground(signal?.aborted ? 0 : Math.max(0, settleBy - performance.now())));
     let finished = (await within(all, settleBy, signal)) ?? false;
+    // nothing the worker sent is cut here (Codex code review 5, checked): ops share the passes' one session, in order, a
+    // move waits for the pass (plan 107), and the drain stops the worker as the passes end; only a change queued behind a
+    // pass the settle cuts is left unknown, as iOS's deadline would leave it
     releaseBehind();
     // after the passes: a reply this wake brought settles a no-reply reminder before it's said (Neon's review, 4)
     if (!this.stopped) await within(this.reminders.refresh().catch((error: unknown) => void captureError(error, { code: "reminders.failed" })), settleBy, signal);
@@ -1867,6 +1876,8 @@ export class BackendCore {
         return true;
       }
       if (account?.kind !== "imap" || !scope || !this.current(life)) return false;
+      // plan 387 (Codex code review 4): no login behind the screen; the front's wake rechecks (reconnect)
+      if (this.front.away) return false;
       this.rechecked.set(accountId, this.now());
       // a refusal published while the login runs is newer than its answer
       const recover = status.recoveryProof(this.statusAuthority(life), scope);
@@ -3212,6 +3223,7 @@ export class BackendCore {
     const backfill = this.backfillTimers.get(accountId);
     if (backfill) clearTimeout(backfill);
     this.backfillTimers.delete(accountId);
+    this.behindAdmitted.delete(accountId);
     const life = this.lifetimes.get(accountId);
     if (!life?.abort.signal.aborted) return;
     this.lifetimes.delete(accountId);
@@ -3340,6 +3352,10 @@ export class BackendCore {
       const credentials = this.credentialsOf(accountId);
       status = await this.accountStatus(accountId);
       if (status.signInRequired || !this.current(life)) return;
+      // plan 387 (Codex code review 4): behind the screen an IMAP pass is a background check's own (a few accounts,
+      // closed at its settle); a start away, a backfill's next chunk, a network change or a pass asked again wait for
+      // the next check or the front's wake
+      if (this.front.away && !o.signal && !captureRetry && (await this.store.accounts.get(accountId))?.kind === "imap") return;
       // plan 176: a quick pass that waited (a folder change) goes only if it still may, on an account still healthy
       if (o.quick && (!this.quickAdmitted(accountId) || !quickHealthy(status.project()))) return;
       const authority = this.statusAuthority(life);

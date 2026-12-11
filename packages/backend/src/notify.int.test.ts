@@ -58,7 +58,7 @@ function mail(accountId: number, over: Partial<IncomingMessage> = {}): IncomingM
 /** you wrote to Carlos once: he is someone you have written to */
 const wroteToCarlos = (a: number) => [mail(a, { from: { name: "Me", email: ME }, to: [{ name: "Carlos", email: "carlos@acme.com" }], isSent: true, inInbox: false, isRead: true, date: Date.now() - 86_400_000 * 3 })];
 
-async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean } = {}) {
+async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean; autoSync?: boolean } = {}) {
   const badges: number[] = [];
   const notices: MailNotice[] = [];
   /** plan 335: the digits beside each code notice */
@@ -70,7 +70,7 @@ async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(j
     version: "test",
     cipher: plaintextCipher,
     providers: extra.providers ?? scripted(passes),
-    autoSync: false,
+    autoSync: extra.autoSync ?? false,
     ...(extra.catchUpIsNews && { catchUpIsNews: true }),
     ...(extra.away && { away: true }),
     attention: { badge: (c) => badges.push(c), notify: (x, code) => void (notices.push(x), code !== undefined && codes.push(code)) },
@@ -490,5 +490,50 @@ describe("plan 381: a background check on the phone", () => {
     synced.length = 0;
     await t.backend.backgroundCheck({ until: until() });
     expect(synced.sort()).toEqual([ids[0]!, ids[3]!, ids[4]!].sort());
+  });
+
+  it("Codex code review 4: started away, an IMAP account connects only in a check: not at the start, not after a network change", async () => {
+    const synced: number[] = [];
+    const providers: ProviderRegistry = { ...scripted([]), create: (ctx) => ({ async verify() {}, async sync() { synced.push(ctx.account.id); }, async execute() {}, async close() {} }) };
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, providers, away: true, autoSync: true });
+    const ids = [1, 2, 3, 4].map((i) => createAccount(sqlDb(t.backend.store), { kind: "imap", email: `me${i}@example.com`, displayName: "Me", color: "brown" }).id);
+    await t.backend.start();
+    t.backend.networkChanged(true, "network");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(synced).toEqual([]);
+    await expect(t.backend.backgroundCheck({ until: until() })).resolves.toEqual({ finished: true });
+    expect(synced).toHaveLength(BACKGROUND_IMAP_ACCOUNTS);
+    expect(ids).toEqual(expect.arrayContaining(synced));
+  });
+
+  it("Codex code review 7: accounts the settle cut don't take every check: the next one reaches the others", async () => {
+    const synced: number[] = [];
+    let stall = false;
+    const providers: ProviderRegistry = { ...scripted([]), create: (ctx) => ({
+      async verify() {},
+      async sync(sink) {
+        synced.push(ctx.account.id);
+        // the first three stall until the check's settle ends them
+        if (stall && ctx.account.id <= 3) await new Promise((_, reject) => sink.signal!.addEventListener("abort", () => reject(sink.signal!.reason), { once: true }));
+      },
+      async execute() {}, async close() {},
+    }) };
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, providers });
+    const ids = [1, 2, 3, 4].map((i) => createAccount(sqlDb(t.backend.store), { kind: "imap", email: `me${i}@example.com`, displayName: "Me", color: "brown" }).id);
+    expect(ids).toEqual([1, 2, 3, 4]);
+    await t.backend.start();
+    // checked in this order: the stalling three are the least recent
+    for (const id of ids) {
+      await t.backend.syncAccount(id);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    stall = true;
+    t.backend.away(true);
+    synced.length = 0;
+    await expect(t.backend.backgroundCheck({ until: until(BACKGROUND_SETTLE_MS + 300) })).resolves.toEqual({ finished: false });
+    expect(synced.sort()).toEqual([1, 2, 3]);
+    synced.length = 0;
+    await t.backend.backgroundCheck({ until: until(BACKGROUND_SETTLE_MS + 300) });
+    expect(synced).toContain(4);
   });
 });
