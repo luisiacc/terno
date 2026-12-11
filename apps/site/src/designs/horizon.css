@@ -57,13 +57,7 @@
 .horizon-hero p { color: #344b64; max-width: 55ch; margin-inline: auto; text-wrap: balance; }
 .horizon-actions { justify-content: center; gap: 25px; flex-wrap: wrap; margin: 30px auto 54px; font-size: 15px; font-weight: 520; }
 .horizon-actions a:first-child { padding: 15px 23px; }
-.horizon-hero figure {
-  max-width: 1088px;
-  margin: auto;
-  border-radius: 16px;
-  overflow: hidden;
-  box-shadow: 0 40px 66px -22px #06183480, 0 0 0 5px #ffffff54;
-}
+.horizon-hero figure { max-width: 1088px; margin: auto; }
 .horizon-setup { padding-block: 60px; border-bottom: 1px solid var(--l-line); text-align: center; }
 .horizon h2 { font-size: clamp(38px, 4.2vw, 64px); }
 .horizon-story, .horizon-wide, .horizon #faq { padding-top: clamp(80px, 10vw, 150px); }
@@ -117,7 +111,6 @@
   .horizon-hero p, .horizon-copy { font-size: 16px; }
   .horizon-actions { font-size: 14px; margin: 22px auto 40px; gap: 16px; }
   .horizon-actions a:first-child { padding: 13px 16px; font-size: 14px; }
-  .horizon-hero figure { border-radius: 9px; }
   .horizon-setup { padding-block: 40px; }
 }
 @media (max-width: 379px) {

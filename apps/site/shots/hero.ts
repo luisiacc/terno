@@ -1,5 +1,5 @@
 /**
- * `pnpm --filter @terno/site shots:hero` (plan 377): the site's hero, the Inbox beside “What matters”. On warm paper,
+ * `pnpm --filter @terno/site shots:hero` (plan 377): the site's hero, the Inbox beside “What matters”. On a transparent canvas,
  * the Inbox's sidebar and list (43 unread), every row veiled but the three that matter, and hairline threads from those
  * three to a sheet of What matters with its three lines. Light and dark, WebP at 1×, 2× and 3× (4K screens at 300 %).
  *
@@ -177,27 +177,16 @@ async function whatMatters(page: Page): Promise<WmGeometry> {
   return { content, paneTop: pane.top, three, paper: pane.paper };
 }
 
-const LOOK: Record<Mode, { paper: string; rim: string; thread: string; dot: string; veil: number; shadow: string; inboxShadow: string; grain: number }> = {
+const LOOK: Record<Mode, { veil: number; shadow: string; inboxShadow: string }> = {
   light: {
-    paper: "radial-gradient(ellipse 90% 80% at 65% 30%,#f7f4ee 0%,#f2eee6 60%,#ebe5da 100%)",
-    rim: "inset 0 0 0 1px rgba(28,26,23,.10)",
-    // quiet: a trail to follow, never louder than the rows it joins (the owner: "too black")
-    thread: "#d3ccc0",
-    dot: "#bdb4a6",
     veil: 0.62,
     shadow: "0 0 0 .5px rgba(0,0,0,.22),0 2px 6px rgba(28,26,23,.06),0 24px 56px -12px rgba(28,26,23,.20),0 48px 96px -24px rgba(28,26,23,.18)",
     inboxShadow: "0 0 0 .5px rgba(0,0,0,.20),0 8px 24px -10px rgba(28,26,23,.14),0 20px 44px -18px rgba(28,26,23,.12)",
-    grain: 0.035,
   },
   dark: {
-    paper: "radial-gradient(ellipse 90% 80% at 65% 30%,#1d1e22 0%,#17181b 60%,#111214 100%)",
-    rim: "inset 0 0 0 1px rgba(255,255,255,.08)",
-    thread: "#3e4046",
-    dot: "#5d6068",
     veil: 0.66,
     shadow: "0 0 0 .5px rgba(255,255,255,.14),0 0 0 1.2px rgba(0,0,0,.55),0 24px 56px -12px rgba(0,0,0,.5),0 48px 96px -24px rgba(0,0,0,.45)",
     inboxShadow: "0 0 0 .5px rgba(255,255,255,.12),0 0 0 1.2px rgba(0,0,0,.5),0 16px 36px rgba(0,0,0,.35)",
-    grain: 0.05,
   },
 };
 
@@ -238,28 +227,27 @@ function composition(mode: Mode, files: { inbox: string; wm: string }, g: { inbo
   // the threads: from each of the three rows' right edge to one point on the sheet's edge, at the middle line
   const [, meetY] = at(0, g.wm.three[1]!.y + g.wm.three[1]!.height / 2);
   const meetX = sx - 1;
+  // A fine light edge keeps each curve visible over the darker ridges too.
   const threads = g.inbox.three
     .map((r) => {
       const x1 = ix + g.inbox.listRight * ki - 4;
       const y1 = iy + (r.y + r.height / 2) * ki;
       const mx = x1 + (meetX - x1) * 0.55;
-      return `<path d="M${n(x1)},${n(y1)} C${n(mx)},${n(y1)} ${n(mx)},${n(meetY)} ${n(meetX)},${n(meetY)}" stroke="${look.thread}" stroke-width="1.4" fill="none"/><circle cx="${n(x1)}" cy="${n(y1)}" r="3" fill="${look.dot}"/>`;
+      const curve = `M${n(x1)},${n(y1)} C${n(mx)},${n(y1)} ${n(mx)},${n(meetY)} ${n(meetX)},${n(meetY)}`;
+      return `<path fill="none" d="${curve}" stroke="white" stroke-opacity=".72" stroke-width="4"/><path fill="none" d="${curve}" stroke="#506c90" stroke-width="2"/><circle cx="${n(x1)}" cy="${n(y1)}" r="3.5"/>`;
     })
     .join("");
-  const meet = `<circle cx="${n(meetX)}" cy="${n(meetY)}" r="3.6" fill="${look.dot}"/>`;
+  const meet = `<circle cx="${n(meetX)}" cy="${n(meetY)}" r="4"/>`;
   const lights = [0, 1, 2].map((i) => `<i style="width:${n(12 * ki)}px;height:${n(12 * ki)}px;background:${["#ff5f57", "#febc2e", "#28c840"][i]}"></i>`).join("");
-  const grain = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 *{box-sizing:border-box;margin:0;padding:0}html,body{background:transparent}
-#canvas{position:relative;overflow:hidden;width:${CANVAS.width}px;height:${CANVAS.height}px;border-radius:26px;background:${look.paper}}
-.grain{position:absolute;inset:0;opacity:${look.grain};mix-blend-mode:${mode === "light" ? "multiply" : "screen"};background-image:${grain}}
-.rim{position:absolute;inset:0;border-radius:26px;box-shadow:${look.rim};z-index:30}
+#canvas{position:relative;overflow:hidden;width:${CANVAS.width}px;height:${CANVAS.height}px}
 .tl{position:absolute;display:flex;gap:${n(8 * ki)}px;left:${n(20 * ki)}px;top:${n(18 * ki)}px;z-index:2}.tl i{border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18)}
-</style></head><body><div id="canvas"><div class="grain"></div>
+</style></head><body><div id="canvas">
 <div style="position:absolute;left:${ix}px;top:${iy}px;width:${n(inboxW)}px;height:${n(inboxH)}px;border-radius:${n(12 * ki)}px;overflow:hidden;box-shadow:${look.inboxShadow};background:url(&quot;${files.inbox}&quot;) 0 0/${n(INBOX_WINDOW.width * ki)}px auto no-repeat"><div class="tl">${lights}</div>${veil}</div>
 <div style="position:absolute;left:${n(sx)}px;top:${n(sy)}px;width:${n(sheetW)}px;height:${n(sheetH)}px;border-radius:${n(14 * ks)}px;overflow:hidden;box-shadow:${look.shadow};background:${g.wm.paper}"><div style="position:absolute;left:0;top:${n(above * ks)}px;width:100%;height:${n((c.height + 2 * P - above) * ks)}px;background:url(&quot;${files.wm}&quot;) ${n(-x0 * ks)}px ${n(-y0 * ks)}px/${n(WM_WINDOW.width * ks)}px auto no-repeat"></div></div>
-<svg style="position:absolute;inset:0;z-index:20" width="${CANVAS.width}" height="${CANVAS.height}" viewBox="0 0 ${CANVAS.width} ${CANVAS.height}">${threads}${meet}</svg>
-<div class="rim"></div></div></body></html>`;
+<svg style="position:absolute;inset:0;z-index:20" width="${CANVAS.width}" height="${CANVAS.height}" viewBox="0 0 ${CANVAS.width} ${CANVAS.height}"><g fill="#6284ad">${threads}${meet}</g></svg>
+</div></body></html>`;
 }
 
 async function main() {

@@ -49,7 +49,7 @@ function AppWindow({ copy, name }: { copy: SiteCopy; name: ShotName }) {
   );
 }
 
-/** The hero's picture (plan 377): its own windows on its own paper, so no window around it; wide, whole at every width. */
+/** The hero's picture (plan 377): two windows on a transparent canvas, so no window around it; wide, whole at every width. */
 function HeroPicture({ copy }: { copy: SiteCopy }) {
   return (
     <figure className="site-app-shot relative" data-testid="hero-shot">

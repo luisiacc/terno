@@ -14,7 +14,7 @@ type Reason = keyof SiteCopy["calm"]["reasons"];
 
 /**
  * the first picture, under the hero (plan 377): the Inbox of every account, 43 unread, beside “What matters” and its
- * three lines; one picture with its own windows and paper (`shots:hero`)
+ * three lines; one picture with two windows on a transparent canvas (`shots:hero`)
  */
 export const CALM_HERO = "hero" as const satisfies ShotName;
 

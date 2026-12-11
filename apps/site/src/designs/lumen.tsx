@@ -181,8 +181,8 @@ export const Lumen: HomeDesign = ({ copy }) => {
             </p>
 
           </div>
-          {/* the owner (plans 341, 377): the email app itself first, its busy Inbox beside “What matters”: its own windows
-              on its own paper, so no window around it */}
+          {/* the owner (plans 341, 377): the email app itself first, its busy Inbox beside “What matters”: two windows
+              on a transparent canvas, so no window around it */}
           <div className="mx-auto mt-10 w-full max-w-[68rem] px-4 sm:mt-12 sm:px-8" data-testid="hero-shot">
             <div className="site-app-shot relative">
               <Shot name={CALM_HERO} copy={copy} eager sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, calc(100vw - 2rem)" />
