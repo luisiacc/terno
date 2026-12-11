@@ -275,3 +275,29 @@ All taken. The owner decided point 9 (2026-12-11).
 11. **The SMTP test hooks move to the transport boundary** before those suites gate the desktop: injecting the fixture's CA, and the failure-after-acceptance factory, no longer spy on `nodemailer.createTransport`.
 
 **The form** is its own route and component (`settings/add-account-imap` and a shared `ImapAccountForm`), so plan 386's `ConnectChoices` (built in parallel) plugs it in. `MOBILE_HOST.imap` turns true only once the whole path works.
+
+## What the build decided
+
+- **One SMTP sender, parity found by the gate.** The desktop moved last, onto the portable client over
+  `node-mail-socket.ts`; nodemailer only builds MIME now. The gate (the STARTTLS, acceptance and client suites, and every
+  backend suite that sends: 481 tests) found two places where Terno relied on how nodemailer behaves, and the client now
+  matches both. First, a raw message goes without `SIZE=` and without a local check against the advertised SIZE: the
+  server's own 552 is the refusal `smtp-size-idb-recovery.int` keeps, with the staged attachments kept. Second, a close
+  ends with a FIN after draining what the server still sends, never a reset. One deliberate difference stays: the client
+  says QUIT after a submission (nodemailer dropped the socket); the traces expect it.
+- **Test hooks at the transport (11).** `sendViaSmtp` and `verifySmtp` take the socket factory (`SmtpSockets`). The
+  STARTTLS suite's CA goes in there, scoped to its fixture's port. The failure after acceptance is Terno's latch throwing
+  as the 250 is read (the client has no result normalizer to break). The backend's "no transport opened" checks count
+  connections at the SMTP server. The backend's normalizer fault became a server that drops the connection right after
+  DATA's 250.
+- **Behind the screen (7).** `away(true)` stops every watcher first (its pending connect and timer go with it), then
+  `provider.suspend()` closes the command session and one still connecting, without LOGOUT. While away, no watcher
+  starts. The host's wake (`networkChanged(…, "wake")` → `reconnect`) brings one IDLE session back.
+- **Background passes (6).** A check reaches at most `BACKGROUND_IMAP_ACCOUNTS` (3) IMAP accounts, the least recently
+  checked first. It runs its own passes under its own signal. When the check settles (or once its passes are in) and the
+  app is still behind, those passes end and their sessions close. An ended pass is no failure: the account keeps the
+  state it had before the pass. A pass the front took over meanwhile goes on. Other kinds of account are not bounded.
+- **The form (8).** `settings/add-account-imap` with `ui/imap-account-form.tsx` and its logic in `lib/imap-form.ts`. Until
+  plan 386's choices land, Add Account shows "iCloud and other mail" in the same capsule as the two sign-ins, only where
+  `capabilities.imap` holds. That holds when the native module is in the build (`ternoSocket`). The phone and the
+  desktop's form share `mail-servers.ts`; the desktop doesn't show the app-password hint yet.
