@@ -1,4 +1,4 @@
-import { formatAddressList, isValidEmail, parseAddressList, type Address, checkPattern, sameRule, filterIssueKey, filterRuleSchema, describeCondition, patternTemplate, PATTERN_FIELDS, capFilterName, LEARNED_FILTER_NAME, type CategoryColor, type Condition, type Filter, type FilterAction, type FilterRule, type LearnedProposal, type ThreadSummary } from "@terno/core";
+import { formatAddressList, isValidEmail, parseAddressList, type Address, filterIssueKey, filterRuleSchema, describeCondition, patternTemplate, capFilterName, LEARNED_FILTER_NAME, type CategoryColor, type Condition, type Filter, type FilterRule, type LearnedProposal, type ThreadSummary } from "@terno/core";
 import { Badge } from "@terno/ui/components/badge";
 import { Button } from "@terno/ui/components/button";
 import { CategoryDot } from "@terno/ui/components/category-dot";
@@ -14,7 +14,7 @@ import { Textarea } from "@terno/ui/components/textarea";
 import { cn } from "@terno/ui/lib/utils";
 import { Archive, Check, Folder as FolderIcon, Forward, MailCheck, OctagonAlert, PenLine, Plus, Sparkles, Star, Tag, Trash2 } from "@terno/ui/icons";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { t, type TextKey } from "@terno/i18n";
+import { t, translate } from "@terno/i18n";
 import { richT } from "~/lib/i18n";
 import { snack } from "~/lib/snack";
 import { applyFilter } from "~/lib/filters";
@@ -25,6 +25,7 @@ import { client } from "~/rpc/connection";
 import { learnedRule } from "~/lib/learned";
 import { BROAD_COUNT, broadRule, describeRule, ruleGaps, ruleMisses, sensedOp, withSensedOp, type SensedOp } from "~/lib/rule-words";
 import { getApp, setApp, useApp } from "~/state/app";
+import { adoptsAuto, applyAsksFirst, defaultCondition, emptyRule, opChoices, patternOf, patternProblem, ruleName, RULE_FIELDS, setFolderAction, SIMPLE_ACTIONS, toggleAction as toggleRuleAction, type SimpleAction } from "@terno/client/rule-draft";
 import { openSettings } from "~/lib/settings-place";
 import { ConfirmDialog } from "./settings/parts";
 import { AI_CARD, AI_HEADER, AI_PAD, AI_TITLE } from "./ai-card";
@@ -35,55 +36,9 @@ import { RecipientInput } from "./recipient-input";
 
 type Field = Condition["field"];
 
-const fields = (): { value: Field; label: string }[] => [
-  { value: "from", label: t("filters.field.from") },
-  { value: "fromDomain", label: t("filters.field.fromDomain") },
-  { value: "subject", label: t("filters.field.subject") },
-  { value: "body", label: t("filters.field.body") },
-  { value: "text", label: t("filters.field.text") },
-  { value: "opening", label: t("filters.field.opening") },
-  { value: "recipients", label: t("filters.field.recipients") },
-  { value: "listId", label: t("filters.field.listId") },
-  { value: "hasAttachment", label: t("filters.field.hasAttachment") },
-  { value: "account", label: t("filters.field.account") },
-  { value: "ageDays", label: t("filters.field.ageDays") },
-];
-
-/**
- * plan 89: a word field only mentions; a pattern only where the field allows one (never the body). Plan 161: each
- * operator with its "not" beside it, as Mail and Gmail say it, instead of a separate toggle; a word field and the
- * start of mail only ever turn true, so they have no "not".
- */
-const textOps = (field: Field): { value: SensedOp; label: string }[] =>
-  field === "text"
-    ? [{ value: "contains", label: t("filters.op.mentions") }]
-    : field === "opening"
-    ? [{ value: "matches", label: t("filters.op.matches") }]
-    : [
-        { value: "contains", label: t("filters.op.contains") },
-        { value: "not:contains", label: t("filters.op.notContains") },
-        { value: "equals", label: t("filters.op.equals") },
-        { value: "not:equals", label: t("filters.op.notEquals") },
-        { value: "startsWith", label: t("filters.op.startsWith") },
-        { value: "not:startsWith", label: t("filters.op.notStartsWith") },
-        { value: "endsWith", label: t("filters.op.endsWith") },
-        { value: "not:endsWith", label: t("filters.op.notEndsWith") },
-        ...((PATTERN_FIELDS as readonly string[]).includes(field) ? [{ value: "matches", label: t("filters.op.matches") }, { value: "not:matches", label: t("filters.op.notMatches") }] : []),
-      ];
-const attachmentOps = (): { value: SensedOp; label: string }[] => [
-  { value: "is", label: t("filters.attach.has") },
-  { value: "not:is", label: t("filters.attach.hasNot") },
-];
-const accountOps = (): { value: SensedOp; label: string }[] => [
-  { value: "is", label: t("filters.op.equals") },
-  { value: "not:is", label: t("filters.op.notEquals") },
-];
-/** a "not" an older rule holds on an age: still shown, and kept, as what it is */
-const ageOps = (negated: boolean): { value: SensedOp; label: string }[] => [
-  { value: "gt", label: t("filters.age.gt") },
-  { value: "lt", label: t("filters.age.lt") },
-  ...(negated ? [{ value: "not:gt", label: t("filters.age.notGt") }, { value: "not:lt", label: t("filters.age.notLt") }] : []),
-];
+// plan 382: the builder's model is @terno/client/rule-draft's (the phone builds rules by it too)
+const fields = (): { value: Field; label: string }[] => RULE_FIELDS.map((f) => ({ value: f.value, label: t(f.label) }));
+const opsOf = (c: Condition): { value: SensedOp; label: string }[] => opChoices(c).map((o) => ({ value: o.value, label: translate({ key: o.label }) }));
 
 /** An operator menu over a condition's operator and its sense. */
 function OpSelect({ c, ops, onChange, className }: { c: Condition; ops: { value: SensedOp; label: string }[]; onChange: (c: Condition) => void; className: string }) {
@@ -102,13 +57,6 @@ function OpSelect({ c, ops, onChange, className }: { c: Condition; ops: { value:
     </Select>
   );
 }
-
-const PATTERN_ISSUES = {
-  syntax: "filters.invalid.pattern.syntax",
-  length: "filters.invalid.pattern.length",
-  unsupported: "filters.invalid.pattern.unsupported",
-  complex: "filters.invalid.pattern.complex",
-} as const satisfies Record<NonNullable<ReturnType<typeof checkPattern>>, TextKey>;
 
 /** Plan 128: "Move to" a folder of one account. One that isn't there says so: the mail it would move stays in the Inbox. */
 function FolderAction({ action, rule, onChange }: { action: { accountId: number; folder: string } | undefined; rule: FilterRule; onChange: (to: { accountId: number; folder: string } | null) => void }) {
@@ -158,14 +106,8 @@ function FolderAction({ action, rule, onChange }: { action: { accountId: number;
   );
 }
 
-const ACTIONS: { type: Exclude<FilterAction["type"], "addCategory" | "forward" | "moveToFolder">; label: `filters.action.${string}` & TextKey; icon: typeof Archive }[] = [
-  { type: "archive", label: "filters.action.archive", icon: Archive },
-  { type: "trash", label: "filters.action.trash", icon: Trash2 },
-  { type: "spam", label: "filters.action.spam", icon: OctagonAlert },
-  { type: "markRead", label: "filters.action.markRead", icon: MailCheck },
-  { type: "star", label: "filters.action.star", icon: Star },
-];
-const EXCLUSIVE = new Set(["archive", "trash", "spam", "moveToFolder"]);
+const ICONS = { archive: Archive, trash: Trash2, spam: OctagonAlert, markRead: MailCheck, star: Star } as const;
+const ACTIONS = SIMPLE_ACTIONS.map((a) => ({ ...a, icon: ICONS[a.type] }));
 
 interface Draft {
   id?: number;
@@ -187,36 +129,15 @@ const draftOf = (f: Pick<Filter, "name" | "enabled" | "source" | "rule"> & { id?
   auto: f.auto ? { name: f.name, rule: f.rule } : undefined,
 });
 
-const emptyDraft = (): Draft => ({
-  name: "",
-  enabled: true,
-  source: "manual",
-  rule: { match: "all", conditions: [{ field: "from", op: "contains", value: "" }], actions: [{ type: "archive" }] },
-});
-
-function defaultCondition(field: Field, accountId: number): Condition {
-  switch (field) {
-    case "hasAttachment":
-      return { field, op: "is", value: true };
-    case "account":
-      return { field, op: "is", value: accountId };
-    case "ageDays":
-      return { field, op: "gt", value: 30 };
-    case "opening":
-      return { field, op: "matches", value: "" };
-    default:
-      return { field, op: "contains", value: "" };
-  }
-}
+const emptyDraft = (): Draft => ({ name: "", enabled: true, source: "manual", rule: emptyRule() });
 
 function ConditionRow({ c, onChange, onRemove }: { c: Condition; onChange: (c: Condition) => void; onRemove?: () => void }) {
   const accounts = useApp((s) => s.accounts);
   const issueId = useId();
   const FIELDS = fields();
-  const TEXT_OPS = textOps(c.field);
-  const pattern = c.field !== "hasAttachment" && c.field !== "account" && c.field !== "ageDays" && c.op === "matches" ? c.value : null;
+  const pattern = patternOf(c);
   // checked as it's typed (an empty value is just "fill in", like any other field)
-  const issue = pattern?.trim() ? checkPattern(pattern.trim()) : null;
+  const issue = patternProblem(c);
   const template = pattern ? patternTemplate(pattern.trim()) : null;
   return (
     <div className="flex flex-col gap-1">
@@ -235,10 +156,10 @@ function ConditionRow({ c, onChange, onRemove }: { c: Condition; onChange: (c: C
         </SelectContent>
       </Select>
       {c.field === "hasAttachment" ? (
-        <OpSelect c={c} ops={attachmentOps()} onChange={onChange} className="flex-1" />
+        <OpSelect c={c} ops={opsOf(c)} onChange={onChange} className="flex-1" />
       ) : c.field === "account" ? (
         <>
-          <OpSelect c={c} ops={accountOps()} onChange={onChange} className="w-28" />
+          <OpSelect c={c} ops={opsOf(c)} onChange={onChange} className="w-28" />
           <Select value={String(c.value)} onValueChange={(v) => onChange({ ...c, value: Number(v) })} items={accounts.map((a) => ({ value: String(a.id), label: a.email }))}>
             <SelectTrigger size="sm" className="flex-1" aria-label={t("filters.field.account")}>
               <SelectValue />
@@ -254,13 +175,13 @@ function ConditionRow({ c, onChange, onRemove }: { c: Condition; onChange: (c: C
         </>
       ) : c.field === "ageDays" ? (
         <div className="flex flex-1 items-center gap-1.5 text-sm">
-          <OpSelect c={c} ops={ageOps(Boolean(c.negate))} onChange={onChange} className="w-32" />
+          <OpSelect c={c} ops={opsOf(c)} onChange={onChange} className="w-32" />
           <NumberField aria-label={t("filters.age.days")} min={0} format={{ useGrouping: false }} className="h-7 w-28" value={c.value} onValueChange={(days) => onChange({ ...c, value: Math.max(0, days ?? 0) })} />
           <span className="text-muted-foreground">{t("settings.days")}</span>
         </div>
       ) : (
         <>
-          <OpSelect c={c} ops={TEXT_OPS} onChange={onChange} className="w-40" />
+          <OpSelect c={c} ops={opsOf(c)} onChange={onChange} className="w-40" />
           <Input
             data-testid="condition-value"
             // plan 188: a name of its own (the placeholder is an example, not one)
@@ -281,7 +202,7 @@ function ConditionRow({ c, onChange, onRemove }: { c: Condition; onChange: (c: C
       {pattern !== null && (
         // the pattern's issue, else what a generated one reads as, else how to write one
         <p id={issueId} data-testid="condition-pattern-help" className={cn("pl-1 text-xs", issue ? "text-destructive-ink" : "text-muted-foreground")}>
-          {issue ? t(PATTERN_ISSUES[issue]) : template !== null ? t("filters.pattern.template", { template }) : t("filters.pattern.help")}
+          {issue ? t(issue) : template !== null ? t("filters.pattern.template", { template }) : t("filters.pattern.help")}
         </p>
       )}
     </div>
@@ -536,7 +457,7 @@ export function FiltersDialog() {
   const vacuous = valid.success && broadRule(valid.data);
   const large = (matches ?? 0) >= BROAD_COUNT;
   // Codex review: not counted yet (the preview's debounce, or its request) could be any number: applying asks first too
-  const confirmApply = vacuous || large || matches === null;
+  const confirmApply = valid.success ? applyAsksFirst(valid.data, matches) : large || matches === null;
   const broad = said !== null && (vacuous || large) ? (matches !== null ? t("filters.ai.broadCount", { count: matches }) : t("filters.ai.broad")) : null;
   const [confirming, setConfirming] = useState<"apply" | "save" | null>(null);
   // the rule AI built, not saved yet, in the builder now
@@ -583,14 +504,11 @@ export function FiltersDialog() {
   const unsavedRows = [...parked, ...(aiDraft ? [aiDraft] : [])].sort((a, b) => a.key - b.key);
   const setRule = (r: FilterRule) => setDraft((d) => ({ ...d, rule: r }));
   const hasAction = (type: string) => rule.actions.some((a) => a.type === type);
-  const toggleAction = (type: Exclude<FilterAction["type"], "addCategory" | "forward" | "moveToFolder">) => {
-    if (hasAction(type)) setRule({ ...rule, actions: rule.actions.filter((a) => a.type !== type) });
-    else setRule({ ...rule, actions: [...rule.actions.filter((a) => !(EXCLUSIVE.has(type) && EXCLUSIVE.has(a.type))), { type }] });
-  };
+  const toggleAction = (type: SimpleAction) => setRule(toggleRuleAction(rule, type));
   const categoryAction = rule.actions.find((a) => a.type === "addCategory") as { type: "addCategory"; categoryId: number } | undefined;
   const forwardAction = rule.actions.find((a) => a.type === "forward") as { type: "forward"; to: Address[] } | undefined;
   const folderAction = rule.actions.find((a) => a.type === "moveToFolder") as { type: "moveToFolder"; accountId: number; folder: string } | undefined;
-  const setFolder = (to: { accountId: number; folder: string } | null) => setRule({ ...rule, actions: [...rule.actions.filter((a) => !EXCLUSIVE.has(a.type)), ...(to ? [{ type: "moveToFolder" as const, ...to }] : [])] });
+  const setFolder = (to: { accountId: number; folder: string } | null) => setRule(setFolderAction(rule, to));
   const setForward = (to: Address[] | null) => setRule({ ...rule, actions: [...rule.actions.filter((a) => a.type !== "forward"), ...(to ? [{ type: "forward" as const, to }] : [])] });
 
   const generate = async () => {
@@ -633,10 +551,10 @@ export function FiltersDialog() {
     const savingKey = aiDraft?.key ?? null;
     const loadedAt = loadsRef.current;
     try {
-      const name = draft.name.trim() || describeCondition(rule.conditions[0]!);
+      const name = ruleName(draft.name, rule);
       // plan 90: an automatic filter the user changed is theirs now (turning it on or off isn't a change)
       // compared as rules (key order, padding and case don't make an edit)
-      const adopted = draft.auto && (draft.auto.name !== name || !sameRule(draft.auto.rule, valid.data));
+      const adopted = draft.auto !== undefined && adoptsAuto({ ...draft.auto, auto: true }, name, valid.data);
       const f = await client.call("filters.save", { id: draft.id, name, enabled: draft.enabled, source: draft.source, rule: valid.data, ...(adopted ? { auto: false } : {}) });
       // plan 89: applying runs in the background (its own progress snack); the dialog is free at once
       // saved, it's an ordinary rule: its unsaved row goes, the others stay
