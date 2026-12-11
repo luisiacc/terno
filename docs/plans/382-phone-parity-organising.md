@@ -132,3 +132,27 @@ On `t3/phone-parity-organising` (base `f768ddb63`), in atomic commits: the share
 - Rules refresh when their page comes into focus: filters have no live event.
 
 **Open.** No rich editing of signatures or snippets, no forward editing, no Space marks (all out of scope); the composer's From still lists every account in a space (a new message's account follows the space).
+
+## Astra's review
+
+Astra gave fifteen points, seven marked P1. All are fixed, each with a regression test that fails without the fix (the screens' logic moved into tested modules where it lived in a page).
+
+1. **Renaming a signature or snippet rewrote its rich body.** The page now keeps the HTML it was opened with until the text itself is edited (`keptHtml` in `@terno/client/signature-choice`; the pages' fields in `lib/writing-edit`), so a new name never loses formatting or pictures.
+2. **Ask left the space.** `ai.ask`, `ai.askOlder` and `ai.askHistory` take the space's `accounts`. Only those accounts are named to the planner, searched, recalled as earlier turns and looked in for older mail, and the history lists only conversations that drew on nothing outside them. The shared Ask session carries the scope, and the phone keeps one session per space (backend `ask.test.ts`, `ask-session.test.ts`, `lib/ask.test.ts`). The desktop asks as before, with no scope.
+3. **Apply could act on more mail than was shown.** `applyAsShown` counts the saved rule again just before it runs. More mail than was shown (or no count at all) asks again with the new count, and a no applies nothing. The rule page now shows the newest six matching conversations under the count.
+4. **A rule's switch could overwrite another device's edit.** The switch calls `filters.setEnabled` with the rule's id (`setRuleEnabled`), on the phone and the desktop alike.
+5. **A snippet could add Cc or Bcc out of sight.** `insertSnippet` says when it filled Cc or Bcc (`filledCopies`), and the composer then unfolds its recipient fields.
+6. **A failed first autosave stranded work and held a mailbox switch.** A new snippet or signature whose save failed is listed under its id, to open and fix or discard (Discard Changes beside Retry; `autosavedList.discard`). A switch it holds now asks: Fix It (its list) or Discard and Switch (`stuckWriting`, `discardStuckWriting`).
+7. **New Message offered accounts outside the space.** `composer.open` takes the space's accounts. A new message is from one of them (an account asked for outside the space falls back to the space's first in the Inbox), and the From picker offers only them plus the draft's own (`fromChoices`), so a reopened draft or a reply keeps its account.
+8. **A notification's tap didn't select a space.** The tap lands in the space that holds its account: the open one if it does, else the first that does, else All accounts (`noticeSpace`). A tap that names no account stays in the space that's open.
+9. **An open reader survived a space switch.** A conversation outside the space isn't shown, marked read or acted on (`outsideSpace`, `readOnOpen`'s `outside`), and the reader goes back to the space's list.
+10. **The rule builder hid category actions and could delete them.** Add to category lists every category the rule files into and toggles only the one chosen (`categoriesOf`, `toggleCategoryAction`).
+11. **Mixed spaces lost Follow-ups and To sort entries.** Inside a space the question names every account it holds. The all-accounts Inbox's exclusion applies only outside a space.
+12. **People and Search could show the last space's rows.** People's list drops the last scope's rows the moment its scope changes. Search keeps the last words' results only within the same accounts (`accountScope` in `lib/client-scope`).
+13. **No folder silently removed Archive, Delete or Spam.** Clearing the folder removes only Move to folder. Choosing a folder still takes the place of the others.
+14. **Turn All Off lost its Undo on a partial failure.** `turnRulesOff` never throws: a failure partway returns the error's `filterUndo` token, and the Undo stays offered until it has worked (phone and desktop).
+15. **Generated rule names skipped localization and the 120-character limit.** A rule with no typed name is named by its first condition in the builder's words, in the user's language (`conditionText`), cut by `capFilterName`.
+
+**Tests.** `pnpm exec vitest run --project unit apps/mobile packages/client`: 116 files, 705 tests passed. Also passed: the backend's `ask.test.ts`, `actions.test.ts` and `similar.test.ts`; the web's `filters-dialog`, `snippets`, `account-signature`, `rule-words` and `spaces` tests; and the desktop e2e "Settings → Filters" (`settings.spec.ts`). i18n's hard-coded-strings scan still fails, but only on files these fixes didn't touch: `apps/cloud/src/copy.ts`, `apps/site/src/blog/*` and `apps/site/src/parts/head.tsx`. Typecheck (mobile's three configs, client, web, backend, i18n) and oxlint are clean. `@terno/core`'s own `tsc` stops on `src/rpc/memory.test.ts` (no Node types), a file this series doesn't touch. The workers were built again after the locale changes.
+
+**Open.** The desktop's rule dialog still files a rule into one category through its select (point 10 is the phone's builder). The desktop's Apply isn't bound to its preview's count either; `applyAsShown` is ready for it.
