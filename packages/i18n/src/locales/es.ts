@@ -1283,6 +1283,7 @@ const es = {
   "filters.moveToFolder": "Mover a carpeta",
   "filters.noFolder": "Sin carpeta",
   "filters.folderGone": "Carpeta no encontrada",
+  "filters.categoryGone": "Categoría no encontrada",
   "filters.folderGoneHelp": "Esta carpeta ya no existe, así que este correo se queda en la bandeja de entrada. Elige otra carpeta.",
   "filters.folderAccountOnly": "Solo se mueve el correo de {account}.",
   "filters.action.archive": "Archivar",

@@ -1,5 +1,5 @@
 import { folderRows } from "@terno/client/folder-tree";
-import { adoptsAuto, applyAsksFirst, categoryOf, checkRule, folderOf, hasAction, ruleName, setCategoryAction, setFolderAction, SIMPLE_ACTIONS, toggleAction } from "@terno/client/rule-draft";
+import { adoptsAuto, applyAsksFirst, categoriesOf, checkRule, clearCategoryActions, folderOf, hasAction, ruleName, setFolderAction, SIMPLE_ACTIONS, toggleAction, toggleCategoryAction } from "@terno/client/rule-draft";
 import { conditionText } from "@terno/client/rule-text";
 import { broadRule } from "@terno/client/rule-words";
 import { applyRule } from "@terno/client/rules";
@@ -63,8 +63,9 @@ export default function RulePage() {
   if (!boot || !edit) return <Loading label={t("settings.tab.filters")} />;
   const rule = edit.rule;
   const email = (id: number) => boot.accounts.find((a) => a.id === id)?.email ?? t("filters.cond.unknownAccount", { id });
-  const categoryId = categoryOf(rule);
-  const category = categoryId === null ? null : (boot.categories.find((c) => c.id === categoryId) ?? null);
+  // every category it files into (one made elsewhere may hold several: Astra's review, 10)
+  const categoryIds = categoriesOf(rule);
+  const categoryNames = categoryIds.map((id) => boot.categories.find((c) => c.id === id)?.name ?? t("filters.categoryGone"));
   const folder = folderOf(rule);
   const folderName = folder ? (boot.folders.find((f) => f.accountId === folder.accountId && f.key === folder.folder)?.path.join(" / ") ?? null) : null;
   const forward = rule.actions.find((a): a is Extract<FilterAction, { type: "forward" }> => a.type === "forward");
@@ -72,7 +73,7 @@ export default function RulePage() {
 
   const chooseCategory = () =>
     menuSheet.open(
-      [{ key: "none", label: t("filters.noCategory"), checked: categoryId === null, onPress: () => setRule((r) => setCategoryAction(r, null)) }, ...boot.categories.map((c): MenuEntry => ({ key: `c:${c.id}`, label: c.name, checked: c.id === categoryId, onPress: () => setRule((r) => setCategoryAction(r, c.id)) }))],
+      [{ key: "none", label: t("filters.noCategory"), checked: categoryIds.length === 0, onPress: () => setRule(clearCategoryActions) }, ...boot.categories.map((c): MenuEntry => ({ key: `c:${c.id}`, label: c.name, checked: categoryIds.includes(c.id), onPress: () => setRule((r) => toggleCategoryAction(r, c.id)) }))],
       t("filters.category.label"),
     );
   const chooseFolder = () =>
@@ -98,7 +99,7 @@ export default function RulePage() {
     if (!checked?.ok) return setAttempted(true);
     setBusy(true);
     try {
-      const name = ruleName(edit.name, checked.rule);
+      const name = ruleName(edit.name, checked.rule, email);
       // plan 90: an automatic rule you changed is yours now (turning it on or off isn't a change)
       const adopted = edit.loaded !== undefined && adoptsAuto(edit.loaded, name, checked.rule);
       const f = await client.call("filters.save", { ...(edit.id !== undefined ? { id: edit.id } : {}), name, enabled: edit.enabled, source: edit.source, rule: checked.rule, ...(adopted ? { auto: false } : {}) });
@@ -155,7 +156,7 @@ export default function RulePage() {
       <Stack.Screen options={{ title: edit.id === undefined ? t("mobile.rules.newTitle") : edit.name || t("settings.tab.filters") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
         <Section title={t("filters.name")}>
-          <FieldRow first value={edit.name} maxLength={120} placeholder={rule.conditions[0] && checked?.ok ? ruleName("", checked.rule) : t("filters.name.placeholder")} onChangeText={(name) => ruleEdit.set({ name })} returnKeyType="done" accessibilityLabel={t("filters.name")} />
+          <FieldRow first value={edit.name} maxLength={120} placeholder={rule.conditions[0] && checked?.ok ? ruleName("", checked.rule, email) : t("filters.name.placeholder")} onChangeText={(name) => ruleEdit.set({ name })} returnKeyType="done" accessibilityLabel={t("filters.name")} />
         </Section>
         <Section title={t("mobile.rules.when")}>
           <Row first label={t("mobile.rules.matchAll")} accessory={{ kind: "check", on: rule.match === "all" }} onPress={() => setRule((r) => ({ ...r, match: "all" }))} />
@@ -171,7 +172,7 @@ export default function RulePage() {
           {SIMPLE_ACTIONS.map((a, i) => (
             <Row key={a.type} first={i === 0} label={translate({ key: a.label })} accessory={{ kind: "check", on: hasAction(rule, a.type) }} onPress={() => setRule((r) => toggleAction(r, a.type))} />
           ))}
-          <Row first={false} label={t("filters.category.label")} value={category?.name ?? t("filters.noCategory")} accessory={{ kind: "next" }} onPress={chooseCategory} />
+          <Row first={false} label={t("filters.category.label")} value={categoryNames.length ? categoryNames.join(", ") : t("filters.noCategory")} accessory={{ kind: "next" }} onPress={chooseCategory} />
           <Row first={false} label={t("filters.moveToFolder")} value={folder ? (folderName ?? t("filters.folderGone")) : t("filters.noFolder")} lines={folder ? [{ text: t("filters.folderAccountOnly", { account: email(folder.accountId) }) }] : []} accessory={{ kind: "next" }} onPress={chooseFolder} />
           {forward && <Row first={false} label={t("filters.action.forward")} value={forward.to.map((a) => a.name || a.email).join(", ")} />}
         </Section>

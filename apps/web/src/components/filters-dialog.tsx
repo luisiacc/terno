@@ -551,7 +551,7 @@ export function FiltersDialog() {
     const savingKey = aiDraft?.key ?? null;
     const loadedAt = loadsRef.current;
     try {
-      const name = ruleName(draft.name, rule);
+      const name = ruleName(draft.name, rule, (id) => accounts.find((a) => a.id === id)?.email ?? t("filters.cond.unknownAccount", { id }));
       // plan 90: an automatic filter the user changed is theirs now (turning it on or off isn't a change)
       // compared as rules (key order, padding and case don't make an edit)
       const adopted = draft.auto !== undefined && adoptsAuto({ ...draft.auto, auto: true }, name, valid.data);

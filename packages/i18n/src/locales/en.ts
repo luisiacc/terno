@@ -1296,6 +1296,7 @@ const en = {
   "filters.moveToFolder": "Move to folder",
   "filters.noFolder": "No folder",
   "filters.folderGone": "Folder not found",
+  "filters.categoryGone": "Category not found",
   "filters.folderGoneHelp": "This folder isn’t there anymore, so this mail stays in the Inbox. Pick another folder.",
   "filters.folderAccountOnly": "Only mail in {account} moves.",
   "filters.action.archive": "Archive",

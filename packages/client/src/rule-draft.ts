@@ -1,5 +1,6 @@
-import { checkPattern, describeCondition, filterIssueKey, filterRuleSchema, PATTERN_FIELDS, sameRule, type Condition, type Filter, type FilterAction, type FilterRule } from "@terno/core";
-import type { TextKey } from "@terno/i18n";
+import { capFilterName, checkPattern, filterIssueKey, filterRuleSchema, PATTERN_FIELDS, sameRule, type Condition, type Filter, type FilterAction, type FilterRule } from "@terno/core";
+import { t, type TextKey } from "@terno/i18n";
+import { conditionText } from "./rule-text";
 import { BROAD_COUNT, broadRule, type SensedOp } from "./rule-words";
 
 /**
@@ -113,20 +114,26 @@ export function toggleAction(rule: FilterRule, type: SimpleAction): FilterRule {
   return { ...rule, actions: [...rule.actions.filter((a) => !(EXCLUSIVE.has(type) && EXCLUSIVE.has(a.type))), { type }] };
 }
 
-/** Move to a folder of one account (null: none), in the place of Archive, Delete or Spam. */
+/**
+ * Move to a folder of one account, in the place of Archive, Delete or Spam; null takes only the folder away (Archive,
+ * Delete or Spam the rule has stays: Astra's review, 13).
+ */
 export function setFolderAction(rule: FilterRule, to: { accountId: number; folder: string } | null): FilterRule {
-  return { ...rule, actions: [...rule.actions.filter((a) => !EXCLUSIVE.has(a.type)), ...(to ? [{ type: "moveToFolder" as const, ...to }] : [])] };
+  if (!to) return { ...rule, actions: rule.actions.filter((a) => a.type !== "moveToFolder") };
+  return { ...rule, actions: [...rule.actions.filter((a) => !EXCLUSIVE.has(a.type)), { type: "moveToFolder" as const, ...to }] };
 }
 
-/** File in a category (null: none). */
-export function setCategoryAction(rule: FilterRule, categoryId: number | null): FilterRule {
-  return { ...rule, actions: [...rule.actions.filter((a) => a.type !== "addCategory"), ...(categoryId === null ? [] : [{ type: "addCategory" as const, categoryId }])] };
+/** The categories a rule files into, in its order (a rule may hold several: synced, or made on another device). */
+export const categoriesOf = (rule: FilterRule): number[] => rule.actions.flatMap((a) => (a.type === "addCategory" ? [a.categoryId] : []));
+
+/** Files into this category, or no longer (Astra's review, 10): the rule's other categories stay as they are. */
+export function toggleCategoryAction(rule: FilterRule, categoryId: number): FilterRule {
+  const has = rule.actions.some((a) => a.type === "addCategory" && a.categoryId === categoryId);
+  return { ...rule, actions: has ? rule.actions.filter((a) => !(a.type === "addCategory" && a.categoryId === categoryId)) : [...rule.actions, { type: "addCategory" as const, categoryId }] };
 }
 
-export const categoryOf = (rule: FilterRule): number | null => {
-  const a = rule.actions.find((x) => x.type === "addCategory");
-  return a?.type === "addCategory" ? a.categoryId : null;
-};
+/** Files into no category. */
+export const clearCategoryActions = (rule: FilterRule): FilterRule => ({ ...rule, actions: rule.actions.filter((a) => a.type !== "addCategory") });
 export const folderOf = (rule: FilterRule): { accountId: number; folder: string } | null => {
   const a = rule.actions.find((x) => x.type === "moveToFolder");
   return a?.type === "moveToFolder" ? { accountId: a.accountId, folder: a.folder } : null;
@@ -155,8 +162,12 @@ export function checkRule(rule: FilterRule): { ok: true; rule: FilterRule } | { 
   return parsed.success ? { ok: true, rule: parsed.data } : { ok: false, problem: filterIssueKey(parsed.error.issues) };
 }
 
-/** The name it's saved under: the one typed, else its first condition said plainly. */
-export const ruleName = (name: string, rule: FilterRule): string => name.trim() || describeCondition(rule.conditions[0]!);
+/**
+ * The name it's saved under: the one typed, else its first condition in the builder's words, in the user's language
+ * (`conditionText`), cut to what `filters.save` takes (Astra's review, 15).
+ */
+export const ruleName = (name: string, rule: FilterRule, accountEmail: (id: number) => string = (id) => t("filters.cond.unknownAccount", { id })): string =>
+  capFilterName(name.trim() || conditionText(rule.conditions[0]!, accountEmail));
 
 /**
  * Plan 90: an automatic rule the user changed is theirs now (turning it on or off isn't a change). Compared as rules:
