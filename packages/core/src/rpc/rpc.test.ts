@@ -29,6 +29,14 @@ describe("rpc", () => {
     expect(page.limitSeen).toBe(100);
   });
 
+  it("plan 375: a method the server doesn't serve fails as an unknown one, never as a crash", async () => {
+    const { client, server } = setup();
+    const onError = vi.fn();
+    (server as unknown as { options: { onError: typeof onError } }).options.onError = onError;
+    await expect(client.call("today.list", {})).rejects.toMatchObject({ code: "UNKNOWN_METHOD", expected: true });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it("rejects invalid params with BAD_REQUEST before reaching the handler", async () => {
     const list = vi.fn();
     const { client } = setup({ "threads.list": list as never });

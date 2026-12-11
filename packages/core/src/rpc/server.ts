@@ -41,8 +41,12 @@ export function toErrorPayload(error: unknown): RpcErrorPayload {
 export class RpcServer {
   private readonly connections = new Map<Transport, CallContext>();
 
+  /**
+   * `handlers`: every method's for the backend (`createHandlers` returns the whole map); a stand-in serves some (plan 375,
+   * the phone's demo), and a method it doesn't serve fails as an unknown one would.
+   */
   constructor(
-    private readonly handlers: Handlers,
+    private readonly handlers: Partial<Handlers>,
     private readonly options: RpcServerOptions = {},
   ) {}
 
@@ -77,8 +81,10 @@ export class RpcServer {
       // i18n-ignore: as above, a protocol error for developers and agents
       throw new RpcError("FORBIDDEN", `${method} is not allowed for ${ctx.origin}`);
     }
+    const handler = this.handlers[method] as ((p: ParsedParamsOf<M>, c: CallContext) => ResultOf<M> | Promise<ResultOf<M>>) | undefined;
+    // i18n-ignore: as above, a protocol error for developers (a stand-in server that doesn't serve it)
+    if (!handler) throw new RpcError("UNKNOWN_METHOD", `Unknown method ${String(method)}`);
     const parsed = def.params.parse(params ?? {}) as ParsedParamsOf<M>;
-    const handler = this.handlers[method] as (p: ParsedParamsOf<M>, c: CallContext) => ResultOf<M> | Promise<ResultOf<M>>;
     return await handler(parsed, ctx);
   }
 
