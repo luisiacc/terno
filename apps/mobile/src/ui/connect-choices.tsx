@@ -1,13 +1,13 @@
 import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import app from "../../app.json";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { successHaptic } from "../lib/haptics";
 import { useSwitchMailbox } from "../lib/mailbox-context";
-import { CONNECT_IDLE, connectChoice, connectFlow, type ConnectState } from "../lib/onboarding";
+import { connectChoice, connectFlowOf } from "../lib/onboarding";
 import { connectAccount } from "../lib/sign-in";
 import { usePalette } from "../theme";
 import { Icon } from "./icon";
@@ -20,32 +20,28 @@ import { type } from "./type";
  * Plan 386: the ways to add your mail, on Welcome's Add your mail and Settings' Add account alike. The providers this build
  * can sign in with (`connectChoice`: its clients, on its system), iCloud and other mail once the host reads IMAP (plan 387,
  * with `onOther`), what stopped a sign-in in words under them, and on Welcome, Look around with sample mail. One busy state
- * covers them all. Connected: the success haptic, the snack, then the caller's `onConnected` (Welcome lands on Mail,
- * Settings goes back), even when the page has gone meanwhile.
+ * covers them all, kept with the mailbox's client. Connected: the success haptic, the snack, then the caller's
+ * `onConnected` (Welcome lands on Mail, Settings goes back), even when the page has gone meanwhile.
  */
 export function ConnectChoices({ onConnected, sample = false, onOther }: { onConnected: (account: Account) => void; sample?: boolean; onOther?: () => void }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
   const switchMailbox = useSwitchMailbox({ dismiss: false });
-  const [state, setState] = useState<ConnectState>(CONNECT_IDLE);
-  // the flow lives as long as the page; what it calls is this render's
-  const latest = useRef({ client, onConnected, switchMailbox });
+  // the client's flow, not this page's: a page opened again while a sign-in runs shows it running (Astra's code review, 1)
+  const flow = connectFlowOf(client, connectAccount);
+  const state = useSyncExternalStore(flow.subscribe, () => flow.state);
+  // an outcome goes to the page showing the choices now, or the last one that did
   useEffect(() => {
-    latest.current = { client, onConnected, switchMailbox };
-  });
-  const [flow] = useState(() =>
-    connectFlow({
-      connect: (method) => connectAccount(latest.current.client, method),
-      openSample: () => latest.current.switchMailbox("demo"),
+    flow.handle({
+      openSample: () => switchMailbox("demo"),
       connected(account) {
         successHaptic();
         snack.show(t("account.connected", { email: account.email }));
-        latest.current.onConnected(account);
+        onConnected(account);
       },
-      show: setState,
-    }),
-  );
+    });
+  });
   const choice = connectChoice({ os: Platform.OS, oauth: app.expo.extra?.oauth, imap: boot?.host.capabilities.imap === true });
   const busy = state.busy !== null;
   const other = choice.other && onOther;

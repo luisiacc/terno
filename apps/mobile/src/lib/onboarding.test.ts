@@ -1,6 +1,6 @@
 import type { Account } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { afterIntro, connectChoice, connectFlow, onboardingRecordOf, onboardingStart, PRO_STEP_BUILT, type ConnectState } from "./onboarding";
+import { afterIntro, CONNECT_IDLE, connectChoice, connectFlow, connectFlowOf, onboardingRecordOf, onboardingStart, PRO_STEP_BUILT, type ConnectState } from "./onboarding";
 import { landsOnMail, type Connected } from "./sign-in";
 
 vi.mock("../host/sign-in-sheet", () => ({ SIGN_IN_CLOSED: "mobile.signIn.closed" }));
@@ -67,7 +67,9 @@ function flowWith(o: { connect?: () => Promise<Connected>; openSample?: () => Pr
   const connected = vi.fn();
   const connect = vi.fn(o.connect ?? (async () => ({ kind: "connected", account: ACCOUNT }) as Connected));
   const openSample = vi.fn(o.openSample ?? (async () => true));
-  const flow = connectFlow({ connect, openSample, connected, show: (s) => shown.push(s) });
+  const flow = connectFlow(connect);
+  flow.handle({ openSample, connected });
+  flow.subscribe(() => shown.push(flow.state));
   return { flow, shown, connected, connect, openSample };
 }
 
@@ -110,6 +112,34 @@ describe("plan 386: the choices' one busy state (Astra's review 9)", () => {
     await closed.flow.connect("google");
     expect(closed.flow.state).toEqual({ busy: null, error: null });
   });
+
+  it("Back and Add your mail again while the sign-in sets up: the new page sees it running and starts nothing (Astra's code review, 1)", async () => {
+    const client = {};
+    const answer = deferred<Connected>();
+    const connect = vi.fn((_client: object, _method: string) => answer.promise);
+    const page = () => ({ openSample: vi.fn(async () => true), connected: vi.fn() });
+    const first = page();
+    connectFlowOf(client, connect).handle(first);
+    const running = connectFlowOf(client, connect).connect("google");
+    // the provider's sheet closed, setup runs; Back, then Add your mail again: a new page on the same client
+    const second = page();
+    const again = connectFlowOf(client, connect);
+    again.handle(second);
+    expect(again.state).toEqual({ busy: "google", error: null });
+    await again.openSample();
+    await again.connect("microsoft");
+    expect(second.openSample).not.toHaveBeenCalled();
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(connect).toHaveBeenCalledWith(client, "google");
+    answer.resolve({ kind: "connected", account: ACCOUNT });
+    await running;
+    // the page showing the choices now is the one the account goes to
+    expect(second.connected).toHaveBeenCalledWith(ACCOUNT);
+    expect(first.connected).not.toHaveBeenCalled();
+    expect(again.state).toEqual(CONNECT_IDLE);
+    // another client (the other mailbox, a new open) has its own, idle
+    expect(connectFlowOf({}, connect).state).toEqual(CONNECT_IDLE);
+  });
 });
 
 describe("plan 386: landing on Mail from Add your mail, in either arrival order (Astra's review 5)", () => {
@@ -137,7 +167,8 @@ describe("plan 386: landing on Mail from Add your mail, in either arrival order 
     const r = root();
     const answer = deferred<Connected>();
     // the page's state goes nowhere once Welcome has gone
-    const f = connectFlow({ connect: () => answer.promise, openSample: async () => true, connected: r.landOnMail, show: () => {} });
+    const f = connectFlow(() => answer.promise);
+    f.handle({ openSample: async () => true, connected: r.landOnMail });
     const running = f.connect("google");
     r.accountsEvent([ACCOUNT]);
     expect(r.landed).toBe(0);
@@ -148,7 +179,8 @@ describe("plan 386: landing on Mail from Add your mail, in either arrival order 
 
   it("the sign-in's answer first: it waits for the account, then lands once", async () => {
     const r = root();
-    const f = connectFlow({ connect: async () => ({ kind: "connected", account: ACCOUNT }), openSample: async () => true, connected: r.landOnMail, show: () => {} });
+    const f = connectFlow(async () => ({ kind: "connected", account: ACCOUNT }));
+    f.handle({ openSample: async () => true, connected: r.landOnMail });
     await f.connect("microsoft");
     expect(r.landed).toBe(0);
     r.accountsEvent([ACCOUNT]);

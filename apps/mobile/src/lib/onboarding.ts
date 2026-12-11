@@ -99,15 +99,24 @@ export interface ConnectState {
 
 export const CONNECT_IDLE: ConnectState = { busy: null, error: null };
 
-export interface ConnectFlowDeps {
-  connect(method: ConnectMethod): Promise<Connected>;
+/** what the page showing the choices does with an outcome */
+export interface ConnectHandlers {
   /** opens the sample mail; false when it was refused (and said) */
   openSample(): Promise<boolean>;
-  /** a connected account: Welcome lands on Mail, Settings goes back; runs even when the page has gone meanwhile */
+  /** a connected account: Welcome lands on Mail, Settings goes back */
   connected(account: Account): void;
-  /** the page's state; a no-op once it's gone */
-  show(state: ConnectState): void;
 }
+
+export interface ConnectFlow {
+  readonly state: ConnectState;
+  subscribe(listener: () => void): () => void;
+  /** the page showing the choices; an outcome goes to the latest one's, even once it has gone */
+  handle(handlers: ConnectHandlers): void;
+  connect(method: ConnectMethod): Promise<void>;
+  openSample(): Promise<void>;
+}
+
+const NO_HANDLERS: ConnectHandlers = { openSample: async () => false, connected() {} };
 
 /**
  * Add your mail's and Settings' Add account's actions (plan 386, Astra's review 9): one busy state over the sign-ins and the
@@ -115,28 +124,50 @@ export interface ConnectFlowDeps {
  * account is handed on whatever happened to the page since it began (review 5: Welcome may already have gone, as the
  * accounts' event can come before the sign-in's answer).
  */
-export function connectFlow(deps: ConnectFlowDeps) {
+export function connectFlow(connect: (method: ConnectMethod) => Promise<Connected>): ConnectFlow {
   let state = CONNECT_IDLE;
+  let handlers = NO_HANDLERS;
+  const listeners = new Set<() => void>();
   const set = (next: ConnectState) => {
     state = next;
-    deps.show(next);
+    for (const l of listeners) l();
   };
   return {
     get state() {
       return state;
     },
-    async connect(method: ConnectMethod): Promise<void> {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    handle(next) {
+      handlers = next;
+    },
+    async connect(method) {
       if (state.busy) return;
       set({ busy: method, error: null });
-      const result = await deps.connect(method);
+      const result = await connect(method);
       set({ busy: null, error: result.kind === "failed" ? result.error : null });
-      if (result.kind === "connected") deps.connected(result.account);
+      if (result.kind === "connected") handlers.connected(result.account);
     },
-    async openSample(): Promise<void> {
+    async openSample() {
       if (state.busy) return;
       set({ busy: "sample", error: null });
       // switched: this mailbox's screens are gone; refused: the person stays here, free to choose again
-      if (!(await deps.openSample())) set(CONNECT_IDLE);
+      if (!(await handlers.openSample())) set(CONNECT_IDLE);
     },
   };
+}
+
+const flows = new WeakMap<object, ConnectFlow>();
+
+/**
+ * The mailbox client's one flow (Astra's code review, 1): what runs is the mailbox's, not the page's, so Back and Add your
+ * mail again while a sign-in is still setting up shows it running, and starts nothing else. Another client (the other
+ * mailbox, a new open) starts idle.
+ */
+export function connectFlowOf<C extends object>(client: C, connect: (client: C, method: ConnectMethod) => Promise<Connected>): ConnectFlow {
+  let flow = flows.get(client);
+  if (!flow) flows.set(client, (flow = connectFlow((method) => connect(client, method))));
+  return flow;
 }
