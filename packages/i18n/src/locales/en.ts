@@ -1364,6 +1364,7 @@ const en = {
   "filters.confirm.saveTitle": "Save a rule for nearly all your mail?",
   "filters.confirm.applyBody": "It acts on all of them now, and on new mail like them from now on.",
   "filters.confirm.applyUncounted": "Apply this rule to mail already here?",
+  "filters.confirm.applyMore": "More mail matches it now than when you looked.",
   "filters.confirm.applyTitle": { one: "Apply this rule to # conversation?", other: "Apply this rule to # conversations?" },
   "filters.saveApplyCount": { one: "Save and apply to # conversation", other: "Save and apply to # conversations" },
   "filters.unsaved": "Not saved · written with AI",

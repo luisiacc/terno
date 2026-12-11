@@ -2,8 +2,9 @@ import { folderRows } from "@terno/client/folder-tree";
 import { adoptsAuto, applyAsksFirst, categoriesOf, checkRule, clearCategoryActions, folderOf, hasAction, ruleName, setFolderAction, SIMPLE_ACTIONS, toggleAction, toggleCategoryAction } from "@terno/client/rule-draft";
 import { conditionText } from "@terno/client/rule-text";
 import { broadRule } from "@terno/client/rule-words";
-import { applyRule } from "@terno/client/rules";
-import type { FilterAction, FilterRule } from "@terno/core";
+import { listDate } from "@terno/client/format";
+import { applyAsShown, PREVIEW_SAMPLE } from "@terno/client/rules";
+import type { FilterAction, FilterRule, ThreadSummary } from "@terno/core";
 import { t, translate } from "@terno/i18n";
 import { Stack, useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -34,6 +35,7 @@ export default function RulePage() {
   const boot = useBoot();
   const edit = useRuleEdit();
   const [matches, setMatches] = useState<number | null>(null);
+  const [sample, setSample] = useState<ThreadSummary[]>([]);
   const [counted, setCounted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
@@ -44,12 +46,14 @@ export default function RulePage() {
   useEffect(() => {
     const mine = ++asked.current;
     setMatches(null);
+    setSample([]);
     setCounted(false);
     if (!checked?.ok) return;
     const rule = checked.rule;
     const timer = setTimeout(() => {
-      client.call("filters.preview", { rule, limit: 0 }).then(
-        (r) => mine === asked.current && (setMatches(r.count), setCounted(true)),
+      // the newest few with the count, so you see what it would act on (Astra's review, 3)
+      client.call("filters.preview", { rule, limit: PREVIEW_SAMPLE }).then(
+        (r) => mine === asked.current && (setMatches(r.count), setSample(r.sample), setCounted(true)),
         () => mine === asked.current && setCounted(true),
       );
     }, PREVIEW_MS);
@@ -95,7 +99,16 @@ export default function RulePage() {
       t("filters.moveToFolder"),
     );
 
-  const save = async (apply: boolean) => {
+  /** Apply's second question: more mail matches now than was shown (Astra's review, 3) */
+  const confirmMore = (count: number) =>
+    new Promise<boolean>((resolve) =>
+      Alert.alert(t("filters.confirm.applyTitle", { count }), t("filters.confirm.applyMore"), [
+        { text: t("common.cancel"), style: "cancel", onPress: () => resolve(false) },
+        { text: t("filters.saveApplyCount", { count }), onPress: () => resolve(true) },
+      ], { cancelable: true, onDismiss: () => resolve(false) }),
+    );
+  /** `shown`: the count the page showed when Save and Apply was pressed (Apply runs on that, or asks again) */
+  const save = async (apply: boolean, shown: number | null = null) => {
     if (!checked?.ok) return setAttempted(true);
     setBusy(true);
     try {
@@ -107,7 +120,8 @@ export default function RulePage() {
       if (!apply) return snack.show(t("filters.savedNamed", { name: f.name }));
       // the job goes on after the page: what it did is said when it's done (Neon's review, 10)
       snack.show(t("actions.job", { title: t("filters.applying", { name: f.name }) }));
-      const r = await applyRule(client, f.id);
+      const r = await applyAsShown(client, f, shown, confirmMore);
+      if (!r) return snack.show(t("filters.savedNamed", { name: f.name }));
       if (r.ok) snack.show(r.text);
       else snack.error(r.text);
     } catch (error) {
@@ -126,10 +140,11 @@ export default function RulePage() {
   const applyLabel = matches ? t("filters.saveApplyCount", { count: matches }) : t("filters.saveApply");
   const confirmApply = () => {
     if (!checked?.ok) return setAttempted(true);
-    if (!applyAsksFirst(checked.rule, matches)) return void save(true);
+    const shown = matches;
+    if (!applyAsksFirst(checked.rule, shown)) return void save(true, shown);
     Alert.alert(matches === null ? t("filters.confirm.applyUncounted") : t("filters.confirm.applyTitle", { count: matches }), t("filters.confirm.applyBody"), [
       { text: t("common.cancel"), style: "cancel" },
-      { text: applyLabel, onPress: () => void save(true) },
+      { text: applyLabel, onPress: () => void save(true, shown) },
     ]);
   };
   const remove = () =>
@@ -176,7 +191,10 @@ export default function RulePage() {
           <Row first={false} label={t("filters.moveToFolder")} value={folder ? (folderName ?? t("filters.folderGone")) : t("filters.noFolder")} lines={folder ? [{ text: t("filters.folderAccountOnly", { account: email(folder.accountId) }) }] : []} accessory={{ kind: "next" }} onPress={chooseFolder} />
           {forward && <Row first={false} label={t("filters.action.forward")} value={forward.to.map((a) => a.name || a.email).join(", ")} />}
         </Section>
-        <Section title={t("mobile.rules.matching")}>{preview && <Row first label={preview} />}</Section>
+        <Section title={t("mobile.rules.matching")} note={matches !== null && matches > sample.length && sample.length > 0 ? t("filters.preview.newestShown", { count: sample.length }) : undefined}>
+          {preview && <Row first label={preview} />}
+          {checked?.ok && sample.map((th) => <Row key={th.id} first={false} label={th.fromName || th.fromEmail} lines={[{ text: th.subject || t("common.noSubject") }]} value={listDate(th.lastDate)} />)}
+        </Section>
         {attempted && !checked?.ok && (
           <Section>
             <Row first label={translate({ key: checked!.ok ? "filters.incomplete" : checked!.problem })} tone="danger" />

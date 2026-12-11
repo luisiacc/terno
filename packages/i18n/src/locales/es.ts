@@ -1351,6 +1351,7 @@ const es = {
   "filters.confirm.saveTitle": "¿Guardar una regla para casi todo tu correo?",
   "filters.confirm.applyBody": "Actúa sobre todas ahora, y sobre el correo nuevo parecido a partir de ahora.",
   "filters.confirm.applyUncounted": "¿Aplicar esta regla al correo que ya está aquí?",
+  "filters.confirm.applyMore": "Ahora coincide con más correo que cuando lo miraste.",
   "filters.confirm.applyTitle": { one: "¿Aplicar esta regla a # conversación?", other: "¿Aplicar esta regla a # conversaciones?" },
   "filters.saveApplyCount": { one: "Guardar y aplicar a # conversación", other: "Guardar y aplicar a # conversaciones" },
   "filters.unsaved": "Sin guardar · escrita con IA",

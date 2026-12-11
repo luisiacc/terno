@@ -1,8 +1,9 @@
+import type { FilterRule } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { applyRule, setRuleEnabled, turnRulesOff } from "./rules";
+import { applyAsShown, applyRule, setRuleEnabled, turnRulesOff } from "./rules";
 import type { RpcLike } from "./rpc";
 
 describe("Rules' acts (plan 382 §3)", () => {
@@ -53,5 +54,38 @@ describe("Rules' acts (plan 382 §3)", () => {
     expect(listeners.size).toBe(0);
     const failing = { on: () => () => {}, call: async () => Promise.reject(new RpcError("INTERNAL", "disk full", { affectedThreads: 3 })) } as unknown as RpcLike;
     expect(await applyRule(failing, 5)).toEqual({ ok: false, text: "Applied to 3 conversations, then stopped: disk full" });
+  });
+
+  it("applies only what was shown: counted again first, more than shown asks again (Astra's review, 3)", async () => {
+    const rule: FilterRule = { match: "all", conditions: [{ field: "from", op: "contains", value: "uber" }], actions: [{ type: "archive" }] };
+    let count = 4;
+    const call = vi.fn(async (method: string) => (method === "filters.preview" ? { count, sample: [] } : { matchedMessages: count, affectedThreads: count }));
+    const rpc = { call, on: () => () => {} } as unknown as RpcLike;
+    const confirm = vi.fn(async () => false);
+    // as shown: no second question
+    expect(await applyAsShown(rpc, { id: 5, rule }, 4, confirm)).toEqual({ ok: true, text: "Rule applied to 4 conversations" });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(call).toHaveBeenCalledWith("filters.preview", { rule, limit: 0 });
+    // more mail since: asked with the new count; a no applies nothing
+    count = 900;
+    call.mockClear();
+    expect(await applyAsShown(rpc, { id: 5, rule }, 4, confirm)).toBeNull();
+    expect(confirm).toHaveBeenCalledWith(900);
+    expect(call.mock.calls.map((c) => c[0])).toEqual(["filters.preview"]);
+    // a yes applies
+    confirm.mockResolvedValueOnce(true);
+    expect(await applyAsShown(rpc, { id: 5, rule }, 4, confirm)).toEqual({ ok: true, text: "Rule applied to 900 conversations" });
+    // none shown (not counted yet): the count is said before anything runs
+    confirm.mockClear();
+    expect(await applyAsShown(rpc, { id: 5, rule }, null, confirm)).toBeNull();
+    expect(confirm).toHaveBeenCalledWith(900);
+    // fewer than shown: runs
+    count = 2;
+    confirm.mockClear();
+    expect((await applyAsShown(rpc, { id: 5, rule }, 4, confirm))?.ok).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    // no count to be had: nothing runs
+    const failing = { call: async () => Promise.reject(new Error("busy")), on: () => () => {} } as unknown as RpcLike;
+    expect(await applyAsShown(failing, { id: 5, rule }, 4, confirm)).toEqual({ ok: false, text: "Couldn’t apply the rule: busy" });
   });
 });
