@@ -93,6 +93,26 @@ describe("peopleListStore", () => {
     expect(f.calls[1]!.params).toEqual({ filter: { accounts: [2] } });
   });
 
+  it("drops the last scope's rows the moment the scope changes, not when the new answer comes (plan 382, Astra's review, 12)", async () => {
+    const f = fake();
+    let filter = {};
+    const s = peopleListStore(f.rpc, () => filter);
+    s.show(true);
+    f.calls[0]!.resolve(list(["a"]));
+    await flush();
+    // Retry in the same scope keeps what's there
+    s.refresh();
+    expect(s.get().list?.open.map((p) => p.key)).toEqual(["a"]);
+    f.calls[1]!.resolve(list(["a"]));
+    await flush();
+    filter = { accounts: [2] };
+    s.refresh();
+    expect(s.get().list).toBeNull();
+    f.calls[2]!.resolve(list(["b"]));
+    await flush();
+    expect(s.get().list?.open.map((p) => p.key)).toEqual(["b"]);
+  });
+
   it("last emails: asked in one batch for what's not known, dropped once mail changes (9)", async () => {
     const f = fake();
     const s = peopleListStore(f.rpc, () => ({}));

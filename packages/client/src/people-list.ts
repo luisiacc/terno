@@ -26,7 +26,7 @@ export interface PeopleListStore {
   subscribe(listener: () => void): () => void;
   /** shown (reads now if anything changed while away) or not (events only mark it stale) */
   show(shown: boolean): void;
-  /** read again now (Retry; the scope changed) */
+  /** read again now (Retry; the scope changed: the last scope's rows go at once) */
   refresh(): void;
   /** keep this person's row where it is in Open while they're worked on; another person lets the last one go */
   hold(key: string): void;
@@ -133,6 +133,13 @@ export function peopleListStore(rpc: RpcLike, scope: () => PeopleFilter): People
       if (on && stale) read();
     },
     refresh() {
+      // another scope's rows (a space switched) never show while this one's are asked (plan 382, Astra's review, 12)
+      if (state.list && listScope !== JSON.stringify(scope())) {
+        listScope = null;
+        asking.clear();
+        lastGen++;
+        set({ list: null, held: null, lastEmails: new Map(), failed: false });
+      }
       stale = true;
       read();
     },

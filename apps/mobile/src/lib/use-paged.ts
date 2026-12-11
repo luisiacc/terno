@@ -1,5 +1,5 @@
 import { pagedThreads, type PagedState, type PagedThreads, type PageSource } from "@terno/client/paged";
-import { pagedShown, type Held } from "./client-scope";
+import { accountScope, pagedShown, type Held } from "./client-scope";
 import { useEffect, useState } from "react";
 import { useClient } from "../client-context";
 
@@ -17,11 +17,13 @@ export function usePaged(source: PageSource | null, keep = false): PagedState & 
   useEffect(() => {
     if (key === null) return;
     const box: { list: PagedThreads | null } = { list: null };
-    box.list = pagedThreads(client, JSON.parse(key) as PageSource, (state) => box.list && setHeld({ list: box.list, client, key, state, ended: false }));
+    const asked = JSON.parse(key) as PageSource;
+    const scope = accountScope(asked);
+    box.list = pagedThreads(client, asked, (state) => box.list && setHeld({ list: box.list, client, key, scope, state, ended: false }));
     return () => {
       box.list?.stop();
       setHeld((h) => (h && h.list === box.list ? { ...h, ended: true } : h));
     };
   }, [client, key]);
-  return pagedShown(held, client, key, keep);
+  return pagedShown(held, client, key, keep, accountScope(source));
 }
