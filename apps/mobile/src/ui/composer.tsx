@@ -1,3 +1,5 @@
+import { draftingOffered } from "@terno/client/ai-offer";
+import type { WriteTone } from "@terno/client/ai-write";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
 import { emailsIn, tokenAt } from "@terno/client/recipients";
 import { emptyMessage, sendDraft } from "@terno/client/send-draft";
@@ -5,8 +7,8 @@ import { resolveSignature } from "@terno/client/signature-choice";
 import { formatBytes } from "@terno/client/format";
 import { formatAddressList, signatureImageHash, type Account } from "@terno/core";
 import { t } from "@terno/i18n";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useClient } from "../client-context";
 import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
@@ -15,10 +17,12 @@ import { useBoot } from "../lib/boot";
 import { composer, type ComposerOpen } from "../lib/composer";
 import { heldSend, sentTo } from "../lib/held-send";
 import { markOf, metrics, usePalette } from "../theme";
+import { FadeWords } from "./fade-words";
 import { Icon } from "./icon";
 import { Pill } from "./kit";
 import { snack } from "./snack-store";
 import { type } from "./type";
+import { WriteSheet } from "./write-sheet";
 
 composer.sayWith((closed) => {
   if (closed === "kept") snack.show(t("compose.savedAway"));
@@ -30,11 +34,14 @@ composer.sayWith((closed) => {
  * To, then Cc/Bcc and From folded into one line until tapped, Subject, and the message in plain text with the signature
  * under it and the quote folded. It's saved as it's written (`DraftSession`); pulling it down keeps it. Send checks the
  * recipients, asks before a message with nothing in it, and holds it for the Undo window (the pill, `HeldSendPill`).
+ * Plan 380 §5: Write with AI (✦ beside Attach, where the gate offers it) opens its sheet over this one; while it writes,
+ * the words come into the body's place and nothing else here can be changed, sent or closed.
  */
 export function ComposerHost() {
   const open = useSyncExternalStore(composer.subscribe, composer.current);
   const busy = useSyncExternalStore(composer.subscribe, composer.busy);
   const attaching = useSyncExternalStore(composer.subscribe, composer.attaching);
+  const writing = useSyncExternalStore(composer.subscribe, composer.writing);
   // the last one stays drawn while its sheet slides away
   const last = useRef<ComposerOpen | null>(null);
   if (open) last.current = open;
@@ -45,7 +52,7 @@ export function ComposerHost() {
       visible={open !== null}
       presentationStyle="pageSheet"
       animationType="slide"
-      allowSwipeDismissal={!busy && !attaching}
+      allowSwipeDismissal={!busy && !attaching && !writing}
       onRequestClose={() => {
         if (open) void composer.close(open);
       }}
@@ -75,7 +82,18 @@ function Composer({ open }: { open: ComposerOpen }) {
   const [adding, setAdding] = useState(0);
   /** a picker is open, or its copies are being made */
   const [picking, setPicking] = useState(false);
-  const held = sending || adding > 0 || picking;
+  const write = open.write;
+  // read every frame while it writes: subscribed once per session, not per render
+  const ai = useSyncExternalStore(useCallback((l: () => void) => write.subscribe(l), [write]), () => write.state);
+  const writing = ai.phase === "writing";
+  const held = sending || adding > 0 || picking || writing;
+  // Write's sheet, and what's typed in it (kept while this composer is open)
+  const [sheet, setSheet] = useState(false);
+  const [said, setSaid] = useState("");
+  const [tone, setTone] = useState<WriteTone | null>(null);
+  const offered = draftingOffered({ devAi: boot?.devAi ?? null, settings: boot?.settings ?? null, accounts }, f.accountId);
+  // the AI changed the draft (its words, an Undo): what's on screen follows
+  useEffect(() => write.subscribe(() => setF(session.fields)), [write, session]);
 
   const edit = (patch: Partial<DraftFields>) => {
     if (!session.edit(patch)) return;
@@ -94,6 +112,16 @@ function Composer({ open }: { open: ComposerOpen }) {
   const files = (f.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
   const account = accounts.find((a) => a.id === f.accountId);
   const signature = resolveSignature(f, accounts, boot?.signatures ?? null);
+
+  const startWrite = () => {
+    if (!write.write({ said, tone, signature: signature?.text ?? null })) return;
+    setSheet(false);
+    setSaid("");
+    setProblem(null);
+  };
+  const undoWrite = () => {
+    if (write.undo()) AccessibilityInfo.announceForAccessibility(t("mobile.write.restored"));
+  };
 
   const cancel = () => {
     if (held) return;
@@ -185,16 +213,28 @@ function Composer({ open }: { open: ComposerOpen }) {
         <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
           <Icon name="close" size={17} color={p.ink} />
         </Pressable>
-        {/* centred on the sheet, as iOS's own bars, whatever sits on each side */}
-        <View pointerEvents="none" style={styles.titleBox}>
+        {/* centred on the sheet, as iOS's own bars, whatever sits on each side (clear of Write's pair when it's there) */}
+        <View pointerEvents="none" style={[styles.titleBox, offered && styles.titleBoxWide]}>
           <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, styles.title, { color: p.ink }]}>
             {t(TITLES[f.mode])}
           </Text>
         </View>
         <View style={styles.grow} />
-        <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
-          <Icon name="attachment" size={18} color={p.ink} />
-        </Pressable>
+        {offered ? (
+          // Write and Attach share one capsule, as the design's paired glass buttons: the title keeps its room
+          <View style={[styles.pair, { backgroundColor: p.fill }, held && styles.dim]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("aiDraft.button")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={() => setSheet(true)} style={styles.half}>
+              <Icon name="write" size={18} color={p.ink} />
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={styles.half}>
+              <Icon name="attachment" size={18} color={p.ink} />
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
+            <Icon name="attachment" size={18} color={p.ink} />
+          </Pressable>
+        )}
         <Pressable accessibilityRole="button" accessibilityLabel={t("common.send")} accessibilityState={{ busy: sending, disabled: held }} disabled={held} hitSlop={6} onPress={() => void send()} style={[styles.round, { backgroundColor: p.accent }, held && !sending && styles.dim]}>
           {sending ? <ActivityIndicator color={p.onAccent} /> : <Icon name="send" size={18} color={p.onAccent} />}
         </Pressable>
@@ -207,7 +247,7 @@ function Composer({ open }: { open: ComposerOpen }) {
             <Pill label={t("compose.recovery.copy")} onPress={() => void session.saveAsNew()} />
           </View>
         ) : null}
-        <RecipientField editable={!sending} label={t("compose.to")} value={f.toText} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} onFocus={() => setFocus("to")} focused={focus === "to"} />
+        <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} onFocus={() => setFocus("to")} focused={focus === "to"} />
         {folded ? (
           <Pressable accessibilityRole="button" onPress={() => setFolded(false)} style={[styles.field, { borderBottomColor: p.hair }]}>
             <Text numberOfLines={1} style={[type.body, { color: p.ink2 }]}>
@@ -216,9 +256,9 @@ function Composer({ open }: { open: ComposerOpen }) {
           </Pressable>
         ) : (
           <>
-            <RecipientField editable={!sending} label={t("compose.cc")} value={f.ccText} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onFocus={() => setFocus("cc")} focused={focus === "cc"} />
-            <RecipientField editable={!sending} label={t("compose.bcc")} value={f.bccText} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onFocus={() => setFocus("bcc")} focused={focus === "bcc"} />
-            <Pressable accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={accounts.length < 2} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
+            <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onFocus={() => setFocus("cc")} focused={focus === "cc"} />
+            <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onFocus={() => setFocus("bcc")} focused={focus === "bcc"} />
+            <Pressable accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={accounts.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
               <Text style={[type.body, { color: p.ink2 }]}>{t("compose.from")}:</Text>
               {account ? <AccountMark account={account} /> : null}
               <Text numberOfLines={1} style={[type.body, styles.grow, { color: p.ink }]}>
@@ -234,12 +274,21 @@ function Composer({ open }: { open: ComposerOpen }) {
             accessibilityLabel={t("compose.subject")}
             value={f.subject}
             onChangeText={(subject) => edit({ subject, subjectEdited: true })}
-            editable={!sending}
+            editable={!sending && !writing}
             onFocus={() => setFocus(null)}
             style={[type.body, styles.grow, styles.input, { color: p.ink }]}
             returnKeyType="next"
           />
         </View>
+        {writing ? (
+          // the AI's words as they come, in the body's place: nothing can be typed here until it's done or stopped
+          <View accessibilityLiveRegion="polite" style={styles.streaming}>
+            {ai.text ? <FadeWords text={ai.text} color={p.ink} style={styles.streamText} /> : <Text style={[styles.streamText, { color: p.ink2 }]}>{t("mobile.write.writing")}</Text>}
+            <View style={styles.pills}>
+              <Pill label={t("replies.stop")} onPress={() => write.stop()} />
+            </View>
+          </View>
+        ) : (
         <TextInput
           accessibilityLabel={t("compose.body")}
           value={f.bodyText}
@@ -255,6 +304,22 @@ function Composer({ open }: { open: ComposerOpen }) {
           textAlignVertical="top"
           style={[styles.body, { color: p.ink }]}
         />
+        )}
+        {ai.phase === "failed" || ai.phase === "waitingBody" ? (
+          <View style={[styles.aiNote, { backgroundColor: p.aiCard }]}>
+            <Text accessibilityRole="alert" style={[type.subhead, { color: p.ink2 }]}>
+              {ai.problem}
+            </Text>
+            <View style={styles.pills}>
+              <Pill label={t("aiDraft.tryAgain")} onPress={() => void write.retry()} />
+              <Pill label={t("replies.dismiss")} onPress={() => write.dismiss()} />
+            </View>
+          </View>
+        ) : ai.canUndo && !writing ? (
+          <View style={styles.undo}>
+            <Pill icon="undo" label={t("mobile.write.undo")} onPress={undoWrite} />
+          </View>
+        ) : null}
         {files.length > 0 || open.missing.length > 0 || adding > 0 ? (
           <View style={styles.files}>
             {files.map((a) => (
@@ -292,6 +357,7 @@ function Composer({ open }: { open: ComposerOpen }) {
           </View>
         ) : null}
       </ScrollView>
+      {sheet && !held ? <WriteSheet reply={f.mode === "reply" || f.mode === "replyAll"} said={said} tone={tone} onSaid={setSaid} onTone={setTone} onWrite={startWrite} onClose={() => setSheet(false)} /> : null}
     </View>
   );
 }
@@ -388,6 +454,10 @@ const styles = StyleSheet.create({
   round: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   // on the buttons' line, clear of Close on the left and Attach and Send on the right (two 40 pt buttons, their gap, the margin)
   titleBox: { position: "absolute", left: 112, right: 112, top: 14, height: 40, justifyContent: "center" },
+  // Write's pair (76) beside Send: the margin, the pair, the gap, Send, and the same breath
+  titleBoxWide: { left: 148, right: 148 },
+  pair: { flexDirection: "row", height: 40, borderRadius: 20, overflow: "hidden" },
+  half: { width: 38, height: 40, alignItems: "center", justifyContent: "center" },
   title: { textAlign: "center" },
   page: { paddingBottom: 40 },
   problem: { marginHorizontal: metrics.gutter, marginVertical: 8 },
@@ -398,6 +468,10 @@ const styles = StyleSheet.create({
   diamond: { width: 8, height: 8, transform: [{ rotate: "45deg" }], borderRadius: 1.5 },
   suggestion: { paddingHorizontal: metrics.gutter, paddingVertical: 8 },
   body: { fontSize: 17, lineHeight: 25, letterSpacing: -0.41, paddingHorizontal: metrics.gutter, paddingTop: 12, minHeight: 160 },
+  streaming: { paddingHorizontal: metrics.gutter, paddingTop: 12, minHeight: 160, gap: 12 },
+  streamText: { fontSize: 17, lineHeight: 25, letterSpacing: -0.41 },
+  aiNote: { marginHorizontal: metrics.gutter - 8, marginTop: 12, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 16, gap: 10 },
+  undo: { paddingHorizontal: metrics.gutter, marginTop: 10, flexDirection: "row" },
   signature: { fontSize: 15, lineHeight: 21, paddingHorizontal: metrics.gutter, marginTop: 14 },
   quote: { paddingHorizontal: metrics.gutter, marginTop: 16, gap: 10 },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
