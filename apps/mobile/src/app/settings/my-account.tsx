@@ -14,7 +14,7 @@ import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View }
 import { appStore } from "../../../modules/terno-iap";
 import { restoreMark } from "../../host/expo";
 import { useBoot } from "../../lib/boot";
-import { useSwitchMailbox } from "../../lib/mailbox-context";
+import { useMailbox, useSwitchMailbox } from "../../lib/mailbox-context";
 import { codeHandoff } from "../../lib/code-handoff";
 import { devicesStore } from "../../lib/devices-store";
 import { useDevicesCommands, useDevicesState, usePro } from "../../lib/pro";
@@ -45,16 +45,19 @@ export default function MyAccount() {
   const navigation = useNavigation();
   const pro = usePro();
   const devices = useDevicesCommands();
-  const demo = boot?.demo;
+  // the sample mail is the mailbox that's open, never the boot's `demo`: the phone starts both mailboxes alike and its
+  // sample's boot says false (Astra's review of §1–4, 1)
+  const sample = useMailbox().which === "demo";
+  const reads = !!boot && !sample;
   // Terno's plans, read as this opens (the backend reads at most hourly); the devices' list from the server, likewise
   useEffect(() => {
-    if (demo === false) pro.readPlans();
-  }, [pro, demo]);
+    if (reads) pro.readPlans();
+  }, [pro, reads]);
   useEffect(() => {
-    if (demo === false) void devices.read();
-  }, [devices, demo]);
+    if (reads) void devices.read();
+  }, [devices, reads]);
   // StoreKit's price, read only where a card shows it: the sample mail's, or one that sells
-  const apple = useAppleFlow(!!boot && !!appStore && (boot.demo || appleOffered(boot.plan, { demo: boot.demo, storeKit: true })));
+  const apple = useAppleFlow(!!boot && !!appStore && (sample || appleOffered(boot.plan, { demo: false, storeKit: true })));
   const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const [offerAt, setOfferAt] = useState<number | null>(null);
   if (!boot) {
@@ -75,7 +78,7 @@ export default function MyAccount() {
     if (!navigation.isFocused()) return;
     code("stepUp", then ? codeHandoff.wait(then) : undefined);
   };
-  const view = appleOfferView(boot.plan, { demo: boot.demo, storeKit: !!appStore }, apple.state);
+  const view = appleOfferView(boot.plan, { demo: sample, storeKit: !!appStore }, apple.state);
   const card = view.kind === "sample" || view.kind === "sell";
   const free: FreeOffer = { line: view.kind === "closed" ? t("mobile.pro.closed") : null, onPress: card && offerAt !== null ? () => scroll.current?.scrollTo({ y: offerAt, animated: false }) : undefined };
   return (
