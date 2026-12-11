@@ -242,3 +242,35 @@ Astra (GPT-6.2, high) made 10 points and confirmed that the web cipher still ope
 8. **A listener that throws** is reported, a task later, as an uncaught error. The other listeners and the messages after it still come, and the held queue never stalls.
 9. **Priority.** The engine's slices are RuntimeScheduler tasks at *low* priority, behind input, rendering and React's own updates, which have sooner deadlines. After each 100 ms of continuous slicing, one yield is a timer's, so idle callbacks and timers get a turn. The host's own long work shares the same bursts.
 10. **Waking on return to the screen.** `startEngine` takes `onForeground`. Coming back to the screen calls `networkChanged(true, "wake")`, as after a Mac's sleep: due reminders and sends go, and the mail is looked at. The phone's real network state comes with Stage 5's lifecycle; until then, a look while offline fails as any offline look does.
+
+## Step 4 (built): the demo on the engine
+
+The screens now talk to the engine. The demo server, its snapshot and `shift.ts` are gone: the phone runs `BackendCore` for every call.
+
+- **`host/connect.ts` (`openEngine`):** the phone's engine as the app runs it. The database is `Documents/terno/terno.db`. The AI is the offline demo model, and the return to the screen (AppState `active`) wakes the engine. The screens get their end of a new memory pair at once, and their first calls are held while the engine opens. The engine's state (opening, ready, failed) is a small external store.
+- **A failed open** closes the screens' end, so their calls fail at once. The root layout shows one sentence and Try Again in place of the tabs (`ui/engine-failed.tsx`; `mobile.engine.failed` in en and es, with the catalog's `app.tryAgain`). Try Again opens the engine on a new pair, and the client attaches to it. Nothing on the phone works without the engine, so no tab is left half empty.
+- **The demo mailbox is the written corpus, trimmed** (§5). `scripts/demo-dataset.ts` (`pnpm --filter @terno/mobile demo:dataset`) does the trimming:
+  - It keeps every conversation that "What matters" is written on (`DEMO_FEED_SUBJECTS`), then the newest others, whole conversations only, until the JSON reaches 3 MB, with at most six spam conversations.
+  - Result: 1,032 messages in 493 conversations, 3.00 MB of JSON, and 0.70 MB gzipped as base64. That is far under §5's 4 MB, so no fallback is needed.
+  - The script checks the trimmed set the way the phone will use it: it seeds a Node backend in a temp directory, writes the feed and reads it back (`demoFeedProblems`), and fails if a kind of row is missing.
+  - It writes the result to `src/demo/corpus.ts` as a string constant. A plain module needs no asset loader and no lazy load. It is decoded (atob, then fflate's gunzip) only on a first launch.
+- **The feed moved into the backend** (`packages/backend/src/demo-feed.ts`). It was hand-written in the snapshot script; now it is in one place, with its days relative to the seed's day, so the script and the phone write the same thing:
+  - `DEMO_FEED_SETTINGS`, `DEMO_FEED_SUBJECTS`, `fillDemoFeed` and `demoFeedProblems` are exported from `@terno/backend/demo`;
+  - `fillDemoFeed` ends with `today.changed()`, without which the renew, expire and ask rows stayed hidden.
+- **`demo/seed.ts` (`seedPhoneDemo`)** runs on a first launch only, in this order:
+  1. It reads the corpus and moves every message to the device's day. Each message keeps its London wall clock (`days.ts`), and London's offset comes from the UK rule, not `Intl` (tested against `Intl` for three years).
+  2. It seeds the mailbox (`seedDemo`) and applies the feed's settings.
+  3. It counts the mailbox as checked, so no model reads it.
+  4. It writes the feed.
+- **Fixed on the way: `countAsChecked` missed the owed-to-you key.** The desktop's `dev:demo-ai` counted a made-up mailbox as checked for dates and follow-ups, but not for what's owed to the user. Its first launch could then send the whole mailbox to that reader. `CHECKED_KEYS` now names all three, with a test that fails without the fix.
+- **Babel: `declare` fields.** `@terno/mail`'s `ProviderError` declares fields it defines later. React Native's Flow transform runs on every file and refuses those fields. `apps/mobile/babel.config.js` runs TypeScript's transform with `allowDeclareFields` first. It takes Expo's preset from `expo` itself, as Expo's default config does, so it adds no dependencies.
+- **Simulator builds are signed ad hoc** (`CODE_SIGN_IDENTITY=-`), not unsigned. An unsigned app has no entitlements, so the Keychain refuses it ("A required entitlement isn't present"), and the engine can't open. The failure screen showed the first time, as designed.
+- **Checked on the simulator, light and dark:**
+  - "What matters" on the engine shows 3 missed, 5 due today, 6 waiting and 1 overdue, with the days moved to today.
+  - The Inbox's newest mail is from yesterday afternoon, as the corpus's was from the afternoon before its morning.
+  - A relaunch keeps the mailbox and doesn't seed again.
+- **Known:** message *bodies* still name the corpus's own dates ("Thursday 5 November"). Moving the timestamps doesn't change body text, and the desktop's demo reads the same way.
+- **Tests:**
+  - `demo/days.test.ts`: the UK rule against `Intl`, and the wall clock kept in four time zones;
+  - `demo/seed.test.ts`: the shipped corpus seeded through `startEngine` on Node SQLite, no `demoFeedProblems`, the newest mail moved to yesterday at 16:30, and a second launch that reads no corpus;
+  - `account-checks.test.ts`: a made-up mailbox counts as checked for all three readers.

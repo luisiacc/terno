@@ -13,7 +13,7 @@ import type { MailProvider, ProviderRegistry, SyncSink } from "@terno/mail";
 import type { IncomingMessage } from "@terno/store";
 import { msg } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AccountChecks, DATED_CHECKED_KEY, FOLLOWUPS_CHECKED_KEY, type AccountChecksHost } from "./account-checks";
+import { AccountChecks, countAsChecked, DATED_CHECKED_KEY, FOLLOWUPS_CHECKED_KEY, OWED_CHECKED_KEY, type AccountChecksHost } from "./account-checks";
 import { Backend, plaintextCipher } from "./backend";
 import { readSettings } from "./settings";
 
@@ -132,6 +132,18 @@ describe("the checks' bookkeeping", () => {
     expect(t.kept.get("k")).toEqual({});
     await t.checks.synced(1);
     expect(t.made).toHaveLength(2);
+  });
+});
+
+describe("a made-up mailbox", () => {
+  it("plan 376: counts as checked by every reader, the owed-to-you check's too", async () => {
+    const kept = new Map<string, unknown>();
+    const store = {
+      settings: { get: async <T,>(key: string, fallback: T) => (kept.get(key) as T) ?? fallback, set: async (key: string, value: unknown) => void kept.set(key, value) },
+      accounts: { list: async () => [{ id: 1 }, { id: 2 }] },
+    } as unknown as Parameters<typeof countAsChecked>[0];
+    await countAsChecked(store, NOW);
+    for (const key of [DATED_CHECKED_KEY, FOLLOWUPS_CHECKED_KEY, OWED_CHECKED_KEY]) expect(kept.get(key), key).toEqual({ 1: { at: NOW }, 2: { at: NOW } });
   });
 });
 

@@ -1,6 +1,9 @@
 import { DEMO_DATASET, generateDataset, printFixtures, type Edition, type MockDataset, type PrintFixtureKey } from "@terno/mock-data";
 import type { IncomingMessage, MailStore } from "@terno/store";
 
+export { DEMO_FEED_SETTINGS, DEMO_FEED_SUBJECTS, demoFeedProblems, fillDemoFeed } from "./demo-feed";
+export { countAsChecked } from "./account-checks";
+
 /**
  * Plan 292: a demo mailbox other than the generated one (the written corpus): its dataset, and the starter rule and
  * learning example it seeds with, by sender and category name.

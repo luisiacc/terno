@@ -11,7 +11,7 @@
     "prebuild": "expo prebuild --clean",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.scripts.json",
     "testflight": "node scripts/testflight.mjs",
-    "demo:snapshot": "TZ=Europe/London tsx scripts/demo-snapshot.ts"
+    "demo:dataset": "TZ=Europe/London tsx scripts/demo-dataset.ts"
   },
   "dependencies": {
     "@expo/metro-runtime": "^58.0.19",

@@ -12,6 +12,8 @@ export const DATED_CHECKED_KEY = "dated:checked";
 export const FOLLOWUPS_CHECKED_KEY = "followups:checked";
 /** plan 280 (revision 3): the follow-ups reader's check of received mail for promises owed to you: its own record, so an account checked before it gets one */
 export const OWED_CHECKED_KEY = "followups:owedChecked";
+/** every reader's record of the accounts it has checked */
+export const CHECKED_KEYS = [DATED_CHECKED_KEY, FOLLOWUPS_CHECKED_KEY, OWED_CHECKED_KEY] as const;
 /** revision 10: once the offers' answers are carried over */
 const CHECKS_VERSION_KEY = "checks:version";
 const CHECKS_VERSION = 1;
@@ -162,9 +164,11 @@ export async function upgradeChecks(store: Pick<MailStore, "settings" | "account
   await store.settings.set(CHECKS_VERSION_KEY, CHECKS_VERSION);
 }
 
-/** A made-up mailbox (the demo's) counts as checked: thousands of a model's reads of nothing, at every start, otherwise. */
+/**
+ * A made-up mailbox (the demo's) counts as checked: thousands of a model's reads of nothing, at every start, otherwise.
+ * Every reader's record, the owed-to-you check's too (plan 376: it was left out, so the demo's received mail was all read).
+ */
 export async function countAsChecked(store: Pick<MailStore, "settings" | "accounts">, now: number): Promise<void> {
   const all: Checked = Object.fromEntries((await store.accounts.list()).map((a) => [a.id, { at: now }]));
-  await store.settings.set(DATED_CHECKED_KEY, all);
-  await store.settings.set(FOLLOWUPS_CHECKED_KEY, all);
+  for (const key of CHECKED_KEYS) await store.settings.set(key, all);
 }

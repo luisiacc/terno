@@ -3,9 +3,12 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useColorScheme } from "react-native";
+import { engineState } from "../host/connect";
+import { connect } from "../rpc";
 import { palettes } from "../theme";
+import { EngineFailed } from "../ui/engine-failed";
 import { Snack } from "../ui/snack";
 
 /** The phone's tabs (design 01–08): What matters, Mail, People, and iOS's own Search tab apart. */
@@ -17,11 +20,14 @@ export default function RootLayout() {
     const base = dark ? DarkTheme : DefaultTheme;
     return { ...base, dark, colors: { ...base.colors, primary: p.accent, background: p.bg, card: p.bg, text: p.ink, border: p.hair } };
   }, [dark, p]);
+  // the screens wait on their own calls while it opens; only a failed open replaces them
+  const failed = useSyncExternalStore(engineState.subscribe, () => engineState.get().kind === "failed");
   return (
     // gesture handler's root, for What matters' swipes (plan 375)
     <GestureHandlerRootView style={{ flex: 1 }}>
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
+      {failed ? <EngineFailed onRetry={connect} /> : (
       <NativeTabs tintColor={p.tab}>
         <NativeTabs.Trigger name="(matters)">
           {/* SF Symbols has no outline sparkles: the selected tab shows by its capsule and tint */}
@@ -40,6 +46,7 @@ export default function RootLayout() {
           <NativeTabs.Trigger.Label>{t("common.search")}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
+      )}
       <Snack />
     </ThemeProvider>
     </GestureHandlerRootView>

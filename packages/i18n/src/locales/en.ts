@@ -4614,11 +4614,11 @@ It contains none of your mail, contacts, settings or keys.
   "web.desktopOnly.agents.body": "Claude Code and Codex connect to Terno over a local socket (MCP), which a browser can’t provide.",
   "web.provider.desktopOnly": "IMAP/SMTP needs the desktop app: a browser can’t open IMAP or SMTP connections.",
   "mobile.provider.imapNotYet": "IMAP accounts aren’t on the phone yet. Gmail and Outlook are; IMAP stays on your Mac or PC for now.",
-  "mobile.demo.notHere": "The demo account can’t do this yet.",
   "mobile.loading": "Loading…",
   "mobile.search.hint": "Find mail by who sent it, its subject or any word in it.",
   "mobile.reader.missing": "This conversation isn’t here anymore. It may have been deleted on another device.",
   "mobile.tab.mail": "Mail",
+  "mobile.engine.failed": "Terno couldn’t open the mail on this phone. Try again, and if it keeps happening, restart the app.",
   "web.provider.gmailInPage": "In the browser, Gmail connects with Google sign-in on this page.",
 
   // ── system notifications (plan 41)

@@ -4546,11 +4546,11 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "web.desktopOnly.agents.body": "Claude Code y Codex se conectan a Terno por un socket local (MCP), que un navegador no puede ofrecer.",
   "web.provider.desktopOnly": "IMAP/SMTP necesita la app de escritorio: un navegador no puede abrir conexiones IMAP ni SMTP.",
   "mobile.provider.imapNotYet": "Las cuentas IMAP aún no están en el teléfono. Gmail y Outlook sí; por ahora IMAP sigue en tu Mac o PC.",
-  "mobile.demo.notHere": "La cuenta de demostración aún no puede hacer esto.",
   "mobile.loading": "Cargando…",
   "mobile.search.hint": "Encuentra correo por quién lo envió, su asunto o cualquier palabra que contenga.",
   "mobile.reader.missing": "Esta conversación ya no está aquí. Puede que se haya eliminado en otro dispositivo.",
   "mobile.tab.mail": "Correo",
+  "mobile.engine.failed": "Terno no pudo abrir el correo de este teléfono. Vuelve a intentarlo y, si sigue pasando, reinicia la app.",
   "web.provider.gmailInPage": "En el navegador, Gmail se conecta con el inicio de sesión de Google de esta página.",
 
   // ── system notifications (plan 41)
