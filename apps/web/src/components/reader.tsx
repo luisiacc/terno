@@ -547,7 +547,7 @@ const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, 
             {m.bodyHtml ? (
               <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: full })} quotes={quotes} />
             ) : m.bodyText !== null ? (
-              <TextBody text={m.bodyText} marks={marks} quotes={quotes} />
+              <TextBody text={m.bodyText} marks={marks} quotes={quotes} accountId={m.accountId} />
             ) : (
               <p className="text-sm text-muted-foreground italic">{m.bodyUnavailable ? t("attachments.bodyUnavailable") : m.bodyState === "full" ? t("attachments.noBody") : t("reader.downloading")}</p>
             )}

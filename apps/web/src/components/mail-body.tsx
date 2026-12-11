@@ -1,6 +1,6 @@
 import { cidImageSources, type AttachmentInfo, type MessageDetail } from "@terno/core";
 import DOMPurify from "dompurify";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { frameHeight, rememberHeight } from "~/lib/frame-heights";
 import { createPortal, flushSync } from "react-dom";
 import FullMessage from "./full-message";
@@ -25,7 +25,8 @@ import { forwardPrintKey, ownsLinkMenu, wantsNativeMenu } from "~/lib/print-open
 import { forwardMouseNav, forwardNavKey } from "~/lib/page";
 import { chooseOpenThread } from "~/state/app";
 import { allowRemoteFor, remoteAllowed, useRemoteConsent } from "~/lib/remote-consent";
-import { FRAME_MAX_HEIGHT, htmlHolds, MAIL_INTERACTION, markDocument, markTextParts, marksChanged, textHolds, type BodyMatch } from "~/lib/reader-marks";
+import { FRAME_MAX_HEIGHT, htmlHolds, MAIL_INTERACTION, markDocument, markTextParts, marksChanged, textHolds, type BodyMatch, type TextPart } from "~/lib/reader-marks";
+import { linkPieces } from "~/lib/text-links";
 import { Marked } from "./match-mark";
 
 import { openLink } from "~/lib/open-link";
@@ -670,8 +671,6 @@ export function QuoteToggle({ open, onToggle, controls, testId = "quote-toggle",
   );
 }
 
-const URL_RE = /(https?:\/\/[^\s<>"')]+)/g;
-
 /**
  * Plan 318: only the find bar (⌘F, its match keyed `find:` in `reader-find.ts`) opens folded history to show its match;
  * the list's search (plan 158, keyed `search:`) marks what's in view and leaves the history folded, as everything else does.
@@ -681,7 +680,7 @@ function findsHistory(marks: BodyMatch | null | undefined): marks is BodyMatch {
 }
 
 /** Plain-text body: trailing quoted history folded, links clickable. */
-export function TextBody({ text, marks, quotes }: { text: string; /** plan 158: a search's words (plan 317: or the find bar's phrase) */ marks?: BodyMatch | null; /** plan 394: the earlier mail this one quotes (see HtmlBody) */ quotes?: Pick<MessageDetail, "bodyHtml" | "bodyText"> | null }) {
+export function TextBody({ text, marks, quotes, accountId }: { text: string; /** plan 158: a search's words (plan 317: or the find bar's phrase) */ marks?: BodyMatch | null; /** plan 394: the earlier mail this one quotes (see HtmlBody) */ quotes?: Pick<MessageDetail, "bodyHtml" | "bodyText"> | null; /** plan 394: the message's account, which an address's draft is from */ accountId?: number }) {
   const [showQuoted, setShowQuoted] = useState(false);
   const { main, quoted } = useMemo(() => splitTextQuote(text, keepAnswers(quotes)), [text, quotes]);
   // plan 395: where a link goes, on the view's line, as in HTML mail (its words are its address: no description needed)
@@ -716,16 +715,40 @@ export function TextBody({ text, marks, quotes }: { text: string; /** plan 158: 
   useEffect(() => () => marksChanged(), []);
   // the whole body, links and the history shown included, is marked under one budget: a long mail repeating the words is
   // a few hundred marks, not one each (Codex series review)
+  const splits = useMemo(() => ({ main: linkPieces(main), quoted: quoted && showQuoted ? linkPieces(quoted) : { pieces: [], hrefs: [] } }), [main, quoted, showQuoted]);
+  // (a phrase is found across a link's edge, the reply and its history apart: plan 394)
+  const scope = useId();
   const pieces = useMemo(() => {
-    const mainPieces = main.split(URL_RE), quotedPieces = quoted && showQuoted ? quoted.split(URL_RE) : [];
-    const parts = markTextParts([...mainPieces, ...quotedPieces], marks);
-    return { main: mainPieces.map((text, i) => ({ text, parts: parts[i] })), quoted: quotedPieces.map((text, i) => ({ text, parts: parts[mainPieces.length + i] })) };
-  }, [main, quoted, showQuoted, marks]);
-  const render = (list: readonly { text: string; parts: ReturnType<typeof markTextParts>[number] | undefined }[]) =>
-    list.map(({ text: part, parts }, i) =>
-      i % 2 ? (
+    const { main: m, quoted: q } = splits;
+    const parts = markTextParts([...m.pieces, ...q.pieces], marks, scope, [m.pieces.length]);
+    const of = (split: typeof m, offset: number) => split.pieces.map((text, i) => ({ text, href: split.hrefs[i] ?? null, parts: parts[offset + i] }));
+    return { main: of(m, 0), quoted: of(q, m.pieces.length) };
+  }, [splits, marks, scope]);
+  // a page opens outside Terno; an address is a new draft to it from this message's account, as in HTML mail (plan 311)
+  const follow = (href: string) => {
+    const link = menuLink(href);
+    if (link?.kind === "mail") void writeTo(link, accountId);
+    else openLink(href);
+  };
+  const render = (list: readonly { text: string; href: string | null; parts: TextPart[] | null | undefined }[]) =>
+    list.map(({ text: part, href, parts }, i) =>
+      href ? (
         // ⇧F10 on it opens the conversation's menu with the link's items, as a right-click does (plan 284)
-        <a key={i} href={part} data-context-menu={ownsLinkMenu(menuLink(part)) || undefined} className="text-primary underline-offset-2 hover:underline" onClick={(e) => (e.preventDefault(), openLink(part))} {...linkEvents}>
+        <a
+          key={i}
+          href={href}
+          data-context-menu={ownsLinkMenu(menuLink(href)) || undefined}
+          className="text-primary underline-offset-2 hover:underline"
+          onClick={(e) => (e.preventDefault(), follow(href))}
+          // (a middle click on an address is no new tab: the same draft)
+          onAuxClick={(e) => {
+            const link = e.button === 1 ? menuLink(href) : null;
+            if (link?.kind !== "mail") return;
+            e.preventDefault();
+            void writeTo(link, accountId);
+          }}
+          {...linkEvents}
+        >
           <Marked text={part} needles={undefined} parts={parts ?? null} testId="reader-match" body />
         </a>
       ) : (

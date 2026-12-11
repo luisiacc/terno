@@ -1,6 +1,7 @@
 import { DESIGN_HINT, hasRemoteContentDom, mailDesignDom, REMOTE_HINT } from "./mail";
 import { applyMailStyles, type MailStyles } from "./mail-css";
 import { mayHaveQuote, stripTrailingQuote } from "./quote-html";
+import { linkifyHtml } from "./linkify-html";
 
 export interface PreparedMail {
   styles: MailStyles;
@@ -115,6 +116,8 @@ function buildPrepared(
   protocolRelative: boolean,
 ): PreparedMail {
   const body = sanitize(html);
+  // plan 394: a URL or an address written as text links, as in plain-text mail
+  linkifyHtml(body);
   const { css, watched, painted } = applyMailStyles(body);
   // Skip DOM walk on plain, uncolored mail (Codex critique #6); still run if a style attribute holds entities like `c&#111;lor:` (Codex code review #3)
   const mayHaveEncodedStyle = /\bstyle\s*=\s*[^>]*(?:&#|&[a-z]+;)/i.test(html);

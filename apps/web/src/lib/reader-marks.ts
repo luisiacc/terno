@@ -171,31 +171,58 @@ export function piecesOf(mark: HTMLElement): HTMLElement[] {
   return group ? [...(mark.getRootNode() as ParentNode).querySelectorAll<HTMLElement>(`mark[data-reader-group="${group}"]`)] : [mark];
 }
 
+/** A plain-text body's marked piece: a match split by a link (plan 394) is a mark per piece, its first counting (plan 317). */
+export type TextPart = MatchPart & { group?: string; first?: boolean };
+
 /**
  * A plain-text body's pieces (its text between links, and the links), in reading order, marked under the same bound as an
  * HTML mail's: one budget of characters read and marks made for the whole body, the rest left as it is, unmarked. Null
- * for a piece with nothing marked.
+ * for a piece with nothing marked. Plan 394: matched across its pieces (a phrase may run into a link), each run of
+ * pieces (`runs`: where one ends, the next starts; the reply and its history) on its own; `scope` keeps groups apart.
  */
-export function markTextParts(pieces: readonly string[], match: BodyMatch | null | undefined): (MatchPart[] | null)[] {
-  let chars = MAX_CHARS, marks = MAX_MARKS;
-  return pieces.map((piece) => {
-    if (!match || chars <= 0 || marks <= 0) return null;
-    const read = piece.slice(0, chars);
+export function markTextParts(pieces: readonly string[], match: BodyMatch | null | undefined, scope = "t", runs: readonly number[] = []): (TextPart[] | null)[] {
+  const out: (TextPart[] | null)[] = pieces.map(() => null);
+  if (!match) return out;
+  let chars = MAX_CHARS, marks = MAX_MARKS, group = 0;
+  const ends = [...runs.filter((r) => r > 0 && r < pieces.length), pieces.length];
+  let from = 0;
+  for (const to of ends) {
+    const run = pieces.slice(from, to);
+    const read = run.join("").slice(0, Math.max(0, chars));
     chars -= read.length;
-    const found = match.parts(read);
-    if (!found) return null;
-    const out: MatchPart[] = [];
-    const plain = (text: string) => {
-      const last = out[out.length - 1];
-      if (last && !last.hit) out[out.length - 1] = { text: last.text + text, hit: false };
-      else out.push({ text, hit: false });
-    };
-    for (const part of found) {
-      if (part.hit && marks > 0) { marks--; out.push(part); } else plain(part.text);
+    const found = read && marks > 0 ? match.parts(read) : null;
+    if (found) {
+      // each part laid over the pieces it spans, by offset (both in order: one pass)
+      let piece = 0, pieceStart = 0, at = 0;
+      for (const part of found) {
+        const hit = part.hit && marks > 0;
+        if (hit) marks--;
+        const id = hit ? `${scope}${group++}` : undefined;
+        let first = true;
+        for (let left = part.text; left; ) {
+          while (pieceStart + run[piece]!.length <= at) pieceStart += run[piece++]!.length;
+          const take = Math.min(left.length, pieceStart + run[piece]!.length - at);
+          const text = left.slice(0, take);
+          const list = (out[from + piece] ??= []);
+          const last = list[list.length - 1];
+          if (!hit && last && !last.hit) list[list.length - 1] = { text: last.text + text, hit: false };
+          else list.push(hit ? { text, hit: true, group: id, first } : { text, hit: false });
+          first = false;
+          left = left.slice(take);
+          at += take;
+        }
+      }
+      // a piece with nothing marked stays plain (null); what's past the budget is left as it is
+      for (let i = from; i < to; i++) {
+        const list = out[i];
+        if (!list?.some((p) => p.hit)) { out[i] = null; continue; }
+        const shownText = list.reduce((n, p) => n + p.text.length, 0);
+        if (shownText < pieces[i]!.length) list.push({ text: pieces[i]!.slice(shownText), hit: false });
+      }
     }
-    if (read.length < piece.length) plain(piece.slice(read.length));
-    return out;
-  });
+    from = to;
+  }
+  return out;
 }
 
 /** An HTML mail's text as it reads (&#233; is é), bounded. A parsed document runs nothing and loads nothing. */

@@ -183,4 +183,31 @@ test("a right-click on a link in a mail offers the link's own items", async ({ a
     await page.keyboard.press("Escape");
     await expect(menu(page)).toHaveCount(0);
   });
+
+  // plan 394: www. and bare addresses in text link too, a sentence's period left outside; an address is a draft
+  await scenario("a plain-text mail's www. link and bare address: the page opens outside, the address is a draft from the message's account", async () => {
+    const text = await ingest(server, "link-menu-bare", "Plain contacts", { text: "Steps at www.support.test/steps. Questions? Write to ana@support.test." });
+    await page.keyboard.press("Escape");
+    await selectThread(page, text.id, 'subject:"Plain contacts"');
+    const reader = page.getByTestId("reader");
+    await expect(reader.getByRole("link", { name: "www.support.test/steps", exact: true })).toHaveAttribute("href", "https://www.support.test/steps");
+    await page.evaluate(() => { (window as unknown as { opened: string[] }).opened = []; });
+    await reader.getByRole("link", { name: "www.support.test/steps", exact: true }).click();
+    await expect.poll(opened).toEqual(["https://www.support.test/steps"]);
+    await reader.getByRole("link", { name: "ana@support.test", exact: true }).click();
+    await expect.poll(() => draft(page)).toMatchObject({ mode: "new", toText: "ana@support.test", subject: "", accountId: text.accountId });
+    await expect(page.getByTestId("compose-body")).toBeFocused();
+    await back();
+  });
+
+  await scenario("an address written as text in HTML mail is a link, and a click is a draft", async () => {
+    const html = await ingest(server, "link-menu-html-text", "HTML contacts", { html: "<p>Questions? Write to ben@support.test.</p>" });
+    await page.keyboard.press("Escape");
+    await selectThread(page, html.id, 'subject:"HTML contacts"');
+    const frame = page.getByTestId("reader").frameLocator("iframe[data-mail]");
+    await frame.getByRole("link", { name: "ben@support.test", exact: true }).click();
+    await expect.poll(() => draft(page)).toMatchObject({ mode: "new", toText: "ben@support.test", accountId: html.accountId });
+    await back();
+  });
 });
+

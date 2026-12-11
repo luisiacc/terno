@@ -69,7 +69,7 @@ export function HeldMessage({ held, icons }: { held: HeldSend; icons: boolean })
         {held.bodyHtml ? (
           <HtmlBody html={held.bodyHtml} messageId={bodyId} accountId={held.accountId} attachments={files} remoteImages={remoteImages} appearance={mailAppearance} inlineImages />
         ) : (
-          <TextBody text={held.bodyText} />
+          <TextBody text={held.bodyText} accountId={held.accountId} />
         )}
         {/* plan 351 (Gemini review): the pictures in its text (a signature's logo) aren't files, as the reader lists them */}
         {listed.length > 0 && <ReaderAttachments messageId={bodyId} accountId={held.accountId} attachments={listed} />}

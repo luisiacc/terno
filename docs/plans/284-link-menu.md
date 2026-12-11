@@ -16,7 +16,7 @@ And, while it was being built:
 
 - **The conversation's menu** (`components/message-menu.tsx`, `MessageMenu`): one `ContextMenu` around the conversation. Its `onContextMenu` reads the message under the pointer (`[data-message-id]`) and any selected text; the menu starts with Copy for a selection (the desktop app has no native menu), then `MessageItems`: the message's answers, the person it's from (`PersonItems`, plan 194), copy, print, original.
 - **HTML mail** (`components/mail-body.tsx`): a right-click inside a mail's frame doesn't leave it, so the frame's document replays it as a new `contextmenu` on the `<iframe>` element. The menu sees the frame as the target and loses what was under the pointer.
-- **Plain-text mail** renders its URLs as `<a href>` in the page (`URL_RE`), so a right-click there reaches the menu with the link as its target. Bare addresses in text aren't linked.
+- **Plain-text mail** renders its URLs as `<a href>` in the page (`URL_RE`), so a right-click there reaches the menu with the link as its target. Bare addresses in text aren't linked. (Plan 394 links them, and `www.` addresses, in plain text and in HTML mail's text.)
 - **`wantsNativeMenu`** (`lib/print-open.ts`): on the web build, a link, image, field or selection keeps the browser's own menu; the desktop app has none, so it always gets ours.
 - **A link's click** (`lib/open-link.ts`): http(s) and `mailto:` go to the system (desktop) or a new tab (web), never anywhere in Terno.
 - **Person items** (`components/person-menu.tsx`): "New message to {name}" opens a new draft to them from the conversation's account; "Conversations with {name}" searches everywhere for the address (plan 140, an inline `setApp`); Copy address (`copyAddress`, with its "Copied: …" snack).
