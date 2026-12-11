@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./account-status": "./src/account-status.ts",
+    "./ai-offer": "./src/ai-offer.ts",
     "./attachment-bytes": "./src/attachment-bytes.ts",
     "./attachment-stage": "./src/attachment-stage.ts",
     "./boot": "./src/boot.ts",
