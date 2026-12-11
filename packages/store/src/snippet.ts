@@ -16,7 +16,7 @@ const ANGLE_URL = /<\s*(?:https?:\/\/|www\.|mailto:)[^<>\s]*\s*>/gi;
  * `[text](target "title")` and `![alt](target)`: the words stay. The target one balanced pair deep ("a_(b)"), no spaces
  * but before its title: each part starts on a character the one before can't take, so a broken one fails at once.
  */
-const MD_LINK = /!?\[([^[\]]*)\]\(<?(?:[^()\s<>]|\([^()\s]*\))*>?(?: (?:"[^"]*"|'[^']*'))?\)/g;
+const MD_LINK = /!?\[([^[\]]*)\]\( ?<?(?:[^()\s<>]|\([^()\s]*\))*>?(?: (?:"[^"]*"|'[^']*'))? ?\)/g;
 /** (to a bracket: "(https://…)" leaves "()", which goes) */
 const BARE_URL = /(?<![\p{L}\p{N}@.\-/])(?:https?:\/\/|www\.|mailto:)[^\s<>"()[\]]*/giu;
 /** What removing a link's target leaves: "()", "[]", "<>". */
@@ -46,7 +46,8 @@ export function cleanSnippetLine(line: string): string {
   let s = line.trimStart().slice(0, LINE_READ);
   // most lines carry no markup at all: nothing to do but collapse
   if (/[<[\]&#:*=_-]|www\./i.test(s)) {
-    s = s.replace(ANGLE_URL, " ").replace(MD_LINK, "$1").replace(BARE_URL, " ").replace(EMPTY_PAIR, " ").replace(COMMENT, " ").replace(TAG, " ").replace(ENTITY, entity);
+    // (a Markdown link first: its target may be bracketed)
+    s = s.replace(MD_LINK, "$1").replace(ANGLE_URL, " ").replace(BARE_URL, " ").replace(EMPTY_PAIR, " ").replace(COMMENT, " ").replace(TAG, " ").replace(ENTITY, entity);
     s = s.trim();
     if (RULE_ONLY.test(s)) return "";
     s = s.replace(HEADING, "");

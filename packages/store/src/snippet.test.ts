@@ -52,6 +52,9 @@ describe("a clean preview", () => {
   // Codex code review
   it("keeps a balanced target's words; a broken link is text", () => {
     expect(makeSnippet("[guide](https://acme.example/a_(b)) now")).toBe("guide now");
+    // (round 2) a bracketed target, and one padded with spaces
+    expect(makeSnippet("[Docs](<https://acme.example/d>) now")).toBe("Docs now");
+    expect(makeSnippet("[Docs]( https://acme.example/d ) now")).toBe("Docs now");
     // (a target with spaces isn't one: the text stays, read at once; its time is the ingest gates' to watch)
     expect(makeSnippet(`[x](${" ".repeat(8000)}X(`)).toBe("[x]( X(");
   });
