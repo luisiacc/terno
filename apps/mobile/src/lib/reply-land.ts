@@ -1,6 +1,7 @@
 import { nothingTyped, type DraftFields } from "@terno/client/draft-fields";
 import type { RpcLike } from "@terno/client/rpc";
 import type { Account, ReplyAnswerOffer, ThreadDetail } from "@terno/core";
+import type { WriteNow } from "./ai-write";
 import type { ReplyCard } from "./ai-replies";
 import { composer } from "./composer";
 
@@ -18,8 +19,8 @@ export async function landReply(o: {
   accounts: readonly Account[];
   /** Use (null), or the answer a pill gives */
   answer: ReplyAnswerOffer | null;
-  /** the text of the signature a draft goes with */
-  signature: (fields: DraftFields) => string | null;
+  /** the gate and the signature, for the draft as it is when a pill's words are asked */
+  now: (fields: DraftFields) => WriteNow;
   stale: () => void;
 }): Promise<void> {
   const { card } = o;
@@ -42,6 +43,6 @@ export async function landReply(o: {
     if (!here) return void card.giveBack(used);
     open.write.linked(() => void card.giveBack(used));
     if (o.answer === null) open.write.place(row.body ?? "");
-    else open.write.write({ said: "", tone: null, decision: o.answer, signature: o.signature(open.session.fields) });
+    else open.write.write({ said: "", tone: null, decision: o.answer }, o.now(open.session.fields));
   });
 }

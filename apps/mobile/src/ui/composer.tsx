@@ -87,16 +87,21 @@ function Composer({ open }: { open: ComposerOpen }) {
   const ai = useSyncExternalStore(useCallback((l: () => void) => write.subscribe(l), [write]), () => write.state);
   const writing = ai.phase === "writing";
   const held = sending || adding > 0 || picking || writing;
-  // Write's sheet, and what's typed in it (kept while this composer is open)
+  // Write's sheet, and what's typed in it (kept while this composer is open, and until it has written)
   const [sheet, setSheet] = useState(false);
   const [said, setSaid] = useState("");
   const [tone, setTone] = useState<WriteTone | null>(null);
   const offered = draftingOffered({ devAi: boot?.devAi ?? null, settings: boot?.settings ?? null, accounts }, f.accountId);
+  // the gate closed under it (Pro ended, the account's AI turned off): it goes
+  useEffect(() => {
+    if (!offered) setSheet(false);
+  }, [offered]);
   // the AI changed the draft (its words, an Undo): what's on screen follows
   useEffect(() => write.subscribe(() => setF(session.fields)), [write, session]);
 
   const edit = (patch: Partial<DraftFields>) => {
-    if (!session.edit(patch)) return;
+    // while it writes nothing here changes: the words are being written for the draft as it was
+    if (write.writing || !session.edit(patch)) return;
     setF(session.fields);
     setProblem(null);
   };
@@ -112,15 +117,21 @@ function Composer({ open }: { open: ComposerOpen }) {
   const files = (f.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
   const account = accounts.find((a) => a.id === f.accountId);
   const signature = resolveSignature(f, accounts, boot?.signatures ?? null);
+  // each submission, Try Again too, as the draft is now: its gate and its account's signature
+  const now = { offered, signature: signature?.text ?? null };
 
   const startWrite = () => {
-    if (!write.write({ said, tone, signature: signature?.text ?? null })) return;
+    // what was said stays through a Stop or a failure, for the next opening; it goes once it has written
+    if (!write.write({ said, tone, written: () => setSaid("") }, now)) return;
     setSheet(false);
-    setSaid("");
     setProblem(null);
   };
   const undoWrite = () => {
-    if (write.undo()) AccessibilityInfo.announceForAccessibility(t("mobile.write.restored"));
+    const undone = write.undo();
+    if (!undone) return;
+    // typed over since: those words are one Undo away (the desktop's edited Undo, plan 161); the snack says it to the reader
+    if (undone.edited) snack.show(t("aiDraft.undone"), async () => void write.bringBack());
+    else AccessibilityInfo.announceForAccessibility(t("mobile.write.restored"));
   };
 
   const cancel = () => {
@@ -311,12 +322,14 @@ function Composer({ open }: { open: ComposerOpen }) {
               {ai.problem}
             </Text>
             <View style={styles.pills}>
-              <Pill label={t("aiDraft.tryAgain")} onPress={() => void write.retry()} />
+              {offered ? <Pill label={t("aiDraft.tryAgain")} onPress={() => void write.retry(now)} /> : null}
               <Pill label={t("replies.dismiss")} onPress={() => write.dismiss()} />
             </View>
           </View>
         ) : ai.canUndo && !writing ? (
           <View style={styles.undo}>
+            {/* stopped at the model's length: the words are kept, and it says so */}
+            {ai.cutOff ? <Text style={[type.subhead, { color: p.ink2 }]}>{t("aiDraft.check.cutOff")}</Text> : null}
             <Pill icon="undo" label={t("mobile.write.undo")} onPress={undoWrite} />
           </View>
         ) : null}
@@ -357,7 +370,7 @@ function Composer({ open }: { open: ComposerOpen }) {
           </View>
         ) : null}
       </ScrollView>
-      {sheet && !held ? <WriteSheet reply={f.mode === "reply" || f.mode === "replyAll"} said={said} tone={tone} onSaid={setSaid} onTone={setTone} onWrite={startWrite} onClose={() => setSheet(false)} /> : null}
+      {sheet && !held && offered ? <WriteSheet reply={f.mode === "reply" || f.mode === "replyAll"} said={said} tone={tone} onSaid={setSaid} onTone={setTone} onWrite={startWrite} onClose={() => setSheet(false)} /> : null}
     </View>
   );
 }
@@ -392,9 +405,10 @@ function RecipientField({ label, value, accountId, autoFocus, editable, onChange
       live = false;
     };
   }, [ask]);
-  const items = found?.ask === ask ? found.items : [];
+  // none while it can't be changed (sent, or the AI writing for these people)
+  const items = editable && found?.ask === ask ? found.items : [];
   const pick = (person: { name: string; email: string }) => {
-    if (found?.ask !== ask) return;
+    if (!editable || found?.ask !== ask) return;
     const next = `${value.slice(0, token.start)}${token.start > 0 ? " " : ""}${formatAddressList([person])}, ${value.slice(token.end).replace(/^\s*[,;]?\s*/, "")}`;
     onChange(next);
     setCaret(next.length);
@@ -471,7 +485,7 @@ const styles = StyleSheet.create({
   streaming: { paddingHorizontal: metrics.gutter, paddingTop: 12, minHeight: 160, gap: 12 },
   streamText: { fontSize: 17, lineHeight: 25, letterSpacing: -0.41 },
   aiNote: { marginHorizontal: metrics.gutter - 8, marginTop: 12, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 16, gap: 10 },
-  undo: { paddingHorizontal: metrics.gutter, marginTop: 10, flexDirection: "row" },
+  undo: { paddingHorizontal: metrics.gutter, marginTop: 10, gap: 8, alignItems: "flex-start" },
   signature: { fontSize: 15, lineHeight: 21, paddingHorizontal: metrics.gutter, marginTop: 14 },
   quote: { paddingHorizontal: metrics.gutter, marginTop: 16, gap: 10 },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

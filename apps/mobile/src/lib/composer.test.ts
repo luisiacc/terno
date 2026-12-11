@@ -205,7 +205,7 @@ describe("plan 380 §5: Write with AI in the open composer", () => {
     open.session.edit({ bodyText: "notes" });
     let heard = 0;
     const off = composer.subscribe(() => heard++);
-    expect(open.write.write({ said: "x", tone: null, signature: null })).toBe(true);
+    expect(open.write.write({ said: "x", tone: null }, { offered: true, signature: null })).toBe(true);
     expect(composer.writing()).toBe(true);
     expect(heard).toBeGreaterThan(0);
     await composer.close(open);
@@ -225,7 +225,7 @@ describe("plan 380 §5: Write with AI in the open composer", () => {
       await composer.open(rpc, { kind: "new" }, accounts);
       const open = composer.current()!;
       open.session.edit({ bodyText: "words" });
-      open.write.write({ said: "x", tone: null, signature: null });
+      open.write.write({ said: "x", tone: null }, { offered: true, signature: null });
       open.write.stop();
       if (how === "close") await composer.close(open);
       else if (how === "discard") await composer.discard(open);

@@ -14,7 +14,12 @@ import { t } from "@terno/i18n";
  *   time; the composer shows it in the body's place and nothing can be typed there meanwhile (`writing`).
  * - Stop (`ai.cancel`) leaves the draft as it was.
  * - The answer replaces the body, fills an empty subject, and is recorded as written (`writing.commitGeneration`, after
- *   the save that gives the draft its id); the words it replaced are kept for one Undo ("Restore what you wrote").
+ *   the save that gives the draft its id); the words it replaced are kept for one Undo ("Restore what you wrote"). An
+ *   answer cut off at the model's length is kept, and said to be (`cutOff`).
+ * - The Undo puts the subject back only while it's still the one it filled. Over words typed since it wrote, it keeps
+ *   those for `bringBack` (the snack's Undo), as the desktop's edited Undo does (plan 161): nothing typed is lost.
+ * - Every submission, Try Again too, reads the composer as it is then (`WriteNow`): the gate, and the signature of the
+ *   account the draft is from now.
  * - `end` (the composer closed) stops what's running and lets the session's snapshot go (`ai.composeEnd`).
  *
  * A reply's pill or Use (plan 339) lands here too, `linked` to its prepared row: taking the draft back to nothing (the
@@ -30,21 +35,43 @@ export interface WriteState {
   problem: string | null;
   /** an Undo is there: the words it replaced can come back */
   canUndo: boolean;
+  /** the words it last wrote stopped at the model's length: they're kept, and said to be cut off */
+  cutOff: boolean;
 }
 
 export interface WriteAsk {
   said: string;
   tone: WriteTone | null;
   decision?: ReplyAnswerOffer;
-  /** the text of the signature the draft goes with; null: none */
+  /** it wrote (this ask, or Try Again of it): what was asked is done with */
+  written?: () => void;
+}
+
+/** What a submission reads of the composer as it is then. */
+export interface WriteNow {
+  /** `draftingOffered` for the draft's account now */
+  offered: boolean;
+  /** the text of the signature the draft goes with now; null: none */
   signature: string | null;
 }
 
 interface Before {
   bodyText: string;
   bodyHtml: string;
-  subject?: string;
-  subjectEdited?: boolean;
+  /** the subject it filled, and what was there before */
+  subject?: { was: string; wasEdited: boolean; filled: string };
+}
+
+/** An Undo over words typed since it wrote: those words, for `bringBack` */
+interface Undone {
+  bodyText: string;
+  bodyHtml: string;
+  /** the body the Undo left: anything else there since and they don't come back */
+  left: string;
+  /** the subject the Undo put back, from the one it filled */
+  subject: Before["subject"] | null;
+  before: Before;
+  written: string | null;
 }
 
 export interface WriteOptions {
@@ -63,7 +90,7 @@ const defaultFrame = (paint: () => void): (() => void) => {
   return () => clearTimeout(id);
 };
 
-const IDLE: WriteState = { phase: "idle", text: "", problem: null, canUndo: false };
+const IDLE: WriteState = { phase: "idle", text: "", problem: null, canUndo: false, cutOff: false };
 
 export class WriteSession {
   /** `ai.compose`'s session for this draft (`ai.composeEnd` lets it go) */
@@ -80,6 +107,8 @@ export class WriteSession {
   private before: Before | null = null;
   /** the words it last put in the body */
   private written: string | null = null;
+  /** an edited Undo's words, until the draft moves on */
+  private undone: Undone | null = null;
   /** the prepared reply this draft was opened from, and how to give it back */
   private link: (() => void) | null = null;
 
@@ -110,9 +139,9 @@ export class WriteSession {
     this.link = back;
   }
 
-  /** false: not now (already writing, or the composer closed) */
-  write(ask: WriteAsk): boolean {
-    if (this.ended || this.writing || this.draft.isFrozen) return false;
+  /** false: not now (already writing, the composer closed, or the AI isn't offered for this draft) */
+  write(ask: WriteAsk, now: WriteNow): boolean {
+    if (this.ended || this.writing || this.draft.isFrozen || !now.offered) return false;
     this.last = ask;
     const requestId = this.o.uuid();
     const fields = this.draft.fields;
@@ -120,23 +149,24 @@ export class WriteSession {
     this.streamed = "";
     this.asked = true;
     this.listen();
-    this.set({ phase: "writing", text: "", problem: null, canUndo: this.s.canUndo });
+    this.set({ ...IDLE, phase: "writing", canUndo: this.s.canUndo });
     const params = composeRequest(fields, {
       requestId,
       session: this.id,
       instruction: writeInstruction(ask.said, ask.tone),
       ...(ask.decision ? { decision: ask.decision } : {}),
-      signature: ask.signature,
+      signature: now.signature,
       timezone: (this.o.timezone ?? localTimezone)(),
     });
     this.rpc.call("ai.compose", params).then(
       (result) => {
         if (this.request !== requestId) return;
         this.finish();
-        if (result.status === "waitingBody") return this.set({ phase: "waitingBody", text: "", problem: t("aiDraft.downloading"), canUndo: this.s.canUndo });
+        if (result.status === "waitingBody") return this.set({ ...IDLE, phase: "waitingBody", problem: t("aiDraft.downloading"), canUndo: this.s.canUndo });
         if (!result.text.trim()) return this.fail(t("errors.ai.draftFailed"));
         if (!this.put(result.text, result.subject)) return this.fail(t("errors.ai.draftFailed"));
-        this.set({ ...IDLE, canUndo: true });
+        this.set({ ...IDLE, canUndo: true, cutOff: result.stop === "length" });
+        ask.written?.();
       },
       (error: unknown) => {
         if (this.request !== requestId) return;
@@ -150,9 +180,9 @@ export class WriteSession {
     return true;
   }
 
-  /** Try Again: what was asked last, over the draft as it is now */
-  retry(): boolean {
-    return this.last ? this.write(this.last) : false;
+  /** Try Again: what was asked last, over the draft as it is now (its gate and signature too) */
+  retry(now: WriteNow): boolean {
+    return this.last ? this.write(this.last, now) : false;
   }
 
   /** Stop: the request ends, and the draft stays as it was */
@@ -179,19 +209,45 @@ export class WriteSession {
     return true;
   }
 
-  /** "Restore what you wrote": the words it replaced, once. A draft taken back to nothing gives its reply back. */
-  undo(): boolean {
+  /**
+   * "Restore what you wrote": the words it replaced, once, and the subject it filled while it's still that. `edited`:
+   * words were typed over its own since, and `bringBack` can bring them back. A draft taken back to nothing, untouched
+   * since, gives its reply back.
+   */
+  undo(): false | { edited: boolean } {
     const before = this.before;
     if (!before || this.writing || this.ended) return false;
-    const subject = before.subject !== undefined ? { subject: before.subject, subjectEdited: before.subjectEdited ?? false } : {};
-    if (!this.draft.edit({ bodyText: before.bodyText, bodyHtml: before.bodyHtml, ...subject })) return false;
+    const d = this.draft.fields;
+    const edited = d.bodyText !== this.written;
+    // a subject the user changed since is theirs
+    const subject = before.subject && d.subject === before.subject.filled ? before.subject : null;
+    if (!this.draft.edit({ bodyText: before.bodyText, bodyHtml: before.bodyHtml, ...(subject ? { subject: subject.was, subjectEdited: subject.wasEdited } : {}) })) return false;
+    this.undone = edited ? { bodyText: d.bodyText, bodyHtml: d.bodyHtml, left: before.bodyText, subject, before, written: this.written } : null;
     this.before = null;
     this.set({ ...IDLE });
-    if (!before.bodyText.trim() && this.link) {
+    if (!edited && !before.bodyText.trim() && this.link) {
       const back = this.link;
       this.link = null;
       back();
     }
+    return { edited };
+  }
+
+  /**
+   * The snack's Undo after an edited Restore: the words typed over the AI's come back, its subject with them, and the
+   * Restore is offered again. False once the draft has moved on (typed in, written again, or closed).
+   */
+  bringBack(): boolean {
+    const u = this.undone;
+    if (!u || this.ended || this.writing || this.before) return false;
+    const d = this.draft.fields;
+    if (d.bodyText !== u.left) return false;
+    const subject = u.subject && d.subject === u.subject.was ? { subject: u.subject.filled, subjectEdited: true } : {};
+    if (!this.draft.edit({ bodyText: u.bodyText, bodyHtml: u.bodyHtml, ...subject })) return false;
+    this.undone = null;
+    this.before = u.before;
+    this.written = u.written;
+    this.set({ ...IDLE, canUndo: true });
     return true;
   }
 
@@ -232,7 +288,7 @@ export class WriteSession {
   }
 
   private fail(problem: string): void {
-    this.set({ phase: "failed", text: "", problem, canUndo: this.s.canUndo });
+    this.set({ ...IDLE, phase: "failed", problem, canUndo: this.s.canUndo });
   }
 
   /** The text in the body, an empty subject filled; what it replaced kept for the Undo. False: the draft refused it. */
@@ -240,11 +296,14 @@ export class WriteSession {
     const d = this.draft.fields;
     const fill = subject?.trim() && !d.subject.trim() ? subject.trim() : null;
     // written again over its own words, untouched: the Undo still brings back what the user wrote
-    const before: Before = this.before && d.bodyText === this.written ? this.before : { bodyText: d.bodyText, bodyHtml: d.bodyHtml, ...(fill ? { subject: d.subject, subjectEdited: d.subjectEdited } : {}) };
+    const kept = this.before && d.bodyText === this.written ? this.before : null;
+    const filled = fill ? { was: d.subject, wasEdited: d.subjectEdited, filled: fill } : kept?.subject;
+    const before: Before = { bodyText: kept ? kept.bodyText : d.bodyText, bodyHtml: kept ? kept.bodyHtml : d.bodyHtml, ...(filled ? { subject: filled } : {}) };
     // the phone writes plain text: a rich draft's HTML would keep the old words beside the new
     if (!this.draft.edit({ bodyText: text, bodyHtml: "", ...(fill ? { subject: fill, subjectEdited: true } : {}) })) return false;
     this.before = before;
     this.written = text;
+    this.undone = null;
     void this.record(text);
     return true;
   }

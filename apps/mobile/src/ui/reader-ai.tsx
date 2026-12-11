@@ -1,4 +1,4 @@
-import { repliesOffered, summariesOffered } from "@terno/client/ai-offer";
+import { draftingOffered, repliesOffered, summariesOffered } from "@terno/client/ai-offer";
 import { summarizable, nextShownUnread, summarySources, type ShownUnread } from "@terno/client/summaries";
 import { resolveSignature } from "@terno/client/signature-choice";
 import type { ReplyAnswerOffer, ThreadDetail } from "@terno/core";
@@ -91,7 +91,7 @@ export function ReaderAi({ detail, drafts, handle }: { detail: ThreadDetail; dra
       detail,
       accounts,
       answer,
-      signature: (fields) => resolveSignature(fields, accounts, boot?.signatures ?? null)?.text ?? null,
+      now: (fields) => ({ offered: draftingOffered(offer, fields.accountId), signature: resolveSignature(fields, accounts, boot?.signatures ?? null)?.text ?? null }),
       stale: () => snack.error(t("mobile.replies.stale")),
     });
   };

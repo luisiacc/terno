@@ -22,7 +22,7 @@ describe("another mailbox waits for Write with AI (plan 380 §5, Neon's review 3
     await composer.open(rpc, { kind: "new" }, [{ id: 1, email: "me@acme.studio" }] as Account[]);
     const open = composer.current()!;
     open.session.edit({ bodyText: "notes" });
-    open.write.write({ said: "", tone: null, signature: null });
+    open.write.write({ said: "", tone: null }, { offered: true, signature: null });
     expect(await putAwayForSwitch()).toBe(en["mobile.mailbox.writingFirst"]);
     expect(composer.current()).toBe(open);
     open.write.stop();

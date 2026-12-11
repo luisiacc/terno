@@ -112,7 +112,7 @@ describe("Use and a pill land in the reply composer (plan 339 on the phone)", ()
     c.card.shows(detail(), ctx());
     await settle();
     let stale = 0;
-    const go = (answer: Parameters<typeof landReply>[0]["answer"]) => landReply({ rpc: c.rpc, card: c.card, detail: detail(), accounts, answer, signature: () => "Luis", stale: () => stale++ });
+    const go = (answer: Parameters<typeof landReply>[0]["answer"]) => landReply({ rpc: c.rpc, card: c.card, detail: detail(), accounts, answer, now: () => ({ offered: true, signature: "Luis" }), stale: () => stale++ });
     return { ...c, go, stale: () => stale };
   };
 
