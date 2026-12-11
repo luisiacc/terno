@@ -3,7 +3,7 @@ import { Directory, File } from "expo-file-system";
 import { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, getItemAsync, setItemAsync } from "expo-secure-store";
 import type { KeyStore } from "./cipher";
 import { platformFiles, type FileEntry, type FileSystem } from "./files";
-import { hostYield } from "./yield";
+import { nextTask } from "./yield";
 
 /**
  * Plan 376 §4: the host's native pieces, each a thin adapter over an Expo module (their logic is in files.ts,
@@ -49,11 +49,11 @@ export const secureKeyStore: KeyStore = {
   set: (name, value) => setItemAsync(name, value, { keychainAccessible: AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }),
 };
 
-/** The phone's Platform: ids from the device's CSPRNG, the RuntimeScheduler's tasks, cache files beside the database. */
+/** The phone's Platform: ids from the device's CSPRNG, the RuntimeScheduler's low-priority tasks, cache files beside the database. */
 export function mobilePlatform(): Platform {
   return {
     uuid: () => crypto.randomUUID(),
-    yield: hostYield(),
+    yield: nextTask,
     files: platformFiles(expoFileSystem()),
     bodyPreparation: inThreadBodyPreparationFactory,
   };

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { platformFiles, type FileEntry, type FileSystem } from "./files";
 
 /** A file system in a map, whose writes or moves can be made to fail. */
-function fakeFs(fail: { write?: boolean; move?: boolean } = {}) {
+function fakeFs(fail: { write?: boolean; move?: boolean } = {}, expoMove = false) {
   const files = new Map<string, Uint8Array>();
   const dirs = new Set<string>();
   let n = 0;
@@ -21,6 +21,11 @@ function fakeFs(fail: { write?: boolean; move?: boolean } = {}) {
           if (fail.move) throw new Error("move failed");
           const target = to.path;
           if (!overwrite && files.has(target)) throw new Error("exists");
+          // Expo's: the old file goes first, and the new one is moved in a moment later
+          if (expoMove) {
+            files.delete(target);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+          }
           files.set(target, files.get(path)!);
           files.delete(path);
         },
@@ -59,5 +64,25 @@ describe("plan 376: the phone's cache files", () => {
       expect([...broken.files.keys()]).toEqual(["/d/f"]);
       expect([...broken.files.get("/d/f")!]).toEqual([1]);
     }
+  });
+
+  it("Astra's review of step 3 (5): a read while a replace moves the file in (Expo deletes the old one first) waits for it", async () => {
+    const { fs, files } = fakeFs({}, true);
+    files.set("/d/f", Uint8Array.from([1]));
+    const p = platformFiles(fs);
+    const replacing = p.replace("/d/f", Uint8Array.from([2]));
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    const read = await p.read("/d/f");
+    await replacing;
+    expect([...read!]).toEqual([2]);
+  });
+
+  it("a failed call doesn't stop the next on the same path", async () => {
+    const broken = fakeFs({ write: true });
+    const p = platformFiles(broken.fs);
+    const failing = p.replace("/d/f", Uint8Array.from([2]));
+    const reading = p.read("/d/f");
+    await expect(failing).rejects.toThrow("disk full");
+    expect(await reading).toBeNull();
   });
 });

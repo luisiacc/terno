@@ -4,25 +4,38 @@ import type { RpcMessage, Transport } from "./envelope";
  * In-memory transport pair. Messages are delivered asynchronously via a
  * microtask and deep-cloned with structuredClone, mirroring MessagePort semantics
  * so tests catch accidental reliance on shared object identity. As a MessagePort
- * that isn't started yet, a side holds what reaches it before anything listens
- * and hands it over, in order, to its first listener (the phone's screens ask
- * while the engine is still opening, plan 376).
+ * that isn't started yet, a side holds what reaches it before anything first
+ * listens and hands it over, in order, to its first listener (the phone's screens
+ * ask while the engine is still opening, plan 376); once started, what comes
+ * while nothing listens is dropped, as a started port's is.
  */
 export function createMemoryTransportPair(): [Transport, Transport] {
-  type Side = { listeners: Set<(m: RpcMessage) => void>; closeListeners: Set<() => void>; closed: boolean; held: RpcMessage[] };
-  const a: Side = { listeners: new Set(), closeListeners: new Set(), closed: false, held: [] };
-  const b: Side = { listeners: new Set(), closeListeners: new Set(), closed: false, held: [] };
+  /** `started`: it has had a listener; from then on nothing is held for a later one (Astra's review of step 3, 7) */
+  type Side = { listeners: Set<(m: RpcMessage) => void>; closeListeners: Set<() => void>; closed: boolean; started: boolean; held: RpcMessage[] };
+  const side = (): Side => ({ listeners: new Set(), closeListeners: new Set(), closed: false, started: false, held: [] });
+  const a = side();
+  const b = side();
+  /**
+   * Each listener on its own, as a port's event listeners are: one that throws is reported (as an uncaught error, a task
+   * later) and the others, and the messages after it, still come (Astra's review of step 3, 8)
+   */
+  const dispatch = (side: Side, message: RpcMessage) => {
+    for (const l of side.listeners) {
+      try {
+        l(message);
+      } catch (error) {
+        setTimeout(() => { throw error; }, 0);
+      }
+    }
+  };
   // while anything is held (no listener yet, or the first one's hand-over still to run) new messages queue behind it
   const deliver = (side: Side, message: RpcMessage) => {
     if (side.closed) return;
-    if (side.listeners.size === 0 || side.held.length) side.held.push(message);
-    else for (const l of side.listeners) l(message);
+    if (side.held.length || (!side.started && side.listeners.size === 0)) side.held.push(message);
+    else dispatch(side, message);
   };
   const handOver = (side: Side) => {
-    while (side.held.length && side.listeners.size && !side.closed) {
-      const m = side.held.shift()!;
-      for (const l of side.listeners) l(m);
-    }
+    while (side.held.length && side.listeners.size && !side.closed) dispatch(side, side.held.shift()!);
   };
   const make = (self: Side, peer: Side): Transport => ({
     send(message) {
@@ -32,7 +45,8 @@ export function createMemoryTransportPair(): [Transport, Transport] {
     },
     onMessage(listener) {
       self.listeners.add(listener);
-      if (self.held.length && self.listeners.size === 1) queueMicrotask(() => handOver(self));
+      if (!self.started && self.held.length) queueMicrotask(() => handOver(self));
+      self.started = true;
       return () => self.listeners.delete(listener);
     },
     onClose(listener) {

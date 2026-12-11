@@ -31,4 +31,34 @@ describe("plan 376: the phone's secrets", () => {
     await expect(mobileCipher(odd)).rejects.toThrow("not one Terno made");
     expect(odd.values.get(SECRET_KEY_NAME)).toBe("not a key");
   });
+
+  it("Astra's review of step 3 (1): two opens at once make one key, and what either sealed opens after a restart", async () => {
+    const values = new Map<string, string>();
+    let reads = 0;
+    let release!: () => void;
+    const bothAsked = new Promise<void>((resolve) => (release = resolve));
+    const racing: KeyStore = {
+      async get(name) {
+        if (++reads === 2) release();
+        await bothAsked;
+        return values.get(name) ?? null;
+      },
+      set: async (name, value) => void values.set(name, value),
+    };
+    setTimeout(() => release(), 50); // with one read only (the fix), nothing else lets it go
+    const [a, b] = await Promise.all([mobileCipher(racing), mobileCipher(racing)]);
+    const sealed = [await a.encrypt("from a"), await b.encrypt("from b")];
+    const restarted = await mobileCipher(memoryStore(Object.fromEntries(values)));
+    expect(await restarted.decrypt(sealed[0]!)).toBe("from a");
+    expect(await restarted.decrypt(sealed[1]!)).toBe("from b");
+  });
+
+  it("a key store that fails isn't remembered: the next open tries again", async () => {
+    let fail = true;
+    const store = memoryStore();
+    const flaky: KeyStore = { get: async (n) => { if (fail) throw new Error("locked"); return store.get(n); }, set: store.set };
+    await expect(mobileCipher(flaky)).rejects.toThrow("locked");
+    fail = false;
+    await expect(mobileCipher(flaky)).resolves.toBeDefined();
+  });
 });

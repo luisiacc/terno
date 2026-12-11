@@ -30,6 +30,11 @@ export interface EngineOptions {
   /** offer the offline demo model in Settings (the demo build) */
   demoAi?: boolean;
   log?: (level: "info" | "warn" | "error", message: string, extra?: unknown) => void;
+  /**
+   * The app's return to the screen (AppState's `active`): calls `wake` each time, and gives back how to stop listening.
+   * A timer waited out the suspension: due reminders, sends and a look at the mail come at once, as after a Mac's sleep.
+   */
+  onForeground?: (wake: () => void) => () => void;
 }
 
 export interface Engine {
@@ -39,28 +44,36 @@ export interface Engine {
   stop(): Promise<void>;
 }
 
+/** Mailboxes an engine owns, by path: a second would run crash recovery under the first's sends (Astra's review of step 3, 3). */
+const owned = new Set<string>();
+
 /**
- * Plan 376 §4: the phone's one mailbox. It opens the database (migrating it), builds `BackendCore` for this host,
- * seeds a new mailbox when asked, starts it and connects the screens' transport, whose calls made while it opened are
- * held for it (the memory transport holds them until the engine listens). It runs until the app ends: iOS suspends it
- * with the app, and nothing needs closing for that, since the database is in the app's own container (iOS ends a
- * suspended app over a lock only in a shared one, 0xdead10cc).
+ * Plan 376 §4: the phone's one mailbox. It opens the database (migrating it), builds `BackendCore` for this host, waits
+ * for it to be ready, seeds a new mailbox when asked, starts it and connects the screens' transport, whose calls made
+ * while it opened are held for it (the memory transport holds them until the engine listens). It runs until the app
+ * ends: iOS suspends it with the app, and nothing needs closing for that, since the database is in the app's own
+ * container (iOS ends a suspended app over a lock only in a shared one, 0xdead10cc); coming back, it wakes.
+ *
+ * A start that fails closes the transport, so the screens' calls fail at once rather than wait out their timeouts, and a
+ * retry starts on a new pair; `stop` detaches the screens and closes the transport before the backend stops.
  */
 export async function startEngine(options: EngineOptions, transport: Transport): Promise<Engine> {
+  if (owned.has(options.path)) throw new Error("This mailbox is already open");
+  owned.add(options.path);
   const log = options.log ?? (() => {});
   const cipherReady = options.cipher();
   // awaited below; an open that fails first leaves it unawaited, never an unhandled rejection
   cipherReady.catch(() => {});
-  const db = openDatabaseWith(options.driver, options.path, { uuid: () => options.platform.uuid() });
-  let store: SqlMailStore;
-  try {
-    store = new SqlMailStore(db, { instantSearch: { memory: PHONE_SEARCH_MEMORY }, platform: options.platform, log });
-  } catch (error) {
-    db.close();
-    throw error;
-  }
+  let store: SqlMailStore | null = null;
   let backend: BackendCore | null = null;
   try {
+    const db = openDatabaseWith(options.driver, options.path, { uuid: () => options.platform.uuid() });
+    try {
+      store = new SqlMailStore(db, { instantSearch: { memory: PHONE_SEARCH_MEMORY }, platform: options.platform, log });
+    } catch (error) {
+      db.close();
+      throw error;
+    }
     backend = new BackendCore({
       store,
       platform: options.platform,
@@ -72,15 +85,31 @@ export async function startEngine(options: EngineOptions, transport: Transport):
       demoAi: options.demoAi,
       log,
     });
-    const seeded = (await options.seed?.(store, backend)) ?? false;
+    // ready first: the seed writes through the backend's services (Astra's review of step 3, 6)
     await backend.ready;
+    const seeded = (await options.seed?.(store, backend)) ?? false;
     await backend.start();
-    backend.connect(transport, { clientId: "phone", origin: "renderer" });
     const started = backend;
-    return { backend: started, store, seeded, stop: () => started.stop() };
+    const disconnect = started.connect(transport, { clientId: "phone", origin: "renderer" });
+    const stopWaking = options.onForeground?.(() => started.networkChanged(true, "wake")) ?? (() => {});
+    let stopping: Promise<void> | null = null;
+    const stop = () =>
+      (stopping ??= (async () => {
+        stopWaking();
+        disconnect();
+        transport.close();
+        try {
+          await started.stop();
+        } finally {
+          owned.delete(options.path);
+        }
+      })());
+    return { backend: started, store, seeded, stop };
   } catch (error) {
+    transport.close();
     // a backend that was built stops its own work and closes the store; otherwise the store closes alone
-    await (backend ? backend.stop() : store.close()).catch(() => {});
+    await (backend ? backend.stop() : store?.close())?.catch(() => {});
+    owned.delete(options.path);
     throw error;
   }
 }

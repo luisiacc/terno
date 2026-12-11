@@ -6,7 +6,7 @@ import { mobileRegistry } from "@terno/mail/mobile";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { startEngine, type EngineOptions } from "./engine";
 
 const dir = mkdtempSync(join(tmpdir(), "terno-phone-engine-"));
@@ -56,5 +56,59 @@ describe("plan 376: the phone's engine", () => {
     const [, s3] = createMemoryTransportPair();
     const reopened = await startEngine(options(join(dir, "cipher.db")), s3);
     await reopened.stop();
+  });
+
+  it("Astra's review of step 3 (6): seeds a ready backend", async () => {
+    let readyAtSeed: boolean | null = null;
+    const engine = await startEngine(
+      options(join(dir, "ready.db"), {
+        seed: async (_store, backend) => {
+          let ready = false;
+          void backend.ready.then(() => (ready = true));
+          await Promise.resolve();
+          readyAtSeed = ready;
+          return false;
+        },
+      }),
+      createMemoryTransportPair()[1],
+    );
+    expect(readyAtSeed).toBe(true);
+    await engine.stop();
+  });
+
+  it("Astra's review of step 3 (3): one engine per mailbox; a second start is refused until the first stops", async () => {
+    const path = join(dir, "owned.db");
+    const first = await startEngine(options(path), createMemoryTransportPair()[1]);
+    await expect(startEngine(options(path), createMemoryTransportPair()[1])).rejects.toThrow("already open");
+    await first.stop();
+    const second = await startEngine(options(path), createMemoryTransportPair()[1]);
+    await second.stop();
+  });
+
+  it("Astra's review of step 3 (4): a failed start fails the screens' waiting calls at once; a stop detaches and closes them", async () => {
+    const [c1, s1] = createMemoryTransportPair();
+    const asked = expect(new RpcClient(c1).call("app.bootstrap", {})).rejects.toThrow("closed");
+    await expect(startEngine(options(join(dir, "nokey.db"), { cipher: async () => { throw new Error("no key store"); } }), s1)).rejects.toThrow("no key store");
+    await asked;
+
+    const [c2, s2] = createMemoryTransportPair();
+    const client = new RpcClient(c2);
+    const engine = await startEngine(options(join(dir, "nokey.db")), s2);
+    let closed = false;
+    client.onClose(() => (closed = true));
+    await engine.stop();
+    expect(closed).toBe(true);
+    await expect(client.call("app.bootstrap", {})).rejects.toThrow();
+  });
+
+  it("Astra's review of step 3 (10): back on the screen it wakes (reminders, sends and the mail looked at at once), until stopped", async () => {
+    let wake: (() => void) | null = null;
+    const unsubscribe = vi.fn();
+    const engine = await startEngine(options(join(dir, "wake.db"), { onForeground: (w) => ((wake = w), unsubscribe) }), createMemoryTransportPair()[1]);
+    const woke = vi.spyOn(engine.backend, "networkChanged");
+    wake!();
+    expect(woke).toHaveBeenCalledWith(true, "wake");
+    await engine.stop();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 });

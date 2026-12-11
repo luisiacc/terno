@@ -225,3 +225,20 @@ The host's logic is in modules tested under Node. Their native adapters (`expo.t
 - **The lifecycle: no pause, no close.** This replaces §4's pause and resume (and Neon's 9). iOS ends a suspended app for a file lock (`0xdead10cc`) only for a file in a shared container (an App Group). Terno's database is in the app's own Documents, so the engine stays open across a suspension, and `BackendCore` needs no `pause()` or `resume()`. The engine's own timers are frozen with the app. When the app comes back to the screen it syncs, as the desktop does after sleep. If an extension (a widget, a share sheet) ever reads the database from a shared container, this changes.
 
 The screens still talk to the demo server. Step 4 connects them to the engine, with the demo mailbox as its seed, along with the engine's loading and failure states.
+
+### Astra's review of step 3
+
+Astra (GPT-6.2, high) made 10 points and confirmed that the web cipher still opens the secrets the web stored before the refactor. Nine are fixed, each with a test that fails without its fix. One waits for the Android build.
+
+1. **Two opens at once could each make a key.** Two first opens that both found none would each write one, and the second write would orphan what the first sealed. The key is now read, and made if absent, once per store per run, and every caller shares it. A failure isn't kept, so a later open tries again.
+2. **Android: expo-secure-store ignores a failed `commit()`.** Terno could seal secrets under a key that was never saved. *Waits for the Android step:* a pnpm patch to expo-secure-store that throws when the commit returns false, so the cipher fails instead of sealing under a lost key. iOS's Keychain reports its failures.
+3. **One engine per mailbox.** A second `startEngine` on an open path is refused until the first stops. Otherwise its crash recovery would mark the first engine's sends in flight as unknown.
+4. **The transport.**
+   - A failed start closes it, so the screens' waiting calls fail at once instead of after their timeouts, and a retry starts on a new pair.
+   - `stop` stops listening for the return to the screen, detaches the screens, closes the transport, and only then stops the backend.
+5. **Expo's move over a file deletes the old one first**, on iOS and on Android. The calls on a cache path now run one after another, so a read never falls between the delete and the move. A move that fails between the two loses the old cache, which costs a rebuild and never mail.
+6. **The seed runs on a ready backend.** `backend.ready` is awaited first.
+7. **The memory transport stops holding once started.** It holds only until its first listener. After that, what arrives while nothing listens is dropped, as a started port's messages are, so nothing grows and nothing is replayed.
+8. **A listener that throws** is reported, a task later, as an uncaught error. The other listeners and the messages after it still come, and the held queue never stalls.
+9. **Priority.** The engine's slices are RuntimeScheduler tasks at *low* priority, behind input, rendering and React's own updates, which have sooner deadlines. After each 100 ms of continuous slicing, one yield is a timer's, so idle callbacks and timers get a turn. The host's own long work shares the same bursts.
+10. **Waking on return to the screen.** `startEngine` takes `onForeground`. Coming back to the screen calls `networkChanged(true, "wake")`, as after a Mac's sleep: due reminders and sends go, and the mail is looked at. The phone's real network state comes with Stage 5's lifecycle; until then, a look while offline fails as any offline look does.
