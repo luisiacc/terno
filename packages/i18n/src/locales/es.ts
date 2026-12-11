@@ -4570,7 +4570,6 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "web.desktopOnly.agents.body": "Claude Code y Codex se conectan a Terno por un socket local (MCP), que un navegador no puede ofrecer.",
   "web.provider.desktopOnly": "IMAP/SMTP necesita la app de escritorio: un navegador no puede abrir conexiones IMAP ni SMTP.",
   "mobile.provider.imapNotYet": "Las cuentas IMAP aún no están en el teléfono. Gmail y Outlook sí; por ahora IMAP sigue en tu Mac o PC.",
-  "mobile.imap.choice": "iCloud y otro correo",
   "mobile.imap.address": "Dirección",
   "mobile.imap.appPassword": "{provider} pide a otras apps una contraseña específica para apps, no la contraseña de tu cuenta.",
   "mobile.imap.makeAppPassword": "Crear una contraseña para apps",

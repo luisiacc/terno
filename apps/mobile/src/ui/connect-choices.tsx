@@ -7,7 +7,7 @@ import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { successHaptic } from "../lib/haptics";
 import { useSwitchMailbox } from "../lib/mailbox-context";
-import { connectChoice, connectFlowOf } from "../lib/onboarding";
+import { connectChoice, connectFlowOf, otherMailTitle, type ConnectChoice, type ConnectFlow } from "../lib/onboarding";
 import { connectAccount } from "../lib/sign-in";
 import { usePalette } from "../theme";
 import { Icon } from "./icon";
@@ -25,12 +25,9 @@ import { type } from "./type";
  */
 export function ConnectChoices({ onConnected, sample = false, onOther }: { onConnected: (account: Account) => void | Promise<void>; sample?: boolean; onOther?: () => void }) {
   const p = usePalette();
-  const client = useClient();
-  const boot = useBoot();
   const switchMailbox = useSwitchMailbox({ dismiss: false });
   // the client's flow, not this page's: a page opened again while a sign-in runs shows it running (Astra's code review, 1)
-  const flow = connectFlowOf(client, connectAccount);
-  const state = useSyncExternalStore(flow.subscribe, () => flow.state);
+  const { flow, state } = useConnectFlow();
   // an outcome goes to the page showing the choices now, or the last one that did
   useEffect(() => {
     flow.handle({
@@ -42,7 +39,7 @@ export function ConnectChoices({ onConnected, sample = false, onOther }: { onCon
       },
     });
   });
-  const choice = connectChoice({ os: Platform.OS, oauth: app.expo.extra?.oauth, imap: boot?.host.capabilities.imap === true });
+  const choice = useConnectChoice();
   const busy = state.busy !== null;
   const other = choice.other && onOther;
   return (
@@ -60,7 +57,7 @@ export function ConnectChoices({ onConnected, sample = false, onOther }: { onCon
           style={({ pressed }) => [styles.other, { backgroundColor: showsPressed(pressed) ? p.fill : p.cell, borderColor: p.hair }, busy && styles.dim]}
         >
           <Icon name="accounts" size={18} color={p.ink2} />
-          <Text style={[styles.otherLabel, { color: p.ink }]}>{t(Platform.OS === "android" ? "mobile.connect.otherAndroid" : "mobile.connect.other")}</Text>
+          <Text style={[styles.otherLabel, { color: p.ink }]}>{t(otherMailTitle(Platform.OS))}</Text>
         </Pressable>
       ) : null}
       {!choice.providers.length && !other ? <Text style={[type.footnote, styles.center, { color: p.ink2 }]}>{t("mobile.connect.none")}</Text> : null}
@@ -78,6 +75,19 @@ export function ConnectChoices({ onConnected, sample = false, onOther }: { onCon
       <Text style={[type.footnote, styles.center, { color: p.ink2 }]}>{t("mobile.welcome.private")}</Text>
     </View>
   );
+}
+
+/** the ways in this build and host have (`connectChoice`) */
+export function useConnectChoice(): ConnectChoice {
+  const boot = useBoot();
+  return connectChoice({ os: Platform.OS, oauth: app.expo.extra?.oauth, imap: boot?.host.capabilities.imap === true });
+}
+
+/** the mailbox client's one connect flow and its state, shared by the choices and the IMAP form */
+export function useConnectFlow(): { flow: ConnectFlow; state: ConnectFlow["state"] } {
+  const client = useClient();
+  const flow = connectFlowOf(client, connectAccount);
+  return { flow, state: useSyncExternalStore(flow.subscribe, () => flow.state) };
 }
 
 const styles = StyleSheet.create({

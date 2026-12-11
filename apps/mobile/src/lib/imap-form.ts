@@ -60,9 +60,13 @@ export type ImapAdvice =
   | { kind: "appPassword"; provider: string; url: string }
   | null;
 
-export function adviceFor(guess: ServerGuess | null): ImapAdvice {
+/**
+ * `signIns`: the sign-ins this build can do (`connectChoice`'s providers), none when signing in again (that keeps the
+ * account's id: a sign-in would add another, Astra's review 2); a sign-in it can't do falls to the app password (review 4)
+ */
+export function adviceFor(guess: ServerGuess | null, signIns: readonly ("google" | "microsoft")[]): ImapAdvice {
   if (!guess) return null;
-  if (guess.signIn) return { kind: "signIn", method: guess.signIn, domain: guess.domain };
+  if (guess.signIn && signIns.includes(guess.signIn)) return { kind: "signIn", method: guess.signIn, domain: guess.domain };
   if (guess.bridge) return { kind: "bridge" };
   return guess.appPassword ? { kind: "appPassword", ...guess.appPassword } : null;
 }

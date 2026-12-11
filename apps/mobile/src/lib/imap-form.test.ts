@@ -2,19 +2,21 @@ import { describe, expect, it } from "vitest";
 import { serversFor } from "@terno/mail/mail-servers";
 import { addRequest, adviceFor, EMPTY_IMAP_FORM, missing, serversShown, withEmail, withServer } from "./imap-form";
 
+const BOTH = ["google", "microsoft"] as const;
+
 describe("plan 387: the phone's IMAP form", () => {
   it("an iCloud address fills Apple's servers, folded, and asks for an app-specific password", () => {
     const form = withEmail(EMPTY_IMAP_FORM, "ana@icloud.com");
     expect(form.servers).toEqual({ imap: { host: "imap.mail.me.com", port: 993 }, smtp: { host: "smtp.mail.me.com", port: 587 } });
     expect(serversShown(form)).toBe(false);
-    expect(adviceFor(serversFor(form.email))).toEqual({ kind: "appPassword", provider: "Apple", url: "https://support.apple.com/102654" });
+    expect(adviceFor(serversFor(form.email), BOTH)).toEqual({ kind: "appPassword", provider: "Apple", url: "https://support.apple.com/102654" });
   });
 
   it("a domain not on the list shows its guessed servers to check", () => {
     const form = withEmail(EMPTY_IMAP_FORM, "luis@example.org");
     expect(serversShown(form)).toBe(true);
     expect(form.servers.imap.host).toBe("imap.example.org");
-    expect(adviceFor(serversFor(form.email))).toBeNull();
+    expect(adviceFor(serversFor(form.email), BOTH)).toBeNull();
   });
 
   it("once a server is edited, the address no longer refills them", () => {
@@ -35,9 +37,15 @@ describe("plan 387: the phone's IMAP form", () => {
   });
 
   it("Gmail and Outlook.com are pointed to their sign-ins; Proton to its Bridge", () => {
-    expect(adviceFor(serversFor("a@gmail.com"))).toEqual({ kind: "signIn", method: "google", domain: "gmail.com" });
-    expect(adviceFor(serversFor("a@outlook.com"))).toEqual({ kind: "signIn", method: "microsoft", domain: "outlook.com" });
-    expect(adviceFor(serversFor("a@proton.me"))).toEqual({ kind: "bridge" });
+    expect(adviceFor(serversFor("a@gmail.com"), BOTH)).toEqual({ kind: "signIn", method: "google", domain: "gmail.com" });
+    expect(adviceFor(serversFor("a@outlook.com"), BOTH)).toEqual({ kind: "signIn", method: "microsoft", domain: "outlook.com" });
+    expect(adviceFor(serversFor("a@proton.me"), BOTH)).toEqual({ kind: "bridge" });
+  });
+
+  it("Astra's review 2 and 4: a sign-in the build can't do, or signing in again, never offers it; Gmail falls to its app password", () => {
+    expect(adviceFor(serversFor("a@gmail.com"), ["microsoft"])).toMatchObject({ kind: "appPassword", provider: "Google" });
+    expect(adviceFor(serversFor("a@gmail.com"), [])).toMatchObject({ kind: "appPassword" });
+    expect(adviceFor(serversFor("a@outlook.com"), ["google"])?.kind).not.toBe("signIn");
   });
 
   it("says what's missing, in order: the address, the password, the servers", () => {

@@ -124,11 +124,16 @@ export function connectChoice(b: ConnectBuild): ConnectChoice {
   return { providers, other: b.imap };
 }
 
+/** iCloud and other mail's name (Android: Other mail), on the choice and on the form it opens alike (Astra's review 6) */
+export const otherMailTitle = (os: ConnectBuild["os"]): "mobile.connect.otherAndroid" | "mobile.connect.other" => (os === "android" ? "mobile.connect.otherAndroid" : "mobile.connect.other");
+
 // ── the choices' one busy state ─────────────────────────────────────────────────────────────────────────────────────────
 
+export type ConnectBusy = ConnectMethod | "sample" | "imap";
+
 export interface ConnectState {
-  /** what's running: a sign-in, or opening the sample mail; every choice waits while any runs */
-  busy: ConnectMethod | "sample" | null;
+  /** what's running: a sign-in, opening the sample mail, or the IMAP form's (plan 387); every choice waits while any runs */
+  busy: ConnectBusy | null;
   error: AttemptError | null;
 }
 
@@ -152,6 +157,12 @@ export interface ConnectFlow {
   handle(handlers: ConnectHandlers): void;
   connect(method: ConnectMethod): Promise<void>;
   openSample(): Promise<void>;
+  /**
+   * The IMAP form's way in (plan 387, Astra's review 1): `work` runs under the same busy state, held until it settles
+   * (Mail landed, the form gone), so Back to the choices shows it running and starts nothing else. Its outcome is the
+   * caller's. False: something else was running, nothing ran.
+   */
+  hold(busy: ConnectBusy, work: () => Promise<void>): Promise<boolean>;
 }
 
 const NO_HANDLERS: ConnectHandlers = { openSample: async () => false, connected() {} };
@@ -197,6 +208,16 @@ export function connectFlow(connect: (method: ConnectMethod) => Promise<Connecte
       set({ busy: "sample", error: null });
       // switched: this mailbox's screens are gone; refused: the person stays here, free to choose again
       if (!(await handlers.openSample())) set(CONNECT_IDLE);
+    },
+    async hold(busy, work) {
+      if (state.busy) return false;
+      set({ busy, error: null });
+      try {
+        await work();
+      } finally {
+        set(CONNECT_IDLE);
+      }
+      return true;
     },
   };
 }

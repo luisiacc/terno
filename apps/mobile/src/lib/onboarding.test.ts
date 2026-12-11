@@ -194,6 +194,30 @@ describe("plan 386: the choices' one busy state (Astra's review 9)", () => {
     // another client (the other mailbox, a new open) has its own, idle
     expect(connectFlowOf({}, connect).state).toEqual(CONNECT_IDLE);
   });
+
+  it("plan 387, Astra's review 1: the IMAP form's work holds the same busy state until it settles (Mail landed), so Back to the choices starts nothing", async () => {
+    const f = flowWith();
+    const landed = deferred<void>();
+    const work = vi.fn(() => landed.promise);
+    const holding = f.flow.hold("imap", work);
+    expect(f.flow.state).toEqual({ busy: "imap", error: null });
+    await f.flow.openSample();
+    await f.flow.connect("google");
+    expect(await f.flow.hold("imap", work)).toBe(false);
+    expect(f.connect).not.toHaveBeenCalled();
+    expect(work).toHaveBeenCalledTimes(1);
+    landed.resolve();
+    expect(await holding).toBe(true);
+    expect(f.flow.state).toEqual(CONNECT_IDLE);
+    // its outcome is the form's own: the choices' connected never hears of it
+    expect(f.connected).not.toHaveBeenCalled();
+  });
+
+  it("a failed hold still frees the choices", async () => {
+    const f = flowWith();
+    await expect(f.flow.hold("imap", async () => { throw new Error("socket"); })).rejects.toThrow("socket");
+    expect(f.flow.state).toEqual(CONNECT_IDLE);
+  });
 });
 
 describe("plan 386: landing on Mail from Add your mail, in either arrival order (Astra's review 5)", () => {

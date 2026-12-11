@@ -4638,7 +4638,6 @@ It contains none of your mail, contacts, settings or keys.
   "web.desktopOnly.agents.body": "Claude Code and Codex connect to Terno over a local socket (MCP), which a browser can’t provide.",
   "web.provider.desktopOnly": "IMAP/SMTP needs the desktop app: a browser can’t open IMAP or SMTP connections.",
   "mobile.provider.imapNotYet": "IMAP accounts aren’t on the phone yet. Gmail and Outlook are; IMAP stays on your Mac or PC for now.",
-  "mobile.imap.choice": "iCloud and other mail",
   "mobile.imap.address": "Address",
   "mobile.imap.appPassword": "{provider} asks other apps for an app-specific password, not your account password.",
   "mobile.imap.makeAppPassword": "Make an App Password",

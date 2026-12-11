@@ -1,5 +1,7 @@
 import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
+import { Platform } from "react-native";
+import { otherMailTitle } from "../../lib/onboarding";
 import { usePalette } from "../../theme";
 import { useReduceMotion } from "../../ui/reduce-motion";
 
@@ -23,7 +25,8 @@ export default function WelcomeStack() {
       <Stack.Screen name="pro" options={{ ...bare, title: t("mobile.pro.title") }} />
       <Stack.Screen name="add-mail" options={{ ...bare, title: t("mobile.onboarding.addMail.title") }} />
       {/* plan 387: iCloud and other mail, the IMAP form, on a bar with its title */}
-      <Stack.Screen name="other-mail" options={{ headerShown: true, title: t("mobile.imap.choice"), headerTintColor: p.accent }} />
+      {/* Back names Add your mail on both paths: pushed after the pages, or at index on a later visit (Astra's review 5) */}
+      <Stack.Screen name="other-mail" options={{ headerShown: true, title: t(otherMailTitle(Platform.OS)), headerTintColor: p.accent, headerBackTitle: t("mobile.onboarding.addMail.title") }} />
     </Stack>
   );
 }

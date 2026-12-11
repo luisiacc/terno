@@ -1,7 +1,9 @@
 import { t } from "@terno/i18n";
 import { Redirect, Stack, useLocalSearchParams } from "expo-router";
+import { Platform } from "react-native";
 import { useBoot } from "../../lib/boot";
 import { useMailbox } from "../../lib/mailbox-context";
+import { otherMailTitle } from "../../lib/onboarding";
 import { ImapAccountForm } from "../../ui/imap-account-form";
 import { Loading } from "../../ui/kit";
 
@@ -20,7 +22,7 @@ export default function AddAccountImap() {
   if (account !== undefined && !again) return <Loading label={t("account.signInAgain")} />;
   return (
     <>
-      <Stack.Screen options={{ title: again ? t("account.signInAgain") : t("mobile.imap.choice") }} />
+      <Stack.Screen options={{ title: again ? t("account.signInAgain") : t(otherMailTitle(Platform.OS)) }} />
       <ImapAccountForm key={account ?? "new"} again={again} />
     </>
   );

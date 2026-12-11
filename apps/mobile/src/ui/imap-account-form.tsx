@@ -2,14 +2,16 @@ import { attemptError, type AttemptError } from "@terno/client/account-status";
 import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import { serversFor } from "@terno/mail/mail-servers";
-import { useNavigation, useRouter, type Href } from "expo-router";
+import { useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
+import { successHaptic } from "../lib/haptics";
 import { addRequest, adviceFor, edited, EMPTY_IMAP_FORM, missing, serversShown, withEmail, withServer, type ImapAdvice, type ImapForm, type ServerField } from "../lib/imap-form";
 import { connectAccount } from "../lib/sign-in";
 import { usePalette } from "../theme";
 import { FieldRow } from "./field-row";
+import { useConnectChoice, useConnectFlow } from "./connect-choices";
 import { Row, Section } from "./grouped";
 import { snack } from "./snack-store";
 import { type } from "./type";
@@ -28,54 +30,60 @@ export function ImapAccountForm({ again, onDone }: { again: Account | null; onDo
   const navigation = useNavigation();
   const client = useClient();
   const [form, setForm] = useState<ImapForm>(EMPTY_IMAP_FORM);
-  const [busy, setBusy] = useState<"connect" | "google" | "microsoft" | null>(null);
+  // the choices' one busy state (Astra's review 1): Back to them while this runs shows it running, and starts nothing
+  const { flow, state } = useConnectFlow();
+  const busy = state.busy;
   const [problem, setProblem] = useState<AttemptError | null>(null);
   const email = again?.email ?? form.email;
-  const advice = adviceFor(serversFor(email));
+  const { providers } = useConnectChoice();
+  const advice = adviceFor(serversFor(email), again ? [] : providers);
   const edit = (next: ImapForm) => {
     setForm(next);
     setProblem(null);
   };
-  /** done: back where the account list is (the person may have left meanwhile: only this page moves, Astra's plan 379 review) */
-  const leave = () => {
-    // onboarding (plan 386): the root lands on Mail once the account is there
-    if (onDone) return void onDone();
+  /**
+   * done: onboarding lands on Mail (the root does once the account is there, plan 386); Settings goes back to whoever
+   * opened Add account, past the picker (Astra's review 3), or to the account for Sign In Again. The person may have left
+   * meanwhile: only this page moves (Astra's plan 379 review).
+   */
+  const leave = async () => {
+    if (onDone) return onDone();
     if (!navigation.isFocused()) return;
-    if (again) router.back();
-    else router.dismissTo("/settings/accounts" as Href);
+    const stack = navigation.getState();
+    const picker = !again && stack?.routes[stack.index - 1]?.name === "add-account";
+    router.dismiss(picker ? 2 : 1);
+  };
+  const added = (account: Account, line: "account.connected" | "account.connectedSyncing") => {
+    successHaptic();
+    snack.show(t(line, { email: account.email }));
+    return leave();
   };
 
   const connect = async () => {
     if (busy) return;
     const lack = again ? (form.password ? null : "mobile.imap.needPassword") : missing(form);
     if (lack) return setProblem({ message: t(lack) });
-    setBusy("connect");
     setProblem(null);
-    try {
-      if (again) {
-        await client.call("accounts.reconnect", { id: again.id, password: form.password });
-        snack.show(t("account.reconnected", { email: again.email }));
-      } else {
-        const account = await client.call("accounts.addImap", addRequest(form));
-        snack.show(t("account.connectedSyncing", { email: account.email }));
+    await flow.hold("imap", async () => {
+      try {
+        if (again) {
+          await client.call("accounts.reconnect", { id: again.id, password: form.password });
+          snack.show(t("account.reconnected", { email: again.email }));
+          await leave();
+        } else await added(await client.call("accounts.addImap", addRequest(form)), "account.connectedSyncing");
+      } catch (error) {
+        setProblem(attemptError(error));
       }
-      leave();
-    } catch (error) {
-      setProblem(attemptError(error));
-    } finally {
-      setBusy(null);
-    }
+    });
   };
 
   const signInInstead = async (method: "google" | "microsoft") => {
-    setBusy(method);
     setProblem(null);
-    const result = await connectAccount(client, method);
-    setBusy(null);
-    if (result.kind === "connected") {
-      snack.show(t("account.connected", { email: result.account.email }));
-      leave();
-    } else if (result.kind === "failed") setProblem(result.error);
+    await flow.hold(method, async () => {
+      const result = await connectAccount(client, method);
+      if (result.kind === "connected") await added(result.account, "account.connected");
+      else if (result.kind === "failed") setProblem(result.error);
+    });
   };
 
   const server = (field: ServerField) => (text: string) => edit(withServer(form, field, text));
@@ -109,7 +117,7 @@ export function ImapAccountForm({ again, onDone }: { again: Account | null; onDo
           </Section>
         ))}
       <Section note={problem ? undefined : t("mobile.imap.private")}>
-        <Row first label={again ? t("mobile.imap.signIn") : t("account.connectAccount")} tone="accent" value={busy === "connect" ? "…" : undefined} disabled={busy !== null} onPress={() => void connect()} />
+        <Row first label={again ? t("mobile.imap.signIn") : t("account.connectAccount")} tone="accent" value={busy === "imap" ? "…" : undefined} disabled={busy !== null} onPress={() => void connect()} />
       </Section>
       {problem && (
         <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.problem}>
