@@ -1,0 +1,147 @@
+# Plan 381: the phone's lifecycle (plan 370, Stage 5)
+
+- **Status:** proposed.
+- **Builds on:** `t3/phone-lifecycle-refresh` at `f768ddb63` (plan 380 step 4). Plans 20 (connectivity), 41 (badge and notifications), 87 (reminders), 94 (send later), 207 (the badge follows the first screen), 238 (a notice opens its account), 273 (notices follow What matters), 326 (every space notifies), 335 (codes), 348 (device-only settings), 356 (hidden accounts), 370 §4, 376 step 3 (no pause, no close), 379 (yours and the sample mail).
+
+## The request
+
+Plan 370's Stage 5: "**Lifecycle:** background refresh, notifications, badge, offline." Plan 370 §4: "Behind: `syncOnce(25 s)` from `BGAppRefreshTask` / WorkManager; new mail found there raises local notifications (with the What matters sentence when one exists). … Badge, verification-code notifications with Copy, the morning brief and reminders as local notifications."
+
+The owner (2026-12-10, plan 370 §8): "phone checks in the background". **New mail by background checks only, no push relay**: push stays out until the owner decides.
+
+## What exists
+
+- **Who is told, and when, is the backend's** (`packages/backend/src/attention.ts`, `packages/core/src/attention.ts`), and the desktop and the web only show what it says:
+  - mail a sync pass inserted as live mail, judged once the pass is over: still news (`stillNew`: the last day, someone else's, unread, in the Inbox, not Spam or Trash, not archived by a filter), then **What matters' verdict** while it is the first screen and shown (plan 273: mail its reader hasn't read waits for it, up to 5 minutes), else plan 41's importance (someone you wrote to, a reply in your conversation, Gmail's Important);
+  - gathered for a second after a pass and said at most every 15 s, in one notice (`summarize`: one sender's message names it, several say how many and from whom);
+  - a verification code at once in a notice of its own (plan 335), reminders (plan 87), promises that came due (plan 142) and the morning brief (plan 145) through `remind`;
+  - **Spam triggers nothing** (`stillNew`); **every space notifies** (plan 326); an account hidden from the all-accounts Inbox **still notifies** (plan 356);
+  - "Show sender and subject" off: `redact` leaves only how many, before anything leaves the backend;
+  - the badge is the sidebar's one number (`badgeCount`: What matters' when it is first and shown, else the Inbox's unread), off with `dockBadge`;
+  - `notifications`, `notificationPreview` and `dockBadge` are this device's own (plan 348 `DEVICE_ONLY`).
+- A host gives an `AttentionHost` (`badge`, `notify`) through `BackendCoreOptions.attention`; the desktop's main shows them (`apps/desktop/src/attention.ts`: a click opens the conversation, or the account's Inbox, plan 238). Without one, notices go to the page as the `notify` event (the web).
+- **Only accounts that finished a pass in this backend's life bring news** (`Attention.prime`): a launch's catch-up is never news on the desktop. A phone's engine starts afresh on every cold launch, a background one included, so as it stands a background check would never notify (plan 370, Codex 10).
+- **The phone's engine** (`apps/mobile/src/host/engine.ts`, plan 376 step 3) stays open across a suspension: the database is in the app's own container, so iOS never ends it for a lock, and its timers freeze with the app (iOS suspends it; Android's React Native stops JS timers while the activity is paused). Back on the screen it calls `windowFocus(phone, true)` and `networkChanged(true, "wake")`. It has no network state of its own yet ("a look while offline fails as any offline look does").
+- **Mailboxes** (`host/mailbox.ts`, plan 379 §1): yours (`mail`) or the sample mail (`demo`), one open at a time, opened by the root layout's `mailbox.boot()`.
+- **The connection pill's words** (plan 20: "Work is offline", "Retrying in 25 sec", Retry Now) are worked out inside the web's `components/connection-pill.tsx`.
+- **Queued work is durable:** every action is an op in SQLite (`store.ops`) before it is answered; an op that couldn't reach the server waits for the network (`resumeNetwork`) and survives a restart.
+- `expo-background-task` (SDK 58) schedules a `BGProcessingTask`, which iOS runs rarely, usually while charging and idle: not a mail check. `expo-notifications` answers a notification's action at once (`completionHandler()` in `NotificationCenterManager`), so iOS may suspend the app before an Archive pressed from the lock screen is stored, and its config plugin adds the push entitlement (`aps-environment`), which plan 373's unsigned TestFlight archive can't carry.
+
+## Design
+
+### 1. `terno-lifecycle`: one small local Expo module
+
+`apps/mobile/modules/terno-lifecycle`, Swift, autolinked like any module under `modules/`. It does only what JS can't, and keeps no logic of its own:
+
+- **Background refresh** (`BGAppRefreshTask`, identifier `dev.terno.mobile.refresh`):
+  - registered in an `ExpoAppDelegateSubscriber`'s `didFinishLaunching`, as iOS requires, before the JS runs;
+  - `schedule(earliestSeconds)` submits a `BGAppRefreshTaskRequest`; `cancel()` takes it away;
+  - when iOS runs it, the module keeps the task and tells JS (`refresh` event with an id), holding it for JS if JS isn't listening yet (a cold background launch: JS asks `pendingRefresh()` once it has started);
+  - JS ends it with `refreshDone(id, success)`; iOS's expiration handler ends it at once itself (`setTaskCompleted(false)`) and tells JS (`refreshExpired`), so an expiry never waits on JS. A task is completed once, whichever comes first.
+  - Info.plist: `UIBackgroundModes: ["fetch"]` and `BGTaskSchedulerPermittedIdentifiers`, in `app.json`'s `ios.infoPlist`. No push entitlement: local notifications don't need one, and `entitlementsProblem()` keeps passing.
+- **Local notifications** (`UNUserNotificationCenter`; the module is its delegate):
+  - `permission()` (`notDetermined`, `denied`, `granted`, `provisional`), `requestPermission()` (alert, sound, badge);
+  - `post({ id, title, subtitle, body, thread, category, data })`; `remove(ids)`; `removeThread(thread)`; `delivered()` (ids and data, for the sweeps below);
+  - `setBadge(n)` (`setBadgeCount`, iOS 16+);
+  - categories, registered once: `mail` (Archive, Mark as Read), `code` (Copy);
+  - **a tap or an action** comes to JS as a `response` event (`{ id, action, data }`), held until JS listens, like a refresh (a tap that launched the app). For an action that doesn't open the app (Archive, Mark as Read), the module keeps iOS's completion handler until JS says `responseDone(id)` (or 25 s pass), so iOS doesn't suspend the app before the op is stored;
+  - **Copy** is done natively (the digits to `UIPasteboard`, from the notification's own data) and then told to JS, which reads the conversation as the desktop does (`codeCopied`);
+  - `willPresent`: nothing is shown while the app is on the screen (Apple Mail's way; JS doesn't post then either, §4).
+- **Android:** the module's Kotlin side (WorkManager's periodic work with a network constraint, `NotificationManagerCompat` channels and actions through a `BroadcastReceiver`) waits for the Android step, as the SQLite module's Android linking and the secure-store patch do (plan 376). Until then the JS adapter reports `unsupported` on Android and every controller does nothing there.
+
+### 2. The backend: a background check, and catch-up as news
+
+`BackendCore` gains:
+
+- **`backgroundCheck({ until })`**: one bounded pass for a background wake, `until` on the monotonic clock. It:
+  1. does what a wake does that can't wait for the screen: reminders that came due, scheduled sends (plan 94: a send that came due while the phone slept goes now, plan 370 §8 4), the ops worker for queued actions;
+  2. starts a pass of every account that may sync (not one waiting for a sign-in, not one in a backoff or offline probe: they keep their own schedule) and waits for them, up to `until − SETTLE_MS` (4 s);
+  3. sends the counts at once (the coalesced publisher would wait), so the badge is current;
+  4. **settles attention** (`Attention.settle`): waits for the passes' screens, then says what is queued now, without the gather or the 15 s gap; mail still waiting for What matters' reader is judged by plan 41's importance instead (§3), so a background check never ends quietly with important mail unsaid;
+  5. returns `{ finished }`: false when `until` came first (the passes go on until iOS suspends the app, and finish on the next wake or in front, as a pass cut by leaving the app does today).
+  It never pulls the Pro account's records (`devices.wake`) or answers joins (plan 370 §3): that is for the screen.
+- **`catchUpIsNews`** (an option, the phone's only): at start, every account that already finished a pass in an earlier life (`syncState.lastSyncAt` set) is primed, so what a cold launch's first pass brings is news. A first sync stays quiet (no `lastSyncAt` yet). What is said stays bounded as on the desktop: the last day only (`ARRIVAL_WINDOW_MS`), at most `MAX_PENDING` screened, one notice for the lot. Mail inserted is said once, in whichever life inserted it, so nothing is said twice across a suspension or a relaunch.
+- **`away(true|false)`** (the screen's state, from the host): while away, the AI limiter holds every background task's model request until the phone is back on the screen (plan 370 §3 and Codex 7: a phone behind makes no model calls and takes no leases; its work stays queued for the front). A held request keeps its place and its abort signal. A person's own request (writing, a filter they run) isn't held.
+
+### 3. What a background check says
+
+The desktop's rules, unchanged, with two phone-specific points:
+
+- **Mail waiting for What matters' reader** while the phone is away is said by plan 41's importance when the check settles, because the reader (a model call) is held until the front. Once said, it isn't said again when the reader reads it.
+- **Nothing is posted while the app is on the screen** (the list is in front of the person, as Apple Mail does): the badge still moves. A code's notice isn't posted then either, as the desktop's isn't while a window has focus.
+
+### 4. The phone's attention host (`src/host/attention.ts`, a plain module tested under Node)
+
+`phoneAttention(port, deps)` is the `AttentionHost` the phone's engine gets for **yours** only (the sample mail notifies nothing and leaves the badge at 0):
+
+- `badge(n)`: `setBadge(n)` when it changed.
+- `notify(notice, code?)`: checked as the desktop's main checks it (`parseNotice`, moved from `apps/desktop/src/attention.ts` to `@terno/core`'s attention so both share it), worded by `noticeText` in the phone's language, posted with:
+  - **grouping per conversation:** `thread: "thread-<id>"` for a notice of one conversation, `"inbox-<account>"` or `"inbox"` for a burst, `"codes"` for codes;
+  - **actions** only where they're exact: a single conversation's new-mail notice gets `mail` (Archive, Mark as Read); a code with its digits gets `code` (Copy); a burst, a reminder or a redacted notice gets none;
+  - `data`: kind, thread, account, message, and a code's expiry (the digits only in a code's data, which never leaves the phone);
+  - nothing while the app is active.
+- **Taps** route through `noticeTarget(notice)` (moved beside `parseNotice`, from the desktop's click handling): a conversation opens in the Mail tab's stack (`readerHref("mail", id)`), a burst opens its account's Inbox or the Inbox (plan 238), the morning brief and promises that came due open What matters. A tap on a notice of yours while the sample mail is open switches to yours first (`mailbox.switchTo("mail")`).
+- **Actions** run on yours: `threads.act` with `archive` or `markRead`, answered once the op is stored (it then waits for the network if there's none), and only then `responseDone`. The notification goes. An action for a conversation that's gone does nothing and says nothing.
+- **Sweeps:** opening a conversation takes its notifications away (`removeThread`), as reading it in Apple Mail does; a code's notice past its expiry is taken away on the next return to the screen (the desktop removes it on a timer, which a suspended phone can't keep).
+
+### 5. Asking permission, calmly
+
+Never at launch. The first time yours has an account whose first sync is done and the Mail tab or What matters is on the screen, one card (the snack's surface, with two buttons) says "Get a notification when new mail needs you." with **Turn On** (iOS's own prompt follows) and **Not Now**. Either answer is kept on this phone (`Documents/notify.json`), so it's asked once. Settings → General → Notifications says what's true afterwards:
+
+- **Notifications** (the `notifications` setting), **Show sender and subject** (`notificationPreview`), **Show unread count on the app icon** (`dockBadge`, "Show the “What matters” number on the app icon" when What matters leads), with phone hints ("…when Terno checks in the background; iOS decides how often.").
+- With iOS's permission denied: one line saying notifications are off for Terno in iOS Settings, and **Open Settings** (`Linking.openSettings()`), in place of the switch's effect.
+- Turning **Notifications** on when iOS hasn't been asked asks then.
+
+### 6. Background refresh, scheduled
+
+`src/host/background.ts` (`backgroundChecks(port, deps)`, plain and tested):
+
+- **Scheduled** when the app leaves the screen, and again after each check, for no sooner than 15 minutes (iOS decides when, from how the phone is used); **cancelled** when yours has no account or the sample mail is open (idle means idle: nothing wakes for nothing).
+- **On a refresh:** opens yours if nothing is open (a cold background launch boots the mailbox itself; the root layout's later `boot()` is the same open), waits for it, then `backgroundCheck({ until: start + 25 s })`, then `refreshDone`. Expiry ends the wait at once. A refresh while the sample mail is open, or while yours failed to open, ends at once with `success: false`.
+- A check that is already running isn't started twice; a refresh that arrives while the app is on the screen ends at once (the engine is already looking).
+
+### 7. Offline
+
+- **The device's network** comes from `expo-network` (`NWPathMonitor` on iOS, `ConnectivityManager` on Android): `networkChanged(online, "other")` on each change, with the state at start. Offline, plan 20's rules apply as on the desktop: accounts say offline at once, nothing polls, a probe looks when the network returns.
+- **What the screen says:** the web pill's words move to `@terno/client/connection` (`connectionLine(accounts, now)`: title, when, reconnecting), and the web pill uses them. The phone shows one quiet line at the top of the Mail tab's lists and What matters while some account can't reach its server: "Offline" (or "Work is offline", "Reconnecting…") and "Retrying in 25 sec" beside a Retry Now button (`sync.now`). Nothing otherwise.
+- **Queued work survives:** actions taken offline are ops in SQLite, answered when stored; they go when the network returns (`resumeNetwork`), after a relaunch too. Tested on the phone's host with an engine stopped and opened again while offline.
+
+### 8. The engine and the app's state
+
+Plan 376 step 3 stands: no pause, no close. Leaving the screen: `windowFocus(phone, false)`, `away(true)`, and the next refresh is scheduled. Coming back: `away(false)`, `windowFocus(phone, true)`, `networkChanged(online, "wake")` (with the real state), the code sweep. iOS suspends the app within seconds and its timers freeze; Android's React Native stops JS timers while the activity is paused. So the app does nothing behind except the checks iOS grants.
+
+## Privacy
+
+Notifications are local: their words are made on the phone and go to iOS's Notification Center, never to Terno's server or Apple's push service. With "Show sender and subject" off, the backend has already taken out everything but how many (`redact`). iOS's own "Show Previews" (always, when unlocked, never) still applies on top. Archive and Mark as Read from a notification need the phone unlocked (`authenticationRequired`), so nobody acts on your mail from a locked screen. A background check reaches only your mail servers (and Terno's server for nothing: no records, no AI).
+
+## Tests
+
+- **Backend** (`packages/backend`):
+  - `attention.test.ts`: `settle` says what's queued at once, without the gather or the gap; what waits for the reader is said by importance; an empty queue settles at once; a stopped attention settles with nothing; `catchUpIsNews` priming makes a first pass after start news, and a first sync stays quiet.
+  - a core test (`background-check.test.ts`, on the fake provider): a check syncs every account, notifies new important mail on a **cold** engine (a fresh `BackendCore` over a mailbox synced in an earlier life), sends the counts, returns `finished: false` when `until` comes first, skips an account that needs a sign-in, and pokes scheduled sends.
+  - `ai-limiter.test.ts`: while away a background task's request waits, a person's doesn't; back in front it goes; an abort while held rejects it.
+- **Core:** `parseNotice` and `noticeTarget` keep the desktop's tests where they move.
+- **Client:** `connection.test.ts`: the pill's words (one account of several, every account, reconnecting, retry time).
+- **Phone** (`apps/mobile`, under Node, with fakes of the module):
+  - `attention.test.ts`: posting (thread, category, actions, nothing in front, nothing for a redacted code's Copy), the badge only on change, taps routed to each target, an action stored before `responseDone`, a tap of yours while the sample mail is open.
+  - `background.test.ts`: scheduled on leaving the screen and after a check, cancelled with no account or the sample mail; a cold refresh opens yours and checks; expiry ends the wait; a second refresh while one runs; a refresh in front ends at once.
+  - `notify-ask.test.ts`: the ask's moment (yours, synced, a list in front, never asked), and Turn On / Not Now kept.
+  - `network.test.ts`: the engine told each change and the state at start.
+  - `connect.test.ts`: yours gets the attention host and `catchUpIsNews`; the sample mail gets neither.
+  - an op stored offline survives the engine's stop and opens queued.
+- **Native:** `expo prebuild` and a Release simulator build compile the module; the plist has the background mode and the identifier; `entitlementsProblem()` still passes. On the simulator: the ask, a post, a tap opening the conversation, Archive from a notification. A background refresh can be forced in the debugger (`_simulateLaunchForTaskWithIdentifier`); the real cadence needs a physical iPhone.
+
+## Perf and resources
+
+- A background check is bounded by 25 s and settles 4 s before that; every pass it starts is the same pass the poll runs, sliced as always.
+- Nothing runs between checks: no timers (iOS suspends the app, Android pauses its JS timers), no polling of the network state (an event), no model calls while away.
+- The module holds at most one refresh task and the responses not yet answered (each released after 25 s at most).
+- Notification Center holds what iOS keeps; Terno keeps no list of its own beyond what `delivered()` reads at a sweep.
+
+## Out of scope
+
+- Push (content-free or not): the owner's decision (plan 370 §8).
+- The Android side of the module, until the Android build (§1).
+- Removing a notification when its mail is read on another device (a sweep needs a read of every delivered conversation; later if it's missed).
+- The What matters sentence in a background notice when What matters' reader hasn't read the mail (it waits for the front); a lookup of another device's published answer in the background (plan 320's share request runs the model on a miss, so it waits too).
+- Morning brief scheduling as a timed local notification (the brief notices when the engine runs, as now).
