@@ -116,6 +116,38 @@ function requestUrl(input: Parameters<typeof fetch>[0]): URL {
   return new URL(input.url);
 }
 
+/**
+ * A Response that carries `body`, a stream. React Native's (whatwg-fetch's) drops a stream it's given (plan 376's
+ * measurement): there the stream becomes the response's body, and its readers read it (Astra's plan 379 review, P0).
+ */
+export function streamResponse(Native: typeof Response, body: ReadableStream<Uint8Array>, init: ResponseInit): Response {
+  const response = new Native(body, init);
+  if (response.body === body) return response;
+  let used = false;
+  const bytes = async (): Promise<Uint8Array<ArrayBuffer>> => {
+    if (used || body.locked) throw new TypeError("Body has already been consumed.");
+    used = true;
+    const reader = body.getReader();
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) { parts.push(chunk.value); size += chunk.value.byteLength; }
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (const part of parts) { out.set(part, at); at += part.byteLength; }
+    return out;
+  };
+  const text = async () => new TextDecoder().decode(await bytes());
+  Object.defineProperties(response, {
+    body: { get: () => body },
+    bodyUsed: { get: () => used || body.locked },
+    bytes: { value: bytes },
+    arrayBuffer: { value: async () => (await bytes()).buffer },
+    text: { value: text },
+    json: { value: async () => JSON.parse(await text()) as unknown },
+  });
+  return response;
+}
+
 export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolicy {
   const browser = !options.lookup;
   const lookup = options.lookup ?? literalLookup;
@@ -196,7 +228,7 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
     // The native end reaches a caller that isn't reading (its reader.closed settles). With a read in flight the read
     // carries it: a stream closes before the read that emptied it delivers its last chunk, so closing here would drop it.
     tracked.onEnd((error) => { if (!pulling) close(error); });
-    return new NativeResponse(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+    return streamResponse(NativeResponse, body, { status: response.status, statusText: response.statusText, headers: response.headers });
   };
 
   /** The IP to connect to when every address of the host is loopback, else null. */
@@ -277,7 +309,8 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
               // nothing between the count and the fetch may strand the slot, a synchronous throw included
               try {
                 if (before !== availability()) options.providerChanged?.();
-                sent = baseFetch(request);
+                // React Native's Request drops `redirect`, and Expo's fetch reads it from the init first (Astra's plan 379 review)
+                sent = baseFetch(request, { redirect: "error" });
               } catch (error) { free(); throw error; }
               return sent.then((response) => {
                 const done = () => { over = true; settle(); };

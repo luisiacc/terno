@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { ProviderCooldown, ProviderCooldownError } from "./provider-cooldown";
-import { RETIRED_DRAIN_MS, createNetworkPolicy } from "./net-policy";
+import { RETIRED_DRAIN_MS, createNetworkPolicy, streamResponse } from "./net-policy";
 
 const gates: ProviderCooldown[] = [];
 afterEach(async () => { for (const gate of gates.splice(0)) await gate.close(); });
@@ -29,6 +29,45 @@ it("freezes a managed Google Request before awaiting admission and refuses redir
   expect(sent[0]!.redirect).toBe("error");
   expect(await response.text()).toBe("{}");
   expect(net.providerPending()).toBe(0);
+});
+
+/** React Native's Request and Response (whatwg-fetch's): `redirect` isn't kept, and a stream given as a body is dropped */
+class PhoneRequest extends Request {
+  constructor(input: ConstructorParameters<typeof Request>[0], init?: ConstructorParameters<typeof Request>[1]) { super(input, { ...init, redirect: "follow" }); }
+}
+class PhoneResponse extends Response {
+  constructor(body?: ConstructorParameters<typeof Response>[0], init?: ResponseInit) { super(body instanceof ReadableStream ? null : body, init); }
+}
+
+it("on the phone a provider's answer keeps its body, read as a stream or whole, and the redirect refusal reaches the fetch (Astra's plan 379 review, P0 and P1)", async () => {
+  vi.stubGlobal("Request", PhoneRequest);
+  vi.stubGlobal("Response", PhoneResponse);
+  const inits: (RequestInit | undefined)[] = [];
+  let net: ReturnType<typeof createNetworkPolicy>;
+  try {
+    // the transport answers as Expo's fetch does, with a streaming body (called once the globals are back)
+    net = createNetworkPolicy({ fetch: async (_input, init) => { inits.push(init); return new Response('{"access_token":"t"}'); } });
+  } finally { vi.unstubAllGlobals(); }
+  const request = net.fetchProvider(await policy(), descriptor);
+  const streamed = await request("https://oauth2.googleapis.com/token");
+  // the sign-in's token answer is read from the stream (readJsonObject)
+  const reader = streamed.body!.getReader();
+  let raw = "";
+  for (let c = await reader.read(); !c.done; c = await reader.read()) raw += new TextDecoder().decode(c.value);
+  expect(JSON.parse(raw)).toEqual({ access_token: "t" });
+  expect(await (await request("https://oauth2.googleapis.com/token")).json()).toEqual({ access_token: "t" });
+  const whole = await request("https://oauth2.googleapis.com/token");
+  expect(await whole.text()).toBe('{"access_token":"t"}');
+  await expect(whole.text()).rejects.toThrow(TypeError);
+  expect(inits.every((i) => i?.redirect === "error")).toBe(true);
+  expect(net.providerPending()).toBe(0);
+});
+
+it("streamResponse keeps a Response that holds its stream as it is", () => {
+  const body = new ReadableStream<Uint8Array>();
+  const response = streamResponse(Response, body, { status: 201 });
+  expect(response.body).toBe(body);
+  expect(response.status).toBe(201);
 });
 
 it("holds one shared bounded physical pool while bodies are open; a settled cancel frees its slot (plan 262)", async () => {

@@ -22,7 +22,7 @@ function mailbox(respond: (url: URL) => Response | Promise<Response>, initial: u
   const pending = new Set<string>();
   const net = createNetworkPolicy({ fetch: async (input, init) => {
     expect(input).toBeInstanceOf(Request);
-    expect(init).toBeUndefined();
+    expect(init).toEqual({ redirect: "error" });
     const request = input as Request;
     const url = new URL(request.url);
     expect(url.origin).toBe("https://gmail.googleapis.com");
