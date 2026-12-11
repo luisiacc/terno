@@ -6,7 +6,7 @@ import { Stack } from "expo-router";
 import { useClient } from "../../../client-context";
 import { useBoot } from "../../../lib/boot";
 import { composer } from "../../../lib/composer";
-import { dontSendElsewhere, elsewhereSoonest } from "../../../lib/scheduled-elsewhere";
+import { dontSendElsewhere, elsewhereLabel, elsewhereSoonest } from "../../../lib/scheduled-elsewhere";
 import { HeaderActions } from "../../../ui/header-actions";
 import { useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -92,7 +92,7 @@ function ElsewhereRow({ send, first }: { send: ScheduledElsewhere; first: boolea
       style={styles.row}
       first={first}
       onPress={offer}
-      label={[t("sendLater.elsewhereItem", { recipients: to || t("compose.strip.none"), when }), subject].join(", ")}
+      label={elsewhereLabel(send, when)}
       actions={[{ name: "dontSend", label: t("sendLater.dontSend") }]}
       onAction={(e) => e.nativeEvent.actionName === "dontSend" && void dontSend()}
     >
@@ -107,6 +107,8 @@ function ElsewhereRow({ send, first }: { send: ScheduledElsewhere; first: boolea
           {subject}
         </Text>
       ) : null}
+      {/* the device that claimed it went quiet (Astra's review 15) */}
+      {send.unsure ? <Text style={[type.subhead, { color: p.danger }]}>{t("sendLater.unsure")}</Text> : null}
     </RowSurface>
   );
 }
