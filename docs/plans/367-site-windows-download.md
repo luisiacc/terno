@@ -192,3 +192,13 @@ Asked to choose between a menu, text links and two small buttons, the owner pick
 - `OtherDownloads` (the pair wrapper) is gone, and `DownloadMac`, `DownloadWindows` and `DownloadLinux` are private to the module. Pricing (`showGet`) is unchanged.
 
 Tests: `windows-ships.test.ts` checks each place's main buttons, their shared class, and the menu's names and entries as rendered. `render.test.ts` counts each computer twice per place. The e2e test runs as a Mac, a Windows PC and a Linux PC on every home page, in both languages and all designs. In each case it checks the one main button shown, the menu's button on the same line and at the same height, the names under it, and its entries when open. The keyboard test reaches the Mac's main button, then "Other systems", and none of the hidden downloads. Screenshots: Letter as each computer with the menu open, Lumen and Midnight dark as Windows, and a phone in Spanish.
+
+### The Codex code review (one main button)
+
+Five findings, all fixed. Each regression test was checked to fail with its fix undone.
+
+1. **Letter's open menu ran off the screen.** At 640 px in Spanish, the 336 px panel started at the menu button's left edge and ran past the right side. Letter's menu now opens leftward from the button's right edge (`othersMenu="site-menu-end"`). The e2e test opens both of Letter's menus at 640 px, in both languages and as each computer, and checks the panel stays on the screen.
+2. **An Android tablet in Chrome's desktop mode got Linux as its main button.** It sends a Linux PC's user agent. A touch-first screen (`pointer: coarse`) with that agent now counts as handheld, as an iPad does, so it keeps the Mac's button. Pricing treats it as a phone, as it does an iPad. e2e: a Linux agent with touch keeps the Mac's main button.
+3. **Visitors on Windows and Linux lost the hint on telling Macs apart.** The menu now carries the Mac chooser's "Not sure? … About This Mac" hint, shown with the Mac's entries. Unit and e2e tests cover it.
+4. **The platform test skipped the build without a Store ID.** It now runs in both states. Without the ID, a Windows visitor gets the Mac's main button and the menu holds only Linux. Only the Store's own assertions are gated. The suite was run once with `WINDOWS_STORE = null`, and all 90 tests passed.
+5. **The menu tests didn't check dismissal.** The e2e test now opens both places' menus. It checks the button's accessible name ("Other systems Windows · Linux"), that Escape closes the menu and gives focus back, and that opening one menu closes the other. The no-script test opens "Other systems" in both places and checks the entries and the single main button.

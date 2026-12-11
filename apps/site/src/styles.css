@@ -163,6 +163,8 @@ html:not(.js) .site-mac-panel { position: relative; top: auto; left: auto; right
 /* centred layouts (Lumen, Midnight) keep the panel under the button's middle; open, the chooser paints above what follows */
 .site-mac-menu[open] { z-index: 60; }
 .site-mac-center > .site-mac-panel { left: 50%; translate: -50% 0; }
+/* a menu at the end of a left-aligned row (Letter's "Other systems"): the panel opens leftward, inside the column (Codex review) */
+.site-menu-end > .site-mac-panel { left: auto; right: 0; }
 /* the other systems' names under "Other systems" (parts/download.tsx `PlatformDownloads`): the ones shown, with a dot between */
 .site-other-names > span:not([hidden]) ~ span:not([hidden])::before { content: " · "; white-space: pre; }
 /* the designs' tokens: Letter (every page) and Lumen read their own, Midnight its own */

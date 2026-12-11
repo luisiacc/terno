@@ -106,16 +106,16 @@ function DownloadWindows({ copy, className = "", subClassName = "" }: { copy: Si
  * main button and every menu entry; client.ts shows the visitor's main button and hides its name and entries in the
  * menu (`data-os`; the menu's carry `data-other`). As rendered, and without the script, the Mac leads. The design passes
  * its classes: `main` and `mainSub` for the main button, `quiet` and `quietSub` for the menu's (its second line names
- * what it holds, so the two match), `menu` for where its panel opens.
+ * what it holds, so the two match), `menu` for where the panels open (`othersMenu` for the menu's, when it differs).
  */
-export function PlatformDownloads({ copy, className, main, mainSub, quiet, quietSub, menu = "" }: { copy: SiteCopy; className: string; main: string; mainSub: string; quiet: string; quietSub: string; menu?: string }) {
+export function PlatformDownloads({ copy, className, main, mainSub, quiet, quietSub, menu = "", othersMenu = menu }: { copy: SiteCopy; className: string; main: string; mainSub: string; quiet: string; quietSub: string; menu?: string; othersMenu?: string }) {
   const d = copy.download;
   return (
     <div className={className} data-platforms>
       <DownloadMac copy={copy} menuClassName={menu} className={main} subClassName={mainSub} />
       <DownloadWindows copy={copy} className={main} subClassName={mainSub} />
       <DownloadLinux copy={copy} className={main} subClassName={mainSub} />
-      <details data-menu className={`site-mac-menu ${menu}`} data-testid="other-menu">
+      <details data-menu className={`site-mac-menu ${othersMenu}`} data-testid="other-menu">
         <summary className={quiet}>
           <span className="flex flex-col items-start leading-tight">
             <span>{d.others}</span>
@@ -140,6 +140,10 @@ export function PlatformDownloads({ copy, className, main, mainSub, quiet, quiet
           <MenuOption href={macIntelHref(copy)} title={d.intel} sub={d.intelSub} testId="other-mac-intel" os="mac" other hidden />
           {WINDOWS_STORE && <MenuOption href={windowsHref(copy)} title={d.windowsName} sub={d.windowsSub} testId="other-windows" os="windows" other />}
           <MenuOption href={linuxHref(copy)} title={d.linuxName} sub={d.linuxSub} testId="other-linux" os="linux" other />
+          {/* how to tell your Mac, with the Mac's entries (Codex review) */}
+          <p className="site-mac-hint" data-os="mac" data-other hidden>
+            {d.which}
+          </p>
         </div>
       </details>
     </div>

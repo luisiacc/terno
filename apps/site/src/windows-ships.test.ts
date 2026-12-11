@@ -61,6 +61,9 @@ describe("plan 367: once Windows ships", () => {
             ["other-windows", windows, false, true],
             ["other-linux", linux, false, true],
           ]);
+          // how to tell your Mac goes with the Mac's entries (Codex review)
+          const hint = menu.querySelector(".site-mac-panel .site-mac-hint")!;
+          expect([hint.textContent, hint.getAttribute("data-os"), hint.hasAttribute("data-other"), hint.hasAttribute("hidden")], where).toEqual([d.which, "mac", true, true]);
         }
       }
   });

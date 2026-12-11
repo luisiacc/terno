@@ -98,7 +98,7 @@ function Downloads({ copy, id, className }: { copy: SiteCopy; id: string; classN
   return (
     <div id={id} className={`scroll-mt-20 ${className}`} data-downloads>
       <PhoneGet copy={copy} leadClassName="text-[17px] leading-snug text-(--l-ink) text-pretty" buttonClassName={`${button} mt-4`} />
-      <PlatformDownloads copy={copy} className="site-desktop-get flex flex-wrap items-center gap-3" main={button} mainSub="text-[13px] font-normal opacity-80" quiet={quietButton} quietSub="text-[13px] font-normal text-(--l-muted)" />
+      <PlatformDownloads copy={copy} className="site-desktop-get flex flex-wrap items-center gap-3" main={button} mainSub="text-[13px] font-normal opacity-80" quiet={quietButton} quietSub="text-[13px] font-normal text-(--l-muted)" othersMenu="site-menu-end" />
     </div>
   );
 }

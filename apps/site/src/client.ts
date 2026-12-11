@@ -57,7 +57,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-c
 // phone's test comes first, and it's applied again whenever the window crosses that width (Codex review, plan 367)
 const agent = navigator.userAgent;
 const narrow = matchMedia("(max-width: 639px)");
-const handheld = /Android|iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
+// (an iPad and an Android tablet in desktop mode say they're a Mac or a Linux PC: a touch-first screen gives them away)
+const handheld = /Android|iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1) || (/X11; Linux/.test(agent) && matchMedia("(pointer: coarse)").matches);
 const computer = document.querySelector('a[data-get="windows"], [data-os="windows"]') && /Windows/.test(agent) ? "windows" : /Linux|X11/.test(agent) ? "linux" : "mac";
 const choosers = [...document.querySelectorAll<HTMLDetailsElement>('details[data-get="mac"]')];
 const windowsLinks = [...document.querySelectorAll<HTMLAnchorElement>('a[data-get="windows"]')];
