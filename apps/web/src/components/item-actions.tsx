@@ -30,12 +30,19 @@ export interface ItemActs {
   remove: () => void;
 }
 
+/** Plan 388: a place's own words for Remove and the notes, where What matters' don't fit (a person's page) */
+export interface ItemMenuWords {
+  remove: string;
+  removeNote: string;
+  laterNote: string;
+}
+
 /**
  * Plan 355: an item's acts as menu entries, one list for every place that offers them, so they never drift: Done, Later ▸
  * (presets, Pick a date…), Hand to…, Remove from "What matters", each with what it does under it (plan 210's iteration 5).
  * Plan 357: Later is the one way to move an item (Change… went). `hint`, a command's key where the keys act on this item.
  */
-export function ItemActionItems({ parts, acts, now, testPrefix, hint }: { parts: ItemMenuParts; acts: ItemActs; now: number; testPrefix: string; hint?: (command: Command) => ReactNode }) {
+export function ItemActionItems({ parts, acts, now, testPrefix, hint, words }: { parts: ItemMenuParts; acts: ItemActs; now: number; testPrefix: string; hint?: (command: Command) => ReactNode; words?: ItemMenuWords }) {
   const { Item, Sub, SubTrigger, SubContent, Separator, Shortcut } = parts;
   const laterId = useId();
   const handId = useId();
@@ -70,7 +77,7 @@ export function ItemActionItems({ parts, acts, now, testPrefix, hint }: { parts:
           </Item>
         </SubContent>
       </Sub>
-      <MenuNote id={laterId} testId={`${testPrefix}-later-note`} text={t("whatMatters.menu.laterHides")} />
+      <MenuNote id={laterId} testId={`${testPrefix}-later-note`} text={words?.laterNote ?? t("whatMatters.menu.laterHides")} />
       {/* plan 210 (iteration 4): Hand to…, an inline forward asking someone to take care of it; iteration 5: ⇧F and its note */}
       {acts.hand && (
         <>
@@ -85,10 +92,10 @@ export function ItemActionItems({ parts, acts, now, testPrefix, hint }: { parts:
       {/* plan 210 (iteration 3): Remove says what it removes from, with what it leaves under it */}
       <Item data-testid={`${testPrefix}-dismiss`} data-wide aria-describedby={keepsId} onClick={acts.remove}>
         <Ban />
-        <span className="min-w-0 flex-1 truncate">{t("whatMatters.menu.remove")}</span>
+        <span className="min-w-0 flex-1 truncate">{words?.remove ?? t("whatMatters.menu.remove")}</span>
         {hint?.("today.remove")}
       </Item>
-      <MenuNote id={keepsId} testId={`${testPrefix}-keeps`} text={t("whatMatters.menu.removeKeeps")} />
+      <MenuNote id={keepsId} testId={`${testPrefix}-keeps`} text={words?.removeNote ?? t("whatMatters.menu.removeKeeps")} />
     </>
   );
 }

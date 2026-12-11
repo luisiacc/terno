@@ -157,10 +157,10 @@ describe("plan 355: two or more items are a row each", () => {
     const rows = [...document.querySelectorAll<HTMLLIElement>("[data-testid=thread-dated] li")];
     expect(rows.map((r) => r.dataset.testid)).toEqual(["thread-dated-item", "thread-dated-item"]);
     expect(rows.map((r) => r.querySelector("[data-testid=thread-dated-text]")!.textContent)).toEqual([expect.stringMatching(/Board meeting$/u), expect.stringMatching(/Send Jess your draft$/u)]);
-    // plan 355 (the owner): Done is a round tick at the row's start, always there, a checkbox named for its item; ⋯ after the words
+    // plan 355 (the owner): Done is a round tick at the row's start, always there, a checkbox named for its item; plan 388: Done again, a button, then ⋯ after the words
     expect(rows.map((r) => [...r.querySelectorAll("[role=checkbox], button")].map((b) => [b.getAttribute("role") ?? "button", b.getAttribute("aria-label")]))).toEqual([
-      [["checkbox", "Done: Board meeting"], ["button", "More: Board meeting"]],
-      [["checkbox", "Done: Send Jess your draft"], ["button", "More: Send Jess your draft"]],
+      [["checkbox", "Done: Board meeting"], ["button", "Done: Board meeting"], ["button", "More: Board meeting"]],
+      [["checkbox", "Done: Send Jess your draft"], ["button", "Done: Send Jess your draft"], ["button", "More: Send Jess your draft"]],
     ]);
     expect(rows.map((r) => r.querySelector("[data-testid=thread-dated-controls] [data-testid=thread-dated-done]"))).toEqual([null, null]);
     // no Also line, nothing to choose
@@ -333,6 +333,39 @@ describe("plan 355: two or more items are a row each", () => {
     await act(async () => rowButton(0, "thread-dated-done").click());
     await act(async () => settle.fail!(new Error("stale")));
     expect(rowButton(0, "thread-dated-done").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("plan 388 (the owner): Done beside ⋯ is the tick's own act: it ticks the box at once, asks once, and unticks when the act fails", async () => {
+    card = true;
+    await render(7);
+    await answer(0, [dated(1, 7, "Send Jess your draft", NOW + 2 * DAY), dated(2, 7, "Board meeting", NOW + DAY)]);
+    const settle: { ok?: (v: unknown) => void; fail?: (e: Error) => void } = {};
+    const acts: unknown[] = [];
+    vi.mocked(client.call).mockImplementation(((method: string, args: unknown) => (method === "dated.act" ? (acts.push(args), new Promise((resolve, reject) => Object.assign(settle, { ok: resolve, fail: reject }))) : Promise.resolve({}))) as never);
+    await act(async () => rowButton(1, "thread-dated-done-button").click());
+    expect(acts).toEqual([expect.objectContaining({ id: 1, action: "done" })]);
+    expect(rowButton(1, "thread-dated-done").getAttribute("aria-checked")).toBe("true");
+    // the tick asks nothing more meanwhile
+    await act(async () => rowButton(1, "thread-dated-done").click());
+    expect(acts).toHaveLength(1);
+    await act(async () => settle.fail!(new Error("stale")));
+    expect(rowButton(1, "thread-dated-done").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("plan 388 (Codex review): a person waiting struck with the focus on its Done: the controls go, the focus to its tick", async () => {
+    card = true;
+    useApp.setState({ today: true } as never);
+    const task = { kind: "waiting", threadId: 7, since: NOW - DAY, message: 3, rev: 1, name: "Lucas", noDay: true };
+    useToday.setState({ rows: [{ id: "waiting:7", threadId: 7, task, entry: { why: { kind: "waiting", reply: { since: NOW - DAY, message: 3, rev: 1 } }, thread: { id: 7, lastDate: NOW - DAY } } }] as never });
+    useFeedRow.setState({ opened: "waiting:7" });
+    await render(7);
+    await answer(0, []);
+    rowButton(0, "thread-dated-done-button").focus();
+    const { noteDone } = await import("~/state/today");
+    await act(async () => noteDone(7, ["waiting:3"]));
+    expect(document.querySelector("[data-testid=thread-dated-done-button]")).toBeNull();
+    expect(document.activeElement).toBe(rowButton(0, "thread-dated-done"));
+    useApp.setState({ today: false } as never);
   });
 
   it("the keys are the row's that holds the focus (Codex review, #2), let go when the focus leaves it or it goes", async () => {

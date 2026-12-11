@@ -59,7 +59,7 @@ describe("one item alone (plan 355, iteration 4: a row as several are)", () => {
     await render(row());
     const li = q("thread-dated-item")!;
     expect(li.dataset.state).toBe("live");
-    expect([...li.querySelectorAll("[role=checkbox], button")].map((b) => (b as HTMLElement).dataset.testid)).toEqual(["thread-dated-done", "thread-dated-more"]);
+    expect([...li.querySelectorAll("[role=checkbox], button")].map((b) => (b as HTMLElement).dataset.testid)).toEqual(["thread-dated-done", "thread-dated-done-button", "thread-dated-more"]);
     expect(q("thread-dated-later")).toBeNull();
     // plan 357 (Codex code review): a proposal the backend still holds offers nothing: Later is the one way to move it
     await render(row({ changedAt: NOW - DAY, proposal: { dueDay: "2026-12-31", dueAt: NOW + 5 * DAY, timed: false, by: "Elena Ruiz", messageId: 9, at: NOW } }));
@@ -102,7 +102,7 @@ describe("plan 216: the open waiting row's line in the reader", () => {
     await show(waitingModel());
     expect(q("thread-dated-item")?.dataset.source).toBe("waiting");
     expect(q("thread-dated-text")?.textContent).toMatch(/^Lucas Fajardo is waiting on your reply\u00a0·\u00a0since /u);
-    expect([...q("thread-dated-item")!.querySelectorAll("[role=checkbox], button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Done: Lucas Fajardo", "More: Lucas Fajardo"]);
+    expect([...q("thread-dated-item")!.querySelectorAll("[role=checkbox], button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Done: Lucas Fajardo", "Done: Lucas Fajardo", "More: Lucas Fajardo"]);
     await act(async () => q("thread-dated-more")!.click());
     await act(async () => document.querySelector<HTMLElement>("[data-testid=thread-dated-menu-dismiss]")!.click());
     expect(vi.mocked(client.call)).toHaveBeenCalledWith("today.waitingAct", { threadId: 7, since: reply.since, message: 90, rev: 3, action: "remove" });
@@ -113,7 +113,7 @@ describe("plan 216: the open waiting row's line in the reader", () => {
     const rows = [...document.querySelectorAll<HTMLElement>("[data-testid=thread-dated-item]")];
     expect(rows.map((r) => r.dataset.source)).toEqual(["waiting", "dated"]);
     expect(rows[0]!.querySelector("[data-testid=thread-dated-text]")!.textContent).toMatch(/^Lucas Fajardo is waiting on your reply/u);
-    expect([...rows[0]!.querySelectorAll("[role=checkbox], button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Done: Lucas Fajardo", "More: Lucas Fajardo"]);
+    expect([...rows[0]!.querySelectorAll("[role=checkbox], button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Done: Lucas Fajardo", "Done: Lucas Fajardo", "More: Lucas Fajardo"]);
     // its ⋯: Later and Remove, never Hand to… (Codex code review, #12)
     await act(async () => rows[0]!.querySelector<HTMLButtonElement>("[data-testid=thread-dated-more]")!.click());
     const menu = document.querySelector("[data-testid=thread-dated-menu]")!;

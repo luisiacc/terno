@@ -1425,8 +1425,10 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       }
       expect((await new AxeBuilder({ page }).include("[data-testid=thread-dated]").analyze()).violations).toEqual([]);
       // the third panel round: Later, with the item's presets and a day of your own (plan 355: under ⋯)
-      // keyboard: Tab from the tick reaches ⋯, Enter opens it, Later's submenu holds the presets
+      // keyboard: Tab from the tick reaches Done (plan 388), then ⋯; Enter opens it, Later's submenu holds the presets
       await line.getByTestId("thread-dated-done").focus();
+      await page.keyboard.press("Tab");
+      await expect(line.getByTestId("thread-dated-done-button")).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(more).toBeFocused();
       await page.keyboard.press("Enter");
