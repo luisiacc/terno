@@ -14,7 +14,7 @@ import { Avatar, colorOf } from "./avatar";
 import { ContextRow, type MenuEntry } from "./context-row";
 import { useOwnedMenu } from "./menu-store";
 import { RowStill } from "./row-surface";
-import { threadRowText } from "./row-text";
+import { threadRowText, type ThreadRowText } from "./row-text";
 import { SwipeRow, type SwipeAct } from "./swipe-row";
 import { ACT, actOn, threadMenu } from "./thread-menu";
 
@@ -62,22 +62,24 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
     else m?.onPress?.();
   };
   const more = menu ? () => openMenu(menu) : null;
+  // once a render: the name and the look are the same words (Astra's plan 386 code review, 5)
+  const text = threadRowText(thread);
   return (
     <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more}>
-      <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first={first} label={threadRowText(thread).label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
-        <ThreadRowView thread={thread} />
+      <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first={first} label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
+        <ThreadRowView thread={thread} text={text} />
       </ContextRow>
     </SwipeRow>
   );
 });
 
 /**
- * The row's look from its conversation alone (plan 386): the live row draws it inside its swipe and menu, the onboarding's
- * preview still. Props only: no router, client or boot.
+ * The row's look from its conversation and its words alone (plan 386): the live row draws it inside its swipe and menu, the
+ * onboarding's preview still. Props only: no router, client or boot.
  */
-export function ThreadRowView({ thread }: { thread: ThreadSummary }) {
+export function ThreadRowView({ thread, text }: { thread: ThreadSummary; text: ThreadRowText }) {
   const p = usePalette();
-  const { from, date, subject } = threadRowText(thread);
+  const { from, date, subject } = text;
   return (
     <View style={styles.line}>
       {thread.unread && <View style={[styles.unread, { backgroundColor: p.unread }]} />}
@@ -110,7 +112,7 @@ export function ThreadRowView({ thread }: { thread: ThreadSummary }) {
 export function ThreadRowStill({ thread, first }: { thread: ThreadSummary; first: boolean }) {
   return (
     <RowStill style={styles.row} first={first}>
-      <ThreadRowView thread={thread} />
+      <ThreadRowView thread={thread} text={threadRowText(thread)} />
     </RowStill>
   );
 }
