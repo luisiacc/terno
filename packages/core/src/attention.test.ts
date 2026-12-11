@@ -97,22 +97,25 @@ describe("summarize and noticeText", () => {
     expect(noticeText(n)).toEqual({ title: "Ana Pérez", subtitle: "Presupuesto", body: "Te mando el presupuesto final." });
   });
 
-  it("several from one sender: how many and the newest subject; a click opens the newest conversation", () => {
+  it("several from one sender: how many and the newest subject; a click opens their conversation, or the Inbox when they're in several (Astra's review of plan 381, 13)", () => {
     const n = summarize([row({ id: 1, date: NOW - 3000, threadId: 11, subject: "Old" }), row({ id: 2, date: NOW - 1000, threadId: 12, subject: "Newest", fromEmail: "Ana@Example.com" })], "n2")!;
-    expect(n).toMatchObject({ count: 2, threadId: 12, senderCount: 1, snippet: "" });
+    expect(n).toMatchObject({ count: 2, threadId: null, senderCount: 1, snippet: "" });
     expect(noticeText(n)).toEqual({ title: "Ana Pérez", subtitle: "2 new messages", body: "Newest" });
+    const one = summarize([row({ id: 1, date: NOW - 3000, threadId: 11, subject: "Old" }), row({ id: 2, date: NOW - 1000, threadId: 11, subject: "Newest" })], "n2b")!;
+    expect(one).toMatchObject({ count: 2, threadId: 11, senderCount: 1 });
   });
 
-  it("several senders: how many, from whom; a click opens the Inbox", () => {
+  it("several senders: how many, from whom; a click opens the Inbox, or their one conversation (a group's replies)", () => {
     const rows = [
-      row({ id: 1, date: NOW - 1000, fromName: "Ana", fromEmail: "ana@x.test" }),
-      row({ id: 2, date: NOW - 2000, fromName: "", fromEmail: "bob@x.test" }),
-      row({ id: 3, date: NOW - 3000, fromName: "Carla", fromEmail: "carla@x.test" }),
-      row({ id: 4, date: NOW - 4000, fromName: "Dani", fromEmail: "dani@x.test" }),
-      row({ id: 5, date: NOW - 5000, fromName: "Ana", fromEmail: "ana@x.test" }),
+      row({ id: 1, date: NOW - 1000, threadId: 1, fromName: "Ana", fromEmail: "ana@x.test" }),
+      row({ id: 2, date: NOW - 2000, threadId: 2, fromName: "", fromEmail: "bob@x.test" }),
+      row({ id: 3, date: NOW - 3000, threadId: 3, fromName: "Carla", fromEmail: "carla@x.test" }),
+      row({ id: 4, date: NOW - 4000, threadId: 4, fromName: "Dani", fromEmail: "dani@x.test" }),
+      row({ id: 5, date: NOW - 5000, threadId: 5, fromName: "Ana", fromEmail: "ana@x.test" }),
     ];
     const n = summarize(rows, "n3")!;
     expect(n).toMatchObject({ count: 5, threadId: null, senders: ["Ana", "bob@x.test", "Carla"], senderCount: 4 });
+    expect(summarize(rows.map((r) => ({ ...r, threadId: 9 })), "n3b")).toMatchObject({ count: 5, threadId: 9, senderCount: 4 });
     expect(noticeText(n)).toEqual({ title: "5 new messages", subtitle: "", body: "From Ana, bob@x.test and 2 others" });
     expect(noticeText(summarize(rows.slice(0, 2), "n4")!).body).toBe("From Ana and bob@x.test");
     // plan 238: all in one account, it says which (a click on an account out of the all-accounts Inbox opens its own)

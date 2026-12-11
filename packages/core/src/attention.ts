@@ -104,7 +104,7 @@ export interface MailNotice {
   id: string;
   /** important messages it stands for */
   count: number;
-  /** what a click opens; null: the Inbox (several senders) */
+  /** what a click opens; null: the Inbox (several conversations) */
   threadId: number | null;
   /** distinct senders, newest first, at most NOTICE_SENDERS */
   senders: string[];
@@ -194,6 +194,7 @@ export function summarize(rows: readonly ArrivalRow[], id: string): MailNotice |
   const sorted = [...rows].sort((a, b) => b.date - a.date || b.id - a.id);
   const newest = sorted[0]!;
   const accounts = new Set(sorted.map((m) => m.accountId));
+  const threads = new Set(sorted.map((m) => m.threadId));
   const seen = new Set<string>();
   const senders: string[] = [];
   for (const m of sorted) {
@@ -205,7 +206,9 @@ export function summarize(rows: readonly ArrivalRow[], id: string): MailNotice |
   return {
     id,
     count: sorted.length,
-    threadId: seen.size === 1 ? newest.threadId : null,
+    // one conversation opens it; one sender's mail in several opens the Inbox, as several senders' does (plan 381, Astra's
+    // review, 13: a tap opened, and a phone grouped, the newest conversation for all of them); the words still name the sender
+    threadId: threads.size === 1 ? newest.threadId : null,
     senders,
     senderCount: seen.size,
     subject: clip(newest.subject, MAX_FIELD),
