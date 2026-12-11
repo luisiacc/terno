@@ -1,0 +1,94 @@
+# Plan 391: replies to a missing message stay one conversation, and Sent is ordered by what you sent
+
+- **Status:** plan.
+- **Builds on:** plan 04 (the stores), plan 68 and plan 112 (a migration changes shape only; data work goes to background slices), plan 105 (v41's `view_unread_backfill`, the pattern this backfill follows), plan 201 (canonical Message-IDs), plan 259 (Outlook threads by references, as IMAP does), plan 326 (a space's pages merged from each account's), plan 356 (all-accounts Sent leaves out hidden accounts).
+
+## The request
+
+The owner: "fix them all". Two bugs from our own audit of the local mail stores:
+
+- **A. Sibling replies split when the original is missing.** On IMAP and Outlook accounts, two replies to a message Terno doesn't hold (older than the sync window, deleted, or never received) become two separate conversations.
+- **B. Sent is ordered by the newest message of any kind.** A reply you *receive* moves the conversation to the top of Sent. Sent should be ordered by the date of the last message you sent in it.
+
+## What exists
+
+- **Threading** (`packages/db/src/ingest.ts` `resolveThread`, mirrored in `packages/idb/src/mail.ts`): Gmail joins by `providerThreadId`. Everything else joins a new message to every thread that holds (1) a message whose Message-ID is one of the new message's own id, In-Reply-To or References, or (2) a message whose `message_refs` name the new message's id. Several candidates are merged into the oldest. Nothing joins two messages that only *share* a reference, so two replies to a missing original stay apart. Subjects never join anything.
+- **`message_refs`** is `(account_id, ref, message_id)`, the primary key of a `WITHOUT ROWID` table: `ref IN (…)` per account is a range probe of the primary key per ref. IndexedDB has the same table with an `(account_id, ref)` index. A message's refs are its In-Reply-To then its References, oldest first, deduplicated, canonical (`canonicalMessageId`), never its own id. SQLite batches them (`pendingRefs`, flushed every 128 and before a message that a pending ref names).
+- **Sent** (`VIEW_WHERE.sent`: `t.has_sent = 1 AND t.in_trash = 0 AND t.in_spam = 0`) is ordered like every view by `(t.last_date DESC, t.id DESC)` on `threads_sent`; IndexedDB walks one in-memory `ThreadOrder` by `last_date` for every view. The cursor is `{ lastDate, id }`, and `mergeAccountPages` and `keepInPage` compare rows by `lastDate`.
+- **`has_sent` and `last_date`** are written in one place per engine: `recomputeThreads`, which every ingest, flag change, move, delete, merge and repair goes through.
+
+## Design
+
+### A. Join on a shared reference
+
+`resolveThread` gains a third rule: a thread holding a message whose `message_refs` share one of the new message's refs is a candidate too. Both rules on `message_refs` become one probe: `ref IN (rfcId, …looked-up refs)`.
+
+- **Bounded:** a References list can be hundreds long. The probe takes the new message's own id, its first two refs (In-Reply-To and the root of the References) and its last 18 (the nearest ancestors): at most 21 keys, each a primary-key probe per account. The existing rule (1) keeps every ref, as today.
+- **Batching (SQLite):** a sibling earlier in the same batch has its refs still pending. The flush before `resolveThread` happens when a pending ref of the same account is one of the probed keys (today: only when it equals the new id). A `Set` of the pending `account\0ref` keys makes the check O(probe).
+- **Gmail** is untouched: it returns before any of this.
+- **False merges:** two messages that both reference a very common root (a mailing list's announcement everybody replies to) join, as References threading does when the root is held. That's the same rule as today's, with the root missing; we accept it. Subjects still never join.
+- **IndexedDB:** the same keys through its `ref` index.
+
+### B. Sent ordered by your last sent message
+
+**A per-thread sent date.** `threads.sent_date`: the date of the newest message of yours in the thread that is neither in Trash nor Spam (the messages that make `has_sent`), NULL when there is none. `recomputeThreads` writes it beside `has_sent` in both engines, so ingest, flags, moves, deletes, merges and repairs keep it current with no other change.
+
+**The Sent key** is `coalesce(sent_date, last_date)`: a row from before the column reads as today's order until it is filled. No mode switch, no gate, and both engines read an absent value the same way.
+
+- **SQLite, migration v94** (shape only):
+  - `ALTER TABLE threads ADD COLUMN sent_date INTEGER;`
+  - `CREATE INDEX threads_sent_on ON threads(coalesce(sent_date, last_date) DESC, id DESC) WHERE has_sent = 1 AND in_trash = 0 AND in_spam = 0;`
+  - a progress row for the backfill when a Sent thread exists (revision 9).
+  - The index over 50k threads is a build over the Sent subset: well within the 1 s gate. `threads_sent` stays (scopes and counts use it).
+- **The backfill** (plan 112): one more slice in `rebuildFolders`' chain, after the view-unread tally, the way v41's tally runs there. Each slice takes the next `limit` Sent threads above its cursor by id (`has_sent = 1`), writes their `sent_date` from their messages (`messages_thread`), saves the cursor, and names the threads it changed so their lists refresh. The progress row goes when the walk passes the last thread. A thread recomputed meanwhile already has the right value; writing it again is the same value.
+- **The query:** `listSql` for Sent (no folder) orders by `coalesce(t.sent_date, t.last_date) DESC, t.id DESC` on `threads_sent_on`, selects that key as the row's `last_date`, and its cursor is `coalesce(…) <= ? AND (coalesce(…), t.id) < (?, ?)` (the extra bound makes SQLite seek the index; without it the row-value is a scan from the top, measured). A quick filter in Sent walks the same index and tests the filter on its rows (`INDEXED BY threads_sent_on`), so a filter never reorders Sent. The kept rows (`keepIds`) read the same key.
+- **IndexedDB:** a mailbox from before writes the same progress row when it opens (see revision 12); `sent_date` itself needs no store (an absent one reads as none). `ThreadOrder` takes its key: the default is `last_date`; a Sent order (`keep`: the Sent view's test, key: `sent_date ?? last_date`) is a new `Ctx.sentOrder`. `listThreads` walks it for Sent (no folder), testing a filter on each row, and `toSummary` gives the key as `lastDate` there. Its backfill slice runs in its `folders.rebuild` chain, after its own work, like SQLite's.
+
+**What the row shows.** In Sent the row's date is when you last wrote: the order and the date agree, and the cursor, a space's merge (`mergeAccountPages`) and the kept rows (`keepInPage`) need no change, since they compare `lastDate`. Other views are unchanged.
+
+**One rule for both engines:** `sentOrdered(p)` in `@terno/store` (`view === "sent"`, no folder, no tab).
+
+## Tests
+
+- **Conformance (`packages/store`), both engines:**
+  - two replies to an original neither holds, arriving in either order (and in one batch), are one conversation; a third reply to only one of them joins it too; Gmail messages with different provider thread ids and a shared reference stay apart.
+  - Sent: a thread you wrote in on day 1 that received a reply on day 5, and one you wrote in on day 3: Sent lists the day-3 thread first, with `lastDate` the day you wrote; the Inbox and All Mail still order by the newest message. Trashing your newest sent message moves the thread back to your previous one. Paging with a cursor, a quick filter, and a space all keep that order.
+- **SQLite unit:**
+  - `ingest.test.ts`: the shared-reference join with a References list longer than the cap (the root still joins), and siblings in one `ingestMessages` batch.
+  - `migrations.test.ts`: v94 adds the column, the index and the progress row (none when nothing is sent); the backfill slices fill every Sent thread, stop, and name what they changed; Sent's query plan uses `threads_sent_on` with a SEARCH (first page, next page, with a filter).
+- **IndexedDB unit:** the version-48 upgrade writes the progress row, the slices fill `sent_date`, and the Sent order follows a new sent message and a trashed one.
+
+## Performance
+
+- **Ingest:** one more probe per non-Gmail message, at most 21 primary-key lookups, folded into the existing `message_refs` query. `ingest.perf.test.ts` and `load.perf.test.ts` cover it.
+- **Sent:** an index walk as before (`perf.perf.test.ts` "list sent" and "space: sent"; `store.perf.test.ts` and `idb.perf.test.ts` Sent pages). Recompute writes one more column; `threads_sent_on` changes only when a sent thread's key does.
+- **Migration:** `migrations.perf.test.ts` (v94 within 1 s at 50k threads). The backfill runs in the existing sized slices.
+- **The lead runs** `pnpm test:all` after landing (schema and shared store code changed), which includes the gates above.
+
+## Out of scope
+
+- Search's `in:sent` keeps ranking by the conversation's newest message, like every search.
+- A folder's own order (a folder page with view Sent) stays by its membership's date.
+- Re-threading conversations already split before this change: new mail joins them from now on (a reply referencing both merges them); a rebuild of the whole mailbox's threading is not worth its cost.
+
+## Decisions for the owner
+
+- **Sent's row shows the date you last wrote**, not the newest message's, so the order and the dates agree. Say if you'd rather see the newest message's date (the order would then look unsorted where a reply came after).
+- **A shared reference joins**, even a very common root's (mailing lists); subjects never do.
+
+## Revisions after the Codex review
+
+The critique (12 points) ran against this plan and the code. These override the sections above where they conflict.
+
+1. **A probed key reads at most 64 `message_refs` rows** (point 1). A root thousands answered sits almost wholly in one conversation, so its first rows name it; SQLite reads every key's rows in one statement (a `UNION ALL` of limited primary-key ranges), IndexedDB walks its `ref` index the same way. The reverse rule (rows naming the new message's own id) is bounded the same way.
+2. **The cap's asymmetry is accepted** (point 2). A short header that shares only an ancestor from the middle of a long header joins when it comes second, not first. Real References lists keep the root and the nearest ancestors, which the probe always reads; the conformance case now has a reply naming only a sibling's id, and one sharing only an absent ancestor.
+3. **A shared reference never joins a conversation a provider names** (point 3). A Gmail message that came without its thread id can't merge two of Gmail's conversations; the reverse rule and the existing rule on held Message-IDs are unchanged.
+4. **A server draft of yours never moves Sent** (point 4). `sent_date` counts messages that are sent and not drafts, not in Trash or Spam; `has_sent` keeps its meaning. The date is the stored message date, the one every list shows (Outlook's is its received time, which for your own sent mail is when it was sent).
+5. **Sent's index carries what spaces and the quick filters test** (points 5, 6): `threads_sent_on(coalesce(sent_date, last_date) DESC, id DESC, account_id, unread_count, is_starred, has_attachments, person, waiting_since, last_date)`, so a small account in a space, or a sparse filter, is a walk of the index alone, never of the threads. No account-leading index: today's Sent had none either, and the perf gates' "its own Sent" and "space: sent" cover it. `threads_sent` stays (the raw-SQL plan test and counts name it).
+6. **Waiting in Sent never stops early in IndexedDB** (point 7): its walk stops at the window only in the newest-message order; in Sent's it skips. A conformance case puts a conversation that waits after one whose newest mail is out of the window.
+7. **Kept rows** (point 8): IndexedDB tests the incoming cursor against Sent's date; SQLite reads them by primary key (`NOT INDEXED`), never a walk of Sent's index. Conformance pins the boundary.
+8. **The backfill's slice is bounded** (point 9): a window of `limit` threads by id (never "the next `limit` Sent threads"), and each thread's date read from its newest messages down, `ORDER BY date DESC LIMIT 1`, so your last message ends the walk.
+9. **Only Sent threads are filled** (point 10): `has_sent = 1 AND in_trash = 0 AND in_spam = 0`; one in Trash or Spam is recomputed when it leaves. SQLite's progress is a table of its own (`sent_dates_backfill`, as v41's `view_unread_backfill`), so nothing of it can reach the settings.
+10. **No job is skipped at a hand-off** (point 11): SQLite's chain runs the tally if its row is there, else the Sent dates, and every job's `more` reads what's left of all of them; IndexedDB's labels backfill reports `more` while the Sent dates wait. `folders-upgrade.test.ts` now walks a v23 mailbox through the labels, the tally and the Sent dates.
+11. **The lists refresh once** (point 12): slices name nothing; the last names one thread, as the tally's does. IndexedDB's slices update thread rows, which its command puts in the search outbox, as the tabs backfill's do; it runs once.
+12. **IndexedDB needs no version bump.** Its logical schema follows SQLite's (`LOGICAL_SCHEMA` 94); a mailbox that opens below 94 writes the progress row (when it holds a thread), as plan 256's tabs refresh does below 78. An absent `sent_date` reads as the last date, so no store changes shape. (The brief asked for a version bump; the adapter's own rule is to bump only when a store does.)
