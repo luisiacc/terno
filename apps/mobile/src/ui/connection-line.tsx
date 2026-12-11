@@ -1,9 +1,11 @@
 import { connectionLine } from "@terno/client/connection";
 import { t } from "@terno/i18n";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { AccessibilityInfo, ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
+import { connectionAnnouncer } from "../lib/connection-announce";
 import { usePalette } from "../theme";
 import { Icon } from "./icon";
 import { Pill } from "./kit";
@@ -31,6 +33,9 @@ function useNow(ticking: boolean): number {
   return now;
 }
 
+/** one for every screen with the line: moving between them says nothing again */
+const announce = connectionAnnouncer((text) => AccessibilityInfo.announceForAccessibility(text));
+
 /**
  * Plan 381 §7: one quiet line at the top of the Mail tab's lists and What matters while an account can't reach its
  * server, in plan 20's words (shared with the desktop's pill): "Offline", when it tries again, Retry Now; "Reconnecting…"
@@ -38,8 +43,29 @@ function useNow(ticking: boolean): number {
  */
 export function ConnectionLine() {
   const accounts = useBoot()?.accounts;
-  if (!accounts?.some((a) => a.syncState.connection)) return null;
+  const offline = !!accounts?.some((a) => a.syncState.connection);
+  useEffect(() => {
+    if (!offline) announce(null, false);
+  }, [offline]);
+  if (!offline || !accounts) return null;
   return <Line accounts={accounts} />;
+}
+
+/** this screen is in front and the app on the screen */
+function useShown(): boolean {
+  const [focused, setFocused] = useState(false);
+  const [active, setActive] = useState(() => AppState.currentState === "active");
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => setActive(state === "active"));
+    return () => sub.remove();
+  }, []);
+  return focused && active;
 }
 
 function Line({ accounts }: { accounts: NonNullable<ReturnType<typeof useBoot>>["accounts"] }) {
@@ -48,12 +74,16 @@ function Line({ accounts }: { accounts: NonNullable<ReturnType<typeof useBoot>>[
   const counting = connectionLine(accounts, -Infinity);
   const now = useNow(counting?.retryAt != null && !counting.reconnecting);
   const line = connectionLine(accounts, now);
+  const shown = useShown();
+  // the state, said to VoiceOver as it changes (iOS reads no live region); the countdown ticks silently (Astra's review, 15)
+  const title = line?.title ?? null;
+  useEffect(() => announce(title, shown), [title, shown]);
   if (!line) return null;
   return (
     <View style={[styles.line, { borderBottomColor: p.hair }]}>
       {line.reconnecting ? <ActivityIndicator size="small" /> : <Icon name="offline" size={14} color={p.ink2} />}
       <View style={styles.words}>
-        <Text accessibilityLiveRegion="polite" accessibilityRole="summary" numberOfLines={1} style={[type.footnote, styles.title, { color: p.ink }]}>
+        <Text accessibilityRole="summary" numberOfLines={1} style={[type.footnote, styles.title, { color: p.ink }]}>
           {line.title}
         </Text>
         {line.when && (
