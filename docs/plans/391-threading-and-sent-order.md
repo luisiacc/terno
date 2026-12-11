@@ -92,3 +92,26 @@ The critique (12 points) ran against this plan and the code. These override the 
 10. **No job is skipped at a hand-off** (point 11): SQLite's chain runs the tally if its row is there, else the Sent dates, and every job's `more` reads what's left of all of them; IndexedDB's labels backfill reports `more` while the Sent dates wait. `folders-upgrade.test.ts` now walks a v23 mailbox through the labels, the tally and the Sent dates.
 11. **The lists refresh once** (point 12): slices name nothing; the last names one thread, as the tally's does. IndexedDB's slices update thread rows, which its command puts in the search outbox, as the tabs backfill's do; it runs once.
 12. **IndexedDB needs no version bump.** Its logical schema follows SQLite's (`LOGICAL_SCHEMA` 94); a mailbox that opens below 94 writes the progress row (when it holds a thread), as plan 256's tabs refresh does below 78. An absent `sent_date` reads as the last date, so no store changes shape. (The brief asked for a version bump; the adapter's own rule is to bump only when a store does.)
+
+## What the Codex code review changed
+
+The review of `871d4bed1..HEAD` found 11 points. These override the sections above where they conflict.
+
+Fixed, each with a test that fails without it:
+
+- **A shared reference joins only where no provider threads** (point 2, replaces revision 3). A Gmail message without its thread id, referencing a newer Gmail conversation and sharing an ancestor with an older one, could join both and keep the older thread, so Gmail's next message with that id would start apart. `sharesReferences(kind)` now decides by account: Gmail threads by its thread id alone and never probes shared references; IMAP and Outlook do. The conformance case for Gmail and another account stands.
+- **A draft follows its conversation into a merge** (point 3). A merge deleted the losing thread and left its saved drafts on nothing; both engines now move them to the survivor. Conformance: a reply draft on one half of a conversation that joins another.
+- **The reverse rule reads every row again** (point 4, replaces the last sentence of revision 1). A late original gathered only the first 64 conversations that named it; it now reads all of them, as before this plan. Only the shared probe is capped.
+- **The shared probe reads 16 rows a key**, distinct in SQL, without the threads join (point 9). 20 keys × 16 rows is the worst case per message, and SQLite returns each thread once.
+- **A sent draft dates Sent when it's all you have there** (point 5, amends revision 4). A conversation whose only mail of yours is a draft the server keeps as sent is in Sent (`has_sent`) but had no `sent_date`, so it sat at its newest message's date. `sent_date` is now your newest real send, else your newest sent draft: recompute, both backfills and the oracle. A draft beside a real send still never moves it. Conformance and the v94 fill test cover both.
+- **Sent rows carry their code's date** (point 6). A Sent row's `lastDate` is the last you sent, so a fresh code in a conversation you last wrote in yesterday read as stale. A Sent row with a code now carries `codeDate`, its newest message's date, where that differs, and the chip and menu judge age and expiry by `codeDate ?? lastDate`. Conformance (Sent carries it, All Mail doesn't) and the chip's unit test.
+- **An account's or a space's Sent walks an account-led index** (point 7, replaces "No account-leading index" in revision 5). A small account in a space scanned everyone's Sent. v94 also adds `threads_acct_sent_on(account_id, coalesce(sent_date, last_date) DESC, id DESC, …)`, and an account scope uses it; the migration test pins the plans. v94 hasn't shipped, so its SQL and hash changed in place.
+- **IndexedDB's fill bounds each slice** by threads seen and ids looked at (point 11), so a mailbox with sparse ids (accounts removed) never commits hundreds of empty ranges.
+
+Declined:
+
+- **A merged thread's id reused at once** (point 1). SQLite can give the next new thread the id a merge just freed when it was the highest. This was already true of every merge and delete before this plan, and plan 391 only adds a way to merge; a high-water mark for thread ids is its own change.
+- **Sparse quick filters walk Sent's index** (point 8). An Unread page in an all-read Sent walks Sent's index alone (it carries every filter's column), bounded by Sent's size, never the threads. Sent's order can't come from the unread index without a sort; accepted, and `perf.perf.test.ts`'s Sent filters cover it.
+- **One conversation of 50,000 received replies after one send** (point 10). The backfill reads that thread's messages newest first until your send. Very rare, once per mailbox, and in a background slice.
+
+The brief's IndexedDB "version bump" is the logical schema (94); no store changed shape, so `IDB_VERSION` stays (revision 12).
