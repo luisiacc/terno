@@ -33,18 +33,19 @@ describe("plan 398: the What matters reel's timeline", () => {
     expect(small.stacks).toBe(3);
     expect(small.lit.filter((l) => !l.kept).map((l) => l.slot)).toEqual([2, 2]);
     expect(sample.feed.slice(0, 2).map((r) => r.entry!.thread.fromName)).toEqual([sample.reel[small.lit[0]!.index]!.from, sample.reel[small.lit[1]!.index]!.from]);
-    // the success lands with the last row kept
-    expect(small.cues.filter((c) => c.haptic === "success").map((c) => c.at)).toEqual([resolveAt(1)]);
+    // the landing is felt with the last row kept
+    expect(small.cues.filter((c) => c.haptic).map((c) => [c.haptic, c.at])).toEqual([["gather", REEL.gather[0]], ["landed", resolveAt(1)]]);
+    expect(reelPlan(sample.reel, sample.feed, 1).cues.filter((c) => c.at === resolveAt(0))).toEqual([{ at: resolveAt(0), sound: "chime", haptic: "landed" }]);
   });
 
-  it("scores it: seven rising ticks, a haptic on each stack's first light, the swell, the chime as the rows land, a tap for the card", () => {
+  it("scores it: seven rising ticks, the swell, the chime as the rows land; two haptics, as they gather and as the last lands", () => {
     const ticks = plan.cues.filter((c) => c.sound?.startsWith("tick"));
     expect(ticks.map((c) => c.sound)).toEqual(["tick-1", "tick-2", "tick-3", "tick-4", "tick-5", "tick-6", "tick-7"]);
     expect(ticks.map((c) => c.at)).toEqual(plan.lit.map((l) => l.litAt));
-    expect(ticks.filter((c) => c.haptic).length).toBe(3);
     expect(plan.cues.filter((c) => c.sound === "whoosh").map((c) => c.at)[0]).toBeGreaterThanOrEqual(REEL.exhale[0]);
     expect(plan.cues.find((c) => c.sound === "chime")!.at).toBe(REEL.resolve);
-    expect(plan.cues.filter((c) => c.haptic === "success").map((c) => c.at)).toEqual([resolveAt(2)]);
+    // an illustration is felt less than real work (plan 400, Astra's review, 19): no success, no selection, nothing on the lights
+    expect(plan.cues.filter((c) => c.haptic).map((c) => [c.haptic, c.at])).toEqual([["gather", REEL.gather[0]], ["landed", resolveAt(2)]]);
     expect(plan.cues.map((c) => c.at)).toEqual(plan.cues.map((c) => c.at).sort((a, b) => a - b));
     expect(plan.cues.at(-1)!.at).toBeLessThanOrEqual(REEL.end);
     expect(REEL.end).toBeLessThanOrEqual(5200);

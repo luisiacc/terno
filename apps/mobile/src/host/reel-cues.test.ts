@@ -32,13 +32,7 @@ vi.mock("expo-audio", () => ({
   }),
 }));
 const felt: string[] = [];
-vi.mock("expo-haptics", () => ({
-  impactAsync: async () => void felt.push("light"),
-  notificationAsync: async () => void felt.push("success"),
-  selectionAsync: async () => void felt.push("selection"),
-  ImpactFeedbackStyle: { Light: "light" },
-  NotificationFeedbackType: { Success: "success" },
-}));
+vi.mock("../lib/haptics", () => ({ haptic: { act: () => void felt.push("act"), landed: () => void felt.push("landed") } }));
 
 const { reelCues } = await import("./reel-cues");
 
@@ -124,8 +118,9 @@ describe("plan 398: the reel's players (Astra's code review, 2, 3 and 8)", () =>
 
   it("a cue before the players are ready is felt, not heard", () => {
     const cues = reelCues();
-    cues.play({ at: 0, sound: "tick-1", haptic: "light" });
-    expect(felt).toEqual(["light"]);
+    cues.play({ at: 0, sound: "tick-1", haptic: "gather" });
+    cues.play({ at: 0, haptic: "landed" });
+    expect(felt).toEqual(["act", "landed"]);
     expect(made).toHaveLength(0);
   });
 });

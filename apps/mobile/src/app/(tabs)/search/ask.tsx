@@ -4,11 +4,11 @@ import { initials, listDate } from "@terno/client/format";
 import type { AskSourceRef, AskSourceView } from "@terno/core";
 import { ASK_QUESTION_MAX, ASK_TURNS_MAX } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { askItems, refill, tapSource, type AskItem } from "../../../lib/ask";
+import { askItems, followUpAt, refill, tapSource, type AskItem } from "../../../lib/ask";
 import { useBoot } from "../../../lib/boot";
 import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
@@ -17,6 +17,7 @@ import { metrics, usePalette } from "../../../theme";
 import { AnswerCard, RunningCard } from "../../../ui/ask-answer";
 import { Avatar, colorOf } from "../../../ui/avatar";
 import { Pill, ripple, showsPressed } from "../../../ui/kit";
+import { useReduceMotion } from "../../../ui/reduce-motion";
 import { snack } from "../../../ui/snack-store";
 import { useHidesTabBar } from "../../../ui/tab-bar";
 import { type } from "../../../ui/type";
@@ -26,7 +27,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
  * Ask's answer (plan 380 §6, design 07), in the Search tab's stack: the question as the title, the answer streaming on its
  * Whisper card, then its sources as mail rows that open in the reader, and the follow-up field at the foot. The
  * conversation is the phone's one (`lib/ask`), so a source read and Back finds it as it was. A conversation deleted
- * meanwhile (here, or elsewhere) takes the page back; so does Ask being turned off.
+ * meanwhile (here, or elsewhere) takes the page back; so does Ask being turned off. A follow-up sent is brought into view
+ * once, its question at the top, never following its words as they stream, nor once you've scrolled.
  */
 export default function AskPage() {
   const p = usePalette();
@@ -62,6 +64,40 @@ export default function AskPage() {
     const source = turn ? sourcesOf(turn)[n - 1] : undefined;
     if (source) openSource(source, state.sources[source.messageId]);
   };
+  // plan 400 (Astra's review, 22): the follow-up just sent, by its request, until its question is on the page; then its
+  // row scrolls to the top once, on the frame after it's laid out (at once under Reduce Motion). A drag meanwhile wins.
+  const list = useRef<FlashListRef<AskItem>>(null);
+  const reduced = useReduceMotion();
+  const reveal = useRef<string | null>(null);
+  const frame = useRef<number | null>(null);
+  const leave = () => {
+    reveal.current = null;
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+  };
+  useEffect(() => leave, []);
+  useEffect(() => {
+    const requestId = reveal.current;
+    if (requestId === null) return;
+    const index = followUpAt(items, requestId);
+    if (index === null) {
+      if (state.running?.requestId !== requestId) reveal.current = null;
+      return;
+    }
+    reveal.current = null;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      list.current?.scrollToIndex({ index, animated: !reduced, viewPosition: 0 });
+    });
+  }, [items, state.running, reduced]);
+  const send = (question: string) => {
+    if (!canAsk(state, question)) return false;
+    const followUp = state.turns.length > 0;
+    if (!session.ask(question)) return false;
+    leave();
+    if (followUp) reveal.current = session.state().running?.requestId ?? null;
+    return true;
+  };
   const empty = state.turns.length === 0 && !state.running && !state.error && !state.notice;
   return (
     <>
@@ -73,8 +109,10 @@ export default function AskPage() {
       )}
       <KeyboardAvoidingView style={[styles.page, { backgroundColor: p.bg }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <FlashList
+          ref={list}
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
+          onScrollBeginDrag={leave}
           style={{ backgroundColor: p.bg }}
           contentContainerStyle={styles.content}
           data={items}
@@ -83,7 +121,7 @@ export default function AskPage() {
           ListEmptyComponent={empty ? <Text style={[type.callout, styles.empty, { color: p.ink2 }]}>{t("mobile.ask.empty")}</Text> : null}
           renderItem={({ item }) => <Row item={item} onStop={() => session.stop()} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />}
         />
-        <FollowUp bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={(q) => (canAsk(state, q) ? session.ask(q) : false)} />
+        <FollowUp bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={send} />
       </KeyboardAvoidingView>
     </>
   );

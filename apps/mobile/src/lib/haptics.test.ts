@@ -8,7 +8,7 @@ vi.mock("react-native", () => ({
 vi.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
   NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
-  AndroidHaptics: { Gesture_Start: "gesture-start", Gesture_End: "gesture-end", Confirm: "confirm", Reject: "reject", Segment_Tick: "segment-tick" },
+  AndroidHaptics: { Gesture_Start: "gesture-start", Gesture_End: "gesture-end", Confirm: "confirm", Reject: "reject", Segment_Tick: "segment-tick", Context_Click: "context-click" },
   impactAsync: async (s: string) => void h.calls.push(`impact:${s}`),
   notificationAsync: async (s: string) => void h.calls.push(`notify:${s}`),
   selectionAsync: async () => void h.calls.push("selection"),
@@ -36,6 +36,15 @@ describe("plan 399 §5: one haptic vocabulary", () => {
     android.destructive();
     android.warning();
     expect(h.calls).toEqual(["impact:light", "impact:medium", "notify:warning", "android:gesture-start", "android:confirm", "android:reject"]);
+  });
+
+  it("the reel's landing is a firmer impact than an act's, its own on Android (plan 400, Astra's review, 19)", async () => {
+    h.os = "ios";
+    (await import("./haptics")).haptic.landed();
+    h.os = "android";
+    vi.resetModules();
+    (await import("./haptics")).haptic.landed();
+    expect(h.calls).toEqual(["impact:medium", "android:context-click"]);
   });
 
   it("the same moment twice within a beat is felt once; nothing while the app is in the background", async () => {

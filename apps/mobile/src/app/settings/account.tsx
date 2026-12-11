@@ -8,6 +8,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { useClient } from "../../client-context";
 import { useBoot } from "../../lib/boot";
+import { haptic } from "../../lib/haptics";
 import { useMailbox } from "../../lib/mailbox-context";
 import { accountEdits, type AccountEdit } from "../../lib/account-edits";
 import { aiOffer } from "../../lib/offer";
@@ -61,8 +62,11 @@ export default function AccountPage() {
     setProblem(null);
     const result = await connectAccount(client, method, account.id);
     setBusy(null);
-    if (result.kind === "connected") snack.show(t("account.reconnected", { email: account.email }));
-    else if (result.kind === "failed") setProblem(result.error.message);
+    // confirmed, as the first connection is (plan 400, Astra's review, 23); a sign-in closed or refused is silent
+    if (result.kind === "connected") {
+      haptic.success();
+      snack.show(t("account.reconnected", { email: account.email }));
+    } else if (result.kind === "failed") setProblem(result.error.message);
   };
 
   const remove = async () => {

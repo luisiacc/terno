@@ -44,7 +44,7 @@ export default function NewSpace() {
         <Section title={t("mobile.spaces.accounts")}>
           {boot.accounts.map((a, i) => {
             const on = accounts.includes(a.id);
-            return <Row key={a.id} first={i === 0} label={a.email} accessory={{ kind: "check", on }} onPress={() => setAccounts((list) => (on ? list.filter((x) => x !== a.id) : [...list, a.id]))} />;
+            return <Row key={a.id} first={i === 0} label={a.email} accessory={{ kind: "check", on, many: true }} onPress={() => setAccounts((list) => (on ? list.filter((x) => x !== a.id) : [...list, a.id]))} />;
           })}
         </Section>
         <Section>

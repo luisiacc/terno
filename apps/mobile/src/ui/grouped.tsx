@@ -1,5 +1,6 @@
 import { useState, type ReactNode, type Ref } from "react";
 import { Pressable, StyleSheet, Switch, Text, View, type HostInstance } from "react-native";
+import { haptic } from "../lib/haptics";
 import { usePalette } from "../theme";
 import { Icon, type IconName } from "./icon";
 import { type } from "./type";
@@ -42,7 +43,8 @@ export interface TrailingSwitch {
   disabled?: boolean;
 }
 
-type Accessory = { kind: "next" } | { kind: "open" } | { kind: "check"; on: boolean } | { kind: "switch"; on: boolean; onChange: (on: boolean) => void; disabled?: boolean } | { kind: "none" };
+/** `check`: one of a choice (a press on the checked one changes nothing), or with `many`, one of a set, each its own on and off */
+type Accessory = { kind: "next" } | { kind: "open" } | { kind: "check"; on: boolean; many?: boolean } | { kind: "switch"; on: boolean; onChange: (on: boolean) => void; disabled?: boolean } | { kind: "none" };
 
 /**
  * One row: an icon (optional), its label and a line under it, a value at the end, then what it does: opens a page
@@ -56,7 +58,15 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
   const [pressed, setPressed] = useState(false);
   const toggle = accessory.kind === "switch";
   const inset = icon || lead ? 56 : 16;
-  const press = disabled ? undefined : toggle ? (accessory.disabled ? undefined : () => accessory.onChange(!accessory.on)) : onPress;
+  // a choice that really changes is felt (plan 400, Astra's review, 20); a switch is the system's, felt as it feels it
+  const changes = accessory.kind === "check" && (accessory.many || !accessory.on);
+  const choose = onPress && changes
+    ? () => {
+        haptic.selection();
+        onPress();
+      }
+    : onPress;
+  const press = disabled ? undefined : toggle ? (accessory.disabled ? undefined : () => accessory.onChange(!accessory.on)) : choose;
   const label_ = [label, ...lines.map((l) => l.text)].join(", ");
   const body = (
     <>

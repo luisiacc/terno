@@ -2,7 +2,7 @@ import { createAskSession, type AskState } from "@terno/client/ask-session";
 import type { RpcLike } from "@terno/client/rpc";
 import type { AskTurn } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { askItems, askSession, clearAsk, lookingSaid, refill, tapSource } from "./ask";
+import { askItems, askSession, clearAsk, followUpAt, lookingSaid, refill, tapSource } from "./ask";
 
 const client = () => {
   const offs = vi.fn();
@@ -68,6 +68,17 @@ describe("Ask's page (design 07)", () => {
     expect(lookingSaid(running)).toBe("Looking through your mail…");
     expect(lookingSaid({ ...running, reading: 12 })).toBe("Reading 12 emails…");
     expect(lookingSaid({ ...running, searchingOlder: true, older: { done: 2, total: 5 } })).toBe("Looking in older mail… 2 of 5");
+  });
+
+  it("finds the follow-up just sent by its request, its question over the running answer, and nothing once it's answered (plan 400, Astra's review, 22)", () => {
+    const running = { requestId: "r2", question: "And the hotel?", text: "The", chunks: ["The"], searchingOlder: false, older: null, reading: null };
+    const items = askItems({ ...base, turns: [turn()], running });
+    expect(followUpAt(items, "r2")).toBe(5);
+    expect(items[5]).toMatchObject({ kind: "question", text: "And the hotel?" });
+    // another request's, Search older mail's (no question of its own) and the answered page's: nothing to bring in
+    expect(followUpAt(items, "r1")).toBeNull();
+    expect(followUpAt(askItems({ ...base, turns: [turn()], running: { ...running, searchingOlder: true } }), "r2")).toBeNull();
+    expect(followUpAt(askItems({ ...base, turns: [turn(), turn({ id: 6, question: "And the hotel?" })] }), "r2")).toBeNull();
   });
 
   it("nothing found says so on this phone, with how far back it goes, and offers older mail by its press", () => {

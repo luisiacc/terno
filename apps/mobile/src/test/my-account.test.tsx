@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
   pro: {} as object,
   devices: {} as object,
   store: null as object | null,
+  success: vi.fn(),
+  outcome: null as { outcome: string | null; error: string | null } | null,
 }));
 h.pro = { readPlans: h.readPlans };
 h.devices = { read: h.readDevices };
@@ -76,6 +78,9 @@ vi.mock("../lib/pro", () => ({
   useDevicesState: () => ({ state: null, notMe: false }),
 }));
 vi.mock("../client-context", () => ({ useClient: () => h.client }));
+vi.mock("../lib/haptics", () => ({ haptic: { success: h.success, act() {}, armed() {}, destructive() {}, selection() {}, warning() {}, error() {} }, successHaptic: h.success }));
+// what Get Pro came to, given here (apple-purchase.test.ts has how it's read)
+vi.mock("../lib/apple-purchase", async (actual) => ({ ...(await actual<typeof import("../lib/apple-purchase")>()), appleAct: async () => h.outcome }));
 
 const { default: Settings } = await import("../app/settings/index");
 const { default: MyAccount } = await import("../app/settings/my-account");
@@ -166,5 +171,27 @@ describe("My Account without StoreKit (Android; Astra's review of §1–4, 2)", 
     expect(text()).toContain(t("mobile.pro.noStore"));
     expect(text()).not.toContain(t("pro.plan.adds"));
     expect(button(t("mobile.pro.apple.restore"))).toBeUndefined();
+  });
+});
+
+describe("Get Pro in My Account (plan 400, Astra's review 23)", () => {
+  it.each([
+    ["pro", 1],
+    ["pending", 0],
+    ["later", 0],
+  ] as const)("a purchase that comes to %s plays success %i times", async (outcome, times) => {
+    h.which = "mail";
+    h.outcome = { outcome, error: null };
+    await render(MyAccount);
+    await act(async () => button(t("pro.get", { price: "$14.99" }))!.click());
+    expect(h.success).toHaveBeenCalledTimes(times);
+  });
+
+  it("a closed sheet is silent", async () => {
+    h.which = "mail";
+    h.outcome = null;
+    await render(MyAccount);
+    await act(async () => button(t("pro.get", { price: "$14.99" }))!.click());
+    expect(h.success).not.toHaveBeenCalled();
   });
 });

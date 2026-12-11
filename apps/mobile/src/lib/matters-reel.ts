@@ -32,7 +32,8 @@ export const REEL = {
 } as const;
 
 export type ReelSound = "tick-1" | "tick-2" | "tick-3" | "tick-4" | "tick-5" | "tick-6" | "tick-7" | "whoosh" | "chime";
-export type ReelHaptic = "light" | "success" | "selection";
+/** plan 400 (Astra's review, 19): two only, a light one as the rows gather and a firmer one as the last lands */
+export type ReelHaptic = "gather" | "landed";
 export interface ReelCue {
   at: number;
   sound?: ReelSound;
@@ -80,12 +81,17 @@ export function reelPlan(reel: readonly ReelRow[], feed: readonly FeedRow[], row
     lit.push({ index, slot, depth, litAt: at, kept: slot < rows });
   });
   const stacks = depths.size;
-  const cues: ReelCue[] = lit.map((l, i) => ({ at: l.litAt, sound: `tick-${Math.min(i + 1, 7)}` as ReelSound, ...(l.depth === 0 ? { haptic: "light" as const } : {}) }));
+  const cues: ReelCue[] = lit.map((l, i) => ({ at: l.litAt, sound: `tick-${Math.min(i + 1, 7)}` as ReelSound }));
   cues.push({ at: REEL.exhale[0] + 30, sound: "whoosh" });
-  // the chime's three notes are 110 ms apart, as the stacks resolve; the last row kept lands with the success haptic
+  // an illustration is felt less than real work (plan 400, Astra's review, 19): one light beat as the seven start to
+  // gather, one firmer as the last row kept lands; the lights, the other rows and Maya's card are heard or seen only
+  cues.push({ at: REEL.gather[0], haptic: "gather" });
+  // the chime's three notes are 110 ms apart, as the stacks resolve
   const kept = Math.min(rows, stacks);
-  for (let k = 0; k < kept; k++) cues.push({ at: resolveAt(k), haptic: k === kept - 1 ? "success" : "light", ...(k === 0 ? { sound: "chime" as const } : {}) });
-  cues.push({ at: REEL.card[1], haptic: "selection" });
+  for (let k = 0; k < kept; k++) {
+    const last = k === kept - 1;
+    if (k === 0 || last) cues.push({ at: resolveAt(k), ...(k === 0 ? { sound: "chime" as const } : {}), ...(last ? { haptic: "landed" as const } : {}) });
+  }
   cues.push({ at: REEL.end, end: true });
   cues.sort((a, b) => a.at - b.at);
   return { lit, stacks, cues };

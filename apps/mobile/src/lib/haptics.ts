@@ -17,10 +17,12 @@ const light = () => impactAsync(ImpactFeedbackStyle.Light);
 export const haptic = {
   /** a swipe crosses the line where letting go does its act (and again when it comes back) */
   armed: once("armed", feel(light, AndroidHaptics.Gesture_Start)),
-  /** an act tapped that changes the mail: Archive, Done, Later, Move; an Undo that brought it back; a send held for Undo */
+  /** an act tapped that changes the mail: Archive, Done, Later, Move; an Undo that brought it back; a send held for Undo; the reel's rows gathering */
   act: once("act", feel(light, AndroidHaptics.Gesture_End)),
   /** Delete tapped, or a destructive act confirmed */
   destructive: once("destructive", feel(() => impactAsync(ImpactFeedbackStyle.Medium), AndroidHaptics.Confirm)),
+  /** something shown settles into place: the What matters reel's last row landing (plan 400, Astra's review, 19) */
+  landed: once("landed", feel(() => impactAsync(ImpactFeedbackStyle.Medium), AndroidHaptics.Context_Click)),
   /** a custom choice changes: a picker's value, an account's color, a recipient taken from the suggestions */
   selection: once("selection", feel(selectionAsync, AndroidHaptics.Segment_Tick)),
   /** it worked, confirmed: an account connected, Pro bought or restored, a message sent at once */

@@ -14,6 +14,8 @@ let plan: unknown = undefined;
 let storeKit = false;
 let shown = true;
 let states: unknown[] = [];
+// each state change asked for (a render, in React)
+let sets = 0;
 let hook = 0;
 // refs kept across renders as state is; effects run at their call when their deps changed (in order, as React's do)
 let refs: { current: unknown }[] = [];
@@ -26,7 +28,7 @@ vi.mock("react", async (actual) => ({
   useState: (init: unknown) => {
     const k = hook++;
     if (!(k in states)) states[k] = typeof init === "function" ? (init as () => unknown)() : init;
-    return [states[k], (v: unknown) => (states[k] = typeof v === "function" ? (v as (x: unknown) => unknown)(states[k]) : v)];
+    return [states[k], (v: unknown) => (sets++, (states[k] = typeof v === "function" ? (v as (x: unknown) => unknown)(states[k]) : v))];
   },
   useRef: (init: unknown) => {
     const k = refHook++;
@@ -205,6 +207,23 @@ describe("plan 398: the reel plays while page 2 is in view (Astra's review, 1 an
     // and stays built, back on page 1
     scroll(0);
     expect(render().reel.props.armed).toBe(true);
+  });
+
+  it("a drag changes state only as it reaches or leaves a page's edge, not on each event between (plan 400, Astra's review, 19)", () => {
+    scroll(12);
+    // armed, and page 1 left
+    expect(sets).toBeGreaterThan(0);
+    sets = 0;
+    for (const x of [40, 120, 200, 300, WIDTH - 1]) scroll(x);
+    expect(sets).toBe(0);
+    scroll(WIDTH);
+    expect(sets).toBe(1);
+    expect(render().reel.props.playing).toBe(true);
+    scroll(WIDTH);
+    expect(sets).toBe(1);
+    scroll(WIDTH - 40);
+    scroll(WIDTH - 80);
+    expect(sets).toBe(2);
   });
 
   it("a new width puts page 2 back in place, without a slide, and keeps it in view (Astra's code review, 7)", () => {

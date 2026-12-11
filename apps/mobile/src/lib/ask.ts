@@ -85,6 +85,15 @@ export function askItems(s: AskState): AskItem[] {
   return items;
 }
 
+/**
+ * Plan 400 (Astra's review, 22): where the follow-up just sent as `requestId` sits on the page, its question's row over
+ * its running answer, for the page to bring into view once; null while it isn't there (or no longer running).
+ */
+export function followUpAt(items: readonly AskItem[], requestId: string): number | null {
+  const at = items.findIndex((i) => i.kind === "question" && i.key === `q:${requestId}`);
+  return at < 0 ? null : at;
+}
+
 /** what a running answer says while no words have come: reading N, looking in older mail (how far), or looking */
 export function lookingSaid(running: AskRunning): string {
   if (running.reading !== null) return t("ask.reading", { count: running.reading });

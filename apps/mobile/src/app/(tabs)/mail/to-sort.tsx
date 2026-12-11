@@ -7,6 +7,7 @@ import { memo, useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../../../client-context";
 import { useBoot } from "../../../lib/boot";
+import { haptic } from "../../../lib/haptics";
 import { inboxAccounts } from "../../../lib/followups";
 import { useSpace } from "../../../lib/space";
 import { addAll, addRow, emailsIn, rejectRow, rowsLeft, sortRows, type SortRow } from "../../../lib/to-sort";
@@ -17,6 +18,7 @@ import { Avatar, colorOf } from "../../../ui/avatar";
 import { Empty } from "../../../ui/empty";
 import { Icon } from "../../../ui/icon";
 import { Loading, ripple, showsPressed } from "../../../ui/kit";
+import { animateNextListChange, useFlashListMotion } from "../../../ui/list-motion";
 import { useOwnedMenu } from "../../../ui/menu-store";
 import { type } from "../../../ui/type";
 
@@ -24,7 +26,8 @@ import { type } from "../../../ui/type";
  * To sort (plan 380 §7, design 16): the categories' suggestions as one list, look-alike mail folded into one row. Each row
  * is who and the whole subject, then its category as a choice you can change, Not and Add. Add All at the top files every
  * row into the category it shows; the line under the list says what Add does. An answered row leaves at once and comes
- * back if its act fails or is undone. Asked again when the counts move (`counts`, `categorized`).
+ * back if its act fails or is undone. Asked again when the counts move (`counts`, `categorized`). Rows leaving and coming
+ * back glide as the list closes or opens their gap, Add All's as one change, felt once (plan 400, Astra's review, 20).
  */
 export default function ToSort() {
   const p = usePalette();
@@ -43,8 +46,17 @@ export default function ToSort() {
   // rows filed into a category whose no to the one suggested wasn't saved: their Add tries only that no again
   const [filedInto, setFiledInto] = useState<ReadonlyMap<string, number>>(new Map());
   const rows = useMemo(() => rowsLeft(all, answered), [all, answered]);
-  const hide = (keys: readonly string[]) => setAnswered((was) => new Set([...was, ...keys]));
-  const show = (keys: readonly string[]) => setAnswered((was) => new Set([...was].filter((key) => !keys.includes(key))));
+  const list = useFlashListMotion<SortRow>();
+  const hide = (keys: readonly string[]) => {
+    animateNextListChange();
+    setAnswered((was) => new Set([...was, ...keys]));
+  };
+  // nothing to bring back arms no glide (it would move whatever the next render changes)
+  const show = (keys: readonly string[]) => {
+    if (!keys.length) return;
+    animateNextListChange();
+    setAnswered((was) => new Set([...was].filter((key) => !keys.includes(key))));
+  };
   const markFiled = (marks: readonly (readonly [string, number])[]) => setFiledInto((was) => new Map([...was, ...marks]));
   const unmarkFiled = (keys: readonly string[]) => setFiledInto((was) => new Map([...was].filter(([key]) => !keys.includes(key))));
   const categoryOf = (row: SortRow): Category | undefined => categories.find((c) => c.id === (chosen.get(row.key) ?? row.suggested));
@@ -59,6 +71,7 @@ export default function ToSort() {
     const to = categoryOf(row);
     const from = suggestedOf(row);
     if (!to || !from) return;
+    haptic.act();
     hide([row.key]);
     void addRow(client, row, to, from, () => undone([row.key]), filedInto.get(row.key) === to.id).then((added) => {
       if (added === "filed") return unmarkFiled([row.key]);
@@ -67,19 +80,25 @@ export default function ToSort() {
     });
   };
   const reject = (row: SortRow) => {
+    haptic.act();
     hide([row.key]);
     void rejectRow(client, row).then((ok) => ok || show([row.key]));
   };
   const addEvery = () => {
     const shown = rows.filter((r) => categoryOf(r) && filedInto.get(r.key) === undefined);
     if (!shown.length) return;
+    haptic.act();
     hide(shown.map((r) => r.key));
     void addAll(client, shown, (r) => categoryOf(r)!, (back) => undone(back.map((r) => r.key))).then(({ filed, notRejected }) => {
       markFiled(notRejected.map((r) => [r.key, categoryOf(r)!.id] as const));
       show([...shown.filter((r) => !filed.includes(r)), ...notRejected].map((r) => r.key));
     });
   };
-  const choose = (row: SortRow, categoryId: number) => setChosen((was) => new Map(was).set(row.key, categoryId));
+  const choose = (row: SortRow, categoryId: number) => {
+    if (categoryId === categoryOf(row)?.id) return;
+    haptic.selection();
+    setChosen((was) => new Map(was).set(row.key, categoryId));
+  };
 
   const title = t("sidebar.toSort");
   const addAllLabel = t("mobile.toSort.addAll");
@@ -95,6 +114,7 @@ export default function ToSort() {
         <Loading label={title} />
       ) : (
         <FlashList
+          ref={list}
           contentInsetAdjustmentBehavior="automatic"
           style={{ backgroundColor: p.bg }}
           contentContainerStyle={styles.content}

@@ -55,7 +55,7 @@ export default function SpacePage() {
         <Section title={t("settings.spaces.accounts", { name: space.name })}>
           {boot.accounts.map((a, i) => {
             const on = space.accounts.includes(a.id);
-            return <Row key={a.id} first={i === 0} label={a.email} accessory={{ kind: "check", on }} onPress={() => quietly(edit({ kind: "account", id: space.id, accountId: a.id, on: !on }))} />;
+            return <Row key={a.id} first={i === 0} label={a.email} accessory={{ kind: "check", on, many: true }} onPress={() => quietly(edit({ kind: "account", id: space.id, accountId: a.id, on: !on }))} />;
           })}
         </Section>
         <Section title={t("settings.categories.order")} note={t("mobile.spaces.order", { position: formatNumber(index + 1), total: formatNumber(spaces.length) })}>

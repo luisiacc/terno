@@ -1,8 +1,9 @@
 import { formatNumber, t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
 import { Stack, useFocusEffect, useNavigation, useRouter, type Href } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useBoot } from "../../../lib/boot";
 import { reviewTotals } from "@terno/client/review";
 import { followupsQuestion, followupsShown, lateCount } from "../../../lib/followups";
@@ -17,6 +18,8 @@ import { HeaderActions } from "../../../ui/header-actions";
 import { SpaceSwitcher } from "../../../ui/space-switcher";
 import { Icon } from "../../../ui/icon";
 import { Loading, ripple, showsPressed } from "../../../ui/kit";
+import { animateNextListChange, useFlashListMotion } from "../../../ui/list-motion";
+import { useReduceMotion } from "../../../ui/reduce-motion";
 import { type } from "../../../ui/type";
 
 /**
@@ -45,7 +48,10 @@ export default function Mailboxes() {
   const all = useMemo(() => (boot && counts ? mailboxRows({ ...boot, accounts: space.accounts, counts }, { followups: followups ? { late, listed: shown } : null, toSort: reviewTotals(boot.categories, counts.categorySuggestions).total }) : []), [boot, counts, space.accounts, followups, late, shown]);
   // Show more, as it was left on this device
   const [more, setMore] = useState(() => phoneFoldFile.read());
+  // the rows it reveals fade in as those below glide, and leave as they close (plan 400, Astra's review, 20)
+  const list = useFlashListMotion<MailboxRow>();
   const toggle = useCallback(() => {
+    animateNextListChange();
     setMore(!more);
     void phoneFoldFile.write(!more);
   }, [more]);
@@ -73,6 +79,7 @@ export default function Mailboxes() {
         <Loading label={t("mobile.mailboxes")} />
       ) : (
         <FlashList
+          ref={list}
           contentInsetAdjustmentBehavior="automatic"
           style={{ backgroundColor: p.bg }}
           contentContainerStyle={styles.content}
@@ -104,9 +111,7 @@ function Row({ row, first, more, onToggle }: { row: MailboxRow; first: boolean; 
       <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: more }} onPress={onToggle} style={({ pressed }) => [styles.row, { paddingLeft: metrics.gutter, backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
         {!first && <View style={[styles.hair, { left: metrics.gutter + 40, backgroundColor: p.hair }]} />}
         <View style={styles.icon}>
-          <View style={more ? styles.turned : null}>
-            <Icon name="next" size={16} color={p.accent} />
-          </View>
+          <FoldChevron open={more} />
         </View>
         <Text numberOfLines={1} style={[type.body, styles.label, { color: p.ink2 }]}>
           {label}
@@ -132,6 +137,25 @@ function Row({ row, first, more, onToggle }: { row: MailboxRow; first: boolean; 
   );
 }
 
+const TURN = { duration: 90, easing: Easing.out(Easing.quad) } as const;
+
+/** Show More's chevron turns down as the fold opens, over 90 ms; at once under Reduce Motion (plan 400, Astra's review, 20) */
+function FoldChevron({ open }: { open: boolean }) {
+  const p = usePalette();
+  const reduced = useReduceMotion();
+  // where it was left, with no turn as the list first shows it
+  const turned = useSharedValue(open ? 1 : 0);
+  useEffect(() => {
+    turned.value = reduced ? (open ? 1 : 0) : withTiming(open ? 1 : 0, TURN);
+  }, [open, reduced, turned]);
+  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${turned.value * 90}deg` }] }));
+  return (
+    <Animated.View style={style}>
+      <Icon name="next" size={16} color={p.accent} />
+    </Animated.View>
+  );
+}
+
 const PAGES: Record<Page, string> = { drafts: DRAFTS_ROUTE, followups: FOLLOWUPS_ROUTE, toSort: TO_SORT_ROUTE };
 
 const styles = StyleSheet.create({
@@ -143,5 +167,4 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5 },
   diamond: { width: 9, height: 9, borderRadius: 1.5, transform: [{ rotate: "45deg" }] },
   label: { flex: 1 },
-  turned: { transform: [{ rotate: "90deg" }] },
 });

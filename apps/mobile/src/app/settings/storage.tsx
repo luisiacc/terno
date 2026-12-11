@@ -101,7 +101,7 @@ export default function Storage() {
           <Row first label={t("mobile.storage.olderThan")} value={ageLabel(job.age)} accessory={{ kind: "next" }} disabled={removing} onPress={() => router.push("/settings/storage-age" as Href)} />
           {REMOVABLE_BUCKETS.map((b) => {
             const a = removableIn(report, b, job.age);
-            return <Row key={b} first={false} label={viewLabel(b)} lines={[{ text: !a ? "…" : a.threads ? amountText(a) : t("storage.nothingOld") }]} accessory={{ kind: "check", on: job.picked.has(b) }} disabled={removing} onPress={() => storageJob.toggle(b)} />;
+            return <Row key={b} first={false} label={viewLabel(b)} lines={[{ text: !a ? "…" : a.threads ? amountText(a) : t("storage.nothingOld") }]} accessory={{ kind: "check", on: job.picked.has(b), many: true }} disabled={removing} onPress={() => storageJob.toggle(b)} />;
           })}
           <Row
             first={false}

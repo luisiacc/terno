@@ -1,5 +1,5 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
-import { impactAsync, ImpactFeedbackStyle, notificationAsync, NotificationFeedbackType, selectionAsync } from "expo-haptics";
+import { haptic } from "../lib/haptics";
 import type { ReelCues, ReelHaptic, ReelSound } from "../lib/matters-reel";
 import tick1 from "../../assets/sounds/tick-1.wav";
 import tick2 from "../../assets/sounds/tick-2.wav";
@@ -76,7 +76,7 @@ export function reelCues(): ReelCues {
       return opening;
     },
     play(cue) {
-      if (cue.haptic) haptic(cue.haptic);
+      if (cue.haptic) FEEL[cue.haptic]();
       const player = cue.sound ? players.get(cue.sound) : undefined;
       if (!player || !player.isLoaded) return;
       const mine = generation;
@@ -101,7 +101,5 @@ function dispose(player: AudioPlayer): void {
   }
 }
 
-function haptic(kind: ReelHaptic): void {
-  const done = kind === "light" ? impactAsync(ImpactFeedbackStyle.Light) : kind === "success" ? notificationAsync(NotificationFeedbackType.Success) : selectionAsync();
-  done.catch(() => {});
-}
+/** through the app's one vocabulary (plan 400, Astra's review, 19), which never fails or fires in the background */
+const FEEL: Record<ReelHaptic, () => void> = { gather: haptic.act, landed: haptic.landed };

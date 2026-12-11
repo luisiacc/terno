@@ -185,7 +185,7 @@ export default function RulePage() {
         </Section>
         <Section title={t("mobile.rules.then")} note={forward ? t(edit.forwardPaused ? "filters.forward.paused" : "mobile.rules.forwardKept") : undefined}>
           {SIMPLE_ACTIONS.map((a, i) => (
-            <Row key={a.type} first={i === 0} label={translate({ key: a.label })} accessory={{ kind: "check", on: hasAction(rule, a.type) }} onPress={() => setRule((r) => toggleAction(r, a.type))} />
+            <Row key={a.type} first={i === 0} label={translate({ key: a.label })} accessory={{ kind: "check", on: hasAction(rule, a.type), many: true }} onPress={() => setRule((r) => toggleAction(r, a.type))} />
           ))}
           <Row first={false} label={t("filters.category.label")} value={categoryNames.length ? categoryNames.join(", ") : t("filters.noCategory")} accessory={{ kind: "next" }} onPress={chooseCategory} />
           <Row first={false} label={t("filters.moveToFolder")} value={folder ? (folderName ?? t("filters.folderGone")) : t("filters.noFolder")} lines={folder ? [{ text: t("filters.folderAccountOnly", { account: email(folder.accountId) }) }] : []} accessory={{ kind: "next" }} onPress={chooseFolder} />

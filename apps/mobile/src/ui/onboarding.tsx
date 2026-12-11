@@ -44,7 +44,15 @@ export function IntroPager() {
   const [page, setPage] = useState(0);
   // the page actually in view (the offset at a page's edge), not where Continue is taking it: the reel starts once page 2
   // is there, swiped or stepped, and stops as a drag leaves it (Astra's review of plan 398, 1)
-  const [inView, setInView] = useState(0);
+  const [inView, setInViewState] = useState(0);
+  // what the page last said is in view: a drag's events between two edges change nothing, so they render nothing; the
+  // state changes only as the offset reaches or leaves a page's edge (plan 400, Astra's review, 19)
+  const seen = useRef(inView);
+  const setInView = (n: number) => {
+    if (seen.current === n) return;
+    seen.current = n;
+    setInViewState(n);
+  };
   // page 2's reel is built once the pages first move toward it, not as the app opens (Astra's code review of plan 398, 9)
   const [armed, setArmed] = useState(false);
   const shown = useShown();
@@ -83,7 +91,7 @@ export function IntroPager() {
   const settled = (e: NativeSyntheticEvent<NativeScrollEvent>) => setPage(Math.round(e.nativeEvent.contentOffset.x / width));
   const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const x = e.nativeEvent.contentOffset.x;
-    if (x > 0) setArmed(true);
+    if (x > 0 && !armed) setArmed(true);
     const near = Math.round(x / width);
     setInView(Math.abs(x - near * width) < 1 ? near : -1);
   };

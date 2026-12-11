@@ -14,6 +14,7 @@ import { AccessibilityInfo, ActivityIndicator, Alert, Linking, ScrollView, Style
 import { appStore } from "../../../modules/terno-iap";
 import { appleAct, APPLE_OUTCOME_LINE } from "../../lib/apple-purchase";
 import { useBoot } from "../../lib/boot";
+import { haptic } from "../../lib/haptics";
 import { useMailbox, useSwitchMailbox } from "../../lib/mailbox-context";
 import { codeHandoff } from "../../lib/code-handoff";
 import { devicesStore } from "../../lib/devices-store";
@@ -259,8 +260,12 @@ function AppleOffer({ flow, state, missing, heading }: { flow: ApplePurchaseFlow
   // what Get Pro or Restore came to, said once as it ends (the plan turning to Pro takes this offer away meanwhile)
   const act = async (action: "buy" | "restore") => {
     const result = await appleAct(flow, action);
-    if (result?.outcome === "pro") snack.show(t("mobile.pro.apple.bought"));
-    else if (result?.error) snack.error(result.error);
+    // only Pro confirmed, bought or restored here, is felt, as onboarding's (plan 400, Astra's review, 23): pending, later
+    // and a closed sheet are silent, and the transaction watcher's own updates never come through here
+    if (result?.outcome === "pro") {
+      haptic.success();
+      snack.show(t("mobile.pro.apple.bought"));
+    } else if (result?.error) snack.error(result.error);
   };
   const price = state?.product?.displayPrice ?? null;
   const busy = state?.busy ?? null;
