@@ -397,56 +397,78 @@ for (const gallery of document.querySelectorAll<HTMLElement>(".theme-gallery")) 
   const center = stage.querySelector<HTMLAnchorElement>("[data-selected]")!;
   const picks = [...gallery.querySelectorAll<HTMLAnchorElement>("[data-theme-id]")];
   const slots = [...stage.querySelectorAll<HTMLAnchorElement>("a")];
+  const layout = slots.map(slot => ({
+    slot, offset: Number(slot.dataset.offset ?? 0), sizes: slot.querySelector("img")!.sizes,
+  }));
+  const stopMoves = () => stage.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+  still.addEventListener("change", stopMoves);
+  const midpoint = (rect: DOMRect) => rect.left + rect.width / 2;
   const wrap = (i: number) => (i + picks.length) % picks.length;
   let index = 0;
+  let requested = 0;
+  let revision = 0;
   picks.forEach((pick, i) => { pick.tabIndex = i === 0 ? 0 : -1; });
-  const select = (i: number) => {
-    if (wrap(i) === index) return;
-    const forward = wrap(i - index) <= picks.length / 2;
-    const before = new Map(slots.map((slot) => {
-      const frame = slot.querySelector<HTMLElement>(".site-window")!;
-      return [slot.href, { frame, rect: frame.getBoundingClientRect() }];
+  const select = async (i: number) => {
+    const turn = ++revision;
+    const next = wrap(i);
+    requested = next;
+    if (next === index) return;
+    const forward = wrap(next - index) <= picks.length / 2;
+    const moves = layout.map(({ slot, offset, sizes }) => {
+      const item = picks[wrap(next + offset)]!;
+      const old = slots.find((entry) => entry.href === item.href);
+      const previous = old?.querySelector<HTMLElement>(".site-window");
+      const visible = slot.clientWidth > 0;
+      const reuse = previous && visible === Boolean(old?.clientWidth);
+      const frame = reuse ? previous : (slot.querySelector(".site-window")!.cloneNode(true) as HTMLElement);
+      const image = frame.querySelector("img")!;
+      if (!reuse || image.sizes !== sizes) {
+        image.sizes = sizes;
+        image.alt = item.title;
+        const thumb = item.querySelector("img")!.src;
+        image.srcset = Math.abs(offset) === 2 ? `${thumb} 384w, ${item.dataset.sources}` : item.dataset.sources!;
+        if (!reuse) image.src = item.href.replace("@2x.webp", ".webp");
+      }
+      return { slot, item, frame, image, reuse, visible };
+    });
+    // A distant jump may need a new image. Keep the current caption and zoom target until it is ready.
+    const target = moves.find(({ slot }) => slot === center)!;
+    if (!target.reuse || !target.image.complete || !target.image.naturalWidth) {
+      try {
+        await target.image.decode();
+      } catch {
+        if (turn === revision) requested = index;
+        return;
+      }
+      if (turn !== revision) return;
+    }
+    const positions = moves.map(({ frame, reuse, slot }) => ({
+      from: reuse ? frame.getBoundingClientRect() : undefined,
+      to: slot.getBoundingClientRect(),
     }));
+    stopMoves();
     picks[index]!.tabIndex = -1;
     picks[index]!.removeAttribute("aria-current");
-    index = wrap(i);
+    index = next;
     const pick = picks[index]!;
     pick.tabIndex = 0;
     pick.setAttribute("aria-current", "true");
     gallery.querySelector(".theme-nav strong")!.textContent = pick.dataset.name!;
     gallery.querySelector(".theme-nav span")!.textContent = `${pick.dataset.meta} · ${index + 1} / ${picks.length}`;
-    // Recycle only windows leaving the deck. The browser retains their pixels until the next capture loads.
-    const incoming = slots.map((slot) => picks[wrap(index + Number(slot.dataset.offset ?? 0))]!);
-    const spare = slots.filter((slot) => !incoming.some((item) => item.href === slot.href));
-    const moves = slots.map((slot, position) => {
-      const item = incoming[position]!;
-      const old = before.get(item.href);
-      const frame = old?.frame ?? before.get(spare.shift()!.href)!.frame;
-      const image = frame.querySelector("img")!;
-      const sizes = slot.querySelector("img")!.sizes;
-      return { slot, item, frame, image, sizes, from: old?.rect, to: slot.getBoundingClientRect() };
-    });
-    for (const { slot, item, frame, image, sizes, from, to } of moves) {
+    moves.forEach(({ slot, item, frame, visible }, position) => {
+      const { from, to } = positions[position]!;
       slot.href = item.href;
-      frame.getAnimations().forEach((animation) => animation.cancel());
-      image.sizes = sizes;
-      if (!from) {
-        image.alt = item.title;
-        image.srcset = item.dataset.sources!;
-        image.src = item.href.replace("@2x.webp", ".webp");
-      }
-      if (frame.parentElement !== slot) slot.replaceChildren(frame);
-      if (still.matches || !to.width) continue;
-      const midpoint = (rect: DOMRect) => rect.left + rect.width / 2;
+      slot.replaceChildren(frame);
+      if (still.matches || !visible || !to.width) return;
       const start = from?.width
         ? { transform: `translateX(${100 * (midpoint(from) - midpoint(to)) / to.width}%) scale(${from.width / to.width})`, opacity: slot === center ? .45 : 1 }
         : { transform: `translateX(${forward ? 5 : -5}%) scale(.96)`, opacity: 0 };
       frame.animate([start, { transform: "none", opacity: 1 }], { duration: 100, easing: "cubic-bezier(.25,.35,.25,1)" });
-    }
+    });
   };
   for (const step of gallery.querySelectorAll<HTMLButtonElement>("[data-step]")) {
     step.hidden = false;
-    step.addEventListener("click", () => select(index + Number(step.dataset.step)));
+    step.addEventListener("click", () => select(requested + Number(step.dataset.step)));
   }
   gallery.addEventListener("click", (event) => {
     const link = (event.target as Element).closest("a");
@@ -459,7 +481,7 @@ for (const gallery of document.querySelectorAll<HTMLElement>(".theme-gallery")) 
   gallery.addEventListener("keydown", (event) => {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     const pick = picks.indexOf(event.target as HTMLAnchorElement);
-    const from = pick < 0 ? index : pick;
+    const from = pick < 0 ? requested : pick;
     const keys: Record<string, number> = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: picks.length - 1 };
     if (pick >= 0 && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       const columns = getComputedStyle(picks[0]!.parentElement!).gridTemplateColumns.split(" ").length;
@@ -468,7 +490,7 @@ for (const gallery of document.querySelectorAll<HTMLElement>(".theme-gallery")) 
     if (!Object.hasOwn(keys, event.key)) return;
     event.preventDefault();
     select(keys[event.key]!);
-    if (pick >= 0) picks[index]!.focus();
+    if (pick >= 0) picks[requested]!.focus();
   });
   let startX: number | undefined;
   stage.addEventListener("pointerdown", (event) => {
@@ -479,6 +501,6 @@ for (const gallery of document.querySelectorAll<HTMLElement>(".theme-gallery")) 
     if (startX === undefined) return;
     const delta = event.clientX - startX;
     startX = undefined;
-    if (Math.abs(delta) > 36) select(index + (delta > 0 ? -1 : 1));
+    if (Math.abs(delta) > 36) select(requested + (delta > 0 ? -1 : 1));
   });
 }

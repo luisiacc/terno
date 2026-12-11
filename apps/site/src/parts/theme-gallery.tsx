@@ -17,19 +17,19 @@ export function ThemeGallery({ copy }: { copy: SiteCopy }) {
     return { id, name, label, design, mode, base: `/shots/${base}` };
   });
   const current = slides[0]!;
-  const sources = (base: string) => `${base}-preview.webp 384w, ${base}.webp 1280w, ${base}@2x.webp 2560w`;
+  const sources = (base: string) => `${base}.webp 1280w, ${base}@2x.webp 2560w`;
   return (
     <div className="theme-gallery" data-illustration="themes" data-testid="looks" role="group" aria-label={text.title}>
       <div className="theme-stage">
         {[-2, -1, 1, 2, 0].map((offset) => {
           const slide = slides.at(offset)!;
           const target = offset ? { "data-offset": offset, tabIndex: -1 } : { "data-selected": true, "aria-label": copy.shot.enlarge };
-          const hidden = Math.abs(offset) === 2 ? "(max-width: 760px) 1px, " : "";
+          const outer = Math.abs(offset) === 2;
           return (
             <a key={offset} {...target} href={`${slide.base}@2x.webp`}>
               <Window className="letter-window">
-                <img fetchPriority="low" src={`${slide.base}.webp`} srcSet={sources(slide.base)}
-                  sizes={`${hidden}(max-width: 760px) max(400px, 80vw), clamp(400px, 53vw, 696px)`}
+                <img fetchPriority="low" src={`${slide.base}.webp`} srcSet={outer ? `${slide.base}-preview.webp 384w, ${sources(slide.base)}` : sources(slide.base)}
+                  sizes={outer ? "(min-width: 1314px) 696px, (min-width: 761px) 53vw, 1vw" : "(min-width: 1314px) 696px, (min-width: 761px) 53vw, 80vw"}
                   alt={slide.label} width="1280" height="800" draggable={false} />
               </Window>
             </a>

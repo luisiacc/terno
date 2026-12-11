@@ -1485,6 +1485,29 @@ test("the full-resolution neighbor moves to center, with no animation under redu
   await page.close();
 });
 
+test("a late theme cannot replace a newer selection or change the current zoom target", async ({ page }) => {
+  await page.goto("/");
+  const gallery = page.getByTestId("looks");
+  const center = gallery.locator("[data-selected]");
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/palette-monokai-dark.webp", async route => {
+    await held;
+    await route.continue();
+  });
+  const pending = page.waitForRequest("**/palette-monokai-dark.webp");
+  await gallery.locator('[data-theme-id="monokai"]').click();
+  await pending;
+  await expect(center).toHaveAttribute("href", /palette-nord-dark@2x.webp$/);
+  await expect(gallery.locator(".theme-nav strong")).toHaveText("Nord");
+  await gallery.locator('[data-theme-id="solarized-light"]').click();
+  const finished = page.waitForResponse("**/palette-monokai-dark.webp");
+  release();
+  await (await finished).finished();
+  await expect(gallery.locator(".theme-nav strong")).toHaveText("Solarized Light");
+  await expect(center).toHaveAttribute("href", /palette-solarized-light@2x.webp$/);
+});
+
 test("theme choices remain full-size links without script", async ({ browser }) => {
   const page = await browser.newPage({ javaScriptEnabled: false });
   await page.goto("/es/");

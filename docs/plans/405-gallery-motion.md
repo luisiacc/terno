@@ -9,3 +9,9 @@ Plan 402 uses 384px thumbnails behind the center. Use the same responsive app ca
 ## Revisions after the Codex review
 
 Keep the anchors fixed and track each moving window by its full image URL. Measure only visible windows. Supply the same source candidates on first paint and navigation. At phone widths use the thumbnail for the two hidden slots. Verify keyboard focus and selected zoom after wrap and direct selection.
+
+## Code review and verification
+
+Review found a direct jump could update the label and zoom before the next capture decoded. Keep the existing selection while the new center loads and drop stale results. Covered that with a held image request and a newer selection. The reduced-motion test also caught an in-flight transition on a detached window. Cancel animations before moving frames and on changes to motion preference.
+
+Verified all 24 themes, initial requests (five desktop, three mobile), 2× sources on Retina, responsive layouts, intermediate frames, speech labels, keyboard, swipe, zoom and motion off. Site build, typecheck, lint, 183 render tests and 21 browser tests passed.
