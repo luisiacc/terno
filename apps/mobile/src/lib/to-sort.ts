@@ -15,6 +15,11 @@ import { snack } from "../ui/snack-store";
 export type Suggestion = ThreadSummary & { prediction: Prediction };
 
 export interface SortRow {
+  /**
+   * the suggestion's own key: its conversation and the category suggested. A conversation can be suggested for two
+   * categories at once, so its id alone names neither (Astra's review of steps 5 and 6, 1)
+   */
+  key: string;
   /** the row's own conversation: the newest of a folded group */
   thread: Suggestion;
   /** every conversation it answers for */
@@ -23,32 +28,53 @@ export interface SortRow {
   suggested: number;
 }
 
-/** the rows, in the backend's order, a folded group in its newest's place; a suggestion for a category that's gone isn't one */
+export const rowKey = (threadId: number, categoryId: number): string => `${threadId}:${categoryId}`;
+
+/**
+ * the rows, in the backend's order, a folded group in its newest's place; a suggestion for a category that's gone isn't
+ * one. Look-alike mail folds only with mail suggested for the same category: one row's Add and Not answer for one
+ * suggestion, never another category's (Astra's review of steps 5 and 6, 1).
+ */
 export function sortRows(items: readonly Suggestion[], categories: readonly Pick<Category, "id">[]): SortRow[] {
   const known = new Set(categories.map((c) => c.id));
-  const { rows, groups } = foldReview(
-    items.filter((i) => known.has(i.prediction.categoryId)),
-    { unfolded: new Set(), keep: new Set() },
-  );
-  return rows.map((thread) => ({ thread, threadIds: groups.get(thread.id)?.rows.map((r) => r.id) ?? [thread.id], suggested: thread.prediction.categoryId }));
+  const byCategory = new Map<number, Suggestion[]>();
+  const place = new Map<Suggestion, number>();
+  items.forEach((item, n) => {
+    const id = item.prediction.categoryId;
+    if (!known.has(id)) return;
+    place.set(item, n);
+    const list = byCategory.get(id);
+    if (list) list.push(item);
+    else byCategory.set(id, [item]);
+  });
+  const rows: SortRow[] = [];
+  for (const [suggested, list] of byCategory) {
+    const { rows: shown, groups } = foldReview(list, { unfolded: new Set(), keep: new Set() });
+    for (const thread of shown) rows.push({ key: rowKey(thread.id, suggested), thread, threadIds: groups.get(thread.id)?.rows.map((r) => r.id) ?? [thread.id], suggested });
+  }
+  return rows.sort((a, b) => place.get(a.thread)! - place.get(b.thread)!);
 }
 
-/** the rows still to answer: not one being answered (or answered and not yet gone from the backend's list) */
-export const rowsLeft = (rows: readonly SortRow[], answered: ReadonlySet<number>): SortRow[] => rows.filter((r) => !answered.has(r.thread.id));
+/** the rows still to answer: not one being answered (or answered and not yet gone from the backend's list), by its key */
+export const rowsLeft = (rows: readonly SortRow[], answered: ReadonlySet<string>): SortRow[] => rows.filter((r) => !answered.has(r.key));
 
 /** how many emails the rows stand for, for the line under the title */
 export const emailsIn = (rows: readonly SortRow[]): number => rows.reduce((n, r) => n + r.threadIds.length, 0);
 
 const errorText = (error: unknown) => (error instanceof Error && error.message ? error.message : String(error));
 
-type Filed = { batchId: number | null; added: number };
+type Named = Pick<Category, "id" | "name">;
+
+/** what filing a row did: filed, and (into another category than suggested) whether its no to the suggestion was kept */
+type Filed = { batchId: number | null; notRejected: unknown };
 
 async function file(client: RpcLike, row: SortRow, categoryId: number): Promise<Filed> {
   const changed = categoryId !== row.suggested;
   const res = await client.call("categories.addThreads", { categoryId, threadIds: row.threadIds, source: changed ? "picker" : "suggestion" });
-  // another category than the one suggested: that suggestion was wrong, and is said so (its Undo is the filing's only)
-  if (changed) await rejectIds(client, row.threadIds, row.suggested).catch(() => {});
-  return { batchId: res.batchId, added: res.added };
+  // another category than the one suggested: that suggestion was wrong, and is said so (its Undo is the filing's only).
+  // When that fails, the filing stands and the failure is said: the suggestion would come back (Astra's review, 7)
+  const notRejected = changed ? await rejectIds(client, row.threadIds, row.suggested).then(() => null, (error: unknown) => error ?? new Error("")) : null;
+  return { batchId: res.batchId, notRejected };
 }
 
 const rejectIds = (client: RpcLike, threadIds: readonly number[], categoryId: number) =>
@@ -64,18 +90,42 @@ const undoOf = (client: RpcLike, batches: readonly (number | null)[], after: () 
 };
 
 /**
- * Add: the row's mail into `categoryId`, with its Undo in the snack (`back` puts the row back when it's undone). False
- * when it failed: the snack says why, and the row stays.
+ * What Add did: `filed`; `failed` (nothing was filed: the row stays); or `notRejected`: filed into the category chosen,
+ * but the no to the one suggested wasn't saved. The row stays then, and its Add tries only that no again (`filed`).
  */
-export async function addRow(client: RpcLike, row: SortRow, category: Pick<Category, "id" | "name">, back: () => void): Promise<boolean> {
+export type Added = "filed" | "failed" | "notRejected";
+
+/**
+ * Add: the row's mail into `to`, with its Undo in the snack (`back` puts the row back when it's undone); `from` is the
+ * category suggested. `filed`: the row is already in `to` from an Add whose no to `from` failed, so only that no is
+ * tried again. A failure is said in the snack, with the filing's Undo when the filing stood.
+ */
+export async function addRow(client: RpcLike, row: SortRow, to: Named, from: Named, back: () => void, filed = false): Promise<Added> {
+  if (filed) {
+    try {
+      await rejectIds(client, row.threadIds, row.suggested);
+      return "filed";
+    } catch (error) {
+      snack.error(t("mobile.toSort.notRejected", { category: to.name, suggested: from.name, error: errorText(error) }));
+      return "notRejected";
+    }
+  }
+  let done: Filed;
   try {
-    const filed = await file(client, row, category.id);
-    snack.show(t("category.added", { count: row.threadIds.length, category: category.name }), undoOf(client, [filed.batchId], back));
-    return true;
+    done = await file(client, row, to.id);
   } catch (error) {
     snack.error(t("category.addFailed", { error: errorText(error) }));
-    return false;
+    return "failed";
   }
+  const undo = undoOf(client, [done.batchId], back);
+  if (done.notRejected === null) {
+    snack.show(t("category.added", { count: row.threadIds.length, category: to.name }), undo);
+    return "filed";
+  }
+  const text = t("mobile.toSort.notRejected", { category: to.name, suggested: from.name, error: errorText(done.notRejected) });
+  if (undo) snack.failedWithUndo(text, undo);
+  else snack.error(text);
+  return "notRejected";
 }
 
 /** Not: no to the suggestion, for every conversation the row stands for. False when it failed (said). */
@@ -90,25 +140,39 @@ export async function rejectRow(client: RpcLike, row: SortRow): Promise<boolean>
 }
 
 /**
- * Add All: every row into the category it shows, each row's own filing (as its Add would). The rows that failed are given back (`failed`);
- * what was filed keeps its Undo, also when part of it failed. Resolves to the rows that were filed.
+ * Add All: every row into the category it shows, each row's own filing (as its Add would). The rows that failed are given
+ * back; what was filed keeps its Undo, also when part of it failed. Resolves to the rows filed, and of those the ones
+ * whose no to the suggestion wasn't saved (`notRejected`: they stay, and their Add tries that no again).
  */
-export async function addAll(client: RpcLike, rows: readonly SortRow[], categoryOf: (row: SortRow) => Pick<Category, "id" | "name">, back: (rows: SortRow[]) => void): Promise<SortRow[]> {
+export async function addAll(client: RpcLike, rows: readonly SortRow[], categoryOf: (row: SortRow) => Named, back: (rows: SortRow[]) => void): Promise<{ filed: SortRow[]; notRejected: SortRow[] }> {
   const filed: SortRow[] = [];
+  const notRejected: SortRow[] = [];
   const batches: (number | null)[] = [];
   let failure: unknown = null;
+  let rejectFailure: unknown = null;
   for (const row of rows) {
     try {
-      batches.push((await file(client, row, categoryOf(row).id)).batchId);
+      const done = await file(client, row, categoryOf(row).id);
+      batches.push(done.batchId);
       filed.push(row);
+      if (done.notRejected !== null) {
+        notRejected.push(row);
+        rejectFailure ??= done.notRejected;
+      }
     } catch (error) {
       failure ??= error;
     }
   }
   const emails = emailsIn(filed);
   const undo = undoOf(client, batches, () => back(filed));
-  if (failure === null) snack.show(t("mobile.toSort.addedAll", { count: emails }), undo);
-  else if (undo) snack.failedWithUndo(t("category.addFailed", { error: errorText(failure) }), undo);
-  else snack.error(t("category.addFailed", { error: errorText(failure) }));
-  return filed;
+  const text =
+    failure !== null
+      ? t("category.addFailed", { error: errorText(failure) })
+      : rejectFailure !== null
+        ? t("mobile.toSort.notRejectedAll", { count: emailsIn(notRejected), error: errorText(rejectFailure) })
+        : null;
+  if (text === null) snack.show(t("mobile.toSort.addedAll", { count: emails }), undo);
+  else if (undo) snack.failedWithUndo(text, undo);
+  else snack.error(text);
+  return { filed, notRejected };
 }

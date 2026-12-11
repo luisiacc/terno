@@ -33,35 +33,50 @@ export default function ToSort() {
   const { data, error } = useRpc("categorize.suggestions", question, ["counts", "categorized", "categories"]);
   const categories = useMemo(() => [...(boot?.categories ?? [])].sort((a, b) => a.position - b.position), [boot]);
   const all = useMemo(() => sortRows(data?.items ?? [], categories), [data, categories]);
-  // rows answered here, by their own conversation, out of the list until the act fails or is undone
-  const [answered, setAnswered] = useState<ReadonlySet<number>>(new Set());
-  // a row's category changed here, by its own conversation
-  const [chosen, setChosen] = useState<ReadonlyMap<number, number>>(new Map());
+  // rows answered here, by their suggestion's key, out of the list until the act fails or is undone
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
+  // a row's category changed here, by its suggestion's key
+  const [chosen, setChosen] = useState<ReadonlyMap<string, number>>(new Map());
+  // rows filed into a category whose no to the one suggested wasn't saved: their Add tries only that no again
+  const [filedInto, setFiledInto] = useState<ReadonlyMap<string, number>>(new Map());
   const rows = useMemo(() => rowsLeft(all, answered), [all, answered]);
-  const hide = (ids: readonly number[]) => setAnswered((was) => new Set([...was, ...ids]));
-  const show = (ids: readonly number[]) => setAnswered((was) => new Set([...was].filter((id) => !ids.includes(id))));
-  const categoryOf = (row: SortRow): Category | undefined => categories.find((c) => c.id === (chosen.get(row.thread.id) ?? row.suggested));
+  const hide = (keys: readonly string[]) => setAnswered((was) => new Set([...was, ...keys]));
+  const show = (keys: readonly string[]) => setAnswered((was) => new Set([...was].filter((key) => !keys.includes(key))));
+  const markFiled = (marks: readonly (readonly [string, number])[]) => setFiledInto((was) => new Map([...was, ...marks]));
+  const unmarkFiled = (keys: readonly string[]) => setFiledInto((was) => new Map([...was].filter(([key]) => !keys.includes(key))));
+  const categoryOf = (row: SortRow): Category | undefined => categories.find((c) => c.id === (chosen.get(row.key) ?? row.suggested));
+  const suggestedOf = (row: SortRow): Category | undefined => categories.find((c) => c.id === row.suggested);
+  // the filing undone: the row is back as it was, its suggestion still to answer
+  const undone = (keys: readonly string[]) => {
+    unmarkFiled(keys);
+    show(keys);
+  };
 
   const add = (row: SortRow) => {
-    const category = categoryOf(row);
-    if (!category) return;
-    hide([row.thread.id]);
-    void addRow(client, row, category, () => show([row.thread.id])).then((ok) => ok || show([row.thread.id]));
-  };
-  const reject = (row: SortRow) => {
-    hide([row.thread.id]);
-    void rejectRow(client, row).then((ok) => ok || show([row.thread.id]));
-  };
-  const addEvery = () => {
-    const shown = rows.filter((r) => categoryOf(r));
-    if (!shown.length) return;
-    hide(shown.map((r) => r.thread.id));
-    void addAll(client, shown, (r) => categoryOf(r)!, (back) => show(back.map((r) => r.thread.id))).then((filed) => {
-      const failed = shown.filter((r) => !filed.includes(r)).map((r) => r.thread.id);
-      if (failed.length) show(failed);
+    const to = categoryOf(row);
+    const from = suggestedOf(row);
+    if (!to || !from) return;
+    hide([row.key]);
+    void addRow(client, row, to, from, () => undone([row.key]), filedInto.get(row.key) === to.id).then((added) => {
+      if (added === "filed") return unmarkFiled([row.key]);
+      if (added === "notRejected") markFiled([[row.key, to.id]]);
+      show([row.key]);
     });
   };
-  const choose = (row: SortRow, categoryId: number) => setChosen((was) => new Map(was).set(row.thread.id, categoryId));
+  const reject = (row: SortRow) => {
+    hide([row.key]);
+    void rejectRow(client, row).then((ok) => ok || show([row.key]));
+  };
+  const addEvery = () => {
+    const shown = rows.filter((r) => categoryOf(r) && filedInto.get(r.key) === undefined);
+    if (!shown.length) return;
+    hide(shown.map((r) => r.key));
+    void addAll(client, shown, (r) => categoryOf(r)!, (back) => undone(back.map((r) => r.key))).then(({ filed, notRejected }) => {
+      markFiled(notRejected.map((r) => [r.key, categoryOf(r)!.id] as const));
+      show([...shown.filter((r) => !filed.includes(r)), ...notRejected].map((r) => r.key));
+    });
+  };
+  const choose = (row: SortRow, categoryId: number) => setChosen((was) => new Map(was).set(row.key, categoryId));
 
   const title = t("sidebar.toSort");
   const addAllLabel = t("mobile.toSort.addAll");
@@ -82,11 +97,11 @@ export default function ToSort() {
           contentContainerStyle={styles.content}
           data={rows}
           extraData={chosen}
-          keyExtractor={(r) => String(r.thread.id)}
+          keyExtractor={(r) => r.key}
           ListHeaderComponent={rows.length ? <Text style={[type.footnote, styles.subtitle, { color: p.ink2 }]}>{t("mobile.toSort.subtitle", { count: emailsIn(rows) })}</Text> : null}
           ListEmptyComponent={<Empty inList text={error ?? t("review.empty.none")} />}
           ListFooterComponent={rows.length ? <Text style={[type.footnote, styles.teach, { color: p.ink2 }]}>{t("mobile.toSort.teach")}</Text> : null}
-          renderItem={({ item, index }) => <SortRowView row={item} first={index === 0} category={categoryOf(item)} categories={categories} onAdd={add} onReject={reject} onChoose={choose} />}
+          renderItem={({ item, index }) => <SortRowView row={item} first={index === 0} category={categoryOf(item)} suggested={suggestedOf(item)} categories={categories} onAdd={add} onReject={reject} onChoose={choose} />}
         />
       )}
     </>
@@ -102,15 +117,17 @@ function AddAllButton({ label, onPress }: { label: string; onPress: () => void }
   );
 }
 
-const SortRowView = memo(function SortRowView({ row, first, category, categories, onAdd, onReject, onChoose }: { row: SortRow; first: boolean; category: Category | undefined; categories: readonly Category[]; onAdd: (row: SortRow) => void; onReject: (row: SortRow) => void; onChoose: (row: SortRow, categoryId: number) => void }) {
+const SortRowView = memo(function SortRowView({ row, first, category, suggested, categories, onAdd, onReject, onChoose }: { row: SortRow; first: boolean; category: Category | undefined; suggested: Category | undefined; categories: readonly Category[]; onAdd: (row: SortRow) => void; onReject: (row: SortRow) => void; onChoose: (row: SortRow, categoryId: number) => void }) {
   const p = usePalette();
   const router = useRouter();
-  const openMenu = useOwnedMenu(row.thread.id);
+  const openMenu = useOwnedMenu(row.key);
   const { thread } = row;
   const from = thread.fromName || thread.fromEmail;
   const many = row.threadIds.length > 1;
   const subject = thread.subject || t("common.noSubject");
+  // Add names where it files (the category shown); Not names the suggestion it says no to (Astra's review, 6)
   const name = category?.name ?? "";
+  const suggestedName = suggested?.name ?? "";
   const pick = () =>
     openMenu(
       categories.map((c) => ({ key: String(c.id), label: c.name, ...(c.id === category?.id ? { icon: "check" as const } : {}), onPress: () => onChoose(row, c.id) })),
@@ -140,8 +157,8 @@ const SortRowView = memo(function SortRowView({ row, first, category, categories
           <Icon name="down" size={12} color={p.ink2} />
         </Pressable>
         <View style={styles.acts}>
-          <Pressable accessibilityRole="button" hitSlop={6} onPress={() => onReject(row)} style={({ pressed }) => [styles.skip, pressed && { opacity: 0.6 }]}>
-            <Text style={[styles.actText, { color: p.ink2 }]}>{t("review.reject", { category: name })}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("review.reject", { category: suggestedName })} hitSlop={6} onPress={() => onReject(row)} style={({ pressed }) => [styles.skip, pressed && { opacity: 0.6 }]}>
+            <Text style={[styles.actText, { color: p.ink2 }]}>{t("review.reject", { category: suggestedName })}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={many ? t("review.acceptGroup", { count: row.threadIds.length, category: name }) : t("review.accept", { category: name })} hitSlop={6} onPress={() => onAdd(row)} style={({ pressed }) => [styles.add, { backgroundColor: `${p.accent}${pressed ? "33" : "1f"}` }]}>
             <Text style={[styles.actText, styles.addText, { color: p.accent }]}>{t("mobile.toSort.add")}</Text>

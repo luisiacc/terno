@@ -4753,6 +4753,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.toSort.teach": "Adding files these emails and teaches Terno where mail like them belongs.",
   "mobile.toSort.category": "Category",
   "mobile.toSort.addedAll": { one: "# email added to categories", other: "# emails added to categories" },
+  "mobile.toSort.notRejected": "Added to {category}, but Terno couldn’t save that it isn’t {suggested}: {error}. Tap Add to try again.",
+  "mobile.toSort.notRejectedAll": { one: "Added. For # email, Terno couldn’t save that it isn’t the category suggested: {error}. Tap Add on it to try again.", other: "Added. For # emails, Terno couldn’t save that they aren’t the category suggested: {error}. Tap Add on them to try again." },
   "mobile.ai.terno": "Terno AI",
   "mobile.ai.needsConsent": "Terno AI is ready. It starts once you turn it on in My Account.",
   "mobile.ai.withPro": "AI comes with Terno Pro. Until then, no AI features run on this phone.",

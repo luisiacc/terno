@@ -4685,6 +4685,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.toSort.teach": "Añadir archiva estos correos y enseña a Terno dónde va el correo como ellos.",
   "mobile.toSort.category": "Categoría",
   "mobile.toSort.addedAll": { one: "# correo añadido a categorías", other: "# correos añadidos a categorías" },
+  "mobile.toSort.notRejected": "Añadido a {category}, pero Terno no pudo guardar que no es {suggested}: {error}. Toca Añadir para intentarlo de nuevo.",
+  "mobile.toSort.notRejectedAll": { one: "Añadido. Para # correo, Terno no pudo guardar que no es la categoría sugerida: {error}. Toca Añadir en él para intentarlo de nuevo.", other: "Añadidos. Para # correos, Terno no pudo guardar que no son la categoría sugerida: {error}. Toca Añadir en ellos para intentarlo de nuevo." },
   "mobile.ai.terno": "Terno AI",
   "mobile.ai.needsConsent": "Terno AI está lista. Empieza cuando la actives en Mi cuenta.",
   "mobile.ai.withPro": "La IA viene con Terno Pro. Hasta entonces, ninguna función de IA se usa en este teléfono.",
