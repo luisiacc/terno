@@ -15,6 +15,11 @@
 struct sqlite3;
 struct sqlite3_stmt;
 
+// The spec's `get` (a row) hides the host object's own `get(rt, name)`, on purpose: codegen takes `&TernoSqlite::get`, which
+// a `using` would make ambiguous. Android's app build makes -Woverloaded-virtual an error.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Woverloaded-virtual"
+
 namespace facebook::react {
 
 /**
@@ -71,3 +76,5 @@ class TernoSqlite : public NativeTernoSqliteCxxSpec<TernoSqlite> {
 };
 
 } // namespace facebook::react
+
+#pragma clang diagnostic pop
