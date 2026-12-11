@@ -15,6 +15,19 @@ export function emailDomain(email: string): string {
   return at === -1 ? "" : email.slice(at + 1).toLowerCase();
 }
 
+/** Plan 393: a domain as a value names it: "example.com", ".example.com" or "@example.com" (letters, digits, hyphens, a dot at least). */
+const DOMAIN_VALUE = /^[@.]?([\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)$/u;
+
+/** The bare domain a (normalized) value names, or null for a value that isn't a domain. */
+export function domainValue(value: string): string | null {
+  return DOMAIN_VALUE.exec(value)?.[1] ?? null;
+}
+
+/** Plan 393: the domain is `want` or one of its subdomains, on a label boundary (news.example.com is in example.com, badexample.com isn't). */
+export function inDomain(domain: string, want: string): boolean {
+  return domain.endsWith(want) && (domain.length === want.length || domain.charCodeAt(domain.length - want.length - 1) === 46);
+}
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }

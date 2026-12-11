@@ -5,8 +5,9 @@
  */
 import { CONSUMER_DOMAINS } from "./categorize/features";
 import { proposalKey, type DestructiveAction } from "./learning/propose";
+import { ruleDomain } from "./rules/addresses";
 import { foldPattern, subjectEnds, subjectGeneralizes, subjectGlob, subjectKey, subjectPattern } from "./rules/pattern";
-import type { FilterRule, TextCondition } from "./rules/schema";
+import type { Condition, FilterRule, TextCondition } from "./rules/schema";
 import { normalizeText } from "./text";
 
 export const SIMILAR_ACTIONS = ["archive", "trash", "spam"] as const;
@@ -158,13 +159,23 @@ export function similarValue(scope: SimilarScope): string {
   }
 }
 
+function canonCondition(c: Condition): Condition {
+  if (typeof c.value !== "string") return { ...c, negate: Boolean(c.negate) };
+  if (c.op === "matches") return { ...c, value: foldPattern(c.value.trim()), negate: Boolean(c.negate) };
+  const value = normalizeText(c.value.trim());
+  // plan 393: "@example.com", ".example.com" and "example.com" name one domain; a domain is the same "is" or "ends with"
+  const domain = c.field === "from" || c.field === "fromDomain" || c.field === "recipients" ? ruleDomain(c.field, c.op, value) : null;
+  if (domain === null) return { ...c, value, negate: Boolean(c.negate) };
+  return { ...c, ...(c.field === "fromDomain" && { op: "equals" as const }), value: domain, negate: Boolean(c.negate) } as Condition;
+}
+
 /** Two rules say the same thing (filters are compared by their canonical form). */
 export function sameRule(a: FilterRule, b: FilterRule): boolean {
   const canon = (r: FilterRule) =>
     JSON.stringify({
       match: r.match,
       // a pattern compares by its accent fold only: case and escapes are its meaning (\D isn't \d)
-      conditions: r.conditions.map((c) => ({ ...c, value: typeof c.value === "string" ? (c.op === "matches" ? foldPattern(c.value.trim()) : normalizeText(c.value.trim())) : c.value, negate: Boolean(c.negate) })).sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
+      conditions: r.conditions.map(canonCondition).sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
       actions: r.actions.map((x) => JSON.stringify(x)).sort(),
     });
   return canon(a) === canon(b);

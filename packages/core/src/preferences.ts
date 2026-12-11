@@ -1,7 +1,7 @@
 import { fnv1a } from "./categorize/features";
 import { DATED_KINDS } from "./dated";
 import { addressKey } from "./people";
-import { normalizeText } from "./text";
+import { inDomain, normalizeText } from "./text";
 
 /**
  * Plan 249: What matters, in the user's own words. The box's text is compiled once, on Save, into rules (`compilePreferences`
@@ -138,9 +138,7 @@ export function senderSelector(raw: string): string | null {
 
 export function senderMatches(selector: string, senderKey: string): boolean {
   if (!selector.startsWith("@")) return selector === senderKey;
-  const domain = senderKey.slice(senderKey.lastIndexOf("@") + 1);
-  const want = selector.slice(1);
-  return domain === want || domain.endsWith(`.${want}`);
+  return inDomain(senderKey.slice(senderKey.lastIndexOf("@") + 1), selector.slice(1));
 }
 
 // ─── the rows a rule may reach ─────────────────────────────────────────────

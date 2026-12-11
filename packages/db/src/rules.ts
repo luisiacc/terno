@@ -1,4 +1,4 @@
-import { addressKey, BODY_TAIL_TOKENS, bodyMatches, fromIsAddress, openingText, patternMatches, ruleValue, subjectKey, tokenize, type Condition, type FilterRule, type TextOp } from "@terno/core";
+import { addressKey, BODY_TAIL_TOKENS, bodyMatches, fromIsAddress, openingText, patternMatches, recipientsMatch, ruleDomain, ruleValue, subjectKey, tokenize, type Condition, type FilterRule, type TextOp } from "@terno/core";
 import type { Db, Param } from "./sqlite";
 
 const DAY_MS = 86_400_000;
@@ -27,6 +27,18 @@ function textSql(op: TextOp, column: string, value: string, params: Param[]): st
   }
 }
 
+/** Plan 393, core's `inDomain` on the sender's stored domain: the domain or one of its subdomains. */
+const IN_DOMAIN = "(m.from_domain = ? OR substr(m.from_domain, -length(?)) = ?)";
+
+/**
+ * The sender's domain is in `domain`. Over the whole mailbox a lone (or all-of) condition walks the small domain index for
+ * the domains that are, then seeks them: the OR alone would scan every message. A probe or a window tests its rows.
+ */
+function inDomainSql(domain: string, params: Param[], indexed: boolean): string {
+  params.push(domain, `.${domain}`, `.${domain}`);
+  return indexed ? `m.from_domain IN (SELECT m.from_domain FROM messages m INDEXED BY messages_domain WHERE ${IN_DOMAIN})` : IN_DOMAIN;
+}
+
 /** Messages whose FTS row matches `query`, bounded like the rule (a scoped probe, an id range, or all). */
 function ftsSql(query: string, params: Param[], range?: { from: number; to: number }, scoped = false): string {
   params.push(query);
@@ -39,7 +51,7 @@ function ftsSql(query: string, params: Param[], range?: { from: number; to: numb
   return "m.id IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)";
 }
 
-function conditionSql(c: Condition, now: number, params: Param[], range?: { from: number; to: number }, scoped = false): string {
+function conditionSql(c: Condition, now: number, params: Param[], range?: { from: number; to: number }, scoped = false, indexed = false): string {
   if (c.field === "body" && c.op !== "matches") {
     const ordinary = conditionOrdinarySql(c, now, params, range, scoped);
     params.push(c.op, c.value);
@@ -50,10 +62,10 @@ function conditionSql(c: Condition, now: number, params: Param[], range?: { from
     params.push("contains", c.value);
     return `(${ordinary} OR (m.body_state='full' AND ${CAPTURE} IS NOT NULL AND terno_part_match(${CAPTURE},?,?,0)))`;
   }
-  return conditionOrdinarySql(c, now, params, range, scoped);
+  return conditionOrdinarySql(c, now, params, range, scoped, indexed);
 }
 
-function conditionOrdinarySql(c: Condition, now: number, params: Param[], range?: { from: number; to: number }, scoped = false): string {
+function conditionOrdinarySql(c: Condition, now: number, params: Param[], range?: { from: number; to: number }, scoped = false, indexed = false): string {
   switch (c.field) {
     case "hasAttachment":
       params.push(c.value ? 1 : 0);
@@ -67,12 +79,22 @@ function conditionOrdinarySql(c: Condition, now: number, params: Param[], range?
     case "from": {
       const v = ruleValue(c.op, c.value);
       if (fromIsAddress(c.op, v)) return textSql(c.op, "m.from_email", v, params);
+      const domain = ruleDomain("from", c.op, v);
+      if (domain !== null) return inDomainSql(domain, params, indexed);
       return `(${textSql(c.op, "m.from_name_norm", v, params)} OR ${textSql(c.op, "m.from_email", v, params)})`;
     }
-    case "fromDomain":
-      return textSql(c.op, "m.from_domain", ruleValue(c.op, c.value), params);
-    case "recipients":
-      return textSql(c.op, "m.recipients_norm", ruleValue(c.op, c.value), params);
+    case "fromDomain": {
+      const v = ruleValue(c.op, c.value);
+      const domain = ruleDomain("fromDomain", c.op, v);
+      return domain !== null ? inDomainSql(domain, params, indexed) : textSql(c.op, "m.from_domain", v, params);
+    }
+    case "recipients": {
+      const v = ruleValue(c.op, c.value);
+      if (c.op === "contains" || c.op === "matches") return textSql(c.op, "m.recipients_norm", v, params);
+      // plan 393: any one recipient (core's recipientsMatch); the C substring test first keeps the JS call off most rows
+      params.push(ruleDomain("recipients", c.op, v) ?? v, c.op, v);
+      return "(instr(m.recipients_norm, ?) > 0 AND terno_recipients_match(?, m.recipients_norm, ?) = 1)";
+    }
     case "subject":
       return textSql(c.op, "m.subject_norm", ruleValue(c.op, c.value), params);
     case "listId":
@@ -131,8 +153,10 @@ export function compileRuleToSql(rule: FilterRule, now: number, range?: { from: 
 
 function compileRule(rule: FilterRule, now: number, range?: { from: number; to: number }, scoped = false): CompiledRule {
   const params: Param[] = [];
+  // a condition every match must meet, over the whole mailbox: worth an index (plan 393)
+  const indexed = !scoped && !range && (rule.match === "all" || rule.conditions.length === 1);
   const parts = rule.conditions.map((c) => {
-    const sql = conditionSql(c, now, params, range, scoped);
+    const sql = conditionSql(c, now, params, range, scoped, indexed && !c.negate);
     return c.negate ? `NOT (${sql})` : `(${sql})`;
   });
   const predicate = parts.join(rule.match === "all" ? " AND " : " OR ");
@@ -145,6 +169,7 @@ export function registerFunctions(db: Db): void {
     bodyMatches(op as TextOp, (body as string | null) ?? null, String(value)) ? 1 : 0,
   );
   db.function("terno_matches", { deterministic: true }, (pattern, text) => (patternMatches(String(pattern), String(text ?? "")) ? 1 : 0));
+  db.function("terno_recipients_match", { deterministic: true }, (op, text, value) => (recipientsMatch(op as "equals" | "startsWith" | "endsWith", String(text ?? ""), String(value)) ? 1 : 0));
   db.function("terno_opening", { deterministic: true }, (pattern, subject, snippet) => (patternMatches(String(pattern), openingText(String(subject ?? ""), String(snippet ?? ""))) ? 1 : 0));
   db.function("terno_subject_key", { deterministic: true }, (subject) => subjectKey(String(subject ?? "")));
   // plan 240: an address as both stores compare senders (lowercased, a +tag dropped)

@@ -352,6 +352,9 @@ describe("filters & suggestions", () => {
       { match: "any", conditions: [{ field: "listId", op: "contains", value: "github" }, { field: "from", op: "contains", value: "linear" }], actions: [{ type: "archive" }] },
       { match: "all", conditions: [{ field: "body", op: "contains", value: "darse de baja" }, { field: "ageDays", op: "gt", value: 30 }], actions: [{ type: "trash" }] },
       { match: "all", conditions: [{ field: "body", op: "endsWith", value: "saludos" }], actions: [{ type: "star" }] },
+      // plan 393: any one recipient, where nearly every message passes the substring test (a JS call each): a domain, and a name
+      { match: "all", conditions: [{ field: "recipients", op: "endsWith", value: "@gmail.com" }], actions: [{ type: "star" }] },
+      { match: "all", conditions: [{ field: "recipients", op: "startsWith", value: "luis" }], actions: [{ type: "star" }] },
     ] as const;
     rules.forEach((rule, i) => gate(`filter preview #${i + 1} (${rule.conditions.map((c) => c.field).join("+")})`, 50, () => findRuleMatches(db, rule as never, NOW), 10));
   });

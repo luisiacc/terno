@@ -1,8 +1,9 @@
-import { normalizeText } from "../text";
+import { inDomain, normalizeText } from "../text";
 import { isFullEmail } from "../search/parse";
 
 /** A from condition that names one address exactly matches the address only, never a display name (SQL rules too). */
 export const fromIsAddress = (op: TextOp, normalized: string): boolean => op === "equals" && isFullEmail(normalized);
+import { recipientsMatch, ruleDomain } from "./addresses";
 import { patternMatches, patternTemplate } from "./pattern";
 import type { Condition, FilterRule, TextOp } from "./schema";
 
@@ -129,6 +130,12 @@ function textOp(op: TextOp, haystack: string, needle: string): boolean {
   }
 }
 
+/** The sender address's domain as the stores keep it (`from_domain`): "" without an "@". */
+const senderDomain = (fromEmail: string): string => {
+  const at = fromEmail.lastIndexOf("@");
+  return normalizeText(at === -1 ? "" : fromEmail.slice(at + 1));
+};
+
 /** A condition's value as the evaluators compare it: normalized text, or a pattern with its accents folded by the matcher. */
 export const ruleValue = (op: TextOp, value: string): string => (op === "matches" ? value : normalizeText(value));
 
@@ -220,14 +227,22 @@ function evaluateCondition(c: Condition, msg: RuleMessage, now: number): boolean
       const v = ruleValue(c.op, c.value);
       // "is exactly this address" is the address: a display name made to look like it doesn't pass (plan 80)
       if (fromIsAddress(c.op, v)) return normalizeText(msg.fromEmail) === v;
+      // "ends with example.com" is the address's domain, on a label boundary; never the name (plan 393)
+      const domain = ruleDomain("from", c.op, v);
+      if (domain !== null) return inDomain(senderDomain(msg.fromEmail), domain);
       return textOp(c.op, normalizeText(msg.fromName), v) || textOp(c.op, normalizeText(msg.fromEmail), v);
     }
     case "fromDomain": {
-      const at = msg.fromEmail.lastIndexOf("@");
-      return textOp(c.op, normalizeText(at === -1 ? "" : msg.fromEmail.slice(at + 1)), ruleValue(c.op, c.value));
+      const v = ruleValue(c.op, c.value);
+      // plan 393: "is example.com" and "ends with example.com" take its subdomains, on a label boundary
+      const domain = ruleDomain("fromDomain", c.op, v);
+      return domain !== null ? inDomain(senderDomain(msg.fromEmail), domain) : textOp(c.op, senderDomain(msg.fromEmail), v);
     }
-    case "recipients":
-      return textOp(c.op, normalizeText(msg.recipients), ruleValue(c.op, c.value));
+    case "recipients": {
+      const v = ruleValue(c.op, c.value);
+      // plan 393: anchored tests hold for any one recipient, not the joined list's first or last
+      return c.op === "contains" || c.op === "matches" ? textOp(c.op, normalizeText(msg.recipients), v) : recipientsMatch(c.op, normalizeText(msg.recipients), v);
+    }
     case "subject":
       return textOp(c.op, normalizeText(msg.subject), ruleValue(c.op, c.value));
     case "opening":

@@ -91,3 +91,30 @@ describe("incoming rule candidate scopes", () => {
     expect(new Set(sql).size).toBe(1);
   });
 });
+
+describe("plan 393: a domain condition's query plan", () => {
+  const plan = (db: ReturnType<typeof testDb>, candidate: FilterRule, ids?: number[]) => {
+    const reads = vi.spyOn(db, "all");
+    findRuleMatches(db, candidate, 0, ids);
+    const query = reads.mock.calls.find(([sql]) => sql.startsWith("SELECT m.id, m.thread_id"))!;
+    reads.mockRestore();
+    return db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${query[0]}`, ...query.slice(1)).map((r) => r.detail);
+  };
+
+  it("over the whole mailbox, a domain every match needs seeks the domain index (its subdomains from a walk of it), never a scan of messages", () => {
+    const db = testDb();
+    withAccounts(db, 1);
+    const domain: Condition = { field: "fromDomain", op: "equals", value: "example.com" };
+    for (const candidate of [rule([domain]), rule([{ field: "from", op: "endsWith", value: "@example.com" }]), rule([domain, { field: "subject", op: "contains", value: "x" }])]) {
+      const steps = plan(db, candidate);
+      expect(steps, JSON.stringify(candidate)).toContain("SEARCH m USING INDEX messages_domain (from_domain=?)");
+      expect(steps.filter((s) => /^SCAN m$/.test(s)), JSON.stringify(candidate)).toEqual([]);
+    }
+    // negated or one of several: the messages are scanned anyway, so no index walk is added to it
+    for (const candidate of [rule([{ ...domain, negate: true }]), rule([domain, { field: "subject", op: "contains", value: "x" }], "any")]) {
+      expect(plan(db, candidate), JSON.stringify(candidate)).toEqual(["SCAN m"]);
+    }
+    // a probe of new mail tests its rows: no walk of the index
+    expect(plan(db, rule([domain]), [1, 2]).some((s) => s.includes("messages_domain"))).toBe(false);
+  });
+});

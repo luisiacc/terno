@@ -4,7 +4,9 @@ import es from "@terno/i18n/locales/es";
 import { describe, expect, it } from "vitest";
 import { bodyMatches, evaluateRule, ruleAwaitsBody, ruleReadsBody, type RuleMessage } from "./evaluate";
 import { folderRule } from "../categorize/bulk";
-import { sameRule } from "../similar";
+import { proposeLearnedFilters } from "../learning/propose";
+import { sameRule, similarRule } from "../similar";
+import { domainValue, inDomain } from "../text";
 import { filterIssueKey, filterRuleSchema, type FilterRule } from "./schema";
 
 const NOW = Date.UTC(2026, 9, 22);
@@ -219,5 +221,84 @@ describe("a message's first lines (plan 154)", () => {
   it("reads no body, but runs again once one is here", () => {
     expect(ruleReadsBody(rule("x"))).toBe(false);
     expect(ruleAwaitsBody(rule("x"))).toBe(true);
+  });
+});
+
+describe("domains and recipients (plan 393)", () => {
+  const from = (fromEmail: string, fromName = "Tienda") => msg({ fromEmail, fromName });
+  const hits = (c: FilterRule["conditions"][number], m: RuleMessage) => evaluateRule(rule([c]), m, NOW);
+  const AUDIT = ["x@example.com", "x@news.example.com", "x@a.b.example.com", "x@badexample.com", "x@example.com.evil.test", "x@example.co"];
+
+  it("domainValue and inDomain: a domain's three spellings, a label boundary", () => {
+    expect([domainValue("example.com"), domainValue(".example.com"), domainValue("@example.com"), domainValue("@ñandú.es")]).toEqual(["example.com", "example.com", "example.com", "ñandú.es"]);
+    expect([domainValue("com"), domainValue(".es"), domainValue("@example"), domainValue("a@example.com"), domainValue("example .com"), domainValue("example.com.")]).toEqual([null, null, null, null, null, null]);
+    expect(["example.com", "news.example.com", "badexample.com", "example.com.evil.test", "xample.com", ""].map((d) => inDomain(d, "example.com"))).toEqual([true, true, false, false, false, false]);
+  });
+
+  it("fromDomain is takes the domain and its subdomains, never a lookalike; a value that isn't a domain stays exact", () => {
+    for (const value of ["example.com", "@example.com", ".example.com", "Example.COM"]) {
+      expect(AUDIT.map((e) => hits({ field: "fromDomain", op: "equals", value }, from(e))), value).toEqual([true, true, true, false, false, false]);
+    }
+    expect(AUDIT.map((e) => hits({ field: "fromDomain", op: "equals", value: "example.com", negate: true }, from(e)))).toEqual([false, false, false, true, true, true]);
+    expect(hits({ field: "fromDomain", op: "equals", value: "localhost" }, from("x@localhost"))).toBe(true);
+    expect(hits({ field: "fromDomain", op: "equals", value: "localhost" }, from("x@a.localhost"))).toBe(false);
+    expect(hits({ field: "fromDomain", op: "equals", value: "com" }, from("x@example.com"))).toBe(false);
+  });
+
+  it("ends with a domain is on a label boundary for the sender and its domain; a plain value stays text", () => {
+    for (const field of ["from", "fromDomain"] as const) {
+      for (const value of ["example.com", ".example.com", "@example.com"]) {
+        expect(AUDIT.map((e) => hits({ field, op: "endsWith", value }, from(e))), `${field} ${value}`).toEqual([true, true, true, false, false, false]);
+      }
+      expect(AUDIT.map((e) => hits({ field, op: "endsWith", value: "com" }, from(e))), field).toEqual([true, true, true, true, false, false]);
+    }
+    // the display name isn't the address: a name that looks like the domain doesn't pass
+    expect(hits({ field: "from", op: "endsWith", value: "example.com" }, from("x@other.test", "Shop example.com"))).toBe(false);
+    expect(hits({ field: "from", op: "endsWith", value: "cordero" }, from("x@other.test", "Luis Cordero"))).toBe(true);
+    expect(hits({ field: "from", op: "endsWith", value: "example.com" }, from("no-at-sign"))).toBe(false);
+  });
+
+  it("recipients: starts with, ends with and is hold for any recipient, not the list's first or last", () => {
+    const to = msg({ recipients: "Ana Ruiz ana@example.com bob@news.example.com Carla Gómez carla@badexample.com" });
+    const yes = (op: "equals" | "startsWith" | "endsWith", value: string) => hits({ field: "recipients", op, value }, to);
+    // a middle recipient
+    expect(yes("endsWith", "@news.example.com")).toBe(true);
+    expect(yes("startsWith", "bob@")).toBe(true);
+    expect(yes("equals", "bob@news.example.com")).toBe(true);
+    // a name, an entry, the whole text (what it always meant)
+    expect(yes("startsWith", "carla")).toBe(true);
+    expect(yes("equals", "ana ruiz")).toBe(true);
+    expect(yes("equals", "carla gomez carla@badexample.com")).toBe(true);
+    expect(yes("endsWith", "ruiz")).toBe(true);
+    expect(yes("startsWith", "ana ruiz ana@")).toBe(true);
+    expect(yes("equals", "ana ruiz ana@example.com bob@news.example.com carla gomez carla@badexample.com")).toBe(true);
+    // a domain is each address's, on a label boundary
+    expect(yes("endsWith", "example.com")).toBe(true);
+    expect(hits({ field: "recipients", op: "endsWith", value: "example.com" }, msg({ recipients: "x@badexample.com Ana ana@other.test" }))).toBe(false);
+    expect(hits({ field: "recipients", op: "endsWith", value: "@example.com" }, msg({ recipients: "Ana ana@other.test x@a.example.com" }))).toBe(true);
+    expect(hits({ field: "recipients", op: "endsWith", value: "example.com", negate: true }, msg({ recipients: "x@badexample.com" }))).toBe(true);
+    // a value no recipient holds
+    expect(yes("startsWith", "ruiz")).toBe(false);
+    expect(yes("equals", "ana")).toBe(false);
+    expect(yes("endsWith", "@example")).toBe(false);
+  });
+
+  it("rules Terno writes for a domain take its subdomains (Similar, learned filters, folders)", () => {
+    const sub = from("news@news.shop.com");
+    expect(evaluateRule(similarRule({ kind: "domain", domain: "shop.com" }, "archive"), sub, NOW)).toBe(true);
+    expect(evaluateRule(folderRule({ kind: "domain", domain: "shop.com" }, 1, "Recibos"), sub, NOW)).toBe(true);
+    const learned = [...Array.from({ length: 3 }, () => "a@shop.com"), ...Array.from({ length: 3 }, () => "b@shop.com")].map((fromEmail) => ({ action: "archive" as const, fromEmail, fromDomain: "shop.com", listId: null, at: NOW - 86_400_000 }));
+    const [proposal] = proposeLearnedFilters(learned, { now: NOW }).filter((p) => p.scope === "domain");
+    expect(evaluateRule(proposal!.rule, sub, NOW)).toBe(true);
+    expect(evaluateRule(proposal!.rule, from("x@badshop.com"), NOW)).toBe(false);
+  });
+
+  it("sameRule: one domain's spellings and its is / ends with are one rule", () => {
+    const domain = (op: "equals" | "endsWith", value: string) => rule([{ field: "fromDomain", op, value }]);
+    expect(sameRule(domain("equals", "@shop.com"), domain("equals", "shop.com"))).toBe(true);
+    expect(sameRule(domain("endsWith", ".shop.com"), domain("equals", "Shop.com"))).toBe(true);
+    expect(sameRule(domain("equals", "shop.com"), domain("equals", "news.shop.com"))).toBe(false);
+    expect(sameRule(domain("endsWith", "com"), domain("equals", "com"))).toBe(false);
+    expect(sameRule(rule([{ field: "from", op: "endsWith", value: "@shop.com" }]), rule([{ field: "from", op: "endsWith", value: "shop.com" }]))).toBe(true);
   });
 });

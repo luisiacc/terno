@@ -680,6 +680,58 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         const edited = (await store.filters.get(f.id))!;
         expect((await store.filters.applyChunk(f.id, JSON.stringify(edited.rule), r.inserted, NOW)).applied).toBe(2);
       });
+
+      it("plan 393: domains take their subdomains on a label boundary and recipients match one by one, in every query path, as core says", async () => {
+        const store = await fresh();
+        const [a] = await withAccounts(store);
+        const senders = ["x@example.com", "x@news.example.com", "x@badexample.com", "x@example.com.evil.test", "x@localhost", "x@a.localhost"];
+        const lists = [
+          [{ name: "Ana Ruiz", email: "ana@example.com" }, { name: "", email: "bob@news.example.com" }, { name: "Carla Gómez", email: "carla@badexample.com" }],
+          [{ name: "", email: "dan@other.test" }, { name: "Eva", email: "eva@a.example.com" }],
+          [{ name: "", email: "x@badexample.com" }],
+        ];
+        await ingest(store, [
+          ...senders.map((email) => msg({ accountId: a!, from: { name: "Shop example.com", email } })),
+          ...lists.map((to) => msg({ accountId: a!, from: { name: "N", email: "n@other.test" }, to: to.slice(0, 1), cc: to.slice(1) })),
+        ]);
+        const live = (await store.debug.snapshot()).messages;
+        const range = (await store.filters.messageIdRange())!;
+        const conditions: FilterRule["conditions"] = [
+          ...["example.com", "@example.com", ".example.com", "localhost"].flatMap((value) => [
+            { field: "fromDomain" as const, op: "equals" as const, value },
+            { field: "fromDomain" as const, op: "endsWith" as const, value },
+            { field: "from" as const, op: "endsWith" as const, value },
+            { field: "recipients" as const, op: "endsWith" as const, value },
+          ]),
+          { field: "fromDomain", op: "equals", value: "example.com", negate: true },
+          { field: "recipients", op: "endsWith", value: "example.com", negate: true },
+          { field: "recipients", op: "startsWith", value: "bob@" },
+          { field: "recipients", op: "startsWith", value: "carla" },
+          { field: "recipients", op: "equals", value: "eva@a.example.com" },
+          { field: "recipients", op: "equals", value: "Ana Ruiz" },
+          { field: "recipients", op: "endsWith", value: "gómez carla@badexample.com" },
+          { field: "recipients", op: "startsWith", value: "ruiz" },
+        ];
+        const rules: FilterRule[] = [
+          ...conditions.map((c): FilterRule => ({ match: "all", conditions: [c], actions: [{ type: "archive" }] })),
+          // a domain beside another condition, and in an "any" rule: the index walk only where every match needs it
+          { match: "all", conditions: [{ field: "fromDomain", op: "equals", value: "example.com" }, { field: "from", op: "contains", value: "x@" }], actions: [{ type: "archive" }] },
+          { match: "any", conditions: [{ field: "fromDomain", op: "equals", value: "example.com" }, { field: "recipients", op: "endsWith", value: "other.test" }], actions: [{ type: "archive" }] },
+        ];
+        const ids = live.map((m) => m.id);
+        let nonTrivial = 0;
+        for (const rule of rules) {
+          const expected = live.filter((m) => evaluateRule(rule, { accountId: m.accountId, fromName: m.fromName, fromEmail: m.fromEmail, recipients: m.recipients, subject: m.subject, bodyText: m.bodyText, listId: m.listId, hasAttachments: m.hasAttachments, date: m.date }, NOW));
+          const want = expected.map((m) => m.id).sort((p, q) => p - q);
+          if (want.length > 0 && want.length < live.length) nonTrivial++;
+          expect((await store.filters.matchWindow(rule, NOW, { from: range.lo, to: range.hi })).sort((p, q) => p - q), JSON.stringify(rule)).toEqual(want);
+          expect((await store.filters.matchMessages(rule, NOW, ids)).sort((p, q) => p - q), JSON.stringify(rule)).toEqual(want);
+          const preview = await store.filters.preview(rule, NOW, 50);
+          expect(preview.sample.map((t) => t.id).sort((p, q) => p - q), JSON.stringify(rule)).toEqual([...new Set(expected.map((m) => m.threadId))].sort((p, q) => p - q));
+        }
+        // all but the deliberate misses ("starts with ruiz", "ends with localhost" among the recipients) pick some, not all
+        expect(nonTrivial).toBe(rules.length - 2);
+      });
     });
 
     describe("ops state machine", () => {
@@ -2703,6 +2755,26 @@ function generateRules(messages: readonly SnapshotMessage[]): FilterRule[] {
     }
     if (rand() < 0.4) conditions.push({ field: "from", op: "equals", value: m.fromEmail });
     rules.push({ match: rand() < 0.7 ? "all" : "any", conditions, actions: [{ type: "archive" }] });
+  }
+  // plan 393: domains by their parent (the label boundary) and recipients one by one, on their own seed
+  seed = 393;
+  for (let i = 0; i < 24; i++) {
+    const m = pick(messages);
+    const negate = rand() < 0.2;
+    const domain = (m.fromEmail.split("@")[1] ?? "x.y").split(".");
+    const parent = domain.slice(Math.min(domain.length - 2, Math.floor(rand() * domain.length))).join(".") || "x.y";
+    const words = m.recipients.split(/\s+/).filter(Boolean);
+    const word = words[Math.floor(rand() * words.length)] ?? "luis";
+    const at = word.lastIndexOf("@");
+    const kind = Math.floor(rand() * 6);
+    const condition: FilterRule["conditions"][number] =
+      kind === 0 ? { field: "fromDomain", op: "equals", value: parent, negate }
+      : kind === 1 ? { field: "from", op: "endsWith", value: `@${parent}`, negate }
+      : kind === 2 ? { field: "recipients", op: "endsWith", value: at === -1 ? word : word.slice(at), negate }
+      : kind === 3 ? { field: "recipients", op: "startsWith", value: word.slice(0, Math.max(2, Math.ceil(word.length / 2))), negate }
+      : kind === 4 ? { field: "recipients", op: "equals", value: word, negate }
+      : { field: "recipients", op: "endsWith", value: word.slice(Math.floor(word.length / 2)) || "a", negate };
+    rules.push({ match: "all", conditions: [condition], actions: [{ type: "archive" }] });
   }
   // anchored body ops exercise the verification path
   rules.push({ match: "all", conditions: [{ field: "body", op: "startsWith", value: "Hola" }], actions: [{ type: "star" }] });
