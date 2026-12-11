@@ -4,9 +4,11 @@ import { t } from "@terno/i18n";
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { StatusBar } from "expo-status-bar";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { palettes } from "../theme";
+import { Snack } from "../ui/snack";
 
 /** The phone's tabs (design 01–08): What matters, Mail, People, and iOS's own Search tab apart. */
 export default function RootLayout() {
@@ -18,6 +20,8 @@ export default function RootLayout() {
     return { ...base, dark, colors: { ...base.colors, primary: p.accent, background: p.bg, card: p.bg, text: p.ink, border: p.hair } };
   }, [dark, p]);
   return (
+    // gesture handler's root, for What matters' swipes (plan 375)
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
       <NativeTabs tintColor={p.tab}>
@@ -38,6 +42,8 @@ export default function RootLayout() {
           <NativeTabs.Trigger.Label>{t("common.search")}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
+      <Snack />
     </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }

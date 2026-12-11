@@ -1,5 +1,10 @@
+import { avatarColor } from "@terno/client/format";
+import { CATEGORY_COLORS } from "@terno/core";
 import { StyleSheet, Text, View } from "react-native";
 import { usePalette } from "../theme";
+
+/** A person's color, 1…8, from their address (or name), as the desktop picks it (`avatarColor`). */
+export const colorOf = (seed: string): number => CATEGORY_COLORS.indexOf(avatarColor(seed.toLowerCase())) + 1;
 
 /** A person's initials on their tint. Decoration: the row or header around it says the name. */
 export function Avatar({ initials, color, size = 40 }: { initials: string; color: number; size?: number }) {

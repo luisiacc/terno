@@ -20,6 +20,13 @@ export type Palette = {
   onAccent: string;
   unread: string;
   ai: string;
+  /** What matters' sentences: calmer than the ink (plan 324's feed-sentence; kit.css --sentence), 5.4:1 light, 9:1 dark */
+  sentence: string;
+  /** a missed item's when (kit.css --danger), over 5:1 on the page */
+  danger: string;
+  /** the swipe actions' fills under white words: Done's green and Later's indigo, as iOS's own, over 5:1 */
+  done: string;
+  later: string;
   /** category and account marks, c1…c8 */
   marks: readonly string[];
   /** a person's avatar: their color as ink on a faint tint of it (owner, 2026-12-10) */
@@ -41,6 +48,10 @@ const light: Palette = {
   onAccent: "#ffffff",
   unread: "#1e3553",
   ai: "#4668e2",
+  sentence: "#6c6a62",
+  danger: "#c13e2e",
+  done: "#1a7f37",
+  later: "#5856d6",
   marks: ["#b35660", "#ad7130", "#6f834d", "#5b7f5a", "#4a7c84", "#86563b", "#7d6a92", "#77746d"],
   avatars: [
     ["#b4666d1c", "#7c3c42"], ["#a9733a1c", "#744711"], ["#728b451c", "#475b1d"], ["#5990591c", "#305f31"],
@@ -63,6 +74,10 @@ const dark: Palette = {
   onAccent: "#161616",
   unread: "#4bb6f2",
   ai: "#7498ff",
+  sentence: "#b8b8b8",
+  danger: "#f76d6e",
+  done: "#1a7f37",
+  later: "#5856d6",
   marks: ["#ea8189", "#ebb25f", "#9ac86d", "#62c197", "#64c2cc", "#c39277", "#cd85d8", "#9a9fa5"],
   avatars: [
     ["#e3909629", "#fab6ba"], ["#d79e6529", "#efc093"], ["#9cb66f29", "#bed49b"], ["#84bc8229", "#abd9aa"],

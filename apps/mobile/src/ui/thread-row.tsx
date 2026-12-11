@@ -1,35 +1,36 @@
 import { initials, listDate } from "@terno/client/format";
 import { threadLabel } from "@terno/client/thread-label";
-import { formatNumber } from "@terno/i18n";
+import { formatNumber, t } from "@terno/i18n";
 import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { DemoThread } from "../demo";
+import type { ThreadSummary } from "@terno/core";
 import { readerHref, type ListTab } from "../routes";
 import { usePalette } from "../theme";
-import { Avatar } from "./avatar";
+import { Avatar, colorOf } from "./avatar";
 
 /**
  * One conversation in a list (design 02-inbox): avatar, sender and date, subject, two lines of preview. It opens in the
  * stack of the tab it's listed in (`tab`), so Back returns here. One control for VoiceOver, named by `threadLabel`.
  */
-export function ThreadRow({ thread, tab, first }: { thread: DemoThread; tab: ListTab; first: boolean }) {
+export function ThreadRow({ thread, tab, first }: { thread: ThreadSummary; tab: ListTab; first: boolean }) {
   const p = usePalette();
   const router = useRouter();
-  const date = listDate(thread.at);
+  const date = listDate(thread.lastDate);
+  const from = thread.fromName || thread.fromEmail;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={threadLabel({ ...thread, date })}
-      onPress={() => router.push(readerHref(tab, thread.id))}
+      accessibilityLabel={threadLabel({ ...thread, from, date })}
+      onPress={() => router.push(readerHref(tab, String(thread.id)))}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: p.fill }]}
     >
       {!first && <View style={[styles.hair, { backgroundColor: p.hair }]} />}
       {thread.unread && <View style={[styles.unread, { backgroundColor: p.unread }]} />}
-      <Avatar initials={initials(thread.from)} color={thread.color} />
+      <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} />
       <View style={styles.main}>
         <View style={styles.l1}>
           <Text numberOfLines={1} style={[styles.from, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.bold]}>
-            {thread.from}
+            {from}
           </Text>
           {thread.messageCount > 1 && (
             <View style={[styles.count, { backgroundColor: p.fill }]}>
@@ -39,7 +40,7 @@ export function ThreadRow({ thread, tab, first }: { thread: DemoThread; tab: Lis
           <Text style={[styles.date, { color: p.ink2 }]}>{date}</Text>
         </View>
         <Text numberOfLines={1} style={[styles.subject, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.medium]}>
-          {thread.subject}
+          {thread.subject || t("common.noSubject")}
         </Text>
         <Text numberOfLines={2} style={[styles.snippet, { color: p.ink2 }]}>
           {thread.snippet}
