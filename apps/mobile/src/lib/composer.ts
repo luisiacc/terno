@@ -72,6 +72,21 @@ export const composer = {
     if (closed !== "unsaved") return said(closed);
     if (current === null) back(open, t("mobile.compose.notSaved"));
   },
+  /**
+   * Before another mailbox opens (plan 379 §1, Neon 5): the open draft saved and closed, so nothing of this mailbox comes
+   * back in the next. False, with the composer back and why, when it couldn't be saved or a send is under way.
+   */
+  async putAway(): Promise<boolean> {
+    const open = current;
+    if (!open) return true;
+    if (busy || open.session.isFrozen) return false;
+    publish(null);
+    const closed = await open.session.close();
+    bump();
+    if (closed !== "unsaved") return true;
+    if (current === null) back(open, t("mobile.compose.notSaved"));
+    return false;
+  },
   /** Close's Delete Draft: back with why when it couldn't be deleted */
   async discard(open: ComposerOpen): Promise<void> {
     if (current?.session !== open.session || open.session.isFrozen) return;

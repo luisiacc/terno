@@ -42,6 +42,10 @@ export const menuSheet = {
   close(id: number): void {
     if (current?.id === id) publish(null);
   },
+  /** another mailbox opened: its rows' menus go with it (plan 379 §1) */
+  clear(): void {
+    publish(null);
+  },
   current: (): MenuShown | null => current,
   subscribe(l: () => void): () => void {
     listeners.add(l);

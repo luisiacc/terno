@@ -1,14 +1,16 @@
 import { t } from "@terno/i18n";
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, useColorScheme, View } from "react-native";
-import { engineState } from "../host/connect";
+import type { Which } from "../host/mailbox";
 import { clearOpenedAttachments } from "../lib/attachment-open";
 import { ClientProvider } from "../client-context";
-import { BootProvider } from "../lib/boot";
-import { client, connect } from "../rpc";
+import { BootProvider, useBoot } from "../lib/boot";
+import { MailboxProvider, type MailboxControl } from "../lib/mailbox-context";
+import { welcomeShown } from "../lib/sign-in";
+import { mailbox } from "../rpc";
 import { palettes, usePalette } from "../theme";
 import { MenuSheetHost } from "../ui/action-sheet";
 import { ComposerHost } from "../ui/composer";
@@ -20,7 +22,10 @@ import { Snack } from "../ui/snack";
 /** a link straight to Settings still has the tabs under it, so Done goes back to them (Astra's step 6 review, 4) */
 export const unstable_settings = { initialRouteName: "(tabs)" };
 
-/** The app: the tabs (`(tabs)`), with Settings as a sheet over them, the composer and the held send's pill over both. */
+/**
+ * The app: the open mailbox's tabs (`(tabs)`), with Settings as a sheet over them, the composer and the held send's pill
+ * over both; Welcome in their place while your mailbox has no account (plan 379 §2).
+ */
 export default function RootLayout() {
   const dark = useColorScheme() === "dark";
   const p = dark ? palettes.dark : palettes.light;
@@ -29,30 +34,29 @@ export default function RootLayout() {
     const base = dark ? DarkTheme : DefaultTheme;
     return { ...base, dark, colors: { ...base.colors, primary: p.accent, background: p.bg, card: p.bg, text: p.ink, border: p.hair } };
   }, [dark, p]);
-  // the tabs come once the engine is open, so no screen's call times out while it opens (a first launch seeds the demo
-  // first, behind the system's spinner); a failed open shows what happened and Try Again in their place
-  useEffect(connect, []);
+  // the last mailbox opened (plan 379 §1); its screens come once its engine is open, so no call's deadline runs while it
+  // opens (the sample mail seeds first, behind the system's spinner); a failed open shows what happened and Try Again
+  useEffect(() => mailbox.boot(), []);
   // files opened last time are copies: they go at launch (plan 377 §3)
   useEffect(clearOpenedAttachments, []);
-  const engine = useSyncExternalStore(engineState.subscribe, () => engineState.get().kind);
+  const box = useSyncExternalStore(mailbox.subscribe, mailbox.get);
+  // set by a sign-in on Welcome: the tabs open on Mail once the account arrives
+  const landing = useRef(false);
+  const control = useMemo<MailboxControl>(() => ({ which: box.which, switchTo: mailbox.switchTo, landOnMail: () => (landing.current = true) }), [box.which]);
   return (
     // gesture handler's root, for What matters' swipes (plan 375)
     <GestureHandlerRootView style={{ flex: 1 }}>
-    <ClientProvider client={client}>
+    <ClientProvider client={box.client}>
+    <MailboxProvider value={control}>
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
-      {engine === "failed" ? <EngineFailed onRetry={connect} /> : engine === "opening" ? <Opening /> : (
+      {box.engine === "failed" ? <EngineFailed onRetry={mailbox.retry} /> : box.engine === "opening" ? <Opening /> : (
       <BootProvider>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(tabs)" />
-        {/* Settings (plan 377 §6, design 09): a page sheet over everything, with its own stack */}
-        <Stack.Screen name="settings" options={{ presentation: "modal" }} />
-      </Stack>
-      <ComposerHost />
-      {/* above a native sheet too (Settings): Undo while it holds (Astra's step 6 review, 3) */}
-      <Overlay>
-        <HeldSendPill />
-      </Overlay>
+        <Screens which={box.which} landing={landing} />
+        {/* above a native sheet too (Settings): Undo while it holds (Astra's step 6 review, 3) */}
+        <Overlay>
+          <HeldSendPill />
+        </Overlay>
       </BootProvider>
       )}
       <MenuSheetHost />
@@ -60,12 +64,45 @@ export default function RootLayout() {
         <Snack />
       </Overlay>
     </ThemeProvider>
+    </MailboxProvider>
     </ClientProvider>
     </GestureHandlerRootView>
   );
 }
 
-/** While the engine opens: the system's spinner, which turns on the UI thread while a first launch seeds the demo. */
+/**
+ * The stack, once the mailbox's accounts are known: Welcome or the tabs, by a guard rather than a redirect, so the router
+ * itself leaves a screen that's no longer there (Neon on plan 379, 4).
+ */
+function Screens({ which, landing }: { which: Which; landing: { current: boolean } }) {
+  const boot = useBoot();
+  const router = useRouter();
+  const accounts = boot?.accounts ?? null;
+  const welcome = welcomeShown(which, accounts);
+  useEffect(() => {
+    if (welcome || !landing.current || !accounts?.length) return;
+    landing.current = false;
+    router.navigate("/mail");
+  }, [welcome, accounts, landing, router]);
+  if (!boot) return <Opening />;
+  return (
+    <>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Protected guard={!welcome}>
+          <Stack.Screen name="(tabs)" />
+          {/* Settings (plan 377 §6, design 09): a page sheet over everything, with its own stack */}
+          <Stack.Screen name="settings" options={{ presentation: "modal" }} />
+        </Stack.Protected>
+        <Stack.Protected guard={welcome}>
+          <Stack.Screen name="welcome" options={{ animation: "fade" }} />
+        </Stack.Protected>
+      </Stack>
+      {!welcome && <ComposerHost />}
+    </>
+  );
+}
+
+/** While the engine opens: the system's spinner, which turns on the UI thread while the sample mail seeds. */
 function Opening() {
   const p = usePalette();
   return (

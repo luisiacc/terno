@@ -17,12 +17,12 @@ import { ThreadRow, type RowActs } from "./thread-row";
  * Plan 377 §1: a list of conversations (a mailbox, a search's results), a page at a time (`usePaged`), recycled rows
  * (FlashList), asking the next page near the end. Pulling it down checks for new mail (`sync.now`) and asks again. The
  * list stays mounted from the start, its spinner inside it, so the native header's insets never change under it (Astra's
- * review, 10). `empty` is what it says with no rows; `hint` stands in while there's nothing to ask (Search before typing);
+ * review, 10). `empty` is what it says with no rows (`arriving` instead while an account's first download runs); `hint` stands in while there's nothing to ask (Search before typing);
  * `keep` shows the last source's rows until the new one's come, shown but not opened or acted on (Astra's review, 3).
  * With `place` its rows act (swipes, menu) through the list. A failure with rows shown says so below them, with Retry
  * (a later page that couldn't be had: Astra's step 2 review, 16).
  */
-export function ThreadList({ source, tab, label, empty, hint, keep = false, place }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace }) {
+export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string }) {
   const p = usePalette();
   const client = useClient();
   const { items, loading, error, list, stale } = usePaged(source, keep);
@@ -50,7 +50,16 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
       onEndReached={() => list?.more()}
       onEndReachedThreshold={1}
       {...(source && list ? { refreshing: pulling, onRefresh: () => void refresh() } : {})}
-      ListEmptyComponent={!source ? hint : loading ? waiting : <Empty inList text={error ?? empty} />}
+      ListEmptyComponent={
+        !source ? hint : loading ? waiting : arriving && !error ? (
+          // an account's first download hasn't brought anything yet: it's coming, not empty (plan 379 §7)
+          <Empty inList text={arriving}>
+            <ActivityIndicator style={styles.arriving} />
+          </Empty>
+        ) : (
+          <Empty inList text={error ?? empty} />
+        )
+      }
       ListFooterComponent={
         items.length > 0 && error && list ? (
           <View style={styles.failed}>
@@ -65,6 +74,7 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
 }
 
 const styles = StyleSheet.create({
+  arriving: { marginTop: 14 },
   content: { flexGrow: 1 },
   wait: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 80 },
   failed: { alignItems: "center", gap: 10, paddingVertical: 24, paddingHorizontal: 20 },

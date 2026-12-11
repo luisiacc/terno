@@ -14,6 +14,13 @@ export function allowRemoteFor(messageId: number): void {
   for (const l of listeners) l();
 }
 
+/** another mailbox opened: its message ids are another mailbox's (plan 379 §1) */
+export function clearRemoteConsent(): void {
+  if (allowed.size === 0) return;
+  allowed = new Set();
+  for (const l of listeners) l();
+}
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);

@@ -43,3 +43,20 @@ describe("the phone's snack (plan 375)", () => {
     expect(snack.current()).toMatchObject({ retry: true, text: "Couldn’t undo: down" });
   });
 });
+
+describe("plan 379 §1: another mailbox opened", () => {
+  it("offers none of the last one's Undos, shown or waiting", async () => {
+    snack.show("Archived", async () => {
+      throw new Error("gone");
+    });
+    snack.undo(snack.current()!);
+    await settle();
+    // a failed Undo waits behind a newer snack
+    snack.show("Marked done", async () => {});
+    snack.clear();
+    expect(snack.current()).toBeNull();
+    snack.show("Connected");
+    snack.dismiss(snack.current()!.id);
+    expect(snack.current()).toBeNull();
+  });
+});

@@ -1,0 +1,23 @@
+import { t } from "@terno/i18n";
+import { menuSheet } from "../ui/menu-store";
+import { snack } from "../ui/snack-store";
+import { clearOpenedAttachments } from "./attachment-open";
+import { composer } from "./composer";
+import { heldSend } from "./held-send";
+import { clearRemoteConsent } from "./remote-consent";
+
+/**
+ * Plan 379 §1 (Neon 5): what's open of one mailbox, put away before the other opens. A send under way or held for its
+ * Undo stays (the reason is said); the open draft is saved first, and if it can't be, the composer comes back with why.
+ * Then nothing of this mailbox is left to show in the next: no snack or Undo, no menu, no consent for its messages, no
+ * copy of an attachment it opened.
+ */
+export async function putAwayForSwitch(): Promise<string | null> {
+  if (heldSend.current() || composer.busy()) return t("mobile.mailbox.sendingFirst");
+  if (!(await composer.putAway())) return t("mobile.mailbox.draftFirst");
+  snack.clear();
+  menuSheet.clear();
+  clearRemoteConsent();
+  clearOpenedAttachments();
+  return null;
+}

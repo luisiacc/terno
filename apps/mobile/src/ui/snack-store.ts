@@ -48,6 +48,11 @@ export const snack = {
   failedWithUndo(text: string, run: () => Promise<unknown>): void {
     publish({ id: nextId++, text, error: true, undo: createUndo(run) });
   },
+  /** another mailbox opened: no Undo of the last one's is offered in it (plan 379 §1) */
+  clear(): void {
+    waiting = null;
+    publish(null);
+  },
   dismiss(id: number): void {
     if (current?.id !== id) return;
     const next = waiting;

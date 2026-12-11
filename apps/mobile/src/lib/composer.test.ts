@@ -90,3 +90,32 @@ describe("Astra's review of step 4", () => {
     expect(composer.generation()).not.toBe(gen);
   });
 });
+
+describe("plan 379 §1: putting the composer away before another mailbox opens (Neon 5)", () => {
+  it("saves the open draft and closes it; with nothing open there's nothing to do", async () => {
+    expect(await composer.putAway()).toBe(true);
+    const { rpc, calls } = store();
+    await composer.open(rpc, { kind: "new" }, accounts);
+    composer.current()!.session.edit({ bodyText: "keep me" });
+    expect(await composer.putAway()).toBe(true);
+    expect(calls).toEqual(["drafts.save"]);
+    expect(composer.current()).toBeNull();
+  });
+
+  it("stays when the draft can't be saved (back with why) or is being sent", async () => {
+    const rpc = { call: vi.fn(async () => Promise.reject(new Error("offline"))) } as unknown as RpcLike;
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const open = composer.current()!;
+    open.session.edit({ bodyText: "only copy" });
+    expect(await composer.putAway()).toBe(false);
+    expect(composer.current()!.session).toBe(open.session);
+    expect(composer.current()!.problem).toMatch(/Couldn’t save/);
+    const back = composer.current()!;
+    back.session.freeze();
+    expect(await composer.putAway()).toBe(false);
+    expect(composer.current()).toBe(back);
+    back.session.thaw();
+    (rpc.call as ReturnType<typeof vi.fn>).mockImplementation(async () => ({}));
+    await composer.discard(back);
+  });
+});

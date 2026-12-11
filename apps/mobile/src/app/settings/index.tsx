@@ -3,6 +3,7 @@ import { formatNumber, t } from "@terno/i18n";
 import { Stack, useRouter, type Href } from "expo-router";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useBoot } from "../../lib/boot";
+import { useMailbox, useSwitchMailbox } from "../../lib/mailbox-context";
 import { whoAmI } from "../../lib/settings";
 import { usePalette } from "../../theme";
 import { Avatar, colorOf } from "../../ui/avatar";
@@ -11,7 +12,7 @@ import { Loading } from "../../ui/kit";
 import { type } from "../../ui/type";
 
 /**
- * Settings (plan 377 §6, design 09): who you are, then Mail (Accounts, General) and App (About Terno). A section comes
+ * Settings (plan 377 §6, design 09): who you are (in the sample mail, what it is and the way to your own: plan 379 §3), then Mail (Accounts, General) and App (About Terno). A section comes
  * when what it opens is built (no dead rows): My Account and Pro with Stage 4, Notifications with 5, Signatures, Snippets
  * and Rules with 6.
  */
@@ -19,7 +20,10 @@ export default function Settings() {
   const p = usePalette();
   const router = useRouter();
   const boot = useBoot();
-  const me = boot ? whoAmI(boot) : null;
+  const { which } = useMailbox();
+  const switchMailbox = useSwitchMailbox();
+  // the sample mail's people aren't you: in their place, what this is and the way to your own (plan 379 §3)
+  const me = boot && which === "mail" ? whoAmI(boot) : null;
   const done = () => router.back();
   return (
     <>
@@ -35,6 +39,11 @@ export default function Settings() {
         <Loading label={t("common.settings")} />
       ) : (
         <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
+          {which === "demo" && (
+            <Section title={t("mobile.sample.title")} note={t("mobile.sample.body")}>
+              <Row first icon="accounts" label={t("mobile.sample.add")} accessory={{ kind: "next" }} onPress={() => void switchMailbox("mail")} />
+            </Section>
+          )}
           {me && (
             <View accessible accessibilityLabel={`${me.name}, ${me.email}`} style={[styles.me, { backgroundColor: p.cell }]}>
               <Avatar initials={initials(me.name)} color={colorOf(me.email)} size={54} />

@@ -1,7 +1,9 @@
+import { firstSyncing } from "@terno/client/account-status";
 import type { ListPlace } from "@terno/client/thread-actions";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
+import { useBoot } from "../../../lib/boot";
 import { folderOfParam, type MailboxParams } from "../../../routes";
 import { ThreadList } from "../../../ui/thread-list";
 import { HeaderActions } from "../../../ui/header-actions";
@@ -19,11 +21,15 @@ export default function Mailbox() {
   );
   const place = useMemo<ListPlace>(() => ({ view, accountId, categoryId, reviewCategoryId: null, folder, query: "" }), [view, accountId, categoryId, folder]);
   const title = params.title || t("view.inbox");
+  // an Inbox whose accounts are still on their first download says it's coming (plan 379 §7)
+  const boot = useBoot();
+  const inbox = view === "inbox" && categoryId === null && folder === null;
+  const arriving = inbox && boot?.accounts.some((a) => (accountId === null || a.id === accountId) && firstSyncing(a)) ? t("firstSync.title") : undefined;
   return (
     <>
       <Stack.Screen options={{ title }} />
       <HeaderActions compose={{ accountId }} />
-      <ThreadList source={source} tab="mail" label={title} empty={t(view === "inbox" && categoryId === null && folder === null ? "list.empty.inboxTitle" : "list.empty.title")} place={place} />
+      <ThreadList source={source} tab="mail" label={title} empty={t(inbox ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} />
     </>
   );
 }

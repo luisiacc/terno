@@ -1,11 +1,14 @@
-import { createMemoryTransportPair, type Transport } from "@terno/core/rpc";
+import type { BackendCore } from "@terno/backend/portable";
+import type { Transport } from "@terno/core/rpc";
 import { mobileRegistry } from "@terno/mail/mobile";
-import { Directory, Paths } from "expo-file-system";
+import type { MailStore } from "@terno/store";
+import { Directory, File, Paths } from "expo-file-system";
 import { AppState, Linking, Platform } from "react-native";
 import { DEMO_CORPUS_GZ } from "../demo/corpus";
 import { demoSeedStopped, readCorpus, seedPhoneDemo } from "../demo/seed";
 import { mobileCipher } from "./cipher";
 import { startEngine, type Engine, type EngineOptions } from "./engine";
+import { whichOf, type Which } from "./mailbox";
 import { expoFileSystem, fileUrl, mobilePlatform, pathOf, secureKeyStore, systemAuthBrowser } from "./expo";
 import { phoneClients } from "./oauth-clients";
 import { signInSheet } from "./sign-in-sheet";
@@ -15,35 +18,24 @@ import { phoneBodyPreparation, phoneIncomingProcessor, phoneSigningWorker } from
 import { openWorklet } from "./worklets";
 import app from "../../app.json";
 
-/** Where the engine is: opening (the screens' calls wait for it), ready, or failed (the screens give way to a retry). */
-export type EngineState = { kind: "opening" } | { kind: "ready" } | { kind: "failed" };
-
-let state: EngineState = { kind: "opening" };
-const listeners = new Set<() => void>();
-const set = (next: EngineState) => {
-  state = next;
-  for (const l of listeners) l();
-};
-
-/** The engine's state, for `useSyncExternalStore` */
-export const engineState = {
-  get: (): EngineState => state,
-  subscribe(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  },
-};
-
 /**
  * Plan 376 step 5: the engine's work off the JS thread, each on a worklet runtime made when first needed. Body preparation
  * and signing keep theirs for the app's life (a runtime can't be ended), so there's one of each for every engine opened.
  */
 const workers = { bodyPreparation: phoneBodyPreparation(openWorklet), signingWorker: phoneSigningWorker(openWorklet) };
 
-/** The phone's engine as the app runs it: its mailbox in the app's own Documents, the demo account on a first launch. */
-function phoneOptions(): EngineOptions {
-  const dir = `${pathOf(Paths.document.uri)}/terno`;
+const documents = () => pathOf(Paths.document.uri);
+const folderOf = (which: Which) => `${documents()}/${which}`;
+
+/**
+ * The phone's engine for one of its mailboxes (plan 379 §1), in the app's own Documents: `mail/` is yours, `demo/` the
+ * sample mail. Only the sample mail is seeded, offers the offline demo model, and is thrown away when its first seed
+ * stopped part way (Neon on plan 379, 7): nothing of the person's is ever in it.
+ */
+function phoneOptions(which: Which): EngineOptions {
+  const dir = folderOf(which);
   expoFileSystem().makeDirectory(dir);
+  const demo = which === "demo";
   return {
     driver: jsiSqliteDriver(TernoSqlite, workers.bodyPreparation),
     path: `${dir}/terno.db`,
@@ -57,16 +49,18 @@ function phoneOptions(): EngineOptions {
       await Linking.openURL(url);
     },
     version: app.expo.version,
-    demoAi: true,
+    demoAi: demo,
     incomingProcessor: () => phoneIncomingProcessor(openWorklet),
     signingWorker: workers.signingWorker,
-    seed: (_store, backend) => seedPhoneDemo(backend, () => readCorpus(DEMO_CORPUS_GZ), Date.now()),
-    // a first seed the app ended part way: the folder holds only that mailbox and its caches, never anything of the person's
-    stale: demoSeedStopped,
-    discard() {
-      new Directory(fileUrl(dir)).delete();
-      expoFileSystem().makeDirectory(dir);
-    },
+    ...(demo && {
+      seed: (_store: MailStore, backend: BackendCore) => seedPhoneDemo(backend, () => readCorpus(DEMO_CORPUS_GZ), Date.now()),
+      // a first seed the app ended part way: the folder holds only that mailbox and its caches, never anything of the person's
+      stale: demoSeedStopped,
+      discard() {
+        new Directory(fileUrl(dir)).delete();
+        expoFileSystem().makeDirectory(dir);
+      },
+    }),
     onForeground(wake) {
       const sub = AppState.addEventListener("change", (s) => s === "active" && wake());
       return () => sub.remove();
@@ -77,30 +71,34 @@ function phoneOptions(): EngineOptions {
   };
 }
 
-let opening: Promise<Engine> | null = null;
-
-/**
- * Plan 376 §4: the phone's one connection, to its engine (plan 375 §1's one call, now the real one). The client gets its
- * end at once (`attach`); the screens wait for `ready` before they ask anything, so no call's deadline runs while the
- * engine opens (a first launch seeds the demo first). A failed open, its options included (a folder that can't be made),
- * closes that end, so anything asked fails at once, and `retry` opens again on a new one; a retry while it's opening or
- * open does nothing.
- */
-export function openEngine(attach: (transport: Transport) => void): void {
-  if (opening) return;
-  const [clientSide, serverSide] = createMemoryTransportPair();
-  attach(clientSide);
-  set({ kind: "opening" });
-  const started = (async () => startEngine(phoneOptions(), serverSide))();
-  opening = started;
-  started.then(
-    () => set({ kind: "ready" }),
-    (error: unknown) => {
-      // startEngine closes it on its own failures; not when building its options failed (Astra's review of step 4, 2)
-      serverSide.close();
-      opening = null;
-      console.error("[engine] didn't open", error);
-      set({ kind: "failed" });
-    },
-  );
+/** Opens `which`'s engine on the screens' transport; options that can't be built fail the open, never throw */
+export async function phoneStart(which: Which, transport: Transport): Promise<Engine> {
+  return startEngine(phoneOptions(which), transport);
 }
+
+const OPEN_FILE = () => `${documents()}/mailbox.json`;
+
+/** Which mailbox was open last (`mailbox.json`), and the folder builds before plan 379 wrote */
+export const phoneMailboxFiles = {
+  readOpen(): Which {
+    try {
+      const f = new File(fileUrl(OPEN_FILE()));
+      return whichOf(f.exists ? f.textSync() : null);
+    } catch {
+      return "mail";
+    }
+  },
+  /** remembered once it's open; a write that fails opens yours next time, the safe way round */
+  writeOpen(which: Which): void {
+    new File(fileUrl(OPEN_FILE())).write(JSON.stringify({ open: which })).catch(() => {});
+  },
+  /** `terno/` only ever held the demo (plan 376's builds): it goes, quietly if it can't (Neon 7) */
+  removeLegacy(): void {
+    try {
+      const old = new Directory(fileUrl(`${documents()}/terno`));
+      if (old.exists) old.delete();
+    } catch {
+      // a folder left behind costs space, never the launch
+    }
+  },
+};
