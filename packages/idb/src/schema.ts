@@ -76,10 +76,12 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * (store.ts), and SQL's `threads_sent_on` is an in-memory order here (`Ctx.sentOrder`).
  * Version 48 adds other devices' shared sends and this device's claims (SQL v95, plan 371); v95's `scheduled_sends.sync_id`,
  * `sync_rev` and `message_id` read as none when absent (a send from here alone).
+ * Version 49 adds the cancels kept for the server (SQL v96, plan 371's Astra review); v96's `scheduled_sends.sync_acct`,
+ * `minted_at`, `pub_rev` and `cancel_at` read as none when absent, and `shared_sends.acct` and `send_reports.acct` as "".
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
-export const LOGICAL_SCHEMA = 94;
+export const LOGICAL_SCHEMA = 96;
 /** the last logical schema that changed what the instant search index holds (its snapshots carry it) */
 export const SEARCH_SCHEMA = 7;
 
@@ -148,6 +150,8 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   // plan 371: another device's shared send held here, and each claim this device asked for (`op`: the send it queued)
   { name: "shared_sends", early: true, key: ["send_id"], indexes: fk("account_id") },
   { name: "send_reports", early: true, key: ["send_id"], indexes: { op: ["op_id"] } },
+  // plan 371 (Astra's review 6): a cancel a draft's edit or deletion asked of the server, until it answers
+  { name: "send_cancels", early: true, key: ["send_id"] },
   // plan 116: new mail that may be forwarded, the forwards (the backend reads them at startup) and who got what
   // ordered (plan 321's final review, A15): a take-over's backlog pages by message id and a move reads the newest mark
   { name: "forward_eligible", key: ["message_id"], indexes: fk("message_id"), ordered: true },
@@ -524,6 +528,8 @@ export async function openIdb(factory: IDBFactory, name: string): Promise<IDBDat
       // plan 321 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 47 && !db.objectStoreNames.contains("filter_live")) db.createObjectStore("filter_live");
       if (event.oldVersion >= 1 && event.oldVersion < 48) for (const name of ["shared_sends", "send_reports"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+      // plan 371, Astra's review (likewise)
+      if (event.oldVersion >= 1 && event.oldVersion < 49 && !db.objectStoreNames.contains("send_cancels")) db.createObjectStore("send_cancels");
       // plan 144 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 31 && !db.objectStoreNames.contains("ai_prepared_replies")) db.createObjectStore("ai_prepared_replies");
       // plan 142 (likewise)

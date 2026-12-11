@@ -420,6 +420,8 @@ export interface ScheduledSend {
   retryAt: number | null;
   /** plan 371: shared with the account's other devices, by this id (null: it sends from this device alone) */
   syncId: string | null;
+  /** plan 371 (Astra's review 3): a cancel asked while the server couldn't be reached: never sent, until the server answers */
+  cancelAt: number | null;
 }
 
 /** Plan 94: a scheduled send as stored: the exact compose.send parameters, as JSON. */
@@ -434,6 +436,26 @@ export interface ScheduledRow {
   syncId: string | null;
   syncRev: number | null;
   messageId: string | null;
+  /** plan 371, Astra's review: the Terno account it's shared under (5) */
+  syncAcct: string | null;
+  /** …when its id was minted, on the server's clock (1: a first put long after can't be told from one swept) */
+  mintedAt: number | null;
+  /** …the revision whose records and put the server took (7: anything else is published again before a claim) */
+  pubRev: number | null;
+  /** …a cancel asked while the server couldn't be reached (3: kept, never sent, until the server answers) */
+  cancelAt: number | null;
+}
+
+/** Plan 94: what scheduling a draft writes (only the draft as it was prepared: its generation and revision). */
+export type ScheduledPut = Pick<ScheduledRow, "draftId" | "sendAt" | "setAt" | "paramsJson"> & { generation: string; revision: number };
+
+/** Plan 371 (Astra's review 1, 5): what a scheduled send is shared as, kept on its row before anything goes up. */
+export interface ScheduledShareRow {
+  syncId: string;
+  syncRev: number;
+  messageId: string;
+  acct: string;
+  mintedAt: number;
 }
 
 /** What drafts.save writes. Omitted fields keep their stored value on an update, their default on an insert. */

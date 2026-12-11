@@ -1,6 +1,6 @@
 import type { ReplyContext } from "@terno/core/rpc";
-import type { SendReportRow, SendThreading, SharedSendRow } from "@terno/store";
-import { detachedReply } from "@terno/store";
+import type { SendCancelRow, SendReportRow, SendThreading, SharedSendRow } from "@terno/store";
+import { detachedReply, SEND_REASON_CHARS } from "@terno/store";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { Db } from "./sqlite";
@@ -9,6 +9,7 @@ import type { Db } from "./sqlite";
 
 interface SharedRow {
   send_id: string;
+  acct: string;
   account_id: number;
   revision: number;
   send_at: number;
@@ -16,7 +17,7 @@ interface SharedRow {
   updated_at: number;
 }
 
-const toShared = (r: SharedRow): SharedSendRow => ({ sendId: r.send_id, accountId: r.account_id, revision: r.revision, sendAt: r.send_at, recordJson: r.record_json, updatedAt: r.updated_at });
+const toShared = (r: SharedRow): SharedSendRow => ({ sendId: r.send_id, acct: r.acct, accountId: r.account_id, revision: r.revision, sendAt: r.send_at, recordJson: r.record_json, updatedAt: r.updated_at });
 
 export function listSharedSends(db: Db): SharedSendRow[] {
   return db.all<SharedRow>("SELECT * FROM shared_sends ORDER BY send_at, send_id").map(toShared);
@@ -33,7 +34,7 @@ export function putSharedSend(db: Db, row: Omit<SharedSendRow, "updatedAt">, now
     if (!db.get("SELECT 1 AS x FROM accounts WHERE id = ?", row.accountId)) return false;
     const had = db.get<{ revision: number }>("SELECT revision FROM shared_sends WHERE send_id = ?", row.sendId);
     if (had && had.revision >= row.revision) return false;
-    db.run("INSERT OR REPLACE INTO shared_sends (send_id, account_id, revision, send_at, record_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)", row.sendId, row.accountId, row.revision, row.sendAt, row.recordJson, now);
+    db.run("INSERT OR REPLACE INTO shared_sends (send_id, acct, account_id, revision, send_at, record_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", row.sendId, row.acct, row.accountId, row.revision, row.sendAt, row.recordJson, now);
     return true;
   });
 }
@@ -44,6 +45,7 @@ export function deleteSharedSend(db: Db, sendId: string): boolean {
 
 interface ReportRow {
   send_id: string;
+  acct: string;
   account_id: number;
   revision: number;
   attempt: string;
@@ -53,7 +55,7 @@ interface ReportRow {
   at: number;
 }
 
-const toReport = (r: ReportRow): SendReportRow => ({ sendId: r.send_id, accountId: r.account_id, revision: r.revision, attempt: r.attempt, opId: r.op_id, outcome: r.outcome, detail: r.detail, at: r.at });
+const toReport = (r: ReportRow): SendReportRow => ({ sendId: r.send_id, acct: r.acct, accountId: r.account_id, revision: r.revision, attempt: r.attempt, opId: r.op_id, outcome: r.outcome, detail: r.detail, at: r.at });
 
 export function listSendReports(db: Db): SendReportRow[] {
   return db.all<ReportRow>("SELECT * FROM send_reports ORDER BY at, send_id").map(toReport);
@@ -70,17 +72,30 @@ export function sendReportByOp(db: Db, opId: string): SendReportRow | null {
 }
 
 /** a claim kept before it's asked; one whose send is queued keeps its own attempt */
-export function beginSendReport(db: Db, r: { sendId: string; accountId: number; revision: number; attempt: string; at: number }): SendReportRow {
+export function beginSendReport(db: Db, r: { sendId: string; acct: string; accountId: number; revision: number; attempt: string; at: number }): SendReportRow {
   return db.tx(() => {
     const had = db.get<ReportRow>("SELECT * FROM send_reports WHERE send_id = ?", r.sendId);
     if (had?.op_id) return toReport(had);
-    db.run("INSERT OR REPLACE INTO send_reports (send_id, account_id, revision, attempt, op_id, outcome, detail, at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?)", r.sendId, r.accountId, r.revision, r.attempt, r.at);
+    db.run("INSERT OR REPLACE INTO send_reports (send_id, acct, account_id, revision, attempt, op_id, outcome, detail, at) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?)", r.sendId, r.acct, r.accountId, r.revision, r.attempt, r.at);
     return toReport(db.get<ReportRow>("SELECT * FROM send_reports WHERE send_id = ?", r.sendId)!);
   });
 }
 
 export function settleSendReport(db: Db, sendId: string, outcome: "sent" | "givenBack", detail: string | null): boolean {
   return db.run("UPDATE send_reports SET outcome = ?, detail = ? WHERE send_id = ? AND outcome IS NULL", outcome, detail, sendId).changes > 0;
+}
+
+/** Astra's review 9: the claim of the send this op is, settled in the transaction that ends the op */
+export function settleOpReport(db: Db, opId: string, outcome: "sent" | "givenBack", detail: string | null): void {
+  db.run("UPDATE send_reports SET outcome = ?, detail = ? WHERE op_id = ? AND outcome IS NULL", outcome, detail === null ? null : detail.slice(0, SEND_REASON_CHARS), opId);
+}
+
+export function listSendCancels(db: Db): SendCancelRow[] {
+  return db.all<{ send_id: string; acct: string }>("SELECT send_id, acct FROM send_cancels ORDER BY send_id").map((r) => ({ sendId: r.send_id, acct: r.acct }));
+}
+
+export function deleteSendCancel(db: Db, sendId: string): boolean {
+  return db.run("DELETE FROM send_cancels WHERE send_id = ?", sendId).changes > 0;
 }
 
 export function deleteSendReport(db: Db, sendId: string): boolean {

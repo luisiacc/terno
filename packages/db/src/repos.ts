@@ -1,4 +1,5 @@
 import { copyOpAdmission, nextFilterState, readRuleState, type OpAdmission } from "@terno/store";
+import { keepCancel } from "./scheduled";
 import { filterForwardChanged, forwardRuleGone, forwardRuleStopped } from "./forwards";
 import { assetError, bindFlagTarget, linkAssets, localFlagIntent, operationFlagFields, settleFlagEffects, validateAssets, type LocalFlagField } from "@terno/store";
 import { sqlFlags } from "./flag-intents";
@@ -881,6 +882,10 @@ export function saveDraft(db: Db, d: DraftInput, now = Date.now()): DraftRow | n
   };
   const cols = Object.keys(values);
   if (row && (d.baseRevision === undefined || d.baseRevision === row.revision)) {
+    // plan 94: an edit to a scheduled draft (another window still had it open) wins: it is a draft again, in this
+    // transaction (plan 371, Astra's review 6: a shared one's cancel is kept for the server with it)
+    keepCancel(db, row.id);
+    db.run("DELETE FROM scheduled_sends WHERE draft_id = ?", row.id);
     db.run(`UPDATE drafts SET ${cols.map((c) => `${c} = ?`).join(", ")}, revision = revision + 1, updated_at = ? WHERE id = ?`, ...(Object.values(values) as Param[]), now, row.id);
     linkAssets(sqlAssets(db), "draft", row.id, attachments);
     return projectDrafts(db, "WHERE d.id = ?", row.id, false)[0]!;
@@ -935,6 +940,9 @@ export function findMessageByRef(db: Db, accountId: number, rfcMessageId: string
 }
 
 export function deleteDraft(db: Db, id: number, generation?: string, revision?: number): void {
+  // plan 371 (Astra's review 6): a shared scheduled send going with its draft leaves its cancel for the server
+  const doomed = generation === undefined || db.get("SELECT 1 AS x FROM drafts WHERE id = ? AND generation = ? AND (? IS NULL OR revision = ?)", id, generation, revision ?? null, revision ?? null);
+  if (doomed) keepCancel(db, id);
   if (generation === undefined) { db.run("DELETE FROM drafts WHERE id = ?", id); return; }
   // plan 299: with a revision, only that revision (an agent's delete never takes a save made after it looked)
   const removed = revision === undefined ? db.run("DELETE FROM drafts WHERE id = ? AND generation = ?", id, generation) : db.run("DELETE FROM drafts WHERE id = ? AND generation = ? AND revision = ?", id, generation, revision);

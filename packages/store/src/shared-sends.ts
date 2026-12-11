@@ -20,6 +20,8 @@ export const MESSAGE_ID_RE = /^[A-Za-z0-9._%+=-]{1,128}@[A-Za-z0-9.-]{1,253}$/;
 /** Another device's shared send, as this device holds it. */
 export interface SharedSendRow {
   sendId: string;
+  /** the Terno account it was shared under (Astra's review 5: never claimed under another) */
+  acct: string;
   accountId: number;
   revision: number;
   sendAt: number;
@@ -31,6 +33,8 @@ export interface SharedSendRow {
 /** A claim this device asked for, and what became of the send it queued. */
 export interface SendReportRow {
   sendId: string;
+  /** the Terno account whose server granted it (Astra's review 5: reported to that one alone) */
+  acct: string;
   accountId: number;
   revision: number;
   /** random per claim: the server grants the same install and attempt again (a lost answer) */
@@ -59,9 +63,30 @@ export interface SharedSendsStore {
      * A claim about to be asked, kept first. A send already queued under a claim keeps that claim (its attempt and op):
      * the row as it's kept now is returned either way.
      */
-    begin(r: { sendId: string; accountId: number; revision: number; attempt: string; at: number }): Promise<SendReportRow>;
-    /** what became of the queued send, once (false: there's none, or it's settled already) */
+    begin(r: { sendId: string; acct: string; accountId: number; revision: number; attempt: string; at: number }): Promise<SendReportRow>;
+    /**
+     * What became of the queued send, once (false: there's none, or it's settled already). The ops store settles it
+     * itself in the transaction that ends its op (Astra's review 9): this is for a send that never got one.
+     */
     settle(sendId: string, outcome: "sent" | "givenBack", detail: string | null): Promise<boolean>;
     delete(sendId: string): Promise<boolean>;
   };
+  /**
+   * Astra's review 6: cancels a draft's edit or deletion asked of the server, kept in the same transaction as the change
+   * (a shared scheduled row that goes any other way than sent under its claim, settled by the server's word, or taken back
+   * to send alone, leaves one), until the server answers.
+   */
+  cancels: {
+    list(): Promise<SendCancelRow[]>;
+    delete(sendId: string): Promise<boolean>;
+  };
 }
+
+/** A cancel kept for the server (Astra's review 6). */
+export interface SendCancelRow {
+  sendId: string;
+  acct: string;
+}
+
+/** what the reason of a send given back keeps (the sealed outcome is at most 512 bytes) */
+export const SEND_REASON_CHARS = 120;

@@ -829,17 +829,28 @@ export interface MailStore {
      * "stale": the draft is gone or isn't that generation and revision; "full": `cap.count` others are scheduled, or the
      * params would pass `cap.bytes` together. Scheduled again, a shared send keeps its sync id and Message-ID, its revision raised (plan 371)
      */
-    put(row: Omit<ScheduledRow, "error" | "retryAt" | "syncId" | "syncRev" | "messageId"> & { generation: string; revision: number }, cap: { count: number; bytes: number }): Promise<"ok" | "full" | "stale">;
+    put(row: import("./types").ScheduledPut, cap: { count: number; bytes: number }): Promise<"ok" | "full" | "stale">;
     /** a new moment; a failure noted before is forgotten */
     reschedule(draftId: number, sendAt: number): Promise<boolean>;
     /** it couldn't go yet: why, and when to try again (only if still scheduled for `sendAt`) */
     fail(draftId: number, sendAt: number, error: string, retryAt: number): Promise<boolean>;
+    /** plan 371 (Astra's review 6): a shared one leaves a cancel for the server (`sharedSends.cancels`), in the same transaction */
     delete(draftId: number): Promise<boolean>;
     /**
-     * plan 371: the send shared with the account's other devices (its sync id, revision and Message-ID), or local again
-     * (null); false: it isn't scheduled. A new moment (`reschedule`) raises a shared send's revision by itself
+     * plan 371: the send shared with the account's other devices (its sync id, revision, Message-ID, Terno account and
+     * when its id was minted), or local again (null: every shared column cleared); false: it isn't scheduled. A new
+     * moment (`reschedule`) raises a shared send's revision by itself
      */
-    share(draftId: number, shared: { syncId: string; syncRev: number; messageId: string } | null): Promise<boolean>;
+    share(draftId: number, shared: import("./types").ScheduledShareRow | null): Promise<boolean>;
+    /** plan 371 (Astra's review 7): the server took this revision's records and put; false: it isn't that send at that revision */
+    published(draftId: number, syncId: string, revision: number): Promise<boolean>;
+    /** plan 371 (Astra's review 3): a cancel the server couldn't be asked yet, kept on the row (it's never sent meanwhile) */
+    cancelLater(draftId: number, syncId: string, at: number): Promise<boolean>;
+    /**
+     * plan 371 (Astra's review 11): the server's word on this shared send, only while the row is still that send: the row
+     * goes, and for `sent` its draft too, only as it was scheduled (its generation and revision); in one transaction.
+     */
+    settle(draftId: number, syncId: string, outcome: "sent" | "back"): Promise<boolean>;
   };
 
   /** plan 371: other devices' shared sends held here, and this device's claims (shared-sends.ts) */

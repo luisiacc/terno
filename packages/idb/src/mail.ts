@@ -1,4 +1,5 @@
 import { categoryReferenceCeiling, nextCategoryId, reserveCategoryIds } from "./category-identities";
+import { keepCancel } from "./scheduled";
 import type { ClosedOrder } from "./closed-order";
 import { bodyCode, codeSubject, incomingCode, makeSnippet, readRuleState, storedReply } from "@terno/store";
 import { saveFilterForward } from "./forwards";
@@ -2293,6 +2294,10 @@ export function saveDraft(c: Ctx, d: DraftInput, now: number): DraftRow | null {
     updated_at: now,
   };
   if (row && (d.baseRevision === undefined || d.baseRevision === row.revision)) {
+    // plan 94: as SQL's: an edit to a scheduled draft wins, in this transaction (plan 371, Astra's review 6: a shared
+    // one's cancel is kept for the server with it)
+    keepCancel(c, row.id);
+    T(c, "scheduled_sends").delete(row.id);
     const saved = draftRow(drafts.update(row, { ...values, revision: (row.revision ?? 1) + 1 }));
     linkAssets(idbAssets(c.db), "draft", saved.id, attachments);
     return projectDraft(c, saved, false);

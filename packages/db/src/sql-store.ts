@@ -114,8 +114,8 @@ import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusH
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
 import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThrough, settledThrough, unfinishedSince } from "./forwards";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
-import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, shareScheduled, stillScheduled } from "./scheduled";
-import { assertSharedOpen, beginSendReport, deleteSendReport, deleteSharedSend, draftThreading, getSendReport, getSharedSend, linkSharedSend, listSendReports, listSharedSends, putSharedSend, replyThreading, sendReportByOp, settleSendReport } from "./shared-sends";
+import { assertScheduledShare, cancelLaterScheduled, deleteScheduled, failScheduled, getScheduled, listScheduled, publishedScheduled, putScheduled, rescheduleScheduled, settleScheduled, shareScheduled, stillScheduled } from "./scheduled";
+import { assertSharedOpen, beginSendReport, deleteSendCancel, deleteSendReport, deleteSharedSend, draftThreading, getSendReport, getSharedSend, linkSharedSend, listSendCancels, listSendReports, listSharedSends, putSharedSend, replyThreading, sendReportByOp, settleOpReport, settleSendReport } from "./shared-sends";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
@@ -937,6 +937,8 @@ export class SqlMailStore implements MailStore {
         // plan 127: Gmail's labels change now, and membership stops reading the op
         if (isFolderOp(op.kind)) touched.push(...settleFolderOp(this.db, op, true));
         if (op.kind === "send") sqlAssets(this.db).unlink("op", id);
+        // plan 371 (Astra's review 9): a shared send's claim knows it went, in the commit that says so
+        if (op.kind === "send") settleOpReport(this.db, id, "sent", null);
         if (op.kind === "send" && result?.sendAccepted) { sqlSendCopies(this.db).markSubmissionAccepted(id); publishRecipientReceipt(sqlRecipientReceipts(this.db), id, result.sendAccepted.outcomes, result.sendAccepted.warning); }
         const receipt = sqlSendCopies(this.db).get(id);
         if (op.kind === "send" && result?.sendAccepted && receipt?.submission === "pending" && (receipt.copyRequested || receipt.ready)) acceptCopySubmission(sqlSendCopies(this.db), id, result.sendAccepted.warning);
@@ -972,6 +974,8 @@ export class SqlMailStore implements MailStore {
         if (state === "failed" && current && isFolderOp(current.kind)) settleFolderOp(this.db, current, false);
         // plan 17 (Codex R8): a send that failed answered nobody; its thread and what it replied to count again
         const op = state === "failed" ? getOp(this.db, id) : null;
+        // plan 371 (Astra's review 9): a shared send's claim knows it won't go, in the commit that says so
+        if (op?.kind === "send") settleOpReport(this.db, id, "givenBack", error);
         const localId = op?.kind === "send" ? (JSON.parse(op.target_json) as { messageIds?: number[] }).messageIds?.[0] : undefined;
         if (localId !== undefined) {
           const row = this.db.get<{ thread_id: number }>("SELECT thread_id FROM messages WHERE id = ?", localId);
@@ -1191,6 +1195,7 @@ export class SqlMailStore implements MailStore {
         if (p.scheduledAt !== undefined && !stillScheduled(this.db, p.draftId, p.scheduledAt)) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
         if (p.forward && !forwardSendOpen(this.db, p.forward)) throw new RpcError("STALE", L("errors.forwardGone"), { reason: "forwardGone" });
         // plan 371: a shared send goes only under this device's claim, and another device's only while it's held here as claimed
+        assertScheduledShare(this.db, p.draftId, p.shared);
         if (p.shared) assertSharedOpen(this.db, p.shared);
         if (draft && (draft.account_id !== p.accountId || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
         const account = getAccount(this.db, p.accountId);
@@ -1257,6 +1262,8 @@ export class SqlMailStore implements MailStore {
         if (account.kind === "imap") reserveSendCopy(sqlSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !!(cfg.config as { appendToSent?: boolean }).appendToSent);
         linkAssets(sqlAssets(this.db), "op", opId, attachments);
         if (p.draftId) transferGeneration(this.db, { draftId: p.draftId, draftGeneration: p.draftGeneration ?? "", messageId: localId, opId, transfer: p.writing, now: p.now });
+        // sent: its scheduled row goes with it (no cancel kept: it went under its claim, or was never shared)
+        if (p.draftId) this.db.run("DELETE FROM scheduled_sends WHERE draft_id = ?", p.draftId);
         if (p.draftId) deleteDraft(this.db, p.draftId);
         if (p.forward) linkForwardSend(this.db, p.forward, opId, p.now);
         if (p.shared) linkSharedSend(this.db, p.shared, opId);
@@ -1829,6 +1836,9 @@ export class SqlMailStore implements MailStore {
     fail: async (draftId, sendAt, error, retryAt) => failScheduled(this.db, draftId, sendAt, error, retryAt),
     delete: async (draftId) => deleteScheduled(this.db, draftId),
     share: async (draftId, shared) => shareScheduled(this.db, draftId, shared),
+    published: async (draftId, syncId, revision) => publishedScheduled(this.db, draftId, syncId, revision),
+    cancelLater: async (draftId, syncId, at) => cancelLaterScheduled(this.db, draftId, syncId, at),
+    settle: async (draftId, syncId, outcome) => settleScheduled(this.db, draftId, syncId, outcome),
   };
 
   // plan 371
@@ -1844,6 +1854,10 @@ export class SqlMailStore implements MailStore {
       begin: async (r) => beginSendReport(this.db, r),
       settle: async (sendId, outcome, detail) => settleSendReport(this.db, sendId, outcome, detail),
       delete: async (sendId) => deleteSendReport(this.db, sendId),
+    },
+    cancels: {
+      list: async () => listSendCancels(this.db),
+      delete: async (sendId) => deleteSendCancel(this.db, sendId),
     },
   };
 
@@ -2027,7 +2041,7 @@ export class SqlMailStore implements MailStore {
     save: async (d, now) => this.db.tx(() => saveDraft(this.db, d, now)),
     list: async () => listDrafts(this.db),
     sourceContext: async (id) => this.db.get<{ threadId: number; accountId: number }>("SELECT t.id AS threadId, t.account_id AS accountId FROM messages m JOIN threads t ON t.id = m.thread_id AND t.account_id = m.account_id WHERE m.id = ?", id) ?? null,
-    delete: async (id, generation, revision) => deleteDraft(this.db, id, generation, revision),
+    delete: async (id, generation, revision) => this.db.tx(() => deleteDraft(this.db, id, generation, revision)),
     messageRef: async (id) => messageRef(this.db, id),
     findMessage: async (accountId, rfc) => findMessageByRef(this.db, accountId, rfc),
   };

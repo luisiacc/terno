@@ -2164,6 +2164,22 @@ CREATE TABLE send_reports (
 ) WITHOUT ROWID;
 CREATE INDEX send_reports_op ON send_reports(op_id) WHERE op_id IS NOT NULL;
 ` },
+  // plan 371, Astra's review: a shared send keeps the Terno account it's shared under (5), when its id was minted on the
+  // server's clock (1), the revision the server took (7) and a cancel asked while the server couldn't be reached (3);
+  // another device's send and each claim keep their Terno account (5); and a cancel a draft's edit or deletion asked of
+  // the server is kept until the server answers (6). Shape only.
+  { version: 96, name: "Send later held to one Terno account and its cancels kept (plan 371)", sql: `
+ALTER TABLE scheduled_sends ADD COLUMN sync_acct TEXT;
+ALTER TABLE scheduled_sends ADD COLUMN minted_at INTEGER;
+ALTER TABLE scheduled_sends ADD COLUMN pub_rev INTEGER;
+ALTER TABLE scheduled_sends ADD COLUMN cancel_at INTEGER;
+ALTER TABLE shared_sends ADD COLUMN acct TEXT NOT NULL DEFAULT '';
+ALTER TABLE send_reports ADD COLUMN acct TEXT NOT NULL DEFAULT '';
+CREATE TABLE send_cancels (
+  send_id TEXT PRIMARY KEY,
+  acct TEXT NOT NULL
+) WITHOUT ROWID;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

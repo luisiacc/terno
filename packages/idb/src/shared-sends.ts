@@ -1,12 +1,12 @@
 import type { ReplyContext } from "@terno/core/rpc";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { detachedReply, type SendReportRow, type SendThreading, type SharedSendRow } from "@terno/store";
+import { detachedReply, SEND_REASON_CHARS, type SendCancelRow, type SendReportRow, type SendThreading, type SharedSendRow } from "@terno/store";
 import { T, type Ctx, type R } from "./mail";
 
 /** Plan 371: like SQL's `shared_sends` and `send_reports` (packages/db/src/shared-sends.ts). */
 
-const toShared = (r: R): SharedSendRow => ({ sendId: r.send_id, accountId: r.account_id, revision: r.revision, sendAt: r.send_at, recordJson: r.record_json, updatedAt: r.updated_at });
+const toShared = (r: R): SharedSendRow => ({ sendId: r.send_id, acct: r.acct ?? "", accountId: r.account_id, revision: r.revision, sendAt: r.send_at, recordJson: r.record_json, updatedAt: r.updated_at });
 
 export function listSharedSends(c: Ctx): SharedSendRow[] {
   return [...T(c, "shared_sends").all()].map(toShared).sort((a, b) => a.sendAt - b.sendAt || (a.sendId < b.sendId ? -1 : a.sendId > b.sendId ? 1 : 0));
@@ -21,7 +21,7 @@ export function putSharedSend(c: Ctx, row: Omit<SharedSendRow, "updatedAt">, now
   if (!T(c, "accounts").get(row.accountId)) return false;
   const had = T(c, "shared_sends").get(row.sendId);
   if (had && had.revision >= row.revision) return false;
-  T(c, "shared_sends").put({ send_id: row.sendId, account_id: row.accountId, revision: row.revision, send_at: row.sendAt, record_json: row.recordJson, updated_at: now });
+  T(c, "shared_sends").put({ send_id: row.sendId, acct: row.acct, account_id: row.accountId, revision: row.revision, send_at: row.sendAt, record_json: row.recordJson, updated_at: now });
   return true;
 }
 
@@ -29,7 +29,7 @@ export function deleteSharedSend(c: Ctx, sendId: string): boolean {
   return T(c, "shared_sends").delete(sendId) !== undefined;
 }
 
-const toReport = (r: R): SendReportRow => ({ sendId: r.send_id, accountId: r.account_id, revision: r.revision, attempt: r.attempt, opId: r.op_id ?? null, outcome: r.outcome ?? null, detail: r.detail ?? null, at: r.at });
+const toReport = (r: R): SendReportRow => ({ sendId: r.send_id, acct: r.acct ?? "", accountId: r.account_id, revision: r.revision, attempt: r.attempt, opId: r.op_id ?? null, outcome: r.outcome ?? null, detail: r.detail ?? null, at: r.at });
 
 export function listSendReports(c: Ctx): SendReportRow[] {
   return [...T(c, "send_reports").all()].map(toReport).sort((a, b) => a.at - b.at || (a.sendId < b.sendId ? -1 : a.sendId > b.sendId ? 1 : 0));
@@ -45,11 +45,11 @@ export function sendReportByOp(c: Ctx, opId: string): SendReportRow | null {
   return r ? toReport(r) : null;
 }
 
-export function beginSendReport(c: Ctx, r: { sendId: string; accountId: number; revision: number; attempt: string; at: number }): SendReportRow {
+export function beginSendReport(c: Ctx, r: { sendId: string; acct: string; accountId: number; revision: number; attempt: string; at: number }): SendReportRow {
   const table = T(c, "send_reports");
   const had = table.get(r.sendId);
   if (had?.op_id) return toReport(had);
-  return toReport(table.put({ send_id: r.sendId, account_id: r.accountId, revision: r.revision, attempt: r.attempt, op_id: null, outcome: null, detail: null, at: r.at }));
+  return toReport(table.put({ send_id: r.sendId, acct: r.acct, account_id: r.accountId, revision: r.revision, attempt: r.attempt, op_id: null, outcome: null, detail: null, at: r.at }));
 }
 
 export function settleSendReport(c: Ctx, sendId: string, outcome: "sent" | "givenBack", detail: string | null): boolean {
@@ -58,6 +58,21 @@ export function settleSendReport(c: Ctx, sendId: string, outcome: "sent" | "give
   if (!r || (r.outcome ?? null) !== null) return false;
   table.update(r, { outcome, detail });
   return true;
+}
+
+/** as SQL's `settleOpReport` (Astra's review 9) */
+export function settleOpReport(c: Ctx, opId: string, outcome: "sent" | "givenBack", detail: string | null): void {
+  const table = T(c, "send_reports");
+  const r = table.by("op", opId)[0];
+  if (r && (r.outcome ?? null) === null) table.update(r, { outcome, detail: detail === null ? null : detail.slice(0, SEND_REASON_CHARS) });
+}
+
+export function listSendCancels(c: Ctx): SendCancelRow[] {
+  return [...T(c, "send_cancels").all()].map((r) => ({ sendId: r.send_id as string, acct: r.acct as string })).sort((a, b) => (a.sendId < b.sendId ? -1 : a.sendId > b.sendId ? 1 : 0));
+}
+
+export function deleteSendCancel(c: Ctx, sendId: string): boolean {
+  return T(c, "send_cancels").delete(sendId) !== undefined;
 }
 
 export function deleteSendReport(c: Ctx, sendId: string): boolean {

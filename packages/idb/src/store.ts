@@ -211,8 +211,8 @@ import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThroug
 import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
 import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
-import { deleteScheduled, failScheduled, getScheduled, listScheduled, putScheduled, rescheduleScheduled, shareScheduled, stillScheduled } from "./scheduled";
-import { assertSharedOpen, beginSendReport, deleteSendReport, deleteSharedSend, getSendReport, getSharedSend, linkSharedSend, listSendReports, listSharedSends, putSharedSend, replyThreading, sendReportByOp, settleSendReport } from "./shared-sends";
+import { assertScheduledShare, cancelLaterScheduled, deleteScheduled, failScheduled, getScheduled, keepCancel, listScheduled, publishedScheduled, putScheduled, rescheduleScheduled, settleScheduled, shareScheduled, stillScheduled } from "./scheduled";
+import { assertSharedOpen, beginSendReport, deleteSendCancel, deleteSendReport, deleteSharedSend, getSendReport, getSharedSend, linkSharedSend, listSendCancels, listSendReports, listSharedSends, putSharedSend, replyThreading, sendReportByOp, settleOpReport, settleSendReport } from "./shared-sends";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
@@ -1571,6 +1571,8 @@ export class IdbMailStore implements MailStore {
         // plan 127: Gmail's labels change now, and membership stops reading the op
         if (isFolderOp(op.kind)) touched.push(...settleFolderOp(this.c, op, true));
         if (op.kind === "send") idbAssets(this.db).unlink("op", id);
+        // plan 371 (Astra's review 9): as SQL's: a shared send's claim knows it went, in the commit that says so
+        if (op.kind === "send") settleOpReport(this.c, id, "sent", null);
         if (op.kind === "send" && result?.sendAccepted) { idbSendCopies(this.db).markSubmissionAccepted(id); publishRecipientReceipt(idbRecipientReceipts(this.db), id, result.sendAccepted.outcomes, result.sendAccepted.warning); }
         const receipt = idbSendCopies(this.db).get(id);
         if (op.kind === "send" && result?.sendAccepted && receipt?.submission === "pending" && (receipt.copyRequested || receipt.ready)) acceptCopySubmission(idbSendCopies(this.db), id, result.sendAccepted.warning);
@@ -1606,6 +1608,8 @@ export class IdbMailStore implements MailStore {
         if (state === "failed" && current && isFolderOp(current.kind)) settleFolderOp(this.c, current, false);
         // plan 17 (Codex R8): a send that failed answered nobody; its thread and what it replied to count again
         const op = state === "failed" ? T(this.c, "ops").get(id) : undefined;
+        // plan 371 (Astra's review 9): as SQL's
+        if (op?.kind === "send") settleOpReport(this.c, id, "givenBack", error);
         const localId = op?.kind === "send" ? (JSON.parse(op.target_json) as { messageIds?: number[] }).messageIds?.[0] : undefined;
         if (localId !== undefined) {
           const m = T(this.c, "messages").get(localId);
@@ -1829,6 +1833,7 @@ export class IdbMailStore implements MailStore {
         if (p.scheduledAt !== undefined && !stillScheduled(this.c, p.draftId, p.scheduledAt)) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
         if (p.forward && !forwardSendOpen(this.c, p.forward)) throw new RpcError("STALE", L("errors.forwardGone"), { reason: "forwardGone" });
         // plan 371: a shared send goes only under this device's claim, and another device's only while it's held here as claimed
+        assertScheduledShare(this.c, p.draftId, p.shared);
         if (p.shared) assertSharedOpen(this.c, p.shared);
         if (draft && (draft.account_id !== p.accountId || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
         const account = getAccount(this.c, p.accountId);
@@ -1892,6 +1897,8 @@ export class IdbMailStore implements MailStore {
         if (account.kind === "imap") reserveSendCopy(idbSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !!(cfg.config as { appendToSent?: boolean }).appendToSent);
         linkAssets(idbAssets(this.db), "op", opId, attachments);
         if (p.draftId) transferGeneration(this.c, { draftId: p.draftId, draftGeneration: p.draftGeneration ?? "", messageId: localId, opId, transfer: p.writing, now: p.now });
+        // sent: its scheduled row goes with it (no cancel kept: it went under its claim, or was never shared)
+        if (p.draftId) T(this.c, "scheduled_sends").delete(p.draftId);
         if (p.draftId) T(this.c, "drafts").delete(p.draftId);
         if (p.forward) linkForwardSend(this.c, p.forward, opId, p.now);
         if (p.shared) linkSharedSend(this.c, p.shared, opId);
@@ -2684,6 +2691,9 @@ export class IdbMailStore implements MailStore {
     fail: (draftId, sendAt, error, retryAt) => this.command(() => failScheduled(this.c, draftId, sendAt, error, retryAt), { early: true }),
     delete: (draftId) => this.command(() => deleteScheduled(this.c, draftId), { early: true }),
     share: (draftId, shared) => this.command(() => shareScheduled(this.c, draftId, shared), { early: true }),
+    published: (draftId, syncId, revision) => this.command(() => publishedScheduled(this.c, draftId, syncId, revision), { early: true }),
+    cancelLater: (draftId, syncId, at) => this.command(() => cancelLaterScheduled(this.c, draftId, syncId, at), { early: true }),
+    settle: (draftId, syncId, outcome) => this.command(() => settleScheduled(this.c, draftId, syncId, outcome), { early: true }),
   };
 
   // plan 371
@@ -2699,6 +2709,10 @@ export class IdbMailStore implements MailStore {
       begin: (r) => this.command(() => beginSendReport(this.c, r), { early: true }),
       settle: (sendId, outcome, detail) => this.command(() => settleSendReport(this.c, sendId, outcome, detail), { early: true }),
       delete: (sendId) => this.command(() => deleteSendReport(this.c, sendId), { early: true }),
+    },
+    cancels: {
+      list: () => this.early(() => listSendCancels(this.c)),
+      delete: (sendId) => this.command(() => deleteSendCancel(this.c, sendId), { early: true }),
     },
   };
 
@@ -3002,6 +3016,8 @@ export class IdbMailStore implements MailStore {
       if (row && generation !== undefined && (row.generation ?? "") !== generation) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftMissing" });
       // plan 299: with a revision, only that revision (an agent's delete never takes a save made after it looked)
       if (row && generation !== undefined && revision !== undefined && row.revision !== revision) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftChanged" });
+      // plan 371 (Astra's review 6): a shared scheduled send going with its draft leaves its cancel for the server
+      if (row) keepCancel(this.c, id);
       drafts.delete(id);
     }),
     messageRef: (id) => this.read(() => (T(this.c, "messages").get(id)?.rfc_message_id as string | null | undefined) ?? null),
