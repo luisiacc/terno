@@ -152,4 +152,14 @@ describe("Terno AI's settings (Neon's plan 380 review, 2)", () => {
     await settle();
     expect(seen.at(-1)!.settings).toMatchObject({ ai: { managed: "on" } });
   });
+
+  it("an answer carrying the plan is laid in as its event would be (plan 380 §3)", async () => {
+    const f = fake();
+    const seen: Bootstrap[] = [];
+    const live = liveBootstrap(f.rpc, (b) => seen.push(b));
+    f.asks[0]!({ ...boot(1), settings });
+    await settle();
+    live.take("plan", { plan: { tier: "free" } } as never);
+    expect(seen.at(-1)!.plan).toEqual({ plan: { tier: "free" } });
+  });
 });

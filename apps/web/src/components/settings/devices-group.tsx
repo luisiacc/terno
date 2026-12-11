@@ -1,4 +1,4 @@
-import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, MAX_CUSTOM_THEMES, NOT_NEWSLETTERS_MAX, PAIR_CODE_DIGITS, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type JoiningView, type PairingView } from "@terno/core";
+import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, MAX_CUSTOM_THEMES, NOT_NEWSLETTERS_MAX, PAIR_CODE_DIGITS, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DeviceView, type JoiningView, type PairingView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@terno/ui/components/alert-dialog";
 import { Button } from "@terno/ui/components/button";
@@ -24,7 +24,8 @@ import {
   verifyStepUpCode,
   type DevicesOutcome,
 } from "~/lib/devices";
-import { calendarDay, dayDate } from "~/lib/format";
+import { deviceName, devicesShown, orderedDevices, seenLine } from "@terno/client/devices";
+import { dayDate } from "~/lib/format";
 import { snack } from "~/lib/snack";
 import { useApp } from "~/state/app";
 import { deviceWhen, DevicesNotices } from "../devices-notices";
@@ -51,23 +52,10 @@ const NOT_ADDED: Readonly<Record<string, (count: number) => string>> = {
   notNewsletter: (count) => t("devices.notAdded.notNewsletter", { count, max: NOT_NEWSLETTERS_MAX }),
 };
 
-/** where the group shows at all */
-const SHOWN: ReadonlySet<DevicesStatus> = new Set(["off", "paired", "lapsed", "gone", "setUpElsewhere", "removed"]);
-export const devicesShown = (state: DevicesState): boolean => SHOWN.has(state.status);
+export { devicesShown } from "@terno/client/devices";
 
-function seenLine(seenAt: number | null): string {
-  if (seenAt === null) return t("devices.seen.never");
-  const day = calendarDay(seenAt);
-  return "day" in day ? t(day.day === "today" ? "devices.seen.today" : "devices.seen.yesterday") : t("devices.seen.on", { date: day.date });
-}
-
-const nameOf = (d: DeviceView) => (d.self ? t("devices.thisMac") : (d.name ?? t("devices.unnamed")));
-
-/** "This Mac" first, then the others by name (one not yet named last) */
-function ordered(devices: DeviceView[]): DeviceView[] {
-  const rank = (d: DeviceView) => (d.self ? 0 : d.name ? 1 : 2);
-  return [...devices].sort((a, b) => rank(a) - rank(b) || (a.name ?? "").localeCompare(b.name ?? "") || a.addedAt - b.addedAt);
-}
+const nameOf = (d: DeviceView) => deviceName(d, t("devices.thisMac"));
+const ordered = orderedDevices;
 
 export function DevicesGroup() {
   const state = useApp((s) => s.devices);

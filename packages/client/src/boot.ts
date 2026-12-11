@@ -15,7 +15,7 @@ import type { RpcLike } from "./rpc";
  */
 
 const PATCHED = ["accounts", "categories", "folders", "counts", "settings", "signatures", "plan", "owner"] as const satisfies readonly (keyof Bootstrap & keyof Events)[];
-type Patched = (typeof PATCHED)[number];
+export type Patched = (typeof PATCHED)[number];
 
 /** first-ask retries, and the wait before each */
 const RETRY_MS = [1000, 3000, 9000];
@@ -23,6 +23,8 @@ const RETRY_MS = [1000, 3000, 9000];
 export interface LiveBootstrap {
   /** saves a settings change, shown at once; false (and gone) when it wasn't saved */
   changeSettings(patch: SettingsChange): Promise<boolean>;
+  /** an answer that carries what an event would (the plan a code brings), laid in as the event would be */
+  take<K extends Patched>(key: K, value: Bootstrap[K]): void;
   /** ask again after a failure was said */
   retry(): void;
   stop(): void;
@@ -88,17 +90,16 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
       },
     );
   };
-  const offs = PATCHED.map((key) =>
-    rpc.on(key, (value: unknown) => {
-      if (!live) return;
-      if (asking) heard = { ...heard, [key]: value };
-      // a whole settings holds Terno AI's as they are now
-      if (key === "settings") heardAi = null;
-      if (!boot) return;
-      boot = { ...boot, [key]: value };
-      publish();
-    }),
-  );
+  const hear = (key: Patched, value: unknown) => {
+    if (!live) return;
+    if (asking) heard = { ...heard, [key]: value };
+    // a whole settings holds Terno AI's as they are now
+    if (key === "settings") heardAi = null;
+    if (!boot) return;
+    boot = { ...boot, [key]: value };
+    publish();
+  };
+  const offs = PATCHED.map((key) => rpc.on(key, (value: unknown) => hear(key, value)));
   // plan 380 (Neon's review, 2): Pro starting, Terno AI's yes, a pause or an end come as Terno AI's settings alone
   offs.push(
     rpc.on("aiSettings", ({ ai }) => {
@@ -129,6 +130,7 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
         },
       );
     },
+    take: (key, value) => hear(key, value),
     retry() {
       if (live && !asking && !boot) ask();
     },

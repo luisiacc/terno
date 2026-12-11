@@ -6,22 +6,13 @@ import { Button } from "@terno/ui/components/button";
 import { Spinner } from "@terno/ui/components/spinner";
 import { CircleAlert, Laptop } from "@terno/ui/icons";
 import { askRemove, askReview, askSignOutOthers, cancelPairing, dismissAdded, dismissAllAdded, dismissNotice, notMe, showCodeHere, useDevicesAsk, type DevicesOutcome } from "~/lib/devices";
-import { calendarDay } from "~/lib/format";
 import { openSettings } from "~/lib/settings-place";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { setApp, useApp } from "~/state/app";
-import { reminderTime } from "~/lib/when";
+import { deviceWhen, groupedCode, joinNeedsYou, pairingFailureLine } from "@terno/client/devices";
 
-/** "4829 1305": the code as it's read out and typed */
-export const groupedCode = (code: string) => `${code.slice(0, 4)} ${code.slice(4)}`;
-
-/** "today at 10:42", "yesterday at 9:05", "on Dec 6 at 4:30 PM": when a device asked to join or was added (the staging run) */
-export function deviceWhen(ms: number): string {
-  const time = reminderTime(ms);
-  const day = calendarDay(ms);
-  return "day" in day ? t(day.day === "today" ? "devices.when.today" : "devices.when.yesterday", { time }) : t("devices.when.on", { date: day.date, time });
-}
+export { deviceWhen, groupedCode } from "@terno/client/devices";
 
 /** a device as the notices name it: its own record's name, else the account's list's, else null */
 const named = (state: DevicesState, installId: string, name: string | null) => name ?? state.devices.find((d) => d.installId === installId)?.name ?? null;
@@ -212,18 +203,7 @@ function CodePrompt({ pairing, onSaid, onSignOutOthers, signingOut, className }:
     );
   if (phase === "failed") {
     const failure = pairing.failure;
-    const line =
-      failure === "mismatch"
-        ? t("errors.devices.mismatch")
-        : failure === "tryFailed"
-          ? t("errors.devices.tryFailed")
-          : failure === "busy"
-            ? t("errors.devices.busy")
-            : failure === "unreachable"
-              ? t("errors.cloud.unreachable")
-              : failure === "tooLarge"
-                ? t("errors.devices.tooLarge")
-                : t("devices.code.expired");
+    const line = pairingFailureLine(failure);
     return (
       <Announcement
         {...common}
@@ -268,12 +248,6 @@ function CodePrompt({ pairing, onSaid, onSignOutOthers, signingOut, className }:
     />
   );
 }
-
-/** this Mac's own join needs the person (a code to type, a code to the account first, or why it stopped) */
-const joinNeedsYou = (state: DevicesState) => {
-  const j = state.joining;
-  return !!j && (j.phase === "code" || j.phase === "stepUp" || j.phase === "failed") && state.pairing?.role !== "joiner";
-};
 
 /**
  * The main window's: above the list, with what may need a code to the Terno account first (Remove, Sign out all other
