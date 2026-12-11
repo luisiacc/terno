@@ -3,6 +3,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 
+#include <deque>
 #include <unordered_map>
 
 namespace terno::text {
@@ -69,7 +70,7 @@ bool exact(const uint8_t* data, size_t size, CFStringEncoding encoding, std::u16
 
 /**
  * A line that doesn't convert, a character at a time: the shortest run of one to four bytes that converts, else U+FFFD
- * for one byte. Only for invalid input; a stateful encoding (ISO-2022-JP) loses its shifts within such a line.
+ * for one byte. Only for invalid input, and never ISO-2022-JP's, which keeps its shifts (`iso2022jp`).
  */
 void lossy(const uint8_t* data, size_t size, CFStringEncoding encoding, std::u16string& out) {
   for (size_t i = 0; i < size;) {
@@ -88,6 +89,172 @@ void lossy(const uint8_t* data, size_t size, CFStringEncoding encoding, std::u16
   }
 }
 
+/**
+ * ISO-2022-JP as the Encoding Standard decodes it (Astra's review of plan 384, 5): CoreFoundation's converter takes bytes
+ * no state allows (`日本` then 0xFF gave `日本ÿ`), so the states, escapes and errors are the standard's, here, and
+ * CoreFoundation only looks up JIS X 0208's pairs, a run of them at a time. An error is U+FFFD, or false when `fatal`.
+ * Where the standard and the desktop's decoder (Node's ICU) part, at an escape cut off by the end, this follows the
+ * desktop: the cut escape is one error, its bytes not read again.
+ */
+bool iso2022jp(const uint8_t* data, size_t size, bool fatal, std::u16string& out) {
+  enum State { Ascii, Roman, Katakana, Lead, Trail, EscapeStart, Escape };
+  constexpr int End = -1;
+  State state = Ascii, output = Ascii;
+  int lead = 0;
+  bool flag = false; // an escape just switched states, with nothing decoded since
+  std::deque<int> again; // bytes an unrecognised escape gives back, read before the rest
+  std::string pairs; // JIS X 0208 pairs waiting for one lookup
+  size_t at = 0;
+
+  // JIS X 0208's pairs as Shift_JIS's bytes, looked up in code page 932: the standard's ISO-2022-JP and Shift_JIS share one
+  // table (its jis0208 index, NEC's and IBM's rows too), which CoreFoundation's own ISO-2022-JP lacks in part. Apple's
+  // code page 932 also fills rows the index leaves empty (9–12, 14, 15, 85–88, 93, 94) and row 13's last cell: those
+  // stay errors, as on the desktop.
+  auto lookUp = [&](const std::string& run) -> bool {
+    std::string sjis;
+    for (size_t i = 0; i + 1 < run.size(); i += 2) {
+      int j1 = static_cast<uint8_t>(run[i]), j2 = static_cast<uint8_t>(run[i + 1]);
+      if ((j1 >= 0x29 && j1 <= 0x2f && j1 != 0x2d) || (j1 >= 0x75 && j1 <= 0x78) || j1 >= 0x7d || (j1 == 0x2d && j2 == 0x7e)) return false;
+      sjis += static_cast<char>(((j1 + 1) >> 1) + (j1 <= 0x5e ? 0x70 : 0xb0));
+      sjis += static_cast<char>(j1 & 1 ? j2 + (j2 >= 0x60 ? 0x20 : 0x1f) : j2 + 0x7e);
+    }
+    std::u16string got;
+    if (!exact(reinterpret_cast<const uint8_t*>(sjis.data()), sjis.size(), kCFStringEncodingDOSJapanese, got) || got.size() != run.size() / 2) return false;
+    out += got;
+    return true;
+  };
+  // the waiting pairs, as one lookup, else pair by pair (a pair the table lacks is an error)
+  auto flush = [&]() -> bool {
+    if (pairs.empty()) return true;
+    std::string run;
+    run.swap(pairs);
+    if (lookUp(run)) return true;
+    for (size_t i = 0; i < run.size(); i += 2) {
+      if (lookUp(run.substr(i, 2))) continue;
+      if (fatal) return false;
+      out += u'\uFFFD';
+    }
+    return true;
+  };
+  auto emit = [&](char16_t c) -> bool {
+    if (!flush()) return false;
+    out += c;
+    return true;
+  };
+  auto error = [&]() -> bool {
+    if (fatal || !flush()) return false;
+    out += u'\uFFFD';
+    return true;
+  };
+
+  for (;;) {
+    int byte;
+    if (!again.empty()) {
+      byte = again.front();
+      again.pop_front();
+    } else {
+      byte = at < size ? data[at++] : End;
+    }
+    switch (state) {
+      case Ascii:
+      case Roman:
+        if (byte == 0x1b) {
+          state = EscapeStart;
+        } else if (byte == End) {
+          return flush();
+        } else if (byte <= 0x7f && byte != 0x0e && byte != 0x0f) {
+          flag = false;
+          char16_t c = static_cast<char16_t>(byte);
+          if (state == Roman && byte == 0x5c) c = u'\u00A5';
+          if (state == Roman && byte == 0x7e) c = u'\u203E';
+          if (!emit(c)) return false;
+        } else {
+          flag = false;
+          if (!error()) return false;
+        }
+        break;
+      case Katakana:
+        if (byte == 0x1b) {
+          state = EscapeStart;
+        } else if (byte == End) {
+          return flush();
+        } else if (byte >= 0x21 && byte <= 0x5f) {
+          flag = false;
+          if (!emit(static_cast<char16_t>(0xff61 - 0x21 + byte))) return false;
+        } else {
+          flag = false;
+          if (!error()) return false;
+        }
+        break;
+      case Lead:
+        if (byte == 0x1b) {
+          state = EscapeStart;
+        } else if (byte == End) {
+          return flush();
+        } else if (byte >= 0x21 && byte <= 0x7e) {
+          flag = false;
+          lead = byte;
+          state = Trail;
+        } else {
+          flag = false;
+          if (!error()) return false;
+        }
+        break;
+      case Trail:
+        if (byte == 0x1b) {
+          state = EscapeStart;
+          if (!error()) return false;
+        } else if (byte >= 0x21 && byte <= 0x7e) {
+          state = Lead;
+          pairs += static_cast<char>(lead);
+          pairs += static_cast<char>(byte);
+        } else {
+          // the end too: an error, and the end, read again, finishes
+          state = Lead;
+          if (!error()) return false;
+        }
+        break;
+      case EscapeStart:
+        if (byte == 0x24 || byte == 0x28) {
+          lead = byte;
+          state = Escape;
+        } else {
+          if (byte != End) again.push_front(byte);
+          flag = false;
+          state = output;
+          if (!error()) return false;
+        }
+        break;
+      case Escape: {
+        int first = lead;
+        lead = 0;
+        bool known = true;
+        State next = Ascii;
+        if (first == 0x28 && byte == 0x42) next = Ascii;
+        else if (first == 0x28 && byte == 0x4a) next = Roman;
+        else if (first == 0x28 && byte == 0x49) next = Katakana;
+        else if (first == 0x24 && (byte == 0x40 || byte == 0x42)) next = Lead;
+        else known = false;
+        if (known) {
+          state = output = next;
+          bool twice = flag; // two escapes with nothing between them
+          flag = true;
+          if (twice && !error()) return false;
+        } else {
+          if (byte != End) {
+            again.push_front(byte);
+            again.push_front(first);
+          }
+          flag = false;
+          state = output;
+          if (!error()) return false;
+        }
+        break;
+      }
+    }
+  }
+}
+
 } // namespace
 
 bool supports(const std::string& name) {
@@ -98,6 +265,7 @@ bool supports(const std::string& name) {
 bool decode(const uint8_t* data, size_t size, const std::string& name, bool fatal, std::u16string& out) {
   auto it = encodings().find(name);
   if (it == encodings().end()) return false;
+  if (name == "iso-2022-jp") return iso2022jp(data, size, fatal, out);
   if (exact(data, size, it->second, out)) return true;
   if (fatal) return false;
   out.clear();

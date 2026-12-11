@@ -43,6 +43,9 @@ const PROBES: [string, () => unknown][] = [
   ["big5 中文", decode("big5", [0xa4, 0xa4, 0xa4, 0xe5])],
   ["windows-1251 Привет", decode("windows-1251", [0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2])],
   ["iso-2022-jp 日本", decode("iso-2022-jp", [0x1b, 0x24, 0x42, 0x46, 0x7c, 0x4b, 0x5c, 0x1b, 0x28, 0x42])],
+  // Astra's review of plan 384 (5): a byte no state allows is U+FFFD, and fatal throws, as on the desktop
+  ["iso-2022-jp bad byte 日本�", decode("iso-2022-jp", [0x1b, 0x24, 0x42, 0x46, 0x7c, 0x4b, 0x5c, 0xff])],
+  ["iso-2022-jp fatal on bad bytes", decode("iso-2022-jp", [0x1b, 0x24, 0x42, 0x46, 0x7c, 0x4b, 0x5c, 0xff], { fatal: true })],
   ["utf-16be Aé", decode("utf-16be", [0xfe, 0xff, 0, 0x41, 0, 0xe9])],
   ["shift_jis fatal on bad bytes", decode("shift_jis", [0x82], { fatal: true })],
   ["words 東京都内で", () => [...new Intl.Segmenter("ja", { granularity: "word" }).segment("東京都内で")].map((x) => x.segment).join(" / ")],
