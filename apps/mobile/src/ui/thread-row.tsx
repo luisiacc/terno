@@ -9,7 +9,7 @@ import { memo } from "react";
 import { StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
-import { readerHref, type ListTab } from "../routes";
+import { newCategoryHref, readerHref, type ListTab } from "../routes";
 import { markOf, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { ContextRow, type MenuEntry } from "./context-row";
@@ -54,7 +54,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
     const short = (action: ThreadAction) => (action === "markRead" ? t("mobile.swipe.read") : action === "markUnread" ? t("mobile.swipe.unread") : action === "moveToInbox" ? t("mobile.swipe.restore") : t(ACT[action]!.label));
     leading = { color: swipeColor(swipe.leading, p), icon: ACT[swipe.leading]!.icon, label: short(swipe.leading), run: () => act(swipe.leading) };
     trailing = { color: swipeColor(swipe.trailing, p), icon: thread.inTrash ? "restore" : ACT[swipe.trailing]!.icon, label: short(swipe.trailing), run: () => act(swipe.trailing) };
-    menu = threadMenu(thread, { client, boot, place: acts.place, list: acts.list });
+    menu = threadMenu(thread, { client, boot, place: acts.place, list: acts.list, newCategory: (id) => router.push(newCategoryHref(id)) });
   }
   const voice = menu?.map((m) => ({ name: m.key, label: m.label }));
   const onAction = (e: AccessibilityActionEvent) => {

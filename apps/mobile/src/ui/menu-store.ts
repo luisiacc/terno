@@ -15,6 +15,10 @@ export interface MenuEntry {
   onPress?: () => void;
   /** a submenu (Later's choices, Move's places), opened in place; a function builds them only as they're shown */
   choices?: MenuEntry[] | (() => MenuEntry[]);
+  /** plan 382 (Neon's review, 5): a choice that's on, shown with its check (Category ▸'s categories) */
+  checked?: boolean;
+  /** a submenu's line under its title (Category ▸: it can be in several at once) */
+  note?: string;
 }
 
 export interface MenuShown {

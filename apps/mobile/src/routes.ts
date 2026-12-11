@@ -27,6 +27,9 @@ export function personOfParams(params: { email?: string; name?: string }): { ema
   return { email, name: (params.name !== undefined ? textOfHex(params.name) : null) ?? "" };
 }
 
+/** Plan 382: New Category… for a conversation: Settings' page, which files it there once made */
+export const newCategoryHref = (threadId: number) => ({ pathname: "/settings/new-category", params: { thread: String(threadId) } }) as const;
+
 /** What matters' newsletters page (the digest), in its own stack */
 export const NEWSLETTERS_ROUTE = "/(matters)/newsletters";
 

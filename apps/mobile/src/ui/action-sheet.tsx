@@ -32,12 +32,14 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
       <Pressable accessibilityLabel={t("common.close")} style={[styles.scrim, { backgroundColor: p.scrim }]} onPress={close} />
       <View style={[styles.sheet, { backgroundColor: p.cell, paddingBottom: bottom + 8 }]}>
         {(inside || title) && <Text style={[styles.heading, { color: p.ink2 }]}>{inside?.entry.label ?? title}</Text>}
+        {inside?.entry.note ? <Text style={[styles.note, { color: p.ink2 }]}>{inside.entry.note}</Text> : null}
         <ScrollView style={{ maxHeight: height * 0.6 }} bounces={false}>
         {shown.map((e) => (
           <Pressable
             key={e.key}
             accessibilityRole="button"
             accessibilityLabel={e.subtitle ? `${e.label}, ${e.subtitle}` : e.label}
+            accessibilityState={e.checked !== undefined ? { selected: e.checked } : undefined}
             android_ripple={{ color: p.fill }}
             style={styles.entry}
             onPress={() => {
@@ -52,6 +54,7 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
               <Text style={[styles.label, { color: e.destructive ? p.danger : p.ink }]}>{e.label}</Text>
               {e.subtitle ? <Text style={[styles.subtitle, { color: p.ink2 }]}>{e.subtitle}</Text> : null}
             </View>
+            {e.checked && <Icon name="check" size={18} color={p.accent} />}
           </Pressable>
         ))}
         </ScrollView>
@@ -67,6 +70,7 @@ const styles = StyleSheet.create({
   scrim: { flex: 1 },
   sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 12 },
   heading: { paddingHorizontal: metrics.gutter, paddingVertical: 8, fontSize: 14, fontWeight: "500" },
+  note: { paddingHorizontal: metrics.gutter, marginTop: -6, paddingBottom: 8, fontSize: 13, lineHeight: 18 },
   entry: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 56, paddingHorizontal: metrics.gutter },
   words: { flex: 1, paddingVertical: 8 },
   label: { fontSize: 16, lineHeight: 22 },

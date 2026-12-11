@@ -36,10 +36,10 @@ function entry(m: MenuEntry): ReactNode {
   const choices = choicesOf(m);
   if (choices) {
     return (
-      <Link.Menu key={m.key} title={m.label} {...(m.icon ? { icon: sfSymbol(m.icon) } : {})}>
+      <Link.Menu key={m.key} title={m.label} {...(m.icon ? { icon: sfSymbol(m.icon) } : {})} {...(m.note ? { subtitle: m.note } : {})}>
         {choices.map(entry)}
       </Link.Menu>
     );
   }
-  return <Link.MenuAction key={m.key} title={m.label} {...(m.icon ? { icon: sfSymbol(m.icon) } : {})} {...(m.subtitle ? { subtitle: m.subtitle } : {})} {...(m.destructive ? { destructive: true } : {})} onPress={() => m.onPress?.()} />;
+  return <Link.MenuAction key={m.key} title={m.label} {...(m.icon ? { icon: sfSymbol(m.icon) } : {})} {...(m.subtitle ? { subtitle: m.subtitle } : {})} {...(m.destructive ? { destructive: true } : {})} {...(m.checked ? { isOn: true } : {})} onPress={() => m.onPress?.()} />;
 }

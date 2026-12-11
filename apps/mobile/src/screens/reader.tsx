@@ -14,7 +14,7 @@ import { openAttachment } from "../lib/attachment-open";
 import { offersReplyAll } from "../lib/compose-open";
 import { composer } from "../lib/composer";
 import { readOnOpen } from "../lib/read-on-open";
-import { messageOfParam, placeOfParam } from "../routes";
+import { messageOfParam, newCategoryHref, placeOfParam } from "../routes";
 import { useBoot } from "../lib/boot";
 import { useRpc } from "../lib/use-rpc";
 import { useClient } from "../client-context";
@@ -30,7 +30,7 @@ import { snack } from "../ui/snack-store";
 import { ThreadFollowups } from "../ui/thread-followups";
 import { useHidesTabBar } from "../ui/tab-bar";
 import type { MenuEntry } from "../ui/menu-store";
-import { moveEntry, threadMenu, type ThreadActs } from "../ui/thread-menu";
+import { categoryEntry, moveEntry, threadMenu, type ThreadActs } from "../ui/thread-menu";
 import type { ReaderLink } from "../lib/reader-protocol";
 
 /**
@@ -100,7 +100,7 @@ export function Reader() {
         <>
           <Conversation data={data} at={messageOfParam(message)} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
-          {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back() }} />}
+          {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back(), newCategory: (id) => router.push(newCategoryHref(id)) }} />}
         </>
       )}
     </>
@@ -114,6 +114,7 @@ function Toolbar({ data, draft, ai, acts }: { data: ThreadDetail; draft: Draft |
   const thread = data.thread;
   const place = threadMenu(thread, acts, "place");
   const move = moveEntry(thread, acts);
+  const category = categoryEntry(thread, acts);
   const state = threadMenu(thread, acts, "state");
   const accounts = acts.boot?.accounts ?? [];
   // a reply already begun here goes on where it was left (review, 15)
@@ -133,7 +134,7 @@ function Toolbar({ data, draft, ai, acts }: { data: ThreadDetail; draft: Draft |
     ],
   };
   // the place's first two acts as buttons (Archive, Delete; Not spam …), Move to, Reply, then More: read, star, the rest
-  const buttons = [...place.slice(0, 2), ...(move ? [move] : []), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: [...state, ...place.slice(2)] }];
+  const buttons = [...place.slice(0, 2), ...(move ? [move] : []), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: [...state, ...place.slice(2), ...(category ? [category] : [])] }];
   return <ReaderToolbar id={thread.id} buttons={buttons} />;
 }
 

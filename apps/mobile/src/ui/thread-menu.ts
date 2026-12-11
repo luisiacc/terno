@@ -1,3 +1,4 @@
+import { addToCategory, inAllOf, removeFromCategory } from "@terno/client/categories";
 import { folderRows } from "@terno/client/folder-tree";
 import type { PagedThreads } from "@terno/client/paged";
 import { actOnThreads, categoryTargets, folderTargetOk, movable, moveToCategory, moveToFolder, placeActionsOf, type ActSaid, type ListPlace } from "@terno/client/thread-actions";
@@ -39,6 +40,8 @@ export interface ThreadActs {
   list: PagedThreads | null;
   /** after an act that took it out of the list it was opened from (the reader goes back) */
   left?: () => void;
+  /** plan 382: New Category… for this conversation (Settings' page, which files it there once made) */
+  newCategory?: (threadId: number) => void;
 }
 
 export const actName = (thread: ThreadSummary, action: ThreadAction) => (action === "moveToInbox" && thread.inTrash ? t("actions.restoreToInbox") : t(ACT[action]!.label));
@@ -61,7 +64,39 @@ export function threadMenu(thread: ThreadSummary, o: ThreadActs, only?: "state" 
   // Move to once, in the whole menu (the reader's toolbar has its own button: Astra's step 3 review, 15)
   const move = only ? null : moveEntry(thread, o);
   if (move) menu.push(move);
+  const category = only ? null : categoryEntry(thread, o);
+  if (category) menu.push(category);
   return menu;
+}
+
+/**
+ * Plan 382 §2 (Neon's review, 5): Category ▸, as the desktop's context menu: each category checked when the conversation
+ * is in it, a toggle (in: added, with its Undo; out: removed, as the desktop's, without one), then New Category…. Beside
+ * Move to, which is exclusive; none from Trash or Spam.
+ */
+export function categoryEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry | null {
+  const boot = o.boot;
+  if (!boot || !movable([thread])) return null;
+  const choices = (): MenuEntry[] => [
+    ...[...boot.categories]
+      .sort((a, b) => a.position - b.position)
+      .map((c): MenuEntry => {
+        const on = inAllOf([thread], c.id);
+        return {
+          key: `c:${c.id}`,
+          label: c.name,
+          checked: on,
+          onPress: () => {
+            const run = on ? removeFromCategory(o.client, [thread], c, o.place, o.list, SAY) : addToCategory(o.client, [thread], c, o.place, o.list, SAY);
+            void run.then((done) => {
+              if (done === "left") o.left?.();
+            });
+          },
+        };
+      }),
+    ...(o.newCategory ? [{ key: "new", label: t("threadMenu.newCategory"), onPress: () => o.newCategory?.(thread.id) }] : []),
+  ];
+  return { key: "category", label: t("actions.category"), icon: "categories", note: t("threadMenu.categoryNote"), choices };
 }
 
 /** Move to, its places built as it opens (Astra's step 2 review, 14); null where nothing moves */

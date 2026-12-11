@@ -42,7 +42,7 @@ function menuItem(m: MenuEntry): ReactNode {
     );
   }
   return (
-    <Stack.Toolbar.MenuAction key={m.key} {...(m.icon ? { icon: sfSymbol(m.icon) } : {})} {...(m.destructive ? { destructive: true } : {})} onPress={() => m.onPress?.()}>
+    <Stack.Toolbar.MenuAction key={m.key} {...(m.icon ? { icon: sfSymbol(m.icon) } : {})} {...(m.destructive ? { destructive: true } : {})} {...(m.checked ? { isOn: true } : {})} onPress={() => m.onPress?.()}>
       {m.label}
     </Stack.Toolbar.MenuAction>
   );
