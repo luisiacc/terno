@@ -4673,6 +4673,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.storage.removeCount": "Remove {conversations}…",
   "mobile.storage.windowNote": "How far back Terno downloads mail on {device}. A longer window downloads the older mail in the background. An account with its own window keeps it.",
   "mobile.storage.clearAiConfirm": "Clear AI data on {device}?",
+  "mobile.storage.clearAiBody": "This deletes the summaries, writing style and Ask conversations on {device}, and the AI answers it shared with your other devices (if {device} is offline, once it’s back online). Your mail stays.",
   "mobile.storage.clearAiFailed": "Couldn’t clear AI data: {error}",
   "mobile.window.general": "Same as all accounts",
   "mobile.window.accountNote": "How far back Terno downloads this account’s mail. A longer window downloads the older mail in the background.",

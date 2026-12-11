@@ -4605,6 +4605,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.storage.removeCount": "Quitar {conversations}…",
   "mobile.storage.windowNote": "Hasta dónde Terno descarga el correo en {device}. Una ventana más larga descarga el correo anterior en segundo plano. Una cuenta con su propia ventana la conserva.",
   "mobile.storage.clearAiConfirm": "¿Borrar los datos de IA en {device}?",
+  "mobile.storage.clearAiBody": "Se borran los resúmenes, el estilo de escritura y las conversaciones de Preguntar en {device}, y las respuestas de IA que compartió con tus otros dispositivos (si {device} no tiene conexión, cuando la recupere). Tu correo se queda.",
   "mobile.storage.clearAiFailed": "No se pudieron borrar los datos de IA: {error}",
   "mobile.window.general": "Igual que todas las cuentas",
   "mobile.window.accountNote": "Hasta dónde Terno descarga el correo de esta cuenta. Una ventana más larga descarga el correo anterior en segundo plano.",

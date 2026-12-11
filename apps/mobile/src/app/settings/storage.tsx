@@ -1,4 +1,4 @@
-import { ageLabel, amountText, chosenBuckets, mailShares, removableIn, selectedAmount, STORAGE_COLOR } from "@terno/client/storage-view";
+import { ageLabel, amountText, mailShares, removableIn, selectedAmount, STORAGE_COLOR } from "@terno/client/storage-view";
 import { windowLabel } from "@terno/client/sync-window";
 import { formatBytes, viewLabel } from "@terno/client/format";
 import { REMOVABLE_BUCKETS, STORAGE_BUCKETS, type StorageReport } from "@terno/core";
@@ -7,10 +7,9 @@ import { Stack, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../../client-context";
-import { clearAsk } from "../../lib/ask";
 import { useBoot } from "../../lib/boot";
 import { thisDevice } from "../../lib/settings";
-import { storageJob } from "../../lib/storage-job";
+import { clearAiData, storageJob, type Removed, type ToRemove } from "../../lib/storage-job";
 import { markOf, usePalette } from "../../theme";
 import { Row, Section } from "../../ui/grouped";
 import { snack } from "../../ui/snack-store";
@@ -49,25 +48,26 @@ export default function Storage() {
   }, [load, job.finished]);
 
   const selected = selectedAmount(report, job.picked, job.age);
-  const chosen = chosenBuckets(job.picked);
-  const remove = () =>
-    Alert.alert(t("storage.confirm.title", { count: selected.threads, device }), t("storage.confirm.body", { views: formatList(chosen.map(viewLabel)), age: ageLabel(job.age), size: formatBytes(selected.bytes) }), [
-      { text: t("common.cancel"), style: "cancel" },
-      { text: t("storage.confirm.action"), style: "destructive", onPress: () => void storageJob.remove(client, chosen, device, (r) => (r.error ? snack.error(r.text) : snack.show(r.text))) },
-    ]);
+  // the confirmation says what's there when it's asked, and the removal is what it said (`confirmRemove`)
+  const ask = ({ buckets, age, amount }: ToRemove) =>
+    new Promise<boolean>((answer) =>
+      Alert.alert(t("storage.confirm.title", { count: amount.threads, device }), t("storage.confirm.body", { views: formatList(buckets.map(viewLabel)), age: ageLabel(age), size: formatBytes(amount.bytes) }), [
+        { text: t("common.cancel"), style: "cancel", onPress: () => answer(false) },
+        { text: t("storage.confirm.action"), style: "destructive", onPress: () => answer(true) },
+      ], { cancelable: true, onDismiss: () => answer(false) }),
+    );
+  const said = (r: Removed) => (r.error ? snack.error(r.text) : snack.show(r.text));
+  const remove = () => void storageJob.confirmRemove(client, device, ask, said);
+  // what it deletes, all of it: Ask's conversations and the answers shared with the other devices too (Astra's review 5)
   const clearAi = () =>
-    Alert.alert(t("mobile.storage.clearAiConfirm", { device }), t("storage.clearAi.hint", { device }), [
+    Alert.alert(t("mobile.storage.clearAiConfirm", { device }), t("mobile.storage.clearAiBody", { device }), [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t("storage.clearAi.button"),
         style: "destructive",
         onPress: () =>
-          void Promise.all([client.call("ai.summaries.clear", {}), client.call("writing.profiles.clear", {})]).then(
-            ([done]) => {
-              // (the backend let go of Ask's conversations with the summaries: so does the phone's, Neon's review 7)
-              clearAsk();
-              snack.show(done.shared === "pending" ? t("storage.clearAi.donePending", { device }) : t("storage.clearAi.done"));
-            },
+          void clearAiData(client).then(
+            ({ pending }) => snack.show(pending ? t("storage.clearAi.donePending", { device }) : t("storage.clearAi.done")),
             (e: unknown) => snack.error(t("mobile.storage.clearAiFailed", { error: e instanceof Error ? e.message : String(e) })),
           ),
       },
