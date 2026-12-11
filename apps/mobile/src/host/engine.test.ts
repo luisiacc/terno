@@ -138,7 +138,7 @@ describe("plan 376: the phone's engine", () => {
 
   it("plan 381 §8: launched behind, it starts away; on the screen it's back before it wakes; leaving, away again", async () => {
     let changed: ((active: boolean) => void) | null = null;
-    const engine = await startEngine(options(join(dir, "away.db"), { screen: { active: () => false, listen: (c) => ((changed = c), () => {}) } }), createMemoryTransportPair()[1]);
+    const engine = await startEngine(options(join(dir, "away.db"), { screen: { active: () => false, behind: () => true, listen: (c) => ((changed = c), () => {}) } }), createMemoryTransportPair()[1]);
     expect(engine.backend.front.away).toBe(true);
     const order: string[] = [];
     vi.spyOn(engine.backend, "away").mockImplementation(function (this: BackendCore, away: boolean) {
@@ -151,6 +151,12 @@ describe("plan 376: the phone's engine", () => {
     changed!(false);
     expect(engine.backend.front.away).toBe(true);
     expect(order).toEqual(["away false", "wake", "away true"]);
+    await engine.stop();
+  });
+
+  it("plan 381 §8: a launch onto the screen that reads not yet active (inactive, unknown) doesn't start away", async () => {
+    const engine = await startEngine(options(join(dir, "launching.db"), { screen: { active: () => false, behind: () => false, listen: () => () => {} } }), createMemoryTransportPair()[1]);
+    expect(engine.backend.front.away).toBe(false);
     await engine.stop();
   });
 

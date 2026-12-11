@@ -60,7 +60,15 @@ export interface EngineOptions {
    * and the quick checks need it); back in front it wakes as after a Mac's sleep, since a timer waited out the suspension:
    * due reminders, sends and a look at the mail come at once.
    */
-  screen?: { active(): boolean; listen(changed: (active: boolean) => void): () => void };
+  screen?: {
+    active(): boolean;
+    /**
+     * Plan 381 §8: launched in the background (iOS's refresh, a notification's action): the engine starts away. Not
+     * merely "not active": a launch onto the screen may read "inactive" or "unknown" first, and would never be let back.
+     */
+    behind?(): boolean;
+    listen(changed: (active: boolean) => void): () => void;
+  };
   /**
    * Plan 381 §7: the device's network (expo-network), its state at start and each change. Offline, accounts say so at
    * once and nothing polls; a probe looks when it returns (plan 20). None: online, as before.
@@ -140,7 +148,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         sliceBudgetMs: PHONE_SLICE_MS,
         ...(options.attention ? { attention: options.attention, catchUpIsNews: true } : {}),
         // plan 381 §8: launched behind (a background refresh), model calls and Terno's server wait for the front
-        ...(options.screen && !options.screen.active() ? { away: true } : {}),
+        ...(options.screen?.behind?.() ? { away: true } : {}),
         online,
         demoAi: options.demoAi,
         ...(options.incomingProcessor ? { incomingProcessor: options.incomingProcessor() } : {}),

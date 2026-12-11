@@ -72,6 +72,7 @@ function phoneOptions(which: Which): EngineOptions {
     }),
     screen: {
       active: () => AppState.currentState === "active",
+      behind: () => AppState.currentState === "background",
       listen(changed) {
         let was = AppState.currentState === "active";
         const sub = AppState.addEventListener("change", (state) => {
