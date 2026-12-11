@@ -58,6 +58,7 @@ function phoneOptions(which: Which): EngineOptions {
       // plan 387: IMAP and SMTP on the app's TLS sockets (a build from before the module has none)
       ...(ternoSocket && { mailSockets: nativeMailSockets(ternoSocket) }),
     }),
+    imap: ternoSocket !== null,
     // only yours connects accounts: the sample mail has no clients to sign in with (Astra's plan 379 review)
     ...(!demo && { oauth: phoneClients(app.expo.extra?.oauth) }),
     // plan 380 §1: Pro's server, yours only (the sample mail never sells or reaches it, chooseCloud's rule)

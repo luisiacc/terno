@@ -13,6 +13,9 @@ import type { SignerPort } from "@terno/sync/ml-dsa-worker";
  */
 export const MOBILE_HOST: HostInfo = { kind: "mobile", capabilities: { imap: false, agents: false, backgroundSync: true, network: "browser" } };
 
+/** Plan 387: the phone does IMAP when its registry has the app's mail socket (a build from before the module doesn't) */
+export const mobileHost = (imap: boolean): HostInfo => (imap ? { ...MOBILE_HOST, capabilities: { ...MOBILE_HOST.capabilities, imap: true } } : MOBILE_HOST);
+
 /**
  * A slice of background work (an import, a rule's sweep) before it yields: the engine shares the JS thread with the
  * screens for now (plan 376, Perf), so a slice stays under a frame at 120 Hz's double (the web worker's is 20 ms).
@@ -26,6 +29,8 @@ export interface EngineOptions {
   platform: Platform;
   cipher: () => Promise<SecretCipher>;
   providers: ProviderRegistry;
+  /** plan 387: `providers` runs IMAP and SMTP (the native mail socket is there) */
+  imap?: boolean;
   /** the build's own OAuth clients, the only ones a sign-in or refresh uses (plan 379 §5) */
   oauth?: Pick<BackendCoreOptions, "googleClients" | "microsoftClients">;
   /** opens a page in the system's browser; the backend offers sign-in only where the host can (plan 379 §4) */
@@ -177,7 +182,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         ...options.cloud,
         ...(options.deviceName ? { deviceName: options.deviceName } : {}),
         ...(options.openExternal ? { openExternal: options.openExternal } : {}),
-        host: MOBILE_HOST,
+        host: mobileHost(options.imap === true),
         sliceBudgetMs: PHONE_SLICE_MS,
         ...(options.attention ? { attention: options.attention(store), catchUpIsNews: true } : {}),
         // plan 381 §8: launched behind (a background refresh), model calls and Terno's server wait for the front

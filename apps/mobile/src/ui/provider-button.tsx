@@ -1,5 +1,6 @@
 import { GOOGLE_MARK, MICROSOFT_MARK, type ProviderMarkShape } from "@terno/ui/brand/shapes";
 import { t } from "@terno/i18n";
+import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import type { ConnectMethod } from "../lib/sign-in";
@@ -28,20 +29,24 @@ function ProviderMark({ mark, size }: { mark: ProviderMarkShape; size: number })
  * the label stays; every button is disabled while any runs.
  */
 export function ProviderButton({ method, onPress, busy, disabled }: { method: ConnectMethod; onPress: () => void; busy: boolean; disabled: boolean }) {
-  const p = usePalette();
   const m = MARKS[method];
+  return <ConnectButton lead={<ProviderMark mark={m.mark} size={m.size} />} label={m.label()} onPress={onPress} busy={busy} disabled={disabled} />;
+}
+
+function ConnectButton({ lead, label, onPress, busy, disabled }: { lead: ReactNode; label: string; onPress: () => void; busy: boolean; disabled: boolean }) {
+  const p = usePalette();
   return (
     <Pressable
       {...ripple(p)}
       accessibilityRole="button"
-      accessibilityLabel={m.label()}
+      accessibilityLabel={label}
       accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.button, { backgroundColor: showsPressed(pressed) ? p.fill : p.cell, borderColor: p.hair }, disabled && !busy && styles.dim]}
     >
-      <View style={styles.mark}>{busy ? <ActivityIndicator /> : <ProviderMark mark={m.mark} size={m.size} />}</View>
-      <Text style={[styles.label, { color: p.ink }]}>{m.label()}</Text>
+      <View style={styles.mark}>{busy ? <ActivityIndicator /> : lead}</View>
+      <Text style={[styles.label, { color: p.ink }]}>{label}</Text>
     </Pressable>
   );
 }

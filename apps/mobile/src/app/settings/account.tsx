@@ -135,9 +135,10 @@ export default function AccountPage() {
           <Section note={t("mobile.account.sample")} />
         ) : (
           <>
-            {needsSignIn(account) && method !== "password" && (
+            {needsSignIn(account) && (method !== "password" || boot.host.capabilities.imap) && (
               <Section>
-                <Row first label={t("account.signInAgain")} value={busy === "signIn" ? "…" : undefined} accessory={{ kind: "next" }} disabled={busy !== null} onPress={() => void signIn()} />
+                {/* plan 387: a password account types its password again on its own page (the account and its queue stay) */}
+                <Row first label={t("account.signInAgain")} value={busy === "signIn" ? "…" : undefined} accessory={{ kind: "next" }} disabled={busy !== null} onPress={method === "password" ? () => router.push({ pathname: "/settings/add-account-imap", params: { account: id } } as Href) : () => void signIn()} />
               </Section>
             )}
             <Section>

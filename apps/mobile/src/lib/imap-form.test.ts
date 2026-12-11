@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { serversFor } from "@terno/mail/mail-servers";
+import { addRequest, adviceFor, EMPTY_IMAP_FORM, missing, serversShown, withEmail, withServer } from "./imap-form";
+
+describe("plan 387: the phone's IMAP form", () => {
+  it("an iCloud address fills Apple's servers, folded, and asks for an app-specific password", () => {
+    const form = withEmail(EMPTY_IMAP_FORM, "ana@icloud.com");
+    expect(form.servers).toEqual({ imap: { host: "imap.mail.me.com", port: 993 }, smtp: { host: "smtp.mail.me.com", port: 587 } });
+    expect(serversShown(form)).toBe(false);
+    expect(adviceFor(serversFor(form.email))).toEqual({ kind: "appPassword", provider: "Apple", url: "https://support.apple.com/102654" });
+  });
+
+  it("a domain not on the list shows its guessed servers to check", () => {
+    const form = withEmail(EMPTY_IMAP_FORM, "luis@example.org");
+    expect(serversShown(form)).toBe(true);
+    expect(form.servers.imap.host).toBe("imap.example.org");
+    expect(adviceFor(serversFor(form.email))).toBeNull();
+  });
+
+  it("once a server is edited, the address no longer refills them", () => {
+    let form = withEmail(EMPTY_IMAP_FORM, "luis@example.org");
+    form = withServer(form, "imapHost", "mail.example.org");
+    form = withServer(form, "imapPort", "143x");
+    form = withEmail(form, "luis@example.org.mx");
+    expect(form.servers.imap).toEqual({ host: "mail.example.org", port: 143 });
+    expect(serversShown(form)).toBe(true);
+  });
+
+  it("Gmail and Outlook.com are pointed to their sign-ins; Proton to its Bridge", () => {
+    expect(adviceFor(serversFor("a@gmail.com"))).toEqual({ kind: "signIn", method: "google", domain: "gmail.com" });
+    expect(adviceFor(serversFor("a@outlook.com"))).toEqual({ kind: "signIn", method: "microsoft", domain: "outlook.com" });
+    expect(adviceFor(serversFor("a@proton.me"))).toEqual({ kind: "bridge" });
+  });
+
+  it("says what's missing, in order: the address, the password, the servers", () => {
+    expect(missing(EMPTY_IMAP_FORM)).toBe("mobile.imap.needEmail");
+    let form = withEmail(EMPTY_IMAP_FORM, "luis@example.org");
+    expect(missing(form)).toBe("mobile.imap.needPassword");
+    form = { ...form, password: "secret" };
+    expect(missing(form)).toBeNull();
+    expect(missing(withServer(form, "smtpHost", " "))).toBe("mobile.imap.needServers");
+    expect(missing(withServer(form, "smtpPort", "0"))).toBe("mobile.imap.needServers");
+  });
+
+  it("the request: TLS from the first byte on 993 and 465, STARTTLS elsewhere; the address signs in unless a user name is given", () => {
+    const form = { ...withEmail(EMPTY_IMAP_FORM, " Ana@iCloud.com "), password: "abcd-efgh", name: " Ana " };
+    expect(addRequest(form)).toEqual({
+      email: "Ana@iCloud.com", displayName: "Ana", password: "abcd-efgh",
+      imap: { host: "imap.mail.me.com", port: 993, secure: true, user: "Ana@iCloud.com" },
+      smtp: { host: "smtp.mail.me.com", port: 587, secure: false, user: "Ana@iCloud.com" },
+    });
+    expect(addRequest(withServer(form, "user", "ana")).imap.user).toBe("ana");
+  });
+});

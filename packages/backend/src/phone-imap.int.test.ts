@@ -36,11 +36,12 @@ async function setup() {
   cleanups.push(() => imap.stop());
   const received: { raw: string; rcpt: string[] }[] = [];
   const auths: string[] = [];
+  const smtpPassword = { value: "testpass" };
   const smtp = new SMTPServer({
     disabledCommands: ["STARTTLS"], logger: false, size: 25 * 1024 * 1024,
     onAuth(auth, _session, cb) {
       auths.push(auth.method);
-      cb(auth.username === "testuser" && auth.password === "testpass" ? null : new Error("Invalid credentials"), { user: "testuser" });
+      cb(auth.username === "testuser" && auth.password === smtpPassword.value ? null : new Error("Invalid credentials"), { user: "testuser" });
     },
     onData(stream, session, cb) {
       let data = "";
@@ -75,7 +76,7 @@ async function setup() {
     smtp: { host: "127.0.0.1", port: smtpPort, secure: false, user: "testuser" },
     password, verify: true,
   });
-  return { imap, received, auths, backend, client, add };
+  return { imap, received, auths, smtpPassword, backend, client, add };
 }
 
 describe("plan 387: an IMAP account on the phone's registry", () => {
@@ -123,5 +124,28 @@ describe("plan 387: an IMAP account on the phone's registry", () => {
     const copies = t.imap.control.listMessages("Sent", { raw: true }) as { raw: Buffer }[];
     expect(copies).toHaveLength(1);
     expect(copies[0]!.raw.toString()).toBe(t.received[0]!.raw);
+  });
+
+  it("Sign In Again (Astra's review, 5): a changed password is typed again on the same account, and the send queued meanwhile goes", async () => {
+    const t = await setup();
+    const account = await t.add("testpass");
+    // the password changed at the provider: both servers refuse the old one
+    t.imap.control.updateUser("testuser", { password: "newpass" });
+    t.smtpPassword.value = "newpass";
+    const { opId } = await t.client.call("compose.send", { accountId: account.id, to: [{ name: "Ana", email: "ana@example.com" }], subject: "Queued", bodyText: "Waits for the password." });
+    await t.backend.runWorker();
+    await t.backend.syncAccount(account.id);
+    const state = async () => (await t.client.call("app.bootstrap", {})).accounts.find((a) => a.id === account.id)!.syncState;
+    await expect.poll(async () => (await state()).authRequired).toBe(true);
+    expect(t.received).toHaveLength(0);
+    expect((await t.backend.store.ops.get(opId))?.state).not.toBe("failed");
+    // the old one again is refused; the new one signs the same account in
+    await expect(t.client.call("accounts.reconnect", { id: account.id, password: "testpass" })).rejects.toBeTruthy();
+    const again = await t.client.call("accounts.reconnect", { id: account.id, password: "newpass" });
+    expect(again.id).toBe(account.id);
+    expect((await state()).authRequired).toBe(false);
+    await t.backend.runWorker();
+    await expect.poll(async () => (await t.backend.store.ops.get(opId))?.state).toBe("succeeded");
+    expect(t.received.map((r) => r.rcpt)).toEqual([["ana@example.com"]]);
   });
 });

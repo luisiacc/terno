@@ -161,6 +161,7 @@ export function AddYourMail() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { landOnMail } = useMailbox();
+  const router = useRouter();
   return (
     <ScrollView style={{ backgroundColor: p.bg }} contentContainerStyle={[styles.addMail, { paddingTop: insets.top + 44, paddingBottom: insets.bottom + 16 }]}>
       <View style={styles.top}>
@@ -168,7 +169,7 @@ export function AddYourMail() {
         <Text accessibilityRole="header" style={[type.largeTitle, styles.center, styles.title, { color: p.ink }]}>{t("mobile.onboarding.addMail.title")}</Text>
         <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.addMail.lede")}</Text>
       </View>
-      <ConnectChoices sample onConnected={landOnMail} />
+      <ConnectChoices sample onConnected={landOnMail} onOther={() => router.push("/welcome/other-mail" as Href)} />
     </ScrollView>
   );
 }

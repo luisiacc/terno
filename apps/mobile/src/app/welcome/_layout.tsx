@@ -21,7 +21,9 @@ export default function WelcomeStack() {
       <Stack.Screen name="index" options={{ title: "Terno" }} />
       {/* Back to the pages (or Terno Pro): the system's own back, on a bar that shows nothing else */}
       <Stack.Screen name="pro" options={{ ...bare, title: t("mobile.pro.title") }} />
-      <Stack.Screen name="add-mail" options={bare} />
+      <Stack.Screen name="add-mail" options={{ ...bare, title: t("mobile.onboarding.addMail.title") }} />
+      {/* plan 387: iCloud and other mail, the IMAP form, on a bar with its title */}
+      <Stack.Screen name="other-mail" options={{ headerShown: true, title: t("mobile.imap.choice"), headerTintColor: p.accent }} />
     </Stack>
   );
 }

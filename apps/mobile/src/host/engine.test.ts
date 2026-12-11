@@ -47,6 +47,14 @@ describe("plan 376: the phone's engine", () => {
     await again.stop();
   });
 
+  it("plan 387: says it does IMAP only when its registry has the mail socket", async () => {
+    const [clientSide, serverSide] = createMemoryTransportPair();
+    const client = new RpcClient(clientSide);
+    const engine = await startEngine(options(join(dir, "imap.db"), { imap: true }), serverSide);
+    expect((await client.call("app.bootstrap", {})).host.capabilities.imap).toBe(true);
+    await engine.stop();
+  });
+
   it("a mailbox that can't open fails the start and leaves nothing open", async () => {
     const [, serverSide] = createMemoryTransportPair();
     await expect(startEngine(options(join(dir, "missing", "deeper", "x.db")), serverSide)).rejects.toThrow();

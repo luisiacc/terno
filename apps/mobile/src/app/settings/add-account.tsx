@@ -1,5 +1,5 @@
 import { t } from "@terno/i18n";
-import { Redirect, Stack, useNavigation, useRouter } from "expo-router";
+import { Redirect, Stack, useNavigation, useRouter, type Href } from "expo-router";
 import { ScrollView, StyleSheet, Text } from "react-native";
 import { useMailbox } from "../../lib/mailbox-context";
 import { usePalette } from "../../theme";
@@ -27,7 +27,7 @@ export default function AddAccount() {
       <Stack.Screen options={{ title: t("mobile.account.add") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
         <Text style={[type.body, styles.lede, { color: p.ink2 }]}>{t("mobile.connect.lede")}</Text>
-        <ConnectChoices onConnected={back} />
+        <ConnectChoices onConnected={back} onOther={() => router.push("/settings/add-account-imap" as Href)} />
       </ScrollView>
     </>
   );
