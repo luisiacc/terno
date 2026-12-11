@@ -369,6 +369,23 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         await store.debug.verify();
       });
 
+      // Codex code review: a reply being written to one half of a conversation follows it when the halves join
+      it("plan 391: a draft on a conversation that joins another moves with it", async () => {
+        const store = await fresh();
+        const [, a] = await withAccounts(store);
+        await ingest(store, [msg({ accountId: a!, providerMsgId: "sib1", inReplyTo: "gone@x", references: ["gone@x"] })]);
+        await ingest(store, [msg({ accountId: a!, providerMsgId: "nephew", rfcMessageId: "nephew@x", inReplyTo: "sib2-id@x", references: [] })]);
+        const nephew = (await store.debug.snapshot()).messages.find((m) => m.providerMsgId === "nephew")!;
+        expect(nephew.threadId).not.toBe(await threadOf(store, "sib1"));
+        const draft = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: nephew.threadId, inReplyToMessageId: nephew.id, to: [], cc: [], subject: "Re", bodyText: "half written" }, 0))!;
+        // the message both answer arrives: the two halves are one conversation, and the draft is on it
+        await ingest(store, [msg({ accountId: a!, providerMsgId: "sib2", rfcMessageId: "sib2-id@x", inReplyTo: "gone@x", references: ["gone@x"] })]);
+        const joined = await threadOf(store, "sib1");
+        expect(await threadOf(store, "nephew")).toBe(joined);
+        expect((await store.drafts.list()).find((d) => d.id === draft.id)).toMatchObject({ thread_id: joined, body_text: "half written" });
+        await store.debug.verify();
+      });
+
       it("plan 391: a shared reference never joins conversations a provider names, nor another account's", async () => {
         const store = await fresh();
         const [g, i] = await withAccounts(store);

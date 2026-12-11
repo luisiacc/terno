@@ -1,19 +1,19 @@
 /**
- * Plan 391: the keys a new message (no provider thread id) looks up in `message_refs`, so it joins a conversation whose
- * messages reference it or share one of its references (two replies to an original we don't hold). Bounded, since a
- * References list can be hundreds long: its own id, its first two refs (In-Reply-To and the References' root) and its
- * last ones (the nearest ancestors).
+ * Plan 391: a new message (no provider thread id) also joins a conversation whose messages share one of its references
+ * (two replies to an original we don't hold), on an account whose conversations are threaded by references
+ * (`sharesReferences`): Gmail groups its own by thread id, so a Gmail message that came without one never merges them.
+ *
+ * Bounded, since a References list can be hundreds long and a root everybody answered has thousands of rows: the keys are
+ * its first two refs (In-Reply-To and the References' root) and its last ones (the nearest ancestors), and each key reads
+ * its first REF_PROBE_ROWS rows (a root everybody answered is almost wholly one conversation already).
  */
 export const REF_PROBE_HEAD = 2;
 export const REF_PROBE_TAIL = 18;
-/**
- * The most `message_refs` rows read per key: a root everybody answered (a list's announcement) has thousands, almost
- * all in one conversation already, so its first rows name it. The shared-reference rule joins only conversations no
- * provider names (a Gmail thread is Gmail's to group, even when one of its messages came without the id).
- */
-export const REF_PROBE_ROWS = 64;
+export const REF_PROBE_ROWS = 16;
 
-export function referenceProbe(rfcId: string | null, refs: readonly string[]): string[] {
-  const picked = refs.length <= REF_PROBE_HEAD + REF_PROBE_TAIL ? refs : [...refs.slice(0, REF_PROBE_HEAD), ...refs.slice(-REF_PROBE_TAIL)];
-  return rfcId ? [rfcId, ...picked] : [...picked];
+export function referenceProbe(refs: readonly string[]): string[] {
+  return refs.length <= REF_PROBE_HEAD + REF_PROBE_TAIL ? [...refs] : [...refs.slice(0, REF_PROBE_HEAD), ...refs.slice(-REF_PROBE_TAIL)];
 }
+
+/** Whether an account's conversations are threaded by references (every kind but Gmail, which names its own). */
+export const sharesReferences = (kind: string): boolean => kind !== "gmail";

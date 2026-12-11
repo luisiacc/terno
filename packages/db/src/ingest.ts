@@ -2,7 +2,7 @@ import { userLabels, writeFolders, type FoldedThread } from "./folders";
 import { oneFolderAccounts, placeMessage } from "./message-folders";
 import { insertAttachments, replaceAttachments } from "./attachments";
 import { addressKey, canonicalMessageId, BODY_TAIL_TOKENS, baseSubject, categoryOf, threadTabState, emailDomain, unsubscribeJson, featuresFromBlob, normalizeText, threadFacts, trailingTokens, type Address, type FactContext, type FactRow } from "@terno/core";
-import { bodyCode, codeSubject, incomingCode, makeSnippet, REF_PROBE_ROWS, referenceProbe, storedReply, requireGmailRefresh, acceptFlagObservation, ThreadMerges, flagObservationValid, type LocalFlagField, type FlagObservation, type IncomingMessage, type ModelDelta } from "@terno/store";
+import { bodyCode, codeSubject, incomingCode, makeSnippet, REF_PROBE_ROWS, referenceProbe, sharesReferences, storedReply, requireGmailRefresh, acceptFlagObservation, ThreadMerges, flagObservationValid, type LocalFlagField, type FlagObservation, type IncomingMessage, type ModelDelta } from "@terno/store";
 import { bindSqlPromotedFlags, sqlFlags } from "./flag-intents";
 
 export type { IncomingAttachment, IncomingLocation, IncomingMessage } from "@terno/store";
@@ -40,20 +40,20 @@ export function recipientsText(to: Address[], cc: Address[], bcc: Address[]): st
 /** plan 201: the canonical form, which links name messages by */
 const normalizeMessageId = canonicalMessageId;
 
-/** Plan 391: each probed key's first rows (one primary-key range each), with whether a provider names its thread. */
+/** Plan 391: the threads of each probed key's first rows (one primary-key range each), distinct. */
 const probeSql = (n: number) =>
-  Array.from({ length: n }, () =>
-    `SELECT * FROM (SELECT m.thread_id, r.ref, t.provider_thread_id IS NOT NULL AS named FROM message_refs r JOIN messages m ON m.id = r.message_id JOIN threads t ON t.id = m.thread_id
-     WHERE r.account_id = ? AND r.ref = ? LIMIT ${REF_PROBE_ROWS})`,
-  ).join(" UNION ALL ");
+  `SELECT DISTINCT thread_id FROM (${Array.from({ length: n }, () =>
+    `SELECT * FROM (SELECT m.thread_id FROM message_refs r JOIN messages m ON m.id = r.message_id WHERE r.account_id = ? AND r.ref = ? LIMIT ${REF_PROBE_ROWS})`,
+  ).join(" UNION ALL ")})`;
 
 /**
  * Finds or creates the thread for a new message. Uses the provider thread id
  * when present (Gmail); otherwise RFC 5322 Message-ID / In-Reply-To / References,
- * including messages that arrived earlier and reference *this* one or share a reference with it (plan 391). Never merges
+ * including messages that arrived earlier and reference *this* one or (on an account threaded by references) share a
+ * reference with it (plan 391). Never merges
  * on subject alone: a false merge makes destructive triage dangerous.
  */
-function resolveThread(db: Db, msg: IncomingMessage, rfcId: string | null, refs: string[], result: IngestResult): number {
+function resolveThread(db: Db, msg: IncomingMessage, rfcId: string | null, refs: string[], shared: boolean, result: IngestResult): number {
   if (msg.providerThreadId) {
     const existing = db.get<{ id: number }>(
       "SELECT id FROM threads WHERE account_id = ? AND provider_thread_id = ?",
@@ -78,13 +78,20 @@ function resolveThread(db: Db, msg: IncomingMessage, rfcId: string | null, refs:
       candidates.add(row.thread_id);
     }
   }
-  // messages that reference this one, or (plan 391) share one of its references (replies to an original we don't hold,
-  // in a conversation no provider names), the first REF_PROBE_ROWS of each key
-  const probe = referenceProbe(rfcId, refs);
-  if (probe.length > 0) {
-    for (const row of db.all<{ thread_id: number; ref: string; named: number }>(probeSql(probe.length), ...probe.flatMap((ref) => [msg.accountId, ref]))) {
-      if (row.ref === rfcId || !row.named) candidates.add(row.thread_id);
+  if (rfcId) {
+    for (const row of db.all<{ thread_id: number }>(
+      `SELECT DISTINCT m.thread_id FROM message_refs r JOIN messages m ON m.id = r.message_id
+       WHERE r.account_id = ? AND r.ref = ?`,
+      msg.accountId,
+      rfcId,
+    )) {
+      candidates.add(row.thread_id);
     }
+  }
+  // plan 391: messages that share one of its references (replies to an original we don't hold), bounded
+  const probe = shared ? referenceProbe(refs) : [];
+  if (probe.length > 0) {
+    for (const row of db.all<{ thread_id: number }>(probeSql(probe.length), ...probe.flatMap((ref) => [msg.accountId, ref]))) candidates.add(row.thread_id);
   }
   if (candidates.size === 0) {
     return db.run("INSERT INTO threads (account_id) VALUES (?)", msg.accountId).lastInsertRowid;
@@ -176,6 +183,8 @@ export function mergeThreads(db: Db, into: number, from: number, result: IngestR
   mergeFollowups(db, into, from);
   mergeDated(db, into, from);
   mergeWanted(db, into, from);
+  // a draft goes with its conversation (plan 391: never left without one by a merge)
+  db.run("UPDATE drafts SET thread_id = ? WHERE thread_id = ?", into, from);
   db.run("DELETE FROM threads WHERE id = ?", from);
   result.touchedThreads.delete(from);
   result.touchedThreads.add(into);
@@ -254,6 +263,8 @@ export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now
     const freshIds = prepareNewBodies(db, messages, ids);
     // plan 259: an Outlook message's folder, its account's kind read once
     const oneFolder = oneFolderAccounts(db);
+    // plan 391: the accounts threaded by references, whose messages join on a shared one
+    const byReferences = new Set(db.all<{ id: number; kind: string }>("SELECT id, kind FROM accounts").filter((a) => sharesReferences(a.kind)).map((a) => a.id));
     const pendingRefs: [number, string, number][] = [];
     // the pending refs' keys (account, ref): a message that probes one waits for them to be written
     const pendingKeys = new Set<string>();
@@ -294,8 +305,9 @@ export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now
       const rfcId = normalizeMessageId(msg.rfcMessageId);
       const refs = [...new Set([msg.inReplyTo, ...msg.references].map(normalizeMessageId).filter((r): r is string => !!r && r !== rfcId))];
       // RFC threading reads reverse and shared references (plan 391: a sibling earlier in this batch); provider thread ids do not
-      if (!msg.providerThreadId && pendingKeys.size && referenceProbe(rfcId, refs).some((ref) => pendingKeys.has(`${msg.accountId}\u0000${ref}`))) flushRefs();
-      const threadId = resolveThread(db, msg, rfcId, refs, result);
+      const shared = byReferences.has(msg.accountId);
+      if (!msg.providerThreadId && pendingKeys.size && [...(rfcId ? [rfcId] : []), ...(shared ? referenceProbe(refs) : [])].some((ref) => pendingKeys.has(`${msg.accountId}\u0000${ref}`))) flushRefs();
+      const threadId = resolveThread(db, msg, rfcId, refs, shared, result);
       const fromEmail = normalizeText(msg.from.email.trim());
       const recipients = preparedRecipients?.text ?? recipientsText(msg.to, msg.cc, msg.bcc);
       const allocated = freshIds?.[index] ?? ids.next();
