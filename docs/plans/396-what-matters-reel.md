@@ -83,3 +83,29 @@ The forty rows' senders are names (people, fictional companies) and are the same
 ## The motion cap
 
 AGENTS.md caps UI motion at 100 ms. That cap is for the app's controls and transitions, and the reel is an illustration the owner asked to run about five seconds. Reduce Motion (and the app's motion off) gets the still end state.
+
+## Revisions after Astra's and Neon's reviews
+
+Astra read the plan against the code (10 points); Neon read it for organization and impact (8). All taken; where they overlapped, one change.
+
+- **The page in view, not the page asked for** (Astra 1). Continue sets `page` at once while the slide runs, and a swipe sets it when momentum ends. The pager now keeps `inView`: the offset at a page's edge, read from `onScroll`, or the page itself when Reduce Motion's Continue doesn't slide. The reel plays with `inView === 1`, so it starts when page 2 is there and stops as a drag leaves.
+- **Only while in front** (Astra 2). Page 2's Continue pushes Pro or Add your mail while the pager stays mounted, so `playing` also needs `useShown()`, the connection line's hook, now shared (`ui/use-shown.ts`): screen focused and app active. Leaving stops the clock and silences what's sounding.
+- **One clock for picture and sound** (Astra 5, Neon 3). There are no JS timeouts. `useAnimatedReaction` on the clock fires a cue (`scheduleOnRN`) as the clock crosses its mark. A cue more than 250 ms late (a stalled JS thread) is dropped. A cue from a run that has stopped or been replaced is dropped too, because each run has an id.
+- **A run's life is its own unit** (Astra 10). `reelRunner` in `lib/matters-reel.ts` holds it: from the start on each arrival, audio opened only for a run that can sound, stop and silence on leaving, stale cues dropped, the still opening nothing. The component only hands it the clock. Tested without a renderer.
+- **Landing on the real rows** (Astra 4, Neon 4). The end rows and the card are laid out in flow from the first frame (invisible until they resolve), so they hold the picture's height and the title never moves. Their measured places are where the stacks land. They are remeasured as width or text size changes.
+- **The strip** (Astra 6). The thirty-three that don't matter are one translated, dimmed and dropped strip; only the seven are animated one by one (with the end rows, the card, the edges: about a dozen animated styles, not forty-seven). The seven sit in the strip's last thirteen rows. The rows are sized so thirteen fill the picture, so all seven are in view where it settles, on the smallest picture and the tallest (tested at 312–520 pt).
+- **Small phones keep the bill** (Astra 3). The still keeps `feed`'s first two rows, Lumio's and Maya's; so does the reel. Daniel's stack forms below them and leaves.
+- **Decorative, so no hidden tap** (Astra 8). Replay is coming back to page 2. Under VoiceOver or TalkBack the reel is still and silent, as with Reduce Motion, so it never talks over them (`useScreenReader`, from the same system-setting store as `useReduceMotion`).
+- **Rows tied by id, subjects reused** (Astra 9, Neon 2). A reel row carries its What matters row's `id` (`rowId`), and the first of each group is that row's own conversation (sender and subject from `entry.thread`). The other two of each group, and the thirty-three, are new catalog strings.
+- **Audio only when it can sound** (Astra 7, Neon 3). The players and the session open with the first run, not when the pager opens; they open asynchronously, and a cue before that is felt, not heard. They are released when the reel unmounts. A release during an opening closes what it made. `playsInSilentMode` is set to false (expo-audio's default is true), with `mixWithOthers`.
+- **The plugin's defaults** (found while installing). expo-audio's config plugin would add the microphone permission, background audio, and Android's recording and foreground-service permissions. It is configured with all of them off, and `app-config.test.ts` holds that.
+- **Impact** (Neon 5–8). The pacing became:
+  - the rush brakes hard (a quintic ease-out)
+  - the lights accelerate (135, 115, 100, 90, 80, 75 ms apart)
+  - a still beat from 1.95 to 2.12 s
+  - the rest falls with an ease-in
+  - the seven glide (quartic ease-out) into decks, those behind tucked at +3 pt, 0.97 and 0.55
+  - each lead lands at 1.018 and settles to 1
+  - the rows resolve 110 ms apart, and the card rises last
+- **The sounds and haptics** (Neon 8). The ticks are a warm marimba pluck rising from C5, the swell is low air in 250–800 Hz, and the chime is D4, A4 and F♯5, one note per row as it lands. The haptics: a light tap on each stack's first light, light on the rows landing, success on the last, and a selection tick for the card.
+- **Sound files.** They are WAV at 22.05 kHz, 117 KB together; the plan's 40 KB was for AAC, whose encoder delay would put the ticks out of time.
