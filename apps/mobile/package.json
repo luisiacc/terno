@@ -13,6 +13,7 @@
     "testflight": "node scripts/testflight.mjs",
     "demo:dataset": "TZ=Europe/London tsx scripts/demo-dataset.ts",
     "workers": "tsx scripts/build-workers.ts",
+    "vectors": "tsx scripts/build-vectors.ts",
     "reader": "tsx scripts/build-reader.ts",
     "android:build": "node scripts/android.mjs"
   },

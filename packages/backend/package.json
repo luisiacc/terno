@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./portable": "./src/portable.ts",
     "./demo": "./src/demo.ts",
-    "./sync-testing": "./src/sync/testing/index.ts"
+    "./sync-testing": "./src/sync/testing/index.ts",
+    "./vectors": "./src/vectors.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.lifecycle.json",

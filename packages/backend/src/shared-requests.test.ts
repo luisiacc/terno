@@ -4,40 +4,16 @@
  * device could otherwise pick by its own ids: each shared job's first requests must be byte for byte the same on both
  * (`canonicalRequest`), and the same as the committed vectors in `__vectors__/` (a future client, a phone, passes them too).
  */
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { canonicalRequest } from "@terno/ai";
-import type { MockDataset, MockMessage } from "@terno/mock-data";
+import { nodePlatform, nodeSqliteDriver } from "@terno/db";
+import type { MockDataset } from "@terno/mock-data";
+import { VECTORS_DAY0 as DAY0, VECTORS_ZONE, vectorsMailbox as dataset } from "./request-vectors/mailbox";
+import { checkSharedRequests, sharedRequestVectors, vectorsText } from "./request-vectors/run";
 import { HOUR, MIN, openDevice, type CallRecord, type Device } from "./test/stage0.fixture";
-
-const DAY0 = Date.UTC(2026, 10, 10, 7, 0);
-const ana = { name: "Ana Ruiz", email: "ana@studio.test" };
-const ben = { name: "Ben Okafor", email: "ben@studio.test" };
-const me = { name: "Luis Cordero", email: "luis@acme.test" };
-
-let n = 0;
-function mail(o: Partial<MockMessage> & Pick<MockMessage, "from" | "subject" | "date" | "bodyText">): MockMessage {
-  const id = `v${++n}`;
-  return { accountIndex: 0, providerMsgId: id, providerThreadId: null, rfcMessageId: `<${id}@vectors.test>`, inReplyTo: null, references: [], to: [me], cc: [], bcc: [], snippet: o.bodyText.slice(0, 80), bodyHtml: null, bodyState: "full", listId: null, bulk: false, isRead: false, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 2000, attachments: [], tag: "work", tags: ["work"], ...o };
-}
-
-/**
- * A conversation whose first two messages arrive at the same millisecond (a reply's "before" and the summary's order are
- * then the ids' to decide), your reply promising, their answer promising back; and three newsletters, two tied.
- */
-function dataset(): MockDataset {
-  const t0 = DAY0 - 3 * HOUR;
-  const thread = { providerThreadId: "t-review" };
-  const ask = mail({ ...thread, from: ana, to: [me, ben], subject: "Quarterly review", date: t0, bodyText: "Hi Luis,\n\nCould you send me the deck by Friday? We present to the board on Monday morning, and I would like a day to go through the numbers with Ben before then. The new pricing slide matters most: the last version still had the old tiers, and the team in Leeds asked twice whether the regional discount survives the change. If it does, say so on the slide itself, not only in the notes.\n\nAna" });
-  const room = mail({ ...thread, from: ben, to: [me, ana], subject: "Re: Quarterly review", date: t0, inReplyTo: null, bodyText: "Hi both,\n\nI'll book the room for Thursday at 3 and send the invite tomorrow.\n\nBen" });
-  const promise = mail({ ...thread, from: me, to: [ana, ben], subject: "Re: Quarterly review", date: t0 + 30 * MIN, isSent: true, inInbox: false, isRead: true, bodyText: "Thanks both.\n\nI'll send the deck on Thursday morning, and I'll call Ben tomorrow about the numbers.\n\nLuis" });
-  const back = mail({ ...thread, from: ana, to: [me], subject: "Re: Quarterly review", date: t0 + 90 * MIN, inReplyTo: promise.rfcMessageId, references: [promise.rfcMessageId], bodyText: "Perfect, thank you.\n\nI'll review it on Friday and get back to you with notes by Monday.\n\nAna" });
-  const letter = (from: string, subject: string, date: number) => mail({ from: { name: from, email: `news@${from.toLowerCase().replace(/\W+/g, "")}.test` }, subject, date, listId: `<${from.toLowerCase().replace(/\W+/g, "")}.list>`, bulk: true, tag: "newsletter", tags: ["newsletter"], bodyText: `${subject}.\n\nThis week: why small teams ship faster, and what that means for planning.\n\nUnsubscribe at any time.` });
-  return {
-    accounts: [{ kind: "gmail", email: me.email, displayName: "Acme", color: "blue", ownerName: me.name, weight: 1 }],
-    categories: [],
-    messages: [ask, room, promise, back, letter("Margin Notes", "On writing briefs", t0 - HOUR), letter("Field Guide", "Planning in small teams", t0 - HOUR), letter("The Weekly Line", "Three tools we dropped", t0 - 2 * HOUR)],
-  };
-}
 
 const devices: Device[] = [];
 afterEach(async () => {
@@ -79,7 +55,28 @@ describe("shared jobs' first requests (plan 320 §0)", () => {
     expect([...b.keys()].sort()).toEqual([...a.keys()].sort());
     for (const [schema, list] of a) {
       expect.soft(b.get(schema), schema).toEqual(list);
-      await expect(`${list.map((r) => JSON.stringify(JSON.parse(r), null, 1)).join("\n\n")}\n`).toMatchFileSnapshot(`__vectors__/${schema}.txt`);
+      await expect(vectorsText(list)).toMatchFileSnapshot(`__vectors__/${schema}.txt`);
+    }
+  }, 120_000);
+
+  it("plan 384: the portable runner (the phone's, with nothing of Node) asks the same, on either order", async () => {
+    const files = Object.fromEntries(["dated_mail", "newsletter_digest", "sent_mail", "their_mail", "thread_summary"].map((schema) => [schema, readFileSync(join(import.meta.dirname, "__vectors__", `${schema}.txt`), "utf8")]));
+    const dir = mkdtempSync(join(tmpdir(), "terno-vectors-"));
+    // the reader's zone, as the phone's check asks of the device
+    const zone = process.env.TZ;
+    process.env.TZ = VECTORS_ZONE;
+    try {
+      for (const reversed of [false, true]) {
+        const got = await sharedRequestVectors({ driver: nodeSqliteDriver, path: join(dir, `${reversed}.db`), platform: nodePlatform, reversed });
+        expect(checkSharedRequests(got, files), `reversed: ${reversed}`).toEqual([]);
+      }
+      // a check that notices: one request changed
+      const got = await sharedRequestVectors({ driver: nodeSqliteDriver, path: join(dir, "again.db"), platform: nodePlatform });
+      got.sent_mail = got.sent_mail!.map((r) => r.replace("deck", "slides"));
+      expect(checkSharedRequests(got, files)).toEqual(["sent_mail: differs"]);
+    } finally {
+      process.env.TZ = zone;
+      rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
 });
