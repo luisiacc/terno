@@ -6,7 +6,7 @@ import { useNavigation, useRouter, type Href } from "expo-router";
 import { useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
-import { addRequest, adviceFor, EMPTY_IMAP_FORM, missing, serversShown, withEmail, withServer, type ImapAdvice, type ImapForm, type ServerField } from "../lib/imap-form";
+import { addRequest, adviceFor, edited, EMPTY_IMAP_FORM, missing, serversShown, withEmail, withServer, type ImapAdvice, type ImapForm, type ServerField } from "../lib/imap-form";
 import { connectAccount } from "../lib/sign-in";
 import { usePalette } from "../theme";
 import { FieldRow } from "./field-row";
@@ -96,7 +96,7 @@ export function ImapAccountForm({ again, onDone }: { again: Account | null; onDo
       <Advice advice={advice} busy={busy} onSignIn={(m) => void signInInstead(m)} />
       {!again &&
         (shown ? (
-          <Section title={t("mobile.imap.servers")} note={guessed && !form.edited ? t("mobile.imap.serversCheck") : undefined}>
+          <Section title={t("mobile.imap.servers")} note={guessed && !edited(form) ? t("mobile.imap.serversCheck") : undefined}>
             <FieldRow first label={t("account.imapServer")} value={form.servers.imap.host} onChangeText={server("imapHost")} autoCapitalize="none" autoCorrect={false} keyboardType="url" />
             <FieldRow first={false} label={t("account.imapPort")} value={form.servers.imap.port ? String(form.servers.imap.port) : ""} onChangeText={server("imapPort")} keyboardType="number-pad" maxLength={5} />
             <FieldRow first={false} label={t("account.smtpServer")} value={form.servers.smtp.host} onChangeText={server("smtpHost")} autoCapitalize="none" autoCorrect={false} keyboardType="url" />

@@ -26,6 +26,14 @@ describe("plan 387: the phone's IMAP form", () => {
     expect(serversShown(form)).toBe(true);
   });
 
+  it("Codex code review 1: a port edited for one domain keeps the port, and a new domain brings its own hosts", async () => {
+    let form = withEmail(EMPTY_IMAP_FORM, "ana@example.org");
+    form = withServer(form, "smtpPort", "2525");
+    form = withEmail(form, "ana@icloud.com");
+    expect(form.servers).toEqual({ imap: { host: "imap.mail.me.com", port: 993 }, smtp: { host: "smtp.mail.me.com", port: 2525 } });
+    expect(addRequest({ ...form, password: "x" }).smtp).toMatchObject({ host: "smtp.mail.me.com", port: 2525 });
+  });
+
   it("Gmail and Outlook.com are pointed to their sign-ins; Proton to its Bridge", () => {
     expect(adviceFor(serversFor("a@gmail.com"))).toEqual({ kind: "signIn", method: "google", domain: "gmail.com" });
     expect(adviceFor(serversFor("a@outlook.com"))).toEqual({ kind: "signIn", method: "microsoft", domain: "outlook.com" });
