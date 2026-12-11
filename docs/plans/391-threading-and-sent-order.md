@@ -115,3 +115,14 @@ Declined:
 - **One conversation of 50,000 received replies after one send** (point 10). The backfill reads that thread's messages newest first until your send. Very rare, once per mailbox, and in a background slice.
 
 The brief's IndexedDB "version bump" is the logical schema (94); no store changed shape, so `IDB_VERSION` stays (revision 12).
+
+### Round 2
+
+The second review (of the fixes, `27697b971..HEAD`) found two points:
+
+- **IndexedDB's fill still walked a gap in the ids a stretch a slice** (fixed). A removed account leaving 100,000 ids behind took about 40 progress-only slices. A run of misses now jumps to the next live id with one walk of the keys (the threads table keeps no order), at most four jumps a slice; `sent-dates-upgrade.test.ts` crosses two 100,000-id gaps in at most three slices (41 before).
+- **An open window keeps a draft on the conversation a merge removed** (not built: a follow-up). The store now moves the draft, but the backend's change event carries no merge mapping and the renderer keeps the drafts it already loaded, so until a reload the surviving conversation shows no draft marker. This is as old as merges (plan 107's Message-ID merges did the same, and left the stored draft on nothing besides); plan 391 makes merges more common on IMAP and Outlook. The draft is never lost: its next save places a reply by its source message's current conversation (`saveDraft`), and a reload shows it in place. The clean fix publishes each committed merge (`from → into`) with the change event and re-points the renderer's drafts in place, keeping unsaved edits and the draft key: a change across the backend's events and the renderer's draft store, better as its own plan.
+
+## Decisions for the owner (after the code review)
+
+- **A draft open in a window during a merge** shows on its conversation after a reload or its next save, not at once (round 2 above). Say if it should be its own plan now.
