@@ -9,14 +9,19 @@ import { openDatabaseWith } from "./portable";
  */
 export interface DriverCase {
   name: string;
+  /** why this driver is excused (behaviour the store doesn't rely on, which a shipped driver lacks); undefined runs it */
+  skip?(driver: SqliteDriver): string | undefined;
   run(driver: SqliteDriver, path: (name: string) => string): void;
 }
 
 export interface DriverResult {
   name: string;
   ok: boolean;
+  skipped?: string;
   error?: string;
 }
+
+const wasm = (driver: SqliteDriver) => driver.id === "wasm-memory" || driver.id === "wasm-opfs";
 
 class Failed extends Error {}
 
@@ -204,6 +209,119 @@ export const DRIVER_CASES: DriverCase[] = [
     },
   },
   {
+    name: "a zero-length blob stays a blob, through rows and functions",
+    run(driver) {
+      memory(driver, (c) => {
+        c.function("echo_blob", {}, (v) => v);
+        const r = c.prepare("SELECT ? AS v, typeof(?1) AS t, length(?1) AS n, typeof(echo_blob(?1)) AS ft").get(new Uint8Array(0))!;
+        same(r.t, "blob", "an empty Uint8Array binds as a blob, not NULL");
+        same(r.n, 0, "its length");
+        // SQLite-WASM hands a function's empty blob back as NULL; the store returns none from its functions
+        if (!wasm(driver)) same(r.ft, "blob", "a function returning one returns a blob");
+        bytes(r.v, [], "read back");
+      });
+    },
+  },
+  {
+    name: "a column named __proto__ is a column",
+    skip: (driver) => (wasm(driver) ? "SQLite-WASM builds rows as plain objects" : undefined),
+    run(driver) {
+      memory(driver, (c) => {
+        const row = c.prepare("SELECT 1 AS __proto__, 2 AS b").get()!;
+        same(Object.getOwnPropertyDescriptor(row, "__proto__")?.value, 1, "the __proto__ column's value");
+        same(row.b, 2, "the next column");
+      });
+    },
+  },
+  {
+    name: "integers past 2^53 come back as BigInts, through rows and functions",
+    skip: (driver) => (driver.id === "node-sqlite" ? "node:sqlite throws on reading one; the store never stores one" : undefined),
+    run(driver) {
+      memory(driver, (c) => {
+        const big = 2n ** 60n + 7n;
+        c.function("echo_big", {}, (v) => v);
+        const r = c.prepare("SELECT ? AS v, echo_big(?1) AS f, ?1 + 1 AS plus").get(big)!;
+        same(r.v, big, "read back");
+        same(r.f, big, "through a function");
+        same(r.plus, big + 1n, "arithmetic on it");
+        same(c.prepare("SELECT 9007199254740991 AS v").get()!.v, 9007199254740991, "the largest safe integer stays a number");
+      });
+    },
+  },
+  {
+    name: "a function's own error object comes through, from a statement and from exec",
+    skip: (driver) => (wasm(driver) ? "SQLite-WASM wraps it in its own error, with its message" : undefined),
+    run(driver) {
+      memory(driver, (c) => {
+        const mine = new Error("mine");
+        c.function("throw_mine", {}, () => {
+          throw mine;
+        });
+        same(throws(() => c.prepare("SELECT throw_mine()").get(), "through get"), mine, "the same error through get");
+        same(throws(() => c.exec("SELECT throw_mine()"), "through exec"), mine, "the same error through exec");
+        same(c.prepare("SELECT 1 AS v").get()!.v, 1, "the connection after");
+      });
+    },
+  },
+  {
+    name: "a function may run statements, and catch one's failure, inside another statement",
+    run(driver) {
+      memory(driver, (c) => {
+        c.exec("CREATE TABLE t (v); INSERT INTO t VALUES ('inner')");
+        c.function("boom2", {}, () => {
+          throw new Error("boom2");
+        });
+        const read = c.prepare("SELECT v FROM t");
+        const failing = c.prepare("SELECT boom2() AS v");
+        c.function("outer", {}, () => {
+          let caught = "no";
+          try {
+            failing.get();
+          } catch {
+            caught = "yes";
+          }
+          return `${String(read.get()!.v)}:${caught}`;
+        });
+        same(c.prepare("SELECT outer() AS v").get()!.v, "inner:yes", "the outer call after a caught inner failure");
+        same(c.prepare("SELECT outer() AS v").get()!.v, "inner:yes", "and again");
+      });
+    },
+  },
+  {
+    name: "a statement can't be finalized, nor its connection closed, from inside its own step",
+    skip: (driver) => (driver.id === "jsi-sqlite" ? undefined : "only the phone's module guards this; node:sqlite and WASM aren't asked to"),
+    run(driver) {
+      memory(driver, (c) => {
+        let s: ReturnType<SqliteConnection["prepare"]> | null = null;
+        c.function("selfish", {}, () => {
+          s?.finalize();
+          return 1;
+        });
+        s = c.prepare("SELECT selfish() AS v");
+        throws(() => s!.get(), "finalizing itself");
+        c.function("closer", {}, () => {
+          c.close();
+          return 1;
+        });
+        throws(() => c.prepare("SELECT closer()").get(), "closing its connection");
+        same(c.isOpen, true, "still open");
+        same(c.prepare("SELECT 2 AS v").get()!.v, 2, "and usable");
+      });
+    },
+  },
+  {
+    name: "a row that comes back before its statement fails as it ends is an error",
+    run(driver) {
+      memory(driver, (c) => {
+        c.exec("PRAGMA foreign_keys = ON; CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE k (p INTEGER REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)");
+        // the deferred key fails at commit, after RETURNING has handed back its row
+        throws(() => c.prepare("INSERT INTO k VALUES (9) RETURNING p").get(), "an INSERT … RETURNING whose commit fails");
+        same(c.prepare("SELECT count(*) AS n FROM k").get()!.n, 0, "nothing was kept");
+        same(c.inTransaction, false, "no transaction left open");
+      });
+    },
+  },
+  {
     name: "FTS5 and JSON are compiled in",
     run(driver) {
       memory(driver, (c) => {
@@ -261,6 +379,8 @@ export const DRIVER_CASES: DriverCase[] = [
 /** Runs every case; never throws, so a device screen can show and report the whole result. */
 export function runDriverConformance(driver: SqliteDriver, path: (name: string) => string, cases: DriverCase[] = DRIVER_CASES): DriverResult[] {
   return cases.map((c) => {
+    const skipped = c.skip?.(driver);
+    if (skipped) return { name: c.name, ok: true, skipped };
     try {
       c.run(driver, path);
       return { name: c.name, ok: true };

@@ -24,7 +24,9 @@ describe.each(drivers)("%s", (_, driver) => {
   it.each(DRIVER_CASES.map((c) => [c.name, c] as const))("%s", (_name, c) => {
     const dir = mkdtempSync(join(tmpdir(), "terno-driver-"));
     dirs.push(dir);
-    expect(runDriverConformance(driver, (name) => join(dir, name), [c])).toEqual([{ name: c.name, ok: true }]);
+    const [result] = runDriverConformance(driver, (name) => join(dir, name), [c]);
+    expect(result).toMatchObject({ name: c.name, ok: true });
+    expect(result!.error).toBeUndefined();
   });
 });
 

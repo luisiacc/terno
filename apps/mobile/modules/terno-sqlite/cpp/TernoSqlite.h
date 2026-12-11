@@ -8,7 +8,6 @@
 
 #include <exception>
 #include <memory>
-#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -43,7 +42,7 @@ class TernoSqlite : public NativeTernoSqliteCxxSpec<TernoSqlite> {
 
   /** a JS function's exception, held while SQLite unwinds its own frames; rethrown once the call returns */
   std::exception_ptr pending;
-  /** set while the module goes away: the runtime may be gone, so JS functions are left to leak, never released */
+  /** set while the module goes away (any thread, the runtime perhaps gone): JS functions are left to the runtime's collection */
   bool tearingDown = false;
 
  private:

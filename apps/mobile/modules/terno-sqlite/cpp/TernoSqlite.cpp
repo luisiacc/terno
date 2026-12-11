@@ -2,9 +2,10 @@
 
 #include "sqlite/sqlite3.h"
 
+#include <react/bridging/CallbackWrapper.h>
+
 #include <cmath>
 #include <cstring>
-#include <optional>
 #include <vector>
 
 namespace facebook::react {
@@ -29,26 +30,28 @@ jsi::Value integer(jsi::Runtime& rt, int64_t v) {
   return jsi::BigInt::fromInt64(rt, v);
 }
 
-jsi::Value blob(jsi::Runtime& rt, const jsi::Function& uint8Array, const void* data, int size) {
+jsi::Value blob(jsi::Runtime& rt, const void* data, int size) {
   jsi::ArrayBuffer buffer(rt, std::make_shared<Bytes>(data, size > 0 ? static_cast<size_t>(size) : 0));
-  return uint8Array.callAsConstructor(rt, buffer);
+  return jsi::Uint8Array(rt, buffer, 0, buffer.size(rt));
 }
 
-/** A Uint8Array's bytes, or false when the value is something else. */
+/**
+ * A Uint8Array's bytes, read through the engine's own view (never fields JS could fake), checked against its buffer.
+ * False for anything else. The view is held by the caller's `jsi::Value` while SQLite copies (SQLITE_TRANSIENT).
+ */
 bool viewBytes(jsi::Runtime& rt, const jsi::Object& o, const uint8_t*& data, size_t& size) {
-  jsi::Value b = o.getProperty(rt, "buffer");
-  if (!b.isObject()) return false;
-  jsi::Object bo = b.asObject(rt);
-  if (!bo.isArrayBuffer(rt)) return false;
-  jsi::ArrayBuffer buffer = bo.getArrayBuffer(rt);
-  auto offset = static_cast<size_t>(o.getProperty(rt, "byteOffset").asNumber());
-  size = static_cast<size_t>(o.getProperty(rt, "byteLength").asNumber());
-  if (offset + size > buffer.size(rt)) return false;
-  data = buffer.data(rt) + offset;
+  if (!o.isUint8Array(rt)) return false;
+  jsi::Uint8Array view = o.getUint8Array(rt);
+  jsi::ArrayBuffer buffer = view.buffer(rt);
+  size_t capacity = buffer.size(rt);
+  size_t offset = view.byteOffset(rt);
+  size = view.byteLength(rt);
+  if (offset > capacity || size > capacity - offset) return false;
+  data = size ? buffer.data(rt) + offset : nullptr;
   return true;
 }
 
-jsi::Value fromSqlite(jsi::Runtime& rt, const jsi::Function& uint8Array, sqlite3_value* v) {
+jsi::Value fromSqlite(jsi::Runtime& rt, sqlite3_value* v) {
   switch (sqlite3_value_type(v)) {
     case SQLITE_INTEGER:
       return integer(rt, sqlite3_value_int64(v));
@@ -57,13 +60,13 @@ jsi::Value fromSqlite(jsi::Runtime& rt, const jsi::Function& uint8Array, sqlite3
     case SQLITE_TEXT:
       return jsi::String::createFromUtf8(rt, sqlite3_value_text(v), static_cast<size_t>(sqlite3_value_bytes(v)));
     case SQLITE_BLOB:
-      return blob(rt, uint8Array, sqlite3_value_blob(v), sqlite3_value_bytes(v));
+      return blob(rt, sqlite3_value_blob(v), sqlite3_value_bytes(v));
     default:
       return jsi::Value::null();
   }
 }
 
-jsi::Value column(jsi::Runtime& rt, const jsi::Function& uint8Array, sqlite3_stmt* stmt, int i) {
+jsi::Value column(jsi::Runtime& rt, sqlite3_stmt* stmt, int i) {
   switch (sqlite3_column_type(stmt, i)) {
     case SQLITE_INTEGER:
       return integer(rt, sqlite3_column_int64(stmt, i));
@@ -75,18 +78,21 @@ jsi::Value column(jsi::Runtime& rt, const jsi::Function& uint8Array, sqlite3_stm
     }
     case SQLITE_BLOB: {
       const void* data = sqlite3_column_blob(stmt, i);
-      return blob(rt, uint8Array, data, sqlite3_column_bytes(stmt, i));
+      return blob(rt, data, sqlite3_column_bytes(stmt, i));
     }
     default:
       return jsi::Value::null();
   }
 }
 
-/** A JS function SQLite calls from inside a step. */
+/**
+ * A JS function SQLite calls from inside a step. The function itself lives in the runtime's long-lived collection
+ * (React Native's CallbackWrapper), which the runtime empties as it goes: SQLite holds it weakly, so a connection that
+ * outlives the runtime neither leaks it nor releases it on a dead runtime.
+ */
 struct JsFunction {
   TernoSqlite* owner;
-  jsi::Runtime* rt;
-  jsi::Function* fn;
+  std::weak_ptr<CallbackWrapper> fn;
 };
 
 void callJs(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
@@ -96,12 +102,16 @@ void callJs(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
     sqlite3_result_error(ctx, "a JavaScript function failed", -1);
     return;
   }
-  jsi::Runtime& rt = *f->rt;
+  auto wrapper = f->fn.lock();
+  if (!wrapper) {
+    sqlite3_result_error(ctx, "the JavaScript runtime that registered this function is gone", -1);
+    return;
+  }
+  jsi::Runtime& rt = wrapper->runtime();
   try {
-    jsi::Function uint8Array = rt.global().getPropertyAsFunction(rt, "Uint8Array");
     jsi::Array args(rt, static_cast<size_t>(argc));
-    for (int i = 0; i < argc; i++) args.setValueAtIndex(rt, static_cast<size_t>(i), fromSqlite(rt, uint8Array, argv[i]));
-    jsi::Value r = f->fn->call(rt, args);
+    for (int i = 0; i < argc; i++) args.setValueAtIndex(rt, static_cast<size_t>(i), fromSqlite(rt, argv[i]));
+    jsi::Value r = wrapper->callback().call(rt, args);
     if (r.isNull() || r.isUndefined()) {
       sqlite3_result_null(ctx);
     } else if (r.isBool()) {
@@ -126,7 +136,12 @@ void callJs(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
       if (!r.isObject() || !viewBytes(rt, r.getObject(rt), data, size)) {
         throw jsi::JSError(rt, "a function returned a value SQLite cannot store (null, number, bigint, string or Uint8Array)");
       }
-      sqlite3_result_blob64(ctx, data, size, SQLITE_TRANSIENT);
+      // a zero-length blob, not NULL (an empty view may have no data pointer, which SQLite reads as NULL)
+      if (size == 0) {
+        sqlite3_result_zeroblob(ctx, 0);
+      } else {
+        sqlite3_result_blob64(ctx, data, size, SQLITE_TRANSIENT);
+      }
     }
   } catch (...) {
     // never let an exception unwind through SQLite's C frames: hold it, fail the step, rethrow after it returns
@@ -137,8 +152,11 @@ void callJs(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
 
 void destroyJs(void* p) {
   auto* f = static_cast<JsFunction*>(p);
-  // while the module goes away the runtime may already be gone: a jsi::Function released then would touch it
-  if (!f->owner->tearingDown) delete f->fn;
+  // on the JS thread (close, a replaced registration): release it now. While the module goes away (any thread, the
+  // runtime perhaps gone), leave it to the runtime's collection, which releases it with the runtime.
+  if (!f->owner->tearingDown) {
+    if (auto wrapper = f->fn.lock()) wrapper->destroy();
+  }
   delete f;
 }
 
@@ -281,7 +299,7 @@ void TernoSqlite::bind(jsi::Runtime& rt, sqlite3_stmt* stmt, sqlite3* db, const 
       if (!v.isObject() || !viewBytes(rt, v.getObject(rt), data, size)) {
         throw jsi::JSError(rt, "a parameter SQLite cannot bind (null, number, bigint, string or Uint8Array)");
       }
-      rc = sqlite3_bind_blob64(stmt, at, data, size, SQLITE_TRANSIENT);
+      rc = size == 0 ? sqlite3_bind_zeroblob(stmt, at, 0) : sqlite3_bind_blob64(stmt, at, data, size, SQLITE_TRANSIENT);
     }
     if (rc != SQLITE_OK) fail(rt, db, rc);
   }
@@ -310,7 +328,6 @@ void TernoSqlite::step(jsi::Runtime& rt, int handle, Statement& s, jsi::Array pa
   bind(rt, stmt, db, params);
 
   std::vector<jsi::PropNameID> names;
-  std::optional<jsi::Function> uint8Array;
   for (;;) {
     int rc = sqlite3_step(stmt);
     if (rc == SQLITE_DONE) break;
@@ -321,12 +338,15 @@ void TernoSqlite::step(jsi::Runtime& rt, int handle, Statement& s, jsi::Array pa
       names.clear();
       for (int i = 0; i < n; i++) names.push_back(jsi::PropNameID::forUtf8(rt, sqlite3_column_name(stmt, i)));
     }
-    if (!uint8Array) uint8Array = rt.global().getPropertyAsFunction(rt, "Uint8Array");
-    jsi::Object row(rt);
-    for (int i = 0; i < n; i++) row.setProperty(rt, names[i], column(rt, *uint8Array, stmt, i));
+    // no prototype, as node:sqlite's rows: a column named __proto__ is a column, not a setter
+    jsi::Object row = jsi::Object::create(rt, jsi::Value::null());
+    for (int i = 0; i < n; i++) row.setProperty(rt, names[i], column(rt, stmt, i));
     rows->push_back(std::move(row));
     if (rows->size() >= limit) break;
   }
+  // a statement stopped at its first row may still fail as it ends: INSERT … RETURNING commits on reset
+  int rc = sqlite3_reset(stmt);
+  if (rc != SQLITE_OK) fail(rt, db, rc);
 }
 
 jsi::Array TernoSqlite::all(jsi::Runtime& rt, double handle, jsi::Array params) {
@@ -368,7 +388,7 @@ void TernoSqlite::finalize(jsi::Runtime& rt, double handle) {
 
 void TernoSqlite::createFunction(jsi::Runtime& rt, double handle, std::string name, double arity, bool deterministic, jsi::Function fn) {
   Connection& c = connection(rt, handle);
-  auto* f = new JsFunction{this, &rt, new jsi::Function(std::move(fn))};
+  auto* f = new JsFunction{this, CallbackWrapper::createWeak(std::move(fn), rt, jsInvoker_)};
   int flags = SQLITE_UTF8 | (deterministic ? SQLITE_DETERMINISTIC : 0);
   // SQLite calls destroyJs itself when registration fails
   int rc = sqlite3_create_function_v2(c.db, name.c_str(), static_cast<int>(arity), flags, f, callJs, nullptr, nullptr, destroyJs);

@@ -133,3 +133,21 @@ Neon (Gemini 4, high) checked the plan against the installed React Native 0.88.2
   - on a node-backed fake of the module, which checks the driver's JS;
   - on the simulator, from `terno://dev/sqlite`. That screen shows only in development builds, or in a release bundled with `EXPO_PUBLIC_DEV_TOOLS=1`.
 - **Result on the iPhone 17 Pro Max simulator (iOS 26.1):** "PASS 11/11 · 2026-07-24 19:02:57". That includes opening the Terno database and migrating it to the latest schema.
+
+### Astra's review of step 1
+
+Astra (GPT-6.2, high) made 10 points. Nine are fixed, each with a contract case. The 18 cases pass on node:sqlite and SQLite-WASM, with the exceptions each case states, and all 18 pass on the simulator.
+
+1. **Android linking.** React Native 0.88's app CMake exports `jsi` and `reactnative`, not `react_nativemodule_core`. The module now links those, gets RN's own C++ options (`target_compile_reactnative_options`), and builds SQLite as a separate C library with its own options. *Still unbuilt:* no Android build exists on this branch yet. The Android step builds it.
+2. **Blobs from JS.** These are read through the engine's own `Uint8Array` view (`isUint8Array`/`getUint8Array`), never through fields JS could fake. The bounds are checked without overflow.
+3. **A first row whose statement fails as it ends.** `INSERT … RETURNING` commits on reset outside a transaction. The module now checks reset's result after `get()` stops at a row. This was also a **desktop and web bug**: node:sqlite and SQLite-WASM drop reset's error, so a commit that failed there (disk full, I/O) handed back a row for a write that never happened, and the store has 27 `RETURNING` statements. Their drivers now run a `RETURNING` statement to its end in `get()`, where the error shows (`returnsRows`).
+4. **Zero-length blobs** bind and return as blobs, not NULL (`zeroblob`). SQLite-WASM returns a function's empty blob as NULL; that is excused, since no store function returns one.
+5. **Body preparation on the JS thread** still normalizes a whole body in one turn. *Deferred to the worklet step*, which replaces the in-thread factory (Neon 11). Until then the phone only has the demo mailbox, whose bodies are short.
+6. **JS functions** are held by React Native's `CallbackWrapper` in the runtime's long-lived collection. SQLite keeps a weak handle. A connection open across a reload neither leaks the function nor releases it on a dead runtime.
+7. **Rows have no prototype**, as node:sqlite's don't, so a `__proto__` column is a column.
+8. **New contract cases:**
+   - a function's own error object comes through `get` and `exec`;
+   - a caught failure inside a function inside a statement leaves the outer call working;
+   - finalizing or closing from inside a step is refused, and the connection stays usable.
+9. **The fake honours the arity.** The driver's fake of the module registers functions with the arity it's given, and a call with the wrong count of arguments fails to prepare.
+10. **A native case** reads an integer past 2^53 as a BigInt and echoes it exactly through a function.
