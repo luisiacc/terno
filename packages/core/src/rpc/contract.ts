@@ -377,7 +377,8 @@ export interface HostCapabilities {
 }
 
 export interface HostInfo {
-  kind: "desktop" | "web";
+  /** plan 370 §2 (4): the phone's engine says it's the phone's, never the web's */
+  kind: "desktop" | "web" | "mobile";
   capabilities: HostCapabilities;
   /** the storage adapter ("sqlite-node-sqlite", "sqlite-wasm-opfs", "indexeddb", …) */
   storage?: string;

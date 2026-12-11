@@ -1,6 +1,7 @@
 import { t } from "@terno/i18n";
 import type { DatedRef, TodayTask } from "@terno/client/dated";
 import { SAID, shortened, taskSaid, waitingSaid } from "@terno/client/dated";
+import { datedAct, promiseAct, waitingAct, type UndoRun } from "@terno/client/today-actions";
 import type { LeftRows } from "~/lib/actions";
 import { muteOfferAction } from "~/lib/dated-mutes";
 import { registerUndo, snack, type SnackAction, type Undo } from "~/lib/snack";
@@ -10,7 +11,7 @@ import { client } from "~/rpc/connection";
 export * from "@terno/client/dated";
 
 /**
- * Done, Remove and Later (plan 204 §5, after the panel), each with Undo that puts the exact item back, as follow-ups'
+ * Done, Remove and Later (plan 204 §5, after the panel; the acts themselves @terno/client's, plan 375), each with Undo that puts the exact item back, as follow-ups'
  * act. Today reloads on the backend's `todayChanged`. `left`: the Today row it took out of the list (after the second
  * panel round), which its Undo puts back selected, and a failure brings back.
  */
@@ -18,10 +19,10 @@ export async function actOnDated(item: Pick<DatedRef, "id" | "revision"> & { tex
   // its words now, before the act's reload replaces them
   const text = item.text;
   try {
-    const { undoId } = await client.call("dated.act", { id: item.id, revision: item.revision, action, ...(until !== undefined ? { until } : {}) });
+    const run = await datedAct(client, item, action, until);
     // plan 210 (iteration 4, the owner; iteration 5 narrows it): after Remove, once, the snack offers to hide that kind from that sender
     const offer = action === "dismiss" ? await muteOfferAction(item.id) : undefined;
-    return { undo: said(action, text, undoId === null ? null : () => client.call("dated.undo", { undoId }).then(() => undefined), "dated.undo", left, offer) };
+    return { undo: said(action, text, run, "dated.undo", left, offer) };
   } catch (error) {
     left?.failed();
     snack.error((error as { message?: string }).message ?? t("dated.actFailed"));
@@ -32,8 +33,7 @@ export async function actOnDated(item: Pick<DatedRef, "id" | "revision"> & { tex
 /** Plan 215: Done, Later and (plan 216) Remove on a conversation waiting on you, with an Undo that puts it back exactly (or says it changed). */
 async function actOnWaiting(task: Extract<TodayTask, { kind: "waiting" }>, action: "done" | "dismiss" | "later", at?: number, left?: LeftRows): Promise<Acted> {
   try {
-    const { undoId } = await client.call("today.waitingAct", { threadId: task.threadId, since: task.since, message: task.message, rev: task.rev, action: action === "dismiss" ? "remove" : action, ...(at !== undefined ? { until: at } : {}) });
-    const run = () => client.call("today.waitingUndo", { undoId }).then(() => undefined);
+    const run = await waitingAct(client, task, action, at);
     const undo = registerUndo(() => (left ? left.undo(run) : run()));
     snack.success(waitingSaid(action, task.name, at), { action: { label: t("common.undo"), name: t("common.undo"), undo } });
     return { undo };
@@ -50,8 +50,7 @@ export async function actOnTask(task: TodayTask, action: "done" | "dismiss" | "l
   // plan 215: a conversation waiting on you, its own act (plan 216: Remove too, off What matters only)
   if (task.kind === "waiting") return actOnWaiting(task, action, at, left);
   try {
-    const { undoId } = await client.call("followups.act", { id: task.id, revision: task.revision, action, ...(at !== undefined ? { dueAt: at } : {}), ...(task.with ? { with: task.with } : {}) });
-    return { undo: said(action, task.text, undoId === null ? null : () => client.call("followups.undo", { undoId }).then(() => undefined), "followup.undo", left) };
+    return { undo: said(action, task.text, await promiseAct(client, task, action, at), "followup.undo", left) };
   } catch (error) {
     left?.failed();
     snack.error((error as { message?: string }).message ?? t("followup.actFailed"));
@@ -60,7 +59,7 @@ export async function actOnTask(task: TodayTask, action: "done" | "dismiss" | "l
 }
 
 /** The snack, naming the task, with Undo when there's one (the row it took out back with it). */
-function said(action: "done" | "dismiss" | "later", text: string | null | undefined, run: (() => Promise<void>) | null, name: "dated.undo" | "followup.undo", left?: LeftRows, secondary?: SnackAction): Undo | null {
+function said(action: "done" | "dismiss" | "later", text: string | null | undefined, run: UndoRun | null, name: "dated.undo" | "followup.undo", left?: LeftRows, secondary?: SnackAction): Undo | null {
   const undo = run && registerUndo(() => (left ? left.undo(run) : run()));
   const undoing = undo ? { action: { label: t("common.undo"), name: t(name), undo } } : {};
   // plan 210 (iteration 4): with Mute's offer beside Undo the first line has little room, so it says what happened and

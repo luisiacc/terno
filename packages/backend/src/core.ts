@@ -876,7 +876,8 @@ export class BackendCore {
       log: (level, message, extra) => this.log(level, message, extra),
     });
     this.syncKinds.register(this.takeover.adapter());
-    const web = options.host?.kind === "web";
+    // a browser tab and a phone have the smaller memory budget (plan 370: the phone's engine shares the tab's)
+    const web = options.host?.kind === "web" || options.host?.kind === "mobile";
     this.autocomplete = new Autocomplete({
       source: this.store.autocomplete,
       platform: this.platform,

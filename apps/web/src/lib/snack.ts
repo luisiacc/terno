@@ -1,3 +1,4 @@
+import { createUndo, runOnce, type Undo } from "@terno/client/undo";
 import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
 import { t } from "@terno/i18n";
 import type { ReactNode } from "react";
@@ -18,14 +19,8 @@ import { getApp } from "~/state/app";
 
 export type SnackTone = "neutral" | "success" | "warning" | "error" | "loading";
 
-/**
- * z / ⌘Z and a snack's Undo run the same token, once: `running` while it
- * works, `done` after; a failure makes it `ready` again (the undos are idempotent).
- */
-export interface Undo {
-  readonly run: () => unknown;
-  state: "ready" | "running" | "done";
-}
+/** z / ⌘Z and a snack's Undo run the same token, once (@terno/client/undo, the phone's too: plan 375). */
+export type { Undo };
 
 export interface SnackAction {
   label: string;
@@ -347,7 +342,7 @@ export function resume(reason: PauseReason): void {
 
 /** z's undo from now on (an action, a filing, a discarded draft, a compose conversion). */
 export function registerUndo(run: () => unknown): Undo {
-  const undo: Undo = { run, state: "ready" };
+  const undo = createUndo(run);
   useSnack.setState({ undo });
   return undo;
 }
@@ -359,16 +354,13 @@ export function registerUndo(run: () => unknown): Undo {
  */
 export async function runUndo(undo: Undo): Promise<void> {
   if (undo.state !== "ready") return;
-  undo.state = "running";
   const s = useSnack.getState();
   if (s.current?.action?.undo === undo) dismissSnack(s.current.id);
   if (useSnack.getState().undo === undo) useSnack.setState({ undo: null });
   useSnack.setState((s) => ({ undoing: s.undoing + 1 }));
   try {
-    await undo.run();
-    undo.state = "done";
+    await runOnce(undo);
   } catch (error) {
-    undo.state = "ready";
     if (useSnack.getState().undo === null) useSnack.setState({ undo });
     throw error;
   } finally {

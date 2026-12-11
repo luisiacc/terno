@@ -8,8 +8,12 @@
     "./dated": "./src/dated.ts",
     "./feed": "./src/feed.ts",
     "./format": "./src/format.ts",
+    "./query": "./src/query.ts",
+    "./rpc": "./src/rpc.ts",
     "./thread-label": "./src/thread-label.ts",
+    "./today-actions": "./src/today-actions.ts",
     "./today-sentence": "./src/today-sentence.ts",
+    "./undo": "./src/undo.ts",
     "./when": "./src/when.ts"
   },
   "scripts": {
