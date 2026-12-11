@@ -182,3 +182,46 @@ Open:
 - No Codex code review of the series has run yet.
 - No screenshots of the new strip row or the phone section, in light or dark: showing one needs a second paired device.
 - The UI hasn't been rated.
+
+## Revisions after Astra's review
+
+Astra reviewed the built series against the bar: a message never goes out twice, never after the person cancelled or edited it, and is never lost without a word. Three findings needed a change of design, not only a fix:
+
+- **The object tells a first put from one past its history.** A send id is minted on the server's clock, and `sends/set` `put` and `local` carry `mintedAt`. Any row lives at least 30 days after its first put, and a put lands after its id was minted. So with no row and `now - mintedAt ≥ SENDS_KEEP_MS`, the row may have been swept. The object answers `expired` and stores nothing. The device reads that as unsure, like `unknown`.
+- **Taking a send back to one device is its own state, `local`.** It used to be a cancel, so a send the person had cancelled on another device looked like permission to send here. `local` moves a scheduled row to `local` (held by that install, idempotent for it, free like cancel). A cancel from scheduled still wins, and the device gives the draft back.
+- **The person's cancel goes to the object first.** "Don't send" and "Edit message" on a shared send are a draft again only once the object cancelled it. Claimed, sent or unsure elsewhere, they say so. Unreachable, the cancel is kept on the row (`cancel_at`). Nothing sends it meanwhile, the list says so, and the draft comes back once the cancel goes through.
+
+The store keeps more of each send for this (SQL v95, IndexedDB v49, shape only):
+
+- `scheduled_sends` gains `sync_acct`, `minted_at`, `pub_rev` and `cancel_at`.
+- `shared_sends` and `send_reports` gain `acct`.
+- A new `send_cancels` table holds the cancel a draft's edit or deletion left.
+
+The Durable Object's `sends` table is rebuilt to allow the new state (its CHECK guards behaviour).
+
+## Astra's review
+
+Each finding, and what fixed it:
+
+1. **A device back after 30 days could send again.** It read a send missing from the object as never put. Now a put carries when its id was minted, and the object answers `expired` when its history may be gone. The device shows "may not have been sent" until the Message-ID turns up in Sent, and never claims it. Tests: the DO's expiry test; two-Mac test 1.
+2. **A plain Send bypassed the claim.** This covered a second window's Send, and a due local send racing its own publication. Now `queueSend` refuses a shared scheduled draft from every entry point unless its own claim sends it and no cancel waits (reason `shared`). The scheduler reads that refusal as "look again": the send goes through its claim, once. Tests: conformance on both engines; two-Mac test 2 (through `compose.send`).
+3. **"Don't send" and "Edit message" said done after a peer had claimed it.** Now they cancel on the object first. Claimed, sent or unsure elsewhere, they say so (`errors.scheduledSending`, `scheduledSentElsewhere`, `scheduledMaybeSent`). Unreachable, the cancel is kept and the snapshot says `cancelling`. The picker says it won't be sent, and Edit opens nothing yet. The draft comes back once the cancel is done. Tests: two-Mac test 3 (through `scheduled.cancel`); web unit tests.
+4. **Leaving sync, or Pro lapsing, read `cancelled` as permission to send here.** Now both use the new `local` op. A send cancelled elsewhere is given back quietly and never sent. Tests: DO `local` test; two-Mac tests 4 (syncing off, Pro lapsed).
+5. **Signing out left the same send live under two Terno accounts.** Each scheduled send, peer copy and report keeps its Terno account. A send bound to another account is given back, unchecked, and never claimed. A peer drops other accounts' copies. Signing out now takes this Mac's shared sends back before the session ends and the Mac is unpaired (`ProHost.beforeSigningOut` → `Devices.beforeLeaving` → `leaveSync`). Tests: two-Mac tests 5; a Pro test on the hook's order.
+6. **Editing or deleting a draft left the old words sendable.** The store unschedules the draft in the edit's or deletion's own transaction and keeps the send's cancel (`send_cancels`). `drafts.save` and `drafts.delete` send it at once, and every wake sends what's left. Tests: conformance; two-Mac tests 6 (through `drafts.save` and `drafts.delete`, online and offline).
+7. **A crash or a failed put stranded a published revision.** The row now keeps the revision the object took (`pub_rev`). A wake publishes again any send whose revision doesn't match. So does a claim, before it's asked. A miss waits `retryDelay`, never a tight loop. Tests: conformance; two-Mac test 7 (a new time whose put was lost goes once, at the new time).
+8. **A lost claim answer dropped the attempt.** The attempt is now kept through any answer that may have been a grant: none at all, a failure, a restart, a lapse, or a new revision. It goes only when the object's answer shows the claim isn't this install's. Test: two-Mac test 8 (a lost grant is granted again to the same attempt, once).
+9. **A finished send could lose its report on a restart.** The op's end settles its claim's report in the same transaction: `sent`, or given back once the failure is final. Any wake sends it. Tests: conformance; two-Mac test 9.
+10. **A blocked device could win the claim.** Both claim paths now apply the worker's own admission before asking: online, the account connected, no sign-in asked for, sends not held, and Gmail's rules. Test: two-Mac test 10.
+11. **An old outcome could delete a newly edited draft or its new schedule.** Settling now names its send: `scheduled.settle(draftId, sendId, …)` changes nothing unless the row is still that send. A sent one deletes the draft only at the generation and revision it was scheduled with, in one transaction. Tests: conformance; two-Mac test 11.
+12. **Clock skew made the scheduling device miss its time.** Shared rows are due, and timed, on the server's clock (`ScheduledShare.skew`). Test: two-Mac test 12 (a Mac five minutes behind).
+13. **Postponing let parts expire at the old time.** The `sched` record now says until when its parts are kept (`kept`). A later time sends them again when they would go less than 12 hours past it. A nearer time sends none. Test: two-Mac test 13.
+14. **A device waking after a weekend dropped a send it could deliver.** Another device's due send is asked about on the object first: settled ones go, and one still scheduled is claimed, however late. A peer copy is dropped only when the object says it's settled, or once its history would be gone. Test: two-Mac test 14.
+15. **A peer that lost the claim kept saying "Scheduled" after the holder went quiet.** It asks again at the claim's lapse (`claimedAt` on the view), and again on each wake, then shows "may not have been sent". The phone's row for another device's send shows that warning and reads it to VoiceOver. Tests: DO `claimedAt` test; two-Mac test 15; phone unit test.
+
+What isn't covered, and why:
+
+- When the object can't be reached at all after signing out (offline at that moment), a shared send stays bound to the old account. At its time it is given back, unchecked: the draft comes back saying another device may have sent it. A device still signed in to the old account may send it.
+- A draft edited or deleted after another device claimed its send can't be stopped. The cancel is refused, logged, and dropped, and what was claimed is what goes. The edit itself is kept.
+- A cancel or report left under another Terno account waits for that account to be signed in again. Reports are dropped after 30 days. Cancels are kept, one small row per edited send.
+- Reusing a claim attempt across a new revision means a report could be sealed under the older revision. If that happens, the scheduling device shows the generic "couldn't be sent from another device" instead of the reason.
