@@ -168,22 +168,24 @@ export interface IncomingWorkerServer {
 
 /**
  * One job at a time, as the processor sends them: a second while one runs is "worker-busy", and a reply that can't be
- * posted is the job's fault. The web's, the desktop's and the phone's workers each wrap it in their own scope.
+ * posted is the job's fault. The web's, the desktop's and the phone's workers each wrap it in their own scope. Only a
+ * job's reply comes with a transfer list (empty unless it's a result); a fault and a busy reply are posted bare, as the
+ * workers posted them before they shared this.
  */
-export function incomingWorkerServer(post: (reply: IncomingWorkerReply, transfer: ArrayBuffer[]) => void): IncomingWorkerServer {
+export function incomingWorkerServer(post: (reply: IncomingWorkerReply, transfer?: ArrayBuffer[]) => void): IncomingWorkerServer {
   let active: IncomingWorkerRequest | undefined;
   const failure = () => {
     const reply: IncomingWorkerReply = active
       ? { type: "error", incarnation: active.incarnation, job: active.job, code: "worker-fault" }
       : { type: "fault", code: "worker-fault" };
-    try { post(reply, []); } catch { /* The parent may already have terminated this job. */ }
+    try { post(reply); } catch { /* The parent may already have terminated this job. */ }
   };
   return {
     failure,
     busy: () => active !== undefined,
     message(request) {
       if (active) {
-        post({ type: "error", incarnation: request.incarnation, job: request.job, code: "worker-busy" }, []);
+        post({ type: "error", incarnation: request.incarnation, job: request.job, code: "worker-busy" });
         return;
       }
       active = request;
