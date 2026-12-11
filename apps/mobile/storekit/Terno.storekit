@@ -1,0 +1,65 @@
+{
+  "identifier" : "4E1C2A7B",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_developerTeamID" : "49B5PS2NA3",
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21500001",
+      "localizations" : [
+
+      ],
+      "name" : "Terno Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "17.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6740000001",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Terno AI in your email",
+              "displayName" : "Terno Pro",
+              "locale" : "en_US"
+            },
+            {
+              "description" : "Terno AI en tu correo",
+              "displayName" : "Terno Pro",
+              "locale" : "es_ES"
+            }
+          ],
+          "productID" : "app.terno.pro.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Terno Pro Monthly",
+          "subscriptionGroupID" : "21500001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}
