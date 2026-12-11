@@ -9,3 +9,9 @@ Inspect start, selection, transfer and finish in both themes. Check counts and u
 ## Revisions after the Codex review
 
 Open Jonah’s conversation instead of reading one of the three. Verify unread flags and order, capture complete target rows in the same order, and keep the whole reader in the opening frame. Pause and resume on visibility changes. Use the local capture pipeline and FFmpeg (HyperFrames reports no remaining usage).
+
+## Code review and verification
+
+Review found the zoom player lost the playhead, reduced motion could leave it playing and original subjects showed through during lift. Move the same player into the dialog and back, close and pause on reduced motion, and cover the original rows with opaque moving slices before gathering. Browser tests check player identity, playback and changing motion preferences in zoom. Inspected both rendered movies at the first lift, gather and final frame, plus desktop and phone layouts.
+
+Site build, typecheck and lint passed. 192 unit tests passed. The targeted browser run passed 27 with one inactive waitlist test skipped. Rechecked playback after revisions, centering the midpoint explicitly for the short-window demo test.

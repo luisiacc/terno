@@ -80,6 +80,11 @@ export async function renderFilm(raw: string) {
           ctx.drawImage(image, box.x * g.scale, box.y * g.scale, box.width * g.scale, box.height * g.scale, x, y, box.width * k, box.height * k);
         return (time: number) => {
           ctx.drawImage(mail, 0, 0, w, h);
+          // As each card leaves its slot, only the defocused Inbox should remain behind it.
+          ctx.fillStyle = g.wm.paper;
+          g.inbox.three.forEach((row, i) => {
+            if (time > 2.26 + i * .09) ctx.fillRect(row.x, row.y, row.width, row.height);
+          });
           ctx.save();
           ctx.globalAlpha = .64 * ease(time, .55, 1.8) + .36 * ease(time, 2.4, .8);
           ctx.drawImage(soft, 0, 0, w, h);
@@ -112,11 +117,11 @@ export async function renderFilm(raw: string) {
             const cx = mix(row.x + row.width / 2 + 28 * lift, w / 2, gather);
             const cy = mix(mix(row.y + row.height / 2, h / 2 + (i - 1) * 116, gather), top + (target.y + target.height / 2 - area.y) * scale, resolve);
             ctx.save();
-            ctx.globalAlpha = lift;
+            // Keep the moving text opaque so it never blends with the original underneath.
             card(cx - width / 2, cy - height / 2, width, height, 15 * lift, lift * (1 - resolve));
             // Carry the sender toward the new left edge, clearing the old subject before its action appears.
             const x = cx - width / 2;
-            ctx.globalAlpha = lift * (1 - ease(resolve, .09, .36));
+            ctx.globalAlpha = 1 - ease(resolve, .09, .36);
             slice(mail, row, x, cy - row.height * k / 2, k);
             ctx.globalAlpha = lift * (1 - resolve);
             ctx.fillStyle = mode === "light" ? "#3189ff24" : "#67abff38";

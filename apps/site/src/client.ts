@@ -175,21 +175,27 @@ let openedAt = 0;
 function enlarge(shot: HTMLElement) {
   const movie = shot.closest('[data-recording="flow"]')?.querySelector("video");
   if (movie && !movie.hidden && lightbox && big) {
-    movie.pause();
-    const player = document.createElement("video");
-    player.controls = player.muted = player.playsInline = true;
-    player.src = movie.src;
-    player.setAttribute("aria-label", shot.querySelector("img")!.alt);
+    // Move the player itself. A second stream cannot seek on hosts without byte ranges.
+    const slot = document.createComment("hero");
+    const classes = movie.className;
+    movie.replaceWith(slot);
+    movie.className = "";
+    movie.controls = true;
+    movie.removeAttribute("aria-hidden");
+    movie.setAttribute("aria-label", shot.querySelector("img")!.alt);
     big.hidden = true;
-    lightbox.append(player);
+    lightbox.append(movie);
     openedAt = performance.now();
     lightbox.showModal();
-    void player.play().catch(() => player.focus());
+    if (!movie.ended) void movie.play().catch(() => movie.focus());
     lightbox.addEventListener("close", () => {
-      player.pause();
-      player.remove();
+      movie.controls = false;
+      movie.className = classes;
+      movie.setAttribute("aria-hidden", "true");
+      movie.removeAttribute("aria-label");
+      slot.replaceWith(movie);
       big.hidden = false;
-    }, { once: true });
+    }, { once: true, capture: true });
     return;
   }
   const img = shot.querySelector<HTMLImageElement>(`img[data-mode="${shownMode(shot)}"]`);
@@ -318,7 +324,7 @@ for (const ask of document.querySelectorAll<HTMLElement>("[data-ask]")) {
   still.addEventListener("change", run);
 }
 
-// A silent recording covers its final screenshot only while playing. Keep zoom and theme controls on the shot.
+// The hero holds its last frame. The other demos return to their matching final screenshots.
 for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   const shot = demo.querySelector<HTMLElement>("[data-shot]")!;
   const video = demo.querySelector("video")!;
@@ -343,7 +349,12 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
     replay.hidden = still.matches;
     if (still.matches) {
       stop();
-      if (hero) started = false;
+      if (hero) {
+        started = false;
+        if (lightbox?.contains(video)) lightbox.close();
+      }
+    } else if (lightbox?.contains(video)) {
+      if (document.hidden) video.pause();
     } else if (!visible || document.hidden || lightbox?.open) {
       if (hero) video.pause();
       else stop();
