@@ -26,6 +26,12 @@ export const useForwardFiles = create<Record<string, ForwardFiles>>(() => ({}));
 /** when each try starts after the one before: now, ~4 s, ~15 s; then the draft offers Try again */
 export const FORWARD_FILE_DELAYS = [0, 4_000, 15_000] as const;
 
+/**
+ * After landing (plan 392): how long one Send waits for files still coming. A capture retry may take up to two
+ * minutes, three times over; past this Send asks "Send without the attachments?" instead of holding on.
+ */
+export const FORWARD_SEND_WAIT_MS = 30_000;
+
 interface Source { threadId: number; messageId: number; accountId: number }
 interface Session extends Source {
   key: string;
@@ -141,9 +147,10 @@ function retryCapture(accountId: number, messageId: number): Promise<void> {
  * original's files are all on the draft already.
  */
 export function fetchForwardFiles(key: string, source: Source, placed: readonly AttachmentRef[] = []): void {
-  stopSession(key);
   const d = useDrafts.getState().drafts[key];
-  if (!isForwardOf(d, source.messageId)) return;
+  if (!isForwardOf(d, source.messageId)) { stopSession(key); return; }
+  // (after landing, Codex review #2) starting over is still fetching: a Send waiting on it never hears "nothing owed" between the two
+  stopSession(key, false);
   const previous = sources.get(key);
   if (previous && previous.messageId !== source.messageId) offered.delete(offeredKey(key, previous.messageId));
   sources.set(key, source);
@@ -171,17 +178,32 @@ export function fetchForwardFiles(key: string, source: Source, placed: readonly 
   void attempt(session);
 }
 
-/** Forward pressed on a forward already open: a fetch that failed (or never ran, after a reload) runs again. */
-export async function ensureForwardFiles(key: string, threadId: number): Promise<void> {
+/** per draft key: the latest look at the original (ensureForwardFiles); an older one that answers late changes nothing */
+const looks = new Map<string, number>();
+let lookCount = 0;
+
+/**
+ * Forward pressed on a forward already open: a fetch that failed (or never ran, after a reload) runs again. `signal`: the
+ * Send that asked went away (Cancel, a change): its look starts nothing when it answers.
+ */
+export async function ensureForwardFiles(key: string, threadId: number, signal?: AbortSignal): Promise<void> {
   if (sessions.get(key)?.timer || sessions.get(key)?.running) return;
   const d = useDrafts.getState().drafts[key];
   if (!d || d.mode !== "forward" || d.forwardOfMessageId === null || d.forwardOfMessageId === undefined) return;
   const known = sources.get(key);
   if (known?.messageId === d.forwardOfMessageId) return fetchForwardFiles(key, known);
-  const detail = await loadThread(threadId);
-  const message = detail?.messages.find((m) => m.id === d.forwardOfMessageId);
-  // (plan 392, Codex code review #5) still that forward, whatever a save made of the draft object meanwhile
-  if (message && isForwardOf(useDrafts.getState().drafts[key], message.id)) fetchForwardFiles(key, { threadId, messageId: message.id, accountId: message.accountId });
+  const look = ++lookCount;
+  looks.set(key, look);
+  try {
+    const detail = await loadThread(threadId);
+    // (after landing, Codex review #2) a newer look, or a Send that went away, owns what happens next
+    if (looks.get(key) !== look || signal?.aborted) return;
+    const message = detail?.messages.find((m) => m.id === d.forwardOfMessageId);
+    // (plan 392, Codex code review #5) still that forward, whatever a save made of the draft object meanwhile
+    if (message && isForwardOf(useDrafts.getState().drafts[key], message.id)) fetchForwardFiles(key, { threadId, messageId: message.id, accountId: message.accountId });
+  } finally {
+    if (looks.get(key) === look) looks.delete(key);
+  }
 }
 
 /** The draft's Try again. */
@@ -208,13 +230,13 @@ function forget(key: string): void {
   if (!sources.size && janitor) { janitor(); janitor = null; }
 }
 
-function stopSession(key: string): void {
+function stopSession(key: string, notify = true): void {
   const session = sessions.get(key);
   if (!session) return;
   sessions.delete(key);
   clearTimeout(session.timer);
   session.unsubscribe();
-  changed(key);
+  if (notify) changed(key);
 }
 
 const alive = (s: Session) => sessions.get(s.key) === s;
@@ -371,7 +393,7 @@ export function forwardFilesHeld(): { sessions: number; sources: number; offered
 export function resetForwardFiles(): void {
   for (const key of sessions.keys()) stopSession(key);
   janitor?.(); janitor = null;
-  sources.clear(); offered.clear(); retrying.clear();
+  sources.clear(); offered.clear(); retrying.clear(); looks.clear();
   useForwardFiles.setState({}, true);
   for (const key of waiters.keys()) changed(key);
 }

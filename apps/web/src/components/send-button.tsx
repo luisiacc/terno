@@ -200,10 +200,13 @@ function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onS
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
+  const dismiss = useRef<HTMLButtonElement>(null);
   const toText = () => root.current?.closest("form")?.querySelector<HTMLElement>("[data-testid=compose-body]")?.focus({ preventScroll: true });
   useLayoutEffect(() => {
-    // asked from Send itself (a click, Enter on it): that button just gave its place, so focus goes to this Send, never lost
-    if (!document.activeElement || document.activeElement === document.body) confirm.current?.focus({ preventScroll: true });
+    // asked from Send itself (a click, Enter on it): that button just gave its place, so focus goes to this Send, never lost.
+    // Asked once a wait ended (plan 392 after landing), the place was the wait's Cancel: this Cancel, so Enter never sends
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (lost) (useEmptySend.getState().waited ? dismiss : confirm).current?.focus({ preventScroll: true });
     const form = root.current?.closest("form");
     const typed = () => clearEmptySend(draftKey);
     form?.addEventListener("input", typed);
@@ -254,7 +257,7 @@ function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onS
           <Button ref={confirm} type="button" size="sm" data-testid="compose-empty-send" onClick={send}>
             {t("common.send")}
           </Button>
-          <Button type="button" size="sm" variant="outline" data-testid="compose-empty-cancel" onClick={cancel}>
+          <Button ref={dismiss} type="button" size="sm" variant="outline" data-testid="compose-empty-cancel" onClick={cancel}>
             {t("common.cancel")}
           </Button>
         </>

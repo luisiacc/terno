@@ -175,7 +175,7 @@ it("continuity: incomplete original files still open under current Plan60", asyn
   const h = await setup("split", true), { openCompose } = await import("./compose");
   const { useForwardFiles } = await import("./forward-files");
   try {
-    const detail = { ...h.detail, messages: h.detail.messages.map((m) => ({ ...m, attachmentState: "pending" as const, attachments: [] })) };
+    const detail = { ...h.detail, messages: h.detail.messages.map((m) => ({ ...m, attachmentState: "pending" as const, hasAttachments: true, attachments: [] })) };
     gate.load.mockResolvedValue(detail);
     await act(async () => h.drafts.editDraft(h.key, { threadId: 7, showSourceContext: false, uiState: "collapsed" }));
     h.other.focus(); await act(async () => openCompose("forward", 7)); await frames(h);

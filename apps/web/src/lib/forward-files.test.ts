@@ -16,7 +16,7 @@ const { createDraft, editDraft, flushDraft, forgetDraft, setDraftTransport, useD
 const { setApp } = await import("~/state/app");
 const { useThreads } = await import("~/state/threads");
 const { resetSnacks } = await import("./snack");
-const { FORWARD_FILE_DELAYS, fetchForwardFiles, forwardFilesHeld, resetForwardFiles, retryForwardFiles, setForwardOpenProbe, useForwardFiles } = await import("./forward-files");
+const { FORWARD_FILE_DELAYS, FORWARD_SEND_WAIT_MS, fetchForwardFiles, forwardFilesHeld, resetForwardFiles, retryForwardFiles, setForwardOpenProbe, useForwardFiles } = await import("./forward-files");
 
 const account = { id: 1, email: "source@test.com" } as Account;
 const other = { id: 2, email: "other@test.com" } as Account;
@@ -482,6 +482,150 @@ describe("plan 392: Send and a forward's files", () => {
     expect(useForwardFiles.getState()[key]).toEqual({ status: "tooLarge" });
     expect(useEmptySend.getState()).toMatchObject({ key, reason: "files" });
     expect(sends()).toEqual([]);
+  });
+
+  it("an original whose capture found no files sends at once; one never captured has its files looked for, whatever it says (after landing, Codex review #1)", async () => {
+    const { key } = await forward(thread({ hasAttachments: false, attachmentState: "complete", attachments: [] }));
+    await vi.waitFor(() => expect(forwardFilesHeld().sessions).toBe(0));
+    expect(await sendDraft(key)).toBe(true);
+    expect(sends()).toHaveLength(1);
+    expect(retries()).toBe(0);
+    resetForwardFiles();
+    forgetDraft(key);
+
+    // IMAP says "has attachments" only of parts marked so: an inline PDF still comes, so nothing is assumed
+    const { key: other } = await forward(thread({ hasAttachments: false, attachmentState: "pending", attachments: [], bodyState: "full", bodyHtml: "<p>source</p>" }));
+    await vi.waitFor(() => expect(retries()).toBe(1));
+    expect(useForwardFiles.getState()[other]?.status).toBe("fetching");
+  });
+
+  /** a forward opened with the capture retry never answering (it may take two minutes, three times over) */
+  async function hanging() {
+    backend(notCaptured());
+    rpc.mockImplementation(async (method: string, p: { assetId?: string }) => {
+      if (method === "threads.get") return notCaptured();
+      if (method === "attachments.info") return { ...ref, assetId: p.assetId! };
+      if (method === "attachments.retry") return new Promise(() => {});
+      return { ok: true };
+    });
+    await openCompose("forward", 7);
+    const key = theDraft().key;
+    editDraft(key, { toText: "ana@example.test" });
+    await vi.waitFor(() => expect(retries()).toBe(1));
+    await flush();
+    return key;
+  }
+
+  it("files that never settle hold Send no longer than its bound, then Send without the attachments? (after landing)", async () => {
+    vi.useFakeTimers();
+    const key = await hanging();
+    const going = sendDraft(key);
+    await flush();
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "attaching" });
+    await vi.advanceTimersByTimeAsync(FORWARD_SEND_WAIT_MS - 1);
+    expect(useEmptySend.getState().reason).toBe("attaching");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await going).toBe(false);
+    // asked once the wait ended, not by a press (the row puts focus on its Cancel)
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "files", waited: true });
+    expect(sends()).toEqual([]);
+    expect(await sendDraft(key)).toBe(true);
+    expect(sends()).toHaveLength(1);
+  });
+
+  it("put away just as the bound passes, the wait asks nothing (after landing, Codex review #4)", async () => {
+    vi.useFakeTimers();
+    const key = await hanging();
+    const going = sendDraft(key);
+    await flush();
+    // the bound's timer and Cancel in the same turn, before the wait resumes
+    vi.advanceTimersByTime(FORWARD_SEND_WAIT_MS);
+    clearEmptySend(key);
+    expect(await going).toBe(false);
+    expect(useEmptySend.getState().key).toBeNull();
+    expect(sends()).toEqual([]);
+  });
+
+  it("the bound and Cancel reach a Send whose look at the original hasn't answered, and that look starts nothing late (after landing, Codex review #6)", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(notCaptured());
+    await vi.waitFor(() => expect(retries()).toBe(1));
+    await flush();
+    let read!: () => void;
+    const reading = () => new Promise<void>((r) => { read = r; });
+    let blocked = reading();
+    rpc.mockImplementation(async (method: string, p: { assetId?: string }) => {
+      if (method === "threads.get") { await blocked; return notCaptured(); }
+      if (method === "attachments.info") return { ...ref, assetId: p.assetId! };
+      return { ok: true };
+    });
+    // a reload: this device forgets the forward's files
+    resetForwardFiles();
+    useThreads.setState({ details: new Map() });
+    const timed = sendDraft(key);
+    await flush();
+    await vi.advanceTimersByTimeAsync(FORWARD_SEND_WAIT_MS);
+    expect(await timed).toBe(false);
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "files" });
+    read();
+    await flush();
+
+    clearEmptySend(key);
+    resetForwardFiles();
+    useThreads.setState({ details: new Map() });
+    blocked = reading();
+    const cancelled = sendDraft(key);
+    await flush();
+    clearEmptySend(key);
+    // answered while the original is still being read
+    expect(await cancelled).toBe(false);
+    read();
+    await flush();
+    expect(forwardFilesHeld().sessions).toBe(0);
+    expect(sends()).toEqual([]);
+  });
+
+  it("starting the tries over while Send waits never lets it go without the files (after landing, Codex review #2)", async () => {
+    backend(captured());
+    let checked!: () => void;
+    const checking = new Promise<void>((r) => { checked = r; });
+    let infos = 0;
+    rpc.mockImplementation(async (method: string, p: { assetId?: string }) => {
+      if (method === "threads.get") return captured();
+      // the open's own check finds it not ready; the tries' checks answer once released
+      if (method === "attachments.info") { if (infos++ === 0) throw new Error("not ready"); await checking; return { ...ref, assetId: p.assetId! }; }
+      return { ok: true };
+    });
+    await openCompose("forward", 7);
+    const key = theDraft().key;
+    editDraft(key, { toText: "ana@example.test" });
+    await flush();
+    // nothing said about the files yet: the check is out
+    expect(useForwardFiles.getState()[key]).toBeUndefined();
+    const going = sendDraft(key);
+    await flush();
+    expect(useEmptySend.getState().reason).toBe("attaching");
+    retryForwardFiles(key);
+    await flush();
+    expect(sends()).toEqual([]);
+    expect(useEmptySend.getState().reason).toBe("attaching");
+    checked();
+    expect(await going).toBe(true);
+    expect((sends()[0]![1] as { attachments?: AttachmentRef[] }).attachments).toEqual([ref]);
+  });
+
+  it("Send without the attachments? answers for the original it was asked about, never for another the draft forwards now (after landing, Codex review #3)", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(notCaptured());
+    await vi.advanceTimersByTimeAsync(FORWARD_FILE_DELAYS[1] + FORWARD_FILE_DELAYS[2]);
+    await flush();
+    expect(await sendDraft(key)).toBe(false);
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "files", forwardOf: 3 });
+    // the draft now forwards another message (converted in place), its files not known here
+    useDrafts.setState((s) => ({ drafts: { ...s.drafts, [key]: { ...s.drafts[key]!, forwardOfMessageId: 4 } } }));
+    expect(await sendDraft(key)).toBe(false);
+    expect(sends()).toEqual([]);
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "files", forwardOf: 4 });
   });
 
   it("after a reload, an original that can't be looked at is asked about (Codex code review #5)", async () => {

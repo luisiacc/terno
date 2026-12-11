@@ -31,10 +31,20 @@ export function sayProblem(problem: Omit<SendProblem, "seq">): void {
  * still coming (`attaching`, plan 392).
  */
 export type SendQuestion = "empty" | "note" | "files";
-export const useEmptySend = create<{ key: string | null; sendAt?: number; reason?: SendQuestion | "attaching"; /** plan 392: the questions this Send already answered (each asked once, never answering another) */ answered?: readonly SendQuestion[] }>(() => ({ key: null }));
+export const useEmptySend = create<{
+  key: string | null;
+  sendAt?: number;
+  reason?: SendQuestion | "attaching";
+  /** plan 392: the questions this Send already answered (each asked once, never answering another) */
+  answered?: readonly SendQuestion[];
+  /** plan 392 (after landing): asked once a wait ended, not by a press: focus goes to Cancel, never to Send */
+  waited?: boolean;
+  /** plan 392 (after landing): the original the draft forwarded when asked; "files" answers for that one only */
+  forwardOf?: number | null;
+}>(() => ({ key: null }));
 
 export function clearEmptySend(key: string): void {
-  if (useEmptySend.getState().key === key) useEmptySend.setState({ key: null, sendAt: undefined, reason: undefined, answered: undefined });
+  if (useEmptySend.getState().key === key) useEmptySend.setState({ key: null, sendAt: undefined, reason: undefined, answered: undefined, waited: undefined, forwardOf: undefined });
 }
 
 /** Esc in the composer while it asks: the question goes, and nothing else (the composer stays). True when it was asking. */

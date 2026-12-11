@@ -20,7 +20,7 @@ import { sentRefs, withSentImages } from "./inline-images";
 import { draftSignatureNow, signatureAttachments, signatureParts, signatureStamp } from "./signatures";
 import { signatureImageCid } from "@terno/core";
 import { textToHtml } from "@terno/richtext/quote";
-import { ensureForwardFiles, fetchForwardFiles, forwardFilesKnown, forwardFilesOutcome, setForwardOpenProbe, whenForwardFilesSettle } from "./forward-files";
+import { FORWARD_SEND_WAIT_MS, ensureForwardFiles, fetchForwardFiles, forwardFilesKnown, forwardFilesOutcome, setForwardOpenProbe, whenForwardFilesSettle } from "./forward-files";
 export { answered, autoRecipients, convertFields, newFields, quoteFor, replyFields, subjectFor } from "./compose-fields";
 import { beginDraftAckRead, beginComposeBodyAckRead, beginForwardEmptyOwnerRead, sealForwardEmptyOwnerRead, readDraftAck, endDraftAckRead, beginDraftWork, comingHome, draftIndex, invalidateDraftPresentation, loseDraftHome, returnDraftToThread, draftPresentationThread, expireDraftPresentation, validateDraftPresentation, draftEditsHeld, draftHoldRevision, addSendFiles, authored, createDraft, createDraftWithReceipt, discardIfEmpty, draftForSend, editDraft, emptyMessage, fieldsOf, flushDraft, forgetDraft, markDraftMissing, markSending, materialize, nothingWrittenIn, resumeDraft, validRecipients, sendBody, sendHtml, setDraftUi, shownDraftKey, useDrafts, validBodyCheckpoint, type BodyCheckpoint, type DraftAckRead, type DraftFields, type LocalDraft } from "./drafts";
 import { focusPinned, pinnedKey, usePinned } from "./pinned-draft-state";
@@ -1338,24 +1338,34 @@ const sameSend = (a: LocalDraft, b: LocalDraft | undefined) =>
 
 async function waitForForwardFiles(key: string, pressed: LocalDraft, sendAt: number | undefined, answered: readonly SendQuestion[]): Promise<"ready" | "missing" | "cancelled"> {
   const stop = new AbortController();
+  const stopped = new Promise<void>((r) => stop.signal.addEventListener("abort", () => r(), { once: true }));
+  // (after landing) a wait is bounded: files still not here by then are asked about, as files that couldn't come
+  let late = false, putAway = false;
+  const timer = setTimeout(() => { late = true; stop.abort(); }, FORWARD_SEND_WAIT_MS);
   // (Codex code review round 2 #4) the row shows at once, so Cancel and Esc reach a wait still looking at the original
   useEmptySend.setState({ key, sendAt, reason: "attaching", answered });
   const unwatch = [
     // a Reply made of it, other recipients, another From: the wait ends and nothing goes (Send again sends what's there)
     useDrafts.subscribe((s) => { if (!sameSend(pressed, s.drafts[key])) stop.abort(); }),
-    // put away (Cancel, Esc, typing, another question): the wait ends, nothing goes
-    useEmptySend.subscribe((s) => { if (s.key !== key || s.reason !== "attaching") stop.abort(); }),
+    // put away (Cancel, Esc, typing, another question): the wait ends, nothing goes, whenever the bound passed
+    useEmptySend.subscribe((s) => { if (s.key !== key || s.reason !== "attaching") { putAway = true; stop.abort(); } }),
   ];
+  // what Send does once the wait ends: put away or made into something else, nothing; past its bound, the question
+  const ended = (outcome: "ready" | "missing" | "cancelled") =>
+    putAway || !sameSend(pressed, useDrafts.getState().drafts[key]) ? "cancelled" : late ? "missing" : stop.signal.aborted ? "cancelled" : outcome;
   try {
-    if (!forwardFilesKnown(key) && pressed.threadId !== null) await ensureForwardFiles(key, pressed.threadId);
-    if (stop.signal.aborted) return "cancelled";
+    if (!forwardFilesKnown(key) && pressed.threadId !== null) await Promise.race([ensureForwardFiles(key, pressed.threadId, stop.signal), stopped]);
+    if (stop.signal.aborted) return ended("cancelled");
     // (Codex code review #5) an original that couldn't be looked at: its files aren't known to be here, so Send asks
     if (!forwardFilesKnown(key)) return "missing";
     const now = forwardFilesOutcome(key);
     const outcome = now === "fetching" ? await whenForwardFilesSettle(key, stop.signal) : now;
     // (round 2 #1) the files' end can come before the draft's change is heard (a Reply made of it stops the tries first)
-    return stop.signal.aborted || !sameSend(pressed, useDrafts.getState().drafts[key]) ? "cancelled" : outcome;
+    return ended(outcome);
   } finally {
+    clearTimeout(timer);
+    // a settle still listening lets go
+    stop.abort();
     for (const u of unwatch) u();
     // the row goes with the wait, unless another question took its place
     const ask = useEmptySend.getState();
@@ -1379,8 +1389,12 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
   const pending = useEmptySend.getState();
   const asked = pending.key === key && pending.reason !== "attaching";
   if (asked && sendAt === undefined) sendAt = pending.sendAt;
-  const answered: SendQuestion[] = asked ? [...(pending.answered ?? []), pending.reason === "attaching" ? "empty" : (pending.reason ?? "empty")] : [];
-  const ask = (reason: SendQuestion) => useEmptySend.setState({ key, sendAt, reason, answered });
+  const said: SendQuestion[] = asked ? [...(pending.answered ?? []), pending.reason === "attaching" ? "empty" : (pending.reason ?? "empty")] : [];
+  // (plan 392 after landing, Codex review #3) "Send without the attachments?" answers for the original it was asked about:
+  // a draft that forwards another one now (converted in place) has that one's files looked at again
+  const forwardOf = draft?.mode === "forward" ? (draft.forwardOfMessageId ?? null) : null;
+  const answered = said.filter((q) => q !== "files" || pending.forwardOf === forwardOf);
+  const ask = (reason: SendQuestion) => useEmptySend.setState({ key, sendAt, reason, answered, forwardOf });
   // plan 392: a forward's files still coming are waited for here; ones that can't come are asked about
   if (draft && !answered.includes("files")) {
     const now = forwardFilesForSend(key, draft, sendAt, answered);
@@ -1393,7 +1407,8 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
       if (files !== "cancelled" && attachmentUploading(key)) { snack.error(t("compose.stillAdding")); return false; }
     }
     if (files === "cancelled") return false;
-    if (files === "missing") { ask("files"); return false; }
+    // (after landing, Codex review #5) asked after a wait, not by a press: the keys go to Cancel, the safe answer
+    if (files === "missing") { useEmptySend.setState({ key, sendAt, reason: "files", answered, forwardOf, waited: typeof now !== "string" }); return false; }
   }
   // plan 162 (after ai162-r04): a note for AI would go as the email: asked once, at the action row, Write it first
   if (!answered.includes("note") && isNote(key)) {

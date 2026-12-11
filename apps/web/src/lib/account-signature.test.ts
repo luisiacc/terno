@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const rpc = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("~/rpc/connection", () => ({ client: rpc }));
-vi.mock("~/state/threads", () => ({ invalidateThreads: vi.fn(), loadThread: vi.fn() }));
+// plan 392: a reopened forward's Send reads its original first (all its files here: nothing owed)
+vi.mock("~/state/threads", async (original) => ({ ...(await original<typeof import("~/state/threads")>()), invalidateThreads: vi.fn(), loadThread: vi.fn(async () => detail) }));
 const { sendDraft } = await import("./compose");
 const { createDraft, editDraft, flushDraft, forgetDraft, fromServer, nothingWritten, setDraftTransport, useDrafts } = await import("./drafts");
 const { newFields, replyFields } = await import("./compose-fields");
@@ -21,7 +22,7 @@ const home = sig("g_home00001", "Home", "Signature B", "<div><b>Signature B</b><
 const logo = sig("g_logo00001", "Logo", "Luis", `<div>Luis</div><div><img src="cid:${signatureImageCid(HASH)}" alt="" width="120"></div>`);
 const a = { id: 1, email: "a@example.test", signatureNew: work.id, signatureReply: work.id } as Account;
 const b = { id: 2, email: "b@example.test", signatureNew: home.id, signatureReply: null } as Account;
-const detail = { thread: { id: 7, subject: "Source" }, messages: [{ id: 3, isSent: false, from: { name: "Sender", email: "sender@example.test" }, to: [{ name: "", email: a.email }], cc: [], subject: "Source", date: 0, bodyText: "Original source", snippet: "", attachments: [] }] } as unknown as ThreadDetail;
+const detail = { thread: { id: 7, subject: "Source" }, messages: [{ id: 3, isSent: false, from: { name: "Sender", email: "sender@example.test" }, to: [{ name: "", email: a.email }], cc: [], subject: "Source", date: 0, bodyText: "Original source", snippet: "", accountId: 1, attachmentState: "complete", attachments: [] }] } as unknown as ThreadDetail;
 
 beforeEach(() => {
   useDrafts.setState({ drafts: {} });
