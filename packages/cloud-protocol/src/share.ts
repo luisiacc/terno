@@ -80,6 +80,14 @@ export const PRO_RETENTION_MS = 180 * DAY;
 /** plan 321 §5: a home that hasn't confirmed for this long may be taken over; a replaced home's sends end an hour after its last confirmation */
 export const HOME_STALE_MS = DAY;
 export const HOME_HOLD_MS = 60 * 60_000;
+/** plan 371 §2: a claimed send with no report this long after its claim reads as `unknown` (never granted again) */
+export const SEND_CLAIM_LAPSE_MS = 10 * 60_000;
+/** plan 371: a send's row is kept this long after its time, its claim or its outcome, then swept */
+export const SENDS_KEEP_MS = 30 * DAY;
+/** plan 371: the sends one `sends/status` names at most */
+export const SENDS_STATUS_MAX = 64;
+/** plan 371 revision 7: the sealed outcome a report carries (its reason or Message-ID, padded), at most */
+export const SEND_OUTCOME_MAX_BYTES = 512;
 
 // ---- framing and signatures (plan 320 §1.2, §4.2) ----
 
@@ -116,6 +124,7 @@ export const SHARE_ROUTES = [
   "records/pull", "records/push", "homes/set", "devices/list", "devices/remove", "start-over",
   "pair/open", "pair/join", "pair/msg", "pair/wait", "pair/commit", "pair/cancel", "pair/code",
   "join/ask", "join/pending", "join/wait", "join/answer", "join/decline", "join/done", "join/cancel", "bootstrap",
+  "sends/set", "sends/claim", "sends/report", "sends/status",
 ] as const;
 export type ShareRoute = (typeof SHARE_ROUTES)[number];
 export const sharePath = (route: ShareRoute) => `/v1/share/${route}` as const;
@@ -131,7 +140,11 @@ export const devicePath = (route: DeviceRoute) => `/v1/auth/device/${route}` as 
 export const deviceCallRequest = z.strictObject({ email: z.string().trim().toLowerCase().email().max(320), joinId: z.string().regex(/^[A-Za-z0-9_-]{22}$/), body: z.unknown() });
 
 /** §4.2: every write that could destroy something carries a signature under the epoch's key */
-export const SHARE_SIGNED_ROUTES = ["calls/put", "clear", "records/push", "homes/set", "pair/open", "pair/commit", "join/answer", "join/decline", "join/done", "join/cancel"] as const satisfies readonly ShareRoute[];
+export const SHARE_SIGNED_ROUTES = [
+  "calls/put", "clear", "records/push", "homes/set", "pair/open", "pair/commit", "join/answer", "join/decline", "join/done", "join/cancel",
+  // plan 371 revision 1: every route of a shared send, its status too (who may read when a message of the person's went)
+  "sends/set", "sends/claim", "sends/report", "sends/status",
+] as const satisfies readonly ShareRoute[];
 export type ShareSignedRoute = (typeof SHARE_SIGNED_ROUTES)[number];
 /**
  * §4.4 (the post-quantum review, A4): a request that starts an epoch (Start over, a lost-or-stolen removal) is signed
@@ -377,6 +390,76 @@ export const homesSetResponse = shareMeta.and(
   }),
 );
 export type HomesSetResponse = z.infer<typeof homesSetResponse>;
+
+// ---- shared scheduled sends (plan 371 §2) ----
+
+/** a shared send's id: 16 random bytes, base64url (the scheduling device's sync id for the draft's send) */
+export const sendIdSchema = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
+/**
+ * Where a shared send stands. Only forward: `scheduled` ─claim→ `claimed` ─report→ `sent` | `givenBack`; `cancelled`
+ * from `scheduled` alone. A claim with no report for SEND_CLAIM_LAPSE_MS reads as `unknown`: never granted again, and
+ * the holder's late report still settles it (revision 4).
+ */
+export const SEND_STATES = ["scheduled", "claimed", "sent", "givenBack", "unknown", "cancelled"] as const;
+export type SendState = (typeof SEND_STATES)[number];
+/**
+ * A send as the object keeps it: its revision and time, its state, who claimed it, and the outcome sealed under the
+ * epoch's key (revision 7: the reason or the Message-ID, never in clear).
+ */
+export const sendView = z.object({
+  sendId: sendIdSchema,
+  revision: z.number().int().nonnegative(),
+  sendAt: ms,
+  state: z.enum(SEND_STATES),
+  holder: id.nullable().optional(),
+  sealed: b64(SEND_OUTCOME_MAX_BYTES).optional(),
+});
+export type SendView = z.infer<typeof sendView>;
+
+/**
+ * Signed. `put`: the scheduling device's revision and time (rescheduling raises the revision); taken only while the send
+ * is `scheduled` and the revision isn't older than the object's. `cancel` (no Pro needed): from `scheduled`, final, and
+ * kept even before any put arrived, so a late put never brings it back. `applied` false: the send as it is answers
+ * (the device never assumes its own edit won: revision 2).
+ */
+export const sendsSetRequest = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("put"), epoch, sendId: sendIdSchema, revision: z.number().int().positive(), sendAt: ms }),
+  z.strictObject({ op: z.literal("cancel"), epoch, sendId: sendIdSchema }),
+]);
+export type SendsSetRequest = z.infer<typeof sendsSetRequest>;
+export const sendsSetResponse = shareMeta.and(z.object({ send: sendView, applied: z.boolean() }));
+export type SendsSetResponse = z.infer<typeof sendsSetResponse>;
+
+/**
+ * Signed. Granted only at or after `sendAt` on the object's clock, for its revision, to a member, once: the same install
+ * and `attempt` while it's claimed is granted again (a lost answer is never read as taken). `early`: try at `sendAt`;
+ * `refused`: the send as it is (another holder, cancelled, finished, or another revision); `gone`: the object has no
+ * such send (its put never arrived).
+ */
+export const sendsClaimRequest = z.strictObject({ epoch, sendId: sendIdSchema, revision: z.number().int().positive(), attempt: id });
+export const sendsClaimResponse = shareMeta.and(
+  z.discriminatedUnion("result", [
+    z.object({ result: z.literal("granted") }),
+    z.object({ result: z.literal("early"), sendAt: ms }),
+    z.object({ result: z.literal("refused"), send: sendView }),
+    z.object({ result: z.literal("gone") }),
+  ]),
+);
+export type SendsClaimResponse = z.infer<typeof sendsClaimResponse>;
+
+/**
+ * Signed, no Pro needed (revision 1: a lapse between the claim and the report never strands a send that went). Only the
+ * claim's holder and attempt, from `claimed` or `unknown`; repeating the same outcome is the same success. Another
+ * holder or outcome: `409 stale`.
+ */
+export const sendsReportRequest = z.strictObject({ epoch, sendId: sendIdSchema, attempt: id, outcome: z.enum(["sent", "givenBack"]), sealed: b64(SEND_OUTCOME_MAX_BYTES) });
+export const sendsReportResponse = shareMeta.and(z.object({ send: sendView }));
+export type SendsReportResponse = z.infer<typeof sendsReportResponse>;
+
+/** Signed, no Pro needed: the sends named as the object keeps them (one it doesn't have is left out). */
+export const sendsStatusRequest = z.strictObject({ epoch, sendIds: z.array(sendIdSchema).min(1).max(SENDS_STATUS_MAX) });
+export const sendsStatusResponse = shareMeta.and(z.object({ sends: z.array(sendView).max(SENDS_STATUS_MAX) }));
+export type SendsStatusResponse = z.infer<typeof sendsStatusResponse>;
 
 // ---- devices and epochs (§4.4) ----
 

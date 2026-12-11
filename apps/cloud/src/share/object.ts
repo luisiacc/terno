@@ -16,6 +16,7 @@ import * as joins from "./joins";
 import * as pairing from "./pairing";
 import { grantSession, grantStands, preCall, preJoin, sweepGrants, type PreJoinArgs } from "./presession";
 import { pull, push } from "./records";
+import { claimSend, reportSend, sendStatus, setSend, sweepSends } from "./sends";
 import { migrate } from "./schema";
 
 type Handler = (core: Core, call: ShareCall) => ShareReply | Promise<ShareReply>;
@@ -48,6 +49,10 @@ const ROUTES: Readonly<Record<ShareRoute, Handler>> = {
   "join/done": joins.done,
   "join/cancel": joins.cancel,
   bootstrap: joins.bootstrap,
+  "sends/set": setSend,
+  "sends/claim": claimSend,
+  "sends/report": reportSend,
+  "sends/status": sendStatus,
 };
 
 const SIGNED: ReadonlySet<string> = new Set([...SHARE_SIGNED_ROUTES, ...SHARE_NEW_KEY_ROUTES]);
@@ -236,6 +241,8 @@ export class AccountShare extends DurableObject<Env> implements Core {
       }
       pairing.sweepPairings(this, now);
       joins.sweepJoins(this, now);
+      // plan 371: shared sends past their keeping
+      if (sweepSends(this, now, PAGE) === PAGE) full = true;
       if (sweepGrants(this, now)) grantsLeft = true;
     });
     if (full || grantsLeft || this.expiring()) {
@@ -244,12 +251,13 @@ export class AccountShare extends DurableObject<Env> implements Core {
     } else await this.storage.deleteAlarm();
   }
 
-  /** anything that can expire: stored answers, held leases, expiring records, pairings (each an index probe) */
+  /** anything that can expire: stored answers, held leases, expiring records, pairings, shared sends (each an index probe) */
   private expiring(): boolean {
     return (
       this.sql.exec(
         `SELECT EXISTS (SELECT 1 FROM calls WHERE state = 1) OR EXISTS (SELECT 1 FROM calls WHERE state = 0)
-           OR EXISTS (SELECT 1 FROM records WHERE expires IS NOT NULL) OR EXISTS (SELECT 1 FROM pairings) OR EXISTS (SELECT 1 FROM joins) AS any`,
+           OR EXISTS (SELECT 1 FROM records WHERE expires IS NOT NULL) OR EXISTS (SELECT 1 FROM pairings) OR EXISTS (SELECT 1 FROM joins)
+           OR EXISTS (SELECT 1 FROM sends) AS any`,
       ).one().any === 1
     );
   }

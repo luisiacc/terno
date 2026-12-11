@@ -32,6 +32,16 @@ const STEPS: readonly string[][] = [
   // 5: §4.7 item 7's added events (the code review, A1): each install the root was handed to, by `devices_rev`, kept
   // when it leaves again (the newest ADDED_EVENTS_MAX)
   ["CREATE TABLE added (rev INTEGER PRIMARY KEY, install_id TEXT NOT NULL, at INTEGER NOT NULL)"],
+  // 6: plan 371's shared scheduled sends, by a random id: the revision and time, the state (a behaviour, so its CHECK
+  // stays: 0 scheduled, 1 claimed, 2 sent, 3 given back, 4 cancelled), who claimed it with which attempt, the outcome
+  // sealed under the epoch's key, and when the row may go. Kept across epochs (a send claimed in one is never claimed
+  // again in the next); a rowid-less table of small rows
+  [
+    `CREATE TABLE sends (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, send_at INTEGER NOT NULL,
+      state INTEGER NOT NULL CHECK (state IN (0, 1, 2, 3, 4)), holder TEXT, attempt TEXT, claimed_at INTEGER, sealed BLOB,
+      sweep_at INTEGER NOT NULL) WITHOUT ROWID`,
+    "CREATE INDEX sends_sweep ON sends(sweep_at)",
+  ],
 ];
 export const SCHEMA_VERSION = STEPS.length;
 

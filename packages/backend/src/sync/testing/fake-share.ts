@@ -17,6 +17,11 @@ import {
   PULL_PAGE_RECORDS,
   recordsPullRequest,
   recordsPushRequest,
+  SEND_CLAIM_LAPSE_MS,
+  sendsClaimRequest,
+  sendsReportRequest,
+  sendsSetRequest,
+  sendsStatusRequest,
   SHARE_NEW_KEY_ROUTES,
   SHARE_SIG_HEADER,
   SHARE_SIGNED_ROUTES,
@@ -38,6 +43,8 @@ import {
 
 type Rec = { id: string; kind: string; holds: string; hlc: string; seq: number; ct: string; expires?: number; thread?: number };
 type Pairing = { id: string; opener: string; nO: string; joiner: string | null; nN: string | null; msgs: { step: PairStep; data: string }[]; state: "open" | "joined" | "committed" | "ended"; commit: { epoch: number; sealed: string } | null; until: number; joinId?: string; boot?: string; sealedCode?: string };
+/** plan 371: a shared send as the object keeps it (`state` as stored: a lapsed claim reads `unknown`) */
+type Send = { id: string; revision: number; sendAt: number; state: "scheduled" | "claimed" | "sent" | "givenBack" | "cancelled"; holder: string | null; attempt: string | null; claimedAt: number | null; sealed: string | null };
 /** §4.7: a join as the fake keeps it (code mode is what the backend's unit tests drive; the mailbox runs on the real Worker) */
 type Join = { id: string; installN: string; mode: "mailbox" | "code"; nN: string; state: "open" | "ended"; until: number };
 
@@ -55,6 +62,8 @@ export class FakeShare {
   readonly seeded = new Set<string>();
   readonly devices = new Map<string, { addedAt: number; seenAt: number | null }>();
   readonly records = new Map<string, Rec>();
+  /** plan 371: the shared sends, by id (kept across epochs, as the object keeps them) */
+  readonly sends = new Map<string, Send>();
   pairing: Pairing | null = null;
   readonly joins = new Map<string, Join>();
   devicesRev = 0;
@@ -190,6 +199,13 @@ export class FakeShare {
         if (p.seedFamily) this.seeded.add(p.seedFamily);
         return this.ok({ written });
       }
+      case "sends/set":
+      case "sends/claim":
+      case "sends/report":
+      case "sends/status":
+        if (!member) return this.notMember();
+        if (body.epoch !== this.epoch) return this.err(403, "bad_signature");
+        return this.sendsRoute(route, body, s);
       case "devices/list": {
         if (!member && !stepUp) return this.notMember();
         const devices = [...this.devices].map(([id, d]) => ({ ...(member ? { installId: id } : {}), addedAt: d.addedAt, seenAt: d.seenAt }));
@@ -351,6 +367,50 @@ export class FakeShare {
       default:
         return this.err(404, "not_found");
     }
+  }
+
+  /** plan 371 §2: the object's claim, as apps/cloud's `share/sends.ts` keeps it */
+  private sendsRoute(route: string, body: Record<string, unknown>, s: FakeSession): Response {
+    const now = this.now();
+    const view = (x: Send) => ({ sendId: x.id, revision: x.revision, sendAt: x.sendAt, state: x.state === "claimed" && now - (x.claimedAt ?? 0) >= SEND_CLAIM_LAPSE_MS ? "unknown" : x.state, holder: x.holder, ...(x.sealed ? { sealed: x.sealed } : {}) });
+    const fresh = (id: string, revision: number, sendAt: number, state: Send["state"]): Send => ({ id, revision, sendAt, state, holder: null, attempt: null, claimedAt: null, sealed: null });
+    if (route === "sends/status") {
+      const p = sendsStatusRequest.parse(body);
+      return this.ok({ sends: [...new Set(p.sendIds)].flatMap((id) => (this.sends.has(id) ? [view(this.sends.get(id)!)] : [])) });
+    }
+    if (route === "sends/report") {
+      const p = sendsReportRequest.parse(body);
+      const x = this.sends.get(p.sendId);
+      if (!x) return this.err(404, "not_found");
+      if (x.holder !== s.installId || x.attempt !== p.attempt) return this.err(409, "stale");
+      if (x.state === "claimed") Object.assign(x, { state: p.outcome, sealed: p.sealed });
+      else if (x.state !== p.outcome) return this.err(409, "stale");
+      return this.ok({ send: view(x) });
+    }
+    if (!s.pro && !(route === "sends/set" && body.op === "cancel")) return this.err(403, "not_pro");
+    if (route === "sends/claim") {
+      const p = sendsClaimRequest.parse(body);
+      const x = this.sends.get(p.sendId);
+      if (!x) return this.ok({ result: "gone" });
+      if (x.state === "claimed" && x.holder === s.installId && x.attempt === p.attempt) return this.ok({ result: "granted" });
+      if (x.state !== "scheduled" || x.revision !== p.revision) return this.ok({ result: "refused", send: view(x) });
+      if (now < x.sendAt) return this.ok({ result: "early", sendAt: x.sendAt });
+      Object.assign(x, { state: "claimed", holder: s.installId, attempt: p.attempt, claimedAt: now });
+      return this.ok({ result: "granted" });
+    }
+    const p = sendsSetRequest.parse(body);
+    const x = this.sends.get(p.sendId);
+    let applied: boolean;
+    if (p.op === "put") {
+      if (!x) this.sends.set(p.sendId, fresh(p.sendId, p.revision, p.sendAt, "scheduled"));
+      else if (x.state === "scheduled" && p.revision > x.revision) Object.assign(x, { revision: p.revision, sendAt: p.sendAt });
+      applied = !x || (x.state === "scheduled" && p.revision >= x.revision && x.sendAt === p.sendAt);
+    } else {
+      if (!x) this.sends.set(p.sendId, fresh(p.sendId, 0, now, "cancelled"));
+      else if (x.state === "scheduled") x.state = "cancelled";
+      applied = !x || this.sends.get(p.sendId)!.state === "cancelled";
+    }
+    return this.ok({ send: view(this.sends.get(p.sendId)!), applied });
   }
 
   private readonly toldJoined = new Set<string>();
