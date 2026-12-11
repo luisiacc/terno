@@ -390,4 +390,60 @@ describe("plan 392: Send and a forward's files", () => {
     expect(await sendDraft(ready.key)).toBe(true);
     expect(sends()).toHaveLength(1);
   });
+
+  it("a draft made into something else while Send waits never goes by that Send (Codex code review #2)", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(notCaptured());
+    await vi.waitFor(() => expect(retries()).toBe(1));
+    await flush();
+    const going = sendDraft(key);
+    await flush();
+    expect(useEmptySend.getState().reason).toBe("attaching");
+    editDraft(key, { toText: "someone-else@example.test" });
+    expect(await going).toBe(false);
+    expect(sends()).toEqual([]);
+    expect(useEmptySend.getState().key).toBeNull();
+  });
+
+  it("files found too large while Send waits are asked about, never sent without (Codex code review #6)", async () => {
+    const big = { ...ref, size: 30 * 1024 * 1024 };
+    const server = backend(captured(big));
+    // the file's check is still out when Send is pressed (nothing said about the files yet)
+    let checked!: () => void;
+    const checking = new Promise<void>((r) => { checked = r; });
+    let infos = 0;
+    rpc.mockImplementation(async (method: string) => {
+      if (method === "threads.get") return captured(big);
+      // the open's own check finds it not ready; the tries' check answers once released
+      if (method === "attachments.info") { if (infos++ === 0) throw new Error("not ready"); await checking; return big; }
+      return { ok: true };
+    });
+    server.set(captured(big));
+    await openCompose("forward", 7);
+    const key = theDraft().key;
+    editDraft(key, { toText: "ana@example.test" });
+    await flush();
+    expect(useForwardFiles.getState()[key]).toBeUndefined();
+    const going = sendDraft(key);
+    await flush();
+    checked();
+    expect(await going).toBe(false);
+    expect(useForwardFiles.getState()[key]).toEqual({ status: "tooLarge" });
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "files" });
+    expect(sends()).toEqual([]);
+  });
+
+  it("after a reload, an original that can't be looked at is asked about (Codex code review #5)", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(notCaptured());
+    await vi.waitFor(() => expect(retries()).toBe(1));
+    await flush();
+    // a reload: this device forgets the forward's files; the conversation can't be read now
+    resetForwardFiles();
+    useThreads.setState({ details: new Map() });
+    rpc.mockImplementation(async (method: string) => { if (method === "threads.get") throw new Error("offline"); return { ok: true }; });
+    expect(await sendDraft(key)).toBe(false);
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "files" });
+    expect(sends()).toEqual([]);
+  });
 });

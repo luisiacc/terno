@@ -1329,31 +1329,41 @@ function forwardFilesForSend(key: string, d: LocalDraft, sendAt: number | undefi
   if (d.mode !== "forward" || d.forwardOfMessageId === null || d.forwardOfMessageId === undefined) return "ready";
   // known now: answered in the gesture itself (no await before Send's sound is primed and the draft turns read-only)
   const known = !forwardFilesKnown(key) || d.threadId === null ? null : forwardFilesOutcome(key);
-  return known === "ready" || known === "missing" ? known : waitForForwardFiles(key, d.threadId, sendAt, answered);
+  return known === "ready" || known === "missing" ? known : waitForForwardFiles(key, d, sendAt, answered);
 }
 
-async function waitForForwardFiles(key: string, threadId: number | null, sendAt: number | undefined, answered: readonly SendQuestion[]): Promise<"ready" | "missing" | "cancelled"> {
-  if (!forwardFilesKnown(key) && threadId !== null) await ensureForwardFiles(key, threadId);
-  const now = forwardFilesOutcome(key);
-  if (now !== "fetching") return now;
+/** (Codex code review #2) what Send was pressed on: a draft made into something else meanwhile never goes by that Send */
+const sameSend = (a: LocalDraft, b: LocalDraft | undefined) =>
+  !!b && !b.recovery && a.mode === b.mode && a.forwardOfMessageId === b.forwardOfMessageId && a.accountId === b.accountId && a.toText === b.toText && a.ccText === b.ccText && a.bccText === b.bccText && a.subject === b.subject;
+
+async function waitForForwardFiles(key: string, pressed: LocalDraft, sendAt: number | undefined, answered: readonly SendQuestion[]): Promise<"ready" | "missing" | "cancelled"> {
   const stop = new AbortController();
   let shown = false;
-  const show = () => {
-    if (shown || useForwardFiles.getState()[key]?.status !== "fetching") return;
-    shown = true;
-    useEmptySend.setState({ key, sendAt, reason: "attaching", answered });
-  };
-  const unwatchFiles = useForwardFiles.subscribe(show);
-  // put away (Cancel, Esc, typing, another question): the wait ends, nothing goes
-  const unwatchAsk = useEmptySend.subscribe((s) => { if (shown && (s.key !== key || s.reason !== "attaching")) stop.abort(); });
-  show();
+  // a Reply made of it, other recipients, another From: the wait ends and nothing goes (Send again sends what's there)
+  const unwatchDraft = useDrafts.subscribe((s) => { if (!sameSend(pressed, s.drafts[key])) stop.abort(); });
+  const unwatch: (() => void)[] = [unwatchDraft];
   try {
-    const outcome = await whenForwardFilesSettle(key, stop.signal);
-    if (shown && outcome !== "cancelled") clearEmptySend(key);
-    return outcome;
+    if (!forwardFilesKnown(key) && pressed.threadId !== null) await ensureForwardFiles(key, pressed.threadId);
+    if (stop.signal.aborted) return "cancelled";
+    // (Codex code review #5) an original that couldn't be looked at: its files aren't known to be here, so Send asks
+    if (!forwardFilesKnown(key)) return "missing";
+    const now = forwardFilesOutcome(key);
+    if (now !== "fetching") return now;
+    const show = () => {
+      if (shown || stop.signal.aborted || useForwardFiles.getState()[key]?.status !== "fetching") return;
+      shown = true;
+      useEmptySend.setState({ key, sendAt, reason: "attaching", answered });
+    };
+    unwatch.push(useForwardFiles.subscribe(show));
+    // put away (Cancel, Esc, typing, another question): the wait ends, nothing goes
+    unwatch.push(useEmptySend.subscribe((s) => { if (shown && (s.key !== key || s.reason !== "attaching")) stop.abort(); }));
+    show();
+    return await whenForwardFilesSettle(key, stop.signal);
   } finally {
-    unwatchFiles();
-    unwatchAsk();
+    for (const u of unwatch) u();
+    // the row goes with the wait, unless another question took its place
+    const ask = useEmptySend.getState();
+    if (shown && ask.key === key && ask.reason === "attaching") clearEmptySend(key);
   }
 }
 
@@ -1377,9 +1387,15 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
   const ask = (reason: SendQuestion) => useEmptySend.setState({ key, sendAt, reason, answered });
   // plan 392: a forward's files still coming are waited for here; ones that can't come are asked about
   if (draft && !answered.includes("files")) {
-    let files = forwardFilesForSend(key, draft, sendAt, answered);
+    const now = forwardFilesForSend(key, draft, sendAt, answered);
+    let files: Awaited<typeof now> = typeof now === "string" ? now : "ready";
     // a wait: primed while still in the click or the key, for when it goes (plan 170)
-    if (typeof files !== "string") { primeSendSound(); files = await files; }
+    if (typeof now !== "string") {
+      primeSendSound();
+      files = await now;
+      // a file added while it waited is still going up (Codex code review #2)
+      if (files !== "cancelled" && attachmentUploading(key)) { snack.error(t("compose.stillAdding")); return false; }
+    }
     if (files === "cancelled") return false;
     if (files === "missing") { ask("files"); return false; }
   }

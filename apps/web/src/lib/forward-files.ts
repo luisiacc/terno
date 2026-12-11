@@ -180,7 +180,8 @@ export async function ensureForwardFiles(key: string, threadId: number): Promise
   if (known?.messageId === d.forwardOfMessageId) return fetchForwardFiles(key, known);
   const detail = await loadThread(threadId);
   const message = detail?.messages.find((m) => m.id === d.forwardOfMessageId);
-  if (message && useDrafts.getState().drafts[key] === d) fetchForwardFiles(key, { threadId, messageId: message.id, accountId: message.accountId });
+  // (plan 392, Codex code review #5) still that forward, whatever a save made of the draft object meanwhile
+  if (message && isForwardOf(useDrafts.getState().drafts[key], message.id)) fetchForwardFiles(key, { threadId, messageId: message.id, accountId: message.accountId });
 }
 
 /** The draft's Try again. */
@@ -317,7 +318,8 @@ async function settleOnce(s: Session, detail: ThreadDetail | null): Promise<bool
     const outcome = await adopt(s, refs);
     if (!alive(s)) return true;
     // the status stays (the draft watch clears it when the draft goes or stops forwarding)
-    if (outcome === "tooLarge") { stopSession(s.key); setState(s.key, { status: "tooLarge" }); return true; }
+    // (plan 392, Codex code review #6) the status first: a Send waiting on these files wakes to it, never to "nothing owed"
+    if (outcome === "tooLarge") { setStatus(s.key, { status: "tooLarge" }); stopSession(s.key); return true; }
   }
   if (complete()) { stopSession(s.key); setState(s.key, null); return true; }
   setState(s.key, { status: "fetching", names: missing().map((a) => a.filename) });
