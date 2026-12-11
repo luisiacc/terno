@@ -2,7 +2,7 @@ import { t } from "@terno/i18n";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, useColorScheme, View } from "react-native";
 import type { Which } from "../host/mailbox";
 import { clearOpenedAttachments } from "../lib/attachment-open";
@@ -51,7 +51,24 @@ export default function RootLayout() {
   // set by a sign-in on Welcome, for the client it signed in on: the tabs open on Mail once the account is there, whichever
   // comes first, the accounts' event or the sign-in's answer (Astra's plan 379 review)
   const [landing, setLanding] = useState<object | null>(null);
-  const control = useMemo<MailboxControl>(() => ({ which: box.which, switchTo: mailbox.switchTo, landOnMail: () => setLanding(box.client) }), [box.which, box.client]);
+  // a landing settles once Mail is open: the choices stay busy until Welcome has gone (Astra's plan 386 code review, 2)
+  const landed = useRef<(() => void)[]>([]);
+  const onLanded = useCallback(() => {
+    setLanding(null);
+    for (const done of landed.current.splice(0)) done();
+  }, []);
+  const control = useMemo<MailboxControl>(
+    () => ({
+      which: box.which,
+      switchTo: mailbox.switchTo,
+      landOnMail: () =>
+        new Promise<void>((done) => {
+          landed.current.push(done);
+          setLanding(box.client);
+        }),
+    }),
+    [box.which, box.client],
+  );
   return (
     // gesture handler's root, for What matters' swipes (plan 375)
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -62,7 +79,7 @@ export default function RootLayout() {
       {box.engine === "failed" ? <EngineFailed onRetry={mailbox.retry} /> : box.engine === "opening" ? <Opening /> : (
       <BootProvider>
         <SpaceProvider key={box.which} which={box.which}>
-          <Screens which={box.which} landing={landing === box.client} onLanded={() => setLanding(null)} />
+          <Screens which={box.which} landing={landing === box.client} onLanded={onLanded} />
         </SpaceProvider>
         {/* plan 380 §3: what the account's devices ask, said on every screen (yours only: the sample mail has no account) */}
         {box.which === "mail" && <DevicesWatch />}

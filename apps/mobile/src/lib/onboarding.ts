@@ -103,8 +103,11 @@ export const CONNECT_IDLE: ConnectState = { busy: null, error: null };
 export interface ConnectHandlers {
   /** opens the sample mail; false when it was refused (and said) */
   openSample(): Promise<boolean>;
-  /** a connected account: Welcome lands on Mail, Settings goes back */
-  connected(account: Account): void;
+  /**
+   * A connected account: Welcome lands on Mail, Settings goes back. The choices stay busy until it settles: Welcome's
+   * settles once Mail is open, so nothing (the sample mail) is chosen while the account is on its way (Astra's code review, 2)
+   */
+  connected(account: Account): void | Promise<void>;
 }
 
 export interface ConnectFlow {
@@ -147,8 +150,12 @@ export function connectFlow(connect: (method: ConnectMethod) => Promise<Connecte
       if (state.busy) return;
       set({ busy: method, error: null });
       const result = await connect(method);
-      set({ busy: null, error: result.kind === "failed" ? result.error : null });
-      if (result.kind === "connected") handlers.connected(result.account);
+      if (result.kind !== "connected") return set({ busy: null, error: result.kind === "failed" ? result.error : null });
+      try {
+        await handlers.connected(result.account);
+      } finally {
+        set(CONNECT_IDLE);
+      }
     },
     async openSample() {
       if (state.busy) return;

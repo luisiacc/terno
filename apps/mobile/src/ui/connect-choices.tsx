@@ -21,9 +21,9 @@ import { type } from "./type";
  * can sign in with (`connectChoice`: its clients, on its system), iCloud and other mail once the host reads IMAP (plan 387,
  * with `onOther`), what stopped a sign-in in words under them, and on Welcome, Look around with sample mail. One busy state
  * covers them all, kept with the mailbox's client. Connected: the success haptic, the snack, then the caller's
- * `onConnected` (Welcome lands on Mail, Settings goes back), even when the page has gone meanwhile.
+ * `onConnected` (Welcome lands on Mail, Settings goes back), even when the page has gone meanwhile; busy until it settles.
  */
-export function ConnectChoices({ onConnected, sample = false, onOther }: { onConnected: (account: Account) => void; sample?: boolean; onOther?: () => void }) {
+export function ConnectChoices({ onConnected, sample = false, onOther }: { onConnected: (account: Account) => void | Promise<void>; sample?: boolean; onOther?: () => void }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -38,7 +38,7 @@ export function ConnectChoices({ onConnected, sample = false, onOther }: { onCon
       connected(account) {
         successHaptic();
         snack.show(t("account.connected", { email: account.email }));
-        onConnected(account);
+        return onConnected(account);
       },
     });
   });

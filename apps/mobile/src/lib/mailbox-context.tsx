@@ -13,11 +13,11 @@ import { discardStuckWriting, stuckWriting } from "./writing";
 export interface MailboxControl {
   which: Which;
   switchTo(which: Which): Promise<"switched" | "already" | "busy" | { refused: string }>;
-  /** after a sign-in on Welcome: the tabs open on Mail once the account is there */
-  landOnMail(): void;
+  /** after a sign-in on Welcome: the tabs open on Mail once the account is there; settles then (Welcome has gone) */
+  landOnMail(): Promise<void>;
 }
 
-const MailboxContext = createContext<MailboxControl>({ which: "mail", switchTo: async () => "busy", landOnMail() {} });
+const MailboxContext = createContext<MailboxControl>({ which: "mail", switchTo: async () => "busy", landOnMail: async () => {} });
 
 export function MailboxProvider({ value, children }: { value: MailboxControl; children: ReactNode }) {
   return <MailboxContext.Provider value={value}>{children}</MailboxContext.Provider>;

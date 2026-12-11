@@ -73,6 +73,8 @@ function flowWith(o: { connect?: () => Promise<Connected>; openSample?: () => Pr
   return { flow, shown, connected, connect, openSample };
 }
 
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
 describe("plan 386: the choices' one busy state (Astra's review 9)", () => {
   it("never opens the sample mail, nor a second sign-in, while a sign-in runs", async () => {
     const answer = deferred<Connected>();
@@ -143,19 +145,24 @@ describe("plan 386: the choices' one busy state (Astra's review 9)", () => {
 });
 
 describe("plan 386: landing on Mail from Add your mail, in either arrival order (Astra's review 5)", () => {
-  /** the root's landing (`landsOnMail`) fed by the flow's `connected` and the accounts' event */
+  /** the root's landing (`landsOnMail`) fed by the flow's `connected` and the accounts' event; it settles once landed */
   function root() {
-    let pending = false;
+    let pending: (() => void) | null = null;
     let accounts: Account[] = [];
     let landed = 0;
     const check = () => {
-      if (landsOnMail(pending, accounts.length === 0, accounts)) {
-        pending = false;
+      if (landsOnMail(pending !== null, accounts.length === 0, accounts)) {
+        pending!();
+        pending = null;
         landed++;
       }
     };
     return {
-      landOnMail: () => ((pending = true), check()),
+      landOnMail: () =>
+        new Promise<void>((done) => {
+          pending = done;
+          check();
+        }),
       accountsEvent: (a: Account[]) => ((accounts = a), check()),
       get landed() {
         return landed;
@@ -177,14 +184,22 @@ describe("plan 386: landing on Mail from Add your mail, in either arrival order 
     expect(r.landed).toBe(1);
   });
 
-  it("the sign-in's answer first: it waits for the account, then lands once", async () => {
+  it("the sign-in's answer first: it waits for the account, busy all the while, then lands once (Astra's code review, 2)", async () => {
     const r = root();
+    const openSample = vi.fn(async () => true);
     const f = connectFlow(async () => ({ kind: "connected", account: ACCOUNT }));
-    f.handle({ openSample: async () => true, connected: r.landOnMail });
-    await f.connect("microsoft");
+    f.handle({ openSample, connected: r.landOnMail });
+    const running = f.connect("microsoft");
+    await tick();
     expect(r.landed).toBe(0);
+    // Welcome is still there: Look around with sample mail would switch away from the account on its way
+    expect(f.state.busy).toBe("microsoft");
+    await f.openSample();
+    expect(openSample).not.toHaveBeenCalled();
     r.accountsEvent([ACCOUNT]);
     expect(r.landed).toBe(1);
+    await running;
+    expect(f.state).toEqual(CONNECT_IDLE);
     r.accountsEvent([ACCOUNT]);
     expect(r.landed).toBe(1);
   });
