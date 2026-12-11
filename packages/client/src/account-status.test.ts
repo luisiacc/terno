@@ -3,7 +3,8 @@ import type { Account, AccountSyncState } from "@terno/core";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { describe, expect, it } from "vitest";
-import { accountStatus, accountTroubled, localized, retryIn, serviceLabel } from "./account-status";
+import { RpcError } from "@terno/core/rpc";
+import { accountStatus, accountTroubled, attemptError, localized, retryIn, serviceLabel } from "./account-status";
 
 setLocale("en", en);
 
@@ -42,5 +43,18 @@ describe("the parts", () => {
   });
   it("services by their names", () => {
     expect([serviceLabel("gmail"), serviceLabel("outlook"), serviceLabel("imap")]).toEqual(["Gmail", "Outlook", "IMAP/SMTP"]);
+  });
+});
+
+describe("attemptError", () => {
+  it("says a refused password plainly, with the server's words below", () => {
+    setLocale("en", en);
+    const refused = new RpcError("BAD_REQUEST", "535 Authentication failed", undefined, { i18n: { key: "errors.imap.loginFailed" } });
+    expect(attemptError(refused)).toEqual({ message: en["signIn.passwordRefused"], detail: "535 Authentication failed" });
+  });
+
+  it("gives anything else as it came", () => {
+    expect(attemptError(new Error("Google said no"))).toEqual({ message: "Google said no" });
+    expect(attemptError("offline")).toEqual({ message: "offline" });
   });
 });

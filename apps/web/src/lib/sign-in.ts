@@ -10,13 +10,14 @@
  *   Google page timing out five minutes later), whether or not the account needed a sign-in
  *   (Settings changes a healthy account's password through the same path).
  */
-import { needsSignIn } from "@terno/client/account-status";
+import { attemptError, needsSignIn, type AttemptError } from "@terno/client/account-status";
 import { signInMethod, unhandled, type Account } from "@terno/core";
-import { RpcError } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { snack, withdrawSnack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
+
+export { attemptError };
 
 const WEB = import.meta.env.VITE_TARGET === "web";
 
@@ -24,7 +25,7 @@ export interface Attempt {
   seq: number;
   busy: boolean;
   /** what went wrong, in the user's words; `detail` is the server's own (a refused password) */
-  error: { message: string; detail?: string } | null;
+  error: AttemptError | null;
 }
 
 interface SignInState {
@@ -130,12 +131,6 @@ function setAttempt(accountId: number, attempt: Attempt | null): void {
 
 const latest = (accountId: number, mine: number) => useSignIn.getState().attempts.get(accountId)?.seq === mine;
 
-/** What failed, plainly: a refused password says so (the server's words below it), anything else as it came. */
-export function attemptError(error: unknown): Attempt["error"] {
-  const message = error instanceof Error ? error.message : String(error);
-  if (error instanceof RpcError && error.i18n?.key === "errors.imap.loginFailed") return { message: t("signIn.passwordRefused"), detail: message };
-  return { message };
-}
 
 /**
  * Signs the account in again: Gmail with Google (the desktop's browser page, or the web's popup,

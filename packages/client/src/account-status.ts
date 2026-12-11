@@ -1,4 +1,5 @@
 import { unhandled, type Account, type AccountKind } from "@terno/core";
+import { RpcError } from "@terno/core/rpc";
 import { isLocalized, localeTag, t, translate } from "@terno/i18n";
 
 /** An account whose sign-in expired or was refused: it asks, calmly (plan 25), rather than showing an error. */
@@ -49,4 +50,17 @@ export function serviceLabel(kind: AccountKind): string {
   case "imap": return "IMAP/SMTP";
   default: return unhandled(kind);
   }
+}
+
+/** What a sign-in or connection attempt's failure says: `detail` is the server's own words (a refused password) */
+export interface AttemptError {
+  message: string;
+  detail?: string;
+}
+
+/** What failed, plainly: a refused password says so (the server's words below it), anything else as it came. */
+export function attemptError(error: unknown): AttemptError {
+  const message = error instanceof Error ? error.message : String(error);
+  if (error instanceof RpcError && error.i18n?.key === "errors.imap.loginFailed") return { message: t("signIn.passwordRefused"), detail: message };
+  return { message };
 }
