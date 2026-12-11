@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./account-status": "./src/account-status.ts",
+    "./apple-purchase": "./src/apple-purchase.ts",
     "./ai-offer": "./src/ai-offer.ts",
     "./ai-write": "./src/ai-write.ts",
     "./ask-citations": "./src/ask-citations.ts",

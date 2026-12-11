@@ -1,0 +1,213 @@
+/** Plan 372: Terno Pro through StoreKit 2, framework-free (the phone's My Account and its root's transaction listener). */
+import type { AppleSubmitResult } from "@terno/core";
+import { describe, expect, it, vi } from "vitest";
+import { APPLE_PRO_PRODUCT_ID, appleOffered, appleVia, createApplePurchase, followTransactions, type AppleStore, type ApplePurchaseState, type StorePurchase, type StoreTransaction } from "./apple-purchase";
+
+const PRODUCT = APPLE_PRO_PRODUCT_ID;
+const TOKEN = "6f1c1f4e-4a3e-4c55-9a40-6b1f0e0c9a11";
+const tx = (id: string): StoreTransaction => ({ id, jws: `h.${id}.s` });
+
+function fakeStore(o: { purchase?: StorePurchase; current?: StoreTransaction[]; unfinished?: StoreTransaction[]; product?: boolean } = {}) {
+  let listener: ((t: StoreTransaction) => void) | null = null;
+  // as StoreKit: a finished transaction is no longer unfinished
+  let waiting = [...(o.unfinished ?? [])];
+  const store = {
+    product: vi.fn(async (id: string) => (o.product === false ? null : { id, displayPrice: "$17.99", periodValue: 1, periodUnit: "month" })),
+    purchase: vi.fn(async () => o.purchase ?? { kind: "purchased" as const, transaction: tx("1") }),
+    unfinished: vi.fn(async () => waiting),
+    current: vi.fn(async () => o.current ?? []),
+    sync: vi.fn(async () => {}),
+    finish: vi.fn(async (id: string) => {
+      waiting = waiting.filter((t) => t.id !== id);
+    }),
+    onTransaction: vi.fn((l: (t: StoreTransaction) => void) => {
+      listener = l;
+      return () => (listener = null);
+    }),
+  } satisfies AppleStore;
+  return { store, update: (t: StoreTransaction) => listener?.(t), listening: () => listener !== null };
+}
+
+function fakeVia(answer: (jws: string, restore?: boolean) => AppleSubmitResult | Promise<AppleSubmitResult> = () => ({ finish: true, state: "active" })) {
+  return {
+    prepare: vi.fn(async () => ({ appAccountToken: TOKEN, productId: PRODUCT })),
+    submit: vi.fn(async (jws: string, restore?: boolean) => answer(jws, restore)),
+  };
+}
+
+function flow(store: AppleStore, via: ReturnType<typeof fakeVia>) {
+  const seen: ApplePurchaseState[] = [];
+  const f = createApplePurchase(store, via, (s) => seen.push(s));
+  return { f, seen, last: () => f.state() };
+}
+
+describe("plan 372: Get Pro through the App Store", () => {
+  it("made ready on Terno's server, bought with its token, sent, finished on the server's word: Pro", async () => {
+    const { store } = fakeStore();
+    const via = fakeVia();
+    const { f, last } = flow(store, via);
+    await f.load(PRODUCT);
+    expect(last().product?.displayPrice).toBe("$17.99");
+    await f.buy();
+    expect(store.purchase).toHaveBeenCalledWith(PRODUCT, TOKEN);
+    expect(via.submit).toHaveBeenCalledWith("h.1.s", false);
+    expect(store.finish).toHaveBeenCalledWith("1");
+    expect(last()).toMatchObject({ busy: null, outcome: "pro", error: null });
+  });
+
+  it("cancelled says nothing; Ask to Buy waits; nothing is sent or finished for either", async () => {
+    for (const [purchase, outcome] of [[{ kind: "cancelled" }, null], [{ kind: "pending" }, "pending"]] as const) {
+      const { store } = fakeStore({ purchase });
+      const via = fakeVia();
+      const { f, last } = flow(store, via);
+      await f.buy();
+      expect(last()).toMatchObject({ busy: null, outcome, error: null });
+      expect(via.submit).not.toHaveBeenCalled();
+      expect(store.finish).not.toHaveBeenCalled();
+    }
+  });
+
+  it("revision 10: unreachable keeps the transaction (later); another account's and a refused one are finished", async () => {
+    for (const [answer, outcome, finished] of [
+      [{ finish: false, state: "later" }, "later", false],
+      [{ finish: true, state: "linked" }, "linked", true],
+      [{ finish: true, state: "refused" }, "refused", true],
+    ] as const) {
+      const { store } = fakeStore();
+      const { f, last } = flow(store, fakeVia(() => answer));
+      await f.buy();
+      expect(last().outcome).toBe(outcome);
+      expect(store.finish).toHaveBeenCalledTimes(finished ? 1 : 0);
+    }
+    // the backend unreachable at all: the purchase is made, its word to come
+    const { store } = fakeStore();
+    const { f, last } = flow(store, fakeVia(() => Promise.reject(new Error("down"))));
+    await f.buy();
+    expect(last().outcome).toBe("later");
+    expect(store.finish).not.toHaveBeenCalled();
+  });
+
+  it("a purchase the backend won't make ready says why, and StoreKit's sheet never opens; two taps make one purchase", async () => {
+    const { store } = fakeStore();
+    const via = fakeVia();
+    via.prepare.mockRejectedValueOnce(new Error("Pro can’t be bought here right now."));
+    const { f, last } = flow(store, via);
+    await f.buy();
+    expect(last()).toMatchObject({ busy: null, outcome: null, error: "Pro can’t be bought here right now." });
+    expect(store.purchase).not.toHaveBeenCalled();
+    await Promise.all([f.buy(), f.buy()]);
+    expect(store.purchase).toHaveBeenCalledTimes(1);
+  });
+
+  it("a product the App Store doesn't sell here is missing (no price is ever made up)", async () => {
+    const { store } = fakeStore({ product: false });
+    const { f, last } = flow(store, fakeVia());
+    await f.load(PRODUCT);
+    expect(last()).toMatchObject({ product: null, missing: true });
+  });
+
+  it("Restore syncs the App Store, sends each subscription as a restore, and says the best news; nothing held is none", async () => {
+    const { store } = fakeStore({ current: [tx("a"), tx("b")] });
+    const via = fakeVia((jws) => (jws === "h.a.s" ? { finish: true, state: "ended" } : { finish: true, state: "linked" }));
+    const { f, last } = flow(store, via);
+    await f.restore();
+    expect(store.sync).toHaveBeenCalledTimes(1);
+    expect(via.submit.mock.calls).toEqual([
+      ["h.a.s", true],
+      ["h.b.s", true],
+    ]);
+    expect(last().outcome).toBe("linked");
+
+    const empty = fakeStore();
+    const none = flow(empty.store, fakeVia());
+    await none.f.restore();
+    expect(none.last().outcome).toBe("none");
+    // a sync the person cancelled (or that failed) says so
+    empty.store.sync.mockRejectedValueOnce(new Error("Couldn’t reach the App Store."));
+    await none.f.restore();
+    expect(none.last()).toMatchObject({ outcome: null, error: "Couldn’t reach the App Store." });
+  });
+
+  it("gone from the screen, nothing more is published", async () => {
+    const { store } = fakeStore();
+    const { f, seen } = flow(store, fakeVia());
+    f.dispose();
+    await f.buy();
+    await f.load(PRODUCT);
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("plan 372: the app root's transactions", () => {
+  it("sends every unfinished transaction at start and each update, finishing only on a final answer; a kept one goes again on the next drain", async () => {
+    const answers: Record<string, AppleSubmitResult> = { "h.1.s": { finish: true, state: "active" }, "h.2.s": { finish: false, state: "later" } };
+    const { store, update, listening } = fakeStore({ unfinished: [tx("1"), tx("2")] });
+    const via = fakeVia((jws) => answers[jws]!);
+    const heard: string[] = [];
+    const follow = followTransactions(store, via, { onAnswer: (s) => heard.push(s) });
+    expect(listening()).toBe(true);
+    await follow.drain();
+    expect(store.finish.mock.calls).toEqual([["1"]]);
+    expect(heard).toEqual(["active", "later"]);
+    // a renewal while the app runs
+    answers["h.3.s"] = { finish: true, state: "active" };
+    update(tx("3"));
+    await follow.drain();
+    expect(store.finish.mock.calls).toEqual([["1"], ["3"]]);
+    // reachable again: the kept one is taken now
+    answers["h.2.s"] = { finish: true, state: "active" };
+    await follow.drain();
+    expect(store.finish.mock.calls.at(-1)).toEqual(["2"]);
+    follow.stop();
+    expect(listening()).toBe(false);
+  });
+
+  it("the same transaction from the listener and a drain at once is sent once", async () => {
+    let release!: () => void;
+    const { store, update } = fakeStore({ unfinished: [tx("1")] });
+    let sent!: () => void;
+    const reached = new Promise<void>((r) => (sent = r));
+    const via = fakeVia(() => {
+      sent();
+      return new Promise<AppleSubmitResult>((r) => (release = () => r({ finish: true, state: "active" })));
+    });
+    const follow = followTransactions(store, via);
+    const drained = follow.drain();
+    await reached;
+    update(tx("1"));
+    release();
+    await drained;
+    expect(via.submit).toHaveBeenCalledTimes(1);
+    expect(store.finish).toHaveBeenCalledWith("1");
+    follow.stop();
+  });
+});
+
+describe("plan 372: the backend's half", () => {
+  it("calls plan.applePrepare and plan.appleSubmit (restore only when asked)", async () => {
+    const call = vi.fn(async () => ({}));
+    const via = appleVia({ call, on: () => () => {} } as never);
+    await via.prepare();
+    await via.submit("a.b.c");
+    await via.submit("a.b.c", true);
+    expect(call.mock.calls).toEqual([
+      ["plan.applePrepare", {}],
+      ["plan.appleSubmit", { jws: "a.b.c" }],
+      ["plan.appleSubmit", { jws: "a.b.c", restore: true }],
+    ]);
+  });
+});
+
+describe("plan 372: where the App Store offer shows", () => {
+  const free = { plan: { tier: "free" as const }, offer: { available: true, tiers: [{ id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: null, yearly: null }], revision: null }, purchase: { claim: "none" as const, account: null, signInAgain: false, aiConsent: false } };
+  it("mirrors the desktop's offer: Free with a server, no paid purchase waiting; never in the sample mail, by the stand-in or without StoreKit", () => {
+    expect(appleOffered(free, { demo: false, storeKit: true })).toBe(true);
+    expect(appleOffered(undefined, { demo: false, storeKit: true })).toBe(false);
+    expect(appleOffered(free, { demo: true, storeKit: true })).toBe(false);
+    expect(appleOffered(free, { demo: false, storeKit: false })).toBe(false);
+    expect(appleOffered({ ...free, offer: { ...free.offer, standIn: true } }, { demo: false, storeKit: true })).toBe(false);
+    expect(appleOffered({ ...free, purchase: { ...free.purchase, claim: "paid" } }, { demo: false, storeKit: true })).toBe(false);
+    expect(appleOffered({ ...free, offer: { available: false, tiers: [], revision: null } }, { demo: false, storeKit: true })).toBe(false);
+    expect(appleOffered({ ...free, plan: { tier: "pro", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month", store: "apple" } }, { demo: false, storeKit: true })).toBe(false);
+  });
+});
