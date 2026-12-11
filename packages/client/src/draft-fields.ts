@@ -1,0 +1,80 @@
+import { isValidEmail, parseAddressList, signatureBlock, signatureImageHash, type Address, type AttachmentRef, type DraftSignature, type Handoff } from "@terno/core";
+import type { DraftAddress, DraftMode, ReplyContext } from "@terno/core/rpc";
+
+/**
+ * A draft's content as every composer holds it (plan 377 §4: the desktop's `DraftFields`, moved for the phone), and the
+ * pure rules over it: what's saved for its recipients, what's sent, whether anything was written.
+ */
+
+/** Per field, the addresses Terno put there (anything else in that field the user typed). */
+export interface AutoRecipients {
+  to: string[];
+  cc: string[];
+  bcc: string[];
+}
+export const NO_AUTO: AutoRecipients = { to: [], cc: [], bcc: [] };
+
+export interface DraftFields {
+  showSourceContext?: boolean;
+  attachments?: AttachmentRef[];
+  accountId: number;
+  threadId: number | null;
+  mode: DraftMode;
+  /** recipients as typed (comma-separated); `auto` remembers, per field, which addresses Terno filled in there */
+  toText: string;
+  ccText: string;
+  bccText: string;
+  auto: AutoRecipients;
+  subject: string;
+  subjectEdited: boolean;
+  /** the written part's plain text (always the alternative of bodyHtml when there is one) */
+  bodyText: string;
+  /** the written part as mail HTML ('' = a plain draft, opened as its text) */
+  bodyHtml: string;
+  quotedText: string;
+  includeQuote: boolean;
+  replyContext?: ReplyContext | null;
+  inReplyToMessageId: number | null;
+  forwardOfMessageId: number | null;
+  uiState: "open" | "collapsed";
+  /** plan 210 (iteration 4): Hand to…'s hand-off, saved with the forward (only a forward keeps one) */
+  handoff?: Handoff | null;
+  /** plan 351: its own signature choice (another, none, or its own copy); null follows its account's default */
+  signature?: DraftSignature | null;
+}
+
+/**
+ * Recipients as typed, for saving: everything, unfinished addresses too
+ * ("bob@" must survive a reload), `auto` on the ones Terno filled in.
+ */
+export function recipients(text: string, auto: readonly string[]): DraftAddress[] {
+  const autoSet = new Set(auto.map((e) => e.toLowerCase()));
+  return parseAddressList(text).map((a) => (autoSet.has(a.email.toLowerCase()) ? { ...a, auto: true as const } : a));
+}
+
+/** Recipients for sending: valid addresses only (a send is refused while anything typed isn't one). */
+export function validRecipients(text: string): Address[] {
+  return parseAddressList(text).filter((a) => isValidEmail(a.email));
+}
+
+/** What is sent: what the user wrote, the draft's signature (its text), then the quoted original when it is kept. */
+export function sendBody(d: Pick<DraftFields, "bodyText" | "quotedText" | "includeQuote">, signature = ""): string {
+  const parts = [d.bodyText.replace(/\s+$/, ""), signatureBlock(signature)].filter(Boolean);
+  const body = parts.join("\n\n");
+  return d.includeQuote && d.quotedText ? `${body}\n\n${d.quotedText}` : body;
+}
+
+/**
+ * Nothing the user put in the fields: no text, no subject of theirs, no file, no signature chosen, only the addresses
+ * Terno filled in. (A composer adds what it alone knows: a send in flight, files a stored revision still owns.)
+ */
+export function nothingTyped(d: Pick<DraftFields, "bodyText" | "bodyHtml" | "subjectEdited" | "attachments" | "signature" | "auto" | "toText" | "ccText" | "bccText">): boolean {
+  // plan 351 (Codex critique 1): a signature chosen (none too) or edited is the user's work; the account's default isn't
+  // plan 351 (Gemini review): the pictures a send made the draft's files of aren't something written
+  const files = (d.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
+  if (d.bodyText.trim() || /<img\b/i.test(d.bodyHtml) || d.subjectEdited || files.length || d.signature) return false;
+  return (["to", "cc", "bcc"] as const).every((field) => {
+    const auto = d.auto[field].map((email) => email.toLowerCase());
+    return parseAddressList(d[`${field}Text`]).every((a) => auto.includes(a.email.toLowerCase()));
+  });
+}

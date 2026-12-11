@@ -1,9 +1,10 @@
-import { formatAddressList, isValidEmail, parseAddressList, signatureBlock, signatureImageHash, type Address } from "@terno/core";
+import { formatAddressList, parseAddressList, signatureBlock, signatureImageHash, type Address } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { Draft, DraftAddress, DraftMode, ReplyContext } from "@terno/core/rpc";
 import { create } from "zustand";
 import { emailDocument, GAP, textToHtml } from "@terno/richtext/quote";
 import { client } from "~/rpc/connection";
+import { nothingTyped, recipients, type AutoRecipients, type DraftFields } from "@terno/client/draft-fields";
 import { exposeForTests } from "~/lib/render-probe";
 
 /**
@@ -37,13 +38,7 @@ import { exposeForTests } from "~/lib/render-probe";
 
 export type DraftStatus = "clean" | "dirty" | "saving" | "saved" | "error";
 
-/** Per field, the addresses Terno put there (anything else in that field the user typed). */
-export interface AutoRecipients {
-  to: string[];
-  cc: string[];
-  bcc: string[];
-}
-export const NO_AUTO: AutoRecipients = { to: [], cc: [], bcc: [] };
+export { NO_AUTO, type AutoRecipients } from "@terno/client/draft-fields";
 
 export interface DraftRecovery {
   state: "missing" | "copying" | "refused" | "unknown";
@@ -114,10 +109,7 @@ export interface LocalDraft {
   signature?: import("@terno/core").DraftSignature | null;
 }
 
-export type DraftFields = Pick<
-  LocalDraft,
-  "showSourceContext" | "attachments" | "accountId" | "threadId" | "mode" | "toText" | "ccText" | "bccText" | "auto" | "subject" | "subjectEdited" | "bodyText" | "bodyHtml" | "quotedText" | "includeQuote" | "replyContext" | "inReplyToMessageId" | "forwardOfMessageId" | "uiState" | "handoff" | "signature"
->;
+export type { DraftFields } from "@terno/client/draft-fields";
 
 interface DraftsState {
   held: boolean;
@@ -208,29 +200,10 @@ const drop = (key: string) =>
 
 // ───────────────────────────── pure helpers ─────────────────────────────
 
-/**
- * Recipients as typed, for saving: everything, unfinished addresses too
- * ("bob@" must survive a reload), `auto` on the ones Terno filled in.
- */
-export function recipients(text: string, auto: readonly string[]): DraftAddress[] {
-  const autoSet = new Set(auto.map((e) => e.toLowerCase()));
-  return parseAddressList(text).map((a) => (autoSet.has(a.email.toLowerCase()) ? { ...a, auto: true as const } : a));
-}
-
-/** Recipients for sending: valid addresses only (sendDraft refuses to send when anything typed isn't one). */
-export function validRecipients(text: string): Address[] {
-  return parseAddressList(text).filter((a) => isValidEmail(a.email));
-}
+export { recipients, sendBody, validRecipients } from "@terno/client/draft-fields";
 
 /** The signature block appended below what is written (core's, shared with plan 116's forwards). */
 export { signatureBlock };
-
-/** What is sent: what the user wrote, the draft's signature (its text), then the quoted original when it is kept. */
-export function sendBody(d: Pick<LocalDraft, "bodyText" | "quotedText" | "includeQuote">, signature = ""): string {
-  const parts = [d.bodyText.replace(/\s+$/, ""), signatureBlock(signature)].filter(Boolean);
-  const body = parts.join("\n\n");
-  return d.includeQuote && d.quotedText ? `${body}\n\n${d.quotedText}` : body;
-}
 
 /**
  * sendBody's HTML twin (plan 16): the written part's mail HTML (trailing empty lines dropped), the signature's HTML
@@ -586,14 +559,7 @@ export const authored = (d: LocalDraft): boolean => d.localRev > 0 || d.id !== n
  * isn't kept when it closes, however it got an id on the way (plan 158). Pass what `materialize` returns.
  */
 export function nothingWritten(d: LocalDraft): boolean {
-  // plan 351 (Codex critique 1): a signature chosen (none too) or edited is the user's work; the account's default isn't
-  // plan 351 (Gemini review): the pictures a send made the draft's files of aren't something written
-  const files = (d.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
-  if (d.bodyText.trim() || /<img\b/i.test(d.bodyHtml) || d.subjectEdited || files.length || (d.attachmentOwner && !d.attachments?.length) || d.recovery || d.sending || d.signature) return false;
-  return (["to", "cc", "bcc"] as const).every((field) => {
-    const auto = d.auto[field].map((email) => email.toLowerCase());
-    return parseAddressList(d[`${field}Text`]).every((a) => auto.includes(a.email.toLowerCase()));
-  });
+  return !(d.attachmentOwner && !d.attachments?.length) && !d.recovery && !d.sending && nothingTyped(d);
 }
 
 /** No message in it: no text, no picture, no file. A forward always carries one, the message it forwards (plan 158). */
