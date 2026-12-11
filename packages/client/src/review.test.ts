@@ -1,5 +1,6 @@
+import type { Category } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { foldReview, groupKey } from "./review-groups";
+import { foldReview, groupKey, mostWaiting, nextToSort, reviewTotals } from "./review";
 
 const row = (id: number, subject: string, fromEmail = "invoice+statements@vercel.com", accountId = 1) => ({ id, accountId, fromEmail, subject });
 const none = { unfolded: new Set<string>(), keep: new Set<number>() };
@@ -42,5 +43,30 @@ describe("plan 323: To sort folds look-alike mail", () => {
     const { rows: shown, groups } = foldReview(rows, { unfolded: new Set([groupKey(rows[0]!)!]), keep: new Set() });
     expect(ids(shown)).toEqual([1, 2, 3]);
     expect([...groups.keys()]).toEqual([3]);
+  });
+});
+
+const cat = (id: number, name: string): Category => ({ id, name, color: "cyan", showInInbox: true }) as unknown as Category;
+const CATS = [cat(1, "Facturas"), cat(2, "Clientes"), cat(3, "Lecturas")];
+
+describe("reviewTotals", () => {
+  it("sums every category's suggestions and lists those with any, in the sidebar's order (plan 200)", () => {
+    const { total, pending } = reviewTotals(CATS, { 1: 4, 2: 0, 3: 31 });
+    expect(total).toBe(35);
+    expect(pending.map((p) => [p.category.name, p.count])).toEqual([["Facturas", 4], ["Lecturas", 31]]);
+    // reordered in the sidebar (ids no longer ascending): its order, as it is now
+    expect(reviewTotals([CATS[2]!, CATS[0]!, CATS[1]!], { 1: 4, 2: 14, 3: 31 }).pending.map((p) => p.category.id)).toEqual([3, 1, 2]);
+    expect(reviewTotals(CATS, {})).toEqual({ total: 0, pending: [] });
+  });
+
+  it("Review starts on the one with the most waiting, the first in the sidebar's order when level; none with nothing", () => {
+    expect(mostWaiting(reviewTotals(CATS, { 1: 4, 2: 14, 3: 31 }).pending)?.category.id).toBe(3);
+    expect(mostWaiting(reviewTotals([CATS[1]!, CATS[0]!, CATS[2]!], { 1: 9, 2: 9, 3: 1 }).pending)?.category.id).toBe(2);
+    expect(mostWaiting([])).toBeNull();
+  });
+
+  it("an emptied Review goes on to the most waiting of the others, though its own count hasn't caught up yet", () => {
+    expect(nextToSort(CATS, { 1: 4, 2: 14, 3: 31 }, 3)?.id).toBe(2);
+    expect(nextToSort(CATS, { 3: 31 }, 3)).toBeNull();
   });
 });

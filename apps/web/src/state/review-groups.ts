@@ -1,4 +1,5 @@
-import { inAllInbox, normalizeText, subjectIdentity, type ThreadSummary } from "@terno/core";
+import { inAllInbox, type ThreadSummary } from "@terno/core";
+import type { ReviewGroup } from "@terno/client/review";
 import { create } from "zustand";
 import { useApp } from "./app";
 
@@ -9,57 +10,8 @@ import { useApp } from "./app";
  * everywhere in Review (its answers, y / n, the reader's chip, any action on it) until "N more" unfolds it.
  */
 
-type Row = Pick<ThreadSummary, "id" | "accountId" | "fromEmail" | "subject">;
-
-export interface ReviewGroup<T extends Row = ThreadSummary> {
-  /** what its threads share (the account, the sender, the subject's identity) */
-  key: string;
-  /** every thread it stands for: the shown row first, then the rest newest first */
-  rows: T[];
-}
-
-/** What a row folds by; null for a row that never folds (no subject to match by) */
-export function groupKey(t: Row): string | null {
-  const subject = t.subject.trim();
-  if (!subject) return null;
-  return `${t.accountId}\u0000${t.fromEmail.trim().toLowerCase()}\u0000${subjectIdentity(normalizeText(subject))}`;
-}
-
-/**
- * The rows to show, in their order, a group in the place of its newest thread, and each shown group's threads. One
- * pass buckets the rows by key (a regex pass over each subject and a Map insert), one lays them out: linear in the
- * page, no pairwise comparison and no sort. `unfolded`: keys the user opened, whose rows stay apart. `keep`: the open
- * and the checked threads, never folded out of sight (the first of them in a group is its row: newer mail joining the
- * group can't close the reader or drop a row from the selection).
- */
-export function foldReview<T extends Row>(rows: readonly T[], { unfolded, keep }: { unfolded: ReadonlySet<string>; keep: ReadonlySet<number> }): { rows: T[]; groups: Map<number, ReviewGroup<T>> } {
-  const buckets = new Map<string, T[]>();
-  const keyOf = new Map<number, string>();
-  for (const t of rows) {
-    const key = groupKey(t);
-    if (key === null || unfolded.has(key)) continue;
-    keyOf.set(t.id, key);
-    const bucket = buckets.get(key);
-    if (bucket) bucket.push(t);
-    else buckets.set(key, [t]);
-  }
-  const shown: T[] = [];
-  const groups = new Map<number, ReviewGroup<T>>();
-  for (const t of rows) {
-    const key = keyOf.get(t.id);
-    const bucket = key === undefined ? undefined : buckets.get(key)!;
-    if (!bucket || bucket.length < 2) {
-      shown.push(t);
-      continue;
-    }
-    // the group's place is its newest thread's (the first of it in the page); the rest of it isn't a row
-    if (bucket[0] !== t) continue;
-    const head = (keep.size && bucket.find((m) => keep.has(m.id))) || t;
-    shown.push(head);
-    groups.set(head.id, { key: key!, rows: [head, ...bucket.filter((m) => m !== head)] });
-  }
-  return { rows: shown, groups };
-}
+/** The fold itself moved to @terno/client (plan 380): the phone's To sort folds alike. */
+export { foldReview, groupKey, type ReviewGroup } from "@terno/client/review";
 
 /** The threads the fold keeps as rows: the open one and the checked ones */
 export function keptInFold(s: { selectedId: number | null; checked: ReadonlySet<number> }): Set<number> {

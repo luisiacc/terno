@@ -1,15 +1,9 @@
-// @vitest-environment jsdom
 import type { FollowupRow } from "@terno/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
-vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: () => () => {}, connectionVersion: 1 } }));
-vi.mock("~/lib/open-dwell", () => ({ onExplicitOpen: () => {}, noteExplicitOpen: () => {}, dwellOn: { shown: () => true } }));
-
-const { followupLine, followupWhen, withoutPerson } = await import("./followups");
-const { setLocale } = await import("@terno/i18n");
-const en = (await import("@terno/i18n/locales/en")).default;
-const es = (await import("@terno/i18n/locales/es")).default;
+import { setLocale } from "@terno/i18n";
+import en from "@terno/i18n/locales/en";
+import es from "@terno/i18n/locales/es";
+import { afterEach, describe, expect, it } from "vitest";
+import { followupLine, followupWhen, withoutPerson } from "./followups";
 
 /** Plan 161: what the thread's line says, at a fixed instant: Thursday 22 October 2026, 4:00 PM local. */
 const NOW = new Date(2026, 9, 22, 16, 0).getTime();

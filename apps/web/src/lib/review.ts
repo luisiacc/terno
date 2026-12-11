@@ -1,4 +1,3 @@
-import type { Category } from "@terno/core";
 import { getApp, navigate, setApp, useApp, type AppState } from "~/state/app";
 import { reloadList, useList } from "~/state/list";
 import { groupOf, markUnfolded } from "~/state/review-groups";
@@ -10,39 +9,8 @@ import { groupOf, markUnfolded } from "~/state/review-groups";
  * left elsewhere: Undo brings the rows back where you are.
  */
 
-export interface Pending {
-  category: Category;
-  count: number;
-}
-
-/** The categories with suggestions waiting, the most first (ties in the sidebar's order), and their sum: the sidebar's number. */
-export function reviewTotals(categories: readonly Category[], suggestions: Readonly<Record<number, number>>): { total: number; pending: Pending[] } {
-  let total = 0;
-  const pending: Pending[] = [];
-  for (const category of categories) {
-    const count = suggestions[category.id] ?? 0;
-    if (count <= 0) continue;
-    total += count;
-    pending.push({ category, count });
-  }
-  // plan 200: in the sidebar's order (the categories' own, as it draws them): where the user looks for one
-  return { total, pending };
-}
-
-/** The one with the most waiting, the first of them in the sidebar's order when they're level (where Review starts) */
-export function mostWaiting(pending: readonly Pending[]): Pending | null {
-  let most: Pending | null = null;
-  for (const p of pending) if (!most || p.count > most.count) most = p;
-  return most;
-}
-
-/**
- * Plan 192: where an emptied Review goes on to: the category with the most waiting that isn't the one in view (by id: its
- * own count may not have caught up yet), or none.
- */
-export function nextToSort(categories: readonly Category[], suggestions: Readonly<Record<number, number>>, current: number): Category | null {
-  return mostWaiting(reviewTotals(categories, suggestions).pending.filter((p) => p.category.id !== current))?.category ?? null;
-}
+/** The totals moved to @terno/client (plan 380): the phone's To sort counts alike. */
+export { mostWaiting, nextToSort, reviewTotals, type Pending } from "@terno/client/review";
 
 /** Where Review was entered from: a mailbox, an account's folder, a list of its own or a search. */
 type Origin = Pick<AppState, "view" | "accountId" | "categoryId" | "folder" | "gmailTab" | "reminders" | "followups" | "putAway" | "today" | "people" | "person" | "query" | "selectedId"> & {
