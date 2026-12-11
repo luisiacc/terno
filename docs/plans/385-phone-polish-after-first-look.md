@@ -122,3 +122,37 @@ The request is split across three plans:
 - Formatting in phone signatures.
 - Importing a Gmail signature on the phone.
 - Folder reordering.
+
+## Revisions after Astra's review of the plan
+
+Astra gave twelve points, and all are taken.
+
+1. **The phone never sends a signature's HTML or pictures.** `send-draft.ts:38` passes only `signature.text`, and `composer.tsx:477` filters out the pictures. This is a parity gap even for signatures made on the desktop.
+   - Send builds the HTML body (the message, then the signature's HTML, then the quote) and keeps the plain-text part.
+   - Before the final save, the signature's pictures become the draft's own inline attachments, as the desktop does (`apps/web/src/lib/compose.ts:1233`): a missing one is staged, and an existing content id is reused after Undo.
+   - The attachment budget counts the signature's HTML and pictures.
+   - The composer previews a signature that is only a picture.
+   - Tests: Send and Undo send carry the inline picture; a message near the size limit.
+2. **Signatures get their own text-and-pictures model** in `@terno/client`, not a widened `editableAsText`, which snippets share (`writing-edit.ts:12`).
+   - Editing a phone signature's text keeps its pictures.
+   - Renaming a desktop rich signature leaves its HTML untouched.
+3. **A picture is added only to the editing session that asked for it.** It is applied to the editor's current value, never to the value from an earlier render (`list-editor.tsx:31`). One that finishes after the page has closed is dropped.
+4. **Picking a picture:**
+   - The picker takes images only, one at a time. It is not the attachment picker, which also takes videos and several files.
+   - The picture is resized on the phone, its real encoded size is checked, and its width goes into the `<img>` (the RPCs carry no width).
+5. **The six-picture limit is checked when a picture is picked,** with a translated message, before anything is uploaded. Pictures are counted by distinct hash. The backend's separate storage-full error is kept.
+6. **Sample mail:**
+   - Settings shows a "Terno Pro" row under "Your own mail", which opens My Account's Pro card.
+   - The card's button uses `switchMailbox("mail")`, since Add account redirects in the sample mail.
+   - The card is information only: no Subscribe and no Restore, because both transaction actions stay behind `appleOffered`.
+7. **My Account only explains states it can tell apart:**
+   - `missing` (StoreKit failed or the product is missing) keeps its message;
+   - an empty catalog and a paid purchase still being confirmed get one line each;
+   - Starting, Sign in again and Pro are unchanged.
+
+   No guesses about the country.
+8. **Follow-ups shows when `listed.items.length > 0`,** the conversations in the current space, not `open.rows`.
+9. **Show more is one contiguous group:**
+   - Inbox, then Starred, then Follow-ups and To sort when shown, then "Show more" over Sent, Drafts, Archive, Spam and Trash, then categories and folders.
+   - Order is tested with both AI rows present.
+10. **What matters: a smaller change.** Feed rows already match Mail's avatar, gap and line height. Raise `feed-row.tsx` `styles.row`'s vertical padding from 10 to about 14 pt, which the open, Earlier and newsletter rows share, and the summary's bottom space.
