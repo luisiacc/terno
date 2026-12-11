@@ -92,3 +92,12 @@ export function editableAsText(s: Pick<Signature, "html">): boolean {
   for (const m of rest.matchAll(/<[^>]*>/g)) if (!PLAIN_TAG.test(m[0])) return false;
   return true;
 }
+
+/**
+ * Plan 382 (Astra's review, 1): the HTML an edit on the phone saves. The HTML it was opened with stays while its text is
+ * what it was (a new name never rewrites a signature's or a snippet's formatting or pictures); only an edited text makes
+ * new HTML, from the text.
+ */
+export function keptHtml(text: string, opened: { text: string; html: string } | null): string {
+  return opened && opened.text === text ? opened.html : plainSignatureHtml(text);
+}

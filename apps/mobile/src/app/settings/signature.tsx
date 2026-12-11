@@ -1,15 +1,14 @@
-import { editableAsText, plainSignatureHtml } from "@terno/client/signature-choice";
+import { editableAsText } from "@terno/client/signature-choice";
 import type { Signature, SignatureFields } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Alert, ScrollView, StyleSheet } from "react-native";
 import { useWatched, useWriting } from "../../lib/use-writing";
+import { signatureEdit, type SignatureView } from "../../lib/writing-edit";
 import { FieldRow } from "../../ui/field-row";
 import { Row, Section } from "../../ui/grouped";
 import { useListEditor } from "../../ui/list-editor";
 import { SaveStatusRows } from "../../ui/save-status";
-
-type View = { name: string; text: string };
 
 /**
  * Settings → Signatures → a signature (plan 382 §4): its name and its text, saved as you type (the desktop's editor
@@ -21,14 +20,12 @@ export default function SignaturePage() {
   const items = useWatched(lists.signatureCells.list);
   const status = useWatched(lists.signatureCells.status);
   const { id: param } = useLocalSearchParams<{ id?: string }>();
-  const e = useListEditor<Signature, SignatureFields, View>({
+  const e = useListEditor<Signature, SignatureFields, SignatureView>({
     list: lists.signatures,
     items,
     param,
     prefix: "g_",
-    empty: { name: "", text: "" },
-    view: (s) => ({ name: s.name, text: s.text }),
-    fields: (v) => ({ name: v.name, text: v.text, html: plainSignatureHtml(v.text) }),
+    ...signatureEdit,
   });
   const rich = e.stored !== null && !editableAsText(e.stored) && e.value.text === e.stored.text;
   const name = e.value.name || t("signatures.untitled");

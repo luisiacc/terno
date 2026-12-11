@@ -1,16 +1,16 @@
-import { editableAsText, plainSignatureHtml } from "@terno/client/signature-choice";
+import { editableAsText } from "@terno/client/signature-choice";
 import type { Snippet, SnippetFields } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Alert, ScrollView, StyleSheet } from "react-native";
 import { useWatched, useWriting } from "../../lib/use-writing";
+import { snippetEdit, type SnippetView } from "../../lib/writing-edit";
 import { FieldRow } from "../../ui/field-row";
 import { Row, Section } from "../../ui/grouped";
 import { useListEditor } from "../../ui/list-editor";
 import { SaveStatusRows } from "../../ui/save-status";
 
-type View = Omit<SnippetFields, "bodyHtml">;
 const FILLS = [
   { key: "subject", label: "compose.subject" },
   { key: "to", label: "compose.to" },
@@ -28,14 +28,12 @@ export default function SnippetPage() {
   const items = useWatched(lists.snippetCells.list);
   const status = useWatched(lists.snippetCells.status);
   const { id: param } = useLocalSearchParams<{ id?: string }>();
-  const e = useListEditor<Snippet, SnippetFields, View>({
+  const e = useListEditor<Snippet, SnippetFields, SnippetView>({
     list: lists.snippets,
     items,
     param,
     prefix: "s_",
-    empty: { name: "", bodyText: "", subject: "", to: "", cc: "", bcc: "" },
-    view: (s) => ({ name: s.name, bodyText: s.bodyText, subject: s.subject, to: s.to, cc: s.cc, bcc: s.bcc }),
-    fields: (v) => ({ ...v, bodyHtml: plainSignatureHtml(v.bodyText) }),
+    ...snippetEdit,
   });
   const [fills, setFills] = useState(() => FILLS.some((f) => e.value[f.key]));
   const rich = e.stored !== null && !editableAsText({ html: e.stored.bodyHtml }) && e.value.bodyText === e.stored.bodyText;

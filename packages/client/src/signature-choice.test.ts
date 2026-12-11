@@ -1,6 +1,6 @@
 import type { Account, Signature } from "@terno/core";
 import { expect, it } from "vitest";
-import { chooseSignature, editableAsText, plainSignatureHtml, resolveSignature } from "./signature-choice";
+import { chooseSignature, editableAsText, keptHtml, plainSignatureHtml, resolveSignature } from "./signature-choice";
 
 const sig = (id: string, html: string, text = "Luis"): Signature => ({ id, name: id, html, text, createdAt: 1, updatedAt: 1 });
 const account = { id: 1, signatureNew: "g_work00000001", signatureReply: null } as unknown as Account;
@@ -41,4 +41,11 @@ it("plain text becomes the composer's lines, and nothing for nothing", () => {
   expect(plainSignatureHtml("Mail luis@acme.test or www.acme.test")).toBe('<div>Mail <a href="mailto:luis@acme.test">luis@acme.test</a> or <a href="https://www.acme.test">www.acme.test</a></div>');
   expect(editableAsText({ html: plainSignatureHtml("Mail luis@acme.test or www.acme.test") })).toBe(true);
   expect(plainSignatureHtml("  \n")).toBe("");
+});
+
+it("keeps the HTML it was opened with until its text is edited: a new name never loses formatting (Astra's review, 1)", () => {
+  const opened = { text: "Ana\nCEO", html: '<div><b>Ana</b></div><div><img src="cid:logo"></div>' };
+  expect(keptHtml("Ana\nCEO", opened)).toBe(opened.html);
+  expect(keptHtml("Ana\nCTO", opened)).toBe(plainSignatureHtml("Ana\nCTO"));
+  expect(keptHtml("Ana", null)).toBe(plainSignatureHtml("Ana"));
 });
