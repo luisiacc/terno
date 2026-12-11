@@ -35,6 +35,14 @@ describe("Mailboxes (plan 377)", () => {
     expect(tail[3]).toMatchObject({ count: 1, open: { view: "all", accountId: "2", folder: "Label_1" } });
   });
 
+  it("plan 380 §7: Follow-ups and To sort before Archive, each only where it's offered; To sort only with some waiting", () => {
+    const one = { accounts: [account(1, "a@x.example")], categories: [], folders: [], counts };
+    expect(mailboxRows(one, { followups: 3, toSort: 8 }).map((r) => r.key).slice(0, 7)).toEqual(["inbox", "starred", "sent", "drafts", "followups", "toSort", "archive"]);
+    expect(mailboxRows(one, { followups: 3, toSort: 8 }).find((r) => r.key === "toSort")).toMatchObject({ count: 8, open: "toSort" });
+    expect(mailboxRows(one, { followups: null, toSort: 0 }).some((r) => r.key === "followups" || r.key === "toSort")).toBe(false);
+    expect(mailboxRows(one, { followups: 0, toSort: 0 }).find((r) => r.key === "followups")).toMatchObject({ count: 0, open: "followups" });
+  });
+
   describe("Astra's step 2 review", () => {
     it("11: one account, kept out of all accounts' Inbox, has its own as the Inbox, with its own count", () => {
       const solo = [account(2, "b@x.example", false)];

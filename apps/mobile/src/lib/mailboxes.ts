@@ -12,7 +12,19 @@ import type { MailboxParams } from "../routes";
  */
 export type MailboxRow =
   | { kind: "header"; key: string; label: string }
-  | { kind: "box"; key: string; label: string; icon: IconName | null; mark: { color: string; shape: "diamond" | "dot" } | null; count: number; open: MailboxParams | "drafts" | null; depth: number };
+  | { kind: "box"; key: string; label: string; icon: IconName | null; mark: { color: string; shape: "diamond" | "dot" } | null; count: number; open: MailboxParams | Page | null; depth: number };
+
+/** a Mail tab page that isn't a mailbox's list: Drafts, and (plan 380 §7) Follow-ups and To sort */
+export type Page = "drafts" | "followups" | "toSort";
+
+/**
+ * Plan 380 §7: the AI's two places, each shown only where it's offered: Follow-ups with the conversations late (null: not
+ * offered), To sort with the suggestions waiting (shown only when there are some).
+ */
+export interface AiPlaces {
+  followups: number | null;
+  toSort: number;
+}
 
 const PLACES = [
   ["starred", "view.starred", "starred"],
@@ -28,7 +40,7 @@ export function firstInbox(accounts: readonly Account[]): MailboxParams {
   return lone ? { view: "inbox", title: t("view.inbox"), accountId: String(lone.id) } : { view: "inbox", title: t("view.inbox") };
 }
 
-export function mailboxRows(boot: { accounts: readonly Account[]; categories: readonly Category[]; folders: readonly Folder[]; counts: Counts }): MailboxRow[] {
+export function mailboxRows(boot: { accounts: readonly Account[]; categories: readonly Category[]; folders: readonly Folder[]; counts: Counts }, ai: AiPlaces = { followups: null, toSort: 0 }): MailboxRow[] {
   const rows: MailboxRow[] = [];
   const { accounts, counts } = boot;
   const several = accounts.length > 1;
@@ -45,6 +57,13 @@ export function mailboxRows(boot: { accounts: readonly Account[]; categories: re
   const unreadIn = (view: CountedView) => accounts.reduce((n, a) => n + (counts.viewUnread?.[viewRef(a.id, view)] ?? 0), 0);
   for (const [view, key, icon] of PLACES) rows.push({ kind: "box", key: view, label: t(key), icon, mark: null, count: view === "archive" || view === "spam" ? unreadIn(view) : 0, open: { view, title: t(key) }, depth: 0 });
   rows.splice(several ? accounts.length + 3 : 3, 0, { kind: "box", key: "drafts", label: t("mobile.drafts"), icon: "drafts", mark: null, count: 0, open: "drafts", depth: 0 });
+  // after Starred and before Archive, as design 03 has them
+  const archive = rows.findIndex((r) => r.key === "archive");
+  const aiRows: MailboxRow[] = [
+    ...(ai.followups !== null ? [{ kind: "box" as const, key: "followups", label: t("followups.title"), icon: "later" as const, mark: null, count: ai.followups, open: "followups" as const, depth: 0 }] : []),
+    ...(ai.toSort > 0 ? [{ kind: "box" as const, key: "toSort", label: t("sidebar.toSort"), icon: "tag" as const, mark: null, count: ai.toSort, open: "toSort" as const, depth: 0 }] : []),
+  ];
+  rows.splice(archive, 0, ...aiRows);
   const categories = [...boot.categories].sort((a, b) => a.position - b.position);
   if (categories.length) {
     rows.push({ kind: "header", key: "h:categories", label: t("sidebar.categories") });

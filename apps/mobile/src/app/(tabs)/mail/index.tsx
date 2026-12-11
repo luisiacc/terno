@@ -4,8 +4,13 @@ import { Stack, useFocusEffect, useNavigation, useRouter, type Href } from "expo
 import { useCallback, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useBoot } from "../../../lib/boot";
-import { firstInbox, mailboxRows, type MailboxRow } from "../../../lib/mailboxes";
-import { DRAFTS_ROUTE, mailboxHref } from "../../../routes";
+import { countsLate } from "@terno/client/followups";
+import { reviewTotals } from "@terno/client/review";
+import { followupsShown } from "../../../lib/followups";
+import { firstInbox, mailboxRows, type MailboxRow, type Page } from "../../../lib/mailboxes";
+import { aiOffer } from "../../../lib/offer";
+import { useRpc } from "../../../lib/use-rpc";
+import { DRAFTS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, TO_SORT_ROUTE } from "../../../routes";
 import { markOf, metrics, usePalette } from "../../../theme";
 import { HeaderActions } from "../../../ui/header-actions";
 import { Icon } from "../../../ui/icon";
@@ -22,7 +27,12 @@ export default function Mailboxes() {
   const p = usePalette();
   const router = useRouter();
   const boot = useBoot();
-  const rows = useMemo(() => (boot ? mailboxRows(boot) : []), [boot]);
+  // plan 380 §7: Follow-ups where they're offered, with the conversations late (the desktop's sidebar number); To sort
+  // with the suggestions waiting
+  const followups = boot !== null && followupsShown(aiOffer(boot));
+  const { data: open } = useRpc("followups.list", followups ? {} : null, ["followups"]);
+  const late = useMemo(() => new Set((open?.rows ?? []).filter(countsLate).map((r) => r.threadId)).size, [open]);
+  const rows = useMemo(() => (boot ? mailboxRows(boot, { followups: followups ? late : null, toSort: reviewTotals(boot.categories, boot.counts.categorySuggestions).total }) : []), [boot, followups, late]);
   const navigation = useNavigation();
   // the stack as it was made: a link that opened another of the tab's screens put this one under it
   const opened = useRef<boolean | null>(null);
@@ -69,8 +79,10 @@ function Row({ row, first }: { row: MailboxRow; first: boolean }) {
     );
   }
   const to = row.open;
-  const open = to === null ? undefined : () => router.push((to === "drafts" ? DRAFTS_ROUTE : mailboxHref(to)) as Href);
-  const label = row.count ? `${row.label}, ${t("list.row.unread")} ${formatNumber(row.count)}` : row.label;
+  const open = to === null ? undefined : () => router.push((typeof to === "string" ? PAGES[to] : mailboxHref(to)) as Href);
+  // Follow-ups' and To sort's numbers aren't unread mail
+  const unread = !(row.open === "followups" || row.open === "toSort");
+  const label = row.count ? `${row.label}, ${unread ? `${t("list.row.unread")} ` : ""}${formatNumber(row.count)}` : row.label;
   return (
     <Pressable accessibilityRole={open ? "button" : "text"} accessibilityLabel={label} disabled={!open} onPress={open} style={({ pressed }) => [styles.row, { paddingLeft: metrics.gutter + row.depth * 20, backgroundColor: pressed ? p.fill : p.bg }]}>
       {!first && <View style={[styles.hair, { left: metrics.gutter + 40 + row.depth * 20, backgroundColor: p.hair }]} />}
@@ -83,6 +95,8 @@ function Row({ row, first }: { row: MailboxRow; first: boolean }) {
     </Pressable>
   );
 }
+
+const PAGES: Record<Page, string> = { drafts: DRAFTS_ROUTE, followups: FOLLOWUPS_ROUTE, toSort: TO_SORT_ROUTE };
 
 const styles = StyleSheet.create({
   content: { paddingBottom: 40 },
