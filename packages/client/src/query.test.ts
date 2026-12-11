@@ -15,7 +15,7 @@ describe("watchRpc (plan 375)", () => {
     let asked = 0;
     const { server, rpc } = pair({ "threads.get": ({ threadId }) => ({ thread: { id: threadId, n: ++asked }, messages: [] }) as never });
     const seen: Answer<"threads.get">[] = [];
-    const stop = watchRpc(rpc, "threads.get", { threadId: 4 }, [threadsChanged([4]), "todayChanged"], (a) => seen.push(a));
+    const { stop } = watchRpc(rpc, "threads.get", { threadId: 4 }, [threadsChanged([4]), "todayChanged"], (a) => seen.push(a));
     await settle();
     server.emit("changed", { threadIds: [9], views: true });
     await settle();
@@ -57,5 +57,40 @@ describe("watchRpc (plan 375)", () => {
     server.emit("counts", {} as never);
     await settle();
     expect(seen.at(-1)).toEqual({ data: { inbox: 2 }, error: "down" });
+  });
+
+  // plan 400, Astra's review 12: What matters' pull stays until its answer, and says a failure
+  it("says when the answer a refresh asked for has come, or failed", async () => {
+    const replies: ((v: unknown) => void)[] = [];
+    let fail = false;
+    const { server, rpc } = pair({
+      "counts.get": () => {
+        if (fail) throw new Error("down");
+        return new Promise((r) => replies.push(r)) as never;
+      },
+    });
+    const seen: Answer<"counts.get">[] = [];
+    const watch = watchRpc(rpc, "counts.get", {}, ["counts"], (a) => seen.push(a));
+    await settle();
+    let got: boolean | null = null;
+    void watch.refresh().then((ok) => (got = ok));
+    await settle();
+    replies[0]!({ inbox: 1 }); // asked before the refresh: not its answer
+    await settle();
+    expect(got).toBeNull();
+    // an event's ask overtakes it: the newer answer is the refresh's
+    server.emit("counts", {} as never);
+    await settle();
+    replies[2]!({ inbox: 3 });
+    await settle();
+    expect(got).toBe(true);
+    expect(seen.at(-1)).toEqual({ data: { inbox: 3 }, error: null });
+    fail = true;
+    expect(await watch.refresh()).toBe(false);
+    expect(seen.at(-1)).toEqual({ data: { inbox: 3 }, error: "down" });
+    fail = false;
+    const pending = watch.refresh();
+    watch.stop();
+    expect(await pending).toBe(false);
   });
 });

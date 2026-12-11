@@ -5,12 +5,14 @@ import { Stack } from "expo-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
+import { useClient } from "../../../client-context";
 import { useSpace } from "../../../lib/space";
+import { usePull } from "../../../lib/use-pull";
 import { useRpc } from "../../../lib/use-rpc";
 import { metrics, usePalette } from "../../../theme";
-import { Empty } from "../../../ui/empty";
 import { Loading, Pill } from "../../../ui/kit";
 import { ConnectionLine } from "../../../ui/connection-line";
+import { FailedLine } from "../../../ui/failed-line";
 import { DigestItem, FeedItem } from "../../../ui/feed-row";
 import { HeaderActions } from "../../../ui/header-actions";
 import { LeaveProvider, ROW_MOVE, ROW_OUT, useLeaving } from "../../../ui/leaving";
@@ -24,13 +26,24 @@ const ASK = { held: [], history: { through: null } };
  * numbers ("1 missed and 3 to do today. 5 waiting on you."); then one list with no headings, in the desktop's order
  * (`feedRows`), the newsletters' row after the open part, and the pills: Earlier (closed by default) and N coming up,
  * each opening its rows below them. Asked again whenever What matters changes (`todayChanged`), never polled. A row acted
- * on leaves at once and the rest glide into its place (plan 399 §3, `useLeaving`).
+ * on leaves at once and the rest glide into its place (plan 399 §3, `useLeaving`). Pulling it down checks for new mail
+ * and asks again, its indicator there until the answer; a failure says so with Retry (plan 400, Astra's review 12, 21).
  */
 export default function WhatMatters() {
   const p = usePalette();
   // plan 382 §6: a space's What matters
   const { reads } = useSpace();
-  const { data: list, error } = useRpc("today.list", { ...ASK, ...reads }, ["todayChanged"]);
+  const client = useClient();
+  const { data: list, error, refresh } = useRpc("today.list", { ...ASK, ...reads }, ["todayChanged"]);
+  const pull = usePull(async () => {
+    const checked = await client.call("sync.now", { reason: "user" }).then(
+      () => true,
+      () => false,
+    );
+    return (await refresh()) && checked;
+  }, JSON.stringify(reads));
+  // its own answer's failure first, else the check for new mail's
+  const failure = error ?? (pull.failed ? t("mobile.pull.failed") : null);
   const [comingOpen, setComingOpen] = useState(false);
   const [earlierOpen, setEarlierOpen] = useState(false);
   const reduced = useReduceMotion();
@@ -53,7 +66,7 @@ export default function WhatMatters() {
       <>
         {title}
         {error ? (
-          <Empty text={error} />
+          <FailedLine where="screen" text={error} onRetry={pull.retry} />
         ) : (
           <Loading label={t("today.title")} />
         )}
@@ -82,6 +95,9 @@ export default function WhatMatters() {
           // rows close a gap (a row done) or make room (its Undo, Earlier opening) by gliding, not jumping
           itemLayoutAnimation={reduced ? undefined : ROW_MOVE}
           onScrollBeginDrag={swipeOpen.closeAny}
+          refreshing={pull.refreshing}
+          onRefresh={pull.onRefresh}
+          ListFooterComponent={failure ? <FailedLine text={failure} onRetry={pull.retry} /> : undefined}
           ListHeaderComponent={
             <>
               <ConnectionLine />

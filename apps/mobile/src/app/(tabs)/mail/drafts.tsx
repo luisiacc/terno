@@ -9,12 +9,12 @@ import { composer } from "../../../lib/composer";
 import { dontSendElsewhere, elsewhereLabel, elsewhereSoonest } from "../../../lib/scheduled-elsewhere";
 import { HeaderActions } from "../../../ui/header-actions";
 import { useSyncExternalStore } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
 import { metrics, usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
-import { Loading } from "../../../ui/kit";
+import { FailedLine } from "../../../ui/failed-line";
 import { RowSurface } from "../../../ui/row-surface";
 import { useOwnedMenu } from "../../../ui/menu-store";
 import { snack } from "../../../ui/snack-store";
@@ -26,13 +26,15 @@ type Row = { kind: "heading" } | { kind: "elsewhere"; send: ScheduledElsewhere }
 
 /**
  * The drafts (plan 397 §2), newest first: to whom, the subject and the start of what's written; one opens the composer.
- * Above them, sends another device scheduled (plan 371), soonest first, whose one act here is Don't send.
+ * Above them, sends another device scheduled (plan 371), soonest first, whose one act here is Don't send. The list stays
+ * mounted from the start, its spinner inside it, and keeps its rows and place while it reads again as a composer closes
+ * (plan 400, Astra's review 18): the same connection's list, filtered by the space shown now, never another's.
  */
 export default function Drafts() {
   const p = usePalette();
   // the phone's own saves send no event: the list reads again as a composer closes (Astra's step 4 review, 5)
   const touched = useSyncExternalStore(composer.subscribe, composer.touched);
-  const { data, error } = useRpc("drafts.list", NONE, ["drafts", "changed"], touched);
+  const { data, error, refresh } = useRpc("drafts.list", NONE, ["drafts", "changed"], touched, true);
   const scheduled = useRpc("scheduled.list", NONE, ["scheduled"]).data;
   // plan 382 §6: a space's drafts are its accounts' (another device's sends, plan 371, are its accounts' too)
   const { ids } = useSpace();
@@ -43,30 +45,36 @@ export default function Drafts() {
     <>
       <Stack.Screen options={{ title: t("mobile.drafts") }} />
       <HeaderActions compose={{}} />
-      {!data && !error ? (
-        <Loading label={t("mobile.drafts")} />
-      ) : (
-        <FlashList
-          contentInsetAdjustmentBehavior="automatic"
-          style={{ backgroundColor: p.bg }}
-          contentContainerStyle={styles.content}
-          data={rows}
-          keyExtractor={rowKey}
-          getItemType={(r) => r.kind}
-          ListEmptyComponent={<Empty inList text={error ?? t("list.empty.title")} />}
-          renderItem={({ item, index }) =>
-            item.kind === "heading" ? (
-              <Text accessibilityRole="header" style={[type.footnote, styles.heading, { color: p.ink2 }]}>
-                {t("sendLater.elsewhere")}
-              </Text>
-            ) : item.kind === "elsewhere" ? (
-              <ElsewhereRow send={item.send} first={rows[index - 1]?.kind === "heading"} />
-            ) : (
-              <DraftRow draft={item.draft} first={index === 0 || rows[index - 1]?.kind !== "draft"} />
-            )
-          }
-        />
-      )}
+      <FlashList
+        contentInsetAdjustmentBehavior="automatic"
+        style={{ backgroundColor: p.bg }}
+        contentContainerStyle={styles.content}
+        data={rows}
+        keyExtractor={rowKey}
+        getItemType={(r) => r.kind}
+        ListEmptyComponent={
+          error ? (
+            <FailedLine where="list" text={error} onRetry={() => void refresh()} />
+          ) : !data ? (
+            <View style={styles.wait}>
+              <ActivityIndicator accessibilityLabel={t("mobile.drafts")} />
+            </View>
+          ) : (
+            <Empty inList text={t("list.empty.title")} />
+          )
+        }
+        renderItem={({ item, index }) =>
+          item.kind === "heading" ? (
+            <Text accessibilityRole="header" style={[type.footnote, styles.heading, { color: p.ink2 }]}>
+              {t("sendLater.elsewhere")}
+            </Text>
+          ) : item.kind === "elsewhere" ? (
+            <ElsewhereRow send={item.send} first={rows[index - 1]?.kind === "heading"} />
+          ) : (
+            <DraftRow draft={item.draft} first={index === 0 || rows[index - 1]?.kind !== "draft"} />
+          )
+        }
+      />
     </>
   );
 }
@@ -147,6 +155,7 @@ function DraftRow({ draft, first }: { draft: Draft; first: boolean }) {
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1 },
+  wait: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 80 },
   heading: { paddingHorizontal: metrics.gutter, paddingTop: 12, paddingBottom: 6 },
   row: { paddingHorizontal: metrics.gutter, paddingVertical: 12, gap: 1 },
   l1: { flexDirection: "row", alignItems: "baseline", gap: 8 },

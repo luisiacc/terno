@@ -4765,6 +4765,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.mailboxes": "Buzones",
   "mobile.allInboxes": "Todas las bandejas",
   "mobile.drafts": "Borradores",
+  "mobile.pull.failed": "No se pudo buscar correo nuevo.",
   "mobile.folders": "Carpetas",
   "mobile.mailboxes.more": "Mostrar más",
   "mobile.mailboxes.less": "Mostrar menos",

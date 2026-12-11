@@ -153,6 +153,40 @@ describe("pagedThreads (plan 397)", () => {
     expect(f.asks).toHaveLength(2);
   });
 
+  // plan 400, Astra's review 12: the pull's indicator went away as the refresh was asked, before its answer
+  it("says when the refresh it was asked for has come, or failed; one asked meanwhile is the next ask's", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 2);
+    const ended: string[] = [];
+    // asked before the first answer: that ask started before it, so the next one is its own
+    const first = list.refresh().then((r) => ended.push(`first ${r}`));
+    f.asks[0]!.answer(page([1], null));
+    await settle();
+    expect(ended).toEqual([]);
+    expect(f.asks).toHaveLength(2);
+    // a second pull while it runs joins it
+    const second = list.refresh().then((r) => ended.push(`second ${r}`));
+    f.asks[1]!.answer(page([1, 2], null));
+    await settle();
+    expect(ended).toEqual(["first done"]);
+    f.asks[2]!.fail(new Error("down"));
+    await first;
+    await second;
+    expect(ended).toEqual(["first done", "second failed"]);
+    expect(last).toMatchObject({ error: "down", items: [{ id: 1 }, { id: 2 }] });
+    // a STALE answer asks again as the same refresh; a list that stops ends what waits
+    const third = list.refresh();
+    let r3: string | null = null;
+    void third.then((r) => (r3 = r));
+    f.asks[3]!.fail(new RpcError("STALE", "stale"));
+    await settle();
+    expect(r3).toBeNull();
+    list.stop();
+    expect(await third).toBe("stopped");
+    expect(await list.refresh()).toBe("stopped");
+  });
+
   describe("Astra's review of step 1", () => {
     it("1: a search's cursor gone STALE starts over from the top, as deep, a bounded number of times", async () => {
       const f = fake();

@@ -5,7 +5,7 @@ import { t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
 import { Stack, useFocusEffect, useNavigation, useRouter, type Href } from "expo-router";
 import { memo, useCallback, useEffect, useState } from "react";
-import { StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
 import { useBoot } from "../../../lib/boot";
 import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
@@ -25,7 +25,8 @@ import { type } from "../../../ui/type";
  * was, once it's read (a gone one or a failed read stays here and says so); Delete (a swipe, or VoiceOver's action) takes
  * it out at once, with its Undo in the snack. Read again on each return here and whenever conversations go, come back
  * or gain a turn (`gone`, `saved`), here or elsewhere. Only where Ask is offered: turned off, the page goes back and
- * reads and does nothing (Astra's review of steps 5 and 6, 3, 11 and 13).
+ * reads and does nothing (Astra's review of steps 5 and 6, 3, 11 and 13). The row being opened says so, a small spinner
+ * where its day was (plan 400, Astra's review 21).
  */
 export default function AskHistory() {
   const p = usePalette();
@@ -104,15 +105,16 @@ export default function AskHistory() {
           contentContainerStyle={styles.content}
           data={rows}
           keyExtractor={(c) => String(c.id)}
+          extraData={opening}
           ListEmptyComponent={<Empty inList text={failed ?? t("palette.askHistoryEmpty")} />}
-          renderItem={({ item, index }) => <HistoryRow conversation={item} first={index === 0} onOpen={open} onDelete={remove} />}
+          renderItem={({ item, index }) => <HistoryRow conversation={item} first={index === 0} opening={opening === item.id} onOpen={open} onDelete={remove} />}
         />
       )}
     </>
   );
 }
 
-const HistoryRow = memo(function HistoryRow({ conversation, first, onOpen, onDelete }: { conversation: AskConversationSummary; first: boolean; onOpen: (c: AskConversationSummary) => void; onDelete: (c: AskConversationSummary) => void }) {
+const HistoryRow = memo(function HistoryRow({ conversation, first, opening, onOpen, onDelete }: { conversation: AskConversationSummary; first: boolean; opening: boolean; onOpen: (c: AskConversationSummary) => void; onDelete: (c: AskConversationSummary) => void }) {
   const p = usePalette();
   const more = conversation.followUps > 0 ? t("ask.history.followUps", { count: conversation.followUps }) : null;
   const date = listDate(conversation.updatedAt);
@@ -125,7 +127,7 @@ const HistoryRow = memo(function HistoryRow({ conversation, first, onOpen, onDel
           <Text numberOfLines={2} style={[type.body, styles.title, { color: p.ink }]}>
             {conversation.title}
           </Text>
-          <Text style={[type.subhead, { color: p.ink2 }]}>{date}</Text>
+          {opening ? <ActivityIndicator size="small" accessibilityLabel={t("mobile.ask.loading")} /> : <Text style={[type.subhead, { color: p.ink2 }]}>{date}</Text>}
         </View>
         {more ? <Text style={[type.subhead, { color: p.ink2 }]}>{more}</Text> : null}
       </RowSurface>

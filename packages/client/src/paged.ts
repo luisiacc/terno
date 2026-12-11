@@ -11,7 +11,8 @@ import type { RpcLike } from "./rpc";
  * act left them until an answer asked after it; a newer act changing the same thing on a row (its `key`) takes it from
  * an older one, so the older can't bring back what the newer changed, and one changing something else lays over it. An answer an ask from the top overtook is dropped. A search's cursor holds the
  * mailbox's revision: once mail changed under it the backend says STALE, and the list asks again from the top, as deep.
- * Any change can bring a search a new match (a body arrives), so a search asks again on every change.
+ * Any change can bring a search a new match (a body arrives), so a search asks again on every change. `refresh` says when
+ * the answer it asked for has come (plan 400, Astra's review 12): one asked while another runs is the next ask's.
  */
 
 export const PAGE_ROWS = 50;
@@ -40,11 +41,14 @@ export interface Held {
   done(): void;
 }
 
+/** how a refresh ended: its answer came, it failed (the state says what), or the list stopped first */
+export type Refreshed = "done" | "failed" | "stopped";
+
 export interface PagedThreads {
   /** ask the next page, unless one is on its way or every row is here */
   more(): void;
-  /** ask again from the top (pull to refresh) */
-  refresh(): void;
+  /** ask again from the top (pull to refresh); settles once an answer asked after this has come, or the list stops */
+  refresh(): Promise<Refreshed>;
   hide(ids: readonly number[]): Held;
   /** `key`: what the change is to (read, star, place): a newer patch with the same key takes the rows from an older one */
   patch(ids: readonly number[], change: (row: ThreadSummary) => ThreadSummary, key: string): Held;
@@ -80,6 +84,8 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
   /** STALE answers since the last good one */
   let stale = 0;
   const holds = new Set<Hold>();
+  /** refreshes waiting for an ask from the top newer than `after` to settle */
+  const waiting = new Set<{ after: number; end: (r: Refreshed) => void }>();
 
   const page = async (after: Cursor, limit: number): Promise<{ items: ThreadSummary[]; nextCursor: Cursor }> => {
     const at = after === null ? {} : { cursor: after };
@@ -141,6 +147,11 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
         error = failed(e);
       }
       loading = false;
+      for (const w of waiting)
+        if (mine > w.after) {
+          waiting.delete(w);
+          w.end(error === null ? "done" : "failed");
+        }
       settle();
       publish();
     })();
@@ -202,12 +213,20 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
 
   return {
     more,
-    refresh: () => top(),
+    refresh: () =>
+      new Promise<Refreshed>((end) => {
+        if (!live) return end("stopped");
+        // the ask running now started before this: the next one (`again`) is this refresh's
+        waiting.add({ after: generation, end });
+        top();
+      }),
     hide: (ids) => hold(ids, null, "hide"),
     patch: (ids, change, key) => hold(ids, change, key),
     stop() {
       live = false;
       off();
+      for (const w of waiting) w.end("stopped");
+      waiting.clear();
     },
   };
 }

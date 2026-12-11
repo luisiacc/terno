@@ -3,6 +3,7 @@ import { archiveNewsletters, notNewsletter } from "@terno/client/today-actions";
 import type { DigestItem } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useRouter, type Href } from "expo-router";
+import { useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
@@ -12,8 +13,9 @@ import { metrics, usePalette } from "../../../theme";
 import { ContextRow } from "../../../ui/context-row";
 import { Avatar, colorOf } from "../../../ui/avatar";
 import { Empty } from "../../../ui/empty";
+import { FailedLine } from "../../../ui/failed-line";
 import { snack } from "../../../ui/snack-store";
-import { ripple } from "../../../ui/kit";
+import { Loading, ripple } from "../../../ui/kit";
 
 const TODAY = {};
 
@@ -21,23 +23,30 @@ const TODAY = {};
  * The newsletters page (plan 375 §4; the desktop's digest page, plans 145, 161 and 235), pushed from What matters' row: a
  * row per newsletter, its line under its subject, those still unread in the Inbox in full ink and the rest quieter. Archive
  * all takes the unread ones out of the Inbox (plan 145: read mail stays), with Undo; a long press (iOS's menu, Android's
- * sheet) opens it or says its sender isn't a newsletter, with Undo. Opening one reads it in this stack.
+ * sheet) opens it or says its sender isn't a newsletter, with Undo. Opening one reads it in this stack. Until the digest
+ * comes, a spinner; a failure says so with Retry; Archive all is held while it runs (plan 400, Astra's review 21).
  */
 export default function Newsletters() {
   const p = usePalette();
   const client = useClient();
   const { reads } = useSpace();
-  const { data: digest } = useRpc("today.digest", { ...TODAY, ...reads }, ["todayChanged", "changed"]);
+  const { data: digest, error, refresh } = useRpc("today.digest", { ...TODAY, ...reads }, ["todayChanged", "changed"]);
+  const [archiving, setArchiving] = useState(false);
   const live = new Set(digest?.liveIds ?? []);
   const archivable = digest?.items.filter((i) => live.has(i.threadId)) ?? [];
   const archive = async () => {
+    if (archiving) return;
+    setArchiving(true);
     try {
       const { archived, undo } = await archiveNewsletters(client, archivable);
       snack.show(t("today.digest.archived", { count: archived }), undo);
     } catch (error) {
       snack.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setArchiving(false);
     }
   };
+  const retry = () => void refresh();
   return (
     <>
       <Stack.Screen
@@ -46,20 +55,25 @@ export default function Newsletters() {
           headerLargeTitleEnabled: false,
           headerRight: archivable.length
             ? () => (
-                <Pressable {...ripple(p)} accessibilityRole="button" onPress={() => void archive()} hitSlop={8}>
-                  <Text style={[styles.action, { color: p.accent }]}>{t("today.digest.archiveAll", { count: archivable.length })}</Text>
+                <Pressable {...ripple(p)} accessibilityRole="button" accessibilityState={{ disabled: archiving, busy: archiving }} disabled={archiving} onPress={() => void archive()} hitSlop={8}>
+                  <Text style={[styles.action, { color: p.accent }, archiving && styles.held]}>{t("today.digest.archiveAll", { count: archivable.length })}</Text>
                 </Pressable>
               )
             : undefined,
         }}
       />
+      {/* mounted from the start, its spinner inside it, so the header's insets never change under it */}
       <FlatList
         contentInsetAdjustmentBehavior="automatic"
         style={{ backgroundColor: p.bg }}
         contentContainerStyle={{ flexGrow: 1 }}
         data={digest?.items ?? []}
         keyExtractor={(i) => String(i.threadId)}
-        ListEmptyComponent={digest !== undefined ? <Empty inList text={t("today.digest.allDone")} /> : undefined}
+        ListEmptyComponent={
+          error ? <FailedLine where="list" text={error} onRetry={retry} /> : digest === undefined ? <Loading label={t("today.newsletters")} /> : <Empty inList text={t("today.digest.allDone")} />
+        }
+        // a later ask that failed: the digest shown stays, the failure under it
+        ListFooterComponent={error && digest?.items.length ? <FailedLine text={error} onRetry={retry} /> : undefined}
         renderItem={({ item, index }) => <Newsletter item={item} unread={live.has(item.threadId)} first={index === 0} />}
       />
     </>
@@ -115,6 +129,7 @@ function Newsletter({ item, unread, first }: { item: DigestItem; unread: boolean
 
 const styles = StyleSheet.create({
   action: { fontSize: 17 },
+  held: { opacity: 0.5 },
   row: { flexDirection: "row", gap: 12, paddingHorizontal: metrics.gutter, paddingTop: 12, paddingBottom: 13 },
   main: { flex: 1, minWidth: 0 },
   from: { fontSize: 17, lineHeight: 22, letterSpacing: -0.41 },
