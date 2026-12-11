@@ -787,7 +787,7 @@ export const esWindows = (since: Date): WindowsCopy => {
       ["pages.privacy.sections.1.body.0", "en el Llavero en un Mac, y en tu llavero", "en el Llavero en un Mac, con la protección de datos de Windows para tu cuenta en Windows, y en tu llavero"],
       ["pages.privacy.sections.2.points.3", "En Ajustes → Acerca de eliges si las versiones nuevas se descargan solas.", "En Ajustes → Acerca de eliges si las versiones nuevas se descargan solas. En Windows, Microsoft Store actualiza Terno, como hace con sus otras aplicaciones."],
       ["pages.privacy.sections.6.body.0", "En un Mac y en Linux, Terno incluye un conector (MCP)", "Terno incluye un conector (MCP)"],
-      ["pages.privacy.sections.8.body.0", "`~/Library/Application Support/Terno` en un Mac, `~/.config/Terno` en Linux", "`~/Library/Application Support/Terno` en un Mac, `%LOCALAPPDATA%\\Terno` en Windows, `~/.config/Terno` en Linux"],
+      ["pages.privacy.sections.8.body.0", "`~/Library/Application Support/Terno` en un Mac, `~/.config/Terno` en Linux", "`~/Library/Application Support/Terno` en un Mac, `%USERPROFILE%\\.terno` en Windows, `~/.config/Terno` en Linux"],
       [
         "pages.privacy.sections.9.body.2",
         "Aparte de esas cuentas, solo guarda lo que das a la lista de espera: tu dirección de correo, la plataforma que elegiste y cuándo te uniste. Se borra cuando te escribamos para decirte que Terno está listo para tu plataforma, o antes si lo pides. Tu dirección IP se usa un momento para frenar abusos y no se guarda, y el servidor no registra lo que envías.",

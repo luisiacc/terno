@@ -129,13 +129,13 @@ describe("plan 367: once Windows ships", () => {
     const text = (path: string) => page(path).body.textContent!;
     expect(text("/privacy/")).toContain("on every system it runs on (Mac, Windows and Linux)");
     expect(text("/privacy/")).toContain("by Windows’ data protection for your account on Windows");
-    // the folder the app picks on Windows (desktop profile.ts), never a promise about uninstalling (Codex review: the
+    // the folder the Store copy picks on Windows (plan 368), never a promise about uninstalling (Codex review: the
     // installer keeps the profile); the Store's updates; the limiter and Microsoft's site said
-    expect(text("/privacy/")).toContain("`%LOCALAPPDATA%\\Terno` on Windows, `~/.config/Terno` on Linux".replaceAll("`", ""));
+    expect(text("/privacy/")).toContain("`%USERPROFILE%\\.terno` on Windows, `~/.config/Terno` on Linux".replaceAll("`", ""));
     expect(text("/privacy/")).not.toMatch(/uninstall/i);
     expect(text("/privacy/")).toContain("On Windows, the Microsoft Store updates Terno, as it does its other apps.");
     expect(text("/privacy/")).toContain("Your IP address is used for a moment to stop abuse and is not stored. The Windows download button takes you to the Microsoft Store’s installer, on Microsoft’s site and under Microsoft’s own privacy terms.");
-    expect(text("/es/privacy/")).toContain("%LOCALAPPDATA%\\Terno en Windows");
+    expect(text("/es/privacy/")).toContain("%USERPROFILE%\\.terno en Windows");
     expect(text("/es/privacy/")).toContain("En Windows, Microsoft Store actualiza Terno");
     expect(text("/privacy/")).not.toContain("On a Mac and on Linux, Terno includes");
     expect(text("/privacy/")).toContain("Until December 2026 the site also had a waitlist");

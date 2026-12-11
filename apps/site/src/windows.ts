@@ -15,7 +15,7 @@ export interface WindowsStore {
   since: string;
 }
 
-export const WINDOWS_STORE: WindowsStore | null = null;
+export const WINDOWS_STORE: WindowsStore | null = { productId: "9NCTJ9CCJTF8", since: "2026-12-11" };
 
 /**
  * A Store ID for an MSIX package: 12 capitals and digits starting with 9. Only an MSIX package is signed by the Store;

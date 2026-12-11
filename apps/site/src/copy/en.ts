@@ -864,8 +864,8 @@ export const enWindows = (since: Date): WindowsCopy => {
       // the Store updates what it installs (the Store build leaves self-updating to it)
       ["pages.privacy.sections.2.points.3", "In Settings → About you choose whether new versions download on their own.", "In Settings → About you choose whether new versions download on their own. On Windows, the Microsoft Store updates Terno, as it does its other apps."],
       ["pages.privacy.sections.6.body.0", "On a Mac and on Linux, Terno includes a connector (MCP)", "Terno includes a connector (MCP)"],
-      // the folder the app picks on Windows (desktop profile.ts, plan 365), as the Mac's and Linux's are named
-      ["pages.privacy.sections.8.body.0", "`~/Library/Application Support/Terno` on a Mac, `~/.config/Terno` on Linux", "`~/Library/Application Support/Terno` on a Mac, `%LOCALAPPDATA%\\Terno` on Windows, `~/.config/Terno` on Linux"],
+      // the folder the Store copy keeps its profile in (plan 368: outside the package, so an uninstall leaves it), as the Mac's and Linux's are named
+      ["pages.privacy.sections.8.body.0", "`~/Library/Application Support/Terno` on a Mac, `~/.config/Terno` on Linux", "`~/Library/Application Support/Terno` on a Mac, `%USERPROFILE%\\.terno` on Windows, `~/.config/Terno` on Linux"],
       [
         "pages.privacy.sections.9.body.2",
         "Besides those counts, it stores only what you give the waitlist: your email address, the platform you chose and the time you joined. That is deleted once we write to tell you Terno is ready for your platform, or sooner if you ask. Your IP address is used for a moment to stop abuse and is not stored, and the server doesn’t log what you submit.",
