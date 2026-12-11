@@ -1,0 +1,189 @@
+# Plan 386: the phone's onboarding
+
+## Request (verbatim, 2026-12-11)
+
+> also get a combination of subagents to work on the onboarding screens, shouldn't be too many, also we need an easy way of adding accounts in settings it can be the first thing that shows.
+
+> lets also make suure everything is set up to add a smtp,outlook,or google account
+
+Plan 385 §3 puts Add account first in Settings. This plan gives Add account its look, which it shares with onboarding.
+
+## How it was designed
+
+Two designers worked in parallel without seeing each other's work: Neon (Gemini 4) and Claude (Opus 5.5). Both read the code. This plan combines them:
+- Claude's two intro pages: what Terno is, then What matters.
+- Neon's Pro step before the account. It follows the desktop's setup, where the owner chose on 2026-11-28 to offer Pro before the first account (plan 297).
+- Both designs agreed on the rest:
+  - real UI pieces, never illustrations;
+  - Skip goes to the account step;
+  - sample mail sits on the account step;
+  - notifications are never asked during onboarding (plan 381's NotifyAsk keeps its moment).
+
+## What exists
+
+- **`apps/mobile/src/app/welcome.tsx`** shows:
+  - the "t" mark;
+  - "Terno";
+  - a one-line lede;
+  - Continue with Google and Continue with Microsoft;
+  - Look around with sample mail.
+
+  It is the `Stack.Protected guard={welcome}` slot in `_layout.tsx`.
+- **`settings/add-account.tsx`** repeats the two buttons on Settings' ground.
+- **`ProviderButton`** is the Social Button port.
+- **The App Store purchase flow** (`createApplePurchase`, `appleOffered`) lives inside `my-account.tsx`'s `AppleOffer`.
+- **The desktop's first-run sample cast** is in `apps/web/src/components/first-run-sample.ts`.
+
+## Design
+
+```
+First launch, no account
+ ┌──── paged (swipe or Continue) ────┐
+ │ 1 Terno            2 What matters │ ── Skip ──────────────┐
+ └───────────────────────────────────┘                        │
+   Continue on page 2 ─► 3 Terno Pro (only when appleOffered) │
+                          Get Pro / Continue without Pro      │
+                                  ▼                           ▼
+                          4 Add your mail ◄────────────────────
+                            ├─ Continue with Google / Microsoft
+                            ├─ Other mail (only when the engine can: plan 387)
+                            └─ Look around with sample mail
+```
+
+### Page 1: Terno
+
+- **Preview:**
+  - Three real Inbox rows, inert, from two accounts with their diamonds; two unread, one read.
+  - The rows run edge to edge with the list's hairlines.
+  - It shows two rows on a small phone or with large text. At accessibility sizes the page scrolls.
+- **Mark:** the "t" mark at 56 pt, under the preview.
+- **Title:** Terno.
+- **Lede:**
+  - en: "Every account in one Inbox, and your mail stays on your devices."
+  - es: "Todas tus cuentas en una sola bandeja de entrada, y tu correo se queda en tus dispositivos."
+- **Bottom bar,** shared by both pages:
+  - two page dots, one adjustable element ("Page 1 of 2");
+  - a filled 52 pt accent capsule, **Continue** (Continuar).
+- **Skip** (Omitir) at the top right, on page 1 only. It goes to step 4.
+
+### Page 2: What matters
+
+- **Preview:** three real What matters rows (face, one sentence, when), plus one Whisper `AiCard` with a two-line summary and two reply pills. The cast is the desktop's Pro step sample (plan 297).
+- **Title:** What matters (Lo importante).
+- **Lede:**
+  - en: "What you owe people, and what they owe you, found in your mail and kept until it's done."
+  - es: "Lo que debes a otros y lo que te deben a ti, sacado de tu correo y guardado hasta que esté hecho."
+- **Footnote:** "What matters comes with Terno Pro." (es: "Lo importante viene con Terno Pro."). It gives no price, and it is the only Pro line before step 3.
+- **Continue** goes to step 3 when `appleOffered`, otherwise to step 4.
+
+### Step 3: Terno Pro (pushed; only when `appleOffered`, which means iOS with StoreKit, the catalog offering it, and not the sample mail)
+
+- **Title:** Terno Pro.
+- **Lede:** "Pro turns on Terno's AI across your mail."
+- **Four rows** in a quiet card, using the six-benefit list from `PRO_BENEFITS` (plan 385 moves it to `@terno/client/pro`):
+  - What matters;
+  - Summaries and replies;
+  - Follow-ups;
+  - Ask your mail.
+- **Footnote:** "Without Pro you still have the whole email client."
+- **Dock at the bottom:**
+  - **Get Pro · {price} a month**, with the price from StoreKit;
+  - **Continue without Pro** (no guilt);
+  - Restore Purchases · Terms · Privacy;
+  - `mobile.pro.apple.terms`.
+- **The purchase flow** is the same one as My Account. `AppleOffer`'s flow moves out of `my-account.tsx` into a hook in `apps/mobile/src/lib/`, so both screens drive one flow. The purchase binds to the install claim and activates when the account connects (plan 372).
+- **Outcomes:**
+  - bought, pending or later: its snack, then step 4;
+  - cancelled: stay on step 3, saying nothing;
+  - other errors: a line under the buttons.
+
+### Step 4: Add your mail (pushed)
+
+- **Mark:** the "t" mark at 84 pt.
+- **Title:** Add your mail (Añade tu correo).
+- **Lede:**
+  - en: "Choose where your email is. You can add more accounts later in Settings."
+  - es: "Elige dónde está tu correo. Puedes añadir más cuentas luego en Ajustes."
+- **`ConnectChoices`,** one component that Settings → Add account also uses:
+  - Continue with Google;
+  - Continue with Microsoft;
+  - **iCloud and other mail** (Android: **Other mail**). It is shown only when the host can (`capabilities.imap`), so it stays hidden until plan 387. It opens the form plan 387 builds.
+  - an error region.
+- **Under the choices:**
+  - Look around with sample mail;
+  - "Your mail stays on your devices."
+- **Connected:** a success haptic, `landOnMail()`, and the snack.
+- **Back** returns to the previous step, or to the pages.
+
+### Seen once
+
+- `Documents/onboarding.json` records `introSeen`, following `host/notify-record.ts`.
+- These open on step 4 directly:
+  - a relaunch with no account after the intro was seen;
+  - leaving the sample mail ("Add your own account");
+  - removing the last account.
+
+### Settings → Add account
+
+- The page is the same `ConnectChoices` on Settings' ground, with the lede "Choose where your email is." over it.
+- A connected account goes back to Accounts with `account.connected`.
+- The sample mail still redirects, as now.
+
+### Motion and haptics
+
+- **The pager:** a horizontal `ScrollView` with `pagingEnabled`. Continue calls `scrollTo`.
+- **Steps:** native stack pushes.
+- **With Reduce Motion:**
+  - page changes have no animation;
+  - pushes use `animation: "fade"`.
+- **Previews:** static, and hidden from screen readers. The lede carries the meaning.
+- **One haptic,** a success notification when an account connects or Pro is bought. It needs `expo-haptics`, which is first party and matched to the Expo SDK.
+
+### Refactor this needs
+
+The previews must be the real rows, not lookalikes:
+- `ThreadRow` and `FeedItem` split into props-only views (`ThreadRowView`, `FeedItemView`) and the live containers that read router, client and boot.
+- The live rows keep their behaviour and render counts.
+- The sample cast moves from `apps/web/src/components/first-run-sample.ts` into `@terno/client`, where the desktop and the phone both read it.
+
+This split is local and mechanical, so it is built here rather than stopped for.
+
+## Components
+
+**New:**
+- `OnboardingPager`
+- `ConnectChoices`
+- `BrandMark` (the "t", by size)
+- `PrimaryButton` (the 52 pt filled capsule)
+- the Pro step
+- `onboarding-record`
+- `haptics`
+
+**Reused:**
+- `ProviderButton`, `AiCard`, `Avatar`, `Icon`
+- `Section`, `Row`, `FieldRow`
+- `ripple` and `showsPressed`
+- `snack`, `useReduceMotion`, `type`, `usePalette`, `metrics`
+- `connectAccount`, `useSwitchMailbox`, `landOnMail`
+- `NotifyAsk`, unchanged
+
+## Tests
+
+- **Units:**
+  - the route choice (`introSeen`; `appleOffered` → step 3 or not; leaving the sample mail opens step 4);
+  - `ConnectChoices` hides Other mail without `capabilities.imap`;
+  - the record's read and write and its fallback;
+  - the sample cast's dates are relative to now;
+  - the pure split views render the same as the containers did (snapshot of props → text).
+- **On the simulator:** every step in light and dark, small and large text, with Reduce Motion on and off.
+
+## Performance and resources
+
+- The previews are static rows over a few sample objects.
+- Nothing runs once onboarding is done; the record is read once at launch.
+
+## Out of scope
+
+- Notifications in onboarding.
+- An Android pass with Play Billing.
+- The IMAP form itself (plan 387).
