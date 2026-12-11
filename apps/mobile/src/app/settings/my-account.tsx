@@ -1,4 +1,4 @@
-import { APPLE_PRO_PRODUCT_ID, appleOffered, appleOfferView, appleVia, createApplePurchase, type AppleOutcome, type ApplePurchaseFlow, type ApplePurchaseState } from "@terno/client/apple-purchase";
+import { appleOffered, appleOfferView, type ApplePurchaseFlow, type ApplePurchaseState } from "@terno/client/apple-purchase";
 import { deviceName, deviceWhen, devicesShown, groupedCode, notAddedLines, orderedDevices, pairingFailureLine, seenLine } from "@terno/client/devices";
 import { dayDate } from "@terno/client/format";
 import { PRO_BENEFITS, proLine, proStanding, type DevicesAccount, type DevicesOutcome } from "@terno/client/pro";
@@ -7,17 +7,18 @@ import { PROVIDER, proRouting } from "@terno/client/pro-routing";
 import type { DevicesState, DeviceView } from "@terno/core";
 import type { ManagedAi } from "@terno/core/rpc";
 import { PAIR_CODE_DIGITS } from "@terno/core";
-import { getLocale, localeTag, rich, t, type Key } from "@terno/i18n";
+import { getLocale, localeTag, rich, t } from "@terno/i18n";
 import { Stack, useNavigation, useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { AccessibilityInfo, ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View, type HostInstance } from "react-native";
 import { appStore } from "../../../modules/terno-iap";
-import { restoreMark } from "../../host/expo";
+import { appleAct, APPLE_OUTCOME_LINE } from "../../lib/apple-purchase";
 import { useBoot } from "../../lib/boot";
 import { useMailbox, useSwitchMailbox } from "../../lib/mailbox-context";
 import { codeHandoff } from "../../lib/code-handoff";
 import { devicesStore } from "../../lib/devices-store";
 import { useDevicesCommands, useDevicesState, usePro } from "../../lib/pro";
+import { useApplePurchase } from "../../lib/use-apple-purchase";
 import { useClient } from "../../client-context";
 import { usePalette } from "../../theme";
 import { FieldRow } from "../../ui/field-row";
@@ -58,7 +59,7 @@ export default function MyAccount() {
     if (reads) void devices.read();
   }, [devices, reads]);
   // StoreKit's price, read only where a card shows it: the sample mail's, or one that sells
-  const apple = useAppleFlow(!!boot && !!appStore && (sample || appleOffered(boot.plan, { demo: false, storeKit: true })));
+  const apple = useApplePurchase(!!boot && !!appStore && (sample || appleOffered(boot.plan, { demo: false, storeKit: true })));
   const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const [offerAt, setOfferAt] = useState<number | null>(null);
   // the offer's heading, where the Free row moves VoiceOver's focus as it scrolls there (Astra's review of §1–4, 4)
@@ -209,38 +210,6 @@ function ProSection({ standing, owner, managed, onCode, free }: { standing: Retu
   }
 }
 
-/** what each outcome of Get Pro or Restore Purchases says; `pro` is said by the plan itself, which turns to Pro */
-const OUTCOME_LINE = {
-  pending: "mobile.pro.apple.pending",
-  later: "mobile.pro.apple.later",
-  linked: "mobile.pro.apple.linked",
-  ended: "mobile.pro.apple.ended",
-  none: "mobile.pro.apple.none",
-  refused: "mobile.pro.apple.refused",
-} as const satisfies Record<Exclude<AppleOutcome, "pro">, Key>;
-
-/**
- * The App Store's purchase flow for this mailbox's client, made in the effect so a remount never keeps one already
- * disposed; only while `active` (a card that shows StoreKit's price). Its state is null until the product is read.
- */
-function useAppleFlow(active: boolean): { flow: ApplePurchaseFlow | null; state: ApplePurchaseState | null } {
-  const client = useClient();
-  const [state, setState] = useState<ApplePurchaseState | null>(null);
-  const [flow, setFlow] = useState<ApplePurchaseFlow | null>(null);
-  useEffect(() => {
-    if (!active || !appStore) return;
-    const made = createApplePurchase(appStore, appleVia(client), setState, { mark: restoreMark });
-    setFlow(made);
-    void made.load(APPLE_PRO_PRODUCT_ID);
-    return () => {
-      made.dispose();
-      setFlow(null);
-      setState(null);
-    };
-  }, [client, active]);
-  return { flow, state };
-}
-
 /** What Pro adds (the desktop's six lines and what Terno AI sends), then StoreKit's price where it's known */
 function ProCard({ price, note, heading, children }: { price: string | null; note?: string; heading: Ref<HostInstance>; children: ReactNode }) {
   const p = usePalette();
@@ -287,20 +256,22 @@ function SampleOffer({ price, heading }: { price: string | null; heading: Ref<Ho
  */
 function AppleOffer({ flow, state, missing, heading }: { flow: ApplePurchaseFlow; state: ApplePurchaseState | null; missing: boolean; heading: Ref<HostInstance> }) {
   const p = usePalette();
-  useEffect(() => {
-    if (state?.outcome === "pro") snack.show(t("mobile.pro.apple.bought"));
-    else if (state?.error) snack.error(state.error);
-  }, [state?.outcome, state?.error]);
+  // what Get Pro or Restore came to, said once as it ends (the plan turning to Pro takes this offer away meanwhile)
+  const act = async (action: "buy" | "restore") => {
+    const result = await appleAct(flow, action);
+    if (result?.outcome === "pro") snack.show(t("mobile.pro.apple.bought"));
+    else if (result?.error) snack.error(result.error);
+  };
   const price = state?.product?.displayPrice ?? null;
   const busy = state?.busy ?? null;
-  const said = state?.outcome && state.outcome !== "pro" ? t(OUTCOME_LINE[state.outcome]) : null;
+  const said = state?.outcome && state.outcome !== "pro" ? t(APPLE_OUTCOME_LINE[state.outcome]) : null;
   const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
   return (
     <>
       <ProCard price={price} note={price ? t("mobile.pro.apple.terms", { price }) : undefined} heading={heading}>
         {price ? null : missing ? <Row first={false} label={t("mobile.pro.apple.missing")} /> : <Row first={false} lead={<ActivityIndicator />} label={t("mobile.loading")} />}
-        {price && <Row first={false} tone="accent" lead={busy === "buy" ? <ActivityIndicator /> : undefined} label={busy === "buy" ? t("mobile.pro.apple.buying") : t("pro.get", { price })} onPress={busy ? undefined : () => void flow.buy()} />}
-        <Row first={false} tone="accent" lead={busy === "restore" ? <ActivityIndicator /> : undefined} label={busy === "restore" ? t("mobile.pro.apple.restoring") : t("mobile.pro.apple.restore")} onPress={busy ? undefined : () => void flow.restore()} />
+        {price && <Row first={false} tone="accent" lead={busy === "buy" ? <ActivityIndicator /> : undefined} label={busy === "buy" ? t("mobile.pro.apple.buying") : t("pro.get", { price })} onPress={busy ? undefined : () => void act("buy")} />}
+        <Row first={false} tone="accent" lead={busy === "restore" ? <ActivityIndicator /> : undefined} label={busy === "restore" ? t("mobile.pro.apple.restoring") : t("mobile.pro.apple.restore")} onPress={busy ? undefined : () => void act("restore")} />
       </ProCard>
       {said ? (
         <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[type.footnote, styles.lead, { color: state?.outcome === "linked" || state?.outcome === "refused" ? p.danger : p.ink2 }]}>
