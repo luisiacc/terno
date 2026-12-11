@@ -211,10 +211,26 @@ export interface BackendCoreOptions {
    * check's included). An account that finished a pass in an earlier life is primed at start; a first sync stays quiet.
    */
   catchUpIsNews?: boolean;
+  /**
+   * Plan 381: started away from the screen (the phone, launched in the background): model calls wait for the front, and so
+   * does everything that reaches Terno's server or answers a join (Pro's wake, Devices' start, the join knocks) until
+   * `away(false)`.
+   */
+  away?: boolean;
 }
 
 /** Plan 381: how long before a background check's end its passes stop being waited for, so what they found is said in time */
 export const BACKGROUND_SETTLE_MS = 4000;
+
+/** Plan 381: `work`'s answer, or undefined once the monotonic clock passes `by` */
+async function within<T>(work: Promise<T>, by: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), Math.max(0, by - performance.now()))))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 class StatusHeld extends RequestNotDispatchedError {
   constructor() { super(L("errors.waitingForSignIn")); }
@@ -477,7 +493,7 @@ export class BackendCore {
   /** plan 41: the Dock badge and notifications for important new mail */
   readonly attention: Attention;
   /** plan 381: the phone behind other apps: background tasks' model calls wait for the front */
-  readonly front = new FrontGate();
+  readonly front: FrontGate = new FrontGate();
   /** plan 87: reminders: one timer for the next one, a snapshot to the windows when they change */
   readonly reminders: Reminders;
   /** plan 179: conversations pinned to the Inbox's top: a snapshot to the windows when they change */
@@ -991,6 +1007,8 @@ export class BackendCore {
       photos: this.photos,
     });
     if (options.online === false) this.icons.network(false);
+    // plan 381: a background launch starts away, before anything can call a model or Terno's server
+    if (options.away) this.front.set(true);
     this.attention = new Attention({
       store: this.store,
       host: options.attention ?? null,
@@ -1297,11 +1315,22 @@ export class BackendCore {
     // plan 94: what came due while Terno was closed goes now
     this.scheduled.poke();
     // plan 298: the stored entitlement verified; Terno's server asked only for a linked account's due refresh
-    await this.pro.start().catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
+    // plan 381: away (a background launch), Pro's entitlement is read but Terno's server isn't asked: the front asks (windowFocus)
+    await this.pro.start({ wake: !this.front.away }).catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
     // plan 320: a paired Mac's records engine pulls once; an unpaired one does nothing
-    await this.devices.start().catch((error: unknown) => this.log("warn", "Devices couldn't start", error instanceof Error ? error.name : error));
-    // plan 371 (revision 3): shared scheduled sends are claimed only once Devices knows where this Mac stands
-    this.scheduledSync.started();
+    const devices = async () => {
+      await this.devices.start().catch((error: unknown) => this.log("warn", "Devices couldn't start", error instanceof Error ? error.name : error));
+      // plan 371 (revision 3): shared scheduled sends are claimed only once Devices knows where this device stands; a
+      // background launch (plan 381) leaves them to the front, with Devices
+      this.scheduledSync.started();
+    };
+    // plan 381: Devices pulls records and may join, Pro asks Terno's server: away, they wait for the front
+    if (this.front.away)
+      this.atFront = async () => {
+        await this.pro.front().catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
+        await devices();
+      };
+    else await devices();
     // plan 116: forwards a quit left waiting (or half sent), and new mail a crash left unlooked-at
     void this.forwards.start().catch((error: unknown) => {
       captureError(error, { code: "forward.failed" });
@@ -1413,7 +1442,16 @@ export class BackendCore {
    */
   away(away: boolean): void {
     this.front.set(away && !this.stopped);
+    if (away || this.stopped) return;
+    // a background check left the ops quiet as it ended: in front they run
+    this.resume();
+    const start = this.atFront;
+    this.atFront = null;
+    void start?.();
   }
+
+  /** plan 381: what a start away from the screen left for the front (Devices' start) */
+  private atFront: (() => Promise<void>) | null = null;
 
   /**
    * Plan 381: one bounded look for a background wake (iOS's app refresh), `until` on the monotonic clock (performance.now).
@@ -1425,9 +1463,11 @@ export class BackendCore {
    */
   async backgroundCheck(o: { until: number }): Promise<{ finished: boolean }> {
     if (this.stopped) return { finished: true };
-    this.refreshReminders();
-    this.today.wake();
-    this.scheduled.poke();
+    const settleBy = o.until - BACKGROUND_SETTLE_MS;
+    // the ops a check before this one left quiet (below) go again
+    this.resume();
+    // scheduled sends that came due while the phone slept go now (plan 370 §8 4), queued actions with them
+    await within(this.scheduled.refresh().catch(() => undefined), settleBy);
     this.kickWorker();
     const passes: Promise<void>[] = [];
     if (this.connectivity.online) {
@@ -1437,22 +1477,21 @@ export class BackendCore {
         const retryAt = this.connectivity.retryAt(account.id);
         if (this.connectivity.pending(account.id) && retryAt !== null && retryAt > this.now()) continue;
         if ((await this.accountStatus(account.id)).signInRequired) continue;
-        passes.push(this.syncAccount(account.id).catch(() => {}));
+        // a pass already running (the launch's own) is waited for, not followed by another (Neon's review, 3)
+        passes.push((this.syncing.get(account.id) ?? this.syncAccount(account.id)).catch(() => {}));
       }
     }
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const finished = await Promise.race([
-      Promise.all(passes).then(() => true),
-      new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), Math.max(0, o.until - BACKGROUND_SETTLE_MS - performance.now())))),
-    ]);
-    if (timer) clearTimeout(timer);
+    const finished = (await within(Promise.all(passes).then(() => true), settleBy)) ?? false;
     if (this.stopped) return { finished };
+    // after the passes: a reply this wake brought settles a no-reply reminder before it's said (Neon's review, 4)
+    await within(this.reminders.refresh().catch((error: unknown) => void captureError(error, { code: "reminders.failed" })), settleBy);
+    // no send left talking to its server when iOS suspends the app (it would come back unknown): the worker goes quiet
+    // until the next wake or the front (Neon's review, 4)
+    await this.quiesce(Math.max(0, settleBy - performance.now()));
     // the badge now, not after the counts' coalescing
     await this.sendCounts().catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
     // bounded too: a screen still reading the store when iOS's time ends says its notice on the next wake
-    let left: ReturnType<typeof setTimeout> | null = null;
-    await Promise.race([this.attention.settle(), new Promise<void>((resolve) => (left = setTimeout(resolve, Math.max(0, o.until - performance.now()))))]);
-    if (left) clearTimeout(left);
+    await within(this.attention.settle(), o.until);
     return { finished };
   }
 
@@ -1531,6 +1570,8 @@ export class BackendCore {
    * server names, a code in it, the last day, Spam and Trash included) knocks once per message. One indexed lookup.
    */
   private async codeMailKnock(accountId: number): Promise<void> {
+    // plan 381: a phone behind answers no join (plan 370 §3); a pass in front looks at the last day again
+    if (this.front.away) return;
     const access = await this.pro.shareAccess();
     if (!access?.pro || (await this.mailboxOf(access.email)) !== accountId) return;
     const from = await this.pro.codeFrom();
@@ -1549,6 +1590,7 @@ export class BackendCore {
    * minute, and knocks when it's new (the first look: when it's from the last day). Nothing for other accounts.
    */
   private async hiddenJoinKnock(accountId: number): Promise<void> {
+    if (this.front.away) return;
     const account = await this.store.accounts.get(accountId);
     if (account?.kind !== "outlook") return;
     const access = await this.pro.shareAccess();
@@ -1569,6 +1611,7 @@ export class BackendCore {
 
   /** Plan 320 §4.7 item 1: a hidden join message knocks only in the Pro account's own mailbox (the code review, G14) */
   private async joinMessageKnock(accountId: number): Promise<void> {
+    if (this.front.away) return;
     const access = await this.pro.shareAccess();
     if (access?.pro && (await this.mailboxOf(access.email)) === accountId) this.devices.knock();
   }

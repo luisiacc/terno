@@ -136,6 +136,9 @@ export class AiService {
   /** plan 298 (revision 7): that Pro ran here, being written down (once a run): read before anything goes on the user's own key */
   private remembering: Promise<void> | null = null;
 
+  /** plan 381: a background task's start, held while the phone is away (before the call cache and the deadline) */
+  private readonly untilFront = (signal: AbortSignal | undefined): Promise<void> => this.b.front.wait(signal ?? this.b.abort.signal);
+
   /** the limiter's host: its last look before a request leaves is a shared hit's too (plan 320 §1.3) */
   private readonly limiterHost: AiLimiterHost;
 
@@ -416,6 +419,8 @@ export class AiService {
       const local = isLocalProvider({ id: target.provider, baseURL: target.baseURL, preset: target.preset });
       ai = this.factory(config, {
         wrapTransport: (transport) => revocable(this.limiter.wrap(transport, { task: limiterTask(task), ahead: task === "reply" || task === "replyCheck", model: target.model, local, foreground }), lease.signal),
+        // plan 381: a background task waits for the front before its deadline starts
+        ...(foreground ? {} : { ready: this.untilFront }),
         onCapabilities: (next) =>
           void saveCapabilities(this.b.store, target.provider, { model: target.model, baseURL: target.baseURL, preset: target.preset }, next),
       });
@@ -472,6 +477,7 @@ export class AiService {
     ai = this.factory(config, {
       // plan 362: watched inside the limiter, so only what reached the relay counts toward an outage
       wrapTransport: (transport) => revocable(this.managedLimiter.wrap(this.outage.watch(transport, upstream), { task: limiterTask(task), ahead: task === "reply" || task === "replyCheck", model: route.model, local: false, foreground }), revoked),
+      ...(foreground ? {} : { ready: this.untilFront }),
       // plan 320 §1.2: the route is Terno AI's, its upstream and model: the same request elsewhere is another answer
       ...(share ? { share: this.b.callShare.hook(`terno-ai/${upstream}/${route.model}`, revoked, (signal) => this.mayApply(task, signal, revoked)) } : {}),
     });

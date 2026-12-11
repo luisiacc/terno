@@ -11,7 +11,7 @@ import { dayKeyOf, type MailNotice } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { createAccount, sqlDb, type IncomingMessage } from "@terno/db";
 import type { ProviderRegistry } from "@terno/mail";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -57,7 +57,7 @@ function mail(accountId: number, over: Partial<IncomingMessage> = {}): IncomingM
 /** you wrote to Carlos once: he is someone you have written to */
 const wroteToCarlos = (a: number) => [mail(a, { from: { name: "Me", email: ME }, to: [{ name: "Carlos", email: "carlos@acme.com" }], isSent: true, inInbox: false, isRead: true, date: Date.now() - 86_400_000 * 3 })];
 
-async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { catchUpIsNews?: boolean; providers?: ProviderRegistry } = {}) {
+async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean } = {}) {
   const badges: number[] = [];
   const notices: MailNotice[] = [];
   /** plan 335: the digits beside each code notice */
@@ -71,6 +71,7 @@ async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(j
     providers: extra.providers ?? scripted(passes),
     autoSync: false,
     ...(extra.catchUpIsNews && { catchUpIsNews: true }),
+    ...(extra.away && { away: true }),
     attention: { badge: (c) => badges.push(c), notify: (x, code) => void (notices.push(x), code !== undefined && codes.push(code)) },
     ...(aiFactory && { demoAi: true, aiFactory }),
   });
@@ -364,5 +365,43 @@ describe("plan 381: a background check on the phone", () => {
     // BACKGROUND_SETTLE_MS before the end, not at it
     expect(performance.now() - started).toBeLessThan(2000);
     release();
+  });
+
+  it("a pass already running (the launch's) is waited for, not followed by a second", async () => {
+    let release!: () => void;
+    const hanging = new Promise<void>((r) => (release = r));
+    let syncs = 0;
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, async sync() { syncs++; await hanging; }, async execute() {}, async close() {} }) };
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, providers });
+    const accountId = createAccount(sqlDb(t.backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" }).id;
+    await t.backend.start();
+    const launch = t.backend.syncAccount(accountId);
+    const check = t.backend.backgroundCheck({ until: until() });
+    await expect.poll(() => syncs).toBe(1);
+    release();
+    await launch;
+    await expect(check).resolves.toEqual({ finished: true });
+    expect(syncs).toBe(1);
+  });
+
+  it("started away, Pro's wake and Devices wait for the front; a check leaves the ops quiet until then", async () => {
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, away: true });
+    const proFront = vi.spyOn(t.backend.pro, "front");
+    const devices = vi.spyOn(t.backend.devices, "start");
+    await t.backend.start();
+    expect(t.backend.front.away).toBe(true);
+    expect(proFront).not.toHaveBeenCalled();
+    expect(devices).not.toHaveBeenCalled();
+    await t.backend.backgroundCheck({ until: until() });
+    expect((t.backend as unknown as { draining: boolean }).draining).toBe(true);
+    t.backend.away(false);
+    expect(t.backend.front.away).toBe(false);
+    expect((t.backend as unknown as { draining: boolean }).draining).toBe(false);
+    await expect.poll(() => devices.mock.calls.length).toBe(1);
+    expect(proFront).toHaveBeenCalledOnce();
+    // once: the next return to the front starts nothing again
+    t.backend.away(true);
+    t.backend.away(false);
+    expect(devices).toHaveBeenCalledOnce();
   });
 });

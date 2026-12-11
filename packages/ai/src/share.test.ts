@@ -126,3 +126,33 @@ describe("the call cache in createAi's run", () => {
     }
   });
 });
+
+describe("plan 381: a task waits for the front before the call cache and its deadline", () => {
+  it("nothing is leased or timed while held; once ready, the task runs with its whole deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      let open!: () => void;
+      const front = new Promise<void>((resolve) => (open = resolve));
+      const t = scripted();
+      const share = hook(granted());
+      const out = createAi(config, { transport: t, share, deadlineMs: 100_000, ready: () => front }).classify(input);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(share.obtain).not.toHaveBeenCalled();
+      expect(t.sent).toHaveLength(0);
+      open();
+      await expect(out).resolves.toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an abort while held is a cancel, with no request", async () => {
+    const t = scripted();
+    const stop = new AbortController();
+    const ready = (signal: AbortSignal | undefined) => new Promise<void>((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason)));
+    const out = createAi(config, { transport: t, ready }).classify(input, stop.signal);
+    stop.abort();
+    await expect(out).rejects.toMatchObject({ kind: "cancelled" });
+    expect(t.sent).toHaveLength(0);
+  });
+});

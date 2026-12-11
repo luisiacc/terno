@@ -363,11 +363,19 @@ export class ProService implements ProAccess {
   // ───────────────────────────── wake-ups ─────────────────────────────
 
   /** Start: the stored entitlement verified, and refreshed only if a linked account's is due (no request otherwise). */
-  async start(): Promise<void> {
+  async start(o: { wake?: boolean } = {}): Promise<void> {
     if (!this.client) return;
     const record = await this.verify();
     // plan 320: an owner changed while Terno wasn't running is followed now
     if (record.accountId && !this.sameOwner(record)) await this.ownerChanged();
+    // plan 381: a phone launched in the background asks Terno's server nothing until the front (`front()`)
+    if (o.wake !== false) await this.front();
+  }
+
+  /** Plan 381: what a start asks Terno's server, at the start or, for a background launch, once at the front. */
+  async front(): Promise<void> {
+    if (!this.client) return;
+    const record = await this.load();
     // plan 320, the one-code design (A): a device's code joined before a quit, its session not yet had: asked for now
     if (record.deviceJoin?.accountId) void this.resumeDevice(record).catch((error: unknown) => this.host.log("warn", "a device sign-in didn't finish", error instanceof RpcError ? error.message : error instanceof Error ? error.name : error));
     this.focused();

@@ -131,8 +131,6 @@ export class Attention {
   /** plan 335: codes said (by message, oldest first, bounded) */
   private readonly codesSaid = new Set<number>();
   private stopped = false;
-  /** plan 381: a background wake is settling: what waits for What matters' reader (held until the front) may be said by plan 41's rule */
-  private settling = false;
   private readonly timers: NonNullable<AttentionOptions["timers"]>;
 
   constructor(private readonly o: AttentionOptions) {
@@ -255,7 +253,7 @@ export class Attention {
    * anything is awaited (What matters' verdict never holds it up or drops it), once a body filter has seen it; a code past
    * its two hours is nothing (Codex code review #3, #4).
    */
-  private async judge(rows: readonly ArrivalRow[], bodyFilters: boolean, now: number, waited: (id: number) => boolean, sayCodes: SayCodes): Promise<{ verdicts: Map<number, Verdict>; seq: number }> {
+  private async judge(rows: readonly ArrivalRow[], bodyFilters: boolean, now: number, waited: (id: number) => boolean, sayCodes: SayCodes, fallback = false): Promise<{ verdicts: Map<number, Verdict>; seq: number }> {
     const verdicts = new Map<number, Verdict>();
     const codes: (ArrivalRow & { code: string })[] = [];
     for (const m of rows) {
@@ -276,8 +274,8 @@ export class Attention {
     }
     for (const m of fresh) {
       const reading = whatMatters?.reading.has(m.id) === true;
-      // plan 381: settling a background wake, mail its reader hasn't read (the reader waits for the front) goes by plan 41's rule
-      const said = whatMatters ? whatMatters.counted.has(m.id) || (this.settling && reading && importance(m) !== null) : !waited(m.id) && importance(m) !== null;
+      // plan 381 (`fallback`, a settle): mail its reader hasn't read (the reader waits for the front) goes by plan 41's rule
+      const said = whatMatters ? whatMatters.counted.has(m.id) || (fallback && reading && importance(m) !== null) : !waited(m.id) && importance(m) !== null;
       if (said) verdicts.set(m.id, bodyFilters && m.bodyPending ? "body" : "say");
       else if (reading) verdicts.set(m.id, "reading");
     }
@@ -445,13 +443,11 @@ export class Attention {
     if (this.stopped || !this.notifications || (this.important.size === 0 && this.reading.size === 0)) return;
     if (this.timer !== null) this.timers.clearTimeout(this.timer);
     this.timer = null;
-    this.settling = true;
     const flushing = this.flush({ reading: true }).catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
     this.flushing = flushing;
     try {
       await flushing;
     } finally {
-      this.settling = false;
       this.flushing = null;
       this.schedule();
     }
@@ -476,7 +472,7 @@ export class Attention {
     // judged again by the rule that leads now (plan 273: a first screen changed, a row done, What matters' reader settled)
     // plan 335: its code came while it waited for the gap: said as a code, not as mail (Codex critique #4)
     const live = (m: ArrivalRow) => { const q = queued.get(m.id); return q !== undefined && q.epoch === this.epochOf(q.accountId); };
-    const { verdicts, seq } = await this.judge(rows, bodyFilters, now, (id) => queued.get(id)?.until != null, (codes) => this.sayCodes(codes.filter(live)));
+    const { verdicts, seq } = await this.judge(rows, bodyFilters, now, (id) => queued.get(id)?.until != null, (codes) => this.sayCodes(codes.filter(live)), o.reading === true);
     if (generation !== this.generation || this.stopped) return;
     const news = rows.filter((m) => {
       const q = queued.get(m.id);

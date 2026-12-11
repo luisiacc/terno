@@ -74,6 +74,11 @@ export interface AiOptions {
   transport?: ModelTransport;
   /** plan 320: this client's structured tasks go through the call cache first (absent: today's behaviour, byte for byte) */
   share?: CallShare;
+  /**
+   * Plan 381: resolves once a task may start (a phone back in front); the call cache and the deadline wait for it, so a
+   * task held while the phone is away neither leases a shared answer nor runs out its time. Rejects when `signal` aborts.
+   */
+  ready?: (signal: AbortSignal | undefined) => Promise<void>;
 }
 
 export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTasks {
@@ -95,7 +100,11 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
    * checked as a last reply would be and used with no repair, transport, permit or spend; anything else asks the model,
    * and only an accepted answer to the very request hashed (never a downgraded one) is published.
    */
+  const ready = options.ready
+    ? (signal: AbortSignal | undefined) => options.ready!(signal).catch(() => { throw new AiError(L("errors.ai.cancelled"), "cancelled"); })
+    : null;
   const run = async <W, T>(task: StructuredTask<W, T>, signal?: AbortSignal, priority?: RequestPriority): Promise<T> => {
+    if (ready) await ready(signal);
     if (!share) return unshared(task, signal, priority);
     const output = capabilities.output;
     // built once: the snapshot hashed is the one sent
@@ -174,7 +183,8 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
       return run(planActionTask(input), signal);
     },
 
-    checkCandidates(input, o) {
+    async checkCandidates(input, o) {
+      if (ready) await ready(o.signal);
       return withDeadline(o.signal, deadlineMs, (s) =>
         runStructured(countedTransport(transport, o.budget), checkCandidatesTask(input, o.outputTokens), { output: capabilities.output, signal: s, onDowngrade }),
       );
