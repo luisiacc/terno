@@ -29,3 +29,15 @@ it("bounds active pieces and immediately settles a stopped or replaced preview",
   writePreview(el, "");
   expect(el.childElementCount).toBe(0);
 });
+
+it("keeps only the current paragraph animated through a long reply", () => {
+  const el = document.createElement("div");
+  let text = "";
+  for (let i = 0; i < 100; i++) {
+    text += "Hello\n";
+    writePreview(el, text, true);
+  }
+  expect(el.childElementCount).toBe(100);
+  expect(el.querySelectorAll(".stream-piece")).toHaveLength(1);
+  expect(el.lastElementChild?.textContent).toBe("Hello");
+});

@@ -5,10 +5,11 @@ export function writePreview(el: HTMLElement, text: string, animate = false): vo
     let p = el.children[i] as HTMLElement | undefined;
     if (!p) p = el.appendChild(document.createElement("p"));
     const value = lines[i]!;
+    const reveal = animate && i === lines.length - 1;
     const previous = p.dataset.line ?? "";
-    if (p.dataset.line === value && (animate || !p.firstElementChild || !value)) continue;
+    if (p.dataset.line === value && (reveal || !p.firstElementChild || !value)) continue;
     p.dataset.line = value;
-    if (animate && value && value.startsWith(previous)) {
+    if (reveal && value && value.startsWith(previous)) {
       if (!previous) p.replaceChildren(document.createTextNode(""));
       const piece = document.createElement("span");
       piece.className = "stream-piece";

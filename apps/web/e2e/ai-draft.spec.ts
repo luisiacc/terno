@@ -267,13 +267,16 @@ test.describe("drafting with AI (plan 133)", () => {
       expect(design === null || typeof design === "string").toBe(true);
     });
     await scenario("the check line goes under the text: on the one-tap path, nothing moves at commit either", async () => {
+      await server.backend.server.invoke("settings.update", { motionMs: 0 }, dev);
       await fresh(page, server);
       await openThread(page, /Contract review/);
       await openField(page);
+      await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
       const commit = await recordCommit(page);
       fakeDraft.paceMs = 60;
       await page.keyboard.press(CMD_J);
       await streaming(page);
+      await expect(preview(page).locator(".stream-piece")).toHaveCount(0);
       await expect(strip(page)).toBeVisible();
       const seen = await commit();
       for (const [i, line] of seen.preview.entries()) expect(seen.body[i]!.top, line.text).toBe(line.top);
