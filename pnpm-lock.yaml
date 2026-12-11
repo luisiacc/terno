@@ -493,6 +493,9 @@ importers:
       terno-sqlite:
         specifier: link:./modules/terno-sqlite
         version: link:modules/terno-sqlite
+      terno-text:
+        specifier: link:./modules/terno-text
+        version: link:modules/terno-text
       whatwg-url-minimum:
         specifier: 0.2.0
         version: 0.2.0

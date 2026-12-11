@@ -36,6 +36,16 @@ const PROBES: [string, () => unknown][] = [
   ["iso-8859-2 0xb1", decode("iso-8859-2", [0xb1])],
   ["shift_jis", decode("shift_jis", [0x93, 0xfa])],
   ["utf-16le", decode("utf-16le", [0x41, 0])],
+  // plan 384 §2: what terno-text adds, each to be the word after the colon
+  ["shift_jis 東京", decode("shift_jis", [0x93, 0x8c, 0x8b, 0x9e])],
+  ["euc-kr 한국", decode("euc-kr", [0xc7, 0xd1, 0xb1, 0xb9])],
+  ["gb18030 中文", decode("gb18030", [0xd6, 0xd0, 0xce, 0xc4])],
+  ["big5 中文", decode("big5", [0xa4, 0xa4, 0xa4, 0xe5])],
+  ["windows-1251 Привет", decode("windows-1251", [0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2])],
+  ["iso-2022-jp 日本", decode("iso-2022-jp", [0x1b, 0x24, 0x42, 0x46, 0x7c, 0x4b, 0x5c, 0x1b, 0x28, 0x42])],
+  ["utf-16be Aé", decode("utf-16be", [0xfe, 0xff, 0, 0x41, 0, 0xe9])],
+  ["shift_jis fatal on bad bytes", decode("shift_jis", [0x82], { fatal: true })],
+  ["words 東京都内で", () => [...new Intl.Segmenter("ja", { granularity: "word" }).segment("東京都内で")].map((x) => x.segment).join(" / ")],
   ["crypto", () => typeof g.crypto],
   ["crypto.getRandomValues", () => typeof (g.crypto as { getRandomValues?: unknown } | undefined)?.getRandomValues],
   ["crypto.randomUUID", () => typeof (g.crypto as { randomUUID?: unknown } | undefined)?.randomUUID],
@@ -199,6 +209,17 @@ async function subtleChecks(): Promise<[string, string][]> {
         start = Date.now();
         await processor.run(input("Tea"), new AbortController().signal);
         return `${opening} first (runtime and bundle), ${Date.now() - start} next: ${first.message.subject} / ${first.message.text?.trim()}`;
+      } finally {
+        await processor.close();
+      }
+    }],
+    // plan 384 §2: the incoming runtime decodes a charset Hermes lacks, through terno-text's decoder
+    ["worker: a Shift_JIS mail", async () => {
+      const processor = phoneIncomingProcessor(openWorklet);
+      const mime = "From: Ana <ana@example.com>\r\nTo: me@example.com\r\nSubject: =?shift_jis?B?k4yLng==?=\r\nMessage-ID: <2@example.com>\r\nContent-Type: text/plain; charset=shift_jis\r\nContent-Transfer-Encoding: base64\r\n\r\nk4yLng==\r\n";
+      try {
+        const done = await processor.run({ kind: "mime", bodyFormat: "parts", chunks: [new TextEncoder().encode(mime)] }, new AbortController().signal);
+        return `${done.message.subject} / ${done.message.text?.trim()}`;
       } finally {
         await processor.close();
       }

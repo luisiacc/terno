@@ -9,6 +9,8 @@
 import { digest, getRandomValues, randomUUID, type CryptoDigestAlgorithm } from "expo-crypto";
 import { installCrypto } from "./host/crypto";
 import { installDecompression } from "./host/decompression";
+import { installText } from "./host/text";
+import { TernoText } from "terno-text";
 // first: the plural and list polyfills resolve every tag through Intl.Locale ("es-MX" threw without it)
 import "@formatjs/intl-getcanonicallocales/polyfill.js";
 import "@formatjs/intl-locale/polyfill.js";
@@ -22,6 +24,9 @@ import "@formatjs/intl-listformat/locale-data/en.js";
 import "@formatjs/intl-listformat/locale-data/es.js";
 // AI's cut at a word (cutAtWord in @terno/ai's dated.ts): words and graphemes, no locale data needed
 import "@formatjs/intl-segmenter/polyfill.js";
+
+// every encoding mail comes in (Shift_JIS, EUC-KR, GB18030, Big5 …) and words split by the system's dictionaries (plan 384 §2)
+installText(globalThis as unknown as Parameters<typeof installText>[0], TernoText);
 
 // crypto: the device's CSPRNG for random values and ids, its digests, the @noble libraries for the rest of crypto.subtle's subset
 installCrypto(globalThis as { crypto?: Partial<Crypto> }, {

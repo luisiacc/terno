@@ -1,9 +1,10 @@
 import { createWorkletRuntime, scheduleOnRN, scheduleOnRuntime, type WorkletRuntime } from "react-native-worklets";
+import { TernoText } from "terno-text";
 import type { WorkerGlobal } from "../../worker/serve";
 import { WORKER_BUNDLES, WORKER_LOADER } from "./worker-bundles";
 import type { OpenWorker } from "./worker-port";
 
-type RuntimeGlobal = { eval(source: string): unknown; __ternoInflate?: (bytes: Uint8Array) => string; __ternoWorker?: WorkerGlobal };
+type RuntimeGlobal = { eval(source: string): unknown; __ternoInflate?: (bytes: Uint8Array) => string; __ternoWorker?: WorkerGlobal; __ternoTextDecoder?: object };
 
 /** base64's bytes, on the runtime's thread (it has no atob) */
 function fromBase64(text: string): Uint8Array {
@@ -47,12 +48,16 @@ export const openWorklet: OpenWorker = (bundle, reply) => {
   let runtime: WorkletRuntime | null = createWorkletRuntime({ name: `terno-${bundle}`, enableNetworking: false });
   let heard: ((value: unknown) => void) | null = reply;
   const back = (value: unknown) => heard?.(value);
+  // the mail's parse decodes every charset (plan 384 §2): terno-text's decoder, a host object holding no runtime, which
+  // worklets passes by reference; the loader puts TextDecoder over it
+  const decoder = bundle === "incoming" ? TernoText.decoder() : null;
   scheduleOnRuntime(
     runtime,
-    (loader: string, source: string) => {
+    (loader: string, source: string, text: object | null) => {
       "worklet";
       const g = globalThis as unknown as RuntimeGlobal;
       try {
+        if (text) g.__ternoTextDecoder = text;
         // indirect: the bundles run in the runtime's global scope
         (0, g.eval)(ascii(fromBase64(loader)));
         (0, g.eval)(g.__ternoInflate!(fromBase64(source)));
@@ -69,6 +74,7 @@ export const openWorklet: OpenWorker = (bundle, reply) => {
     },
     WORKER_LOADER,
     WORKER_BUNDLES[bundle],
+    decoder,
   );
   return {
     close() {

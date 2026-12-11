@@ -15,6 +15,29 @@ const native = vi.hoisted(() => {
 // the native module's JS can't load under Node: a stand-in that says it was asked
 const expo = vi.hoisted(() => ({ getRandomValues: vi.fn((a: Uint8Array) => a.fill(7)), randomUUID: vi.fn(() => "from-expo"), digest: vi.fn(async () => new Uint8Array([5]).buffer) }));
 vi.mock("expo-crypto", () => expo);
+// terno-text (plan 384 §2), played by Node's ICU: what the entry asks it is recorded
+const text = vi.hoisted(() => {
+  const asked: string[] = [];
+  // Hermes' decoder knows UTF-8, UTF-16LE, windows-1252 and ISO-8859, not Shift_JIS
+  const Node = globalThis.TextDecoder;
+  globalThis.TextDecoder = class extends Node {
+    constructor(label?: string, options?: TextDecoderOptions) {
+      super(label, options);
+      if (this.encoding === "shift_jis") throw new RangeError("Unknown encoding: shift_jis");
+    }
+  };
+  return {
+    asked,
+    TernoText: {
+      decoder: () => ({
+        supports: (name: string) => name === "shift_jis",
+        decode: (bytes: Uint8Array, name: string, fatal: boolean) => (asked.push(`decode ${name}`), new Node(name, { fatal }).decode(bytes)),
+      }),
+      wordBreaks: (s: string, locale: string) => (asked.push(`words ${locale}`), [...new native.saved.Segmenter(locale, { granularity: "word" }).segment(s)].flatMap((w) => [w.index + w.segment.length, w.isWordLike ? 1 : 0])),
+    },
+  };
+});
+vi.mock("terno-text", () => ({ TernoText: text.TernoText }));
 
 import "./polyfills";
 import { formatList, LOCALE_IDS, LOCALES, setLocale, t } from "@terno/i18n";
@@ -42,6 +65,17 @@ describe("the phone's polyfills", () => {
     const words = [...new Intl.Segmenter("en", { granularity: "word" }).segment("Send the lease")].filter((s) => s.isWordLike).map((s) => s.segment);
     expect(words).toEqual(["Send", "the", "lease"]);
     expect([...new Intl.Segmenter("en", { granularity: "grapheme" }).segment("e\u0301👍🏽")]).toHaveLength(2);
+  });
+
+  it("plan 384: decode a charset Hermes lacks and split words through terno-text", () => {
+    text.asked.length = 0;
+    expect(new TextDecoder("sjis").decode(new Uint8Array([0x93, 0x8c, 0x8b, 0x9e]))).toBe("東京");
+    expect(text.asked).toEqual(["decode shift_jis"]);
+    expect(new TextDecoder("sjis").encoding).toBe("shift_jis");
+    expect(new TextDecoder().decode(new Uint8Array([0xc3, 0xa9]))).toBe("é");
+    text.asked.length = 0;
+    expect([...new Intl.Segmenter("ja", { granularity: "word" }).segment("東京都内で")].map((s) => s.segment)).toEqual(["東京", "都内", "で"]);
+    expect(text.asked).toEqual(["words ja"]);
   });
 
   it("take a region in the phone's language (Mexican Spanish)", () => {
