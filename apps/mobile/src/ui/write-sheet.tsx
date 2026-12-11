@@ -1,8 +1,7 @@
 import { WRITE_TONES, type WriteTone } from "@terno/client/ai-write";
 import { WRITING_ONE_OFF_MAX } from "@terno/core";
 import { t } from "@terno/i18n";
-import { useEffect } from "react";
-import { BackHandler, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated, { FadeIn, useAnimatedKeyboard, useAnimatedStyle, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { metrics, usePalette } from "../theme";
@@ -12,24 +11,17 @@ import { type } from "./type";
 /**
  * Plan 380 §5 (design 14): Write with AI's sheet, drawn over the composer inside its own sheet (never a second modal over
  * it: Neon's review, 4), anchored to the keyboard. What to say, a tone (Brief, Warm, Formal: none is the user's own
- * voice), and Write. Tapping outside or ✕ closes it; what was typed is kept for the next opening of this composer.
+ * voice), and Write. Tapping outside, ✕ or Android's Back (the composer's Modal hears it and asks here first) closes it;
+ * what was typed is kept for the next opening of this composer.
  */
-export function WriteSheet({ reply, said, tone, onSaid, onTone, onWrite, onClose }: { reply: boolean; said: string; tone: WriteTone | null; onSaid: (said: string) => void; onTone: (tone: WriteTone | null) => void; onWrite: () => void; onClose: () => void }) {
+export function WriteSheet({ reply, words, said, tone, onSaid, onTone, onWrite, onClose }: { reply: boolean; words: boolean; said: string; tone: WriteTone | null; onSaid: (said: string) => void; onTone: (tone: WriteTone | null) => void; onWrite: () => void; onClose: () => void }) {
   const p = usePalette();
   const reduced = useReducedMotion();
   const keyboard = useAnimatedKeyboard();
   const insets = useSafeAreaInsets();
   const lifted = useAnimatedStyle(() => ({ paddingBottom: Math.max(keyboard.height.value, insets.bottom) }));
-  // a reply can be written from the conversation alone; a new message needs something to say
-  const can = reply || said.trim().length > 0;
-  // Android's Back closes the sheet, not the composer under it (the newest listener is asked first)
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onClose]);
+  // a reply can be written from the conversation alone; a new message needs something to say, or its own words (a tone alone rewrites them)
+  const can = reply || words || said.trim().length > 0;
   return (
     <View style={StyleSheet.absoluteFill}>
       <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: p.scrim }]} />

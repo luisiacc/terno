@@ -8,7 +8,7 @@ import { formatBytes } from "@terno/client/format";
 import { formatAddressList, signatureImageHash, type Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type HostInstance } from "react-native";
 import { useClient } from "../client-context";
 import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
@@ -38,6 +38,8 @@ composer.sayWith((closed) => {
  * the words come into the body's place and nothing else here can be changed, sent or closed.
  */
 export function ComposerHost() {
+  // what Back closes first (Android: the Modal hears it, never a BackHandler): Write's sheet, when it's open
+  const back = useRef<(() => boolean) | null>(null);
   const open = useSyncExternalStore(composer.subscribe, composer.current);
   const busy = useSyncExternalStore(composer.subscribe, composer.busy);
   const attaching = useSyncExternalStore(composer.subscribe, composer.attaching);
@@ -54,10 +56,11 @@ export function ComposerHost() {
       animationType="slide"
       allowSwipeDismissal={!busy && !attaching && !writing}
       onRequestClose={() => {
+        if (back.current?.()) return;
         if (open) void composer.close(open);
       }}
     >
-      {shown && <Composer key={shown.id} open={shown} />}
+      {shown && <Composer key={shown.id} open={shown} back={back} />}
     </Modal>
   );
 }
@@ -65,7 +68,7 @@ export function ComposerHost() {
 const TITLES = { new: "compose.newMessage", reply: "compose.form.replyEmpty", replyAll: "compose.bar.replyAll", forward: "compose.form.forwardEmpty" } as const;
 const PLACEHOLDERS = { new: "compose.bodyPlaceholder.new", reply: "compose.bodyPlaceholder.reply", replyAll: "compose.bodyPlaceholder.reply", forward: "compose.bodyPlaceholder.forward" } as const;
 
-function Composer({ open }: { open: ComposerOpen }) {
+function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => boolean) | null } }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -92,10 +95,27 @@ function Composer({ open }: { open: ComposerOpen }) {
   const [said, setSaid] = useState("");
   const [tone, setTone] = useState<WriteTone | null>(null);
   const offered = draftingOffered({ devAi: boot?.devAi ?? null, settings: boot?.settings ?? null, accounts }, f.accountId);
+  const sheetShown = sheet && !held && offered;
+  const writeButton = useRef<HostInstance>(null);
+  /** the sheet went by the user's hand: the screen reader goes back to Write */
+  const refocus = useRef(false);
+  const closeSheet = useCallback(() => {
+    refocus.current = true;
+    setSheet(false);
+  }, []);
   // the gate closed under it (Pro ended, the account's AI turned off): it goes
   useEffect(() => {
     if (!offered) setSheet(false);
   }, [offered]);
+  useEffect(() => {
+    back.current = sheetShown ? () => (closeSheet(), true) : null;
+    return () => void (back.current = null);
+  }, [back, sheetShown, closeSheet]);
+  useEffect(() => {
+    if (sheetShown || !refocus.current) return;
+    refocus.current = false;
+    if (writeButton.current) AccessibilityInfo.sendAccessibilityEvent(writeButton.current, "focus");
+  }, [sheetShown]);
   // the AI changed the draft (its words, an Undo): what's on screen follows
   useEffect(() => write.subscribe(() => setF(session.fields)), [write, session]);
 
@@ -220,157 +240,160 @@ function Composer({ open }: { open: ComposerOpen }) {
 
   return (
     <View style={[styles.sheet, { backgroundColor: p.bg }]}>
-      <View style={styles.bar}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
-          <Icon name="close" size={17} color={p.ink} />
-        </Pressable>
-        {/* centred on the sheet, as iOS's own bars, whatever sits on each side (clear of Write's pair when it's there) */}
-        <View pointerEvents="none" style={[styles.titleBox, offered && styles.titleBoxWide]}>
-          <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, styles.title, { color: p.ink }]}>
-            {t(TITLES[f.mode])}
-          </Text>
-        </View>
-        <View style={styles.grow} />
-        {offered ? (
-          // Write and Attach share one capsule, as the design's paired glass buttons: the title keeps its room
-          <View style={[styles.pair, { backgroundColor: p.fill }, held && styles.dim]}>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("aiDraft.button")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={() => setSheet(true)} style={styles.half}>
-              <Icon name="write" size={18} color={p.ink} />
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={styles.half}>
+      {/* under Write's sheet, nothing here is read out or reached (it's modal) */}
+      <View style={styles.grow} accessibilityElementsHidden={sheetShown} importantForAccessibility={sheetShown ? "no-hide-descendants" : "auto"}>
+        <View style={styles.bar}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
+            <Icon name="close" size={17} color={p.ink} />
+          </Pressable>
+          {/* centred on the sheet, as iOS's own bars, whatever sits on each side (clear of Write's pair when it's there) */}
+          <View pointerEvents="none" style={[styles.titleBox, offered && styles.titleBoxWide]}>
+            <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, styles.title, { color: p.ink }]}>
+              {t(TITLES[f.mode])}
+            </Text>
+          </View>
+          <View style={styles.grow} />
+          {offered ? (
+            // Write and Attach share one capsule, as the design's paired glass buttons: the title keeps its room
+            <View style={[styles.pair, { backgroundColor: p.fill }, held && styles.dim]}>
+              <Pressable ref={writeButton} accessibilityRole="button" accessibilityLabel={t("aiDraft.button")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={() => setSheet(true)} style={styles.half}>
+                <Icon name="write" size={18} color={p.ink} />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={styles.half}>
+                <Icon name="attachment" size={18} color={p.ink} />
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
               <Icon name="attachment" size={18} color={p.ink} />
             </Pressable>
-          </View>
-        ) : (
-          <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
-            <Icon name="attachment" size={18} color={p.ink} />
+          )}
+          <Pressable accessibilityRole="button" accessibilityLabel={t("common.send")} accessibilityState={{ busy: sending, disabled: held }} disabled={held} hitSlop={6} onPress={() => void send()} style={[styles.round, { backgroundColor: p.accent }, held && !sending && styles.dim]}>
+            {sending ? <ActivityIndicator color={p.onAccent} /> : <Icon name="send" size={18} color={p.onAccent} />}
           </Pressable>
-        )}
-        <Pressable accessibilityRole="button" accessibilityLabel={t("common.send")} accessibilityState={{ busy: sending, disabled: held }} disabled={held} hitSlop={6} onPress={() => void send()} style={[styles.round, { backgroundColor: p.accent }, held && !sending && styles.dim]}>
-          {sending ? <ActivityIndicator color={p.onAccent} /> : <Icon name="send" size={18} color={p.onAccent} />}
-        </Pressable>
-      </View>
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.page}>
-        {problem ? <Text accessibilityRole="alert" style={[type.subhead, styles.problem, { color: p.danger }]}>{problem}</Text> : null}
-        {status === "gone" ? (
-          <View style={styles.gone}>
-            <Text style={[type.subhead, { color: p.ink2 }]}>{t("compose.recovery.missing")}</Text>
-            <Pill label={t("compose.recovery.copy")} onPress={() => void session.saveAsNew()} />
-          </View>
-        ) : null}
-        <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} onFocus={() => setFocus("to")} focused={focus === "to"} />
-        {folded ? (
-          <Pressable accessibilityRole="button" onPress={() => setFolded(false)} style={[styles.field, { borderBottomColor: p.hair }]}>
-            <Text numberOfLines={1} style={[type.body, { color: p.ink2 }]}>
-              {t("mobile.compose.ccBccFrom")} <Text style={{ color: p.inkRead }}>{account?.email ?? ""}</Text>
-            </Text>
-          </Pressable>
-        ) : (
-          <>
-            <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onFocus={() => setFocus("cc")} focused={focus === "cc"} />
-            <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onFocus={() => setFocus("bcc")} focused={focus === "bcc"} />
-            <Pressable accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={accounts.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
-              <Text style={[type.body, { color: p.ink2 }]}>{t("compose.from")}:</Text>
-              {account ? <AccountMark account={account} /> : null}
-              <Text numberOfLines={1} style={[type.body, styles.grow, { color: p.ink }]}>
-                {account?.email ?? ""}
-              </Text>
-              {accounts.length > 1 && !fromLocked ? <Icon name="down" size={13} color={p.ink2} /> : null}
-            </Pressable>
-          </>
-        )}
-        <View style={[styles.field, { borderBottomColor: p.hair }]}>
-          <Text style={[type.body, { color: p.ink2 }]}>{t("compose.subject")}:</Text>
-          <TextInput
-            accessibilityLabel={t("compose.subject")}
-            value={f.subject}
-            onChangeText={(subject) => edit({ subject, subjectEdited: true })}
-            editable={!sending && !writing}
-            onFocus={() => setFocus(null)}
-            style={[type.body, styles.grow, styles.input, { color: p.ink }]}
-            returnKeyType="next"
-          />
         </View>
-        {writing ? (
-          // the AI's words as they come, in the body's place: nothing can be typed here until it's done or stopped
-          <View accessibilityLiveRegion="polite" style={styles.streaming}>
-            {ai.text ? <FadeWords text={ai.text} color={p.ink} style={styles.streamText} /> : <Text style={[styles.streamText, { color: p.ink2 }]}>{t("mobile.write.writing")}</Text>}
-            <View style={styles.pills}>
-              <Pill label={t("replies.stop")} onPress={() => write.stop()} />
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.page}>
+          {problem ? <Text accessibilityRole="alert" style={[type.subhead, styles.problem, { color: p.danger }]}>{problem}</Text> : null}
+          {status === "gone" ? (
+            <View style={styles.gone}>
+              <Text style={[type.subhead, { color: p.ink2 }]}>{t("compose.recovery.missing")}</Text>
+              <Pill label={t("compose.recovery.copy")} onPress={() => void session.saveAsNew()} />
             </View>
-          </View>
-        ) : (
-        <TextInput
-          accessibilityLabel={t("compose.body")}
-          value={f.bodyText}
-          onChangeText={editBody}
-          onBlur={() => void session.flush()}
-          editable={!sending}
-          onFocus={() => setFocus(null)}
-          placeholder={t(PLACEHOLDERS[f.mode])}
-          placeholderTextColor={p.ink3}
-          multiline
-          scrollEnabled={false}
-          autoFocus={f.mode === "reply" || f.mode === "replyAll"}
-          textAlignVertical="top"
-          style={[styles.body, { color: p.ink }]}
-        />
-        )}
-        {ai.phase === "failed" || ai.phase === "waitingBody" ? (
-          <View style={[styles.aiNote, { backgroundColor: p.aiCard }]}>
-            <Text accessibilityRole="alert" style={[type.subhead, { color: p.ink2 }]}>
-              {ai.problem}
-            </Text>
-            <View style={styles.pills}>
-              {offered ? <Pill label={t("aiDraft.tryAgain")} onPress={() => void write.retry(now)} /> : null}
-              <Pill label={t("replies.dismiss")} onPress={() => write.dismiss()} />
-            </View>
-          </View>
-        ) : ai.canUndo && !writing ? (
-          <View style={styles.undo}>
-            {/* stopped at the model's length: the words are kept, and it says so */}
-            {ai.cutOff ? <Text style={[type.subhead, { color: p.ink2 }]}>{t("aiDraft.check.cutOff")}</Text> : null}
-            <Pill icon="undo" label={t("mobile.write.undo")} onPress={undoWrite} />
-          </View>
-        ) : null}
-        {files.length > 0 || open.missing.length > 0 || adding > 0 ? (
-          <View style={styles.files}>
-            {files.map((a) => (
-              <View key={a.assetId} style={[styles.file, { backgroundColor: p.fill }]}>
-                <Icon name="attachment" size={15} color={p.ink2} />
-                <Text numberOfLines={1} style={[type.subhead, styles.grow, { color: p.ink }]}>
-                  {a.filename} <Text style={{ color: p.ink2 }}>{formatBytes(a.size)}</Text>
-                </Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.removeFile", { name: a.filename })} disabled={held} hitSlop={8} onPress={() => edit({ attachments: (f.attachments ?? []).filter((x) => x.assetId !== a.assetId) })}>
-                  <Icon name="close" size={14} color={p.ink2} />
-                </Pressable>
-              </View>
-            ))}
-            {adding > 0 ? (
-              <View accessibilityLiveRegion="polite" style={[styles.file, { backgroundColor: p.fill }]}>
-                <ActivityIndicator />
-                <Text style={[type.subhead, styles.grow, { color: p.ink2 }]}>{t("mobile.compose.adding", { count: adding })}</Text>
-              </View>
-            ) : null}
-            {open.missing.length > 0 ? <Text style={[type.footnote, { color: p.ink2 }]}>{t("mobile.compose.filesMissing", { count: open.missing.length, names: open.missing.join(", ") })}</Text> : null}
-          </View>
-        ) : null}
-        {signature?.text.trim() ? <Text style={[styles.signature, { color: p.ink2 }]}>{signature.text.trim()}</Text> : null}
-        {f.quotedText && f.includeQuote ? (
-          <View style={styles.quote}>
-            <View style={styles.pills}>
-              <Pill label={t(quoteShown ? "compose.quote.hide" : "compose.quote.show")} expanded={quoteShown} onPress={() => setQuoteShown((s) => !s)} />
-              {quoteShown ? <Pill label={t("compose.quote.remove")} onPress={() => edit({ includeQuote: false })} /> : null}
-            </View>
-            {quoteShown ? (
-              <Text selectable style={[styles.quoted, { color: p.ink2 }]}>
-                {f.quotedText}
+          ) : null}
+          <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} onFocus={() => setFocus("to")} focused={focus === "to"} />
+          {folded ? (
+            <Pressable accessibilityRole="button" onPress={() => setFolded(false)} style={[styles.field, { borderBottomColor: p.hair }]}>
+              <Text numberOfLines={1} style={[type.body, { color: p.ink2 }]}>
+                {t("mobile.compose.ccBccFrom")} <Text style={{ color: p.inkRead }}>{account?.email ?? ""}</Text>
               </Text>
-            ) : null}
+            </Pressable>
+          ) : (
+            <>
+              <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onFocus={() => setFocus("cc")} focused={focus === "cc"} />
+              <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onFocus={() => setFocus("bcc")} focused={focus === "bcc"} />
+              <Pressable accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={accounts.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
+                <Text style={[type.body, { color: p.ink2 }]}>{t("compose.from")}:</Text>
+                {account ? <AccountMark account={account} /> : null}
+                <Text numberOfLines={1} style={[type.body, styles.grow, { color: p.ink }]}>
+                  {account?.email ?? ""}
+                </Text>
+                {accounts.length > 1 && !fromLocked ? <Icon name="down" size={13} color={p.ink2} /> : null}
+              </Pressable>
+            </>
+          )}
+          <View style={[styles.field, { borderBottomColor: p.hair }]}>
+            <Text style={[type.body, { color: p.ink2 }]}>{t("compose.subject")}:</Text>
+            <TextInput
+              accessibilityLabel={t("compose.subject")}
+              value={f.subject}
+              onChangeText={(subject) => edit({ subject, subjectEdited: true })}
+              editable={!sending && !writing}
+              onFocus={() => setFocus(null)}
+              style={[type.body, styles.grow, styles.input, { color: p.ink }]}
+              returnKeyType="next"
+            />
           </View>
-        ) : null}
-      </ScrollView>
-      {sheet && !held && offered ? <WriteSheet reply={f.mode === "reply" || f.mode === "replyAll"} said={said} tone={tone} onSaid={setSaid} onTone={setTone} onWrite={startWrite} onClose={() => setSheet(false)} /> : null}
+          {writing ? (
+            // the AI's words as they come, in the body's place: nothing can be typed here until it's done or stopped
+            <View accessibilityLiveRegion="polite" style={styles.streaming}>
+              {ai.text ? <FadeWords text={ai.text} color={p.ink} style={styles.streamText} /> : <Text style={[styles.streamText, { color: p.ink2 }]}>{t("mobile.write.writing")}</Text>}
+              <View style={styles.pills}>
+                <Pill label={t("replies.stop")} onPress={() => write.stop()} />
+              </View>
+            </View>
+          ) : (
+          <TextInput
+            accessibilityLabel={t("compose.body")}
+            value={f.bodyText}
+            onChangeText={editBody}
+            onBlur={() => void session.flush()}
+            editable={!sending}
+            onFocus={() => setFocus(null)}
+            placeholder={t(PLACEHOLDERS[f.mode])}
+            placeholderTextColor={p.ink3}
+            multiline
+            scrollEnabled={false}
+            autoFocus={f.mode === "reply" || f.mode === "replyAll"}
+            textAlignVertical="top"
+            style={[styles.body, { color: p.ink }]}
+          />
+          )}
+          {ai.phase === "failed" || ai.phase === "waitingBody" ? (
+            <View style={[styles.aiNote, { backgroundColor: p.aiCard }]}>
+              <Text accessibilityRole="alert" style={[type.subhead, { color: p.ink2 }]}>
+                {ai.problem}
+              </Text>
+              <View style={styles.pills}>
+                {offered ? <Pill label={t("aiDraft.tryAgain")} onPress={() => void write.retry(now)} /> : null}
+                <Pill label={t("replies.dismiss")} onPress={() => write.dismiss()} />
+              </View>
+            </View>
+          ) : ai.canUndo && !writing ? (
+            <View style={styles.undo}>
+              {/* stopped at the model's length: the words are kept, and it says so */}
+              {ai.cutOff ? <Text style={[type.subhead, { color: p.ink2 }]}>{t("aiDraft.check.cutOff")}</Text> : null}
+              <Pill icon="undo" label={t("mobile.write.undo")} onPress={undoWrite} />
+            </View>
+          ) : null}
+          {files.length > 0 || open.missing.length > 0 || adding > 0 ? (
+            <View style={styles.files}>
+              {files.map((a) => (
+                <View key={a.assetId} style={[styles.file, { backgroundColor: p.fill }]}>
+                  <Icon name="attachment" size={15} color={p.ink2} />
+                  <Text numberOfLines={1} style={[type.subhead, styles.grow, { color: p.ink }]}>
+                    {a.filename} <Text style={{ color: p.ink2 }}>{formatBytes(a.size)}</Text>
+                  </Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.removeFile", { name: a.filename })} disabled={held} hitSlop={8} onPress={() => edit({ attachments: (f.attachments ?? []).filter((x) => x.assetId !== a.assetId) })}>
+                    <Icon name="close" size={14} color={p.ink2} />
+                  </Pressable>
+                </View>
+              ))}
+              {adding > 0 ? (
+                <View accessibilityLiveRegion="polite" style={[styles.file, { backgroundColor: p.fill }]}>
+                  <ActivityIndicator />
+                  <Text style={[type.subhead, styles.grow, { color: p.ink2 }]}>{t("mobile.compose.adding", { count: adding })}</Text>
+                </View>
+              ) : null}
+              {open.missing.length > 0 ? <Text style={[type.footnote, { color: p.ink2 }]}>{t("mobile.compose.filesMissing", { count: open.missing.length, names: open.missing.join(", ") })}</Text> : null}
+            </View>
+          ) : null}
+          {signature?.text.trim() ? <Text style={[styles.signature, { color: p.ink2 }]}>{signature.text.trim()}</Text> : null}
+          {f.quotedText && f.includeQuote ? (
+            <View style={styles.quote}>
+              <View style={styles.pills}>
+                <Pill label={t(quoteShown ? "compose.quote.hide" : "compose.quote.show")} expanded={quoteShown} onPress={() => setQuoteShown((s) => !s)} />
+                {quoteShown ? <Pill label={t("compose.quote.remove")} onPress={() => edit({ includeQuote: false })} /> : null}
+              </View>
+              {quoteShown ? (
+                <Text selectable style={[styles.quoted, { color: p.ink2 }]}>
+                  {f.quotedText}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </ScrollView>
+      </View>
+      {sheetShown ? <WriteSheet reply={f.mode === "reply" || f.mode === "replyAll"} words={f.bodyText.trim().length > 0} said={said} tone={tone} onSaid={setSaid} onTone={setTone} onWrite={startWrite} onClose={closeSheet} /> : null}
     </View>
   );
 }
