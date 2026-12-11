@@ -8,7 +8,31 @@
  * (each runs Terno AI), and says which it is: `tierId` from Terno's catalog, its `name` where the catalog words it (null:
  * the app's own, "Pro"), and how it's billed where an upgrade keeps that (`interval`, a Creem subscription only).
  */
-export type Plan = { tier: "free" } | { tier: "pro"; renews: boolean; periodEnd: number | null; tierId: string; name: string | null; interval: "month" | "year" | null };
+export type Plan = { tier: "free" } | { tier: "pro"; renews: boolean; periodEnd: number | null; tierId: string; name: string | null; interval: "month" | "year" | null; store?: PlanStore };
+
+/**
+ * Plan 372: where a paid Pro was bought, so the windows say where it's managed: Apple's own subscriptions (bought on the
+ * iPhone), or the website's (terno.app's checkout). Null: given by Terno, nothing to manage. Absent: an app from before.
+ */
+export type PlanStore = "apple" | "web" | null;
+
+/** Plan 372: what the phone needs to buy Pro through StoreKit: the product, and the purchase's token on Terno's server. */
+export interface ApplePurchase {
+  appAccountToken: string;
+  productId: string;
+}
+
+/**
+ * Plan 372 revision 10: what Terno's server made of one App Store transaction. `finish` says StoreKit may finish it (a
+ * final answer); a transaction not finished is sent again on the next start. Pro now or not (`active`, `ended`), another
+ * Terno account's (`linked`: sign in to that one), refused for good (`refused`: another app's, another environment's),
+ * or not heard yet (`later`: unreachable, or no purchase for it here yet).
+ */
+export type AppleSubmitState = "active" | "ended" | "linked" | "refused" | "later";
+export interface AppleSubmitResult {
+  finish: boolean;
+  state: AppleSubmitState;
+}
 
 /** A price, formatted where it's shown (never written into a string). */
 export interface Price {

@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { RELAY_ENDPOINTS, RELAY_PATHS, newSigningKey, signEntitlement, type CloudError, type PlansResponse, type RelayUpstream, type TrustedKey } from "@terno/cloud-protocol";
+import { APPLE_BUNDLE_ID, APPLE_PRO_PRODUCT, RELAY_ENDPOINTS, RELAY_PATHS, newSigningKey, signEntitlement, type CloudError, type PlansResponse, type RelayUpstream, type TrustedKey } from "@terno/cloud-protocol";
 import type { DevAiKeys } from "@terno/core";
 
 /**
@@ -58,8 +58,23 @@ export interface StandIn {
   onRequest: ((path: string) => Promise<void>) | null;
   /** every request refused at the connection (the server unreachable) */
   down: boolean;
+  /**
+   * Plan 372: an App Store transaction as the phone sends it (`appleJws`'s, never verified here): it pays the purchase
+   * whose token it carries, once; one already an account's is `already_linked`; another app's is refused
+   */
+  appleTransactions: Map<string, { account: string | null; claim: string | null }>;
   close(): Promise<void>;
 }
+
+/** Plan 372: a transaction as the stand-in reads it (the real server verifies Apple's signature over this) */
+export interface StandInAppleTx {
+  originalTransactionId: string;
+  appAccountToken?: string;
+  expiresDate: number;
+  bundleId?: string;
+}
+/** a JWS-shaped transaction the stand-in reads (its signature is no one's) */
+export const appleJws = (tx: StandInAppleTx): string => `eyJhbGciOiJFUzI1NiJ9.${Buffer.from(JSON.stringify({ bundleId: APPLE_BUNDLE_ID, productId: APPLE_PRO_PRODUCT, ...tx })).toString("base64url")}.c2ln`;
 
 /** Terno's relay's upstreams, fixed (as the Worker's, relay/index.ts): nothing the client sends chooses where a request goes */
 const UPSTREAM: Readonly<Record<RelayUpstream, string>> = {
@@ -94,13 +109,13 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
   const installs = new Map<string, string>();
   /** plan 320: provider sign-in nonces, by install */
   const nonces = new Map<string, string>();
-  const claims = new Map<string, { secret: string; install: string; state: "pending" | "paid" | "redeemed"; account: string | null; tier: string; interval: "month" | "year" }>();
+  const claims = new Map<string, { secret: string; install: string; state: "pending" | "paid" | "redeemed"; account: string | null; tier: string; interval: "month" | "year"; apple?: string }>();
   const codes = new Map<string, string>();
   const sessions = new Map<string, { account: string; email: string }>();
   const accounts = new Map<string, string>();
   /** plan 344: the account each claim's start moved it to */
   const started = new Map<string, string>();
-  const subs = new Map<string, { status: "active" | "scheduled_cancel" | "past_due"; periodEnd: number; tier?: string; interval?: "month" | "year" }>();
+  const subs = new Map<string, { status: "active" | "scheduled_cancel" | "past_due"; periodEnd: number; tier?: string; interval?: "month" | "year"; store?: "apple" }>();
   let lastClaim: string | null = null;
   const holds = new Map<string, Promise<void>>();
   /** plan 345: the AI credentials issued, and when each expires (the relay takes only these) */
@@ -151,6 +166,7 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
     },
     onRequest: null,
     down: false,
+    appleTransactions: new Map(),
     close: () => {
       // plan 345 (Codex code review #3): requests out to a provider end now, so quitting never waits on one
       for (const abort of open) abort.abort();
@@ -163,7 +179,7 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
   async function mint(account: string): Promise<string | null> {
     const sub = subs.get(account);
     if (!sub) return null;
-    return signEntitlement({ v: 1, keyId, accountId: account, plan: "pro", ...(sub.tier ? { tierId: sub.tier } : {}), ...(sub.interval ? { interval: sub.interval } : {}), status: sub.status, periodEnd: sub.periodEnd, graceUntil: sub.periodEnd + 7 * DAY, renews: sub.status === "active", issuedAt: now() }, privateKey);
+    return signEntitlement({ v: 1, keyId, accountId: account, plan: "pro", ...(sub.tier ? { tierId: sub.tier } : {}), ...(sub.interval ? { interval: sub.interval } : {}), ...(sub.store ? { store: sub.store } : {}), status: sub.status, periodEnd: sub.periodEnd, graceUntil: sub.periodEnd + 7 * DAY, renews: sub.status === "active", issuedAt: now() }, privateKey);
   }
 
   async function route(path: string, auth: string | null, body: Record<string, unknown>): Promise<[number, unknown]> {
@@ -224,7 +240,7 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
           started.set(claimId, account);
           claim.state = "redeemed";
           claim.account = account;
-          if (!subs.has(account)) subs.set(account, { status: "active", periodEnd: now() + 30 * DAY, tier: claim.tier, interval: claim.interval });
+          if (!subs.has(account)) subs.set(account, { status: "active", periodEnd: now() + 30 * DAY, tier: claim.tier, interval: claim.interval, ...(claim.apple ? { store: "apple" as const } : {}) });
         }
         const token = secret();
         sessions.set(token, { account: claim.account!, email });
@@ -305,6 +321,41 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         if (!sub?.interval || (body.interval !== undefined && body.interval !== sub.interval) || !target || target.rank <= rank(sub.tier ?? "pro") || !(sub.interval === "year" ? target.year : target.month)) return fail(409, "change_refused");
         sub.tier = target.id;
         return [200, { token: await mint(signedIn.account) }];
+      }
+      // plan 372: Pro through Apple. A pending purchase of this install's is made ready again (the same token, a new proof)
+      case "/v1/apple/claim": {
+        if (!installId) return fail(401, "unauthorized");
+        const reused = [...claims].find(([, c]) => c.install === installId && c.state === "pending" && c.apple);
+        const claimSecret = secret();
+        if (reused) {
+          reused[1].secret = claimSecret;
+          return [200, { claimId: reused[0], claimSecret, appAccountToken: reused[1].apple, productId: APPLE_PRO_PRODUCT }];
+        }
+        const claimId = id(), appAccountToken = crypto.randomUUID();
+        claims.set(claimId, { secret: claimSecret, install: installId, state: "pending", account: null, tier: "pro", interval: "month", apple: appAccountToken });
+        lastClaim = claimId;
+        return [200, { claimId, claimSecret, appAccountToken, productId: APPLE_PRO_PRODUCT }];
+      }
+      case "/v1/apple/transactions": {
+        if (!installId) return fail(401, "unauthorized");
+        let tx: StandInAppleTx & { bundleId: string; productId: string };
+        try {
+          tx = JSON.parse(Buffer.from(String(body.jws).split(".")[1] ?? "", "base64url").toString("utf8"));
+        } catch {
+          return fail(400, "bad_request");
+        }
+        if (tx.bundleId !== APPLE_BUNDLE_ID || tx.productId !== APPLE_PRO_PRODUCT) return fail(400, "bad_request");
+        const state = tx.expiresDate > now() ? "active" : "ended";
+        const kept = fake.appleTransactions.get(tx.originalTransactionId);
+        if (kept?.account) return fail(409, "already_linked");
+        const byToken = [...claims].find(([, c]) => c.apple === tx.appAccountToken);
+        const claim = kept?.claim ?? byToken?.[0] ?? null;
+        const k = claim ? claims.get(claim) : undefined;
+        if (!k) return fail(404, "not_found");
+        if (k.install !== installId) return fail(409, "already_linked");
+        fake.appleTransactions.set(tx.originalTransactionId, { account: k.account, claim });
+        if (k.state === "pending" && state === "active") k.state = "paid";
+        return [200, { state }];
       }
       case "/v1/ai/credential": {
         if (!signedIn) return fail(401, "unauthorized");

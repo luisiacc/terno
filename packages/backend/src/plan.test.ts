@@ -14,7 +14,7 @@ import { cloudRpcError, type ProHost } from "./cloud/pro";
 import { claimSecret, RECORD_KEY, SECRET } from "./cloud/record";
 import { ProAccessError } from "./pro/types";
 import { startFakeCloud, type FakeCloud } from "./test/fake-cloud";
-import { STAND_IN_CODE_FROM } from "./cloud/stand-in";
+import { appleJws, STAND_IN_CODE_FROM } from "./cloud/stand-in";
 
 const NOW = Date.UTC(2026, 10, 28, 12);
 const DAY = 24 * 60 * 60_000;
@@ -277,7 +277,7 @@ describe("plan 298: from paid to Pro", () => {
     await run.client.call("accounts.addImap", imap("Ana@Example.com"));
     await expect.poll(() => run.events.at(-1)?.plan.tier).toBe("pro");
     const state = await run.client.call("app.bootstrap", {});
-    expect(state.plan?.plan).toEqual({ tier: "pro", renews: true, periodEnd: NOW + 30 * DAY, tierId: "pro", name: null, interval: "month" });
+    expect(state.plan?.plan).toEqual({ tier: "pro", renews: true, periodEnd: NOW + 30 * DAY, tierId: "pro", name: null, interval: "month", store: "web" });
     expect(state.plan?.purchase).toEqual({ claim: "none", account: "ana@example.com", signInAgain: false, aiConsent: true, welcome: NOW });
     expect(run.backend.pro.isPro()).toBe(true);
     expect(paths(fake)).not.toContain("/v1/auth/code");
@@ -322,7 +322,7 @@ describe("plan 298: from paid to Pro", () => {
     await client.call("accounts.addImap", imap("ana@example.com"));
     await client.call("plan.sendCode", {});
     const state = await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
-    expect(state.plan).toEqual({ tier: "pro", renews: false, periodEnd: NOW + 3 * DAY, tierId: "pro", name: null, interval: null });
+    expect(state.plan).toEqual({ tier: "pro", renews: false, periodEnd: NOW + 3 * DAY, tierId: "pro", name: null, interval: null, store: null });
 
     const other = setup({ cloud: fake });
     await other.client.call("accounts.addImap", imap("leo@example.com"));
@@ -1292,5 +1292,83 @@ describe("plan 320 (owner, 2026-12-08): Pro from the connected account itself", 
     const nonce = (await backend.pro.providerNonce())!;
     expect(await backend.pro.signInWithProvider("microsoft", `stand-in:free@example.com:${nonce}`, "free@example.com")).toBe(false);
     expect((await client.call("app.bootstrap", {})).plan?.purchase?.account ?? null).toBeNull();
+  });
+});
+
+describe("plan 372: Pro through Apple", () => {
+  const phone = { kind: "mobile" } as HostInfo;
+  const tx = (token: string | undefined, o: { otx?: string; expires?: number; bundleId?: string } = {}) => appleJws({ originalTransactionId: o.otx ?? "2000000001", ...(token ? { appAccountToken: token } : {}), expiresDate: o.expires ?? NOW + 30 * DAY, ...(o.bundleId ? { bundleId: o.bundleId } : {}) });
+
+  it("a purchase made ready, bought, sent: Pro starts with no code, bought through Apple; nothing waits as a checkout", async () => {
+    const fake = await cloud();
+    // the backend is the same on the phone (whose mailbox the tests can't connect: IMAP is the desktop's)
+    const { client, events, opened, backend } = setup({ cloud: fake });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    const ready = await client.call("plan.applePrepare", {});
+    expect(ready).toEqual({ appAccountToken: expect.stringMatching(/^[0-9a-f-]{36}$/), productId: "app.terno.pro.monthly" });
+    // made ready again (the sheet closed, Get Pro again): the same purchase, never a second
+    expect((await client.call("plan.applePrepare", {})).appAccountToken).toBe(ready.appAccountToken);
+    expect(await claimsOf(backend)).toHaveLength(1);
+    // a purchase made ready and not bought is no checkout being paid, and a wake-up doesn't ask about it
+    expect((await client.call("app.bootstrap", {})).plan?.purchase?.claim).toBe("none");
+    await client.call("sync.focus", { focused: true });
+    await settle();
+    expect(paths(fake)).not.toContain("/v1/claims/status");
+
+    expect(await client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken) })).toEqual({ finish: true, state: "active" });
+    await expect.poll(() => events.at(-1)?.plan.tier).toBe("pro");
+    const state = await client.call("app.bootstrap", {});
+    expect(state.plan?.plan).toEqual({ tier: "pro", renews: true, periodEnd: NOW + 30 * DAY, tierId: "pro", name: null, interval: "month", store: "apple" });
+    expect(state.plan?.purchase).toMatchObject({ claim: "none", account: "ana@example.com", aiConsent: true });
+    expect(paths(fake)).toContain("/v1/claims/start");
+    expect(paths(fake)).not.toContain("/v1/auth/code");
+    expect(opened).toEqual([]);
+    // sent again (StoreKit's listener after a quit before finish): the same answer, nothing bought twice
+    expect(await client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken) })).toEqual({ finish: true, state: "active" });
+  });
+
+  it("revision 10: another account's is finished as linked, another app's as refused; unreachable keeps it", async () => {
+    const fake = await cloud();
+    const buyer = setup({ cloud: fake, host: phone });
+    const ready = await buyer.client.call("plan.applePrepare", {});
+    await buyer.client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000002" }) });
+
+    const other = setup({ cloud: fake, host: phone });
+    await other.client.call("plan.applePrepare", {});
+    expect(await other.client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000002" }) })).toEqual({ finish: true, state: "linked" });
+    expect(await other.client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000003", bundleId: "com.example.other" }) })).toEqual({ finish: true, state: "refused" });
+    // a renewal from the same Apple ID that the server hasn't heard of yet: kept for the next start
+    expect(await other.client.call("plan.appleSubmit", { jws: tx(undefined, { otx: "2000000004" }) })).toEqual({ finish: false, state: "later" });
+    fake.down = true;
+    expect(await other.client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000002" }) })).toEqual({ finish: false, state: "later" });
+  });
+
+  it("Restore makes this install's purchase ready first, so a transaction the server never heard of has a home", async () => {
+    const fake = await cloud();
+    const { client } = setup({ cloud: fake, host: phone });
+    expect(await client.call("plan.appleSubmit", { jws: tx(crypto.randomUUID(), { otx: "2000000005" }), restore: true })).toEqual({ finish: false, state: "later" });
+    expect(paths(fake)).toEqual(["/v1/installs", "/v1/apple/claim", "/v1/apple/transactions"]);
+    // a second Restore uses the purchase already made ready
+    await client.call("plan.appleSubmit", { jws: tx(undefined, { otx: "2000000005" }), restore: true });
+    expect(paths(fake).filter((p) => p === "/v1/apple/claim")).toHaveLength(1);
+  });
+
+  it("is offered only where Pro is: never in a demo, never by a dev run's stand-in, never to an agent", async () => {
+    const fake = await cloud();
+    expect((await errorOf(setup({ cloud: fake, host: phone, demo: true }).client.call("plan.applePrepare", {})))?.message).toContain("Pro can’t be bought here right now.");
+    expect(await errorOf(setup({ cloud: fake, host: phone, standIn: true }).client.call("plan.applePrepare", {}))).not.toBeNull();
+    const { mcp } = setup({ cloud: fake, host: phone });
+    expect(await errorOf(mcp.call("plan.applePrepare", {}))).not.toBeNull();
+    expect(await errorOf(mcp.call("plan.appleSubmit", { jws: tx(undefined) }))).not.toBeNull();
+    expect(paths(fake)).toEqual([]);
+  });
+
+  it("the desktop's checkout never opens an App Store purchase made ready as its own", async () => {
+    const fake = await cloud();
+    const { client, opened } = setup({ cloud: fake });
+    await client.call("plan.applePrepare", {});
+    await client.call("plan.checkout", {});
+    expect(paths(fake)).toContain("/v1/checkout");
+    expect(opened).toEqual([fake.checkoutUrl]);
   });
 });

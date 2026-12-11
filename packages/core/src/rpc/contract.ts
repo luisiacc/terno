@@ -3,7 +3,7 @@ import type { AttachmentRef } from "../attachments";
 import type { MailNotice } from "../attention";
 import type { FirstScreen } from "../first-screen";
 import { PAIR_CODE_RE, type DevicesState } from "../devices";
-import type { PlanState } from "../plan";
+import type { ApplePurchase, AppleSubmitResult, PlanState } from "../plan";
 import { LANGUAGE_SETTINGS, LOCALE_IDS, t, type LanguageSetting } from "@terno/i18n";
 import { z } from "zod";
 import { hasRecipient, isValidEmail, MAX_RECIPIENTS } from "../address";
@@ -900,6 +900,13 @@ export const contract = {
     z.object({ /** plan 307: monthly unless said */ interval: z.enum(["month", "year"]).optional(), /** plan 308: the plan (Pro unless said) */ tier: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).optional(), /** plan 308: the plans' revision the window showed */ revision: z.number().int().nonnegative().optional(), /** and the price it showed for them */ price: z.object({ amount: z.number().nonnegative(), currency: z.string().regex(/^[A-Z]{3}$/) }).optional() }).strict(),
     { timeoutMs: 60_000 },
   ),
+  /**
+   * Plan 372: Get Pro on the iPhone, before StoreKit's sheet: a purchase made on Terno's server and kept here, its token
+   * for StoreKit's appAccountToken; refused unless the offer applies, never in a demo
+   */
+  "plan.applePrepare": m<ApplePurchase>()(empty, { timeoutMs: 30_000 }),
+  /** plan 372: an App Store transaction (StoreKit's signed JWS) sent to Terno's server; StoreKit finishes it on a final answer */
+  "plan.appleSubmit": m<AppleSubmitResult>()(z.object({ jws: z.string().max(32_768).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/), /** Restore Purchases */ restore: z.boolean().optional() }).strict(), { timeoutMs: 60_000 }),
   /** plan 308: Terno's plans, read from its server when a Pro screen opens (at most hourly); the windows hear a change */
   "plan.catalog": m<PlanState>()(empty, { timeoutMs: 30_000 }),
   /** plan 308: Upgrade: the subscription moved to a higher plan (the difference charged now, said before the click) */

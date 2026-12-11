@@ -1,5 +1,5 @@
-import { aiCredentialResponse, changeResponse, toBase64Url, providerNonceResponse, providerSignInResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
-import { BUILT_IN_PRO, checkoutUrlAllowed, dateStyle, fullDateFormat, NO_PRO_OFFER, PRO_TIER_ID, type OfferTier, type Plan, type PlanState, type Price, type ProOffer, type Purchase } from "@terno/core";
+import { aiCredentialResponse, APPLE_PRO_PRODUCT, appleClaimResponse, appleTransactionResponse, changeResponse, toBase64Url, providerNonceResponse, providerSignInResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
+import { BUILT_IN_PRO, checkoutUrlAllowed, dateStyle, fullDateFormat, NO_PRO_OFFER, PRO_TIER_ID, type ApplePurchase, type AppleSubmitResult, type AppleSubmitState, type OfferTier, type Plan, type PlanState, type PlanStore, type Price, type ProOffer, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { getLocale, L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
@@ -55,6 +55,10 @@ const joinHintsOf = (said: { others?: number; codeFrom?: string }, record: Cloud
 const anyBody = { safeParse: (data: unknown) => ({ success: true as const, data }) };
 const normal = (email: string) => email.trim().toLowerCase();
 const randomB64 = (n: number) => toBase64Url(crypto.getRandomValues(new Uint8Array(n)));
+/** plan 372: a purchase asked about on a wake-up: a paid one, or a checkout (an App Store one made ready waits for its transaction) */
+const asked = (c: Claim): boolean => c.state === "paid" || !!c.checkoutUrl;
+/** plan 372 revision 8: where the entitlement's subscription was bought; a token from before says only how it's billed */
+const storeOf = (p: EntitlementPayload): PlanStore => (p.store === "apple" ? "apple" : p.store === "web" || p.interval ? "web" : null);
 /**
  * Plan 320, the one-code design (A): a device's code join, asked with a code, can be used this long after the code went
  * out (the code's 10 minutes, then the grant's 10 a member's commit leaves for the session)
@@ -268,8 +272,9 @@ export class ProService implements ProAccess {
   private snapshot(record: CloudRecord): PlanState {
     if (!this.client) return { plan: { tier: "free" }, offer: NO_PRO_OFFER };
     const pro = this.pro(record);
-    // the first paid one is the one confirmed; else one still being paid
-    const claim = record.claims.some((c) => c.state === "paid") ? "paid" : record.claims.length ? "pending" : "none";
+    // the first paid one is the one confirmed; else a checkout still being paid (plan 372: an App Store purchase made
+    // ready and not bought is no checkout waiting: StoreKit's sheet said what happened)
+    const claim = record.claims.some((c) => c.state === "paid") ? "paid" : record.claims.some((c) => c.checkoutUrl) ? "pending" : "none";
     const purchase: Purchase = {
       claim,
       account: record.email,
@@ -280,7 +285,7 @@ export class ProService implements ProAccess {
     };
     const offer = this.offer(record);
     if (!pro) return { plan: { tier: "free" }, offer, purchase };
-    const plan: Plan = { tier: "pro", renews: pro.renews, periodEnd: pro.periodEnd, tierId: pro.tierId ?? PRO_TIER_ID, name: this.tierName(record, pro.tierId ?? PRO_TIER_ID), interval: pro.interval ?? null };
+    const plan: Plan = { tier: "pro", renews: pro.renews, periodEnd: pro.periodEnd, tierId: pro.tierId ?? PRO_TIER_ID, name: this.tierName(record, pro.tierId ?? PRO_TIER_ID), interval: pro.interval ?? null, store: storeOf(pro) };
     const upgrade = this.upgradeFor(record, plan);
     const now = this.host.now();
     const suggestUpgrade = !!upgrade && record.hintAt > 0 && now - record.hintAt < HINT_LAPSES_MS && now >= record.hintQuietUntil;
@@ -323,7 +328,8 @@ export class ProService implements ProAccess {
    */
   private upgradeFor(record: CloudRecord, plan: Extract<Plan, { tier: "pro" }>): OfferTier | undefined {
     const data = record.catalog?.data;
-    if (!data || !plan.interval || record.claims.some((c) => c.state === "paid")) return undefined;
+    // plan 372: one bought through Apple changes there, never through Creem
+    if (!data || !plan.interval || plan.store === "apple" || record.claims.some((c) => c.state === "paid")) return undefined;
     const own = data.tiers.find((t) => t.id === plan.tierId)?.rank ?? data.known.find((t) => t.id === plan.tierId)?.rank;
     if (own === undefined) return undefined;
     const lang = catalogLang();
@@ -390,7 +396,8 @@ export class ProService implements ProAccess {
   private async wake(): Promise<void> {
     const record = await this.load();
     const now = this.host.now();
-    if (record.claims.length && now - this.claimAskedAt >= CLAIM_EVERY_MS) await this.claimStatus();
+    // plan 372: an App Store purchase made ready and never bought isn't asked about on every wake (its transaction is)
+    if (record.claims.some(asked) && now - this.claimAskedAt >= CLAIM_EVERY_MS) await this.claimStatus();
     await this.redeemOnWake();
     const current = await this.verify();
     if (!this.refreshable(current)) return;
@@ -657,6 +664,73 @@ export class ProService implements ProAccess {
     }
   }
 
+  /** the purchases kept, the newest one made; review 2026-11-28 (Astra #1): over the cap, the oldest unpaid go first, a paid one never */
+  private async keepClaims(record: CloudRecord, claims: Claim[], made: string): Promise<void> {
+    const over = Math.max(0, claims.length - CLAIMS_MAX);
+    const dropped = claims.filter((c) => c.state === "pending" && c.id !== made).slice(0, over);
+    await this.save({ ...record, claims: claims.filter((c) => !dropped.includes(c)), stale: true });
+    for (const c of dropped) await this.host.secrets.delete(this.claimName(c.id), "other");
+  }
+
+  // ───────────────────────────── plan 372: Pro through Apple ─────────────────────────────
+
+  /**
+   * Get Pro on the iPhone (the handler checked the offer applies): a purchase made on Terno's server and kept here, as a
+   * checkout's is, before StoreKit's sheet opens. Its token goes with the purchase (StoreKit's appAccountToken), so the
+   * transaction finds it; a pending one is made ready again by the server (the same token, a new proof).
+   */
+  async applePrepare(): Promise<ApplePurchase> {
+    this.need();
+    return this.serial(async () => {
+      try {
+        return (await this.appleClaim(await this.load())).made;
+      } catch (error) {
+        throw cloudRpcError(error);
+      }
+    });
+  }
+
+  /** `/v1/apple/claim`, its proof kept, in the record's turn */
+  private async appleClaim(from: CloudRecord): Promise<{ made: ApplePurchase; record: CloudRecord }> {
+    const { record, auth } = await this.install(from);
+    const made = await this.need().post("/v1/apple/claim", {}, appleClaimResponse, auth);
+    // a server that sells another product isn't bought from: StoreKit would sell what the window didn't show
+    if (made.productId !== APPLE_PRO_PRODUCT) throw new RpcError("UNAVAILABLE", L("errors.pro.planUnavailable"));
+    await this.host.secrets.put(this.claimName(made.claimId), made.claimSecret, "other");
+    const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, createdAt: this.host.now(), interval: "month" as const, tier: PRO_TIER_ID }];
+    await this.keepClaims(record, claims, made.claimId);
+    return { made: { appAccountToken: made.appAccountToken, productId: made.productId }, record: await this.load() };
+  }
+
+  /**
+   * An App Store transaction (StoreKit's signed JWS: a purchase, a renewal, one approved later, Restore's) sent to Terno's
+   * server, which verifies it. Revision 10: the answer says whether StoreKit may finish it: a final one (taken, Pro or
+   * not; another account's; refused for good) does, anything else (unreachable, a 5xx, no purchase for it yet) keeps it for
+   * the next start. Restore makes this install's purchase ready first, so one the server never heard of has a home. Pro
+   * then follows as a checkout's does: a paid purchase starts, the account's entitlement is read again.
+   */
+  async appleSubmit(jws: string, restore = false): Promise<AppleSubmitResult> {
+    this.need();
+    const state = await this.serial(async (): Promise<AppleSubmitState> => {
+      try {
+        let record = await this.load();
+        if (restore && !record.claims.some((c) => c.state === "pending" && !c.checkoutUrl)) record = (await this.appleClaim(record)).record;
+        const { auth } = await this.install(record);
+        return (await this.need().post("/v1/apple/transactions", { jws }, appleTransactionResponse, auth)).state;
+      } catch (error) {
+        if (error instanceof CloudRequestError && error.code === "already_linked") return "linked";
+        if (error instanceof CloudRequestError && error.code === "bad_request" && error.status === 400) return "refused";
+        this.host.log("warn", "an App Store transaction wasn't taken yet", error instanceof CloudRequestError ? error.code : error instanceof Error ? error.name : error);
+        return "later";
+      }
+    });
+    if (state === "active" || state === "ended") {
+      // the purchase it paid starts Pro here; a renewal or a refund reaches the account's entitlement now
+      await this.refresh().catch((error: unknown) => this.host.log("warn", "Pro wasn't read after an App Store transaction", error instanceof RpcError ? error.message : error instanceof Error ? error.name : error));
+    }
+    return { finish: state !== "later", state };
+  }
+
   /** one try at a checkout, on the plans' revision the window showed (or the last read); the checkout's URL */
   private openCheckout(asked: "month" | "year" | undefined, askedTier: string | undefined, shown: number | undefined): Promise<string> {
     return this.serial(async () => {
@@ -666,7 +740,7 @@ export class ProService implements ProAccess {
       const interval = asked ?? pending?.interval ?? "month";
       // plan 308: the plan chosen; none said (Open checkout again, an app from before plan 308): the pending one's, else Pro
       const tier = askedTier ?? (asked === undefined ? pending?.tier : undefined) ?? PRO_TIER_ID;
-      if (pending && pending.interval === interval && pending.tier === tier && this.host.now() - pending.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(this.claimName(pending.id)))) return pending.checkoutUrl;
+      if (pending?.checkoutUrl && pending.interval === interval && pending.tier === tier && this.host.now() - pending.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(this.claimName(pending.id)))) return pending.checkoutUrl;
       try {
         // review #4: the purchases already made are asked about first (unreachable: nothing changes); a paid one is
         // confirmed, never bought again, and a new one is added beside the rest, never in place of one
@@ -689,11 +763,7 @@ export class ProService implements ProAccess {
         await this.host.secrets.put(this.claimName(made.claimId), made.claimSecret, "other");
         // a checkout the server offered again replaces its own entry (Codex #6), never a second of the same purchase
         const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, checkoutUrl: made.checkoutUrl, createdAt: this.host.now(), interval, tier }];
-        // review 2026-11-28 (Astra #1): over the cap, the oldest unpaid checkouts go first; a paid one never does
-        const over = Math.max(0, claims.length - CLAIMS_MAX);
-        const dropped = claims.filter((c) => c.state === "pending" && c.id !== made.claimId).slice(0, over);
-        await this.save({ ...record, claims: claims.filter((c) => !dropped.includes(c)), stale: true });
-        for (const c of dropped) await this.host.secrets.delete(this.claimName(c.id), "other");
+        await this.keepClaims(record, claims, made.claimId);
         return made.checkoutUrl;
       } catch (error) {
         if (error instanceof CloudRequestError && error.code === "offer_changed") throw new OfferChanged(tier, interval);

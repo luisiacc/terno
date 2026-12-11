@@ -81,7 +81,8 @@ export interface DeviceJoin {
 export interface Claim {
   id: string;
   state: "pending" | "paid";
-  checkoutUrl: string;
+  /** where it's paid in the browser; none for a purchase made through Apple (plan 372), which StoreKit pays */
+  checkoutUrl?: string;
   createdAt: number;
   /** plan 307: what its checkout sells (one kept before plan 307 sold monthly) */
   interval: "month" | "year";
@@ -140,7 +141,7 @@ function readClaim(raw: unknown): Claim | null {
   if (!raw || typeof raw !== "object") return null;
   const c = raw as Record<string, unknown>;
   const id = str(c.id), checkoutUrl = str(c.checkoutUrl);
-  return id && checkoutUrl && CLAIM_STATES.has(c.state as string) ? { id, state: c.state as Claim["state"], checkoutUrl, createdAt: num(c.createdAt), interval: c.interval === "year" ? "year" : "month", tier: TIER_ID.test(str(c.tier) ?? "") ? (c.tier as string) : "pro" } : null;
+  return id && CLAIM_STATES.has(c.state as string) ? { id, state: c.state as Claim["state"], ...(checkoutUrl ? { checkoutUrl } : {}), createdAt: num(c.createdAt), interval: c.interval === "year" ? "year" : "month", tier: TIER_ID.test(str(c.tier) ?? "") ? (c.tier as string) : "pro" } : null;
 }
 
 /** What's stored, read field by field: an unknown or broken value reads as nothing (plan 267: values in the app). */
