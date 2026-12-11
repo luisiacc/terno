@@ -1583,7 +1583,8 @@ export class IdbMailStore implements MailStore {
         if (op.kind === "send" && result && localId) {
           const messages = T(this.c, "messages");
           const local = messages.get(localId);
-          if (result.providerMsgId && local && String(local.provider_msg_id ?? "").startsWith("local:")) {
+          // plan 392 (Codex critique #5): a copy synced while the send looked in Sent already holds the key; the local row keeps its own
+          if (result.providerMsgId && local && String(local.provider_msg_id ?? "").startsWith("local:") && !messages.by("provider", op.account_id, result.providerMsgId).length) {
             messages.update(local, { provider_msg_id: result.providerMsgId });
             bindIdbPromotedFlags(this.c, localId);
             refreshNeeded = requireIdbGmailRefresh(this.c, [localId]);

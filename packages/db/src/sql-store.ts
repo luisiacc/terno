@@ -948,7 +948,8 @@ export class SqlMailStore implements MailStore {
         const handed = op.kind === "send" && !!localId && handoffConfirmed(this.db, op.target_json, localId, now, o ?? {});
         if (op.kind === "send" && result && localId) {
           if (result.providerMsgId) {
-            const changed = this.db.run("UPDATE messages SET provider_msg_id = ? WHERE id = ? AND provider_msg_id LIKE 'local:%'", result.providerMsgId, localId);
+            // plan 392 (Codex critique #5): a copy synced while the send looked in Sent already holds the key; the local row keeps its own
+            const changed = this.db.run("UPDATE messages SET provider_msg_id = ? WHERE id = ? AND provider_msg_id LIKE 'local:%' AND NOT EXISTS (SELECT 1 FROM messages WHERE account_id = ? AND provider_msg_id = ?)", result.providerMsgId, localId, op.account_id, result.providerMsgId);
             if (changed.changes) {
               bindSqlPromotedFlags(this.db, localId);
               refreshNeeded = requireSqlGmailRefresh(this.db, [localId]);

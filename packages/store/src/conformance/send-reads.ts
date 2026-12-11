@@ -66,5 +66,18 @@ export function defineSendReadsConformance(fresh: () => Promise<MailStore>): voi
       expect(await store.ops.sentSeen(q.opId)).toBe(true);
       expect(await store.ops.sentSeen("no-such-op")).toBe(false);
     });
+
+    it("a send completes when a copy synced meanwhile already holds its server key (Codex critique #5)", async () => {
+      const store = await fresh();
+      const [accountId] = await withAccounts(store, 1);
+      const q = await store.compose.queueSend({ accountId: accountId!, to: [ana], cc: [], bcc: [], subject: "Hello", bodyText: "Hi", recordReply: false, now: NOW });
+      await store.ops.claimReady(NOW, 20);
+      await store.sync.ingest([msg({ accountId: accountId!, providerMsgId: "srv-1", providerThreadId: "s", rfcMessageId: "other@x.test", isSent: true, isRead: true, date: NOW })], { applyFilters: false, now: NOW, classifier: null });
+      await store.ops.complete(q.opId, { providerMsgId: "srv-1" }, NOW);
+      expect((await store.ops.get(q.opId))?.state).toBe("succeeded");
+      const rows = (await store.debug.snapshot()).messages;
+      expect(rows.filter((m) => m.providerMsgId === "srv-1")).toHaveLength(1);
+      expect(rows.find((m) => m.id === q.messageId)?.providerMsgId).toMatch(/^local:/);
+    });
   });
 }
