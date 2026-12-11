@@ -236,3 +236,66 @@ On `t3/phone-onboarding-flow`, everything above except step 3 (the Terno Pro ste
 3. **An upgraded install forgot that it had shown mail.** The record gains `mailShown`, noted by the root once the tabs show (`onboardingRecord.note`, read once a launch, written only when it changes). It replaces the launch-only `thisLaunch`, so removing the last account and relaunching opens on Add your mail. Tested with a cold launch (a fresh module over the same disk).
 4. **Continue cut the pager's slide short.** The horizontal scroll view no longer takes `contentOffset` from `page`, so `scrollTo` (`animated: false` with Reduce Motion) is the only thing that moves it; `page` still drives the dots and VoiceOver. Tested by rendering the pager by hand: no offset on the render after Continue.
 5. **`threadRowText` ran twice per conversation row.** `ThreadRow` works the words out once and passes them to `ThreadRowView` (`text`), as the feed row does; `ThreadRowStill` works them out for the preview. Tested: one call per row render.
+
+## Built: step 3 (the Terno Pro step)
+
+On `t3/mobile-pro-onboarding`, 2026-12-11, in three commits: the purchase flow's move (`refactor(mobile)`), the step (`feat(mobile)`) and the backend's buy-then-connect test (`test(backend)`). It covers the step as designed and Astra's review points 1–4 and 12.
+
+- **One purchase flow.** My Account's `useAppleFlow` became `lib/use-apple-purchase.ts`'s `useApplePurchase(active)`, used by both screens. `lib/apple-purchase.ts` is its framework-free half:
+  - `appleAct(flow, action)` runs Get Pro or Restore and gives back what it came to, once, read from the flow's own state. A flow disposed while it ran still answers, which happens when the plan stops offering Pro mid-purchase. A tap while one runs gets null and starts nothing.
+  - `APPLE_OUTCOME_LINE` moved here from My Account.
+  - My Account says its results through `appleAct` too, with the same words. One difference: "Pro is on." now shows even when the plan turned to Pro (and took the offer away) before the purchase answered. Before, that disposed flow published nothing.
+- **Where page 2's Continue goes.** `PRO_STEP_BUILT` is true. `offersPro(plan, { storeKit })` is `PRO_STEP_BUILT && appleOffered(plan, { demo: false, storeKit })`. It's read once, when Continue is pressed. With it, Continue pushes `/welcome/pro`; otherwise it pushes Add your mail, as before.
+- **The step** (`ui/pro-step.tsx`, route `app/welcome/pro.tsx`, on the same bare bar with the system's Back as Add your mail) shows:
+  - Terno Pro and its lede;
+  - four of `PRO_BENEFITS`' lines in a quiet card;
+  - `pro.buy.ai`, then "Without Pro you still have the whole email client.";
+  - in the dock, in order:
+    - "Already have Pro? Add your mail first.";
+    - Get Pro · {price} a month;
+    - Continue without Pro;
+    - the line for a result;
+    - Restore Purchases · Terms · Privacy (VoiceOver reads the full names);
+    - `mobile.pro.apple.terms` with the price.
+
+  It reads Terno's plans as it opens, as My Account does. Get Pro shows only with StoreKit's price while `appleOfferView` says `sell`. Before the price there's a spinner. Without the product there's the missing line, and with a closed catalog the closed line. A paid purchase already waiting (`confirming`) shows "Purchase received. Add your mail to start Pro." and no Get Pro.
+- **Outcomes** (`proStepNext`):
+  - Bought (`pro`), or bought with Terno's word still to come (`later`): the success haptic, then a snack: "Purchase received. Add your mail to start Pro." or its `later` line. Then `router.replace` to Add your mail, so Back goes to the pages and never to Get Pro.
+  - Waiting for approval (`pending`): its line ("Add your mail, and Pro starts once the purchase is approved") and the same replace, with no haptic.
+  - A closed sheet: nothing at all.
+  - Another account's, ended, nothing to restore, refused, or a failure: one line under the buttons. A failure, another account's and refused are in the danger color, as on My Account.
+  - Restore takes the same path: a subscription it finds goes on as a purchase.
+- **Mounted until the action ends.** The step's own content is drawn from the purchase's state and doesn't follow eligibility. A purchase already running keeps its button even when the plan stops offering Pro, which happens as soon as the server pays the claim. While Get Pro or Restore runs, the step can't be left: `usePreventRemove`, with no back gesture or Back button, and Already have Pro?, Continue and Restore disabled.
+- **Reduce Motion.** Welcome's stack already pushes and replaces with `animation: "none"`, and the new screen is inside it.
+- **Copy** (en and es): `mobile.onboarding.pro.*` gives the lede, without, already, skip, terms, privacy, received, pending and later.
+
+### Deviations
+
+- **Four rows.** The rows are `PRO_BENEFITS` 1, 3, 5 and 6: What matters, Summaries, Follow-ups and Ask your mail, each with its own line. The design's "Summaries and replies" would have needed a new line, and the brief asked for the list's own. Reply ready stays on My Account.
+- **Pending replaces the step too.** The design grouped it with bought and later. With a purchase waiting for approval, Get Pro again would only bring the same purchase back.
+
+### Tests
+
+- `apps/mobile/src/lib/apple-purchase.test.ts` (3):
+  - `appleAct`'s results;
+  - a second tap gets nothing;
+  - a flow disposed mid-purchase still delivers its outcome once.
+- `apps/mobile/src/lib/onboarding.test.ts`:
+  - `offersPro`: built, StoreKit, catalog, stand-in, paid, Pro;
+  - `proStepNext` for every outcome.
+- `apps/mobile/src/ui/onboarding.test.tsx`: page 2's Continue opens `/welcome/pro` when offered, and Add your mail without StoreKit or with a paid purchase.
+- `apps/mobile/src/ui/pro-step.test.tsx` (9, rendered in jsdom). What it shows, and in what order. No Get Pro while the price is read or with no product. Already have Pro? and Continue push Add your mail. Then the outcomes:
+  - bought: the replace, "Purchase received", one haptic, never "Pro is on.";
+  - pending and later: their lines and the replace;
+  - cancelled: silent;
+  - a failure and another account's: said under the buttons;
+  - Restore: none, then found;
+  - the plan stops offering Pro mid-purchase: the button stays, Back is blocked, and the outcome comes once.
+- `packages/backend/src/plan.test.ts`, plan 386 §3: bought with no account. The claim is paid and the plan still Free. Then quit, reopen, and connect the first account: Pro starts, bought through Apple, with no code. The whole file passes (70).
+- `apps/mobile/src/app/settings/my-account.test.tsx` and `packages/client/src/apple-purchase.test.ts` pass unchanged.
+- Typecheck passes for apps/mobile (app and scripts), packages/client (src and tests), packages/backend and packages/i18n. `oxlint --deny-warnings` passes. `pnpm --filter @terno/mobile workers` was run after the locale change. `scan.test.ts` still fails only on `apps/site`, `apps/cloud/src/copy.ts` and `dev/vectors.tsx`.
+
+### Not done here
+
+- The simulator pass: the step in light and dark, small and large text, with Reduce Motion on and off, and a sandbox purchase on TestFlight (the owner's).
+- The Codex code review (step 4) and the UI rating.
