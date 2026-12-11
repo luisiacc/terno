@@ -6,6 +6,7 @@ import { readJoinMessage } from "@terno/core";
 import imapkit from "../../backend/node_modules/imapkit";
 import { afterEach, expect, it } from "vitest";
 import { createImapProvider } from "./imap";
+import { nodeImapRuntime } from "./imap-runtime-node";
 import { joinRaw } from "./test/join.fixture";
 import type { ProviderContext } from "./types";
 
@@ -30,7 +31,7 @@ async function setup(o: { uidplus?: boolean; trash?: boolean; plainTrash?: boole
     saveCursor: async () => {},
     store: { locations: {} },
   } as unknown as ProviderContext;
-  const provider = createImapProvider(ctx, { allowInsecure: true });
+  const provider = createImapProvider(ctx, { allowInsecure: true, runtime: nodeImapRuntime });
   cleanups.push(async () => { await provider.close(); await server.stop(); });
   return { server, commands, join: provider.joinMailbox! };
 }
@@ -112,4 +113,29 @@ it("a sweep removes join messages in Trash older than `before`, and leaves newer
   await t.join.sweep(Date.UTC(2026, 11, 1), signal);
   const left = t.server.control.listMessages("Bin", { raw: true }).map((m) => readJoinMessage(new Uint8Array(m.raw!), ME)?.joinId[0] ?? "stranger");
   expect(left.sort()).toEqual([3, "stranger"].sort());
+});
+
+it("plan 387: a join's APPEND takes its bytes from the runtime, with no global Buffer (the phone has none)", async () => {
+  const { createImapJoinMailbox } = await import("./imap-join");
+  const raw = joinRaw(ME);
+  const view = new Uint8Array(raw);
+  const appended: unknown[] = [];
+  const session = { append: async (_mailbox: string, bytes: unknown) => (appended.push(bytes), { uid: 7, uidValidity: 9n }) };
+  const join = createImapJoinMailbox({
+    email: ME,
+    bytes: (bytes) => (expect(bytes).toBe(raw), view as never),
+    withConnection: (fn) => fn(session as never, () => {}),
+    trash: async () => "Bin",
+    uidplus: () => true,
+  });
+  const global = globalThis as { Buffer?: unknown };
+  const saved = global.Buffer;
+  delete global.Buffer;
+  try {
+    expect(await join.write(raw, async () => {}, signal)).toEqual({ kind: "imap", id: "Bin\n9\n7" });
+  } finally {
+    global.Buffer = saved;
+  }
+  expect(appended).toEqual([view]);
+  expect(appended[0]).toBe(view);
 });

@@ -3,8 +3,10 @@ import { ATTACHMENT_CHUNK } from "@terno/core";
 import { checkedAttachments, checkMimeSize, yieldPreparation } from "./attachment-payload";
 import MailComposer from "nodemailer/lib/mail-composer/index.js";
 import { asciiEmail } from "@terno/core";
-import { L } from "@terno/i18n";
-import { ProviderError, type SendPayload } from "./types";
+import { checkLineBreaks, nonCanonicalWire } from "./smtp-wire";
+import type { SendPayload } from "./types";
+
+export { checkSmtpWire, envelopeOf } from "./smtp-wire";
 
 /** An address for MailComposer: the name without line breaks or invisible characters, a Unicode domain as punycode (plan 34). */
 const fmt = (a: { name: string; email: string }) => {
@@ -68,10 +70,6 @@ export async function buildRaw(p: SendPayload, options: { keepBcc?: boolean; now
   return raw;
 }
 
-export function envelopeOf(p: SendPayload): { from: string; to: string[] } {
-  return { from: asciiEmail(p.from.email), to: [...p.to, ...p.cc, ...p.bcc].map((a) => asciiEmail(a.email)) };
-}
-
 async function* attachmentContent(base64: string) {
   const width = ATTACHMENT_CHUNK / 3 * 4;
   for (let i = 0; i < base64.length; i += width) {
@@ -95,25 +93,4 @@ function streamedText(text: string, smtp = false) {
       await yieldPreparation();
     }
   })()) };
-}
-
-const nonCanonicalWire = () => new ProviderError(L("errors.sentCopy.unavailable"), false);
-
-function checkLineBreaks(bytes: Uint8Array, previous: number): number {
-  for (const byte of bytes) {
-    if ((byte === 10 && previous !== 13) || (previous === 13 && byte !== 10)) throw nonCanonicalWire();
-    previous = byte;
-  }
-  return previous;
-}
-
-/** A sealed older capture must never be rewritten or silently changed by SMTP. */
-export async function checkSmtpWire(raw: Uint8Array): Promise<void> {
-  checkMimeSize(raw.byteLength);
-  let previous = -1;
-  for (let offset = 0; offset < raw.byteLength; offset += ATTACHMENT_CHUNK) {
-    previous = checkLineBreaks(raw.subarray(offset, offset + ATTACHMENT_CHUNK), previous);
-    await yieldPreparation();
-  }
-  if (previous !== 10) throw nonCanonicalWire();
 }

@@ -2,8 +2,9 @@ import { loggedImapConnect } from "./login-log";
 import { RpcError } from "@terno/core/rpc";
 import { sentCopyWarning, type SentCopyHooks } from "./sent-copy";
 import { FOLDERS_PER_ACCOUNT_MAX, MAX_INCOMING_MIME_BYTES } from "@terno/core";
-import { createHash } from "node:crypto";
-import { ImapFlow, type FetchMessageObject, type MessageStructureObject } from "imapflow";
+import { sha1 } from "@noble/hashes/legacy.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import type { ImapFlow, FetchMessageObject, MessageStructureObject } from "imapflow";
 import { JOIN_HEADER, bulkHeaders, isJoinEnvelope, parseListUnsubscribe } from "@terno/core";
 import { L, type Localized } from "@terno/i18n";
 import type { IncomingMessage, ProviderFolder, ImapLocation, FlagSnapshotPage } from "@terno/store";
@@ -12,7 +13,7 @@ import { headerFields, messageAddresses, oneHeader, parseListId, parseRaw, split
 import { isNetworkError } from "./net-errors";
 import { captureReasonOf, IncomingProcessingError } from "./incoming-processing";
 import { ImapIdentityError, LEAVE_FOLDER, MOVE_TO_FOLDER, type LeaveFolderPayload, type MoveToFolderPayload } from "@terno/store";
-import { sendViaSmtp } from "./smtp";
+import { bytesEqual, type ImapRuntime } from "./imap-runtime";
 import { nameTaken, planImapCreate, ROLE_NAME_HINTS, planImapDelete, planImapRename, refusedBy, serverReason } from "./folder-changes";
 import { BACKFILL_CHUNK_MS, type FolderChange, type FolderMove, ProviderAuthError, ProviderIdentityError, ProviderError, type FlagUpdate, type ImapAccountConfig, type MailProvider, type ProviderContext, type ProviderHit, type ProviderOp, type ProviderQuery, type SendPayload, type SyncSink } from "./types";
 
@@ -646,6 +647,8 @@ export function customFolders(list: readonly ListedMailbox[], roles: Partial<Rec
 }
 
 export interface ImapProviderOptions {
+  /** plan 387: imapflow, its socket and SMTP, as this platform has them (the desktop's or the phone's) */
+  runtime: ImapRuntime;
   /** plaintext/self-signed servers (tests, local bridges like Proton Bridge) */
   allowInsecure?: boolean;
   /** max bodies downloaded per sync pass */
@@ -867,14 +870,62 @@ const BACKFILL_FOLDER_TRIES = 3;
 /** The address fields fetched raw beside the envelope (plan 34: parsed by us, the envelope's when one is missing). */
 const ADDRESS_HEADERS = ["from", "to", "cc", "bcc", "reply-to"];
 
-function headerValue(headers: Buffer | undefined, name: string): string | null {
+/**
+ * The key of a message with no Message-ID: SHA-1 of what it shows. Stored, so it must stay the hex node:crypto gave
+ * (plan 387: @noble's SHA-1, the same bytes, so the phone and the desktop agree).
+ */
+export function noMessageIdKey(envelope: { date: number; fromEmail: string; subject: string; size: number }): string {
+  return `nomid:${bytesToHex(sha1(utf8ToBytes(`${envelope.date}|${envelope.fromEmail}|${envelope.subject}|${envelope.size}`)))}`;
+}
+
+/** the options imapflow is made with: TLS from the start, or STARTTLS required (never cleartext with a password) */
+function sessionOptions(runtime: ImapRuntime, server: ImapAccountConfig["imap"], password: string, allowInsecure: boolean | undefined) {
+  return {
+    host: server.host,
+    port: server.port,
+    secure: server.secure,
+    // never fall back to plaintext on a non-TLS port: a stripped STARTTLS would leak the password
+    doSTARTTLS: allowInsecure ? false : server.secure ? undefined : true,
+    auth: { user: server.user, pass: password },
+    tls: allowInsecure ? { rejectUnauthorized: false } : undefined,
+    ...(runtime.transport ? { transport: runtime.transport } : {}),
+  };
+}
+
+function headerValue(headers: Uint8Array | undefined, name: string): string | null {
   if (!headers) return null;
-  const text = headers.toString("utf8").replace(/\r?\n[ \t]+/g, " ");
+  const text = new TextDecoder().decode(headers).replace(/\r?\n[ \t]+/g, " ");
   const m = new RegExp(`^${name}:\\s*(.*)$`, "im").exec(text);
   return m ? m[1]!.trim() : null;
 }
 
-export function createImapProvider(ctx: ProviderContext, options: ImapProviderOptions = {}): MailProvider {
+/**
+ * An IMAP login, then an SMTP AUTH: what adding an account or signing it in again checks (plan 387: one copy for the
+ * desktop's registry and the phone's, each with its runtime). Errors are the account's plain-English ones.
+ */
+export async function verifyImapAccount(config: ImapAccountConfig, password: string, options: Pick<ImapProviderOptions, "runtime" | "allowInsecure">): Promise<void> {
+  const { runtime } = options;
+  const c = new runtime.ImapFlow({ ...sessionOptions(runtime, config.imap, password, options.allowInsecure), logger: false, connectionTimeout: 15_000 });
+  c.on("error", () => {});
+  try {
+    await loggedImapConnect(() => c.connect());
+    await c.logout();
+  } catch (error) {
+    const e = error as { authenticationFailed?: boolean; message?: string };
+    throw new ProviderError(e.authenticationFailed ? L("errors.imap.badLogin") : L("errors.imap.cannotConnect", { host: config.imap.host, detail: String(e.message) }), false);
+  }
+  try {
+    await runtime.smtp.verify({ ...config.smtp, password, allowInsecure: options.allowInsecure });
+  } catch (error) {
+    // plan 293 (Codex code review #5): a refused AUTH says its code only (its text may echo what was sent)
+    const e = error as { code?: unknown; responseCode?: unknown };
+    if (e?.code === "EAUTH") throw new ProviderError(L("errors.smtp.authFailed", { detail: String(e.responseCode ?? "AUTH") }), false);
+    throw new ProviderError(L("errors.smtp.cannotConnect", { host: config.smtp.host, detail: error instanceof Error ? error.message : String(error) }), false);
+  }
+}
+
+export function createImapProvider(ctx: ProviderContext, options: ImapProviderOptions): MailProvider {
+  const runtime = options.runtime;
   const config = ctx.config as unknown as ImapAccountConfig;
   const store = ctx.store;
   const locations = store.locations;
@@ -893,20 +944,14 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
     const password = await ctx.getSecret("password");
     if (!password) throw new ProviderAuthError(L("errors.imap.noPassword"));
     const refused: { err?: unknown } = {};
-    const made = new ImapFlow({
-      host: config.imap.host,
-      port: config.imap.port,
-      secure: config.imap.secure,
-      // never fall back to plaintext on a non-TLS port: a stripped STARTTLS would leak the password
-      doSTARTTLS: options.allowInsecure ? false : config.imap.secure ? undefined : true,
-      auth: { user: config.imap.user, pass: password },
+    const made = new runtime.ImapFlow({
+      ...sessionOptions(runtime, config.imap, password, options.allowInsecure),
       // nothing is logged; the one warning kept is a command's error imapflow resolves false on (see refusal())
       // (no debug/info methods, so imapflow never reaches them, as with logger: false)
       logger: { warn: (entry: unknown) => { if (entry && typeof entry === "object" && "err" in entry) refused.err = entry.err; }, error() {}, fatal() {} } as unknown as NonNullable<ConstructorParameters<typeof ImapFlow>[0]>["logger"],
       maxLiteralSize: MAX_INCOMING_MIME_BYTES + 1,
       maxResponseSize: MAX_INCOMING_MIME_BYTES + 65536,
       disableAutoIdle: !forIdle,
-      tls: options.allowInsecure ? { rejectUnauthorized: false } : undefined,
       connectionTimeout: timeouts.connectMs,
       // Plan 20: a command session quiet for a minute is closed (imapflow's timeout without IDLE), so a
       // socket a network change killed is never reused after a quiet minute, and a command stuck on one
@@ -1345,7 +1390,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
           }
           if (!env) throw new ProviderError(L("errors.imap.listRefused"), false);
           const envelope = { subject: env.subject ?? "", fromEmail: (env.from?.[0]?.address ?? "").toLowerCase(), date: new Date(env.date ?? m.internalDate ?? 0).getTime(), size: m.size ?? 0, rfcMessageId: messageKey(env.messageId) };
-          const fingerprint = `nomid:${createHash("sha1").update(`${envelope.date}|${envelope.fromEmail}|${envelope.subject}|${envelope.size}`).digest("hex")}`;
+          const fingerprint = noMessageIdKey(envelope);
           let key = messageKey(env.messageId) ?? fingerprint;
           let existing = await store.messageByProviderId(key);
           if (existing && (existing.subject !== envelope.subject || existing.fromEmail !== envelope.fromEmail)) {
@@ -1691,7 +1736,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
             // an arrival announced while this one waited for its permits goes first (Codex code review #6)
             if (yielding()) break;
             fetched = true;
-            let source: Buffer | undefined;
+            let source: Uint8Array | undefined;
             let invalid = false, answered = false;
             // Exhaust the singleton command before processing: abort alone is not physical EOF.
             // (a second answer for the UID is a broken exchange whether or not the first carried bytes: plan 267, never
@@ -1860,7 +1905,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       const sent = mailbox ?? await ensureMailbox(c, "sent", "Sent");
       await hooks?.record("unknown", { mailbox: sent });
       issued = true;
-      const result = await c.append(sent, Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength), ["\\Seen"]);
+      const result = await c.append(sent, runtime.bytes(raw), ["\\Seen"]);
       if (!result) throw new Error("APPEND outcome missing");
       await hooks?.record("saved", { mailbox: sent, ...(result.uidValidity && { uidValidity: String(result.uidValidity) }), ...(result.uid && { uid: result.uid }) });
       return "saved";
@@ -1930,7 +1975,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
   async function send(payload: SendPayload, op: ProviderOp): Promise<{ providerMsgId: string; warning?: Localized }> {
     const password = await ctx.getSecret("password");
     if (!password) throw new ProviderAuthError(L("errors.imap.noPassword"));
-    const { raw, rejected, outcomes, recipientOutcomeUnknown } = await sendViaSmtp({ ...config.smtp, password, allowInsecure: options.allowInsecure, socketTimeoutMs: timeouts.smtpSocketMs }, payload, { prepare: op.sentCopy?.prepare, accepted: op.submissionAccepted, beforeSubmission: op.beforeSubmission, recovery: op.recovery });
+    const { raw, rejected, outcomes, recipientOutcomeUnknown } = await runtime.smtp.send({ ...config.smtp, password, allowInsecure: options.allowInsecure, socketTimeoutMs: timeouts.smtpSocketMs }, payload, { prepare: op.sentCopy?.prepare, accepted: op.submissionAccepted, beforeSubmission: op.beforeSubmission, recovery: op.recovery });
     if (outcomes) op.recipientOutcomes?.(outcomes);
     const warning = recipientOutcomeUnknown ? L("errors.smtp.recipientOutcomeUnknown") : rejected.length ? L("errors.smtp.notDeliveredTo", { recipients: rejected.join(", ") }) : undefined;
     op.submissionWarning?.(warning);
@@ -1965,7 +2010,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         const message = await c.fetchOne(uid, { size: true }, { uid: true });
         if (!message || message.size !== input.raw.byteLength) throw new ProviderError(L("errors.sentCopy.unavailable"), false);
         const source = await c.fetchOne(uid, { source: { start: 0, maxLength: input.raw.byteLength + 1 } }, { uid: true });
-        if (!source || !source.source?.equals(Buffer.from(input.raw.buffer, input.raw.byteOffset, input.raw.byteLength))) throw new ProviderError(L("errors.sentCopy.unavailable"), false);
+        if (!source || !bytesEqual(source.source, input.raw)) throw new ProviderError(L("errors.sentCopy.unavailable"), false);
         await hooks.record("saved", { mailbox, uidValidity: String(c.mailbox && c.mailbox.uidValidity), uid });
         return;
       }
@@ -1983,7 +2028,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
     flagSnapshots: true,
     flagSnapshotSource: "locations",
     // plan 320 §4.7 item 6: the hidden join messages, in Trash
-    joinMailbox: createImapJoinMailbox({ email: ctx.account.email, withConnection, trash: specialUseTrash, uidplus: (c) => targetedCapability(c, "UIDPLUS") }),
+    joinMailbox: createImapJoinMailbox({ email: ctx.account.email, bytes: runtime.bytes, withConnection, trash: specialUseTrash, uidplus: (c) => targetedCapability(c, "UIDPLUS") }),
     async verify() {
       const c = await makeClient();
       c.on("error", () => {});
@@ -2730,7 +2775,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
             releaseRead = await ctx.incoming?.acquire(accountId, signal, reset, "reader");
             releaseLarge = await ctx.incoming?.promote?.(accountId, signal, reset, "reader");
             signal.throwIfAborted();
-            let source: Buffer | undefined;
+            let source: Uint8Array | undefined;
             let invalid = false, answered = false;
             for await (const msg of c.fetch([place.uid], { uid: true, source: { start: 0, maxLength: MAX_INCOMING_MIME_BYTES + 1 } }, { uid: true })) {
               if (msg.uid !== place.uid || answered || !msg.source) invalid = true;

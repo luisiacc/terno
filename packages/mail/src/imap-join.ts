@@ -4,6 +4,7 @@
 // Deleting it checks its UIDVALIDITY first and expunges by UID only (UIDPLUS): a plain EXPUNGE would purge the
 // person's own deleted mail, so without UIDPLUS it is only flagged.
 import type { ImapFlow } from "imapflow";
+import type { ImapRuntime } from "./imap-runtime";
 import { JOIN_HEADER, readJoinMessage, toB64url } from "@terno/core";
 import { L } from "@terno/i18n";
 import { ProviderError, type JoinMailbox, type JoinPointer } from "./types";
@@ -16,6 +17,8 @@ const SWEEP_PAGE = 20;
 export interface ImapJoinDeps {
   /** the account's own address (the whole envelope's) */
   email: string;
+  /** plan 387: the bytes as the Buffer this imapflow takes (the runtime's; never Node's global) */
+  bytes: ImapRuntime["bytes"];
   /** the provider's session, retried as its other work is (`beforeMutation` before anything changes the mailbox) */
   withConnection<T>(fn: (c: ImapFlow, beforeMutation: () => void) => Promise<T>, signal?: AbortSignal): Promise<T>;
   /** the path of the folder the server flags \Trash, if any (a name match never counts, A11) */
@@ -72,7 +75,7 @@ export function createImapJoinMailbox(d: ImapJoinDeps): JoinMailbox {
         const mailbox = await d.trash(c);
         if (!mailbox) return null;
         beforeMutation();
-        const appended = await c.append(mailbox, Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength), ["\\Seen"]);
+        const appended = await c.append(mailbox, d.bytes(raw), ["\\Seen"]);
         if (!appended) throw new ProviderError(L("errors.imap.listRefused"), false);
         if (appended.uid && appended.uidValidity) return { mailbox, uidvalidity: Number(appended.uidValidity), uid: appended.uid };
         // no APPENDUID: the header's plain id finds it (the newest, should an earlier attempt have left one)

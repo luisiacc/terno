@@ -19,6 +19,7 @@
   "dependencies": {
     "@terno/core": "workspace:*",
     "@terno/i18n": "workspace:*",
+    "@noble/hashes": "2.4.0",
     "@terno/store": "workspace:*",
     "css-tree": "3.2.1",
     "imapflow": "^2.8.0",
@@ -27,7 +28,6 @@
     "postal-mime": "^4.1.3"
   },
   "devDependencies": {
-    "@noble/hashes": "2.4.0",
     "@types/css-tree": "3.2.0",
     "@types/node": "catalog:",
     "@types/nodemailer": "^8.0.2",

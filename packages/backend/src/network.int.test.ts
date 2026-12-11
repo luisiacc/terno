@@ -8,7 +8,7 @@ import { createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
-import { createImapProvider, createRegistry, type ImapTimeouts, type ProviderContext } from "@terno/mail";
+import { createImapProvider, createRegistry, nodeImapRuntime, type ImapTimeouts, type ProviderContext } from "@terno/mail";
 import { sqlDb, SqlProviderStore, createAccount } from "@terno/db";
 import imapkit from "imapkit";
 import { SMTPServer } from "smtp-server";
@@ -406,7 +406,7 @@ describe("plan 20: the IMAP provider's own connections", () => {
       loadCursor: async () => null,
       saveCursor: async () => {},
     } as unknown as ProviderContext;
-    const p = createImapProvider(ctx, { allowInsecure: true, timeouts: { ...FAST, ...o.timeouts } });
+    const p = createImapProvider(ctx, { allowInsecure: true, runtime: nodeImapRuntime, timeouts: { ...FAST, ...o.timeouts } });
     if (fixture) {
       const [location] = await store.locations.of([messageId]);
       expect(location).toMatchObject({ message_id: messageId, mailbox: "INBOX", uidvalidity: fixture.server.control.getMailbox("INBOX").uidvalidity });
