@@ -271,3 +271,27 @@ Built on `t3/apple-pro-subscriptions`, 2026-12-11, in six commits: the server (`
    - a resync through the App Store Server API, for a missed notification;
    - yearly on the phone;
    - Google Play.
+
+## Revisions after Astra's review
+
+Astra's security review (13 findings) changes the design in these places. The bar: nobody gets Pro without paying, nobody who paid loses it, and one subscription never double-bills or binds to two accounts.
+
+1. **The purchase's own claim is kept.** The claim named by the transaction's signed `appAccountToken` stays the buyer's. Another install never takes it over, signed in or not (`409 already_linked`). The buying install proves it with its install credential, and an account it was redeemed to proves it with that account's session. Only a transaction with no claim of its own (no token, an unknown one, or this install's own void claim) falls back to this install's pending purchase, then to the account signed in here.
+2. **A session is proven, never inferred.** `/v1/apple/transactions`, `/v1/apple/claim` and `/v1/checkout` take an optional `session` in the body. The server counts it only when it's live and bound to the install that sent it. The server no longer reads "the install's most recent session".
+3. **One person, one store.** `/v1/apple/claim` refuses `409 already_subscribed` when that session's account already pays for Pro (terno.app or the App Store). `/v1/checkout` refuses the same when it pays through the App Store.
+4. **Two clocks, and the facts the other columns don't hold.** Migration `0012_apple_facts.sql` adds one JSON column, `apple_facts`, which the Worker writes and checks (plan 267):
+   - `grace`: Apple's billing grace deadline. It's kept until Apple changes it, the period renews, or the subscription expires or is revoked.
+   - `txAt`: the newest phone transaction's `signedDate`. The phone's transactions compare against it. Notifications compare against `creem_updated_at`, which is now theirs alone. A notification about an older period than the row's changes no status.
+   - `refund`: the latest refund decision (REFUND, REVOKE, a revocationDate, or REFUND_REVERSED) and its `signedDate`. An older decision about the same transaction changes nothing, in either delivery order.
+5. **The window keeps Apple's grace.** For any live status, `untilOf` takes the later of its own end and the stored grace. The admin's Undo End Pro recomputes from the stored facts, grace included.
+6. **Sandbox follows the flag at read time.** With `APPLE_ALLOW_SANDBOX` off on production:
+   - `choosePro` (every entitlement, the share and device checks) skips sandbox App Store rows;
+   - the relay's atomic reservation skips them too;
+   - a terminal notification (EXPIRED, GRACE_PERIOD_EXPIRED, REFUND, REVOKE) still closes an existing sandbox row.
+7. **The relay's $1 sandbox cap is inside the reservation's SQL.** It's not only the catalog's fallback.
+8. **Paid means Pro now.**
+   - A claim moves to paid only when the transaction gives Pro now.
+   - A row that stops giving Pro, without a refund, puts its unredeemed paid claim back to pending, so the phone's Get Pro and Restore come back. A refund still voids it.
+   - A transaction that gives Pro on the buying install reissues the paid claim's proof and its 30-day window, in the same batch. `{claimId, claimSecret}` comes back in the answer.
+9. **The backend keeps what the server took.** Before StoreKit finishes a transaction the server took, the backend writes it down: a reissued claim is kept as paid, and the record is marked stale. The next wake then starts or refreshes Pro even when this answer's follow-up failed.
+10. **Restore retries.** The purchase controller keeps a restore marker in host storage (the phone's keychain). It's set before Restore sends anything and cleared only when every subscription got a final answer. Each drain while it's set reads the current entitlements again (never `AppStore.sync`, which stays on the explicit Restore).
