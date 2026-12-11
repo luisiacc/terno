@@ -42,6 +42,33 @@ describe("the phone's onboarding sample (plan 386)", () => {
   });
 });
 
+describe("page 2's reel (plan 396)", () => {
+  it("forty Inbox rows; seven are the three What matters rows' mail, three, two and two, the first of each its own conversation", () => {
+    const s = onboardingSample(Date.UTC(2026, 11, 11, 12));
+    expect(s.reel).toHaveLength(40);
+    expect(new Set(s.reel.map((r) => r.id)).size).toBe(40);
+    const groups = s.feed.map((f) => s.reel.filter((r) => r.rowId === f.id));
+    expect(groups.map((g) => g.length)).toEqual([3, 2, 2]);
+    expect(s.reel.filter((r) => r.rowId !== null)).toHaveLength(7);
+    for (const [i, f] of s.feed.entries()) {
+      const thread = f.entry!.thread;
+      expect(groups[i]!.every((r) => r.from === thread.fromName)).toBe(true);
+      expect(groups[i]![0]!.subject).toBe(thread.subject);
+    }
+    // where the stream settles, all seven are in its last thirteen rows
+    expect(s.reel.findIndex((r) => r.rowId !== null)).toBeGreaterThanOrEqual(27);
+    expect(s.reel.every((r) => r.subject && !r.subject.startsWith("mobile."))).toBe(true);
+  });
+
+  it("is written in the user's language", () => {
+    const english = onboardingSample().reel.map((r) => r.subject);
+    setLocale("es", es);
+    const spanish = onboardingSample().reel.map((r) => r.subject);
+    expect(spanish.every((x) => x && !x.startsWith("mobile."))).toBe(true);
+    expect(spanish.filter((x, i) => x !== english[i]).length).toBe(40);
+  });
+});
+
 describe("the Pro sample's cast (plan 297, moved by plan 386)", () => {
   it("negative ids, its feed rows' conversations listed", () => {
     const cast = proSampleCast(Date.UTC(2026, 11, 11, 12));

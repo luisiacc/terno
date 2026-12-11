@@ -15,6 +15,49 @@ export interface OnboardingSample {
   inbox: ThreadSummary[];
   feed: FeedRow[];
   card: { summary: AiSummary; reply: PreparedReply };
+  /** plan 396: page 2's reel, the forty Inbox rows that become `feed` */
+  reel: ReelRow[];
+}
+
+/** one of the reel's Inbox rows: `rowId`, the What matters row (in `feed`) it's part of, or null for the noise */
+export interface ReelRow {
+  id: number;
+  from: string;
+  subject: string;
+  unread: boolean;
+  rowId: FeedRow["id"] | null;
+}
+
+// the reel's senders, by subject (mobile.onboarding.reel.N): names, the same in every language
+const NOISE: Record<number, string> = {
+  1: "Northwind Air", 2: "The Weekly Edit", 4: "Parcelly", 5: "Linkwise", 7: "Fieldnote", 8: "Orbit Bank", 10: "Cartwheel",
+  11: "Planbook", 12: "Pixelpost", 13: "Brightside Gym", 15: "Morning Brief", 16: "Tidy", 17: "Harbor & Co.", 18: "Streamly",
+  20: "Grove Market", 21: "Kiteboard", 22: "Townhall", 23: "Dev Digest", 24: "Seatfinder", 26: "Coinjar", 27: "Notewise",
+  28: "Rideshare", 29: "Bookshelf", 31: "Quill", 32: "Pantry", 33: "Pulse", 34: "Tablemate", 35: "Securo", 36: "Nomad Stays",
+  37: "Audiobox", 38: "Ledgerly", 39: "Postcard", 40: "Wanderly",
+};
+// the seven that matter, by the What matters row they're part of (feed's order: Lumio's bill, Maya's dinner, Daniel's
+// question); 3, 6 and 9 are its conversations themselves, with their own subjects
+const MATTERS: Record<number, 0 | 1 | 2> = { 3: 0, 14: 0, 30: 0, 6: 1, 19: 1, 9: 2, 25: 2 };
+const OWN = new Set([3, 6, 9]);
+/**
+ * The order the reel shows them in: thirty-three rows of a crowded morning rush past first, and the last thirteen, where
+ * the stream settles, hold the seven that matter among six that don't, so all seven light up in view.
+ */
+const REEL_ORDER = [
+  1, 2, 4, 5, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 20, 21, 22, 23, 24, 26, 27, 28, 29, 31, 32, 33, 34,
+  35, 3, 36, 6, 9, 37, 14, 38, 19, 25, 39, 30, 40,
+];
+
+function reelRows(feed: readonly FeedRow[]): ReelRow[] {
+  return REEL_ORDER.map((n, i) => {
+    const slot = MATTERS[n];
+    if (slot === undefined) return { id: n, from: NOISE[n]!, subject: t(`mobile.onboarding.reel.${n}` as "mobile.onboarding.reel.1"), unread: i % 3 === 0, rowId: null };
+    const row = feed[slot]!;
+    const thread = row.entry!.thread;
+    const subject = OWN.has(n) ? thread.subject : t(`mobile.onboarding.reel.${n}` as "mobile.onboarding.reel.1");
+    return { id: n, from: thread.fromName, subject, unread: true, rowId: row.id };
+  });
 }
 
 export function onboardingSample(now = Date.now()): OnboardingSample {
@@ -48,5 +91,6 @@ export function onboardingSample(now = Date.now()): OnboardingSample {
     generatedAt: dinner.lastDate + 60_000,
     revision: 1,
   };
-  return { now, inbox, feed, card: { summary, reply } };
+  const reel = reelRows(feed);
+  return { now, inbox, feed, card: { summary, reply }, reel };
 }
