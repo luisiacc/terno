@@ -2236,13 +2236,14 @@ export function createHandlers(b: Backend): Handlers {
       return sent ? { ok: true as const, sent: true as const } : { ok: true as const };
     },
 
-    "sync.now": async ({ accountId, reason }) => {
+    "sync.now": async ({ accountId, reason, wait }) => {
       // plan 87: a window's focus looks at reminders too (a timer runs late while a laptop sleeps; the web hears of no wake)
       if (reason === "focus") {
         b.refreshReminders();
         b.scheduled.poke();
       }
       await b.retryNow(accountId ?? null, reason);
+      if (wait) return { ok: true as const, failed: await b.passesEnded(accountId ?? null) };
       return { ok: true as const };
     },
     "sync.agentWait": ({ accountId, from, subject, waitSeconds }, ctx) => {

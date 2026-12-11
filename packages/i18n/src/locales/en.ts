@@ -4833,6 +4833,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.mailboxes": "Mailboxes",
   "mobile.allInboxes": "All Inboxes",
   "mobile.drafts": "Drafts",
+  "mobile.drafts.gone": "This draft was sent or deleted.",
+  "mobile.drafts.openFailed": "Couldn’t open this draft. Try again.",
   "mobile.pull.failed": "Couldn’t check for new mail.",
   "mobile.folders": "Folders",
   "mobile.mailboxes.more": "Show more",

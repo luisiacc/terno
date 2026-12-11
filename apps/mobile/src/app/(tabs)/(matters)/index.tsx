@@ -7,7 +7,7 @@ import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useClient } from "../../../client-context";
 import { useSpace } from "../../../lib/space";
-import { usePull } from "../../../lib/use-pull";
+import { checkForMail, usePull } from "../../../lib/use-pull";
 import { useRpc } from "../../../lib/use-rpc";
 import { metrics, usePalette } from "../../../theme";
 import { Loading, Pill } from "../../../ui/kit";
@@ -36,10 +36,7 @@ export default function WhatMatters() {
   const client = useClient();
   const { data: list, error, refresh } = useRpc("today.list", { ...ASK, ...reads }, ["todayChanged"]);
   const pull = usePull(async () => {
-    const checked = await client.call("sync.now", { reason: "user" }).then(
-      () => true,
-      () => false,
-    );
+    const checked = await checkForMail(client);
     return (await refresh()) && checked;
   }, JSON.stringify(reads));
   // its own answer's failure first, else the check for new mail's

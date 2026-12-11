@@ -6,6 +6,7 @@ import { Stack } from "expo-router";
 import { useClient } from "../../../client-context";
 import { useBoot } from "../../../lib/boot";
 import { composer } from "../../../lib/composer";
+import { draftToOpen } from "../../../lib/draft-open";
 import { dontSendElsewhere, elsewhereLabel, elsewhereSoonest } from "../../../lib/scheduled-elsewhere";
 import { HeaderActions } from "../../../ui/header-actions";
 import { useSyncExternalStore } from "react";
@@ -126,10 +127,11 @@ function DraftRow({ draft, first }: { draft: Draft; first: boolean }) {
   const client = useClient();
   const boot = useBoot();
   const { ids } = useSpace();
-  // as stored now: the row may be older than a save made since
+  // as stored now: the row may be older than a save made since, or one kept while the list read again (draft-open)
   const open = async () => {
-    const now = (await client.call("drafts.list", {}).catch(() => null))?.find((d) => d.id === draft.id);
-    void composer.open(client, { kind: "draft", draft: now ?? draft }, boot?.accounts ?? [], ids);
+    const next = draftToOpen(await client.call("drafts.list", {}).catch(() => null), draft.id);
+    if (next.kind === "open") void composer.open(client, { kind: "draft", draft: next.draft }, boot?.accounts ?? [], ids);
+    else snack.error(t(next.kind === "gone" ? "mobile.drafts.gone" : "mobile.drafts.openFailed"));
   };
   const to = draft.to.map((a) => a.name || a.email).join(", ");
   const subject = draft.subject || t("common.noSubject");

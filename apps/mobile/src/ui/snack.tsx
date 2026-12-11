@@ -5,7 +5,7 @@ import Animated from "react-native-reanimated";
 import { haptic } from "../lib/haptics";
 import { usePalette } from "../theme";
 import { ripple, showsPressed } from "./kit";
-import { rise, sink, useOverlayFoot } from "./overlay";
+import { rise, sink, SINK_MS, useOverlayFoot } from "./overlay";
 import { overlayStack } from "./overlay-stack";
 import { useReduceMotion } from "./reduce-motion";
 import { snack } from "./snack-store";
@@ -32,10 +32,14 @@ export function Snack() {
     const timer = setTimeout(() => snack.dismiss(shown.id), SHOWN_MS);
     return () => clearTimeout(timer);
   }, [shown]);
-  // gone, it takes no room in the stack (a shown one measures itself as it's laid out)
+  // gone, it takes no room in the stack once its way out has played, so Undo Send never settles over a snack still
+  // sinking (Astra's code review of plan 400, 10); a new one meanwhile keeps it (a shown one measures itself)
   useEffect(() => {
-    if (!shown) overlayStack.measure("snack", 0);
-  }, [shown]);
+    if (shown) return;
+    if (reduced) return void overlayStack.measure("snack", 0);
+    const timer = setTimeout(() => overlayStack.measure("snack", 0), SINK_MS);
+    return () => clearTimeout(timer);
+  }, [shown, reduced]);
   const measured = (e: LayoutChangeEvent) => overlayStack.measure("snack", e.nativeEvent.layout.height);
   // the place stays, so the last snack's way out plays
   return (

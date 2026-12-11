@@ -1928,9 +1928,10 @@ export const contract = {
   /**
    * Sync now. "user" ("Retry now", every account or one): the retry schedule starts over and ops
    * waiting for the network go. "focus" (a window regained focus): offline accounts only, at most
-   * every 15 s (plan 20).
+   * every 15 s (plan 20). `wait` (the phone's pull to refresh, plan 400): answers once the passes it started have ended,
+   * or after a bound, with how many of their accounts ended in an error or offline.
    */
-  "sync.now": m<{ ok: true }>()(z.object({ accountId: id.optional(), reason: z.enum(["user", "focus"]).default("user") })),
+  "sync.now": m<{ ok: true; failed?: number }>()(z.object({ accountId: id.optional(), reason: z.enum(["user", "focus"]).default("user"), wait: z.boolean().optional() })),
   /**
    * Plan 191, agents only: wait up to `waitSeconds` for new mail on one account whose sender has `from` and subject
    * has `subject` in it (any case; neither: any), outside Spam and Trash. Ends at the first such mail, or with none.

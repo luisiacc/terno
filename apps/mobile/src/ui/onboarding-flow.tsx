@@ -13,6 +13,19 @@ export interface OnboardingFlow {
   close: (() => void) | null;
 }
 
+/**
+ * The preview's Close: once, and only while its screen is in front, so a sign-in that ends after Close, or after another
+ * screen opened over it, takes nothing else away (Astra's code review of plan 400, 4)
+ */
+export function closeOnce(screen: { isFocused(): boolean; goBack(): void }): () => void {
+  let closed = false;
+  return () => {
+    if (closed || !screen.isFocused()) return;
+    closed = true;
+    screen.goBack();
+  };
+}
+
 const WELCOME: OnboardingFlow = { way: WELCOME_WAY, note: (change) => onboardingRecord.note(change), close: null };
 
 const Flow = createContext<OnboardingFlow>(WELCOME);

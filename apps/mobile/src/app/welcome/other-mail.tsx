@@ -11,8 +11,9 @@ import { useOnboardingFlow } from "../../ui/onboarding-flow";
  */
 export default function OtherMail() {
   const boot = useBoot();
-  const { landOnMail } = useMailbox();
+  const { landOnMail, which } = useMailbox();
   const flow = useOnboardingFlow();
-  if (boot?.host.capabilities.imap === false) return <Redirect href={flow.way.route("add-mail") as Href} />;
+  // the preview over the sample mail connects nothing (Astra's code review of plan 400, 1)
+  if (boot?.host.capabilities.imap === false || (flow.way.preview && which === "demo")) return <Redirect href={flow.way.route("add-mail") as Href} />;
   return <ImapAccountForm again={null} onDone={flow.close ?? landOnMail} />;
 }

@@ -122,7 +122,8 @@ const HistoryRow = memo(function HistoryRow({ conversation, first, opening, onOp
   const onAction = (e: AccessibilityActionEvent) => e.nativeEvent.actionName === "delete" && onDelete(conversation);
   return (
     <SwipeRow id={conversation.id} trailing={{ color: p.swipe.trash, icon: "trash", label: del, run: () => onDelete(conversation), leaves: true, destructive: true }}>
-      <RowSurface first={first} label={[conversation.title, more, date].filter(Boolean).join(", ")} actions={[{ name: "delete", label: del }]} onAction={onAction} onPress={() => onOpen(conversation)} style={styles.row}>
+      {/* opening, the row says so to VoiceOver too: its spinner is inside the one element it reads (Astra's code review of plan 400, 11) */}
+      <RowSurface first={first} busy={opening} label={[conversation.title, more, opening ? t("mobile.ask.loading") : date].filter(Boolean).join(", ")} actions={[{ name: "delete", label: del }]} onAction={onAction} onPress={() => onOpen(conversation)} style={styles.row}>
         <View style={styles.l1}>
           <Text numberOfLines={2} style={[type.body, styles.title, { color: p.ink }]}>
             {conversation.title}

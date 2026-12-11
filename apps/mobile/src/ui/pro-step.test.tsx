@@ -316,3 +316,18 @@ describe("plan 400: Terno Pro in Settings' Show Setup Again", () => {
     expect(h.noted).toEqual([]);
   });
 });
+
+describe("plan 400: Terno Pro in Show Setup Again over the sample mail (Astra's code review, 6)", () => {
+  it("says nothing's bought there: no Get Pro, and Restore held", async () => {
+    const { OnboardingFlowProvider } = await import("./onboarding-flow");
+    const { MailboxProvider } = await import("../lib/mailbox-context");
+    const { PREVIEW_WAY } = await import("../lib/onboarding");
+    const flow = { way: PREVIEW_WAY, note: () => {}, close: () => {} };
+    const mailbox = { which: "demo" as const, switchTo: async () => "busy" as const, landOnMail: async () => {} };
+    await act(async () => root.render(createElement(MailboxProvider, { value: mailbox, children: createElement(OnboardingFlowProvider, { value: flow, children: createElement(ProStep) }) })));
+    await act(async () => {});
+    expect(button(GET)).toBeUndefined();
+    expect(text()).toContain(t("mobile.pro.sample.note"));
+    expect(button(t("mobile.pro.apple.restore"))!.disabled).toBe(true);
+  });
+});

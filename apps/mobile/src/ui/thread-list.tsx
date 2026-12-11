@@ -6,7 +6,7 @@ import { t } from "@terno/i18n";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useClient } from "../client-context";
 import { usePaged } from "../lib/use-paged";
-import { usePull } from "../lib/use-pull";
+import { checkForMail, usePull } from "../lib/use-pull";
 import type { ListTab } from "../routes";
 import { usePalette } from "../theme";
 import { Empty } from "./empty";
@@ -34,10 +34,7 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
   // a row archived or brought back by Undo: the rows below glide into place (list-motion)
   const flash = useFlashListMotion<(typeof items)[number]>();
   const pull = usePull(async () => {
-    const checked = await client.call("sync.now", { reason: "user" }).then(
-      () => true,
-      () => false,
-    );
+    const checked = await checkForMail(client);
     return (await list?.refresh()) !== "failed" && checked;
   }, source && JSON.stringify(source));
   // the list's own failure first (its rows are what's missing), else the check for new mail's

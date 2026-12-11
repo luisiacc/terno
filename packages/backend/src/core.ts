@@ -1812,6 +1812,28 @@ export class BackendCore {
     this.connectivity.network(online, reason);
   }
 
+  /**
+   * Plan 400 (Astra's code review, 2): the passes running for these accounts (every one, or one) ended, or `bound` ms
+   * went by, whichever is first; then how many of them are in an error or offline. A pull to refresh waits on it.
+   */
+  async passesEnded(accountId: number | null, bound = 20_000): Promise<number> {
+    const ids = [...this.syncing.keys()].filter((id) => accountId === null || id === accountId);
+    // a pass that threw failed; one that ended says so in its state: an error, offline, or the failure it'll retry
+    // (a good pass clears lastError)
+    const ended = ids.map((id) => this.syncing.get(id)!.then(() => true, () => false));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcomes = await Promise.race([Promise.all(ended), new Promise<null>((done) => (timer = setTimeout(() => done(null), bound)))]);
+    clearTimeout(timer);
+    let failed = 0;
+    for (const account of await this.store.accounts.list()) {
+      if (this.stopped || (accountId !== null && account.id !== accountId)) continue;
+      const threw = outcomes !== null && outcomes[ids.indexOf(account.id)] === false;
+      const { status, connection, lastError } = (await this.accountStatus(account.id)).project();
+      if (threw || status === "error" || status === "offline" || connection || lastError) failed++;
+    }
+    return failed;
+  }
+
   /** "Retry now" (the user: every account or one) or a window regaining focus (offline accounts, rate-limited). */
   async retryNow(accountId: number | null, reason: "user" | "focus"): Promise<void> {
     if (this.stopped) return;

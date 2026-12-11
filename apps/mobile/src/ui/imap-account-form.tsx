@@ -68,6 +68,8 @@ export function ImapAccountForm({ again, onDone }: { again: Account | null; onDo
       try {
         if (again) {
           await client.call("accounts.reconnect", { id: again.id, password: form.password });
+          // confirmed, as a first connection is (Astra's code review of plan 400, 12)
+          successHaptic();
           snack.show(t("account.reconnected", { email: again.email }));
           await leave();
         } else await added(await client.call("accounts.addImap", addRequest(form)), "account.connectedSyncing");

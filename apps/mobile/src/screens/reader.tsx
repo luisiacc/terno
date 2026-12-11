@@ -233,6 +233,8 @@ function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearan
       onTouchStart={anchor.release}
       onScrollBeginDrag={anchor.release}
       onMomentumScrollBegin={anchor.release}
+      // a tap on the status bar takes the reader to the top: the user's own move too (Astra's code review of plan 400, 7)
+      onScrollToTop={anchor.release}
     >
       <Text accessibilityRole="header" style={[styles.subject, { color: p.ink }]}>
         {thread.subject || t("common.noSubject")}

@@ -9,7 +9,7 @@ import { ripple, showsPressed } from "./kit";
  * asChild` drops a function style (Astra's Stage 0 review; the swipe actions then showed through every row), so pressed is
  * the row's own state.
  */
-export function RowSurface({ label, style, actions, onAction, onLongPress, onPress, first, children }: { label: string; style?: StyleProp<ViewStyle>; actions?: { name: string; label: string }[]; onAction?: (e: AccessibilityActionEvent) => void; onLongPress?: () => void; onPress?: () => void; first: boolean; children: ReactNode }) {
+export function RowSurface({ label, style, actions, onAction, onLongPress, onPress, first, busy = false, children }: { label: string; style?: StyleProp<ViewStyle>; actions?: { name: string; label: string }[]; onAction?: (e: AccessibilityActionEvent) => void; onLongPress?: () => void; onPress?: () => void; first: boolean; busy?: boolean; children: ReactNode }) {
   const p = usePalette();
   const [pressed, setPressed] = useState(false);
   return (
@@ -17,6 +17,7 @@ export function RowSurface({ label, style, actions, onAction, onLongPress, onPre
       {...ripple(p)}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={busy ? { busy } : undefined}
       accessibilityActions={actions}
       onAccessibilityAction={onAction}
       onPress={onPress}

@@ -15,21 +15,29 @@ export interface ReaderAnchor {
 
 /**
  * `inset`: how far under the bar the content is laid (iOS's automatic inset, the header's height; 0 on Android). The
- * message's top sits just under the bar, never past the content's own top (the offset at rest is `-inset`).
+ * message's top sits just under the bar. One already in view at rest (its offset would be 0 or less) leaves the view where
+ * it is: a negative offset isn't one Fabric's `scrollTo` keeps with the automatic inset (it clamps to 0, the subject under
+ * the bar), so none is asked for (Astra's code review of plan 400, 8). Once corrected, it can only come back to 0.
  */
-export const anchorOffset = (y: number, inset: number): number => Math.max(-inset, y - inset);
+export const anchorOffset = (y: number, inset: number): number | null => (y - inset > 0 ? y - inset : null);
 
 export function readerAnchor(): ReaderAnchor {
   let at: number | null = null;
   let released = false;
+  let moved = false;
+  const offset = (y: number, inset: number) => {
+    const to = anchorOffset(y, inset) ?? (moved ? 0 : null);
+    if (to !== null) moved = true;
+    return to;
+  };
   return {
     placed(y, inset) {
       if (released) return null;
       at = y;
-      return anchorOffset(y, inset);
+      return offset(y, inset);
     },
     resized(inset) {
-      return released || at === null ? null : anchorOffset(at, inset);
+      return released || at === null ? null : offset(at, inset);
     },
     release() {
       released = true;

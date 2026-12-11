@@ -60,7 +60,9 @@ vi.mock("../../modules/terno-iap", () => ({
 vi.mock("../lib/boot", () => ({ useBoot: () => ({ plan }) }));
 const record = { introSeen: false, mailShown: false, proHandedOff: false };
 vi.mock("../host/onboarding-record", () => ({ onboardingRecord: { read: () => record, note: (change: Partial<typeof record>) => Object.assign(record, change) } }));
-vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({}) }));
+let which = "mail";
+const switched: unknown[] = [];
+vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which, landOnMail: "landOnMail" }), useSwitchMailbox: () => async (to: unknown) => switched.push(to) }));
 vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 16 } }));
 vi.mock("./brand-mark", () => ({ BrandMark: "BrandMark" }));
 vi.mock("./connect-choices", () => ({ ConnectChoices: "ConnectChoices" }));
@@ -80,7 +82,7 @@ vi.mock("./onboarding-flow", () => ({
 }));
 vi.mock("./onboarding-stack", () => ({ CloseButton: "CloseButton" }));
 
-const { IntroPager } = await import("./onboarding");
+const { AddYourMail, IntroPager } = await import("./onboarding");
 
 function* elements(node: ReactNode): Generator<ReactElement<Record<string, unknown>>> {
   if (Array.isArray(node)) for (const n of node) yield* elements(n);
@@ -111,6 +113,8 @@ beforeEach(() => {
   shown = true;
   preview = false;
   closed.mockClear();
+  which = "mail";
+  switched.length = 0;
 });
 
 describe("plan 386: the intro's Continue (Astra's code review, 4)", () => {
@@ -278,5 +282,31 @@ describe("plan 400: Settings' Show Setup Again, a preview of the intro", () => {
     const close = render().tree.find((e) => e.type === "CloseButton")!;
     (close.props.onPress as () => void)();
     expect(closed).toHaveBeenCalledOnce();
+  });
+});
+
+describe("plan 400: Add your mail in Show Setup Again (Astra's code review, 1)", () => {
+  const add = () => {
+    hook = 0;
+    refHook = 0;
+    effectHook = 0;
+    return [...elements(AddYourMail())];
+  };
+
+  it("Welcome's choices land on Mail and offer the sample mail; the preview's close it and don't", () => {
+    const welcome = add().find((e) => e.type === "ConnectChoices")!;
+    expect([welcome.props.sample, welcome.props.onConnected]).toEqual([true, "landOnMail"]);
+    preview = true;
+    const shown = add().find((e) => e.type === "ConnectChoices")!;
+    expect([shown.props.sample, shown.props.onConnected]).toEqual([false, closed]);
+  });
+
+  it("over the sample mail it connects nothing: the way to your own mail in its place", () => {
+    preview = true;
+    which = "demo";
+    const tree = add();
+    expect(tree.some((e) => e.type === "ConnectChoices")).toBe(false);
+    (tree.find((e) => e.type === "PrimaryButton")!.props.onPress as () => void)();
+    expect(switched).toEqual(["mail"]);
   });
 });

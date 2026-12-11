@@ -58,10 +58,13 @@ export const rise: EntryExitAnimationFunction = () => {
     animations: { opacity: withTiming(1, go), transform: [{ translateY: withTiming(0, go) }, { scale: withTiming(1, go) }] },
   };
 };
+/** how long `sink` takes: a layer going keeps its room in the stack until then */
+export const SINK_MS = 160;
+
 /** and out: it sinks a little as it goes */
 export const sink: EntryExitAnimationFunction = () => {
   "worklet";
-  const go = { duration: 160, easing: OUT };
+  const go = { duration: SINK_MS, easing: OUT };
   return {
     initialValues: { opacity: 1, transform: [{ translateY: 0 }] },
     animations: { opacity: withTiming(0, go), transform: [{ translateY: withTiming(8, go) }] },

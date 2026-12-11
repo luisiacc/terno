@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { appStore } from "../../modules/terno-iap";
 import { onboardingRecord } from "../host/onboarding-record";
 import { useBoot } from "../lib/boot";
-import { useMailbox } from "../lib/mailbox-context";
+import { useMailbox, useSwitchMailbox } from "../lib/mailbox-context";
 import { metrics, usePalette } from "../theme";
 import { BrandMark } from "./brand-mark";
 import { ConnectChoices } from "./connect-choices";
@@ -187,7 +187,8 @@ function InboxPreview({ sample, rows }: { sample: OnboardingSample; rows: number
 export function AddYourMail() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
-  const { landOnMail } = useMailbox();
+  const { landOnMail, which } = useMailbox();
+  const switchMailbox = useSwitchMailbox();
   const router = useRouter();
   const flow = useOnboardingFlow();
   return (
@@ -197,7 +198,16 @@ export function AddYourMail() {
         <Text accessibilityRole="header" style={[type.largeTitle, styles.center, styles.title, { color: p.ink }]}>{t("mobile.onboarding.addMail.title")}</Text>
         <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.addMail.lede")}</Text>
       </View>
-      <ConnectChoices sample={!flow.way.preview} onConnected={flow.close ?? landOnMail} onOther={() => router.push(flow.way.route("other-mail") as Href)} />
+      {flow.way.preview && which === "demo" ? (
+        // over the sample mail nothing connects here (an account would land in the sample mailbox): the way to your own
+        // mail, as Settings has it (plan 400, Astra's code review 1)
+        <View style={styles.sampleWay}>
+          <Text style={[type.footnote, styles.center, { color: p.ink2 }]}>{t("mobile.sample.body")}</Text>
+          <PrimaryButton label={t("mobile.sample.add")} onPress={() => void switchMailbox("mail")} />
+        </View>
+      ) : (
+        <ConnectChoices sample={!flow.way.preview} onConnected={flow.close ?? landOnMail} onOther={() => router.push(flow.way.route("other-mail") as Href)} />
+      )}
     </ScrollView>
   );
 }
@@ -215,5 +225,6 @@ const styles = StyleSheet.create({
   dots: { flexDirection: "row", alignSelf: "center", gap: 8, padding: 6 },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
   addMail: { flexGrow: 1, paddingHorizontal: metrics.gutter },
+  sampleWay: { gap: 16 },
   top: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 12, paddingBottom: 24 },
 });

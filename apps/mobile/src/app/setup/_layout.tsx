@@ -1,7 +1,7 @@
 import { useNavigation } from "expo-router";
 import { useMemo } from "react";
 import { PREVIEW_WAY } from "../../lib/onboarding";
-import { OnboardingFlowProvider, type OnboardingFlow } from "../../ui/onboarding-flow";
+import { closeOnce, OnboardingFlowProvider, type OnboardingFlow } from "../../ui/onboarding-flow";
 import { OnboardingStack } from "../../ui/onboarding-stack";
 
 /**
@@ -12,7 +12,7 @@ import { OnboardingStack } from "../../ui/onboarding-stack";
 export default function SetupPreview() {
   // the layout's own screen in the root stack: going back from it closes the preview, from whichever step
   const navigation = useNavigation();
-  const flow = useMemo<OnboardingFlow>(() => ({ way: PREVIEW_WAY, note: () => {}, close: () => navigation.goBack() }), [navigation]);
+  const flow = useMemo<OnboardingFlow>(() => ({ way: PREVIEW_WAY, note: () => {}, close: closeOnce(navigation) }), [navigation]);
   return (
     <OnboardingFlowProvider value={flow}>
       <OnboardingStack close={flow.close ?? undefined} />

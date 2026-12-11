@@ -1034,3 +1034,34 @@ describe("accounts", () => {
   });
 });
 
+
+describe("plan 400: sync.now with wait (the phone's pull to refresh, Astra's code review 2)", () => {
+  it("answers once the pass it started has ended, not as it starts", async () => {
+    const { backend, client, accountId, providers } = await setup();
+    await backend.syncAccount(accountId);
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    providers.get(accountId)!.sync = async () => gate;
+    let answered = false;
+    const asked = client.call("sync.now", { reason: "user", wait: true }).then((r) => {
+      answered = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(answered).toBe(false);
+    release();
+    expect(await asked).toEqual({ ok: true, failed: 0 });
+  });
+
+  it("counts an account whose pass ended in an error", async () => {
+    const { backend, client, accountId, providers } = await setup();
+    await backend.syncAccount(accountId);
+    providers.get(accountId)!.sync = async () => {
+      throw new ProviderError("The server didn't answer", true);
+    };
+    const r = await client.call("sync.now", { reason: "user", wait: true });
+    expect(r).toEqual({ ok: true, failed: 1 });
+    // without wait, the answer is as before
+    expect(await client.call("sync.now", { reason: "user" })).toEqual({ ok: true });
+  });
+});

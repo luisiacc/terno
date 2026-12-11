@@ -86,3 +86,25 @@ list keeps large folder sets cheap.
 
 - Shipping the preview as dev-only: the desktop's is a local build's; the phone's is in every build, since it changes
   nothing and the owner asked for it on TestFlight.
+
+## Revisions after Astra's code review (gpt-6.3-astra, 12 findings, all taken)
+
+1. Over the sample mail, Show Setup Again connects nothing. An account would have landed in the sample mailbox. Add your
+   mail shows the way to your own mail in its place, and the IMAP step goes back to it.
+2. Pull to refresh waits for the server check. `sync.now` takes `wait`: it answers once the passes it started have ended
+   (at most 20 s), with how many failed, so the indicator no longer goes as the check starts (`checkForMail`).
+3. A Drafts row kept while the list reads again opens the draft as stored now. A draft since sent or deleted opens
+   nothing and says so; a list that couldn't be read opens nothing and says so (`draftToOpen`).
+4. The preview's Close works once, and only while the preview is in front. A sign-in that ends late takes nothing else
+   away (`closeOnce`).
+5. A pull is its scope's: another search or space starts its own run, and shows neither the other's indicator nor its
+   failure (`scopedJoin`). The callbacks are read as committed, never written during a render.
+6. Over the sample mail, Terno Pro in the preview buys and restores nothing, and says why, as My Account does.
+7. A tap on the status bar releases the reader's anchor.
+8. The anchor never asks for a negative offset. Fabric clamps one to 0 under the automatic inset. A message already in
+   view at rest stays where it is.
+9. Pulled down from its list, the More sheet holds the list still until the panel is back at rest, so reversing takes the
+   panel up first. The list's offset is read on the UI thread.
+10. A snack going keeps its room in the stack until its way out has played, so Undo Send never settles over it.
+11. Ask History's row being opened is busy to VoiceOver, and its label says it's loading.
+12. A confirmed IMAP reconnect plays success, as the sign-ins do.

@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { appStore } from "../../modules/terno-iap";
 import { appleAct } from "../lib/apple-purchase";
 import { useBoot } from "../lib/boot";
+import { useMailbox } from "../lib/mailbox-context";
 import { successHaptic } from "../lib/haptics";
 import { proStepNext, type ProStepNext } from "../lib/onboarding";
 import { usePro } from "../lib/pro";
@@ -74,12 +75,15 @@ export function ProStep() {
   const addMail = () => router.push(addMailRoute);
   const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
 
-  const view = appleOfferView(boot?.plan, { demo: false, storeKit: !!appStore }, state);
+  // Welcome is never the sample mail; Show Setup Again can be over it, and there nothing is bought or restored, as in My
+  // Account (plan 400, Astra's code review 6)
+  const sample = useMailbox().which === "demo";
+  const view = appleOfferView(boot?.plan, { demo: sample, storeKit: !!appStore }, state);
   const price = state?.product?.displayPrice ?? null;
   // Get Pro only with StoreKit's price, while it's sold; one running keeps its button whatever the plan says meanwhile
   const getPro = !!price && (busy === "buy" || (busy === null && view.kind === "sell"));
   const waiting = view.kind === "sell" && !price && !view.missing;
-  const why = getPro || busy ? null : view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "sell" && view.missing ? t("mobile.pro.apple.missing") : view.kind === "confirming" ? t("mobile.onboarding.pro.received") : null;
+  const why = getPro || busy ? null : view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "sell" && view.missing ? t("mobile.pro.apple.missing") : view.kind === "confirming" ? t("mobile.onboarding.pro.received") : view.kind === "sample" ? t("mobile.pro.sample.note") : null;
   const line = said ? lineText(said) : null;
   // a failure, or a subscription that can't be taken here, reads as an error (as My Account says them)
   const alarm = !!said && ("said" in said || said.key === "mobile.pro.apple.linked" || said.key === "mobile.pro.apple.refused");
@@ -114,7 +118,7 @@ export function ProStep() {
             </Text>
           ) : null}
           <View style={styles.links}>
-            <TextButton small label={busy === "restore" ? t("mobile.pro.apple.restoring") : t("mobile.pro.apple.restore")} onPress={() => void act("restore")} disabled={busy !== null || !flow} />
+            <TextButton small label={busy === "restore" ? t("mobile.pro.apple.restoring") : t("mobile.pro.apple.restore")} onPress={() => void act("restore")} disabled={busy !== null || !flow || sample} />
             <Text importantForAccessibility="no" accessibilityElementsHidden style={[type.footnote, { color: p.ink3 }]}>·</Text>
             <TextButton small label={t("mobile.onboarding.pro.terms")} a11y={t("mobile.settings.terms")} onPress={() => open(legalPage("terms", getLocale()))} />
             <Text importantForAccessibility="no" accessibilityElementsHidden style={[type.footnote, { color: p.ink3 }]}>·</Text>

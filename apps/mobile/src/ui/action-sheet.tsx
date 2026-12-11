@@ -1,8 +1,8 @@
 import { t } from "@terno/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import { FlatList, GestureDetector, GestureHandlerRootView, usePanGesture } from "react-native-gesture-handler";
-import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import Animated, { cancelAnimation, Easing, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { metrics, usePalette } from "../theme";
@@ -39,6 +39,8 @@ const FALL = { duration: 220, easing: SHEET } as const;
 const BACK = { duration: 300, dampingRatio: 1, overshootClamping: true } as const;
 /** an entry's least height, for how many to draw at first */
 const ROW = 56;
+/** the list, its offset read on the UI thread (the drag asks it every frame) */
+const List = Animated.createAnimatedComponent(FlatList<MenuEntry>);
 
 function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; title?: string | undefined; open: boolean; onClose: () => void }) {
   const p = usePalette();
@@ -74,6 +76,21 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
   const scrolled = useSharedValue(0);
   const panel = useSharedValue(0);
   const list = useSharedValue({ top: 0, bottom: 0 });
+  // pulled down from its list, the panel owns the finger until it's back at rest: the list doesn't scroll meanwhile, so
+  // reversing takes the panel back up first, never a snap (Astra's code review of plan 400, 9)
+  const [held, setHeld] = useState(false);
+  const holding = useSharedValue(false);
+  const hold = (on: boolean) => {
+    "worklet";
+    if (holding.value === on) return;
+    holding.value = on;
+    scheduleOnRN(setHeld, on);
+  };
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      scrolled.value = e.contentOffset.y;
+    },
+  });
   // closing, it keeps what it shows (the submenu chosen from) and takes no more taps, so nothing else can be done on its
   // way out (Astra's code review of plan 399, 5); a new menu is a new sheet, with its submenu closed
   const close = () => {
@@ -97,15 +114,18 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
     },
     onUpdate: (e) => {
       "worklet";
-      if (inList.value && scrolled.value > 0) {
+      // the list is scrolling, the panel at rest: the list's
+      if (inList.value && !holding.value && scrolled.value > 0) {
         from.value = e.translationY;
-        y.value = 0;
         return;
       }
-      y.value = dragged(e.translationY - from.value, inList.value);
+      const next = dragged(e.translationY - from.value, inList.value);
+      if (inList.value) hold(next > 0);
+      y.value = next;
     },
     onDeactivate: (e) => {
       "worklet";
+      hold(false);
       if (!e.canceled && closes(y.value, e.velocityY, panel.value)) {
         scheduleOnRN(close);
         return;
@@ -157,7 +177,7 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
             {(inside || title) && <Text style={[styles.heading, { color: p.ink2 }]}>{inside?.entry.label ?? title}</Text>}
             {inside?.entry.note ? <Text style={[styles.note, { color: p.ink2 }]}>{inside.entry.note}</Text> : null}
             {/* each submenu its own list, from its top; a few hundred entries draw only what's in sight */}
-            <FlatList
+            <List
               key={path.length}
               data={shown}
               keyExtractor={(e) => e.key}
@@ -169,7 +189,8 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
               bounces={false}
               overScrollMode="never"
               scrollEventThrottle={16}
-              onScroll={(e: NativeSyntheticEvent<NativeScrollEvent>) => (scrolled.value = e.nativeEvent.contentOffset.y)}
+              scrollEnabled={!held}
+              onScroll={onScroll}
               onLayout={(e: LayoutChangeEvent) => (list.value = { top: e.nativeEvent.layout.y, bottom: e.nativeEvent.layout.y + e.nativeEvent.layout.height })}
               simultaneousWith={pan}
             />
