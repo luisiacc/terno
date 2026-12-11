@@ -111,4 +111,21 @@ describe("plan 376: the phone's engine", () => {
     await engine.stop();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
+
+  it("Astra's review of step 4 (1): a stale mailbox is discarded and made again once; stale again, the start fails and holds nothing", async () => {
+    const path = join(dir, "stale.db");
+    const [c1, s1] = createMemoryTransportPair();
+    let stale = 1;
+    const discard = vi.fn();
+    const engine = await startEngine(options(path, { stale: async () => stale-- > 0, discard }), s1);
+    expect(discard).toHaveBeenCalledTimes(1);
+    // the screens' end survived the second open
+    expect((await new RpcClient(c1).call("app.bootstrap", {})).host.kind).toBe("mobile");
+    await engine.stop();
+
+    await expect(startEngine(options(path, { stale: async () => true, discard }), createMemoryTransportPair()[1])).rejects.toThrow("stopped part way");
+    expect(discard).toHaveBeenCalledTimes(2);
+    // released: the mailbox opens again
+    await (await startEngine(options(path), createMemoryTransportPair()[1])).stop();
+  });
 });

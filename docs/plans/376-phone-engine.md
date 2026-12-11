@@ -262,7 +262,7 @@ The screens now talk to the engine. The demo server, its snapshot and `shift.ts`
   2. It seeds the mailbox (`seedDemo`) and applies the feed's settings.
   3. It counts the mailbox as checked, so no model reads it.
   4. It writes the feed.
-- **Fixed on the way: `countAsChecked` missed the owed-to-you key.** The desktop's `dev:demo-ai` counted a made-up mailbox as checked for dates and follow-ups, but not for what's owed to the user. Its first launch could then send the whole mailbox to that reader. `CHECKED_KEYS` now names all three, with a test that fails without the fix.
+- **Fixed on the way: `countAsChecked` missed the owed-to-you key.** It marks a made-up mailbox as checked for dates and follow-ups, but it didn't mark what's owed to the user, so that reader could read the whole mailbox. Its users are the phone's seed and the dev backend's fixture (`apps/backend-dev`); the desktop's `dev:demo-ai` doesn't call it, since it runs the readers on real models on purpose. `CHECKED_KEYS` now names all three, with a test that fails without the fix. Real mailboxes never pass through it.
 - **Babel: `declare` fields.** `@terno/mail`'s `ProviderError` declares fields it defines later. React Native's Flow transform runs on every file and refuses those fields. `apps/mobile/babel.config.js` runs TypeScript's transform with `allowDeclareFields` first. It takes Expo's preset from `expo` itself, as Expo's default config does, so it adds no dependencies.
 - **Simulator builds are signed ad hoc** (`CODE_SIGN_IDENTITY=-`), not unsigned. An unsigned app has no entitlements, so the Keychain refuses it ("A required entitlement isn't present"), and the engine can't open. The failure screen showed the first time, as designed.
 - **Checked on the simulator, light and dark:**
@@ -274,3 +274,52 @@ The screens now talk to the engine. The demo server, its snapshot and `shift.ts`
   - `demo/days.test.ts`: the UK rule against `Intl`, and the wall clock kept in four time zones;
   - `demo/seed.test.ts`: the shipped corpus seeded through `startEngine` on Node SQLite, no `demoFeedProblems`, the newest mail moved to yesterday at 16:30, and a second launch that reads no corpus;
   - `account-checks.test.ts`: a made-up mailbox counts as checked for all three readers.
+
+### Astra's review of step 4
+
+Astra (GPT-6.2, high) made 7 points. Six are fixed, each with a test that fails without its fix. The seventh was a wrong claim in this plan, now corrected.
+
+1. **A first launch the app ended part way stayed half made.** The mail was seeded and marked whole before the settings, the checked marks and the feed. On the next launch the seed found accounts and did nothing, so the demo stayed without "What matters".
+   - Now `seedCorpusDemo` (`@terno/backend/demo`) does all four steps, with the mailbox marked "seeding" until the feed is written. `seedDemo` takes the rest as `finish`.
+   - The engine asks `stale` before the seed. If the first seed stopped part way, it closes the mailbox, `discard` removes its folder, and it makes the mailbox again, once.
+   - Removing the folder is safe: a mailbox marked "seeding" never started, so nothing of the person's is in it.
+   - A test ends the app as the feed is written, then checks that the next launch makes the mailbox again, whole.
+2. **A folder that can't be made skipped Try Again.** The options were built outside the guarded promise, so a throw escaped with the state still "opening". Now everything happens inside it, and a failure closes the client's end. `connect.test.ts` fakes the native glue to cover this.
+3. **The first launch holds the JS thread.** Measured in a release build on the simulator:
+   - opening and migrating: 119 ms;
+   - decoding and moving the corpus: 197 ms;
+   - the store's seed: 962 ms;
+   - the feed: 22 ms;
+   - starting: 89 ms.
+
+   It runs once, behind the system's spinner, which turns on the UI thread (point 4), and with no control on the screen to block. Slicing the store's shared seeder for a one-time second isn't worth its cost. A real account's import already goes through the backend's slices.
+4. **A slow open could time out the screens' first calls.** The tabs mounted while the engine opened, so `today.list` began its 30-second deadline in the queue. The tabs now come only once the engine is ready. Until then the system's spinner shows ("Loading…" to VoiceOver).
+5. **A row's words contradicted its moved day.** For example, "before cover ends on 30 November" showed on a row due in January. The feed's own words now name no date (the Halyard renewal, the Bankstone breakfast, the Norfolk vote). The mail's words stay as written. A test checks every row's text.
+6. **A deadline moved a day across a missing hour.** At 23:30 the night before Nuuk's clocks change, `setDate` carried into the missing hour and rolled into the next day. Each local moment is now built from its day and hour together. A test covers this in `America/Nuuk`.
+7. **This plan credited the desktop's `dev:demo-ai` with the `countAsChecked` fix.** It doesn't use it; the line above is corrected.
+
+Astra also checked that the Babel change keeps the React Compiler's and the worklets' output and compiles a native screen component identically.
+
+### Neon on organization after step 4
+
+Neon advised **against a shared host kit**. About 20 lines (open, ready, seed, start, connect) overlap between the phone, web and desktop hosts; the rest is each platform's own (cipher, files, yield, process model). A kit's option bag would get in the way of Stage 5's background runner.
+
+Done now:
+- `@terno/backend/portable` no longer re-exports the demo. The web worker loads it through `@terno/backend/demo`, as it assumed.
+- `seedCorpusDemo` replaces the four steps that the phone and the dataset script each repeated.
+- `@terno/backend` and `@terno/mail` are the phone app's runtime dependencies.
+- The desktop's `dev:demo-ai` stays on real models: it exists to exercise them.
+
+Taken up where they belong:
+- **Before Stage 2's screens:**
+  - Start the engine from the root layout, not from importing `rpc.ts`. Screens get the client through a context (`useClient`), so a component test can give them a fake.
+  - Give the engine a foreground or background mode, for Stage 5.
+  - Move the web's thread actions, People rows and drafts into `@terno/client`: the pure parts, then headless controllers on `RpcLike`.
+  - Add a paged list that changes before the backend answers (Inbox is a single 100-row page today).
+  - Extract `ContextRow` (iOS menu, Android sheet) and `SwipeRow`, and move `ThreadRow` onto `RowSurface`.
+  - Add a type scale, a pill button and a loading view, and use FlashList.
+- **Before Stage 3:**
+  - Keep the demo corpus and the demo model out of real use, for example with a demo database apart from the real one, so removing the last real account never seeds demo mail.
+  - Export the OAuth client and cloud config parsers from the portable entry.
+  - `mobileRegistry` takes Android's Gmail token broker and, in Stage 7, an IMAP factory.
+- **The worklet step:** `jsiSqliteDriver` takes its body preparation as a parameter, so one worklet runtime supplies it with the incoming processor and the signing worker.

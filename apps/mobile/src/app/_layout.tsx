@@ -4,10 +4,10 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useMemo, useSyncExternalStore } from "react";
-import { useColorScheme } from "react-native";
+import { ActivityIndicator, StyleSheet, useColorScheme, View } from "react-native";
 import { engineState } from "../host/connect";
 import { connect } from "../rpc";
-import { palettes } from "../theme";
+import { palettes, usePalette } from "../theme";
 import { EngineFailed } from "../ui/engine-failed";
 import { Snack } from "../ui/snack";
 
@@ -20,14 +20,15 @@ export default function RootLayout() {
     const base = dark ? DarkTheme : DefaultTheme;
     return { ...base, dark, colors: { ...base.colors, primary: p.accent, background: p.bg, card: p.bg, text: p.ink, border: p.hair } };
   }, [dark, p]);
-  // the screens wait on their own calls while it opens; only a failed open replaces them
-  const failed = useSyncExternalStore(engineState.subscribe, () => engineState.get().kind === "failed");
+  // the tabs come once the engine is open, so no screen's call times out while it opens (a first launch seeds the demo
+  // first, behind the system's spinner); a failed open shows what happened and Try Again in their place
+  const engine = useSyncExternalStore(engineState.subscribe, () => engineState.get().kind);
   return (
     // gesture handler's root, for What matters' swipes (plan 375)
     <GestureHandlerRootView style={{ flex: 1 }}>
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
-      {failed ? <EngineFailed onRetry={connect} /> : (
+      {engine === "failed" ? <EngineFailed onRetry={connect} /> : engine === "opening" ? <Opening /> : (
       <NativeTabs tintColor={p.tab}>
         <NativeTabs.Trigger name="(matters)">
           {/* SF Symbols has no outline sparkles: the selected tab shows by its capsule and tint */}
@@ -52,3 +53,15 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+/** While the engine opens: the system's spinner, which turns on the UI thread while a first launch seeds the demo. */
+function Opening() {
+  const p = usePalette();
+  return (
+    <View accessibilityLabel={t("mobile.loading")} style={[styles.opening, { backgroundColor: p.bg }]}>
+      <ActivityIndicator />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({ opening: { flex: 1, alignItems: "center", justifyContent: "center" } });

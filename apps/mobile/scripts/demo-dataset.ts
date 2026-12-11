@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
-import { Backend, countAsChecked, DEMO_FEED_SETTINGS, DEMO_FEED_SUBJECTS, demoFeedProblems, fillDemoFeed, plaintextCipher, seedDemo } from "@terno/backend";
+import { Backend, DEMO_FEED_SUBJECTS, demoFeedProblems, plaintextCipher, seedCorpusDemo } from "@terno/backend";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import { demoCorpusDataset, type MockDataset, type MockMessage } from "@terno/mock-data";
@@ -77,10 +77,7 @@ async function check(corpus: DemoCorpus): Promise<void> {
   const backend = new Backend({ dbPath: join(dir, "d.db"), version: "demo-dataset", cipher: plaintextCipher, providers: demoRegistry, autoSync: false, demoAi: true, now: () => now, iconTransport: null, instantSearch: false });
   try {
     await backend.store.ready;
-    await seedDemo(backend.store, { now, mailbox: () => ({ dataset: corpus.dataset, rule: corpus.rule, learningSender: corpus.learningSender, revision: corpus.revision }) });
-    for (const patch of DEMO_FEED_SETTINGS) await backend.settingsCommands.update(patch);
-    await countAsChecked(backend.store, now);
-    await fillDemoFeed(backend, now);
+    await seedCorpusDemo(backend, () => ({ dataset: corpus.dataset, rule: corpus.rule, learningSender: corpus.learningSender, revision: corpus.revision }), now);
     const [c, s] = createMemoryTransportPair();
     backend.connect(s, { clientId: "dataset", origin: "renderer" });
     const today = await new RpcClient(c).call("today.list", { held: [], history: { through: null } });

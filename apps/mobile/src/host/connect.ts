@@ -1,12 +1,12 @@
 import { createMemoryTransportPair, type Transport } from "@terno/core/rpc";
 import { mobileRegistry } from "@terno/mail/mobile";
-import { Paths } from "expo-file-system";
+import { Directory, Paths } from "expo-file-system";
 import { AppState } from "react-native";
 import { DEMO_CORPUS_GZ } from "../demo/corpus";
-import { readCorpus, seedPhoneDemo } from "../demo/seed";
+import { demoSeedStopped, readCorpus, seedPhoneDemo } from "../demo/seed";
 import { mobileCipher } from "./cipher";
 import { startEngine, type Engine, type EngineOptions } from "./engine";
-import { expoFileSystem, mobilePlatform, pathOf, secureKeyStore } from "./expo";
+import { expoFileSystem, fileUrl, mobilePlatform, pathOf, secureKeyStore } from "./expo";
 import { TernoSqlite } from "terno-sqlite";
 import { jsiSqliteDriver } from "./sqlite-driver";
 import app from "../../app.json";
@@ -43,7 +43,13 @@ function phoneOptions(): EngineOptions {
     providers: mobileRegistry({ receiver: async () => { throw new Error("Signing in isn't on the phone yet"); } }),
     version: app.expo.version,
     demoAi: true,
-    seed: (store, backend) => seedPhoneDemo(store, backend, () => readCorpus(DEMO_CORPUS_GZ), Date.now()),
+    seed: (_store, backend) => seedPhoneDemo(backend, () => readCorpus(DEMO_CORPUS_GZ), Date.now()),
+    // a first seed the app ended part way: the folder holds only that mailbox and its caches, never anything of the person's
+    stale: demoSeedStopped,
+    discard() {
+      new Directory(fileUrl(dir)).delete();
+      expoFileSystem().makeDirectory(dir);
+    },
     onForeground(wake) {
       const sub = AppState.addEventListener("change", (s) => s === "active" && wake());
       return () => sub.remove();
@@ -57,19 +63,24 @@ function phoneOptions(): EngineOptions {
 let opening: Promise<Engine> | null = null;
 
 /**
- * Plan 376 §4: the phone's one connection, to its engine (plan 375 §1's one call, now the real one). The screens get their
- * end at once (`attach`): what they ask while the engine opens is held for it. A failed open closes that end, so their
- * calls fail at once, and `retry` opens again on a new one; a retry while it's opening or open does nothing.
+ * Plan 376 §4: the phone's one connection, to its engine (plan 375 §1's one call, now the real one). The client gets its
+ * end at once (`attach`); the screens wait for `ready` before they ask anything, so no call's deadline runs while the
+ * engine opens (a first launch seeds the demo first). A failed open, its options included (a folder that can't be made),
+ * closes that end, so anything asked fails at once, and `retry` opens again on a new one; a retry while it's opening or
+ * open does nothing.
  */
 export function openEngine(attach: (transport: Transport) => void): void {
   if (opening) return;
   const [clientSide, serverSide] = createMemoryTransportPair();
   attach(clientSide);
   set({ kind: "opening" });
-  opening = startEngine(phoneOptions(), serverSide);
-  opening.then(
+  const started = (async () => startEngine(phoneOptions(), serverSide))();
+  opening = started;
+  started.then(
     () => set({ kind: "ready" }),
     (error: unknown) => {
+      // startEngine closes it on its own failures; not when building its options failed (Astra's review of step 4, 2)
+      serverSide.close();
       opening = null;
       console.error("[engine] didn't open", error);
       set({ kind: "failed" });

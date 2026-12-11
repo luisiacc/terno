@@ -1,5 +1,4 @@
-import { countAsChecked, DEMO_FEED_SETTINGS, fillDemoFeed, seedDemo } from "@terno/backend/demo";
-import type { BackendCore } from "@terno/backend/portable";
+import { demoSeedProblem, seedCorpusDemo } from "@terno/backend/demo";
 import type { MockDataset } from "@terno/mock-data";
 import type { MailStore } from "@terno/store";
 import { gunzipSync, strFromU8 } from "fflate";
@@ -25,16 +24,18 @@ export function movedDataset(corpus: DemoCorpus, now: number): MockDataset {
 /**
  * Plan 376 §5: the phone's demo mailbox on the engine, on a first launch only (`seedDemo` seeds nothing into a mailbox
  * with accounts, and the corpus isn't read then). The written corpus, trimmed (scripts/demo-dataset.ts), is moved to
- * today; AI is the offline demo model, and the mailbox counts as checked, so no model reads it; then "What matters" is
- * written as the build checked it (`fillDemoFeed`), its days counted from today.
+ * today, then seeded with "What matters" written as the build checked it (`seedCorpusDemo`), its days counted from today.
  */
-export async function seedPhoneDemo(store: MailStore, backend: BackendCore, corpus: () => DemoCorpus, now: number): Promise<boolean> {
-  if ((await store.accounts.list()).length > 0) return false;
-  const c = corpus();
-  const dataset = movedDataset(c, now);
-  if (!(await seedDemo(store, { now, mailbox: () => ({ dataset, rule: c.rule, learningSender: c.learningSender, revision: c.revision }) }))) return false;
-  for (const patch of DEMO_FEED_SETTINGS) await backend.settingsCommands.update(patch);
-  await countAsChecked(store, now);
-  await fillDemoFeed(backend, now);
-  return true;
+export function seedPhoneDemo(backend: Parameters<typeof seedCorpusDemo>[0], corpus: () => DemoCorpus, now: number): Promise<boolean> {
+  return seedCorpusDemo(
+    backend,
+    () => {
+      const c = corpus();
+      return { dataset: movedDataset(c, now), rule: c.rule, learningSender: c.learningSender, revision: c.revision };
+    },
+    now,
+  );
 }
+
+/** A demo whose first seed stopped part way (the app ended mid-seed): the engine makes it again (Astra's review of step 4, 1). */
+export const demoSeedStopped = async (store: MailStore): Promise<boolean> => (await demoSeedProblem(store)) !== null;

@@ -1,6 +1,10 @@
 import { DEMO_DATASET, generateDataset, printFixtures, type Edition, type MockDataset, type PrintFixtureKey } from "@terno/mock-data";
 import type { IncomingMessage, MailStore } from "@terno/store";
 
+import { countAsChecked } from "./account-checks";
+import type { BackendCore } from "./core";
+import { DEMO_FEED_SETTINGS, fillDemoFeed } from "./demo-feed";
+
 export { DEMO_FEED_SETTINGS, DEMO_FEED_SUBJECTS, demoFeedProblems, fillDemoFeed } from "./demo-feed";
 export { countAsChecked } from "./account-checks";
 
@@ -24,6 +28,8 @@ export interface DemoOptions {
   edition?: Edition;
   /** plan 292: the written mailbox instead, read only when the store is empty (a disk read and a few hundred ms) */
   mailbox?: () => DemoMailbox;
+  /** plan 376: the rest of a written mailbox's first seed, before it's marked whole (until then it says "seeding") */
+  finish?: () => Promise<void>;
 }
 
 /**
@@ -79,8 +85,32 @@ export async function seedDemo(store: MailStore, options: DemoOptions = {}): Pro
     now,
   );
   if (written?.revision) await store.settings.set(DEMO_CORPUS_REVISION_KEY, written.revision);
+  await options.finish?.();
   if (recorded) await store.settings.set(DEMO_EDITION_KEY, written ? "corpus" : "demo");
   return true;
+}
+
+/**
+ * Plan 376 §5: the written mailbox with "What matters" already written, as the phone's demo shows it: seeded, the feed's
+ * settings (the offline demo model, the readers on), counted as checked (no model reads it), then the feed, its days
+ * from `now`'s. The profile says "seeding" until the feed is written, so one that stopped part way is found
+ * (`demoSeedProblem`) and made again rather than kept half made (Astra's review of step 4, 1).
+ */
+export type CorpusDemoBackend = Pick<BackendCore, "store"> & {
+  readonly settingsCommands: Pick<BackendCore["settingsCommands"], "update">;
+  readonly today: Pick<BackendCore["today"], "changed">;
+};
+
+export async function seedCorpusDemo(backend: CorpusDemoBackend, mailbox: () => DemoMailbox, now: number): Promise<boolean> {
+  return seedDemo(backend.store, {
+    now,
+    mailbox,
+    finish: async () => {
+      for (const patch of DEMO_FEED_SETTINGS) await backend.settingsCommands.update(patch);
+      await countAsChecked(backend.store, now);
+      await fillDemoFeed(backend, now);
+    },
+  });
 }
 
 /** A demo profile whose seed stopped part way: what to tell the person, or null when it's whole. */

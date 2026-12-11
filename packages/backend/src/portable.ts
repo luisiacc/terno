@@ -3,7 +3,6 @@ export * from "./core";
 export * from "./attention";
 export * from "./ai-service";
 export * from "./settings";
-export * from "./demo";
 export * from "./net-policy";
 export * from "./identity";
 export * from "./keychain";

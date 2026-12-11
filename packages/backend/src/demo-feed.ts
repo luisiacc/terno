@@ -8,7 +8,8 @@ import type { MailStore } from "@terno/store";
  * the way the e2e helpers write it (apps/web/e2e/helpers/today.ts), never through a model. Each row is on a real
  * conversation of the corpus that fits it, its days counted from `now`'s: missed, today, the days ahead, Coming up, asks
  * with no day, and Earlier's closed ones; your promises, conversations waiting on you, and the newsletters' digest. The
- * phone's demo writes it after seeding; SQLite stores only (it finds conversations by subject).
+ * phone's demo writes it after seeding; SQLite stores only (it finds conversations by subject). Its own words name no
+ * date (the mail's do, as written): a row's day is moved to today's, and a date in its words would contradict it.
  */
 
 /** A dated item: the conversation (by subject, its newest of that subject), and what the reader would have written. */
@@ -42,15 +43,15 @@ const DATED: DatedSpec[] = [
   { subject: "New sign-in to your Pin & Latch account", kind: "alert", text: "Check the new sign-in to your Pin & Latch account from Guadalajara", quote: "If it wasn't, change your master password now", due: 0 },
   // tomorrow, and later this week and next
   { subject: "Autumn Handicap moved to Saturday 24 October", kind: "event", text: "Autumn Handicap at Millfields (numbers from 8:30)", quote: "the Autumn Handicap moves to Saturday 24 October. Same place, same time: 9am start", due: 1, time: "09:00" },
-  { subject: "Norfolk vote by the 25th", kind: "respond", text: "Vote for the Norfolk weekend, the 4th or the 11th", quote: "So it's down to you, Luis! Vote by Sunday please.", due: 2, early: true },
-  { subject: "Can you take the door for the breakfast?", kind: "respond", text: "Tell Nesta if you can take the door at the Bankstone breakfast (7 Nov)", quote: "If you can, just say yes by Wednesday 28 October and I'll put you on the sheet.", due: 5, early: true },
+  { subject: "Norfolk vote by the 25th", kind: "respond", text: "Vote on the dates for the Norfolk weekend", quote: "So it's down to you, Luis! Vote by Sunday please.", due: 2, early: true },
+  { subject: "Can you take the door for the breakfast?", kind: "respond", text: "Tell Nesta if you can take the door at the Bankstone breakfast", quote: "If you can, just say yes by Wednesday 28 October and I'll put you on the sheet.", due: 5, early: true },
   { subject: "Medical history form for 10 November", kind: "respond", text: "Fill in the Whitlock Cut Dental medical history form", quote: "Please complete your medical history form online by Friday 30 October", due: 7 },
   { subject: "Your beans expire soon", kind: "expire", text: "Use your 111 Copper Kettle beans before they expire", quote: "You have 111 beans that expire at the end of October.", due: 8 },
   // Coming up
   { subject: "tech run at the Eel", kind: "event", text: "Tech run upstairs at the Eel (Tom brings the PA)", quote: "ive booked upstairs for noon sunday 8th, ill bring the pa", due: 16, time: "12:00" },
   { subject: "Your October Corvid Card statement", kind: "pay", text: "Pay the Corvid Card statement balance (£818.32)", quote: "Statement balance: £818.32", due: 31 },
   { subject: "Hale Navarino at ten: supper on 26 November", kind: "event", text: "Supper at Hale Navarino for their tenth year (you and Niamh)", quote: "Thank you, I have put you down for two, one vegetarian, no coriander.", due: 34 },
-  { subject: "Your Halyard contents insurance documents", kind: "renew", text: "Renew your Halyard contents insurance before cover ends on 30 November", quote: "Your cover continues from 1 December 2025 to 30 November 2026.", due: 38, arrivedNow: true },
+  { subject: "Your Halyard contents insurance documents", kind: "renew", text: "Renew your Halyard contents insurance before your cover ends", quote: "Your cover continues from 1 December 2025 to 30 November 2026.", due: 38, arrivedNow: true },
   // asks, with no day: one open, one put off until Tuesday
   { subject: "offsite demo: Tandem or Pennywort?", kind: "ask", text: "Tell Gabriel if he can show the Tandem dock retry at the offsite", quote: "Does a room full of Acme count as internal for this?", due: null },
   { subject: "Small Screens podcast: would you come on?", kind: "ask", text: "Answer Theo about coming on the Small Screens podcast", quote: "Would you come on?", due: null, laterDays: 4 },
@@ -112,12 +113,13 @@ export const DEMO_FEED_SETTINGS: readonly SettingsPatch[] = [
 export async function fillDemoFeed(backend: { readonly store: MailStore; readonly today: { changed(): void } }, now: number): Promise<void> {
   const store = backend.store;
   const db = sqlDb(store);
-  /** a local wall-clock moment, `days` from now's day */
+  /**
+   * a local wall-clock moment, `days` from now's day: the day and the hour set together, so a late `now` never carries
+   * through a day's missing hour into the next (Astra's review of step 4, 6)
+   */
   const at = (days: number, h: number, m = 0) => {
     const d = new Date(now);
-    d.setDate(d.getDate() + days);
-    d.setHours(h, m, 0, 0);
-    return d.getTime();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h, m).getTime();
   };
   const day = (days: number) => dayKeyOf(at(days, 12));
   const own = new Set(db.all<{ email: string }>("SELECT lower(email) AS email FROM accounts").map((a) => a.email));

@@ -27,6 +27,13 @@ export interface EngineOptions {
   version: string;
   /** a new mailbox's first contents (the demo account), with the engine built but not started; true if it seeded */
   seed?: (store: MailStore, backend: BackendCore) => Promise<boolean>;
+  /**
+   * A mailbox to throw away and make again, asked before the seed: one whose first seed stopped part way (the app ended
+   * mid-seed). It never started, so nothing of the person's is in it; `discard` removes its files, and the engine opens a
+   * new one, once.
+   */
+  stale?: (store: MailStore) => Promise<boolean>;
+  discard?: () => void;
   /** offer the offline demo model in Settings (the demo build) */
   demoAi?: boolean;
   log?: (level: "info" | "warn" | "error", message: string, extra?: unknown) => void;
@@ -66,30 +73,49 @@ export async function startEngine(options: EngineOptions, transport: Transport):
   cipherReady.catch(() => {});
   let store: SqlMailStore | null = null;
   let backend: BackendCore | null = null;
+  /** what was built goes: a backend stops its own work and closes the store; otherwise the store closes alone */
+  const close = async () => {
+    const built = backend;
+    const opened = store;
+    backend = null;
+    store = null;
+    await (built ? built.stop() : opened?.close())?.catch(() => {});
+  };
   try {
-    const db = openDatabaseWith(options.driver, options.path, { uuid: () => options.platform.uuid() });
-    try {
-      store = new SqlMailStore(db, { instantSearch: { memory: PHONE_SEARCH_MEMORY }, platform: options.platform, log });
-    } catch (error) {
-      db.close();
-      throw error;
+    for (let attempt = 0; ; attempt++) {
+      const db = openDatabaseWith(options.driver, options.path, { uuid: () => options.platform.uuid() });
+      try {
+        store = new SqlMailStore(db, { instantSearch: { memory: PHONE_SEARCH_MEMORY }, platform: options.platform, log });
+      } catch (error) {
+        db.close();
+        throw error;
+      }
+      backend = new BackendCore({
+        store,
+        platform: options.platform,
+        version: options.version,
+        cipher: await cipherReady,
+        providers: options.providers,
+        host: MOBILE_HOST,
+        sliceBudgetMs: PHONE_SLICE_MS,
+        demoAi: options.demoAi,
+        log,
+      });
+      // ready first: the seed writes through the backend's services (Astra's review of step 3, 6)
+      await backend.ready;
+      // Astra's review of step 4 (1): a first seed that stopped part way is made again from nothing
+      if (options.stale && (await options.stale(store))) {
+        if (attempt > 0 || !options.discard) throw new Error("This mailbox's first seed stopped part way, and making it again didn't help");
+        log("warn", "the mailbox's first seed stopped part way: making it again");
+        await close();
+        options.discard();
+        continue;
+      }
+      break;
     }
-    backend = new BackendCore({
-      store,
-      platform: options.platform,
-      version: options.version,
-      cipher: await cipherReady,
-      providers: options.providers,
-      host: MOBILE_HOST,
-      sliceBudgetMs: PHONE_SLICE_MS,
-      demoAi: options.demoAi,
-      log,
-    });
-    // ready first: the seed writes through the backend's services (Astra's review of step 3, 6)
-    await backend.ready;
-    const seeded = (await options.seed?.(store, backend)) ?? false;
-    await backend.start();
-    const started = backend;
+    const started = backend!;
+    const seeded = (await options.seed?.(started.store, started)) ?? false;
+    await started.start();
     const disconnect = started.connect(transport, { clientId: "phone", origin: "renderer" });
     const stopWaking = options.onForeground?.(() => started.networkChanged(true, "wake")) ?? (() => {});
     let stopping: Promise<void> | null = null;
@@ -104,11 +130,10 @@ export async function startEngine(options: EngineOptions, transport: Transport):
           owned.delete(options.path);
         }
       })());
-    return { backend: started, store, seeded, stop };
+    return { backend: started, store: store!, seeded, stop };
   } catch (error) {
     transport.close();
-    // a backend that was built stops its own work and closes the store; otherwise the store closes alone
-    await (backend ? backend.stop() : store?.close())?.catch(() => {});
+    await close();
     owned.delete(options.path);
     throw error;
   }

@@ -372,6 +372,9 @@ importers:
       '@noble/hashes':
         specifier: 2.4.0
         version: 2.4.0
+      '@terno/backend':
+        specifier: workspace:*
+        version: link:../../packages/backend
       '@terno/client':
         specifier: workspace:*
         version: link:../../packages/client
@@ -384,6 +387,9 @@ importers:
       '@terno/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@terno/mail':
+        specifier: workspace:*
+        version: link:../../packages/mail
       '@terno/store':
         specifier: workspace:*
         version: link:../../packages/store
@@ -448,12 +454,6 @@ importers:
         specifier: link:./modules/terno-sqlite
         version: link:modules/terno-sqlite
     devDependencies:
-      '@terno/backend':
-        specifier: workspace:*
-        version: link:../../packages/backend
-      '@terno/mail':
-        specifier: workspace:*
-        version: link:../../packages/mail
       '@terno/mock-data':
         specifier: workspace:*
         version: link:../../packages/mock-data
