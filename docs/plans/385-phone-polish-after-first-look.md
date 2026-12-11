@@ -156,3 +156,20 @@ Astra gave twelve points, and all are taken.
    - Inbox, then Starred, then Follow-ups and To sort when shown, then "Show more" over Sent, Drafts, Archive, Spam and Trash, then categories and folders.
    - Order is tested with both AI rows present.
 10. **What matters: a smaller change.** Feed rows already match Mail's avatar, gap and line height. Raise `feed-row.tsx` `styles.row`'s vertical padding from 10 to about 14 pt, which the open, Earlier and newsletter rows share, and the summary's bottom space.
+
+## Revisions after Neon's organization review
+
+1. **Signature HTML and pictures** go in `packages/client/src/signature-choice.ts`.
+   - It writes the same `<img>` the desktop's editor writes (`packages/richtext/src/html.ts`): `alt=""`, `max-width:100%`, and width capped at `SIGNATURE_PICTURE_WIDTH` (240), so the desktop and the phone round-trip.
+   - It uses `@terno/core` signatures' limits and cid helpers.
+2. **`sendHtml`** moves from `apps/web/src/lib/drafts.ts` into `packages/client/src/draft-fields.ts`, and **`signatureAttachments`** moves from `apps/web/src/lib/signatures.ts` into `packages/client/src/signature-list.ts`.
+   - The desktop imports them from there.
+   - `sendDraft` takes the resolved signature and sends `bodyHtml`.
+3. **Image sizing:**
+   - The pure size-ladder math (the desktop's `LONG_SIDE` 800, 0.75× steps, WebP re-encoded) moves to `packages/client/src/signature-image.ts`. It is shared, and the plan's 600 px is replaced by the desktop's numbers.
+   - Native picking and resizing go in `apps/mobile/src/host/` beside `pick-files.ts`.
+   - `app.json` already has `photosPermission`: localize that.
+4. **Pro offer states** come from a pure selector in `packages/client/src/apple-purchase.ts`. `PRO_BENEFITS` and `proLine` move into `packages/client/src/pro.ts`, used by both the desktop and the phone. `proOfferEligible` is unchanged.
+5. **The Mailboxes fold** stays in `apps/mobile/src/lib/mailboxes.ts`, because its types are the phone's. The fold choice is kept in a small JSON file, following `host/space-file.ts`.
+6. **What matters:** `feed-row.tsx` `styles.row` and `(matters)/index.tsx` `styles.lead`. `thread-row.tsx`'s hard-coded 40 and 20 move to `metrics`.
+7. **Shared building blocks:** `Section`, `Row`, `Icon` (a new glyph is added to `ICONS`) and `ripple`. A signature's pictures stay in the page's own state, released when it closes.
