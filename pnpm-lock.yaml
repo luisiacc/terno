@@ -1066,10 +1066,10 @@ importers:
       '@terno/cloud-protocol':
         specifier: workspace:*
         version: link:../cloud-protocol
-    devDependencies:
       '@terno/core':
         specifier: workspace:*
         version: link:../core
+    devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
