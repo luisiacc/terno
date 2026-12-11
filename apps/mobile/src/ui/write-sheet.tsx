@@ -1,7 +1,8 @@
 import { WRITE_TONES, type WriteTone } from "@terno/client/ai-write";
 import { WRITING_ONE_OFF_MAX } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect } from "react";
+import { BackHandler, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated, { FadeIn, useAnimatedKeyboard, useAnimatedStyle, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { metrics, usePalette } from "../theme";
@@ -21,6 +22,14 @@ export function WriteSheet({ reply, said, tone, onSaid, onTone, onWrite, onClose
   const lifted = useAnimatedStyle(() => ({ paddingBottom: Math.max(keyboard.height.value, insets.bottom) }));
   // a reply can be written from the conversation alone; a new message needs something to say
   const can = reply || said.trim().length > 0;
+  // Android's Back closes the sheet, not the composer under it (the newest listener is asked first)
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [onClose]);
   return (
     <View style={StyleSheet.absoluteFill}>
       <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: p.scrim }]} />
