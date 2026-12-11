@@ -83,6 +83,19 @@ export function PersonItems({ person, detail, offerReplyOnly, compose, parts }: 
   );
 }
 
+/** Who a menu is about, above its words: their face, their name, their address (the chip's menu, a message's ⋯) */
+export function PersonWho({ person, thread }: { person: ThreadPerson; thread: ThreadDetail["thread"] }) {
+  return (
+    <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2" data-testid="person-menu-who">
+      <SenderAvatar name={person.name} email={person.email} person icon={iconsAllowedForThread(thread)} className="size-8 text-xs" />
+      <div className="min-w-0">
+        <p className="truncate text-base font-semibold">{person.name}</p>
+        {person.name !== person.email && <p data-testid="person-menu-address" className="truncate text-xs text-muted-foreground select-text">{person.email}</p>}
+      </div>
+    </div>
+  );
+}
+
 /** plan 281: how long a pointer rests on a chip before its card is read */
 const HOVER_INTENT_MS = 120;
 
@@ -176,13 +189,7 @@ export function PersonMenu({ person, detail, offerReplyOnly, className, children
       {/* plan 281: with their card, as wide as its lines need (a subject is longer than an action's words) */}
       <DropdownMenuContent className={cn("w-auto min-w-56", peopleOn && card ? "max-w-96" : "max-w-80")} data-testid="person-menu" aria-label={fullName(person)} finalFocus={() => !handedOff.current}>
         {/* plan 281: who, as the person's page and People's rows show them: their face, then the name above the menu's words */}
-        <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2" data-testid="person-menu-who">
-          <SenderAvatar name={person.name} email={person.email} person icon={iconsAllowedForThread(detail.thread)} className="size-8 text-xs" />
-          <div className="min-w-0">
-            <p className="truncate text-base font-semibold">{person.name}</p>
-            {person.name !== person.email && <p className="truncate text-xs text-muted-foreground">{person.email}</p>}
-          </div>
-        </div>
+        <PersonWho person={person} thread={detail.thread} />
         {peopleOn && card && <PersonCardHead page={card} threadId={detail.thread.id} />}
         <DropdownMenuSeparator />
         <PersonItems person={person} detail={detail} offerReplyOnly={offerReplyOnly} compose={compose} parts={PARTS} />

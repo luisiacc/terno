@@ -21,7 +21,7 @@ import { writeTo } from "~/lib/write-to";
 import { setApp, useApp } from "~/state/app";
 import { useThread } from "~/state/threads";
 import { messagePerson, type ThreadPerson } from "~/lib/thread-overview";
-import { PersonItems, type PersonParts } from "./person-menu";
+import { fullName, PersonItems, PersonWho, type PersonParts } from "./person-menu";
 import { copyAddress } from "./sender-menu-items";
 import { saveFile } from "./attachments";
 import { formatBytes } from "~/lib/format";
@@ -239,6 +239,10 @@ function useRespond(threadId: number, messageId: number | null, fallback: () => 
 export function MessageActions({ threadId, messageId, label, className }: { threadId: number; messageId: number; /** plan 188: whose message it is ("More for Ana's message, …"): every message's ⋯ told apart */ label?: string; className?: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const { respond, compose, opened, showOriginal, finalFocus } = useRespond(threadId, messageId, () => trigger.current);
+  // whom it's between, read only while the menu is open (Expand all opens every header)
+  const [open, setOpen] = useState(false);
+  const about = useMessagePerson(threadId, open ? messageId : null);
+  const thread = useThread(threadId)?.thread;
   return (
     <div
       role="group"
@@ -246,7 +250,7 @@ export function MessageActions({ threadId, messageId, label, className }: { thre
       data-testid="message-actions"
       className={cn("flex items-center gap-px opacity-0 transition-opacity duration-fast group-hover/mh:opacity-100 group-has-[:focus-visible]/mh:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100", className)}
     >
-      <DropdownMenu onOpenChange={opened}>
+      <DropdownMenu open={open} onOpenChange={(next) => { setOpen(next); opened(next); }}>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -259,7 +263,14 @@ export function MessageActions({ threadId, messageId, label, className }: { thre
           </TooltipTrigger>
           <TooltipContent>{t("reader.message.more")}</TooltipContent>
         </Tooltip>
-        <DropdownMenuContent align="end" sideOffset={4} className="w-60" data-testid="message-actions-menu" finalFocus={finalFocus}>
+        {/* as the chip's menu: whom it's between, address included, above the words (wider for a long one, to a point) */}
+        <DropdownMenuContent align="end" sideOffset={4} className={about ? "w-auto max-w-80 min-w-60" : "w-60"} aria-label={about ? fullName(about.person) : undefined} data-testid="message-actions-menu" finalFocus={finalFocus}>
+          {about && thread && (
+            <>
+              <PersonWho person={about.person} thread={thread} />
+              <DropdownMenuSeparator />
+            </>
+          )}
           <MessageItems threadId={threadId} messageId={messageId} respond={respond} compose={compose} showOriginal={showOriginal(() => trigger.current)} parts={DROPDOWN_PARTS} />
         </DropdownMenuContent>
       </DropdownMenu>

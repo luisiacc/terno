@@ -26,7 +26,9 @@ test.describe("Lumen's sender card", () => {
       await selectThread(page, id, 'subject:"Propuesta de marca"');
       await expect(card(page)).toContainText("Yuki Gutiérrez");
       await expect(card(page)).toContainText(YUKI);
-      await expect(card(page).getByTestId("recipients")).toHaveText("To: Luis Cordero");
+      // one person by name: their address beside it, as the sender's
+      await expect(card(page).getByTestId("recipients")).toContainText("To: Luis Cordero");
+      await expect(card(page).getByTestId("recipient-address")).toHaveText(ownerEmail(server));
       const date = card(page).getByTestId("message-date");
       await expect(date).toHaveAttribute("title", /Oct 22, 2026.*8:30\sAM/);
       await expect(date).toHaveAttribute("datetime", new Date(ONLY).toISOString());
@@ -56,7 +58,8 @@ test.describe("Lumen's sender card", () => {
       await selectThread(page, id, 'subject:"Seguimiento enviado"');
       await expect(card(page)).toContainText("Luis Cordero");
       await expect(card(page)).toContainText(ownerEmail(server));
-      await expect(card(page).getByTestId("recipients")).toHaveText("To: Yuki Gutiérrez");
+      await expect(card(page).getByTestId("recipients")).toContainText("To: Yuki Gutiérrez");
+      await expect(card(page).getByTestId("recipient-address")).toHaveText(YUKI);
       await expect(reader(page).getByTestId("message-toggle")).toHaveCount(0);
     });
     await scenario("a reply draft leaves the card alone; a second message brings back a header per message without reloading the first", async () => {
@@ -82,7 +85,7 @@ test.describe("Lumen's sender card", () => {
     });
     await scenario("in a longer conversation there's no card, and each open message says who wrote it, address too", async () => {
       await fresh(page);
-      const id = await ingestConversation(server, { subject: "Plan de medios", count: 3, now: E2E_NOW });
+      const id = await ingestConversation(server, { subject: "Plan de medios", count: 3, cc: [{ name: "Ana Torres", email: "ana.torres@acme.studio" }], now: E2E_NOW });
       await selectThread(page, id, 'subject:"Plan de medios"');
       const messages = reader(page).getByTestId("message");
       await messages.nth(1).getByTestId("message-toggle").click();
@@ -90,6 +93,21 @@ test.describe("Lumen's sender card", () => {
       await expect(card(page)).toHaveCount(0);
       await expect(messages.nth(2).getByText(YUKI, { exact: true })).toHaveCount(1);
       await expect(messages.nth(1).getByText(ownerEmail(server), { exact: true })).toHaveCount(1);
+      // several people: everyone's address on hover; a click in it leaves the message open
+      await messages.nth(1).getByTestId("recipients").hover();
+      const addresses = page.getByTestId("recipients-addresses");
+      await expect(addresses).toContainText(`Yuki Gutiérrez <${YUKI}>`);
+      await expect(addresses).toContainText("Ana Torres <ana.torres@acme.studio>");
+      await addresses.click();
+      await expect(messages.nth(1).getByTestId("message-toggle")).toHaveAttribute("aria-expanded", "true");
+      // the ⋯ says whom it's between, address included, above its words
+      await messages.nth(2).hover();
+      await messages.nth(2).getByTestId("message-more").click();
+      const menu = page.getByTestId("message-actions-menu");
+      await expect(menu).toHaveAttribute("aria-label", `Yuki Gutiérrez <${YUKI}>`);
+      await expect(menu.getByTestId("person-menu-who")).toContainText("Yuki Gutiérrez");
+      await expect(menu.getByTestId("person-menu-address")).toHaveText(YUKI);
+      await page.keyboard.press("Escape");
     });
     await scenario("a one-message conversation with attachments keeps them under the body", async () => {
       await fresh(page);
