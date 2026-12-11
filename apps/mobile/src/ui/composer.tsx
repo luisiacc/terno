@@ -4,6 +4,7 @@ import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/
 import { emptyMessage, sendDraft } from "@terno/client/send-draft";
 import { resolveSignature } from "@terno/client/signature-choice";
 import { formatBytes } from "@terno/client/format";
+import { derive, serialize, type FieldState } from "@terno/client/recipient-field";
 import { signatureImageHash, type Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -15,6 +16,7 @@ import { attachToDraft } from "../lib/attach";
 import { useBoot } from "../lib/boot";
 import { composer, type ComposerOpen } from "../lib/composer";
 import { heldSend, sentTo } from "../lib/held-send";
+import { commitFields, type RecipientName } from "../lib/recipient-entry";
 import { markOf, metrics, usePalette } from "../theme";
 import { FadeWords } from "./fade-words";
 import { Icon } from "./icon";
@@ -159,15 +161,36 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
     choose([{ label: t("compose.discard"), destructive: true, run: () => void composer.discard(open) }, { label: t("compose.collapse"), run: () => void composer.close(open) }]);
   };
 
+  /** each recipient field's chips and what's typed in it, as the field last told them */
+  const live = useRef<Partial<Record<RecipientName, FieldState>>>({});
+  const liveState = (name: RecipientName) => (s: FieldState | null) => void (s ? (live.current[name] = s) : delete live.current[name]);
+  /**
+   * What's still typed in any field, committed before Send by the fields' one rule (Astra's review 3: an address in Bcc
+   * typed again in To would have gone in both); the draft as it then is.
+   */
+  const commitRecipients = (): DraftFields => {
+    // a field not shown, or not caught up with the draft, is the draft's text: all of it chips
+    const stateOf = (name: RecipientName, text: string) => {
+      const s = live.current[name];
+      return s && serialize(s) === text ? s : derive(text, false);
+    };
+    const r = commitFields({ to: stateOf("to", f.toText), cc: stateOf("cc", f.ccText), bcc: stateOf("bcc", f.bccText) });
+    const patch = { toText: serialize(r.fields.to), ccText: serialize(r.fields.cc), bccText: serialize(r.fields.bcc) };
+    if (patch.toText !== f.toText || patch.ccText !== f.ccText || patch.bccText !== f.bccText) edit(patch);
+    for (const a of r.already) AccessibilityInfo.announceForAccessibility(t("compose.recipients.already", { name: a.name || a.email }));
+    return session.fields;
+  };
+
   const send = async (confirmed = false) => {
     if (held) return;
-    const wrong = recipientProblem(f);
+    const d = commitRecipients();
+    const wrong = recipientProblem(d);
     if (wrong) {
       // the entry it names may be in Cc or Bcc: shown, where it can be fixed (Neon's review, 11)
-      if (f.ccText || f.bccText) setFolded(false);
+      if (d.ccText || d.bccText) setFolded(false);
       return setProblem(wrong.message);
     }
-    if (!confirmed && emptyMessage(f)) {
+    if (!confirmed && emptyMessage(d)) {
       Alert.alert(t("compose.emptySend.question"), undefined, [
         { text: t("common.cancel"), style: "cancel" },
         { text: t("common.send"), onPress: () => void send(true) },
@@ -179,7 +202,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
     const settings = boot?.settings;
     const out = await sendDraft(client, session, { holdSeconds: settings?.undoSend ? settings.undoSendSeconds : null, signature: signature?.text ?? "" });
     if (out.kind === "held") {
-      heldSend.show({ draftId: out.draftId, goesAt: out.goesAt, windowMs: out.windowMs, ...sentTo(f) });
+      heldSend.show({ draftId: out.draftId, goesAt: out.goesAt, windowMs: out.windowMs, ...sentTo(d) });
       composer.sent(open);
     } else if (out.kind === "sent") composer.sent(open);
     else {
@@ -283,7 +306,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
               <Pill label={t("compose.recovery.copy")} onPress={() => void session.saveAsNew()} />
             </View>
           ) : null}
-          <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} others={[f.ccText, f.bccText]} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} />
+          <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} others={[f.ccText, f.bccText]} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} onState={liveState("to")} />
           {folded ? (
             <Pressable accessibilityRole="button" onPress={() => setFolded(false)} style={[styles.field, { borderBottomColor: p.hair }]}>
               <Text numberOfLines={1} style={[type.body, { color: p.ink2 }]}>
@@ -292,8 +315,8 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
             </Pressable>
           ) : (
             <>
-              <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} others={[f.toText, f.bccText]} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} />
-              <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} others={[f.toText, f.ccText]} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} />
+              <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} others={[f.toText, f.bccText]} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onState={liveState("cc")} />
+              <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} others={[f.toText, f.ccText]} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onState={liveState("bcc")} />
               <Pressable accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={accounts.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
                 <Text style={[type.body, { color: p.ink2 }]}>{t("compose.from")}:</Text>
                 {account ? <AccountMark account={account} /> : null}

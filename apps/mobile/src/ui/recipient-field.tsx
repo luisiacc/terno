@@ -1,10 +1,10 @@
 import { emailsIn, tokenAt } from "@terno/client/recipients";
-import { chipLabel, chipName, chipNoReply, derive, insert, remove, serialize, summaryNames, type Chip, type FieldState } from "@terno/client/recipient-field";
+import { chipLabel, chipName, chipNoReply, derive, remove, serialize, summaryNames, type Chip, type FieldState } from "@terno/client/recipient-field";
 import { formatList, t } from "@terno/i18n";
 import { memo, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View, type AccessibilityActionEvent, type TextInputInstance } from "react-native";
 import { useClient } from "../client-context";
-import { backspace, commitText, tapChip, typed, type Typed } from "../lib/recipient-entry";
+import { backspace, commitText, pickPerson, tapChip, typed, type Selection, type Typed } from "../lib/recipient-entry";
 import { metrics, usePalette } from "../theme";
 import { Icon } from "./icon";
 import { type } from "./type";
@@ -26,7 +26,7 @@ const nameOf = (a: { name: string; email: string }) => a.name || a.email;
  * that isn't an address stays, in the danger ink, for Send to name. VoiceOver hears each chip by its name and address,
  * with Remove and Edit as its actions. The field's text (`serialize`) is the draft's, so the session saves it as before.
  */
-export function RecipientField({ label, value, others, accountId, autoFocus, editable, onChange }: { label: string; value: string; /** the draft's other recipient fields */ others: readonly string[]; accountId: number; autoFocus?: boolean; editable: boolean; onChange: (text: string) => void }) {
+export function RecipientField({ label, value, others, accountId, autoFocus, editable, onChange, onState }: { label: string; value: string; /** the draft's other recipient fields */ others: readonly string[]; accountId: number; autoFocus?: boolean; editable: boolean; onChange: (text: string) => void; /** its chips and what's typed, as they stand (Send commits what's typed in every field by one rule) */ onState?: (state: FieldState | null) => void }) {
   const p = usePalette();
   const client = useClient();
   const input = useRef<TextInputInstance>(null);
@@ -40,6 +40,12 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
     setField(derive(value, focused));
     setSelected(null);
   }
+  /** the input's selection, as the field last told it: what a change replaced, and where a suggestion goes */
+  const [sel, setSel] = useState<Selection>({ start: 0, end: 0 });
+  useEffect(() => {
+    onState?.(field);
+  }, [field]);
+  useEffect(() => () => onState?.(null), []);
   // the people found, with the question they answer: shown and taken only while it's still the one typed (review, 14)
   const [found, setFound] = useState<{ ask: string; items: { name: string; email: string }[] } | null>(null);
 
@@ -65,19 +71,25 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
     say(t("compose.recipients.removed", { count: 1, name: chipLabel(chip) }));
   };
   const onTap = (key: number) => {
-    const r = tapChip(field, selected, key);
-    if (r.editing) apply(r.state);
+    const r = tapChip(field, selected, key, others);
+    if (r.editing) {
+      apply(r.state);
+      told(r);
+    }
     setSelected(r.selected);
     input.current?.focus();
   };
   const editChip = (key: number) => {
-    const r = tapChip(field, key, key);
+    const r = tapChip(field, key, key, others);
     apply(r.state);
+    told(r);
     setSelected(null);
     input.current?.focus();
   };
 
-  const token = tokenAt(field.text, field.text.length);
+  // what's being completed is the entry at the caret (the selection's end; a stale one past the text, its end)
+  const caret = Math.min(sel.end, field.text.length);
+  const token = tokenAt(field.text, caret);
   const query = focused ? token.query : "";
   const ask = `${accountId} ${query}`;
   const taken = new Set([...field.chips.map((c) => c.address.email.toLowerCase()), ...others.flatMap(emailsIn)]);
@@ -107,10 +119,10 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
   const items = editable && found?.ask === ask ? found.items.filter((a) => !taken.has(a.email.toLowerCase())) : [];
   const pick = (person: { name: string; email: string }) => {
     if (!editable || found?.ask !== ask) return;
-    const { state, added } = insert({ ...field, text: "" }, [person], others.flatMap(emailsIn));
-    apply({ ...state, at: state.chips.length });
+    const r = pickPerson(field, caret, person, others);
+    apply(r.state);
     setFound(null);
-    if (added.length) say(t("compose.recipients.added", { count: 1, name: nameOf(person) }));
+    told(r);
   };
 
   // the chips' handlers stay the same functions, so typing renders no chip (they read this render's state when called)
@@ -142,7 +154,7 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
           value={field.text}
           onChangeText={(text) => {
             setSelected(null);
-            const r = typed(field, field.text, text, others);
+            const r = typed(field, field.text, text, others, sel);
             apply(r.state);
             told(r);
           }}
@@ -156,6 +168,7 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
               if (chip) say(chipName(chip));
             }
           }}
+          onSelectionChange={(e) => setSel(e.nativeEvent.selection)}
           onSubmitEditing={commitTyped}
           submitBehavior={field.text.trim() ? "submit" : "blurAndSubmit"}
           onFocus={() => setFocused(true)}
