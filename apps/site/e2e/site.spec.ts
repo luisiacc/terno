@@ -1578,8 +1578,8 @@ test("Horizon takes the full Inbox to three actions and holds the result until r
 });
 
 test("Horizon requests one film at the resolution of the displayed Inbox", async ({ browser }) => {
-  for (const [width, dpr, videoWidth] of [[1440, 2, 3456], [1280, 3, 3456], [390, 3, 1920]] as const) {
-    const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: dpr, reducedMotion: "no-preference" });
+  for (const [width, height, dpr, videoWidth] of [[1440, 900, 2, 3456], [1280, 900, 3, 3456], [390, 844, 3, 1920], [844, 390, 3, 3456]] as const) {
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr, reducedMotion: "no-preference" });
     const films = new Set<string>();
     page.on("request", request => {
       const path = new URL(request.url()).pathname;
