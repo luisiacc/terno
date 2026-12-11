@@ -19,6 +19,8 @@ export interface ComposeStart {
   stored: Draft | null;
   /** a forward's files whose bytes aren't on this phone: they can't go with it, and the composer says so */
   missing: string[];
+  /** the space it was opened in (its accounts; null: every account): what its From offers (`fromChoices`) */
+  within: readonly number[] | null;
 }
 
 /** The account a new message is from: the one asked for, else the first the Inbox shows, else the first */
@@ -26,17 +28,29 @@ export function newMessageAccount(accounts: readonly Account[], asked?: number |
   return accounts.find((a) => a.id === asked) ?? accounts.find(inAllInbox) ?? accounts[0] ?? null;
 }
 
-/** null: nothing to write from (no account, or the conversation's account is gone) */
-export function composeStart(req: ComposeRequest, accounts: readonly Account[]): ComposeStart | null {
-  if (req.kind === "draft") return { fields: draftFields(req.draft), stored: req.draft, missing: [] };
+/**
+ * The accounts a draft's From offers (plan 382, Astra's review, 7): in a space (`within`) its accounts, and the draft's own
+ * when it's from another (a reopened draft or a reply keeps its account); else every account.
+ */
+export function fromChoices(accounts: readonly Account[], within: readonly number[] | null, current: number): Account[] {
+  return within ? accounts.filter((a) => within.includes(a.id) || a.id === current) : [...accounts];
+}
+
+/**
+ * null: nothing to write from (no account, or the conversation's account is gone). `within`: the space it's opened in (its
+ * accounts): a new message is from one of them, the account asked for only if it's one (Astra's review, 7).
+ */
+export function composeStart(req: ComposeRequest, accounts: readonly Account[], within: readonly number[] | null = null): ComposeStart | null {
+  if (req.kind === "draft") return { fields: draftFields(req.draft), stored: req.draft, missing: [], within };
   if (req.kind === "new") {
-    const account = newMessageAccount(accounts, req.accountId);
+    const account = newMessageAccount(within ? accounts.filter((a) => within.includes(a.id)) : accounts, req.accountId);
     if (!account) return null;
     const to = req.to?.trim() ?? "";
     return {
       fields: { ...newFields(account.id), toText: to, subject: req.subject ?? "", subjectEdited: !!req.subject, bodyText: req.body ?? "" },
       stored: null,
       missing: [],
+      within,
     };
   }
   // a reply is from the conversation's own account
@@ -44,11 +58,11 @@ export function composeStart(req: ComposeRequest, accounts: readonly Account[]):
   if (!account) return null;
   const identities = accounts.map((a) => a.email);
   const fields = replyFields(req.kind, req.detail, account, { identities });
-  if (req.kind !== "forward") return { fields, stored: null, missing: [] };
+  if (req.kind !== "forward") return { fields, stored: null, missing: [], within };
   // the files the message shows (not the pictures in its text) that have no bytes here
   const source = answered(req.detail, identitiesIn(req.detail, [account.email, ...identities]));
   const missing = messageParts(source.bodyHtml, source.attachments).files.filter((a) => !a.assetId).map((a) => attachmentFilename(a.filename));
-  return { fields, stored: null, missing };
+  return { fields, stored: null, missing, within };
 }
 
 /** Whether Reply all is worth offering: it reaches someone Reply doesn't (plan 173) */

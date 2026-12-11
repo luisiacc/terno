@@ -15,6 +15,7 @@ import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
 import { attachToDraft } from "../lib/attach";
 import { useBoot } from "../lib/boot";
+import { fromChoices } from "../lib/compose-open";
 import { composer, type ComposerOpen } from "../lib/composer";
 import { heldSend, sentTo } from "../lib/held-send";
 import { commitFields, type RecipientName } from "../lib/recipient-entry";
@@ -270,10 +271,12 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
 
   // files belong to the account they came to: another From can't carry them (the desktop's rule; review, 10)
   const fromLocked = files.length > 0 || adding > 0 || picking;
+  // in a space, its accounts (and the draft's own): Astra's review, 7
+  const froms = fromChoices(accounts, open.within, f.accountId);
   const pickFrom = () => {
-    if (accounts.length < 2) return;
+    if (froms.length < 2) return;
     if (fromLocked) return setProblem(t("mobile.compose.fromFiles", { email: account?.email ?? "" }));
-    choose(accounts.map((a) => ({ label: a.email, run: () => edit({ accountId: a.id }) })));
+    choose(froms.map((a) => ({ label: a.email, run: () => edit({ accountId: a.id }) })));
   };
 
   /**
@@ -373,13 +376,13 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
             <>
               <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} others={[f.toText, f.bccText]} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onState={liveState("cc")} />
               <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} others={[f.toText, f.ccText]} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onState={liveState("bcc")} />
-              <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={accounts.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
+              <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={froms.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
                 <Text style={[type.body, { color: p.ink2 }]}>{t("compose.from")}:</Text>
                 {account ? <AccountMark account={account} /> : null}
                 <Text numberOfLines={1} style={[type.body, styles.grow, { color: p.ink }]}>
                   {account?.email ?? ""}
                 </Text>
-                {accounts.length > 1 && !fromLocked ? <Icon name="down" size={13} color={p.ink2} /> : null}
+                {froms.length > 1 && !fromLocked ? <Icon name="down" size={13} color={p.ink2} /> : null}
               </Pressable>
             </>
           )}

@@ -115,10 +115,11 @@ function DraftRow({ draft, first }: { draft: Draft; first: boolean }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
+  const { ids } = useSpace();
   // as stored now: the row may be older than a save made since
   const open = async () => {
     const now = (await client.call("drafts.list", {}).catch(() => null))?.find((d) => d.id === draft.id);
-    void composer.open(client, { kind: "draft", draft: now ?? draft }, boot?.accounts ?? []);
+    void composer.open(client, { kind: "draft", draft: now ?? draft }, boot?.accounts ?? [], ids);
   };
   const to = draft.to.map((a) => a.name || a.email).join(", ");
   const subject = draft.subject || t("common.noSubject");

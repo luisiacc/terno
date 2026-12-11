@@ -12,6 +12,7 @@ import { actOnPersonItem } from "../../../lib/act";
 import { useBoot } from "../../../lib/boot";
 import { composer } from "../../../lib/composer";
 import { usePeopleScope } from "../../../lib/people";
+import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
 import { personOfParams, readerHref } from "../../../routes";
 import { metrics, usePalette } from "../../../theme";
@@ -40,6 +41,7 @@ export default function Person() {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
+  const space = useSpace();
   const router = useRouter();
   const person = personOfParams(useLocalSearchParams<{ email: string; name: string }>());
   const filter = usePeopleScope();
@@ -66,8 +68,9 @@ export default function Person() {
   }
   const name = data?.name || person.name || person.email;
   const now = Date.now();
-  // (the newest conversation's account, as the desktop's page writes: Astra's step 5 review, 4)
-  const write = () => void composer.open(client, { kind: "new", to: person.email, accountId: data?.conversations[0]?.accountId ?? null }, boot?.accounts ?? []);
+  // (the newest conversation's account, as the desktop's page writes: Astra's step 5 review, 4; in a space, one of its
+  // accounts: plan 382, Astra's review, 7)
+  const write = () => void composer.open(client, { kind: "new", to: person.email, accountId: data?.conversations[0]?.accountId ?? null }, boot?.accounts ?? [], space.ids);
   const open = data?.items.filter((i) => !itemWhen(i, now).later) ?? [];
   const later = data?.items.filter((i) => itemWhen(i, now).later) ?? [];
   return (

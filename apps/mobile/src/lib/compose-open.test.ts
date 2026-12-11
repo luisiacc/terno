@@ -3,7 +3,7 @@ import type { Draft } from "@terno/core/rpc";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { beforeAll, describe, expect, it } from "vitest";
-import { composeStart, newMessageAccount, offersReplyAll } from "./compose-open";
+import { composeStart, fromChoices, newMessageAccount, offersReplyAll } from "./compose-open";
 
 const yuki = { name: "Yuki", email: "yuki@acme.studio" };
 const me = { name: "Luis", email: "luis@acme.studio" };
@@ -23,6 +23,20 @@ describe("what opens the phone's composer (plan 377 §4)", () => {
     expect(newMessageAccount(accounts, 99)?.id).toBe(2);
     expect(newMessageAccount([])).toBeNull();
     expect(composeStart({ kind: "new" }, [])).toBeNull();
+  });
+
+  it("in a space, a new message is from its accounts and its From offers only them; a reply or draft keeps its own (plan 382, Astra's review, 7)", () => {
+    const three = [...accounts, { id: 3, email: "third@acme.studio" }] as Account[];
+    // asked for an account outside the space (a person's newest conversation): the space's first in the Inbox instead
+    expect(composeStart({ kind: "new", accountId: 2 }, three, [1, 3])!.fields.accountId).toBe(3);
+    expect(composeStart({ kind: "new", accountId: 1 }, three, [1, 3])!.fields.accountId).toBe(1);
+    expect(composeStart({ kind: "new", accountId: 2 }, three)!.fields.accountId).toBe(2);
+    expect(composeStart({ kind: "new" }, three, [3])).toMatchObject({ within: [3] });
+    expect(fromChoices(three, [1, 3], 1).map((a) => a.id)).toEqual([1, 3]);
+    // a reply from an account outside it keeps that account among the choices
+    expect(fromChoices(three, [1, 3], 2).map((a) => a.id)).toEqual([1, 2, 3]);
+    expect(fromChoices(three, null, 1).map((a) => a.id)).toEqual([1, 2, 3]);
+    expect(composeStart({ kind: "reply", detail: detail() }, three, [1, 3])!.fields.accountId).toBe(2);
   });
 
   it("a link's address, subject and body fill a new message", () => {

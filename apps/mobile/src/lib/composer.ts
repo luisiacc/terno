@@ -22,6 +22,8 @@ export interface ComposerOpen {
   problem: string | null;
   /** a forward's files that aren't on this phone, so won't go with it (review, 7) */
   missing: string[];
+  /** the space it was opened in: its From offers that space's accounts (plan 382, Astra's review, 7) */
+  within: readonly number[] | null;
 }
 
 export type Closed = "discarded" | "kept" | "deleted" | "sent";
@@ -68,8 +70,8 @@ const bump = (): void => {
 
 export const composer = {
   /** false: nothing opened (no account, the conversation's is gone, or the one open can't be put away now) */
-  async open(rpc: RpcLike, req: ComposeRequest, accounts: readonly Account[]): Promise<boolean> {
-    const start = composeStart(req, accounts);
+  async open(rpc: RpcLike, req: ComposeRequest, accounts: readonly Account[], within: readonly number[] | null = null): Promise<boolean> {
+    const start = composeStart(req, accounts, within);
     if (!start) return false;
     await settled();
     const before = current;
@@ -91,7 +93,7 @@ export const composer = {
     write.subscribe(() => {
       if (current?.write === write) for (const l of listeners) l();
     });
-    publish({ id: nextId++, session, write, problem: null, missing: start.missing });
+    publish({ id: nextId++, session, write, problem: null, missing: start.missing, within: start.within });
     return true;
   },
   /** pulled down, or Close's Save: the draft kept (or gone, with nothing in it); back with why when it couldn't be stored */
