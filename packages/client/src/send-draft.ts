@@ -122,6 +122,21 @@ async function stagePictures(rpc: RpcLike, session: DraftSession, sig: SentSigna
   return null;
 }
 
+/**
+ * Astra's code review of plan 385 §5, 1: the draft goes from another account. A send undone left its signature's pictures
+ * as the draft's files, under the account they were made for, and a store refuses an account change while the stored
+ * draft holds files: they go first, stored under that account, then the account changes (Send stages the new
+ * signature's). False when that couldn't be stored: the draft stays as it was, From included. Files of its own lock From
+ * before this (the composer's rule).
+ */
+export async function changeFrom(session: DraftSession, accountId: number): Promise<boolean> {
+  if (session.fields.accountId === accountId) return true;
+  const files = session.fields.attachments ?? [];
+  const own = files.filter((a) => signatureImageHash(a.contentId ?? "") === null);
+  if (own.length !== files.length && !(session.edit({ attachments: own }) && (await session.flush()))) return false;
+  return session.edit({ accountId });
+}
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**

@@ -4581,6 +4581,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.compose.ccBccFrom": "Cc/Cco, De:",
   "mobile.compose.notSaved": "No se pudo guardar este borrador, así que sigue aquí. Revisa tu conexión y vuelve a cerrarlo.",
   "mobile.compose.notDeleted": "No se pudo eliminar este borrador. Puede que haya cambiado en otro dispositivo. Sigue aquí.",
+  "mobile.compose.fromUnsaved": "No se pudo guardar este mensaje, así que se sigue enviando desde la misma cuenta. Revisa tu conexión e inténtalo de nuevo.",
   "mobile.compose.fromFiles": "Los archivos de este mensaje son de {email}, así que se envía desde esa cuenta. Quítalos para enviarlo desde otra.",
   "mobile.compose.removeFile": "Quitar {name}",
   "mobile.compose.filesMissing": { one: "{names} aún no está en este teléfono, así que no se reenviará.", other: "{names} aún no están en este teléfono, así que no se reenviarán." },

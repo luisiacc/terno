@@ -4649,6 +4649,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.compose.ccBccFrom": "Cc/Bcc, From:",
   "mobile.compose.notSaved": "Couldn’t save this draft, so it’s still here. Check your connection, then close it again.",
   "mobile.compose.notDeleted": "Couldn’t delete this draft. It may have changed on another device. It’s still here.",
+  "mobile.compose.fromUnsaved": "Couldn’t save this message, so it’s still sent from the same account. Check your connection and try again.",
   "mobile.compose.fromFiles": "This message’s files belong to {email}, so it’s sent from there. Remove them to send from another account.",
   "mobile.compose.removeFile": "Remove {name}",
   "mobile.compose.filesMissing": { one: "{names} isn’t on this phone yet, so it won’t be forwarded.", other: "{names} aren’t on this phone yet, so they won’t be forwarded." },

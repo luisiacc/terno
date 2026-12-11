@@ -6,7 +6,7 @@ import { DraftSession } from "./draft-session";
 import type { RpcLike } from "./rpc";
 import { inertDom } from "@terno/richtext/inert-dom";
 import { schemaHtml } from "@terno/richtext/parse";
-import { asSent, emptyMessage, sendDraft, sendParts } from "./send-draft";
+import { asSent, changeFrom, emptyMessage, sendDraft, sendParts } from "./send-draft";
 import type { ResolvedSignature } from "./signature-choice";
 
 const fields = (over: Partial<DraftFields> = {}): DraftFields => ({
@@ -192,6 +192,60 @@ describe("Astra's code review of plan 385 §5", () => {
   const other = "e".repeat(32);
   const cid = (h: string) => `terno-sig-${h}@terno`;
   const picture = (h: string) => `<div><img src="cid:${cid(h)}" alt="" width="240" style="max-width:100%;height:auto"></div>`;
+
+  /** a store that keeps one draft as the real ones do: no account change while the stored draft or the save holds files */
+  function strictStore() {
+    const calls: [string, Record<string, unknown>][] = [];
+    let row: { accountId: number; attachments: unknown[]; revision: number } | null = null;
+    const rpc = {
+      call: async (method: string, p: Record<string, unknown>) => {
+        calls.push([method, p]);
+        if (method === "drafts.save") {
+          const files = (p.attachments as unknown[] | undefined) ?? row?.attachments ?? [];
+          if (row && row.accountId !== p.accountId && (row.attachments.length || files.length)) throw Object.assign(new Error("unavailable"), { code: "BAD_REQUEST" });
+          row = { accountId: p.accountId as number, attachments: files, revision: (row?.revision ?? 0) + 1 };
+          return { id: 7, generation: "g1", revision: row.revision };
+        }
+        return { ok: true };
+      },
+    } as unknown as RpcLike;
+    return { rpc, calls, row: () => row };
+  }
+
+  // 1: after Undo send, another From made the draft one no store would keep
+  it("1: another From after Undo send lets the old signature's pictures go under the old account first, then changes account", async () => {
+    const kept = { assetId: "sig-cccc", filename: "signature.png", mime: "image/png", size: 900, contentId: cid(hash) };
+    const { rpc, calls, row } = strictStore();
+    const s = new DraftSession(rpc, fields({ bodyText: "Undone", attachments: [kept] }));
+    s.materialize();
+    expect(await s.flush()).toBe(true);
+    expect(await changeFrom(s, 2)).toBe(true);
+    expect(await s.flush()).toBe(true);
+    const saves = calls.filter((c) => c[0] === "drafts.save").map((c) => [c[1].accountId, c[1].attachments]);
+    expect(saves).toEqual([[1, [kept]], [1, []], [2, []]]);
+    expect(row()).toMatchObject({ accountId: 2, attachments: [] });
+    // the way it was: the account changed with the picture still stored, and every save after was refused
+    const before = strictStore();
+    const b = new DraftSession(before.rpc, fields({ bodyText: "Undone", attachments: [kept] }));
+    b.materialize();
+    await b.flush();
+    b.edit({ accountId: 2 });
+    expect(await b.flush()).toBe(false);
+  });
+
+  it("1: a draft's own files keep From, and one that couldn't be stored changes nothing", async () => {
+    const file = { assetId: "f1", filename: "a.pdf", mime: "application/pdf", size: 9, contentId: null };
+    const { rpc } = strictStore();
+    const s = new DraftSession(rpc, fields({ bodyText: "x", attachments: [file, { assetId: "sig-cccc", filename: "signature.png", mime: "image/png", size: 900, contentId: cid(hash) }] }));
+    const down = { call: async () => Promise.reject(new Error("offline")) } as unknown as RpcLike;
+    const offline = new DraftSession(down, fields({ bodyText: "x", attachments: [{ assetId: "sig-cccc", filename: "signature.png", mime: "image/png", size: 900, contentId: cid(hash) }] }));
+    expect(await changeFrom(offline, 2)).toBe(false);
+    expect(offline.fields.accountId).toBe(1);
+    s.materialize();
+    await s.flush();
+    expect(await changeFrom(s, 1)).toBe(true);
+    expect(s.fields.attachments).toHaveLength(2);
+  });
 
   // 2: stored HTML went out as it was
   it("2: the signature goes as the schema reads it; a picture only markup outside it names is never staged or sent", async () => {

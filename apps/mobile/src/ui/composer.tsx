@@ -1,7 +1,7 @@
 import { draftingOffered } from "@terno/client/ai-offer";
 import type { WriteTone } from "@terno/client/ai-write";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
-import { emptyMessage, sendDraft } from "@terno/client/send-draft";
+import { changeFrom, emptyMessage, sendDraft } from "@terno/client/send-draft";
 import { chooseSignature, picturesIn, resolveSignature } from "@terno/client/signature-choice";
 import { insertSnippet, type SnippetInserted } from "@terno/client/snippet-fill";
 import { formatBytes } from "@terno/client/format";
@@ -284,7 +284,14 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
   const pickFrom = () => {
     if (froms.length < 2) return;
     if (fromLocked) return setProblem(t("mobile.compose.fromFiles", { email: account?.email ?? "" }));
-    choose(froms.map((a) => ({ label: a.email, run: () => edit({ accountId: a.id }) })));
+    choose(froms.map((a) => ({ label: a.email, run: () => void switchFrom(a.id) })));
+  };
+  /** a signature's pictures a send undone left go first, under the account they were made for (Astra's code review of §5, 1) */
+  const switchFrom = async (accountId: number) => {
+    if (write.writing) return;
+    const changed = await changeFrom(session, accountId);
+    setF(session.fields);
+    setProblem(changed ? null : t("mobile.compose.fromUnsaved"));
   };
 
   /**
