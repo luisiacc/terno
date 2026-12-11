@@ -20,7 +20,7 @@ import { sentRefs, withSentImages } from "./inline-images";
 import { draftSignatureNow, signatureAttachments, signatureParts, signatureStamp } from "./signatures";
 import { signatureImageCid } from "@terno/core";
 import { textToHtml } from "@terno/richtext/quote";
-import { ensureForwardFiles, fetchForwardFiles, forwardFilesKnown, forwardFilesOutcome, setForwardOpenProbe, useForwardFiles, whenForwardFilesSettle } from "./forward-files";
+import { ensureForwardFiles, fetchForwardFiles, forwardFilesKnown, forwardFilesOutcome, setForwardOpenProbe, whenForwardFilesSettle } from "./forward-files";
 export { answered, autoRecipients, convertFields, newFields, quoteFor, replyFields, subjectFor } from "./compose-fields";
 import { beginDraftAckRead, beginComposeBodyAckRead, beginForwardEmptyOwnerRead, sealForwardEmptyOwnerRead, readDraftAck, endDraftAckRead, beginDraftWork, comingHome, draftIndex, invalidateDraftPresentation, loseDraftHome, returnDraftToThread, draftPresentationThread, expireDraftPresentation, validateDraftPresentation, draftEditsHeld, draftHoldRevision, addSendFiles, authored, createDraft, createDraftWithReceipt, discardIfEmpty, draftForSend, editDraft, emptyMessage, fieldsOf, flushDraft, forgetDraft, markDraftMissing, markSending, materialize, nothingWrittenIn, resumeDraft, validRecipients, sendBody, sendHtml, setDraftUi, shownDraftKey, useDrafts, validBodyCheckpoint, type BodyCheckpoint, type DraftAckRead, type DraftFields, type LocalDraft } from "./drafts";
 import { focusPinned, pinnedKey, usePinned } from "./pinned-draft-state";
@@ -1321,8 +1321,8 @@ function sayRecipientProblem(key: string, problem: { field: "to" | "cc" | "bcc";
 }
 
 /**
- * Plan 392: a forward's Send waits while the original's files are still coming ("Attaching files…" in the action row,
- * shown once a try is under way), as part of this same Send: all here, it goes on; can't come, `missing` (Send asks);
+ * Plan 392: a forward's Send waits while the original's files are still coming ("Attaching files…" in the action row),
+ * as part of this same Send: all here, it goes on; can't come, `missing` (Send asks);
  * Cancel, Esc or typing put the wait away (`cancelled`). After a reload, the files are looked for first.
  */
 function forwardFilesForSend(key: string, d: LocalDraft, sendAt: number | undefined, answered: readonly SendQuestion[]): "ready" | "missing" | Promise<"ready" | "missing" | "cancelled"> {
@@ -1338,32 +1338,28 @@ const sameSend = (a: LocalDraft, b: LocalDraft | undefined) =>
 
 async function waitForForwardFiles(key: string, pressed: LocalDraft, sendAt: number | undefined, answered: readonly SendQuestion[]): Promise<"ready" | "missing" | "cancelled"> {
   const stop = new AbortController();
-  let shown = false;
-  // a Reply made of it, other recipients, another From: the wait ends and nothing goes (Send again sends what's there)
-  const unwatchDraft = useDrafts.subscribe((s) => { if (!sameSend(pressed, s.drafts[key])) stop.abort(); });
-  const unwatch: (() => void)[] = [unwatchDraft];
+  // (Codex code review round 2 #4) the row shows at once, so Cancel and Esc reach a wait still looking at the original
+  useEmptySend.setState({ key, sendAt, reason: "attaching", answered });
+  const unwatch = [
+    // a Reply made of it, other recipients, another From: the wait ends and nothing goes (Send again sends what's there)
+    useDrafts.subscribe((s) => { if (!sameSend(pressed, s.drafts[key])) stop.abort(); }),
+    // put away (Cancel, Esc, typing, another question): the wait ends, nothing goes
+    useEmptySend.subscribe((s) => { if (s.key !== key || s.reason !== "attaching") stop.abort(); }),
+  ];
   try {
     if (!forwardFilesKnown(key) && pressed.threadId !== null) await ensureForwardFiles(key, pressed.threadId);
     if (stop.signal.aborted) return "cancelled";
     // (Codex code review #5) an original that couldn't be looked at: its files aren't known to be here, so Send asks
     if (!forwardFilesKnown(key)) return "missing";
     const now = forwardFilesOutcome(key);
-    if (now !== "fetching") return now;
-    const show = () => {
-      if (shown || stop.signal.aborted || useForwardFiles.getState()[key]?.status !== "fetching") return;
-      shown = true;
-      useEmptySend.setState({ key, sendAt, reason: "attaching", answered });
-    };
-    unwatch.push(useForwardFiles.subscribe(show));
-    // put away (Cancel, Esc, typing, another question): the wait ends, nothing goes
-    unwatch.push(useEmptySend.subscribe((s) => { if (shown && (s.key !== key || s.reason !== "attaching")) stop.abort(); }));
-    show();
-    return await whenForwardFilesSettle(key, stop.signal);
+    const outcome = now === "fetching" ? await whenForwardFilesSettle(key, stop.signal) : now;
+    // (round 2 #1) the files' end can come before the draft's change is heard (a Reply made of it stops the tries first)
+    return stop.signal.aborted || !sameSend(pressed, useDrafts.getState().drafts[key]) ? "cancelled" : outcome;
   } finally {
     for (const u of unwatch) u();
     // the row goes with the wait, unless another question took its place
     const ask = useEmptySend.getState();
-    if (shown && ask.key === key && ask.reason === "attaching") clearEmptySend(key);
+    if (ask.key === key && ask.reason === "attaching") clearEmptySend(key);
   }
 }
 

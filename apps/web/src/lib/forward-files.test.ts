@@ -10,6 +10,7 @@ const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("~/rpc/connection", () => ({ client: { call: (method: string, params: unknown) => method === "drafts.sourceContext" ? Promise.resolve({ threadId: 7, accountId: 1 }) : rpc(method, params) } }));
 const { openCompose, sendDraft } = await import("./compose");
 const { clearEmptySend, useEmptySend } = await import("./send-problem");
+const { useAttachmentUploads } = await import("./attachments");
 const { replyFields } = await import("./compose-fields");
 const { createDraft, editDraft, flushDraft, forgetDraft, setDraftTransport, useDrafts } = await import("./drafts");
 const { setApp } = await import("~/state/app");
@@ -403,6 +404,56 @@ describe("plan 392: Send and a forward's files", () => {
     expect(await going).toBe(false);
     expect(sends()).toEqual([]);
     expect(useEmptySend.getState().key).toBeNull();
+  });
+
+  it("a forward made into a reply while Send waits goes nowhere, though its tries end first (round 2 #1)", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(notCaptured());
+    // written: no other question would stop it
+    editDraft(key, { bodyText: "See the report below." });
+    await vi.waitFor(() => expect(retries()).toBe(1));
+    await flush();
+    const going = sendDraft(key);
+    await flush();
+    // the forward's tries are told first (they stop: nothing owed), the Send's watch after
+    useDrafts.setState((s) => ({ drafts: { ...s.drafts, [key]: { ...s.drafts[key]!, mode: "reply", forwardOfMessageId: null } } }));
+    expect(await going).toBe(false);
+    expect(sends()).toEqual([]);
+  });
+
+  it("Cancel reaches a Send still looking at the original after a reload, and a file added meanwhile stops it (round 2 #4, #7)", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(captured());
+    await vi.waitFor(() => expect(useDrafts.getState().drafts[key]!.attachments).toEqual([ref]));
+    resetForwardFiles();
+    useThreads.setState({ details: new Map() });
+    let read!: () => void;
+    let reading = new Promise<void>((r) => { read = r; });
+    rpc.mockImplementation(async (method: string, p: { assetId?: string }) => {
+      if (method === "threads.get") { await reading; return captured(); }
+      if (method === "attachments.info") return { ...ref, assetId: p.assetId! };
+      return { ok: true };
+    });
+    // the row shows at once, before the original is read
+    const cancelled = sendDraft(key);
+    await flush();
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "attaching" });
+    clearEmptySend(key);
+    read();
+    expect(await cancelled).toBe(false);
+    expect(sends()).toEqual([]);
+
+    // again, with a file of the person's still going up when the original's are all there
+    resetForwardFiles();
+    useThreads.setState({ details: new Map() });
+    reading = new Promise<void>((r) => { read = r; });
+    const going = sendDraft(key);
+    await flush();
+    useAttachmentUploads.setState((s) => ({ keys: new Set([...s.keys, key]) }));
+    read();
+    expect(await going).toBe(false);
+    expect(sends()).toEqual([]);
+    useAttachmentUploads.setState((s) => ({ keys: new Set([...s.keys].filter((k) => k !== key)) }));
   });
 
   it("files found too large while Send waits are asked about, never sent without (Codex code review #6)", async () => {

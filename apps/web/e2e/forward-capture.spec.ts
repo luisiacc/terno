@@ -2,7 +2,7 @@
  * Plan 60: Forward never waits for the original’s files. It opens at once (what
  * was written stays, autosave goes on); files not on the device yet are asked for
  * again and join the draft when they come; ones that never come are named, with
- * Try again, and the forward still sends without them.
+ * Try again, and the forward still sends without them, once Send has asked (plan 392).
  */
 import { msg } from "@terno/store/conformance";
 import { parseRaw } from "@terno/mail";
@@ -77,6 +77,13 @@ test("files that never come are named with Try again, and the forward sends with
 
   await page.getByTestId("compose-to").fill("recipient@test.com");
   await page.getByTestId("compose-send").click();
+  // plan 392: Send waits while they're asked for again, then asks before it goes without them
+  await expect(page.getByTestId("compose-attaching")).toContainText("Attaching files…");
+  const ask = page.getByTestId("compose-empty-ask");
+  await expect.poll(async () => (await page.clock.fastForward(20_000), ask.isVisible())).toBe(true);
+  await expect(ask).toContainText("Send without the attachments?");
+  expect(server.smtp).toHaveLength(0);
+  await page.getByTestId("compose-empty-send").click();
   await expect.poll(() => server.smtp.length).toBe(1);
   expect((await parseRaw(server.smtp[0]!.raw)).attachments).toEqual([]);
 });
