@@ -2,6 +2,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { COPY } from "../src/copy";
+import { CLOSING_DOWNLOAD } from "../src/parts/calm";
 import { DESIGNS, SITE_DESIGN } from "../src/site";
 import { WINDOWS_STORE } from "../src/windows";
 
@@ -26,23 +27,22 @@ for (const design of DESIGNS)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         await page.keyboard.press("Tab");
         await expect(page.locator(":focus")).toHaveAttribute("href", "#main");
-        // both downloads are a Tab away from the top, Mac first (plan 254; plan 359: the Mac's is the button that opens
-        // its choice); on a phone the calm page's link to copy, its only download action (the thirteenth round)
+        // the downloads are a Tab away from the top: the Mac's main button (the suite's agent is a Mac's; plan 359: the
+        // button that opens its choice), then "Other systems" (the owner, 2026-12-11); on a phone the calm page's link to
+        // copy, its only download action (the thirteenth round)
         const reached: string[] = [];
         const phoneOnly = width < 640 && design !== "midnight";
-        const goal = phoneOnly ? "copy" : "/download/linux/";
+        const goal = phoneOnly ? "copy" : "other";
         for (let i = 0; i < 25 && !reached.includes(goal); i++) {
           await page.keyboard.press("Tab");
-          reached.push(await page.locator(":focus").evaluate((e) => e.getAttribute("href") ?? (e.hasAttribute("data-copy") ? "copy" : e.closest("[data-testid=mac-menu]") ? "mac" : "")));
+          reached.push(await page.locator(":focus").evaluate((e) => e.getAttribute("href") ?? (e.hasAttribute("data-copy") ? "copy" : e.closest("[data-testid=mac-menu]") ? "mac" : e.closest("[data-testid=other-menu]") ? "other" : "")));
         }
-        if (phoneOnly) expect(reached.filter((h) => h.startsWith("/download/") || h === "mac")).toEqual([]);
+        if (phoneOnly) expect(reached.filter((h) => h.startsWith("/download/") || h === "mac" || h === "other")).toEqual([]);
         else {
-          expect(reached).toContain("mac");
-          expect(reached.indexOf("mac")).toBeLessThan(reached.indexOf("/download/linux/"));
-          // plan 367: Windows' between them, once it ships
-          if (WINDOWS_STORE) expect([reached.indexOf("mac") < reached.indexOf("/download/windows"), reached.indexOf("/download/windows") < reached.indexOf("/download/linux/")]).toEqual([true, true]);
-          // closed, its two downloads aren't in the way
-          expect(reached.filter((h) => h.startsWith("/download/mac"))).toEqual([]);
+          expect(reached.indexOf("mac")).toBeGreaterThan(-1);
+          expect(reached.indexOf("mac")).toBeLessThan(reached.indexOf("other"));
+          // closed, neither menu's downloads are in the way, nor another computer's hidden main button
+          expect(reached.filter((h) => h.startsWith("/download/"))).toEqual([]);
         }
         expect(reached).toContain(goal);
         // the CSP refuses nothing the page uses
@@ -403,8 +403,8 @@ test("the calm page's Download goes to the nearest downloads: the hero's at the 
         const [top, bar] = await page.evaluate((i) => [document.getElementById(i)!.getBoundingClientRect().top, document.querySelector("header")!.getBoundingClientRect().bottom], id);
         expect(top, `${design} ${width} ${id}`).toBeGreaterThanOrEqual(design === "letter" ? bar - 1 : 0);
         // at the top of the screen, or as near as the page's end lets it come (the closing's)
-        // (its action shown: the desktop buttons, or on a phone the link to copy)
-        await expect(page.locator(`#${id}`).locator("a:visible, button:visible").first(), `${design} ${width} ${id}`).toBeInViewport();
+        // (its action shown: the desktop buttons, menus' summaries since 2026-12-11, or on a phone the link to copy)
+        await expect(page.locator(`#${id}`).locator("a:visible, button:visible, summary:visible").first(), `${design} ${width} ${id}`).toBeInViewport();
       }
     }
 });
@@ -470,7 +470,7 @@ test("on a phone the downloads are the link to copy alone; on Linux pricing down
     await expect(copy, design).toBeVisible();
     for (const where of ["#download", "#get"]) {
       await expect(page.locator(`${where} [data-testid=phone-get] button[data-copy]`), `${design} ${where}`).toBeVisible();
-      await expect(page.locator(`${where} a[href^="/download/"]`), `${design} ${where}`).toHaveCount(WINDOWS_STORE ? 4 : 3);
+      await expect(page.locator(`${where} a[href^="/download/"]`), `${design} ${where}`).toHaveCount(WINDOWS_STORE ? 8 : 6); // each computer's main button and its entry in "Other systems", the Mac's two each
       for (const a of await page.locator(`${where} a[href^="/download/"]`).all()) await expect(a, `${design} ${where}`).toBeHidden();
     }
     await copy.click();
@@ -947,33 +947,52 @@ test("the blog is linked only from the footer on /, renders light and axe-clean,
   expect((await request.get("/blog/does-not-exist.md")).status()).toBe(404);
 });
 
-// plan 367: once the Store's ID is set, Windows' download sits between the Mac's and Linux's on every home page, goes to
-// the Store's web installer, and pricing offers it on Windows; the waitlist's page leads to the downloads
-test("Windows' download: between Mac and Linux, to the Store; pricing on Windows offers it; the waitlist closed (plan 367)", async ({ browser }) => {
+// the owner, 2026-12-11: every place to download has one main button, the visitor's computer's, and an "Other systems"
+// menu beside it with the rest; plan 367: Windows' main button and entry go to the Store's web installer, pricing
+// offers it on Windows, and the waitlist's page leads to the downloads
+test("the main download follows the visitor's computer, the others in a menu beside it; Windows' goes to the Store (plan 367)", async ({ browser }) => {
   test.skip(!!SHIPS, SHIPS);
-  const edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, userAgent: edge, reducedMotion: "reduce" });
-  const page = await context.newPage();
-  for (const path of ["/", "/es/", ...DESIGNS.map((d) => `/designs/${d}/`)]) {
-    await page.goto(path);
-    const lang = path === "/es/" ? "es" : "en";
-    const button = page.locator("#download [data-testid=download-windows]");
-    await expect(button, path).toBeVisible();
-    await expect(button, path).toContainText(COPY[lang].download.windows);
-    await expect(button, path).toHaveAttribute("href", lang === "es" ? "/download/windows?lang=es" : "/download/windows");
-    // the Mac's first; Windows' and Linux's side by side, on its line or the next (Letter's column), never Linux alone
-    const [mac, win, linux] = await Promise.all([page.locator("#download [data-testid=mac-menu] summary").boundingBox(), button.boundingBox(), page.locator('#download a[href$="/download/linux/"]').first().boundingBox()]);
-    expect([mac!.y <= win!.y + 1, win!.x < linux!.x, Math.abs(win!.y - linux!.y) < 2], path).toEqual([true, true, true]);
-    // Lumen's and Midnight's wide rows hold all three
-    if (path.startsWith("/designs/") && path !== "/designs/letter/") expect(Math.abs(mac!.y - win!.y) < 8 && mac!.x < win!.x, path).toBe(true);
-    await expect(page.locator("a[href*='waitlist'], form[data-waitlist]"), path).toHaveCount(0);
+  const agents = {
+    mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+    linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  };
+  const mains = { mac: "mac-menu", windows: "download-windows", linux: "download-linux" };
+  const entries = { mac: ["other-windows", "other-linux"], windows: ["other-mac-apple", "other-mac-intel", "other-linux"], linux: ["other-mac-apple", "other-mac-intel", "other-windows"] };
+  // (the dot between them is the stylesheet's)
+  const names = { mac: ["Windows", "Linux"], windows: ["Mac", "Linux"], linux: ["Mac", "Windows"] };
+  for (const [os, userAgent] of Object.entries(agents) as [keyof typeof agents, string][]) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, userAgent, reducedMotion: "reduce" });
+    const page = await context.newPage();
+    for (const path of ["/", "/es/", ...DESIGNS.map((d) => `/designs/${d}/`)]) {
+      await page.goto(path);
+      const where = `${os} ${path}`;
+      const lang = path === "/es/" ? "es" : "en";
+      for (const block of ["#download", path.startsWith("/designs/midnight") ? ".mn-closing" : `#${CLOSING_DOWNLOAD}`]) {
+        const row = page.locator(`${block} [data-platforms]`);
+        // one main button shown, the visitor's; the menu's button beside it on the same line, after it
+        for (const [other, id] of Object.entries(mains)) await expect(row.locator(`> [data-testid=${id}]`), `${where} ${block} ${id}`).toBeVisible({ visible: other === os });
+        const main = row.locator(`> [data-testid=${mains[os]}]`);
+        const menu = row.locator("[data-testid=other-menu]");
+        const [a, b] = await Promise.all([main.boundingBox(), menu.locator("summary").boundingBox()]);
+        expect([Math.abs(a!.y - b!.y) < 2, Math.abs(a!.height - b!.height) < 2, a!.x < b!.x], `${where} ${block}`).toEqual([true, true, true]);
+        await expect(menu.locator(".site-other-names > span:visible"), `${where} ${block}`).toHaveText(names[os]);
+      }
+      // the menu holds the other computers' downloads, never the visitor's own
+      const menu = page.locator("#download [data-testid=other-menu]");
+      await menu.locator("summary").click();
+      await expect(menu.locator(".site-mac-panel a:visible"), where).toHaveCount(entries[os].length);
+      for (const id of entries[os]) await expect(menu.locator(`[data-testid=${id}]`), `${where} ${id}`).toBeVisible();
+      await page.keyboard.press("Escape");
+      const windows = lang === "es" ? "/download/windows?lang=es" : "/download/windows";
+      await expect(page.locator("#download [data-testid=download-windows]"), where).toHaveAttribute("href", windows);
+      await expect(page.locator("#download [data-testid=other-windows]"), where).toHaveAttribute("href", windows);
+      await expect(page.locator("a[href*='waitlist'], form[data-waitlist]"), where).toHaveCount(0);
+    }
+    await context.close();
   }
-  // the live page's closing, in each language: the pair beside or under the Mac's, never Linux alone
-  for (const path of ["/", "/es/"]) {
-    await page.goto(path);
-    const [win, linux] = await Promise.all([page.locator("#get [data-testid=download-windows]").boundingBox(), page.locator('#get a[href*="/download/linux/"]').first().boundingBox()]);
-    expect([win!.x < linux!.x, Math.abs(win!.y - linux!.y) < 2], path).toEqual([true, true]);
-  }
+  const edge = await browser.newContext({ viewport: { width: 1440, height: 900 }, userAgent: agents.windows, reducedMotion: "reduce" });
+  const page = await edge.newPage();
   await page.goto("/");
   for (const plan of ["plan-free", "plan-pro"]) {
     await expect(page.locator(`[data-testid=${plan}] a[data-get=windows]`), plan).toBeVisible();
@@ -985,7 +1004,7 @@ test("Windows' download: between Mac and Linux, to the Store; pricing on Windows
   expect(download.headers().location).toBe(`https://get.microsoft.com/installer/download/${WINDOWS_STORE!.productId}`);
   await page.goto("/es/waitlist/");
   await expect(page).toHaveURL(/\/es\/#download$/);
-  await context.close();
+  await edge.close();
 });
 
 // pricing follows the window: a narrow one is a phone's (the downloads show only the link to copy), and widening it

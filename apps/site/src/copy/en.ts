@@ -172,6 +172,11 @@ export const en = {
     /** plan 367: shown once Windows ships (`WINDOWS_STORE`): one button, the Store's installer picks the PC's processor */
     windows: "Download for Windows",
     windowsSub: "Windows 10+ · Microsoft Store",
+    /** the owner, 2026-12-11: one main button for the visitor's computer; this menu holds the others, by name */
+    others: "Other systems",
+    macName: "Mac",
+    windowsName: "Windows",
+    linuxName: "Linux",
   },
   /**
    * “What matters” (plan 224): the feed of what needs you (plan 210), Terno Pro's lead (it runs on AI). Quoted

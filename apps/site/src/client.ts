@@ -58,7 +58,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-c
 const agent = navigator.userAgent;
 const narrow = matchMedia("(max-width: 639px)");
 const handheld = /Android|iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
-const computer = document.querySelector('a[data-get="windows"]') && /Windows/.test(agent) ? "windows" : /Linux|X11/.test(agent) ? "linux" : "mac";
+const computer = document.querySelector('a[data-get="windows"], [data-os="windows"]') && /Windows/.test(agent) ? "windows" : /Linux|X11/.test(agent) ? "linux" : "mac";
 const choosers = [...document.querySelectorAll<HTMLDetailsElement>('details[data-get="mac"]')];
 const windowsLinks = [...document.querySelectorAll<HTMLAnchorElement>('a[data-get="windows"]')];
 // each as the page has it, the Mac's case, to return to
@@ -83,6 +83,13 @@ function showGet() {
 }
 showGet();
 narrow.addEventListener("change", showGet);
+
+// each place's downloads (parts/download.tsx `PlatformDownloads`, the owner 2026-12-11): the main button is the
+// visitor's computer's, and the "Other systems" menu holds the rest; a phone or tablet keeps the page's (the Mac's)
+const desktop = handheld ? "mac" : computer;
+for (const el of document.querySelectorAll<HTMLElement>("[data-platforms] [data-os]")) {
+  el.hidden = el.hasAttribute("data-other") ? el.dataset.os === desktop : el.dataset.os !== desktop;
+}
 
 // the header's Download (data-nearest): the page's downloads nearest to what's on screen, not always the top's
 const blocks = [...document.querySelectorAll<HTMLElement>("[data-downloads]")];

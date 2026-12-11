@@ -3,7 +3,7 @@ import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { AgentsAsk } from "../parts/agents-ask";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
-import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, DownloadWindows, OtherDownloads, PhoneGet, WaitlistLink } from "../parts/download";
+import { DOWNLOAD_ANCHOR, PhoneGet, PlatformDownloads, WaitlistLink } from "../parts/download";
 import { WINDOWS_STORE } from "../windows";
 import { Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
@@ -27,7 +27,7 @@ const link = "text-(--l-link) underline decoration-(--l-link)/30 underline-offse
 const quiet = "text-(--l-muted) transition-colors duration-100 hover:text-(--l-ink)";
 const button =
   "inline-flex items-center gap-3 rounded-full bg-(--l-ink) py-2.5 pr-6 pl-5 text-[15px] font-medium text-(--l-bg) transition-opacity duration-100 hover:opacity-85";
-/** the button's outlined twin, for the second download */
+/** the button's outlined twin, for the other systems' menu */
 const quietButton =
   "inline-flex items-center gap-3 rounded-full py-2.5 pr-6 pl-5 text-[15px] font-medium text-(--l-ink) shadow-[inset_0_0_0_1px_var(--l-line)] transition-shadow duration-100 hover:shadow-[inset_0_0_0_1px_var(--l-muted)]";
 const h2 = "text-[1.875rem] leading-[1.12] font-semibold tracking-[-0.025em] text-balance sm:text-[2.5rem]";
@@ -98,13 +98,7 @@ function Downloads({ copy, id, className }: { copy: SiteCopy; id: string; classN
   return (
     <div id={id} className={`scroll-mt-20 ${className}`} data-downloads>
       <PhoneGet copy={copy} leadClassName="text-[17px] leading-snug text-(--l-ink) text-pretty" buttonClassName={`${button} mt-4`} />
-      <div className="site-desktop-get flex flex-wrap items-center gap-3">
-        <DownloadMac copy={copy} className={button} subClassName="text-[13px] font-normal opacity-80" />
-        <OtherDownloads className="flex flex-wrap items-center gap-3">
-          <DownloadWindows copy={copy} className={quietButton} subClassName="text-[13px] font-normal text-(--l-muted)" />
-          <DownloadLinux copy={copy} className={quietButton} subClassName="text-[13px] font-normal text-(--l-muted)" />
-        </OtherDownloads>
-      </div>
+      <PlatformDownloads copy={copy} className="site-desktop-get flex flex-wrap items-center gap-3" main={button} mainSub="text-[13px] font-normal opacity-80" quiet={quietButton} quietSub="text-[13px] font-normal text-(--l-muted)" />
     </div>
   );
 }

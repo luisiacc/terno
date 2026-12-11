@@ -15,7 +15,6 @@ vi.mock("./windows", async (original) => ({ ...(await original<typeof import("./
 const { COPY } = await import("./copy");
 const { render, routes, staticTextFiles } = await import("./entry-server");
 const { DESIGNS } = await import("./site");
-const { CLOSING_DOWNLOAD } = await import("./parts/calm");
 const { WINDOWS_STORE, isStoreId, storeInstallerUrl } = await import("./windows");
 
 const LANGS = ["en", "es"] as const;
@@ -28,24 +27,40 @@ describe("plan 367: once Windows ships", () => {
     expect(storeInstallerUrl(WINDOWS_STORE!)).toBe("https://get.microsoft.com/installer/download/9NTERNOTEST1");
   });
 
-  it("every home design, in each language, offers Mac, Windows and Linux in that order, Windows as one button", () => {
+  it("every home design, in each language: one main button per computer (the Mac's as rendered) and an \"Other systems\" menu with the rest", () => {
     for (const lang of LANGS)
       for (const design of DESIGNS) {
         const doc = home(lang, design);
         const where = `${lang} ${design}`;
         const copy = COPY[lang];
+        const d = copy.download;
         const windows = lang === "es" ? "/download/windows?lang=es" : "/download/windows";
-        const rows = [doc.getElementById("download")!, ...(doc.getElementById(CLOSING_DOWNLOAD) ? [doc.getElementById(CLOSING_DOWNLOAD)!] : [])];
-        // Midnight's closing row has no id: it's the row after the closing title
-        if (design === "midnight") rows.push(doc.getElementById("mn-closing")!.parentElement!.querySelector("div.mt-9")!);
+        const linux = lang === "es" ? "/es/download/linux/" : "/download/linux/";
+        const rows = [...doc.querySelectorAll("[data-platforms]")];
+        // the hero's and the closing's (the owner, 2026-12-11)
         expect(rows.length, where).toBe(2);
         for (const row of rows) {
-          const order = [...row.querySelectorAll('[data-testid="mac-menu"], [data-testid="download-windows"], a[href$="/download/linux/"]')].map((e) => e.getAttribute("data-testid") ?? "linux");
-          expect(order, where).toEqual(["mac-menu", "download-windows", "linux"]);
+          // the main buttons, the Mac's first and the only one shown until client.ts knows the visitor's computer
+          const mains = [...row.children].filter((e) => e.hasAttribute("data-os"));
+          expect(mains.map((e) => [e.getAttribute("data-os"), e.hasAttribute("hidden")]), where).toEqual([["mac", false], ["windows", true], ["linux", true]]);
           const button = row.querySelector<HTMLAnchorElement>('[data-testid="download-windows"]')!;
-          expect([button.getAttribute("href"), button.textContent, button.querySelector("svg") !== null], where).toEqual([windows, `${copy.download.windows}${copy.download.windowsSub}`, true]);
-          // styled as Linux's, its neighbour (the owner: Windows' button like Linux's)
-          expect(button.className, where).toBe(row.querySelector('a[href$="/download/linux/"]')!.className);
+          expect([button.getAttribute("href"), button.textContent, button.querySelector("svg") !== null], where).toEqual([windows, `${d.windows}${d.windowsSub}`, true]);
+          // every main button looks the same: the design's main class, the Mac's on its menu's button
+          const mac = row.querySelector('[data-testid="mac-menu"] > summary')!;
+          expect([button.className, row.querySelector('[data-testid="download-linux"]')!.className], where).toEqual([mac.className, mac.className]);
+          // the menu: its button names what it holds; its entries are every computer's, the Mac's hidden as rendered
+          const menu = row.querySelector('[data-testid="other-menu"]')!;
+          expect(menu.querySelector("summary")!.className, where).not.toBe(mac.className);
+          const names = [...menu.querySelectorAll(".site-other-names > span")].map((e) => [e.textContent, e.hasAttribute("hidden")]);
+          expect(names, where).toEqual([[d.macName, true], [d.windowsName, false], [d.linuxName, false]]);
+          expect(menu.querySelector("summary")!.textContent, where).toBe(`${d.others}${d.macName}${d.windowsName}${d.linuxName}`);
+          const entries = [...menu.querySelectorAll(".site-mac-panel a")].map((a) => [a.getAttribute("data-testid"), a.getAttribute("href"), a.hasAttribute("hidden"), a.hasAttribute("data-other")]);
+          expect(entries, where).toEqual([
+            ["other-mac-apple", lang === "es" ? "/download/mac?lang=es" : "/download/mac", true, true],
+            ["other-mac-intel", lang === "es" ? "/download/mac-intel?lang=es" : "/download/mac-intel", true, true],
+            ["other-windows", windows, false, true],
+            ["other-linux", linux, false, true],
+          ]);
         }
       }
   });

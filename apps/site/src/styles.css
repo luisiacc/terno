@@ -163,6 +163,8 @@ html:not(.js) .site-mac-panel { position: relative; top: auto; left: auto; right
 /* centred layouts (Lumen, Midnight) keep the panel under the button's middle; open, the chooser paints above what follows */
 .site-mac-menu[open] { z-index: 60; }
 .site-mac-center > .site-mac-panel { left: 50%; translate: -50% 0; }
+/* the other systems' names under "Other systems" (parts/download.tsx `PlatformDownloads`): the ones shown, with a dot between */
+.site-other-names > span:not([hidden]) ~ span:not([hidden])::before { content: " · "; white-space: pre; }
 /* the designs' tokens: Letter (every page) and Lumen read their own, Midnight its own */
 html:is([data-design="letter"], [data-design="lumen"]) {
   --menu-bg: var(--l-bg); --menu-fg: var(--l-ink, var(--l-fg)); --menu-muted: var(--l-muted); --menu-line: var(--l-line);

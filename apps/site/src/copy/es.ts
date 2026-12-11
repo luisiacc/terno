@@ -135,6 +135,10 @@ export const es: SiteCopy = {
     otherSub: "Únete a la lista",
     windows: "Descargar para Windows",
     windowsSub: "Windows 10+ · Microsoft Store",
+    others: "Otros sistemas",
+    macName: "Mac",
+    windowsName: "Windows",
+    linuxName: "Linux",
   },
   whatMatters: {
     name: "Lo importante",

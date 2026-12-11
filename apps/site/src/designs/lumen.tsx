@@ -3,7 +3,7 @@ import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { AgentsAsk } from "../parts/agents-ask";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
-import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, DownloadWindows, OtherDownloads, PhoneGet, WaitlistLink } from "../parts/download";
+import { DOWNLOAD_ANCHOR, PhoneGet, PlatformDownloads, WaitlistLink } from "../parts/download";
 import { WINDOWS_STORE } from "../windows";
 import { ChevronRight, Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
@@ -105,13 +105,15 @@ function Downloads({ copy, id, className = "" }: { copy: SiteCopy; id: string; c
   return (
     <div id={id} className={`flex scroll-mt-24 flex-col items-center ${className}`} data-downloads>
       <PhoneGet copy={copy} className="max-w-sm text-center" leadClassName="text-lg leading-snug text-pretty" buttonClassName="lumen-btn mt-4 h-12 gap-2 rounded-2xl px-5" />
-      <div className="site-desktop-get flex flex-col items-center gap-4 sm:flex-row sm:flex-wrap sm:justify-center">
-        <DownloadMac copy={copy} menuClassName="site-mac-center" className="lumen-btn h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal" />
-        <OtherDownloads className="flex flex-col items-center gap-4 sm:flex-row sm:flex-wrap sm:justify-center">
-          <DownloadWindows copy={copy} className="lumen-btn-quiet h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal text-(--l-muted)" />
-          <DownloadLinux copy={copy} className="lumen-btn-quiet h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]" subClassName="text-[0.82rem] font-normal text-(--l-muted)" />
-        </OtherDownloads>
-      </div>
+      <PlatformDownloads
+        copy={copy}
+        className="site-desktop-get flex flex-col items-center gap-4 sm:flex-row sm:flex-wrap sm:justify-center"
+        menu="site-mac-center"
+        main="lumen-btn h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]"
+        mainSub="text-[0.82rem] font-normal"
+        quiet="lumen-btn-quiet h-14 gap-3 rounded-2xl pr-6 pl-5 text-[1.05rem]"
+        quietSub="text-[0.82rem] font-normal text-(--l-muted)"
+      />
     </div>
   );
 }

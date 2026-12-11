@@ -146,11 +146,12 @@ describe("screenshots", () => {
         const where = `${lang} ${design}`;
         const hrefs = [...page.querySelectorAll("a")].map((a) => a.getAttribute("href"));
         // the hero and the closing each have both, and each plan's button and the line under it (the twelfth round); plan
-        // 359: every Mac button a choice of both Macs, and each plan's Linux link (shown off a Mac) beside its line's
+        // 359: every Mac button a choice of both Macs, and each plan's Linux link (shown off a Mac) beside its line's. Each
+        // place has every computer twice (the owner, 2026-12-11): its main button and its entry in "Other systems"
         const places = 2;
-        expect(hrefs.filter((h) => h === (lang === "es" ? "/download/mac?lang=es" : "/download/mac")), where).toHaveLength(places + 2);
-        expect(hrefs.filter((h) => h === (lang === "es" ? "/download/mac-intel?lang=es" : "/download/mac-intel")), where).toHaveLength(places + 2);
-        expect(hrefs.filter((h) => h === (lang === "es" ? "/es/download/linux/" : "/download/linux/")), where).toHaveLength(places + 4);
+        expect(hrefs.filter((h) => h === (lang === "es" ? "/download/mac?lang=es" : "/download/mac")), where).toHaveLength(places * 2 + 2);
+        expect(hrefs.filter((h) => h === (lang === "es" ? "/download/mac-intel?lang=es" : "/download/mac-intel")), where).toHaveLength(places * 2 + 2);
+        expect(hrefs.filter((h) => h === (lang === "es" ? "/es/download/linux/" : "/download/linux/")), where).toHaveLength(places * 2 + 4);
         // the header's Download goes to the hero's buttons, not to one platform's file
         expect(page.getElementById("download")?.querySelector('a[href^="/download/mac"]'), where).not.toBeNull();
         expect(hrefs, where).toContain("#download");
@@ -656,7 +657,8 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         for (const id of ["download", CLOSING_DOWNLOAD]) {
           const block = doc.getElementById(id)!;
           expect(block.hasAttribute("data-downloads"), `${where} ${id}`).toBe(true);
-          expect([...block.querySelectorAll("a")].map((a) => a.getAttribute("href")), `${where} ${id}`).toEqual([mac, intel, linux]);
+          // each computer's main button (the Mac's a choice of two), then the same in the "Other systems" menu
+          expect([...block.querySelectorAll("a")].map((a) => a.getAttribute("href")), `${where} ${id}`).toEqual([mac, intel, linux, mac, intel, linux]);
           const phone = block.querySelector("[data-testid=phone-get]")!;
           expect([phone.textContent?.startsWith(c.phone.lead), phone.querySelector("button[data-copy]")?.getAttribute("data-copy"), after(phone, block.querySelector("a")!)], `${where} ${id}`).toEqual([true, `https://terno.app${lang === "es" ? "/es/" : "/"}`, true]);
           expect(block.querySelector("a")!.closest(".site-desktop-get"), `${where} ${id}`).not.toBeNull();

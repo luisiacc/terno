@@ -178,3 +178,17 @@ The other one (2) was new: the privacy text promised that uninstalling removes W
 - `packages/ui/src/icons.test.tsx` passes.
 - Already failing on the base: the i18n repo walk (English-only blog, `apps/cloud`) and `no-hardcoded` (`apps/web/src/lib/signatures.ts`). Neither file is part of this change.
 - Screenshots of the set state: hero and closing in Letter (light, desktop, 700 px, and Spanish), Lumen (light and dark, desktop, 700 and 390 px), Midnight (dark, desktop, 390 and 320 px), and pricing on Windows.
+
+## Shipped, and one main button (owner, 2026-12-11)
+
+Terno Mail went live in the Microsoft Store on 2026-12-11. `WINDOWS_STORE` is `{ productId: "9NCTJ9CCJTF8", since: "2026-12-11" }`, the privacy policy names the Store copy's folder (`%USERPROFILE%\.terno`, plan 368), and the site is deployed. The waitlist held no one, so no launch email went out.
+
+> for the buttons, since 3 buttons look very weird, lets have a main button with the one for their OS that they are currently on, and another buttons for the other 2 options
+
+Asked to choose between a menu, text links and two small buttons, the owner picked **main + one "Other systems" button**. Every place to download (the hero's and the closing's, in all three designs) is now `PlatformDownloads` (`parts/download.tsx`):
+
+- **The main button** is the visitor's computer's, in the design's main style: the Mac's choice (plan 359), Windows' Store link, or Linux's packages page. The page carries all three; client.ts shows the visitor's (`data-os`) and hides the rest. As rendered, without the script, and on a phone or tablet, the Mac's leads, as before.
+- **"Other systems"** (es "Otros sistemas") sits beside it in the design's quiet style, as a `details[data-menu]` like the Mac's choice (the same panel, Esc and click-away). Its second line names what it holds ("Windows · Linux" on a Mac), so the two buttons match in height. The dot is the stylesheet's. Its entries are the other computers' downloads: Mac with Apple chip, Mac with Intel processor, Windows, Linux. client.ts hides the visitor's own (`data-other`).
+- `OtherDownloads` (the pair wrapper) is gone, and `DownloadMac`, `DownloadWindows` and `DownloadLinux` are private to the module. Pricing (`showGet`) is unchanged.
+
+Tests: `windows-ships.test.ts` checks each place's main buttons, their shared class, and the menu's names and entries as rendered. `render.test.ts` counts each computer twice per place. The e2e test runs as a Mac, a Windows PC and a Linux PC on every home page, in both languages and all designs. In each case it checks the one main button shown, the menu's button on the same line and at the same height, the names under it, and its entries when open. The keyboard test reaches the Mac's main button, then "Other systems", and none of the hidden downloads. Screenshots: Letter as each computer with the menu open, Lumen and Midnight dark as Windows, and a phone in Spanish.
