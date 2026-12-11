@@ -27,7 +27,7 @@ import { AddAccountForm, EMPTY_ACCOUNT_DRAFT } from "./add-account-dialog";
 import { ThemeCard } from "./settings/appearance-cards";
 import { previewChoices } from "./settings/list-settings";
 import { FirstRunPreview } from "./first-run-preview";
-import { sampleMailbox } from "./first-run-sample";
+import { sampleMailbox } from "@terno/client/first-run-sample";
 import type { Price } from "@terno/core";
 
 type Step = SetupStep;

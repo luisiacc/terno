@@ -15,7 +15,7 @@ import { variant } from "~/lib/design";
 import { PreviewSurface } from "./preview-surface";
 import { ThreadRowView } from "./thread-row";
 import { SenderAvatar } from "./sender-avatar";
-import type { SampleMailbox } from "./first-run-sample";
+import type { SampleMailbox } from "@terno/client/first-run-sample";
 
 /**
  * The app the preview draws: a laptop window's width, its height following the
