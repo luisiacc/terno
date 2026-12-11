@@ -5,10 +5,16 @@
  * this returns, and printing leaves it out.
  */
 
-export const ATTRIBUTION = /(escribió|wrote|a écrit|schrieb):\s*$/i;
+/**
+ * The line over quoted history: "… wrote:" in each language we know (Dutch and German name the writer after the verb:
+ * "Op … schreef Jan <jan@x>:"), or "---- On … wrote ----".
+ */
+export const ATTRIBUTION = /(?:(?:escribió|wrote|a écrit|schrieb|ha scritto|escreveu|schreef):|\b(?:schrieb|schreef)\b.*:|^-{2,}\s*on\b.*\bwrote\s*-{2,})\s*$/i;
+/** How an attribution's first line starts, when it wraps onto two (plan 394: Italian, Portuguese and Dutch too). */
+export const ATTRIBUTION_OPENER = /^(el|on|le|am|il|em|op) /i;
 /** Outlook's plain-text history: a rule (or "Original Message"), then its own From/De header. */
-const OUTLOOK_RULE = /^(_{8,}|-{2,}\s*(original message|mensaje original)\s*-{2,})\s*$/i;
-const OUTLOOK_FROM = /^(from|de):\s/i;
+const OUTLOOK_RULE = /^(_{8,}|-{2,}\s*(original message|mensaje original|message d'origine|ursprüngliche nachricht|messaggio originale|mensagem original|oorspronkelijk bericht)\s*-{2,})\s*$/i;
+const OUTLOOK_FROM = /^(from|de|von|da|van)\s?:\s/i;
 
 const blank = (l: string | undefined) => !l?.trim();
 const quoted = (l: string) => l.startsWith(">");
@@ -41,10 +47,10 @@ export function splitTextQuote(text: string): { main: string; quoted: string } {
     // its "El … escribió:" line, which Gmail may wrap onto two lines
     let k = start - 1;
     while (k >= 0 && blank(lines[k])) k--;
-    if (k >= 0 && ATTRIBUTION.test(lines[k]!.trim())) {
-      cut = k;
-      if (k > 0 && !blank(lines[k - 1]) && /^(el|on|le|am) /i.test(lines[k - 1]!.trim()) && !/^(el|on|le|am) /i.test(lines[k]!.trim())) cut = k - 1;
-    }
+    // (or wrapped so the verb sits on the first line: "Op … schreef Ana" / "<ana@x.nl>:")
+    const wrapped = k > 0 && !blank(lines[k - 1]) && ATTRIBUTION_OPENER.test(lines[k - 1]!.trim()) && !ATTRIBUTION_OPENER.test(lines[k]!.trim());
+    if (k >= 0 && ATTRIBUTION.test(lines[k]!.trim())) cut = wrapped ? k - 1 : k;
+    else if (wrapped && ATTRIBUTION.test(`${lines[k - 1]!.trim()} ${lines[k]!.trim()}`)) cut = k - 1;
   }
   // quotes above the history: an inline reply, kept whole
   if (lines.slice(0, cut).some(quoted)) return none;

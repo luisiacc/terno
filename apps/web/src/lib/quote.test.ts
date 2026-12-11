@@ -31,4 +31,26 @@ describe("trailing quoted history in plain text", () => {
     expect(splitTextQuote("> todo citado\n> aquí")).toEqual({ main: "> todo citado\n> aquí", quoted: "" });
     expect(splitTextQuote("Una línea que dice: escribió:")).toEqual({ main: "Una línea que dice: escribió:", quoted: "" });
   });
+
+  // plan 394: more languages, and the dashed attribution
+  it("folds history under an Italian, Portuguese or Dutch attribution, and the dashed form", () => {
+    for (const line of [
+      "Il giorno lun 3 nov 2026 alle ore 10:02 Ana Ruiz <ana@x.it> ha scritto:",
+      "Em seg., 3 de nov. de 2026 às 10:02, Ana Ruiz <ana@x.pt> escreveu:",
+      "Op ma 3 nov 2026 om 10:02 schreef Ana Ruiz <ana@x.nl>:",
+      "Am Mo., 3. Nov. 2026 um 10:02 Uhr schrieb Ana Ruiz <ana@x.de>:",
+      "---- On Mon, 03 Nov 2026 10:02:00 +0100 Ana Ruiz <ana@x.com> wrote ----",
+    ]) expect(splitTextQuote(`Va bene.\n\n${line}\n> la domanda`), line).toEqual({ main: "Va bene.", quoted: `${line}\n> la domanda` });
+  });
+
+  it("takes a wrapped Italian, Portuguese or Dutch attribution's first line too", () => {
+    expect(splitTextQuote("Ok.\n\nIl giorno lun 3 nov 2026 alle ore 10:02 Ana Ruiz <\nana@x.it> ha scritto:\n> ciao").main).toBe("Ok.");
+    expect(splitTextQuote("Ok.\n\nOp ma 3 nov 2026 om 10:02 schreef Ana Ruiz\n<ana@x.nl>:\n> hoi").main).toBe("Ok.");
+  });
+
+  it("folds the rule-and-header history in Italian, Portuguese and Dutch", () => {
+    for (const [rule, from] of [["-----Messaggio originale-----", "Da: Ana <ana@x.it>"], ["-----Mensagem original-----", "De: Ana <ana@x.pt>"], ["-----Oorspronkelijk bericht-----", "Van: Ana <ana@x.nl>"]]) {
+      expect(splitTextQuote(`Ok.\n\n${rule}\n${from}\nTesto`).main, rule).toBe("Ok.");
+    }
+  });
 });

@@ -12,12 +12,12 @@ const CONTAINERS = ".gmail_quote_container, .gmail_quote, [class*=yahoo_quoted],
 /** A signature the sender's mail program marks as one (Gmail's may sit under the quote). */
 const SIGNATURE = ".gmail_signature, .gmail_signature_prefix, .moz-signature, #Signature, #signature";
 /** Outlook's header over the earlier mail (classic Outlook has no marker but its divider's style): From, then Sent and Subject. */
-const FROM_LABEL = /^(from|de|von)\s*:/i;
-const DATE_LABEL = /^(sent|date|enviado(?: el)?|fecha|gesendet|datum|envoyé)\s*:/i;
-const SUBJECT_LABEL = /^(subject|asunto|betreff|objet)\s*:/i;
+const FROM_LABEL = /^(from|de|von|da|van)\s*:/i;
+const DATE_LABEL = /^(sent|date|enviado(?: el)?|enviada|fecha|gesendet|datum|envoyé|inviato|data|verzonden)\s*:/i;
+const SUBJECT_LABEL = /^(subject|asunto|betreff|objet|oggetto|assunto|onderwerp)\s*:/i;
 /** A rule line above that header, which goes with it. */
-const HEADER_RULE = /^(-{2,}\s*(original message|mensaje original|message d'origine|ursprüngliche nachricht|forwarded message|mensaje reenviado)\s*-{2,}|_{8,})$/i;
-const ATTRIBUTION_WORD = /(escribió|wrote|a écrit|schrieb):/i;
+const HEADER_RULE = /^(-{2,}\s*(original message|mensaje original|message d'origine|ursprüngliche nachricht|messaggio originale|mensagem original|oorspronkelijk bericht|forwarded message|mensaje reenviado|messaggio inoltrato|mensagem encaminhada|doorgestuurd bericht)\s*-{2,}|_{8,})$/i;
+const ATTRIBUTION_WORD = /(escribió|wrote|a écrit|schrieb|ha scritto|escreveu|schreef)\s*(?::|-{2,})|\b(?:schrieb|schreef) [^:]{1,200}:/i;
 const textOf = (n: Node) => n.textContent!.replace(/\s+/g, " ").trim();
 const blockOf = (n: Node) => n.parentElement?.closest("div, p, li, td, blockquote, body");
 /** Whether `after` starts a line: another block than `before`'s, or a `<br>` between them. */
@@ -134,9 +134,11 @@ export function stripTrailingQuote(root: Element | DocumentFragment): boolean {
   const last = leaves[i]?.node;
   // a container brings its own "… wrote:" inside it: a line above it ending so is the sender's
   const owned = leaves[i + 1]?.quote?.matches(".gmail_quote_container, .gmail_quote, [class*=yahoo_quoted], [id*=yahoo_quoted]") && ATTRIBUTION_WORD.test(textOf(leaves[i + 1]!.quote!).slice(0, 400));
-  const attributed = !owned && last?.nodeType === 3 && ATTRIBUTION.test(last.nodeValue!.trim());
+  // read as its whole line: "… schreef Jan <jan@x>:" ends in a piece of its own when the address is a link
+  const lineFrom = last?.nodeType === 3 && !owned ? lineStart(leaves, i) : i;
+  const attributed = !owned && last?.nodeType === 3 && (ATTRIBUTION.test(last.nodeValue!.trim()) || ATTRIBUTION.test(leaves.slice(lineFrom, i + 1).map((l) => l.node.textContent).join("").trim()));
   const lead = attributed || (last?.nodeType === 3 && FORWARDED.test(last.nodeValue!.trim()));
-  const start = attributed ? lineStart(leaves, i) : i;
+  const start = attributed ? lineFrom : i;
   // nothing but its introduction: the history is all this mail has
   if (i < 0 || (lead && start === 0)) return false;
   if (lead) {
@@ -191,7 +193,7 @@ function stripOutlookHeader(root: Element | DocumentFragment, leaves: { node: No
 
 /** Fast regex guard: true if `html` could contain a trailing quoted history block. */
 export function mayHaveQuote(html: string): boolean {
-  return /gmail_quote|blockquote|yahoo_quoted|appendonsend|divRplyFwdMsg/i.test(html) || (/\b(from|de|von)(\s|&nbsp;)*:/i.test(html) && /\b(subject|asunto|betreff|objet)(\s|&nbsp;)*:/i.test(html));
+  return /gmail_quote|blockquote|yahoo_quoted|appendonsend|divRplyFwdMsg/i.test(html) || (/\b(from|de|von|da|van)(\s|&nbsp;)*:/i.test(html) && /\b(subject|asunto|betreff|objet|oggetto|assunto|onderwerp)(\s|&nbsp;)*:/i.test(html));
 }
 
 /** Sanitized mail HTML without its trailing history, or null when it has none to fold (most mail: answered without parsing). */

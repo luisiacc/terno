@@ -25,11 +25,22 @@ const WORDS = new RegExp(
  */
 const CANDIDATE = /(?<![\p{L}\p{N}_#$€£¥+/@=]|[\p{L}\p{N}][.,-]|\p{N}\s)(\d{3}[ -]?\d{3}|\d(?:\s\d){5})(?![\p{L}\p{N}_%]|[.,/:-]? ?\p{N})/gu;
 /**
- * Where replied-to history starts ("On … wrote:", "El … escribió:", "-- Original message --", and Outlook's "From: …
- * Sent: … Subject:" / "De: … Enviado: … Asunto:", which an HTML reply's text keeps once its quote is flattened: plan 261
- * reads the whole body, past the snippet), anywhere in a line: a list snippet runs a body's lines together.
+ * Where replied-to history starts ("On … wrote:", "El … escribió:", "-- Original message --", and the "From: … Sent: …
+ * Subject:" header, which an HTML reply's text keeps once its quote is flattened: plan 261 reads the whole body, past the
+ * snippet), anywhere in a line: a list snippet runs a body's lines together. Plan 394: in every language the reader folds
+ * (English, Spanish, French, German, Italian, Portuguese, Dutch), and the "---- On … wrote ----" form.
  */
-const QUOTE_HEADER = /(?:^|\s)(?:el .{0,120}? escribi[oó]:|on .{0,120}? wrote:|-{2,} ?(?:mensaje (?:original|reenviado)|original message|forwarded message) ?-{2,}|from: [^]{0,200}?\ssent: [^]{0,200}?\ssubject:|de: [^]{0,200}?\senviado(?: el)?: [^]{0,200}?\sasunto:)/i;
+const QUOTE_HEADER = new RegExp(
+  String.raw`(?:^|\s)(?:` +
+  [
+    String.raw`(?:on|el|le|il|em) .{0,120}? (?:wrote|escribi[oó]|a écrit|ha scritto|escreveu) ?:`,
+    String.raw`(?:am|op) .{0,120}? (?:schrieb|schreef) .{0,200}?:`,
+    String.raw`-{2,} ?on .{0,200}? wrote ?-{2,}`,
+    String.raw`-{2,} ?(?:mensaje (?:original|reenviado)|original message|forwarded message|message d'origine|ursprüngliche nachricht|messaggio (?:originale|inoltrato)|mensagem (?:original|encaminhada)|oorspronkelijk bericht|doorgestuurd bericht) ?-{2,}`,
+    String.raw`(?:from|de|von|da|van) ?: [^]{0,200}?\s(?:sent|enviado(?: el)?|enviada|gesendet|envoyé|inviato|verzonden) ?: [^]{0,200}?\s(?:subject|asunto|betreff|objet|oggetto|assunto|onderwerp) ?:`,
+  ].join("|") + ")",
+  "i",
+);
 const URL = /\b(?:https?:\/\/|www\.|mailto:)\S+/gi;
 
 interface Span {

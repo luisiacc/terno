@@ -143,4 +143,29 @@ describe("HTML mail's trailing history, the same rule as plain text's", () => {
     expect(main).not.toContain("Original seed message");
     expect(main).not.toContain("On Monday,");
   });
+
+  // plan 394: more languages, and the dashed attribution
+  it("a plain blockquote under an Italian, Portuguese, Dutch or dashed attribution folds", () => {
+    for (const line of ["Il giorno lun 3 nov 2026 Ana ha scritto:", "Em seg., 3 de nov. de 2026, Ana escreveu:", "---- On Mon, 03 Nov 2026 Ana wrote ----"]) {
+      const main = withoutTrailingQuote(`<div>Va bene.</div><div>${line}</div><blockquote>la domanda</blockquote>`);
+      expect(main, line).toContain("Va bene.");
+      expect(main, line).not.toContain("la domanda");
+      expect(main, line).not.toContain(line.slice(0, 12));
+    }
+  });
+
+  it("a Dutch attribution whose address is a link (the verb before the name) folds with its whole line", () => {
+    const main = withoutTrailingQuote('<div>Prima.</div><div>Op ma 3 nov 2026 om 10:02 schreef Ana &lt;<a href="mailto:ana@x.nl">ana@x.nl</a>&gt;:</div><blockquote>de vraag</blockquote>');
+    expect(main).toContain("Prima.");
+    expect(main).not.toContain("de vraag");
+    expect(main).not.toContain("schreef");
+  });
+
+  it("the From / Sent / Subject header folds in Italian, Portuguese and Dutch", () => {
+    for (const [from, sent, subject] of [["Da:", "Inviato:", "Oggetto:"], ["De:", "Enviada:", "Assunto:"], ["Van:", "Verzonden:", "Onderwerp:"]]) {
+      const main = withoutTrailingQuote(`<p>Ricevuto.</p><div style="border-top:solid #E1E1E1 1.0pt"><p><b>${from}</b> Ana &lt;ana@example.com&gt;<br><b>${sent}</b> lunedì 3 novembre 2026<br><b>${subject}</b> Contratto</p></div><p>Ti mando il contratto.</p>`);
+      expect(main, from).toContain("Ricevuto.");
+      expect(main, from).not.toContain("Ti mando");
+    }
+  });
 });

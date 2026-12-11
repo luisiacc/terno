@@ -124,6 +124,22 @@ describe("verification codes (plan 72)", () => {
     expect(text("FYI ---------- Forwarded message --------- Your code is 111111")).toBeNull();
   });
 
+  // plan 394: history in every language the reader folds, and the dashed attribution
+  it("ignores history in Italian, Portuguese, Dutch, French and German, and the dashed form", () => {
+    for (const reply of [
+      "Grazie! Il giorno lun 3 nov 2026 alle ore 10:02 Acme <no-reply@acme.test> ha scritto: Il tuo codice: code 111111",
+      "Obrigado! Em seg., 3 de nov. de 2026 às 10:02, Acme <no-reply@acme.test> escreveu: code 111111",
+      "Bedankt! Op ma 3 nov 2026 om 10:02 schreef Acme <no-reply@acme.test>: code 111111",
+      "Merci ! Le lun. 3 nov. 2026 à 10:02, Acme <no-reply@acme.test> a écrit : code 111111",
+      "Danke! Am Mo., 3. Nov. 2026 um 10:02 Uhr schrieb Acme <no-reply@acme.test>: code 111111",
+      "Thanks ---- On Mon, 03 Nov 2026 10:02:00 +0100 Acme <no-reply@acme.test> wrote ---- code 111111",
+      "Ok\n\nDa: Acme <no-reply@acme.test>\nInviato: lunedì 3 novembre 2026\nOggetto: Accesso\n\ncode 111111",
+      "Ok\n\nDe: Acme <no-reply@acme.test>\nEnviada: segunda-feira\nAssunto: Acesso\n\ncode 111111",
+      "Ok\n\nVan: Acme <no-reply@acme.test>\nVerzonden: maandag\nOnderwerp: Toegang\n\ncode 111111",
+      "Ok -----Messaggio originale----- code 111111",
+    ]) expect(text(reply), reply).toBeNull();
+  });
+
   it("has words for every language Terno ships", () => {
     for (const id of LOCALE_IDS) expect(CODE_WORDS[id].length).toBeGreaterThan(0);
   });
