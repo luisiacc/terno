@@ -26,6 +26,8 @@ class WasmStatement implements SqliteStatement {
   constructor(
     stmt: PreparedStatement,
     private readonly conn: WasmConnection,
+    /** run to the end: a RETURNING statement's commit can fail after its row (node-driver.ts, returnsRows) */
+    private readonly returning = false,
   ) {
     this.stmt = stmt;
   }
@@ -65,6 +67,7 @@ class WasmStatement implements SqliteStatement {
   }
 
   get(...params: SqlValue[]): Row | undefined {
+    if (this.returning) return this.all(...params)[0];
     const stmt = this.live(params);
     try {
       return stmt.step() ? this.row(stmt) : undefined;
@@ -101,7 +104,7 @@ class WasmConnection implements SqliteConnection {
   }
 
   prepare(sql: string): SqliteStatement {
-    return new WasmStatement(this.db.prepare(sql), this);
+    return new WasmStatement(this.db.prepare(sql), this, /\bRETURNING\b/i.test(sql));
   }
 
   function(name: string, options: { deterministic?: boolean }, fn: (...args: SqlValue[]) => SqlValue): void {

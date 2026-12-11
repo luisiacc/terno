@@ -10,10 +10,20 @@ import { Worker } from "node:worker_threads";
 import type { Platform, PlatformFiles } from "@terno/store";
 import type { CheckpointWorker, Row, SqlValue, SqliteConnection, SqliteDriver, SqliteStatement } from "./connection";
 
+/**
+ * Plan 376 (Astra): a RETURNING statement's row comes before its write is final; outside a transaction the commit runs as
+ * the statement ends, and a commit that fails there (disk full, I/O) only shows on the step that reaches the end. A
+ * get() that stops at the row and resets would hand back a row for a write that never happened, so these run to the end.
+ */
+export const returnsRows = (sql: string) => /\bRETURNING\b/i.test(sql);
+
 class NodeStatement implements SqliteStatement {
   private stmt: StatementSync | null;
 
-  constructor(stmt: StatementSync) {
+  constructor(
+    stmt: StatementSync,
+    private readonly returning = false,
+  ) {
     this.stmt = stmt;
   }
 
@@ -27,6 +37,7 @@ class NodeStatement implements SqliteStatement {
   }
 
   get(...params: SqlValue[]): Row | undefined {
+    if (this.returning) return (this.live().all(...params) as Row[])[0];
     return this.live().get(...params) as Row | undefined;
   }
 
@@ -49,7 +60,7 @@ class NodeConnection implements SqliteConnection {
   }
 
   prepare(sql: string): SqliteStatement {
-    return new NodeStatement(this.db.prepare(sql));
+    return new NodeStatement(this.db.prepare(sql), returnsRows(sql));
   }
 
   function(name: string, options: { deterministic?: boolean }, fn: (...args: SqlValue[]) => SqlValue): void {
