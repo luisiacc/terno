@@ -161,3 +161,113 @@ Neon read the plan against the code and made 12 points. All 12 are taken.
     - `already_linked`;
     - a resubscription;
     - admin and desktop with `apple`.
+
+## Built
+
+Built on `t3/apple-pro-subscriptions`, 2026-12-11, in six commits: the server (`feat(cloud)`), the backend (`feat(backend)`), the desktop (`feat(web)`), the purchase controller (`feat(client)`), the phone (`feat(mobile)`) and this section.
+
+### What landed
+
+- **The server (apps/cloud).**
+  - The verifier is a folder, `src/apple/`, not one `apple.ts`:
+    - `der.ts`: strict DER;
+    - `x509.ts`: certificates, and ECDSA from DER to P1363;
+    - `root.ts`: Apple Root CA G3, copied from macOS's system roots, with its SHA-256 checked in a test;
+    - `jws.ts`: ES256 only, an x5c of exactly 3, the root's bytes pinned, Apple's two OIDs, `cA` on the intermediate, the dates at `signedDate`;
+    - `state.ts`: revision 5's mapping, pure;
+    - `routes.ts`: the three routes.
+  - `APPLE_TEST_ROOT` swaps the pinned root for a test chain, and only in `dev` (`configProblem` refuses it elsewhere). `APPLE_ALLOW_SANDBOX` must be `0` or `1`.
+  - Migration `0011_apple.sql` adds two columns, a partial unique index and `apple_claims`, nothing else.
+  - The subscription row:
+    - Its id is `apl_<originalTransactionId>`. Its `creem_updated_at` holds the newest Apple `signedDate`, which is what "forward only" compares.
+    - For an Apple row, `eligible_until` is the authority: the window stored with Apple's last word, or 0 while suspended or revoked.
+    - Writes are compare-and-set over the row as it was read, with any claim change in the same D1 batch, retried up to 4 times, then 503.
+  - Ownership (revision 3):
+    - A row already linked to an account refuses any other caller with `409 already_linked`, and still takes the word (a renewal sent from another install updates the row).
+    - An unlinked row goes, in this order, to its own claim, the token's pending claim, or the install's newest pending Apple claim.
+    - Another install's purchase that was never taken up goes to the account signed in on the install that sends it; without a session, that's `already_linked` too.
+  - Notifications never link an account. They pay only a new purchase's own claim, found by its token.
+  - The entitlement's `store` is `apple` for Apple rows and `web` for every other paid source.
+  - A Sandbox row's AI guard is the smaller of $1 and its tier's guard.
+  - The admin (revision 6):
+    - shows "App Store · monthly · Sandbox";
+    - searches by original transaction;
+    - its End Pro and Undo work on Apple rows. Undo recomputes the window from the period end without Apple's billing grace, which Apple's next word restores.
+    - It refuses Check with Creem on an Apple claim and gives an Apple claim from its stored row.
+- **The backend.**
+  - `plan.applePrepare` is refused unless `proOfferEligible`, and also in a demo and on a dev run's stand-in.
+  - `plan.appleSubmit` answers `{finish, state}`:
+    - `active` or `ended` (Pro now or not), `linked` (`409 already_linked`) and `refused` (a 400) finish the transaction;
+    - `later` keeps it: unreachable, a 5xx, a 429, a 401, or a 404 (no purchase for it yet).
+  - Restore first makes this install's Apple purchase ready if none is pending, so a transaction the server never heard of has a home.
+  - Claims:
+    - A claim's `checkoutUrl` is optional in `record.ts`.
+    - An App Store claim that was made ready is not shown as a checkout waiting (`purchase.claim` stays `none`).
+    - Wake-ups don't ask about it; only paid claims and checkouts are asked about.
+    - The desktop's checkout never reuses it.
+  - `Plan.store` is optional (`store?: "apple" | "web" | null`), so fixtures elsewhere didn't change. A token from before infers `web` from `interval`. An Apple subscription is never offered a Creem upgrade.
+  - The test stand-in answers the Apple routes (without verifying anything) for the backend's tests.
+- **The desktop.** My Account says "Managed in Apple Subscriptions" in place of Manage subscription when the store is Apple.
+- **The purchase controller (`@terno/client/apple-purchase`).**
+  - `createApplePurchase` handles Get Pro and Restore, one at a time.
+  - `followTransactions` drains `Transaction.unfinished` and follows `Transaction.updates`, one transaction at a time. The host drains again on each wake.
+  - `appleOffered` mirrors `proOfferEligible`, never in the sample mail or on the stand-in, and only where StoreKit is present.
+- **The phone.**
+  - `modules/terno-iap` is an Expo module in Swift. It's autolinked from `modules/`, so `package.json` doesn't change. It adds no entitlement (`Terno.entitlements` stays empty after prebuild).
+  - It uses `purchase(confirmIn:)` on iOS 17 and later. `Transaction.updates` runs only while the root listens.
+  - `AppleWatch` is the listener. It sits at the root for your mailbox only and drains on each return to the front.
+  - My Account on Free shows:
+    - the six lines and `pro.buy.ai`;
+    - "Terno Pro", StoreKit's `displayPrice` in large figures, and "1 month, renews automatically";
+    - "Get Pro · {price} a month" and Restore Purchases;
+    - the renewal terms as the section's note, and Terms and Privacy rows;
+    - what came of a purchase or a restore, said under the section.
+  - Pro bought through Apple shows Manage subscription, which opens iOS's sheet.
+  - `apps/mobile/storekit/Terno.storekit` is the local StoreKit configuration.
+
+### Deviations
+
+- The server's code is the `src/apple/` folder rather than `src/apple.ts`, and the x509 code is `src/apple/x509.ts` as planned.
+- `Plan.store` is optional (see above).
+- A transaction with no purchase for it yet (404) is kept, not finished. The next wake or Restore sends it again.
+- Prebuild doesn't put the `.storekit` file in the scheme. For a simulator purchase, pick it in Xcode: Edit Scheme → Run → Options → StoreKit Configuration.
+- Not done here:
+  - the Codex code review (step 4);
+  - the UI rating (plan 158);
+  - screenshots of the phone's offer. I was told not to drive the simulator, so it was built but never opened.
+
+### Tests run
+
+- apps/cloud:
+  - `apple-verify` (9), `apple-state` (13) and `apple` (14, on Miniflare) all pass, as does the Apple config case in `production-boundary`.
+  - The whole suite: 370 of 372 passed on a machine at load 60–120. `admin` (a 30-second timeout) and `share-joining` (a timing assertion) failed there, and each passed when run alone.
+  - `tsc` passes for both of the Worker's tsconfigs.
+- `packages/backend/src/plan.test.ts`: 64 tests pass, 5 of them new. The backend's `cloud/` tests pass, and the backend typechecks.
+- `packages/cloud-protocol`: tests and typecheck pass.
+- `packages/client/src/apple-purchase.test.ts`: 11 tests pass. They caught a real bug: an optional call skipped sending a transaction.
+- The desktop's `my-account-tab.test.tsx`: 5 tests pass, and the web app typechecks.
+- The phone: both tsconfigs typecheck. `expo prebuild --platform ios --clean` works, and the Release simulator build succeeds (`BUILD SUCCEEDED`) with no warnings from the module.
+- oxlint passes on every changed path.
+- Failures that were already on the branch:
+  - `packages/core` typecheck: `memory.test.ts` has no Node types;
+  - `i18n/scan.test.ts`: hard-coded strings in `apps/site` and `apps/cloud/src/copy.ts`;
+  - `backend/architecture.test.ts`: a global fetch in `apps/site/src/blog/posts-batch-3.ts`.
+
+### For the owner
+
+1. **App Store Connect agreements.** Sign the Paid Applications agreement and set up banking and tax, if they aren't active.
+2. **The product.**
+   - Create the subscription group "Terno Pro" and an auto-renewable subscription, `app.terno.pro.monthly`, of 1 month.
+   - Price it at the $17.99 tier ($15 / 0.85).
+   - Give it English and Spanish names and a review screenshot. Leave Family Sharing off.
+3. **App Store Server Notifications V2.**
+   - Production URL: `https://cloud.terno.app/v1/apple/notifications`.
+   - Sandbox URL: the same while TestFlight builds point at cloud.terno.app (they do, in `app.json`). Use `https://cloud.staging.terno.app/v1/apple/notifications` only for a build pointed at staging.
+4. **`APPLE_ALLOW_SANDBOX=1`** on production, for TestFlight and App Review. Sandbox rows are stored as `store_env='sandbox'` under a $1 AI guard.
+5. **The App Store metadata:** a Terms of Use (EULA) link and the Privacy Policy link, as 3.1.2 asks.
+6. **A production deploy** of the Pro server: migration 0011, the Apple routes, the `store` in entitlements. Then a phone build with the module (TestFlight). The desktop's "Managed in Apple Subscriptions" needs the desktop release that carries it.
+7. **A sandbox purchase on TestFlight** with a sandbox tester: buy, Restore on a reinstall, cancel in Manage Subscription, and check that the renewal notifications arrive.
+8. **Follow-ups:**
+   - a resync through the App Store Server API, for a missed notification;
+   - yearly on the phone;
+   - Google Play.
