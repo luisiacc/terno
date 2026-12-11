@@ -1,0 +1,7 @@
+{
+  "name": "terno-socket",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Plan 387: the mail socket (TCP, TLS from the start or after STARTTLS) for IMAP and SMTP on the phone, with no logic of its own",
+  "license": "SEE LICENSE IN LICENSE"
+}

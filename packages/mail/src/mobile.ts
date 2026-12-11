@@ -19,6 +19,7 @@ export type { CodeAuthorization, CodeReceiver, OpenCodeReceiver, ReceivedCode } 
 export { readRedirect } from "./oauth-receiver";
 export { signInEnded } from "./oauth-flow";
 export { ProviderError } from "./types";
+export type { MailSocket, MailSocketApi, MailSocketInfo, MailSocketReader, MailSocketWriter } from "./mail-socket";
 
 export interface MobileRegistryOptions {
   /** the host's sign-in sheet on its registered redirect */

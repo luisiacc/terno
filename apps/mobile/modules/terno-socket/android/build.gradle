@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// Plan 387: the mail socket (SSLSocket: TLS from the start, or after STARTTLS), as a local Expo module.
+group = 'dev.terno'
+version = '0.1.0'
+
+android {
+  namespace "dev.terno.socket"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
