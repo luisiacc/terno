@@ -1,8 +1,12 @@
-import { signatureImageHash, type UndoSendSeconds } from "@terno/core";
+import { signatureImageHash, type AttachmentRef, type UndoSendSeconds } from "@terno/core";
 import { t } from "@terno/i18n";
-import { recipientProblem, sendBody, validRecipients, type DraftFields } from "./draft-fields";
+import { textToHtml } from "@terno/richtext/quote";
+import { mergeAttachmentRefs } from "./compose-fields";
+import { recipientProblem, sendBody, sendHtml, validRecipients, type DraftFields } from "./draft-fields";
 import type { DraftSession } from "./draft-session";
 import type { RpcLike } from "./rpc";
+import type { ResolvedSignature } from "./signature-choice";
+import { signatureAttachments } from "./signature-list";
 
 /**
  * Plan 377 §4: a composer's Send, as the desktop's (plan 158): the recipients checked, the draft stored first (the
@@ -27,22 +31,57 @@ export function emptyMessage(d: Pick<DraftFields, "mode" | "bodyText" | "attachm
   return d.mode !== "forward" && !d.bodyText.trim() && !(d.attachments ?? []).some((a) => signatureImageHash(a.contentId ?? "") === null);
 }
 
-/** What `compose.send` takes for these fields (`signature`: the signature's text) */
-export function sendParams(d: DraftFields, signature: string) {
+/**
+ * The parts of a send for these fields and its signature (the desktop's rules, plan 351): the text part (what was written,
+ * the signature's text under "-- ", the quote); with a signature that has HTML, an HTML part too (the phone's text as
+ * lines, the signature's HTML, the quote: revision 4); the files, a signature's pictures only while its HTML names them.
+ */
+export function sendParts(d: DraftFields, signature: ResolvedSignature | null): { bodyText: string; bodyHtml: string | undefined; attachments: AttachmentRef[] } {
+  const html = signature?.html ?? "";
+  return {
+    bodyText: sendBody(d, signature?.text ?? ""),
+    // the phone writes plain text: the HTML part is its lines (a desktop draft's formatting went when it was edited here)
+    bodyHtml: html ? sendHtml(textToHtml(d.bodyText), d, html) : undefined,
+    attachments: (d.attachments ?? []).filter((a) => {
+      const hash = signatureImageHash(a.contentId ?? "");
+      return hash === null || (html !== "" && signature!.images.includes(hash));
+    }),
+  };
+}
+
+/** What `compose.send` takes for these fields and the draft's signature */
+export function sendParams(d: DraftFields, signature: ResolvedSignature | null) {
   return {
     accountId: d.accountId,
     to: validRecipients(d.toText),
     cc: validRecipients(d.ccText),
     bcc: validRecipients(d.bccText),
     subject: d.subject,
-    bodyText: sendBody(d, signature),
+    ...sendParts(d, signature),
     inReplyToMessageId: d.inReplyToMessageId ?? undefined,
     forwardOfMessageId: d.forwardOfMessageId ?? undefined,
-    // a forward's files; a signature's pictures go only with its HTML, which a plain-text send hasn't
-    attachments: (d.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null),
     // plan 133 §8: the body as the user left it, before signature and quote
     authoredText: d.bodyText,
   };
+}
+
+/**
+ * Plan 351 (revision 3), on the phone (plan 385 §5): each picture the signature names becomes one of the draft's files
+ * before its last save, so the draft (then the send, or the held send its Undo gives back) owns it. One a send undone
+ * left is kept. A From changed and not stored yet is stored first: a store never takes both in one save (round 2 #2).
+ */
+async function stagePictures(rpc: RpcLike, session: DraftSession, signature: ResolvedSignature | null): Promise<string | null> {
+  const d = session.fields;
+  if (!signature?.images.length || !signature.html) return null;
+  let refs: AttachmentRef[];
+  try {
+    refs = await signatureAttachments(rpc, d.accountId, signature, d.attachments ?? []);
+  } catch (error) {
+    return [t("signatures.error.imageMissing"), message(error)].join(" ");
+  }
+  if (!refs.length) return null;
+  if (!session.editHeld({ attachments: mergeAttachmentRefs(session.fields.attachments ?? [], refs) })) return t("attachments.unavailable");
+  return null;
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -53,7 +92,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * reply sent untouched is stored first (6); a stored revision the store no longer has makes the draft gone, to keep as
  * a copy (11).
  */
-export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSeconds: UndoSendSeconds | null; signature: string; now?: () => number }): Promise<SendOutcome> {
+export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSeconds: UndoSendSeconds | null; signature: ResolvedSignature | null; now?: () => number }): Promise<SendOutcome> {
   if (session.isFrozen) return { kind: "failed", message: t("compose.cantChangeNow") };
   session.freeze();
   const d = session.fields;
@@ -63,12 +102,19 @@ export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSe
     return { kind: "problem", ...problem };
   }
   session.materialize();
-  const stored = (await session.flush()) ? session.stored : null;
-  if (!stored || !stored.generation) {
+  const unsaved = () => {
     session.thaw();
-    return { kind: "unsaved", message: t(session.status === "gone" ? "compose.recovery.sendBlocked" : "mobile.compose.unsaved") };
+    return { kind: "unsaved" as const, message: t(session.status === "gone" ? "compose.recovery.sendBlocked" : "mobile.compose.unsaved") };
+  };
+  if (!(await session.flush())) return unsaved();
+  const staging = await stagePictures(rpc, session, o.signature);
+  if (staging) {
+    session.thaw();
+    return { kind: "failed", message: staging };
   }
-  const params = { ...sendParams(d, o.signature), draftId: stored.id, draftGeneration: stored.generation, draftRevision: stored.revision };
+  const stored = (await session.flush()) ? session.stored : null;
+  if (!stored || !stored.generation) return unsaved();
+  const params = { ...sendParams(session.fields, o.signature), draftId: stored.id, draftGeneration: stored.generation, draftRevision: stored.revision };
   try {
     if (o.holdSeconds !== null) {
       const windowMs = o.holdSeconds * 1000;

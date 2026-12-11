@@ -2,14 +2,14 @@ import { draftingOffered } from "@terno/client/ai-offer";
 import type { WriteTone } from "@terno/client/ai-write";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
 import { emptyMessage, sendDraft } from "@terno/client/send-draft";
-import { chooseSignature, resolveSignature } from "@terno/client/signature-choice";
+import { chooseSignature, picturesIn, resolveSignature } from "@terno/client/signature-choice";
 import { insertSnippet, type SnippetInserted } from "@terno/client/snippet-fill";
 import { formatBytes } from "@terno/client/format";
 import { derive, serialize, type FieldState } from "@terno/client/recipient-field";
 import { signatureImageHash, type Account, type Snippet } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type HostInstance, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type HostInstance, type TextInputInstance } from "react-native";
 import { useClient } from "../client-context";
 import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
@@ -19,6 +19,7 @@ import { fromChoices } from "../lib/compose-open";
 import { composer, type ComposerOpen } from "../lib/composer";
 import { heldSend, sentTo } from "../lib/held-send";
 import { commitFields, type RecipientName } from "../lib/recipient-entry";
+import { useSignaturePictures } from "../lib/signature-pictures";
 import { useWatched, useWriting } from "../lib/use-writing";
 import { markOf, metrics, usePalette } from "../theme";
 import { FadeWords } from "./fade-words";
@@ -27,6 +28,7 @@ import { KEYBOARD_BAR_HEIGHT, KeyboardBar } from "./keyboard-bar";
 import { Pill, ripple } from "./kit";
 import { menuSheet, type MenuEntry } from "./menu-store";
 import { RecipientField } from "./recipient-field";
+import { SignatureImage } from "./signature-image";
 import { snack } from "./snack-store";
 import { type } from "./type";
 import { WriteSheet } from "./write-sheet";
@@ -162,6 +164,10 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
   const signatures = boot?.signatures ?? null;
   const signature = resolveSignature(f, accounts, signatures);
   const signatureName = signature ? signatures?.find((s) => s.id === signature.id)?.name || t("signatures.untitled") : t("compose.signature.none");
+  // plan 385 §5: its pictures show under its text, as they'll go (a signature that is only a logo too), read while this is open
+  const signaturePictures = picturesIn(signature?.html ?? "");
+  const pictureImages = useSignaturePictures(signaturePictures.map((x) => x.hash));
+  const { width: screenWidth } = useWindowDimensions();
   // each submission, Try Again too, as the draft is now: its gate and its account's signature
   const now = { offered, signature: signature?.text ?? null };
 
@@ -257,7 +263,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
     setSending(true);
     composer.setBusy(open, true);
     const settings = boot?.settings;
-    const out = await sendDraft(client, session, { holdSeconds: settings?.undoSend ? settings.undoSendSeconds : null, signature: signature?.text ?? "" });
+    const out = await sendDraft(client, session, { holdSeconds: settings?.undoSend ? settings.undoSendSeconds : null, signature });
     if (out.kind === "held") {
       heldSend.show({ draftId: out.draftId, goesAt: out.goesAt, windowMs: out.windowMs, ...sentTo(d) });
       composer.sent(open);
@@ -304,7 +310,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
       }
       if (!picked.files.length || !still()) return;
       setAdding(picked.files.length);
-      const result = await attachToDraft({ rpc: client, session, accounts, signature: signature?.text ?? "", open: still, yieldTo: nextTask }, picked.files);
+      const result = await attachToDraft({ rpc: client, session, accounts, signature, open: still, yieldTo: nextTask }, picked.files);
       if (still()) {
         setF(session.fields);
         setProblem(result.problem);
@@ -475,6 +481,13 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
             </Pressable>
           ) : null}
           {signature?.text.trim() ? <Text style={[styles.signature, { color: p.ink2 }]}>{signature.text.trim()}</Text> : null}
+          {signaturePictures.length ? (
+            <View style={styles.signaturePictures}>
+              {signaturePictures.map((x) => (
+                <SignatureImage key={x.hash} uri={pictureImages.uri(x.hash)} width={x.width} max={screenWidth - 2 * metrics.gutter} />
+              ))}
+            </View>
+          ) : null}
           {f.quotedText && f.includeQuote ? (
             <View style={styles.quote}>
               <View style={styles.pills}>
@@ -559,6 +572,7 @@ const styles = StyleSheet.create({
   aiNote: { marginHorizontal: metrics.gutter - 8, marginTop: 12, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 16, gap: 10 },
   undo: { paddingHorizontal: metrics.gutter, marginTop: 10, gap: 8, alignItems: "flex-start" },
   signature: { ...type.subhead, lineHeight: type.subhead.lineHeight! + 1, paddingHorizontal: metrics.gutter, marginTop: 14 },
+  signaturePictures: { paddingHorizontal: metrics.gutter, marginTop: 8, gap: 6, alignItems: "flex-start" },
   quote: { paddingHorizontal: metrics.gutter, marginTop: 16, gap: 10 },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   quoted: { ...type.subhead, lineHeight: type.subhead.lineHeight! + 1 },

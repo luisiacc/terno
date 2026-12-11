@@ -36,7 +36,7 @@ const outlook = [{ id: 1, kind: "microsoft", email: "me@acme.studio" }] as Accou
 const gmail = [{ id: 1, kind: "gmail", email: "me@gmail.com" }] as Account[];
 const target = (rpc: RpcLike, accounts: readonly Account[], over: Partial<AttachTo> = {}) => {
   const session = new DraftSession(rpc, newFields(1));
-  return { session, to: { rpc, session, accounts, signature: "", open: () => true, yieldTo: async () => {}, ...over } as AttachTo };
+  return { session, to: { rpc, session, accounts, signature: null, open: () => true, yieldTo: async () => {}, ...over } as AttachTo };
 };
 
 describe("plan 379 §8: files picked on the phone go into its draft", () => {
@@ -136,5 +136,22 @@ describe("plan 379 §8: files picked on the phone go into its draft", () => {
     const refused = await attachToDraft(restless.to, [file("a.txt", new Uint8Array([1]))]);
     expect(refused.added).toBe(0);
   });
-});
 
+  // plan 385 §5: Send carries the signature's HTML and pictures, so the size check counts them
+  it("counts the signature's HTML and its pictures: one not yet the draft's file is counted at its largest", async () => {
+    const hash = "c".repeat(32);
+    const html = `<div>Ana</div><div><img src="cid:terno-sig-${hash}@terno" alt="" style="max-width:100%;height:auto"></div>`;
+    const signature = { id: "g_sig000000001", text: "Ana", html, images: [hash], edited: false };
+    // near the limit: the words go twice (text and HTML part); a 256 KB picture tips it over
+    const body = "x".repeat(9_500_000);
+    const e = engine();
+    const waiting = target(e.rpc, outlook, { signature });
+    waiting.session.edit({ bodyText: body });
+    expect(await attachToDraft(waiting.to, [file("a.txt", new Uint8Array([1]))])).toEqual({ added: 0, problem: expect.stringMatching(/too large|too big/i) });
+    expect(e.of("attachments.create")).toHaveLength(0);
+    // the same picture already the draft's file (a send undone) is counted at its own size
+    const staged = target(e.rpc, outlook, { signature });
+    staged.session.edit({ bodyText: body, attachments: [{ assetId: "s1", filename: "signature.png", mime: "image/png", size: 900, contentId: `terno-sig-${hash}@terno` }] });
+    expect((await attachToDraft(staged.to, [file("a.txt", new Uint8Array([1]))])).added).toBe(1);
+  });
+});

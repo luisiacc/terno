@@ -1,6 +1,8 @@
 import type { Account, Signature } from "@terno/core";
-import { expect, it } from "vitest";
-import { chooseSignature, editableAsText, keptHtml, plainSignatureHtml, resolveSignature } from "./signature-choice";
+import { describe, expect, it } from "vitest";
+import { toEmailHtml, parseHtml, schema, signatureText } from "@terno/richtext";
+import { JSDOM } from "jsdom";
+import { chooseSignature, editableAsText, keptHtml, pictureHtml, picturesIn, pictureWidth, plainSignatureHtml, resolveSignature, roomForPicture, textAndPictures, textAndPicturesHtml } from "./signature-choice";
 
 const sig = (id: string, html: string, text = "Luis"): Signature => ({ id, name: id, html, text, createdAt: 1, updatedAt: 1 });
 const account = { id: 1, signatureNew: "g_work00000001", signatureReply: null } as unknown as Account;
@@ -48,4 +50,61 @@ it("keeps the HTML it was opened with until its text is edited: a new name never
   expect(keptHtml("Ana\nCEO", opened)).toBe(opened.html);
   expect(keptHtml("Ana\nCTO", opened)).toBe(plainSignatureHtml("Ana\nCTO"));
   expect(keptHtml("Ana", null)).toBe(plainSignatureHtml("Ana"));
+});
+
+describe("plan 385 §5: a signature as text and pictures", () => {
+  const a = "a".repeat(32), b = "b".repeat(32);
+  const dom = new JSDOM("").window.document.implementation;
+
+  it("writes a picture exactly as the desktop's editor does, so the two round-trip", () => {
+    // the desktop's editor: a paragraph holding one image node, 240 wide when larger
+    const doc = schema.node("doc", null, [schema.node("paragraph", null, [schema.text("Ana")]), schema.node("paragraph", null, [schema.nodes.image!.create({ cid: `terno-sig-${a}@terno`, alt: "", width: 240 })])]);
+    const desktop = toEmailHtml(doc);
+    const phone = textAndPicturesHtml({ text: "Ana", pictures: [{ hash: a, width: pictureWidth(800) }] }, null);
+    expect(phone).toBe(desktop);
+    // and read back by the desktop: its text leaves the logo's line out
+    const back = parseHtml(phone, dom);
+    expect(toEmailHtml(back)).toBe(phone);
+    expect(signatureText(back)).toBe("Ana");
+    expect(pictureWidth(240)).toBeNull();
+  });
+
+  it("is text in plain lines with pictures alone on the lines under it; anything else is the desktop's", () => {
+    const html = plainSignatureHtml("Ana\nAcme") + pictureHtml({ hash: a, width: 240 }) + pictureHtml({ hash: b, width: null });
+    expect(textAndPictures({ html, text: "Ana\nAcme" })).toEqual({ text: "Ana\nAcme", pictures: [{ hash: a, width: 240 }, { hash: b, width: null }] });
+    expect(textAndPictures({ html: pictureHtml({ hash: a, width: null }), text: "" })).toEqual({ text: "", pictures: [{ hash: a, width: null }] });
+    expect(textAndPictures({ html: "", text: "" })).toEqual({ text: "", pictures: [] });
+    // a picture above the text, beside it, linked, or with words of its own
+    expect(textAndPictures({ html: pictureHtml({ hash: a, width: null }) + "<div>Ana</div>", text: "Ana" })).toBeNull();
+    expect(textAndPictures({ html: `<div>Ana<img src="cid:terno-sig-${a}@terno" alt="" style="max-width:100%;height:auto"></div>`, text: "Ana" })).toBeNull();
+    expect(textAndPictures({ html: `<div><a href="https://acme.test"><img src="cid:terno-sig-${a}@terno" alt="" style="max-width:100%;height:auto"></a></div>`, text: "" })).toBeNull();
+    expect(textAndPictures({ html: `<div><img src="cid:terno-sig-${a}@terno" alt="Acme" style="max-width:100%;height:auto"></div>`, text: "Acme" })).toBeNull();
+    expect(textAndPictures({ html: "<div><b>Ana</b></div>" + pictureHtml({ hash: a, width: null }), text: "Ana" })).toBeNull();
+  });
+
+  it("an edit keeps what it doesn't touch: new text keeps the pictures, a new picture keeps the text's lines as they were", () => {
+    const html = "<p>Ana</p>" + pictureHtml({ hash: a, width: 240 });
+    const opened = { text: "Ana", html };
+    // nothing changed: as it was, to the byte
+    expect(textAndPicturesHtml({ text: "Ana", pictures: [{ hash: a, width: 240 }] }, opened)).toBe(html);
+    expect(textAndPicturesHtml({ text: "Ana R", pictures: [{ hash: a, width: 240 }] }, opened)).toBe(plainSignatureHtml("Ana R") + pictureHtml({ hash: a, width: 240 }));
+    expect(textAndPicturesHtml({ text: "Ana", pictures: [{ hash: a, width: 240 }, { hash: b, width: null }] }, opened)).toBe("<p>Ana</p>" + pictureHtml({ hash: a, width: 240 }) + pictureHtml({ hash: b, width: null }));
+    expect(textAndPicturesHtml({ text: "Ana", pictures: [] }, opened)).toBe("<p>Ana</p>");
+  });
+
+  it("a desktop signature with formatting, renamed, keeps its HTML (Astra's review of plan 385, 2)", () => {
+    const rich = `<div><b>Ana</b></div><div><a href="https://acme.test"><img src="cid:terno-sig-${a}@terno" alt="" width="120" style="max-width:100%;height:auto"></a></div>`;
+    expect(textAndPicturesHtml({ text: "Ana", pictures: [] }, { text: "Ana", html: rich })).toBe(rich);
+    // the pictures any signature shows, with their widths, for its thumbnails
+    expect(picturesIn(rich)).toEqual([{ hash: a, width: 120 }]);
+    expect(picturesIn(`<img src="cid:terno-sig-${a}@terno"><img src='cid:terno-sig-${b}@terno' width=60><img src="cid:terno-sig-${a}@terno">`)).toEqual([{ hash: a, width: null }, { hash: b, width: 60 }]);
+  });
+
+  it("holds six different pictures; the same one again counts once", () => {
+    const six = ["1", "2", "3", "4", "5", "6"].map((c) => ({ hash: c.repeat(32), width: null }));
+    expect(roomForPicture(six.slice(0, 5))).toBe(true);
+    expect(roomForPicture(six)).toBe(false);
+    expect(roomForPicture(six, "1".repeat(32))).toBe(true);
+    expect(roomForPicture([...six.slice(0, 5), six[0]!])).toBe(true);
+  });
 });

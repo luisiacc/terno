@@ -133,6 +133,21 @@ export class DraftSession {
   }
 
   /**
+   * An edit Send itself makes to the draft it holds still (plan 385 §5: its signature's pictures become its files before
+   * the last save). False once it's closed.
+   */
+  editHeld(patch: Partial<DraftFields>): boolean {
+    if (this.closed) return false;
+    const frozen = this.frozen;
+    this.frozen = false;
+    try {
+      return this.edit(patch);
+    } finally {
+      this.frozen = frozen;
+    }
+  }
+
+  /**
    * What's on screen stored even untouched: a message a link filled in, or Send on a reply as it was prefilled. A draft
    * already stored, or with edits pending, has nothing more to do (review, 6).
    */

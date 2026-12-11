@@ -1,24 +1,26 @@
 import { fileTooLarge, gmailRefusal, incomingRef, stageFiles, type FileSource } from "@terno/client/attachment-stage";
 import { mergeAttachmentRefs } from "@terno/client/compose-fields";
-import { sendBody } from "@terno/client/draft-fields";
 import type { DraftSession } from "@terno/client/draft-session";
 import type { RpcLike } from "@terno/client/rpc";
-import { MAX_ATTACHMENT_BYTES, attachmentMessageBudgetAsync, signatureImageHash, type Account, type AttachmentRef } from "@terno/core";
+import { sendParts } from "@terno/client/send-draft";
+import type { ResolvedSignature } from "@terno/client/signature-choice";
+import { unstagedPictures } from "@terno/client/signature-list";
+import { MAX_ATTACHMENT_BYTES, attachmentMessageBudgetAsync, type Account, type AttachmentRef } from "@terno/core";
 import { t } from "@terno/i18n";
 
 /**
  * Plan 379 §8: files picked on the phone go into its draft, by the desktop's rules (plan 76, plan 293). A Gmail account
  * leaves out what Gmail won't send and says why; a file mail can't carry at all is named with the limit; the message's
- * size is checked before anything is stored (the phone sends plain text: what was written, the signature's text, the
- * quote, and the draft's files). Staged a chunk at a time (`stageFiles`), each step checking the draft is still there,
+ * size is checked before anything is stored, as Send will send it (plan 385 §5: the text part, the HTML part a signature
+ * with HTML adds, the draft's files, and the signature's pictures not yet its files, at their largest). Staged a chunk at a time (`stageFiles`), each step checking the draft is still there,
  * still open and still on that account; what's staged is the draft's only once it's taken, else it's discarded.
  */
 export interface AttachTo {
   rpc: RpcLike;
   session: DraftSession;
   accounts: readonly Account[];
-  /** the draft's signature as sent, in text */
-  signature: string;
+  /** the draft's signature as it resolves now */
+  signature: ResolvedSignature | null;
   /** the composer is still this draft's (not closed, sent or replaced) */
   open(): boolean;
   /** the phone yields a frame per await; a long body's count lets the screen draw between parts */
@@ -30,9 +32,6 @@ export interface Attached {
   added: number;
   problem: string | null;
 }
-
-/** the files as sent: a signature's pictures go only with HTML, which the phone's plain text hasn't */
-const sentFiles = (refs: readonly AttachmentRef[] | undefined) => (refs ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
 
 export async function attachToDraft(to: AttachTo, picked: readonly FileSource[]): Promise<Attached> {
   const accountId = to.session.fields.accountId;
@@ -70,7 +69,8 @@ export async function attachToDraft(to: AttachTo, picked: readonly FileSource[])
   const fits = async (refs: readonly AttachmentRef[]): Promise<boolean> => {
     for (let attempt = 0; attempt < 5; attempt++) {
       const d = to.session.fields;
-      const ok = await attachmentMessageBudgetAsync(sendBody(d, to.signature), undefined, [...sentFiles(d.attachments), ...refs], to.yieldTo);
+      const parts = sendParts(d, to.signature);
+      const ok = await attachmentMessageBudgetAsync(parts.bodyText, parts.bodyHtml, [...parts.attachments, ...unstagedPictures(to.signature, d.attachments), ...refs], to.yieldTo);
       if (to.session.fields === d) return ok;
     }
     return false;

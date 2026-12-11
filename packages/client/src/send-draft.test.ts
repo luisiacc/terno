@@ -4,12 +4,15 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { NO_AUTO, type DraftFields } from "./draft-fields";
 import { DraftSession } from "./draft-session";
 import type { RpcLike } from "./rpc";
-import { emptyMessage, sendDraft } from "./send-draft";
+import { emptyMessage, sendDraft, sendParts } from "./send-draft";
+import type { ResolvedSignature } from "./signature-choice";
 
 const fields = (over: Partial<DraftFields> = {}): DraftFields => ({
   accountId: 1, threadId: null, mode: "new", toText: "ana@example.com", ccText: "", bccText: "", auto: NO_AUTO, subject: "Hi", subjectEdited: true,
   bodyText: "", bodyHtml: "", quotedText: "", includeQuote: false, inReplyToMessageId: null, forwardOfMessageId: null, uiState: "open", ...over,
 });
+
+const sig = (text: string, html = "", images: string[] = []): ResolvedSignature => ({ id: "g_sig000000001", text, html, images, edited: false });
 
 /** a store that answers at once; `fail` names a method that fails */
 function store(fail?: string) {
@@ -20,6 +23,7 @@ function store(fail?: string) {
       if (method === fail) throw new Error("offline");
       if (method === "drafts.save") return { id: 7, generation: "g1", revision: ((params.baseRevision as number | undefined) ?? 0) + 1 };
       if (method === "compose.hold") return { held: true };
+      if (method === "signatures.attach") return { assetId: `sig-${(params.hash as string).slice(0, 4)}`, filename: "signature.png", mime: "image/png", size: 900, contentId: `terno-sig-${params.hash as string}@terno` };
       return {};
     },
   } as unknown as RpcLike;
@@ -33,7 +37,7 @@ describe("a composer's Send (plan 377 §4)", () => {
     const { rpc, calls } = store();
     const s = new DraftSession(rpc, fields());
     s.edit({ bodyText: "See you" });
-    const out = await sendDraft(rpc, s, { holdSeconds: 10, signature: "Ana", now: () => 1_000 });
+    const out = await sendDraft(rpc, s, { holdSeconds: 10, signature: sig("Ana"), now: () => 1_000 });
     expect(out).toEqual({ kind: "held", draftId: 7, goesAt: 11_000, windowMs: 10_000 });
     expect(calls.map((c) => c[0])).toEqual(["drafts.save", "compose.hold"]);
     expect(calls[1]![1]).toMatchObject({ draftId: 7, draftGeneration: "g1", draftRevision: 1, holdSeconds: 10, to: [{ email: "ana@example.com", name: "" }], authoredText: "See you" });
@@ -44,7 +48,7 @@ describe("a composer's Send (plan 377 §4)", () => {
     const { rpc, calls } = store();
     const s = new DraftSession(rpc, fields());
     s.edit({ bodyText: "Now" });
-    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: "" })).toEqual({ kind: "sent" });
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: null })).toEqual({ kind: "sent" });
     s.edit({ bodyText: "Now!" });
     await s.flush();
     expect(calls.map((c) => c[0])).toEqual(["drafts.save", "compose.send"]);
@@ -52,9 +56,9 @@ describe("a composer's Send (plan 377 §4)", () => {
 
   it("sends nothing with nobody to send to, or a typed address that isn't one", async () => {
     const { rpc, calls } = store();
-    const none = await sendDraft(rpc, new DraftSession(rpc, fields({ toText: "" })), { holdSeconds: null, signature: "" });
+    const none = await sendDraft(rpc, new DraftSession(rpc, fields({ toText: "" })), { holdSeconds: null, signature: null });
     expect(none.kind).toBe("problem");
-    const bad = await sendDraft(rpc, new DraftSession(rpc, fields({ toText: "ana@" })), { holdSeconds: null, signature: "" });
+    const bad = await sendDraft(rpc, new DraftSession(rpc, fields({ toText: "ana@" })), { holdSeconds: null, signature: null });
     expect(bad).toMatchObject({ kind: "problem", field: "to" });
     expect(calls).toHaveLength(0);
   });
@@ -63,12 +67,12 @@ describe("a composer's Send (plan 377 §4)", () => {
     const unsaved = store("drafts.save");
     const a = new DraftSession(unsaved.rpc, fields());
     a.edit({ bodyText: "x" });
-    expect(await sendDraft(unsaved.rpc, a, { holdSeconds: null, signature: "" })).toEqual({ kind: "unsaved", message: en["mobile.compose.unsaved"] });
+    expect(await sendDraft(unsaved.rpc, a, { holdSeconds: null, signature: null })).toEqual({ kind: "unsaved", message: en["mobile.compose.unsaved"] });
     expect(unsaved.calls.some((c) => c[0] === "compose.send")).toBe(false);
     const down = store("compose.send");
     const b = new DraftSession(down.rpc, fields());
     b.edit({ bodyText: "x" });
-    expect(await sendDraft(down.rpc, b, { holdSeconds: null, signature: "" })).toEqual({ kind: "failed", message: "Couldn’t send: offline" });
+    expect(await sendDraft(down.rpc, b, { holdSeconds: null, signature: null })).toEqual({ kind: "failed", message: "Couldn’t send: offline" });
   });
 
   it("an empty message is one without text or a file; a forward never is", () => {
@@ -97,7 +101,7 @@ describe("Astra's review of step 4", () => {
     } as unknown as RpcLike;
     const s = new DraftSession(rpc, fields());
     s.edit({ bodyText: "checked" });
-    const sending = sendDraft(rpc, s, { holdSeconds: 5, signature: "" });
+    const sending = sendDraft(rpc, s, { holdSeconds: 5, signature: null });
     await Promise.resolve();
     expect(s.edit({ toText: "ana@example.com, bo@" })).toBe(false);
     release();
@@ -110,7 +114,7 @@ describe("Astra's review of step 4", () => {
   it("stores an untouched reply first, then sends it", async () => {
     const { rpc, calls } = store();
     const s = new DraftSession(rpc, fields({ mode: "reply", auto: { to: ["ana@example.com"], cc: [], bcc: [] } }));
-    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: "" })).toEqual({ kind: "sent" });
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: null })).toEqual({ kind: "sent" });
     expect(calls.map((c) => c[0])).toEqual(["drafts.save", "compose.send"]);
   });
 
@@ -121,7 +125,58 @@ describe("Astra's review of step 4", () => {
     } as unknown as RpcLike;
     const s = new DraftSession(rpc, fields());
     s.edit({ bodyText: "x" });
-    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: "" })).toMatchObject({ kind: "unsaved" });
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: null })).toMatchObject({ kind: "unsaved" });
     expect(s.status).toBe("gone");
+  });
+});
+
+describe("plan 385 §5: the phone sends a signature as the desktop does", () => {
+  beforeAll(() => setLocale("en", en));
+  const hash = "c".repeat(32);
+  const logo = `<div>Ana</div><div><img src="cid:terno-sig-${hash}@terno" alt="" width="240" style="max-width:100%;height:auto"></div>`;
+
+  it("sends the signature's HTML with its picture as the draft's own inline file, staged before the last save", async () => {
+    const { rpc, calls } = store();
+    const s = new DraftSession(rpc, fields());
+    s.edit({ bodyText: "See you\n" });
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: sig("Ana", logo, [hash]) })).toEqual({ kind: "sent" });
+    expect(calls.map((c) => c[0])).toEqual(["drafts.save", "signatures.attach", "drafts.save", "compose.send"]);
+    expect(calls[1]![1]).toEqual({ accountId: 1, hash });
+    // the draft owns the picture: its last save names it, and the send is fenced by that save's revision
+    expect(calls[2]![1].attachments).toEqual([expect.objectContaining({ contentId: `terno-sig-${hash}@terno` })]);
+    const sent = calls[3]![1];
+    expect(sent).toMatchObject({ draftRevision: 2, attachments: [expect.objectContaining({ contentId: `terno-sig-${hash}@terno` })] });
+    expect(sent.bodyText).toBe("See you\n\n-- \nAna");
+    // the HTML: the words, then the signature without its "-- " line, its picture by content id
+    expect(sent.bodyHtml).toContain("<div>See you</div>");
+    expect(sent.bodyHtml).toContain(`<div>${logo}</div>`);
+    expect(sent.bodyHtml).not.toContain("-- ");
+  });
+
+  it("after Undo send, the picture the held send left is used again, never staged twice", async () => {
+    const { rpc, calls } = store();
+    const kept = { assetId: "sig-cccc", filename: "signature.png", mime: "image/png", size: 900, contentId: `terno-sig-${hash}@terno` };
+    const s = new DraftSession(rpc, fields({ bodyText: "Again", attachments: [kept] }), { id: 7, generation: "g1", revision: 3 });
+    s.edit({ bodyText: "Again!" });
+    expect((await sendDraft(rpc, s, { holdSeconds: 5, signature: sig("Ana", logo, [hash]) })).kind).toBe("held");
+    expect(calls.map((c) => c[0])).toEqual(["drafts.save", "compose.hold"]);
+    expect(calls[1]![1].attachments).toEqual([kept]);
+  });
+
+  it("a picture that can't be staged stops the send and says so; the draft can be edited again", async () => {
+    const { rpc, calls } = store("signatures.attach");
+    const s = new DraftSession(rpc, fields());
+    s.edit({ bodyText: "x" });
+    const out = await sendDraft(rpc, s, { holdSeconds: null, signature: sig("", logo, [hash]) });
+    expect(out).toMatchObject({ kind: "failed", message: expect.stringContaining(en["signatures.error.imageMissing"]) });
+    expect(calls.some((c) => c[0] === "compose.send")).toBe(false);
+    expect(s.edit({ bodyText: "y" })).toBe(true);
+  });
+
+  it("a plain signature (text alone) sends text alone, as before; another signature's picture left on the draft isn't sent", () => {
+    const stale = { assetId: "old", filename: "signature.png", mime: "image/png", size: 1, contentId: `terno-sig-${"d".repeat(32)}@terno` };
+    const parts = sendParts(fields({ bodyText: "Hi", attachments: [stale] }), sig("Ana"));
+    expect(parts).toEqual({ bodyText: "Hi\n\n-- \nAna", bodyHtml: undefined, attachments: [] });
+    expect(sendParts(fields({ bodyText: "", attachments: [stale] }), sig("", logo, [hash])).attachments).toEqual([]);
   });
 });
