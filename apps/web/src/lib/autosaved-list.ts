@@ -21,7 +21,8 @@ export function autosavedList<T extends Item, F, R>(backend: ListBackend<T, F, R
       status: { get: () => useSaveStatus.getState(), set: (next) => useSaveStatus.setState(next, true) },
       unsaved: { get: () => useUnsaved.getState(), set: (next) => useUnsaved.setState(next, true) },
     },
-    { error: (text) => snack.error(text), undo: registerUndo },
+    // read at use, not when the list is made: a module that imports a list loads without the snack (tests mock it)
+    { error: (text) => snack.error(text), undo: (run) => registerUndo(run) },
   );
   return { ...list, useList, useSaveStatus, useUnsaved };
 }
