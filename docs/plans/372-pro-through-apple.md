@@ -295,3 +295,38 @@ Astra's security review (13 findings) changes the design in these places. The ba
    - A transaction that gives Pro on the buying install reissues the paid claim's proof and its 30-day window, in the same batch. `{claimId, claimSecret}` comes back in the answer.
 9. **The backend keeps what the server took.** Before StoreKit finishes a transaction the server took, the backend writes it down: a reissued claim is kept as paid, and the record is marked stale. The next wake then starts or refreshes Pro even when this answer's follow-up failed.
 10. **Restore retries.** The purchase controller keeps a restore marker in host storage (the phone's keychain). It's set before Restore sends anything and cleared only when every subscription got a final answer. Each drain while it's set reads the current entitlements again (never `AppStore.sync`, which stays on the explicit Restore).
+
+## Astra's review
+
+Astra reviewed the security of the built series and found 13 problems. All 13 are fixed, each with a regression test that fails without its fix. The design changes are under "Revisions after Astra's review".
+
+1. **P1: another account could take a paid claim before the buyer started it.** The claim the signed `appAccountToken` names now stays the buyer's. Another install gets `409 already_linked`, signed in or not, and the claim is never voided or moved; the old test that expected the transfer now expects the refusal.
+2. **P1: the relay could spend past the $1 Sandbox limit.** The reservation's SQL now caps a Sandbox row at $1 itself, whatever the tier's stored limit (tested with a stored tier of $50).
+3. **P1: a 5xx while starting Pro could leave a payer Free.** Before StoreKit may finish, the backend writes down what the server took: the paid purchase, under its reissued proof, and a stale record. The next wake then starts Pro; if that write fails, the transaction isn't finished.
+4. **P1: Restore could bind to an account the person had signed out of.** The server no longer reads "the install's most recent session". It counts only the session the request sends, live and bound to the sending install, and the backend sends it only while signed in.
+5. **P1: a terno.app subscriber could buy again on the iPhone.** `/v1/apple/claim` refuses `already_subscribed` when the sent session's account already pays for Pro (either store), and `/v1/checkout` does the same for an App Store subscriber. The backend says why in plain English and Spanish.
+6. **P1: a same-period transaction erased Apple's billing grace.** The grace deadline is kept in `apple_facts` until Apple says another, the period renews, or it expires or is revoked. Every live status's window takes it into account.
+7. **P1: a phone transaction could make a delayed billing notification be dropped.** Notifications compare against their own clock (`creem_updated_at`) and phone transactions against theirs (`apple_facts.txAt`). A notification about an older period than the row's changes no status.
+8. **P1: an older refund could undo a newer refund reversal.** The latest refund decision and its `signedDate` are kept per transaction, including REFUND_REVERSED, so an older decision changes nothing. Both delivery orders are tested.
+9. **P1: turning Sandbox off left Sandbox accounts Pro.** `choosePro` and the relay's reservation take the environment's policy at read time, so turning the flag off ends their Pro. A word that ends a subscription (EXPIRED, GRACE_PERIOD_EXPIRED, REFUND, REVOKE) still closes an existing Sandbox row.
+10. **P2: an expired transaction could block Get Pro and Restore.** A claim is paid only by a transaction that gives Pro now. A row that stops giving Pro, without a refund, puts its unredeemed paid claim back to pending, so the phone's controls come back after the next wake.
+11. **P2: a subscription could outlive its unredeemed claim.** A transaction that gives Pro on the buying install, while the purchase is on no account yet, reissues the claim's proof and its 30-day window in the same batch, and returns the new proof.
+12. **P2: a failed Restore of an already-finished purchase never retried.** The purchase controller keeps a Restore mark in the phone's keychain, set before anything is sent and cleared only when every subscription gets a final answer. Each drain reads the current subscriptions again while the mark is set, without `AppStore.sync`.
+13. **P2: Undo End Pro lost Apple's billing grace.** The grace lives in `apple_facts`, apart from the admin's suspension, so Undo recomputes the window from Apple's latest word, grace included.
+
+One more fix came out of my own review of the change: a row from before migration 0012 holds no `apple_facts`. It's now written once, so a word that changes nothing about it is still marked, and a reissued proof is still given.
+
+### Tests run
+
+- apps/cloud (Miniflare): `apple` (21), `apple-state` (20), `apple-verify`, `relay`, `admin`, `purchase`, `start`, `production-boundary`, `catalog`, `yearly`, `sign-in`, `usage`, `billing-repairs`, `review-2026-11-28`, `environments`, `provider`, `share-ai` and `share-devices`: 268 of 268 pass.
+  - The new route tests were run against the routes as they were: all 7 fail there. The relay's $1 test fails with the cap taken out of the SQL, and the pre-0012 row test fails without its fix.
+- `packages/backend/src/plan.test.ts` and the backend's `cloud/` tests: 79 pass, 4 of them new.
+- `pnpm exec vitest run --project unit apps/mobile packages/client packages/cloud-protocol`: 692 pass, 2 of them new in `apple-purchase.test.ts`.
+- Typecheck passes for apps/cloud (both configs), packages/backend, packages/cloud-protocol, packages/client, packages/i18n, apps/mobile (both configs) and apps/web (both configs).
+- `oxlint --deny-warnings` passes on every changed file.
+- The Swift module didn't change, so there was no native build. `pnpm --filter @terno/mobile workers` was run again after the locale change.
+
+### For the owner
+
+- Production needs migration `0012_apple_facts.sql` with 0011 when the Pro server is deployed.
+- Neither this series nor this section has had a Codex code review (step 4).
