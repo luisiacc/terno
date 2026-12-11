@@ -11,6 +11,7 @@ const old = { name: "Old contact", email: "old@example.test" };
 const forwarded = { name: "Forward recipient", email: "forward@example.test" };
 
 test.use({ backendOptions: { smtpCapture: true } });
+// the mail here has no files, and says so as a captured message does (`attachments: []`): a forward of it has nothing to wait for (plan 392)
 
 for (const mode of ["reply", "replyAll", "forward"] as const) {
   {
@@ -22,7 +23,7 @@ for (const mode of ["reply", "replyAll", "forward"] as const) {
         accountId: account!.id, providerMsgId: "own-first", providerThreadId: null, rfcMessageId: "own-first@example.test", inReplyTo: null, references: [],
         from: alias, replyTo: [old], to: [old], cc: [], bcc: [{ name: "Original private", email: "original-private@example.test" }],
         subject: "W09 own follow-up", date: E2E_NOW - 1000, snippet: "earlier-own-body", bodyText: "earlier-own-body", bodyHtml: null, bodyState: "full", listId: null,
-        isRead: true, isStarred: false, inInbox: true, isSent: true, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
+        isRead: true, isStarred: false, inInbox: true, isSent: true, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, attachments: [], size: 100,
       };
       const latest: IncomingMessage = {
         ...first, providerMsgId: "own-latest", rfcMessageId: "own-latest@example.test", inReplyTo: first.rfcMessageId, references: [first.rfcMessageId!],

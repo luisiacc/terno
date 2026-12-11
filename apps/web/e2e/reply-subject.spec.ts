@@ -15,6 +15,7 @@ const old = { name: "Old contact", email: "old@example.test" };
 const forwarded = { name: "Forward recipient", email: "forward@example.test" };
 
 test.use({ backendOptions: { smtpCapture: true } });
+// the mail here has no files, and says so as a captured message does (`attachments: []`): a forward of it has nothing to wait for (plan 392)
 
 // plan 139: detachedReply reads the subjects, not the mode (the store's own function), so each subject once on Reply; Reply all where it
 // detaches (it links in "untouched Reply to Reply all" below), Forward where a subject that matches must still not link
@@ -28,7 +29,7 @@ for (const [mode, scenario] of [["reply", "changed"], ["reply", "normalized"], [
         accountId: account!.id, providerMsgId: "own-first", providerThreadId: "synthetic-provider-thread", rfcMessageId: "own-first@example.test", inReplyTo: null, references: [],
         from: alias, replyTo: [old], to: [old], cc: [], bcc: [{ name: "Original private", email: "original-private@example.test" }],
         subject: "W09 own follow-up", date: E2E_NOW - 1000, snippet: "earlier-own-body", bodyText: "earlier-own-body", bodyHtml: null, bodyState: "full", listId: null,
-        isRead: true, isStarred: false, inInbox: true, isSent: true, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
+        isRead: true, isStarred: false, inInbox: true, isSent: true, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, attachments: [], size: 100,
       };
       const latest: IncomingMessage = {
         ...first, providerMsgId: "own-latest", rfcMessageId: "own-latest@example.test", inReplyTo: first.rfcMessageId, references: [first.rfcMessageId!],
@@ -125,7 +126,7 @@ test("saved reply uses its original baseline after the thread subject changes an
   const original: IncomingMessage = {
     accountId: account!.id, providerMsgId: "baseline-original", providerThreadId: "baseline-native", rfcMessageId: "baseline-original@example.test", inReplyTo: null, references: [],
     from: client, to: [{ name: "Me", email: account!.email }], cc: [], bcc: [], subject: "Baseline topic", date: E2E_NOW - 1000, snippet: "original body", bodyText: "original body", bodyHtml: null, bodyState: "full", listId: null,
-    isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
+    isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, attachments: [], size: 100,
   };
   await server.backend.store.sync.ingest([{ ...original, providerMsgId: "baseline-other", providerThreadId: null, rfcMessageId: "baseline-other@example.test", subject: "Changed current topic" }], { applyFilters: false, now: E2E_NOW, classifier: null });
   const ingested = await server.backend.store.sync.ingest([original], { applyFilters: false, now: E2E_NOW, classifier: null });
@@ -161,7 +162,7 @@ for (const theme of ["light", "dark"] as const) {
     const original: IncomingMessage = {
       accountId: account!.id, providerMsgId: "lost-source", providerThreadId: "lost-native", rfcMessageId: "lost@example.test", inReplyTo: null, references: [], from: client,
       to: [{ name: "Me", email: account!.email }], cc: [], bcc: [], subject: "Lost source", date: E2E_NOW, snippet: "source quote", bodyText: "source quote", bodyHtml: null, bodyState: "full", listId: null,
-      isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
+      isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, attachments: [], size: 100,
     };
     const result = await server.backend.store.sync.ingest([original], { applyFilters: false, now: E2E_NOW, classifier: null });
     const id = (await server.backend.store.debug.snapshot()).messages.find((m) => m.providerMsgId === "lost-source")!.id;
@@ -199,7 +200,7 @@ test("edited automatic recipient survives Undo, Forward conversion, reload and s
   const source: IncomingMessage = {
     accountId: account!.id, providerMsgId: "f2-source", providerThreadId: "f2-native", rfcMessageId: "f2@example.test", inReplyTo: null, references: [], from: client,
     to: [{ name: "Me", email: account!.email }], cc: [], bcc: [], subject: "F2 subject", date: E2E_NOW, snippet: "source text", bodyText: "source text", bodyHtml: null, bodyState: "full", listId: null,
-    isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
+    isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, attachments: [], size: 100,
   };
   const result = await server.backend.store.sync.ingest([source], { applyFilters: false, now: E2E_NOW, classifier: null });
   await page.reload(); await page.locator("[data-ready]").waitFor();
@@ -232,7 +233,7 @@ test("untouched Reply to Reply all keeps its original source when new mail arriv
   const source: IncomingMessage = {
     accountId: account!.id, providerMsgId: "untouched-original", providerThreadId: "untouched-native", rfcMessageId: "untouched-original@example.test", inReplyTo: null, references: [], from: client,
     to: [{ name: "Me", email: account!.email }], cc: [teammate], bcc: [], subject: "Untouched reply", date: E2E_NOW - 1000, snippet: "first source", bodyText: "first source", bodyHtml: null, bodyState: "full", listId: null,
-    isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
+    isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, attachments: [], size: 100,
   };
   const first = await server.backend.store.sync.ingest([source], { applyFilters: false, now: E2E_NOW, classifier: null });
   await page.reload(); await page.locator("[data-ready]").waitFor();

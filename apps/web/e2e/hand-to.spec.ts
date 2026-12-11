@@ -18,11 +18,12 @@ const SHOTS = process.env.HAND_TO_SHOTS;
 const jess = "jess@home.test";
 
 /** The school's mail, in the Inbox, and the reader's item from it: sign the form, due today, two hours from now */
+// the mail here has no files, and says so as a captured message does (`attachments: []`): a forward of it has nothing to wait for (plan 392)
 async function seed(server: DevServerFixture): Promise<{ id: number; revision: number }> {
   const store = server.backend.store;
   const db = sqlDb(store);
   const acct = db.get<{ id: number; email: string }>("SELECT id, email FROM accounts ORDER BY id LIMIT 1")!;
-  const m = { accountId: acct.id, providerMsgId: "trip", providerThreadId: "trip", rfcMessageId: "<trip@e2e.test>", inReplyTo: null, references: [], from: { name: "Maple School", email: "office@maple.test" }, to: [{ name: "", email: acct.email }], cc: [], bcc: [], subject: "Field trip form", date: E2E_NOW - 3_600_000, snippet: "Please sign the field trip form.", bodyText: "Please sign the field trip form by Sunday.", bodyHtml: null, bodyState: "full", listId: null, isRead: false, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 900 } as unknown as IncomingMessage;
+  const m = { accountId: acct.id, providerMsgId: "trip", providerThreadId: "trip", rfcMessageId: "<trip@e2e.test>", inReplyTo: null, references: [], from: { name: "Maple School", email: "office@maple.test" }, to: [{ name: "", email: acct.email }], cc: [], bcc: [], subject: "Field trip form", date: E2E_NOW - 3_600_000, snippet: "Please sign the field trip form.", bodyText: "Please sign the field trip form by Sunday.", bodyHtml: null, bodyState: "full", listId: null, isRead: false, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, attachments: [], size: 900 } as unknown as IncomingMessage;
   await store.sync.ingest([m], { applyFilters: false, now: E2E_NOW, classifier: null });
   const row = db.get<{ id: number; thread_id: number }>("SELECT id, thread_id FROM messages WHERE provider_msg_id = 'trip'")!;
   await store.dated.marks.queueScan([row.id], E2E_NOW);
