@@ -169,6 +169,18 @@ describe("verification codes (plan 72)", () => {
     expect(text("Código postal: 110001. Tu código de acceso:\n\n482913")).toBe("482913");
   });
 
+  // plan 394, Codex code review
+  it("a label with its number sign counts after \"your\" too; a phrase or label wrapped onto the next line still counts", () => {
+    expect(text("Your invoice number: 482913. Your verification code follows.\nPlease keep this message for your records.\n654321.")).toBe("654321");
+    expect(text("Ship to Calle 5, postal\ncode: 110001")).toBeNull();
+  });
+
+  it("history under a header dated Data, Datum, Fecha or Date ends the text too", () => {
+    expect(text("OK\nDa: Acme\nData: lunedì\nOggetto: Accesso\nYour code: 111111")).toBeNull();
+    expect(text("OK\r\nVan: Acme\r\nDatum: maandag\r\nOnderwerp: Toegang\r\nJe code: 111111")).toBeNull();
+    expect(text("OK\nFrom: Acme\nDate: Monday\nSubject: Access\nYour code: 111111")).toBeNull();
+  });
+
   it("still finds a real code beside them", () => {
     expect(text("Use promo code SAVE20 later. Your verification code is 482913.")).toBe("482913");
     expect(text("Invoice 777888 is paid. Your sign-in code: 482913")).toBe("482913");

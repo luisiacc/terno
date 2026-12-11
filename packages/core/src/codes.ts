@@ -15,17 +15,20 @@ const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Each language's phrases as one alternation, matched as words (anywhere, in a script written without spaces). */
 const wordsOf = (byLanguage: Record<string, readonly string[]>) =>
-  [...new Set(Object.values(byLanguage).flat().map(normalizeText))].map((w) => (UNSPACED.test(w) ? escape(w) : `(?<![\\p{L}\\p{N}])${escape(w)}(?![\\p{L}\\p{N}])`)).join("|");
+  // (a phrase may wrap: "postal\ncode")
+  [...new Set(Object.values(byLanguage).flat().map(normalizeText))].map((w) => (UNSPACED.test(w) ? escape(w) : `(?<![\\p{L}\\p{N}])${escape(w).replace(/ /g, String.raw`\s{1,3}`)}(?![\\p{L}\\p{N}])`)).join("|");
 // every language's words, whatever the UI's: the mail's language is what counts
 const WORDS = new RegExp(wordsOf(CODE_WORDS), "gu");
 /** Plan 394: phrases where the word names something else ("promo code", "código postal"). */
 const NOT_WORDS = new RegExp(wordsOf(CODE_NOT_WORDS), "gu");
+const LABELS = [...new Set(Object.values(CODE_NOT_LABELS).flat().map(normalizeText))].map(escape).join("|");
 /**
  * Plan 394: a label naming another kind of number right before a candidate, on its line ("Invoice No. 482913", "Factura
- * nº: 482913"). Not after "your", "the", "tu"…: "verify your account: 482913" introduces a code.
+ * nº: 482913"). With its number sign it always counts ("your invoice number: 482913"); bare, not after "your", "the",
+ * "tu"…: "verify your account: 482913" introduces a code.
  */
 const LABEL_BEFORE = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])(?<!(?:your|my|our|the|this|tu|su|mi|nuestra|nuestro|la|el|tus|sus) )(?:${[...new Set(Object.values(CODE_NOT_LABELS).flat().map(normalizeText))].map(escape).join("|")})(?:[ \t.:#-]*(?:no|nro|n°|number|numero|num)(?![\p{L}\p{N}]))?[ \t.:#°-]*$`,
+  String.raw`(?<![\p{L}\p{N}])(?:(?:${LABELS})[ \t.:#-]*(?:no|nro|n°|number|numero|num)(?![\p{L}\p{N}])|(?<!(?:your|my|our|the|this|tu|su|mi|nuestra|nuestro|la|el|tus|sus) )(?:${LABELS}))[ \t.:#°-]*$`,
   "u",
 );
 /** Plan 394: a number such a phrase introduces ("Promo code: 482913") is its promo code, never the one-time one. */
@@ -52,7 +55,7 @@ const QUOTE_HEADER = new RegExp(
     String.raw`(?:am|op) .{0,120}? (?:schrieb|schreef) .{0,200}?(?:\n.{0,80}?)?:`,
     String.raw`-{2,} ?on .{0,200}? wrote ?-{2,}`,
     String.raw`-{2,} ?(?:mensaje (?:original|reenviado)|original message|forwarded message|message d'origine|ursprüngliche nachricht|messaggio (?:originale|inoltrato)|mensagem (?:original|encaminhada)|oorspronkelijk bericht|doorgestuurd bericht) ?-{2,}`,
-    String.raw`(?:from|de|von|da|van) ?: [^]{0,200}?\s(?:sent|enviado(?: el)?|enviada|gesendet|envoyé|inviato|verzonden) ?: [^]{0,200}?\s(?:subject|asunto|betreff|objet|oggetto|assunto|onderwerp) ?:`,
+    String.raw`(?:from|de|von|da|van) ?: [^]{0,200}?\s(?:sent|date|enviado(?: el)?|enviada|fecha|gesendet|datum|envoyé|inviato|data|verzonden) ?: [^]{0,200}?\s(?:subject|asunto|betreff|objet|oggetto|assunto|onderwerp) ?:`,
   ].join("|") + ")",
   "i",
 );
