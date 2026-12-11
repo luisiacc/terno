@@ -15,6 +15,7 @@
     "./boot": "./src/boot.ts",
     "./cid": "./src/cid.ts",
     "./code-entry": "./src/code-entry.ts",
+    "./color-labels": "./src/color-labels.ts",
     "./compose-fields": "./src/compose-fields.ts",
     "./dated": "./src/dated.ts",
     "./devices": "./src/devices.ts",

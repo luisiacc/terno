@@ -48,6 +48,7 @@ const ICONS = {
   ai: { ios: "sparkles", android: "auto_awesome" },
   history: { ios: "clock.arrow.circlepath", android: "history" },
   warning: { ios: "exclamationmark.circle", android: "error" },
+  storage: { ios: "internaldrive", android: "storage" },
 } as const;
 
 export type IconName = keyof typeof ICONS;

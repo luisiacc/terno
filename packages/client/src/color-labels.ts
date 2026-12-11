@@ -1,6 +1,6 @@
 import type { CategoryColor } from "@terno/core";
 
-/** Each palette color's accessible name, as a key (read at render, in the current language). */
+/** Each palette color's name (plan 383: every host's color picker), as a key (read at render, in the current language). */
 export const COLOR_LABEL = {
   rose: "settings.color.rose",
   amber: "settings.color.amber",

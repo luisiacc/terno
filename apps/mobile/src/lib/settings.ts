@@ -1,7 +1,9 @@
 import { aiFeaturesOffered, managedState, type AiOffer } from "@terno/client/ai-offer";
 import type { SettingsChange } from "@terno/client/boot";
+import { windowChoices, windowLabel } from "@terno/client/sync-window";
+import { allInboxOffered, type Account } from "@terno/core";
 import type { AiSettings, Bootstrap } from "@terno/core/rpc";
-import { localeTag, t } from "@terno/i18n";
+import { getLocale, localeTag, LOCALES, t } from "@terno/i18n";
 
 /**
  * Plan 377 §6: Settings' logic, apart from its screens. Who the account button and Settings' card show: the owner Terno
@@ -40,4 +42,24 @@ export function aiSwitches(offer: AiOffer): { id: AiFeature; label: string; on: 
     { id: "ask", label: t("ai.ask.switch"), on: s?.ask?.enabled === true, change: (enabled) => ({ ask: { enabled } }) },
     { id: "followups", label: t("ai.followups.switch"), on: s?.followups?.enabled === true, change: (enabled) => ({ followups: { enabled } }) },
   ];
+}
+
+/** Plan 383: the device in Settings' sentences ("used by Terno on this iPhone") */
+export const thisDevice = (os: string): string => t(os === "ios" ? "mobile.device.iphone" : "mobile.device.phone");
+
+/** Plan 383 §2: the language Terno shows, by its own name (the system's for Terno, `i18n.ts`) */
+export const languageName = (): string => LOCALES[getLocale()].name;
+
+/**
+ * Plan 383 §3–4: Download mail from's choices. For all accounts, the usual windows (and the one set, if it's none of
+ * them); for one account, "Same as all accounts" (no window of its own: `null`) first, with the general one under it.
+ */
+export function windowRows(general: number, current: number | null, forAccount: boolean): { days: number | null; label: string; line: string | null; on: boolean }[] {
+  const days = windowChoices(general, forAccount ? current : null).map((d) => ({ days: d as number | null, label: windowLabel(d), line: null as string | null, on: current === d }));
+  return forAccount ? [{ days: null, label: t("mobile.window.general"), line: windowLabel(general), on: current === null }, ...days] : days;
+}
+
+/** Plan 383 §3: an account's Mailbox and AI rows that apply: all-accounts Inbox (plan 238's rule), follow-ups while its AI is on */
+export function accountRows(account: Pick<Account, "ai" | "unified">, accounts: number, aiOffered: boolean): { allInbox: boolean; ai: boolean; followups: boolean } {
+  return { allInbox: allInboxOffered(account, accounts), ai: aiOffered, followups: aiOffered && account.ai !== false };
 }

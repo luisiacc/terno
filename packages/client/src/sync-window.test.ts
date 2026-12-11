@@ -10,6 +10,9 @@ describe("plan 79: the window asked for when connecting", () => {
   it("lists the usual choices, and the default sync window when it's none of them", () => {
     expect(windowChoices(180)).toEqual([30, 90, 180, 365, 730]);
     expect(windowChoices(45)).toEqual([30, 45, 90, 180, 365, 730]);
+    // an account's own window, kept as a choice (plan 383, Neon's review 12)
+    expect(windowChoices(180, 1095)).toEqual([30, 90, 180, 365, 730, 1095]);
+    expect(windowChoices(45, 45)).toEqual([30, 45, 90, 180, 365, 730]);
   });
 
   it("names them in days or years, in the current language", () => {

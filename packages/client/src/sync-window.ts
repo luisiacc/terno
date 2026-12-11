@@ -14,6 +14,7 @@ export function windowLabel(days: number): string {
   return t("account.window.days", { days });
 }
 
-export function windowChoices(general: number): number[] {
-  return WINDOWS.includes(general) ? WINDOWS : [...WINDOWS, general].sort((a, b) => a - b);
+/** the usual windows, with the default and (plan 383) an account's own when either is none of them */
+export function windowChoices(general: number, current: number | null = null): number[] {
+  return [...new Set([...WINDOWS, general, ...(current === null ? [] : [current])])].sort((a, b) => a - b);
 }

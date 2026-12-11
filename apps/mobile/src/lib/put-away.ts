@@ -7,6 +7,7 @@ import { composer } from "./composer";
 import { heldSend } from "./held-send";
 import { codeHandoff } from "./code-handoff";
 import { clearRemoteConsent } from "./remote-consent";
+import { storageJob } from "./storage-job";
 
 /**
  * Plan 379 §1 (Neon 5): what's open of one mailbox, put away before the other opens. A send under way or held for its
@@ -18,6 +19,8 @@ export async function putAwayForSwitch(): Promise<string | null> {
   if (heldSend.current() || composer.busy()) return t("mobile.mailbox.sendingFirst");
   if (composer.attaching()) return t("mobile.mailbox.filesFirst");
   if (composer.writing()) return t("mobile.mailbox.writingFirst");
+  // plan 383 (Neon's review, 7): freeing up space finishes in the mailbox it started in
+  if (storageJob.get().removing) return t("mobile.mailbox.storageFirst");
   if (!(await composer.putAway())) return t("mobile.mailbox.draftFirst");
   snack.clear();
   menuSheet.clear();

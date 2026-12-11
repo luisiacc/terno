@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { aiStateLine, aiSwitches, whoAmI } from "./settings";
+import { setLocale } from "@terno/i18n";
+import en from "@terno/i18n/locales/en";
+import es from "@terno/i18n/locales/es";
+import { accountRows, aiStateLine, aiSwitches, languageName, thisDevice, whoAmI, windowRows } from "./settings";
 
 const account = (email: string, displayName = "", senderName = "") => ({ email, displayName, senderName }) as never;
 
@@ -30,5 +33,32 @@ describe("Settings → AI (plan 380 §7)", () => {
     expect(switches[1]!.change(true)).toEqual({ replies: { enabled: true } });
     expect(switches[2]!.change(false)).toEqual({ ask: { enabled: false } });
     expect(aiSwitches({ devAi: null, settings: { ...(settings as object), ai: ai({ provider: "none" }) } as never })).toEqual([]);
+  });
+});
+
+describe("Settings' pages (plan 383)", () => {
+  it("names the device and the language Terno shows, in that language", () => {
+    setLocale("en", en);
+    expect([thisDevice("ios"), thisDevice("android"), languageName()]).toEqual(["this iPhone", "this phone", "English"]);
+    setLocale("es", es);
+    expect([thisDevice("ios"), languageName()]).toEqual(["este iPhone", "Español"]);
+    setLocale("en", en);
+  });
+
+  it("Download mail from: the usual windows for all accounts; for one, the general one first, and its own kept", () => {
+    setLocale("en", en);
+    expect(windowRows(180, 180, false).map((r) => [r.days, r.on])).toEqual([[30, false], [90, false], [180, true], [365, false], [730, false]]);
+    const own = windowRows(180, null, true);
+    expect(own[0]).toEqual({ days: null, label: "Same as all accounts", line: "The last 180 days", on: true });
+    expect(own.filter((r) => r.on)).toHaveLength(1);
+    // an account's window that's none of the usual ones is still a choice, and checked (Neon's review, 12)
+    expect(windowRows(180, 1095, true).filter((r) => r.on).map((r) => r.days)).toEqual([1095]);
+  });
+
+  it("an account's rows: all-accounts Inbox with several (or while it's out), follow-ups only while its AI is on", () => {
+    expect(accountRows({ unified: true }, 1, true)).toEqual({ allInbox: false, ai: true, followups: true });
+    expect(accountRows({ unified: false }, 1, true).allInbox).toBe(true);
+    expect(accountRows({ unified: true }, 2, false)).toEqual({ allInbox: true, ai: false, followups: false });
+    expect(accountRows({ unified: true, ai: false }, 2, true).followups).toBe(false);
   });
 });

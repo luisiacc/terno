@@ -35,20 +35,22 @@ type Accessory = { kind: "next" } | { kind: "open" } | { kind: "check"; on: bool
  * One row: an icon (optional), its label and a line under it, a value at the end, then what it does: opens a page
  * (`next`), a web page (`open`), is chosen (`check`) or a switch. A switch row is the switch for the screen reader.
  * `tone`: an act rather than a setting, its label in the accent (Add Account) or the danger ink (Remove Account).
+ * `disabled`: an act that can't be done now (Remove… with nothing chosen): a disabled button to a screen reader, its
+ * label dimmed (plan 383, Neon's review 8).
  */
-export function Row({ icon, lead, label, lines = [], value, accessory = { kind: "none" }, first, onPress, hint, tone }: { icon?: IconName; lead?: ReactNode; label: string; lines?: readonly Line[]; value?: string; accessory?: Accessory; first: boolean; onPress?: () => void; hint?: string; tone?: "accent" | "danger" }) {
+export function Row({ icon, lead, label, lines = [], value, accessory = { kind: "none" }, first, onPress, hint, tone, disabled = false }: { icon?: IconName; lead?: ReactNode; label: string; lines?: readonly Line[]; value?: string; accessory?: Accessory; first: boolean; onPress?: () => void; hint?: string; tone?: "accent" | "danger"; disabled?: boolean }) {
   const p = usePalette();
   const [pressed, setPressed] = useState(false);
   const toggle = accessory.kind === "switch";
   const inset = icon || lead ? 56 : 16;
-  const press = toggle ? (accessory.disabled ? undefined : () => accessory.onChange(!accessory.on)) : onPress;
+  const press = disabled ? undefined : toggle ? (accessory.disabled ? undefined : () => accessory.onChange(!accessory.on)) : onPress;
   const label_ = [label, ...lines.map((l) => l.text)].join(", ");
   const body = (
     <>
       {!first && <View style={[styles.hair, { left: inset, backgroundColor: p.hair }]} />}
       {(icon || lead) && <View style={styles.icon}>{lead ?? (icon && <Icon name={icon} size={20} color={p.ink2} />)}</View>}
       <View style={styles.words}>
-        <Text style={[type.body, { color: tone === "accent" ? p.accent : tone === "danger" ? p.danger : p.ink }]}>{label}</Text>
+        <Text style={[type.body, { color: disabled ? p.ink3 : tone === "accent" ? p.accent : tone === "danger" ? p.danger : p.ink }]}>{label}</Text>
         {lines.map((l, i) => (
           <Text key={i} style={[type.footnote, { color: l.danger ? p.danger : p.ink2 }]}>
             {l.text}
@@ -59,7 +61,7 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
     </>
   );
   // a row that only tells (an account's line) is text to a screen reader, never a disabled button (Astra's step 6 review, 6)
-  if (!toggle && !onPress) {
+  if (!toggle && !onPress && !disabled) {
     return (
       <View accessible accessibilityLabel={value ? `${label_}, ${value}` : label_} style={styles.row}>
         {body}
@@ -72,7 +74,7 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
       accessibilityLabel={label_}
       accessibilityValue={value ? { text: value } : undefined}
       accessibilityHint={hint}
-      accessibilityState={toggle ? { checked: accessory.on, disabled: Boolean(accessory.disabled) } : accessory.kind === "check" ? { selected: accessory.on } : undefined}
+      accessibilityState={toggle ? { checked: accessory.on, disabled: disabled || Boolean(accessory.disabled) } : accessory.kind === "check" ? { selected: accessory.on, disabled } : disabled ? { disabled } : undefined}
       disabled={!press}
       onPress={press}
       onPressIn={() => setPressed(true)}
@@ -86,7 +88,7 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
       {toggle && (
         <Switch
           value={accessory.on}
-          disabled={accessory.disabled}
+          disabled={disabled || accessory.disabled}
           onValueChange={accessory.onChange}
           trackColor={{ true: p.tab }}
           accessibilityElementsHidden
