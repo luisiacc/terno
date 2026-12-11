@@ -1340,6 +1340,36 @@ describe("plan 372: Pro through Apple", () => {
     expect(await client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken) })).toEqual({ finish: true, state: "active" });
   });
 
+  it("plan 386 §3: bought on the phone's onboarding before any account, quit, then an account connects: Pro starts with no code", async () => {
+    const fake = await cloud();
+    const dir = profile();
+    let run = setup({ cloud: fake, host: phone, dir });
+    await run.backend.start();
+    // no account: Welcome's Terno Pro step offers it as My Account would
+    const offered = (await run.client.call("app.bootstrap", {})).plan!;
+    expect(offered.plan.tier).toBe("free");
+    expect(offered.offer.available).toBe(true);
+    const ready = await run.client.call("plan.applePrepare", {});
+    expect(await run.client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000020" }) })).toEqual({ finish: true, state: "active" });
+    // received, not on: a paid purchase waits for an account (the step says "Add your mail to start Pro")
+    await expect.poll(async () => (await run.client.call("app.bootstrap", {})).plan?.purchase?.claim).toBe("paid");
+    expect((await run.client.call("app.bootstrap", {})).plan?.plan.tier).toBe("free");
+    expect(run.backend.pro.isPro()).toBe(false);
+    await run.stop();
+
+    // quit and opened again: still received; then the first account connects (the same profile, opened on the desktop's
+    // host only because the tests can connect IMAP there: the phone's Google or Microsoft sign-in adds it the same way)
+    run = setup({ cloud: fake, dir });
+    await run.backend.start();
+    expect((await run.client.call("app.bootstrap", {})).plan?.purchase?.claim).toBe("paid");
+    await run.client.call("accounts.addImap", imap("ana@example.com"));
+    await expect.poll(() => run.events.at(-1)?.plan.tier).toBe("pro");
+    const state = await run.client.call("app.bootstrap", {});
+    expect(state.plan?.plan).toMatchObject({ tier: "pro", store: "apple" });
+    expect(state.plan?.purchase).toMatchObject({ claim: "none", account: "ana@example.com" });
+    expect(paths(fake)).not.toContain("/v1/auth/code");
+  });
+
   it("revision 10: another account's is finished as linked, another app's as refused; unreachable keeps it", async () => {
     const fake = await cloud();
     const buyer = setup({ cloud: fake, host: phone });
