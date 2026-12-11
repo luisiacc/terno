@@ -30,9 +30,20 @@ export class EditedValue<V> {
     this.session++;
   }
 
-  /** for a change that finishes later: applies `patch` to the value as it is then, or false when its session ended */
-  later(): (patch: (now: V) => Partial<V>) => V | false {
+  /**
+   * For a change that finishes later: `live` says whether its session still is (asked before each step that would only
+   * be wasted or wrong after it: an upload, a word on the page; Astra's code review of §5, 5), and `apply` makes the
+   * change to the value as it is then, or is false once the session ended.
+   */
+  later(): Later<V> {
     const asked = this.session;
-    return (patch) => (this.session === asked ? this.change(patch(this.value)) : false);
+    const live = () => this.session === asked;
+    return { live, apply: (patch) => (live() ? this.change(patch(this.value)) : false) };
   }
+}
+
+/** A change that finishes later, held to the editing session that asked for it */
+export interface Later<V> {
+  live(): boolean;
+  apply(patch: (now: V) => Partial<V>): V | false;
 }

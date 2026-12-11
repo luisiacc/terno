@@ -1,11 +1,12 @@
-import { pictureWidth, picturesIn, roomForPicture, textAndPictures, type SignaturePicture } from "@terno/client/signature-choice";
-import { SIGNATURE_IMAGES_PER, type Signature, type SignatureFields } from "@terno/core";
+import { picturesIn, textAndPictures, type SignaturePicture } from "@terno/client/signature-choice";
+import type { Signature, SignatureFields } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { AccessibilityInfo, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useClient } from "../../client-context";
-import { pickSignaturePicture, PictureError } from "../../host/pick-picture";
+import { pickSignaturePicture } from "../../host/pick-picture";
+import { addSignaturePicture } from "../../lib/add-signature-picture";
 import { useSignaturePictures } from "../../lib/signature-pictures";
 import { useWatched, useWriting } from "../../lib/use-writing";
 import { signatureEdit, type SignatureView } from "../../lib/writing-edit";
@@ -52,33 +53,23 @@ export default function SignaturePage() {
   };
 
   /**
-   * One picture from the photo library, under the text. Six different ones at most, checked before the picker opens and
-   * again before it's kept (Astra's review 5); it goes into the value as it is when it's ready, and only while this page
-   * is still the one that asked (3).
+   * One picture from the photo library, under the text (`addSignaturePicture`): six different ones at most, checked once
+   * its hash is known, before it's kept (Astra's code review, 7); it goes into the value as it is when it's ready, and
+   * only while this page's editing session is still the one that asked (3, and code review 5).
    */
   const addPicture = async () => {
     if (adding) return;
-    const tooMany = t("signatures.picture.tooMany", { max: SIGNATURE_IMAGES_PER });
-    if (!roomForPicture(e.now().pictures)) return say(tooMany);
-    const apply = e.later();
     setAdding(true);
     setProblem(null);
     try {
-      const ready = await pickSignaturePicture();
-      if (!ready) return;
-      if (!roomForPicture(e.now().pictures)) return say(tooMany);
-      const kept = await client.call("signatures.putImage", { dataBase64: ready.base64 });
-      pictures.seed(kept.hash, kept.mime, ready.base64);
-      let room = true;
-      apply((now) => {
-        room = roomForPicture(now.pictures, kept.hash);
-        return room ? { pictures: [...now.pictures, { hash: kept.hash, width: pictureWidth(ready.width) }] } : {};
+      const said = await addSignaturePicture({
+        asked: e.later(),
+        pictures: () => e.now().pictures,
+        pick: pickSignaturePicture,
+        put: (dataBase64) => client.call("signatures.putImage", { dataBase64 }),
+        seed: (hash, mime, base64) => pictures.seed(hash, mime, base64),
       });
-      if (!room) say(tooMany);
-    } catch (error) {
-      // its own words (too large, not a picture), or the backend's as they are (no room left for pictures)
-      const said = error instanceof Error ? error.message : String(error);
-      say(error instanceof PictureError || (error as { code?: string } | null)?.code ? said : [t("signatures.picture.failed"), said].filter(Boolean).join(" "));
+      if (said) say(said);
     } finally {
       setAdding(false);
     }

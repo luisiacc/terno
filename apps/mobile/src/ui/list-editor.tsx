@@ -2,7 +2,7 @@ import { newItemId, type Item } from "@terno/client/autosaved-list";
 import type { Undo } from "@terno/client/undo";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { EditedValue } from "../lib/edited-value";
+import { EditedValue, type Later } from "../lib/edited-value";
 import { snack } from "./snack-store";
 
 /** what an editor needs of the shared list (`autosavedList`) */
@@ -46,14 +46,16 @@ export function useListEditor<T extends Item, F, V>(o: { list: EditedList<T, F>;
     o.list.queueSave(id, o.fields(next));
   };
   const change = (patch: Partial<V>) => saved(edited.change(patch));
-  /** a change that finishes later, made to the value as it is then; false (nothing done) once this session ended */
-  const later = () => {
-    const apply = edited.later();
-    return (patch: (now: V) => Partial<V>): boolean => {
-      const next = apply(patch);
-      if (next === false) return false;
-      saved(next);
-      return true;
+  /** a change that finishes later, made to the value as it is then; nothing done (false) once this session ended */
+  const later = (): Later<V> => {
+    const asked = edited.later();
+    return {
+      live: asked.live,
+      apply: (patch) => {
+        const next = asked.apply(patch);
+        if (next !== false) saved(next);
+        return next;
+      },
     };
   };
   const loadTheirs = async () => {
