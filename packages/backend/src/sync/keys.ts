@@ -39,7 +39,8 @@ export class ShareKeyring {
   /** derives an epoch's keys; on the desktop WebCrypto signs ML-DSA (Electron's Node 24), and a fall back to noble is said once (G7) */
   private derive(root: Uint8Array): Promise<ShareKeys> {
     const make = this.host.signingWorker;
-    const worker = make ? () => (this.worker ??= new MlDsaWorker(make())) : null;
+    // a worker that stopped took its keys: every epoch derives again, on a new one (plan 376)
+    const worker = make ? () => (this.worker ??= this.started(make)) : null;
     return deriveShareKeys(root, { worker }).then((keys) => {
       if ("noble" in keys.signingKey.mlDsa && !fellBack) {
         fellBack = true;
@@ -47,6 +48,16 @@ export class ShareKeyring {
       }
       return keys;
     });
+  }
+
+  private started(make: () => SignerPort): MlDsaWorker {
+    const worker: MlDsaWorker = new MlDsaWorker(make(), () => {
+      if (this.worker !== worker) return;
+      this.worker = null;
+      this.derived.clear();
+      this.host.log?.("warn", "sync.keys: the signing worker stopped; keys derive again on a new one");
+    });
+    return worker;
   }
 
   /** The epoch's keys, or null when this Mac doesn't hold its `R` (never paired into it, or signed out). */

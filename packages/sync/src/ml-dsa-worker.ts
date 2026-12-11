@@ -16,8 +16,14 @@ export interface SignerPort {
   addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
 }
 
-type Request = { id: number; seed: Uint8Array } | { id: number; key: number; message: Uint8Array };
+/**
+ * `entropy`: plan 376, 32 fresh random bytes for the hedged signature, from the host, for a worker with no `crypto` of its
+ * own (a phone's worklet runtime); without them the worker draws its own
+ */
+type Request = { id: number; seed: Uint8Array } | { id: number; key: number; message: Uint8Array; entropy?: Uint8Array };
 type Reply = { id: number; key?: number; publicKey?: Uint8Array; signature?: Uint8Array; error?: string };
+/** plan 376: the port's own word that the worker is gone, and nothing asked will be answered */
+type Fault = { fault: true };
 
 /** The worker's side: listens on its scope for keys to expand and messages to sign. */
 export function mlDsaWorkerMain(port: SignerPort): void {
@@ -36,7 +42,9 @@ export function mlDsaWorkerMain(port: SignerPort): void {
       }
       const secretKey = keys.get(r.key);
       if (!secretKey) throw new Error("no such key");
-      port.postMessage({ id: r.id, signature: ml_dsa65.sign(r.message, secretKey) } satisfies Reply);
+      const signature = r.entropy ? ml_dsa65.sign(r.message, secretKey, { extraEntropy: r.entropy }) : ml_dsa65.sign(r.message, secretKey);
+      r.entropy?.fill(0);
+      port.postMessage({ id: r.id, signature } satisfies Reply);
     } catch (error) {
       port.postMessage({ id: r.id, error: error instanceof Error ? error.message : String(error) } satisfies Reply);
     }
@@ -54,10 +62,21 @@ export class MlDsaWorker {
   private readonly port: SignerPort;
   private readonly pending = new Map<number, { resolve: (reply: Reply) => void; reject: (error: Error) => void }>();
   private next = 1;
+  private stopped = false;
 
-  constructor(port: SignerPort) {
+  /** `stopped`: told once, when the worker says it's gone (its keys with it); asks after that fail at once */
+  constructor(port: SignerPort, stopped?: () => void) {
     this.port = port;
     port.addEventListener("message", ({ data }) => {
+      if ((data as Fault | null)?.fault === true) {
+        if (this.stopped) return;
+        this.stopped = true;
+        stopped?.();
+        const waiting = [...this.pending.values()];
+        this.pending.clear();
+        for (const w of waiting) w.reject(new Error("ML-DSA worker: the worker stopped"));
+        return;
+      }
       const reply = data as Reply;
       const waiting = this.pending.get(reply.id);
       if (!waiting) return;
@@ -67,9 +86,10 @@ export class MlDsaWorker {
     });
   }
 
-  private ask(request: { seed: Uint8Array } | { key: number; message: Uint8Array }): Promise<Reply> {
+  private ask(request: { seed: Uint8Array } | { key: number; message: Uint8Array; entropy: Uint8Array }): Promise<Reply> {
     const id = this.next++;
     return new Promise((resolve, reject) => {
+      if (this.stopped) { reject(new Error("ML-DSA worker: the worker stopped")); return; }
       this.pending.set(id, { resolve, reject });
       this.port.postMessage({ id, ...request });
     });
@@ -81,7 +101,8 @@ export class MlDsaWorker {
     const key = reply.key!;
     return {
       publicKey: reply.publicKey!,
-      sign: async (message) => (await this.ask({ key, message })).signature!,
+      // the signature's randomness from here, where there is a CSPRNG (plan 376: a phone's worker runtime has none)
+      sign: async (message) => (await this.ask({ key, message, entropy: crypto.getRandomValues(new Uint8Array(32)) })).signature!,
     };
   }
 }
