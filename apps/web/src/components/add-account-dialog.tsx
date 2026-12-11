@@ -8,6 +8,7 @@ import { SocialButton } from "@terno/ui/components/social-button";
 import { ArrowLeft, Mail } from "@terno/ui/icons";
 import { unhandled, type SignInMethod } from "@terno/core";
 import { t } from "@terno/i18n";
+import { imapImplicitTls, microsoftDomain, serversFor, smtpImplicitTls } from "@terno/mail/mail-servers";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@terno/ui/lib/utils";
 import { hideFocusRing } from "~/lib/focus-ring";
@@ -24,35 +25,8 @@ const WEB = import.meta.env.VITE_TARGET === "web";
 /** a port: five digits beside the host, no steppers (nobody steps to a port); the arrow keys still do */
 const PORT = { className: "w-16 shrink-0", inputClassName: "px-1.5 text-center", steppers: false, min: 1, max: 65535, format: { useGrouping: false } } as const;
 
-/**
- * Known IMAP/SMTP settings so most people only type email + password. Outlook.com's addresses have none (plan 259):
- * its IMAP no longer takes a password, so the form points them to Continue with Microsoft instead.
- */
-const PRESETS: Record<string, { imap: string; smtp: string; smtpPort: number }> = {
-  "icloud.com": { imap: "imap.mail.me.com", smtp: "smtp.mail.me.com", smtpPort: 587 },
-  "me.com": { imap: "imap.mail.me.com", smtp: "smtp.mail.me.com", smtpPort: 587 },
-  "fastmail.com": { imap: "imap.fastmail.com", smtp: "smtp.fastmail.com", smtpPort: 465 },
-  "yahoo.com": { imap: "imap.mail.yahoo.com", smtp: "smtp.mail.yahoo.com", smtpPort: 465 },
-  "gmail.com": { imap: "imap.gmail.com", smtp: "smtp.gmail.com", smtpPort: 465 },
-  "proton.me": { imap: "127.0.0.1", smtp: "127.0.0.1", smtpPort: 1025 },
-};
-
-/**
- * Outlook.com's own domains and their best-known country versions, listed (a pattern like `live.xx` would claim
- * unrelated domains such as live.fm, Codex review of plan 259 stage 3 #5). One missing only loses the hint.
- */
-const MICROSOFT_DOMAINS = new Set([
-  "outlook.com", "outlook.es", "outlook.fr", "outlook.de", "outlook.it", "outlook.jp", "outlook.com.ar", "outlook.com.au", "outlook.com.br",
-  "hotmail.com", "hotmail.co.uk", "hotmail.fr", "hotmail.de", "hotmail.it", "hotmail.es", "hotmail.com.ar", "hotmail.com.br",
-  "live.com", "live.co.uk", "live.fr", "live.de", "live.it", "live.nl", "live.ca", "live.com.mx", "live.com.ar", "live.com.au",
-  "msn.com", "windowslive.com",
-]);
-
-/** plan 259: an address that connects with Microsoft, not IMAP: its domain, else null */
-export function microsoftDomain(email: string): string | null {
-  const domain = email.trim().split("@")[1]?.toLowerCase() ?? "";
-  return MICROSOFT_DOMAINS.has(domain) ? domain : null;
-}
+/** plan 259, 387: Outlook.com's domains (it connects with Microsoft), from the shared list */
+export { microsoftDomain };
 
 /** the ways in that sign in in the browser: Google, and on the desktop Microsoft (plan 259: the web's waits for its stage 4) */
 type BrowserMethod = Exclude<SignInMethod, "password">;
@@ -157,9 +131,9 @@ export function AddAccountForm({ draft, onDraft, onDone, onBusy }: FormProps) {
   }, [way, moved]);
 
   const onEmail = (email: string) => {
-    const preset = PRESETS[email.split("@")[1]?.toLowerCase() ?? ""];
-    const domain = email.split("@")[1] ?? "";
-    set({ email, user: email, imapHost: preset?.imap ?? (domain ? `imap.${domain}` : ""), smtpHost: preset?.smtp ?? (domain ? `smtp.${domain}` : ""), smtpPort: preset?.smtpPort ?? 465 });
+    // plan 387: the shared list (Outlook.com's addresses get the Microsoft hint instead, below)
+    const servers = serversFor(email)?.servers;
+    set({ email, user: email, imapHost: servers?.imap.host ?? "", imapPort: servers?.imap.port ?? 993, smtpHost: servers?.smtp.host ?? "", smtpPort: servers?.smtp.port ?? 465 });
   };
 
   // the web signs in with Google's popup, which needs the click's activation: have the script ready before it
@@ -205,8 +179,8 @@ export function AddAccountForm({ draft, onDraft, onDone, onBusy }: FormProps) {
         email: form.email.trim(),
         displayName: form.name.trim() || form.email.trim(),
         password: form.password,
-        imap: { host: form.imapHost.trim(), port: form.imapPort, secure: form.imapPort === 993, user: form.user.trim() },
-        smtp: { host: form.smtpHost.trim(), port: form.smtpPort, secure: form.smtpPort === 465, user: form.user.trim() },
+        imap: { host: form.imapHost.trim(), port: form.imapPort, secure: imapImplicitTls(form.imapPort), user: form.user.trim() },
+        smtp: { host: form.smtpHost.trim(), port: form.smtpPort, secure: smtpImplicitTls(form.smtpPort), user: form.user.trim() },
         syncWindowDays,
       });
       snack.success(t("account.connectedSyncing", { email: a.email }));
