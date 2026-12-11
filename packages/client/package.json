@@ -17,6 +17,7 @@
     "./folder-tree": "./src/folder-tree.ts",
     "./format": "./src/format.ts",
     "./paged": "./src/paged.ts",
+    "./people": "./src/people.ts",
     "./places": "./src/places.ts",
     "./query": "./src/query.ts",
     "./quote": "./src/quote.ts",

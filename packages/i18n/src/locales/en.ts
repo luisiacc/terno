@@ -4621,6 +4621,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.compose.unsaved": "Couldn’t save this message, so it wasn’t sent. Check your connection and try again.",
   "mobile.held.sentTo": "Sent to {name}",
   "mobile.held.sentToMore": { one: "Sent to {name} and # more", other: "Sent to {name} and # more" },
+  "mobile.people.email": "Email",
   "mobile.reader.missing": "This conversation isn’t here anymore. It may have been deleted on another device.",
   "mobile.tab.mail": "Mail",
   "mobile.mailboxes": "Mailboxes",

@@ -1,12 +1,10 @@
-// @vitest-environment jsdom
 /** Plan 281 (owner, 2026-11-26): an item What matters keeps under Coming up reads as not yet on a person's page and row. */
 import type { PersonItem, ThreadSummary, TodayWhy } from "@terno/core";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { itemParts, itemWhen, personRow, waited } from "./people";
 
-vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-const { itemWhen } = await import("./person-item");
 setLocale("en", en);
 
 const NOW = new Date(2026, 10, 26, 19).getTime();
@@ -24,5 +22,29 @@ describe("itemWhen", () => {
     const back = new Date(2026, 11, 30, 9).getTime();
     expect(itemWhen(renewal({ ahead: back, back }), NOW)).toMatchObject({ later: true, text: expect.stringMatching(/^Back/) });
     expect(itemWhen(renewal({}), NOW).later).toBe(false);
+  });
+});
+
+describe("a person's row (plan 377 §5: the phone's, in the desktop's words)", () => {
+  const waiting = (subject: string, came: number): PersonItem => ({ kind: "today", item: { id: `w:${subject}`, thread: { ...thread, subject, waitingSince: came }, why: { kind: "waiting", text: "" } } as never });
+
+  it("the first thing open now, how long it's waited, and how many more", () => {
+    const row = personRow({ items: [waiting("The lease", NOW - 2 * 86_400_000), waiting("Keys", NOW)] }, NOW)!;
+    expect(row).toMatchObject({ label: "Waiting on you", text: "The lease", more: 1 });
+    expect(row.when).toMatchObject({ text: "2 days", said: "Open for 2 days" });
+    expect(personRow({ items: [] }, NOW)).toBeNull();
+  });
+
+  it("one put off shows only when it's all there is, with when it's back", () => {
+    const back = new Date(2026, 11, 30, 9).getTime();
+    const row = personRow({ items: [renewal({ ahead: back, back })] }, NOW)!;
+    expect(row.when?.text).toMatch(/^Back/);
+    expect(row.more).toBe(0);
+    expect(itemParts(row.item).label).toBe("To do");
+  });
+
+  it("waits by the calendar", () => {
+    expect(waited(NOW - 3 * 3_600_000, NOW).text).toBe("Today");
+    expect(waited(NOW - 20 * 86_400_000, NOW).text).toBe("2 weeks");
   });
 });

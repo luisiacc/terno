@@ -4553,6 +4553,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.compose.unsaved": "No se pudo guardar este mensaje, así que no se envió. Revisa tu conexión e inténtalo de nuevo.",
   "mobile.held.sentTo": "Enviado a {name}",
   "mobile.held.sentToMore": { one: "Enviado a {name} y # más", other: "Enviado a {name} y # más" },
+  "mobile.people.email": "Correo",
   "mobile.reader.missing": "Esta conversación ya no está aquí. Puede que se haya eliminado en otro dispositivo.",
   "mobile.tab.mail": "Correo",
   "mobile.mailboxes": "Buzones",
