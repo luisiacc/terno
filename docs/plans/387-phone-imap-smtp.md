@@ -301,3 +301,36 @@ All taken. The owner decided point 9 (2026-12-11).
   plan 386's choices land, Add Account shows "iCloud and other mail" in the same capsule as the two sign-ins, only where
   `capabilities.imap` holds. That holds when the native module is in the build (`ternoSocket`). The phone and the
   desktop's form share `mail-servers.ts`; the desktop doesn't show the app-password hint yet.
+
+## What the Codex code review changed
+
+Codex reviewed the series (twelve points). Each fix has a test that fails without it.
+
+- **SMTP parity (2, 6, 10, 11).** The client signs in only when EHLO advertises AUTH, as nodemailer did (`allowsAuth`):
+  a relay that accepts mail by address gets no AUTH line. A write has the same deadline as a read, so a server that
+  stops reading DATA times out the way nodemailer's socket timeout did; the outcome is unknown. A 421 in a pipelined
+  envelope keeps the server's deferral instead of reading as a lost connection. The greeting has one deadline, not one
+  per byte.
+- **The Node socket's close (12).** The reader's `readable` listener kept the stream paused, so the drain read nothing.
+  It is removed first, and the close is now an exchange of FINs.
+- **Headers within the line limit (9).** The portable builder (the phone's SMTP sends and the web's Gmail API sends)
+  puts each id in References on its own line. A long ASCII subject is folded at its spaces past 78 characters, and a run
+  with no space to fold at goes as encoded words.
+- **The form (1).** It keeps only the server fields the person edited. A new address refills the rest, so a port edited
+  for one domain no longer keeps that domain's hosts, which would receive the password.
+- **The iOS socket (3, 8).** TLS from the start has the handshake's deadline. A server that takes the connection and
+  never answers held it open forever, and so did one that closes first: CFNetwork holds the first read, which was
+  measured. One URLSession is made under the lock and released at the module's teardown. The trust callback finds its
+  connection by the task object. A stream task's `taskIdentifier` is 0 for every task (measured by the review's test),
+  so with two sockets open at once (IMAP and its IDLE, or SMTP), each could answer the other's trust question, against
+  the other's host name. In JavaScript, a close during STARTTLS closes by the id already known instead of waiting for the
+  handshake.
+- **Behind the screen (4, 7).** While away, an IMAP account connects only as a background check's own pass. A start
+  away, a network change, a backfill's next chunk and a pass asked for again all wait for the next check or the front's
+  wake, and no saved-password recheck logs in. The check orders accounts by the later of two times: the last pass that
+  worked, and the last time a check took the account. Three accounts that the settle keeps cutting no longer take every
+  check. The second time is kept in memory, so a cold launch orders by the last pass that worked.
+- **Checked and left (5).** The concern: the check's release cuts a change the worker already sent. It can't, as built.
+  Ops share the passes' one serialized session, a move waits for the pass (plan 107), and the drain stops the worker as
+  the passes end. A test that queues a trash during a held pass never sees the MOVE go during the check. Only a change
+  queued behind a pass that the settle cuts is left unknown, as iOS's own deadline would leave it.
