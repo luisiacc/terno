@@ -187,3 +187,29 @@ This split is local and mechanical, so it is built here rather than stopped for.
 - Notifications in onboarding.
 - An Android pass with Play Billing.
 - The IMAP form itself (plan 387).
+
+## Revisions after Astra's review of the plan
+
+All twelve points are taken.
+
+1. **A purchase before any account works:** it leaves a paid claim, and Pro starts when the first account connects. The step says "Purchase received. Add your mail to start Pro." and not "Pro is on". Tested: buy, quit, then connect.
+2. **Returning subscribers:** "Already have Pro? Add your mail first." sits before Get Pro and goes to step 4. Restore can't recover a web subscription, and a fresh install has no session to check against.
+3. **The Pro step stays mounted until its action ends.** Eligibility decides only whether the step is entered. The result is handled once. After a purchase, step 4 replaces the Pro step, so Back can't reopen Get Pro.
+4. **Get Pro shows only with a price.** It uses My Account's catalog read and plan 385's offer-state selector. Restore and Continue are always there, and `pro.buy.ai` says what leaves the device.
+5. **Every step stays inside the protected `welcome` slot** (a nested stack under it).
+   - `ConnectChoices` is shared.
+   - `landOnMail()` stays in the success handler even if the step has unmounted.
+   - Tests cover both arrival orders: the accounts event first, and the sign-in result first.
+6. **`introSeen`** is written on Skip or on finishing page 2.
+   - Direct entry starts with step 4 as the root. That covers leaving the sample mail, removing the last account, an install that already has accounts or sample mail, and a missing record with a known reason.
+   - A refused sample switch is tested, because `useSwitchMailbox` dismisses before it knows the result.
+7. **Settings' Add account returns to its caller** (Settings or Accounts). It keeps the focus check, so a late sign-in never pops a page opened meanwhile.
+8. **`ConnectChoices` shows what this build can connect:**
+   - Android's Google sign-in and an unset Microsoft signature hash count as unavailable.
+   - A provider that can't connect is shown with a one-line reason, or left out.
+   - Sample mail is always reachable.
+   - There is a unit test of the choice per platform and config.
+9. **One busy state covers the choices and sample mail,** so sample mail is never switched to while a sign-in finishes.
+10. **Page 1** uses the real Inbox row's look: unread dots and avatars, no diamonds. The visual content is taken from inside the live row wrappers, with no swipe, menu or router.
+11. **Page 2** uses a phone fixture: feed rows and a summary with two answer pills and an empty body. It is extracted into `@terno/client` from `first-run-pro-sample.ts`'s data only, without its web imports.
+12. **With Reduce Motion,** pushes use `animation: "none"`, as the Mail stack already does.
