@@ -3,11 +3,14 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, useColorScheme, View } from "react-native";
 import { engineState } from "../host/connect";
-import { connect } from "../rpc";
+import { ClientProvider } from "../client-context";
+import { BootProvider } from "../lib/boot";
+import { client, connect } from "../rpc";
 import { palettes, usePalette } from "../theme";
+import { MenuSheetHost } from "../ui/action-sheet";
 import { EngineFailed } from "../ui/engine-failed";
 import { Snack } from "../ui/snack";
 
@@ -22,13 +25,16 @@ export default function RootLayout() {
   }, [dark, p]);
   // the tabs come once the engine is open, so no screen's call times out while it opens (a first launch seeds the demo
   // first, behind the system's spinner); a failed open shows what happened and Try Again in their place
+  useEffect(connect, []);
   const engine = useSyncExternalStore(engineState.subscribe, () => engineState.get().kind);
   return (
     // gesture handler's root, for What matters' swipes (plan 375)
     <GestureHandlerRootView style={{ flex: 1 }}>
+    <ClientProvider client={client}>
     <ThemeProvider value={theme}>
       <StatusBar style="auto" />
       {engine === "failed" ? <EngineFailed onRetry={connect} /> : engine === "opening" ? <Opening /> : (
+      <BootProvider>
       <NativeTabs tintColor={p.tab}>
         <NativeTabs.Trigger name="(matters)">
           {/* SF Symbols has no outline sparkles: the selected tab shows by its capsule and tint */}
@@ -47,9 +53,12 @@ export default function RootLayout() {
           <NativeTabs.Trigger.Label>{t("common.search")}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
+      </BootProvider>
       )}
+      <MenuSheetHost />
       <Snack />
     </ThemeProvider>
+    </ClientProvider>
     </GestureHandlerRootView>
   );
 }

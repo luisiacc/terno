@@ -5,9 +5,11 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./boot": "./src/boot.ts",
     "./dated": "./src/dated.ts",
     "./feed": "./src/feed.ts",
     "./format": "./src/format.ts",
+    "./paged": "./src/paged.ts",
     "./places": "./src/places.ts",
     "./query": "./src/query.ts",
     "./rpc": "./src/rpc.ts",

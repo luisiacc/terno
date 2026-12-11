@@ -1,0 +1,91 @@
+# Plan 377: the phone's core screens (plan 370, Stage 2)
+
+- **Status:** proposed.
+- **Builds on:** plan 370 (Stage 2: "Inbox, Mailboxes, the reader, compose and reply, search, What matters, People, settings shell. `packages/client` grows here"), plan 375 (What matters on the phone), plan 376 (the engine on the phone, steps 1–5 built and reviewed).
+- **Branch:** `t3/react-native-mobile-app`.
+
+## The request
+
+> ok please continue your work until all plans related to the phone app are fully implemented. when your done make a releas of the phone app so testflight gets updated
+
+The standing request: "lets try to reuse whatever we can of core logic that can be reused and create reusable packages, components, at the end we need a maintainable codebase." Each step gets Neon's view before it's settled and Astra's bug review once it's built.
+
+## What exists
+
+- **Screens:** What matters (plan 375) with swipes, menus and Undo; an Inbox (one 100-row `threads.list` page in a `FlatList`); a reader that shows each message's plain text and marks the conversation read; Search over `threads.search`; People is an empty state. The engine is real (plan 376): the demo mailbox, seeded on a first launch.
+- **The engine is opened by importing `src/rpc.ts`.** Screens import the module-level `client`, so no component test can give them a fake (Neon, after step 4).
+- **The desktop's reader** prepares HTML in the DOM: `apps/web/src/lib/mail-prepare.ts` (DOMPurify, then `mail-css.ts`'s styles, `mail.ts`'s design and remote checks, `quote-html.ts`'s folding), and `mail-dark.ts` converts designed mail for dark. `mail-body.tsx` puts the result in a sandboxed iframe with `csp()`. All of it needs a DOM, none of it needs React.
+- **The desktop's drafts** (`lib/drafts.ts`, 1,420 lines; `lib/compose.ts`, 1,496) serve several inline composers at once, a rich-text editor, pinned drafts, forwards' files and ack reads across windows. The pure halves (`compose-fields.ts`: reply, reply all, forward fields and subjects; `recipients.ts`; `sendBody`/`fromServer`) need only core and i18n.
+- **The web's People** (`lib/people.ts`, `state/people.ts`) mixes its rows' words with zustand stores.
+
+## Design
+
+### 1. Organization first (Neon, after step 4)
+
+- **The engine starts from the root layout.** `src/host/client-context.tsx`: `ClientProvider` opens the engine on mount and gives screens `useClient()` (an `RpcLike`) and the engine's state; `useRpc` takes its client from there. A test renders nothing native: the hook's logic is in `@terno/client/query` already, and the provider's state machine (`opening → ready | failed`, retry) is a plain store tested in Node.
+- **A small kit** in `src/ui/`: `type.ts` (the type scale from the design: large title 34, title 28, headline 17 semibold, body 17, callout 16, subhead 15, footnote 13, caption 12; every size scales with Dynamic Type), `Pill` (filled and glass, 44 pt), `Loading` (the system spinner, centered, named), `ContextRow` (iOS's menu through `react-native`'s `PlatformColor`-free path we already use in feed rows; Android's action sheet), and `SwipeRow` (leading and trailing actions, a full swipe commits the first; extracted from feed-row's swipe). `ThreadRow` moves onto `RowSurface`.
+- **Lists use FlashList 2** (`@shopify/flash-list`, JS-only on the New Architecture), recycled rows.
+- **A paged list** in `@terno/client/paged`: `pagedThreads(client, params)` holds pages by `nextCursor`, asks the next when the end comes near, and on a `changed` event asks again from the top for as many rows as are loaded (capped at 500), keeping the scroll position by id. An act's rows leave at once (an optimistic removal by id), and come back if the act fails. Framework-free, tested in Node with a fake client; the phone's `usePaged` hook is a few lines.
+
+### 2. Mail: Mailboxes and every list
+
+- **Mailboxes** (design 03) is the Mail tab's root: Inbox (unified), then each account's Inbox when there are two or more, Starred, Sent, Drafts, Archive, Spam, Trash, then categories (dots) and each account's own folders (by `bootstrap`'s accounts and folders). Counts from `counts.get`. The Inbox opens on launch, pushed over Mailboxes, as Apple Mail does (Back says "Mailboxes").
+- **A mailbox** is one screen, `mail/list?view=…&accountId=…&categoryId=…&folder=…`, on the paged list.
+- **Swipes:** leading = Read/Unread; trailing = Archive (full swipe) and More (the menu). In Trash and Spam trailing is Delete forever / Not spam. **Long press** = iOS's context menu: Reply, Archive, Trash, Mark read/unread, Star/Unstar, Move to… (a sheet of mailboxes and categories), Spam. Each act calls `threads.act` (or `categories.moveThreads` / `folders.moveThreads`) and shows the Undo snack with `threads.undo`, the same wording as the desktop (`@terno/client` gains `threadActWords`, moved from the web's `lib/actions.ts` pure half).
+- **Drafts** lists `drafts.list`; a draft opens the composer.
+
+### 3. The reader: `@terno/reader` and one WebView per message
+
+- **A new package, `@terno/reader`**, holds the DOM half of the desktop's reader, moved (never copied) from `apps/web/src/lib`: `csp`, the remote and design checks (`mail.ts`), `mail-css.ts`, `mail-prepare.ts`, `quote-html.ts` with `quote.ts`, `mail-dark.ts`, and the reader's DOMPurify options. It's type-checked with the DOM library and no Node or React. The web imports it; its tests move with it.
+- **The phone runs it inside the WebView.** `apps/mobile/reader/page.ts` is bundled by the workers' build (esbuild, iife) into `src/host/reader-bundle.ts`. The reader screen loads a fixed shell (`<!doctype html>` with `csp(false)` until remote content is allowed) through `react-native-webview` with **mail scripts off by the CSP** (`script-src` is `'none'`; our page script is a `WKUserScript`, which the page's CSP doesn't govern), `originWhitelist: ["about:blank"]`, no file access, and every navigation refused and handed to the app (links open in the system browser after the desktop's link checks; `mailto:` opens the composer).
+- **The page script** gets the raw HTML and the look (light or dark, Match theme) by `postMessage`, prepares it with `@terno/reader` (sanitize, styles, design, quote folding, dark conversion), writes it, and reports its height with a `ResizeObserver` (rounded to a pixel, deduplicated). The WebView's height follows; the WebView never scrolls (`scrollEnabled={false}`), the reader's `ScrollView` does: "HTML mail frames never scroll inside".
+- **Inline pictures** (`cid:`) are handed in as data URLs from `threads.bodyPart`, as the web resolves them (inline pictures load, owner 2026-12-07); remote images wait for "Load images" (plan 37, `remote-consent` per sender through settings, as the desktop).
+- **Plain-text mail** stays native text (no WebView), with quoted history folded (`quote.ts`'s text split).
+- **Attachments** are rows under the message (name, size, icon); a tap reads it (`attachments.read`) to a cache file and opens iOS's Quick Look (`expo-sharing`'s share sheet on Android). Stage 6 adds saving and Files.
+- **The toolbar** (design 04): Archive, Trash, Move, Reply (centered), as round 4 left it.
+- **Prototype gate** (plan 370 Codex 12): before it becomes the default, the WebView reader is measured on the demo's designed newsletters and long threads: the height settles once, late images resize it, and a 20-message thread opens under 150 ms to its first message. If one WebView per message is too slow, messages after the first three render when scrolled near (still eager code, only deferred layout).
+
+### 4. Compose and reply
+
+- **Moved to `@terno/client`:** `compose-fields.ts` (new, reply, reply all, forward fields, subjects, quoted text), `recipients.ts` and the pure parts of `drafts.ts` (`sendBody`, `fromServer`, `fieldsOf`, `nothingWritten`). The web re-exports them.
+- **A draft controller for one composer, `@terno/client/draft-session`:** holds a draft's fields, saves through `drafts.save` with `generation` and `baseRevision` after 600 ms of quiet and on blur, retries a failed save, takes a `CONFLICT` by reading the stored draft and keeping the newer edit, and flushes before send or close. It is framework-free on `RpcLike`, tested with a fake client (edits during a save, a conflict, a failed save then close, the process dying between an edit and its save: every edit is in the session's last save or its pending one, and `flush()` resolves only once stored). The desktop's multi-composer machinery stays where it is: it serves inline composers, an editor and windows the phone doesn't have. The shared parts it already uses move; the phone's controller is the small one the plan 370 §2 item 6 asked for.
+- **The sheet** (design 05): a native page sheet with a grabber, From (accounts), To, Cc/Bcc (folded), Subject, the body as a native multiline `TextInput` (plain text; rich text is Stage 6's call), the signature below. Pulling it down keeps the draft (it's saved; the Drafts mailbox and the reader's "Draft" row reopen it). Recipients autocomplete from `compose.suggestRecipients`.
+- **Send** uses `compose.hold` with the user's undo-send seconds and shows the draining-border pill (owner: countdown = pill border); Undo calls `scheduled.cancel` and reopens the sheet.
+
+### 5. People
+
+`people.list` drawn as the desktop's one list, longest wait first (plan 281), with "Waiting on you" in words, the last email's date, and the person's tint. A row opens the person (design: a person): their open conversations and the last emails (`people.person`, `people.lastEmails`), with Email (a new message to them). The rows' words (`peopleRowWords`) move from `apps/web/src/lib/people.ts` to `@terno/client/people`.
+
+### 6. The settings shell
+
+The account button (every root screen's trailing bar item) opens Settings as a sheet (design 09): Accounts (the list; adding one is Stage 3), Notifications (Stage 5), Signatures, Snippets and Rules (Stage 6), and About (version, licenses, Terms). Each section that isn't built yet isn't shown: no dead rows.
+
+## Tests
+
+- Node (vitest): `@terno/client`'s paged list, draft session, compose fields (moved tests), people words; `@terno/reader`'s moved tests (jsdom, as the web ran them); the phone's client store and the reader page's message protocol (jsdom: given HTML and a look, it writes a sanitized document and reports one height).
+- The simulator, by the device tool: each screen in light and dark (screenshots looked at), the WebView reader on the demo's designed mail, swipe Archive and Undo, compose → send → Undo, a draft pulled down and reopened.
+- Perf: the reader's open time and the Inbox's scroll at 50k threads are Stage 6's gates on a device; here the demo mailbox's numbers are recorded.
+
+## Perf and resources
+
+FlashList recycles rows; the paged list loads 50 rows at a time. One WebView per message, made once and kept while the conversation is open; none in lists. The reader bundle is one esbuild iife, embedded as a string, eager.
+
+## Out of scope
+
+Accounts and sign-in (Stage 3), AI and Pro (Stage 4), notifications and background checks (Stage 5), rules, signatures' editor, snippets, send later's picker, Spaces and Android's Material pass (Stage 6).
+
+## Revisions after Neon's review
+
+Neon (Gemini 4 Neon) gave eleven points, seven of them blocking their steps; all are taken.
+
+1. **`@terno/reader` stays the DOM package, `@terno/client` stays DOM-free.** First: `themes/color.ts` (pure colour math) moves to `@terno/core/color` (`@terno/ui` re-exports it), so the reader doesn't pull in React and Tailwind; `quote.ts` (text only) moves to `@terno/client/quote`, since the phone's plain-text reader needs it in Hermes; `exposeForTests` stays in the web's wrapper. The reader's DOMPurify options, its base CSS (`themedStyle`, `WRAP_CSS`, the held heights) and the link check (`menu-link.ts`'s pure half) move with it. A test keeps `apps/mobile/src` from importing `@terno/reader`; only `apps/mobile/reader` and the web may.
+2. **The WebView, closed down:** the page script holds `ReactNativeWebView.postMessage` before any mail is parsed; DOMPurify writes into an inert document first; no `crossorigin` hook (that depends on Electron's CORS rewrite). `incognito` (no cookies kept, so a loaded image can't set a tracker that lasts), no file access, no multiple windows, `mixedContentMode="never"`, `originWhitelist={["about:blank"]}`. Links are taken in the page (`preventDefault`, then the app checks them), and every navigation and new window is refused natively too. "Load images" **reloads** the shell with `csp(true)`: a meta CSP can't be loosened.
+3. **Height:** measure `[data-terno-flow]`, never the document; `fitMailWrap(flow, room, true)` first, so 600 px newsletters fit the phone; blocked and failed pictures keep their height; `load` and `error` heard in the capture phase; capped at `FRAME_MAX_HEIGHT`. The prototype gate runs on iOS here; Android's WebView joins with the Android build (plan 376's open step).
+4. **`cid:` pictures** come from `attachments.info` and `attachments.read` (not `threads.bodyPart`), through the web's admission and raster checks, moved to `@terno/client`; resolved on the phone's side and handed in as data URLs. **Remote consent** is the desktop's: `settings.remoteImages` (`ask` or `always`, never in Spam) plus a per-message choice for the session, moved to `@terno/client/remote-consent`. There is no per-sender setting.
+5. **The draft session follows `drafts.save` as it is:** `null` means the draft was sent or discarded elsewhere (the text stays on screen, with "Save as a new draft"); a stale `baseRevision` comes back as a new draft, whose id, generation and revision the session adopts; `BAD_REQUEST` is never retried. Saves wait at most 5 s while typing; the app going to the background flushes; closing with nothing written discards; Send flushes first, since `compose.hold` needs the stored revision. Only a pure `fieldsOf` moves.
+6. **No "Delete forever"**: there's no such act. Trash's trailing swipe is **Restore** (`moveToInbox`), Spam's **Not spam**. `places.ts` and the pure half of `actions.ts` (which acts a place offers, their words, which rows stay) move to `@terno/client/thread-actions`, shared by every list and Search.
+7. **The paged list** gains `patch(ids, change)` beside `hide` (Read, Star: the row stays and changes at once), ignores a `changed` that names only conversations it doesn't show (unless `views` is set), refreshes past 500 rows page by page rather than cutting them, lets an Undo end a hold at once, and serves Search too.
+8. **Menus:** one sheet at the root (`menuSheet`), never a modal per row; a swipe's More opens it on both systems (iOS's `Link.Menu` is only for the long press with a preview). A recycled row closes its swipe. `Pill` has two forms: the 32 pt outlined toggle and the 44 pt filled action.
+9. **`ClientProvider` is only a context;** the root layout opens the engine. One live store of `app.bootstrap` (accounts, categories, folders, settings, signatures), patched from their events, serves Mailboxes, Move, Compose, the reader and Settings.
+10. **People's words** come from where they are: `itemParts`, `waited`, `itemWhen` (`components/people/person-item.tsx`) and `orderedOpen`, `openNow`, `matchedParts` (`state/people.ts`), to `@terno/client/people`. A `warming` index waits for `people.ready` and asks again; `people.lastEmails` is asked for the rows on screen.
+11. **The reader bundle** is its own build (`platform: "browser"`, a plain string, its own freshness test), apart from the worklet bundles. Attachments open through the share sheet on both systems for now (Quick Look is Stage 6), named by `attachmentFilename`, in a cache folder cleared at launch. The Mail tab's Inbox opens over Mailboxes without a visible push. The steps go in Neon's order: foundation, lists, the reader (gate first), compose, People and Settings.

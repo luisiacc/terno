@@ -1,7 +1,7 @@
 import { watchRpc, type Answer, type Watched } from "@terno/client/query";
 import type { MethodName, ParamsOf } from "@terno/core/rpc";
 import { useEffect, useState } from "react";
-import { client } from "../rpc";
+import { useClient } from "../client-context";
 
 export type { Answer };
 
@@ -26,6 +26,7 @@ export const answerFor = <M extends MethodName>(kept: Kept<M> | null, key: strin
  * is read when the question changes: a `when` that depends on the question (`threadsChanged([id])`) is its own.
  */
 export function useRpc<M extends MethodName>(method: M, params: ParamsOf<M> | null, on: readonly Watched[]): Answer<M> {
+  const client = useClient();
   const key = questionKey(method, params);
   const [kept, setKept] = useState<Kept<M> | null>(null);
   const events = on.map((w) => (typeof w === "string" ? w : w.event)).join();
@@ -34,6 +35,6 @@ export function useRpc<M extends MethodName>(method: M, params: ParamsOf<M> | nu
     return watchRpc(client, method, params, on, (answer) => setKept({ key, answer }));
     // `params` and `on` are the question's (`key`, `events`)
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [method, key, events]);
+  }, [client, method, key, events]);
   return answerFor(kept, key);
 }

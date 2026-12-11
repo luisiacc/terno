@@ -6,7 +6,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRpc } from "../lib/use-rpc";
-import { client } from "../rpc";
+import { useClient } from "../client-context";
 import { usePalette } from "../theme";
 import { Avatar, colorOf } from "../ui/avatar";
 import { Empty } from "../ui/empty";
@@ -19,6 +19,7 @@ import { Empty } from "../ui/empty";
 export function Reader() {
   const p = usePalette();
   const router = useRouter();
+  const client = useClient();
   const { id } = useLocalSearchParams<{ id: string }>();
   const threadId = Number(id);
   const valid = Number.isInteger(threadId) && threadId > 0;
@@ -27,7 +28,7 @@ export function Reader() {
   useEffect(() => {
     // once it's on screen; a failure leaves it unread, as it was
     if (unread) client.call("threads.act", { threadIds: [threadId], action: "markRead" }).catch(() => {});
-  }, [unread, threadId]);
+  }, [client, unread, threadId]);
   if (!valid || (error && !data)) {
     // a link to a conversation that isn't here (gone, or a stale deep link): say so, and the way back
     return (

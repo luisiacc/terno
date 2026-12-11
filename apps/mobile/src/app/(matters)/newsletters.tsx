@@ -2,17 +2,15 @@ import { initials } from "@terno/client/format";
 import { archiveNewsletters, notNewsletter } from "@terno/client/today-actions";
 import type { DigestItem } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Link, Stack, useRouter, type Href } from "expo-router";
-import { useState } from "react";
-import { FlatList, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Stack, useRouter, type Href } from "expo-router";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRpc } from "../../lib/use-rpc";
 import { readerHref } from "../../routes";
-import { client } from "../../rpc";
+import { useClient } from "../../client-context";
 import { metrics, usePalette } from "../../theme";
-import { ActionSheet } from "../../ui/action-sheet";
+import { ContextRow } from "../../ui/context-row";
 import { Avatar, colorOf } from "../../ui/avatar";
 import { Empty } from "../../ui/empty";
-import { RowSurface } from "../../ui/row-surface";
 import { snack } from "../../ui/snack-store";
 
 const TODAY = {};
@@ -25,6 +23,7 @@ const TODAY = {};
  */
 export default function Newsletters() {
   const p = usePalette();
+  const client = useClient();
   const { data: digest } = useRpc("today.digest", TODAY, ["todayChanged", "changed"]);
   const live = new Set(digest?.liveIds ?? []);
   const archivable = digest?.items.filter((i) => live.has(i.threadId)) ?? [];
@@ -67,7 +66,7 @@ export default function Newsletters() {
 function Newsletter({ item, unread, first }: { item: DigestItem; unread: boolean; first: boolean }) {
   const p = usePalette();
   const router = useRouter();
-  const [sheet, setSheet] = useState(false);
+  const client = useClient();
   const href = readerHref("matters", String(item.threadId)) as Href;
   const sender = item.from || item.fromEmail || "";
   const notOne = async () => {
@@ -98,37 +97,16 @@ function Newsletter({ item, unread, first }: { item: DigestItem; unread: boolean
   );
   const actions = item.fromEmail ? [{ name: "notNewsletter", label: t("today.digest.notNewsletter") }] : undefined;
   const onAction = () => void notOne();
-  if (Platform.OS === "ios" && item.fromEmail) {
-    return (
-      <Link href={href} asChild>
-        <Link.Trigger>
-          <RowSurface style={styles.row} first={first} label={label} actions={actions} onAction={onAction}>
-            {content}
-          </RowSurface>
-        </Link.Trigger>
-        <Link.Menu>
-          <Link.MenuAction title={t("common.open")} icon="arrow.up.right.square" onPress={() => router.push(href)} />
-          <Link.MenuAction title={t("today.digest.notNewsletter")} icon="xmark.circle" onPress={onAction} />
-        </Link.Menu>
-      </Link>
-    );
-  }
+  const menu = item.fromEmail
+    ? [
+        { key: "open", label: t("common.open"), icon: "open" as const, onPress: () => router.push(href) },
+        { key: "notNewsletter", label: t("today.digest.notNewsletter"), icon: "remove" as const, onPress: onAction },
+      ]
+    : null;
   return (
-    <>
-      <RowSurface style={styles.row} first={first} label={label} actions={actions} onAction={onAction} onPress={() => router.push(href)} {...(item.fromEmail ? { onLongPress: () => setSheet(true) } : {})}>
-        {content}
-      </RowSurface>
-      {item.fromEmail ? (
-        <ActionSheet
-          open={sheet}
-          onClose={() => setSheet(false)}
-          entries={[
-            { key: "open", label: t("common.open"), icon: "open", onPress: () => router.push(href) },
-            { key: "notNewsletter", label: t("today.digest.notNewsletter"), icon: "remove", onPress: onAction },
-          ]}
-        />
-      ) : null}
-    </>
+    <ContextRow href={href} menu={menu} style={styles.row} first={first} label={label} actions={actions} onAction={onAction} onPress={() => router.push(href)}>
+      {content}
+    </ContextRow>
   );
 }
 

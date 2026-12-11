@@ -1,0 +1,154 @@
+import type { ThreadSummary } from "@terno/core";
+import type { ThreadPage } from "@terno/core/rpc";
+import { describe, expect, it } from "vitest";
+import { pagedThreads, type PagedState } from "./paged";
+import type { RpcLike } from "./rpc";
+
+/** a fake connection: each threads.list ask waits until the test answers it */
+function fake() {
+  const asks: { params: { cursor?: { id: number }; limit: number }; answer: (page: ThreadPage) => void; fail: (e: Error) => void }[] = [];
+  const listeners = new Set<(e: { threadIds: number[]; views: boolean }) => void>();
+  const rpc = {
+    call: (_method: string, params: never) => new Promise((answer, fail) => asks.push({ params, answer, fail })),
+    on: (_event: string, l: (e: { threadIds: number[]; views: boolean }) => void) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  } as unknown as RpcLike;
+  const methods: string[] = [];
+  (rpc as unknown as { call: unknown }).call = (method: string, params: never) => {
+    methods.push(method);
+    return new Promise((answer, fail) => asks.push({ params, answer, fail }));
+  };
+  return { rpc, asks, methods, change: (e = { threadIds: [] as number[], views: true }) => listeners.forEach((l) => l(e)) };
+}
+const row = (id: number) => ({ id }) as ThreadSummary;
+const page = (ids: number[], next: number | null): ThreadPage => ({ items: ids.map(row), nextCursor: next === null ? null : { lastDate: 0, id: next } });
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const ids = (s: PagedState | undefined) => s?.items.map((r) => r.id);
+
+describe("pagedThreads (plan 377)", () => {
+  it("pages on, and from the top asks for as many rows as are shown", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 2);
+    expect(f.asks[0]!.params).toEqual({ view: "inbox", limit: 2 });
+    list.more(); // nothing yet: the first page is on its way
+    expect(f.asks).toHaveLength(1);
+    f.asks[0]!.answer(page([1, 2], 2));
+    await settle();
+    expect(last).toMatchObject({ loading: false, done: false });
+    list.more();
+    list.more(); // one at a time
+    expect(f.asks).toHaveLength(2);
+    expect(f.asks[1]!.params).toMatchObject({ cursor: { id: 2 }, limit: 2 });
+    f.asks[1]!.answer(page([2, 3], null));
+    await settle();
+    expect(ids(last)).toEqual([1, 2, 3]);
+    expect(last!.done).toBe(true);
+    f.change();
+    expect(f.asks[2]!.params).toEqual({ view: "inbox", limit: 3 });
+  });
+
+  it("drops a page an ask from the top overtook, and coalesces changes", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 2);
+    f.asks[0]!.answer(page([1, 2], 2));
+    await settle();
+    list.more(); // asks[1]
+    f.change(); // asks[2]: from the top
+    f.change();
+    f.change();
+    expect(f.asks).toHaveLength(3);
+    f.asks[1]!.answer(page([9], null));
+    await settle();
+    expect(ids(last)).toEqual([1, 2]);
+    f.asks[2]!.answer(page([5, 1], 1));
+    await settle();
+    expect(ids(last)).toEqual([5, 1]);
+    // the changes while it was asked: once more
+    expect(f.asks).toHaveLength(4);
+  });
+
+  it("hides an act's rows until it fails, or until an answer asked after it's done", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 5);
+    f.asks[0]!.answer(page([1, 2, 3], null));
+    await settle();
+    const a = list.hide([2]);
+    expect(ids(last)).toEqual([1, 3]);
+    // an answer asked before the act was stored still holds the row: it stays hidden
+    f.change();
+    a.done();
+    f.asks[1]!.answer(page([1, 2, 3], null));
+    await settle();
+    expect(ids(last)).toEqual([1, 3]);
+    // the ask after it: an Undo put it back, and it shows
+    f.asks[2]!.answer(page([1, 2, 3], null));
+    await settle();
+    expect(ids(last)).toEqual([1, 2, 3]);
+
+    const b = list.hide([3]);
+    const c = list.hide([3]);
+    b.end();
+    expect(ids(last)).toEqual([1, 2]);
+    c.end();
+    expect(ids(last)).toEqual([1, 2, 3]);
+  });
+
+  it("changes a row in place, and ignores a change to conversations it doesn't show", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 5);
+    f.asks[0]!.answer(page([1, 2], null));
+    await settle();
+    const read = list.patch([2], (r) => ({ ...r, unread: false }));
+    expect(last!.items[1]).toEqual({ id: 2, unread: false });
+    f.change({ threadIds: [7], views: false });
+    expect(f.asks).toHaveLength(1);
+    read.end();
+    expect(last!.items[1]).toEqual({ id: 2 });
+    f.change({ threadIds: [2], views: false });
+    expect(f.asks).toHaveLength(2);
+  });
+
+  it("asks again for every row shown, past the backend's 500, page by page; and searches the same way", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { search: { query: "x" } }, (s) => (last = s), 400);
+    const n = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+    f.asks[0]!.answer(page(n(0, 400), 399));
+    await settle();
+    list.more();
+    f.asks[1]!.answer(page(n(400, 400), 799));
+    await settle();
+    expect(last!.items).toHaveLength(800);
+    f.change();
+    expect(f.asks[2]!.params).toEqual({ query: "x", limit: 500 });
+    f.asks[2]!.answer(page(n(0, 500), 499));
+    await settle();
+    expect(f.asks[3]!.params).toMatchObject({ cursor: { id: 499 }, limit: 300 });
+    f.asks[3]!.answer(page(n(500, 300), 799));
+    await settle();
+    expect(last!.items).toHaveLength(800);
+    expect(last!.done).toBe(false);
+    expect(new Set(f.methods)).toEqual(new Set(["threads.search"]));
+  });
+
+  it("keeps its rows beside a failure, and says nothing after stop", async () => {
+    const f = fake();
+    const seen: PagedState[] = [];
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => seen.push(s), 2);
+    f.asks[0]!.answer(page([1], null));
+    await settle();
+    f.change();
+    f.asks[1]!.fail(new Error("down"));
+    await settle();
+    expect(seen.at(-1)).toMatchObject({ error: "down", items: [{ id: 1 }] });
+    list.stop();
+    f.change();
+    expect(f.asks).toHaveLength(2);
+  });
+});

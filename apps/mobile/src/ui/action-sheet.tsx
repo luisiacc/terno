@@ -1,30 +1,25 @@
 import { t } from "@terno/i18n";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { metrics, usePalette } from "../theme";
-import { Icon, type IconName } from "./icon";
+import { Icon } from "./icon";
+import { menuSheet, type MenuEntry } from "./menu-store";
 
 /**
- * A row's menu where the system has none to give (Android: iOS's is the long press's own, `Link.Menu`): a sheet from the
- * bottom with the same entries in the same order (`taskMenu`). An entry with choices opens them in place (Later's). A tap
- * outside, Back, or Cancel closes it.
+ * The menu sheet (`menuSheet`), one at the root: from the bottom, the entries in their order; an entry with choices opens
+ * them in place (Later's, Move's). A tap outside, Back, or Cancel closes it.
  */
-
-export interface SheetEntry {
-  key: string;
-  label: string;
-  icon?: IconName;
-  subtitle?: string;
-  destructive?: boolean;
-  onPress?: () => void;
-  choices?: SheetEntry[];
+export function MenuSheetHost() {
+  const shown = useSyncExternalStore(menuSheet.subscribe, menuSheet.current);
+  // a new menu is a new sheet: its submenu state starts closed
+  return <ActionSheet key={shown?.id ?? 0} entries={shown?.entries ?? []} title={shown?.title} open={shown !== null} onClose={() => shown && menuSheet.close(shown.id)} />;
 }
 
-export function ActionSheet({ entries, open, onClose }: { entries: SheetEntry[]; open: boolean; onClose: () => void }) {
+function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; title?: string | undefined; open: boolean; onClose: () => void }) {
   const p = usePalette();
   const { bottom } = useSafeAreaInsets();
-  const [inside, setInside] = useState<SheetEntry | null>(null);
+  const [inside, setInside] = useState<MenuEntry | null>(null);
   const close = () => {
     setInside(null);
     onClose();
@@ -34,7 +29,7 @@ export function ActionSheet({ entries, open, onClose }: { entries: SheetEntry[];
     <Modal visible={open} transparent animationType="slide" onRequestClose={inside ? () => setInside(null) : close} statusBarTranslucent navigationBarTranslucent>
       <Pressable accessibilityLabel={t("common.close")} style={[styles.scrim, { backgroundColor: p.scrim }]} onPress={close} />
       <View style={[styles.sheet, { backgroundColor: p.cell, paddingBottom: bottom + 8 }]}>
-        {inside && <Text style={[styles.heading, { color: p.ink2 }]}>{inside.label}</Text>}
+        {(inside || title) && <Text style={[styles.heading, { color: p.ink2 }]}>{inside?.label ?? title}</Text>}
         {shown.map((e) => (
           <Pressable
             key={e.key}
