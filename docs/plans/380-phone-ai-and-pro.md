@@ -1,0 +1,157 @@
+# Plan 380: AI and Pro on the phone (plan 370, Stage 4)
+
+## The request
+
+From plan 370 (owner, 2026-12-10): "we need to build all our current features there … have into account the work done to not repeat AI calls on multiple devices linked to the same pro account … the pro features need to be there as well." Owner, 2026-12-11: "continue your work until all plans related to the phone app are fully implemented."
+
+This plan is Stage 4 without the purchase. Buying Pro through Apple and Google is plan 372.
+
+## What exists
+
+- **The engine already does the AI.** The phone runs `BackendCore` in-process (plan 376), and it holds all the AI jobs: summaries, reply answers, What matters, follow-ups, categorizing, Ask, writing. They run when a provider can: under Pro, Terno AI through the relay. The demo mailbox has the offline demo model (`demoAi`).
+- **Pro is off on the phone.** The phone engine is never given `cloudUrl`, `entitlementKeys` or `deviceName` (`apps/mobile/src/host/engine.ts`). So Pro, Devices and Terno AI are all switched off: there's no server to sign in to.
+- **Shared AI work is already on.** Plan 320's call keys and the account's Durable Object come with the engine as soon as the phone joins the account's devices. The phone builds the same bytes as the desktop, which is plan 376's vectors, so a job one device answered isn't asked again. This is the owner's "work done once": it needs the phone signed in and joined, nothing more.
+- **The screens:** the phone shows the What matters feed (plan 375), People, the reader, the composer and Search. Nothing else of AI is on screen.
+- **The desktop's logic:**
+  - The gates live in `apps/web/src/lib/ai.ts:143–175` (`summariesOffered`, `repliesOffered`, `askOffered`, `draftingOffered`, `followupsOffered` …). They're pure over `{ devAi, settings, accounts }`.
+  - Every other web file reaches the `client` singleton and zustand stores, so it's reused as RPC shapes and rules, not as files.
+  - The desktop's Write (`ai-draft.ts`) is bound to ProseMirror. The phone writes plain text, so it uses only `ai.compose`'s plain-text answer.
+- **Designs** (`docs/design/mobile/screens/`):
+  - 04, the reader: a summary card with "Write a reply that says…" and its pills;
+  - 06 and 07, Search and Ask;
+  - 12, Welcome: "Already have Terno Pro? Sign in";
+  - 13, My Account and Devices;
+  - 14, the Write sheet;
+  - 16, To sort.
+
+## Design
+
+### 1. Pro's server on the phone (`host/connect.ts`)
+
+- **The cloud.** `app.json`'s `extra.cloud` carries production's address and public keys in the desktop's baked shape, `{ cloudUrl: "https://cloud.terno.app", entitlementKeys: [...] }`, read through the desktop's own `bakedCloud` (an HTTPS origin and at least one well-formed key, else none). The keys are a copy of `apps/cloud/production-public-key.json`, and a test fails when the two differ. They're public keys; nothing secret ships.
+- **Only your mailbox reaches the server.** The sample mail gets no cloud, as the desktop's demo gets none (`chooseCloud`). A staging build is a later need: it would carry its own `extra.cloud`.
+- **`deviceName`** is the model's name (`expo-device`'s `modelName`: "iPhone 16 Pro"). iOS gives the user-assigned name only with a special entitlement.
+- **`AbortSignal.timeout`.** The cloud client uses it (`cloud/client.ts:95`). React Native 0.88 has it, with `AbortSignal.any`, so nothing is polyfilled.
+- **The engine's options** gain `cloud?: CloudSetup` and `deviceName`, passed straight to `BackendCore`.
+
+### 2. One gate for every host (`@terno/client/ai-offer`)
+
+`aiAllowed` and the per-feature `…Offered` rules move from `apps/web/src/lib/ai.ts` to `packages/client/src/ai-offer.ts`, with their tests; the web re-exports them. The phone reads `settings`, `accounts` and `devAi` from boot. A screen shows an AI part only when its rule says so: the same rule as the desktop, and the backend's mirror (`settings.ts:613`) still enforces it.
+
+### 3. Signing in to Pro, My Account, Devices (designs 12 and 13)
+
+- **Signing in needs an account first.** The backend sends Pro's code only once the phone has an owner (`errors.cloud.needsOwner`), as on the desktop. So Welcome doesn't offer it; once a mail account is connected, Pro is found by itself from that account where the server knows its address (plan 320's ID token, once the phone's client is an accepted audience: For the owner), and otherwise My Account's "Sign in to Terno Pro" sends the code.
+- **The code sheet** follows the desktop's `ProConfirm`:
+  - Your email, then `plan.sendCode`.
+  - A 6-digit field (`plan.verifyCode`). It also takes another device's 8-digit code (`plan.deviceCode`), and iOS's one-time-code autofill offers the code from Mail.
+  - `plan.watchCode`'s `proCode` event fills it when the code arrives in a mailbox this phone holds.
+- **Settings' me card** shows "Terno Pro" with the plan when signed in, else "Sign in to Terno Pro". It opens My Account (design 13):
+  - **Pro:** the plan, the address and the renewal date.
+  - **Devices:** `devices.list`, this one marked. A row opens the device: its name, when it was last seen, and Remove (`devices.remove`).
+  - **Joining.** "Join with a code" takes the 8-digit code another device shows (`devices.enterCode`); "Show a code here" is `devices.showCodeHere`. Notices (`devices.current`) are said as the desktop's.
+  - **On every device:** Share AI work and Sync settings, categories and rules (`devices.setSwitch`), with the design's one line under them.
+  - **Manage subscription.** A purchase made through Apple opens iOS's own subscription page. A purchase made on terno.app names it in words with no link (App Store rule 3.1.1): "Manage it on terno.app from your computer."
+  - **Sign out of Terno Pro** (`plan.signOut`), after the system's confirm.
+- **Terno AI.** Under Pro it's on by itself (plan 344). Settings → AI says it's on, paused, or that it needs your consent (`managed`). The last is a switch with the desktop's one sentence (`plan.consentAi`).
+
+### 4. In the reader: the summary and reply answers (design 04)
+
+- **The summary card** (Whisper, plan 210's look, with "Written with AI" at its head):
+  - It shows `ai.summaries.get`, and asks `ai.summarize` when there's none or it's stale. It follows the `aiSummary` event.
+  - Its text fades in by words, within the motion cap, and not at all with Reduce Motion.
+  - Waiting for a body says nothing; a failure says one line with Try Again.
+- **Reply answers** (plan 339):
+  - On open, `ai.prepareReply` runs for the last message to you, with `autoRecipients` (already shared).
+  - "Write a reply that says…" leads its pills, in one wrapping row; `aiReply` brings the writing and the ready row.
+  - A pill opens the reply composer and writes the answer in its body: `ai.compose` with the pill's `decision`, through the same session as §5.
+  - "Use" takes a prepared reply as it is (`ai.replyAct` `use`).
+  - Leaving the conversation sends `ai.replyLeave`.
+- **Gates:** `summariesOffered` and `repliesOffered`.
+
+### 5. Write with AI in the composer (design 14)
+
+- **The sheet.** A sparkle button in the composer's bar, beside Attach, opens the Write sheet (a detent sheet over the composer). It has a field for what to say, the tones Brief, Warm and Formal (the desktop's `instruction` styles), and Write.
+- **What Write sends.** `ai.compose` with `kind` (`reply` or `new`), the thread, the recipients and the subject, the draft as it stands (`draft`), the signature's text, the tone and the `instruction`. `aiCompose` streams the text into the body as it comes. The person can't type into it then; Stop cancels (`ai.cancel`).
+- **The answer:**
+  - `subject` fills an empty subject;
+  - the words written before are kept for one Undo ("Restore what you wrote");
+  - `ai.composeEnd` runs when the composer closes.
+- **The gate** is `draftingOffered`. The phone has no gaps or fills (`readDraft`); those are rich-text features of the desktop's editor.
+
+### 6. Ask (designs 06 and 07)
+
+- **Search's "Ask your mail" row** asks the field's words, or opens Ask empty.
+- **The answer page:**
+  - the question as its title;
+  - the answer streamed (`aiAsk`), in a Whisper card with its numbered source marks and "Written with AI from N emails";
+  - **Sources** as ordinary mail rows (`ai.askSources`), opening the reader;
+  - "Ask a follow-up" at the foot (`conversationId`).
+- **Past conversations.** Search's ⋯ has Ask history (`ai.askHistory`, `ai.askConversation`), with Delete and its Undo (`ai.askDelete`, `ai.askRestore`).
+- **Older mail.** "Look in older mail" appears when the answer says so (`ai.askOlder`).
+- **Gate:** `askOffered`.
+
+### 7. Follow-ups, To sort, the AI settings
+
+- **Follow-ups:**
+  - In the reader, a thread's open follow-ups (`followups.get`) show under the summary card, as rows with Done and Later (`followups.act`, Undo by snack).
+  - In Mailboxes, a Follow-ups row lists `followups.threads`.
+  - Gate: `followupsOffered`.
+- **To sort** (design 16). A Mailboxes row shows its count (`counts.categorySuggestions`) and opens the list of `categorize.suggestions`:
+  - each row is the whole subject, then the category as a menu you can change, then ✕ and ✓ (`categorize.feedback`, `categorize.reject`);
+  - "Add all" sits at the top, with the teaching line under the list.
+- **Settings → AI:**
+  - Terno AI's state (§3);
+  - switches for Summaries, Reply answers and Ask (`settings.update`);
+  - this month's use (`ai.usage`), in words.
+- **The account page** gains Use AI and Show in What matters (`accounts.update { ai }`, `setAccountFeed`), as plan 211's per-account switches.
+
+## Steps
+
+1. **The cloud and the gate** (§1, §2). The cloud on the phone, the gate moved, Settings → AI showing the state.
+2. **Pro sign-in, My Account, Devices** (§3).
+3. **The reader's summary and reply answers** (§4).
+4. **Write with AI** (§5).
+5. **Ask** (§6).
+6. **Follow-ups, To sort, the AI and account switches** (§7).
+
+Each step goes through the same process:
+
+- Neon looks at its organization first.
+- Commits are atomic and carry tests.
+- Astra reviews it.
+- Every finding is fixed with a test and recorded here.
+
+## Tests
+
+- **Unit** (the phone's under Node, as plans 375–379):
+  - the gate's rules, moved with their tests;
+  - `cloudFor(which, extra)`: none for the sample mail; the app.json keys equal production's file;
+  - the code sheet's states (sent, wrong, expired, the device code);
+  - My Account's rows from `PlanState` and `DevicesState`;
+  - the summary card's states from `ai.summaries.get` and the events;
+  - the reply pills from `aiReply` phases;
+  - Write's session: streamed text, Stop, Undo, `composeEnd` on close;
+  - Ask's turns from `aiAsk` events;
+  - To sort's acts.
+- **The engine:**
+  - a phone engine built with a stand-in cloud (`cloud/stand-in.ts`, in Node) signs in by code, and its summaries run through the stand-in's relay;
+  - the sample mail's engine has no cloud.
+- **On the simulator:** every new screen in light and dark, against the sample mail's demo model. A real Pro sign-in is the owner's to do; agents never sign in as the owner.
+
+## Perf and resources
+
+- **No AI work starts from a screen that isn't open.** The summary is asked when the reader opens, and reply answers likewise; the backend's background readers are the engine's own, paced as on the desktop.
+- **Streams paint by words,** batched to the frame.
+- **The cloud client sleeps when idle.** It's the desktop's code: no polling but the entitlement's renewal.
+
+## Out of scope
+
+- Buying Pro (plan 372), and the Pro offer screen (design 18), which belongs to it.
+- Gaps and fills in Write (rich text).
+- Ask's plan 143 commands ("archive all from…"): Ask answers questions only on the phone in this version.
+- The category note ("Tell AI what goes here…").
+- AI provider choice and keys on the phone: Terno AI under Pro is the phone's only provider. Free phones have no AI, except the sample mail's demo model.
+
+## For the owner
+
+- **The phone's Google client** must be added to the Pro server's accepted audiences (`GOOGLE_AUDIENCES` in `apps/cloud/scripts/deploy.mjs`), so Pro is found from a connected Gmail account on the phone, as on the desktop (plan 320). Microsoft's is the same app as the desktop's. This needs a production deploy, which is the owner's call.
