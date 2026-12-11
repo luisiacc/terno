@@ -33,7 +33,7 @@ import { parseArgs } from "node:util";
 import { newSigningKey, signEntitlement, verifyEntitlement } from "@terno/cloud-protocol";
 import { dotEnvFile, TERNO_DSN, withDotEnv } from "../../../scripts/release-env.mjs";
 import { configProblem } from "../src/config.ts";
-import { ENVIRONMENTS, parseWranglerConfig, stateFileOf, wranglerProblem } from "./environments.mjs";
+import { ENVIRONMENTS, parseWranglerConfig, providerAudiences, stateFileOf, wranglerProblem } from "./environments.mjs";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const AI_KEYS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "JEV_API_KEY"];
@@ -161,7 +161,6 @@ if (!Object.keys(ai).length) fail(`no AI keys in ${envFile} (pass --env-file)`);
 if (ENV.live) for (const k of AI_KEYS) if (!ai[k]) fail(`${k} is missing from ${envFile}: production needs every provider Pro routes to`);
 
 const repoEnv = withDotEnv();
-const audiences = (names) => names.map((n) => repoEnv[n]).filter(Boolean).join(",");
 const secrets = {
   CREEM_API_KEY: state.creemKey,
   SIGNING_KEY: state.signing.privateKey,
@@ -169,10 +168,9 @@ const secrets = {
   CODE_HMAC_SECRET: state.codeHmac,
   ...(state.webhookSecret ? { CREEM_WEBHOOK_SECRET: state.webhookSecret } : {}),
   ...(staging ? { SIGN_IN_ALLOW: state.signInAllow.join(",") } : {}),
-  // plan 320 (owner, 2026-12-08): the desktop OAuth clients an ID token may be for (public ids, from .env): production
-  // the shipped ones only; staging the dev builds' too (Codex's critique #4)
-  GOOGLE_AUDIENCES: audiences(staging ? ["TERNO_GOOGLE_DESKTOP_ID", "TERNO_GOOGLE_DESKTOP_DEV_ID"] : ["TERNO_GOOGLE_DESKTOP_ID"]),
-  MICROSOFT_AUDIENCES: audiences(staging ? ["TERNO_MICROSOFT_CLIENT_ID", "TERNO_MICROSOFT_DEV_CLIENT_ID"] : ["TERNO_MICROSOFT_CLIENT_ID"]),
+  // plan 320 (owner, 2026-12-08): the OAuth clients an ID token may be for (public ids): the desktop's from .env and the
+  // phone's from its app.json (plan 386); staging the dev builds' too
+  ...providerAudiences(target, repoEnv),
   // plan 303: the server's bugs to the `terno` Sentry project, set on every deploy (TERNO_SENTRY_DSN overrides it, and
   // empty turns reports off: "off" isn't a DSN, so nothing is sent)
   SENTRY_DSN: (process.env.TERNO_SENTRY_DSN ?? TERNO_DSN) || "off",

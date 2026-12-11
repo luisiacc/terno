@@ -6,6 +6,8 @@
  */
 import { providerSignInResponse } from "@terno/cloud-protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+// @ts-expect-error the scripts are plain JavaScript
+import { phoneOAuth, providerAudiences } from "../scripts/environments.mjs";
 import { install, proAccount, startWorker, type Harness, type Install } from "./harness";
 
 const CONSUMER = "9188040d-6c67-4c5b-b112-36a304b66dad";
@@ -25,7 +27,9 @@ beforeAll(async () => {
     google: { keys: [await pub(google, "g1")] },
     microsoft: { keys: [await pub(microsoft, "m1", { issuer: "https://login.microsoftonline.com/{tenantid}/v2.0" }), await pub(microsoft, "m-work", { issuer: `https://login.microsoftonline.com/${WORK}/v2.0` })] },
   };
-  h = await startWorker({ vars: { GOOGLE_AUDIENCES: "g-desktop", MICROSOFT_AUDIENCES: "m-desktop", PROVIDER_TEST_JWKS: JSON.stringify(jwks) } });
+  // production's audiences as the deploy sets them: the desktop's clients (stand-in ids for .env's) and the phone's own
+  const audiences = providerAudiences("production", { TERNO_GOOGLE_DESKTOP_ID: "g-desktop", TERNO_GOOGLE_DESKTOP_DEV_ID: "g-dev", TERNO_MICROSOFT_CLIENT_ID: "m-desktop", TERNO_MICROSOFT_DEV_CLIENT_ID: "m-dev" });
+  h = await startWorker({ vars: { ...audiences, PROVIDER_TEST_JWKS: JSON.stringify(jwks) } });
 });
 afterAll(() => h.dispose());
 
@@ -103,6 +107,21 @@ describe("plan 320: Pro from the connected account itself", () => {
     await refused("google", await googleToken(other, "ana@gmail.com"));
     await refused("microsoft", await msToken(mac, "ana@outlook.com", {}, "m-work"));
     await refused("microsoft", await msToken(mac, "ana@outlook.com", { aud: "m-dev" }));
+  });
+
+  it("plan 386 (Astra's code review of step 3, 1): a terno.app subscriber connecting Gmail on the iPhone signs in with the phone's Google client", async () => {
+    const iphone = (phoneOAuth() as { google: string | null }).google;
+    expect(iphone).toMatch(/\.apps\.googleusercontent\.com$/);
+    // a web subscription (Creem), then the phone's Gmail sign-in: Google's iOS client is both audience and presenter
+    const pro = await proAccount(h, "gus@gmail.com");
+    const phone = await install(h);
+    const first = await signIn(phone, "google", await googleToken(phone, "gus@gmail.com", { aud: iphone, azp: iphone }));
+    expect(first.status).toBe(200);
+    const body = providerSignInResponse.parse(first.body);
+    expect(body).toMatchObject({ pro: true, accountId: pro.accountId, email: "gus@gmail.com" });
+    // its session brings the entitlement: Pro on the phone, so Get Pro goes
+    const ent = await h.post("/v1/entitlement", {}, `Session ${(body as { session: string }).session}`);
+    expect(((await ent.json()) as { token: string | null }).token).toEqual(expect.any(String));
   });
 
   it("an Outlook.com address with Pro signs in with Microsoft's ID token", async () => {

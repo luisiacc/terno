@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { configProblem } from "../src/config";
 // @ts-expect-error the scripts are plain JavaScript
-import { ENVIRONMENTS, parseWranglerConfig, shareProblem, wranglerProblem } from "../scripts/environments.mjs";
+import { ENVIRONMENTS, parseWranglerConfig, phoneOAuth, providerAudiences, shareProblem, wranglerProblem } from "../scripts/environments.mjs";
 
 const config = parseWranglerConfig(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
 const clone = () => JSON.parse(JSON.stringify(config)) as typeof config;
@@ -66,5 +66,31 @@ describe("plan 340: wrangler.jsonc's environments", () => {
         expect(wranglerProblem(c, target), `${target}: ${lose.toString()}`).toBeTypeOf("string");
       }
     }
+  });
+});
+
+describe("plan 320: the OAuth clients an ID token may be for", () => {
+  const env = { TERNO_GOOGLE_DESKTOP_ID: "g-desktop", TERNO_GOOGLE_DESKTOP_DEV_ID: "g-dev", TERNO_MICROSOFT_CLIENT_ID: "m-desktop", TERNO_MICROSOFT_DEV_CLIENT_ID: "m-dev" };
+  const app = JSON.parse(readFileSync(new URL("../../mobile/app.json", import.meta.url), "utf8")).expo.extra.oauth;
+  const ids = (s: string) => s.split(",");
+
+  it("plan 386 (Astra's code review of step 3, 1): both environments accept the shipped phone's clients, from its app.json", () => {
+    expect(phoneOAuth()).toEqual({ google: app.google, microsoft: app.microsoft });
+    expect(app.google).toEqual(expect.any(String));
+    for (const target of ["staging", "production"]) {
+      const a = providerAudiences(target, env);
+      expect(ids(a.GOOGLE_AUDIENCES)).toContain(app.google);
+      expect(ids(a.MICROSOFT_AUDIENCES)).toContain(app.microsoft);
+      expect(ids(a.GOOGLE_AUDIENCES)).toContain("g-desktop");
+      expect(ids(a.MICROSOFT_AUDIENCES)).toContain("m-desktop");
+    }
+  });
+
+  it("the dev builds' clients only in staging; a client missing from .env is left out, and nothing is named twice", () => {
+    expect(ids(providerAudiences("production", env).GOOGLE_AUDIENCES)).not.toContain("g-dev");
+    expect(ids(providerAudiences("production", env).MICROSOFT_AUDIENCES)).not.toContain("m-dev");
+    expect(ids(providerAudiences("staging", env).GOOGLE_AUDIENCES)).toContain("g-dev");
+    expect(providerAudiences("production", {}, { google: "g-phone", microsoft: null })).toEqual({ GOOGLE_AUDIENCES: "g-phone", MICROSOFT_AUDIENCES: "" });
+    expect(providerAudiences("production", { TERNO_MICROSOFT_CLIENT_ID: "m" }, { google: null, microsoft: "m" }).MICROSOFT_AUDIENCES).toBe("m");
   });
 });

@@ -3,6 +3,7 @@
  * and every remote command is refused unless `wrangler.jsonc` names exactly this Worker, account, address and database
  * for the environment (plan 302 review #1).
  */
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -31,6 +32,31 @@ export const ENVIRONMENTS = {
     publicKeyFile: "production-public-key.json",
   },
 };
+
+/**
+ * The phone's OAuth clients (plan 379 §5): public ids, checked in with the app (`apps/mobile/app.json`'s `extra.oauth`), so
+ * the Pro server accepts the same clients the shipped phone connects mail with.
+ */
+export function phoneOAuth() {
+  const app = JSON.parse(readFileSync(new URL("../../mobile/app.json", import.meta.url), "utf8"));
+  const { google = null, microsoft = null } = app.expo?.extra?.oauth ?? {};
+  return { google, microsoft };
+}
+
+/**
+ * Plan 320: the OAuth clients an ID token may be for, per environment (public ids). Production: the shipped desktop
+ * clients (from .env) and the shipped phone's (app.json); staging the dev builds' too (Codex's critique #4). Plan 386
+ * (Astra's code review of step 3, 1): without the phone's Google client a returning Gmail subscriber who connects on the
+ * iPhone never gets Pro from that sign-in, so the Terno Pro step's "Already have Pro?" ended on Get Pro again.
+ */
+export function providerAudiences(target, env, phone = phoneOAuth()) {
+  const staging = target === "staging";
+  const list = (ids) => [...new Set(ids.filter(Boolean))].join(",");
+  return {
+    GOOGLE_AUDIENCES: list([env.TERNO_GOOGLE_DESKTOP_ID, staging && env.TERNO_GOOGLE_DESKTOP_DEV_ID, phone.google]),
+    MICROSOFT_AUDIENCES: list([env.TERNO_MICROSOFT_CLIENT_ID, staging && env.TERNO_MICROSOFT_DEV_CLIENT_ID, phone.microsoft]),
+  };
+}
 
 /** The environment's private state, outside any checkout (mode 600): its Creem key, signing key, secrets. */
 export const stateFileOf = (target) => join(homedir(), ".config", "terno", `${target}.json`);

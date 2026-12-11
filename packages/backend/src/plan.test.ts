@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CatalogTier } from "@terno/cloud-protocol";
-import { BUILT_IN_PRO, type PlanState } from "@terno/core";
+import { BUILT_IN_PRO, proOfferEligible, type PlanState } from "@terno/core";
 import { createMemoryTransportPair, RpcClient, type HostInfo, type RpcError } from "@terno/core/rpc";
 import type { MailProvider, ProviderRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { CloudRequestError } from "./cloud/client";
 import { cloudRpcError, type ProHost } from "./cloud/pro";
+import type { GoogleClients } from "./oauth-clients";
 import { claimSecret, RECORD_KEY, SECRET } from "./cloud/record";
 import { ProAccessError } from "./pro/types";
 import { startFakeCloud, type FakeCloud } from "./test/fake-cloud";
@@ -39,14 +40,15 @@ async function cloud(): Promise<FakeCloud> {
 
 const clock = { now: NOW };
 
-function setup(o: { host?: HostInfo; cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; open?: boolean | "fails"; dir?: string; onOpen?: (url: string, backend: Backend) => Promise<void>; standIn?: boolean; sender?: string } = {}) {
+function setup(o: { host?: HostInfo; cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; open?: boolean | "fails"; dir?: string; onOpen?: (url: string, backend: Backend) => Promise<void>; standIn?: boolean; sender?: string; providers?: ProviderRegistry; googleClients?: GoogleClients } = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "terno-plan-"));
   const opened: string[] = [];
   const backend: Backend = new Backend({
     dbPath: join(dir, "u.db"),
     version: "t",
     cipher: plaintextCipher,
-    providers: registry,
+    providers: o.providers ?? registry,
+    ...(o.googleClients ? { googleClients: o.googleClients } : {}),
     autoSync: false,
     demo: o.demo,
     ...(o.host ? { host: o.host } : {}),
@@ -1295,6 +1297,43 @@ describe("plan 320 (owner, 2026-12-08): Pro from the connected account itself", 
     await client.call("plan.sendCode", {});
     await client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
     await client.call("plan.signOut", {}).catch(() => {});
+  });
+
+  it("plan 386 (Astra's code review of step 3, 1): a terno.app subscriber connects Gmail on the phone with its iOS client; that sign-in's ID token starts Pro, so nothing is offered to buy", async () => {
+    const fake = await cloud();
+    // a web subscription, bought on the desktop and signed in there
+    const buyer = await proRun(fake);
+    await buyer.client.call("plan.sendCode", {});
+    await buyer.client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
+    const iphone = "616504883804-ios.apps.googleusercontent.com";
+    const given: { clientId: string; nonce?: string }[] = [];
+    const phone = setup({
+      cloud: fake,
+      host: { kind: "mobile" } as HostInfo,
+      googleClients: { preferred: iphone, clients: [{ clientId: iphone, clientSecret: "" }] },
+      providers: {
+        ...registry,
+        // Google's sign-in on the phone: its ID token carries Terno's nonce (the stand-in server's token names the address)
+        async connectGmail(opts) {
+          const { nonce } = opts as { nonce?: string };
+          given.push({ clientId: opts.clientId, nonce });
+          return { email: "ana@example.com", name: "Ana", sub: "g-ana", emailVerified: true, refreshToken: "r", grantedScopes: ["https://www.googleapis.com/auth/gmail.modify"], idToken: `stand-in:ana@example.com:${nonce}` };
+        },
+      },
+    });
+    await phone.backend.start();
+    // Free and sold through the App Store before the account (Welcome's Terno Pro step; "Already have Pro?" skips it)
+    const before = (await phone.client.call("app.bootstrap", {})).plan!;
+    expect(proOfferEligible({ state: before, simulated: false, demo: false })).toBe(true);
+    await phone.client.call("accounts.connectGmail", {});
+    expect(given).toEqual([{ clientId: iphone, nonce: expect.any(String) }]);
+    await expect.poll(() => phone.backend.pro.isPro()).toBe(true);
+    const state = (await phone.client.call("app.bootstrap", {})).plan!;
+    expect(state.plan.tier).toBe("pro");
+    expect(state.purchase).toMatchObject({ account: "ana@example.com" });
+    // Pro already: My Account's Get Pro (appleOffered, on this eligibility) has nothing to sell
+    expect(proOfferEligible({ state, simulated: false, demo: false })).toBe(false);
+    expect(paths(fake).filter((p) => p === "/v1/auth/provider")).toHaveLength(1);
   });
 
   it("an address without Pro: false, no session, the plan stays Free", async () => {
