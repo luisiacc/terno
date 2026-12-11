@@ -89,3 +89,30 @@ The history is compared with the earlier mail it quotes, when the conversation h
 - Inline answers are found only by comparing with the earlier mail we hold. Without it, the history folds as before (a coloured-text signal would unfold most designed or signed history).
 - A history that holds answers is shown whole, not folded up to the first answer.
 - Old previews stay as stored.
+
+## Revisions after the Codex review
+
+Codex read the plan against the code (12 points). Taken:
+
+1. **The quoted mail.** Both stores put In-Reply-To first in `references` (then dedupe), so the last reference can be the wrong parent. `repliedTo` reads `references[0]`. Test.
+2. **Short answers.** "Yes." fails a three-word rule. An unmatched line between two of the original's lines counts at any length. Tests in both header paths and plain text.
+3. **Printing one message** resolves the quoted mail from the whole conversation before it narrows to "this message" (`print-sheet.tsx`).
+5. **Bounded comparison.** The original is indexed once (its words, pairs and triples in sets, the last one cached), so each history line is a lookup per word, never a scan of the original; the original read is capped at 200,000 characters, the history at 100,000 characters and 2,000 lines; the history's lines count toward the prepare cache's budget.
+6. **A `%` in a bare address** is a character: its `mailto:` writes it as `%25`. Test (`mailtoLink` reads the address back whole).
+7. **A URL an element carries on** (`https://x/<b>reset</b>`) isn't linked in HTML mail: a link at a text node's edge whose neighbouring text, on the same line, would carry it on (a letter, digit or URL character) is left as text; a period after it is fine. Test.
+8. **The find bar across a link's edge.** Plain-text marking now finds matches over the joined pieces (the reply and its history apart) and splits a match over the pieces it spans: a mark per piece in one group, the first counting, as HTML mail's (plan 317). Test.
+9. **A line of 8,192 spaces then "Hello"** previews as "Hello": a line is read from its first non-space, and the search for it stops at the line's end. Test.
+10. **The frozen ingest reference** (`packages/db/src/test/reference-ingest.ts`, which the ingest perf gate compares against) keeps its own copy, untouched.
+11. **"Promo code: 482913 … your verification code … 654321"**: a number right after a phrase that names something else is no candidate either. Test.
+12. **A wrapped attribution in the code finder**: its history rule now crosses one line break, as the reader's does. Tests for the Dutch and English wraps.
+
+Not changed:
+
+4. The search's first-match look checks `mayHaveQuote` on raw HTML where the reader checks it on sanitized HTML, and copying as text drops hidden elements first. Both are older than this plan (plan 318's search half); the quoted mail is now passed in all four places.
+
+Decided while building:
+
+- The answer check skips the history's own header (up to its subject line, near the top) and every label or rule line in it, and strips links, `[cid:…]` placeholders and bracketed addresses before comparing, so a wrapped To line or a link rewritten by a server doesn't read as an answer.
+- A security banner some servers insert at the top of quoted mail reads as an answer when the mail we hold doesn't carry it: that history is shown whole. Rare, and it errs toward showing.
+- Codes: a label right after "your", "my", "the", "tu", "su"… doesn't count ("verify your account: 482913" introduces a code).
+- Attribution lines in HTML are read as their whole line (back to the block's start or a `<br>`), so "… schreef Ana <ana@x>:" with the address as a link folds.
