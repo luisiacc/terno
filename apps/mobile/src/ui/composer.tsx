@@ -9,7 +9,7 @@ import { derive, serialize, type FieldState } from "@terno/client/recipient-fiel
 import { signatureImageHash, type Account, type Snippet } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type HostInstance, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type HostInstance, type ScrollViewInstance, type TextInputInstance } from "react-native";
 import { useClient } from "../client-context";
 import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
@@ -29,7 +29,8 @@ import { Icon } from "./icon";
 import { KEYBOARD_BAR_HEIGHT, KeyboardBar } from "./keyboard-bar";
 import { Pill, ripple } from "./kit";
 import { menuSheet, type MenuEntry } from "./menu-store";
-import { RecipientField } from "./recipient-field";
+import { composerTools, titleInset } from "./composer-bar";
+import { RecipientField, type RecipientFieldHandle } from "./recipient-field";
 import { SignatureImage } from "./signature-image";
 import { snack } from "./snack-store";
 import { type } from "./type";
@@ -96,7 +97,15 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const [folded, setFolded] = useState(!f.ccText && !f.bccText);
   const [quoteShown, setQuoteShown] = useState(false);
   const [sending, setSending] = useState(false);
+  /** what went wrong that isn't a recipient's (a send, a file, the account): said by the Send bar, whatever is scrolled */
   const [problem, setProblem] = useState<string | null>(open.problem);
+  /** what Send found in a recipient field: said under that field, a new one each Send (plan 400, Astra's review 15) */
+  const [wrong, setWrong] = useState<{ field: RecipientName; message: string } | null>(null);
+  const page = useRef<ScrollViewInstance>(null);
+  const toRef = useRef<RecipientFieldHandle>(null);
+  const ccRef = useRef<RecipientFieldHandle>(null);
+  const bccRef = useRef<RecipientFieldHandle>(null);
+  const reduced = useReduceMotion();
   /** how many files are being added: Send, Close and From wait for them (plan 379 §8) */
   const [adding, setAdding] = useState(0);
   /** a picker is open, or its copies are being made */
@@ -160,7 +169,23 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     if (write.writing || !session.edit(patch)) return;
     setF(session.fields);
     setProblem(null);
+    setWrong(null);
   };
+  // after the layout that unfolded it: the page goes back to the recipients at its top and the caret into the field; VoiceOver
+  // says why once a Send (Android's live region on the line reads it)
+  useEffect(() => {
+    if (!wrong) return;
+    const frame = requestAnimationFrame(() => {
+      page.current?.scrollTo({ y: 0, animated: !reduced });
+      ({ to: toRef, cc: ccRef, bcc: bccRef })[wrong.field].current?.focus();
+      if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(wrong.message);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [wrong]);
+  // the Send bar's line is heard where it's shown, Android's by its live region
+  useEffect(() => {
+    if (problem && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(problem);
+  }, [problem]);
   // the phone writes plain text: a rich draft's HTML would keep the old words beside the new (review, 9)
   const editBody = (bodyText: string) => edit({ bodyText, ...(f.bodyHtml ? { bodyHtml: "" } : {}) });
   // the last words are stored before the app goes to the background (review, 3)
@@ -260,12 +285,13 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const send = async (confirmed = false) => {
     if (held) return;
     const d = commitRecipients();
-    const wrong = recipientProblem(d);
-    if (wrong) {
+    const bad = recipientProblem(d);
+    if (bad) {
       // the entry it names may be in Cc or Bcc: shown, where it can be fixed (Neon's review, 11)
-      if (d.ccText || d.bccText) setFolded(false);
+      if (bad.field !== "to") setFolded(false);
       haptic.warning();
-      return setProblem(wrong.message);
+      setProblem(null);
+      return setWrong(bad);
     }
     if (!confirmed && emptyMessage(d)) {
       Alert.alert(t("compose.emptySend.question"), undefined, [
@@ -348,12 +374,15 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
       composer.setAttaching(open, false);
     }
   };
-  const attach = () =>
-    choose([
-      { label: t("mobile.compose.photoLibrary"), run: () => void attachFrom("photos") },
-      { label: t("mobile.compose.takePhoto"), run: () => void attachFrom("camera") },
-      { label: t("mobile.compose.chooseFile"), run: () => void attachFrom("files") },
-    ]);
+  const attachChoices = [
+    { label: t("mobile.compose.photoLibrary"), run: () => void attachFrom("photos") },
+    { label: t("mobile.compose.takePhoto"), run: () => void attachFrom("camera") },
+    { label: t("mobile.compose.chooseFile"), run: () => void attachFrom("files") },
+  ];
+  const attach = () => choose(attachChoices);
+  // a narrow phone's More: Write, then Attach's choices in one menu (plan 400, Astra's review 16)
+  const tools = composerTools(screenWidth, offered);
+  const more = () => pick(undefined, [{ key: "write", label: t("aiDraft.button"), onPress: () => setSheet(true) }, ...attachChoices.map((c): MenuEntry => ({ key: c.label, label: c.label, onPress: c.run }))]);
 
   return (
     <View style={[styles.sheet, { backgroundColor: p.bg }]}>
@@ -364,13 +393,17 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
             <Icon name="close" size={17} color={p.ink} />
           </Pressable>
           {/* centred on the sheet, as iOS's own bars, whatever sits on each side (clear of Write's pair when it's there) */}
-          <View pointerEvents="none" style={[styles.titleBox, offered && styles.titleBoxWide]}>
+          <View pointerEvents="none" style={[styles.titleBox, { left: titleInset(tools), right: titleInset(tools) }]}>
             <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, styles.title, { color: p.ink }]}>
               {t(TITLES[f.mode])}
             </Text>
           </View>
           <View style={styles.grow} />
-          {offered ? (
+          {tools === "more" ? (
+            <Pressable {...ripple(p)} ref={writeButton} accessibilityRole="button" accessibilityLabel={t("threadMenu.more")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={more} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
+              <Icon name="ellipsis" size={18} color={p.ink} />
+            </Pressable>
+          ) : tools === "pair" ? (
             // Write and Attach share one capsule, as the design's paired glass buttons: the title keeps its room
             <View style={[styles.pair, { backgroundColor: p.fill }, held && styles.dim]}>
               <Pressable {...ripple(p)} ref={writeButton} accessibilityRole="button" accessibilityLabel={t("aiDraft.button")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={() => setSheet(true)} style={styles.half}>
@@ -389,15 +422,21 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
             {sending ? <ActivityIndicator color={p.onAccent} /> : <Icon name="send" size={18} color={p.onAccent} />}
           </Pressable>
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.page, bodyFocused && styles.pageOverBar]}>
-          {problem ? <Text accessibilityRole="alert" style={[type.subhead, styles.problem, { color: p.danger }]}>{problem}</Text> : null}
+        {/* by Send, never at the top of a long draft scrolled away (plan 400, Astra's review 15) */}
+        {problem ? (
+          <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[type.subhead, styles.problem, { color: p.danger }]}>
+            {problem}
+          </Text>
+        ) : null}
+        {/* the keyboard follows the finger down on iOS (plan 400, Astra's review 16) */}
+        <ScrollView ref={page} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"} automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.page, bodyFocused && styles.pageOverBar]}>
           {status === "gone" ? (
             <View style={styles.gone}>
               <Text style={[type.subhead, { color: p.ink2 }]}>{t("compose.recovery.missing")}</Text>
               <Pill label={t("compose.recovery.copy")} onPress={() => void session.saveAsNew()} />
             </View>
           ) : null}
-          <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} others={[f.ccText, f.bccText]} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} onState={liveState("to")} />
+          <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} others={[f.ccText, f.bccText]} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} ref={toRef} problem={wrong?.field === "to" ? wrong.message : null} onChange={(toText) => edit({ toText })} onState={liveState("to")} />
           {folded ? (
             <Pressable {...ripple(p)} accessibilityRole="button" onPress={() => setFolded(false)} style={[styles.field, { borderBottomColor: p.hair }]}>
               <Text numberOfLines={1} style={[type.body, { color: p.ink2 }]}>
@@ -406,8 +445,8 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
             </Pressable>
           ) : (
             <>
-              <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} others={[f.toText, f.bccText]} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onState={liveState("cc")} />
-              <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} others={[f.toText, f.ccText]} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onState={liveState("bcc")} />
+              <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} others={[f.toText, f.bccText]} accountId={f.accountId} ref={ccRef} problem={wrong?.field === "cc" ? wrong.message : null} onChange={(ccText) => edit({ ccText })} onState={liveState("cc")} />
+              <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} others={[f.toText, f.ccText]} accountId={f.accountId} ref={bccRef} problem={wrong?.field === "bcc" ? wrong.message : null} onChange={(bccText) => edit({ bccText })} onState={liveState("bcc")} />
               <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={froms.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
                 <Text style={[type.body, { color: p.ink2 }]}>{t("compose.from")}:</Text>
                 {account ? <AccountMark account={account} /> : null}
@@ -427,6 +466,9 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
               editable={!sending && !writing}
               style={[type.body, styles.grow, styles.input, { color: p.ink }]}
               returnKeyType="next"
+              // Next goes on to the message, the keyboard staying up (plan 400, Astra's review 16)
+              submitBehavior="submit"
+              onSubmitEditing={() => bodyRef.current?.focus()}
             />
           </View>
           {writing ? (
@@ -550,10 +592,10 @@ function AccountMark({ account }: { account: Account }) {
  * Plan 382: one of a list that may be long (snippets, signatures): iOS's action sheet, which scrolls; Android's menu
  * sheet (its dialog shows three buttons at most). The one in use is marked where the platform can.
  */
-function pick(title: string, entries: MenuEntry[]): void {
+function pick(title: string | undefined, entries: MenuEntry[]): void {
   if (Platform.OS !== "ios") return void menuSheet.open(entries, title);
   const labels = [...entries.map((e) => (e.checked ? `✓ ${e.label}` : e.label)), t("common.cancel")];
-  ActionSheetIOS.showActionSheetWithOptions({ title, options: labels, cancelButtonIndex: entries.length }, (i) => entries[i]?.onPress?.());
+  ActionSheetIOS.showActionSheetWithOptions({ ...(title ? { title } : {}), options: labels, cancelButtonIndex: entries.length }, (i) => entries[i]?.onPress?.());
 }
 
 /** The system's own choice: iOS's action sheet, Android's dialog */
@@ -576,10 +618,8 @@ const styles = StyleSheet.create({
   sheet: { flex: 1 },
   bar: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
   round: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  // on the buttons' line, clear of Close on the left and Attach and Send on the right (two 40 pt buttons, their gap, the margin)
-  titleBox: { position: "absolute", left: 112, right: 112, top: 14, height: 40, justifyContent: "center" },
-  // Write's pair (76) beside Send: the margin, the pair, the gap, Send, and the same breath
-  titleBoxWide: { left: 148, right: 148 },
+  // on the buttons' line, clear of Close on one side and the tools and Send on the other (its insets: `titleInset`)
+  titleBox: { position: "absolute", top: 14, height: 40, justifyContent: "center" },
   pair: { flexDirection: "row", height: 40, borderRadius: 20, overflow: "hidden" },
   half: { width: 38, height: 40, alignItems: "center", justifyContent: "center" },
   title: { textAlign: "center" },

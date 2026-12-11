@@ -31,6 +31,8 @@ const ICONS = {
   move: { ios: "folder", android: "drive_file_move" },
   reply: { ios: "arrowshape.turn.up.left", android: "reply" },
   more: { ios: "ellipsis.circle", android: "more_horiz" },
+  // on a round button of its own, the bare dots (plan 400: the composer's More)
+  ellipsis: { ios: "ellipsis", android: "more_horiz" },
   attachment: { ios: "paperclip", android: "attach_file" },
   compose: { ios: "square.and.pencil", android: "edit_square" },
   send: { ios: "arrow.up", android: "send" },

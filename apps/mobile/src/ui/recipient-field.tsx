@@ -1,7 +1,7 @@
 import { emailsIn, tokenAt } from "@terno/client/recipients";
 import { chipLabel, chipName, chipNoReply, derive, remove, serialize, summaryNames, type Chip, type FieldState } from "@terno/client/recipient-field";
 import { formatList, t } from "@terno/i18n";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View, type AccessibilityActionEvent, type TextInputInstance } from "react-native";
 import { useClient } from "../client-context";
 import { backspace, commitText, pickPerson, tapChip, typed, type Selection, type Typed } from "../lib/recipient-entry";
@@ -26,11 +26,14 @@ const nameOf = (a: { name: string; email: string }) => a.name || a.email;
  * selects a chip, a second tap edits it; Backspace with nothing typed selects the last one, and again removes it. An entry
  * that isn't an address stays, in the danger ink, for Send to name. VoiceOver hears each chip by its name and address,
  * with Remove and Edit as its actions. The field's text (`serialize`) is the draft's, so the session saves it as before.
+ * Plan 400 (Astra's review 15): what Send found wrong in it is said under it, where it's fixed (Android's live region
+ * reads it; the composer, which moves the caret here, has VoiceOver say it).
  */
-export function RecipientField({ label, value, others, accountId, autoFocus, editable, onChange, onState }: { label: string; value: string; /** the draft's other recipient fields */ others: readonly string[]; accountId: number; autoFocus?: boolean; editable: boolean; onChange: (text: string) => void; /** its chips and what's typed, as they stand (Send commits what's typed in every field by one rule) */ onState?: (state: FieldState | null) => void }) {
+export function RecipientField({ ref, label, value, others, accountId, autoFocus, editable, problem, onChange, onState }: { ref?: Ref<RecipientFieldHandle>; label: string; value: string; /** the draft's other recipient fields */ others: readonly string[]; accountId: number; autoFocus?: boolean; editable: boolean; /** why Send refused this field, until it's edited */ problem?: string | null; onChange: (text: string) => void; /** its chips and what's typed, as they stand (Send commits what's typed in every field by one rule) */ onState?: (state: FieldState | null) => void }) {
   const p = usePalette();
   const client = useClient();
   const input = useRef<TextInputInstance>(null);
+  useImperativeHandle(ref, () => ({ focus: () => input.current?.focus() }), []);
   const [focused, setFocused] = useState(false);
   const [field, setField] = useState<FieldState>(() => derive(value, false));
   const [selected, setSelected] = useState<number | null>(null);
@@ -190,6 +193,11 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
         />
         {collapsed ? null : field.chips.slice(field.at).map(chipView)}
       </View>
+      {problem ? (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={[type.subhead, styles.problem, { color: p.danger }]}>
+          {problem}
+        </Text>
+      ) : null}
       {items.length > 0 ? (
         <View accessibilityLabel={t("compose.suggest.list")} style={{ borderBottomColor: p.hair, borderBottomWidth: StyleSheet.hairlineWidth }}>
           {items.map((person) => (
@@ -204,6 +212,11 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
       ) : null}
     </>
   );
+}
+
+/** what the composer holds of a field: the caret, put where Send found something wrong */
+export interface RecipientFieldHandle {
+  focus(): void;
 }
 
 /**
@@ -258,4 +271,6 @@ const styles = StyleSheet.create({
   chip: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 28, maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   chipText: { flexShrink: 1 },
   suggestion: { paddingHorizontal: metrics.gutter, paddingVertical: 8 },
+  // as the composer's own problem line
+  problem: { marginHorizontal: metrics.gutter, marginVertical: 8 },
 });
