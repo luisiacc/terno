@@ -10,9 +10,8 @@
  * Plan 367: Windows' download isn't GitHub's. `/download/windows` is a 302 to the Microsoft Store's web installer once
  * `WINDOWS_STORE` names Terno's product ID (no lookup); until then, /download/ as the Mac's.
  */
+import { REPO } from "../repo";
 import { STORE_FILE, storeInstallerUrl, WINDOWS_STORE, type WindowsStore } from "../windows";
-
-export const REPO = "luisiacc/terno";
 
 const VERSION = String.raw`\d+\.\d+\.\d+`;
 /** each download path and the release file it names (apps/desktop/scripts/release-assets.mjs makes them) */

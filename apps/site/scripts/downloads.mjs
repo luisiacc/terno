@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GITHUB_JQ, downloadsQuery, formatReport, githubCounts, sinceDay } from "../src/downloads-report.mjs";
 import { rowsFromWrangler } from "../src/waitlist-csv.mjs";
-import { REPO } from "../src/worker/download.ts";
+import { REPO } from "../src/repo.ts";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
