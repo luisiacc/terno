@@ -342,7 +342,7 @@ const RETIRED = ["ai-today"];
  * WebP at 2× (the capture) and 1× for every PNG in `raw`, and their 1× sizes into src/shots.json (merged with what's
  * there). `og`: the Open Graph image from the dark inbox (Midnight, the site's design, is dark).
  */
-export function encode(raw: string, o: { og?: boolean; only?: readonly string[]; scale?: 2 | 3 } = {}): void {
+export function encode(raw: string, o: { og?: boolean; only?: readonly string[]; scale?: 2 | 3; lossless?: boolean } = {}): void {
   // plan 377: captures at 3× also give a 3× file, for 4K screens at 300 % (the manifest says so: `x3`)
   const scale = o.scale ?? 2;
   const manifest: Record<string, { width: number; height: number; x3?: true }> = {};
@@ -363,8 +363,14 @@ export function encode(raw: string, o: { og?: boolean; only?: readonly string[];
     // a 3× capture's 2× and 1× files are exactly two thirds and a third of it, as the page's srcset says (Codex review)
     if (scale === 3 && (w % 3 || h % 3)) throw new Error(`${png} is ${w}×${h}: a 3× capture's sides divide by 3`);
     // sharp_yuv keeps colored text and hairlines from bleeding (WebP's chroma is half resolution otherwise)
-    const webp = (file: string, width?: number) =>
+    const webp = (file: string, width?: number) => {
+      if (o.lossless) {
+        const resize = width ? ["-filter", "Lanczos", "-resize", String(width)] : [];
+        execFileSync("magick", [src, ...resize, "-depth", "8", "-define", "webp:lossless=true", "webp:" + aside(join(out, file))]);
+        return;
+      }
       execFileSync("cwebp", ["-quiet", "-q", "92", "-m", "6", "-sharp_yuv", ...(width ? ["-resize", String(width), "0"] : []), src, "-o", aside(join(out, file))]);
+    };
     try {
       if (scale === 3) webp(`${base}@3x.webp`);
       webp(`${base}@2x.webp`, scale === 3 ? Math.round((w * 2) / 3) : undefined);

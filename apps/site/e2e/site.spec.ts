@@ -433,7 +433,7 @@ test("the hero's picture: the 2× file on a Retina desktop, the 3× file at 300 
       const img = page.locator("[data-testid=hero-shot] img[data-mode=light]").first();
       await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), { message: `${label} ${path}` }).toBe(true);
       const file = (await img.evaluate((i: HTMLImageElement) => i.currentSrc)).split("/shots/")[1]!;
-      expect(file, `${label} ${path}`).toBe(files[path]);
+      expect(file, `${label} ${path}`).toBe(files[path] + (path === "/" ? "?v=2" : ""));
       // never softer than the screen: the file (1600 px across at 1×) has a pixel for each device pixel it covers
       const across = (path === "/" ? 1440 : 1600) * Number(/@(\d)x\./.exec(file)?.[1] ?? 1);
       expect(across, `${label} ${path}`).toBeGreaterThanOrEqual((await img.evaluate((i: HTMLImageElement) => i.getBoundingClientRect().width)) * dpr);
@@ -1546,7 +1546,7 @@ test("Horizon takes the full Inbox to three actions and holds the result until r
   const video = hero.locator("video");
   await hero.scrollIntoViewIfNeeded();
   await expect(video).toBeVisible();
-  await expect(video).toHaveAttribute("src", "/shots/flow-light.mp4");
+  await expect(video).toHaveAttribute("src", "/shots/flow-light.mp4?v=2");
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0);
   await page.locator("#pricing").evaluate((el) => el.scrollIntoView({ behavior: "instant" }));
   await expect(video).toHaveJSProperty("paused", true);
@@ -1566,7 +1566,7 @@ test("Horizon takes the full Inbox to three actions and holds the result until r
   await expect(video).toHaveJSProperty("paused", false);
   expect(await video.evaluate((v, node) => v === node, original)).toBe(true);
   await hero.locator('[data-show="dark"]').click();
-  await expect(video).toHaveAttribute("src", "/shots/flow-dark.mp4");
+  await expect(video).toHaveAttribute("src", "/shots/flow-dark.mp4?v=2");
   await expect(video).toBeVisible();
   await hero.locator("img:visible").click();
   await expect(page.locator("dialog video")).toHaveJSProperty("paused", false);
@@ -1577,6 +1577,26 @@ test("Horizon takes the full Inbox to three actions and holds the result until r
   await expect(hero.locator("figcaption button")).toBeHidden();
 });
 
+test("Horizon requests one film at the resolution of the displayed Inbox", async ({ browser }) => {
+  for (const [width, dpr, videoWidth] of [[1440, 2, 3456], [1280, 3, 3456], [390, 3, 1920]] as const) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: dpr, reducedMotion: "no-preference" });
+    const films = new Set<string>();
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith(".mp4")) films.add(path);
+    });
+    await page.goto("/");
+    const hero = page.getByTestId("hero-shot");
+    await hero.scrollIntoViewIfNeeded();
+    const video = hero.locator("video");
+    await expect(video).toBeVisible();
+    await expect(video).toHaveJSProperty("videoWidth", videoWidth);
+    expect(videoWidth).toBeGreaterThanOrEqual((await video.boundingBox())!.width * dpr);
+    expect(films.size).toBe(1);
+    await page.close();
+  }
+});
+
 test("reduced motion keeps Horizon’s Inbox still and zoomable with no video request", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const requests: string[] = [];
@@ -1585,7 +1605,7 @@ test("reduced motion keeps Horizon’s Inbox still and zoomable with no video re
   const hero = page.getByTestId("hero-shot");
   await hero.scrollIntoViewIfNeeded();
   await hero.getByAltText(COPY.es.alt.flow).filter({ visible: true }).click();
-  await expect(page.locator("dialog img")).toHaveAttribute("src", /flow-light@3x.webp$/);
+  await expect(page.locator("dialog img")).toHaveAttribute("src", /flow-light@3x.webp\?v=2$/);
   expect(requests).toEqual([]);
 });
 

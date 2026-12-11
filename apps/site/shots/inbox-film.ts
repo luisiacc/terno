@@ -14,6 +14,7 @@ interface Capture {
 
 const FPS = 30;
 const FRAMES = 148;
+const renditions = [{ suffix: "", width: 1920 }, { suffix: "-uhd", width: 3456 }];
 
 export async function renderFilm(raw: string) {
   const browser = await chromium.launch();
@@ -41,7 +42,7 @@ export async function renderFilm(raw: string) {
         const [mail, feed] = await Promise.all([load(inbox), load(matters)]);
         const { width: w, height: h } = g.window;
         const canvas = document.createElement("canvas");
-        const ratio = 1920 / w;
+        const ratio = g.scale;
         canvas.width = w * ratio;
         canvas.height = h * ratio;
         const ctx = canvas.getContext("2d", { alpha: false })!;
@@ -51,8 +52,10 @@ export async function renderFilm(raw: string) {
         soft.width = canvas.width;
         soft.height = canvas.height;
         const bg = soft.getContext("2d")!;
-        bg.filter = "blur(6px)";
-        bg.drawImage(mail, -8, -8, soft.width + 16, soft.height + 16);
+        // Canvas filters and shadows use backing pixels, independent of the transform.
+        const density = ratio / (1920 / w);
+        bg.filter = `blur(${6 * density}px)`;
+        bg.drawImage(mail, -8 * density, -8 * density, soft.width + 16 * density, soft.height + 16 * density);
         bg.fillStyle = mode === "light" ? "rgba(34,55,89,.2)" : "rgba(3,9,23,.52)";
         bg.fillRect(0, 0, soft.width, soft.height);
         const area = g.wm.content;
@@ -69,8 +72,8 @@ export async function renderFilm(raw: string) {
           ctx.roundRect(x, y, width, height, radius);
           ctx.save();
           ctx.shadowColor = `rgba(7,19,45,${0.29 * depth})`;
-          ctx.shadowBlur = 44 * depth;
-          ctx.shadowOffsetY = 13 * depth;
+          ctx.shadowBlur = 44 * depth * density;
+          ctx.shadowOffsetY = 13 * depth * density;
           ctx.fillStyle = g.wm.paper;
           ctx.fill();
           ctx.restore();
@@ -86,7 +89,7 @@ export async function renderFilm(raw: string) {
             if (time > 2.26 + i * .09) ctx.fillRect(row.x, row.y, row.width, row.height);
           });
           ctx.save();
-          ctx.globalAlpha = .64 * ease(time, .55, 1.8) + .36 * ease(time, 2.4, .8);
+          ctx.globalAlpha = .64 * ease(time, 1.3, 1.05) + .36 * ease(time, 2.4, .8);
           ctx.drawImage(soft, 0, 0, w, h);
           ctx.restore();
           const sheet = ease(time, 2.92, .62);
@@ -130,24 +133,33 @@ export async function renderFilm(raw: string) {
             slice(feed, target, x, cy - target.height * scale / 2, scale);
             ctx.restore();
           });
-          return canvas.toDataURL("image/jpeg", .98).split(",")[1]!;
+          return canvas.toDataURL("image/png").split(",")[1]!;
         };
       }, { g, mode, inbox: source("inbox"), matters: source("wm") });
       for (let i = 0; i < FRAMES; i++) {
-        const jpg = await frame.evaluate((draw, t) => draw(t), i / FPS);
-        writeFileSync(join(dir, i + ".jpg"), Buffer.from(jpg, "base64"));
+        const file = join(dir, i + ".png");
+        // The still opening is already available at native resolution.
+        if (i / FPS <= .65) copyFileSync(capture("inbox"), file);
+        else writeFileSync(file, Buffer.from(await frame.evaluate((draw, t) => draw(t), i / FPS), "base64"));
       }
       await page.close();
-      const file = `flow-${mode}.mp4`;
-      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", String(FPS), "-i", join(dir, "%d.jpg"), "-frames:v", String(FRAMES), "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", join(raw, file)]);
-      console.log(`Rendered ${file}`);
+      const outputs = renditions.flatMap(({ suffix, width }) => [
+        "-vf", `scale=${width}:-2:flags=lanczos+accurate_rnd:out_color_matrix=bt709`,
+        "-frames:v", String(FRAMES), "-an", "-c:v", "libx264", "-threads", "6", "-preset", "medium",
+        "-crf", "15", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-movflags", "+faststart",
+        join(raw, `flow-${mode}${suffix}.mp4`),
+      ]);
+      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", String(FPS), "-i", join(dir, "%d.png"), ...outputs]);
+      console.log(`Rendered ${mode} at both sizes`);
     }
   } finally {
     await browser.close();
   }
-  encode(raw, { only: ["flow"], scale: 3 });
+  encode(raw, { only: ["flow"], scale: 3, lossless: true });
   for (const mode of ["light", "dark"]) {
-    const file = `flow-${mode}.mp4`;
-    renameSync(join(raw, file), join(out, file));
+    for (const { suffix } of renditions) {
+      const file = `flow-${mode}${suffix}.mp4`;
+      renameSync(join(raw, file), join(out, file));
+    }
   }
 }

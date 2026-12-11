@@ -331,6 +331,7 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   const replay = demo.querySelector<HTMLButtonElement>("figcaption button")!;
   let visible = false;
   const hero = demo.dataset.recording === "flow";
+  let rendition: string | undefined;
   let started = false;
   const stop = () => {
     video.pause();
@@ -339,8 +340,9 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   const play = () => {
     if (still.matches) return;
     started = true;
-    // The still-motion versions of Ask and Draft may still be in the one-day shots cache.
-    const src = `/shots/${demo.dataset.recording}-${shownMode(shot)}.mp4${hero ? "" : "?v=2"}`;
+    // Choose once by actual display pixels. Zoom and replay keep the same stream.
+    rendition ??= hero && demo.getBoundingClientRect().width * devicePixelRatio > 1920 ? "-uhd" : "";
+    const src = `/shots/${demo.dataset.recording}-${shownMode(shot)}${rendition}.mp4?v=2`;
     if (video.getAttribute("src") !== src) video.src = src;
     else video.currentTime = 0;
     video.muted = true;

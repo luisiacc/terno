@@ -132,7 +132,7 @@ describe("screenshots", () => {
       const modes = [...shot.querySelectorAll(":scope > img")].map((i) => i.getAttribute("data-mode"));
       expect(modes).toEqual(["light", "dark"]);
       // the largest file: 2×, or 3× where it was taken (plan 377: the hero)
-      for (const img of shot.querySelectorAll(":scope > img")) expect(img.getAttribute("data-full")).toMatch(/^\/shots\/.+-(light|dark)@[23]x\.webp$/);
+      for (const img of shot.querySelectorAll(":scope > img")) expect(img.getAttribute("data-full")).toMatch(/^\/shots\/.+-(light|dark)@[23]x\.webp(?:\?v=2)?$/);
       expect(shot.querySelectorAll("button[data-show]")).toHaveLength(2);
       expect(shot.querySelector("button[data-zoom]")).not.toBeNull();
     }
@@ -872,8 +872,13 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const width = design === "letter" ? 1440 : 1600;
         const img = page("en", design).querySelector(`[data-testid=hero-shot] img[data-mode=${mode}]`)!;
         const shown = Math.max(...[...img.getAttribute("sizes")!.matchAll(/(\d+)px\)?\s+(\d+)px/g)].map((x) => Number(x[2])));
-        expect(img.getAttribute("srcset"), where).toBe(`/shots/${name}-${mode}.webp ${width}w, /shots/${name}-${mode}@2x.webp ${width * 2}w, /shots/${name}-${mode}@3x.webp ${width * 3}w`);
-        expect(img.getAttribute("data-full"), where).toBe(`/shots/${name}-${mode}@3x.webp`);
+        const version = design === "letter" ? "?v=2" : "";
+        const files = ["", "@2x", "@3x"].map(suffix => `/shots/${name}-${mode}${suffix}.webp`);
+        expect(img.getAttribute("srcset"), where).toBe(files.map((file, i) => `${file}${version} ${width * (i + 1)}w`).join(", "));
+        if (design === "letter") {
+          for (const file of files) expect(readFileSync(join(import.meta.dirname, "../public", file)).toString("ascii", 12, 16)).toBe("VP8L");
+        }
+        expect(img.getAttribute("data-full"), where).toBe(`/shots/${name}-${mode}@3x.webp${version}`);
         // its 3× file has at least 3 device pixels for each of the page's at the widest it's shown
         expect(width * 3 / shown, where).toBeGreaterThanOrEqual(3);
         expect(!!img.closest(".letter-window, .lumen-window"), where).toBe(design === "letter");
