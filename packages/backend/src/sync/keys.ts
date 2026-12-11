@@ -20,6 +20,11 @@ export interface KeyringHost {
    */
   signingWorker?(): SignerPort;
   log?(level: "info" | "warn", message: string, extra?: unknown): void;
+  /**
+   * plan 376 (Astra's review of step 5, 2): the signing worker stopped, and every key it held with it. What holds keys
+   * from before (a running records engine) takes them again.
+   */
+  signerStopped?(): void;
 }
 
 /** said once a run: a key that signs ML-DSA on the backend's own loop (noble's ~10 ms, tail past 60 ms) */
@@ -56,8 +61,27 @@ export class ShareKeyring {
       this.worker = null;
       this.derived.clear();
       this.host.log?.("warn", "sync.keys: the signing worker stopped; keys derive again on a new one");
+      this.host.signerStopped?.();
     });
     return worker;
+  }
+
+  /**
+   * Keeps an epoch's derivation. One that fails is forgotten, so the next call derives again (a worker that couldn't
+   * start), but never a newer one in its place (Astra's review of step 5, 4).
+   */
+  private remember(name: string, keys: Promise<ShareKeys>): void {
+    this.derived.set(name, keys);
+    keys.catch(() => {
+      if (this.derived.get(name) === keys) this.derived.delete(name);
+    });
+  }
+
+  /** an epoch let go: the signing worker wipes its key (Astra's review of step 5, 3) */
+  private release(name: string): void {
+    const keys = this.derived.get(name);
+    this.derived.delete(name);
+    void keys?.then((k) => ("worker" in k.signingKey.mlDsa ? k.signingKey.mlDsa.worker.release() : undefined)).catch(() => {});
   }
 
   /** The epoch's keys, or null when this Mac doesn't hold its `R` (never paired into it, or signed out). */
@@ -71,8 +95,7 @@ export class ShareKeyring {
     if (!root || root.length !== ROOT_BYTES) return null;
     const keys = this.derive(root);
     root.fill(0);
-    this.derived.set(name, keys);
-    keys.catch(() => this.derived.delete(name));
+    this.remember(name, keys);
     return keys;
   }
 
@@ -86,7 +109,7 @@ export class ShareKeyring {
     const name = rootName(accountId, epoch);
     await this.secrets.put(name, toBase64Url(root), "other");
     const keys = this.derive(root);
-    this.derived.set(name, keys);
+    this.remember(name, keys);
     return keys;
   }
 
@@ -103,7 +126,7 @@ export class ShareKeyring {
   /** Forgets one epoch's `R` (an older one once a newer is kept, or one the server refused to register). */
   async drop(accountId: string, epoch: number): Promise<void> {
     const name = rootName(accountId, epoch);
-    this.derived.delete(name);
+    this.release(name);
     if (await this.store.secrets.has(name)) await this.secrets.delete(name, "other");
   }
 
@@ -112,7 +135,7 @@ export class ShareKeyring {
     const prefix = `${PREFIX}${accountId}:`;
     for (const name of await this.store.secrets.names()) {
       if (!name.startsWith(prefix) || (keep !== undefined && name === rootName(accountId, keep))) continue;
-      this.derived.delete(name);
+      this.release(name);
       await this.secrets.delete(name, "other");
     }
   }

@@ -1,8 +1,9 @@
+import { vi } from "vitest";
 import type { JoinBox } from "../joining";
 import { rmSync } from "node:fs";
 import type { DevicesState } from "@terno/core";
 import type { MailStore } from "@terno/store";
-import { deriveShareKeys, newRoot, type ShareKeys } from "@terno/sync";
+import { deriveShareKeys, mlDsaWorkerMain, newRoot, type ShareKeys, type SignerPort } from "@terno/sync";
 import { CloudClient } from "../../cloud/client";
 import type { ShareAccess } from "../../cloud/pro";
 import type { SecretCipher } from "../../core";
@@ -140,6 +141,40 @@ export interface TestMacHost {
   inFront?(): boolean;
   /** plan 320, the one-code design (A): Pro's half of a device signing in by the code another device shows */
   device?: Pick<DevicesPro, "deviceIntent" | "preJoinFor" | "deviceCommitted" | "deviceSession">;
+  /** the host's signing worker (the web's, the phone's) */
+  signingWorker?(): SignerPort;
+}
+
+/**
+ * Signing workers in this thread, each message a task away as a port's: `make` is a host's `signingWorker`, and
+ * `stop()` has the newest say it stopped (`{ fault: true }`), its keys gone with it, and answer nothing more.
+ */
+export function signingWorkers() {
+  const made: { stop(): void }[] = [];
+  const make = vi.fn((): SignerPort => {
+    const to = { host: [] as ((e: { data: unknown }) => void)[], worker: [] as ((e: { data: unknown }) => void)[] };
+    let stopped = false;
+    const end = (self: "host" | "worker", other: "host" | "worker"): SignerPort => ({
+      postMessage: (value) => void setTimeout(() => !stopped && to[other].forEach((fn) => fn({ data: value }))),
+      addEventListener: (_type, fn) => void to[self].push(fn),
+    });
+    mlDsaWorkerMain(end("worker", "host"));
+    made.push({
+      stop: () => {
+        stopped = true;
+        setTimeout(() => to.host.forEach((fn) => fn({ data: { fault: true } })));
+      },
+    });
+    return end("host", "worker");
+  });
+  return { make, stop: () => made.at(-1)!.stop() };
+}
+
+/** WebCrypto without ML-DSA (the web's browsers, the phone), so keys go to the host's signing worker; undone by vi.restoreAllMocks */
+export function noWebCryptoMlDsa(): void {
+  const importKey = crypto.subtle.importKey.bind(crypto.subtle) as (...args: unknown[]) => Promise<unknown>;
+  vi.spyOn(crypto.subtle, "importKey").mockImplementation(((...args: unknown[]) =>
+    (args[2] as { name?: string }).name === "ML-DSA-65" ? Promise.reject(new DOMException("no", "NotSupportedError")) : importKey(...args)) as never);
 }
 
 /** A Mac with Devices on its own store and secrets, talking to whatever server its access names. */
@@ -171,6 +206,7 @@ export function testMac(o: TestMacHost) {
     log: () => {},
     ...(o.joinMailbox ? { joinMailbox: o.joinMailbox } : {}),
     inFront: o.inFront ?? (() => true),
+    ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}),
   });
   closers.push(() => devices.stop());
   return { devices, store: o.store, secrets, states, last: () => states.at(-1)! };
@@ -180,7 +216,7 @@ export function testMac(o: TestMacHost) {
  * A Mac with Devices: its own store and secrets, signed in to the one Terno account of a `FakeShare`. `ahead`: its clock
  * runs this far past the server's. `again()`: the same Mac after a quit (a new Devices on its store and secrets).
  */
-export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean; refreshSignsOut?: boolean; refreshFails?: { on: boolean } }) {
+export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; signingWorker?: () => SignerPort }) {
   let acc = access(share, o.install, { pro: o.pro });
   let signedIn = true;
   const refreshes: number[] = [];
@@ -191,7 +227,7 @@ export function macOn(share: FakeShare, o: { install: string; name: string; kind
       // the server had ended this Mac's session (a lost-or-stolen removal): Pro's refresh is where it learns so
       if (o.refreshSignsOut) signedIn = false;
       if (o.refreshFails?.on) throw new Error("unreachable");
-    }, sessionRefused: async (session) => void sessionsRefused.push(session), ...(o.others ? { others: o.others } : {}), ...(o.inFront ? { inFront: o.inFront } : {}) });
+    }, sessionRefused: async (session) => void sessionsRefused.push(session), ...(o.others ? { others: o.others } : {}), ...(o.inFront ? { inFront: o.inFront } : {}), ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}) });
   const mac = testMac(host());
   return {
     ...mac,

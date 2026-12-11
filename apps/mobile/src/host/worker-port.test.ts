@@ -18,21 +18,25 @@ const runtimeIntl = () => ({ NumberFormat: Intl.NumberFormat, DateTimeFormat: In
  * task away and cloned on the way (as worklets' serializing is), and a call that throws a fault.
  */
 function nodeRuntimes() {
-  const opened: { bundle: WorkerBundle; fault(): void; posted: unknown[] }[] = [];
+  const opened: { bundle: WorkerBundle; fault(): void; posted: unknown[]; closed: boolean }[] = [];
   const open: OpenWorker = (bundle, reply) => {
     const g: Global = { Intl: runtimeIntl() };
     const run = (source: string) => new Function("globalThis", "Intl", ...ABSENT, source)(g, g.Intl, ...ABSENT.map((name) => g[name]));
     run(Buffer.from(WORKER_LOADER, "base64").toString());
     run(g.__ternoInflate!(Buffer.from(WORKER_BUNDLES[bundle], "base64")));
-    g.__ternoWorker!.start((value) => void setTimeout(() => reply(structuredClone(value))));
+    // replies stop once closed, as the worklets adapter's do
+    const heard = (value: unknown) => void setTimeout(() => !entry.closed && reply(value));
+    g.__ternoWorker!.start((value) => heard(structuredClone(value)));
     const posted: unknown[] = [];
-    opened.push({ bundle, posted, fault: () => setTimeout(() => reply({ fault: true })) });
+    const entry = { bundle, posted, closed: false, fault: () => heard({ fault: true }) };
+    opened.push(entry);
     return {
+      close: () => void (entry.closed = true),
       post(value) {
         posted.push(value);
         const crossed = structuredClone(value);
         setTimeout(() => {
-          try { g.__ternoWorker!.message(crossed); } catch { reply({ fault: true }); }
+          try { g.__ternoWorker!.message(crossed); } catch { heard({ fault: true }); }
         });
       },
     };
@@ -80,14 +84,18 @@ describe("plan 376 step 5: the phone's workers, on the bundles it ships", () => 
     const third = await processor.run({ kind: "mime", bodyFormat: "parts", chunks: [mime("Tea")] }, new AbortController().signal);
     expect(third.message.subject).toBe("Tea");
     expect(opened.length).toBeGreaterThan(1);
+    // Astra's review of step 5 (1): the runtime left is let go, or its reply function would keep it alive
+    expect(opened[0]!.closed).toBe(true);
+    expect(opened.at(-1)!.closed).toBe(false);
     await processor.close();
+    expect(opened.every((o) => o.closed)).toBe(true);
   });
 
   it("a runtime's fault fails its job as the worker's", async () => {
     const { open, opened } = nodeRuntimes();
     const processor = phoneIncomingProcessor((bundle, reply) => {
-      open(bundle, reply);
-      return { post: () => opened.at(-1)!.fault() };
+      const channel = open(bundle, reply);
+      return { post: () => opened.at(-1)!.fault(), close: () => channel.close() };
     });
     await expect(processor.run({ kind: "mime", bodyFormat: "parts", chunks: [mime("Lunch")] }, new AbortController().signal)).rejects.toMatchObject({ code: "worker-fault" });
     await processor.close();
@@ -110,6 +118,7 @@ describe("plan 376 step 5: the phone's workers, on the bundles it ships", () => 
     first.post({ type: "part", value: new Uint16Array([104, 105]) }, []);
     opened[0]!.fault();
     await vi.waitFor(() => expect(failure).toHaveBeenCalledTimes(1));
+    expect(opened[0]!.closed).toBe(true);
     expect(await tokens("hello there", factory)).toBe(await tokens("hello there", inThreadBodyPreparationFactory));
     expect(open).toHaveBeenCalledTimes(2);
   });
@@ -138,5 +147,11 @@ describe("plan 376 step 5: the phone's workers, on the bundles it ships", () => 
     const [asked, signed] = opened[0]!.posted as { seed?: Uint8Array; entropy?: Uint8Array }[];
     expect([...asked!.seed!]).toEqual(Array.from({ length: 32 }, () => 0));
     expect([...signed!.entropy!]).toEqual(Array.from({ length: 32 }, () => 0));
+
+    // a key let go is wiped in the bundle too (Astra's review of step 5, 3); a stopped runtime is let go (1)
+    await key.release();
+    await expect(key.sign(message)).rejects.toThrow("no such key");
+    opened[0]!.fault();
+    await vi.waitFor(() => expect(opened[0]!.closed).toBe(true));
   });
 });

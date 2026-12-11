@@ -1,4 +1,4 @@
-import { createWorkletRuntime, scheduleOnRN, scheduleOnRuntime } from "react-native-worklets";
+import { createWorkletRuntime, scheduleOnRN, scheduleOnRuntime, type WorkletRuntime } from "react-native-worklets";
 import type { WorkerGlobal } from "../../worker/serve";
 import { WORKER_BUNDLES, WORKER_LOADER } from "./worker-bundles";
 import type { OpenWorker } from "./worker-port";
@@ -43,8 +43,10 @@ function ascii(bytes: Uint8Array): string {
  * no global beyond the plugin's own list (globalThis, String, Uint8Array): the bundles reach the runtime's own.
  */
 export const openWorklet: OpenWorker = (bundle, reply) => {
-  const runtime = createWorkletRuntime({ name: `terno-${bundle}`, enableNetworking: false });
-  const back = (value: unknown) => reply(value);
+  // let go on close: the runtime holds `back`, and `back` this scope (Astra's review of step 5, 1)
+  let runtime: WorkletRuntime | null = createWorkletRuntime({ name: `terno-${bundle}`, enableNetworking: false });
+  let heard: ((value: unknown) => void) | null = reply;
+  const back = (value: unknown) => heard?.(value);
   scheduleOnRuntime(
     runtime,
     (loader: string, source: string) => {
@@ -69,7 +71,12 @@ export const openWorklet: OpenWorker = (bundle, reply) => {
     WORKER_BUNDLES[bundle],
   );
   return {
-    post: (value) =>
+    close() {
+      heard = null;
+      runtime = null;
+    },
+    post: (value) => {
+      if (!runtime) return;
       scheduleOnRuntime(
         runtime,
         (message: unknown) => {
@@ -81,6 +88,7 @@ export const openWorklet: OpenWorker = (bundle, reply) => {
           }
         },
         value,
-      ),
+      );
+    },
   };
 };

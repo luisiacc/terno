@@ -440,3 +440,24 @@ The incoming processor, body preparation and ML-DSA signing run off the JS threa
   - a stop fails pending asks, fails later asks at once, and is told once.
 - `keys.test.ts` (`@terno/backend`): after a stop, the epoch derives again on a new worker with the same public key, and signs.
 - The desktop's incoming worker tests run on the shared server: `incoming-worker`, `.large`, `-default`, `-admission` and `-imap-profile`.
+
+### Astra's review of step 5
+
+Six findings, all fixed. Each test below fails without its fix.
+1. **A retired incoming runtime could never be collected.** The runtime holds the reply's function. That function, through its scope, held the processor's slot and the channel, and the channel held the runtime: a loop across two heaps, one more Hermes heap kept after every rest.
+   - `WorkerChannel.close()` cuts the loop: `openWorklet` drops its reply and its runtime.
+   - The port closes a channel when the processor ends its worker, when a prepare runtime faults, and when the signing runtime faults.
+   - `worker-port.test.ts` checks that each is closed.
+2. **A running records engine kept signing with a stopped worker's keys.** The keyring forgot them, but the engine held its own `ShareKeys`, so queued writes stayed stuck until a restart.
+   - `KeyringHost.signerStopped` tells Devices, which stops the engine and settles again (in its serial queue), so a new engine signs with the epoch's keys on a new worker.
+   - `devices.test.ts` pairs a device that signs in a worker and stops the worker. A write queued after that still reaches the other device.
+3. **A long-lived signing worker kept every key it expanded.** A signer from before a sign-out still signed.
+   - `MlDsaWorker` keys have `release()`, which sends a `drop` request: the worker wipes the expanded key and forgets it.
+   - `ShareKeyring.drop` and `forget` release what they let go. Signing with a released key fails with "no such key".
+4. **A derivation that failed stayed cached** when the worker couldn't start during `keep`. Every later `keys()` returned the same rejection. `remember()` now forgets a failed derivation in both, but only if it is still the cached one.
+5. **An observer that throws left a request waiting.** `MlDsaWorker` now fails what's pending before it tells the observer, and catches the observer's own error.
+6. **The freshness test compared hashes.** A merge that kept a new hash beside an old payload passed it. The generated module no longer has hashes: the test opens what ships (base64, gunzip) and compares it with a fresh build. A signing payload from before the `drop` request fails it.
+
+Astra also confirmed from worklets' native code that `scheduleOnRuntime` copies a typed array's bytes before it returns, so wiping the seed after `post` is safe.
+
+Checked on the simulator after the fixes: the dev probes parse, prepare and sign as before, and the app doesn't crash. Signing read p50 328 ms at a load average around 9; the comparison in the same run above shows the port isn't the cause.

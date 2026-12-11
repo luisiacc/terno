@@ -1,56 +1,68 @@
-import { mlDsaWorkerMain, type SignerPort } from "@terno/sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SecretAccess } from "../secret-access";
 import { ShareKeyring } from "./keys";
-
-/** a signing worker in this thread (each message a task later, as a port's) that can be told it stopped */
-function signingWorker() {
-  const ports: { fault(): void }[] = [];
-  const make = vi.fn((): SignerPort => {
-    const to = { host: [] as ((e: { data: unknown }) => void)[], worker: [] as ((e: { data: unknown }) => void)[] };
-    const end = (self: "host" | "worker", other: "host" | "worker"): SignerPort => ({
-      postMessage: (value) => void setTimeout(() => to[other].forEach((fn) => fn({ data: value }))),
-      addEventListener: (_type, fn) => void to[self].push(fn),
-    });
-    mlDsaWorkerMain(end("worker", "host"));
-    ports.push({ fault: () => to.host.forEach((fn) => fn({ data: { fault: true } })) });
-    return end("host", "worker");
-  });
-  return { make, fault: () => ports.at(-1)!.fault() };
-}
+import { noWebCryptoMlDsa, signingWorkers } from "./testing/fixtures";
 
 afterEach(() => vi.restoreAllMocks());
 
+/** a keyring on secrets in memory (sealed as they are), keys going to the host's signing worker */
+function keyring(make: () => ReturnType<ReturnType<typeof signingWorkers>["make"]>, host: { log?: () => void; signerStopped?: () => void } = {}) {
+  noWebCryptoMlDsa();
+  const blobs = new Map<string, Uint8Array>();
+  const secrets = {
+    put: async (name: string, plain: string) => void blobs.set(name, new TextEncoder().encode(plain)),
+    open: async (_name: string, blob: Uint8Array) => new TextDecoder().decode(blob),
+    delete: async (name: string) => void blobs.delete(name),
+  } as unknown as SecretAccess;
+  const store = { secrets: { get: async (name: string) => blobs.get(name) ?? null, has: async (name: string) => blobs.has(name), names: async () => [...blobs.keys()] } };
+  return new ShareKeyring(secrets, store as never, { signingWorker: make, ...host });
+}
+
+type WorkerKey = { publicKey: Uint8Array; sign(m: Uint8Array): Promise<Uint8Array> };
+const held = (keys: { signingKey: { mlDsa: unknown } } | null) => (keys!.signingKey.mlDsa as { worker: WorkerKey }).worker;
+const message = new TextEncoder().encode("records/push");
+const root = () => new Uint8Array(32).fill(3);
+
 describe("plan 376 step 5: the keyring's signing worker", () => {
-  it("a worker that stopped took its keys: the epoch derives again on a new worker, and signs", async () => {
-    // WebCrypto without ML-DSA (the web's browsers, the phone): keys go to the worker
-    const importKey = crypto.subtle.importKey.bind(crypto.subtle) as (...args: unknown[]) => Promise<unknown>;
-    vi.spyOn(crypto.subtle, "importKey").mockImplementation(((...args: unknown[]) =>
-      (args[2] as { name?: string }).name === "ML-DSA-65" ? Promise.reject(new DOMException("no", "NotSupportedError")) : importKey(...args)) as never);
-    const root = new Uint8Array(32).fill(3);
-    const blobs = new Map<string, Uint8Array>();
-    const secrets = {
-      put: async (name: string, plain: string) => void blobs.set(name, new TextEncoder().encode(plain)),
-      open: async (_name: string, blob: Uint8Array) => new TextDecoder().decode(blob),
-    } as unknown as SecretAccess;
-    const store = { secrets: { get: async (name: string) => blobs.get(name) ?? null, has: async (name: string) => blobs.has(name) } };
-    const worker = signingWorker();
+  it("a worker that stopped took its keys: the epoch derives again on a new worker, and whoever holds keys hears it", async () => {
+    const worker = signingWorkers();
     const log = vi.fn();
-    const keyring = new ShareKeyring(secrets, store as never, { signingWorker: worker.make, log });
-    const message = new TextEncoder().encode("records/push");
-
-    const first = await keyring.keep("a", 1, root);
-    expect("worker" in first.signingKey.mlDsa).toBe(true);
-    const held = (first.signingKey.mlDsa as { worker: { sign(m: Uint8Array): Promise<Uint8Array> } }).worker;
-    worker.fault();
-    await expect(held.sign(message)).rejects.toThrow("the worker stopped");
+    const signerStopped = vi.fn();
+    const ring = keyring(worker.make, { log, signerStopped });
+    const first = held(await ring.keep("a", 1, root()));
+    worker.stop();
+    await expect(first.sign(message)).rejects.toThrow("the worker stopped");
     expect(log).toHaveBeenCalledWith("warn", expect.stringContaining("signing worker stopped"));
+    expect(signerStopped).toHaveBeenCalledTimes(1);
 
-    const again = await keyring.keys("a", 1);
+    const again = held(await ring.keys("a", 1));
     expect(worker.make).toHaveBeenCalledTimes(2);
-    const signer = (again!.signingKey.mlDsa as { worker: { publicKey: Uint8Array; sign(m: Uint8Array): Promise<Uint8Array> } }).worker;
     // the same epoch's key (its public half unchanged), signing again: ML-DSA-65's 3,309 bytes (verified in @terno/sync)
-    expect(signer.publicKey).toEqual((first.signingKey.mlDsa as { worker: { publicKey: Uint8Array } }).worker.publicKey);
-    expect(await signer.sign(message)).toHaveLength(3309);
+    expect(again.publicKey).toEqual(first.publicKey);
+    expect(await again.sign(message)).toHaveLength(3309);
+  });
+
+  it("Astra's review of step 5 (4): a worker that couldn't start fails that derivation only; the next derives again", async () => {
+    const worker = signingWorkers();
+    let refuse = true;
+    const ring = keyring(() => {
+      if (refuse) throw new Error("no worker runtime");
+      return worker.make();
+    });
+    await expect(ring.keep("a", 1, root())).rejects.toThrow("no worker runtime");
+    refuse = false;
+    expect(await held(await ring.keys("a", 1)).sign(message)).toHaveLength(3309);
+  });
+
+  it("Astra's review of step 5 (3): an epoch dropped or an account forgotten: the worker wipes its key, and signing with it fails", async () => {
+    const worker = signingWorkers();
+    const ring = keyring(worker.make);
+    const one = held(await ring.keep("a", 1, root()));
+    const two = held(await ring.keep("a", 2, new Uint8Array(32).fill(4)));
+    await ring.drop("a", 1);
+    await vi.waitFor(() => expect(one.sign(message)).rejects.toThrow("no such key"));
+    expect(await two.sign(message)).toHaveLength(3309);
+    await ring.forget("a");
+    await vi.waitFor(() => expect(two.sign(message)).rejects.toThrow("no such key"));
   });
 });

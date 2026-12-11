@@ -9,6 +9,11 @@ export type WorkerBundle = "incoming" | "prepare" | "signing";
 /** a worker runtime with its bundle evaluated: messages in, and the replies to `reply` given when it was opened */
 export interface WorkerChannel {
   post(value: unknown): void;
+  /**
+   * Done with it: nothing more is posted or heard. The runtime holds the reply's function, and through it whatever owns
+   * the channel, the runtime included, so it could never be collected; closing cuts that (Astra's review of step 5, 1).
+   */
+  close(): void;
 }
 
 /**
@@ -40,6 +45,7 @@ export function phoneIncomingProcessor(open: OpenWorker): IncomingProcessor {
         },
         terminate: () => {
           ended = true;
+          channel.close();
         },
       };
     },
@@ -61,6 +67,7 @@ export function phoneBodyPreparation(open: OpenWorker): BodyPreparationFactory {
     const mine: WorkerChannel = open("prepare", (value) => {
       if (isFault(value)) {
         if (channel === mine) channel = null;
+        mine.close();
         for (const [id, session] of sessions) {
           if (session.channel !== mine) continue;
           sessions.delete(id);
@@ -90,14 +97,17 @@ export function phoneBodyPreparation(open: OpenWorker): BodyPreparationFactory {
 }
 
 /**
- * ML-DSA-65 signing on a runtime of its own (`BackendCoreOptions.signingWorker`, made once a run by the keyring). A
- * key's seed and a signature's randomness are wiped once sent: the copy that crossed is the runtime's.
+ * ML-DSA-65 signing on a runtime of its own (`BackendCoreOptions.signingWorker`, made by the keyring once a run, and
+ * again after a fault). A key's seed and a signature's randomness are wiped once sent: the copy that crossed is the
+ * runtime's (worklets serializes a call's arguments before `scheduleOnRuntime` returns).
  */
 export function phoneSigningWorker(open: OpenWorker): () => SignerPort {
   return () => {
     const listeners: ((event: { data: unknown }) => void)[] = [];
     const channel = open("signing", (data) => {
       for (const listener of listeners) listener({ data });
+      // a stopped runtime is let go; the keyring makes another
+      if (isFault(data)) channel.close();
     });
     return {
       postMessage(value) {

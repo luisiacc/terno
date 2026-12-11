@@ -180,7 +180,17 @@ export class DevicesService {
   private suspected = false;
 
   constructor(private readonly host: DevicesHost) {
-    this.keyring = new ShareKeyring(host.secrets, host.store, { ...(host.signingWorker ? { signingWorker: () => host.signingWorker!() } : {}), log: (level, message, extra) => host.log(level, message, extra) });
+    this.keyring = new ShareKeyring(host.secrets, host.store, {
+      ...(host.signingWorker ? { signingWorker: () => host.signingWorker!() } : {}),
+      log: (level, message, extra) => host.log(level, message, extra),
+      // plan 376 (Astra's review of step 5, 2): a running engine signs with the stopped worker's keys; a new one takes
+      // the epoch's keys again, and what's queued goes with them
+      signerStopped: () =>
+        void this.serial(async () => {
+          this.stopEngine();
+          await this.settle();
+        }).catch(() => {}),
+    });
     const joining = this.joiningHost();
     this.joiner = new Joiner(joining);
     this.responder = new Responder({

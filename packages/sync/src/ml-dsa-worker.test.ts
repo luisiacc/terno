@@ -68,4 +68,24 @@ describe("plan 376 step 5: the signing worker's randomness and faults", () => {
     await expect(key.sign(message)).rejects.toThrow("the worker stopped");
     await expect(signer.key(seed)).rejects.toThrow("the worker stopped");
   });
+
+  it("Astra's review of step 5 (5): what's pending fails even when the host's observer throws", async () => {
+    const { host, worker, fault } = pair();
+    mlDsaWorkerMain(worker);
+    const key = await new MlDsaWorker(host, () => { throw new Error("the observer's own"); }).key(seed);
+    const signing = key.sign(message);
+    fault();
+    await expect(signing).rejects.toThrow("the worker stopped");
+  });
+
+  it("Astra's review of step 5 (3): a released key is wiped in the worker: signing with it fails, others sign on", async () => {
+    const { host, worker } = pair();
+    mlDsaWorkerMain(worker);
+    const signer = new MlDsaWorker(host);
+    const one = await signer.key(seed);
+    const two = await signer.key(new Uint8Array(32).fill(4));
+    await one.release();
+    await expect(one.sign(message)).rejects.toThrow("no such key");
+    expect(ml_dsa65.verify(await two.sign(message), message, two.publicKey)).toBe(true);
+  });
 });

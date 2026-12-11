@@ -17,10 +17,11 @@ export interface SignerPort {
 }
 
 /**
+ * `drop`: plan 376 (Astra's review of step 5, 3), a key let go: its expanded secret is wiped and forgotten.
  * `entropy`: plan 376, 32 fresh random bytes for the hedged signature, from the host, for a worker with no `crypto` of its
  * own (a phone's worklet runtime); without them the worker draws its own
  */
-type Request = { id: number; seed: Uint8Array } | { id: number; key: number; message: Uint8Array; entropy?: Uint8Array };
+type Request = { id: number; seed: Uint8Array } | { id: number; key: number; message: Uint8Array; entropy?: Uint8Array } | { id: number; drop: number };
 type Reply = { id: number; key?: number; publicKey?: Uint8Array; signature?: Uint8Array; error?: string };
 /** plan 376: the port's own word that the worker is gone, and nothing asked will be answered */
 type Fault = { fault: true };
@@ -40,6 +41,12 @@ export function mlDsaWorkerMain(port: SignerPort): void {
         port.postMessage({ id: r.id, key, publicKey } satisfies Reply);
         return;
       }
+      if ("drop" in r) {
+        keys.get(r.drop)?.fill(0);
+        keys.delete(r.drop);
+        port.postMessage({ id: r.id } satisfies Reply);
+        return;
+      }
       const secretKey = keys.get(r.key);
       if (!secretKey) throw new Error("no such key");
       const signature = r.entropy ? ml_dsa65.sign(r.message, secretKey, { extraEntropy: r.entropy }) : ml_dsa65.sign(r.message, secretKey);
@@ -55,6 +62,8 @@ export function mlDsaWorkerMain(port: SignerPort): void {
 export interface MlDsaWorkerKey {
   readonly publicKey: Uint8Array;
   sign(message: Uint8Array): Promise<Uint8Array>;
+  /** the worker wipes and forgets it (its epoch dropped, the account signed out); signing with it fails after */
+  release(): Promise<void>;
 }
 
 /** The backend's side of one signing worker: any number of keys (one per epoch derived in this run, a handful at most). */
@@ -71,10 +80,11 @@ export class MlDsaWorker {
       if ((data as Fault | null)?.fault === true) {
         if (this.stopped) return;
         this.stopped = true;
-        stopped?.();
+        // what was asked fails first: an observer that throws must not leave it waiting (Astra's review of step 5, 5)
         const waiting = [...this.pending.values()];
         this.pending.clear();
         for (const w of waiting) w.reject(new Error("ML-DSA worker: the worker stopped"));
+        try { stopped?.(); } catch { /* the observer's own failure; the worker is stopped either way */ }
         return;
       }
       const reply = data as Reply;
@@ -86,7 +96,7 @@ export class MlDsaWorker {
     });
   }
 
-  private ask(request: { seed: Uint8Array } | { key: number; message: Uint8Array; entropy: Uint8Array }): Promise<Reply> {
+  private ask(request: { seed: Uint8Array } | { key: number; message: Uint8Array; entropy: Uint8Array } | { drop: number }): Promise<Reply> {
     const id = this.next++;
     return new Promise((resolve, reject) => {
       if (this.stopped) { reject(new Error("ML-DSA worker: the worker stopped")); return; }
@@ -103,6 +113,10 @@ export class MlDsaWorker {
       publicKey: reply.publicKey!,
       // the signature's randomness from here, where there is a CSPRNG (plan 376: a phone's worker runtime has none)
       sign: async (message) => (await this.ask({ key, message, entropy: crypto.getRandomValues(new Uint8Array(32)) })).signature!,
+      // a stopped worker took its keys with it
+      release: async () => {
+        await this.ask({ drop: key }).catch(() => {});
+      },
     };
   }
 }

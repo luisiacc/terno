@@ -4,10 +4,12 @@ import { contract, type RpcError } from "@terno/core/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { rootName } from "./keys";
 import { DEVICE_KIND, SEED_KIND } from "./kinds";
+import type { SignerPort } from "@terno/sync";
 import { FakeShare } from "./testing/fake-share";
-import { ACCOUNT, cleanup, codeShown, joinWithCode, macOn, memoryKind, shareKeys, until } from "./testing/fixtures";
+import { ACCOUNT, cleanup, codeShown, joinWithCode, macOn, memoryKind, noWebCryptoMlDsa, shareKeys, signingWorkers, until } from "./testing/fixtures";
 
 afterEach(cleanup);
+afterEach(() => vi.restoreAllMocks());
 
 const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: RpcError) => e);
 
@@ -22,7 +24,7 @@ async function showCode(o: TestMac, n: TestMac): Promise<string> {
  * Two Macs, O with its settings, joined by a code (N asks, O shows it, N types it). O's seed lands first (N's is held
  * until it has), so the account's values are O's: the order the commit leaves to a race (A4), fixed for the assertions.
  */
-async function paired(nMore: { refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean } = {}) {
+async function paired(nMore: { refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; signingWorker?: () => SignerPort } = {}) {
   const share = new FakeShare();
   const oSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
   oSet.table.set("theme", "dark");
@@ -731,6 +733,24 @@ describe("plan 348's code review: Devices", () => {
       expect(oSet.table.get("font")).toBe("Geist");
     });
     expect(nSet.table.get("font")).toBe("Geist");
+  });
+
+  it("plan 376 (Astra's review of step 5, 2): a signing worker that stops under a running engine: a new engine signs with the epoch's keys again, and what was queued goes", async () => {
+    noWebCryptoMlDsa();
+    const signer = signingWorkers();
+    const { o, n, oSet, nSet } = await paired({ signingWorker: signer.make });
+    expect(signer.make).toHaveBeenCalledTimes(1);
+    const before = n.devices.records();
+    signer.stop();
+    nSet.table.set("font", "Geist");
+    await n.devices.records()!.writeLocal("set", "font", { value: "Geist" });
+    await vi.waitFor(async () => expect(await n.store.syncRecords.outbox.count(ACCOUNT)).toBe(0), { timeout: 8_000 });
+    expect(n.devices.records()).not.toBe(before);
+    expect(signer.make).toHaveBeenCalledTimes(2);
+    await vi.waitFor(async () => {
+      await o.devices.state();
+      expect(oSet.table.get("font")).toBe("Geist");
+    }, { timeout: 8_000 });
   });
 
   it("A15: Start over's list is read now or refused with why; Devices opening still shows what it has", async () => {
