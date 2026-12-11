@@ -13,7 +13,8 @@
     "./incoming-processing-worker": "./src/incoming-processing-worker.ts"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "imapflow:phone": "node src/phone-imapflow/build.ts"
   },
   "dependencies": {
     "@terno/core": "workspace:*",
@@ -36,7 +37,6 @@
     "imapkit": "5.1.0",
     "process": "0.11.10",
     "readable-stream": "4.7.0",
-    "smtp-server": "^3.21.0",
-    "string_decoder": "1.3.0"
+    "smtp-server": "^3.21.0"
   }
 }

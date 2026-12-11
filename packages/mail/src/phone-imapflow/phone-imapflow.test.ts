@@ -1,19 +1,23 @@
-// Plan 387 (spike): imapflow runs where the phone's engine runs. Its bundle (build.ts) is evaluated in a context with only
+// Plan 387: imapflow runs where the phone's engine runs. The committed bundle (imapflow.phone.js, from build.ts) is evaluated in a context with only
 // what Hermes and React Native give (no require, process, Buffer or Node timers), and drives real IMAP sessions over the
 // mail socket interface (mail-socket.ts). Here the socket's far end is imapkit's in-memory server, standing in for the
 // native module's TCP+TLS: implicit TLS, STARTTLS on a cleartext port, LIST, SELECT, APPEND, FETCH with bodies, flags,
 // SEARCH, two sessions at once and IDLE hearing the other's APPEND.
 import { gzipSync } from "node:zlib";
 import vm from "node:vm";
+import { transform } from "esbuild";
 import imapkit from "imapkit";
 import { afterEach, describe, expect, it } from "vitest";
 import type { MailSocket, MailSocketApi, MailSocketInfo, MailSocketOptions, MailSocketReader } from "../mail-socket";
-import { buildPhoneImapflow } from "./build";
+import { isNetworkError } from "../net-errors";
+import { buildPhoneImapflow, committedPhoneImapflow } from "./build";
 
 type Bundle = { ImapFlow: typeof import("imapflow").ImapFlow; createStreamsTransport: typeof import("imapflow").createStreamsTransport; Buffer: { from(text: string): Uint8Array } };
 
-/** The bundle, evaluated as Hermes would run it: React Native's globals, timers that return numbers, nothing of Node's. */
-function evaluate(js: string): { exports: Bundle; context: vm.Context } {
+/** The committed bundle, evaluated as Hermes would run it: React Native's globals, timers that return numbers, nothing of Node's. */
+async function evaluate(): Promise<{ exports: Bundle; context: vm.Context }> {
+  // the module is ESM (Metro reads it so); the context runs scripts, so its exports become module.exports
+  const { code: js } = await transform(committedPhoneImapflow(), { format: "cjs", loader: "js" });
   const timers = new Map<number, ReturnType<typeof setTimeout>>();
   let next = 1;
   const keep = (t: ReturnType<typeof setTimeout>) => (timers.set(next, t), next++);
@@ -100,20 +104,22 @@ const RAW = (subject: string) => ["From: Ana <ana@example.test>", "To: Test <tes
 let stop: (() => Promise<void>) | null = null;
 afterEach(async () => { await stop?.(); stop = null; });
 
-describe("imapflow on the phone (plan 387 spike)", () => {
-  it("bundles with nothing of Node's left, and says how big it is", async () => {
-    const { js, metafile, standIns } = await buildPhoneImapflow({ format: "cjs" });
+describe("imapflow on the phone (plan 387)", () => {
+  it("the committed module is what the build makes now (else: pnpm --filter @terno/mail imapflow:phone), with nothing of Node's left", async () => {
+    const { js, metafile, standIns } = await buildPhoneImapflow();
+    expect(js === committedPhoneImapflow()).toBe(true);
+    // the charsets are the stand-in's: neither iconv-lite's tables nor encoding-japanese's are inside
+    expect(Object.keys(metafile.inputs).filter((i) => /iconv-lite|encoding-japanese/.test(i))).toEqual([]);
     // nothing left to import: every module is inside
     expect(Object.values(metafile.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path))).toEqual([]);
     expect(Object.keys(metafile.inputs).some((i) => /(^|\/)node:/.test(i))).toBe(false);
     // every Node module imapflow's graph asks for got its stand-in, and these are all of them
-    expect([...new Set(standIns.map((s) => s.split(" ← ")[0]))].sort()).toEqual(["buffer", "crypto", "dns", "events", "net", "path", "stream", "string_decoder", "tls", "zlib"]);
+    expect([...new Set(standIns.map((s) => s.split(" ← ")[0]))].sort()).toEqual(["buffer", "crypto", "dns", "events", "net", "path", "stream", "tls", "zlib"]);
     console.info(`imapflow.phone.js: ${(js.length / 1024).toFixed(0)} KB minified, ${(gzipSync(js).length / 1024).toFixed(0)} KB gzipped`);
   }, 60_000);
 
   it("runs IMAP sessions over the mail socket in a context without Node", async () => {
-    const { js } = await buildPhoneImapflow({ format: "cjs" });
-    const { exports: phone } = evaluate(js);
+    const { exports: phone } = await evaluate();
     const server = imapkit({
       plugins: ["STARTTLS", "IDLE", "MOVE", "UIDPLUS", "SPECIAL-USE", "ENABLE", "CONDSTORE", "COMPRESS"],
       storage: { INBOX: {}, "": { separator: "/", folders: { Sent: { "special-use": "\\Sent" }, Archive: { "special-use": "\\Archive" } } } },
@@ -173,5 +179,48 @@ describe("imapflow on the phone (plan 387 spike)", () => {
       lock.release();
     }
     expect(await tls.status("Archive", { messages: true })).toMatchObject({ messages: 1 });
+  }, 30_000);
+
+  it("refuses to log in when the server doesn't offer STARTTLS, and a refused connection reads as a network failure", async () => {
+    const { exports: phone } = await evaluate();
+    const server = imapkit({ plugins: ["IDLE"], storage: { INBOX: {} } } as Parameters<typeof imapkit>[0]);
+    const sockets = imapkitSockets(server);
+    const plain = new phone.ImapFlow({
+      host: "imap.example.test", port: 143, secure: false, doSTARTTLS: true, auth: { user: "testuser", pass: "testpass" },
+      logger: false, transport: phone.createStreamsTransport(sockets.api), connectionTimeout: 5000,
+    });
+    plain.on("error", () => {});
+    await expect(plain.connect()).rejects.toThrow();
+    // the password never went out over the cleartext connection
+    expect(sockets.lines.sent.some((l) => / (LOGIN|AUTHENTICATE) /.test(l))).toBe(false);
+    plain.close();
+
+    const refusing: MailSocketApi = {
+      open: () => ({ opened: Promise.reject(Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" })), close() {} }),
+    };
+    const refused = new phone.ImapFlow({
+      host: "imap.example.test", port: 993, secure: true, auth: { user: "testuser", pass: "testpass" },
+      logger: false, transport: phone.createStreamsTransport(refusing), connectionTimeout: 5000,
+    });
+    refused.on("error", () => {});
+    const error = await refused.connect().then(() => null, (e: unknown) => e);
+    expect(error).toMatchObject({ code: "ECONNREFUSED" });
+    expect(isNetworkError(error)).toBe(true);
+  }, 30_000);
+
+  it("folder names in UTF-7-IMAP go through the charset stand-in both ways", async () => {
+    const { exports: phone } = await evaluate();
+    const server = imapkit({ plugins: ["SPECIAL-USE"], storage: { INBOX: {}, "": { separator: "/", folders: {} } } } as Parameters<typeof imapkit>[0]);
+    const sockets = imapkitSockets(server);
+    const c = new phone.ImapFlow({
+      host: "imap.example.test", port: 993, secure: true, auth: { user: "testuser", pass: "testpass" },
+      logger: false, transport: phone.createStreamsTransport(sockets.api), connectionTimeout: 5000,
+    });
+    c.on("error", () => {});
+    stop = async () => { await c.logout().catch(() => {}); };
+    await c.connect();
+    await c.mailboxCreate("Entwürfe & Café");
+    expect(sockets.lines.sent.some((l) => l.includes('"Entw&APw-rfe &- Caf&AOk-"'))).toBe(true);
+    expect((await c.list()).map((f) => f.path)).toContain("Entwürfe & Café");
   }, 30_000);
 });
