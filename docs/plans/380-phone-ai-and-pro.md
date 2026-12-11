@@ -269,3 +269,23 @@ Built with Neon's review of the plan folded in (it overrides the plan where they
 11. **A cut-off answer looked finished.** `stop: "length"` keeps the words and says "This was cut off." above Restore (`cutOff`).
 12. **The composer stayed readable under the Write sheet.** Its controls are hidden from VoiceOver and TalkBack while the sheet is open, and closing the sheet puts the screen reader back on the Write button.
 13. **Reduce Motion turned on while the app ran left the fade going.** `useReduceMotion` follows `reduceMotionChanged` (Reanimated's hook is read once, at launch), and a fade under way settles at once.
+
+### Astra's review of steps 5 and 6
+
+1. **To sort could file or refuse the wrong mail.** Look-alike mail suggested for different categories folded into one row, and a conversation suggested for two categories was one key. Rows now fold only within the category suggested, and each is keyed by its conversation and that category: what's hidden while it's answered, what's chosen, the menu and the list keys.
+2. **Ask showed figures it couldn't back as sourced.** Each value in `checks.unsupported` is said under its answer ("Check: … isn't in these messages"), and a claim with no citation is followed by "no source", as on the desktop (`unlinkedClaims` and `markedSentences` in `@terno/client/ask-citations`, the web re-exporting the first).
+3. **Opening a past question could drop a follow-up.** `open` now leaves the page as it is and refuses any question until the conversation is read (`opening`), then replaces it. History waits for it before opening Ask; a question that's gone or can't be read stays in history and says so.
+4. **Use AI could show Off while On.** The account page's switches show a change only while their latest write is on its way, each change its own write (`lib/switch-edits.ts`), then what's confirmed. An earlier write settling never moves a later change, and only the latest's failure is said.
+5. **A citation could open the wrong place.** A source or citation asks where its message is now as it's tapped (`sourceNow`, `tapSource`). A message now in Spam or Trash says so first and opens on the next tap, the desktop's "press again". It opens the reader at that message (`readerHref`'s `message`), in the thread it's in now.
+6. **"Not ‹category›" named the category chosen.** It names the suggestion, in its words and its VoiceOver name. Add names where it files.
+7. **Filing into another category could leave the suggestion waiting.** When the no to the suggestion fails after the filing, the snack says so with the filing's Undo. The row stays, and its Add tries only that no again. Add All says how many rows that happened to.
+8. **Try Again after Search older mail ran a new search.** A failure keeps what failed (`error.older`, the conversation and its turn), and `retry` searches older mail for that turn again.
+9. **A fresh Free mailbox showed Follow-ups.** Its setting is on by default, so the Mailboxes row and the reader's follow-ups now also need `aiFeaturesOffered`, the gate Settings → AI uses.
+10. **The Follow-ups number counted accounts its list leaves out.** Mailboxes asks `followups.threads` with the list's own question (`followupsQuestion`) and counts only the late conversations among them (`lateCount`).
+11. **Ask history ignored the Ask gate.** The page checks `askOffered` itself. Turned off, it goes back and reads or does nothing more.
+12. **Stop before the first word lost the question.** The notice says it was stopped (`notice.stopped`), and the field gets the question back (`refill`) unless something else was typed.
+13. **History stayed stale after a new question or a follow-up.** It reads again each time it's shown, and when a turn is saved (`saved`).
+14. **Later offered only its presets.** Its menu ends with "Pick a date…", the system's date and time picker: in the card on iOS (compact, with Move and Cancel), its two dialogs on Android. It starts tomorrow at 9, takes only a moment ahead, and acts on the follow-up's id and revision as it was when picking began. It needs `@react-native-community/datetimepicker` (9.2.1, Expo 58's), so the dev client is built again.
+15. **Streaming text could fade twice and run past 100 ms.** The Ask answer streams through `FadeWords`, the reader's and the composer's word fade (two 50 ms steps, none with Reduce Motion). Ask's own fade hook is gone.
+
+For the simulator (the parent): the picker in the follow-up card in light and dark, Android's two dialogs, a citation scrolling the reader to its message under the bar, and the "no source" mark and the check lines on the sample mail.
