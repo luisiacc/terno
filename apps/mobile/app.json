@@ -19,7 +19,9 @@
         "CFBundleLocalizations": [
           "en",
           "es"
-        ]
+        ],
+        "UIBackgroundModes": ["fetch"],
+        "BGTaskSchedulerPermittedIdentifiers": ["dev.terno.mobile.refresh"]
       }
     },
     "android": {

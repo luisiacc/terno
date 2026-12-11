@@ -1,0 +1,7 @@
+{
+  "name": "terno-lifecycle",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Plan 381: iOS's app refresh (BGAppRefreshTask) and local notifications for the phone, with no logic of its own",
+  "license": "SEE LICENSE IN LICENSE"
+}
