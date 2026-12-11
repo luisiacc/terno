@@ -27,6 +27,27 @@ test.describe("keyboard triage", () => {
       await toast.getByTestId("snack-action").click();
       await expect(page.locator(`[data-thread-id="${archived}"]`)).toHaveCount(1);
     });
+    await scenario("plan 395: after k, e opens the row above, Undo puts it back, and e again goes up; a click is down again", async () => {
+      await fresh(page);
+      const ids = await rows(page).evaluateAll((els) => els.slice(0, 5).map((e) => e.getAttribute("data-thread-id")!));
+      await openRow(page, 4);
+      await focusList(page);
+      await page.keyboard.press("k");
+      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", ids[3]!);
+      await page.keyboard.press("e");
+      await expect(page.locator(`[data-thread-id="${ids[3]}"]`)).toHaveCount(0);
+      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", ids[2]!);
+      await page.locator("[data-testid=snack]").filter({ hasText: "Archived" }).getByTestId("snack-action").click();
+      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", ids[3]!);
+      await focusList(page);
+      await page.keyboard.press("e");
+      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", ids[2]!);
+      // a click chooses the row: down from it
+      await openRow(page, 1);
+      await focusList(page);
+      await page.keyboard.press("e");
+      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", ids[2]!);
+    });
     await scenario("# trashes into Trash, s stars into Starred", async () => {
       await fresh(page);
       const trashed = await openRow(page, 0);
