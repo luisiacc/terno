@@ -1,5 +1,6 @@
 import { DEVICES_UNAVAILABLE, FREE_PLAN, inAllInbox, separatesTabs, type Space, type Account, type DevicesState, type PlanState, type DevAiProvider, type Category, type Counts, type Filter, type FilterRule, type Folder, type ListFilter, type ReminderKind, type Tab, type View } from "@terno/core";
 import type { AppSettings, HostInfo, OwnerIdentity, ThreadScope } from "@terno/core/rpc";
+import { inPlainInbox } from "@terno/client/thread-actions";
 import { create } from "zustand";
 import type { PrintTarget } from "~/lib/print-open";
 import { LEGACY_FILTERS, loadListFilters } from "~/lib/unread-filter";
@@ -442,9 +443,8 @@ export function setFolders(folders: Folder[]): void {
 }
 
 /** Plan 83: the Inbox itself (not a category's tab of it, a folder, a Gmail tab, Revisar or a search): what hidden categories and Gmail tabs leave. */
-export function inPlainInbox(s: Pick<AppState, "view" | "categoryId" | "reviewCategoryId" | "folder" | "query"> & { gmailTab?: Tab | null }): boolean {
-  return s.view === "inbox" && s.categoryId === null && s.reviewCategoryId === null && s.folder === null && !s.gmailTab && s.query.trim() === "";
-}
+/** Plan 377: shared with the phone (@terno/client/thread-actions) */
+export { inPlainInbox };
 
 /** Plan 86: is this thread out of the Inbox in a Gmail tab its account keeps apart? */
 export function inSeparateTab(t: { accountId?: number; tab?: number }, accounts: readonly Account[]): boolean {
