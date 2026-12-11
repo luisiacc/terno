@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
-import { usePalette } from "../../../theme";
+import { metrics, usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
 import { Loading, Pill } from "../../../ui/kit";
 import { ConnectionLine } from "../../../ui/connection-line";
@@ -94,6 +94,6 @@ function Entry({ d, now, first, digest, pills }: { d: Drawn; now: number; first:
 
 const styles = StyleSheet.create({
   content: { paddingBottom: 120 },
-  lead: { fontSize: 17, lineHeight: 22, fontWeight: "500", letterSpacing: -0.43, paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10 },
+  lead: { fontSize: 17, lineHeight: 22, fontWeight: "500", letterSpacing: -0.43, paddingHorizontal: metrics.gutter, paddingTop: 2, paddingBottom: 16 },
   pills: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, paddingVertical: 18 },
 });

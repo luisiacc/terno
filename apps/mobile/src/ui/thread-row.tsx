@@ -10,7 +10,7 @@ import { StyleSheet, Text, View, type AccessibilityActionEvent } from "react-nat
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { newCategoryHref, readerHref, type ListTab } from "../routes";
-import { markOf, usePalette, type Palette } from "../theme";
+import { markOf, metrics, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { ContextRow, type MenuEntry } from "./context-row";
 import { useOwnedMenu } from "./menu-store";
@@ -96,14 +96,13 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
 });
 
 const PAD_TOP = 12;
-const AVATAR = 40;
 const DOT = 8;
 
 const styles = StyleSheet.create({
-  row: { paddingTop: PAD_TOP, paddingBottom: 13, paddingHorizontal: 20 },
+  row: { paddingTop: PAD_TOP, paddingBottom: 13, paddingHorizontal: metrics.gutter },
   line: { flexDirection: "row", gap: 12 },
   // on the avatar's middle, in the gutter
-  unread: { position: "absolute", left: -14, top: (AVATAR - DOT) / 2, width: DOT, height: DOT, borderRadius: DOT / 2 },
+  unread: { position: "absolute", left: -14, top: (metrics.face - DOT) / 2, width: DOT, height: DOT, borderRadius: DOT / 2 },
   main: { flex: 1, minWidth: 0 },
   l1: { flexDirection: "row", alignItems: "baseline", gap: 6 },
   from: { flex: 1, fontSize: 17, lineHeight: 22, letterSpacing: -0.41 },

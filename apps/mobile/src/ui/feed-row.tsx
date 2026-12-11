@@ -164,7 +164,8 @@ export function DigestItem({ digest, first }: { digest: DigestRow; first: boolea
 }
 
 const styles = StyleSheet.create({
-  row: { paddingHorizontal: metrics.gutter, paddingVertical: 10 },
+  // plan 385 §2: room on a phone; the open, Earlier and newsletter rows share it
+  row: { paddingHorizontal: metrics.gutter, paddingVertical: 14 },
   // the sentence's first line on the face's middle; a second falls below it
   line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: metrics.face },
   words: { flex: 1, minWidth: 0 },
