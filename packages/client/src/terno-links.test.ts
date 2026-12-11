@@ -8,7 +8,8 @@ describe("Terno's public pages (plan 190)", () => {
     for (const [v, sha] of [["0.2.0", "dev"], ["0.0.0", "abc1234"], ["bogus", undefined]] as const) expect(releaseNotesUrl(v, sha)).toBe(TERNO_LINKS.releases);
   });
 
-  it("are all https pages of the public repository", () => {
-    for (const url of Object.values(TERNO_LINKS)) expect(url).toMatch(/^https:\/\/github\.com\/luisiacc\/terno(\/|$)/);
+  it("are all https pages of the public repository or the site", () => {
+    for (const url of Object.values(TERNO_LINKS)) expect(url).toMatch(/^https:\/\/(github\.com\/luisiacc\/terno(\/|$)|terno\.app\/)/);
+    expect([TERNO_LINKS.terms, TERNO_LINKS.privacy]).toEqual(["https://terno.app/terms/", "https://terno.app/privacy/"]);
   });
 });

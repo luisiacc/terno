@@ -1,5 +1,6 @@
+import { retryIn } from "@terno/client/account-status";
 import type { Account } from "@terno/core";
-import { localeTag, t } from "@terno/i18n";
+import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { cn } from "@terno/ui/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
@@ -9,13 +10,7 @@ import { useEffect, useState } from "react";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 
-/** "25 sec", "3 min" in the user's language (Spanish: "25 s", "3 min") */
-export function retryIn(ms: number): string {
-  const seconds = Math.max(1, Math.ceil(ms / 1000));
-  // 62 s is "1 min", not "2 min"
-  const [n, unit] = seconds < 60 ? [seconds, "second"] : [Math.round(seconds / 60), "minute"];
-  return new Intl.NumberFormat(localeTag(), { style: "unit", unit, unitDisplay: "short" }).format(n);
-}
+export { retryIn };
 
 /** Date.now(), once a second while `active` and the page is visible (nothing ticks otherwise) */
 function useNow(active: boolean): number {

@@ -4,9 +4,9 @@ import { Redirect, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
 import { TernoSqlite } from "terno-sqlite";
-import { devTools } from "../../../host/dev-tools";
-import { jsiSqliteDriver } from "../../../host/sqlite-driver";
-import { metrics, usePalette } from "../../../theme";
+import { devTools } from "../../../../host/dev-tools";
+import { jsiSqliteDriver } from "../../../../host/sqlite-driver";
+import { metrics, usePalette } from "../../../../theme";
 
 /**
  * Plan 376 §2: the driver contract on the device's own SQLite (`terno://dev/sqlite`, development builds only). The

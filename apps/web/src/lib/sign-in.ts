@@ -10,6 +10,7 @@
  *   Google page timing out five minutes later), whether or not the account needed a sign-in
  *   (Settings changes a healthy account's password through the same path).
  */
+import { needsSignIn } from "@terno/client/account-status";
 import { signInMethod, unhandled, type Account } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -40,7 +41,7 @@ interface SignInState {
 
 export const useSignIn = create<SignInState>(() => ({ later: new Set(), announced: new Set(), attempts: new Map(), google: "idle", request: null }));
 
-export const needsSignIn = (a: Account): boolean => Boolean(a.syncState.authRequired);
+export { needsSignIn };
 /** web: this account signs in in Google's popup, whose script must be loaded before the click (plan 184: by its method, not its kind) */
 export const needsGoogleScript = (a: Account): boolean => WEB && signInMethod(a.kind) === "google";
 /** a refused SMTP send on an IMAP account: only its sending waits (its mail still syncs) */

@@ -6,14 +6,15 @@ import { FlashList } from "@shopify/flash-list";
 import { Stack, useRouter } from "expo-router";
 import { useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { useRpc } from "../../lib/use-rpc";
-import { personHref } from "../../routes";
-import { metrics, usePalette } from "../../theme";
-import { Avatar, colorOf } from "../../ui/avatar";
-import { Empty } from "../../ui/empty";
-import { Loading } from "../../ui/kit";
-import { RowSurface } from "../../ui/row-surface";
-import { type } from "../../ui/type";
+import { useRpc } from "../../../lib/use-rpc";
+import { personHref } from "../../../routes";
+import { metrics, usePalette } from "../../../theme";
+import { Avatar, colorOf } from "../../../ui/avatar";
+import { Empty } from "../../../ui/empty";
+import { HeaderActions } from "../../../ui/header-actions";
+import { Loading } from "../../../ui/kit";
+import { RowSurface } from "../../../ui/row-surface";
+import { type } from "../../../ui/type";
 
 const ASK = {};
 type Row = { kind: "open"; person: PersonOpen } | { kind: "quiet"; person: PersonEntry & { key: string } };
@@ -34,6 +35,7 @@ export default function People() {
   return (
     <>
       <Stack.Screen options={{ title: t("people.title") }} />
+      <HeaderActions compose={{}} settings />
       {!data && !error ? (
         <Loading label={t("people.title")} />
       ) : (

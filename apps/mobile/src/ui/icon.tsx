@@ -37,6 +37,9 @@ const ICONS = {
   close: { ios: "xmark", android: "close" },
   forward: { ios: "arrowshape.turn.up.right", android: "forward" },
   replyAll: { ios: "arrowshape.turn.up.left.2", android: "reply_all" },
+  accounts: { ios: "envelope", android: "mail" },
+  general: { ios: "gearshape", android: "settings" },
+  about: { ios: "info.circle", android: "info" },
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -6,20 +6,20 @@ import { PERSON_CONVERSATIONS_MAX, personItemId, personItemThread, type PersonIt
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { useClient } from "../../client-context";
-import { actOnTask } from "../../lib/act";
-import { useBoot } from "../../lib/boot";
-import { composer } from "../../lib/composer";
-import { useRpc } from "../../lib/use-rpc";
-import { readerHref } from "../../routes";
-import { metrics, usePalette } from "../../theme";
-import { Avatar, colorOf } from "../../ui/avatar";
-import { Empty } from "../../ui/empty";
-import { Loading, Pill } from "../../ui/kit";
-import { RowSurface } from "../../ui/row-surface";
-import { SwipeRow } from "../../ui/swipe-row";
-import { ThreadRow } from "../../ui/thread-row";
-import { type } from "../../ui/type";
+import { useClient } from "../../../client-context";
+import { actOnTask } from "../../../lib/act";
+import { useBoot } from "../../../lib/boot";
+import { composer } from "../../../lib/composer";
+import { useRpc } from "../../../lib/use-rpc";
+import { readerHref } from "../../../routes";
+import { metrics, usePalette } from "../../../theme";
+import { Avatar, colorOf } from "../../../ui/avatar";
+import { Empty } from "../../../ui/empty";
+import { Loading, Pill } from "../../../ui/kit";
+import { RowSurface } from "../../../ui/row-surface";
+import { SwipeRow } from "../../../ui/swipe-row";
+import { ThreadRow } from "../../../ui/thread-row";
+import { type } from "../../../ui/type";
 
 /**
  * A person (plan 281, design 11): who they are, Email (a new message to them), what's open between you (each in People's

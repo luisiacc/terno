@@ -4,11 +4,12 @@ import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
-import { useRpc } from "../../lib/use-rpc";
-import { usePalette } from "../../theme";
-import { Empty } from "../../ui/empty";
-import { Loading, Pill } from "../../ui/kit";
-import { DigestItem, FeedItem } from "../../ui/feed-row";
+import { useRpc } from "../../../lib/use-rpc";
+import { usePalette } from "../../../theme";
+import { Empty } from "../../../ui/empty";
+import { Loading, Pill } from "../../../ui/kit";
+import { DigestItem, FeedItem } from "../../../ui/feed-row";
+import { HeaderActions } from "../../../ui/header-actions";
 
 const ASK = { held: [], history: { through: null } };
 
@@ -30,7 +31,12 @@ export default function WhatMatters() {
     const rows = feedRows(list, { comingUpOpen: comingOpen, now }).filter((r) => earlierOpen || r.group !== "history");
     return drawn(rows, false);
   }, [list, comingOpen, earlierOpen, now]);
-  const title = <Stack.Screen options={{ title: t("today.title") }} />;
+  const title = (
+    <>
+      <Stack.Screen options={{ title: t("today.title") }} />
+      <HeaderActions settings />
+    </>
+  );
   if (!list) {
     return (
       <>

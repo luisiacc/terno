@@ -3,14 +3,14 @@ import { FlashList } from "@shopify/flash-list";
 import { Stack, useFocusEffect, useNavigation, useRouter, type Href } from "expo-router";
 import { useCallback, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useBoot } from "../../lib/boot";
-import { firstInbox, mailboxRows, type MailboxRow } from "../../lib/mailboxes";
-import { DRAFTS_ROUTE, mailboxHref } from "../../routes";
-import { markOf, metrics, usePalette } from "../../theme";
-import { ComposeButton } from "../../ui/compose-button";
-import { Icon } from "../../ui/icon";
-import { Loading } from "../../ui/kit";
-import { type } from "../../ui/type";
+import { useBoot } from "../../../lib/boot";
+import { firstInbox, mailboxRows, type MailboxRow } from "../../../lib/mailboxes";
+import { DRAFTS_ROUTE, mailboxHref } from "../../../routes";
+import { markOf, metrics, usePalette } from "../../../theme";
+import { HeaderActions } from "../../../ui/header-actions";
+import { Icon } from "../../../ui/icon";
+import { Loading } from "../../../ui/kit";
+import { type } from "../../../ui/type";
 
 /**
  * Mailboxes (design 03), the Mail tab's root: the Inbox (all accounts', then each one's), the places, Drafts, the
@@ -40,7 +40,7 @@ export default function Mailboxes() {
   return (
     <>
       <Stack.Screen options={{ title: t("mobile.mailboxes") }} />
-      <ComposeButton />
+      <HeaderActions compose={{}} settings />
       {!boot ? (
         <Loading label={t("mobile.mailboxes")} />
       ) : (

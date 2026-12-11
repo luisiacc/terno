@@ -5,6 +5,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./account-status": "./src/account-status.ts",
     "./attachment-bytes": "./src/attachment-bytes.ts",
     "./boot": "./src/boot.ts",
     "./cid": "./src/cid.ts",
@@ -26,6 +27,7 @@
     "./rpc": "./src/rpc.ts",
     "./send-draft": "./src/send-draft.ts",
     "./signature-choice": "./src/signature-choice.ts",
+    "./terno-links": "./src/terno-links.ts",
     "./thread-actions": "./src/thread-actions.ts",
     "./thread-label": "./src/thread-label.ts",
     "./today-actions": "./src/today-actions.ts",

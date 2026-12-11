@@ -1,0 +1,46 @@
+/** Plan 377 §6: an account's line, shared by the desktop's Settings → Accounts and the phone's. */
+import type { Account, AccountSyncState } from "@terno/core";
+import { setLocale } from "@terno/i18n";
+import en from "@terno/i18n/locales/en";
+import { describe, expect, it } from "vitest";
+import { accountStatus, accountTroubled, localized, retryIn, serviceLabel } from "./account-status";
+
+setLocale("en", en);
+
+const NOW = 1_800_000_000_000;
+const account = (sync: Partial<AccountSyncState>): Account =>
+  ({ id: 1, kind: "gmail", email: "me@x.test", displayName: "Me", syncState: { status: "idle", syncedSince: null, bodiesPending: 0, lastError: null, ...sync } }) as Account;
+
+describe("accountStatus", () => {
+  it("a sign-in it needs comes first, calmly, and isn't a problem shown in red", () => {
+    const a = account({ authRequired: true, status: "error", lastError: "401" });
+    expect(accountStatus(a, NOW)).toBe("Needs you to sign in again");
+    expect(accountTroubled(a)).toBe(false);
+  });
+  it("an error in the user's language when the backend named one, else as sent", () => {
+    expect(accountStatus(account({ status: "error", lastError: "boom" }), NOW)).toBe("Error: boom");
+    expect(accountStatus(account({ status: "error" }), NOW)).toBe("Error: unknown");
+    expect(accountTroubled(account({ status: "error" }))).toBe(true);
+  });
+  it("offline says when it tries again; reconnecting, syncing and up to date say so", () => {
+    expect(accountStatus(account({ status: "offline", connection: { state: "offline", retryAt: NOW + 25_000 } }), NOW)).toBe(`Offline, retrying in ${retryIn(25_000)}`);
+    expect(accountStatus(account({ status: "offline", connection: { state: "reconnecting", retryAt: null } }), NOW)).toBe("Reconnecting…");
+    expect(accountStatus(account({ status: "offline" }), NOW)).toBe("Offline");
+    expect(accountStatus(account({ status: "syncing" }), NOW)).toBe("Syncing…");
+    expect(accountStatus(account({}), NOW)).toBe("Up to date");
+  });
+});
+
+describe("the parts", () => {
+  it("retryIn rounds 62 s to a minute and never says zero", () => {
+    expect(retryIn(62_000)).toBe(retryIn(60_000));
+    expect(retryIn(0)).toBe(retryIn(1000));
+  });
+  it("localized keeps the text when the reference isn't one this build knows", () => {
+    expect(localized("as sent", { key: "no.such.key" })).toBe("as sent");
+    expect(localized("as sent", null)).toBe("as sent");
+  });
+  it("services by their names", () => {
+    expect([serviceLabel("gmail"), serviceLabel("outlook"), serviceLabel("imap")]).toEqual(["Gmail", "Outlook", "IMAP/SMTP"]);
+  });
+});

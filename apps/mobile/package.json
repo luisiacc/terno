@@ -35,6 +35,7 @@
     "@terno/store": "workspace:*",
     "@terno/sync": "workspace:*",
     "expo": "58.1.2",
+    "expo-application": "~58.1.2",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-dev-client": "~58.0.22",

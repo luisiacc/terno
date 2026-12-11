@@ -1,6 +1,5 @@
 import { t } from "@terno/i18n";
-import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
-import { NativeTabs } from "expo-router/native-tabs";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
@@ -16,9 +15,8 @@ import { ComposerHost } from "../ui/composer";
 import { EngineFailed } from "../ui/engine-failed";
 import { HeldSendPill } from "../ui/held-send";
 import { Snack } from "../ui/snack";
-import { useTabBarHidden } from "../ui/tab-bar";
 
-/** The phone's tabs (design 01–08): What matters, Mail, People, and iOS's own Search tab apart. */
+/** The app: the tabs (`(tabs)`), with Settings as a sheet over them, the composer and the held send's pill over both. */
 export default function RootLayout() {
   const dark = useColorScheme() === "dark";
   const p = dark ? palettes.dark : palettes.light;
@@ -33,7 +31,6 @@ export default function RootLayout() {
   // files opened last time are copies: they go at launch (plan 377 §3)
   useEffect(clearOpenedAttachments, []);
   const engine = useSyncExternalStore(engineState.subscribe, () => engineState.get().kind);
-  const tabBarHidden = useTabBarHidden();
   return (
     // gesture handler's root, for What matters' swipes (plan 375)
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -42,24 +39,11 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       {engine === "failed" ? <EngineFailed onRetry={connect} /> : engine === "opening" ? <Opening /> : (
       <BootProvider>
-      <NativeTabs tintColor={p.tab} hidden={tabBarHidden}>
-        <NativeTabs.Trigger name="(matters)">
-          {/* SF Symbols has no outline sparkles: the selected tab shows by its capsule and tint */}
-          <NativeTabs.Trigger.Icon sf="sparkles" md="auto_awesome" />
-          <NativeTabs.Trigger.Label>{t("today.title")}</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="mail">
-          <NativeTabs.Trigger.Icon sf={{ default: "tray", selected: "tray.fill" }} md="inbox" />
-          <NativeTabs.Trigger.Label>{t("mobile.tab.mail")}</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="people">
-          <NativeTabs.Trigger.Icon sf={{ default: "person.2", selected: "person.2.fill" }} md="group" />
-          <NativeTabs.Trigger.Label>{t("people.title")}</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="search" role="search">
-          <NativeTabs.Trigger.Label>{t("common.search")}</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-      </NativeTabs>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(tabs)" />
+        {/* Settings (plan 377 §6, design 09): a page sheet over everything, with its own stack */}
+        <Stack.Screen name="settings" options={{ presentation: "modal" }} />
+      </Stack>
       <ComposerHost />
       <HeldSendPill />
       </BootProvider>

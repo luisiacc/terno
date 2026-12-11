@@ -3,18 +3,18 @@ import type { Draft } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
 import { Stack } from "expo-router";
-import { useClient } from "../../client-context";
-import { useBoot } from "../../lib/boot";
-import { composer } from "../../lib/composer";
-import { ComposeButton } from "../../ui/compose-button";
+import { useClient } from "../../../client-context";
+import { useBoot } from "../../../lib/boot";
+import { composer } from "../../../lib/composer";
+import { HeaderActions } from "../../../ui/header-actions";
 import { useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { useRpc } from "../../lib/use-rpc";
-import { metrics, usePalette } from "../../theme";
-import { Empty } from "../../ui/empty";
-import { Loading } from "../../ui/kit";
-import { RowSurface } from "../../ui/row-surface";
-import { type } from "../../ui/type";
+import { useRpc } from "../../../lib/use-rpc";
+import { metrics, usePalette } from "../../../theme";
+import { Empty } from "../../../ui/empty";
+import { Loading } from "../../../ui/kit";
+import { RowSurface } from "../../../ui/row-surface";
+import { type } from "../../../ui/type";
 
 const NONE = {};
 
@@ -28,7 +28,7 @@ export default function Drafts() {
   return (
     <>
       <Stack.Screen options={{ title: t("mobile.drafts") }} />
-      <ComposeButton />
+      <HeaderActions compose={{}} />
       {!data && !error ? (
         <Loading label={t("mobile.drafts")} />
       ) : (

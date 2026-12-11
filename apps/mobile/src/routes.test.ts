@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { folderOfParam, folderParam, mailboxHref, NEWSLETTERS_ROUTE, placeOfParam, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
 
-const APP = join(dirname(fileURLToPath(import.meta.url)), "app");
+/** the tabs live in a group under the root stack, so Settings can be a sheet over them (plan 377 §6) */
+const APP = join(dirname(fileURLToPath(import.meta.url)), "app", "(tabs)");
 
 describe("reader routes", () => {
   it("every list tab has its own reader in its own stack", () => {

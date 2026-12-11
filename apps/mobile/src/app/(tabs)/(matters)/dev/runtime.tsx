@@ -6,10 +6,10 @@ import { ScrollView, StyleSheet, Text } from "react-native";
 import { inThreadBodyPreparationFactory, prepareBodyTokens, type BodyPreparationFactory } from "@terno/store";
 import { MlDsaWorker, mlDsaWorkerMain, type SignerPort } from "@terno/sync/ml-dsa-worker";
 import { createWorkletRuntime, runOnRuntimeAsync } from "react-native-worklets";
-import { devTools } from "../../../host/dev-tools";
-import { phoneBodyPreparation, phoneIncomingProcessor, phoneSigningWorker } from "../../../host/worker-port";
-import { openWorklet } from "../../../host/worklets";
-import { metrics, usePalette } from "../../../theme";
+import { devTools } from "../../../../host/dev-tools";
+import { phoneBodyPreparation, phoneIncomingProcessor, phoneSigningWorker } from "../../../../host/worker-port";
+import { openWorklet } from "../../../../host/worklets";
+import { metrics, usePalette } from "../../../../theme";
 
 const g = globalThis as Record<string, unknown>;
 

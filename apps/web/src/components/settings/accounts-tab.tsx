@@ -1,7 +1,6 @@
 import { SentCopies } from "./sent-copies";
 import { RecipientReceipts } from "./recipient-receipts";
-import { localized } from "~/lib/i18n";
-import { allInboxOffered, inAllInbox, separatesTabs, signInMethod, unhandled, type Account, type AccountKind, type SignInMethod } from "@terno/core";
+import { allInboxOffered, inAllInbox, separatesTabs, signInMethod, unhandled, type Account, type SignInMethod } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { Accordion, AccordionItem, AccordionPanel, AccordionTrigger } from "@terno/ui/components/accordion";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
@@ -19,7 +18,6 @@ import { setInAllInbox } from "~/lib/account-inbox";
 import { client } from "~/rpc/connection";
 import { canStart, clearAttemptError, needsGoogleScript, needsSignIn, prepareGoogle, signInAgain, useSignIn } from "~/lib/sign-in";
 import SignInPanel from "../sign-in-panel";
-import { retryIn } from "../connection-pill";
 import { getApp, setApp, useApp } from "~/state/app";
 import { openSettings, reopenedRows } from "~/lib/settings-place";
 import { useSignatures } from "~/lib/signatures";
@@ -31,26 +29,13 @@ import { AccountWriting } from "./ai-drafting";
 import { AccountRemoveDialog } from "../account-remove-dialog";
 import { ColorPicker, CommitInput, findAttrs, SettingsGroup, SettingsRow, type RowA11y, type SettingsUpdate } from "./parts";
 import CaptureRecovery from "./capture-recovery";
+import { accountStatus, serviceLabel } from "@terno/client/account-status";
+export { serviceLabel };
 
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function status(a: Account): string {
-  // plan 25: an expired or refused sign-in isn't an error the user made: it asks, calmly
-  if (needsSignIn(a)) return t("account.status.signIn");
-  const error = localized(a.syncState.lastError, a.syncState.lastErrorI18n);
-  if (a.syncState.status === "error") return error ? t("account.status.error", { error }) : t("account.status.errorUnknown");
-  // plan 20: can't reach its server; when it tries again (the sidebar's pill counts down, this is a snapshot)
-  const connection = a.syncState.connection;
-  if (connection?.state === "reconnecting") return t("account.status.reconnecting");
-  if (connection?.retryAt) {
-    const time = retryIn(connection.retryAt - Date.now());
-    return error ? t("account.status.offlineRetryError", { time, error }) : t("account.status.offlineRetry", { time });
-  }
-  if (a.syncState.status === "offline") return error ? t("account.status.offlineError", { error }) : t("account.status.offline");
-  if (a.syncState.status === "syncing") return t("account.status.syncing");
-  return t("account.status.upToDate");
-}
+const status = (a: Account): string => accountStatus(a, Date.now());
 
 /** What the button says for an account that works: the way it would sign in again (plan 184: every method names one). */
 function changeLabel(method: SignInMethod): string {
@@ -59,16 +44,6 @@ function changeLabel(method: SignInMethod): string {
   case "google": return t("account.connectGoogle");
   case "microsoft": return t("account.connectMicrosoft");
   default: return unhandled(method);
-  }
-}
-
-/** The account's service on its row, by name (brands, not translated). */
-export function serviceLabel(kind: AccountKind): string {
-  switch (kind) {
-  case "gmail": return "Gmail";
-  case "outlook": return "Outlook";
-  case "imap": return "IMAP/SMTP";
-  default: return unhandled(kind);
   }
 }
 

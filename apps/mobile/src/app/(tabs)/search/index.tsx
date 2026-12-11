@@ -2,8 +2,8 @@ import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import type { ListPlace } from "@terno/client/thread-actions";
 import { useMemo, useState } from "react";
-import { Empty } from "../../ui/empty";
-import { ThreadList } from "../../ui/thread-list";
+import { Empty } from "../../../ui/empty";
+import { ThreadList } from "../../../ui/thread-list";
 
 /**
  * Search (design 06): iOS's own search tab, asking the backend's search as the words change, a page at a time. One list

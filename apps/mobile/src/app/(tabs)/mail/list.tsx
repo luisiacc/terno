@@ -2,9 +2,9 @@ import type { ListPlace } from "@terno/client/thread-actions";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
-import { folderOfParam, type MailboxParams } from "../../routes";
-import { ThreadList } from "../../ui/thread-list";
-import { ComposeButton } from "../../ui/compose-button";
+import { folderOfParam, type MailboxParams } from "../../../routes";
+import { ThreadList } from "../../../ui/thread-list";
+import { HeaderActions } from "../../../ui/header-actions";
 
 /** One mailbox (plan 377 §2): a view, an account's Inbox, a category's or a folder's list, a page at a time, its rows acting through it. */
 export default function Mailbox() {
@@ -22,7 +22,7 @@ export default function Mailbox() {
   return (
     <>
       <Stack.Screen options={{ title }} />
-      <ComposeButton accountId={accountId} />
+      <HeaderActions compose={{ accountId }} />
       <ThreadList source={source} tab="mail" label={title} empty={t(view === "inbox" && categoryId === null && folder === null ? "list.empty.inboxTitle" : "list.empty.title")} place={place} />
     </>
   );

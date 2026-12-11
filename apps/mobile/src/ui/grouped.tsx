@@ -1,0 +1,94 @@
+import { useState, type ReactNode } from "react";
+import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { usePalette } from "../theme";
+import { Icon, type IconName } from "./icon";
+import { type } from "./type";
+
+/**
+ * Plan 377 §6 (design 09): iOS's inset grouped list, drawn once for Settings: a section is a rounded card on the grouped
+ * ground with its title above and a note below; a row is 52 pt, its hairline starting under its text.
+ */
+export function Section({ title, note, children }: { title?: string; note?: string; children: ReactNode }) {
+  const p = usePalette();
+  return (
+    <View style={styles.section}>
+      {title ? (
+        <Text accessibilityRole="header" style={[type.footnote, styles.title, { color: p.ink2 }]}>
+          {title}
+        </Text>
+      ) : null}
+      <View style={[styles.card, { backgroundColor: p.cell }]}>{children}</View>
+      {note ? <Text style={[type.footnote, styles.note, { color: p.ink2 }]}>{note}</Text> : null}
+    </View>
+  );
+}
+
+/** a line under a row's label; `danger`: a problem, in the danger ink */
+export interface Line {
+  text: string;
+  danger?: boolean;
+}
+
+type Accessory = { kind: "next" } | { kind: "open" } | { kind: "check"; on: boolean } | { kind: "switch"; on: boolean; onChange: (on: boolean) => void; disabled?: boolean } | { kind: "none" };
+
+/**
+ * One row: an icon (optional), its label and a line under it, a value at the end, then what it does: opens a page
+ * (`next`), a web page (`open`), is chosen (`check`) or a switch. A switch row is the switch for the screen reader.
+ */
+export function Row({ icon, lead, label, lines = [], value, accessory = { kind: "none" }, first, onPress, hint }: { icon?: IconName; lead?: ReactNode; label: string; lines?: readonly Line[]; value?: string; accessory?: Accessory; first: boolean; onPress?: () => void; hint?: string }) {
+  const p = usePalette();
+  const [pressed, setPressed] = useState(false);
+  const toggle = accessory.kind === "switch";
+  const inset = icon || lead ? 56 : 16;
+  const press = toggle ? (accessory.disabled ? undefined : () => accessory.onChange(!accessory.on)) : onPress;
+  return (
+    <Pressable
+      accessibilityRole={toggle ? "switch" : accessory.kind === "open" ? "link" : "button"}
+      accessibilityLabel={[label, ...lines.map((l) => l.text)].join(", ")}
+      accessibilityValue={value ? { text: value } : undefined}
+      accessibilityHint={hint}
+      accessibilityState={toggle ? { checked: accessory.on, disabled: Boolean(accessory.disabled) } : accessory.kind === "check" ? { selected: accessory.on } : undefined}
+      disabled={!press}
+      onPress={press}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[styles.row, { backgroundColor: pressed && !toggle ? p.fill : "transparent" }]}
+    >
+      {!first && <View style={[styles.hair, { left: inset, backgroundColor: p.hair }]} />}
+      {(icon || lead) && <View style={styles.icon}>{lead ?? (icon && <Icon name={icon} size={20} color={p.ink2} />)}</View>}
+      <View style={styles.words}>
+        <Text style={[type.body, { color: p.ink }]}>{label}</Text>
+        {lines.map((l, i) => (
+          <Text key={i} style={[type.footnote, { color: l.danger ? p.danger : p.ink2 }]}>
+            {l.text}
+          </Text>
+        ))}
+      </View>
+      {value ? <Text style={[type.body, { color: p.ink2 }]}>{value}</Text> : null}
+      {accessory.kind === "next" && <Icon name="next" size={14} color={p.ink3} />}
+      {accessory.kind === "open" && <Icon name="open" size={16} color={p.ink3} />}
+      {accessory.kind === "check" && accessory.on && <Icon name="check" size={16} color={p.accent} />}
+      {toggle && (
+        <Switch
+          value={accessory.on}
+          disabled={accessory.disabled}
+          onValueChange={accessory.onChange}
+          trackColor={{ true: p.tab }}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        />
+      )}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { marginHorizontal: 16, marginTop: 24 },
+  title: { marginHorizontal: 16, marginBottom: 6 },
+  note: { marginHorizontal: 16, marginTop: 6 },
+  card: { borderRadius: 26, overflow: "hidden" },
+  row: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  hair: { position: "absolute", top: 0, right: 0, height: StyleSheet.hairlineWidth },
+  icon: { width: 28, alignItems: "center" },
+  words: { flex: 1, gap: 2 },
+});
