@@ -1,18 +1,23 @@
-import { TERNO_LINKS } from "@terno/client/terno-links";
-import { t } from "@terno/i18n";
+import { legalPage, TERNO_LINKS } from "@terno/client/terno-links";
+import { getLocale, t } from "@terno/i18n";
 import * as Application from "expo-application";
 import { Stack } from "expo-router";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { usePalette } from "../../theme";
 import { Row, Section } from "../../ui/grouped";
+import { snack } from "../../ui/snack-store";
 import { type } from "../../ui/type";
 
-const LINKS = [
-  { key: "terms", label: () => t("mobile.settings.terms"), url: TERNO_LINKS.terms },
-  { key: "privacy", label: () => t("mobile.settings.privacy"), url: TERNO_LINKS.privacy },
-  { key: "license", label: () => t("about.license"), url: TERNO_LINKS.license },
-  { key: "source", label: () => t("about.source"), url: TERNO_LINKS.source },
-] as const;
+/** the pages, Terms and Privacy in the user's language where the site has them */
+const links = () => [
+  { key: "terms", label: t("mobile.settings.terms"), url: legalPage("terms", getLocale()) },
+  { key: "privacy", label: t("mobile.settings.privacy"), url: legalPage("privacy", getLocale()) },
+  { key: "license", label: t("about.license"), url: TERNO_LINKS.license },
+  { key: "source", label: t("about.source"), url: TERNO_LINKS.source },
+];
+
+/** a page the system couldn't open says so, with its address (Astra's step 6 review, 8) */
+const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
 
 /**
  * Settings → About Terno (plan 377 §6): the app's version and build as the system has them (what TestFlight shows), the
@@ -33,8 +38,8 @@ export default function About() {
           </Text>
         </View>
         <Section note={t("about.legal", { year: String(new Date().getFullYear()) })}>
-          {LINKS.map((l, i) => (
-            <Row key={l.key} first={i === 0} label={l.label()} accessory={{ kind: "open" }} hint={t("mobile.settings.inBrowser")} onPress={() => void Linking.openURL(l.url).catch(() => {})} />
+          {links().map((l, i) => (
+            <Row key={l.key} first={i === 0} label={l.label} accessory={{ kind: "open" }} hint={t("mobile.settings.inBrowser")} onPress={() => open(l.url)} />
           ))}
         </Section>
       </ScrollView>

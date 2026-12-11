@@ -44,8 +44,8 @@ describe("liveBootstrap (plan 377)", () => {
     expect(seen.at(-1)).toMatchObject({ accounts: [{ id: 2 }], counts: { n: 10 } });
     f.emit("categories", [{ id: 5 }]);
     expect(seen.at(-1)).toMatchObject({ accounts: [{ id: 2 }], categories: [{ id: 5 }] });
-    live.apply({ settings: { theme: "dark" } as never });
-    expect(seen.at(-1)!.settings).toEqual({ theme: "dark" });
+    void live.changeSettings({ theme: "dark" });
+    expect(seen.at(-1)!.settings).toMatchObject({ theme: "dark" });
     live.stop();
     f.emit("counts", { n: 3 });
     expect(seen.at(-1)!.counts).toEqual({ n: 10 });
@@ -72,3 +72,45 @@ describe("liveBootstrap (plan 377)", () => {
     expect(seen).toHaveLength(1);
   });
 });
+
+describe("changeSettings (Astra's step 6 review, 1 and 2)", () => {
+  const settings = { undoSendSeconds: 5, remoteImages: "always" } as unknown as Bootstrap["settings"];
+  const start = async () => {
+    const f = fake();
+    const seen: Bootstrap[] = [];
+    const live = liveBootstrap(f.rpc, (b) => seen.push(b));
+    f.asks[0]!({ ...boot(1), settings });
+    await settle();
+    return { f, seen, live, last: () => seen.at(-1)!.settings };
+  };
+
+  it("an earlier change's answer never undoes a later change still on its way", async () => {
+    const { f, live, last } = await start();
+    void live.changeSettings({ undoSendSeconds: 10 });
+    void live.changeSettings({ remoteImages: "ask" });
+    expect(last()).toMatchObject({ undoSendSeconds: 10, remoteImages: "ask" });
+    // the first answer is the backend's settings after the first change only
+    f.asks[1]!({ ...settings, undoSendSeconds: 10 } as never);
+    await settle();
+    expect(last()).toMatchObject({ undoSendSeconds: 10, remoteImages: "ask" });
+  });
+
+  it("two refused changes leave what the backend has, not the first one's value", async () => {
+    const { f, live, last } = await start();
+    const a = live.changeSettings({ undoSendSeconds: 10 });
+    const b = live.changeSettings({ undoSendSeconds: 20 });
+    expect(last().undoSendSeconds).toBe(20);
+    f.fails[1]!(new Error("no"));
+    f.fails[2]!(new Error("no"));
+    expect([await a, await b]).toEqual([false, false]);
+    expect(last().undoSendSeconds).toBe(5);
+  });
+
+  it("a settings event is what's confirmed, with a change on its way still over it", async () => {
+    const { f, live, last } = await start();
+    void live.changeSettings({ remoteImages: "ask" });
+    f.emit("settings", { ...settings, undoSendSeconds: 30 });
+    expect(last()).toMatchObject({ undoSendSeconds: 30, remoteImages: "ask" });
+  });
+});
+

@@ -4566,6 +4566,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.settings.inBrowser": "Se abre en el navegador",
   "mobile.settings.sending": "Envío",
   "mobile.settings.reading": "Lectura",
+  "mobile.settings.linkFailed": "No se pudo abrir la página. Inténtalo de nuevo, o ve a {url} en el navegador.",
   "mobile.settings.saveFailed": "No se pudo guardar este ajuste, así que vuelve a estar como antes. Inténtalo de nuevo.",
   "mobile.people.gone": "La página de esta persona no está disponible. Puede ser una de tus propias direcciones, o su correo está en una cuenta que no aparece en la bandeja de entrada.",
   "mobile.people.email": "Correo",

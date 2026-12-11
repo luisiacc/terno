@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import type { ListPlace } from "@terno/client/thread-actions";
 import { useMemo, useState } from "react";
 import { Empty } from "../../../ui/empty";
+import { HeaderActions } from "../../../ui/header-actions";
 import { ThreadList } from "../../../ui/thread-list";
 
 /**
@@ -25,6 +26,8 @@ export default function Search() {
           headerSearchBarOptions: { placeholder: t("common.search"), hideNavigationBar: false, onChangeText: (e) => setQuery(e.nativeEvent.text) },
         }}
       />
+      {/* the account button, on every tab's root (Astra's step 6 review, 5) */}
+      <HeaderActions settings />
       <ThreadList source={source} tab="search" label={t("common.search")} empty={t("list.empty.searchTitle", { query: q })} hint={<Empty inList text={t("mobile.search.hint")} />} keep place={place} />
     </>
   );

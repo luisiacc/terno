@@ -14,7 +14,11 @@ import { MenuSheetHost } from "../ui/action-sheet";
 import { ComposerHost } from "../ui/composer";
 import { EngineFailed } from "../ui/engine-failed";
 import { HeldSendPill } from "../ui/held-send";
+import { Overlay } from "../ui/overlay";
 import { Snack } from "../ui/snack";
+
+/** a link straight to Settings still has the tabs under it, so Done goes back to them (Astra's step 6 review, 4) */
+export const unstable_settings = { initialRouteName: "(tabs)" };
 
 /** The app: the tabs (`(tabs)`), with Settings as a sheet over them, the composer and the held send's pill over both. */
 export default function RootLayout() {
@@ -45,11 +49,16 @@ export default function RootLayout() {
         <Stack.Screen name="settings" options={{ presentation: "modal" }} />
       </Stack>
       <ComposerHost />
-      <HeldSendPill />
+      {/* above a native sheet too (Settings): Undo while it holds (Astra's step 6 review, 3) */}
+      <Overlay>
+        <HeldSendPill />
+      </Overlay>
       </BootProvider>
       )}
       <MenuSheetHost />
-      <Snack />
+      <Overlay>
+        <Snack />
+      </Overlay>
     </ThemeProvider>
     </ClientProvider>
     </GestureHandlerRootView>

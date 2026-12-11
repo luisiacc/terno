@@ -8,11 +8,11 @@ import { bootShown } from "./client-scope";
 /**
  * Plan 377 (Neon's review, 9): the app's accounts, categories, folders, counts, settings and signatures, asked once the
  * engine is open and kept current by its events (`liveBootstrap`), for every screen that reads them. Null until the first
- * answer; if it can't be had, Try Again in place of the screens. `useBootApply` lays a change the phone made (and the
- * backend answered) over it.
+ * answer; if it can't be had, Try Again in place of the screens. `useChangeSettings` saves a settings change, shown at
+ * once (the store keeps it over what's confirmed until it's answered).
  */
 const BootContext = createContext<Bootstrap | null>(null);
-const ApplyContext = createContext<LiveBootstrap["apply"]>(() => {});
+const ChangeContext = createContext<LiveBootstrap["changeSettings"]>(async () => false);
 
 export function BootProvider({ children }: { children: ReactNode }) {
   const client = useClient();
@@ -38,11 +38,12 @@ export function BootProvider({ children }: { children: ReactNode }) {
     );
   }
   return (
-    <ApplyContext.Provider value={mine ? mine.apply : () => {}}>
+    <ChangeContext.Provider value={mine ? mine.changeSettings : async () => false}>
       <BootContext.Provider value={boot}>{children}</BootContext.Provider>
-    </ApplyContext.Provider>
+    </ChangeContext.Provider>
   );
 }
 
 export const useBoot = (): Bootstrap | null => useContext(BootContext);
-export const useBootApply = (): LiveBootstrap["apply"] => useContext(ApplyContext);
+/** saves a settings change, shown at once over what the backend confirmed; false when it wasn't saved */
+export const useChangeSettings = (): LiveBootstrap["changeSettings"] => useContext(ChangeContext);

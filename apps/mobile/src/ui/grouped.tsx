@@ -41,19 +41,9 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
   const toggle = accessory.kind === "switch";
   const inset = icon || lead ? 56 : 16;
   const press = toggle ? (accessory.disabled ? undefined : () => accessory.onChange(!accessory.on)) : onPress;
-  return (
-    <Pressable
-      accessibilityRole={toggle ? "switch" : accessory.kind === "open" ? "link" : "button"}
-      accessibilityLabel={[label, ...lines.map((l) => l.text)].join(", ")}
-      accessibilityValue={value ? { text: value } : undefined}
-      accessibilityHint={hint}
-      accessibilityState={toggle ? { checked: accessory.on, disabled: Boolean(accessory.disabled) } : accessory.kind === "check" ? { selected: accessory.on } : undefined}
-      disabled={!press}
-      onPress={press}
-      onPressIn={() => setPressed(true)}
-      onPressOut={() => setPressed(false)}
-      style={[styles.row, { backgroundColor: pressed && !toggle ? p.fill : "transparent" }]}
-    >
+  const label_ = [label, ...lines.map((l) => l.text)].join(", ");
+  const body = (
+    <>
       {!first && <View style={[styles.hair, { left: inset, backgroundColor: p.hair }]} />}
       {(icon || lead) && <View style={styles.icon}>{lead ?? (icon && <Icon name={icon} size={20} color={p.ink2} />)}</View>}
       <View style={styles.words}>
@@ -65,6 +55,30 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
         ))}
       </View>
       {value ? <Text style={[type.body, { color: p.ink2 }]}>{value}</Text> : null}
+    </>
+  );
+  // a row that only tells (an account's line) is text to a screen reader, never a disabled button (Astra's step 6 review, 6)
+  if (!toggle && !onPress) {
+    return (
+      <View accessible accessibilityLabel={value ? `${label_}, ${value}` : label_} style={styles.row}>
+        {body}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole={toggle ? "switch" : accessory.kind === "open" ? "link" : "button"}
+      accessibilityLabel={label_}
+      accessibilityValue={value ? { text: value } : undefined}
+      accessibilityHint={hint}
+      accessibilityState={toggle ? { checked: accessory.on, disabled: Boolean(accessory.disabled) } : accessory.kind === "check" ? { selected: accessory.on } : undefined}
+      disabled={!press}
+      onPress={press}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[styles.row, { backgroundColor: pressed && !toggle ? p.fill : "transparent" }]}
+    >
+      {body}
       {accessory.kind === "next" && <Icon name="next" size={14} color={p.ink3} />}
       {accessory.kind === "open" && <Icon name="open" size={16} color={p.ink3} />}
       {accessory.kind === "check" && accessory.on && <Icon name="check" size={16} color={p.accent} />}

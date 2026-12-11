@@ -1,4 +1,7 @@
-import type { Bootstrap, Events } from "@terno/core/rpc";
+import type { AppSettings, Bootstrap, Events, ParamsOf } from "@terno/core/rpc";
+
+/** a settings change as `settings.update` takes it; shown over what's confirmed key by key (a nested setting whole) */
+export type SettingsChange = ParamsOf<"settings.update">;
 import type { RpcLike } from "./rpc";
 
 /**
@@ -6,7 +9,9 @@ import type { RpcLike } from "./rpc";
  * signatures, the plan), asked once and kept current from the backend's own events, for any host. An event that comes
  * while an ask is on its way is kept and laid over its answer, which is published at once (never held back), and asked
  * once more in case the answer was read before the event's change. A failed first ask is tried again a few times, then
- * said (`failed`), and `retry` asks again. A host's own change (`settings.update`'s answer) is laid on with `apply`.
+ * said (`failed`), and `retry` asks again. A host's own settings change (`changeSettings`) shows at once: what's shown is
+ * the settings the backend confirmed with every change still on its way laid over them in order, so an earlier answer
+ * never undoes a later change, and a refused one leaves exactly what's confirmed (Astra's step 6 review, 1 and 2).
  */
 
 const PATCHED = ["accounts", "categories", "folders", "counts", "settings", "signatures", "plan", "owner"] as const satisfies readonly (keyof Bootstrap & keyof Events)[];
@@ -16,8 +21,8 @@ type Patched = (typeof PATCHED)[number];
 const RETRY_MS = [1000, 3000, 9000];
 
 export interface LiveBootstrap {
-  /** a change this host made and was answered (settings it saved) */
-  apply(patch: Partial<Pick<Bootstrap, Patched>>): void;
+  /** saves a settings change, shown at once; false (and gone) when it wasn't saved */
+  changeSettings(patch: SettingsChange): Promise<boolean>;
   /** ask again after a failure was said */
   retry(): void;
   stop(): void;
@@ -34,7 +39,16 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
   let failures = 0;
   let cancelWait: (() => void) | null = null;
 
-  const publish = () => boot && live && push(boot);
+  /** settings changes on their way, in the order made */
+  const pending = new Map<number, SettingsChange>();
+  let nextChange = 0;
+  const shown = (b: Bootstrap): Bootstrap => (pending.size ? { ...b, settings: Object.assign({}, b.settings, ...pending.values()) as AppSettings } : b);
+  const publish = () => boot && live && push(shown(boot));
+  /** confirmed settings: the backend's answer or event */
+  const confirm = (settings: AppSettings) => {
+    if (asking) heard = { ...heard, settings };
+    if (boot) boot = { ...boot, settings };
+  };
   const ask = () => {
     asking = true;
     heard = {};
@@ -79,11 +93,23 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
   );
   ask();
   return {
-    apply(patch) {
-      if (asking) heard = { ...heard, ...patch };
-      if (!boot) return;
-      boot = { ...boot, ...patch };
+    changeSettings(patch) {
+      const id = nextChange++;
+      pending.set(id, patch);
       publish();
+      return rpc.call("settings.update", patch).then(
+        (settings) => {
+          pending.delete(id);
+          if (live) confirm(settings);
+          publish();
+          return true;
+        },
+        () => {
+          pending.delete(id);
+          publish();
+          return false;
+        },
+      );
     },
     retry() {
       if (live && !asking && !boot) ask();

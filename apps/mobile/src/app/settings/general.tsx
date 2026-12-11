@@ -1,12 +1,9 @@
 import { UNDO_SEND_SECONDS } from "@terno/core";
-import type { AppSettings } from "@terno/core/rpc";
+import type { SettingsChange } from "@terno/client/boot";
 import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
-import { useRef } from "react";
 import { ScrollView, StyleSheet } from "react-native";
-import { useClient } from "../../client-context";
-import { useBoot, useBootApply } from "../../lib/boot";
-import { changeSettings, type SettingsPatch } from "../../lib/settings";
+import { useBoot, useChangeSettings } from "../../lib/boot";
 import { Row, Section } from "../../ui/grouped";
 import { Loading } from "../../ui/kit";
 import { snack } from "../../ui/snack-store";
@@ -14,14 +11,11 @@ import { snack } from "../../ui/snack-store";
 /**
  * Settings → General (plan 377 §6): the settings the phone acts on, with the desktop's words. Sending: Undo send and how
  * long it waits. Reading: remote pictures, and HTML mail in dark (Match theme or Always paper). Each change shows at
- * once and is put back if it can't be saved (`changeSettings`).
+ * once and is put back if it can't be saved (the live bootstrap's `changeSettings`).
  */
 export default function General() {
-  const client = useClient();
   const boot = useBoot();
-  const apply = useBootApply();
-  const latest = useRef<AppSettings | null>(null);
-  latest.current = boot?.settings ?? null;
+  const save = useChangeSettings();
   if (!boot) {
     return (
       <>
@@ -31,12 +25,10 @@ export default function General() {
     );
   }
   const s = boot.settings;
-  const change = (patch: SettingsPatch) => {
-    const current = latest.current ?? s;
-    void changeSettings(client, current, patch, (settings) => apply({ settings }), () => latest.current ?? current).then((ok) => {
+  const change = (patch: SettingsChange) =>
+    void save(patch).then((ok) => {
       if (!ok) snack.error(t("mobile.settings.saveFailed"));
     });
-  };
   return (
     <>
       <Stack.Screen options={{ title: t("settings.tab.general") }} />

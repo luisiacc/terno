@@ -4634,6 +4634,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.settings.inBrowser": "Opens in your browser",
   "mobile.settings.sending": "Sending",
   "mobile.settings.reading": "Reading",
+  "mobile.settings.linkFailed": "Couldn’t open the page. Try again, or go to {url} in your browser.",
   "mobile.settings.saveFailed": "Couldn’t save this setting, so it’s back as it was. Try again.",
   "mobile.people.gone": "This person’s page isn’t available. They may be one of your own addresses, or their mail is in an account kept out of the Inbox.",
   "mobile.people.email": "Email",
