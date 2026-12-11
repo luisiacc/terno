@@ -433,14 +433,24 @@ export function fillSentDates(c: Ctx, limit: number): { more: boolean; touched: 
   // `max`: the last id when the walk began (later threads come with their date)
   let max = state.max ?? 0;
   if (state.max === undefined) for (const k of threads.rows.keys()) max = Math.max(max, Number(k));
-  const to = Math.min(max, state.after + Math.max(1, Math.floor(limit)));
-  for (let id = state.after + 1; id <= to; id++) {
-    const t = threads.get(id);
+  // `limit` threads a slice, and no more than twenty times as many ids looked at (a mailbox whose ids thinned out)
+  const n = Math.max(1, Math.floor(limit));
+  let to = state.after;
+  for (let seen = 0, looked = 0; to < max && seen < n && looked < n * 20; looked++) {
+    const t = threads.get(++to);
+    if (!t) continue;
+    seen++;
     // only rows still without one: a recompute meanwhile wrote the right one, and a thread leaving Trash or Spam is recomputed
-    if (!t || t.has_sent !== 1 || t.in_trash !== 0 || t.in_spam !== 0 || t.sent_date != null) continue;
+    if (t.has_sent !== 1 || t.in_trash !== 0 || t.in_spam !== 0 || t.sent_date != null) continue;
+    // your newest message (a server draft of yours only when there's nothing else)
     let sent: number | null = null;
-    for (const m of messages.by("fk_thread_id", id)) if (m.is_sent && !m.is_draft && !m.is_trash && !m.is_spam && (sent === null || m.date > sent)) sent = m.date as number;
-    if (sent !== null) threads.update(t, { sent_date: sent });
+    let draft: number | null = null;
+    for (const m of messages.by("fk_thread_id", to)) {
+      if (!m.is_sent || m.is_trash || m.is_spam) continue;
+      if (m.is_draft) draft = Math.max(draft ?? m.date, m.date);
+      else sent = Math.max(sent ?? m.date, m.date);
+    }
+    if ((sent ?? draft) !== null) threads.update(t, { sent_date: sent ?? draft });
   }
   if (to >= max) {
     settings.delete(SENT_DATES);

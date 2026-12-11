@@ -99,5 +99,33 @@ export function defineSentOrderConformance(fresh: () => Promise<MailStore>): voi
       expect((await page(store, { accountId: a })).items.find((t) => t.id === mid)!.lastDate).toBe(NOW - 3 * DAY);
       await store.debug.verify();
     });
+
+    // Codex code review: a conversation whose only mail of yours is a draft the server keeps as sent
+    it("a conversation with only a sent draft of yours sits at the draft's date", async () => {
+      const { store, a } = await setup();
+      await ingest(store, [
+        msg({ accountId: a, providerMsgId: "lone-ana", rfcMessageId: "lone-root@x", from: ana, to: [mine(1)], isRead: true, subject: "lone", date: NOW - DAY / 2 }),
+        msg({ accountId: a, providerMsgId: "lone-draft", references: ["lone-root@x"], inReplyTo: "lone-root@x", from: mine(1), to: [ana], isSent: true, isDraft: true, inInbox: false, isRead: true, subject: "Re: lone", date: NOW - 3.5 * DAY }),
+      ]);
+      const lone = await threadOf(store, "lone-ana");
+      expect((await page(store, { accountId: a })).items.find((t) => t.id === lone)!.lastDate).toBe(NOW - 3.5 * DAY);
+      await store.debug.verify();
+    });
+
+    // Codex code review: the row's date is the last you sent, but a code's age is its own message's
+    it("a code carries its own message's date in Sent, and only where the row's date differs", async () => {
+      const { store, a, mid } = await setup();
+      await ingest(store, [
+        msg({ accountId: a, providerMsgId: "code-me", rfcMessageId: "code-root@x", from: mine(1), to: [ana], isSent: true, inInbox: false, isRead: true, subject: "sign-in", date: NOW - 5 * DAY }),
+        msg({ accountId: a, providerMsgId: "code-ana", references: ["code-root@x"], inReplyTo: "code-root@x", from: ana, to: [mine(1)], subject: "Your sign-in code", bodyText: "Use this code to finish signing in: 048291", date: NOW - 60_000 }),
+      ]);
+      const thread = await threadOf(store, "code-me");
+      const row = (await page(store, { accountId: a })).items.find((t) => t.id === thread)!;
+      expect(row).toMatchObject({ code: "048291", lastDate: NOW - 5 * DAY, codeDate: NOW - 60_000 });
+      expect((await page(store, { accountId: a })).items.find((t) => t.id === mid)!.codeDate).toBeUndefined();
+      const all = (await store.threads.list({ view: "all", limit: 50 })).items.find((t) => t.id === thread)!;
+      expect(all).toMatchObject({ code: "048291", lastDate: NOW - 60_000 });
+      expect(all.codeDate).toBeUndefined();
+    });
   });
 }

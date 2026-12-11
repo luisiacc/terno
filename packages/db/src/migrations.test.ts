@@ -1258,7 +1258,9 @@ describe("migration v94: Sent ordered by your last sent message (plan 391)", () 
     new Map(
       db
         .all<{ id: number; d: number | null }>(
-          `SELECT t.id, (SELECT max(m.date) FROM messages m WHERE m.thread_id = t.id AND m.is_sent = 1 AND m.is_draft = 0 AND m.is_trash = 0 AND m.is_spam = 0) AS d
+          `SELECT t.id, coalesce(
+             (SELECT max(m.date) FROM messages m WHERE m.thread_id = t.id AND m.is_sent = 1 AND m.is_draft = 0 AND m.is_trash = 0 AND m.is_spam = 0),
+             (SELECT max(m.date) FROM messages m WHERE m.thread_id = t.id AND m.is_sent = 1 AND m.is_draft = 1 AND m.is_trash = 0 AND m.is_spam = 0)) AS d
            FROM threads t WHERE t.has_sent = 1 AND t.in_trash = 0 AND t.in_spam = 0`,
         )
         .map((r) => [r.id, r.d]),
@@ -1278,16 +1280,21 @@ describe("migration v94: Sent ordered by your last sent message (plan 391)", () 
     expect(none.all("SELECT * FROM sent_dates_backfill")).toEqual([]);
   });
 
-  it("the slices fill every Sent thread with the last you sent (a draft never counts), keep what a recompute wrote, and name a thread once, at the end", () => {
+  it("the slices fill every Sent thread with the last you sent (a sent draft only when it is all there is), keep what a recompute wrote, and name a thread once, at the end", () => {
     const { db } = legacyMail(93, { threads: 120, seed: 23 });
     migrate(db);
     const want = truth(db);
-    // a server draft of yours, newer than anything sent, in a Sent thread
-    const [first] = [...want.keys()];
-    db.run("UPDATE messages SET is_sent = 1, is_draft = 1, date = date + 86400000 WHERE id = (SELECT max(id) FROM messages WHERE thread_id = ?)", first!);
+    // a server draft of yours, newer than anything sent, in a Sent thread with a message you sent: it doesn't count
+    const first = [...want.keys()].find((id) => db.get<{ c: number }>("SELECT count(*) AS c FROM messages WHERE thread_id = ? AND is_sent = 1", id)!.c < db.get<{ c: number }>("SELECT count(*) AS c FROM messages WHERE thread_id = ?", id)!.c)!;
+    db.run("UPDATE messages SET is_sent = 1, is_draft = 1, date = date + 86400000 WHERE id = (SELECT id FROM messages WHERE thread_id = ? AND is_sent = 0 ORDER BY date DESC LIMIT 1)", first);
     const wantNow = truth(db);
+    expect(wantNow.get(first)).toBe(want.get(first));
+    // and one whose only mail of yours is a sent draft sits at the draft's date
+    const lone = [...want.keys()].find((id) => id !== first && db.get<{ c: number }>("SELECT count(*) AS c FROM messages WHERE thread_id = ? AND is_sent = 1", id)!.c === 1)!;
+    db.run("UPDATE messages SET is_draft = 1 WHERE thread_id = ? AND is_sent = 1", lone);
+    wantNow.set(lone, want.get(lone)!);
     // one a recompute already wrote stays as it was
-    const [, written] = [...want.keys()];
+    const written = [...want.keys()].find((id) => id !== first && id !== lone)!;
     db.run("UPDATE threads SET sent_date = 42 WHERE id = ?", written!);
     const named: number[][] = [];
     for (let guard = 0; guard < 100; guard++) {
@@ -1315,7 +1322,8 @@ describe("migration v94: Sent ordered by your last sent message (plan 391)", () 
           const label = `${JSON.stringify(scope)} ${filter} ${cursor ? "next" : "first"}`;
           // a category's Sent: the planner's choice, as every view's category page
           if ("categoryId" in scope) continue;
-          expect(plan, label).toMatch(cursor ? /SEARCH t USING INDEX threads_sent_on \(<expr><\?\)/ : /USING INDEX threads_sent_on\b/);
+          const index = "accountId" in scope ? "threads_acct_sent_on" : "threads_sent_on";
+          expect(plan, label).toMatch(new RegExp(cursor ? `SEARCH t USING INDEX ${index} \\(${"accountId" in scope ? "account_id=\\? AND " : ""}<expr><\\?\\)` : `USING INDEX ${index}\\b`));
           expect(plan, label).not.toMatch(/TEMP B-TREE/);
         }
       }

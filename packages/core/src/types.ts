@@ -284,6 +284,8 @@ export interface ThreadSummary {
   onlyYours?: true;
   /** plan 261: the verification code its newest message carries, found in that message's whole text (not its snippet) */
   code?: string;
+  /** plan 391: with a code, when the row's date isn't its newest message's (Sent's rows: the last you sent), that message's date */
+  codeDate?: number;
   /** a message of it is spam, wherever it is now (trashed spam too): never a sender icon (plan 22) */
   hasSpam?: boolean;
   /** renderer only: it was spam a moment ago (Not spam, not yet confirmed): still no sender icon */

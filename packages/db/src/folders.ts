@@ -557,18 +557,21 @@ function tallyViewUnread(db: Db, limit: number, left: () => boolean): { more: bo
 
 /**
  * The upgrade's Sent dates (schema 94, plan 391), a window of `limit` threads by id at a time: each Sent thread from before
- * gets the date of your last message in it, which Sent is ordered by, read from its newest messages down (the first one
- * you sent ends the walk). Only rows still without one: a recompute meanwhile wrote the right one, and a thread that
+ * gets the date of your last message in it (a server draft of yours only when there's nothing else), which Sent is ordered
+ * by, read from its newest messages down (the first one you sent ends the walk). Only rows still without one: a recompute meanwhile wrote the right one, and a thread that
  * leaves Trash or Spam is recomputed. Its last slice names a thread, so the lists refresh once, never per slice.
  */
+/** your newest message in the thread (a draft: 1, only when there's no other), read from the newest down */
+const newestYours = (draft: 0 | 1) => `(SELECT m.date FROM messages m INDEXED BY messages_thread
+  WHERE m.thread_id = threads.id AND m.is_sent = 1 AND m.is_draft = ${draft} AND m.is_trash = 0 AND m.is_spam = 0 ORDER BY m.date DESC LIMIT 1)`;
+
 function fillSentDates(db: Db, limit: number, left: () => boolean): { more: boolean; touched: number[] } {
   const fill = db.get<{ after_id: number }>("SELECT after_id FROM sent_dates_backfill LIMIT 1");
   if (!fill) return { more: false, touched: [] };
   const range = db.get<{ last: number | null; c: number }>("SELECT max(id) AS last, count(*) AS c FROM (SELECT id FROM threads WHERE id > ? ORDER BY id LIMIT ?)", fill.after_id, limit)!;
   if (range.last !== null) {
     db.run(
-      `UPDATE threads SET sent_date = (SELECT m.date FROM messages m INDEXED BY messages_thread
-         WHERE m.thread_id = threads.id AND m.is_sent = 1 AND m.is_draft = 0 AND m.is_trash = 0 AND m.is_spam = 0 ORDER BY m.date DESC LIMIT 1)
+      `UPDATE threads SET sent_date = coalesce(${newestYours(0)}, ${newestYours(1)})
        WHERE id > ? AND id <= ? AND has_sent = 1 AND in_trash = 0 AND in_spam = 0 AND sent_date IS NULL`,
       fill.after_id,
       range.last,

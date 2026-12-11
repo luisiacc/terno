@@ -975,6 +975,7 @@ export function recomputeThreads(c: Ctx, threadIds: Iterable<number>): void {
     let sent = 0;
     // plan 391: the newest message you sent that makes it Sent's (what Sent is ordered by)
     let sentDate: number | null = null;
+    let draftDate: number | null = null;
     let trashAll = 1;
     let visible = 0;
     let visibleNonspam = 0;
@@ -991,8 +992,9 @@ export function recomputeThreads(c: Ctx, threadIds: Iterable<number>): void {
       if (m.in_inbox && !m.is_trash && !m.is_spam) inbox = 1;
       if (m.is_sent && !m.is_trash && !m.is_spam) {
         sent = 1;
-        // a server draft of yours (sent and draft) never moves Sent
-        if (!m.is_draft && (sentDate === null || m.date > sentDate)) sentDate = m.date;
+        // a server draft of yours (sent and draft) moves Sent only when it's all there is
+        if (m.is_draft) draftDate = Math.max(draftDate ?? m.date, m.date);
+        else if (sentDate === null || m.date > sentDate) sentDate = m.date;
       }
       if (!m.is_trash) {
         trashAll = 0;
@@ -1025,7 +1027,7 @@ export function recomputeThreads(c: Ctx, threadIds: Iterable<number>): void {
       is_starred: starred,
       in_inbox: inbox,
       has_sent: sent,
-      sent_date: sentDate,
+      sent_date: sentDate ?? draftDate,
       in_trash: trashAll,
       in_spam: visible > 0 && visibleNonspam === 0 ? 1 : 0,
       person: f ? f.person : null,
@@ -1384,6 +1386,12 @@ export function toSummary(c: Ctx, t: R): ThreadSummary {
   };
 }
 
+/** Plan 391: a Sent row, dated by the last you sent; its code keeps its own message's date. */
+function sentSummary(c: Ctx, t: R): ThreadSummary {
+  const s = { ...toSummary(c, t), lastDate: sentKey(t) };
+  return s.code && s.lastDate !== t.last_date ? { ...s, codeDate: t.last_date as number } : s;
+}
+
 /**
  * Plan 326: one read's accounts as a test of a row's, and its parameters with one account as `accountId` (a folder's and
  * a tab's paths read that); null when the scope reaches none. A space is a set test in the walk the whole mailbox's read
@@ -1409,7 +1417,7 @@ export function listThreads(c: Ctx, asked: ListParams): Page {
   const bySent = sentOrdered(p);
   const order = bySent ? c.sentOrder : filter ? c.filterOrders[filter] : c.order;
   const date = bySent ? sentKey : (t: R) => t.last_date as number;
-  const summary = bySent ? (t: R) => ({ ...toSummary(c, t), lastDate: sentKey(t) }) : (t: R) => toSummary(c, t);
+  const summary = bySent ? (t: R) => sentSummary(c, t) : (t: R) => toSummary(c, t);
   const ids = order.current(threads);
   const test = VIEW_TEST[p.view];
   const inCategory = p.categoryId === undefined ? null : T(c, "thread_categories");

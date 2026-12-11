@@ -2124,11 +2124,13 @@ ALTER TABLE ai_turns ADD COLUMN reach TEXT;
 ` },
   // plan 391: Sent is ordered by the last message you sent, not the newest of any kind. `sent_date` is written by
   // recomputeThreads; NULL reads as the thread's last date (the order from before), so a thread from before keeps its
-  // place until the backfill's slices (rebuildFolders, plan 112) fill it. Its index carries what a space and the quick
-  // filters test, so a small account or a sparse filter walks the index alone. Shape only.
+  // place until the backfill's slices (rebuildFolders, plan 112) fill it. Its indexes, of every account and of one (a
+  // space reads each account's), carry what the quick filters and the hidden accounts test, so a sparse filter walks the
+  // index alone. Shape only.
   { version: 94, name: "Sent ordered by your last sent message (plan 391)", sql: `
 ALTER TABLE threads ADD COLUMN sent_date INTEGER;
 CREATE INDEX threads_sent_on ON threads(coalesce(sent_date, last_date) DESC, id DESC, account_id, unread_count, is_starred, has_attachments, person, waiting_since, last_date) WHERE has_sent = 1 AND in_trash = 0 AND in_spam = 0;
+CREATE INDEX threads_acct_sent_on ON threads(account_id, coalesce(sent_date, last_date) DESC, id DESC, unread_count, is_starred, has_attachments, person, waiting_since, last_date) WHERE has_sent = 1 AND in_trash = 0 AND in_spam = 0;
 CREATE TABLE sent_dates_backfill (after_id INTEGER NOT NULL);
 INSERT INTO sent_dates_backfill (after_id) SELECT 0 WHERE EXISTS (SELECT 1 FROM threads WHERE has_sent = 1 AND in_trash = 0 AND in_spam = 0);
 ` },

@@ -168,3 +168,15 @@ it("offers the store's code, whatever the snippet shows, and nothing without one
   await showRow(thread({ subject: "Your code 111111", snippet: "Your code 111111", code: undefined, messageCount: 2 }));
   expect(chip()).toBeNull();
 });
+
+// plan 391: a Sent row is dated by the last you sent; its code keeps its own message's age
+it("a Sent row judges its code by when the code came, not by when you last sent", async () => {
+  const { threadCode } = await import("./codes");
+  await showRow(thread({ lastDate: NOW - 3 * HOURS_2, codeDate: NOW - 60_000 }));
+  expect(chip()!.dataset.code).toBe("048291");
+  expect(threadCode(thread({ lastDate: NOW - 3 * HOURS_2, codeDate: NOW - 60_000 }), NOW)).toBe("048291");
+  await showRow(thread({ lastDate: NOW - 60_000, codeDate: NOW - HOURS_2 + 1000 }));
+  expect(chip()).not.toBeNull();
+  await act(async () => vi.advanceTimersByTime(1001));
+  expect(chip()).toBeNull();
+});

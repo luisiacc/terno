@@ -71,9 +71,12 @@ export function useCodeState(key: string): { copied: boolean; used: boolean } {
  * The code a thread offers now: its newest message's, while that is at most two hours old. The store found it in that
  * message's whole text and its own subject when the text arrived (plan 261), so a reply never brings back the original's.
  */
-export function threadCode(thread: Pick<ThreadSummary, "code" | "lastDate">, now: number): string | null {
-  return thread.code && codeFresh(thread.lastDate, now) ? thread.code : null;
+export function threadCode(thread: Pick<ThreadSummary, "code" | "lastDate" | "codeDate">, now: number): string | null {
+  return thread.code && codeFresh(codeDateOf(thread), now) ? thread.code : null;
 }
+
+/** When the code arrived: its newest message's date, which a Sent row carries apart from its own (plan 391). */
+const codeDateOf = (thread: Pick<ThreadSummary, "lastDate" | "codeDate">) => thread.codeDate ?? thread.lastDate;
 
 /**
  * A row's code. A row without one costs nothing; a fresh one sets one timer, to the exact expiry, that takes the chip
@@ -81,14 +84,15 @@ export function threadCode(thread: Pick<ThreadSummary, "code" | "lastDate">, now
  */
 export function useThreadCode(thread: ThreadSummary): string | null {
   // the clock is read again when newer mail arrives: a row on screen for a while must not see it as old
-  const [clock, setClock] = useState(() => ({ now: Date.now(), date: thread.lastDate }));
-  if (clock.date !== thread.lastDate) setClock({ now: Date.now(), date: thread.lastDate });
-  const code = threadCode(thread, clock.date === thread.lastDate ? clock.now : Date.now());
+  const date = codeDateOf(thread);
+  const [clock, setClock] = useState(() => ({ now: Date.now(), date }));
+  if (clock.date !== date) setClock({ now: Date.now(), date });
+  const code = threadCode(thread, clock.date === date ? clock.now : Date.now());
   useEffect(() => {
     if (!code) return;
-    const id = setTimeout(() => setClock({ now: Date.now(), date: thread.lastDate }), Math.max(0, codeExpiry(thread.lastDate) - Date.now()) + 1);
+    const id = setTimeout(() => setClock({ now: Date.now(), date }), Math.max(0, codeExpiry(date) - Date.now()) + 1);
     return () => clearTimeout(id);
-  }, [code, thread.lastDate]);
+  }, [code, date]);
   return code;
 }
 

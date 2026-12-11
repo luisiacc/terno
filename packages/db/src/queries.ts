@@ -74,6 +74,8 @@ export interface SummaryRow {
   tab: number;
   only_yours: number;
   code: string | null;
+  /** plan 391: Sent's rows, their newest message's date (their `last_date` is the last you sent) */
+  code_date?: number;
   in_inbox: number;
   in_spam: number;
   in_trash: number;
@@ -104,6 +106,7 @@ export function toSummary(r: SummaryRow): ThreadSummary {
     ...(r.tab ? { tab: r.tab } : {}),
     ...(r.only_yours ? { onlyYours: true as const } : {}),
     ...(r.code ? { code: r.code } : {}),
+    ...(r.code && r.code_date !== undefined && r.code_date !== r.last_date ? { codeDate: r.code_date } : {}),
   };
 }
 
@@ -198,7 +201,7 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
   const threads =
     p.tab !== undefined ? "threads t INDEXED BY threads_tab_date"
     // (the kept rows by key: never a walk of Sent's index to avoid sorting a handful)
-    : bySent ? (only !== undefined ? "threads t NOT INDEXED" : p.categoryId === undefined ? "threads t INDEXED BY threads_sent_on" : "threads t")
+    : bySent ? (only !== undefined ? "threads t NOT INDEXED" : p.categoryId !== undefined ? "threads t" : `threads t INDEXED BY ${p.accountId === undefined ? "threads_sent_on" : "threads_acct_sent_on"}`)
     : f && p.folder === undefined ? `threads t INDEXED BY ${f.byDate}`
     : "threads t";
   if (f) {
@@ -259,7 +262,7 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
   }
   params.push(p.limit + 1);
   return {
-    sql: `SELECT ${bySent ? summaryColumns(SENT_KEY) : SUMMARY_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")}
+    sql: `SELECT ${bySent ? `${summaryColumns(SENT_KEY)}, t.last_date AS code_date` : SUMMARY_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")}
      ORDER BY ${order} LIMIT ?`,
     params,
   };

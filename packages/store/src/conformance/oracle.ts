@@ -67,9 +67,15 @@ export function byRecency(a: SearchThreadDoc, b: SearchThreadDoc): number {
  */
 export function listOrder(view: View, messages: readonly { threadId: number; date: number; isSent: boolean; isDraft: boolean; isTrash: boolean; isSpam: boolean }[]): (a: SearchThreadDoc, b: SearchThreadDoc) => number {
   if (view !== "sent") return byRecency;
+  // the newest you sent; a conversation whose only mail of yours is a sent draft, that draft's
   const sent = new Map<number, number>();
-  for (const m of messages) if (m.isSent && !m.isDraft && !m.isTrash && !m.isSpam) sent.set(m.threadId, Math.max(sent.get(m.threadId) ?? -Infinity, m.date));
-  const key = (t: SearchThreadDoc) => sent.get(t.threadId) ?? t.lastDate;
+  const drafts = new Map<number, number>();
+  for (const m of messages) {
+    if (!m.isSent || m.isTrash || m.isSpam) continue;
+    const into = m.isDraft ? drafts : sent;
+    into.set(m.threadId, Math.max(into.get(m.threadId) ?? -Infinity, m.date));
+  }
+  const key = (t: SearchThreadDoc) => sent.get(t.threadId) ?? drafts.get(t.threadId) ?? t.lastDate;
   return (a, b) => key(b) - key(a) || b.threadId - a.threadId;
 }
 

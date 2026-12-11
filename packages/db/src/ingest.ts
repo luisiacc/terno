@@ -561,6 +561,7 @@ export function recomputeThreads(db: Db, threadIds: Iterable<number>): void {
     let sent = 0;
     // plan 391: the newest message you sent that makes it Sent's (what Sent is ordered by)
     let sentDate: number | null = null;
+    let draftDate: number | null = null;
     let trashAll = 1;
     let visible = 0;
     let visibleNonspam = 0;
@@ -581,8 +582,9 @@ export function recomputeThreads(db: Db, threadIds: Iterable<number>): void {
       if (m.in_inbox && !m.is_trash && !m.is_spam) inbox = 1;
       if (m.is_sent && !m.is_trash && !m.is_spam) {
         sent = 1;
-        // a server draft of yours (sent and draft) never moves Sent
-        if (!m.is_draft && (sentDate === null || m.date > sentDate)) sentDate = m.date;
+        // a server draft of yours (sent and draft) moves Sent only when it's all there is
+        if (m.is_draft) draftDate = Math.max(draftDate ?? m.date, m.date);
+        else if (sentDate === null || m.date > sentDate) sentDate = m.date;
       }
       if (!m.is_trash) {
         trashAll = 0;
@@ -619,7 +621,7 @@ export function recomputeThreads(db: Db, threadIds: Iterable<number>): void {
       starred,
       inbox,
       sent,
-      sentDate,
+      sentDate ?? draftDate,
       trashAll,
       inSpam,
       f ? f.person : null,
