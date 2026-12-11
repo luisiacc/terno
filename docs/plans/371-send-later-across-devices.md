@@ -89,3 +89,64 @@ The message's text and attachments reach the person's other devices sealed end t
 - Undo send across devices.
 - Attachments over 4 MB.
 - A send scheduled on an account only one device holds: it's local, as today.
+
+## Revisions after Neon's review
+
+Neon read the plan against the code and made 11 points. All 11 are taken, and they change the design as follows.
+
+1. **The claim and the report are idempotent.**
+   - The device writes `{sendId, revision, attempt}` to its own store before it calls `sends/claim`.
+   - The Durable Object answers `granted` again for the same `(installId, attempt)` while the send is `claimed`, so a lost response is never read as `taken`.
+   - The device keeps a report until the server acknowledges it.
+   - `sends/report` from the holder can be repeated safely.
+   - Every `sends/*` route is signed (`SHARE_SIGNED_ROUTES`).
+   - `sends/report` is in `FREE`, so a lapse of Pro between the claim and the report can't strand a send that already went out.
+2. **The Durable Object holds each send's revision and whether it's cancelled.**
+   - Scheduling, rescheduling and cancelling write `(sendId, revision, sendAt, cancelled)` to it as they happen.
+   - An edit or cancel made offline is best effort until the server takes it. On reconnect, the scheduling device reads the server's state; it never assumes its own edit won.
+   - When the claimer's local fence refuses (`STALE`), it reports `givenBack`. It never goes silent and never falls into `unknown`.
+   - `sends` rows survive a new epoch and are keyed by a random `sendId`, so a send claimed in epoch N can't be claimed again in epoch N+1.
+3. **Timing.**
+   - Shared sends wait until the devices service has started (`beforeFirstLook`), as forwards do.
+   - Their timers run on the server's clock (`engine.serverNow()`).
+   - A claim refused as early re-arms the timer for the time the server gave.
+4. **The holder can still settle `unknown`.**
+   - A device claims only when it can send right away: it is online, the account can send (no sign-in needed, not held), every part is present and verified, and `assertGmailSendable` passes.
+   - A claim is never granted twice, so the holder may still report `sent` or `givenBack` after the 10 minutes. `unknown` then moves to that outcome.
+   - The device keeps `opId → sendId` in its own store and reports from `announceOp`, so a restart between queueing and the result still reports.
+5. **What the `sched` record carries.**
+   - `SendCommand` takes an optional `messageId`, checked against the Message-ID's form; `queueSend` uses it when it's given (SQLite and IndexedDB).
+   - The threading headers (`inReplyTo`, `references`, the provider's thread id) are worked out when the message is scheduled and carried in the record. `queueSend` takes them already worked out for a remote send. Local ids never cross devices.
+   - Another device keeps a remote send in its own table, `shared_sends`, never as a made-up draft. When it claims, it queues the send without a draft.
+   - That device turns the parts into local assets only when it claims.
+6. **Size.**
+   - The body is split into parts as well as the attachments. The 4 MB cap is on the whole sealed message.
+   - The record that describes the send lists each part with its SHA-256. Parts are pushed before that record.
+   - A device never claims until every part is present and verified.
+   - Every record has a `ttlMs` (`sendAt` plus a day).
+   - Once a send is sent, given back or cancelled, its parts are tombstoned. The alarm sweeps `sends` rows that have finished.
+   - The Perf line now says what a 4 MB send really costs: about 65 record writes over 3–4 pushes.
+7. **Privacy.** The Durable Object keeps only the state, plus a small blob sealed under `K_seal` that carries the reason or the Message-ID (padded to 64 bytes, bound to `sendId`, revision and epoch). No Message-ID, domain or error text is ever sent in clear.
+8. **How the outcome gets back to the device that scheduled.**
+   - That device learns the outcome from `sends/status`, read on a wake, after a pull, and when its own timer is refused:
+     - `sent`: it deletes its draft;
+     - `givenBack`: it gives the draft back with a ScheduledFailure;
+     - cancelled elsewhere: it gives the draft back quietly;
+     - `unknown`: it keeps the warning.
+   - Finding the Message-ID in Sent, after a real sync, clears `unknown` to Sent. Not finding it never proves it wasn't sent.
+   - Another device may cancel a shared send but not edit it. Editing happens on the device that scheduled it.
+9. **Who publishes.** A send is shared when the device is paired, has Pro, has `syncSettings` on, and the message fits the cap. Otherwise it stays local and says "Sends from this Mac".
+   - `holds` is keyed per provider and address, so Gmail on one device and IMAP on another for the same address don't share sends. That is on purpose: the claimer must send through the same kind of account.
+   - When a device unpairs or turns `syncSettings` off, its shared sends go back to local ones, and it cancels them on the server first.
+10. **Migrations.**
+    - The SQLite step only adds things: `scheduled_sends.sync_id`, `sync_rev` and `message_id`, plus the tables `shared_sends` and `send_reports`.
+    - IndexedDB gets the same stores (`early` where startup reads them).
+    - Descriptive columns get no CHECK lists. The Durable Object's state column keeps its check.
+    - The store conformance tests cover both engines.
+11. **Modules.**
+    - `cloud-protocol/share.ts`: the schemas.
+    - `apps/cloud/src/share/sends.ts`: the server's state machine.
+    - `backend/src/sync/kinds/scheduled.ts`: the `sched` and `schedPart` adapters.
+    - `backend/src/sync/scheduled-sync.ts`: who publishes, claims, reports and settles, like `homes.ts`.
+    - `ScheduledSends` keeps local timers, holds and fences, and hands shared sends over through one narrow hook.
+    - The tests are Neon's list.

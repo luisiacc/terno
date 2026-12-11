@@ -87,3 +87,77 @@ The same shape with Play Billing (`expo-iap` covers both): a `purchaseToken` ver
 - **The Paid Applications agreement and banking/tax in App Store Connect,** if they aren't active.
 - **A production deploy** of the Pro server, which carries the Apple routes, the migration, and the phone's Google client among the accepted audiences (plan 380).
 - **A sandbox purchase** on TestFlight.
+
+## Revisions after Neon's review
+
+Neon read the plan against the code and made 12 points. All 12 are taken.
+
+1. **Sandbox on the production server.**
+   - Production accepts a Sandbox transaction only while `APPLE_ALLOW_SANDBOX=1` is set, which covers App Review and TestFlight.
+   - Such a row is stored with `store_env='sandbox'`, and its AI guard is $1.
+   - Staging accepts only Sandbox.
+   - Both notification URLs (Production and Sandbox) are registered.
+2. **The backend's ProService talks to the server.**
+   - Two new RPCs: `plan.applePrepare` (`→ {appAccountToken, productId}`) and `plan.appleSubmit({jws, restore?})` (`→ {finish, state}`).
+   - `POST /v1/apple/claim` returns `{claimId, claimSecret, appAccountToken, productId}`.
+   - A claim's `checkoutUrl` becomes optional in `record.ts`.
+3. **One App Store subscription belongs to one Terno account.**
+   - A second account trying to take it gets `409 already_linked`, and My Account says: sign in to the Terno account that has it.
+   - Renewals for the original subscription still update the row.
+   - Restore on a new install works when it is signed in to that account.
+4. **The verifier.**
+   - It is a small DER/X.509 checker over WebCrypto (`apps/cloud/src/apple/x509.ts`). It checks:
+     - Apple's two certificate OIDs and `cA` in BasicConstraints;
+     - that `alg` is ES256;
+     - that the root's bytes match Apple Root CA G3, pinned;
+     - the certificates' dates against the payload's `signedDate`.
+   - It turns ECDSA signatures from DER into P1363 form.
+   - Updates move forward only, by `signedDate`. A refunded transaction id stays refunded.
+   - Without the App Store Server API, a missed notification isn't repaired; that resync is a follow-up.
+5. **Notifications V2.**
+   - The payload's two nested JWSs are verified.
+   - `notificationUUID` is deduplicated in `webhook_events`, in the same batch as the change it makes.
+   - `TEST` answers 200.
+   - How each notification maps:
+
+     | Notification | Result |
+     | --- | --- |
+     | `SUBSCRIBED`, `DID_RENEW` | active, or `scheduled_cancel` when auto-renew is off |
+     | `DID_CHANGE_RENEWAL_STATUS` | toggles between those two |
+     | `DID_FAIL_TO_RENEW` | `past_due` until Apple's grace end, or until the period end |
+     | `GRACE_PERIOD_EXPIRED`, `EXPIRED` | expired |
+     | `REFUND`, `REVOKE` | revoked, with that transaction id |
+
+   - A newer transaction on a resubscription clears the revocation.
+6. **Every place that reads `source`.**
+   - `mint()` gives an `interval` for every paid source.
+   - The desktop's My Account shows "Managed in Apple Subscriptions" in place of the Creem portal when the store is Apple.
+   - The admin's pages, actions, `needsLook` and usage reads learn the `apple` source and can search by the original transaction.
+7. **The migration.**
+   - `apple_original_tx` and `store_env` are plain columns, plus a partial unique index.
+   - The table `apple_claims (app_account_token PK, claim_id UNIQUE, product_id, created_at)`.
+   - The claim route is throttled per install, and a recent pending claim is reused.
+8. **Where the store is recorded.**
+   - The entitlement payload gets an optional `store` (`web` | `apple`, checked in code). For an old token, the snapshot infers `web` when there is an `interval`.
+   - `CLOUD_ROUTES` and `CLOUD_ERRORS` get the new routes and `already_linked`.
+9. **The offer.**
+   - It shows the 3.1.2(c) terms: the title, "1 month", StoreKit's `displayPrice` largest, the auto-renew and cancel terms, and the Privacy and Terms links.
+   - It keeps `pro.buy.ai`.
+   - It follows `proOfferEligible`, and never shows in the demo.
+   - The price formula is $15 / 0.85, which rounds to the $17.99 tier.
+10. **Transactions on the phone.**
+    - `Transaction.unfinished` is drained and `Transaction.updates` is followed at the app's root.
+    - `AppStore.sync` runs only on Restore.
+    - A transaction is finished on a final answer: 200, a duplicate, `already_linked`, or revoked.
+    - A transaction is kept and retried on the next wake after a network error or a 5xx.
+11. **A local Swift module.** `apps/mobile/modules/terno-iap` is a thin StoreKit 2 Expo module (like `terno-sqlite`), used in place of expo-iap, with a `.storekit` configuration for the simulator.
+12. **More tests.** Neon's cases are added:
+    - an OID refused;
+    - an old leaf valid at its `signedDate`;
+    - a replay after a refund;
+    - auto-renew turned off;
+    - notifications out of order;
+    - a duplicate UUID;
+    - `already_linked`;
+    - a resubscription;
+    - admin and desktop with `apple`.
