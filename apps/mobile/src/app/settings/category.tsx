@@ -105,7 +105,7 @@ export default function CategoryPage() {
             />
           </Section>
         )}
-        <Section title={t("settings.categories.order")} note={t("settings.categories.order.hint", { position: formatNumber(index + 1), total: formatNumber(boot.categories.length) })}>
+        <Section title={t("settings.categories.order")} note={t("mobile.categories.order.hint", { position: formatNumber(index + 1), total: formatNumber(boot.categories.length) })}>
           <Row first label={t("settings.categories.moveUp")} hint={t("settings.categories.moveUpNamed", { name: category.name })} onPress={index > 0 ? () => move(-1) : undefined} />
           <Row first={false} label={t("settings.categories.moveDown")} hint={t("settings.categories.moveDownNamed", { name: category.name })} onPress={index < boot.categories.length - 1 ? () => move(1) : undefined} />
         </Section>

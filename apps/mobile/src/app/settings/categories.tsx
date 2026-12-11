@@ -59,7 +59,7 @@ export default function Categories() {
     <>
       <Stack.Screen options={{ title: t("settings.tab.categories") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
-        <Section title={t("settings.categories.smart")} note={t("settings.categories.smart.hint")}>
+        <Section title={t("settings.categories.smart")} note={t("mobile.categories.smart.hint")}>
           {MODES.map((m, i) => (
             <Row key={m.value} first={i === 0} label={t(m.label)} accessory={{ kind: "check", on: s.autoCategorize === m.value }} onPress={() => change({ autoCategorize: m.value })} />
           ))}

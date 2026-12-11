@@ -23,7 +23,7 @@ export default function Spaces() {
     <>
       <Stack.Screen options={{ title: t("settings.spaces.title") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
-        <Section note={t("settings.spaces.hint")}>
+        <Section note={t("mobile.spaces.hint")}>
           <Row first label={t("settings.spaces.use")} accessory={{ kind: "switch", on: s.useSpaces, onChange: (useSpaces) => void save({ useSpaces }).then((ok) => ok || snack.error(t("mobile.settings.saveFailed"))) }} />
         </Section>
         {s.useSpaces && (

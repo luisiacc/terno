@@ -312,7 +312,7 @@ function DevicesSection({ onStepUp }: { onStepUp: (then?: () => Promise<unknown>
         {status === "paired" && (
           <>
             <Row first={false} label={t("devices.shareAi")} accessory={{ kind: "switch", on: state.switches.shareAiWork, disabled: busy === "switch", onChange: (on) => void act("switch", () => devices.setSwitch("shareAiWork", on)) }} />
-            <Row first={false} label={t("devices.syncSettings")} lines={[{ text: t("devices.syncSettings.hint") }]} accessory={{ kind: "switch", on: state.switches.syncSettings, disabled: busy === "switch", onChange: (on) => void act("switch", () => devices.setSwitch("syncSettings", on)) }} />
+            <Row first={false} label={t("devices.syncSettings")} lines={[{ text: t("mobile.devices.syncSettings.hint") }]} accessory={{ kind: "switch", on: state.switches.syncSettings, disabled: busy === "switch", onChange: (on) => void act("switch", () => devices.setSwitch("syncSettings", on)) }} />
             {/* a first join took the account's settings: what it left out, and this phone's own back while they're kept (Astra's review, 4) */}
             {state.restoreUntil !== null && (
               <Row

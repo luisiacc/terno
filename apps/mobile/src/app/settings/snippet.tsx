@@ -67,7 +67,7 @@ export default function SnippetPage() {
           )}
         </Section>
         <Section>
-          <SaveStatusRows status={status[e.id]} conflict={t("snippets.conflict")} retry={() => lists.snippets.retrySave(e.id)} keepMine={() => lists.snippets.keepMine(e.id)} loadTheirs={() => void e.loadTheirs()} discard={e.discard} />
+          <SaveStatusRows status={status[e.id]} conflict={t("mobile.snippets.conflict")} retry={() => lists.snippets.retrySave(e.id)} keepMine={() => lists.snippets.keepMine(e.id)} loadTheirs={() => void e.loadTheirs()} discard={e.discard} />
         </Section>
         {e.stored && (
           <Section>
