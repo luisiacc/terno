@@ -1332,3 +1332,31 @@ describe("migration v94: Sent ordered by your last sent message (plan 391)", () 
     expect(planOf(db, kept.sql, ...kept.params)).toMatch(/SEARCH t USING INTEGER PRIMARY KEY/);
   });
 });
+
+describe("plan 399: a phone mailbox from before the rebase onto plan 391", () => {
+  it.each([94, 95])("left at its old %i, it takes 391's step in place and goes on to today's schema", (old) => {
+    const dir = mkdtempSync(join(tmpdir(), "terno-renumbered-"));
+    dirs.push(dir);
+    const db = new Db(nodeSqliteDriver, join(dir, "phone.db"));
+    dbs.push(db);
+    for (const m of MIGRATIONS.filter((m) => m.version <= 93)) db.exec(m.sql);
+    // the old builds' 94 and 95 were today's 95 and 96
+    for (const m of MIGRATIONS.filter((m) => m.version === 95 || (old === 95 && m.version === 96))) db.exec(m.sql);
+    db.exec(`PRAGMA user_version = ${old}`);
+    expect(migrate(db)).toEqual({ from: old, to: SCHEMA_VERSION });
+    const columns = (table: string) => db.all<{ name: string }>(`PRAGMA table_info(${table})`).map((c) => c.name);
+    expect(columns("threads")).toContain("sent_date");
+    expect(columns("scheduled_sends")).toEqual(expect.arrayContaining(["sync_id", "sync_acct"]));
+    expect(db.get<{ user_version: number }>("PRAGMA user_version")!.user_version).toBe(SCHEMA_VERSION);
+  });
+
+  it("a mailbox at today's 94 or 95 is left to the steps as numbered", () => {
+    const dir = mkdtempSync(join(tmpdir(), "terno-renumbered-"));
+    dirs.push(dir);
+    const db = new Db(nodeSqliteDriver, join(dir, "today.db"));
+    dbs.push(db);
+    for (const m of MIGRATIONS.filter((m) => m.version <= 94)) db.exec(m.sql);
+    db.exec("PRAGMA user_version = 94");
+    expect(migrate(db)).toEqual({ from: 94, to: SCHEMA_VERSION });
+  });
+});

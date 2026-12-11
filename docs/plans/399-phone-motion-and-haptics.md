@@ -44,3 +44,7 @@ Pull-to-refresh that waits for its sync and offers Retry (12), the reader's anch
 6. The swipe faces' swell and More's room still animated with Reduce Motion turned on mid-session; they take the live setting.
 7. Undo Send's border went on draining when Reduce Motion was turned on; the deadline and announcement are now separate from the drain, which fills or resumes from what's left.
 8. Settings' own sheet still slid in under Reduce Motion.
+
+## Found on the simulator: a mailbox from before the rebase
+
+The first launch of this build on the simulator's mailbox (left by the last TestFlight build) failed: "Migration v96 … duplicate column name: sync_acct". The builds before the rebase numbered plan 371's two steps 94 and 95; main's plan 391 took 94, so those became 95 and 96. A phone at the old 94 or 95 has 371's steps and not 391's. `migrate` now recognises that shape (`shared_sends` without `threads.sent_date`), runs 391's step in that place, and goes on (`migrations.test.ts`). It's shape only, and only those phones ever reach it.

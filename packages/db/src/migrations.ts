@@ -2215,14 +2215,30 @@ export function runMigration(db: Db, m: Migration): void {
   }
 }
 
+/**
+ * The phone's TestFlight builds before the rebase onto plan 391 numbered plan 371's two steps 94 and 95 (plan 399): a
+ * mailbox one of them left at 94 or 95 has those steps and not 391's, so the next step it would take (today's 96, or 95)
+ * is one it already has. It takes 391's step in that place and goes on from there. Known by its shape: plan 371's table
+ * without 391's column. Shape only.
+ */
+function renumbered(db: Db, from: number): number {
+  if (from !== 94 && from !== 95) return from;
+  const has371 = db.get("SELECT 1 AS x FROM sqlite_schema WHERE type = 'table' AND name = 'shared_sends'") !== undefined;
+  const has391 = db.all<{ name: string }>("PRAGMA table_info(threads)").some((c) => c.name === "sent_date");
+  if (!has371 || has391) return from;
+  runMigration(db, { ...MIGRATIONS.find((m) => m.version === 94)!, version: from + 1 });
+  return from + 1;
+}
+
 export function migrate(db: Db): { from: number; to: number } {
-  const from = Number((db.get<{ user_version: number }>("PRAGMA user_version"))!.user_version);
-  if (from > SCHEMA_VERSION) throw new SchemaNewerError(from, SCHEMA_VERSION);
+  const was = Number((db.get<{ user_version: number }>("PRAGMA user_version"))!.user_version);
+  if (was > SCHEMA_VERSION) throw new SchemaNewerError(was, SCHEMA_VERSION);
+  const from = renumbered(db, was);
   for (const m of MIGRATIONS) if (m.version > from) runMigration(db, m);
-  if (from !== SCHEMA_VERSION) {
+  if (was !== SCHEMA_VERSION) {
     // plan 267: nothing prepared against the old shape is used against the new one
     db.resetStatements();
     db.exec("PRAGMA optimize");
   }
-  return { from, to: SCHEMA_VERSION };
+  return { from: was, to: SCHEMA_VERSION };
 }
