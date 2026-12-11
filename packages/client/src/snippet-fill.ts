@@ -36,6 +36,8 @@ export interface SnippetInserted {
   caret: number;
   /** whether it filled a recipient or the subject (besides its text) */
   filledFields: boolean;
+  /** whether it filled Cc or Bcc: a composer that folds them shows them, so nobody is added unseen (Astra's review, 5) */
+  filledCopies: boolean;
   /** Undo's change, from the draft as it is then: only what still holds what the snippet put there goes back (null: nothing) */
   undo(now: DraftFields): Partial<DraftFields> | null;
 }
@@ -78,6 +80,7 @@ export function insertSnippet(d: DraftFields, snippet: Pick<Snippet, "bodyText" 
     patch,
     caret: start + text.length,
     filledFields: filled.length > 0 || subjectFilled,
+    filledCopies: filled.some((f) => f.field === "ccText" || f.field === "bccText"),
     undo(now) {
       const back: Partial<DraftFields> = {};
       for (const f of filled) if (now[f.field] === f.value) back[f.field] = "";

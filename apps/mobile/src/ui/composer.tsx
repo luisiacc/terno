@@ -179,6 +179,8 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
     const name = s.name || t("snippets.untitled");
     const out = insertSnippet(session.fields, s, selection.current, account);
     edit(out.patch);
+    // Cc or Bcc it filled are shown: nobody is added out of sight (Astra's review, 5)
+    if (out.filledCopies) setFolded(false);
     selection.current = { start: out.caret, end: out.caret };
     requestAnimationFrame(() => bodyRef.current?.setSelection(out.caret, out.caret));
     setInserted({ name, undo: out.undo });

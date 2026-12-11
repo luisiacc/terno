@@ -43,6 +43,11 @@ it("fills recipients and the subject only where they're empty, never a reply's s
   expect(fresh.patch).toMatchObject({ toText: "Marta Ruiz <marta@x.test>", ccText: "boss@x.test", subject: "Intro for Marta", subjectEdited: true });
   expect(fresh.patch.auto).toEqual({ to: ["marta@x.test"], cc: ["boss@x.test"], bcc: [] });
   expect(fresh.filledFields).toBe(true);
+  expect(fresh.filledCopies).toBe(true);
+  expect(insertSnippet(draft(), { ...intro, bcc: "log@x.test" }, { start: 0, end: 0 }, me).filledCopies).toBe(true);
+  // Cc the draft already has isn't filled: nothing new to show
+  expect(insertSnippet(draft({ ccText: "me@x.test" }), withFields, { start: 0, end: 0 }, me).filledCopies).toBe(false);
+  expect(insertSnippet(draft(), { ...intro, to: "marta@x.test" }, { start: 0, end: 0 }, me).filledCopies).toBe(false);
   const reply = insertSnippet(draft({ mode: "reply", toText: "ana@x.test", subject: "Re: Lease", subjectEdited: false }), withFields, { start: 0, end: 0 }, me);
   expect(reply.patch.toText).toBeUndefined();
   expect(reply.patch.subject).toBeUndefined();
