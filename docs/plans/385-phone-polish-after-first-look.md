@@ -173,3 +173,59 @@ Astra gave twelve points, and all are taken.
 5. **The Mailboxes fold** stays in `apps/mobile/src/lib/mailboxes.ts`, because its types are the phone's. The fold choice is kept in a small JSON file, following `host/space-file.ts`.
 6. **What matters:** `feed-row.tsx` `styles.row` and `(matters)/index.tsx` `styles.lead`. `thread-row.tsx`'s hard-coded 40 and 20 move to `metrics`.
 7. **Shared building blocks:** `Section`, `Row`, `Icon` (a new glyph is added to `ICONS`) and `ripple`. A signature's pictures stay in the page's own state, released when it closes.
+
+## Built: sections 1–4 (2026-12-11)
+
+Section 5 (signature pictures) is built separately.
+
+1. **Mailboxes.** `mailboxRows` puts the Inbox rows, Starred, Follow-ups and To sort first, then one `more` row over Sent, Drafts, Archive, Spam and Trash (each `folded: true`), then categories and folders. `shownRows` filters the folded rows while Show more is closed.
+   - The row reads "Show more" or "Show less" and has a chevron in the icons' column, turned while open (`accessibilityState.expanded`).
+   - The choice is device-local, in `host/fold-file.ts` (`<documents>/mailboxes.json`, after `space-file.ts`). Folded is the file's absence, and an unreadable file is folded.
+   - `AiPlaces.followups` is now `{ late, listed }`. Follow-ups shows only when `listed > 0`, where `listed` is `followups.threads`' items in the current space.
+   - Tests in `lib/mailboxes.test.ts`:
+     - the order with both AI rows;
+     - the folded set, including folded rows with unread mail;
+     - `shownRows` open and closed;
+     - Follow-ups hidden at 0 and back at 1.
+
+     `host/fold-file.test.ts` tests the file.
+2. **What matters.**
+   - `feed-row.tsx` `styles.row` vertical padding goes from 10 to 14. The open, Earlier and newsletter rows share it.
+   - The summary's bottom space in `(matters)/index.tsx` goes from 10 to 16, and its side margin is `metrics.gutter`.
+   - `thread-row.tsx` takes the face (40) and gutter (20) from `metrics`.
+3. **Settings.**
+   - With your own mail, an untitled first section above the Me card has one row: "Add account", with the new `add` glyph (`plus.circle` / `add_circle`), opening `/settings/add-account`.
+   - In the sample mail, the section keeps "Add your own account", and a "Terno Pro" row under it opens My Account.
+4. **My Account.**
+   - `PRO_BENEFITS` and `proLine` moved to `@terno/client/pro`. The desktop's `my-account-tab.tsx` and the phone both import them.
+   - `appleOfferView(plan, { demo, storeKit }, storeState)` in `apple-purchase.ts` returns one of five kinds:
+     - `sample`: with StoreKit's price;
+     - `sell`: with its price, and `missing` when StoreKit has no product;
+     - `closed`: the catalog is empty or off;
+     - `confirming`: a paid purchase is being confirmed;
+     - `none`: Pro already, no StoreKit, no server, or a dev stand-in.
+
+     `appleOffered` and `proOfferEligible` are unchanged.
+   - The phone lifts the purchase flow into `useAppleFlow`. It runs only while a card shows a price.
+   - Both cards share `ProCard`, which shows the benefits, what Terno AI sends and the price:
+     - `SampleOffer` is information only, with a note and "Add your account to get Pro" (`switchMailbox("mail")`). It has no Get Pro and no Restore.
+     - `AppleOffer` is the plan 372 card as before.
+   - The Free row (all three places it appears) scrolls to the card when one shows. When the catalog is closed, it says so in one line.
+   - In the sample mail, My Account reads neither plans nor devices from Terno's server.
+   - Tests:
+     - `apple-purchase.test.ts` covers the offer states: sample with price; eligible with price; product missing; still loading; closed; confirming; Pro already, no StoreKit, no server, stand-in.
+     - `pro.test.ts` covers `proLine` and `PRO_BENEFITS`.
+   - New strings, in en and es: `mobile.mailboxes.more`, `mobile.mailboxes.less`, `mobile.pro.free.offer`, `mobile.pro.closed`, `mobile.pro.sample.add`, `mobile.pro.sample.note`. Workers were regenerated.
+
+**Checks:**
+- Typecheck is clean: apps/mobile (both configs), packages/client (both), packages/i18n and apps/web.
+- oxlint is clean on the changed files.
+- Unit tests pass: mailboxes, fold-file, pro, apple-purchase, the web's my-account-tab and i18n.
+- i18n's `scan.test.ts` fails, but not because of this change. It names apps/site blog posts, apps/cloud copy and the plan 384 dev screen `(matters)/dev/vectors.tsx`.
+
+**Open:**
+- The simulator check in light and dark, after merge:
+  - Mailboxes' Show more;
+  - What matters' spacing;
+  - Settings' first section;
+  - My Account in the sample mail and with your own mail. Check where the Free row's scroll lands under the large title.
