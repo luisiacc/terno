@@ -1,37 +1,21 @@
 import { t } from "@terno/i18n";
 import { useEffect, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from "react-native";
-import Animated, { Easing, withTiming, type EntryExitAnimationFunction } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import Animated from "react-native-reanimated";
 import { haptic } from "../lib/haptics";
-import { metrics, usePalette } from "../theme";
+import { usePalette } from "../theme";
 import { ripple, showsPressed } from "./kit";
+import { rise, sink, useOverlayFoot } from "./overlay";
+import { overlayStack } from "./overlay-stack";
 import { useReduceMotion } from "./reduce-motion";
 import { snack } from "./snack-store";
 
 /**
- * The snack's view (its store, what every act calls, is `snack-store`): over the tab bar, gone by itself after a few
- * seconds. It rises into place as it fades in and sinks a little as it goes (plan 399 §7); under Reduce Motion it's
- * simply there, and gone.
+ * The snack's view (its store, what every act calls, is `snack-store`): the foot of the overlays' stack, gone by itself
+ * after a few seconds. It rises into place as it fades in and sinks a little as it goes (plan 399 §7); under Reduce
+ * Motion it's simply there, and gone. Its measured height is what Undo Send's pill stands on (plan 400, Astra's UI
+ * review 17).
  */
-
-const OUT = Easing.bezier(0.23, 1, 0.32, 1);
-const rise: EntryExitAnimationFunction = () => {
-  "worklet";
-  const go = { duration: 220, easing: OUT };
-  return {
-    initialValues: { opacity: 0, transform: [{ translateY: 14 }, { scale: 0.97 }] },
-    animations: { opacity: withTiming(1, go), transform: [{ translateY: withTiming(0, go) }, { scale: withTiming(1, go) }] },
-  };
-};
-const sink: EntryExitAnimationFunction = () => {
-  "worklet";
-  const go = { duration: 160, easing: OUT };
-  return {
-    initialValues: { opacity: 1, transform: [{ translateY: 0 }] },
-    animations: { opacity: withTiming(0, go), transform: [{ translateY: withTiming(8, go) }] },
-  };
-};
 
 const SHOWN_MS = 5_000;
 
@@ -39,7 +23,7 @@ snack.announceWith((text) => AccessibilityInfo.announceForAccessibility(text));
 
 export function Snack() {
   const p = usePalette();
-  const { bottom } = useSafeAreaInsets();
+  const foot = useOverlayFoot();
   const shown = useSyncExternalStore(snack.subscribe, snack.current);
   const reduced = useReduceMotion();
   // gone after a while; a newer snack starts its own wait
@@ -48,11 +32,16 @@ export function Snack() {
     const timer = setTimeout(() => snack.dismiss(shown.id), SHOWN_MS);
     return () => clearTimeout(timer);
   }, [shown]);
+  // gone, it takes no room in the stack (a shown one measures itself as it's laid out)
+  useEffect(() => {
+    if (!shown) overlayStack.measure("snack", 0);
+  }, [shown]);
+  const measured = (e: LayoutChangeEvent) => overlayStack.measure("snack", e.nativeEvent.layout.height);
   // the place stays, so the last snack's way out plays
   return (
-    <View pointerEvents="box-none" style={[styles.place, { bottom: bottom + metrics.tabBar + 12 }]}>
+    <View pointerEvents="box-none" style={[styles.place, { bottom: foot }]}>
       {shown && (
-        <Animated.View key={shown.id} entering={reduced ? undefined : rise} exiting={reduced ? undefined : sink} style={[styles.box, { backgroundColor: p.ink }]}>
+        <Animated.View key={shown.id} onLayout={measured} entering={reduced ? undefined : rise} exiting={reduced ? undefined : sink} style={[styles.box, { backgroundColor: p.ink }]}>
           <Text numberOfLines={2} style={[styles.text, { color: p.bg }]}>
             {shown.text}
           </Text>

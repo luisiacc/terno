@@ -1,0 +1,36 @@
+import { describe, expect, it, vi } from "vitest";
+import { GAP, offsets, overlayStack, tabFootInSight } from "./overlay-stack";
+
+describe("plan 400, Astra's UI review 17: the overlays at the foot, one measured stack", () => {
+  it("Undo Send sits above a snack by the snack's own height, whatever it is", () => {
+    expect(offsets({})).toEqual({ snack: 0, held: 0 });
+    expect(offsets({ snack: 48 })).toEqual({ snack: 0, held: 48 + GAP });
+    // two lines in larger text: more than the 60 pt it used to reserve
+    expect(offsets({ snack: 92 }).held).toBe(92 + GAP);
+    // a snack that's gone takes no room
+    expect(offsets({ snack: 0, held: 48 })).toEqual({ snack: 0, held: 0 });
+  });
+
+  it("tells its readers of a real change only", () => {
+    const heard = vi.fn();
+    const off = overlayStack.subscribe(heard);
+    overlayStack.measure("snack", 64);
+    overlayStack.measure("snack", 64.2);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(overlayStack.heights().snack).toBe(64);
+    overlayStack.measure("snack", 0);
+    expect(heard).toHaveBeenCalledTimes(2);
+    off();
+  });
+
+  it("keeps the tab bar's room only where the tab bar (or a screen's bar in its place) is in sight", () => {
+    expect(tabFootInSight("(tabs)", false)).toBe(true);
+    // the composer, Settings, Show Setup Again and Welcome are pages over the tabs, their foot the screen's own
+    expect(tabFootInSight("(tabs)", true)).toBe(false);
+    expect(tabFootInSight("settings", false)).toBe(false);
+    expect(tabFootInSight("setup", false)).toBe(false);
+    expect(tabFootInSight("welcome", false)).toBe(false);
+    // the engine opening: no screens yet
+    expect(tabFootInSight(undefined, false)).toBe(false);
+  });
+});

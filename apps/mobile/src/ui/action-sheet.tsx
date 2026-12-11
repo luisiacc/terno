@@ -1,7 +1,8 @@
 import { t } from "@terno/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { FlatList, GestureDetector, GestureHandlerRootView, usePanGesture } from "react-native-gesture-handler";
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { metrics, usePalette } from "../theme";
@@ -9,14 +10,16 @@ import { Icon } from "./icon";
 import { choicesOf, menuSheet, type MenuEntry } from "./menu-store";
 import { ripple, showsPressed } from "./kit";
 import { useReduceMotion } from "./reduce-motion";
+import { closes, dragged } from "./sheet-drag";
 import { type } from "./type";
 
 /**
  * The menu sheet (`menuSheet`), one at the root: from the bottom, the entries in their order; an entry with choices opens
- * them in place (Later's, Move's), built as they open. More than fits scrolls, under its heading and above Cancel (a long
- * list of folders: Astra's step 2 review, 14). A tap outside, Back, or Cancel closes it. It comes as iOS's sheets do
- * (plan 399 §7): the dim fades in while the panel rises from below its own height, and both go back the same way on
- * closing, the last menu drawn until it's gone; Reduce Motion: it's there and gone at once.
+ * them in place (Later's, Move's), built as they open, and Back (the row, or Android's Back) returns to the menu it came
+ * from. More than fits scrolls, under its heading and above Cancel, as a virtualized list (a Move with hundreds of
+ * folders: Astra's step 2 review, 14; plan 400, Astra's UI review 11). A tap outside, Back, Cancel, or a drag down closes
+ * it. It comes as iOS's sheets do (plan 399 §7): the dim fades in while the panel rises from below its own height, and
+ * both go back the same way on closing, the last menu drawn until it's gone; Reduce Motion: it's there and gone at once.
  */
 export function MenuSheetHost() {
   const shown = useSyncExternalStore(menuSheet.subscribe, menuSheet.current);
@@ -32,13 +35,19 @@ export function MenuSheetHost() {
 const SHEET = Easing.bezier(0.32, 0.72, 0, 1);
 const RISE = { duration: 300, easing: SHEET } as const;
 const FALL = { duration: 220, easing: SHEET } as const;
+/** let go short of closing, it settles back without a bounce */
+const BACK = { duration: 300, dampingRatio: 1, overshootClamping: true } as const;
+/** an entry's least height, for how many to draw at first */
+const ROW = 56;
 
 function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; title?: string | undefined; open: boolean; onClose: () => void }) {
   const p = usePalette();
   const { bottom } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const reduced = useReduceMotion();
-  const [inside, setInside] = useState<{ entry: MenuEntry; choices: MenuEntry[] } | null>(null);
+  // the submenus opened, the deepest last: Back returns to the one before (plan 400, Astra's UI review 11)
+  const [path, setPath] = useState<{ entry: MenuEntry; choices: MenuEntry[] }[]>([]);
+  const inside = path.at(-1) ?? null;
   // on screen while open, and while it leaves
   const [mounted, setMounted] = useState(open);
   const k = useSharedValue(0);
@@ -56,54 +65,120 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
   const shownUp = () => {
     k.value = reduced ? 1 : withTiming(1, RISE);
   };
-  const dim = useAnimatedStyle(() => ({ opacity: k.value }));
-  const rise = useAnimatedStyle(() => ({ transform: [{ translateY: `${(1 - k.value) * 100}%` }] }));
+
+  // the drag down (plan 400, Astra's UI review 11): `y` is the panel's way below its rest, on top of its rise; held from
+  // the list it waits for the list's top (`scrolled`), counting from where the finger was then (`from`)
+  const y = useSharedValue(0);
+  const from = useSharedValue(0);
+  const inList = useSharedValue(false);
+  const scrolled = useSharedValue(0);
+  const panel = useSharedValue(0);
+  const list = useSharedValue({ top: 0, bottom: 0 });
   // closing, it keeps what it shows (the submenu chosen from) and takes no more taps, so nothing else can be done on its
   // way out (Astra's code review of plan 399, 5); a new menu is a new sheet, with its submenu closed
   const close = () => {
     if (open) onClose();
   };
+  const back = () => {
+    scrolled.value = 0;
+    setPath((was) => was.slice(0, -1));
+  };
+  const pan = usePanGesture({
+    enabled: open,
+    activeOffsetY: [-8, 8],
+    failOffsetX: [-24, 24],
+    onActivate: (e) => {
+      "worklet";
+      // grabbing it while it settles takes it where it is
+      cancelAnimation(y);
+      const at = e.y - e.translationY;
+      inList.value = at >= list.value.top && at <= list.value.bottom;
+      from.value = e.translationY - y.value;
+    },
+    onUpdate: (e) => {
+      "worklet";
+      if (inList.value && scrolled.value > 0) {
+        from.value = e.translationY;
+        y.value = 0;
+        return;
+      }
+      y.value = dragged(e.translationY - from.value, inList.value);
+    },
+    onDeactivate: (e) => {
+      "worklet";
+      if (!e.canceled && closes(y.value, e.velocityY, panel.value)) {
+        scheduleOnRN(close);
+        return;
+      }
+      y.value = reduced ? 0 : withSpring(0, { ...BACK, velocity: e.velocityY });
+    },
+  });
+
+  const dim = useAnimatedStyle(() => ({ opacity: k.value * (panel.value > 0 ? 1 - Math.min(1, Math.max(0, y.value) / panel.value) : 1) }));
+  const rise = useAnimatedStyle(() => ({ transform: [{ translateY: `${(1 - k.value) * 100}%` }, { translateY: y.value }] }));
   const shown = inside?.choices ?? entries;
+  const row = ({ item: e }: { item: MenuEntry }) => (
+    <Pressable
+      {...ripple(p)}
+      accessibilityRole="button"
+      accessibilityLabel={e.subtitle ? `${e.label}, ${e.subtitle}` : e.label}
+      accessibilityState={e.checked !== undefined ? { selected: e.checked } : undefined}
+      style={({ pressed }) => [styles.entry, showsPressed(pressed) && { backgroundColor: p.fill }]}
+      onPress={() => {
+        if (!open) return;
+        const choices = choicesOf(e);
+        if (choices) {
+          scrolled.value = 0;
+          return setPath((was) => [...was, { entry: e, choices }]);
+        }
+        close();
+        e.onPress?.();
+      }}
+    >
+      {e.icon && <Icon name={e.icon} size={22} color={e.destructive ? p.danger : p.ink2} />}
+      <View style={styles.words}>
+        <Text style={[styles.label, { color: e.destructive ? p.danger : p.ink }]}>{e.label}</Text>
+        {e.subtitle ? <Text style={[styles.subtitle, { color: p.ink2 }]}>{e.subtitle}</Text> : null}
+      </View>
+      {e.checked && <Icon name="check" size={18} color={p.accent} />}
+    </Pressable>
+  );
+  const listMax = height * 0.6;
   return (
-    <Modal visible={mounted} transparent animationType="none" onShow={shownUp} onRequestClose={inside ? () => setInside(null) : close} statusBarTranslucent navigationBarTranslucent>
-      <View pointerEvents={open ? "auto" : "none"} accessibilityElementsHidden={!open} importantForAccessibility={open ? "auto" : "no-hide-descendants"} style={styles.fill}>
+    <Modal visible={mounted} transparent animationType="none" onShow={shownUp} onRequestClose={inside ? back : close} statusBarTranslucent navigationBarTranslucent>
+      {/* a modal is a window of its own: its gestures need their own root */}
+      <GestureHandlerRootView pointerEvents={open ? "auto" : "none"} accessibilityElementsHidden={!open} importantForAccessibility={open ? "auto" : "no-hide-descendants"} style={styles.fill}>
         <Animated.View style={[styles.scrim, { backgroundColor: p.scrim }, dim]}>
           <Pressable accessibilityLabel={t("common.close")} style={styles.fill} onPress={close} />
         </Animated.View>
-        <Animated.View style={[styles.sheet, { backgroundColor: p.cell, paddingBottom: bottom + 8 }, rise]}>
-          {(inside || title) && <Text style={[styles.heading, { color: p.ink2 }]}>{inside?.entry.label ?? title}</Text>}
-          {inside?.entry.note ? <Text style={[styles.note, { color: p.ink2 }]}>{inside.entry.note}</Text> : null}
-          <ScrollView style={{ maxHeight: height * 0.6 }} bounces={false}>
-          {shown.map((e) => (
-            <Pressable
-              {...ripple(p)}
-              key={e.key}
-              accessibilityRole="button"
-              accessibilityLabel={e.subtitle ? `${e.label}, ${e.subtitle}` : e.label}
-              accessibilityState={e.checked !== undefined ? { selected: e.checked } : undefined}
-              style={({ pressed }) => [styles.entry, showsPressed(pressed) && { backgroundColor: p.fill }]}
-              onPress={() => {
-                if (!open) return;
-                const choices = choicesOf(e);
-                if (choices) return setInside({ entry: e, choices });
-                close();
-                e.onPress?.();
-              }}
-            >
-              {e.icon && <Icon name={e.icon} size={22} color={e.destructive ? p.danger : p.ink2} />}
-              <View style={styles.words}>
-                <Text style={[styles.label, { color: e.destructive ? p.danger : p.ink }]}>{e.label}</Text>
-                {e.subtitle ? <Text style={[styles.subtitle, { color: p.ink2 }]}>{e.subtitle}</Text> : null}
-              </View>
-              {e.checked && <Icon name="check" size={18} color={p.accent} />}
+        <GestureDetector gesture={pan}>
+          <Animated.View onLayout={(e: LayoutChangeEvent) => (panel.value = e.nativeEvent.layout.height)} style={[styles.sheet, { backgroundColor: p.cell, paddingBottom: bottom + 8 }, rise]}>
+            <View style={[styles.grabber, { backgroundColor: p.ink3 }]} />
+            {(inside || title) && <Text style={[styles.heading, { color: p.ink2 }]}>{inside?.entry.label ?? title}</Text>}
+            {inside?.entry.note ? <Text style={[styles.note, { color: p.ink2 }]}>{inside.entry.note}</Text> : null}
+            {/* each submenu its own list, from its top; a few hundred entries draw only what's in sight */}
+            <FlatList
+              key={path.length}
+              data={shown}
+              keyExtractor={(e) => e.key}
+              renderItem={row}
+              initialNumToRender={Math.ceil(listMax / ROW) + 1}
+              maxToRenderPerBatch={12}
+              windowSize={5}
+              style={{ maxHeight: listMax }}
+              bounces={false}
+              overScrollMode="never"
+              scrollEventThrottle={16}
+              onScroll={(e: NativeSyntheticEvent<NativeScrollEvent>) => (scrolled.value = e.nativeEvent.contentOffset.y)}
+              onLayout={(e: LayoutChangeEvent) => (list.value = { top: e.nativeEvent.layout.y, bottom: e.nativeEvent.layout.y + e.nativeEvent.layout.height })}
+              simultaneousWith={pan}
+            />
+            <Pressable {...ripple(p)} accessibilityRole="button" style={({ pressed }) => [styles.entry, showsPressed(pressed) && { backgroundColor: p.fill }]} onPress={inside ? back : close}>
+              <Text style={[styles.label, { color: p.ink2 }]}>{t(inside ? "menu.back" : "common.cancel")}</Text>
             </Pressable>
-          ))}
-          </ScrollView>
-          <Pressable {...ripple(p)} accessibilityRole="button" style={({ pressed }) => [styles.entry, showsPressed(pressed) && { backgroundColor: p.fill }]} onPress={inside ? () => setInside(null) : close}>
-            <Text style={[styles.label, { color: p.ink2 }]}>{t(inside ? "menu.back" : "common.cancel")}</Text>
-          </Pressable>
-        </Animated.View>
-      </View>
+          </Animated.View>
+        </GestureDetector>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -111,7 +186,9 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
 const styles = StyleSheet.create({
   scrim: { ...StyleSheet.absoluteFill },
   fill: { flex: 1 },
-  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 12 },
+  sheet: { position: "absolute", left: 0, right: 0, bottom: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 6 },
+  // iOS's grabber: what says it can be pulled down
+  grabber: { alignSelf: "center", width: 36, height: 5, borderRadius: 2.5, marginBottom: 7 },
   heading: { ...type.subhead, fontWeight: "500", paddingHorizontal: metrics.gutter, paddingVertical: 8 },
   note: { ...type.footnote, paddingHorizontal: metrics.gutter, marginTop: -6, paddingBottom: 8 },
   entry: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 56, paddingHorizontal: metrics.gutter },

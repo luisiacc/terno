@@ -2,26 +2,26 @@ import { t } from "@terno/i18n";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedProps, useSharedValue, withTiming } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { composer } from "../lib/composer";
 import { heldSend, undoHeldSend, type HeldSend } from "../lib/held-send";
 import { watchScheduledFailures } from "../lib/scheduled-failures";
-import { metrics, usePalette } from "../theme";
+import { usePalette } from "../theme";
 import { snack } from "./snack-store";
 import { ripple } from "./kit";
+import { rise, sink, useOverlayFoot, useStackLift } from "./overlay";
 import { useReduceMotion } from "./reduce-motion";
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
-/** a snack's height and the gap above it */
-const SNACK_ROOM = 60;
 
 /**
  * Plan 397 §4 (design 10): a message held for its Undo window, as a pill over the tab bar: who it went to and Undo, its
  * border draining over the window (owner: countdown = pill border). Undo takes it back and reopens its draft. Said once
- * to VoiceOver, with how long there is. With reduced motion the border stays whole.
+ * to VoiceOver, with how long there is. With reduced motion the border stays whole. It stands on the overlays' stack, over
+ * a snack shown meanwhile by that snack's measured height, so Undo stays in reach for the whole window (review, 13; plan
+ * 400, Astra's UI review 17); its place stays while it goes, so its way out plays.
  */
 export function HeldSendPill() {
   const held = useSyncExternalStore(heldSend.subscribe, heldSend.current);
@@ -40,17 +40,24 @@ export function HeldSendPill() {
       }),
     [client, accounts],
   );
-  if (!held) return null;
-  return <Pill key={held.draftId} held={held} />;
+  const foot = useOverlayFoot();
+  const lift = useStackLift("held");
+  const reduced = useReduceMotion();
+  return (
+    <Animated.View pointerEvents="box-none" style={[styles.place, { bottom: foot }, lift]}>
+      {held && (
+        <Animated.View key={held.draftId} entering={reduced ? undefined : rise} exiting={reduced ? undefined : sink}>
+          <Pill held={held} />
+        </Animated.View>
+      )}
+    </Animated.View>
+  );
 }
 
 function Pill({ held }: { held: HeldSend }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
-  const { bottom } = useSafeAreaInsets();
-  // above a snack shown meanwhile, so Undo stays in reach for the whole window (review, 13)
-  const snackShown = useSyncExternalStore(snack.subscribe, snack.current) !== null;
   const reduced = useReduceMotion();
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -104,23 +111,21 @@ function Pill({ held }: { held: HeldSend }) {
   const [before, after] = words.split("\u0001");
   const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
   return (
-    <View pointerEvents="box-none" style={[styles.place, { bottom: bottom + metrics.tabBar + 12 + (snackShown ? SNACK_ROOM : 0) }]}>
-      <View onLayout={onLayout} accessibilityLabel={t("compose.held.label")} style={[styles.pill, { backgroundColor: p.cell, shadowColor: "#000" }]}>
-        <Text numberOfLines={1} style={[styles.text, { color: p.ink }]}>
-          {before}
-          <Text style={styles.name}>{held.to}</Text>
-          {after}
-        </Text>
-        <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("compose.undoSend")} accessibilityState={{ busy }} hitSlop={6} onPress={undo} style={[styles.undo, { backgroundColor: p.fill }]}>
-          <Text style={[styles.undoText, { color: p.accent }]}>{t("common.undo")}</Text>
-        </Pressable>
-        {size && (
-          <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width={size.w} height={size.h}>
-            <Path d={stadium(size.w, size.h)} fill="none" stroke={p.hair} strokeWidth={1} />
-            <AnimatedPath d={stadium(size.w, size.h)} fill="none" stroke={p.accent} strokeWidth={2} strokeLinecap="round" animatedProps={ring} />
-          </Svg>
-        )}
-      </View>
+    <View onLayout={onLayout} accessibilityLabel={t("compose.held.label")} style={[styles.pill, { backgroundColor: p.cell, shadowColor: "#000" }]}>
+      <Text numberOfLines={1} style={[styles.text, { color: p.ink }]}>
+        {before}
+        <Text style={styles.name}>{held.to}</Text>
+        {after}
+      </Text>
+      <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("compose.undoSend")} accessibilityState={{ busy }} hitSlop={6} onPress={undo} style={[styles.undo, { backgroundColor: p.fill }]}>
+        <Text style={[styles.undoText, { color: p.accent }]}>{t("common.undo")}</Text>
+      </Pressable>
+      {size && (
+        <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width={size.w} height={size.h}>
+          <Path d={stadium(size.w, size.h)} fill="none" stroke={p.hair} strokeWidth={1} />
+          <AnimatedPath d={stadium(size.w, size.h)} fill="none" stroke={p.accent} strokeWidth={2} strokeLinecap="round" animatedProps={ring} />
+        </Svg>
+      )}
     </View>
   );
 }
