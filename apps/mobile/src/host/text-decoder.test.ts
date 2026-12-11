@@ -13,8 +13,8 @@ const Hermes = class {
   get encoding() {
     return this.d.encoding;
   }
-  decode(input?: AllowSharedBufferSource) {
-    return this.d.decode(input);
+  decode(input?: AllowSharedBufferSource, options?: TextDecodeOptions) {
+    return this.d.decode(input, options);
   }
 } as unknown as DecoderClass;
 
@@ -91,7 +91,38 @@ describe("TextDecoder over Hermes' and the system's (plan 384 §2)", () => {
     expect(new Bare().encoding).toBe("utf-8");
   });
 
-  it("streamed chunks decode whole at the last call, split anywhere, even inside a character", () => {
+  it("Astra's review of plan 384 (4): what Hermes decodes streams through Hermes, chunk by chunk, not held to the end", () => {
+    const bytes = new TextEncoder().encode("héllo 東京 😀 end");
+    for (let cut = 0; cut <= bytes.length; cut++) {
+      const d = new Decoder("utf-8");
+      const first = d.decode(bytes.subarray(0, cut), { stream: true });
+      expect(first, `cut at ${cut}`).toBe(new TextDecoder().decode(bytes.subarray(0, cut), { stream: true }));
+      expect(first + d.decode(bytes.subarray(cut))).toBe("héllo 東京 😀 end");
+    }
+    // a whole first chunk is text at once, as http-body reads a response
+    expect(new Decoder("utf-8").decode(new TextEncoder().encode("abc"), { stream: true })).toBe("abc");
+    // fatal still shows on the chunk that holds the bad byte
+    expect(() => new Decoder("utf-8", { fatal: true }).decode(b(0x61, 0xff), { stream: true })).toThrow(TypeError);
+  });
+
+  it("UTF-16BE and x-user-defined stream here, split anywhere", () => {
+    const be = b(0xfe, 0xff, 0xd8, 0x3d, 0xde, 0x00, 0x00, 0x41, 0x6c, 0x34);
+    const whole = new Decoder("utf-16be").decode(be);
+    expect(whole).toBe("😀A水");
+    for (let cut = 0; cut <= be.length; cut++) {
+      for (let cut2 = cut; cut2 <= be.length; cut2++) {
+        const d = new Decoder("utf-16be");
+        const out = d.decode(be.subarray(0, cut), { stream: true }) + d.decode(be.subarray(cut, cut2), { stream: true }) + d.decode(be.subarray(cut2));
+        expect(out, `cuts at ${cut}, ${cut2}`).toBe(whole);
+      }
+    }
+    const d = new Decoder("utf-16be");
+    expect(d.decode(b(0x00, 0x41, 0x00), { stream: true })).toBe("A");
+    expect(d.decode()).toBe("\ufffd");
+    expect(new Decoder("x-user-defined").decode(b(0x41, 0x80), { stream: true })).toBe("A\uf780");
+  });
+
+  it("the system's encodings decode whole at the last call, split anywhere, even inside a character", () => {
     const bytes = b(0x93, 0x8c, 0x8b, 0x9e, 0x41);
     for (let cut = 0; cut <= bytes.length; cut++) {
       const d = new Decoder("shift_jis");

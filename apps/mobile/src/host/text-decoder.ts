@@ -6,7 +6,7 @@ export type NativeDecoder = { decode(bytes: Uint8Array, name: string, fatal: boo
 // the web's names for these (the phone's TypeScript has no DOM library)
 type BufferSource = ArrayBuffer | ArrayBufferView;
 type DecoderOptions = { fatal?: boolean; ignoreBOM?: boolean };
-type PlatformDecoder = { decode(input?: BufferSource): string; readonly encoding: string };
+type PlatformDecoder = { decode(input?: BufferSource, options?: { stream?: boolean }): string; readonly encoding: string };
 export type DecoderClass = new (label?: string, options?: DecoderOptions) => PlatformDecoder;
 
 const bytesOf = (input?: BufferSource): Uint8Array =>
@@ -47,9 +47,10 @@ function userDefined(bytes: Uint8Array): string {
  * itself stays the platform's; UTF-16BE and x-user-defined are done here; anything else goes to the system's converters
  * (`native`), and an encoding neither knows throws `RangeError`, as the standard's constructor does.
  *
- * It doesn't stream: `{ stream: true }` keeps the bytes and returns "", and the call without it decodes them all (a
- * multibyte state can't be cut at any byte, and the system's converters take whole inputs), so a `fatal` error shows at
- * that last call. postal-mime decodes whole parts.
+ * Streaming is the platform's for what it decodes (an HTTP body read in chunks, `@terno/mail`'s http-body, stays
+ * incremental), and UTF-16BE and x-user-defined stream here. Only the system's converters don't: `{ stream: true }` keeps
+ * their bytes and returns "", and the call without it decodes them all (a multibyte state can't be cut at any byte, and
+ * they take whole inputs), so a `fatal` error shows at that last call. postal-mime decodes whole parts.
  */
 export function makeTextDecoder(platform: DecoderClass, native: NativeDecoder | null) {
   const platformOwn = new Map<string, boolean>();
@@ -70,8 +71,8 @@ export function makeTextDecoder(platform: DecoderClass, native: NativeDecoder | 
     readonly encoding: string;
     readonly fatal: boolean;
     readonly ignoreBOM: boolean;
-    private readonly run: (bytes: Uint8Array) => string;
-    private held: Uint8Array[] = [];
+    /** one call's text; `stream` says more bytes follow */
+    private readonly step: (bytes: Uint8Array, stream: boolean) => string;
 
     constructor(label: string = "utf-8", options: DecoderOptions = {}) {
       const name = encodingName(String(label));
@@ -81,15 +82,32 @@ export function makeTextDecoder(platform: DecoderClass, native: NativeDecoder | 
       if (!name || name === "replacement") throw refused();
       if (own(name)) {
         const d = new platform(name, { fatal, ignoreBOM });
-        this.run = (bytes) => d.decode(bytes);
+        this.step = (bytes, stream) => d.decode(bytes, { stream });
       } else if (name === "utf-16be" && own("utf-16le")) {
         const d = new platform("utf-16le", { fatal, ignoreBOM });
-        this.run = (bytes) => d.decode(swapped(bytes));
+        let odd: number | null = null; // a chunk's last byte, waiting for its pair
+        this.step = (bytes, stream) => {
+          let all = odd === null ? bytes : joined([Uint8Array.of(odd), bytes]);
+          odd = null;
+          if (stream && all.length % 2) {
+            odd = all[all.length - 1]!;
+            all = all.subarray(0, -1);
+          }
+          return d.decode(swapped(all), { stream });
+        };
       } else if (name === "x-user-defined") {
-        this.run = userDefined;
+        this.step = userDefined;
       } else if (native?.supports(name)) {
-        this.run = (bytes) => {
-          const text = native.decode(bytes, name, fatal);
+        let held: Uint8Array[] = [];
+        this.step = (bytes, stream) => {
+          if (stream) {
+            // a copy: the caller may reuse its buffer for the next chunk
+            held.push(bytes.slice());
+            return "";
+          }
+          const all = held.length ? joined([...held, bytes]) : bytes;
+          held = [];
+          const text = native.decode(all, name, fatal);
           if (text === null) throw new TypeError(`The encoded data was not valid for encoding ${name}`);
           return text;
         };
@@ -102,15 +120,7 @@ export function makeTextDecoder(platform: DecoderClass, native: NativeDecoder | 
     }
 
     decode(input?: BufferSource, options: { stream?: boolean } = {}): string {
-      const bytes = bytesOf(input);
-      if (options.stream) {
-        // a copy: the caller may reuse its buffer for the next chunk
-        this.held.push(bytes.slice());
-        return "";
-      }
-      const all = this.held.length ? joined([...this.held, bytes]) : bytes;
-      this.held = [];
-      return this.run(all);
+      return this.step(bytesOf(input), Boolean(options.stream));
     }
   };
 }
