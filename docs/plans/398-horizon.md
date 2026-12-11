@@ -15,3 +15,9 @@ Test the subtitle, navigation, picture density, complete sequence and controls i
 ## Revisions after the Codex review
 
 Scope all styling to Horizon. Use dedicated catalog entries and preserve Lumen's ordering. Check the hero actions, actual copy and illustration, platform notes after the hero, 1088 px image cap, local landscape delivery, dark preview, mobile copy and Spanish agent controls. Keep the wide People and What matters windows, paired themes and alternating detail panels in reading order.
+
+## Code review and verification
+
+The first browser run and code review caught missing navigation shortcuts. Restored FAQ at 320 px, GitHub from 380 px and Privacy from 640 px, with Download inside the navigation. The test now checks the actual destinations on both homepages, including the 640 px case that lacked Privacy. The rendering test also caught a pixel-based mobile image gutter. The picture and its responsive image hint now use the same rem spacing.
+
+Site typecheck and lint passed. Both site rendering suites passed (191 tests). The Worker browser suite passed 88 tests with three waitlist skips for the released Windows build. The four navigation, responsive image and hero scenarios passed again after the final gutter change. Inspected the full page, both preview schemes, mobile and Spanish.

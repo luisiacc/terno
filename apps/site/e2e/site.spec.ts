@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { COPY } from "../src/copy";
 import { CLOSING_DOWNLOAD } from "../src/parts/calm";
-import { DESIGNS, SITE_DESIGN } from "../src/site";
+import { DESIGNS, GITHUB, SITE_DESIGN } from "../src/site";
 import { WINDOWS_STORE } from "../src/windows";
 
 /** plan 367: the waitlist's tests run until Windows ships (the Store's ID set in src/windows.ts) */
@@ -640,7 +640,7 @@ test("Midnight's header: GitHub is a named icon, and no language menu (the owner
 test("the header stays one row on a phone, and the questions open and close by keyboard (plan 341)", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const path of ["/", "/es/", "/designs/lumen/", "/privacy/", "/es/privacy/"])
-    for (const width of [390, 320, 1440]) {
+    for (const width of [390, 320, 640, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(path);
       const fit = await page.evaluate(() => {
@@ -652,7 +652,17 @@ test("the header stays one row on a phone, and the questions open and close by k
       });
       // (Lumen, a preview, keeps its phone bar to the questions and Download: with Pricing it overflows at 320 px; the
       // others keep the GitHub icon down to 380 px, where Spanish's words leave it no room)
-      expect(fit, `${path} ${width}`).toEqual({ rows: 1, right: true, count: width < 640 ? (path.includes("lumen") ? 2 : width < 380 ? 3 : 4) : 5 });
+      const horizon = path === "/" || path === "/es/";
+      if (horizon) {
+        const visible = await page.locator("header nav a:visible").evaluateAll(links => links.map(a => a.getAttribute("href")));
+        expect(visible, `${path} ${width}`).toEqual([
+          ...(width >= 768 ? ["#features"] : []), "#pricing", "#faq",
+          ...(width >= 640 ? [path + "privacy/"] : []), ...(width >= 380 ? [GITHUB] : []), "#download",
+        ]);
+      }
+      const desktopLinks = horizon && width >= 768 ? 6 : 5;
+      const phoneLinks = path.includes("lumen") ? 2 : width < 380 ? 3 : 4;
+      expect(fit, `${path} ${width}`).toEqual({ rows: 1, right: true, count: width < 640 ? phoneLinks : desktopLinks });
     }
   for (const path of ["/", "/es/"]) {
     await page.setViewportSize({ width: 1440, height: 900 });

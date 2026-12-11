@@ -42,7 +42,7 @@ function AppWindow({ copy, name }: { copy: SiteCopy; name: ShotName }) {
     <figure>
       <Window className="letter-window">
         <div className="site-app-shot site-tools-none">
-          <Shot name={name} copy={copy} sizes="(min-width: 1128px) 1088px, calc(100vw - 40px)" />
+          <Shot name={name} copy={copy} sizes="(min-width: 1128px) 1088px, calc(100vw - 2.5rem)" />
         </div>
       </Window>
     </figure>
@@ -53,7 +53,7 @@ function AppWindow({ copy, name }: { copy: SiteCopy; name: ShotName }) {
 function HeroPicture({ copy }: { copy: SiteCopy }) {
   return (
     <figure className="site-app-shot relative" data-testid="hero-shot">
-      <Shot name={CALM_HERO} copy={copy} eager sizes="(min-width: 1128px) 1088px, calc(100vw - 40px)" />
+      <Shot name={CALM_HERO} copy={copy} eager sizes="(min-width: 1128px) 1088px, calc(100vw - 2.5rem)" />
     </figure>
   );
 }
@@ -93,13 +93,13 @@ export const Letter: HomeDesign = ({ copy }) => {
         <nav>
           <a href="#features" className="max-md:hidden">{copy.nav.features}</a>
           <a href="#pricing">{copy.nav.pricing}</a>
-          <a href={`#${FAQ_ANCHOR}`} className="max-[380px]:hidden">{copy.nav.faq}</a>
-          <a href={privacyPath(copy)} className="max-md:hidden">{copy.nav.privacy}</a>
-          <a href={GITHUB} aria-label={copy.nav.sourceOnGithub} title={copy.nav.sourceOnGithub} className="max-md:hidden">
+          <a href={`#${FAQ_ANCHOR}`}>{copy.nav.faq}</a>
+          <a href={privacyPath(copy)} className="max-sm:hidden">{copy.nav.privacy}</a>
+          <a href={GITHUB} aria-label={copy.nav.sourceOnGithub} title={copy.nav.sourceOnGithub} className="max-[380px]:hidden">
             <Github size={16} aria-hidden />
           </a>
+          <a href={`#${DOWNLOAD_ANCHOR}`} data-nearest className="horizon-download">{copy.nav.download}</a>
         </nav>
-        <a href={`#${DOWNLOAD_ANCHOR}`} data-nearest className="horizon-download">{copy.nav.download}</a>
       </header>
       <main id="main">
         <section className="horizon-hero" aria-labelledby="hero-title">
