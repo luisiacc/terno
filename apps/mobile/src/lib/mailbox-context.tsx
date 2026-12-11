@@ -1,8 +1,10 @@
 import { t } from "@terno/i18n";
 import { useRouter } from "expo-router";
 import { createContext, useCallback, useContext, type ReactNode } from "react";
+import { Alert } from "react-native";
 import type { Which } from "../host/mailbox";
 import { snack } from "../ui/snack-store";
+import { discardStuckWriting, stuckWriting } from "./writing";
 
 /**
  * Plan 379 §1: which mailbox is open, and the way to the other, for the screens that offer it (Welcome, Settings). The
@@ -25,19 +27,36 @@ export const useMailbox = (): MailboxControl => useContext(MailboxContext);
 
 /**
  * Opens the other mailbox: Settings' sheet goes first, so the navigation the next mailbox starts from is the tabs' or
- * Welcome's, never a page of the last one's (Neon on plan 379, 4). A refusal (a send under way, a draft unsaved) is said.
+ * Welcome's, never a page of the last one's (Neon on plan 379, 4). A refusal (a send under way, a draft unsaved) is said;
+ * a snippet or signature that couldn't be saved asks: fix it (its list), or discard what wasn't saved and switch (plan
+ * 382, Astra's review, 6), never a switch held for good.
  */
 export function useSwitchMailbox(): (which: Which) => Promise<boolean> {
   const { switchTo } = useMailbox();
   const router = useRouter();
-  return useCallback(
-    async (which: Which) => {
+  const run = useCallback(
+    async (which: Which): Promise<boolean> => {
       if (router.canDismiss()) router.dismissAll();
       const result = await switchTo(which);
-      if (typeof result === "object") snack.error(result.refused);
+      const stuck = typeof result === "object" ? stuckWriting() : null;
+      if (stuck)
+        Alert.alert(t("mobile.mailbox.listsUnsaved"), t("mobile.mailbox.listsUnsavedBody"), [
+          { text: t("common.cancel"), style: "cancel" },
+          { text: t("mobile.mailbox.listsFix"), onPress: () => router.push(`/settings/${stuck}`) },
+          {
+            text: t("mobile.mailbox.listsDiscard"),
+            style: "destructive",
+            onPress: () => {
+              discardStuckWriting();
+              void run(which);
+            },
+          },
+        ]);
+      else if (typeof result === "object") snack.error(result.refused);
       else if (result === "busy") snack.error(t("mobile.mailbox.busy"));
       return result === "switched" || result === "already";
     },
     [switchTo, router],
   );
+  return run;
 }

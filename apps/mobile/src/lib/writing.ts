@@ -67,6 +67,26 @@ export function writingLists(client: RpcLike & { on: RpcLike["on"] }): WritingLi
   return bound;
 }
 
+const stuckIn = (list: { waiting(): string[] }, status: Record<string, string>) => list.waiting().filter((id) => status[id] === "failed" || status[id] === "conflict");
+
+/**
+ * Plan 382 (Astra's review, 6): which list holds work that was refused or met another device's change (the page to fix it
+ * on), or null: what's only slow isn't stuck.
+ */
+export function stuckWriting(): "snippets" | "signatures" | null {
+  if (!bound) return null;
+  if (stuckIn(bound.snippets, bound.snippetCells.status.get()).length) return "snippets";
+  if (stuckIn(bound.signatures, bound.signatureCells.status.get()).length) return "signatures";
+  return null;
+}
+
+/** Lets go of the stuck work (the stored items stay as they are), so another mailbox can open. */
+export function discardStuckWriting(): void {
+  if (!bound) return;
+  for (const id of stuckIn(bound.snippets, bound.snippetCells.status.get())) bound.snippets.discard(id);
+  for (const id of stuckIn(bound.signatures, bound.signatureCells.status.get())) bound.signatures.discard(id);
+}
+
 /** Before another mailbox opens: what waits saves now; false (and kept) if it can't in time. */
 export async function putAwayWriting(): Promise<boolean> {
   if (!bound) return true;

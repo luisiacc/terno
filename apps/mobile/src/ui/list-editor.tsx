@@ -12,6 +12,7 @@ interface EditedList<T, F> {
   flushSave(id: string): void;
   loadTheirs(id: string): Promise<T | null>;
   remove(item: T): Promise<Undo | null>;
+  discard(id: string): void;
 }
 
 /**
@@ -49,5 +50,10 @@ export function useListEditor<T extends Item, F, V>(o: { list: EditedList<T, F>;
     const undo = await o.list.remove(stored);
     if (undo) snack.offer(said, undo);
   };
-  return { id, stored, value, change, loadTheirs, remove };
+  /** what couldn't be saved let go (Astra's review, 6): back to the list, the stored item (if any) as it was */
+  const discard = () => {
+    o.list.discard(id);
+    if (router.canGoBack()) router.back();
+  };
+  return { id, stored, value, change, loadTheirs, remove, discard };
 }

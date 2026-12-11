@@ -110,3 +110,23 @@ it("a failed first listing shows an empty list and says why; a later failure kee
 it("makes ids with its prefix and 12 characters", () => {
   expect(newItemId("s_")).toMatch(/^s_[A-Za-z0-9_-]{12}$/);
 });
+
+it("lets go of a new item whose first save failed: its unsaved work and status go, nothing more is saved (Astra's review, 6)", async () => {
+  list.beginEdit("t_1", null);
+  list.queueSave("t_1", { text: "draft" });
+  vi.advanceTimersByTime(SAVE_DELAY_MS);
+  calls.shift()!.reject(new Error("refused"));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(cells.status.get()["t_1"]).toBe("failed");
+  expect(cells.unsaved.get()).toEqual({ t_1: { text: "draft" } });
+  expect(list.waiting()).toEqual(["t_1"]);
+  list.discard("t_1");
+  expect(cells.unsaved.get()).toEqual({});
+  expect(cells.status.get()["t_1"]).toBeUndefined();
+  expect(list.waiting()).toEqual([]);
+  expect(list.unsavedContent("t_1")).toBeNull();
+  // nothing left to save: a put-away is free
+  expect(await list.saved(10)).toBe(true);
+  expect(calls).toEqual([]);
+});

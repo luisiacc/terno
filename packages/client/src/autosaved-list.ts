@@ -335,6 +335,30 @@ export function autosavedList<T extends Item, F, R>(backend: ListBackend<T, F, R
     return ok && [...sessions.values()].every((s) => s.closed || (!s.pending && !s.inFlight));
   }
 
+  /**
+   * Plan 382 (Astra's review, 6): lets go of what this item's editor wrote and couldn't store (a new one whose first save
+   * failed, or one refused); the stored item, if any, stays as it is.
+   */
+  function discard(id: string): void {
+    const s = sessions.get(id);
+    if (s) {
+      if (s.timer) clearTimeout(s.timer);
+      s.timer = null;
+      s.pending = null;
+      s.closed = true;
+      sessions.delete(id);
+    }
+    const { [id]: _status, ...status } = cells.status.get();
+    cells.status.set(status);
+    const { [id]: _unsaved, ...unsaved } = cells.unsaved.get();
+    cells.unsaved.set(unsaved);
+  }
+
+  /** The items with work still to store (waiting, in flight, failed or in conflict). */
+  function waiting(): string[] {
+    return [...sessions].filter(([, s]) => !s.closed && (s.pending || s.sending || s.inFlight || s.timer)).map(([id]) => id);
+  }
+
   /** A new item straight from content (Save as snippet…, an import): created now, so the editor opens on it. */
   async function createItem(id: string, fields: F): Promise<T> {
     const item = await backend.save(id, fields, null, false);
@@ -352,7 +376,7 @@ export function autosavedList<T extends Item, F, R>(backend: ListBackend<T, F, R
     cells.unsaved.set({});
   }
 
-  return { reload, load, put, beginEdit, unsavedContent, queueSave, flushSave, retrySave, keepMine, loadTheirs, remove, saved, createItem, reset };
+  return { reload, load, put, beginEdit, unsavedContent, queueSave, flushSave, retrySave, keepMine, loadTheirs, remove, saved, discard, waiting, createItem, reset };
 }
 
 /** A new item's id (made here, so every autosave of a new one is the same item): `prefix` + 12 random characters. */

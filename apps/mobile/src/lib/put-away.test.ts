@@ -9,7 +9,8 @@ vi.mock("../ui/snack-store", () => ({ snack: { clear: () => {} } }));
 vi.mock("./attachment-open", () => ({ clearOpenedAttachments: () => {} }));
 vi.mock("./remote-consent", () => ({ clearRemoteConsent: () => {} }));
 vi.mock("./held-send", () => ({ heldSend: { current: () => null } }));
-vi.mock("./writing", () => ({ putAwayWriting: async () => true }));
+const writing = { saved: true, stuck: null as "snippets" | "signatures" | null };
+vi.mock("./writing", () => ({ putAwayWriting: async () => writing.saved, stuckWriting: () => writing.stuck }));
 
 const { composer } = await import("./composer");
 const { putAwayForSwitch } = await import("./put-away");
@@ -30,5 +31,17 @@ describe("another mailbox waits for Write with AI (plan 380 §5, Neon's review 3
     expect(await putAwayForSwitch()).toBeNull();
     expect(composer.current()).toBeNull();
     expect(calls).toContain("ai.composeEnd");
+  });
+});
+
+describe("another mailbox waits for a snippet or signature (plan 382)", () => {
+  it("says it's still saving, or that one couldn't be saved (the switch then asks: fix or discard; Astra's review, 6)", async () => {
+    writing.saved = false;
+    expect(await putAwayForSwitch()).toBe(en["mobile.mailbox.listsFirst"]);
+    writing.stuck = "snippets";
+    expect(await putAwayForSwitch()).toBe(en["mobile.mailbox.listsUnsaved"]);
+    writing.saved = true;
+    writing.stuck = null;
+    expect(await putAwayForSwitch()).toBeNull();
   });
 });

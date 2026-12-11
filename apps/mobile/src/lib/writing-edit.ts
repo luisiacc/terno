@@ -22,3 +22,14 @@ export const snippetEdit = {
   view: (s: Snippet | SnippetFields): SnippetView => ({ name: s.name, bodyText: s.bodyText, subject: s.subject, to: s.to, cc: s.cc, bcc: s.bcc, opened: { text: s.bodyText, html: s.bodyHtml } }),
   fields: ({ opened, ...v }: SnippetView): SnippetFields => ({ ...v, bodyHtml: keptHtml(v.bodyText, opened) }),
 };
+
+/**
+ * What a list shows besides its stored items (Astra's review, 6): each new one whose first save failed, under its id,
+ * by the name it was given, to open and fix or discard.
+ */
+export function notStored(list: readonly { id: string }[] | null, unsaved: Record<string, { name: string }>): { id: string; name: string }[] {
+  if (!list) return [];
+  return Object.entries(unsaved)
+    .filter(([id]) => !list.some((x) => x.id === id))
+    .map(([id, f]) => ({ id, name: f.name }));
+}

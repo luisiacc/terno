@@ -49,7 +49,7 @@ export default function SignaturePage() {
           )}
         </Section>
         <Section>
-          <SaveStatusRows status={status[e.id]} conflict={t("signatures.conflict")} retry={() => lists.signatures.retrySave(e.id)} keepMine={() => lists.signatures.keepMine(e.id)} loadTheirs={() => void e.loadTheirs()} />
+          <SaveStatusRows status={status[e.id]} conflict={t("signatures.conflict")} retry={() => lists.signatures.retrySave(e.id)} keepMine={() => lists.signatures.keepMine(e.id)} loadTheirs={() => void e.loadTheirs()} discard={e.discard} />
         </Section>
         {e.stored && (
           <Section>

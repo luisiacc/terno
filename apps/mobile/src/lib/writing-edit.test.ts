@@ -1,7 +1,7 @@
 import type { Signature, Snippet } from "@terno/core";
 import { plainSignatureHtml } from "@terno/client/signature-choice";
 import { expect, it } from "vitest";
-import { signatureEdit, snippetEdit } from "./writing-edit";
+import { notStored, signatureEdit, snippetEdit } from "./writing-edit";
 
 const rich = '<div><b>Ana Ruiz</b></div><div><img src="cid:terno-sig-0123456789abcdef0123456789abcdef@terno"></div>';
 
@@ -20,4 +20,10 @@ it("renaming a snippet, or changing what else it fills, keeps its formatting (As
   const snip = { id: "s_abcdefgh", name: "Thanks", bodyText: "Thanks for writing", bodyHtml: html, subject: "", to: "", cc: "", bcc: "", createdAt: 1, updatedAt: 1 } as Snippet;
   expect(snippetEdit.fields({ ...snippetEdit.view(snip), name: "Thank you", subject: "Re" })).toEqual({ name: "Thank you", bodyText: "Thanks for writing", bodyHtml: html, subject: "Re", to: "", cc: "", bcc: "" });
   expect(snippetEdit.fields({ ...snippetEdit.view(snip), bodyText: "Thanks!" }).bodyHtml).toBe(plainSignatureHtml("Thanks!"));
+});
+
+it("lists a new item whose first save failed under its id, beside the stored ones (Astra's review, 6)", () => {
+  const unsaved = { s_new: { name: "Intro" }, s_old: { name: "Kept" } };
+  expect(notStored([{ id: "s_old" }], unsaved)).toEqual([{ id: "s_new", name: "Intro" }]);
+  expect(notStored(null, unsaved)).toEqual([]);
 });

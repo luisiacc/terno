@@ -5,13 +5,14 @@ const background: ((s: string) => void)[] = [];
 vi.mock("react-native", () => ({ AppState: { addEventListener: (_: string, l: (s: string) => void) => (background.push(l), { remove: () => background.splice(background.indexOf(l), 1) }) } }));
 vi.mock("../ui/snack-store", () => ({ snack: { error: () => {} } }));
 
-const { putAwayWriting, writingLists } = await import("./writing");
+const { discardStuckWriting, putAwayWriting, stuckWriting, writingLists } = await import("./writing");
 
-function fake() {
+function fake(refuse = false) {
   const listeners = new Map<string, (v: unknown) => void>();
   const saves: unknown[] = [];
   const rpc = {
     call: vi.fn(async (m: string, p: { id: string; name: string }) => {
+      if (m === "snippets.save" && refuse) throw new Error("Too long");
       if (m === "snippets.save") return (saves.push(p), { ...p, updatedAt: 2, createdAt: 1 });
       return [];
     }),
@@ -41,5 +42,20 @@ describe("the phone's snippets and signatures (plan 382, Neon's review, 7)", () 
     const b = fake();
     expect(writingLists(b.rpc)).not.toBe(lists);
     expect(writingLists(b.rpc).snippetCells.list.get()).toBeNull();
+  });
+
+  it("a new snippet whose first save is refused holds a switch until it's fixed or let go (Astra's review, 6)", async () => {
+    const c = fake(true);
+    const lists = writingLists(c.rpc);
+    lists.snippets.beginEdit("s_2", null);
+    lists.snippets.queueSave("s_2", { name: "Long", bodyHtml: "", bodyText: "x", subject: "", to: "", cc: "", bcc: "" });
+    expect(await putAwayWriting()).toBe(false);
+    expect(stuckWriting()).toBe("snippets");
+    // what it wrote is kept, under its id, for its list to show
+    expect(Object.keys(lists.snippetCells.unsaved.get())).toEqual(["s_2"]);
+    discardStuckWriting();
+    expect(stuckWriting()).toBeNull();
+    expect(lists.snippetCells.unsaved.get()).toEqual({});
+    expect(await putAwayWriting()).toBe(true);
   });
 });
