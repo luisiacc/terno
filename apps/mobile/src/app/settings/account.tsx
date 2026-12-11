@@ -1,4 +1,5 @@
 import { accountStatus, accountTroubled, needsSignIn, serviceLabel } from "@terno/client/account-status";
+import { aiFeaturesOffered } from "@terno/client/ai-offer";
 import { signInMethod } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -7,6 +8,7 @@ import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { useClient } from "../../client-context";
 import { useBoot } from "../../lib/boot";
 import { useMailbox } from "../../lib/mailbox-context";
+import { aiOffer } from "../../lib/offer";
 import { connectAccount, GOOGLE_PERMISSIONS, removeAccount } from "../../lib/sign-in";
 import { markOf, usePalette } from "../../theme";
 import { Row, Section } from "../../ui/grouped";
@@ -16,7 +18,8 @@ import { snack } from "../../ui/snack-store";
 /**
  * Settings → Accounts → an account (plan 379 §6): its diamond, address, service and how it's doing; Sign In Again when
  * it needs it (the system's sheet, as Welcome); Remove Account after the system's confirm. One act at a time; an account
- * that goes while shown takes the page back with it, and the last one's removal brings Welcome (Neon 11).
+ * that goes while shown takes the page back with it, and the last one's removal brings Welcome (Neon 11). Where the AI
+ * features are offered, its Use AI and Show in “What matters” switches (plan 211, plan 380 §7).
  */
 export default function AccountPage() {
   const p = usePalette();
@@ -28,6 +31,8 @@ export default function AccountPage() {
   const account = boot?.accounts.find((a) => String(a.id) === id) ?? null;
   const [busy, setBusy] = useState<"signIn" | "remove" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // a switch shows its new place at once; put back if it couldn't be saved
+  const [switched, setSwitched] = useState<{ ai?: boolean; feed?: boolean }>({});
 
   // gone (removed here or elsewhere): back to the list, or out of Settings when it was the last
   const gone = boot !== null && account === null;
@@ -68,6 +73,18 @@ export default function AccountPage() {
     else snack.show(t("account.removed"));
   };
 
+  // plan 211's per-account switches, where the AI features are offered at all (plan 380 §7)
+  const ai = aiFeaturesOffered(aiOffer(boot));
+  const setSwitch = async (patch: { ai?: boolean; feed?: boolean }) => {
+    setSwitched((was) => ({ ...was, ...patch }));
+    try {
+      await client.call("accounts.update", { id: account.id, ...patch });
+    } catch (error) {
+      setSwitched((was) => ({ ...was, ...Object.fromEntries(Object.keys(patch).map((k) => [k, undefined])) }));
+      snack.error(error instanceof Error && error.message ? error.message : t("mobile.settings.saveFailed"));
+    }
+  };
+
   const confirmRemove = () =>
     Alert.alert(t("account.remove.title", { email: account.email }), t(account.kind === "gmail" ? "mobile.account.removeBodyGoogle" : "mobile.account.removeBody"), [
       { text: t("common.cancel"), style: "cancel" },
@@ -86,6 +103,12 @@ export default function AccountPage() {
             lines={[{ text: serviceLabel(account.kind) }, { text: problem ?? accountStatus(account, Date.now()), danger: problem !== null || accountTroubled(account) }]}
           />
         </Section>
+        {ai && (
+          <Section note={t("mobile.ai.accountNote")}>
+            <Row first label={t("account.ai")} accessory={{ kind: "switch", on: switched.ai ?? account.ai !== false, onChange: (on) => void setSwitch({ ai: on }) }} />
+            <Row first={false} label={t("account.feed")} accessory={{ kind: "switch", on: switched.feed ?? account.feed !== false, onChange: (on) => void setSwitch({ feed: on }) }} />
+          </Section>
+        )}
         {sample ? (
           <Section note={t("mobile.account.sample")} />
         ) : (

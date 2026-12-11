@@ -4667,6 +4667,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.toSort.teach": "Añadir archiva estos correos y enseña a Terno dónde va el correo como ellos.",
   "mobile.toSort.category": "Categoría",
   "mobile.toSort.addedAll": { one: "# correo añadido a categorías", other: "# correos añadidos a categorías" },
+  "mobile.ai.terno": "Terno AI",
   "mobile.ai.needsConsent": "Terno AI está lista. Empieza cuando la actives en Mi cuenta.",
   "mobile.ai.withPro": "La IA viene con Terno Pro. Hasta entonces, ninguna función de IA se usa en este teléfono.",
   "mobile.ai.sample": "El correo de ejemplo usa un modelo de demostración sin conexión, para que pruebes todas las funciones de IA sin una cuenta.",

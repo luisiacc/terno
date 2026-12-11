@@ -4735,6 +4735,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.toSort.teach": "Adding files these emails and teaches Terno where mail like them belongs.",
   "mobile.toSort.category": "Category",
   "mobile.toSort.addedAll": { one: "# email added to categories", other: "# emails added to categories" },
+  "mobile.ai.terno": "Terno AI",
   "mobile.ai.needsConsent": "Terno AI is ready. It starts once you turn it on in My Account.",
   "mobile.ai.withPro": "AI comes with Terno Pro. Until then, no AI features run on this phone.",
   "mobile.ai.sample": "The sample mail uses an offline demo model, so you can try every AI feature without an account.",
