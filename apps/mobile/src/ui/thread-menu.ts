@@ -1,7 +1,7 @@
 import { addToCategory, inAllOf, removeFromCategory } from "@terno/client/categories";
 import { folderRows } from "@terno/client/folder-tree";
 import type { PagedThreads } from "@terno/client/paged";
-import { actLeaves, actOnThreads, categoryTargets, folderTargetOk, movable, moveToCategory, moveToFolder, placeActionsOf, type ActSaid, type ListPlace } from "@terno/client/thread-actions";
+import { actLeaves, actOnThreads, categoryTargets, folderTargetOk, movable, moveToCategory, moveToFolder, placeActionsOf, type ActSaid, type Acted, type ListPlace } from "@terno/client/thread-actions";
 import type { RpcLike } from "@terno/client/rpc";
 import type { Category, Folder, ThreadAction, ThreadSummary } from "@terno/core";
 import type { Bootstrap } from "@terno/core/rpc";
@@ -51,6 +51,16 @@ export interface ThreadActs {
   left?: () => void;
   /** plan 382: New Category… for this conversation (Settings' page, which files it there once made) */
   newCategory?: (threadId: number) => void;
+  /** plan 400 (Astra's review, 14): each act's work as it begins, until its answer (and the way back): the reader's toolbar holds its acts meanwhile */
+  running?: (work: Promise<unknown>) => void;
+}
+
+/** an act's answer: back from the list it left; whoever holds while it runs hears of it */
+function answered(run: Promise<Acted>, o: ThreadActs): void {
+  const work = run.then((done) => {
+    if (done === "left") o.left?.();
+  });
+  o.running?.(work);
 }
 
 export const actName = (thread: ThreadSummary, action: ThreadAction) => (action === "moveToInbox" && thread.inTrash ? t("actions.restoreToInbox") : t(ACT[action]!.label));
@@ -59,9 +69,7 @@ export const actIcon = (thread: ThreadSummary, action: ThreadAction): IconName =
 export function actOn(thread: ThreadSummary, action: ThreadAction, o: ThreadActs): void {
   // the row leaving its list on screen: the rows below glide up into its place
   if (o.list && actLeaves(o.place, action)) animateNextListChange();
-  void actOnThreads(o.client, [thread], action, o.place, o.list, SAY).then((done) => {
-    if (done === "left") o.left?.();
-  });
+  answered(actOnThreads(o.client, [thread], action, o.place, o.list, SAY), o);
 }
 
 /** The conversation's place acts (Archive, Delete, Not spam …): what the reader's toolbar shows first */
@@ -99,10 +107,7 @@ export function categoryEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry |
           checked: on,
           onPress: () => {
             if (o.list) animateNextListChange();
-            const run = on ? removeFromCategory(o.client, [thread], c, o.place, o.list, SAY) : addToCategory(o.client, [thread], c, o.place, o.list, SAY);
-            void run.then((done) => {
-              if (done === "left") o.left?.();
-            });
+            answered(on ? removeFromCategory(o.client, [thread], c, o.place, o.list, SAY) : addToCategory(o.client, [thread], c, o.place, o.list, SAY), o);
           },
         };
       }),
@@ -118,10 +123,7 @@ export function moveEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry | nul
   const choices = () =>
     moveChoices(thread, o.place, boot.categories, boot.folders, (choice) => {
       if (o.list) animateNextListChange();
-      const run = choice.kind === "category" ? moveToCategory(o.client, [thread], choice.category, o.place, o.list, SAY) : moveToFolder(o.client, [thread], choice.folder, o.place, boot.categories, o.list, SAY);
-      void run.then((done) => {
-        if (done === "left") o.left?.();
-      });
+      answered(choice.kind === "category" ? moveToCategory(o.client, [thread], choice.category, o.place, o.list, SAY) : moveToFolder(o.client, [thread], choice.folder, o.place, boot.categories, o.list, SAY), o);
     });
   return { key: "move", label: t("actions.moveTo"), icon: "move", choices };
 }

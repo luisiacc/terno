@@ -18,6 +18,11 @@ import { useReduceMotion } from "./reduce-motion";
 
 /** the reader's type, as the native text beside it (17/24, the system face) */
 const FONT = "17px/24px -apple-system, system-ui, sans-serif";
+/**
+ * how tall a frame is before its page measures itself: a line of its text, so the conversation under it moves less as
+ * it does (plan 400, Astra's review, 13); its height then jumps to the page's, never animated (newsletters are huge)
+ */
+const LINE = 24;
 // (the package's class defaults its extra props to `undefined`, which leaves `WebViewProps & undefined`: none at all)
 type NoProps = Record<never, never>;
 const Web = WebView<NoProps>;
@@ -114,7 +119,7 @@ export function MailFrame({ message, spam, remoteImages, appearance, onLink }: M
         full={false}
         onEvent={onEvent}
         onGone={() => setCrashes((c) => c + 1)}
-        style={{ height: height || 1 }}
+        style={{ height: height || LINE }}
       />
       {said && (blockedRemote || said.quote || looks || blockedInline || clipped) ? (
         <View style={styles.controls}>

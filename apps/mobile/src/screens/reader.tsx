@@ -9,11 +9,14 @@ import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import Animated, { FadeIn } from "react-native-reanimated";
 import { useHeaderHeight } from "expo-router/react-navigation";
+import { actHold, type ActHold } from "../lib/act-hold";
 import { openAttachment } from "../lib/attachment-open";
 import { offersReplyAll } from "../lib/compose-open";
 import { composer } from "../lib/composer";
 import { outsideSpace, readOnOpen } from "../lib/read-on-open";
+import { readerAnchor } from "../lib/reader-anchor";
 import { useSpace } from "../lib/space";
 import { messageOfParam, newCategoryHref, placeOfParam } from "../routes";
 import { useBoot } from "../lib/boot";
@@ -27,6 +30,7 @@ import { Pill, ripple, showsPressed } from "../ui/kit";
 import { MailFrame, openWebLink } from "../ui/mail-frame";
 import { ReaderAi, type ReaderAiHandle } from "../ui/reader-ai";
 import { ReaderToolbar } from "../ui/reader-toolbar";
+import { useReduceMotion } from "../ui/reduce-motion";
 import { snack } from "../ui/snack-store";
 import { ThreadFollowups } from "../ui/thread-followups";
 import { useHidesTabBar } from "../ui/tab-bar";
@@ -136,14 +140,30 @@ export function Reader() {
 /** where a reader opened without its list (a deep link) acts from: where the conversation is */
 const placeOf = (thread: ThreadDetail["thread"]): ListPlace => ({ view: thread.inTrash ? "trash" : thread.inSpam ? "spam" : thread.inInbox ? "inbox" : "all", categoryId: null, reviewCategoryId: null, folder: null, query: "" });
 
-/** a toolbar button's act, felt as it's tapped: Delete firmer than the rest (plan 399 §5) */
-const felt = (e: MenuEntry): MenuEntry => {
+/**
+ * a toolbar button's act, felt as it's tapped: Delete firmer than the rest (plan 399 §5). A tap while another act runs
+ * (before the buttons are shown disabled) is refused, unfelt (plan 400, Astra's review, 14)
+ */
+const felt = (e: MenuEntry, hold: ActHold): MenuEntry => {
   const run = e.onPress;
-  return run ? { ...e, onPress: () => ((e.destructive ? haptic.destructive : haptic.act)(), run()) } : e;
+  if (!run) return e;
+  return {
+    ...e,
+    onPress: () => {
+      if (hold.held()) return;
+      (e.destructive ? haptic.destructive : haptic.act)();
+      run();
+    },
+  };
 };
 
-function Toolbar({ data, draft, ai, within, acts }: { data: ThreadDetail; draft: Draft | null; ai: { current: ReaderAiHandle | null }; within: readonly number[] | null; acts: ThreadActs }) {
+function Toolbar({ data, draft, ai, within, acts: given }: { data: ThreadDetail; draft: Draft | null; ai: { current: ReaderAiHandle | null }; within: readonly number[] | null; acts: ThreadActs }) {
   const thread = data.thread;
+  // plan 400 (Astra's review, 14): while an act runs the toolbar's buttons are disabled, so nothing is done twice; a
+  // failure keeps the conversation (its snack says why), one that took it out of the list goes back as it did
+  const [busy, setBusy] = useState(false);
+  const [hold] = useState(() => actHold(setBusy));
+  const acts: ThreadActs = { ...given, running: hold.run };
   const place = threadMenu(thread, acts, "place");
   const move = moveEntry(thread, acts);
   const category = categoryEntry(thread, acts);
@@ -166,13 +186,14 @@ function Toolbar({ data, draft, ai, within, acts }: { data: ThreadDetail; draft:
     ],
   };
   // the place's first two acts as buttons (Archive, Delete; Not spam …), Move to, Reply, then More: read, star, the rest
-  const buttons = [...place.slice(0, 2).map(felt), ...(move ? [move] : []), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: [...state, ...place.slice(2), ...(category ? [category] : [])] }];
-  return <ReaderToolbar id={thread.id} buttons={buttons} />;
+  const buttons = [...place.slice(0, 2).map((e) => felt(e, hold)), ...(move ? [move] : []), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: [...state, ...place.slice(2), ...(category ? [category] : [])] }];
+  return <ReaderToolbar id={thread.id} buttons={buttons} disabled={busy} />;
 }
 
 /**
  * `ai`: the AI card's handle, null in a preview (which asks no AI: plan 380, nothing starts from a screen that isn't open).
- * `at`: a message asked for (an Ask source's), open and scrolled to once it's laid out.
+ * `at`: a message asked for (an Ask source's), open and scrolled to once it's laid out, and kept there while what's above
+ * it grows, until the user takes the scroll view (plan 400, Astra's review, 13: `readerAnchor`).
  */
 function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
@@ -191,17 +212,28 @@ function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearan
   }, [messages]);
   const isOpen = (m: MessageDetail) => toggled.get(m.id) ?? shown.get(m.id) ?? opensAt(m);
   const spam = spamConversation(thread);
-  // the message asked for, under the bar (iOS lays the content under it, inset by its height), once
+  // a body the user opens fades in (plan 400, Astra's review, 14); none as the conversation first shows
+  const reduced = useReduceMotion();
+  // the message asked for, under the bar (iOS lays the content under it, inset by its height), held there
   const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null);
-  const scrolled = useRef(false);
+  const [anchor] = useState(readerAnchor);
   const header = useHeaderHeight();
-  const reached = (y: number) => {
-    if (scrolled.current) return;
-    scrolled.current = true;
-    scroll.current?.scrollTo({ y: Math.max(0, y - (Platform.OS === "ios" ? header : 0)), animated: false });
+  const inset = Platform.OS === "ios" ? header : 0;
+  const to = (y: number | null) => {
+    if (y !== null) scroll.current?.scrollTo({ y, animated: false });
   };
+  const reached = (y: number) => to(anchor.placed(y, inset));
   return (
-    <ScrollView ref={scroll} contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: p.bg }} contentContainerStyle={styles.page}>
+    <ScrollView
+      ref={scroll}
+      contentInsetAdjustmentBehavior="automatic"
+      style={{ backgroundColor: p.bg }}
+      contentContainerStyle={styles.page}
+      onContentSizeChange={at === null ? undefined : () => to(anchor.resized(inset))}
+      onTouchStart={anchor.release}
+      onScrollBeginDrag={anchor.release}
+      onMomentumScrollBegin={anchor.release}
+    >
       <Text accessibilityRole="header" style={[styles.subject, { color: p.ink }]}>
         {thread.subject || t("common.noSubject")}
       </Text>
@@ -209,7 +241,7 @@ function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearan
       {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
       <ThreadFollowups thread={thread} messages={messages} />
       {messages.map((m, i) => (
-        <Message key={m.id} message={m} first={i === 0} onPlaced={m.id === at ? reached : undefined} open={isOpen(m)} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} />
+        <Message key={m.id} message={m} first={i === 0} onPlaced={m.id === at ? reached : undefined} open={isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} />
       ))}
       {drafts.map((d) => (
         <Pressable
@@ -230,7 +262,8 @@ function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearan
   );
 }
 
-function Message({ message, first, onPlaced, open, toggle, spam, remoteImages, appearance }: { message: MessageDetail; first: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+/** `fades`: its body was opened by a tap, and fades in as it shows (never under Reduce Motion) */
+function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteImages, appearance }: { message: MessageDetail; first: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const name = message.from.name || message.from.email;
   const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
@@ -264,14 +297,17 @@ function Message({ message, first, onPlaced, open, toggle, spam, remoteImages, a
         </View>
       </Pressable>
       {open && (
-        <View style={styles.body}>
+        <Animated.View entering={fades ? OPENS : undefined} style={styles.body}>
           {message.bodyHtml ? <MailFrame message={message} spam={spam} remoteImages={remoteImages} appearance={appearance} onLink={onLink} /> : <PlainBody text={message.bodyText ?? message.snippet} />}
           {files.length > 0 && <Files message={message} files={files} />}
-        </View>
+        </Animated.View>
       )}
     </View>
   );
 }
+
+/** a body the user opens: its opacity alone, within the motion cap; its header stays still (plan 400, Astra's review, 14) */
+const OPENS = FadeIn.duration(80);
 
 /** a plain-text message, its quoted history folded until asked (plan 318) */
 function PlainBody({ text }: { text: string }) {
@@ -333,7 +369,8 @@ const styles = StyleSheet.create({
   message: { paddingVertical: 14 },
   draft: { borderTopWidth: StyleSheet.hairlineWidth, gap: 2 },
   draftLabel: { ...type.subhead, fontWeight: type.headline.fontWeight },
-  from: { flexDirection: "row", alignItems: "center", gap: 12 },
+  // top-aligned: the sender's line stays where it is as the snippet under it goes and comes (plan 400, Astra's review, 14)
+  from: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   who: { flex: 1, minWidth: 0 },
   l1: { flexDirection: "row", alignItems: "baseline", gap: 8 },
   name: { ...type.headline, flex: 1 },

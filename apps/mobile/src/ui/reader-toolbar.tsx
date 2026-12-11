@@ -10,24 +10,25 @@ import { ripple } from "./kit";
 /**
  * Plan 397 §3: the reader's bottom bar. On iOS the system's own toolbar (`Stack.Toolbar`), each button an SF Symbol and
  * each menu iOS's; on Android a bar of the same buttons whose menus are the root's sheet (Stage 6 makes it Material's).
- * `buttons` act at once; an entry with choices (Move to, More) opens them.
+ * `buttons` act at once; an entry with choices (Move to, More) opens them. `disabled`: every button, while an act runs
+ * (plan 400, Astra's review, 14).
  */
-export function ReaderToolbar({ id, buttons }: { id: number; buttons: MenuEntry[] }) {
+export function ReaderToolbar({ id, buttons, disabled = false }: { id: number; buttons: MenuEntry[]; disabled?: boolean }) {
   if (Platform.OS === "ios") {
     return (
       <Stack.Toolbar>
-        {buttons.flatMap((b, i) => [...(i > 0 ? [<Stack.Toolbar.Spacer key={`s${b.key}`} />] : []), iosItem(b)])}
+        {buttons.flatMap((b, i) => [...(i > 0 ? [<Stack.Toolbar.Spacer key={`s${b.key}`} />] : []), iosItem(b, disabled)])}
       </Stack.Toolbar>
     );
   }
-  return <Bar id={id} buttons={buttons} />;
+  return <Bar id={id} buttons={buttons} disabled={disabled} />;
 }
 
-function iosItem(b: MenuEntry): ReactNode {
+function iosItem(b: MenuEntry, disabled: boolean): ReactNode {
   const choices = choicesOf(b);
-  if (!choices) return <Stack.Toolbar.Button key={b.key} icon={sfSymbol(b.icon ?? "more")} accessibilityLabel={b.label} onPress={() => b.onPress?.()} />;
+  if (!choices) return <Stack.Toolbar.Button key={b.key} icon={sfSymbol(b.icon ?? "more")} accessibilityLabel={b.label} disabled={disabled} onPress={() => b.onPress?.()} />;
   return (
-    <Stack.Toolbar.Menu key={b.key} icon={sfSymbol(b.icon ?? "more")} accessibilityLabel={b.label} title={b.label}>
+    <Stack.Toolbar.Menu key={b.key} icon={sfSymbol(b.icon ?? "more")} accessibilityLabel={b.label} title={b.label} disabled={disabled}>
       {choices.map(menuItem)}
     </Stack.Toolbar.Menu>
   );
@@ -49,7 +50,7 @@ function menuItem(m: MenuEntry): ReactNode {
   );
 }
 
-function Bar({ id, buttons }: { id: number; buttons: MenuEntry[] }) {
+function Bar({ id, buttons, disabled }: { id: number; buttons: MenuEntry[]; disabled: boolean }) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const openMenu = useOwnedMenu(id);
@@ -61,6 +62,8 @@ function Bar({ id, buttons }: { id: number; buttons: MenuEntry[] }) {
           key={b.key}
           accessibilityRole="button"
           accessibilityLabel={b.label}
+          accessibilityState={{ disabled }}
+          disabled={disabled}
           hitSlop={8}
           onPress={() => {
             const choices = choicesOf(b);
@@ -69,7 +72,7 @@ function Bar({ id, buttons }: { id: number; buttons: MenuEntry[] }) {
           }}
           style={styles.button}
         >
-          <Icon name={b.icon ?? "more"} size={22} color={p.accent} />
+          <Icon name={b.icon ?? "more"} size={22} color={disabled ? p.ink3 : p.accent} />
         </Pressable>
       ))}
     </View>
