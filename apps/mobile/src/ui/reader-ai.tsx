@@ -13,8 +13,9 @@ import { SummaryCard, type SummaryShown } from "../lib/ai-summary";
 import { useBoot } from "../lib/boot";
 import { composer } from "../lib/composer";
 import { landReply } from "../lib/reply-land";
-import { metrics, usePalette } from "../theme";
+import { usePalette } from "../theme";
 import { FadeWords } from "./fade-words";
+import { AiCard } from "./ai-card";
 import { Icon } from "./icon";
 import { Pill } from "./kit";
 import { snack } from "./snack-store";
@@ -111,7 +112,7 @@ export function AiCardView({ summary, reply, onRetry, onAnswer }: { summary: Sum
   const written = reply?.phase === "ready" && reply.row.body ? reply.row.body : null;
   return (
     <View style={styles.wrap}>
-      <View style={[styles.card, { backgroundColor: p.aiCard }]}>
+      <AiCard>
         {summary.kind !== "nothing" ? (
           <>
             <View style={styles.head}>
@@ -168,7 +169,7 @@ export function AiCardView({ summary, reply, onRetry, onAnswer }: { summary: Sum
             </View>
           </View>
         ) : null}
-      </View>
+      </AiCard>
     </View>
   );
 }
@@ -186,14 +187,8 @@ function Answer({ label, onPress }: { label: string; onPress: () => void }) {
   );
 }
 
-/** the card's edge from the screen's */
-const CARD_IN = 8;
-
 const styles = StyleSheet.create({
-  // wider than the page's text by its padding, so its words start on the conversation's line (AGENTS: a filled box may sit
-  // wider to keep text on one line)
-  wrap: { marginHorizontal: CARD_IN - metrics.gutter, paddingBottom: 8 },
-  card: { borderRadius: 20, paddingTop: 13, paddingBottom: 14, paddingHorizontal: metrics.gutter - CARD_IN },
+  wrap: { paddingBottom: 8 },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 },
   title: { fontWeight: "600" },
   text: { fontSize: 15.5, lineHeight: 21.5, letterSpacing: -0.28 },

@@ -21,7 +21,7 @@ export function AnswerCard({ turn, onCite }: { turn: AskTurn; onCite: (n: number
   const p = usePalette();
   const count = sourcesOf(turn).length;
   return (
-    <AiCard style={styles.card}>
+    <AiCard within="edge">
       {answerBlocks(turn.answer ?? "").map((block, i) =>
         block.kind === "p" ? (
           <Text key={i} style={[styles.p, i > 0 && styles.next, { color: p.ink }]}>
@@ -97,7 +97,7 @@ export function RunningCard({ running, onStop }: { running: AskRunning; onStop: 
     .toString(16)
     .padStart(2, "0");
   return (
-    <AiCard style={styles.card}>
+    <AiCard within="edge">
       {text ? (
         <Text style={[styles.p, { color: p.ink }]}>
           {settled}
@@ -117,7 +117,6 @@ export function RunningCard({ running, onStop }: { running: AskRunning; onStop: 
 }
 
 const styles = StyleSheet.create({
-  card: { marginHorizontal: 16 },
   p: { fontSize: 17, lineHeight: 25, letterSpacing: -0.41 },
   next: { marginTop: 10 },
   item: { flexDirection: "row", gap: 8 },
