@@ -15,6 +15,8 @@ export default function WelcomeStack() {
   const p = usePalette();
   const reduced = useReduceMotion();
   const bare = { headerShown: true, headerTransparent: true, headerTitle: "", headerShadowVisible: false, headerTintColor: p.accent, headerBackButtonDisplayMode: "minimal" } as const;
+  // the IMAP form is Settings' grouped rows: Settings' own bar and ground (settings/_layout.tsx)
+  const grouped = { headerTintColor: p.accent, headerTitleStyle: { color: p.ink }, headerShadowVisible: false, headerStyle: { backgroundColor: p.grouped }, contentStyle: { backgroundColor: p.grouped } } as const;
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg }, animation: reduced ? "none" : "default" }}>
       {/* each step's title names the system's Back for VoiceOver on the step after it (the bar shows no words); the
@@ -26,7 +28,7 @@ export default function WelcomeStack() {
       <Stack.Screen name="add-mail" options={{ ...bare, title: t("mobile.onboarding.addMail.title") }} />
       {/* plan 387: iCloud and other mail, the IMAP form, on a bar with its title */}
       {/* Back names Add your mail on both paths: pushed after the pages, or at index on a later visit (Astra's review 5) */}
-      <Stack.Screen name="other-mail" options={{ headerShown: true, title: t(otherMailTitle(Platform.OS)), headerTintColor: p.accent, headerBackTitle: t("mobile.onboarding.addMail.title") }} />
+      <Stack.Screen name="other-mail" options={{ headerShown: true, title: t(otherMailTitle(Platform.OS)), headerBackTitle: t("mobile.onboarding.addMail.title"), ...grouped }} />
     </Stack>
   );
 }
