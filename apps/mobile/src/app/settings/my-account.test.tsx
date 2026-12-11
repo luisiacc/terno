@@ -134,6 +134,20 @@ describe("My Account in the sample mail (plan 385 §4; a demo never sells, plan 
   });
 });
 
+describe("the Free row leads to the offer (Astra's review of §1–4, 4)", () => {
+  it.each(["demo", "mail"] as const)("in the %s mailbox, it scrolls to the card and moves VoiceOver's focus to its heading", async (which) => {
+    h.which = which;
+    await render(MyAccount);
+    await act(async () => button(t("pro.plan.free"))!.click());
+    expect(h.scrollTo).toHaveBeenCalledWith({ y: 400, animated: false });
+    expect(h.focus).toHaveBeenCalledTimes(1);
+    const [heading, event] = h.focus.mock.calls[0] as unknown as [HTMLElement, string];
+    expect(event).toBe("focus");
+    expect(heading.getAttribute("role")).toBe("heading");
+    expect(heading.textContent).toBe(t("pro.plan.adds"));
+  });
+});
+
 describe("My Account without StoreKit (Android; Astra's review of §1–4, 2)", () => {
   it("the sample mail shows Pro's card without a price, and nothing to buy", async () => {
     h.storeKit = false;

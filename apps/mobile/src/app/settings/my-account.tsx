@@ -9,8 +9,8 @@ import type { ManagedAi } from "@terno/core/rpc";
 import { PAIR_CODE_DIGITS } from "@terno/core";
 import { getLocale, localeTag, rich, t, type Key } from "@terno/i18n";
 import { Stack, useNavigation, useRouter, type Href } from "expo-router";
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
+import { AccessibilityInfo, ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View, type HostInstance } from "react-native";
 import { appStore } from "../../../modules/terno-iap";
 import { restoreMark } from "../../host/expo";
 import { useBoot } from "../../lib/boot";
@@ -61,6 +61,8 @@ export default function MyAccount() {
   const apple = useAppleFlow(!!boot && !!appStore && (sample || appleOffered(boot.plan, { demo: false, storeKit: true })));
   const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const [offerAt, setOfferAt] = useState<number | null>(null);
+  // the offer's heading, where the Free row moves VoiceOver's focus as it scrolls there (Astra's review of §1–4, 4)
+  const offerHeading = useRef<HostInstance>(null);
   if (!boot) {
     return (
       <>
@@ -81,7 +83,11 @@ export default function MyAccount() {
   };
   const view = appleOfferView(boot.plan, { demo: sample, storeKit: !!appStore }, apple.state);
   const card = view.kind === "sample" || view.kind === "sell";
-  const free: FreeOffer = { line: view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "noStore" ? t("mobile.pro.noStore") : null, onPress: card && offerAt !== null ? () => scroll.current?.scrollTo({ y: offerAt, animated: false }) : undefined };
+  const showOffer = (y: number) => {
+    scroll.current?.scrollTo({ y, animated: false });
+    if (offerHeading.current) AccessibilityInfo.sendAccessibilityEvent(offerHeading.current, "focus");
+  };
+  const free: FreeOffer = { line: view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "noStore" ? t("mobile.pro.noStore") : null, onPress: card && offerAt !== null ? () => showOffer(offerAt) : undefined };
   return (
     <>
       <Stack.Screen options={{ title: t("settings.tab.account") }} />
@@ -90,7 +96,7 @@ export default function MyAccount() {
         {/* plan 372: Pro through the App Store, where the desktop would offer it; plan 385: shown, not sold, in the sample mail */}
         {card && (
           <View onLayout={(e) => setOfferAt(e.nativeEvent.layout.y)}>
-            {view.kind === "sell" && apple.flow ? <AppleOffer flow={apple.flow} state={apple.state} missing={view.missing} /> : view.kind === "sample" ? <SampleOffer price={view.price} /> : null}
+            {view.kind === "sell" && apple.flow ? <AppleOffer flow={apple.flow} state={apple.state} missing={view.missing} heading={offerHeading} /> : view.kind === "sample" ? <SampleOffer price={view.price} heading={offerHeading} /> : null}
           </View>
         )}
         {standing.kind !== "unavailable" && <DevicesSection onStepUp={stepUp} />}
@@ -236,10 +242,10 @@ function useAppleFlow(active: boolean): { flow: ApplePurchaseFlow | null; state:
 }
 
 /** What Pro adds (the desktop's six lines and what Terno AI sends), then StoreKit's price where it's known */
-function ProCard({ price, note, children }: { price: string | null; note?: string; children: ReactNode }) {
+function ProCard({ price, note, heading, children }: { price: string | null; note?: string; heading: Ref<HostInstance>; children: ReactNode }) {
   const p = usePalette();
   return (
-    <Section title={t("pro.plan.adds")} note={note}>
+    <Section title={t("pro.plan.adds")} note={note} titleRef={heading}>
       <View style={styles.block}>
         {PRO_BENEFITS.map((key) => (
           <Text key={key} style={[type.subhead, { color: p.ink2 }]}>
@@ -264,10 +270,10 @@ function ProCard({ price, note, children }: { price: string | null; note?: strin
  * Plan 385 §4 (Astra's review, 6): the sample mail's Pro, information only. A demo never sells (plan 347), so there's no
  * Get Pro or Restore: its one button switches to your own mail, where the same card sells.
  */
-function SampleOffer({ price }: { price: string | null }) {
+function SampleOffer({ price, heading }: { price: string | null; heading: Ref<HostInstance> }) {
   const switchMailbox = useSwitchMailbox();
   return (
-    <ProCard price={price} note={t("mobile.pro.sample.note")}>
+    <ProCard price={price} note={t("mobile.pro.sample.note")} heading={heading}>
       <Row first={false} tone="accent" label={t("mobile.pro.sample.add")} onPress={() => void switchMailbox("mail")} />
     </ProCard>
   );
@@ -279,7 +285,7 @@ function SampleOffer({ price }: { price: string | null }) {
  * price (StoreKit's, in the person's currency) largest, how it renews and is cancelled, and the Terms and Privacy. Then
  * Get Pro and Restore Purchases; what came of either stays said under them.
  */
-function AppleOffer({ flow, state, missing }: { flow: ApplePurchaseFlow; state: ApplePurchaseState | null; missing: boolean }) {
+function AppleOffer({ flow, state, missing, heading }: { flow: ApplePurchaseFlow; state: ApplePurchaseState | null; missing: boolean; heading: Ref<HostInstance> }) {
   const p = usePalette();
   useEffect(() => {
     if (state?.outcome === "pro") snack.show(t("mobile.pro.apple.bought"));
@@ -291,7 +297,7 @@ function AppleOffer({ flow, state, missing }: { flow: ApplePurchaseFlow; state: 
   const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
   return (
     <>
-      <ProCard price={price} note={price ? t("mobile.pro.apple.terms", { price }) : undefined}>
+      <ProCard price={price} note={price ? t("mobile.pro.apple.terms", { price }) : undefined} heading={heading}>
         {price ? null : missing ? <Row first={false} label={t("mobile.pro.apple.missing")} /> : <Row first={false} lead={<ActivityIndicator />} label={t("mobile.loading")} />}
         {price && <Row first={false} tone="accent" lead={busy === "buy" ? <ActivityIndicator /> : undefined} label={busy === "buy" ? t("mobile.pro.apple.buying") : t("pro.get", { price })} onPress={busy ? undefined : () => void flow.buy()} />}
         <Row first={false} tone="accent" lead={busy === "restore" ? <ActivityIndicator /> : undefined} label={busy === "restore" ? t("mobile.pro.apple.restoring") : t("mobile.pro.apple.restore")} onPress={busy ? undefined : () => void flow.restore()} />

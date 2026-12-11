@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { useState, type ReactNode, type Ref } from "react";
+import { Pressable, StyleSheet, Switch, Text, View, type HostInstance } from "react-native";
 import { usePalette } from "../theme";
 import { Icon, type IconName } from "./icon";
 import { type } from "./type";
@@ -7,14 +7,15 @@ import { ripple, showsPressed } from "./kit";
 
 /**
  * Plan 377 §6 (design 09): iOS's inset grouped list, drawn once for Settings: a section is a rounded card on the grouped
- * ground with its title above and a note below; a row is 52 pt, its hairline starting under its text.
+ * ground with its title above and a note below; a row is 52 pt, its hairline starting under its text. `titleRef`: the
+ * title's native view, for a screen reader's focus moved to it.
  */
-export function Section({ title, note, children }: { title?: string; note?: string; children?: ReactNode }) {
+export function Section({ title, note, children, titleRef }: { title?: string; note?: string; children?: ReactNode; titleRef?: Ref<HostInstance> }) {
   const p = usePalette();
   return (
     <View style={styles.section}>
       {title ? (
-        <Text accessibilityRole="header" style={[type.footnote, styles.title, { color: p.ink2 }]}>
+        <Text ref={titleRef} accessibilityRole="header" style={[type.footnote, styles.title, { color: p.ink2 }]}>
           {title}
         </Text>
       ) : null}
