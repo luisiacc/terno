@@ -115,7 +115,13 @@ export async function cancelElsewhere(sendId: string): Promise<void> {
 export async function editScheduled(draftId: number): Promise<boolean> {
   const owner = ownership();
   try {
-    await client.call("scheduled.cancel", { draftId });
+    // plan 371 (Astra's review 3): shared with other devices and Terno can't be reached: it won't be sent, and the
+    // draft comes back once the cancel is done there
+    if ((await client.call("scheduled.cancel", { draftId })).pending) {
+      owner.stop();
+      snack(t("sendLater.cancelling"));
+      return false;
+    }
   } catch (error) {
     owner.stop();
     snack.error(t("sendLater.editFailed"), { description: errorText(error) });

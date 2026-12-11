@@ -63,6 +63,11 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, done }: { c
               {t("sendLater.unsure")}
             </p>
           )}
+          {current.cancelling && (
+            <p className="text-xs text-muted-foreground" data-testid="send-later-cancelling">
+              {t("sendLater.cancelling")}
+            </p>
+          )}
           {current.here && (
             <p className="text-xs text-muted-foreground" data-testid="send-later-here">
               {t("sendLater.here")}

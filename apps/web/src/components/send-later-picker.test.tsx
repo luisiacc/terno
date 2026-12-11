@@ -28,3 +28,16 @@ it("a custom moment that passed while the picker stayed open isn't scheduled (it
   await act(async () => root.unmount());
   host.remove();
 });
+
+it("plan 371 (Astra's review 3): a shared send whose cancel waits for Terno says so", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const current = { draftId: 1, sendAt: Date.now() + 3_600_000, accountId: 1, threadId: null, mode: "new" as const, to: [], subject: "Lunch", error: null, retryAt: null, cancelling: true as const };
+  await act(async () => root.render(<SendLaterPicker current={current} onPick={() => {}} done={() => {}} />));
+  expect(host.querySelector("[data-testid=send-later-cancelling]")?.textContent).toBe("It won’t be sent. Terno finishes cancelling it once it’s back online, and the draft comes back then.");
+  await act(async () => root.render(<SendLaterPicker current={{ ...current, cancelling: undefined }} onPick={() => {}} done={() => {}} />));
+  expect(host.querySelector("[data-testid=send-later-cancelling]")).toBeNull();
+  await act(async () => root.unmount());
+  host.remove();
+});

@@ -104,3 +104,16 @@ it("plan 170 (Codex critique #4): a scheduled message's Send now is a send, so i
   await rescheduleScheduled(5, 1, true);
   expect(sound.playSendSound).toHaveBeenCalledOnce();
 });
+
+it("plan 371 (Astra's review 3): Edit message while Terno can't be reached says the cancel waits, and opens nothing", async () => {
+  const { editScheduled } = await import("./scheduled");
+  const { resetSnacks, useSnack } = await import("./snack");
+  resetSnacks();
+  compose.openStoredDraft.mockClear();
+  mocks.call.mockImplementation(async (method: string) => (method === "scheduled.cancel" ? { ok: true, pending: true } : method === "drafts.list" ? [stored(41)] : { ok: true }));
+  applyScheduled({ items: [item(41)], failed: [] });
+  expect(await editScheduled(41)).toBe(false);
+  expect(compose.openStoredDraft).not.toHaveBeenCalled();
+  expect(useScheduled.getState().byDraft.has(41)).toBe(true);
+  expect(useSnack.getState().current?.message).toBe("It won’t be sent. Terno finishes cancelling it once it’s back online, and the draft comes back then.");
+});
