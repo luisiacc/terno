@@ -12,8 +12,11 @@ const SNIPPET_MAX = 200;
 const LINE_READ = 8192;
 
 const ANGLE_URL = /<\s*(?:https?:\/\/|www\.|mailto:)[^<>\s]*\s*>/gi;
-/** `[text](target "title")` and `![alt](target)`: the words stay. */
-const MD_LINK = /!?\[([^[\]]*)\]\(\s*<?[^()\s<>]*>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+/**
+ * `[text](target "title")` and `![alt](target)`: the words stay. The target one balanced pair deep ("a_(b)"), no spaces
+ * but before its title: each part starts on a character the one before can't take, so a broken one fails at once.
+ */
+const MD_LINK = /!?\[([^[\]]*)\]\(<?(?:[^()\s<>]|\([^()\s]*\))*>?(?: (?:"[^"]*"|'[^']*'))?\)/g;
 /** (to a bracket: "(https://…)" leaves "()", which goes) */
 const BARE_URL = /(?<![\p{L}\p{N}@.\-/])(?:https?:\/\/|www\.|mailto:)[^\s<>"()[\]]*/giu;
 /** What removing a link's target leaves: "()", "[]", "<>". */
@@ -57,7 +60,8 @@ export function cleanSnippetLine(line: string): string {
  */
 class SnippetLines {
   private text = "";
-  private state: "leading" | "quoted" | "text" = "leading";
+  /** "rest": a line read as far as LINE_READ, the rest of it skipped */
+  private state: "leading" | "quoted" | "text" | "rest" = "leading";
   private line = "";
   private full = false;
 
@@ -78,7 +82,14 @@ class SnippetLines {
           else { this.state = "text"; at = first; }
         }
       }
-      if (this.state === "text" && this.line.length < LINE_READ) this.line += chunk.slice(at, Math.min(end, at + LINE_READ - this.line.length));
+      if (this.state === "text") {
+        this.line += chunk.slice(at, Math.min(end, at + LINE_READ - this.line.length));
+        // as much of the line as is read: it counts now, so a preview it fills doesn't wait for the line's end (Codex review)
+        if (this.line.length >= LINE_READ) {
+          this.endLine();
+          if (!ends) this.state = "rest";
+        }
+      }
       if (ends) this.endLine();
       at = end + 1;
     }
@@ -86,7 +97,7 @@ class SnippetLines {
   }
 
   private endLine(): void {
-    if (this.state === "text") {
+    if (this.state === "text" && this.line) {
       const clean = cleanSnippetLine(this.line);
       if (clean) this.text += this.text ? ` ${clean}` : clean;
       if (this.text.length > SNIPPET_MAX) this.full = true;

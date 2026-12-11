@@ -49,6 +49,20 @@ describe("a clean preview", () => {
     expect(cleanSnippetLine("x".repeat(20_000))).toHaveLength(8192);
   });
 
+  // Codex code review
+  it("keeps a balanced target's words; a broken link is text", () => {
+    expect(makeSnippet("[guide](https://acme.example/a_(b)) now")).toBe("guide now");
+    // (a target with spaces isn't one: the text stays, read at once; its time is the ingest gates' to watch)
+    expect(makeSnippet(`[x](${" ".repeat(8000)}X(`)).toBe("[x]( X(");
+  });
+
+  it("returns once the preview is full, mid-way through a very long line", async () => {
+    let yields = 0;
+    const text = "The report is ready. ".repeat(12) + "x".repeat(32768 * 128);
+    expect(await prepareBodySnippet(text, async () => void yields++)).toBe(makeSnippet(text));
+    expect(yields).toBeLessThanOrEqual(1);
+  });
+
   it("is the same read from parts as from the whole text", async () => {
     const text = "> quoted\n# News\nRead [the guide](https://acme.example/g).\n<p>Hi&amp;bye</p>\n" + "word ".repeat(80);
     for (const size of [1, 3, 7, 64, 10_000]) {
