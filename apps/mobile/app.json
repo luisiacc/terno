@@ -49,6 +49,10 @@
       "oauth": {
         "google": "616504883804-69qq9cmqbdgao0forg4q0bctijra266d.apps.googleusercontent.com",
         "microsoft": "aa6a1a73-b980-47e9-9b13-e0c62f443159"
+      },
+      "cloud": {
+        "cloudUrl": "https://cloud.terno.app",
+        "entitlementKeys": [{ "keyId": "production-2026-12-06T20-37-03-752Z", "publicKey": "uG_D5Upja59hJJVPQNjg0wXB8ezPIGxpm0MlE_8pcv0" }]
       }
     }
   }

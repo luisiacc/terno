@@ -6,7 +6,9 @@ import { Directory, File, Paths } from "expo-file-system";
 import { AppState, Linking, Platform } from "react-native";
 import { DEMO_CORPUS_GZ } from "../demo/corpus";
 import { demoSeedStopped, readCorpus, seedPhoneDemo } from "../demo/seed";
+import * as Device from "expo-device";
 import { mobileCipher } from "./cipher";
+import { phoneCloud } from "./cloud";
 import { startEngine, type Engine, type EngineOptions } from "./engine";
 import { whichOf, type Which } from "./mailbox";
 import { expoFileSystem, fileUrl, mobilePlatform, pathOf, secureKeyStore, systemAuthBrowser } from "./expo";
@@ -45,6 +47,10 @@ function phoneOptions(which: Which): EngineOptions {
     providers: mobileRegistry({ receiver: signInSheet(systemAuthBrowser, { os: Platform.OS, bundleId: app.expo.ios.bundleIdentifier }) }),
     // only yours connects accounts: the sample mail has no clients to sign in with (Astra's plan 379 review)
     ...(!demo && { oauth: phoneClients(app.expo.extra?.oauth) }),
+    // plan 380 §1: Pro's server, yours only (the sample mail never sells or reaches it, chooseCloud's rule)
+    cloud: phoneCloud(app.expo.extra?.cloud, demo),
+    // the model ("iPhone 16 Pro"): iOS gives an app the phone's own name only with an entitlement Apple grants rarely
+    deviceName: Device.modelName ?? Device.deviceName ?? undefined,
     // the sign-in itself is the sheet's; this is the browser for anything else the backend opens
     openExternal: async (url) => {
       await Linking.openURL(url);

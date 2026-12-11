@@ -4,12 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 // the native glue, faked: a Documents folder that can't be made
 vi.mock("expo-file-system", () => ({ Paths: { document: { uri: "file:///nowhere/Documents/" } }, Directory: class {} }));
 vi.mock("react-native", () => ({ AppState: { addEventListener: () => ({ remove() {} }) }, Linking: {}, Platform: { OS: "ios" } }));
+vi.mock("expo-device", () => ({ modelName: "iPhone 16 Pro", deviceName: "iPhone" }));
 vi.mock("terno-sqlite", () => ({ TernoSqlite: {} }));
 vi.mock("../demo/corpus", () => ({ DEMO_CORPUS_GZ: "" }));
 vi.mock("../demo/seed", () => ({ demoSeedStopped: () => false, readCorpus: () => null, seedPhoneDemo: async () => {} }));
 const disk = { full: true };
-const started: { oauth?: unknown }[] = [];
-vi.mock("./engine", () => ({ startEngine: async (options: { oauth?: unknown }) => (started.push(options), { stop: async () => {} }) }));
+const started: { oauth?: unknown; cloud?: { cloudUrl: string }; deviceName?: string }[] = [];
+vi.mock("./engine", () => ({ startEngine: async (options: (typeof started)[number]) => (started.push(options), { stop: async () => {} }) }));
 // the worker runtimes are made when a job first needs one: never, here
 vi.mock("./worklets", () => ({ openWorklet: () => { throw new Error("no worker runtime in this test"); } }));
 vi.mock("./expo", () => ({
@@ -31,7 +32,7 @@ describe("plan 379 §1: opening one of the phone's mailboxes", () => {
     await expect(opened).rejects.toThrow("no space left on the device");
   });
 
-  it("only yours gets the clients to sign in with: the sample mail connects nothing (Astra's plan 379 review)", async () => {
+  it("only yours gets the clients to sign in with and Pro's server: the sample mail connects nothing (Astra's plan 379 review, plan 380 §1)", async () => {
     disk.full = false;
     const [, a] = createMemoryTransportPair();
     const [, b] = createMemoryTransportPair();
@@ -40,6 +41,9 @@ describe("plan 379 §1: opening one of the phone's mailboxes", () => {
     disk.full = true;
     expect(started[0]!.oauth).toBeDefined();
     expect(started[1]!.oauth).toBeUndefined();
+    expect(started[0]!.cloud?.cloudUrl).toBe("https://cloud.terno.app");
+    expect(started[1]!.cloud).toBeUndefined();
+    expect(started[0]!.deviceName).toBe("iPhone 16 Pro");
   });
 });
 

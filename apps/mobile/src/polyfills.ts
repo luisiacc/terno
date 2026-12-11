@@ -4,7 +4,7 @@
  * that formats or hashes. Each installs only where the engine has none, with the data for every language Terno ships
  * (`LOCALE_IDS`; polyfills.test.ts checks the two lists agree). Hermes already has TextEncoder and a TextDecoder that
  * knows UTF-8 (with `fatal`), windows-1252, latin1 and the ISO-8859 family; Expo adds DOMException, structuredClone,
- * fetch with streaming bodies, AbortSignal.any, Blob and TransformStream.
+ * fetch with streaming bodies, Blob and TransformStream; React Native has AbortSignal.any and AbortSignal.timeout.
  */
 import { digest, getRandomValues, randomUUID, type CryptoDigestAlgorithm } from "expo-crypto";
 import { installCrypto } from "./host/crypto";

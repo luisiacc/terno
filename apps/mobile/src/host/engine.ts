@@ -1,4 +1,4 @@
-import { BackendCore, type BackendCoreOptions, type SecretCipher } from "@terno/backend/portable";
+import { BackendCore, type BackendCoreOptions, type CloudSetup, type SecretCipher } from "@terno/backend/portable";
 import type { HostInfo, Transport } from "@terno/core/rpc";
 import { openDatabaseWith, SqlMailStore, type SqliteDriver } from "@terno/db/portable";
 import type { IncomingProcessor } from "@terno/mail/incoming-processing";
@@ -31,6 +31,10 @@ export interface EngineOptions {
   /** opens a page in the system's browser; the backend offers sign-in only where the host can (plan 379 §4) */
   openExternal?: (url: string) => Promise<void>;
   version: string;
+  /** Terno's Pro server and the keys its entitlements are signed with (plan 380 §1); none, nothing offers or reaches it */
+  cloud?: CloudSetup;
+  /** this phone as the Terno account's other devices list it (plan 320) */
+  deviceName?: string;
   /** a new mailbox's first contents (the demo account), with the engine built but not started; true if it seeded */
   seed?: (store: MailStore, backend: BackendCore) => Promise<boolean>;
   /**
@@ -113,6 +117,8 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         cipher: await cipherReady,
         providers: options.providers,
         ...options.oauth,
+        ...options.cloud,
+        ...(options.deviceName ? { deviceName: options.deviceName } : {}),
         ...(options.openExternal ? { openExternal: options.openExternal } : {}),
         host: MOBILE_HOST,
         sliceBudgetMs: PHONE_SLICE_MS,

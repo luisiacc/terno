@@ -7,3 +7,4 @@ export * from "./net-policy";
 export * from "./identity";
 export * from "./keychain";
 export * from "./secret-cipher";
+export { bakedCloud, type CloudSetup } from "./cloud/config";

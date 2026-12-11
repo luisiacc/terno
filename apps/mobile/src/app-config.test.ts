@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const ios = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo.ios;
+const expo = JSON.parse(readFileSync(join(root, "app.json"), "utf8")).expo;
+const ios = expo.ios;
 
 describe("app.json", () => {
   // without them iOS draws its own controls (the Search tab, Back, Cancel) in English beside translated labels
@@ -27,5 +28,11 @@ describe("app.json", () => {
   it("declares no non-exempt encryption, through Expo's own key", () => {
     expect(ios.config.usesNonExemptEncryption).toBe(false);
     expect(ios.infoPlist.ITSAppUsesNonExemptEncryption).toBeUndefined();
+  });
+
+  // plan 380 §1: the phone trusts exactly the keys production signs with (the desktop's release bakes the same file)
+  it("points Pro at production, with production's public keys", () => {
+    const production = JSON.parse(readFileSync(join(root, "../cloud/production-public-key.json"), "utf8"));
+    expect(expo.extra.cloud).toEqual({ cloudUrl: "https://cloud.terno.app", entitlementKeys: production });
   });
 });
