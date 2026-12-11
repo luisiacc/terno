@@ -109,3 +109,21 @@ Astra read the plan against the code (10 points); Neon read it for organization 
   - the rows resolve 110 ms apart, and the card rises last
 - **The sounds and haptics** (Neon 8). The ticks are a warm marimba pluck rising from C5, the swell is low air in 250–800 Hz, and the chime is D4, A4 and F♯5, one note per row as it lands. The haptics: a light tap on each stack's first light, light on the rows landing, success on the last, and a selection tick for the card.
 - **Sound files.** They are WAV at 22.05 kHz, 117 KB together; the plan's 40 KB was for AAC, whose encoder delay would put the ticks out of time.
+
+## What the first recording changed
+
+The gathered cards landed as empty boxes, touching, with their words in a corner. Each stack now lands inset 5 pt on its row's place so the three stand apart, the cards behind peek 4 pt below their lead, and the words stay centred as a card grows (0cfee5366).
+
+## Revisions after Astra's code review
+
+Nine findings, all fixed, each with a test that fails without it:
+
+1. **Lateness was judged before the hop to the JS thread.** The worklet now sends the time it fired; the runner drops a cue more than 250 ms late (`LATE_CUE`) once it arrives (`matters-reel.test.ts`).
+2. **A sound could start after a stop while its seek was pending.** Each stop bumps a generation; a seek that finishes into a newer one, or more than 120 ms after it was asked, doesn't play (`reel-cues.test.ts`).
+3. **Players stayed open** (on Android each polls its status). A run's last cue, at the reel's end, closes them, as leaving does; closing pauses, unregisters and releases each.
+4. **A stale read of the system setting** could overwrite a newer one after a resubscribe. A read counts only for the subscription that started it, and the screen reader counts as on until the system has said (`reduce-motion.test.ts`).
+5. **Reanimated's own Reduce Motion handling** could jump the clock to the end. The clock's timing is `ReduceMotion.Never`: the reel decides for itself.
+6. **New rows or places mid-run.** A layout key (rows shown, the picture's height, the rows' and card's places) restarts the run on the new places; landing targets read only the rows on the page now.
+7. **A width change** (rotation, Split View) left the pager between pages. It goes back to its page without a slide, and that page counts as in view (`onboarding.test.tsx`).
+8. **A failure partway through opening the players** leaked those already made. Each is kept as it's made and closed on the failure; the next run tries again.
+9. **The overlay was built as the app opened.** It is built once the pages first move toward page 2.

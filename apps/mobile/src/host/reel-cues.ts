@@ -26,20 +26,29 @@ const SOURCES: Record<ReelSound, number> = {
 
 const VOLUME: Partial<Record<ReelSound, number>> = { whoosh: 0.7, chime: 0.8 };
 
+/** a sound whose seek takes longer than this would land out of time: dropped */
+const SEEK_LATE = 120;
+
 /**
- * Plan 396: the What matters reel's sounds and haptics (`ReelCues`). The players open with the first run that may sound
- * (never for a skip, Reduce Motion or a screen reader) and close with the reel. The session mixes with what's playing
- * and keeps a silenced phone silent; a cue before the players are ready, or after a failure to open them, is felt but
- * not heard. The haptics never fail a cue.
+ * Plan 396: the What matters reel's sounds and haptics (`ReelCues`). The players open with a run that may sound (never
+ * for a skip, Reduce Motion or a screen reader) and close when it stops: its page left, or its sounds done (on Android
+ * an open player polls its status, Astra's code review, 3). The session mixes with what's playing and keeps a silenced
+ * phone silent. A cue before the players are ready, or after a failure to open them, is felt but not heard; a sound
+ * asked for before a stop never starts after it (review, 2). The haptics never fail a cue.
  */
 export function reelCues(): ReelCues {
-  let players: Map<ReelSound, AudioPlayer> | null = null;
+  const players = new Map<ReelSound, AudioPlayer>();
   let opening: Promise<boolean> | null = null;
-  // bumped by each release: an opening that finishes after it closes what it made (a later run opens them again)
+  // bumped by each stop: an opening or a seek that finishes after it does nothing (and closes what the opening made)
   let generation = 0;
   const close = () => {
-    for (const p of players?.values() ?? []) p.remove();
-    players = null;
+    for (const p of players.values()) dispose(p);
+    players.clear();
+  };
+  const stop = () => {
+    generation++;
+    opening = null;
+    close();
   };
   return {
     prepare() {
@@ -49,14 +58,18 @@ export function reelCues(): ReelCues {
           // a phone on silent stays silent; music the person is playing goes on under the reel
           await setAudioModeAsync({ playsInSilentMode: false, interruptionMode: "mixWithOthers", shouldPlayInBackground: false, allowsRecording: false });
           if (mine !== generation) return false;
-          players = new Map((Object.keys(SOURCES) as ReelSound[]).map((s) => {
+          // each one kept as it's made, so a failure partway closes those already open (review, 8)
+          for (const s of Object.keys(SOURCES) as ReelSound[]) {
             const player = createAudioPlayer(SOURCES[s]);
+            players.set(s, player);
             player.volume = VOLUME[s] ?? 0.6;
-            return [s, player];
-          }));
+          }
           return true;
         } catch {
-          close();
+          if (mine === generation) {
+            close();
+            opening = null;
+          }
           return false;
         }
       })();
@@ -64,19 +77,28 @@ export function reelCues(): ReelCues {
     },
     play(cue) {
       if (cue.haptic) haptic(cue.haptic);
-      const player = cue.sound ? players?.get(cue.sound) : undefined;
-      if (!player) return;
-      void player.seekTo(0).then(() => player.play(), () => {});
+      const player = cue.sound ? players.get(cue.sound) : undefined;
+      if (!player || !player.isLoaded) return;
+      const mine = generation;
+      const asked = Date.now();
+      void player.seekTo(0).then(() => {
+        if (mine === generation && Date.now() - asked <= SEEK_LATE) player.play();
+      }, () => {});
     },
-    stop() {
-      for (const p of players?.values() ?? []) if (p.playing) p.pause();
-    },
-    release() {
-      generation++;
-      opening = null;
-      close();
-    },
+    stop,
+    release: stop,
   };
+}
+
+/** paused, out of the module's registry, and its native player freed (`remove` alone keeps it and its status loop) */
+function dispose(player: AudioPlayer): void {
+  try {
+    player.pause();
+    player.remove();
+    player.release();
+  } catch {
+    // already gone
+  }
 }
 
 function haptic(kind: ReelHaptic): void {

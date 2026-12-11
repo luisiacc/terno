@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * handle a spy) and the test reads the elements each render returns. Nothing is mounted.
  */
 const WIDTH = 390;
+let width = WIDTH;
 const scrollTo = vi.fn();
 let reduced = false;
 const pushed: unknown[] = [];
@@ -14,6 +15,11 @@ let storeKit = false;
 let shown = true;
 let states: unknown[] = [];
 let hook = 0;
+// refs kept across renders as state is; effects run at their call when their deps changed (in order, as React's do)
+let refs: { current: unknown }[] = [];
+let refHook = 0;
+let deps: (unknown[] | undefined)[] = [];
+let effectHook = 0;
 
 vi.mock("react", async (actual) => ({
   ...(await actual<typeof import("react")>()),
@@ -22,7 +28,17 @@ vi.mock("react", async (actual) => ({
     if (!(k in states)) states[k] = typeof init === "function" ? (init as () => unknown)() : init;
     return [states[k], (v: unknown) => (states[k] = typeof v === "function" ? (v as (x: unknown) => unknown)(states[k]) : v)];
   },
-  useRef: () => ({ current: { scrollTo } }),
+  useRef: (init: unknown) => {
+    const k = refHook++;
+    if (!(k in refs)) refs[k] = { current: init === null ? { scrollTo } : init };
+    return refs[k];
+  },
+  useEffect: (effect: () => void, on: unknown[]) => {
+    const k = effectHook++;
+    const before = deps[k];
+    deps[k] = on;
+    if (!before || on.some((d, i) => !Object.is(d, before[i]))) effect();
+  },
 }));
 vi.mock("react-native", () => ({
   Pressable: "Pressable",
@@ -30,7 +46,7 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 },
   Text: "Text",
   View: "View",
-  useWindowDimensions: () => ({ width: WIDTH, height: 844, fontScale: 1 }),
+  useWindowDimensions: () => ({ width, height: 844, fontScale: 1 }),
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push: (to: unknown) => pushed.push(to) }) }));
@@ -66,6 +82,8 @@ function* elements(node: ReactNode): Generator<ReactElement<Record<string, unkno
 
 const render = () => {
   hook = 0;
+  refHook = 0;
+  effectHook = 0;
   const tree = [...elements(IntroPager())];
   return { pager: tree.find((e) => e.type === "ScrollView" && e.props.horizontal)!, next: tree.find((e) => e.type === "PrimaryButton")!, reel: tree.find((e) => e.type === "MattersReel")! };
 };
@@ -73,6 +91,9 @@ const render = () => {
 beforeEach(() => {
   Object.assign(record, { introSeen: false, mailShown: false, proHandedOff: false });
   states = [];
+  refs = [];
+  deps = [];
+  width = WIDTH;
   scrollTo.mockClear();
   pushed.length = 0;
   plan = undefined;
@@ -165,5 +186,27 @@ describe("plan 396: the reel plays while page 2 is in view (Astra's review, 1 an
     (render().next.props.onPress as () => void)();
     expect(render().reel.props.playing).toBe(true);
     reduced = false;
+  });
+
+  it("isn't built until the pages first move toward page 2 (Astra's code review, 9)", () => {
+    expect(render().reel.props.armed).toBe(false);
+    scroll(12);
+    expect(render().reel.props.armed).toBe(true);
+    // and stays built, back on page 1
+    scroll(0);
+    expect(render().reel.props.armed).toBe(true);
+  });
+
+  it("a new width puts page 2 back in place, without a slide, and keeps it in view (Astra's code review, 7)", () => {
+    render();
+    expect(scrollTo).not.toHaveBeenCalled();
+    (render().next.props.onPress as () => void)();
+    scroll(WIDTH);
+    scrollTo.mockClear();
+    width = 844;
+    // the rotation's first render: the offset still at the old width, between pages
+    render();
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 844, animated: false });
+    expect(render().reel.props.playing).toBe(true);
   });
 });

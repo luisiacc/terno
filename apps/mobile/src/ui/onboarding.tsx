@@ -1,7 +1,7 @@
 import { onboardingSample, type OnboardingSample } from "@terno/client/onboarding-sample";
 import { t } from "@terno/i18n";
 import { useRouter, type Href } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { appStore } from "../../modules/terno-iap";
@@ -46,6 +46,8 @@ export function IntroPager() {
   // the page actually in view (the offset at a page's edge), not where Continue is taking it: the reel starts once page 2
   // is there, swiped or stepped, and stops as a drag leaves it (Astra's review of plan 396, 1)
   const [inView, setInView] = useState(0);
+  // page 2's reel is built once the pages first move toward it, not as the app opens (Astra's code review of plan 396, 9)
+  const [armed, setArmed] = useState(false);
   const shown = useShown();
   // built once as the pages open: their dates don't move while they show
   const [sample] = useState(onboardingSample);
@@ -58,8 +60,22 @@ export function IntroPager() {
     const next = Math.max(0, Math.min(PAGES - 1, n));
     scroller.current?.scrollTo({ x: next * width, animated: !reduced });
     setPage(next);
+    if (next > 0) setArmed(true);
     if (reduced) setInView(next);
   };
+  // a new width (a rotation, Split View) leaves the offset between pages: put the page back, without a slide, and say
+  // which is in view (no scroll event follows a programmatic jump) (Astra's code review of plan 396, 7)
+  const pageNow = useRef(page);
+  const laidWidth = useRef(width);
+  useEffect(() => {
+    pageNow.current = page;
+  }, [page]);
+  useEffect(() => {
+    if (laidWidth.current === width) return;
+    laidWidth.current = width;
+    scroller.current?.scrollTo({ x: pageNow.current * width, animated: false });
+    setInView(pageNow.current);
+  }, [width]);
   const onward = () => {
     introSeen();
     const { proHandedOff } = onboardingRecord.read();
@@ -68,6 +84,7 @@ export function IntroPager() {
   const settled = (e: NativeSyntheticEvent<NativeScrollEvent>) => setPage(Math.round(e.nativeEvent.contentOffset.x / width));
   const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const x = e.nativeEvent.contentOffset.x;
+    if (x > 0) setArmed(true);
     const near = Math.round(x / width);
     setInView(Math.abs(x - near * width) < 1 ? near : -1);
   };
@@ -97,7 +114,7 @@ export function IntroPager() {
           </View>
         </ScrollView>
         <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 1} importantForAccessibility={page !== 1 ? "no-hide-descendants" : "auto"}>
-          <MattersReel sample={sample} rows={rows} playing={inView === 1 && shown} />
+          <MattersReel sample={sample} rows={rows} playing={inView === 1 && shown} armed={armed} />
           <View style={styles.words}>
             <Text accessibilityRole="header" style={[type.largeTitle, styles.center, { color: p.ink }]}>{t("today.title")}</Text>
             <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.matters.lede")}</Text>

@@ -6,7 +6,7 @@ import { useReducedMotion } from "react-native-reanimated";
  * A system accessibility setting as the system says it now, kept current while the app runs: one listener for every
  * user, while any (Astra's review of plan 380 steps 3 and 4, 13: Reanimated's `useReducedMotion` is read once, at launch).
  */
-function systemSetting(event: "reduceMotionChanged" | "screenReaderChanged", read: () => Promise<boolean>) {
+export function systemSetting(event: "reduceMotionChanged" | "screenReaderChanged", read: () => Promise<boolean>) {
   let known: boolean | null = null;
   const listeners = new Set<() => void>();
   let sub: { remove: () => void } | null = null;
@@ -18,12 +18,14 @@ function systemSetting(event: "reduceMotionChanged" | "screenReaderChanged", rea
     listeners.add(listener);
     if (!sub) {
       let heard = false;
-      sub = AccessibilityInfo.addEventListener(event, (on: boolean) => {
+      const mine = AccessibilityInfo.addEventListener(event, (on: boolean) => {
         heard = true;
         tell(on);
       });
-      // what it is now (it may have changed while nobody listened); a change heard meanwhile is newer
-      void read().then((on) => !heard && sub && tell(on), () => {});
+      sub = mine;
+      // what it is now (it may have changed while nobody listened); a change heard meanwhile is newer, and a read from a
+      // subscription since replaced counts for nothing (plan 396, Astra's code review, 4)
+      void read().then((on) => !heard && sub === mine && tell(on), () => {});
     }
     return () => {
       listeners.delete(listener);
@@ -43,7 +45,10 @@ export function useReduceMotion(): boolean {
   return useSyncExternalStore(reduceMotion.subscribe, () => reduceMotion.known() ?? atLaunch);
 }
 
-/** VoiceOver or TalkBack is on (plan 396: the reel stays still and silent, so it never talks over them) */
+/**
+ * VoiceOver or TalkBack is on (plan 396: the reel stays still and silent, so it never talks over them). Until the system
+ * has said, it counts as on: the reel waits the moment it takes rather than start over a screen reader.
+ */
 export function useScreenReader(): boolean {
-  return useSyncExternalStore(screenReader.subscribe, () => screenReader.known() ?? false);
+  return useSyncExternalStore(screenReader.subscribe, () => screenReader.known() ?? true);
 }

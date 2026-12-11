@@ -37,7 +37,12 @@ export interface ReelCue {
   at: number;
   sound?: ReelSound;
   haptic?: ReelHaptic;
+  /** the run's last mark: the sounds have finished, so the players close (Astra's code review, 3) */
+  end?: true;
 }
+
+/** a cue that reaches the JS thread this late (it stalled) is dropped rather than heard out of time (code review, 1) */
+export const LATE_CUE = 250;
 
 /** one of the seven: where it sits in the strip, the stack it joins (`slot`, its What matters row's index) and its place there */
 export interface ReelLit {
@@ -81,6 +86,7 @@ export function reelPlan(reel: readonly ReelRow[], feed: readonly FeedRow[], row
   const kept = Math.min(rows, stacks);
   for (let k = 0; k < kept; k++) cues.push({ at: resolveAt(k), haptic: k === kept - 1 ? "success" : "light", ...(k === 0 ? { sound: "chime" as const } : {}) });
   cues.push({ at: REEL.card[1], haptic: "selection" });
+  cues.push({ at: REEL.end, end: true });
   cues.sort((a, b) => a.at - b.at);
   return { lit, stacks, cues };
 }
@@ -105,7 +111,7 @@ export interface ReelCues {
   /** opens the players and the session once; false when sound can't play (the reel goes on without it) */
   prepare(): Promise<boolean>;
   play(cue: ReelCue): void;
-  /** silences what's sounding (the page left, the run replaced) */
+  /** silences what's sounding and closes the players (the page left, the run replaced, its sounds done); prepare opens them again */
   stop(): void;
   release(): void;
 }
@@ -118,10 +124,14 @@ export interface ReelClock {
 }
 
 export interface ReelRunner {
-  /** what the page says now: page 2 in view with its screen in front (`active`), or the still (Reduce Motion, a screen reader) */
-  set(state: { active: boolean; still: boolean }): void;
-  /** a cue's mark crossed on run `run`: played only while that run is the one going */
-  cue(run: number, index: number): void;
+  /**
+   * What the page says now: page 2 in view with its screen in front (`active`), or the still (Reduce Motion, a screen
+   * reader). `layout` names the plan and the places it lands on (rows shown, measured heights): when it changes during a
+   * run, the run starts again on the new one (Astra's code review, 6).
+   */
+  set(state: { active: boolean; still: boolean; layout: string }): void;
+  /** a cue's mark crossed on run `run`, `late` ms ago: played only while that run is the one going, and not too late */
+  cue(run: number, index: number, late: number): void;
   release(): void;
 }
 
@@ -132,6 +142,7 @@ export interface ReelRunner {
 export function reelRunner(cues: ReelCues, clock: ReelClock, plan: () => ReelPlan): ReelRunner {
   let run = 0;
   let going = false;
+  let laidOut = "";
   const stop = () => {
     if (!going) return;
     going = false;
@@ -140,20 +151,25 @@ export function reelRunner(cues: ReelCues, clock: ReelClock, plan: () => ReelPla
     cues.stop();
   };
   return {
-    set({ active, still }) {
+    set({ active, still, layout }) {
       if (still) {
         stop();
         clock.finish();
-      } else if (active && !going) {
+      } else if (!active) stop();
+      else if (!going || layout !== laidOut) {
+        stop();
         going = true;
+        laidOut = layout;
         run++;
         void cues.prepare();
         clock.start(run);
-      } else if (!active) stop();
+      }
     },
-    cue(r, index) {
+    cue(r, index, late) {
       const cue = plan().cues[index];
-      if (going && r === run && cue) cues.play(cue);
+      if (!going || r !== run || !cue) return;
+      if (cue.end) return cues.stop();
+      if (late <= LATE_CUE) cues.play(cue);
     },
     release() {
       stop();

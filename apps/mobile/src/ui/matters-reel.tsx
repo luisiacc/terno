@@ -1,19 +1,17 @@
 import type { OnboardingSample, ReelRow } from "@terno/client/onboarding-sample";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, Text, useColorScheme, View, type LayoutChangeEvent } from "react-native";
-import Animated, { cancelAnimation, Easing, interpolate, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
+import Animated, { cancelAnimation, Easing, interpolate, ReduceMotion, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
 import { reelCues } from "../host/reel-cues";
-import { REEL, reelGeometry, reelPlan, reelRunner, resolveAt, type ReelLit } from "../lib/matters-reel";
+import { LATE_CUE, REEL, reelGeometry, reelPlan, reelRunner, resolveAt, type ReelLit } from "../lib/matters-reel";
 import { metrics, usePalette, type Palette } from "../theme";
 import { FeedItemStill } from "./feed-row";
 import { AiCardView } from "./reader-ai";
 import { useReduceMotion, useScreenReader } from "./reduce-motion";
 
 const none = () => {};
-/** a cue this late (the JS thread stalled) is dropped rather than heard out of time */
-const LATE = 250;
 /** a landed stack's inset from its row's place, and how far each card behind its lead peeks out below it */
 const INSET = 5;
 const PEEK = 4;
@@ -34,10 +32,10 @@ interface Measured {
  * stack resolves into its row; Maya's card rises under them. The rows and the card are the real ones, laid out in flow
  * (they hold the picture's height, and the reel lands on where they measured); the reel is an overlay above them.
  * `playing`: page 2 is in view, its screen in front and the app active; each time it becomes so, the reel runs from
- * the start. Reduce Motion or a screen reader: the end, still and silent. Decorative: hidden from screen readers, as
+ * the start. `armed`: page 2 has been neared once; until then the overlay (forty rows, seven cards) isn't built. Reduce Motion or a screen reader: the end, still and silent. Decorative: hidden from screen readers, as
  * page 1's picture is; the page's words say what it shows.
  */
-export function MattersReel({ sample, rows, playing }: { sample: OnboardingSample; rows: number; playing: boolean }) {
+export function MattersReel({ sample, rows, playing, armed }: { sample: OnboardingSample; rows: number; playing: boolean; armed: boolean }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const reader = useScreenReader();
@@ -46,6 +44,8 @@ export function MattersReel({ sample, rows, playing }: { sample: OnboardingSampl
   const kept = sample.feed.slice(0, rows);
   const [measured, setMeasured] = useState<Measured>({ height: 0, rows: [] });
   const ready = measured.height > 0 && !!measured.card && kept.every((_, i) => measured.rows[i]);
+  // what the reel lands on: a change mid-run (rows, a rotation, a font) starts it again on the new places
+  const layout = [rows, measured.height, ...kept.map((_, i) => measured.rows[i]), measured.card].map((r) => (typeof r === "object" ? `${r.y}:${r.height}` : String(r))).join("|");
 
   const clock = useSharedValue<number>(still ? REEL.end : 0);
   const run = useSharedValue(0);
@@ -58,7 +58,8 @@ export function MattersReel({ sample, rows, playing }: { sample: OnboardingSampl
       start(r) {
         run.value = r;
         clock.value = 0;
-        clock.value = withTiming(REEL.end, { duration: REEL.end, easing: Easing.linear });
+        // the reel decides for itself (still under Reduce Motion), so the clock never jumps to the end on its own
+        clock.value = withTiming(REEL.end, { duration: REEL.end, easing: Easing.linear, reduceMotion: ReduceMotion.Never });
       },
       finish() {
         cancelAnimation(clock);
@@ -68,9 +69,10 @@ export function MattersReel({ sample, rows, playing }: { sample: OnboardingSampl
     }, () => planRef.current),
   );
   useEffect(() => () => runner.release(), [runner]);
-  const active = playing && !still && ready;
-  useEffect(() => runner.set({ active, still }), [runner, active, still]);
-  const fire = (r: number, i: number) => runner.cue(r, i);
+  const active = playing && !still && ready && armed;
+  useEffect(() => runner.set({ active, still, layout }), [runner, active, still, layout]);
+  // how late a cue arrives on this thread is measured here, after the hop, not on the UI thread before it
+  const fire = (r: number, i: number, sent: number) => runner.cue(r, i, Date.now() - sent);
 
   // the cues on the picture's own clock: each fires as the clock crosses its mark, never late, never twice
   const marks = plan.cues.map((c) => c.at);
@@ -80,7 +82,7 @@ export function MattersReel({ sample, rows, playing }: { sample: OnboardingSampl
       if (before === null || now <= before) return;
       for (let i = 0; i < marks.length; i++) {
         const at = marks[i]!;
-        if (before < at && now >= at && now - at < LATE) scheduleOnRN(fire, run.value, i);
+        if (before < at && now >= at && now - at <= LATE_CUE) scheduleOnRN(fire, run.value, i, Date.now());
       }
     },
   );
@@ -108,7 +110,7 @@ export function MattersReel({ sample, rows, playing }: { sample: OnboardingSampl
       <EndCard clock={clock} onLayout={onCard}>
         <AiCardView still summary={{ kind: "ready", summary: sample.card.summary }} reply={{ phase: "ready", row: sample.card.reply }} onRetry={none} onAnswer={none} />
       </EndCard>
-      {ready && !still ? <Overlay p={p} clock={clock} reel={sample.reel} lit={plan.lit} measured={measured} /> : null}
+      {ready && !still && armed ? <Overlay p={p} clock={clock} reel={sample.reel} lit={plan.lit} rows={rows} measured={measured} /> : null}
     </View>
   );
 }
@@ -144,7 +146,7 @@ function EndCard({ clock, onLayout, children }: { clock: SharedValue<number>; on
 
 // ── the reel, over it ────────────────────────────────────────────────────────────────────────────────────────────────
 
-function Overlay({ p, clock, reel, lit, measured }: { p: Palette; clock: SharedValue<number>; reel: readonly ReelRow[]; lit: ReelLit[]; measured: Measured }) {
+function Overlay({ p, clock, reel, lit, rows, measured }: { p: Palette; clock: SharedValue<number>; reel: readonly ReelRow[]; lit: ReelLit[]; rows: number; measured: Measured }) {
   const dark = useColorScheme() === "dark";
   const geo = reelGeometry(measured.height, reel.length);
   const litAt = new Set(lit.map((l) => l.index));
@@ -160,8 +162,9 @@ function Overlay({ p, clock, reel, lit, measured }: { p: Palette; clock: SharedV
   // the stream's soft edges, gone once it has
   const edges = useAnimatedStyle(() => ({ opacity: 1 - clamp01((clock.value - REEL.exhale[0]) / (REEL.exhale[1] - REEL.exhale[0])) }));
   // a stack whose row isn't on the page lands under the last one, then leaves
-  const last = measured.rows[measured.rows.length - 1]!;
-  const target = (slot: number): Rect2 => measured.rows[slot] ?? { y: last.y + last.height, height: last.height };
+  // (only the rows on the page now: a place measured when there were more is stale)
+  const last = measured.rows[rows - 1]!;
+  const target = (slot: number): Rect2 => (slot < rows ? measured.rows[slot]! : { y: last.y + last.height, height: last.height });
   const order = [...lit].sort((a, b) => b.depth - a.depth);
   return (
     <View style={[StyleSheet.absoluteFill, styles.clip]}>
