@@ -23,6 +23,7 @@ import { Empty } from "../ui/empty";
 import { Icon } from "../ui/icon";
 import { Pill } from "../ui/kit";
 import { MailFrame, openWebLink } from "../ui/mail-frame";
+import { ReaderAi, type ReaderAiHandle } from "../ui/reader-ai";
 import { ReaderToolbar } from "../ui/reader-toolbar";
 import { snack } from "../ui/snack-store";
 import { useHidesTabBar } from "../ui/tab-bar";
@@ -71,6 +72,8 @@ export function Reader() {
   const touched = useSyncExternalStore(composer.subscribe, composer.touched);
   const { data: allDrafts } = useRpc("drafts.list", valid && !preview ? {} : null, ["drafts", "changed"], touched);
   const drafts = useMemo(() => (allDrafts ?? []).filter((d) => d.threadId === threadId).sort((a, b) => b.updatedAt - a.updatedAt), [allDrafts, threadId]);
+  // the AI card's: what Reply opened by hand tells it (plan 380 §4)
+  const ai = useRef<ReaderAiHandle | null>(null);
   if (!valid || (error && !data)) {
     // a link to a conversation that isn't here (gone, or a stale deep link): say so, and the way back
     return (
@@ -91,9 +94,9 @@ export function Reader() {
         </View>
       ) : (
         <>
-          <Conversation data={data} drafts={drafts} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          <Conversation data={data} drafts={drafts} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
-          {!preview && <Toolbar data={data} draft={drafts[0] ?? null} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back() }} />}
+          {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back() }} />}
         </>
       )}
     </>
@@ -103,14 +106,18 @@ export function Reader() {
 /** where a reader opened without its list (a deep link) acts from: where the conversation is */
 const placeOf = (thread: ThreadDetail["thread"]): ListPlace => ({ view: thread.inTrash ? "trash" : thread.inSpam ? "spam" : thread.inInbox ? "inbox" : "all", categoryId: null, reviewCategoryId: null, folder: null, query: "" });
 
-function Toolbar({ data, draft, acts }: { data: ThreadDetail; draft: Draft | null; acts: ThreadActs }) {
+function Toolbar({ data, draft, ai, acts }: { data: ThreadDetail; draft: Draft | null; ai: { current: ReaderAiHandle | null }; acts: ThreadActs }) {
   const thread = data.thread;
   const place = threadMenu(thread, acts, "place");
   const move = moveEntry(thread, acts);
   const state = threadMenu(thread, acts, "state");
   const accounts = acts.boot?.accounts ?? [];
   // a reply already begun here goes on where it was left (review, 15)
-  const write = (kind: "reply" | "replyAll" | "forward") => () => void composer.open(acts.client, draft ? { kind: "draft", draft } : { kind, detail: data }, accounts);
+  const write = (kind: "reply" | "replyAll" | "forward") => () => {
+    // they're writing it themselves: a reply being prepared stops (plan 380 §4)
+    ai.current?.composing();
+    void composer.open(acts.client, draft ? { kind: "draft", draft } : { kind, detail: data }, accounts);
+  };
   const reply: MenuEntry = {
     key: "reply",
     label: t("compose.form.replyEmpty"),
@@ -126,7 +133,8 @@ function Toolbar({ data, draft, acts }: { data: ThreadDetail; draft: Draft | nul
   return <ReaderToolbar id={thread.id} buttons={buttons} />;
 }
 
-function Conversation({ data, drafts, remoteImages, appearance }: { data: ThreadDetail; drafts: readonly Draft[]; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+/** `ai`: the AI card's handle, null in a preview (which asks no AI: plan 380, nothing starts from a screen that isn't open) */
+function Conversation({ data, drafts, ai, remoteImages, appearance }: { data: ThreadDetail; drafts: readonly Draft[]; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -147,6 +155,7 @@ function Conversation({ data, drafts, remoteImages, appearance }: { data: Thread
       <Text accessibilityRole="header" style={[styles.subject, { color: p.ink }]}>
         {thread.subject || t("common.noSubject")}
       </Text>
+      {ai && <ReaderAi detail={data} drafts={drafts} handle={ai} />}
       {messages.map((m, i) => (
         <Message key={m.id} message={m} first={i === 0} open={isOpen(m)} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} />
       ))}

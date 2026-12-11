@@ -32,6 +32,13 @@ export type Palette = {
   more: string;
   /** under a sheet */
   scrim: string;
+  /**
+   * A model's words (plan 181's "Whisper", as the desktop's ai-card): no edge, a breath of fill. Light: the tint
+   * (kit.css --tint) at 65 %; dark: the accent's 5 % wash.
+   */
+  aiCard: string;
+  /** a pill on an AI card (kit.css .ai-card .pill): the page in light, a lift of white in dark */
+  aiPill: string;
   /** Terno's mark (Welcome, design 12): the icon's navy in both modes, white letter over 12:1 */
   brand: string;
   /** category and account marks, c1…c8 */
@@ -61,6 +68,8 @@ const light: Palette = {
   later: "#5856d6",
   more: "#6b6962",
   scrim: "#00000052",
+  aiCard: "#f2f1eea6",
+  aiPill: "#ffffff",
   brand: "#1e3553",
   marks: ["#b35660", "#ad7130", "#6f834d", "#5b7f5a", "#4a7c84", "#86563b", "#7d6a92", "#77746d"],
   avatars: [
@@ -90,6 +99,8 @@ const dark: Palette = {
   later: "#5856d6",
   more: "#5c5c5c",
   scrim: "#0000008a",
+  aiCard: "#4bb6f20d",
+  aiPill: "#ffffff17",
   brand: "#1e3553",
   marks: ["#ea8189", "#ebb25f", "#9ac86d", "#62c197", "#64c2cc", "#c39277", "#cd85d8", "#9a9fa5"],
   avatars: [

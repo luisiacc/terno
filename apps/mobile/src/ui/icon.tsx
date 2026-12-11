@@ -40,6 +40,9 @@ const ICONS = {
   accounts: { ios: "envelope", android: "mail" },
   general: { ios: "gearshape", android: "settings" },
   about: { ios: "info.circle", android: "info" },
+  write: { ios: "sparkles", android: "auto_awesome" },
+  pen: { ios: "pencil.line", android: "edit" },
+  undo: { ios: "arrow.uturn.backward", android: "undo" },
 } as const;
 
 export type IconName = keyof typeof ICONS;
