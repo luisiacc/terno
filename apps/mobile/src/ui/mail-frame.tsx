@@ -13,6 +13,7 @@ import type { ReaderConfig, ReaderEvent, ReaderLink } from "../lib/reader-protoc
 import { allowsLoad, pageKey, picturesCall, readerInjection, readerShell } from "../lib/reader-shell";
 import { metrics, usePalette } from "../theme";
 import { Pill, ripple } from "./kit";
+import { ModalPage } from "./modal-page";
 
 /** the reader's type, as the native text beside it (17/24, the system face) */
 const FONT = "17px/24px -apple-system, system-ui, sans-serif";
@@ -195,7 +196,7 @@ function FullMessage({ allowed, config, onLink, onClose }: { allowed: boolean; c
   const [crashes, setCrashes] = useState(0);
   return (
     <Modal visible presentationStyle="pageSheet" animationType="slide" allowSwipeDismissal onRequestClose={onClose}>
-      <View style={[styles.sheet, { backgroundColor: p.bg }]}>
+      <ModalPage>
         <View style={[styles.sheetBar, { borderBottomColor: p.hair }]}>
           <Text accessibilityRole="header" style={[styles.sheetTitle, { color: p.ink }]}>
             {t("reader.full.title")}
@@ -204,8 +205,8 @@ function FullMessage({ allowed, config, onLink, onClose }: { allowed: boolean; c
             <Text style={[styles.done, { color: p.accent }]}>{t("reader.find.done")}</Text>
           </Pressable>
         </View>
-        <MailWeb key={crashes} allowed={allowed} config={config} full onEvent={(e) => e.kind === "link" && onLink(e.link)} onGone={() => setCrashes((c) => c + 1)} style={{ flex: 1, marginBottom: bottom }} />
-      </View>
+        <MailWeb key={crashes} allowed={allowed} config={config} full onEvent={(e) => e.kind === "link" && onLink(e.link)} onGone={() => setCrashes((c) => c + 1)} style={{ flex: 1, marginBottom: Platform.OS === "ios" ? bottom : 0 }} />
+      </ModalPage>
     </Modal>
   );
 }
@@ -223,7 +224,6 @@ const styles = StyleSheet.create({
   note: { fontSize: 15, lineHeight: 20 },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   fallback: { fontSize: 17, lineHeight: 24 },
-  sheet: { flex: 1 },
   sheetBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: metrics.gutter, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   sheetTitle: { fontSize: 17, fontWeight: "600" },
   done: { fontSize: 17, fontWeight: "600" },

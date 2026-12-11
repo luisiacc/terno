@@ -17,6 +17,7 @@ export default function Tabs() {
       backgroundColor={p.bg}
       indicatorColor={p.fill}
       rippleColor={p.hair}
+      labelVisibilityMode="labeled"
       iconColor={{ default: p.ink2, selected: p.tab }}
       labelStyle={{ default: { color: p.ink2 }, selected: { color: p.tab } }}
     >

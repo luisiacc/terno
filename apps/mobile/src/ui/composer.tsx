@@ -29,6 +29,7 @@ import { RecipientField } from "./recipient-field";
 import { snack } from "./snack-store";
 import { type } from "./type";
 import { WriteSheet } from "./write-sheet";
+import { ModalPage } from "./modal-page";
 
 composer.sayWith((closed) => {
   if (closed === "kept") snack.show(t("compose.savedAway"));
@@ -66,7 +67,7 @@ export function ComposerHost() {
         if (open) void composer.close(open);
       }}
     >
-      {shown && <Composer key={shown.id} open={shown} back={back} />}
+      <ModalPage>{shown && <Composer key={shown.id} open={shown} back={back} />}</ModalPage>
     </Modal>
   );
 }
