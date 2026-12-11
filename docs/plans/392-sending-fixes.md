@@ -150,3 +150,13 @@ Round 1 (10 findings) and what each changed:
 8. **The race of critique #5 leaves two rows** (the local one and the synced one) → not changed: rare (a Sent sync inside the look), and better than a send stuck running; merging them would move follow-ups and hand-offs between rows. Known limit.
 9. **Learning `sentFiledByServer` reads and rewrites the whole provider config** → not changed: the same read-modify-write as identity.ts; sync cursors live apart, so a lost update needs a settings change in the same milliseconds. Known limit.
 10. **The quarantine test uses a fake session** → the measurement in "What exists" was made in Electron itself; a packaged smoke is left to the lead (Decisions).
+
+Round 2 (7 findings, on round 1's fixes) and what each changed:
+
+1. **A forward made into a Reply while Send waited could still go**: the tries stop first (nothing owed) and the draft's watch hears the change after → the wait checks again, after the files settle, that the draft is still what Send was pressed on. Unit test with a written body fails without it.
+2. **Two Retry calls at once** on the same unknown send could each requeue it → not changed: nothing in the app calls `ops.resolveUnknown` today (Out of scope); a caller that adds a Retry button should let one run at a time. Known limit.
+3. **IndexedDB's `sentSeen` used an early read** (the messages table may still be loading) → a loaded read. The narrower ordering point (a sync committing between the last read and the requeue) is left: microseconds, after a manual Retry. Known limit.
+4. **Esc during the first look at the original collapsed the composer and the send still went** (no row shown yet) → "Attaching files…" shows as soon as Send waits, so Cancel and Esc (`cancelEmptySend`) end it. Unit test fails without it.
+5. **Only the server lookup was bounded** (making the provider and the reads around it weren't) → the whole check runs inside `SENT_CHECK_MS`. Backend test with a provider that never gets made fails without it.
+6. **The forward e2e still sent on the first click** → `forward-capture.spec.ts` now waits through "Attaching files…", sees nothing sent, answers "Send without the attachments?", then sees one message without the file.
+7. **Tests for an upload during the wait and for a reopened forward** → an upload still going when the files settle stops the send (unit test, fails without the check). The draft object replaced by a save during the look isn't tested on its own: the guard compares what the draft forwards, and the failed-look test covers the outcome that mattered (never sending without asking).
