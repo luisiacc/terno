@@ -9,13 +9,15 @@ import { whoAmI } from "../lib/settings";
 import { usePalette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { Icon, sfSymbol } from "./icon";
+import { useOwnedMenu, type MenuEntry } from "./menu-store";
 
 /**
  * Plan 377 (designs 02, 03, 08): a screen's bar buttons at its end, drawn together (a screen has one toolbar a side).
  * `compose`: New message, from the list's account when it's one account's (§4). `settings`: you, as your initials, opening
- * Settings (§6), on the tabs' root screens. iOS's own glass buttons; plain ones in Android's bar.
+ * Settings (§6), on the tabs' root screens. `more`: the screen's ⋯, its entries in the menu sheet (Search's Ask history,
+ * plan 380). iOS's own glass buttons; plain ones in Android's bar.
  */
-export function HeaderActions({ compose, settings = false }: { compose?: { accountId?: number | null }; settings?: boolean }) {
+export function HeaderActions({ compose, settings = false, more }: { compose?: { accountId?: number | null }; settings?: boolean; more?: MenuEntry[] | null }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -23,6 +25,8 @@ export function HeaderActions({ compose, settings = false }: { compose?: { accou
   const me = boot ? whoAmI(boot) : null;
   const write = () => void composer.open(client, { kind: "new", accountId: compose?.accountId ?? null }, boot?.accounts ?? []);
   const open = () => router.push("/settings" as Href);
+  const openMenu = useOwnedMenu("header");
+  const showMore = more?.length ? () => openMenu(more) : null;
   const you = (
     <Pressable accessibilityRole="button" accessibilityLabel={t("common.settings")} hitSlop={6} onPress={open}>
       {me ? <Avatar initials={initials(me.name)} color={colorOf(me.email)} size={32} /> : <Icon name="general" size={22} color={p.accent} />}
@@ -31,6 +35,7 @@ export function HeaderActions({ compose, settings = false }: { compose?: { accou
   if (Platform.OS === "ios") {
     return (
       <Stack.Toolbar placement="right">
+        {showMore && <Stack.Toolbar.Button icon={sfSymbol("more")} accessibilityLabel={t("threadMenu.more")} onPress={showMore} />}
         {compose && <Stack.Toolbar.Button icon={sfSymbol("compose")} accessibilityLabel={t("compose.newMessage")} onPress={write} />}
         {settings && <Stack.Toolbar.View hidesSharedBackground>{you}</Stack.Toolbar.View>}
       </Stack.Toolbar>
@@ -41,6 +46,11 @@ export function HeaderActions({ compose, settings = false }: { compose?: { accou
       options={{
         headerRight: () => (
           <View style={styles.row}>
+            {showMore && (
+              <Pressable accessibilityRole="button" accessibilityLabel={t("threadMenu.more")} hitSlop={8} onPress={showMore}>
+                <Icon name="more" size={22} color={p.accent} />
+              </Pressable>
+            )}
             {compose && (
               <Pressable accessibilityRole="button" accessibilityLabel={t("compose.newMessage")} hitSlop={8} onPress={write}>
                 <Icon name="compose" size={22} color={p.accent} />

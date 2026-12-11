@@ -4726,6 +4726,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.ask.turnLimit": "This conversation is as long as it gets. Start a new question.",
   "mobile.ask.new": "New Question",
   "mobile.ask.source": "Source {n}",
+  "mobile.ask.delete": "Delete",
   "mobile.ask.deleteFailed": "That question couldn’t be deleted. Try again.",
   "mobile.toSort.subtitle": { one: "# email · tap a category to change", other: "# emails · tap a category to change" },
   "mobile.toSort.count": { one: "# email", other: "# emails" },

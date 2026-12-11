@@ -20,9 +20,9 @@ import { ThreadRow, type RowActs } from "./thread-row";
  * review, 10). `empty` is what it says with no rows (`arriving` instead while an account's first download runs); `hint` stands in while there's nothing to ask (Search before typing);
  * `keep` shows the last source's rows until the new one's come, shown but not opened or acted on (Astra's review, 3).
  * With `place` its rows act (swipes, menu) through the list. A failure with rows shown says so below them, with Retry
- * (a later page that couldn't be had: Astra's step 2 review, 16).
+ * (a later page that couldn't be had: Astra's step 2 review, 16). `header` sits over the rows (Search's Ask row, plan 380).
  */
-export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string }) {
+export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null }) {
   const p = usePalette();
   const client = useClient();
   const { items, loading, error, list, stale } = usePaged(source, keep);
@@ -49,6 +49,7 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
       keyExtractor={(x) => String(x.id)}
       onEndReached={() => list?.more()}
       onEndReachedThreshold={1}
+      ListHeaderComponent={header}
       {...(source && list ? { refreshing: pulling, onRefresh: () => void refresh() } : {})}
       ListEmptyComponent={
         !source ? hint : loading ? waiting : arriving && !error ? (

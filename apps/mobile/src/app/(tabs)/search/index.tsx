@@ -1,7 +1,14 @@
+import { askOffered } from "@terno/client/ai-offer";
 import { t } from "@terno/i18n";
-import { Stack } from "expo-router";
+import { Stack, useRouter, type Href } from "expo-router";
 import type { ListPlace } from "@terno/client/thread-actions";
 import { useMemo, useState } from "react";
+import { useClient } from "../../../client-context";
+import { askSession } from "../../../lib/ask";
+import { useBoot } from "../../../lib/boot";
+import { aiOffer } from "../../../lib/offer";
+import { ASK_HISTORY_ROUTE, ASK_ROUTE } from "../../../routes";
+import { AskRow } from "../../../ui/ask-row";
 import { Empty } from "../../../ui/empty";
 import { HeaderActions } from "../../../ui/header-actions";
 import { ThreadList } from "../../../ui/thread-list";
@@ -9,14 +16,28 @@ import { ThreadList } from "../../../ui/thread-list";
 /**
  * Search (design 06): iOS's own search tab, asking the backend's search as the words change, a page at a time. One list
  * always: before typing its empty state is the hint, after it "No results", so the large title's inset never changes
- * under the bar.
+ * under the bar. Where Ask is offered (plan 380 §6), "Ask your mail" heads the list (the words typed asked as a question)
+ * and the ⋯ has the past questions.
  */
 export default function Search() {
+  const client = useClient();
+  const router = useRouter();
+  const boot = useBoot();
   const [query, setQuery] = useState("");
   const q = query.trim();
   const source = useMemo(() => (q ? { search: { query: q } } : null), [q]);
   // a search looks everywhere and keeps its rows where they are after an act (they show where they went)
   const place = useMemo<ListPlace>(() => ({ view: "all", categoryId: null, reviewCategoryId: null, folder: null, query: q }), [q]);
+  const asks = boot !== null && askOffered(aiOffer(boot));
+  const ask = () => {
+    const session = askSession(client);
+    // a new question each time: the words typed, or Ask's own page to type one
+    session.reset();
+    if (q) session.ask(q);
+    router.push(ASK_ROUTE as Href);
+  };
+  const more = asks ? [{ key: "askHistory", label: t("palette.askHistory"), icon: "history" as const, onPress: () => router.push(ASK_HISTORY_ROUTE as Href) }] : null;
+  const header = asks ? <AskRow question={q} onPress={ask} /> : null;
   return (
     <>
       <Stack.Screen
@@ -27,8 +48,8 @@ export default function Search() {
         }}
       />
       {/* the account button, on every tab's root (Astra's step 6 review, 5) */}
-      <HeaderActions settings />
-      <ThreadList source={source} tab="search" label={t("common.search")} empty={t("list.empty.searchTitle", { query: q })} hint={<Empty inList text={t("mobile.search.hint")} />} keep place={place} />
+      <HeaderActions settings more={more} />
+      <ThreadList source={source} tab="search" label={t("common.search")} empty={t("list.empty.searchTitle", { query: q })} hint={<Empty inList text={t("mobile.search.hint")} />} keep place={place} header={header} />
     </>
   );
 }

@@ -4658,6 +4658,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.ask.turnLimit": "Esta conversación ya no puede ser más larga. Empieza una pregunta nueva.",
   "mobile.ask.new": "Nueva pregunta",
   "mobile.ask.source": "Fuente {n}",
+  "mobile.ask.delete": "Eliminar",
   "mobile.ask.deleteFailed": "No se pudo eliminar esa pregunta. Vuelve a intentarlo.",
   "mobile.toSort.subtitle": { one: "# correo · toca una categoría para cambiarla", other: "# correos · toca una categoría para cambiarla" },
   "mobile.toSort.count": { one: "# correo", other: "# correos" },
