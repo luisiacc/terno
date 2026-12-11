@@ -197,3 +197,29 @@ On `t3/phone-lifecycle-refresh`, iOS only (Android's module waits for its step; 
 - A swipe's archive doesn't sweep that conversation's notifications.
 - The ask is a snack: the UI rating is owed for the Notifications section, the offline line and the ask.
 - Copy's pasteboard write from a background launch is untested on a device.
+
+## Astra's review
+
+Astra reviewed the built series and raised fifteen points. All are fixed, each with a regression test that fails without the fix, except the native ones (9, 10), which are proven by the Release simulator build.
+
+1. **An old notification could act on another conversation.** SQLite gives a deleted row's id to the next row. A notification now names its message by account and Message-ID (`ref`: a conversation's newest one, or a code's own message), and the tap or action resolves it again when it comes (`drafts.findMessage`). A message that's gone does nothing; a tap then opens its account's Inbox. Archive and Mark as Read are offered only on a notice with a name.
+2. **Background refresh could stop after one check.** The next refresh is asked for as soon as a refresh of yours begins. It is cancelled only when the mailbox turns out to be the sample mail or has no account; an open that failed keeps it.
+3. **Opening the app during a check could leave sends paused.** The ops go quiet only for background work (`quietForBackground`), and only while away. If the phone came back to the front during the drain, they run again afterwards. `away(false)` resumes only a quiet the background left (`resumeBehind`).
+4. **A check could report success with a send in flight.** The ops go quiet once the passes are in or `BACKGROUND_DRAIN_MS` (5 s) before the settle, whichever is first, so a send started in the check has that long. A drain that ends with a send still under way makes the check unfinished. The send's op stays running, so a relaunch's recovery reads it as unknown and never resends it.
+5. **A paired phone could reach Terno's server in a background check.** Devices gets `away()` from the backend. While away, Pro's change, a wake, a knock and the pull before new mail are noted, not done, and the engine's and the joins' transports are none. `devices.front()` at the front does what was asked and pushes what changed.
+6. **An expiry during the mailbox's open still started a check.** The refresh event carries when iOS granted it, and the check's 25 s count from there. An expiry aborts the check: one not started yet never starts. `backgroundCheck` takes the expiry as a signal that ends its waits at once.
+7. **A queued model request could leave after the phone went behind.** The limiter looks at the front again at the last moment before a background request leaves. If the phone is behind by then, its reservation and local slot go back and it waits for the front (`AiLimiterHost.front`).
+8. **A screen change during the engine's start was lost.** The engine listens to the screen and the network from its first moment. A change heard while the mailbox opened is caught up once the engine is up, in either direction.
+9. **A lock-screen action could be acknowledged before it was stored.** The module writes each action (its key, notification, action and data) to the app's own defaults before holding iOS's completion. The 25 s timeout lets iOS go but keeps the record. JS's `responseDone` drops it, and a record left by an earlier launch comes to JS again at the next one, with the same key.
+10. **Copy could reach other devices.** The code goes to the pasteboard on this phone only (`localOnly`) and expires with the code. An expired Copy copies nothing and isn't told to JS, so the conversation isn't read.
+11. **A check could end before iOS took its notification.** Posts go one at a time, in order, and with the badge writes are tracked. A check is over only once they're through (`posted`, within the check's time, at least 1 s). A post iOS refused is kept and tried again, at most 20 of them.
+12. **The first background wake could announce an answered no-reply reminder.** A background launch doesn't read reminders at start. Its check reads them after the passes, so a reply they bring ends the reminder first, and the front reads them too.
+13. **A burst from one sender opened under the wrong conversation.** `summarize` names a conversation only when the whole burst is in one. One sender's mail in several opens the Inbox (desktop and web too), and the words still name the sender.
+14. **Granting permission could leave the badge empty.** The host keeps the number wanted apart from the one iOS took. It writes it again after a failed write, when Turn On is granted, and when the app comes back with the permission newly given.
+15. **VoiceOver didn't hear the offline line on iOS.** The line's state ("Offline", "Reconnecting…") is announced once per change while a screen showing it is in front and the app is active (`connectionAnnouncer`). The countdown stays silent, and the Android-only live region is gone.
+
+**Checked.**
+- Unit tests pass in every file touched, and `vitest --project unit apps/mobile packages/client` passes: 111 files, 685 tests.
+- tsc passes for backend, mobile (both configs), client and web, and oxlint is clean.
+- `expo prebuild --clean` and the Release simulator `xcodebuild` succeed, with no warnings from the module.
+- Failures outside this series: `dated.test.ts` (7 tests) fails the same way without these changes, and core's typecheck fails in `src/rpc/memory.test.ts` (`process`).
