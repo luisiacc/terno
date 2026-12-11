@@ -1,0 +1,6 @@
+{
+  "ios": {
+    "NSPhotoLibraryUsageDescription": "Terno abre tus fotos solo cuando eliges las que quieres adjuntar o añadir a una firma.",
+    "NSCameraUsageDescription": "Terno usa la cámara solo cuando haces una foto para adjuntarla."
+  }
+}

@@ -1,0 +1,23 @@
+import en from "@terno/i18n/locales/en";
+import es from "@terno/i18n/locales/es";
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+
+/**
+ * Plan 385 §5: iOS asks for the photo library and the camera in the system's words, with Terno's reason under them: the
+ * reason is the catalog's (en, es), written to each language's InfoPlist.strings by app.json's `locales`, the English
+ * also the plugin's base. A changed string here without the catalog (or the other way) fails.
+ */
+const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+
+it("the permission reasons iOS shows are the catalog's, in every language the app ships", () => {
+  const app = read("../app.json").expo;
+  const catalogs = { en, es } as const;
+  expect(Object.keys(app.locales).sort()).toEqual(app.ios.infoPlist.CFBundleLocalizations.slice().sort());
+  for (const [lang, catalog] of Object.entries(catalogs)) {
+    const strings = read(`.${app.locales[lang]}`).ios;
+    expect(strings).toEqual({ NSPhotoLibraryUsageDescription: catalog["mobile.permission.photos"], NSCameraUsageDescription: catalog["mobile.permission.camera"] });
+  }
+  const picker = app.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-image-picker")[1];
+  expect([picker.photosPermission, picker.cameraPermission]).toEqual([en["mobile.permission.photos"], en["mobile.permission.camera"]]);
+});

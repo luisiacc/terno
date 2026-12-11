@@ -2,6 +2,7 @@ import { newItemId, type Item } from "@terno/client/autosaved-list";
 import type { Undo } from "@terno/client/undo";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
+import { EditedValue } from "../lib/edited-value";
 import { snack } from "./snack-store";
 
 /** what an editor needs of the shared list (`autosavedList`) */
@@ -19,30 +20,48 @@ interface EditedList<T, F> {
  * Plan 382 §4–§5: an autosaved item's editor on the phone (a signature, a snippet): it opens on what this session wrote
  * and didn't store, else the stored item, else nothing (a new one, made only once something is typed: `prefix` its id);
  * each change saves after a pause, and leaving saves what waits. Delete takes the page back and offers its Undo.
+ * Plan 385 §5: a change merges into the value as it is now, and `later` gives a change that finishes after an await (a
+ * signature's picture) to this editing session only (`EditedValue`).
  */
 export function useListEditor<T extends Item, F, V>(o: { list: EditedList<T, F>; items: readonly T[] | null; param: string | undefined; prefix: string; empty: V; view: (f: F | T) => V; fields: (v: V) => F }) {
   const router = useRouter();
   const [id] = useState(() => o.param ?? newItemId(o.prefix));
   const stored = o.items?.find((x) => x.id === id) ?? null;
-  const [value, setValue] = useState<V>(() => {
+  const [edited] = useState(() => {
     const unsaved = o.list.unsavedContent(id);
-    return unsaved ? o.view(unsaved) : stored ? o.view(stored) : o.empty;
+    return new EditedValue<V>(unsaved ? o.view(unsaved) : stored ? o.view(stored) : o.empty);
   });
+  const [value, setValue] = useState<V>(edited.current);
   useEffect(() => {
     o.list.beginEdit(id, stored?.updatedAt ?? null);
-    return () => o.list.flushSave(id);
+    return () => {
+      edited.end();
+      o.list.flushSave(id);
+    };
     // one editing session per page
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  const change = (patch: Partial<V>) => {
-    const next = { ...value, ...patch };
+  const saved = (next: V) => {
     setValue(next);
     o.list.queueSave(id, o.fields(next));
   };
+  const change = (patch: Partial<V>) => saved(edited.change(patch));
+  /** a change that finishes later, made to the value as it is then; false (nothing done) once this session ended */
+  const later = () => {
+    const apply = edited.later();
+    return (patch: (now: V) => Partial<V>): boolean => {
+      const next = apply(patch);
+      if (next === false) return false;
+      saved(next);
+      return true;
+    };
+  };
   const loadTheirs = async () => {
     const theirs = await o.list.loadTheirs(id);
-    if (theirs) setValue(o.view(theirs));
-    else if (router.canGoBack()) router.back();
+    if (theirs) {
+      edited.replace(o.view(theirs));
+      setValue(edited.current);
+    } else if (router.canGoBack()) router.back();
   };
   const remove = async (said: string) => {
     if (router.canGoBack()) router.back();
@@ -55,5 +74,7 @@ export function useListEditor<T extends Item, F, V>(o: { list: EditedList<T, F>;
     o.list.discard(id);
     if (router.canGoBack()) router.back();
   };
-  return { id, stored, value, change, loadTheirs, remove, discard };
+  /** the value as it is now (a render's copy may be older) */
+  const now = () => edited.current;
+  return { id, stored, value, now, change, later, loadTheirs, remove, discard };
 }

@@ -1,19 +1,21 @@
-import { keptHtml } from "@terno/client/signature-choice";
+import { keptHtml, textAndPictures, textAndPicturesHtml, type SignaturePicture } from "@terno/client/signature-choice";
 import type { Signature, SignatureFields, Snippet, SnippetFields } from "@terno/core";
 
 /**
  * Plan 382 §4–§5: what a signature's and a snippet's page edit, and what they save. The page edits the name and the text;
  * the HTML it was opened with (`opened`) is saved as it was until the text is edited, so a new name never rewrites
- * formatting or pictures made on the desktop (Astra's review, 1).
+ * formatting or pictures made on the desktop (Astra's review, 1). Plan 385 §5: a signature's page edits its pictures too
+ * (each on its own line under the text), by its own model, not a snippet's (`textAndPictures`).
  */
 
 type Opened = { text: string; html: string } | null;
 
-export type SignatureView = { name: string; text: string; opened: Opened };
+export type SignatureView = { name: string; text: string; pictures: SignaturePicture[]; opened: Opened };
 export const signatureEdit = {
-  empty: { name: "", text: "", opened: null } as SignatureView,
-  view: (s: Signature | SignatureFields): SignatureView => ({ name: s.name, text: s.text, opened: { text: s.text, html: s.html } }),
-  fields: (v: SignatureView): SignatureFields => ({ name: v.name, text: v.text, html: keptHtml(v.text, v.opened) }),
+  empty: { name: "", text: "", pictures: [], opened: null } as SignatureView,
+  // a signature the phone can't edit (formatting, a picture beside text) keeps its pictures in its HTML, untouched
+  view: (s: Signature | SignatureFields): SignatureView => ({ name: s.name, text: s.text, pictures: textAndPictures(s)?.pictures ?? [], opened: { text: s.text, html: s.html } }),
+  fields: (v: SignatureView): SignatureFields => ({ name: v.name, text: v.text, html: textAndPicturesHtml(v, v.opened) }),
 };
 
 export type SnippetView = Omit<SnippetFields, "bodyHtml"> & { opened: Opened };

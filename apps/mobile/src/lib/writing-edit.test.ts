@@ -1,5 +1,5 @@
 import type { Signature, Snippet } from "@terno/core";
-import { plainSignatureHtml } from "@terno/client/signature-choice";
+import { pictureHtml, plainSignatureHtml } from "@terno/client/signature-choice";
 import { expect, it } from "vitest";
 import { notStored, signatureEdit, snippetEdit } from "./writing-edit";
 
@@ -26,4 +26,16 @@ it("lists a new item whose first save failed under its id, beside the stored one
   const unsaved = { s_new: { name: "Intro" }, s_old: { name: "Kept" } };
   expect(notStored([{ id: "s_old" }], unsaved)).toEqual([{ id: "s_new", name: "Intro" }]);
   expect(notStored(null, unsaved)).toEqual([]);
+});
+
+it("plan 385 §5: a phone signature's text edited keeps its pictures; a picture added keeps its text (Astra's review, 2)", () => {
+  const logo = pictureHtml({ hash: "0123456789abcdef0123456789abcdef", width: 240 });
+  const sig = { id: "g_abcdefgh", name: "Work", text: "Ana", html: plainSignatureHtml("Ana") + logo, createdAt: 1, updatedAt: 1 } as Signature;
+  const view = signatureEdit.view(sig);
+  expect(view.pictures).toEqual([{ hash: "0123456789abcdef0123456789abcdef", width: 240 }]);
+  expect(signatureEdit.fields({ ...view, text: "Ana Ruiz" })).toEqual({ name: "Work", text: "Ana Ruiz", html: plainSignatureHtml("Ana Ruiz") + logo });
+  const two = { hash: "f".repeat(32), width: null };
+  expect(signatureEdit.fields({ ...view, pictures: [...view.pictures, two] }).html).toBe(sig.html + pictureHtml(two));
+  // a desktop signature with formatting has none to edit here, and keeps its own
+  expect(signatureEdit.view({ ...sig, html: rich }).pictures).toEqual([]);
 });

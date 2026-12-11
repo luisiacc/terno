@@ -41,7 +41,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Terno opens your photos only when you choose ones to attach.",
+          "photosPermission": "Terno opens your photos only when you choose ones to attach or to add to a signature.",
           "cameraPermission": "Terno uses the camera only when you take a photo to attach.",
           "microphonePermission": false
         }
@@ -56,6 +56,10 @@
         }
       ]
     ],
+    "locales": {
+      "en": "./locales/en.json",
+      "es": "./locales/es.json"
+    },
     "experiments": {
       "typedRoutes": true
     },
