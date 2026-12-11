@@ -65,6 +65,22 @@ export function infoPlistStrings(text) {
   return `"${USAGE_KEY}" = "${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}";\n`;
 }
 
+/**
+ * The app's localizations: one `<lang>.lproj` per language Terno ships, English too. macOS picks an app's language from
+ * the folders it has, in the order of the person's list, and Chromium (so the UI on "System") follows that choice: with
+ * Spanish alone, an English-first Mac that also lists Spanish opened Terno in Spanish. Each folder holds the Contacts
+ * prompt's reason in its language. Paths are relative to Contents/Resources.
+ */
+export function macLocalizations(usage) {
+  return Object.entries(usage).map(([lang, text]) => ({ path: `${lang}.lproj/InfoPlist.strings`, strings: infoPlistStrings(text) }));
+}
+
+/** The usage reason an InfoPlist.strings file holds, as macOS reads it (unescaped; undefined when it has none). */
+export function readUsage(file) {
+  if (!existsSync(file)) return undefined;
+  return JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", file], { encoding: "utf8" }))[USAGE_KEY];
+}
+
 /** Whether this Mac runs `arch`'s code: its own, or Intel's under Rosetta (plan 359) */
 export function canRun(arch) {
   if (arch === hostMacArch()) return true;
@@ -88,11 +104,14 @@ export function assertMacContacts(app, { signed, hardened, usage, arch }) {
   } else if (arch === "x64") throw new Error(`this Mac can't run Intel code to check ${reader}: install Rosetta (softwareupdate --install-rosetta --agree-to-license)`);
   const info = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Contents/Info.plist")], { encoding: "utf8" }));
   if (info[USAGE_KEY] !== usage.en) throw new Error(`Info.plist's ${USAGE_KEY} isn't the catalog's: ${JSON.stringify(info[USAGE_KEY])}`);
-  const es = join(app, "Contents/Resources/es.lproj/InfoPlist.strings");
-  if (!existsSync(es) || !readFileSync(es, "utf8").includes(usage.es)) throw new Error(`${es} doesn't translate ${USAGE_KEY}`);
+  // every language's folder, English's included (without it macOS opens the app in the first other language listed)
+  for (const [lang, text] of Object.entries(usage)) {
+    const strings = join(app, `Contents/Resources/${lang}.lproj/InfoPlist.strings`);
+    if (readUsage(strings) !== text) throw new Error(`${strings} doesn't hold ${USAGE_KEY} in ${lang}`);
+  }
   if (hardened) {
     const entitlements = execFileSync("codesign", ["-d", "--entitlements", "-", "--xml", app], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     if (!entitlements.includes("com.apple.security.personal-information.addressbook")) throw new Error(`${app} lacks the address-book entitlement`);
   }
-  console.log(`✓ ${reader}: runs (${status}), the reason in English and Spanish${hardened ? ", the address-book entitlement" : ""}`);
+  console.log(`✓ ${reader}: runs (${status}), the reason in ${Object.keys(usage).join(", ")}${hardened ? ", the address-book entitlement" : ""}`);
 }

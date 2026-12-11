@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fuseTable } from "./fuses.mjs";
 import { bridgeDir, bridgeName, buildBridge, readManifest } from "./mcp-bridge.mjs";
-import { buildContactsHelper, infoPlistStrings } from "./contacts-helper.mjs";
+import { buildContactsHelper, macLocalizations } from "./contacts-helper.mjs";
 import { publishConfig } from "./release-assets.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -72,18 +72,21 @@ export function stageBridges(os, arches) {
 
 /**
  * Plan 328: the Mac's Contacts reader, compiled into the same folder as the bridge (so Resources/bin/terno-contacts)
- * for each architecture (plan 359), and the Spanish reason for its prompt (es.lproj/InfoPlist.strings; Info.plist
- * holds the English). Returns the extraResources entry for the strings.
+ * for each architecture (plan 359), and the reason for its prompt in each language (`<lang>.lproj/InfoPlist.strings`,
+ * English's too: the folders are also how macOS chooses the app's language, see macLocalizations). Returns the
+ * extraResources entries for them.
  */
 export function stageContacts(usage, arches) {
   for (const arch of arches) {
     const out = buildContactsHelper(join(bridgeDir(stage, "darwin", arch), "terno-contacts"), arch);
     console.log(`✓ the Contacts reader for darwin ${arch}: ${out}`);
   }
-  const strings = join(stage, "InfoPlist", "es.lproj", "InfoPlist.strings");
-  mkdirSync(dirname(strings), { recursive: true });
-  writeFileSync(strings, infoPlistStrings(usage.es));
-  return { from: strings, to: "es.lproj/InfoPlist.strings" };
+  return macLocalizations(usage).map(({ path, strings }) => {
+    const from = join(stage, "InfoPlist", path);
+    mkdirSync(dirname(from), { recursive: true });
+    writeFileSync(from, strings);
+    return { from, to: path };
+  });
 }
 
 /**

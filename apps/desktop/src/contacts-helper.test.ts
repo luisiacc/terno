@@ -4,14 +4,14 @@
  * reads anyone's Contacts.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { ACCESS as MAIN_ACCESS } from "./contacts";
 import { CONTACTS_SETTINGS_URL } from "./contacts-settings";
 // @ts-expect-error a build script (plain JS)
-import { ACCESS, buildContactsHelper, canRun, CONTACTS_SOURCE, contactsCompiler, contactsUsage, infoPlistStrings } from "../scripts/contacts-helper.mjs";
+import { ACCESS, buildContactsHelper, canRun, CONTACTS_SOURCE, contactsCompiler, contactsUsage, infoPlistStrings, macLocalizations, readUsage } from "../scripts/contacts-helper.mjs";
 // @ts-expect-error a build script (plain JS)
 import { MACOS_MIN, machoKind } from "../scripts/mcp-bridge.mjs";
 
@@ -58,6 +58,29 @@ describe("the Contacts reader (plan 328)", () => {
     expect(usage.en).toMatch(/Terno.*photos.*Mac/);
     expect(usage.es).toMatch(/Terno.*fotos.*Mac/);
     expect(infoPlistStrings('say "hi" \\ there')).toBe('"NSContactsUsageDescription" = "say \\"hi\\" \\\\ there";\n');
+  });
+
+  it("the app has a folder for every language it ships, English's too, so macOS opens it in the person's first (an English-first Mac listing Spanish opened it in Spanish)", async () => {
+    const usage = await contactsUsage();
+    const folders = macLocalizations(usage);
+    expect(folders.map((f) => f.path)).toEqual(["en.lproj/InfoPlist.strings", "es.lproj/InfoPlist.strings"]);
+    expect(folders[0]!.strings).toBe(infoPlistStrings(usage.en));
+    expect(folders[1]!.strings).toBe(infoPlistStrings(usage.es));
+  });
+
+  it("the package check reads the reason as macOS does: quotes and backslashes round-trip, another key doesn't count (Codex review)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "terno-strings-"));
+    try {
+      const text = 'Terno shows "photos" \\ from Contacts';
+      const file = join(dir, "InfoPlist.strings");
+      writeFileSync(file, infoPlistStrings(text));
+      expect(readUsage(file)).toBe(text);
+      writeFileSync(file, `"CFBundleName" = "${text.replace(/["\\]/g, "\\$&")}";\n`);
+      expect(readUsage(file)).toBeUndefined();
+      expect(readUsage(join(dir, "missing.strings"))).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("Open Contacts settings opens Privacy & Security → Contacts", () => {

@@ -128,7 +128,7 @@ await build({
       ...commonResources,
       // plan 19: the macOS 26 (Liquid Glass) icon, compiled by `pnpm brand` from resources/icon.icon
       { from: join(root, "resources/Assets.car"), to: "Assets.car" },
-      contactsStrings,
+      ...contactsStrings,
     ],
     artifactName: "${productName}-${version}-${arch}-mac.${ext}",
     mac: {
@@ -136,7 +136,7 @@ await build({
       // the grid-drawn .icns (Finder before the catalog loads, the DMG, older systems);
       // CFBundleIconName points macOS at Assets.car's "Icon", the name actool gave it
       icon: join(root, "resources/icon.icns"),
-      // plan 328: why Terno asks for Contacts (the prompt's text; es.lproj translates it). Plan 335: notifications are
+      // plan 328: why Terno asks for Contacts (the prompt's text; each language's .lproj holds it too). Plan 335: notifications are
       // Alerts by default (Electron documents a button only for that style: a code's Copy); System Settings can change it
       extendInfo: { CFBundleIconName: "Icon", [USAGE_KEY]: usage.en, [ALERT_STYLE_KEY]: "alert" },
       identity: builderIdentity(identity),
