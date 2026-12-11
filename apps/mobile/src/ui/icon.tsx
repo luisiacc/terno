@@ -32,6 +32,11 @@ const ICONS = {
   reply: { ios: "arrowshape.turn.up.left", android: "reply" },
   more: { ios: "ellipsis.circle", android: "more_horiz" },
   attachment: { ios: "paperclip", android: "attach_file" },
+  compose: { ios: "square.and.pencil", android: "edit_square" },
+  send: { ios: "arrow.up", android: "send" },
+  close: { ios: "xmark", android: "close" },
+  forward: { ios: "arrowshape.turn.up.right", android: "forward" },
+  replyAll: { ios: "arrowshape.turn.up.left.2", android: "reply_all" },
 } as const;
 
 export type IconName = keyof typeof ICONS;

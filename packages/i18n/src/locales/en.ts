@@ -4617,6 +4617,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.loading": "Loading…",
   "mobile.search.hint": "Find mail by who sent it, its subject or any word in it.",
   "mobile.dev.runtime": "Runtime",
+  "mobile.compose.ccBccFrom": "Cc/Bcc, From:",
   "mobile.compose.unsaved": "Couldn’t save this message, so it wasn’t sent. Check your connection and try again.",
   "mobile.held.sentTo": "Sent to {name}",
   "mobile.held.sentToMore": { one: "Sent to {name} and # more", other: "Sent to {name} and # more" },

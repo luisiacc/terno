@@ -4,6 +4,7 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 import { folderOfParam, type MailboxParams } from "../../routes";
 import { ThreadList } from "../../ui/thread-list";
+import { ComposeButton } from "../../ui/compose-button";
 
 /** One mailbox (plan 377 §2): a view, an account's Inbox, a category's or a folder's list, a page at a time, its rows acting through it. */
 export default function Mailbox() {
@@ -21,6 +22,7 @@ export default function Mailbox() {
   return (
     <>
       <Stack.Screen options={{ title }} />
+      <ComposeButton accountId={accountId} />
       <ThreadList source={source} tab="mail" label={title} empty={t(view === "inbox" && categoryId === null && folder === null ? "list.empty.inboxTitle" : "list.empty.title")} place={place} />
     </>
   );

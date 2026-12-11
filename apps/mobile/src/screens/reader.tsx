@@ -9,6 +9,8 @@ import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useNavigatio
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { openAttachment } from "../lib/attachment-open";
+import { offersReplyAll } from "../lib/compose-open";
+import { composer } from "../lib/composer";
 import { readOnOpen } from "../lib/read-on-open";
 import { placeOfParam } from "../routes";
 import { useBoot } from "../lib/boot";
@@ -23,6 +25,7 @@ import { MailFrame, openWebLink } from "../ui/mail-frame";
 import { ReaderToolbar } from "../ui/reader-toolbar";
 import { snack } from "../ui/snack-store";
 import { useHidesTabBar } from "../ui/tab-bar";
+import type { MenuEntry } from "../ui/menu-store";
 import { moveEntry, threadMenu, type ThreadActs } from "../ui/thread-menu";
 import type { ReaderLink } from "../lib/reader-protocol";
 
@@ -100,8 +103,20 @@ function Toolbar({ data, acts }: { data: ThreadDetail; acts: ThreadActs }) {
   const place = threadMenu(thread, acts, "place");
   const move = moveEntry(thread, acts);
   const state = threadMenu(thread, acts, "state");
-  // the place's first two acts as buttons (Archive, Delete; Not spam …), the rest under More with read and star
-  const buttons = [...place.slice(0, 2), ...(move ? [move] : []), { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: [...state, ...place.slice(2)] }];
+  const accounts = acts.boot?.accounts ?? [];
+  const write = (kind: "reply" | "replyAll" | "forward") => () => void composer.open(acts.client, { kind, detail: data }, accounts);
+  const reply: MenuEntry = {
+    key: "reply",
+    label: t("compose.form.replyEmpty"),
+    icon: "reply",
+    choices: [
+      { key: "reply", label: t("compose.form.replyEmpty"), icon: "reply", onPress: write("reply") },
+      ...(offersReplyAll(data, accounts) ? [{ key: "replyAll", label: t("compose.bar.replyAll"), icon: "replyAll" as const, onPress: write("replyAll") }] : []),
+      { key: "forward", label: t("compose.form.forwardEmpty"), icon: "forward", onPress: write("forward") },
+    ],
+  };
+  // the place's first two acts as buttons (Archive, Delete; Not spam …), Move to, Reply, then More: read, star, the rest
+  const buttons = [...place.slice(0, 2), ...(move ? [move] : []), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: [...state, ...place.slice(2)] }];
   return <ReaderToolbar id={thread.id} buttons={buttons} />;
 }
 
@@ -135,10 +150,16 @@ function Message({ message, first, open, toggle, spam, remoteImages, appearance 
   const p = usePalette();
   const name = message.from.name || message.from.email;
   const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
-  const onLink = useCallback((link: ReaderLink) => {
-    // a link to write to waits for the composer (step 4); a page opens in the browser
-    if (link.kind === "web") openWebLink(link.href);
-  }, []);
+  const client = useClient();
+  const boot = useBoot();
+  const onLink = useCallback(
+    (link: ReaderLink) => {
+      // an address starts a message to it, from the account it came to (plan 284); a page opens in the browser
+      if (link.kind === "web") openWebLink(link.href);
+      else void composer.open(client, { kind: "new", accountId: message.accountId, to: link.to, subject: link.subject }, boot?.accounts ?? []);
+    },
+    [client, boot, message.accountId],
+  );
   return (
     <View style={[styles.message, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${name}, ${messageDate(message.date)}`} onPress={toggle} style={styles.from}>

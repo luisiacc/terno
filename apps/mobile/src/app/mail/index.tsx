@@ -7,6 +7,7 @@ import { useBoot } from "../../lib/boot";
 import { firstInbox, mailboxRows, type MailboxRow } from "../../lib/mailboxes";
 import { DRAFTS_ROUTE, mailboxHref } from "../../routes";
 import { markOf, metrics, usePalette } from "../../theme";
+import { ComposeButton } from "../../ui/compose-button";
 import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/kit";
 import { type } from "../../ui/type";
@@ -39,6 +40,7 @@ export default function Mailboxes() {
   return (
     <>
       <Stack.Screen options={{ title: t("mobile.mailboxes") }} />
+      <ComposeButton />
       {!boot ? (
         <Loading label={t("mobile.mailboxes")} />
       ) : (

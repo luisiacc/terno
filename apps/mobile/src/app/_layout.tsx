@@ -12,7 +12,9 @@ import { BootProvider } from "../lib/boot";
 import { client, connect } from "../rpc";
 import { palettes, usePalette } from "../theme";
 import { MenuSheetHost } from "../ui/action-sheet";
+import { ComposerHost } from "../ui/composer";
 import { EngineFailed } from "../ui/engine-failed";
+import { HeldSendPill } from "../ui/held-send";
 import { Snack } from "../ui/snack";
 import { useTabBarHidden } from "../ui/tab-bar";
 
@@ -58,6 +60,8 @@ export default function RootLayout() {
           <NativeTabs.Trigger.Label>{t("common.search")}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
+      <ComposerHost />
+      <HeldSendPill />
       </BootProvider>
       )}
       <MenuSheetHost />

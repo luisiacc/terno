@@ -4549,6 +4549,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.loading": "Cargando…",
   "mobile.search.hint": "Encuentra correo por quién lo envió, su asunto o cualquier palabra que contenga.",
   "mobile.dev.runtime": "Entorno de ejecución",
+  "mobile.compose.ccBccFrom": "Cc/Cco, De:",
   "mobile.compose.unsaved": "No se pudo guardar este mensaje, así que no se envió. Revisa tu conexión e inténtalo de nuevo.",
   "mobile.held.sentTo": "Enviado a {name}",
   "mobile.held.sentToMore": { one: "Enviado a {name} y # más", other: "Enviado a {name} y # más" },

@@ -3,6 +3,10 @@ import type { Draft } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
 import { Stack } from "expo-router";
+import { useClient } from "../../client-context";
+import { useBoot } from "../../lib/boot";
+import { composer } from "../../lib/composer";
+import { ComposeButton } from "../../ui/compose-button";
 import { StyleSheet, Text, View } from "react-native";
 import { useRpc } from "../../lib/use-rpc";
 import { metrics, usePalette } from "../../theme";
@@ -21,6 +25,7 @@ export default function Drafts() {
   return (
     <>
       <Stack.Screen options={{ title: t("mobile.drafts") }} />
+      <ComposeButton />
       {!data && !error ? (
         <Loading label={t("mobile.drafts")} />
       ) : (
@@ -40,10 +45,13 @@ export default function Drafts() {
 
 function DraftRow({ draft, first }: { draft: Draft; first: boolean }) {
   const p = usePalette();
+  const client = useClient();
+  const boot = useBoot();
+  const open = () => void composer.open(client, { kind: "draft", draft }, boot?.accounts ?? []);
   const to = draft.to.map((a) => a.name || a.email).join(", ");
   const subject = draft.subject || t("common.noSubject");
   return (
-    <RowSurface style={styles.row} first={first} label={[to, subject, draft.bodyText.slice(0, 120)].filter(Boolean).join(", ")}>
+    <RowSurface style={styles.row} first={first} onPress={open} label={[to, subject, draft.bodyText.slice(0, 120)].filter(Boolean).join(", ")}>
       <View style={styles.l1}>
         <Text numberOfLines={1} style={[type.headline, styles.to, { color: p.ink }]}>
           {to || subject}
