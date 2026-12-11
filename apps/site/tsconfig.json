@@ -5,6 +5,6 @@
     "jsx": "react-jsx",
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "proposals", "shots", "e2e", "scripts", "*.ts"],
+  "include": ["src", "shots", "e2e", "scripts", "*.ts"],
   "exclude": ["src/worker"]
 }

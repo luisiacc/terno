@@ -847,7 +847,7 @@ for (const colorScheme of ["light", "dark"] as const)
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/es/");
-      await expect(page.locator("h1")).toHaveText(SITE_DESIGN === "midnight" ? COPY.es.hero.title : COPY.es.calm.hero.title);
+      await expect(page.locator("h1")).toHaveText(SITE_DESIGN === "letter" ? `${COPY.es.horizon.title} ${COPY.es.horizon.emphasis}` : SITE_DESIGN === "midnight" ? COPY.es.hero.title : COPY.es.calm.hero.title);
       const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
       expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -1203,4 +1203,33 @@ test.describe("without the script", () => {
     page.locator("[data-illustration=agents-ask] .ask-chat").evaluateAll((chats) =>
       chats.filter((c) => [...c.querySelectorAll<HTMLElement>(".ask-step")].every((s) => getComputedStyle(s).visibility === "visible" && getComputedStyle(s).opacity === "1")).map((c) => c.getAttribute("data-ask-i")),
     );
+});
+
+test("Horizon loads its landscape and links to the example and downloads in both languages", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async writeText(value: string) { document.documentElement.dataset.copiedUrl = value; },
+    } });
+  });
+  const ridges = page.waitForResponse(r => /\/assets\/ridges-.*\.webp$/.test(r.url()));
+  for (const [path, width] of [["/", 1440], ["/es/", 390], ["/", 320]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(path);
+    expect((await ridges).ok()).toBe(true);
+    const hero = page.locator(".horizon-hero");
+    await hero.locator('a[href="#what-matters"]').press("Enter");
+    await expect(page.locator("#what-matters h2")).toBeInViewport();
+    await hero.locator('a[href="#download"]').press("Enter");
+    await expect(page.locator("#download")).toBeInViewport();
+    if (width < 640) {
+      await page.locator("#download [data-copy]").click();
+      await expect(page.locator("html")).toHaveAttribute("data-copied-url", "https://terno.app" + path);
+    }
+    if (path === "/es/") {
+      const chat = page.locator("[data-illustration=agents-ask]").getByRole("button", { name: "ChatGPT" });
+      await chat.press("Enter");
+      await expect(chat).toHaveAttribute("aria-pressed", "true");
+    }
+  }
 });

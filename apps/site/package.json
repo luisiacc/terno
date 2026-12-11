@@ -7,7 +7,6 @@
   "description": "terno.app: the public site (plan 97)",
   "scripts": {
     "dev": "tsx scripts/dev.ts",
-    "concepts": "tsx scripts/dev.ts --concepts",
     "build": "vite build && vite build --ssr src/entry-server.tsx --outDir .ssr && node scripts/prerender.mjs",
     "preview": "pnpm build && wrangler d1 migrations apply DB --local && wrangler dev --port ${SITE_PORT:-8787}",
     "deploy": "node scripts/deploy.mjs",

@@ -11,7 +11,7 @@ export const LICENSE_URL = `${GITHUB}/blob/main/LICENSE`;
 
 export const DESIGNS = ["lumen", "midnight", "letter"] as const;
 export type SiteDesign = (typeof DESIGNS)[number];
-export const DESIGN_NAMES: Record<SiteDesign, string> = { lumen: "Lumen", midnight: "Midnight", letter: "Letter" };
+export const DESIGN_NAMES: Record<SiteDesign, string> = { lumen: "Lumen", midnight: "Midnight", letter: "Horizon" };
 /**
  * the design `/` and `/es/` render; the others are previews at /designs/<id>/. Letter, the calm page (plan 341): one
  * line to flip to "lumen" (the same page) or back to "midnight" (the page before it)

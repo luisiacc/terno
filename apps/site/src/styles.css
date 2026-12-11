@@ -6,8 +6,6 @@
 @import "@fontsource/instrument-serif/400-italic.css";
 @import "./designs/designs.css";
 
-@source not "../proposals";
-
 @theme {
   --font-figtree: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
   --font-geist: "Geist Variable", ui-sans-serif, system-ui, sans-serif;

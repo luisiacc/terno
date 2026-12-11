@@ -10,6 +10,13 @@ export const en = {
       "Terno is an email app for Mac and Linux that shows what matters: see what needs you, then close it. The email app is free and keeps your mailbox on your computer. Terno Pro adds the AI behind “What matters”.",
   },
   skip: "Skip to content",
+  horizon: {
+    title: "Email with",
+    emphasis: "room to breathe.",
+    subtitle: "43 unread emails, but only 3 need your attention? Open “What matters” in Terno Pro to see just those three.",
+    get: "Get Terno free",
+    tour: "See how it works",
+  },
   /**
    * The calm home page (plan 341), Letter's and Lumen's: one word, calm, and one outcome, open your mail, see what
    * needs you, close it. Few words, no hype, no rival named. The order and pictures are parts/calm.ts's. Midnight (a

@@ -627,7 +627,8 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const doc = page(lang, design);
         const where = `${lang} ${design}`;
         const h1 = doc.querySelector("h1")!;
-        expect(h1.textContent, where).toBe(c.hero.title);
+        const lead = COPY[lang].horizon;
+        expect(h1.textContent, where).toBe(design === "letter" ? `${lead.title} ${lead.emphasis}` : c.hero.title);
         const order = [
           h1,
           doc.querySelector("[data-testid=hero-shot]")!,
@@ -650,7 +651,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(doc.getElementById("what-matters")!.querySelector("h2")?.textContent, where).toBe(c.problem.title);
         // the hero: its words, the two downloads (Mac first), then two short lines: trying it beside your app with what it
         // works with; what's free and what's Pro, with pricing and Windows' waitlist (its own page)
-        expect([...doc.querySelectorAll("p")].some((p) => p.textContent === c.hero.subtitle), where).toBe(true);
+        expect([...doc.querySelectorAll("p")].some((p) => p.textContent === (design === "letter" ? lead.subtitle : c.hero.subtitle)), where).toBe(true);
         const [mac, intel, linux] = [lang === "es" ? "/download/mac?lang=es" : "/download/mac", lang === "es" ? "/download/mac-intel?lang=es" : "/download/mac-intel", lang === "es" ? "/es/download/linux/" : "/download/linux/"];
         // every place to download: the hero's and the closing's (the thirteenth round: none halfway); on a phone only the
         // link to copy (its own page's), the desktop buttons in a block a phone hides once the script can copy
@@ -670,7 +671,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(pro.textContent, where).toBe(`${c.hero.note} ${COPY[lang].pro.seePricing} · ${c.hero.windows}`);
         expect([...pro.querySelectorAll("a")].map((a) => a.getAttribute("href")), where).toEqual(["#pricing", waitlist(lang)]);
         // two lines under the buttons, no more
-        const under = [...doc.getElementById("download")!.parentElement!.querySelectorAll(":scope > p")].filter((p) => after(doc.getElementById("download")!, p) && after(p, doc.querySelector("[data-testid=hero-shot]")!));
+        const under = [...doc.getElementById("download")!.parentElement!.querySelectorAll(":scope > p")].filter((p) => after(doc.getElementById("download")!, p) && after(p, doc.querySelector(design === "letter" ? "#features" : "[data-testid=hero-shot]")!));
         expect(under, where).toEqual([tryIt, pro]);
         expect(doc.body.textContent, where).toContain(c.hero.note);
         // Windows' waitlist is its own page: the hero and the closing link there, and the home page has no waitlist section
@@ -680,14 +681,15 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect([...doc.querySelectorAll(`main a[href="${waitlist(lang)}"]`)].length, where).toBe(3);
         // the header (the owner, plan 341): Pricing, the questions, Privacy, the code on GitHub (a named icon), Download, and
         // no language link (the footer has it); no Pro or “What matters” links, no “New” link above the title
-        expect([...doc.querySelectorAll("header a")].map((a) => a.getAttribute("href")), where).toEqual(["#main", lang === "es" ? "/es/" : "/", "#pricing", "#faq", lang === "es" ? "/es/privacy/" : "/privacy/", GITHUB, "#download"]);
+        expect([...doc.querySelectorAll("header a")].map((a) => a.getAttribute("href")), where).toEqual(["#main", lang === "es" ? "/es/" : "/", ...(design === "letter" ? ["#features"] : []), "#pricing", "#faq", lang === "es" ? "/es/privacy/" : "/privacy/", GITHUB, "#download"]);
         expect(doc.querySelector(`header a[href="${GITHUB}"]`)?.getAttribute("aria-label"), where).toBe(COPY[lang].nav.sourceOnGithub);
         expect(doc.querySelectorAll("header [hreflang], header [lang]"), where).toHaveLength(0);
         expect(doc.querySelector(`footer a[href="${COPY[lang].nav.languageHref}"]`)?.getAttribute("hreflang"), where).toBe(lang === "es" ? "en" : "es");
         expect(doc.getElementById("faq")?.querySelector("h2")?.textContent, where).toBe(COPY[lang].faq.title);
         // its Download goes to the downloads nearest what's on screen (client.ts), the hero's without the script
         expect(doc.querySelector('header a[href="#download"]')?.hasAttribute("data-nearest"), where).toBe(true);
-        expect(doc.querySelectorAll('a[href="#what-matters"], a[href="#pro"]'), where).toHaveLength(0);
+        expect(doc.querySelectorAll('a[href="#pro"]'), where).toHaveLength(0);
+        expect(doc.querySelectorAll('a[href="#what-matters"]'), where).toHaveLength(design === "letter" ? 1 : 0);
       }
   });
 
@@ -709,7 +711,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const texts: Node[] = [];
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
           // a place to download is buttons, not words to read (the twelfth round's quiet one sits between two pictures)
-          if (n.parentElement!.closest("[data-shot], figcaption, [data-downloads], [data-illustration]") || !n.textContent!.trim()) continue;
+          if (n.parentElement!.closest("[data-shot], figcaption, [data-downloads], [data-illustration], .horizon-setup") || !n.textContent!.trim()) continue;
           texts.push(n);
         }
         const trustRows = doc.querySelector("[data-testid=trust-rows]")!;
@@ -820,6 +822,19 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       }
   });
 
+  it("Horizon leads with the 43-to-3 example and links directly to the explanation and download", () => {
+    for (const lang of LANGS) {
+      const doc = page(lang, "letter");
+      const hero = doc.querySelector(".horizon-hero")!;
+      const subtitle = hero.querySelector("p")!.textContent!;
+      expect(subtitle).toMatch(/\b43\b.*\b3\b/);
+      expect(subtitle).toContain(lang === "en" ? "What matters" : "Lo importante");
+      expect(subtitle).toContain("Terno Pro");
+      expect([...hero.querySelectorAll("a")].map(a => a.hash)).toEqual(["#download", "#what-matters"]);
+      expect(after(hero, doc.getElementById("download")!)).toBe(true);
+    }
+  });
+
   it("takes the hero at 3× too, sharp on a 4K screen at 300 % at the size the page shows it, with no window around it (plan 377)", () => {
     const m = shots as Record<string, { width: number; height: number; x3?: boolean }>;
     // the Inbox's own pictures stay in their bigger window (the Open Graph image comes from them)
@@ -843,7 +858,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     expect(other.getAttribute("srcset")).not.toContain("@3x");
   });
 
-  it("shows the email app under the hero's words: its Inbox, after the line that says “What matters” is Terno Pro's, first to load, and once (the owner, ninth round)", () => {
+  it("shows the email app under the hero's words: its Inbox and What matters, first to load, and once (the owner, ninth round)", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const where = `${lang} ${design}`;
@@ -860,7 +875,9 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         }
         const h1 = doc.querySelector("h1")!;
         const pro = doc.querySelector("[data-testid=hero-pro]")!;
-        expect([after(h1, pro), after(pro, imgs[0]!), after(imgs[0]!, doc.getElementById("what-matters")!)], where).toEqual([true, true, true]);
+        expect(after(h1, imgs[0]!), where).toBe(true);
+        expect(after(pro, imgs[0]!), where).toBe(design === "lumen");
+        expect(after(imgs[0]!, doc.getElementById("what-matters")!), where).toBe(true);
         expect(shot.textContent, where).not.toContain("Terno Pro");
         expect(doc.querySelectorAll(hero), where).toHaveLength(2);
       }

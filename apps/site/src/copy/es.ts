@@ -9,6 +9,13 @@ export const es: SiteCopy = {
       "Terno es una app de correo para Mac y Linux que te muestra lo importante: ves lo que te necesita y lo cierras. La app de correo es gratis y guarda tu buzón en tu ordenador. Terno Pro añade la IA de «Lo importante».",
   },
   skip: "Ir al contenido",
+  horizon: {
+    title: "Dale un respiro",
+    emphasis: "a tu correo.",
+    subtitle: "¿Tienes 43 correos sin leer y solo 3 necesitan tu atención? Abre «Lo importante» en Terno Pro para ver solo esos tres.",
+    get: "Descargar Terno gratis",
+    tour: "Ver cómo funciona",
+  },
   calm: {
     hero: {
       title: "Mira lo que te necesita. Y ciérralo.",
