@@ -2,10 +2,11 @@ import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/
 import { emailsIn, tokenAt } from "@terno/client/recipients";
 import { emptyMessage, sendDraft } from "@terno/client/send-draft";
 import { resolveSignature } from "@terno/client/signature-choice";
-import { formatAddressList, type Account } from "@terno/core";
+import { formatBytes } from "@terno/client/format";
+import { formatAddressList, signatureImageHash, type Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { composer, type ComposerOpen } from "../lib/composer";
@@ -18,7 +19,6 @@ import { type } from "./type";
 
 composer.sayWith((closed) => {
   if (closed === "kept") snack.show(t("compose.savedAway"));
-  else if (closed === "unsaved") snack.error(t("compose.keptAway"));
   else if (closed === "deleted") snack.show(t("compose.discarded"));
 });
 
@@ -30,14 +30,22 @@ composer.sayWith((closed) => {
  */
 export function ComposerHost() {
   const open = useSyncExternalStore(composer.subscribe, composer.current);
+  const busy = useSyncExternalStore(composer.subscribe, composer.busy);
   // the last one stays drawn while its sheet slides away
   const last = useRef<ComposerOpen | null>(null);
   if (open) last.current = open;
   const shown = open ?? last.current;
   return (
-    <Modal visible={open !== null} presentationStyle="pageSheet" animationType="slide" allowSwipeDismissal onRequestClose={() => {
+    // while it's sent it stays (Astra's step 4 review, 1)
+    <Modal
+      visible={open !== null}
+      presentationStyle="pageSheet"
+      animationType="slide"
+      allowSwipeDismissal={!busy}
+      onRequestClose={() => {
         if (open) void composer.close(open);
-      }}>
+      }}
+    >
       {shown && <Composer key={shown.id} open={shown} />}
     </Modal>
   );
@@ -57,14 +65,24 @@ function Composer({ open }: { open: ComposerOpen }) {
   const [folded, setFolded] = useState(!f.ccText && !f.bccText);
   const [quoteShown, setQuoteShown] = useState(false);
   const [sending, setSending] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(open.problem);
   const [focus, setFocus] = useState<"to" | "cc" | "bcc" | null>(null);
 
   const edit = (patch: Partial<DraftFields>) => {
-    setF((x) => ({ ...x, ...patch }));
-    session.edit(patch);
+    if (!session.edit(patch)) return;
+    setF(session.fields);
     setProblem(null);
   };
+  // the phone writes plain text: a rich draft's HTML would keep the old words beside the new (review, 9)
+  const editBody = (bodyText: string) => edit({ bodyText, ...(f.bodyHtml ? { bodyHtml: "" } : {}) });
+  // the last words are stored before the app goes to the background (review, 3)
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") void session.flush();
+    });
+    return () => sub.remove();
+  }, [session]);
+  const files = (f.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
   const account = accounts.find((a) => a.id === f.accountId);
   const signature = resolveSignature(f, accounts, boot?.signatures ?? null);
 
@@ -85,6 +103,7 @@ function Composer({ open }: { open: ComposerOpen }) {
       return;
     }
     setSending(true);
+    composer.setBusy(open, true);
     const settings = boot?.settings;
     const out = await sendDraft(client, session, { holdSeconds: settings?.undoSend ? settings.undoSendSeconds : null, signature: signature?.text ?? "" });
     if (out.kind === "held") {
@@ -93,19 +112,23 @@ function Composer({ open }: { open: ComposerOpen }) {
     } else if (out.kind === "sent") composer.sent(open);
     else {
       setSending(false);
+      composer.setBusy(open, false);
       setProblem(out.message);
     }
   };
 
+  // files belong to the account they came to: another From can't carry them (the desktop's rule; review, 10)
+  const fromLocked = files.length > 0;
   const pickFrom = () => {
     if (accounts.length < 2) return;
+    if (fromLocked) return setProblem(t("mobile.compose.fromFiles", { email: account?.email ?? "" }));
     choose(accounts.map((a) => ({ label: a.email, run: () => edit({ accountId: a.id }) })));
   };
 
   return (
     <View style={[styles.sheet, { backgroundColor: p.bg }]}>
       <View style={styles.bar}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} accessibilityState={{ disabled: sending }} disabled={sending} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }]}>
           <Icon name="close" size={17} color={p.ink} />
         </Pressable>
         <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, styles.title, { color: p.ink }]}>
@@ -123,7 +146,7 @@ function Composer({ open }: { open: ComposerOpen }) {
             <Pill label={t("compose.recovery.copy")} onPress={() => void session.saveAsNew()} />
           </View>
         ) : null}
-        <RecipientField label={t("compose.to")} value={f.toText} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} onFocus={() => setFocus("to")} focused={focus === "to"} />
+        <RecipientField editable={!sending} label={t("compose.to")} value={f.toText} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} onFocus={() => setFocus("to")} focused={focus === "to"} />
         {folded ? (
           <Pressable accessibilityRole="button" onPress={() => setFolded(false)} style={[styles.field, { borderBottomColor: p.hair }]}>
             <Text numberOfLines={1} style={[type.body, { color: p.ink2 }]}>
@@ -132,15 +155,15 @@ function Composer({ open }: { open: ComposerOpen }) {
           </Pressable>
         ) : (
           <>
-            <RecipientField label={t("compose.cc")} value={f.ccText} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onFocus={() => setFocus("cc")} focused={focus === "cc"} />
-            <RecipientField label={t("compose.bcc")} value={f.bccText} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onFocus={() => setFocus("bcc")} focused={focus === "bcc"} />
+            <RecipientField editable={!sending} label={t("compose.cc")} value={f.ccText} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onFocus={() => setFocus("cc")} focused={focus === "cc"} />
+            <RecipientField editable={!sending} label={t("compose.bcc")} value={f.bccText} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onFocus={() => setFocus("bcc")} focused={focus === "bcc"} />
             <Pressable accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={accounts.length < 2} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
               <Text style={[type.body, { color: p.ink2 }]}>{t("compose.from")}:</Text>
               {account ? <AccountMark account={account} /> : null}
               <Text numberOfLines={1} style={[type.body, styles.grow, { color: p.ink }]}>
                 {account?.email ?? ""}
               </Text>
-              {accounts.length > 1 ? <Icon name="down" size={13} color={p.ink2} /> : null}
+              {accounts.length > 1 && !fromLocked ? <Icon name="down" size={13} color={p.ink2} /> : null}
             </Pressable>
           </>
         )}
@@ -150,6 +173,7 @@ function Composer({ open }: { open: ComposerOpen }) {
             accessibilityLabel={t("compose.subject")}
             value={f.subject}
             onChangeText={(subject) => edit({ subject, subjectEdited: true })}
+            editable={!sending}
             onFocus={() => setFocus(null)}
             style={[type.body, styles.grow, styles.input, { color: p.ink }]}
             returnKeyType="next"
@@ -158,7 +182,9 @@ function Composer({ open }: { open: ComposerOpen }) {
         <TextInput
           accessibilityLabel={t("compose.body")}
           value={f.bodyText}
-          onChangeText={(bodyText) => edit({ bodyText })}
+          onChangeText={editBody}
+          onBlur={() => void session.flush()}
+          editable={!sending}
           onFocus={() => setFocus(null)}
           placeholder={t(PLACEHOLDERS[f.mode])}
           placeholderTextColor={p.ink3}
@@ -168,6 +194,22 @@ function Composer({ open }: { open: ComposerOpen }) {
           textAlignVertical="top"
           style={[styles.body, { color: p.ink }]}
         />
+        {files.length > 0 || open.missing.length > 0 ? (
+          <View style={styles.files}>
+            {files.map((a) => (
+              <View key={a.assetId} style={[styles.file, { backgroundColor: p.fill }]}>
+                <Icon name="attachment" size={15} color={p.ink2} />
+                <Text numberOfLines={1} style={[type.subhead, styles.grow, { color: p.ink }]}>
+                  {a.filename} <Text style={{ color: p.ink2 }}>{formatBytes(a.size)}</Text>
+                </Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.removeFile", { name: a.filename })} disabled={sending} hitSlop={8} onPress={() => edit({ attachments: (f.attachments ?? []).filter((x) => x.assetId !== a.assetId) })}>
+                  <Icon name="close" size={14} color={p.ink2} />
+                </Pressable>
+              </View>
+            ))}
+            {open.missing.length > 0 ? <Text style={[type.footnote, { color: p.ink2 }]}>{t("mobile.compose.filesMissing", { count: open.missing.length, names: open.missing.join(", ") })}</Text> : null}
+          </View>
+        ) : null}
         {signature?.text.trim() ? <Text style={[styles.signature, { color: p.ink2 }]}>{signature.text.trim()}</Text> : null}
         {f.quotedText && f.includeQuote ? (
           <View style={styles.quote}>
@@ -197,29 +239,33 @@ function AccountMark({ account }: { account: Account }) {
  * A recipient field: the addresses as typed, with people suggested for the one at the caret (`compose.suggestRecipients`,
  * the latest question's answer only); a suggestion takes the typed one's place.
  */
-function RecipientField({ label, value, accountId, autoFocus, onChange, onFocus, focused }: { label: string; value: string; accountId: number; autoFocus?: boolean; onChange: (text: string) => void; onFocus: () => void; focused: boolean }) {
+function RecipientField({ label, value, accountId, autoFocus, editable, onChange, onFocus, focused }: { label: string; value: string; accountId: number; autoFocus?: boolean; editable: boolean; onChange: (text: string) => void; onFocus: () => void; focused: boolean }) {
   const p = usePalette();
   const client = useClient();
   const [caret, setCaret] = useState(value.length);
-  const [items, setItems] = useState<{ name: string; email: string }[]>([]);
+  // the people found, with the question they answer: shown and taken only while it's still the one at the caret (review, 14)
+  const [found, setFound] = useState<{ ask: string; items: { name: string; email: string }[] } | null>(null);
   const token = tokenAt(value, caret);
   const query = focused ? token.query : "";
+  const ask = `${accountId} ${token.start} ${token.end} ${query}`;
   useEffect(() => {
-    if (!query) return setItems([]);
+    if (!query) return setFound(null);
     let live = true;
     client
       .call("compose.suggestRecipients", { query, exclude: emailsIn(value), accountId, limit: 6 })
-      .then((r) => live && setItems(r.items))
-      .catch(() => live && setItems([]));
+      .then((r) => live && setFound({ ask, items: r.items }))
+      .catch(() => live && setFound(null));
     return () => {
       live = false;
     };
-  }, [query, accountId]);
+  }, [ask]);
+  const items = found?.ask === ask ? found.items : [];
   const pick = (person: { name: string; email: string }) => {
+    if (found?.ask !== ask) return;
     const next = `${value.slice(0, token.start)}${token.start > 0 ? " " : ""}${formatAddressList([person])}, ${value.slice(token.end).replace(/^\s*[,;]?\s*/, "")}`;
     onChange(next);
     setCaret(next.length);
-    setItems([]);
+    setFound(null);
   };
   return (
     <>
@@ -231,6 +277,7 @@ function RecipientField({ label, value, accountId, autoFocus, onChange, onFocus,
           onChangeText={onChange}
           onSelectionChange={(e) => setCaret(e.nativeEvent.selection.end)}
           onFocus={onFocus}
+          editable={editable}
           autoFocus={autoFocus}
           autoCapitalize="none"
           autoCorrect={false}
@@ -284,4 +331,6 @@ const styles = StyleSheet.create({
   quote: { paddingHorizontal: metrics.gutter, marginTop: 16, gap: 10 },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   quoted: { fontSize: 15, lineHeight: 21 },
+  files: { paddingHorizontal: metrics.gutter, marginTop: 14, gap: 8 },
+  file: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14 },
 });

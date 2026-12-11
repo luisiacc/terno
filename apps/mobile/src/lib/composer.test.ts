@@ -1,8 +1,11 @@
 import type { RpcLike } from "@terno/client/rpc";
 import type { Account } from "@terno/core";
-import { describe, expect, it, vi } from "vitest";
+import { setLocale } from "@terno/i18n";
+import en from "@terno/i18n/locales/en";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { composer, type Closed } from "./composer";
 
+beforeAll(() => setLocale("en", en));
 const accounts = [{ id: 1, email: "me@acme.studio" }] as Account[];
 const store = () => {
   const calls: string[] = [];
@@ -15,13 +18,13 @@ describe("the phone's composer (plan 377 §4)", () => {
     const said: Closed[] = [];
     composer.sayWith((c) => said.push(c));
     const { rpc, calls } = store();
-    expect(composer.open(rpc, { kind: "new" }, accounts)).toBe(true);
+    expect(await composer.open(rpc, { kind: "new" }, accounts)).toBe(true);
     const open = composer.current()!;
     open.session.edit({ bodyText: "Hola" });
     await composer.close(open);
     expect(composer.current()).toBeNull();
     expect(calls).toEqual(["drafts.save"]);
-    composer.open(rpc, { kind: "new" }, accounts);
+    await composer.open(rpc, { kind: "new" }, accounts);
     await composer.close(composer.current()!);
     expect(said).toEqual(["kept", "discarded"]);
   });
@@ -30,14 +33,60 @@ describe("the phone's composer (plan 377 §4)", () => {
     const said: Closed[] = [];
     composer.sayWith((c) => said.push(c));
     const { rpc, calls } = store();
-    composer.open(rpc, { kind: "new" }, accounts);
+    await composer.open(rpc, { kind: "new" }, accounts);
     composer.current()!.session.edit({ bodyText: "first" });
-    composer.open(rpc, { kind: "new", to: "ana@example.com" }, accounts);
-    await vi.waitFor(() => expect(said).toEqual(["kept"]));
+    await composer.open(rpc, { kind: "new", to: "ana@example.com" }, accounts);
+    expect(said).toEqual(["kept"]);
     expect(calls).toEqual(["drafts.save"]);
     expect(composer.current()!.session.fields.toText).toBe("ana@example.com");
-    expect(composer.open(rpc, { kind: "new" }, [])).toBe(false);
+    expect(await composer.open(rpc, { kind: "new" }, [])).toBe(false);
     await composer.discard(composer.current()!);
     expect(said).toEqual(["kept", "deleted"]);
+  });
+});
+
+describe("Astra's review of step 4", () => {
+  // 2: a draft that couldn't be stored as it was put away comes back, with why, its edits still taken
+  it("brings back a draft it couldn't store, and one it couldn't delete", async () => {
+    let fail = true;
+    const rpc = { call: vi.fn(async () => (fail ? Promise.reject(new Error("offline")) : { id: 9, generation: "g", revision: 1 })) } as unknown as RpcLike;
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const first = composer.current()!;
+    first.session.edit({ bodyText: "only copy" });
+    await composer.close(first);
+    const back = composer.current()!;
+    expect(back.session).toBe(first.session);
+    expect(back.problem).toMatch(/Couldn’t save/);
+    // and nothing replaces it while it can't be stored
+    expect(await composer.open(rpc, { kind: "new" }, accounts)).toBe(false);
+    expect(composer.current()!.session).toBe(first.session);
+    fail = false;
+    await composer.close(composer.current()!);
+    expect(composer.current()).toBeNull();
+  });
+
+  // 1: one being sent is never put away or replaced
+  it("leaves a draft being sent where it is", async () => {
+    const { rpc } = store();
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const open = composer.current()!;
+    open.session.freeze();
+    await composer.close(open);
+    expect(await composer.open(rpc, { kind: "new" }, accounts)).toBe(false);
+    expect(composer.current()).toBe(open);
+    open.session.thaw();
+    await composer.discard(open);
+  });
+
+  // 5, 12: the lists of drafts read again as a composer closes; an Undo knows whether the user moved on
+  it("says when drafts changed, and which composer is open", async () => {
+    const { rpc } = store();
+    const before = composer.touched();
+    const gen = composer.generation();
+    await composer.open(rpc, { kind: "new" }, accounts);
+    expect(composer.generation()).not.toBe(gen);
+    await composer.close(composer.current()!);
+    expect(composer.touched()).toBeGreaterThan(before);
+    expect(composer.generation()).not.toBe(gen);
   });
 });

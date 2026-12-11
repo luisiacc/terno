@@ -47,10 +47,10 @@ export const heldSend = {
 
 /**
  * Undo send: cancels the backend's hold. Won: the draft is back as it was saved, and `reopen` gets it ("reopened"; "kept"
- * when it can't be read back now: it's in Drafts). Lost (`NOT_FOUND`): it had already gone ("tooLate"). Anything else
- * throws, for the Undo's retry.
+ * when it can't be read back now, or `reopen` declines because the user has moved on: it's in Drafts). Lost
+ * (`NOT_FOUND`): it had already gone ("tooLate"). Anything else throws, for the Undo's retry.
  */
-export async function undoHeldSend(rpc: RpcLike, draftId: number, reopen: (draft: Draft) => void): Promise<"reopened" | "kept" | "tooLate"> {
+export async function undoHeldSend(rpc: RpcLike, draftId: number, reopen: (draft: Draft) => boolean): Promise<"reopened" | "kept" | "tooLate"> {
   try {
     await rpc.call("scheduled.cancel", { draftId });
   } catch (error) {
@@ -60,8 +60,7 @@ export async function undoHeldSend(rpc: RpcLike, draftId: number, reopen: (draft
   try {
     const draft = (await rpc.call("drafts.list", {})).find((d) => d.id === draftId);
     if (!draft) return "kept";
-    reopen(draft);
-    return "reopened";
+    return reopen(draft) ? "reopened" : "kept";
   } catch {
     return "kept";
   }

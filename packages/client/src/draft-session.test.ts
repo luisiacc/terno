@@ -166,3 +166,55 @@ describe("a composer's draft (plan 377 §4, Neon's review 5)", () => {
     expect(store.calls).toHaveLength(0);
   });
 });
+
+describe("Astra's review of step 4", () => {
+  // 2: Save and close that couldn't store the only copy kept the session closed, its edits refused
+  it("a close that couldn't store it leaves it open to edits and retried", async () => {
+    vi.useFakeTimers();
+    let fail = true;
+    const calls: string[] = [];
+    const rpc = { call: async (m: string, p: Record<string, unknown>) => (calls.push(m), fail ? Promise.reject(new Error("offline")) : { id: 3, generation: "g", revision: ((p.baseRevision as number | undefined) ?? 0) + 1 }) } as unknown as RpcLike;
+    const s = new DraftSession(rpc, fields());
+    s.edit({ bodyText: "only copy" });
+    expect(await s.close()).toBe("unsaved");
+    expect(s.edit({ bodyText: "only copy, more" })).toBe(true);
+    fail = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(s.status).toBe("saved");
+    expect(await s.close()).toBe("kept");
+    vi.useRealTimers();
+  });
+
+  // 4: Discard deleted any revision of the id, and said it had when it hadn't
+  it("discards only the revision it stored, and says when it couldn't", async () => {
+    const calls: [string, Record<string, unknown>][] = [];
+    let stale = false;
+    const rpc = { call: async (m: string, p: Record<string, unknown>) => (calls.push([m, p]), m === "drafts.delete" && stale ? Promise.reject(Object.assign(new Error("changed"), { code: "STALE" })) : { id: 3, generation: "g", revision: 4 }) } as unknown as RpcLike;
+    const s = DraftSession.fromStored(rpc, { id: 3, generation: "g", revision: 4 } as never, fields({ bodyText: "x" }));
+    stale = true;
+    expect(await s.discard()).toBe(false);
+    expect(calls.at(-1)).toEqual(["drafts.delete", { id: 3, generation: "g", revision: 4 }]);
+    expect(s.edit({ bodyText: "still here" })).toBe(true);
+    stale = false;
+    expect(await s.discard()).toBe(true);
+  });
+
+  // 6: a message a link filled in said "Draft saved" with nothing stored; an untouched reply still just goes
+  it("stores what a link filled in when it's closed; an untouched reply goes", async () => {
+    const calls: string[] = [];
+    const rpc = { call: async (m: string) => (calls.push(m), { id: 5, generation: "g", revision: 1 }) } as unknown as RpcLike;
+    expect(await new DraftSession(rpc, fields({ toText: "ana@example.com", subject: "Hola", subjectEdited: true })).close()).toBe("kept");
+    expect(calls).toEqual(["drafts.save"]);
+    expect(await new DraftSession(rpc, fields({ toText: "ana@example.com", auto: { to: ["ana@example.com"], cc: [], bcc: [] } })).close()).toBe("discarded");
+    expect(calls).toEqual(["drafts.save"]);
+  });
+
+  it("refuses edits while it's held still for Send", () => {
+    const s = new DraftSession({ call: async () => ({}) } as unknown as RpcLike, fields());
+    s.freeze();
+    expect(s.edit({ bodyText: "late" })).toBe(false);
+    expect(s.fields.bodyText).toBe("");
+    s.thaw();
+    expect(s.edit({ bodyText: "now" })).toBe(true);
+  });
+});

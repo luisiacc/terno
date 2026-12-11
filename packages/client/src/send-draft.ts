@@ -47,12 +47,27 @@ export function sendParams(d: DraftFields, signature: string) {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * The draft is held still from the first check to the backend's answer (`freeze`): what's checked is what's stored and
+ * sent, and nothing typed meanwhile is lost (Astra's step 4 review, 1). A send that doesn't go thaws it. A prefilled
+ * reply sent untouched is stored first (6); a stored revision the store no longer has makes the draft gone, to keep as
+ * a copy (11).
+ */
 export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSeconds: UndoSendSeconds | null; signature: string; now?: () => number }): Promise<SendOutcome> {
-  const problem = recipientProblem(session.fields);
-  if (problem) return { kind: "problem", ...problem };
-  const stored = (await session.flush()) ? session.stored : null;
-  if (!stored || !stored.generation) return { kind: "unsaved", message: t(session.status === "gone" ? "compose.recovery.sendBlocked" : "mobile.compose.unsaved") };
+  if (session.isFrozen) return { kind: "failed", message: t("compose.cantChangeNow") };
+  session.freeze();
   const d = session.fields;
+  const problem = recipientProblem(d);
+  if (problem) {
+    session.thaw();
+    return { kind: "problem", ...problem };
+  }
+  session.materialize();
+  const stored = (await session.flush()) ? session.stored : null;
+  if (!stored || !stored.generation) {
+    session.thaw();
+    return { kind: "unsaved", message: t(session.status === "gone" ? "compose.recovery.sendBlocked" : "mobile.compose.unsaved") };
+  }
   const params = { ...sendParams(d, o.signature), draftId: stored.id, draftGeneration: stored.generation, draftRevision: stored.revision };
   try {
     if (o.holdSeconds !== null) {
@@ -67,6 +82,11 @@ export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSe
     session.sent();
     return { kind: "sent" };
   } catch (error) {
+    session.thaw();
+    if ((error as { code?: string } | null)?.code === "STALE") {
+      session.lose();
+      return { kind: "unsaved", message: t("compose.recovery.sendBlocked") };
+    }
     return { kind: "failed", message: t("compose.sendFailed", { error: message(error) }) };
   }
 }

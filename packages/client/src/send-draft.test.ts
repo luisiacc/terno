@@ -77,3 +77,51 @@ describe("a composer's Send (plan 377 §4)", () => {
     expect(emptyMessage({ mode: "new", bodyText: "", attachments: [{ contentId: null } as never] })).toBe(false);
   });
 });
+
+describe("Astra's review of step 4", () => {
+  beforeAll(() => setLocale("en", en));
+
+  // 1: an edit made while Send stored the draft went unchecked, or was lost
+  it("holds the draft still from the check to the answer, then thaws one that didn't go", async () => {
+    let release!: () => void;
+    const calls: [string, Record<string, unknown>][] = [];
+    const rpc = {
+      call: async (m: string, p: Record<string, unknown>) => {
+        calls.push([m, p]);
+        if (m === "drafts.save") {
+          await new Promise<void>((r) => (release = r));
+          return { id: 7, generation: "g1", revision: 1 };
+        }
+        throw new Error("offline");
+      },
+    } as unknown as RpcLike;
+    const s = new DraftSession(rpc, fields());
+    s.edit({ bodyText: "checked" });
+    const sending = sendDraft(rpc, s, { holdSeconds: 5, signature: "" });
+    await Promise.resolve();
+    expect(s.edit({ toText: "ana@example.com, bo@" })).toBe(false);
+    release();
+    expect((await sending).kind).toBe("failed");
+    expect(calls[1]![1]).toMatchObject({ to: [{ email: "ana@example.com", name: "" }], authoredText: "checked" });
+    expect(s.edit({ bodyText: "again" })).toBe(true);
+  });
+
+  // 6: Send on a reply as it was prefilled stored nothing and said it couldn't
+  it("stores an untouched reply first, then sends it", async () => {
+    const { rpc, calls } = store();
+    const s = new DraftSession(rpc, fields({ mode: "reply", auto: { to: ["ana@example.com"], cc: [], bcc: [] } }));
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: "" })).toEqual({ kind: "sent" });
+    expect(calls.map((c) => c[0])).toEqual(["drafts.save", "compose.send"]);
+  });
+
+  // 11: a revision the store no longer has failed again on every Send, with no way to keep the text
+  it("a stored revision gone elsewhere makes the draft one to keep as a copy", async () => {
+    const rpc = {
+      call: async (m: string) => (m === "drafts.save" ? { id: 7, generation: "g1", revision: 1 } : Promise.reject(Object.assign(new Error("gone"), { code: "STALE" }))),
+    } as unknown as RpcLike;
+    const s = new DraftSession(rpc, fields());
+    s.edit({ bodyText: "x" });
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: "" })).toMatchObject({ kind: "unsaved" });
+    expect(s.status).toBe("gone");
+  });
+});

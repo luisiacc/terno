@@ -7,11 +7,13 @@ const rpcWith = (cancel: () => unknown, drafts: unknown[] = [{ id: 4 }]) =>
 
 describe("Undo send on the phone (plan 377 §4)", () => {
   it("takes the message back and reopens its draft", async () => {
-    const reopen = vi.fn();
+    const reopen = vi.fn(() => true);
     expect(await undoHeldSend(rpcWith(() => ({ ok: true })), 4, reopen)).toBe("reopened");
     expect(reopen).toHaveBeenCalledWith({ id: 4 });
     // taken back, but not read back now: it's in Drafts
     expect(await undoHeldSend(rpcWith(() => ({ ok: true }), []), 4, reopen)).toBe("kept");
+    // Astra's step 4 review, 12: the user has started another message meanwhile: it stays in Drafts
+    expect(await undoHeldSend(rpcWith(() => ({ ok: true })), 4, () => false)).toBe("kept");
   });
 
   it("says when it had already gone, and lets any other failure be retried", async () => {

@@ -4,9 +4,10 @@ import { splitTextQuote } from "@terno/client/quote";
 import { spamConversation } from "@terno/client/remote-consent";
 import type { ListPlace } from "@terno/client/thread-actions";
 import { messageParts, type AttachmentInfo, type MessageDetail, type ThreadDetail } from "@terno/core";
+import type { Draft } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { openAttachment } from "../lib/attachment-open";
 import { offersReplyAll } from "../lib/compose-open";
@@ -66,6 +67,10 @@ export function Reader() {
     }, [client, loaded, unread, threadId, preview]),
   );
   const listed = useMemo(() => placeOfParam(from), [from]);
+  // its drafts, read again as a composer closes (no event says the phone's own saves: Astra's step 4 review, 5, 15)
+  const touched = useSyncExternalStore(composer.subscribe, composer.touched);
+  const { data: allDrafts } = useRpc("drafts.list", valid && !preview ? {} : null, ["drafts", "changed"], touched);
+  const drafts = useMemo(() => (allDrafts ?? []).filter((d) => d.threadId === threadId).sort((a, b) => b.updatedAt - a.updatedAt), [allDrafts, threadId]);
   if (!valid || (error && !data)) {
     // a link to a conversation that isn't here (gone, or a stale deep link): say so, and the way back
     return (
@@ -86,9 +91,9 @@ export function Reader() {
         </View>
       ) : (
         <>
-          <Conversation data={data} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          <Conversation data={data} drafts={drafts} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
-          {!preview && <Toolbar data={data} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back() }} />}
+          {!preview && <Toolbar data={data} draft={drafts[0] ?? null} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back() }} />}
         </>
       )}
     </>
@@ -98,13 +103,14 @@ export function Reader() {
 /** where a reader opened without its list (a deep link) acts from: where the conversation is */
 const placeOf = (thread: ThreadDetail["thread"]): ListPlace => ({ view: thread.inTrash ? "trash" : thread.inSpam ? "spam" : thread.inInbox ? "inbox" : "all", categoryId: null, reviewCategoryId: null, folder: null, query: "" });
 
-function Toolbar({ data, acts }: { data: ThreadDetail; acts: ThreadActs }) {
+function Toolbar({ data, draft, acts }: { data: ThreadDetail; draft: Draft | null; acts: ThreadActs }) {
   const thread = data.thread;
   const place = threadMenu(thread, acts, "place");
   const move = moveEntry(thread, acts);
   const state = threadMenu(thread, acts, "state");
   const accounts = acts.boot?.accounts ?? [];
-  const write = (kind: "reply" | "replyAll" | "forward") => () => void composer.open(acts.client, { kind, detail: data }, accounts);
+  // a reply already begun here goes on where it was left (review, 15)
+  const write = (kind: "reply" | "replyAll" | "forward") => () => void composer.open(acts.client, draft ? { kind: "draft", draft } : { kind, detail: data }, accounts);
   const reply: MenuEntry = {
     key: "reply",
     label: t("compose.form.replyEmpty"),
@@ -120,8 +126,10 @@ function Toolbar({ data, acts }: { data: ThreadDetail; acts: ThreadActs }) {
   return <ReaderToolbar id={thread.id} buttons={buttons} />;
 }
 
-function Conversation({ data, remoteImages, appearance }: { data: ThreadDetail; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+function Conversation({ data, drafts, remoteImages, appearance }: { data: ThreadDetail; drafts: readonly Draft[]; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
+  const client = useClient();
+  const boot = useBoot();
   const { thread, messages } = data;
   const last = messages[messages.length - 1];
   const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id;
@@ -141,6 +149,20 @@ function Conversation({ data, remoteImages, appearance }: { data: ThreadDetail; 
       </Text>
       {messages.map((m, i) => (
         <Message key={m.id} message={m} first={i === 0} open={isOpen(m)} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} />
+      ))}
+      {drafts.map((d) => (
+        <Pressable
+          key={d.id}
+          accessibilityRole="button"
+          accessibilityLabel={`${t("compose.draft")}, ${d.bodyText.trim()}`}
+          onPress={() => void composer.open(client, { kind: "draft", draft: d }, boot?.accounts ?? [])}
+          style={({ pressed }) => [styles.message, styles.draft, { borderTopColor: p.hair, backgroundColor: pressed ? p.fill : p.bg }]}
+        >
+          <Text style={[styles.draftLabel, { color: p.danger }]}>{t("compose.draft")}</Text>
+          <Text numberOfLines={2} style={[styles.snippet, { color: p.ink2 }]}>
+            {d.bodyText.trim() || t("compose.bodyPlaceholder.reply")}
+          </Text>
+        </Pressable>
       ))}
     </ScrollView>
   );
@@ -246,6 +268,8 @@ const styles = StyleSheet.create({
   wait: { flex: 1, alignItems: "center", justifyContent: "center" },
   subject: { fontSize: 28, lineHeight: 34, fontWeight: "700", letterSpacing: 0.36, marginTop: 8, marginBottom: 8 },
   message: { paddingVertical: 14 },
+  draft: { borderTopWidth: StyleSheet.hairlineWidth, gap: 2 },
+  draftLabel: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
   from: { flexDirection: "row", alignItems: "center", gap: 12 },
   who: { flex: 1, minWidth: 0 },
   l1: { flexDirection: "row", alignItems: "baseline", gap: 8 },

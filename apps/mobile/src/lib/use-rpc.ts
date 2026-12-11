@@ -27,9 +27,10 @@ export const answerFor = <M extends MethodName>(kept: Kept<M> | null, client: ob
  * something else (another conversation) never shows the last one's answer or failure meanwhile (Astra's review, 4). `on`
  * is read when the question changes: a `when` that depends on the question (`threadsChanged([id])`) is its own.
  */
-export function useRpc<M extends MethodName>(method: M, params: ParamsOf<M> | null, on: readonly Watched[]): Answer<M> {
+export function useRpc<M extends MethodName>(method: M, params: ParamsOf<M> | null, on: readonly Watched[], again = 0): Answer<M> {
   const client = useClient();
-  const key = questionKey(method, params);
+  // `again`: asked again when it changes, for what no event says (the phone's own draft saves)
+  const key = params === null ? null : `${questionKey(method, params)} ${again}`;
   const [kept, setKept] = useState<Kept<M> | null>(null);
   const events = on.map((w) => (typeof w === "string" ? w : w.event)).join();
   useEffect(() => {

@@ -13,7 +13,9 @@ import type { RpcLike } from "./rpc";
  *   and `saveAsNew()` keeps it as a new draft. `BAD_REQUEST` (too long) is never retried until the next edit; any other
  *   failure is retried with a backoff.
  * - `flush()` resolves once everything typed so far is stored (true), or can't be now (false). Send flushes first:
- *   `compose.hold` needs the stored revision. `close()` flushes, or discards a draft with nothing typed in it.
+ *   `compose.hold` needs the stored revision, and holds the draft still meanwhile (`freeze`): what's checked is what's
+ *   stored and sent (Astra's step 4 review, 1). `close()` flushes, or discards a draft with nothing typed in it; one
+ *   that couldn't be stored stays open to edits and retries (review, 2).
  */
 export type DraftState = "clean" | "dirty" | "saving" | "saved" | "error" | "refused" | "gone";
 
@@ -69,6 +71,7 @@ export class DraftSession {
   private dirtySince: number | null = null;
   private attempts = 0;
   private closed = false;
+  private frozen = false;
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -105,13 +108,43 @@ export class DraftSession {
     return () => this.listeners.delete(listener);
   }
 
-  edit(patch: Partial<DraftFields>): void {
-    if (this.closed) return;
+  /** held still while it's sent: edits are refused until `thaw` (a send that didn't go) */
+  freeze(): void {
+    this.frozen = true;
+  }
+
+  thaw(): void {
+    this.frozen = false;
+  }
+
+  get isFrozen(): boolean {
+    return this.frozen;
+  }
+
+  /** false: refused (closed, or held while it's sent) */
+  edit(patch: Partial<DraftFields>): boolean {
+    if (this.closed || this.frozen) return false;
     this.d = { ...this.d, ...patch };
     this.localRev++;
     // a refused save waits for an edit; a gone draft waits for saveAsNew
     if (this.state !== "gone") this.set("dirty");
     this.schedule();
+    return true;
+  }
+
+  /**
+   * What's on screen stored even untouched: a message a link filled in, or Send on a reply as it was prefilled. A draft
+   * already stored, or with edits pending, has nothing more to do (review, 6).
+   */
+  materialize(): void {
+    if (this.identity || this.pending() || this.state === "gone" || this.closed) return;
+    this.localRev++;
+    this.set("dirty");
+  }
+
+  /** The store refused the stored revision (changed or gone elsewhere): what's on screen is kept as a new draft by `saveAsNew` (review, 11) */
+  lose(): void {
+    this.set("gone");
   }
 
   /** a gone draft (sent or discarded elsewhere) kept as a new one, with what's on screen */
@@ -146,21 +179,36 @@ export class DraftSession {
     if (nothingTyped(this.d)) {
       this.closed = true;
       if (this.inflight) await this.inflight.catch(() => {});
-      await this.discardStored();
+      await this.discardStored().catch(() => {});
       return "discarded";
     }
+    this.materialize();
     const ok = await this.flush();
+    if (!ok) {
+      // still the only copy of what's written: open to edits, and retried (review, 2)
+      if (this.state === "error") this.schedule();
+      return "unsaved";
+    }
     this.closed = true;
     this.clearTimer();
-    return ok ? "kept" : "unsaved";
+    return "kept";
   }
 
-  /** The draft is thrown away (the composer's Delete Draft) */
-  async discard(): Promise<void> {
-    this.closed = true;
+  /**
+   * The draft is thrown away (the composer's Delete Draft): only the revision this session stored, never a newer one
+   * saved elsewhere. False when it couldn't be (that newer revision, or a failure): the draft stays, open (review, 4).
+   */
+  async discard(): Promise<boolean> {
     this.clearTimer();
     if (this.inflight) await this.inflight.catch(() => {});
-    await this.discardStored();
+    try {
+      await this.discardStored();
+    } catch {
+      return false;
+    }
+    this.closed = true;
+    this.clearTimer();
+    return true;
   }
 
   /** The draft went (sent, or held to send): nothing more is saved */
@@ -177,7 +225,7 @@ export class DraftSession {
   private async discardStored(): Promise<void> {
     const stored = this.identity;
     if (!stored) return;
-    await this.rpc.call("drafts.delete", { id: stored.id, generation: stored.generation }).catch(() => {});
+    await this.rpc.call("drafts.delete", { id: stored.id, generation: stored.generation, revision: stored.revision });
   }
 
   private schedule(): void {

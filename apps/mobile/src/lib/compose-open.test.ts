@@ -36,6 +36,15 @@ describe("what opens the phone's composer (plan 377 §4)", () => {
     expect(s.fields).toMatchObject({ accountId: 2, mode: "reply", threadId: 7, toText: "Yuki <yuki@acme.studio>", subject: "Re: Propuesta", bodyText: "", includeQuote: true, inReplyToMessageId: 3 });
     expect(s.fields.quotedText).toContain("> ¿El jueves?");
     expect(composeStart({ kind: "forward", detail: detail() }, accounts)!.fields).toMatchObject({ mode: "forward", toText: "", subject: "Fwd: Propuesta", forwardOfMessageId: 3 });
+    // Astra's step 4 review, 7: a forward says which files can't go with it (no bytes on this phone)
+    const withFiles = detail();
+    (withFiles.messages[0] as { attachments: unknown[] }).attachments = [
+      { id: 1, assetId: "a1", filename: "here.pdf", mime: "application/pdf", size: 10 },
+      { id: 2, filename: "away.pdf", mime: "application/pdf", size: 10 },
+    ];
+    const fwd = composeStart({ kind: "forward", detail: withFiles }, accounts)!;
+    expect(fwd.fields.attachments?.map((a) => a.filename)).toEqual(["here.pdf"]);
+    expect(fwd.missing).toEqual(["away.pdf"]);
     // its account gone: nothing to answer from
     expect(composeStart({ kind: "reply", detail: detail() }, [accounts[0]!])).toBeNull();
   });

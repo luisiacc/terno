@@ -8,10 +8,13 @@ import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { composer } from "../lib/composer";
 import { heldSend, undoHeldSend, type HeldSend } from "../lib/held-send";
+import { watchScheduledFailures } from "../lib/scheduled-failures";
 import { metrics, usePalette } from "../theme";
 import { snack } from "./snack-store";
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
+/** a snack's height and the gap above it */
+const SNACK_ROOM = 60;
 
 /**
  * Plan 377 §4 (design 10): a message held for its Undo window, as a pill over the tab bar: who it went to and Undo, its
@@ -20,6 +23,21 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
  */
 export function HeldSendPill() {
   const held = useSyncExternalStore(heldSend.subscribe, heldSend.current);
+  const client = useClient();
+  const boot = useBoot();
+  const accounts = boot?.accounts;
+  // one that couldn't go is back in Drafts: said, with Open draft (Astra's step 4 review, 8)
+  useEffect(
+    () =>
+      watchScheduledFailures(client, (f) => {
+        heldSend.done(f.draftId);
+        snack.errorWith(t("sendLater.failed", { subject: f.subject || t("compose.untitled") }), t("sendLater.openDraft"), async () => {
+          const draft = (await client.call("drafts.list", {})).find((d) => d.id === f.draftId);
+          if (draft) await composer.open(client, { kind: "draft", draft }, accounts ?? []);
+        });
+      }),
+    [client, accounts],
+  );
   if (!held) return null;
   return <Pill key={held.draftId} held={held} />;
 }
@@ -29,6 +47,8 @@ function Pill({ held }: { held: HeldSend }) {
   const client = useClient();
   const boot = useBoot();
   const { bottom } = useSafeAreaInsets();
+  // above a snack shown meanwhile, so Undo stays in reach for the whole window (review, 13)
+  const snackShown = useSyncExternalStore(snack.subscribe, snack.current) !== null;
   const reduced = useReducedMotion();
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,8 +69,14 @@ function Pill({ held }: { held: HeldSend }) {
   const undo = async () => {
     if (busy) return;
     setBusy(true);
+    // the draft comes back in the composer only if the user hasn't started on something else meanwhile (Astra's step 4 review, 12)
+    const before = composer.generation();
     try {
-      const result = await undoHeldSend(client, held.draftId, (draft) => composer.open(client, { kind: "draft", draft }, boot?.accounts ?? []));
+      const result = await undoHeldSend(client, held.draftId, (draft) => {
+        if (composer.generation() !== before) return false;
+        void composer.open(client, { kind: "draft", draft }, boot?.accounts ?? []);
+        return true;
+      });
       heldSend.done(held.draftId);
       if (result === "tooLate") snack.show(t("compose.undoSendTooLate"));
       else if (result === "kept") snack.show(t("compose.undoSendKept"));
@@ -65,7 +91,7 @@ function Pill({ held }: { held: HeldSend }) {
   const [before, after] = words.split("\u0001");
   const onLayout = (e: LayoutChangeEvent) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
   return (
-    <View pointerEvents="box-none" style={[styles.place, { bottom: bottom + metrics.tabBar + 12 }]}>
+    <View pointerEvents="box-none" style={[styles.place, { bottom: bottom + metrics.tabBar + 12 + (snackShown ? SNACK_ROOM : 0) }]}>
       <View onLayout={onLayout} accessibilityLabel={t("compose.held.label")} style={[styles.pill, { backgroundColor: p.cell, shadowColor: "#000" }]}>
         <Text numberOfLines={1} style={[styles.text, { color: p.ink }]}>
           {before}

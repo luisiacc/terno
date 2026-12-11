@@ -32,11 +32,11 @@ export function Snack() {
         {shown.undo && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={t(shown.retry ? "snack.retryUndo" : "common.undo")}
+            accessibilityLabel={shown.action ?? t(shown.retry ? "snack.retryUndo" : "common.undo")}
             hitSlop={8}
             onPress={() => snack.undo(shown)}
           >
-            <Text style={[styles.undo, { color: p.bg }]}>{t(shown.retry ? "common.retry" : "common.undo")}</Text>
+            <Text style={[styles.undo, { color: p.bg }]}>{shown.action ?? t(shown.retry ? "common.retry" : "common.undo")}</Text>
           </Pressable>
         )}
       </Animated.View>

@@ -17,6 +17,8 @@ export interface SnackShown {
   undo?: Undo;
   /** the Undo is offered again, after it failed: its button says Retry */
   retry?: boolean;
+  /** its button says this instead (an error's own way on: Open draft) */
+  action?: string;
 }
 
 let current: SnackShown | null = null;
@@ -37,6 +39,10 @@ export const snack = {
   },
   error(text: string, retry?: Undo): void {
     publish({ id: nextId++, text, error: true, ...(retry ? { undo: retry, retry: true } : {}) });
+  },
+  /** an error with its own way on (Open draft), run once */
+  errorWith(text: string, action: string, run: () => Promise<unknown>): void {
+    publish({ id: nextId++, text, error: true, undo: createUndo(run), action });
   },
   /** a failure after part of the act was stored: says so, with that part's Undo (Astra's step 2 review, 5) */
   failedWithUndo(text: string, run: () => Promise<unknown>): void {

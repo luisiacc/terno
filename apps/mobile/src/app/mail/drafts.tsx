@@ -7,6 +7,7 @@ import { useClient } from "../../client-context";
 import { useBoot } from "../../lib/boot";
 import { composer } from "../../lib/composer";
 import { ComposeButton } from "../../ui/compose-button";
+import { useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useRpc } from "../../lib/use-rpc";
 import { metrics, usePalette } from "../../theme";
@@ -20,7 +21,9 @@ const NONE = {};
 /** The drafts (plan 377 §2), newest first: to whom, the subject and the start of what's written; one opens the composer. */
 export default function Drafts() {
   const p = usePalette();
-  const { data, error } = useRpc("drafts.list", NONE, ["drafts", "changed"]);
+  // the phone's own saves send no event: the list reads again as a composer closes (Astra's step 4 review, 5)
+  const touched = useSyncExternalStore(composer.subscribe, composer.touched);
+  const { data, error } = useRpc("drafts.list", NONE, ["drafts", "changed"], touched);
   const drafts = [...(data ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
   return (
     <>
@@ -47,11 +50,15 @@ function DraftRow({ draft, first }: { draft: Draft; first: boolean }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
-  const open = () => void composer.open(client, { kind: "draft", draft }, boot?.accounts ?? []);
+  // as stored now: the row may be older than a save made since
+  const open = async () => {
+    const now = (await client.call("drafts.list", {}).catch(() => null))?.find((d) => d.id === draft.id);
+    void composer.open(client, { kind: "draft", draft: now ?? draft }, boot?.accounts ?? []);
+  };
   const to = draft.to.map((a) => a.name || a.email).join(", ");
   const subject = draft.subject || t("common.noSubject");
   return (
-    <RowSurface style={styles.row} first={first} onPress={open} label={[to, subject, draft.bodyText.slice(0, 120)].filter(Boolean).join(", ")}>
+    <RowSurface style={styles.row} first={first} onPress={() => void open()} label={[to, subject, draft.bodyText.slice(0, 120)].filter(Boolean).join(", ")}>
       <View style={styles.l1}>
         <Text numberOfLines={1} style={[type.headline, styles.to, { color: p.ink }]}>
           {to || subject}
