@@ -1,6 +1,10 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { usePalette } from "../theme";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { usePalette, type Palette } from "../theme";
 import { Icon, type IconName } from "./icon";
+import { rippleFor, type RippleShape } from "./press";
+
+/** Android's ripple for a Pressable (plan 384 §4, `rippleFor`): spread it on, `{...ripple(p)}`; nothing on iOS */
+export const ripple = (p: Pick<Palette, "hair">, shape?: RippleShape) => rippleFor(Platform.OS, p.hair, shape);
 
 /**
  * Plan 377 §1: the phone's small controls, drawn once. `Pill` is the quiet outlined pill (What matters' Earlier, Try
@@ -17,6 +21,7 @@ export function Pill({ label, icon, onPress, filled = false, expanded, disabled 
       disabled={disabled}
       onPress={onPress}
       hitSlop={6}
+      {...ripple(p)}
       style={({ pressed }) => [
         filled ? styles.filled : styles.pill,
         filled ? { backgroundColor: pressed ? p.hair : p.fill } : { borderColor: p.hair, backgroundColor: pressed ? p.fill : "transparent" },
