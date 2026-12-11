@@ -1,4 +1,4 @@
-import { plaintextCipher } from "@terno/backend/portable";
+import { BackendCore, plaintextCipher } from "@terno/backend/portable";
 import { seedDemo } from "@terno/backend/demo";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { nodePlatform, nodeSqliteDriver } from "@terno/db";
@@ -126,14 +126,25 @@ describe("plan 376: the phone's engine", () => {
   });
 
   it("Astra's review of step 3 (10): back on the screen it wakes (reminders, sends and the mail looked at at once), until stopped", async () => {
-    let wake: (() => void) | null = null;
+    let changed: ((active: boolean) => void) | null = null;
     const unsubscribe = vi.fn();
-    const engine = await startEngine(options(join(dir, "wake.db"), { onForeground: (w) => ((wake = w), unsubscribe) }), createMemoryTransportPair()[1]);
+    const engine = await startEngine(options(join(dir, "wake.db"), { screen: { active: () => false, listen: (c) => ((changed = c), unsubscribe) } }), createMemoryTransportPair()[1]);
     const woke = vi.spyOn(engine.backend, "networkChanged");
-    wake!();
+    changed!(true);
     expect(woke).toHaveBeenCalledWith(true, "wake");
     await engine.stop();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("Neon's plan 380 review (4): the phone is a window in front while it's on the screen, and not once it leaves", async () => {
+    let changed: ((active: boolean) => void) | null = null;
+    const focus = vi.spyOn(BackendCore.prototype, "windowFocus");
+    const engine = await startEngine(options(join(dir, "front.db"), { screen: { active: () => true, listen: (c) => ((changed = c), () => {}) } }), createMemoryTransportPair()[1]);
+    expect(focus).toHaveBeenLastCalledWith("phone", true);
+    changed!(false);
+    expect(focus).toHaveBeenLastCalledWith("phone", false);
+    focus.mockRestore();
+    await engine.stop();
   });
 
   it("Astra's review of step 4 (1): a stale mailbox is discarded and made again once; stale again, the start fails and holds nothing", async () => {

@@ -55,10 +55,12 @@ export interface EngineOptions {
   demoAi?: boolean;
   log?: (level: "info" | "warn" | "error", message: string, extra?: unknown) => void;
   /**
-   * The app's return to the screen (AppState's `active`): calls `wake` each time, and gives back how to stop listening.
-   * A timer waited out the suspension: due reminders, sends and a look at the mail come at once, as after a Mac's sleep.
+   * Whether the app is on the screen (AppState's `active`), and each change, with how to stop listening. In front, the
+   * engine counts the phone as a window in front (`sync.focus`, Neon's plan 380 review, 4: another device's join prompt
+   * and the quick checks need it); back in front it wakes as after a Mac's sleep, since a timer waited out the suspension:
+   * due reminders, sends and a look at the mail come at once.
    */
-  onForeground?: (wake: () => void) => () => void;
+  screen?: { active(): boolean; listen(changed: (active: boolean) => void): () => void };
 }
 
 export interface Engine {
@@ -67,6 +69,9 @@ export interface Engine {
   seeded: boolean;
   stop(): Promise<void>;
 }
+
+/** the screens' connection: one window, the phone's */
+const PHONE_CLIENT = "phone";
 
 /** Mailboxes an engine owns, by path: a second would run crash recovery under the first's sends (Astra's review of step 3, 3). */
 const owned = new Set<string>();
@@ -142,8 +147,14 @@ export async function startEngine(options: EngineOptions, transport: Transport):
     const started = backend!;
     const seeded = (await options.seed?.(started.store, started)) ?? false;
     await started.start();
-    const disconnect = started.connect(transport, { clientId: "phone", origin: "renderer" });
-    const stopWaking = options.onForeground?.(() => started.networkChanged(true, "wake")) ?? (() => {});
+    const disconnect = started.connect(transport, { clientId: PHONE_CLIENT, origin: "renderer" });
+    const screen = options.screen;
+    if (screen?.active()) started.windowFocus(PHONE_CLIENT, true);
+    const stopWaking =
+      screen?.listen((active) => {
+        started.windowFocus(PHONE_CLIENT, active);
+        if (active) started.networkChanged(true, "wake");
+      }) ?? (() => {});
     let stopping: Promise<void> | null = null;
     const opened = store!;
     const db = database!;

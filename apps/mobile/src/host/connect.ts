@@ -68,9 +68,16 @@ function phoneOptions(which: Which): EngineOptions {
         expoFileSystem().makeDirectory(dir);
       },
     }),
-    onForeground(wake) {
-      const sub = AppState.addEventListener("change", (s) => s === "active" && wake());
-      return () => sub.remove();
+    screen: {
+      active: () => AppState.currentState === "active",
+      listen(changed) {
+        let was = AppState.currentState === "active";
+        const sub = AppState.addEventListener("change", (state) => {
+          const now = state === "active";
+          if (now !== was) changed((was = now));
+        });
+        return () => sub.remove();
+      },
     },
     log: (level, message, extra) => {
       if (__DEV__) console[level === "info" ? "log" : level](`[engine] ${message}`, extra ?? "");

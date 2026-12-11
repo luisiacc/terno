@@ -155,3 +155,20 @@ Each step goes through the same process:
 ## For the owner
 
 - **The phone's Google client** must be added to the Pro server's accepted audiences (`GOOGLE_AUDIENCES` in `apps/cloud/scripts/deploy.mjs`), so Pro is found from a connected Gmail account on the phone, as on the desktop (plan 320). Microsoft's is the same app as the desktop's. This needs a production deploy, which is the owner's call.
+
+## Revisions after Neon's review
+
+Neon read the plan against the code and made twelve points. What changed:
+
+1. **Pro sign-in before an account.** The backend refuses a code without an owner, as Neon found. §3 now says so: no Welcome sign-in; Pro is found from the connected account, or My Account sends the code.
+2. **Live settings.** `liveBootstrap` now follows the `aiSettings` event (Pro starting, consent, a pause), and a settings change still on its way merges its nested groups (`summaries`, `replies`, `ask`, `followups`, `dated`) over what's confirmed rather than replacing them. `draftingOffered` takes the account, as the other gates do.
+3. **RPC names.** Devices opens with `devices.state` (`devices.list` is Start over's); Remove takes `lostOrStolen` and may need the step-up code. Write has no `tone`: tones are the desktop's `instruction` presets, with `timezone` and `needsSubject`, and `writing.commitGeneration` records a kept draft. A thread's follow-ups come from `followups.list` and its event; `followups.threads` takes `onTop: false`. `ai.usage` is always 0 under Terno AI, so Settings → AI doesn't show it. `setAccountFeed` is `accounts.update`.
+4. **In front.** The phone tells the engine when it's in front (`sync.focus` on every AppState change), so another device's join prompt and quick checks work as on the desktop.
+5. **Step 1's wiring.** Taken as Neon said (the baked shape, `expo-device`), except `AbortSignal.timeout`: React Native 0.88 has it and `AbortSignal.any`, so nothing is polyfilled.
+6. **Reuse.** Pure web modules move to `@terno/client` rather than being rewritten: Pro and Devices calls (`pro`), the devices' display helpers, Ask's citations, the follow-ups' wording, To sort's folding and totals, and the summary's rules. The stateful parts (the code sheet, the summary and reply session, Write's session, Ask's conversation) are framework-free controllers over `RpcLike`, tested in Node.
+7. **To sort** follows the final design 16: "Not ‹category›" and "Add", rows folded by sender. Add is `categories.addThreads` with `source: "suggestion"` (it trains and gives a batch to undo); the count is the sum of `counts.categorySuggestions`.
+8. **Ask** says plainly that it answers questions only when the backend reads a command (`status: "command"`), passes the time zone, cancels on a timeout, and follows `aiAskGone`.
+9. **The composer.** Write's sheet is drawn inside the composer's own modal (no second modal on iOS); while Write runs, Send, Close, From, Attach and a mailbox switch wait, as for attachments; the bar makes room for a third button. Reply answers follow the desktop's lifecycle (`replies.ts`): not in Spam or Trash, not when a draft exists, `replyAct use` for Use and a pill, `replyStop` when Reply is opened by hand meanwhile.
+10. **App Store.** Manage subscription names no website: "Managed where you subscribed" until plan 372 knows where a purchase came from. The phone's engine never opens a checkout or Creem's portal in the browser. Pro on the phone ships to TestFlight; the App Store waits on plan 372's in-app purchase (guideline 3.1.3(b)).
+11. **Order and checks.** Write's session is built before the reply pills use it. My Account is checked on the simulator against a local stand-in server (a dev build's own `extra.cloud` pointing at loopback), never the owner's account.
+12. **iOS details.** The code field is a one-time-code field on the number pad that takes 8 digits whole, and its watch ends when the sheet goes. A device asking to join, one added, or one Terno couldn't confirm is said outside Settings too, as the desktop's main window does. Sign in is never offered in the sample mail.

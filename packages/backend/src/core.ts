@@ -511,7 +511,9 @@ export class BackendCore {
       standIn: Boolean(options.devStandIn),
       // plan 347: a dev demo's simulated Pro is started for the demo's first account (a demo mailbox has no owner)
       ...(options.devStandIn && options.demo ? { standInOwner: async () => (await this.store.accounts.list())[0]?.email ?? null } : {}),
-      opener: () => this.options.openExternal,
+      // plan 380 (Neon's review, 10): the phone never opens a checkout or the subscription's page in the browser (App
+      // Store 3.1.1); Pro is bought there through Apple (plan 372)
+      opener: () => (options.host?.kind === "mobile" ? undefined : this.options.openExternal),
       emit: (state) => this.server.emit("plan", state, { origins: ["renderer", "dev"] }),
       // plan 304: the code was confirmed, or the owner changed: nothing watches for it any more
       codeEnded: () => this.codeWatch.end(),

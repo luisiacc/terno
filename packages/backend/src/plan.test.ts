@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CatalogTier } from "@terno/cloud-protocol";
 import { BUILT_IN_PRO, type PlanState } from "@terno/core";
-import { createMemoryTransportPair, RpcClient, type RpcError } from "@terno/core/rpc";
+import { createMemoryTransportPair, RpcClient, type HostInfo, type RpcError } from "@terno/core/rpc";
 import type { MailProvider, ProviderRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
 import { afterEach, describe, expect, it } from "vitest";
@@ -39,7 +39,7 @@ async function cloud(): Promise<FakeCloud> {
 
 const clock = { now: NOW };
 
-function setup(o: { cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; open?: boolean | "fails"; dir?: string; onOpen?: (url: string, backend: Backend) => Promise<void>; standIn?: boolean; sender?: string } = {}) {
+function setup(o: { host?: HostInfo; cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; open?: boolean | "fails"; dir?: string; onOpen?: (url: string, backend: Backend) => Promise<void>; standIn?: boolean; sender?: string } = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "terno-plan-"));
   const opened: string[] = [];
   const backend: Backend = new Backend({
@@ -49,6 +49,7 @@ function setup(o: { cloud?: FakeCloud | null; devAi?: boolean; demo?: boolean; o
     providers: registry,
     autoSync: false,
     demo: o.demo,
+    ...(o.host ? { host: o.host } : {}),
     now: () => clock.now,
     devAi: o.devAi ? { anthropic: "env-anthropic" } : undefined,
     ...(o.cloud ? { cloudUrl: o.cloud.url, entitlementKeys: o.cloud.keys } : {}),
@@ -106,6 +107,14 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
 
 afterEach(() => {
   clock.now = NOW;
+});
+
+describe("the phone (plan 380, Neon's review 10)", () => {
+  it("never opens a checkout or the subscription's page in the browser", async () => {
+    const { client, opened } = setup({ cloud: await cloud(), host: { kind: "mobile" } as HostInfo });
+    for (const method of ["plan.checkout", "plan.portal"] as const) expect((await errorOf(client.call(method, {})))?.message).toBe("Buying Pro needs the desktop app for now.");
+    expect(opened).toEqual([]);
+  });
 });
 
 describe("plan 297: the offer", () => {
