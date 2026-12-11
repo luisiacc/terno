@@ -191,7 +191,7 @@ export default function RulePage() {
           <Row first={false} label={t("filters.moveToFolder")} value={folder ? (folderName ?? t("filters.folderGone")) : t("filters.noFolder")} lines={folder ? [{ text: t("filters.folderAccountOnly", { account: email(folder.accountId) }) }] : []} accessory={{ kind: "next" }} onPress={chooseFolder} />
           {forward && <Row first={false} label={t("filters.action.forward")} value={forward.to.map((a) => a.name || a.email).join(", ")} />}
         </Section>
-        <Section title={t("mobile.rules.matching")} note={matches !== null && matches > sample.length && sample.length > 0 ? t("filters.preview.newestShown", { count: sample.length }) : undefined}>
+        <Section title={t("mobile.rules.matching")} note={matches !== null && matches > sample.length && sample.length > 0 ? t("mobile.rules.newestShown", { count: sample.length }) : undefined}>
           {preview && <Row first label={preview} />}
           {checked?.ok && sample.map((th) => <Row key={th.id} first={false} label={th.fromName || th.fromEmail} lines={[{ text: th.subject || t("common.noSubject") }]} value={listDate(th.lastDate)} />)}
         </Section>

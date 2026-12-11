@@ -4930,6 +4930,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.rules.matchAny": "Se cumple alguna condición",
   "mobile.rules.condition": "Condición",
   "mobile.rules.matching": "Correo que coincide ahora",
+  "mobile.rules.newestShown": { one: "Se muestra la más reciente.", other: "Se muestran las # más recientes." },
   "mobile.rules.matches": { one: "Coincide con # conversación", other: "Coincide con # conversaciones" },
   "mobile.rules.forwardKept": "También reenvía el correo nuevo que coincide. Para cambiar a quién va, usa Terno en tu ordenador.",
   "mobile.signatures.rich": "Esta firma tiene imágenes o formato, así que aquí se muestra tal cual. Cámbiala en Terno en tu ordenador.",

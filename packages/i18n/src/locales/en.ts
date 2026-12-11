@@ -4999,6 +4999,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.rules.matchAny": "Any condition is met",
   "mobile.rules.condition": "Condition",
   "mobile.rules.matching": "Mail it matches now",
+  "mobile.rules.newestShown": { one: "The newest is shown.", other: "The newest # are shown." },
   "mobile.rules.matches": { one: "Matches # conversation", other: "Matches # conversations" },
   "mobile.rules.forwardKept": "It also forwards new mail it matches. To change who it goes to, use Terno on your computer.",
   "mobile.signatures.rich": "This signature has pictures or formatting, so it’s shown here as it is. Change it in Terno on your computer.",
