@@ -111,7 +111,7 @@ Fixed, each with a test that fails without it:
 Declined:
 
 - **A merged thread's id reused at once** (point 1). SQLite can give the next new thread the id a merge just freed when it was the highest. This was already true of every merge and delete before this plan, and plan 391 only adds a way to merge; a high-water mark for thread ids is its own change.
-- **Sparse quick filters walk Sent's index** (point 8). An Unread page in an all-read Sent walks Sent's index alone (it carries every filter's column), bounded by Sent's size, never the threads. Sent's order can't come from the unread index without a sort; accepted, and `perf.perf.test.ts`'s Sent filters cover it.
+- **Sparse quick filters walk Sent's index** (point 8). An Unread page in an all-read Sent walks Sent's index alone (it carries every filter's column), bounded by Sent's size, never the threads. Sent's order can't come from the unread index without a sort; accepted, and a new gate, `perf.perf.test.ts` "list sent, unread only", holds it to 5 ms at 50k.
 - **One conversation of 50,000 received replies after one send** (point 10). The backfill reads that thread's messages newest first until your send. Very rare, once per mailbox, and in a background slice.
 
 The brief's IndexedDB "version bump" is the logical schema (94); no store changed shape, so `IDB_VERSION` stays (revision 12).

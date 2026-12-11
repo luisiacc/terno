@@ -67,6 +67,8 @@ describe("navigation", () => {
     gate("list archive, first page", 5, () => listThreads(db, { view: "archive", limit: 100 }));
     gate("list starred", 5, () => listThreads(db, { view: "starred", limit: 100 }));
     gate("list sent", 5, () => listThreads(db, { view: "sent", limit: 100 }));
+    // plan 391: a filter walks Sent's own index (it carries every filter's column), never the threads
+    gate("list sent, unread only", 5, () => listThreads(db, { view: "sent", filter: "unread", limit: 100 }));
     const accounts = db.all<{ id: number }>("SELECT id FROM accounts").map((a) => a.id);
     gate("list inbox per account (8 accounts)", 5, (i) => listThreads(db, { view: "inbox", accountId: accounts[i % accounts.length]!, limit: 100 }));
   });
