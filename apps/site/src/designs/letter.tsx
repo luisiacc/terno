@@ -25,7 +25,7 @@ const quietButton =
   "inline-flex items-center gap-3 rounded-full py-2.5 pr-6 pl-5 text-[15px] font-medium text-(--l-ink) shadow-[inset_0_0_0_1px_var(--l-line)] transition-shadow duration-100 hover:shadow-[inset_0_0_0_1px_var(--l-muted)]";
 function Part({ id, f, note, links, children }: { id: string; f: { title: string; body: string }; note?: string; links?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-labelledby={`${id}-title`} className={id === "people" ? "horizon-wide" : "horizon-story"}>
+    <section aria-labelledby={`${id}-title`} className={id === "people" ? "horizon-wide" : id === "promises" ? "horizon-story horizon-followups" : "horizon-story"}>
       <div>
         <h2 id={`${id}-title`}>{f.title}</h2>
         <p className="horizon-copy">{f.body}</p>
@@ -79,6 +79,19 @@ function Detail({ copy, name, narrow }: { copy: SiteCopy; name: ShotName; narrow
     <div className={`letter-detail site-tools-none ${narrow ? "max-w-[440px]" : ""}`}>
       <Shot name={name} copy={copy} sizes={narrow ? "(min-width: 480px) 440px, calc(100vw - 2.5rem)" : "(min-width: 700px) 640px, calc(100vw - 2.5rem)"} className="block h-auto w-full" />
     </div>
+  );
+}
+
+function FollowupExample({ copy, name }: { copy: SiteCopy; name: keyof SiteCopy["horizon"]["followups"] }) {
+  const message = copy.horizon.followups[name];
+  return (
+    <figure className="followup-example">
+      <figcaption>
+        <span>{message.to}</span>
+        <blockquote>{message.lead}<mark>{message.highlight}</mark>{message.end}</blockquote>
+      </figcaption>
+      <Detail copy={copy} name={name} />
+    </figure>
   );
 }
 
@@ -224,10 +237,12 @@ export const Letter: HomeDesign = ({ copy }) => {
           {/* the rest of the AI, each part saying it's Terno Pro's */}
           {CALM_AI.map(({ id, shots }) => (
             <Part key={id} id={id} f={c.reasons[id]} note={c.pro}>
-              {id === "replies" || id === "ask" ? (
+              {id === "promises" ? (
+                shots.map((name) => <FollowupExample key={name} name={name} copy={copy} />)
+              ) : id === "replies" || id === "ask" ? (
                 <Recording name={id === "replies" ? "demo-draft" : "demo-ask"} copy={copy} />
               ) : (
-                shots.map((shot) => (id === "people" ? <AppWindow key={shot} copy={copy} name={shot} /> : <Detail key={shot} copy={copy} name={shot} />))
+                shots.map((shot) => <AppWindow key={shot} copy={copy} name={shot} />)
               )}
             </Part>
           ))}

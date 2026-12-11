@@ -10,6 +10,10 @@ export const es: SiteCopy = {
   },
   skip: "Ir al contenido",
   horizon: {
+    followups: {
+      "ai-promise": { to: "Enviado a Daniel Brooks", lead: "«", highlight: "Te llamo mañana", end: " para repasar los detalles»." },
+      "ai-followups": { to: "Enviado a Leo Martins", lead: "«¿Me pasas ", highlight: "los archivos originales", end: " de la sesión del taller?»." },
+    },
     gallery: { title: "Temas de color", previous: "Tema anterior", next: "Tema siguiente", ternoLight: "Terno claro", ternoDark: "Terno oscuro" },
     transcript: "Transcripción",
     recordings: {

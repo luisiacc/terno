@@ -1588,3 +1588,28 @@ test("reduced motion keeps Horizon’s Inbox still and zoomable with no video re
   await expect(page.locator("dialog img")).toHaveAttribute("src", /flow-light@3x.webp$/);
   expect(requests).toEqual([]);
 });
+
+test("Horizon pairs each sent line with its own reminder and keeps the tools clear", async ({ page }) => {
+  for (const [path, lang, width] of [["/", "en", 1440], ["/es/", "es", 901], ["/es/", "es", 320]] as const) {
+    await page.setViewportSize({ width, height: 960 });
+    await page.goto(path);
+    const examples = page.locator(".followup-example");
+    await expect(examples).toHaveCount(2);
+    await page.evaluate(() => document.fonts.ready);
+    for (const name of ["ai-promise", "ai-followups"] as const) {
+      const example = examples.filter({ has: page.locator(`img[src*="${name}-"]`) });
+      const text = COPY[lang].horizon.followups[name];
+      await expect(example.locator("mark")).toHaveText(text.highlight);
+      await expect(example.locator("blockquote")).toHaveText(text.lead + text.highlight + text.end);
+      if (width > 900) {
+        const image = example.locator("img:visible");
+        await image.hover();
+        const box = (await image.boundingBox())!;
+        expect((await example.locator(".site-shot-tools").boundingBox())!.y).toBeGreaterThan(box.y + box.height);
+      }
+    }
+    const [first, second] = await examples.locator("img:visible").evaluateAll(images => images.map(img => img.getBoundingClientRect().top));
+    if (width > 900) expect(first).toEqual(second);
+    else expect(second).toBeGreaterThan(first!);
+  }
+});

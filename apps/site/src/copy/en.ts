@@ -11,6 +11,10 @@ export const en = {
   },
   skip: "Skip to content",
   horizon: {
+    followups: {
+      "ai-promise": { to: "Sent to Daniel Brooks", lead: "“", highlight: "I’ll call you tomorrow", end: " to go over the details.”" },
+      "ai-followups": { to: "Sent to Leo Martins", lead: "“Could you send over ", highlight: "the raw files", end: " from the workshop shoot?”" },
+    },
     gallery: { title: "Color themes", previous: "Previous theme", next: "Next theme", ternoLight: "Terno Light", ternoDark: "Terno Dark" },
     transcript: "Transcript",
     recordings: {

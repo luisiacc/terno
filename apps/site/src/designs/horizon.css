@@ -175,3 +175,98 @@ html[data-design="letter"] .theme-stage .letter-window {
   .theme-strip { grid-template-columns: repeat(6, 1fr); }
   html[data-design="letter"] .theme-stage .letter-window { border-radius: 6px; }
 }
+
+.horizon-followups {
+  display: block;
+  text-align: center;
+}
+.horizon-followups .horizon-copy { max-width: 66ch; margin-inline: auto; text-wrap: balance; }
+.horizon-followups .horizon-art {
+  position: relative;
+  isolation: isolate;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  column-gap: clamp(28px, 4vw, 64px);
+  row-gap: 0;
+  margin-top: 46px;
+  padding: 46px 4% 68px;
+}
+.horizon-followups .horizon-art::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 28px;
+  background: linear-gradient(#edf5ff 0%, #edf5ffba 32%, #edf5ff00 90%), url("./ridges.webp") center bottom / 100% 100% no-repeat;
+}
+@media (min-width: 901px) {
+  .followup-example {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    align-self: stretch;
+  }
+  .horizon-followups .horizon-art .letter-detail { margin-block: 0 auto; }
+}
+.followup-example { --highlight: #ffdf94; --pin: #ae6b20; }
+.followup-example + .followup-example { --highlight: #b9d9ff; --pin: #3964b3; }
+.followup-example figcaption { position: relative; padding-bottom: 48px; }
+.followup-example figcaption > span { font-size: 14px; font-weight: 500; color: var(--l-soft); }
+.followup-example blockquote {
+  max-width: 29ch;
+  margin: 10px auto 0;
+  font: italic clamp(28px, 2.55vw, 38px)/1.12 "Instrument Serif", Georgia, serif;
+  letter-spacing: -.018em;
+  text-wrap: balance;
+}
+.followup-example mark {
+  color: inherit;
+  white-space: nowrap;
+  background: linear-gradient(transparent 69%, var(--highlight) 69% 91%, transparent 91%);
+}
+.followup-example figcaption::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  height: 34px;
+  background: var(--pin);
+}
+.followup-example figcaption::before {
+  content: "";
+  position: absolute;
+  bottom: 32px;
+  left: calc(50% - 3px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pin);
+}
+html[data-design="letter"] .followup-example .letter-detail { overflow: visible; }
+.followup-example .site-shot > img { padding-block: 3%; background: white; border-radius: 12px; }
+.followup-example .site-shot-tools { bottom: -44px; right: 0; }
+.followup-example .site-shot-tools::before { content: ""; position: absolute; inset: -12px 0 100%; }
+.followup-example .site-shot > img[data-mode="dark"] { background: #242424; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-scheme="light"]) .horizon-followups .horizon-art::before {
+    background: linear-gradient(#1e324e 0%, #1e324edb 44%, #10244766 100%), url("./ridges.webp") center bottom / 100% 100% no-repeat;
+  }
+  html:not([data-scheme="light"]) .followup-example .site-shot:not([data-show]) { background: #242424; }
+  html:not([data-scheme="light"]) .followup-example { --highlight: #885924; --pin: #f7c379; }
+  html:not([data-scheme="light"]) .followup-example + .followup-example { --highlight: #295f9e; --pin: #a4cdff; }
+}
+@media (max-width: 900px) {
+  .horizon-followups .horizon-art { grid-template-columns: 1fr; gap: 44px; padding: 32px 5% 54px; margin-top: 32px; }
+  .horizon-followups .horizon-art::before {
+    border-radius: 20px;
+    background: linear-gradient(#edf5ff 55%, #edf5ff00 95%), url("./ridges.webp") center bottom / 100% 54% no-repeat;
+  }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-scheme="light"]) .horizon-followups .horizon-art::before {
+      background: linear-gradient(#1e324e 57%, #1e324edb 71%, #10244766 100%), url("./ridges.webp") center bottom / 100% 54% no-repeat;
+    }
+  }
+  .followup-example { width: min(100%, 534px); margin-inline: auto; }
+  .followup-example blockquote { font-size: clamp(24px, 6.5vw, 32px); }
+}
