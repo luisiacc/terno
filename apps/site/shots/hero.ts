@@ -227,7 +227,7 @@ function composition(mode: Mode, files: { inbox: string; wm: string }, g: { inbo
   // the threads: from each of the three rows' right edge to one point on the sheet's edge, at the middle line
   const [, meetY] = at(0, g.wm.three[1]!.y + g.wm.three[1]!.height / 2);
   const meetX = sx - 1;
-  const ink = mode === "light" ? "#284365" : "#b6d1f0";
+  const ink = mode === "light" ? "#4a65ad" : "#6689b4";
   const threads = g.inbox.three
     .map((r) => {
       const x1 = ix + g.inbox.listRight * ki - 4;

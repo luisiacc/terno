@@ -1,5 +1,6 @@
 /** Plan 97: terno.app as deployed (the built pages behind the Worker). */
 import AxeBuilder from "@axe-core/playwright";
+import { contrast } from "@terno/ui/themes/color";
 import { expect, test } from "@playwright/test";
 import { COPY } from "../src/copy";
 import { CLOSING_DOWNLOAD } from "../src/parts/calm";
@@ -1290,6 +1291,41 @@ test("Horizon leaves the landscape visible around both windows in every hero ima
         expect(shadow, mode).toBeGreaterThan(0);
         expect(shadow, mode).toBeLessThan(255);
       }
+    }
+  }
+});
+
+test("the hero threads stay fine and readable on both the pale page and the dark lightbox", async ({ page }) => {
+  await page.goto("/");
+  for (const mode of ["light", "dark"]) {
+    const image = page.getByTestId("hero-shot").locator(`img[data-mode=${mode}]`);
+    const strokes = await image.evaluate(async (el: HTMLImageElement) => {
+      const img = new Image();
+      img.src = el.dataset.full!;
+      await img.decode();
+      // A one-pixel slice through the gap crosses all three curves, well away from the dots.
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(img, -Math.round(img.width * 0.45), 0);
+      const pixels = ctx.getImageData(0, 0, 1, img.height).data;
+      const runs: number[][] = [];
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i]! < 128) continue;
+        if (i === 3 || pixels[i - 4]! < 128) runs.push([]);
+        runs.at(-1)!.push(i);
+      }
+      return runs.map(run => {
+        const i = run[Math.floor(run.length / 2)]!;
+        return { width: run.length, ink: { r: pixels[i - 3]! / 255, g: pixels[i - 2]! / 255, b: pixels[i - 1]! / 255, alpha: pixels[i]! / 255 } };
+      });
+    });
+    expect(strokes, mode).toHaveLength(3);
+    // The middle curve is almost horizontal here. A 2 px stroke at 3× plus antialiasing.
+    expect(strokes[1]!.width).toBeLessThanOrEqual(8);
+    for (const { ink } of strokes) {
+      for (const background of ["#fbf9f5", "#15171a"]) expect(contrast(ink, background), mode).toBeGreaterThanOrEqual(3);
     }
   }
 });

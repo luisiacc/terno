@@ -23,3 +23,7 @@ The white underlay extends past both edges of the blue curve. Use one fine conti
 ### Revisions after the Codex review
 
 Keep anchor positions and dot radii, use the same color for each curve and its endpoints. Check the dark preview at 320 px as well as desktop.
+
+### Follow-up review and verification
+
+Code review caught low contrast when switching the picture mode independently of the page or opening the lightbox. The new exported-image test failed at 1.75:1 on the first pass. Midtone blues now clear 3:1 against both solid backdrops. The test also verifies three curves and limits the middle stroke width to prevent the outline returning. Inspected light and dark desktop and phone screenshots. Site typecheck, lint on the changed files and six targeted browser tests passed.
