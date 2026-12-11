@@ -135,3 +135,18 @@ The Codex critique of this plan (12 points) and what each changed:
 10. Apply the cutoff before flag intents and Gmail's thread targets → an explicit message action on the cut-off ids.
 11. A Bcc-only held card showed a blank line → Bcc on the held card's recipients line.
 12. The quarantine mark is async; a packaged smoke would prove it → accepted; the smoke is left to the lead.
+
+## Codex code review
+
+Round 1 (10 findings) and what each changed:
+
+1. **A refused IMAP SEARCH read as "not there"** (imapflow answers a tagged NO with `false`), so a Retry could send again → the Sent lookup throws on a refused SEARCH (`searchRefused`): Retry is refused with `errors.send.checkFailed` and stays unknown; at send time the look still falls back to APPEND. ImapKit test: a send lost after DATA, Retry with SEARCH refused → refused, still unknown; with the copy in Sent → marked sent. Fails without the fix.
+2. **A draft changed while Send waited for files went anyway** (a Reply made of it, other recipients) → the wait watches what Send was pressed on (mode, original, From, To, Cc, Bcc, subject) and ends on any change; a file the person added meanwhile and still uploading stops the send ("still adding"). Unit test fails without the watch.
+3. **A copy synced while the server was asked was missed** → `sentAlready` reads the account's mail again after the server says no. Backend test fails without it.
+4. **A lookup that outlived the caller's wait could still requeue** (IMAP doesn't heed the signal) → the lookup is bounded in the backend (`SENT_CHECK_MS`, 20 s, inside the RPC's 30 s) whatever the provider does; past it the retry is refused and its late answer changes nothing. Backend test with a provider that ignores the signal fails without it.
+5. **A reopened forward whose original couldn't be read sent without asking** → an original this device couldn't look at counts as files missing (Send asks); `ensureForwardFiles` recognises the forward by what it forwards, not by the draft object a save may have replaced. Unit test (after a reload, the conversation unreadable → asked) fails without it.
+6. **"Too large" woke a waiting Send as "nothing owed"** (the tries stopped before the status was published) → the status is published first. Unit test (Send pressed while the file's check is out) fails without it.
+7. **A synced Inbox copy (a self-Bcc) marks the send sent while its Sent copy is still owed** → not changed: it needs a crash between SMTP's acceptance and the latch and a copy of one's own message; the same holds for the existing Mark as sent. Known limit.
+8. **The race of critique #5 leaves two rows** (the local one and the synced one) → not changed: rare (a Sent sync inside the look), and better than a send stuck running; merging them would move follow-ups and hand-offs between rows. Known limit.
+9. **Learning `sentFiledByServer` reads and rewrites the whole provider config** → not changed: the same read-modify-write as identity.ts; sync cursors live apart, so a lost update needs a settings change in the same milliseconds. Known limit.
+10. **The quarantine test uses a fake session** → the measurement in "What exists" was made in Electron itself; a packaged smoke is left to the lead (Decisions).
