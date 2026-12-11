@@ -28,6 +28,7 @@ import { defineSmartCategorizationConformance } from "./smart-categorization";
 import { defineAskConformance } from "./ask";
 import { defineActionsConformance } from "./actions";
 import { defineRepliesConformance } from "./replies";
+import { defineSendReadsConformance } from "./send-reads";
 import { defineSpamConformance } from "./spam";
 import { defineTodayConformance } from "./today";
 import { defineWaitingActsConformance } from "./waiting-acts";
@@ -173,6 +174,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
     defineSmartCategorizationConformance(fresh);
     defineActionsConformance(fresh);
     defineRepliesConformance(fresh);
+    defineSendReadsConformance(fresh);
     defineTodayConformance(fresh);
     defineWaitingActsConformance(fresh);
     defineSpamConformance(fresh);

@@ -4101,6 +4101,31 @@ export class BackendCore {
   private readonly copyActions = new Set<string>();
 
   /**
+   * Plan 392: before a send whose outcome is unknown is tried again, whether it went: the account's mail as last synced
+   * (its copy taken over by the server's, or IMAP's own row), then the server where it can say (Gmail, IMAP's Sent).
+   * true: it went (the caller marks it sent; it's never sent twice). false: no sign of it, so a resend is the person's
+   * call, as before. A server that can't be asked now refuses the retry: a check that didn't run never sends it again.
+   */
+  async sentAlready(opId: string): Promise<boolean> {
+    const op = await this.store.ops.get(opId);
+    if (!op || op.kind !== "send" || op.state !== "unknown") return false;
+    // the store's own refusals come first (accepted, a recovery's send): the check never widens what may be retried
+    if ((await this.store.ops.sendSubmission(opId))?.accepted || (await this.store.sendCopies.get(opId))?.submission === "accepted") return false;
+    if (typeof (JSON.parse(op.target_json) as { recoveryParentId?: unknown }).recoveryParentId === "string") return false;
+    if (await this.store.ops.sentSeen(opId)) return true;
+    const provider = await this.provider(op.account_id);
+    if (!provider?.sentMessage) return false;
+    const messageId = (JSON.parse(op.payload_json) as Partial<SendPayload> | null)?.messageId;
+    if (typeof messageId !== "string" || !messageId) return false;
+    try {
+      return await provider.sentMessage(messageId, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]));
+    } catch (error) {
+      this.log("warn", "a send couldn't be looked for before its retry", error instanceof Error ? error.message : error);
+      throw new RpcError("UNAVAILABLE", L("errors.send.checkFailed"));
+    }
+  }
+
+  /**
    * Plan 392: a send's Sent copy as the provider found it. One the server filed itself (`server`) teaches the account
    * that its server files sent mail: later sends look for that copy longer before appending Terno's.
    */

@@ -398,6 +398,12 @@ export interface MailProvider {
    * add a harness for its server to DELIVERIES.
    */
   execute(op: ProviderOp): Promise<{ providerMsgId?: string; providerThreadId?: string; warning?: string | Localized } | void>;
+  /**
+   * Plan 392: whether the server holds a message with this Message-ID, one Terno made for a send whose outcome is
+   * unknown: then it went. Gmail (any label, Spam and Trash too) and IMAP (Sent); Outlook documents no way to ask.
+   * Throws when it can't tell; never a guess.
+   */
+  sentMessage?(messageId: string, signal: AbortSignal): Promise<boolean>;
   /** Deliberate copy-only recovery. Never submits a message to SMTP. */
   repairSentCopy?(input: { raw: Uint8Array; messageId: string; mailbox: string | null }, hooks: import("./sent-copy").SentCopyHooks): Promise<void>;
   /** Push notifications (IMAP IDLE). Calls onChange when a sync is worthwhile. */

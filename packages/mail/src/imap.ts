@@ -2391,6 +2391,13 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
     },
 
     repairSentCopy,
+    async sentMessage(messageId) {
+      try {
+        return (await sentCopyOf(messageId)) !== null;
+      } catch (error) {
+        throw toProviderError(error);
+      }
+    },
 
     /**
      * Plan 141: `SEARCH` a folder at a time, every selectable one except Junk, Trash and Drafts, the Inbox and Sent

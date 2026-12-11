@@ -1540,6 +1540,13 @@ export class IdbMailStore implements MailStore {
       const op = getOp(this.c, id);
       return op?.kind === "send" ? { state: op.state, accepted: submissionAccepted(op) } : null;
     }),
+    sentSeen: (id) => this.early(() => {
+      const op = getOp(this.c, id);
+      const messageId = op?.kind === "send" ? (JSON.parse(op.payload_json) as { messageId?: unknown } | null)?.messageId : undefined;
+      const rfc = typeof messageId === "string" ? canonicalMessageId(messageId) : null;
+      if (!op || !rfc) return false;
+      return T(this.c, "messages").by("rfc", op.account_id, rfc).some((m) => m.is_draft !== 1 && !String(m.provider_msg_id ?? "local:").toLowerCase().startsWith("local:"));
+    }),
     complete: (id, result, now, o) =>
       this.preparedFlagOutcome(id, () => {
         const op = getOp(this.c, id);

@@ -3417,6 +3417,7 @@ It contains none of your mail, contacts, settings or keys.
   "errors.draftGone": "This draft was already sent or discarded.",
   "errors.originalGone": "The original message no longer exists.",
   "errors.send.alreadyAccepted": "This message was already accepted for submission and cannot be sent again. Acceptance does not confirm delivery.",
+  "errors.send.checkFailed": "Couldn’t check whether this message already went. Try again when you’re online.",
   "errors.opResolved": "That send was already resolved.",
   // settings
   "errors.themeUnknownLight": "Unknown light theme: {id}",

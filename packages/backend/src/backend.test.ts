@@ -462,6 +462,59 @@ describe("sending", () => {
     expect(sqlDb(backend.store).get("SELECT count(*) c FROM messages")).toEqual({ c: 0 });
   });
 
+  describe("plan 392: retrying an unknown send looks for it first", () => {
+    async function unknownSend() {
+      const t = await setup();
+      await t.backend.provider(t.accountId);
+      const p = t.providers.get(t.accountId)!;
+      p.failNext = new ProviderError("connection closed after DATA", false, true);
+      const sent = await t.client.call("compose.send", { accountId: t.accountId, to: [{ name: "", email: "x@y.com" }], subject: "Once", bodyText: "." });
+      await t.backend.runWorker();
+      expect(getOp(sqlDb(t.backend.store), sent.opId)!.state).toBe("unknown");
+      const messageId = (JSON.parse(getOp(sqlDb(t.backend.store), sent.opId)!.payload_json) as { messageId: string }).messageId;
+      return { ...t, p, opId: sent.opId, messageId };
+    }
+
+    it("a copy synced already marks it sent without asking the server or sending again", async () => {
+      const { backend, client, p, accountId, opId, messageId } = await unknownSend();
+      const asked = vi.fn(async () => false);
+      p.sentMessage = asked;
+      await backend.ingestSliced([incoming(accountId, { rfcMessageId: messageId, isSent: true, inInbox: false, isRead: true, from: { name: "Me", email: "me@example.com" } })]);
+      expect(await client.call("ops.resolveUnknown", { opId, resolution: "retry" })).toEqual({ ok: true, sent: true });
+      await backend.runWorker();
+      expect(asked).not.toHaveBeenCalled();
+      expect(p.executed).toEqual([]);
+      expect(getOp(sqlDb(backend.store), opId)!.state).toBe("succeeded");
+    });
+
+    it("the server's copy marks it sent; none found sends it again", async () => {
+      const found = await unknownSend();
+      found.p.sentMessage = vi.fn(async (id: string) => id === found.messageId);
+      expect(await found.client.call("ops.resolveUnknown", { opId: found.opId, resolution: "retry" })).toEqual({ ok: true, sent: true });
+      await found.backend.runWorker();
+      expect(found.p.executed).toEqual([]);
+      expect(getOp(sqlDb(found.backend.store), found.opId)!.state).toBe("succeeded");
+
+      const missing = await unknownSend();
+      missing.p.sentMessage = vi.fn(async () => false);
+      expect(await missing.client.call("ops.resolveUnknown", { opId: missing.opId, resolution: "retry" })).toEqual({ ok: true });
+      await missing.backend.runWorker();
+      expect(missing.p.executed.map((op) => op.id)).toEqual([missing.opId]);
+    });
+
+    it("a check that fails says so and leaves the send unknown, never sent twice", async () => {
+      const { backend, client, p, opId } = await unknownSend();
+      p.sentMessage = vi.fn(async () => { throw ProviderError.network("offline"); });
+      await expect(client.call("ops.resolveUnknown", { opId, resolution: "retry" })).rejects.toMatchObject({ code: "UNAVAILABLE" });
+      await backend.runWorker();
+      expect(p.executed).toEqual([]);
+      expect(getOp(sqlDb(backend.store), opId)!.state).toBe("unknown");
+      // discard and markSent never ask
+      await client.call("ops.resolveUnknown", { opId, resolution: "markSent" });
+      expect(p.sentMessage).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("plan 335: a code copied from its notification reads its conversation, unless newer mail came after it (Codex critique #10)", async () => {
     const { backend, accountId } = await setup();
     const code = (o: Partial<IncomingMessage> = {}) => incoming(accountId, { listId: null, from: { name: "GitHub", email: "noreply@github.com" }, subject: "Your sign-in code", bodyText: "Your code is 482913.", ...o });

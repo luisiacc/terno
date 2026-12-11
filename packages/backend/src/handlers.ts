@@ -2187,11 +2187,13 @@ export function createHandlers(b: Backend): Handlers {
     "ops.forgetSentCopy": async ({ opId }) => { await b.forgetSentCopy(opId); return { ok: true as const }; },
     "ops.list": async () => (await store.ops.recent(100)).map((op) => b.opInfo(op)),
     "ops.resolveUnknown": async ({ opId, resolution }) => {
-      const r = await store.ops.resolveUnknown(opId, resolution, b.now());
+      // plan 392: a send is looked for before it's tried again: one that went is marked sent, never sent twice
+      const sent = resolution === "retry" && (await b.sentAlready(opId));
+      const r = await store.ops.resolveUnknown(opId, sent ? "markSent" : resolution, b.now());
       b.reconcileFlags(r.flagReconcileAccounts);
-      if (resolution === "retry") b.kickWorker();
+      if (resolution === "retry" && !sent) b.kickWorker();
       if (r.touched.length) b.notifyChanged(r.touched);
-      return { ok: true as const };
+      return sent ? { ok: true as const, sent: true as const } : { ok: true as const };
     },
 
     "sync.now": async ({ accountId, reason }) => {

@@ -515,6 +515,11 @@ export interface MailStore {
     get(id: string): Promise<OpRow | null>;
     /** Point-read only send control/target metadata, without materializing the immutable wire payload. */
     sendSubmission(id: string): Promise<{ state: OpState; accepted: boolean } | null>;
+    /**
+     * Plan 392: the account's mail as last synced holds this send's message: its own local copy taken over by the
+     * server's (Gmail, Outlook), or another row of the account with its Message-ID (IMAP's own row). Drafts never count.
+     */
+    sentSeen(id: string): Promise<boolean>;
     /** success, including adopting the provider's ids for a sent message */
     complete(id: string, result: { providerMsgId?: string; providerThreadId?: string; warning?: string; sendAccepted?: import("./recipient-receipts").AcceptedRecipientEvidence } | void, now: number, o?: { followup?: boolean; since?: number | null; /** plan 210 (iteration 4): a handed forward's wait comes due after these days */ nudgeAfterDays?: number; /** plan 320 §6: the records of the hand-off's items it closes, made in the commit */ handed?: import("./handoff").HandedSync | null }): Promise<{ touched: number[]; deltas: ModelDelta[]; /** plan 210 (iteration 4): the send's hand-off closed What matters' items */ handed?: boolean } & FlagReconciliation>;
     /** with `park` (plan 20): the server couldn't be reached, so it waits for resumeNetwork (an outage gives the attempt back) */

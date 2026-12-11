@@ -176,6 +176,7 @@ import {
   saveDraft,
   messageRef,
   findMessageByRef,
+  normalizeRfcId,
   saveFilter,
   setAccountProviderConfig,
   setAccountCursor,
@@ -906,6 +907,12 @@ export class SqlMailStore implements MailStore {
     sendSubmission: async (id) => {
       const op = this.db.get<Pick<import("@terno/store").OpRow, "kind" | "state" | "target_json">>("SELECT kind,state,target_json FROM ops WHERE id=?", id);
       return op?.kind === "send" ? { state: op.state, accepted: submissionAccepted(op) } : null;
+    },
+    sentSeen: async (id) => {
+      const op = getOp(this.db, id);
+      const messageId = op?.kind === "send" ? (JSON.parse(op.payload_json) as { messageId?: unknown } | null)?.messageId : undefined;
+      if (!op || typeof messageId !== "string" || !normalizeRfcId(messageId)) return false;
+      return !!this.db.get("SELECT 1 FROM messages WHERE account_id = ? AND rfc_message_id = ? AND is_draft = 0 AND coalesce(provider_msg_id, 'local:') NOT LIKE 'local:%' LIMIT 1", op.account_id, normalizeRfcId(messageId));
     },
     complete: async (id, result, now, o) =>
       this.preparedFlagOutcome(id, () => this.db.tx(() => {

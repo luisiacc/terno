@@ -1888,7 +1888,8 @@ export const contract = {
   "ops.repairSentCopy": m<{ copy: import("../send-copy").SentCopyState }>()(z.object({ opId: z.string().uuid() }), { timeoutMs: 120_000 }),
   "ops.forgetSentCopy": m<{ ok: true }>()(z.object({ opId: z.string().uuid() })),
   "ops.list": m<OpInfo[]>()(empty),
-  "ops.resolveUnknown": m<{ ok: true }>()(
+  /** plan 392: `sent`: a retried send was found sent (in the account's mail or on its server) and marked so, not sent again */
+  "ops.resolveUnknown": m<{ ok: true; sent?: true }>()(
     z.object({ opId: z.string().uuid(), resolution: z.enum(["markSent", "retry", "discard"]) }),
   ),
   /**

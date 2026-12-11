@@ -1563,6 +1563,12 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
       ctx.requests?.check({ endpoint: "gmail-api", purpose: "mail" });
       return readSendAs(await api<unknown>("/settings/sendAs", { signal, preparationSignal: signal }));
     },
+    // plan 392: Gmail's documented rfc822msgid: operator, every label (a sent message the person trashed still went)
+    async sentMessage(messageId, signal) {
+      ctx.requests?.check({ endpoint: "gmail-api", purpose: "mail" });
+      const q = new URLSearchParams({ q: `rfc822msgid:${messageId}`, includeSpamTrash: "true", maxResults: "1" });
+      return (readList(await api<unknown>(`/messages?${q}`, { signal, preparationSignal: signal })).messages ?? []).length > 0;
+    },
     async search({ queries, before, limit, signal }) {
       ctx.requests?.check({ endpoint: "gmail-api", purpose: "mail" });
       const ids = new Set<string>();

@@ -3383,6 +3383,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "errors.draftGone": "Este borrador ya se envió o se descartó",
   "errors.originalGone": "El mensaje original ya no existe.",
   "errors.send.alreadyAccepted": "Este mensaje ya fue aceptado para su envío y no se puede volver a enviar. La aceptación no confirma su entrega.",
+  "errors.send.checkFailed": "No se pudo comprobar si este mensaje ya salió. Inténtalo de nuevo cuando tengas conexión.",
   "errors.opResolved": "Ese envío ya se resolvió.",
   // settings
   "errors.themeUnknownLight": "Tema desconocido para el modo claro: {id}",
