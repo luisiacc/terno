@@ -732,6 +732,18 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         // all but the deliberate misses ("starts with ruiz", "ends with localhost" among the recipients) pick some, not all
         expect(nonTrivial).toBe(rules.length - 2);
       });
+
+      it("plan 393: a domain whose rule would reach one of your own (its parent) is never offered as a scope", async () => {
+        const store = await fresh();
+        const { account } = await store.accounts.create({ kind: "imap", email: "me@staff.shop.test", displayName: "Work", color: "brown", now: 0 });
+        await ingest(store, [
+          msg({ accountId: account.id, providerMsgId: "parent", from: { name: "Shop", email: "promo@shop.test" }, subject: "Oferta" }),
+          msg({ accountId: account.id, providerMsgId: "sibling", from: { name: "Shop", email: "promo@news.shop.test" }, subject: "Oferta" }),
+        ]);
+        const kinds = async (id: string) => (await store.similar.scopes([await threadOf(store, id)])).scopes.map((sc) => sc.kind === "domain" ? `domain:${sc.domain}` : sc.kind);
+        expect(await kinds("parent")).toEqual(["sender", "subject"]);
+        expect(await kinds("sibling")).toEqual(["sender", "subject", "domain:news.shop.test"]);
+      });
     });
 
     describe("ops state machine", () => {

@@ -102,3 +102,18 @@ Codex (read-only, against the code) raised 12 points on the plan:
 10. **Rule identity:** `sameRule` now reads `@example.com`, `.example.com` and `example.com` as one domain, and a domain's `is` and `ends with` as one condition.
 11. **Folder moves:** `folderRule` builds through the same scope conditions; covered by the core test and Decision 3.
 12. **Parity:** a fixed, unsampled conformance test asserts exact message ids from `matchWindow` and `matchMessages` and the preview's thread ids in both stores; the generator gains 24 domain and recipient rules on their own seed.
+
+## Codex code review
+
+**Round 1** (`git diff 871d4bed1..HEAD`, 10 findings):
+
+1. **Act on similar offered the parent of your own domain** (an account at `staff.example.com`, mail from `example.com`): its rule would now take your colleagues' mail. Fixed: `domainReaches` (core) hides a domain whose rule would reach an own domain, in Similar's scopes (both stores), bulk categorizing's filter draft (both stores) and the feature extractor's `domain`. Regression: a conformance test in both stores and a features unit test.
+2. **An embedded NUL in a sender's domain** (SQLite's `substr` stops at it): skipped, very rare.
+3. **A recipients value that normalizes to empty** (a lone combining mark): skipped, very rare; both stores now agree through the one function.
+4. **The learned veto and plan 143's check read raw domains**, which differ from the emitted rule only for a domain with a leading dot (no real sender has one) or one without a dot (`localhost`: the checks err on the safe side). Skipped.
+5. **A learned domain's confidence counted only its exact domain.** Fixed: each destructive action counts for its domain and every parent (`withParents`), and a domain's confidence is over that whole subtree. Regression test in `propose.test.ts`.
+6. **Unicode domains:** NFKD leaves combining marks in a label (グ), which `domainValue` refused. Fixed (`\p{M}` in a label), with a test.
+7. **The recipient split:** a lone "@" in a name ("Sales @ Home") closed an entry. Fixed: an address word has something before and after its "@", in both the split and the domain walk; tested. The NFKD cases (a character that expands to spaces) are skipped as very rare.
+8. **`sameRule`:** "From ends with @shop.com" and "Domain is shop.com" are one test; now one rule. Tested.
+9. **The learned veto scanned every valued domain per candidate** (seconds on a synthetic 50k actions). Fixed with item 5: valued domains and their parents go in a set, one lookup per candidate.
+10. **Dense recipient lists** (20 recipients a message, the value in every list but never at a recipient's start): the matcher now first needs an occurrence on word boundaries, which most such rows lack. The fully adversarial case (the value at a word start inside every name, 20 recipients each) is skipped as very rare; the preview gate's two recipients rules are what the lead runs.

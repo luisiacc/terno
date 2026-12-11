@@ -1,4 +1,4 @@
-import { COUNT_CAP, normalizeText, similarScopes, subjectMatcher, type SimilarOffers, type SimilarPage, type SimilarScope, type SimilarTarget } from "@terno/core";
+import { COUNT_CAP, domainReaches, normalizeText, similarScopes, subjectMatcher, type SimilarOffers, type SimilarPage, type SimilarScope, type SimilarTarget } from "@terno/core";
 import { ownAddresses, rootRefs, type OwnAddresses } from "./categorize";
 import { T, type Ctx, type R } from "./mail";
 
@@ -103,7 +103,8 @@ function sharedScopes(c: Ctx, targets: readonly number[], own: ReturnType<typeof
     roots.map((m) => ({
       sender: normalizeText(String(m.from_email).trim()),
       subject: m.subject,
-      domain: m.from_domain && !own.domains.has(m.from_domain) ? m.from_domain : null,
+      // plan 393: its rule would take your own subdomain too
+      domain: m.from_domain && !domainReaches(m.from_domain, own.domains) ? m.from_domain : null,
       list: m.list_id ? normalizeText(String(m.list_id).trim()) : null,
     })),
   );

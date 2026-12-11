@@ -163,10 +163,11 @@ function canonCondition(c: Condition): Condition {
   if (typeof c.value !== "string") return { ...c, negate: Boolean(c.negate) };
   if (c.op === "matches") return { ...c, value: foldPattern(c.value.trim()), negate: Boolean(c.negate) };
   const value = normalizeText(c.value.trim());
-  // plan 393: "@example.com", ".example.com" and "example.com" name one domain; a domain is the same "is" or "ends with"
+  // plan 393: "@example.com", ".example.com" and "example.com" name one domain; the sender's at it is one test, however it's said
   const domain = c.field === "from" || c.field === "fromDomain" || c.field === "recipients" ? ruleDomain(c.field, c.op, value) : null;
   if (domain === null) return { ...c, value, negate: Boolean(c.negate) };
-  return { ...c, ...(c.field === "fromDomain" && { op: "equals" as const }), value: domain, negate: Boolean(c.negate) } as Condition;
+  if (c.field === "recipients") return { ...c, value: domain, negate: Boolean(c.negate) };
+  return { field: "fromDomain", op: "equals", value: domain, negate: Boolean(c.negate) };
 }
 
 /** Two rules say the same thing (filters are compared by their canonical form). */

@@ -1,4 +1,4 @@
-import { COUNT_CAP, normalizeText, similarScopes, subjectTest, type SimilarAction, type SimilarOffers, type SimilarPage, type SimilarScope, type SimilarTarget } from "@terno/core";
+import { COUNT_CAP, domainReaches, normalizeText, similarScopes, subjectTest, type SimilarAction, type SimilarOffers, type SimilarPage, type SimilarScope, type SimilarTarget } from "@terno/core";
 import { ownAddresses, rootRefs, type OwnAddresses } from "./categorize";
 import type { Db, Param } from "./sqlite";
 
@@ -103,7 +103,8 @@ function sharedScopes(db: Db, targets: readonly number[], own: OwnAddresses) {
     roots.map((r) => ({
       sender: normalizeText(r.from_email.trim()),
       subject: r.subject,
-      domain: r.from_domain && !own.domains.has(r.from_domain) ? r.from_domain : null,
+      // plan 393: its rule would take your own subdomain too
+      domain: r.from_domain && !domainReaches(r.from_domain, own.domains) ? r.from_domain : null,
       list: r.list_id ? normalizeText(r.list_id.trim()) : null,
     })),
   );

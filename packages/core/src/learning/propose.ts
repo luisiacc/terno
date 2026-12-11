@@ -1,6 +1,6 @@
 import type { TextKey } from "@terno/i18n";
 import type { FilterRule } from "../rules/schema";
-import { inDomain } from "../text";
+
 import type { UserActionKind } from "../types";
 
 export interface LearningAction {
@@ -72,6 +72,15 @@ interface Bucket {
   actions: LearningAction[];
 }
 
+/** The domain and each of its parents: news.shop.com, shop.com, com. */
+function* withParents(domain: string): Generator<string> {
+  for (let i = 0; i !== -1; ) {
+    yield domain.slice(i);
+    const dot = domain.indexOf(".", i);
+    i = dot === -1 ? -1 : dot + 1;
+  }
+}
+
 function ruleFor(scope: LearnedScope, value: string, action: DestructiveAction): FilterRule {
   const field = scope === "list" ? "listId" : scope === "sender" ? "from" : "fromDomain";
   return {
@@ -96,7 +105,9 @@ export function proposeLearnedFilters(
   const since = options.now - windowMs;
 
   const buckets = new Map<string, Bucket>();
-  // plan 393: a domain's rule takes its subdomains, so mail valued in any of them vetoes it too
+  // plan 393: a domain's rule takes its subdomains, so it answers for them: what was done at each domain and its parents
+  // (labels apart: news.shop.com counts for shop.com, never for badshop.com), and the domains whose mail was valued
+  const reached = new Map<string, Record<DestructiveAction, number>>();
   const valued = new Set<string>();
   const touch = (scope: LearnedScope, value: string, a: LearningAction) => {
     if (!value) return;
@@ -121,7 +132,16 @@ export function proposeLearnedFilters(
     touch("sender", email, normalized);
     if (a.listId) touch("list", a.listId.toLowerCase(), normalized);
     if (domain && !CONSUMER_DOMAINS.has(domain)) touch("domain", domain, normalized);
-    if (domain && PROTECTIVE.has(a.action)) valued.add(domain);
+    if (domain) {
+      for (const parent of withParents(domain)) {
+        if (PROTECTIVE.has(a.action)) valued.add(parent);
+        else if (DESTRUCTIVE.has(a.action)) {
+          let counts = reached.get(parent);
+          if (!counts) reached.set(parent, (counts = { archive: 0, trash: 0, spam: 0 }));
+          counts[a.action as DestructiveAction]++;
+        }
+      }
+    }
   }
 
   const proposals: LearnedProposal[] = [];
@@ -131,7 +151,7 @@ export function proposeLearnedFilters(
   for (const scope of order) {
     for (const b of buckets.values()) {
       if (b.scope !== scope || b.protective > 0) continue;
-      if (scope === "domain" && (b.senders.size < 2 || [...valued].some((d) => inDomain(d, b.value)))) continue;
+      if (scope === "domain" && (b.senders.size < 2 || valued.has(b.value))) continue;
       if (scope === "sender" && coveredSenders.has(b.value)) continue;
       const total = b.counts.archive + b.counts.trash + b.counts.spam;
       if (total === 0) continue;
@@ -139,7 +159,9 @@ export function proposeLearnedFilters(
         b.counts[k] > b.counts[best] ? k : best,
       );
       const support = b.counts[action];
-      const confidence = support / total;
+      // a domain's confidence is over all the mail its rule reaches, its subdomains' too
+      const all = scope === "domain" ? reached.get(b.value) ?? b.counts : b.counts;
+      const confidence = support / (all.archive + all.trash + all.spam);
       if (support < minSupport || confidence < minConfidence) continue;
       const key = proposalKey(scope, b.value, action);
       // A domain proposal is redundant when every sender in it is already covered.

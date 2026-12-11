@@ -2,6 +2,7 @@ import { subjectSql } from "./similar";
 import {
   platformSender,
   CONSUMER_DOMAINS,
+  domainReaches,
   COUNT_CAP,
   decide,
   explain,
@@ -152,7 +153,7 @@ export function quickActions(db: Db, categoryId: number, threadIds: readonly num
         : null;
   return {
     sender,
-    domain: domain && !CONSUMER_DOMAINS.has(domain) && !own.domains.has(domain) ? domain : null,
+    domain: domain && !CONSUMER_DOMAINS.has(domain) && !domainReaches(domain, own.domains) ? domain : null,
     list,
     terms: ranked.map((r, i) => ({ term: r.term, preselected: i < 2 })),
     filterDraft: strongest

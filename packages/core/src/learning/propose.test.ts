@@ -100,4 +100,14 @@ describe("a domain's subdomains (plan 393)", () => {
     expect(proposeLearnedFilters([...corp, act("star", "news@news.shop.com")], { now: NOW }).map((p) => p.key)).not.toContain("domain:shop.com:archive");
     expect(proposeLearnedFilters([...corp, act("star", "news@badshop.com")], { now: NOW }).map((p) => p.key)).toContain("domain:shop.com:archive");
   });
+
+  it("a domain's confidence is over the mail its rule reaches, its subdomains' too", () => {
+    const parent = [...times(3, () => act("archive", "a@shop.com")), ...times(3, () => act("archive", "b@shop.com"))];
+    const child = [...times(3, () => act("spam", "a@news.shop.com")), ...times(3, () => act("spam", "b@news.shop.com"))];
+    const keys = proposeLearnedFilters([...parent, ...child], { now: NOW }).map((p) => p.key);
+    expect(keys).toContain("domain:news.shop.com:spam");
+    expect(keys).not.toContain("domain:shop.com:archive");
+    // a lookalike's mail isn't reached
+    expect(proposeLearnedFilters([...parent, ...child.map((a) => ({ ...a, fromEmail: a.fromEmail.replace("news.", "bad"), fromDomain: "badshop.com" }))], { now: NOW }).map((p) => p.key)).toContain("domain:shop.com:archive");
+  });
 });

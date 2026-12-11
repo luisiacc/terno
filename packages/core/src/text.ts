@@ -16,7 +16,8 @@ export function emailDomain(email: string): string {
 }
 
 /** Plan 393: a domain as a value names it: "example.com", ".example.com" or "@example.com" (letters, digits, hyphens, a dot at least). */
-const DOMAIN_VALUE = /^[@.]?([\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+)$/u;
+// marks too: NFKD leaves them in a label (グ is ク and a voiced mark, Devanagari vowel signs)
+const DOMAIN_VALUE = /^[@.]?([\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)+)$/u;
 
 /** The bare domain a (normalized) value names, or null for a value that isn't a domain. */
 export function domainValue(value: string): string | null {
@@ -26,6 +27,12 @@ export function domainValue(value: string): string | null {
 /** Plan 393: the domain is `want` or one of its subdomains, on a label boundary (news.example.com is in example.com, badexample.com isn't). */
 export function inDomain(domain: string, want: string): boolean {
   return domain.endsWith(want) && (domain.length === want.length || domain.charCodeAt(domain.length - want.length - 1) === 46);
+}
+
+/** Plan 393: a rule for `domain` would reach one of these (an own domain, a valued one): it is one of them or their parent. */
+export function domainReaches(domain: string, domains: Iterable<string>): boolean {
+  for (const d of domains) if (inDomain(d, domain)) return true;
+  return false;
 }
 
 export function normalizeEmail(email: string): string {

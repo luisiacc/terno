@@ -1,7 +1,7 @@
 import { tokenize } from "../rules/evaluate";
 import { addressOnly, automatedLevel } from "../people";
 import { subjectKey } from "../rules/pattern";
-import { normalizeText } from "../text";
+import { domainReaches, normalizeText } from "../text";
 
 /** The classifier's key for a sender (its features, its vetoes; plan 282's kept senders) */
 export function classifierSender(email: string): string {
@@ -242,7 +242,8 @@ export function extractFeatures(src: FeatureSource, ctx: FeatureContext): Thread
   const sender = classifierSender(src.fromEmail);
   const rawDomain = domainOf(sender);
   const consumer = CONSUMER_DOMAINS.has(rawDomain);
-  const domain = rawDomain && !consumer && !ctx.ownDomains.has(rawDomain) ? rawDomain : null;
+  // plan 393: a domain's rule takes its subdomains, so the parent of one of yours is yours too
+  const domain = rawDomain && !consumer && !domainReaches(rawDomain, ctx.ownDomains) ? rawDomain : null;
   const list = src.listId ? normalizeText(src.listId.trim()) : null;
   const body = ownBodyText(src.bodyText);
 

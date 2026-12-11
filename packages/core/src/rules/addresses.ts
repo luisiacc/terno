@@ -24,41 +24,59 @@ function matchesAt(op: "equals" | "startsWith" | "endsWith", text: string, start
   return (op === "startsWith" || end - start === value.length) && text.startsWith(value, start);
 }
 
-/** An address in the text is at `domain` or a subdomain: an occurrence that ends its word, after the address's "@" or a "." of its domain. */
+const isSpaceAt = (text: string, i: number) => i < 0 || i >= text.length || isSpace(text.charCodeAt(i));
+
+/**
+ * An address in the text is at `domain` or a subdomain: an occurrence that ends its word, after its word's last "@" or a
+ * "." of the domain after it. A word is an address when that "@" has something before it ("Sales @ Home" is a name).
+ */
 function anyAddressIn(text: string, domain: string): boolean {
   for (let i = text.indexOf(domain, 1); i !== -1; i = text.indexOf(domain, i + 1)) {
-    const end = i + domain.length;
-    if (end < text.length && !isSpace(text.charCodeAt(end))) continue;
+    if (!isSpaceAt(text, i + domain.length)) continue;
     const before = text.charCodeAt(i - 1);
-    // the domain holds no "@": one right before it is the address's last
-    if (before === 64) return true;
+    // the domain holds no "@": one right before it is the word's last
+    if (before === 64) {
+      if (!isSpaceAt(text, i - 2)) return true;
+      continue;
+    }
     if (before !== 46) continue;
-    for (let j = i - 2; j >= 0 && !isSpace(text.charCodeAt(j)); j--) if (text.charCodeAt(j) === 64) return true;
+    let j = i - 2;
+    while (j >= 0 && !isSpace(text.charCodeAt(j)) && text.charCodeAt(j) !== 64) j--;
+    if (j >= 0 && text.charCodeAt(j) === 64 && !isSpaceAt(text, j - 1)) return true;
+  }
+  return false;
+}
+
+/** The value sits where a recipient, its name or its address could start (or end) with it: on word boundaries. */
+function onWordBoundary(op: "equals" | "startsWith" | "endsWith", text: string, value: string): boolean {
+  for (let i = text.indexOf(value); i !== -1; i = text.indexOf(value, i + 1)) {
+    if ((op === "endsWith" || isSpaceAt(text, i - 1)) && (op === "startsWith" || isSpaceAt(text, i + value.length))) return true;
   }
   return false;
 }
 
 /**
  * Any recipient matches (plan 393). The stored text joins every recipient as "name address" or "address" with spaces,
- * so a word with "@" closes an entry and the words before it are its name. A domain is tested against each address's
- * domain; any other value against the whole text (what this always meant, so no rule loses a match), each entry, its
- * name or its address. `contains` and `matches` don't come here: they keep testing the joined text.
+ * so an address word (an "@" with something before and after it) closes an entry and the words before it are its name.
+ * A domain is tested against each address's domain; any other value against the whole text (what this always meant,
+ * so no rule loses a match), each entry, its name or its address. `contains` and `matches` don't come here: they keep
+ * testing the joined text.
  */
 export function recipientsMatch(op: "equals" | "startsWith" | "endsWith", text: string, value: string, domain: string | null = ruleDomain("recipients", op, value)): boolean {
   if (domain !== null) return anyAddressIn(text, domain);
-  // a recipient that matches is a substring of the text: most messages stop here
-  if (!text.includes(value)) return false;
   if (matchesAt(op, text, 0, text.length, value)) return true;
+  // every candidate starts and ends on a word boundary: most messages, even ones holding the value, stop here
+  if (!onWordBoundary(op, text, value)) return false;
   let entry = -1;
   let nameEnd = -1;
   for (let i = 0; i < text.length; ) {
     while (i < text.length && isSpace(text.charCodeAt(i))) i++;
     if (i >= text.length) break;
     const start = i;
-    let address = false;
-    for (; i < text.length && !isSpace(text.charCodeAt(i)); i++) if (text.charCodeAt(i) === 64) address = true;
+    let at = -1;
+    for (; i < text.length && !isSpace(text.charCodeAt(i)); i++) if (text.charCodeAt(i) === 64 && i > start) at = i;
     if (entry === -1) entry = start;
-    if (!address) {
+    if (at === -1 || at === i - 1) {
       nameEnd = i;
       continue;
     }

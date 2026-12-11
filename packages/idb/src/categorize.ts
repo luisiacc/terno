@@ -7,6 +7,7 @@ import {
   BULK_CONTENT_CAP,
   candidateCategories,
   CONSUMER_DOMAINS,
+  domainReaches,
   COUNT_CAP,
   decide,
   encodeFeatures,
@@ -1138,7 +1139,7 @@ export function quickActions(c: Ctx, categoryId: number, threadIds: readonly num
         : null;
   return {
     sender,
-    domain: domain && !CONSUMER_DOMAINS.has(domain) && !own.domains.has(domain) ? domain : null,
+    domain: domain && !CONSUMER_DOMAINS.has(domain) && !domainReaches(domain, own.domains) ? domain : null,
     list,
     terms: ranked.map((r, i) => ({ term: r.term, preselected: i < 2 })),
     filterDraft: strongest ? { name: strongest.label.slice(0, 120), rule: { match: "all", conditions: [{ field: strongest.field, op: "equals", value: strongest.value }], actions: [{ type: "addCategory", categoryId }] } } : null,

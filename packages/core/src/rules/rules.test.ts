@@ -6,7 +6,7 @@ import { bodyMatches, evaluateRule, ruleAwaitsBody, ruleReadsBody, type RuleMess
 import { folderRule } from "../categorize/bulk";
 import { proposeLearnedFilters } from "../learning/propose";
 import { sameRule, similarRule } from "../similar";
-import { domainValue, inDomain } from "../text";
+import { domainValue, inDomain, normalizeText } from "../text";
 import { filterIssueKey, filterRuleSchema, type FilterRule } from "./schema";
 
 const NOW = Date.UTC(2026, 9, 22);
@@ -231,6 +231,10 @@ describe("domains and recipients (plan 393)", () => {
 
   it("domainValue and inDomain: a domain's three spellings, a label boundary", () => {
     expect([domainValue("example.com"), domainValue(".example.com"), domainValue("@example.com"), domainValue("@ñandú.es")]).toEqual(["example.com", "example.com", "example.com", "ñandú.es"]);
+    // NFKD keeps marks in a label (グ is ク and a voiced mark): still a domain
+    expect(domainValue(normalizeText("shop.グーグル"))).toBe(normalizeText("shop.グーグル"));
+    expect(hits({ field: "fromDomain", op: "equals", value: "shop.グーグル" }, from("x@news.shop.グーグル"))).toBe(true);
+    expect(hits({ field: "from", op: "endsWith", value: "shop.グーグル" }, from("x@badshop.グーグル"))).toBe(false);
     expect([domainValue("com"), domainValue(".es"), domainValue("@example"), domainValue("a@example.com"), domainValue("example .com"), domainValue("example.com.")]).toEqual([null, null, null, null, null, null]);
     expect(["example.com", "news.example.com", "badexample.com", "example.com.evil.test", "xample.com", ""].map((d) => inDomain(d, "example.com"))).toEqual([true, true, false, false, false, false]);
   });
@@ -277,6 +281,11 @@ describe("domains and recipients (plan 393)", () => {
     expect(hits({ field: "recipients", op: "endsWith", value: "example.com" }, msg({ recipients: "x@badexample.com Ana ana@other.test" }))).toBe(false);
     expect(hits({ field: "recipients", op: "endsWith", value: "@example.com" }, msg({ recipients: "Ana ana@other.test x@a.example.com" }))).toBe(true);
     expect(hits({ field: "recipients", op: "endsWith", value: "example.com", negate: true }, msg({ recipients: "x@badexample.com" }))).toBe(true);
+    // a lone "@" or a word starting with one is a name's, not an address
+    const sales = msg({ recipients: "Sales @ Home sales@other.test bob@example.net" });
+    expect(hits({ field: "recipients", op: "equals", value: "Sales @ Home" }, sales)).toBe(true);
+    expect(hits({ field: "recipients", op: "endsWith", value: "@example.com" }, msg({ recipients: "@example.com fan@other.test" }))).toBe(false);
+    expect(hits({ field: "recipients", op: "endsWith", value: "example.com" }, msg({ recipients: "@news.example.com fan@other.test" }))).toBe(false);
     // a value no recipient holds
     expect(yes("startsWith", "ruiz")).toBe(false);
     expect(yes("equals", "ana")).toBe(false);
@@ -300,5 +309,8 @@ describe("domains and recipients (plan 393)", () => {
     expect(sameRule(domain("equals", "shop.com"), domain("equals", "news.shop.com"))).toBe(false);
     expect(sameRule(domain("endsWith", "com"), domain("equals", "com"))).toBe(false);
     expect(sameRule(rule([{ field: "from", op: "endsWith", value: "@shop.com" }]), rule([{ field: "from", op: "endsWith", value: "shop.com" }]))).toBe(true);
+    // the sender at a domain, however it's said
+    expect(sameRule(rule([{ field: "from", op: "endsWith", value: "@shop.com" }]), domain("equals", "shop.com"))).toBe(true);
+    expect(sameRule(rule([{ field: "recipients", op: "endsWith", value: "@shop.com" }]), domain("equals", "shop.com"))).toBe(false);
   });
 });
