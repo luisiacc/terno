@@ -284,10 +284,18 @@ describe("plan 372: where the App Store offer shows", () => {
       expect(appleOfferView({ ...free, purchase: { ...free.purchase, claim: "paid" } }, ios, priced)).toEqual({ kind: "confirming" });
     });
 
-    it("nothing for Pro already, without StoreKit, without a server, or by a dev run's stand-in", () => {
+    it("without StoreKit (Android): the sample mail's card without a price; your own mail, why there's nothing to buy (Astra's review of §1–4, 2)", () => {
+      expect(appleOfferView(free, { demo: true, storeKit: false }, null)).toEqual({ kind: "sample", price: null });
+      expect(appleOfferView(free, { demo: true, storeKit: false }, priced)).toEqual({ kind: "sample", price: null });
+      expect(appleOfferView(free, { demo: false, storeKit: false }, null)).toEqual({ kind: "noStore" });
+      expect(appleOfferView({ ...free, offer: { available: false, tiers: [], revision: null } }, { demo: false, storeKit: false }, null)).toEqual({ kind: "closed" });
+      expect(appleOfferView({ ...free, offer: { ...free.offer, standIn: true } }, { demo: false, storeKit: false }, null)).toEqual({ kind: "none" });
+    });
+
+    it("nothing for Pro already, without a server, or by a dev run's stand-in", () => {
       expect(appleOfferView({ ...free, plan: { tier: "pro", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month", store: "apple" } }, ios, priced)).toEqual({ kind: "none" });
-      expect(appleOfferView(free, { demo: false, storeKit: false }, null)).toEqual({ kind: "none" });
-      expect(appleOfferView(free, { demo: true, storeKit: false }, null)).toEqual({ kind: "none" });
+      expect(appleOfferView({ ...free, plan: { tier: "pro", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month", store: "apple" } }, { demo: false, storeKit: false }, null)).toEqual({ kind: "none" });
+      expect(appleOfferView(undefined, { demo: false, storeKit: false }, null)).toEqual({ kind: "none" });
       expect(appleOfferView({ plan: { tier: "free" }, offer: { available: false, tiers: [], revision: null } }, ios, priced)).toEqual({ kind: "none" });
       expect(appleOfferView({ ...free, offer: { ...free.offer, standIn: true } }, ios, priced)).toEqual({ kind: "none" });
     });

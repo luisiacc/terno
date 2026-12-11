@@ -4660,6 +4660,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.pro.free.hint": "El cliente de correo completo. Terno AI viene con Pro.",
   "mobile.pro.free.offer": "Muestra lo que añade Terno Pro y su precio",
   "mobile.pro.closed": "Terno Pro no está a la venta ahora mismo. Vuelve a intentarlo más tarde.",
+  "mobile.pro.noStore": "Terno Pro no se puede comprar desde la app en este dispositivo.",
   "mobile.pro.sample.add": "Añade tu cuenta para tener Pro",
   "mobile.pro.sample.note": "En el correo de ejemplo no se puede comprar nada. Añade tu propia cuenta y Pro se ofrece allí.",
   "mobile.pro.signOut.body": "Este iPhone deja de usar Pro hasta que vuelvas a iniciar sesión. Tu correo se queda aquí.",

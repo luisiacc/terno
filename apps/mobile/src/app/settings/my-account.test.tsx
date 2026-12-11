@@ -133,3 +133,24 @@ describe("My Account in the sample mail (plan 385 §4; a demo never sells, plan 
     expect(h.readDevices).toHaveBeenCalled();
   });
 });
+
+describe("My Account without StoreKit (Android; Astra's review of §1–4, 2)", () => {
+  it("the sample mail shows Pro's card without a price, and nothing to buy", async () => {
+    h.storeKit = false;
+    await render(MyAccount);
+    expect(text()).toContain(t("pro.plan.adds"));
+    expect(button(t("mobile.pro.sample.add"))).toBeDefined();
+    expect(text()).not.toContain("$14.99");
+    expect(h.product).not.toHaveBeenCalled();
+    expect(button(t("mobile.pro.apple.restore"))).toBeUndefined();
+  });
+
+  it("with your own mail, the Free row says in one line that Pro can't be bought here", async () => {
+    h.storeKit = false;
+    h.which = "mail";
+    await render(MyAccount);
+    expect(text()).toContain(t("mobile.pro.noStore"));
+    expect(text()).not.toContain(t("pro.plan.adds"));
+    expect(button(t("mobile.pro.apple.restore"))).toBeUndefined();
+  });
+});

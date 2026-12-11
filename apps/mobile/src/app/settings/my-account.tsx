@@ -36,8 +36,9 @@ const longDate = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "nu
  * types, and the two switches; an act that needs a code to the Terno account first asks for it, then runs.
  *
  * Plan 385 §4: what the App Store offer shows is `appleOfferView`'s. In the sample mail Pro's card is shown and not sold
- * (plan 347), its button the way to your own mail; with yours, the Free row leads to the offer, or says in one line why
- * there's none (an empty catalog). The sample mail reads nothing from Terno's server here.
+ * (plan 347), its button the way to your own mail (without StoreKit, no price); with yours, the Free row leads to the
+ * offer, or says in one line why there's none (an empty catalog, no in-app purchase on this device). The sample mail reads
+ * nothing from Terno's server here.
  */
 export default function MyAccount() {
   const boot = useBoot();
@@ -80,7 +81,7 @@ export default function MyAccount() {
   };
   const view = appleOfferView(boot.plan, { demo: sample, storeKit: !!appStore }, apple.state);
   const card = view.kind === "sample" || view.kind === "sell";
-  const free: FreeOffer = { line: view.kind === "closed" ? t("mobile.pro.closed") : null, onPress: card && offerAt !== null ? () => scroll.current?.scrollTo({ y: offerAt, animated: false }) : undefined };
+  const free: FreeOffer = { line: view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "noStore" ? t("mobile.pro.noStore") : null, onPress: card && offerAt !== null ? () => scroll.current?.scrollTo({ y: offerAt, animated: false }) : undefined };
   return (
     <>
       <Stack.Screen options={{ title: t("settings.tab.account") }} />

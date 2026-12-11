@@ -4728,6 +4728,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.pro.free.hint": "The whole email client. Terno AI comes with Pro.",
   "mobile.pro.free.offer": "Shows what Terno Pro adds and its price",
   "mobile.pro.closed": "Terno Pro isn’t on sale right now. Try again later.",
+  "mobile.pro.noStore": "Terno Pro can’t be bought in the app on this device.",
   "mobile.pro.sample.add": "Add your account to get Pro",
   "mobile.pro.sample.note": "Nothing can be bought in the sample mail. Add your own account and Pro is offered there.",
   "mobile.pro.signOut.body": "This iPhone stops using Pro until you sign in again. Your mail stays here.",

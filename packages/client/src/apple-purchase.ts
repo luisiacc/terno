@@ -26,20 +26,21 @@ export function appleOffered(state: PlanState | undefined, o: { demo: boolean; s
  * tell the cases apart:
  * - `sample`: the sample mail. Pro is shown, never sold (plan 347): what it adds and StoreKit's price, and the way to your
  *   own mail, where the same card sells. Nothing to buy or restore here.
+ *   Without StoreKit (Android) it's the same card with no price (Astra's review of §1–4, 2).
  * - `sell`: offered (`appleOffered`): Get Pro and Restore Purchases, with StoreKit's price; `missing` when StoreKit has no
  *   such product or can't be reached, said in one line.
+ * - `noStore`: it would be sold, but this device has no in-app purchase (Android), said in one line.
  * - `closed`: Terno's server sells no plan right now (its catalog is empty or off), said in one line.
  * - `confirming`: a paid purchase is being confirmed (Pro's own Starting row says so).
- * - `none`: nothing to offer here: Pro already, no App Store on this phone, no server in this build, or a dev run's
- *   stand-in.
+ * - `none`: nothing to offer here: Pro already, no server in this build, or a dev run's stand-in.
  */
-export type AppleOfferView = { kind: "sample"; price: string | null } | { kind: "sell"; price: string | null; missing: boolean } | { kind: "closed" } | { kind: "confirming" } | { kind: "none" };
+export type AppleOfferView = { kind: "sample"; price: string | null } | { kind: "sell"; price: string | null; missing: boolean } | { kind: "noStore" } | { kind: "closed" } | { kind: "confirming" } | { kind: "none" };
 
 export function appleOfferView(state: PlanState | undefined, o: { demo: boolean; storeKit: boolean }, store: Pick<ApplePurchaseState, "product" | "missing"> | null): AppleOfferView {
-  if (!o.storeKit) return { kind: "none" };
-  const price = store?.product?.displayPrice ?? null;
+  const price = o.storeKit ? (store?.product?.displayPrice ?? null) : null;
   if (o.demo) return { kind: "sample", price };
   if (appleOffered(state, o)) return { kind: "sell", price, missing: !price && !!store?.missing };
+  if (!o.storeKit && appleOffered(state, { demo: false, storeKit: true })) return { kind: "noStore" };
   if (!state?.purchase || state.offer.standIn || state.plan.tier === "pro") return { kind: "none" };
   if (state.purchase.claim === "paid") return { kind: "confirming" };
   return !state.offer.available || state.offer.tiers.length === 0 ? { kind: "closed" } : { kind: "none" };
