@@ -9,3 +9,7 @@ Reveal words once when in view in under five seconds, with optional replay. Rese
 ## Revisions after the Codex review
 
 Swap only the Letter slot, update shared picture assertions, show Enter between prompt and draft, and start only in a visible tab with the example in view. Hide replay without script or with reduced motion. Check the static version separately.
+
+## Code review and verification
+
+Review and a failing 320 × 200 browser test confirmed that 45% of the entire thread might never fit in a short window. Observe the smaller instruction area instead. All three drafting scenarios passed after the fix. The 14 related layout and accessibility scenarios, 191 site unit tests, build, typecheck and lint passed. Inspected desktop and phone layouts in light and dark, including Spanish at 320 px.

@@ -1367,3 +1367,12 @@ test("the complete draft is readable without JavaScript", async ({ browser }) =>
   await expect(demo.locator("button")).toBeHidden();
   await page.close();
 });
+
+test("a short window can start drafting even when the whole example cannot fit", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 200 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/es/");
+  const prompt = page.locator(".draft-request");
+  await prompt.scrollIntoViewIfNeeded();
+  await expect(prompt.locator("span").first()).toHaveCSS("opacity", "1");
+});

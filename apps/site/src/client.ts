@@ -332,7 +332,8 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-illustration=dr
   updateMotion();
   if (!still.matches) {
     demo.dataset.waiting = "";
-    observer.observe(demo);
+    // The complete thread can be taller than a zoomed viewport.
+    observer.observe(demo.querySelector(".draft-request")!);
     document.addEventListener("visibilitychange", start);
   }
 }
