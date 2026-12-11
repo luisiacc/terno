@@ -11,7 +11,7 @@ import {
   type SignatureFields,
 } from "@terno/core";
 import { t } from "@terno/i18n";
-import { parseHtml, parseImportedHtml, signatureText, toEmailHtml, type ImportedPicture } from "@terno/richtext";
+import { parseImportedHtml, schemaHtml, signatureText, toEmailHtml, type ImportedPicture } from "@terno/richtext";
 import { client } from "~/rpc/connection";
 import { getApp } from "~/state/app";
 import { patchAccount } from "./accounts";
@@ -74,7 +74,7 @@ export const signatureTextFor = (d: Parameters<typeof resolveSignature>[0]): str
 /** A signature as it goes: its text, and its HTML read through the schema (only schema HTML goes out). */
 export function signatureParts(sig: ResolvedSignature | null): { text: string; html: string } {
   if (!sig) return { text: "", html: "" };
-  return { text: sig.text, html: sig.html ? toEmailHtml(parseHtml(sig.html)) : "" };
+  return { text: sig.text, html: sig.html ? schemaHtml(sig.html) : "" };
 }
 
 /** What a draft's signature is now, as one value: a budget checked against another is checked again. */

@@ -1051,6 +1051,9 @@ importers:
 
   packages/richtext:
     dependencies:
+      parse5:
+        specifier: 8.0.1
+        version: 8.0.1
       prosemirror-model:
         specifier: ^1.25.12
         version: 1.25.12

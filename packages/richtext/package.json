@@ -10,12 +10,14 @@
     "./parse": "./src/parse.ts",
     "./palette": "./src/palette.ts",
     "./links": "./src/links.ts",
-    "./quote": "./src/quote.ts"
+    "./quote": "./src/quote.ts",
+    "./inert-dom": "./src/inert-dom.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "parse5": "8.0.1",
     "prosemirror-model": "^1.25.12"
   }
 }

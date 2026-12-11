@@ -1,4 +1,5 @@
 import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode } from "prosemirror-model";
+import { toEmailHtml } from "./html";
 import { isSafeHref } from "./links";
 import { SIGNATURE_PICTURE_WIDTH } from "./quote";
 import { imageCid, schema } from "./schema";
@@ -199,6 +200,14 @@ export function parseHtml(html: string, impl?: DOMImplementation): PMNode {
   cleanDom(doc.body, { own: true });
   const parsed = parser.parse(doc.body);
   return parsed.copy(restoreText(parsed.content));
+}
+
+/**
+ * Terno's own stored HTML (a signature) as it goes in mail: read through the schema and written again, so only what the
+ * schema holds goes out (plan 351). One rule for the desktop and the phone, which passes `inertDom` (plan 385 §5).
+ */
+export function schemaHtml(html: string, impl?: DOMImplementation): string {
+  return toEmailHtml(parseHtml(html, impl));
 }
 
 /** A picture made ours for an import: its content id and its own size in pixels. */
