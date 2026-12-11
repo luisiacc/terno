@@ -57,9 +57,9 @@ export function ProStep() {
     setSaid(null);
     const result = await appleAct(flow, action);
     if (!result) return;
-    const next = proStepNext(result);
+    const next = proStepNext(result, action);
     if (next.kind === "stay") return setSaid(next.line);
-    if (next.bought) successHaptic();
+    if (next.confirmed) successHaptic();
     snack.show(t(next.line));
     // Back from Add your mail and Continue again never offers it a second time, though the plan may read Free until it's confirmed
     onboardingRecord.note({ proHandedOff: true });

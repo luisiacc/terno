@@ -4699,6 +4699,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.onboarding.pro.received": "Purchase received. Add your mail to start Pro.",
   "mobile.onboarding.pro.pending": "Waiting for approval. Add your mail, and Pro starts once the purchase is approved.",
   "mobile.onboarding.pro.later": "Your purchase went through. Add your mail, and Pro starts as soon as Terno confirms it.",
+  "mobile.onboarding.pro.restoreLater": "Your subscription was found. Add your mail, and Pro starts as soon as Terno confirms it.",
   "mobile.connect.lede": "Choose where your email is.",
   "mobile.connect.other": "iCloud and other mail",
   "mobile.connect.otherAndroid": "Other mail",

@@ -66,16 +66,23 @@ describe("plan 386 §3: whether page 2's Continue offers Pro", () => {
 
 describe("plan 386 §3: what the Pro step does with a purchase's result (Astra's review, 1 and 3)", () => {
   it("a purchase made goes on to Add your mail with its line: received, never \"Pro is on\" (no account yet)", () => {
-    expect(proStepNext({ outcome: "pro", error: null })).toEqual({ kind: "onward", line: "mobile.onboarding.pro.received", bought: true });
-    expect(proStepNext({ outcome: "later", error: null })).toEqual({ kind: "onward", line: "mobile.onboarding.pro.later", bought: true });
-    // waiting for approval: on to Add your mail, without the purchase's haptic
-    expect(proStepNext({ outcome: "pending", error: null })).toEqual({ kind: "onward", line: "mobile.onboarding.pro.pending", bought: false });
+    expect(proStepNext({ outcome: "pro", error: null }, "buy")).toEqual({ kind: "onward", line: "mobile.onboarding.pro.received", confirmed: true });
+    // Terno's word to come, or waiting for approval: on to Add your mail, without the success haptic (nothing confirmed)
+    expect(proStepNext({ outcome: "later", error: null }, "buy")).toEqual({ kind: "onward", line: "mobile.onboarding.pro.later", confirmed: false });
+    expect(proStepNext({ outcome: "pending", error: null }, "buy")).toEqual({ kind: "onward", line: "mobile.onboarding.pro.pending", confirmed: false });
+  });
+
+  it("Restore that found a subscription Terno couldn't confirm yet says so, never as a new purchase (Astra's code review of step 3, 3)", () => {
+    expect(proStepNext({ outcome: "later", error: null }, "restore")).toEqual({ kind: "onward", line: "mobile.onboarding.pro.restoreLater", confirmed: false });
+    expect(proStepNext({ outcome: "pro", error: null }, "restore")).toEqual({ kind: "onward", line: "mobile.onboarding.pro.received", confirmed: true });
   });
 
   it("a closed sheet stays, silent; anything else stays with its line under the buttons", () => {
-    expect(proStepNext({ outcome: null, error: null })).toEqual({ kind: "stay", line: null });
-    expect(proStepNext({ outcome: null, error: "Terno’s server can’t be reached." })).toEqual({ kind: "stay", line: { said: "Terno’s server can’t be reached." } });
-    for (const outcome of ["linked", "ended", "none", "refused"] as const) expect(proStepNext({ outcome, error: null })).toEqual({ kind: "stay", line: { key: `mobile.pro.apple.${outcome}` } });
+    for (const action of ["buy", "restore"] as const) {
+      expect(proStepNext({ outcome: null, error: null }, action)).toEqual({ kind: "stay", line: null });
+      expect(proStepNext({ outcome: null, error: "Terno’s server can’t be reached." }, action)).toEqual({ kind: "stay", line: { said: "Terno’s server can’t be reached." } });
+      for (const outcome of ["linked", "ended", "none", "refused"] as const) expect(proStepNext({ outcome, error: null }, action)).toEqual({ kind: "stay", line: { key: `mobile.pro.apple.${outcome}` } });
+    }
   });
 });
 

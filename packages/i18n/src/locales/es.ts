@@ -4631,6 +4631,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.onboarding.pro.received": "Compra recibida. Añade tu correo para empezar con Pro.",
   "mobile.onboarding.pro.pending": "Esperando la aprobación. Añade tu correo, y Pro empieza en cuanto se apruebe la compra.",
   "mobile.onboarding.pro.later": "Tu compra se ha completado. Añade tu correo, y Pro empieza en cuanto Terno la confirme.",
+  "mobile.onboarding.pro.restoreLater": "Hemos encontrado tu suscripción. Añade tu correo, y Pro empieza en cuanto Terno la confirme.",
   "mobile.connect.lede": "Elige dónde está tu correo.",
   "mobile.connect.other": "iCloud y otro correo",
   "mobile.connect.otherAndroid": "Otro correo",

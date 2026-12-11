@@ -74,17 +74,22 @@ export function offersPro(plan: PlanState | undefined, o: { storeKit: boolean; b
  * What the Terno Pro step does with what Get Pro or Restore Purchases came to (§3, Astra's review 1 and 3):
  * - a purchase made (`pro`; `later`, its word to come; `pending`, waiting for approval): its line as a snack, and Add your
  *   mail in place of this step, so Back can't open Get Pro again. With no account yet, a purchase is received, never "on":
- *   Pro starts when the first account connects (the paid claim, plan 344).
+ *   Pro starts when the first account connects (the paid claim, plan 344). A subscription Restore found but Terno couldn't
+ *   confirm yet says so in its own words, never as a new purchase; the success haptic is only for one confirmed (`pro`),
+ *   bought or restored (Astra's code review of step 3, 3).
  * - a closed sheet: nothing, the person stays
  * - anything else (another account's, ended, nothing to restore, refused, a failure): its line under the buttons
  */
-export type ProStepNext = { kind: "onward"; line: (typeof ONWARD)[keyof typeof ONWARD]; bought: boolean } | { kind: "stay"; line: { key: (typeof APPLE_OUTCOME_LINE)[keyof typeof APPLE_OUTCOME_LINE] } | { said: string } | null };
+export type ProStepNext = { kind: "onward"; line: { [A in keyof typeof ONWARD]: (typeof ONWARD)[A][keyof (typeof ONWARD)[A]] }[keyof typeof ONWARD]; confirmed: boolean } | { kind: "stay"; line: { key: (typeof APPLE_OUTCOME_LINE)[keyof typeof APPLE_OUTCOME_LINE] } | { said: string } | null };
 
-const ONWARD = { pro: "mobile.onboarding.pro.received", later: "mobile.onboarding.pro.later", pending: "mobile.onboarding.pro.pending" } as const satisfies Partial<Record<AppleOutcome, Key>>;
+const ONWARD = {
+  buy: { pro: "mobile.onboarding.pro.received", later: "mobile.onboarding.pro.later", pending: "mobile.onboarding.pro.pending" },
+  restore: { pro: "mobile.onboarding.pro.received", later: "mobile.onboarding.pro.restoreLater", pending: "mobile.onboarding.pro.pending" },
+} as const satisfies Record<"buy" | "restore", Partial<Record<AppleOutcome, Key>>>;
 
-export function proStepNext(r: AppleResult): ProStepNext {
+export function proStepNext(r: AppleResult, action: "buy" | "restore"): ProStepNext {
   const { outcome } = r;
-  if (outcome === "pro" || outcome === "later" || outcome === "pending") return { kind: "onward", line: ONWARD[outcome], bought: outcome !== "pending" };
+  if (outcome === "pro" || outcome === "later" || outcome === "pending") return { kind: "onward", line: ONWARD[action][outcome], confirmed: outcome === "pro" };
   if (outcome) return { kind: "stay", line: { key: APPLE_OUTCOME_LINE[outcome] } };
   return { kind: "stay", line: r.error ? { said: r.error } : null };
 }

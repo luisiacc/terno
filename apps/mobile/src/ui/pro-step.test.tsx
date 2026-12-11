@@ -184,8 +184,8 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     expect(h.replaced).toEqual([ADD_MAIL, ADD_MAIL]);
     // noted with the onboarding, so Back from Add your mail and page 2's Continue skip this step (Astra's code review of step 3, 2)
     expect(h.noted).toEqual([{ proHandedOff: true }, { proHandedOff: true }]);
-    // the haptic is a purchase's: not for one still waiting for approval
-    expect(h.haptic).toHaveBeenCalledTimes(1);
+    // the haptic is a confirmed purchase's: not for one waiting for approval, nor one Terno hasn't confirmed (Astra's code review of step 3, 3)
+    expect(h.haptic).not.toHaveBeenCalled();
   });
 
   it("a closed sheet says nothing and stays, Get Pro there again", async () => {
@@ -224,6 +224,19 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     await press(t("mobile.pro.apple.restore"));
     expect(h.replaced).toEqual([ADD_MAIL]);
     expect(h.shown).toEqual([t("mobile.onboarding.pro.received")]);
+    expect(h.haptic).toHaveBeenCalledTimes(1);
+  });
+
+  it("Restore that finds a subscription Terno can't confirm yet: its own line and no success haptic, never \"Purchase received\" (Astra's code review of step 3, 3)", async () => {
+    h.current = [{ id: "4", jws: "h.4.s" }];
+    h.submit = async () => ({ finish: false, state: "later" });
+    await render();
+    await press(t("mobile.pro.apple.restore"));
+    expect(h.shown).toEqual([t("mobile.onboarding.pro.restoreLater")]);
+    expect(h.shown).not.toContain(t("mobile.onboarding.pro.received"));
+    expect(h.shown).not.toContain(t("mobile.onboarding.pro.later"));
+    expect(h.haptic).not.toHaveBeenCalled();
+    expect(h.replaced).toEqual([ADD_MAIL]);
   });
 
   it("the plan stops offering Pro mid-purchase: the step and its button stay, can't be left, and the outcome comes once", async () => {
