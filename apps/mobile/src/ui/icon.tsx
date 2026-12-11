@@ -47,6 +47,7 @@ const ICONS = {
   ask: { ios: "text.bubble", android: "chat_bubble" },
   ai: { ios: "sparkles", android: "auto_awesome" },
   history: { ios: "clock.arrow.circlepath", android: "history" },
+  warning: { ios: "exclamationmark.circle", android: "error" },
 } as const;
 
 export type IconName = keyof typeof ICONS;

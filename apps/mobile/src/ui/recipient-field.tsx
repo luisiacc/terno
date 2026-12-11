@@ -1,0 +1,223 @@
+import { emailsIn, tokenAt } from "@terno/client/recipients";
+import { chipLabel, chipName, chipNoReply, derive, insert, remove, serialize, summaryNames, type Chip, type FieldState } from "@terno/client/recipient-field";
+import { formatList, t } from "@terno/i18n";
+import { memo, useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View, type AccessibilityActionEvent, type TextInputInstance } from "react-native";
+import { useClient } from "../client-context";
+import { backspace, commitText, tapChip, typed, type Typed } from "../lib/recipient-entry";
+import { metrics, usePalette } from "../theme";
+import { Icon } from "./icon";
+import { type } from "./type";
+
+/** more chips than this fold into "Ana, Bob and 3 more" while the field isn't being edited (the desktop's) */
+const COLLAPSE_OVER = 3;
+
+const say = (words: string) => AccessibilityInfo.announceForAccessibility(words);
+const nameOf = (a: { name: string; email: string }) => a.name || a.email;
+
+/**
+ * Plan 383 §7: a recipient field as chips (the desktop's model, plan 34). What's typed commits on `,` `;` Return, a space
+ * after an address, leaving the field, a pasted list or a picked suggestion; nobody goes in twice across the draft. A tap
+ * selects a chip, a second tap edits it; Backspace with nothing typed selects the last one, and again removes it. An entry
+ * that isn't an address stays, in the danger ink, for Send to name. VoiceOver hears each chip by its name and address,
+ * with Remove and Edit as its actions. The field's text (`serialize`) is the draft's, so the session saves it as before.
+ */
+export function RecipientField({ label, value, others, accountId, autoFocus, editable, onChange }: { label: string; value: string; /** the draft's other recipient fields */ others: readonly string[]; accountId: number; autoFocus?: boolean; editable: boolean; onChange: (text: string) => void }) {
+  const p = usePalette();
+  const client = useClient();
+  const input = useRef<TextInputInstance>(null);
+  const [focused, setFocused] = useState(false);
+  const [field, setField] = useState<FieldState>(() => derive(value, false));
+  const [selected, setSelected] = useState<number | null>(null);
+  /** the text this field last wrote: another one (the AI's, an Undo) is read again into chips */
+  const [emitted, setEmitted] = useState(value);
+  if (value !== emitted) {
+    setEmitted(value);
+    setField(derive(value, focused));
+    setSelected(null);
+  }
+  // the people found, with the question they answer: shown and taken only while it's still the one typed (review, 14)
+  const [found, setFound] = useState<{ ask: string; items: { name: string; email: string }[] } | null>(null);
+
+  const apply = (next: FieldState) => {
+    setField(next);
+    const text = serialize(next);
+    setEmitted(text);
+    if (text !== value) onChange(text);
+  };
+  const told = (r: Typed) => {
+    if (r.added.length) say(t("compose.recipients.added", { count: r.added.length, name: nameOf(r.added[0]!) }));
+    else if (r.already) say(t("compose.recipients.already", { name: nameOf(r.already) }));
+  };
+  const commitTyped = () => {
+    if (!field.text.trim()) return;
+    const r = commitText(field, field.text, others);
+    apply(r.state);
+    told(r);
+  };
+  const removeChip = (chip: Chip) => {
+    apply(remove(field, new Set([chip.key])));
+    setSelected(null);
+    say(t("compose.recipients.removed", { count: 1, name: chipLabel(chip) }));
+  };
+  const onTap = (key: number) => {
+    const r = tapChip(field, selected, key);
+    if (r.editing) apply(r.state);
+    setSelected(r.selected);
+    input.current?.focus();
+  };
+  const editChip = (key: number) => {
+    const r = tapChip(field, key, key);
+    apply(r.state);
+    setSelected(null);
+    input.current?.focus();
+  };
+
+  const token = tokenAt(field.text, field.text.length);
+  const query = focused ? token.query : "";
+  const ask = `${accountId} ${query}`;
+  const exclude = [...field.chips.map((c) => c.address.email.toLowerCase()), ...others.flatMap(emailsIn)];
+  useEffect(() => {
+    if (!query) return setFound(null);
+    let live = true;
+    client
+      .call("compose.suggestRecipients", { query, exclude, accountId, limit: 6 })
+      .then((r) => live && setFound({ ask, items: r.items }))
+      .catch(() => live && setFound(null));
+    return () => {
+      live = false;
+    };
+  }, [ask]);
+  // none while it can't be changed (sent, or the AI writing for these people: plan 380, Astra's review 3)
+  const items = editable && found?.ask === ask ? found.items : [];
+  const pick = (person: { name: string; email: string }) => {
+    if (!editable || found?.ask !== ask) return;
+    const { state, added } = insert({ ...field, text: "" }, [person], others.flatMap(emailsIn));
+    apply({ ...state, at: state.chips.length });
+    setFound(null);
+    if (added.length) say(t("compose.recipients.added", { count: 1, name: nameOf(person) }));
+  };
+
+  // the chips' handlers stay the same functions, so typing renders no chip (they read this render's state when called)
+  const latest = useRef({ onTap, removeChip, editChip });
+  latest.current = { onTap, removeChip, editChip };
+  const [handlers] = useState(() => ({ tap: (key: number) => latest.current.onTap(key), remove: (chip: Chip) => latest.current.removeChip(chip), edit: (key: number) => latest.current.editChip(key) }));
+  const chipView = (c: Chip) => <ChipView key={c.key} chip={c} selected={selected === c.key} editable={editable} onTap={handlers.tap} onRemove={handlers.remove} onEdit={handlers.edit} />;
+
+  const collapsed = !focused && field.chips.length > COLLAPSE_OVER && !field.text;
+  return (
+    <>
+      <View style={[styles.field, { borderBottomColor: p.hair }]}>
+        <Text style={[type.body, styles.label, { color: p.ink2 }]}>{label}:</Text>
+        {collapsed ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${formatList(field.chips.map(chipName))}`} disabled={!editable} onPress={() => input.current?.focus()} style={styles.summary}>
+            <Text numberOfLines={1} style={[type.body, { color: p.ink }]}>
+              {t("compose.recipients.summary", { count: field.chips.length - 2, names: formatList(summaryNames(field.chips, 2)) })}
+            </Text>
+          </Pressable>
+        ) : (
+          field.chips.slice(0, field.at).map(chipView)
+        )}
+        {/* where a commit goes: an edited chip's place, else the end (keyed, so moving it keeps its focus) */}
+        <TextInput
+          key="input"
+          ref={input}
+          accessibilityLabel={label}
+          value={field.text}
+          onChangeText={(text) => {
+            setSelected(null);
+            const r = typed(field, field.text, text, others);
+            apply(r.state);
+            told(r);
+          }}
+          onKeyPress={(e) => {
+            if (e.nativeEvent.key !== "Backspace" || field.text !== "") return;
+            const r = backspace(field, selected);
+            if (r.removed) removeChip(r.removed);
+            else if (r.selected !== null) {
+              setSelected(r.selected);
+              const chip = field.chips.find((c) => c.key === r.selected);
+              if (chip) say(chipName(chip));
+            }
+          }}
+          onSubmitEditing={commitTyped}
+          submitBehavior={field.text.trim() ? "submit" : "blurAndSubmit"}
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            setFocused(false);
+            setSelected(null);
+            commitTyped();
+          }}
+          editable={editable}
+          autoFocus={autoFocus}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          textContentType="emailAddress"
+          returnKeyType="next"
+          // shown collapsed, the summary is the field: the input stays (it holds the keyboard's focus) with no width
+          style={[type.body, styles.input, collapsed ? styles.hidden : null, { color: p.ink }]}
+        />
+        {collapsed ? null : field.chips.slice(field.at).map(chipView)}
+      </View>
+      {items.length > 0 ? (
+        <View accessibilityLabel={t("compose.suggest.list")} style={{ borderBottomColor: p.hair, borderBottomWidth: StyleSheet.hairlineWidth }}>
+          {items.map((person) => (
+            <Pressable key={person.email} accessibilityRole="button" accessibilityLabel={person.name ? `${person.name}, ${person.email}` : person.email} onPress={() => pick(person)} style={({ pressed }) => [styles.suggestion, pressed && { backgroundColor: p.fill }]}>
+              {person.name ? <Text numberOfLines={1} style={[type.body, { color: p.ink }]}>{person.name}</Text> : null}
+              <Text numberOfLines={1} style={[type.subhead, { color: p.ink2 }]}>
+                {person.email}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * One recipient: its name (or address) on the quiet fill; selected, on the accent; an entry that isn't an address in the
+ * danger ink with its mark. Memoized: typing renders none of them.
+ */
+const ChipView = memo(function ChipView({ chip, selected, editable, onTap, onRemove, onEdit }: { chip: Chip; selected: boolean; editable: boolean; onTap: (key: number) => void; onRemove: (chip: Chip) => void; onEdit: (key: number) => void }) {
+  const p = usePalette();
+  const noReply = chipNoReply(chip);
+  const name = [chipName(chip), !chip.valid && t("compose.recipients.invalid"), noReply && t("compose.recipients.noReply")].filter(Boolean).join(", ");
+  const ink = selected ? p.onAccent : chip.valid ? p.ink : p.danger;
+  const ground = selected ? (chip.valid ? p.accent : p.danger) : chip.valid ? p.fill : `${p.danger}1f`;
+  const act = (e: AccessibilityActionEvent) => {
+    if (e.nativeEvent.actionName === "remove") onRemove(chip);
+    else if (e.nativeEvent.actionName === "edit") onEdit(chip.key);
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      accessibilityState={{ selected, disabled: !editable }}
+      accessibilityActions={editable ? [{ name: "remove", label: t("compose.recipients.remove", { name: chipLabel(chip) }) }, { name: "edit", label: t("common.edit") }] : []}
+      onAccessibilityAction={act}
+      disabled={!editable}
+      onPress={() => onTap(chip.key)}
+      style={[styles.chip, { backgroundColor: ground }]}
+    >
+      {!chip.valid && <Icon name="warning" size={13} color={ink} />}
+      <Text numberOfLines={1} style={[type.subhead, styles.chipText, { color: ink }]}>
+        {chipLabel(chip)}
+      </Text>
+    </Pressable>
+  );
+});
+
+const styles = StyleSheet.create({
+  // the composer's field rows: on the gutter, a hairline under; chips wrap within it
+  field: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 6, minHeight: 44, marginLeft: metrics.gutter, paddingRight: metrics.gutter, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  label: { marginRight: 2 },
+  summary: { flex: 1, minHeight: 32, justifyContent: "center" },
+  // room to type on the chips' line; a new line only once what's typed needs one
+  input: { flexGrow: 1, minWidth: 80, paddingVertical: 4 },
+  hidden: { position: "absolute", width: 1, height: 1, opacity: 0 },
+  chip: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 28, maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  chipText: { flexShrink: 1 },
+  suggestion: { paddingHorizontal: metrics.gutter, paddingVertical: 8 },
+});

@@ -1,11 +1,10 @@
 import { draftingOffered } from "@terno/client/ai-offer";
 import type { WriteTone } from "@terno/client/ai-write";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
-import { emailsIn, tokenAt } from "@terno/client/recipients";
 import { emptyMessage, sendDraft } from "@terno/client/send-draft";
 import { resolveSignature } from "@terno/client/signature-choice";
 import { formatBytes } from "@terno/client/format";
-import { formatAddressList, signatureImageHash, type Account } from "@terno/core";
+import { signatureImageHash, type Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type HostInstance } from "react-native";
@@ -20,6 +19,7 @@ import { markOf, metrics, usePalette } from "../theme";
 import { FadeWords } from "./fade-words";
 import { Icon } from "./icon";
 import { Pill } from "./kit";
+import { RecipientField } from "./recipient-field";
 import { snack } from "./snack-store";
 import { type } from "./type";
 import { WriteSheet } from "./write-sheet";
@@ -80,7 +80,6 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
   const [quoteShown, setQuoteShown] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(open.problem);
-  const [focus, setFocus] = useState<"to" | "cc" | "bcc" | null>(null);
   /** how many files are being added: Send, Close and From wait for them (plan 379 §8) */
   const [adding, setAdding] = useState(0);
   /** a picker is open, or its copies are being made */
@@ -280,7 +279,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
               <Pill label={t("compose.recovery.copy")} onPress={() => void session.saveAsNew()} />
             </View>
           ) : null}
-          <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} onFocus={() => setFocus("to")} focused={focus === "to"} />
+          <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} others={[f.ccText, f.bccText]} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} onChange={(toText) => edit({ toText })} />
           {folded ? (
             <Pressable accessibilityRole="button" onPress={() => setFolded(false)} style={[styles.field, { borderBottomColor: p.hair }]}>
               <Text numberOfLines={1} style={[type.body, { color: p.ink2 }]}>
@@ -289,8 +288,8 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
             </Pressable>
           ) : (
             <>
-              <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} onFocus={() => setFocus("cc")} focused={focus === "cc"} />
-              <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} onFocus={() => setFocus("bcc")} focused={focus === "bcc"} />
+              <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} others={[f.toText, f.bccText]} accountId={f.accountId} onChange={(ccText) => edit({ ccText })} />
+              <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} others={[f.toText, f.ccText]} accountId={f.accountId} onChange={(bccText) => edit({ bccText })} />
               <Pressable accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={accounts.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
                 <Text style={[type.body, { color: p.ink2 }]}>{t("compose.from")}:</Text>
                 {account ? <AccountMark account={account} /> : null}
@@ -308,7 +307,6 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
               value={f.subject}
               onChangeText={(subject) => edit({ subject, subjectEdited: true })}
               editable={!sending && !writing}
-              onFocus={() => setFocus(null)}
               style={[type.body, styles.grow, styles.input, { color: p.ink }]}
               returnKeyType="next"
             />
@@ -328,7 +326,6 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
             onChangeText={editBody}
             onBlur={() => void session.flush()}
             editable={!sending}
-            onFocus={() => setFocus(null)}
             placeholder={t(PLACEHOLDERS[f.mode])}
             placeholderTextColor={p.ink3}
             multiline
@@ -404,74 +401,6 @@ function AccountMark({ account }: { account: Account }) {
   return <View style={[styles.diamond, { backgroundColor: markOf(p, account.color) }]} />;
 }
 
-/**
- * A recipient field: the addresses as typed, with people suggested for the one at the caret (`compose.suggestRecipients`,
- * the latest question's answer only); a suggestion takes the typed one's place.
- */
-function RecipientField({ label, value, accountId, autoFocus, editable, onChange, onFocus, focused }: { label: string; value: string; accountId: number; autoFocus?: boolean; editable: boolean; onChange: (text: string) => void; onFocus: () => void; focused: boolean }) {
-  const p = usePalette();
-  const client = useClient();
-  const [caret, setCaret] = useState(value.length);
-  // the people found, with the question they answer: shown and taken only while it's still the one at the caret (review, 14)
-  const [found, setFound] = useState<{ ask: string; items: { name: string; email: string }[] } | null>(null);
-  const token = tokenAt(value, caret);
-  const query = focused ? token.query : "";
-  const ask = `${accountId} ${token.start} ${token.end} ${query}`;
-  useEffect(() => {
-    if (!query) return setFound(null);
-    let live = true;
-    client
-      .call("compose.suggestRecipients", { query, exclude: emailsIn(value), accountId, limit: 6 })
-      .then((r) => live && setFound({ ask, items: r.items }))
-      .catch(() => live && setFound(null));
-    return () => {
-      live = false;
-    };
-  }, [ask]);
-  // none while it can't be changed (sent, or the AI writing for these people)
-  const items = editable && found?.ask === ask ? found.items : [];
-  const pick = (person: { name: string; email: string }) => {
-    if (!editable || found?.ask !== ask) return;
-    const next = `${value.slice(0, token.start)}${token.start > 0 ? " " : ""}${formatAddressList([person])}, ${value.slice(token.end).replace(/^\s*[,;]?\s*/, "")}`;
-    onChange(next);
-    setCaret(next.length);
-    setFound(null);
-  };
-  return (
-    <>
-      <View style={[styles.field, { borderBottomColor: p.hair }]}>
-        <Text style={[type.body, { color: p.ink2 }]}>{label}:</Text>
-        <TextInput
-          accessibilityLabel={label}
-          value={value}
-          onChangeText={onChange}
-          onSelectionChange={(e) => setCaret(e.nativeEvent.selection.end)}
-          onFocus={onFocus}
-          editable={editable}
-          autoFocus={autoFocus}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="email-address"
-          textContentType="emailAddress"
-          style={[type.body, styles.grow, styles.input, { color: p.ink }]}
-        />
-      </View>
-      {items.length > 0 ? (
-        <View accessibilityLabel={t("compose.suggest.list")} style={{ borderBottomColor: p.hair, borderBottomWidth: StyleSheet.hairlineWidth }}>
-          {items.map((person) => (
-            <Pressable key={person.email} accessibilityRole="button" onPress={() => pick(person)} style={({ pressed }) => [styles.suggestion, pressed && { backgroundColor: p.fill }]}>
-              {person.name ? <Text numberOfLines={1} style={[type.body, { color: p.ink }]}>{person.name}</Text> : null}
-              <Text numberOfLines={1} style={[type.subhead, { color: p.ink2 }]}>
-                {person.email}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-    </>
-  );
-}
-
 /** The system's own choice: iOS's action sheet, Android's dialog */
 function choose(options: { label: string; destructive?: boolean; run: () => void }[]): void {
   if (Platform.OS === "ios") {
@@ -503,7 +432,6 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   input: { paddingVertical: 10 },
   diamond: { width: 8, height: 8, transform: [{ rotate: "45deg" }], borderRadius: 1.5 },
-  suggestion: { paddingHorizontal: metrics.gutter, paddingVertical: 8 },
   body: { fontSize: 17, lineHeight: 25, letterSpacing: -0.41, paddingHorizontal: metrics.gutter, paddingTop: 12, minHeight: 160 },
   streaming: { paddingHorizontal: metrics.gutter, paddingTop: 12, minHeight: 160, gap: 12 },
   streamText: { fontSize: 17, lineHeight: 25, letterSpacing: -0.41 },
