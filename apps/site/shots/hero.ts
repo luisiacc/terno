@@ -181,8 +181,9 @@ const LOOK: Record<Mode, { paper: string; rim: string; thread: string; dot: stri
   light: {
     paper: "radial-gradient(ellipse 90% 80% at 65% 30%,#f7f4ee 0%,#f2eee6 60%,#ebe5da 100%)",
     rim: "inset 0 0 0 1px rgba(28,26,23,.10)",
-    thread: "#8a8276",
-    dot: "#5c554c",
+    // quiet: a trail to follow, never louder than the rows it joins (the owner: "too black")
+    thread: "#d3ccc0",
+    dot: "#bdb4a6",
     veil: 0.62,
     shadow: "0 0 0 .5px rgba(0,0,0,.22),0 2px 6px rgba(28,26,23,.06),0 24px 56px -12px rgba(28,26,23,.20),0 48px 96px -24px rgba(28,26,23,.18)",
     inboxShadow: "0 0 0 .5px rgba(0,0,0,.20),0 8px 24px -10px rgba(28,26,23,.14),0 20px 44px -18px rgba(28,26,23,.12)",
@@ -191,8 +192,8 @@ const LOOK: Record<Mode, { paper: string; rim: string; thread: string; dot: stri
   dark: {
     paper: "radial-gradient(ellipse 90% 80% at 65% 30%,#1d1e22 0%,#17181b 60%,#111214 100%)",
     rim: "inset 0 0 0 1px rgba(255,255,255,.08)",
-    thread: "#7d7f87",
-    dot: "#b9bbc2",
+    thread: "#3e4046",
+    dot: "#5d6068",
     veil: 0.66,
     shadow: "0 0 0 .5px rgba(255,255,255,.14),0 0 0 1.2px rgba(0,0,0,.55),0 24px 56px -12px rgba(0,0,0,.5),0 48px 96px -24px rgba(0,0,0,.45)",
     inboxShadow: "0 0 0 .5px rgba(255,255,255,.12),0 0 0 1.2px rgba(0,0,0,.5),0 16px 36px rgba(0,0,0,.35)",
@@ -242,10 +243,10 @@ function composition(mode: Mode, files: { inbox: string; wm: string }, g: { inbo
       const x1 = ix + g.inbox.listRight * ki - 4;
       const y1 = iy + (r.y + r.height / 2) * ki;
       const mx = x1 + (meetX - x1) * 0.55;
-      return `<path d="M${n(x1)},${n(y1)} C${n(mx)},${n(y1)} ${n(mx)},${n(meetY)} ${n(meetX)},${n(meetY)}" stroke="${look.thread}" stroke-width="1.6" fill="none"/><circle cx="${n(x1)}" cy="${n(y1)}" r="3.4" fill="${look.dot}"/>`;
+      return `<path d="M${n(x1)},${n(y1)} C${n(mx)},${n(y1)} ${n(mx)},${n(meetY)} ${n(meetX)},${n(meetY)}" stroke="${look.thread}" stroke-width="1.4" fill="none"/><circle cx="${n(x1)}" cy="${n(y1)}" r="3" fill="${look.dot}"/>`;
     })
     .join("");
-  const meet = `<circle cx="${n(meetX)}" cy="${n(meetY)}" r="4.2" fill="${look.dot}"/>`;
+  const meet = `<circle cx="${n(meetX)}" cy="${n(meetY)}" r="3.6" fill="${look.dot}"/>`;
   const lights = [0, 1, 2].map((i) => `<i style="width:${n(12 * ki)}px;height:${n(12 * ki)}px;background:${["#ff5f57", "#febc2e", "#28c840"][i]}"></i>`).join("");
   const grain = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>
