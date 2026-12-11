@@ -1,6 +1,6 @@
 # Plan 381: the phone's lifecycle (plan 370, Stage 5)
 
-- **Status:** proposed.
+- **Status:** built on `t3/phone-lifecycle-refresh` (iOS; Android waits for its step). See "Built" at the end.
 - **Builds on:** `t3/phone-lifecycle-refresh` at `f768ddb63` (plan 380 step 4). Plans 20 (connectivity), 41 (badge and notifications), 87 (reminders), 94 (send later), 207 (the badge follows the first screen), 238 (a notice opens its account), 273 (notices follow What matters), 326 (every space notifies), 335 (codes), 348 (device-only settings), 356 (hidden accounts), 370 §4, 376 step 3 (no pause, no close), 379 (yours and the sample mail).
 
 ## The request
@@ -145,3 +145,55 @@ Notifications are local: their words are made on the phone and go to iOS's Notif
 - Removing a notification when its mail is read on another device (a sweep needs a read of every delivered conversation; later if it's missed).
 - The What matters sentence in a background notice when What matters' reader hasn't read the mail (it waits for the front); a lookup of another device's published answer in the background (plan 320's share request runs the model on a miss, so it waits too).
 - Morning brief scheduling as a timed local notification (the brief notices when the engine runs, as now).
+
+## Revisions after Neon's review
+
+Neon (Gemini, thought level high) read the plan against the code and raised twelve points. All are taken, two in part.
+
+1. **A cold background launch runs no JS.** Expo SDK 58 starts React Native from the scene delegate, and a background launch connects no scene, so a refresh would never reach JS. The module starts the React host headless (`HeadlessStart.swift`: the app delegate's `ExpoReactNativeFactoryProvider`, `rootViewFactory.initializeReactHost`, idempotent, so a scene that connects later reuses it) when a refresh or a notification's response arrives. JS installs its listeners from the entry (`index.ts` → `install-lifecycle.ts`), not from a screen, because nothing renders headless; `ready()` hands over what came first.
+2. **The front gate sat after the call cache and the deadline.** A held background task would lease a shared answer (plan 320) and run out its 100 s while waiting. `AiOptions.ready` now waits before both (`createAi`'s `run`, and `checkCandidates`); the limiter's gate stays as the backstop.
+3. **A background launch reached Terno's server and answered joins.** The engine now starts away (`BackendCoreOptions.away`, from the screen's state): Pro reads its stored entitlement but asks the server nothing (`pro.start({ wake: false })`, `pro.front()` at the front), Devices' start waits for the front, and the three join knocks return at once while away. A pass already running (the launch's own) is awaited by a check, never followed by a second.
+4. **Sends and queued actions in a check were fire-and-forget.** The check now awaits due scheduled sends and reminders (bounded), and ends with `quiesce`, so no send is left talking to its server when iOS suspends the app (it would come back "unknown"); the ops go again at the next check or at the front (`resume` in `away(false)`).
+5. **The settle's shared flag leaked into ordinary flushes.** `settle` is now a flush option (`flush({ reading: true })`), so a gathered flush that runs meanwhile keeps the desktop's rule. Reminders, promises and the brief are posted in front too (only new mail and codes wait, as §3 says), and `willPresent` shows them.
+6. **Notification details.** The delegate is set at launch, before any response can come. Categories are named from JS in the phone's language. Copy checks the code's expiry natively and needs the phone unlocked, like Archive (`authenticationRequired`). The `code` category is used only when the digits came. `codeCopied` is the engine's method, called directly.
+7. **The mailbox and the background.** The mailbox exposes its open engine (`opened()`). A refresh while the sample mail is open (or about to open, by `mailbox.json`) ends at once and cancels the schedule. An action boots yours if needed and always answers `responseDone`. A background wake never switches mailboxes. Opening the sample mail removes yours' delivered notices and zeroes the badge.
+8. **A tap before any screen.** The tap's destination waits in a relay (`noticeOpen`) that the root layout consumes once yours is ready: it dismisses Settings' sheet and navigates. A tap that comes while the sample mail is open switches to yours first. An account's Inbox takes its title from the account.
+9. Autolinking and the native locks: as designed.
+10. **The network's first state.** It is read before the backend is built (`BackendCoreOptions.online`); changes say `online` or `offline` (never `other`, which reconnects). Online means connected and not known unreachable. Coming back to the screen, `away(false)` comes before `windowFocus` and the wake, which carries the real state.
+11. **Sweeps.** A conversation's notifications go when it's opened in the reader or acted on from a notification. Codes past their end go at each return to the screen. All of yours go when the sample mail opens. `removeThread` became `delivered()` plus `remove(ids)`. *In part:* acting on a conversation from a list (a swipe) doesn't sweep yet.
+12. **Where the words live, and the ask.** `connectionLine` stays in `@terno/client/connection`, next to `noticeTarget`, rather than in `account-status`. The countdown ticks only while the app is active. *In part:* the ask is a snack with Turn On, not a two-button card. It's offered at most three times, on separate launches, and never after Turn On or once iOS has an answer. The record is `Documents/notify.json`. The badge's label and hint follow the first screen, as on the desktop.
+
+Also changed from the plan: `parseNotice` stays in the desktop's main, because the phone's notices come from the backend in the same process, not over a port. Copy is offered on a redacted code's notice too, as the desktop offers it: the digits are only in the notification's own data, never in its text.
+
+## Built
+
+On `t3/phone-lifecycle-refresh`, iOS only (Android's module waits for its step; every controller does nothing without the module):
+
+- `688847b0b`, `4aec06f49`: **the backend.** `backgroundCheck({ until })` starts by resuming the ops a check left quiet. It then sends scheduled sends that came due (bounded) and starts a pass of every account that may sync, awaiting one already running rather than starting another, up to `until − 4 s`. After the passes it reads reminders, quiesces the ops, sends the counts and settles attention (`Attention.settle`, a flush option). `catchUpIsNews` primes accounts synced in an earlier life. `away` covers two things. First, a `FrontGate` in front of the AI: `AiOptions.ready` waits before the call cache and the deadline, and the limiter keeps a backstop. Second, starting away (`BackendCoreOptions.away`) defers Pro's server wake (`pro.front()`) and Devices' start to the front and skips the join knocks.
+- `06e513f4d`: **`@terno/client`.** `connectionLine` (plan 20's words; the web pill now reads them) and `noticeTarget`.
+- `483f1c84d`, `37463bff5`: **the phone's JS.**
+  - `host/lifecycle-native.ts` is the module's port.
+  - `host/notices.ts` is the attention host, the answers to taps and actions, and the tap relay.
+  - `host/background.ts` is the checks.
+  - `host/lifecycle.ts` installs it all from the entry.
+  - The engine gets the attention host (yours only), `catchUpIsNews`, the network (expo-network), and `away` only when launched in the background.
+  - `mailbox.opened()` hands out the open engine.
+  - The tap opens through `lib/notice-open.ts` in the root layout. The reader sweeps a conversation's notifications.
+  - Notifications are offered once yours has synced, as a snack with Turn On (`lib/notify-ask.ts`, `Documents/notify.json`).
+  - Settings → General → Notifications has the switch, sender and subject, the denied line with Open Settings, and the icon's number.
+  - `ui/connection-line.tsx` is the offline line on the Mail lists and What matters.
+  - Strings are in en and es, and the workers were regenerated.
+- `a2de54d05`: **the module.** `apps/mobile/modules/terno-lifecycle` (Swift): `LifecycleCenter`, `TernoLifecycleModule`, the app delegate subscriber and `HeadlessStart`. In app.json: `UIBackgroundModes: fetch`, the task identifier and no push entitlement.
+
+**Checked.**
+- 262 unit tests pass in the 21 files touched, including `testflight.test.ts` (`entitlementsProblem`) and `app-config.test.ts`.
+- tsc passes for backend, ai, i18n, web and mobile (both configs). oxlint is clean.
+- `expo prebuild --clean` and the Release simulator `xcodebuild` both succeed, with no warnings from the module. The built Info.plist has `fetch` and `dev.terno.mobile.refresh`, and `Terno.entitlements` has no `aps-environment`.
+- Two failures exist outside this series and come from plan 361's site and cloud copy: `scan.test.ts` and the network allowlist in `architecture.test.ts`.
+
+**Open.**
+- The Android side of the module.
+- The headless start and the background cadence are verified only by the build. iOS's real refresh cadence needs a physical iPhone.
+- A swipe's archive doesn't sweep that conversation's notifications.
+- The ask is a snack: the UI rating is owed for the Notifications section, the offline line and the ask.
+- Copy's pasteboard write from a background launch is untested on a device.
