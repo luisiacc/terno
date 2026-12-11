@@ -178,9 +178,13 @@ function Composer({ open }: { open: ComposerOpen }) {
         <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
           <Icon name="close" size={17} color={p.ink} />
         </Pressable>
-        <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, styles.title, { color: p.ink }]}>
-          {t(TITLES[f.mode])}
-        </Text>
+        {/* centred on the sheet, as iOS's own bars, whatever sits on each side */}
+        <View pointerEvents="none" style={styles.titleBox}>
+          <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, styles.title, { color: p.ink }]}>
+            {t(TITLES[f.mode])}
+          </Text>
+        </View>
+        <View style={styles.grow} />
         <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
           <Icon name="attachment" size={18} color={p.ink} />
         </Pressable>
@@ -373,7 +377,9 @@ const styles = StyleSheet.create({
   sheet: { flex: 1 },
   bar: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
   round: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  title: { flex: 1, textAlign: "center" },
+  // on the buttons' line, clear of Close on the left and Attach and Send on the right (two 40 pt buttons, their gap, the margin)
+  titleBox: { position: "absolute", left: 112, right: 112, top: 14, height: 40, justifyContent: "center" },
+  title: { textAlign: "center" },
   page: { paddingBottom: 40 },
   problem: { marginHorizontal: metrics.gutter, marginVertical: 8 },
   gone: { marginHorizontal: metrics.gutter, marginVertical: 8, gap: 8, alignItems: "flex-start" },
