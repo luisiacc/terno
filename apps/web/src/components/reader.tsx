@@ -1625,7 +1625,7 @@ function ReaderContent() {
         </div>
       </div>
       {/* plan 395: where a hovered or focused link goes, over the conversation's foot on its column */}
-      <LinkPeekLine column={COLUMN} bottom={dock} />
+      <LinkPeekLine column={COLUMN} />
     </section>
   );
 }

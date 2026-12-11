@@ -31,6 +31,8 @@ describe("where a link goes", () => {
     expect(describeLink(menuLink("ftp://x.test/file"), "x")).toBeNull();
     expect(destinationOf(anchor('<a href="#top">Top</a>'))).toBeNull();
     expect(destinationOf(anchor('<a href="">Here</a>'))).toBeNull();
+    // (Codex code review) a link without a scheme opens with the page's, as the click reads it
+    expect(destinationOf(anchor('<a href="//docs.test/guide">Guide</a>'))).toMatchObject({ host: "docs.test", rest: "/guide" });
   });
 
   it("words that are an address on another site say so; the same site, a subdomain or www doesn't; bare words aren't read", () => {
@@ -40,6 +42,8 @@ describe("where a link goes", () => {
     expect(web("https://bank.test/", "www.bank.test")?.not).toBeNull();
     expect(web("https://bank.test.evil.test/", "https://bank.test")?.not).toBe("bank.test");
     expect(web("https://evil.test/", "bank.test")?.not).toBeNull();
+    // (Codex code review) an address with a caption after it
+    expect(web("https://evil.test/", "www.bank.test — sign in")?.not).toBe("www.bank.test");
     expect(sameSite("www.Bank.test", "bank.test")).toBe(true);
     expect(sameSite("notbank.test", "bank.test")).toBe(false);
   });
@@ -51,7 +55,16 @@ describe("what a screen reader hears", () => {
     expect(spokenDestination(anchor('<a href="https://example.test/x">https://example.test/x</a>'))).toBeNull();
     expect(spokenDestination(anchor('<a href="https://example.test/x" aria-label="Open example.test">Go</a>'))).toBeNull();
     expect(spokenDestination(anchor('<a href="https://evil.test/">https://bank.test</a>'))).toBe("Goes to evil.test, not bank.test");
-    expect(spokenDestination(anchor('<a href="mailto:ana@x.test">Ana</a>'))).toBeNull();
+    // (Codex code review) an address to write to is said too, unless its words are the address
+    expect(spokenDestination(anchor('<a href="mailto:ana@x.test">Ana</a>'))).toBe("New message to ana@x.test");
+    expect(spokenDestination(anchor('<a href="mailto:ana@x.test">ana@x.test</a>'))).toBeNull();
+  });
+
+  it("Codex code review: a mail's own aria-describedby, heard instead, goes when the link gets its destination", () => {
+    const a = anchor('<a href="https://evil.test/" aria-describedby="note">View invoice</a>');
+    describeLinks(a.parentElement!);
+    expect(a.getAttribute("aria-description")).toBe("Goes to evil.test");
+    expect(a.hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("a mail can't describe its own link: its description is replaced, or taken away", () => {
@@ -86,6 +99,18 @@ describe("whose line it is", () => {
     expect(peek.get().shown).toBe(link);
     peek.hide("focus", a);
     expect(peek.get()).toEqual({ shown: null, last: link });
+  });
+
+  it("Codex code review: Tab to a link with the pointer resting on another says the one Enter opens; the pointer moving says its own again", () => {
+    const peek = createLinkPeek();
+    const a = document.createElement("a"), b = document.createElement("a"), c = document.createElement("a");
+    peek.show("hover", a, link);
+    peek.show("focus", b, other);
+    expect(peek.get().shown).toBe(other);
+    peek.show("hover", c, link);
+    expect(peek.get().shown).toBe(link);
+    peek.hide("hover", c);
+    expect(peek.get().shown).toBe(other);
   });
 
   it("a scroll takes the hovered one only; a document or body going takes only what its links set", () => {

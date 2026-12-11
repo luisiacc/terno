@@ -482,6 +482,16 @@ describe("plan 395: a removal steps on the way the cursor was moving", () => {
     expect(travelOf(2)).toBe(1);
   });
 
+  it("a search for the same row, and back, forgets it too (Codex code review)", () => {
+    five();
+    setApp({ selectedId: 3 });
+    move(-1, true);
+    setApp({ query: "subject:two" });
+    setApp({ query: "" });
+    expect(getApp().selectedId).toBe(2);
+    expect(travelOf(2)).toBe(1);
+  });
+
   it("a conversation that isn't among the loaded rows steps to the first that stays, not the second (Codex critique #4)", async () => {
     layout("split");
     five();

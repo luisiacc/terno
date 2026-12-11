@@ -113,7 +113,7 @@ Three bugs from our own audit, in plain words:
 Codex read the plan against the code and made 12 points. What changed:
 
 1. **An old direction came back with the same row** (leave the mailbox, come back, the list reopens the same conversation). The direction now lives in `state/app.ts` beside `openedSelf`, and any write that changes `selectedId` forgets it (`setApp`, `setAppOpened`, `setListAutoSelection`, through one `useApp` subscription). `move()`, `stepPast` and Undo write it back right after their own write. A write of the same row (Enter opening List's cursor) keeps it.
-2. **Checks aren't cursor choices.** Only a plain click on a row forgets the direction (not ⌘- or ⇧-click, which check rows). `extendSelection` (⇧J/⇧K) forgets it explicitly, since a clamped range can keep the same cursor.
+2. **Checks aren't cursor choices.** Only a plain click on a row forgets the direction (not ⌘- or ⇧-click, which check rows). *(Built differently from Codex's suggestion:)* ⇧J/⇧K move the cursor as they grow the range, so they record their direction like j/k: a range grown upward and archived steps on upward. A clamped ⇧K that doesn't move the cursor changes nothing.
 3. *(Skipped, already true before this plan:)* Undo in an Unread-filtered list can bring back a read row the reload leaves out. That isn't about direction, and it doesn't change here.
 4. **`stepPast` treated a conversation outside the loaded rows as row 0** and skipped the first row. A missing index now means "before the first row", so down finds the first remaining row and up falls back to it. The scan walks indexes instead of copying and reversing the window.
 5. **The palette's Unread flag gated every filter.** The palette and the header now both build their filter list from one rule (`offeredFilters`), and Show all comes from `activeFilter`.
@@ -124,3 +124,19 @@ Codex read the plan against the code and made 12 points. What changed:
 10. **Tab scrolls the reader to the link it focuses, and a blanket scroll handler would hide its own line.** A scroll now clears only the hover entry. A focused link's line stays until blur: the link it names is still the one focused.
 11. **Alignment:** the store lives in `MailReaderView`. The line is mounted by each surface that owns a column (the reader, inside its `@container` with its dock inset; the held message; the full message view with its own padding).
 12. **Descriptions off the first paint:** they're set in an idle callback after `finish()` (no layout reads), and again on `focusin` for the link focused. A mail-written `aria-description` on a web link is always replaced or removed, so a mail can't describe its own link. The words compared are the link's accessible name (`aria-label`, else its text).
+
+## What the Codex code review changed
+
+One round (11 findings). Fixed, each with a regression test unless said:
+
+1. **Tab to a link while the pointer rests on another showed the hovered one,** while Enter opens the focused one. The link the user went to last (pointer or Tab) now wins; the pointer moving to a link takes it back (`link-peek.test.ts`).
+2. **A mail's own `aria-describedby` is heard before `aria-description`,** so it could hide the destination. It's removed from a link that gets its destination (`link-peek.test.ts`).
+3. **A `//host/path` link opens with the page's scheme but showed nothing.** The line and the description now read the link as the click does: the resolved address, nothing for an empty or in-page link (`link-peek.test.ts`).
+4. **A long claimed site could squeeze out the real host** in a narrow pane. The host keeps up to 60 % of the line and the claimed site is cut first (layout only; seen in the screenshots).
+5. **A search looks everywhere (plan 64),** so from Sent or Starred every filter means something there: the rule offers them all while there's a query (`unread-filter.test.ts`).
+6. **A search for the open row, and back, kept the direction** when both lists opened the same row. Another list now forgets it, whatever it opens (`page.test.ts`).
+7. **⇧K kept the direction, against revision 2's words.** Kept as built: the revision now says why (above).
+8. **The line sat over a snack in the full message and held message views.** The line reads the snack's and the pinned draft's inset itself, in every view (layout only).
+9. **A `mailto:` link said its address only on screen.** A screen reader now hears "New message to …" when the words aren't the address (`link-peek.test.ts`).
+10. **An address followed by a caption** ("www.bank.test — sign in") wasn't read as naming a site. The first word is read (`link-peek.test.ts`).
+11. **The first line snapped in:** it mounted already opaque. The box is always there (empty and transparent until the first link), so the first one fades in too (motion; looked at, no test).

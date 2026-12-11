@@ -2006,6 +2006,7 @@ const es = {
   "reader.link.not": "no {host}",
   "reader.link.goesTo": "Lleva a {host}",
   "reader.link.goesToNot": "Lleva a {host}, no a {shown}",
+  "reader.link.writesTo": "Nuevo mensaje a {address}",
   "reader.mail.matchTheme": "Según el tema",
   "reader.mailFrame": "Mensaje de {name}, {date}",
   "reader.remote.blocked": "Contenido remoto bloqueado para proteger tu privacidad.",

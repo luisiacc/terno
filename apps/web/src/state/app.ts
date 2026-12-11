@@ -242,7 +242,9 @@ export const travelOf = (id: number | null): Travel => (id !== null && travel.id
 /** A plain click on a row: down again, even on the row the keys reached. */
 export const forgetTravel = (): void => noteTravel(null, 1);
 useApp.subscribe((s, prev) => {
-  if (s.selectedId !== prev.selectedId && travel.id !== s.selectedId) forgetTravel();
+  // (another list too, even one that opens on the same row: a search for it, and back, Codex code review)
+  const otherList = s.query !== prev.query || s.view !== prev.view || s.accountId !== prev.accountId || s.categoryId !== prev.categoryId || s.folder !== prev.folder || s.gmailTab !== prev.gmailTab || s.reviewCategoryId !== prev.reviewCategoryId || s.reminders !== prev.reminders || s.followups !== prev.followups || s.putAway !== prev.putAway || s.today !== prev.today || s.people !== prev.people;
+  if (otherList || (s.selectedId !== prev.selectedId && travel.id !== s.selectedId)) forgetTravel();
 });
 
 /** A selection write is the user's: on the same thread it chooses it, anywhere else what the app opened isn't open any more. */

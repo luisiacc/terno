@@ -135,12 +135,13 @@ function filterName(f: QuickFilter): string {
   return t(FILTER_NAME[f]);
 }
 
-/** The filters this list offers (not Unread in Sent, nor Starred in Starred): one set, in the menu and the chips alike. */
+/** The filters this list offers (not Unread in Sent, nor Starred in Starred, outside a search): one set, in the menu and the chips alike. */
 function useOfferedFilters(): readonly QuickFilter[] {
   const view = useApp((s) => s.view);
   const folder = useApp((s) => s.folder);
+  const query = useApp((s) => s.query);
   const supported = useApp((s) => s.supportedFilters);
-  return useMemo(() => offeredFilters({ view, folder }, supported), [supported, view, folder]);
+  return useMemo(() => offeredFilters({ view, folder, query }, supported), [supported, view, folder, query]);
 }
 
 /** The filters behind More filters: what isn't All or Unread. */

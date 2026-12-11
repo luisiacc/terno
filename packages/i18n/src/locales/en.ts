@@ -2026,6 +2026,7 @@ const en = {
   "reader.link.not": "not {host}",
   "reader.link.goesTo": "Goes to {host}",
   "reader.link.goesToNot": "Goes to {host}, not {shown}",
+  "reader.link.writesTo": "New message to {address}",
   "reader.mail.matchTheme": "Match theme",
   "reader.mailFrame": "Message from {name}, {date}",
   "reader.remote.blocked": "Remote content blocked to protect your privacy.",

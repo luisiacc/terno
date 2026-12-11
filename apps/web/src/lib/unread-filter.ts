@@ -45,15 +45,15 @@ export function supportedFilters(said: readonly unknown[] | undefined): readonly
 
 /**
  * Does a filter mean anything in this mailbox? Unread doesn't in Sent (plan 395: what you sent was never unread to you),
- * nor Starred in Starred.
+ * nor Starred in Starred. A search looks everywhere (plan 64): every filter means something there.
  */
-export function offersFilter(m: Pick<Mailbox, "view" | "folder">, filter: ListFilter): boolean {
-  const view = m.folder ? null : m.view;
+export function offersFilter(m: Pick<Mailbox, "view" | "folder"> & { query?: string }, filter: ListFilter): boolean {
+  const view = m.folder || m.query?.trim() ? null : m.view;
   return !(filter === "unread" && view === "sent") && !(filter === "starred" && view === "starred");
 }
 
 /** The filters this mailbox offers, of those the backend knows, in their order (the header's, the palette's). */
-export function offeredFilters(m: Pick<Mailbox, "view" | "folder">, supported: readonly ListFilter[]): ListFilter[] {
+export function offeredFilters(m: Pick<Mailbox, "view" | "folder"> & { query?: string }, supported: readonly ListFilter[]): ListFilter[] {
   return supported.filter((f) => offersFilter(m, f));
 }
 
@@ -63,7 +63,7 @@ export function offeredFilters(m: Pick<Mailbox, "view" | "folder">, supported: r
  * know reads as none (it would be refused), as does one the mailbox doesn't
  * offer (plan 395: an Unread remembered in Sent stops filtering with its switch).
  */
-export function activeFilter(m: Mailbox & { listFilters: ListFilters; supportedFilters?: readonly ListFilter[]; actionPreview?: string | null; today?: boolean; people?: boolean }): ListFilter | undefined {
+export function activeFilter(m: Mailbox & { query?: string; listFilters: ListFilters; supportedFilters?: readonly ListFilter[]; actionPreview?: string | null; today?: boolean; people?: boolean }): ListFilter | undefined {
   // plan 143: a preview shows every row Apply acts on, whatever All Mail's filter is
   const f = m.reviewCategoryId === null && !m.reminders && !m.followups && !m.putAway && !m.today && !m.people && !m.actionPreview ? m.listFilters.get(mailboxKey(m)) : undefined;
   return f && (m.supportedFilters ?? LIST_FILTERS).includes(f) && offersFilter(m, f) ? f : undefined;

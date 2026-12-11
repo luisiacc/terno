@@ -5,7 +5,7 @@
  * ignores, so nothing is said.
  */
 import { t } from "@terno/i18n";
-import { linkAt, type MenuLink } from "~/lib/menu-link";
+import { menuLink, type MenuLink } from "~/lib/menu-link";
 
 export interface LinkDestination {
   /** "http://" for a page that isn't encrypted; none for https and addresses */
@@ -18,10 +18,13 @@ export interface LinkDestination {
   not: string | null;
 }
 
-/** The words start like an address (bare words such as `file.pdf` would read as one): the site they name. */
+/**
+ * The words start like an address (bare words such as `file.pdf` would read as one): the site they name, with a caption
+ * after it or not ("www.bank.test — sign in").
+ */
 function namedSite(words: string): string | null {
-  const w = words.trim();
-  if (!/^(?:https?:\/\/|www\.)\S+$/i.test(w)) return null;
+  const w = /^\s*((?:https?:\/\/|www\.)\S+)/i.exec(words)?.[1];
+  if (!w) return null;
   try {
     return new URL(/^www\./i.test(w) ? `http://${w}` : w).hostname || null;
   } catch {
@@ -52,38 +55,52 @@ export function describeLink(link: MenuLink | null, words: string): LinkDestinat
   return { scheme: url.protocol === "http:" ? "http://" : null, host: url.host, rest, not: named && !sameSite(named, url.hostname) ? named : null };
 }
 
+/**
+ * What a click on a link element opens, as `mail-body.tsx`'s click reads it: the address resolved (a `//host/path` link
+ * takes the page's scheme), nothing for an empty or in-page one (it would resolve to the app's own address).
+ */
+function clickedLink(a: Element): MenuLink | null {
+  const raw = a.getAttribute("href")?.trim();
+  if (!raw || raw.startsWith("#")) return null;
+  const resolved = (a as Partial<HTMLAnchorElement>).href;
+  return menuLink(typeof resolved === "string" && resolved ? resolved : raw);
+}
+
 /** A link element in a mail: where it goes, its words its text. */
 export function destinationOf(a: Element): LinkDestination | null {
-  return describeLink(linkAt(a), a.textContent ?? "");
+  return describeLink(clickedLink(a), a.textContent ?? "");
 }
 
 /**
- * What a screen reader hears after the link's name: where a page goes, unless the name already says it; on a mismatch,
- * always. None for addresses (their menu says it) and for what a click ignores.
+ * What a screen reader hears after the link's name: where it goes (a page's site, an address to write to), unless the
+ * name already says it; on a mismatch, always. None for what a click ignores.
  */
 export function spokenDestination(a: Element): string | null {
-  const link = linkAt(a);
-  if (link?.kind !== "web") return null;
+  const link = clickedLink(a);
   const name = a.getAttribute("aria-label")?.trim() || a.textContent || "";
   const d = describeLink(link, name);
   if (!d) return null;
+  const says = (what: string) => name.toLowerCase().includes(what.toLowerCase());
+  if (link?.kind === "mail") return says(d.host) ? null : t("reader.link.writesTo", { address: d.host });
   const host = d.host.replace(/^www\./i, "");
   if (d.not) return t("reader.link.goesToNot", { host, shown: d.not });
-  return name.toLowerCase().includes(host.toLowerCase()) ? null : t("reader.link.goesTo", { host });
+  return says(host) ? null : t("reader.link.goesTo", { host });
 }
 
-/** Sets (or takes away, even one the mail wrote: it can't describe its own link) every page link's description. */
+/** Sets (or takes away, even one the mail wrote: it can't describe its own link) every link's description. */
 export function describeLinks(root: ParentNode): void {
   for (const a of root.querySelectorAll("a[href]")) describeLinkFor(a);
 }
 
 export function describeLinkFor(a: Element): void {
   const spoken = spokenDestination(a);
-  if (spoken) a.setAttribute("aria-description", spoken);
-  else a.removeAttribute("aria-description");
+  if (!spoken) return void a.removeAttribute("aria-description");
+  a.setAttribute("aria-description", spoken);
+  // (a reference to the mail's own words would be heard instead: Codex code review)
+  a.removeAttribute("aria-describedby");
 }
 
-/** The line's state: the hovered link wins over the focused one; each is tied to the element that set it. */
+/** The line's state: the link the user went to last (by pointer or by Tab) wins; each is tied to the element that set it. */
 export interface LinkPeekState {
   /** what the line shows now; null: it's hidden */
   shown: LinkDestination | null;
@@ -108,10 +125,12 @@ export interface LinkPeek {
 /** One per reader view: a hover writes here and only the line re-renders, never the mail. */
 export function createLinkPeek(): LinkPeek {
   const entries: Record<PeekKind, { source: Element; link: LinkDestination } | null> = { hover: null, focus: null };
+  // Tab to a link with the pointer resting on another: the one Enter opens is said (Codex code review)
+  let latest: PeekKind = "hover";
   let state: LinkPeekState = { shown: null, last: null };
   const listeners = new Set<() => void>();
   const publish = () => {
-    const shown = (entries.hover ?? entries.focus)?.link ?? null;
+    const shown = (entries[latest] ?? entries[latest === "hover" ? "focus" : "hover"])?.link ?? null;
     if (shown === state.shown) return;
     state = { shown, last: shown ?? state.last };
     for (const l of listeners) l();
@@ -125,8 +144,9 @@ export function createLinkPeek(): LinkPeek {
     },
     show(kind, source, link) {
       // (the pointer crossing a link's own children says the same link again)
-      if (entries[kind]?.source === source) return;
+      if (entries[kind]?.source === source && latest === kind) return;
       entries[kind] = { source, link };
+      latest = kind;
       publish();
     },
     hide(kind, source) {
