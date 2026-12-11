@@ -244,10 +244,10 @@ html[data-design="letter"] .theme-stage .letter-window {
   background: var(--pin);
 }
 html[data-design="letter"] .followup-example .letter-detail { overflow: visible; }
-.followup-example .site-shot > img { padding-block: 3%; background: white; border-radius: 12px; }
+.followup-example .site-shot { display: block; padding-block: 3%; background: white; border-radius: inherit; }
 .followup-example .site-shot-tools { bottom: -44px; right: 0; }
 .followup-example .site-shot-tools::before { content: ""; position: absolute; inset: -12px 0 100%; }
-.followup-example .site-shot > img[data-mode="dark"] { background: #242424; }
+.followup-example .site-shot[data-show="dark"] { background: #242424; }
 @media (prefers-color-scheme: dark) {
   html:not([data-scheme="light"]) .horizon-followups .horizon-art::before {
     background: linear-gradient(#1e324e 0%, #1e324edb 44%, #10244766 100%), url("./ridges.webp") center bottom / 100% 100% no-repeat;

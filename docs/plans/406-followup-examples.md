@@ -7,3 +7,7 @@ Horizon (398) stacks two cropped reader heads as standalone pictures. Show two p
 ## Revisions after the Codex review
 
 Use a full-width pair above 900px and stack on smaller screens. Index the localized sentences by capture ID and keep a separate dark landscape treatment. Preserve the existing alternating order around this section.
+
+## Code review and verification
+
+Review and the phone aspect-ratio regression test caught padding applied to the captures. Moved the whitespace and palette-specific background to the surrounding frame. Verified alignment and stacking at 320, 390, 901, 1100 and 1440 px in English and Spanish, with light and dark examples. All 192 unit tests and 17 targeted browser scenarios passed, including the new pairing and toolbar placement check, plus build, typecheck and lint.
