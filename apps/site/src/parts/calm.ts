@@ -12,8 +12,11 @@ import type { ShotName } from "./shot";
 
 type Reason = keyof SiteCopy["calm"]["reasons"];
 
-/** the first picture, under the hero: the email app itself, the Inbox of every account with a conversation open (free) */
-export const CALM_HERO = "inbox" as const satisfies ShotName;
+/**
+ * the first picture, under the hero (plan 377): the Inbox of every account, 43 unread, beside “What matters” and its
+ * three lines; one picture with its own windows and paper (`shots:hero`)
+ */
+export const CALM_HERO = "hero" as const satisfies ShotName;
 
 /** “What matters”, answering the pain, with its picture: its list beside the conversation one of its lines opens */
 export const CALM_WM = { shot: "ai-what-matters" } as const satisfies { shot: ShotName };

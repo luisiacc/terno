@@ -78,11 +78,11 @@ function Words({ f, id, note, className = "" }: { f: { title: string; body: stri
 }
 
 /** The app's window, large, whole at every width (the owner: no phone crops, there's no phone app). */
-function AppWindow({ copy, name, eager }: { copy: SiteCopy; name: ShotName; eager?: boolean }) {
+function AppWindow({ copy, name }: { copy: SiteCopy; name: ShotName }) {
   return (
     <Window className="lumen-window lumen-window-hero rounded-[14px] sm:rounded-2xl">
-      <div className={`site-app-shot ${eager ? "" : "site-tools-none"}`}>
-        <Shot name={name} copy={copy} eager={eager} sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, calc(100vw - 2rem)" />
+      <div className="site-app-shot site-tools-none">
+        <Shot name={name} copy={copy} sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, calc(100vw - 2rem)" />
       </div>
     </Window>
   );
@@ -179,9 +179,12 @@ export const Lumen: HomeDesign = ({ copy }) => {
             </p>
 
           </div>
-          {/* the owner (plan 341): the email app itself first, its Inbox with a conversation open (free: no Pro note) */}
+          {/* the owner (plans 341, 377): the email app itself first, its busy Inbox beside “What matters”: its own windows
+              on its own paper, so no window around it */}
           <div className="mx-auto mt-10 w-full max-w-[68rem] px-4 sm:mt-12 sm:px-8" data-testid="hero-shot">
-            <AppWindow copy={copy} name={CALM_HERO} eager />
+            <div className="site-app-shot relative">
+              <Shot name={CALM_HERO} copy={copy} eager sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, calc(100vw - 2rem)" />
+            </div>
           </div>
         </section>
 

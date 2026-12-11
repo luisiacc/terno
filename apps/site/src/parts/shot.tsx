@@ -17,13 +17,15 @@ export const DESIGN_SHOTS = [
   ["macos", "inbox-macos"],
 ] as const satisfies readonly (readonly [keyof SiteCopy["designs"], ShotName])[];
 
-const size = (name: string) => (manifest as Record<string, { width: number; height: number }>)[name];
+/** a picture's size at 1×; `x3`: it has a 3× file too (plan 377: the hero, for 4K screens at 300 %) */
+const size = (name: string) => (manifest as Record<string, { width: number; height: number; x3?: boolean }>)[name];
 
 /**
  * A screenshot of the app (plan 97, `pnpm --filter @terno/site shots`), taken in light and dark. Both are in the
  * page; CSS shows the one matching the visitor's system (Midnight: dark), and the switch at the bottom right
  * (client.ts) shows the other. Hidden <img>s aren't fetched, so the switch costs nothing until used. A click on the
- * picture or the enlarge button opens it full size. WebP at 1× and 2×, sized so nothing shifts as it loads.
+ * picture or the enlarge button opens it full size. WebP at 1× and 2× (and 3× where the manifest has it), sized so
+ * nothing shifts as it loads.
  * `className` goes on both images (the designs crop with it). The tools sit at the bottom right of the nearest
  * positioned ancestor: the design's frame. `show` starts it in that mode whatever the page's (a dark theme on the light page).
  */
@@ -34,9 +36,9 @@ export function Shot({ name, copy, eager, sizes = "(min-width: 1280px) 1200px, 1
     return (
       <img
         data-mode={mode}
-        data-full={`/shots/${base}@2x.webp`}
+        data-full={`/shots/${base}@${dims.x3 ? 3 : 2}x.webp`}
         src={`/shots/${base}.webp`}
-        srcSet={`/shots/${base}.webp ${dims.width}w, /shots/${base}@2x.webp ${dims.width * 2}w`}
+        srcSet={`/shots/${base}.webp ${dims.width}w, /shots/${base}@2x.webp ${dims.width * 2}w${dims.x3 ? `, /shots/${base}@3x.webp ${dims.width * 3}w` : ""}`}
         sizes={sizes}
         width={dims.width}
         height={dims.height}

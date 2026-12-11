@@ -60,14 +60,23 @@ function Part({ id, f, note, first, links, children }: { id: string; f: { title:
 }
 
 /** The app's window, wide, whole at every width (the owner: no phone crops, there's no phone app). */
-function AppWindow({ copy, name, eager, testId }: { copy: SiteCopy; name: ShotName; eager?: boolean; testId?: string }) {
+function AppWindow({ copy, name }: { copy: SiteCopy; name: ShotName }) {
   return (
-    <figure className="letter-wide mt-10" data-testid={testId}>
+    <figure className="letter-wide mt-10">
       <Window className="letter-window">
-        <div className={`site-app-shot ${eager ? "" : "site-tools-none"}`}>
-          <Shot name={name} copy={copy} eager={eager} sizes="(min-width: 1180px) 1088px, calc(100vw - 2.5rem)" />
+        <div className="site-app-shot site-tools-none">
+          <Shot name={name} copy={copy} sizes="(min-width: 1180px) 1088px, calc(100vw - 2.5rem)" />
         </div>
       </Window>
+    </figure>
+  );
+}
+
+/** The hero's picture (plan 377): its own windows on its own paper, so no window around it; wide, whole at every width. */
+function HeroPicture({ copy }: { copy: SiteCopy }) {
+  return (
+    <figure className="letter-wide site-app-shot relative mt-10" data-testid="hero-shot">
+      <Shot name={CALM_HERO} copy={copy} eager sizes="(min-width: 1180px) 1088px, calc(100vw - 2.5rem)" />
     </figure>
   );
 }
@@ -162,8 +171,8 @@ export const Letter: HomeDesign = ({ copy }) => {
             </>
           )}
         </p>
-        {/* the owner (plan 341): the email app itself first, its Inbox with a conversation open (free: no Pro note) */}
-        <AppWindow copy={copy} name={CALM_HERO} eager testId="hero-shot" />
+        {/* the owner (plans 341, 377): the email app itself first, its busy Inbox beside “What matters” */}
+        <HeroPicture copy={copy} />
 
         {/* two free wins first (the thirteenth round): search across every account, the AI tools' connector for developers */}
         {CALM_EARLY.map((part, i) => (

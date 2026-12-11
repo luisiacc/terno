@@ -128,7 +128,8 @@ describe("screenshots", () => {
     for (const shot of shots) {
       const modes = [...shot.querySelectorAll(":scope > img")].map((i) => i.getAttribute("data-mode"));
       expect(modes).toEqual(["light", "dark"]);
-      for (const img of shot.querySelectorAll(":scope > img")) expect(img.getAttribute("data-full")).toMatch(/^\/shots\/.+-(light|dark)@2x\.webp$/);
+      // the largest file: 2×, or 3× where it was taken (plan 377: the hero)
+      for (const img of shot.querySelectorAll(":scope > img")) expect(img.getAttribute("data-full")).toMatch(/^\/shots\/.+-(light|dark)@[23]x\.webp$/);
       expect(shot.querySelectorAll("button[data-show]")).toHaveLength(2);
       expect(shot.querySelector("button[data-zoom]")).not.toBeNull();
     }
@@ -816,17 +817,27 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       }
   });
 
-  it("takes the hero's Inbox in its bigger window, sharp on Retina at the size the page shows it (the owner's follow-up)", () => {
-    const m = shots as Record<string, { width: number; height: number }>;
+  it("takes the hero at 3× too, sharp on a 4K screen at 300 % at the size the page shows it, with no window around it (plan 377)", () => {
+    const m = shots as Record<string, { width: number; height: number; x3?: boolean }>;
+    // the Inbox's own pictures stay in their bigger window (the Open Graph image comes from them)
     for (const mode of ["light", "dark"]) expect(m[`inbox-${mode}`], mode).toEqual(HERO_WINDOW);
     expect(HERO_WINDOW.width / HERO_WINDOW.height).toBeCloseTo(VIEWPORT.width / VIEWPORT.height, 5);
-    for (const design of CALM_DESIGNS) {
-      const img = page("en", design).querySelector('[data-testid=hero-shot] img[data-mode=light], #main img[src="/shots/inbox-light.webp"]')!;
-      // its 2× file has at least 2.5 device pixels for each of the page's at the widest it's shown
-      const shown = Math.max(...[...img.getAttribute("sizes")!.matchAll(/(\d+)px\)?\s+(\d+)px/g)].map((x) => Number(x[2])));
-      expect(img.getAttribute("srcset"), design).toContain(`inbox-light@2x.webp ${HERO_WINDOW.width * 2}w`);
-      expect((HERO_WINDOW.width * 2) / shown, design).toBeGreaterThanOrEqual(2.5);
-    }
+    for (const mode of ["light", "dark"]) expect(m[`${CALM_HERO}-${mode}`], mode).toEqual({ width: 1600, height: 1000, x3: true });
+    for (const design of CALM_DESIGNS)
+      for (const mode of ["light", "dark"]) {
+        const where = `${design} ${mode}`;
+        const img = page("en", design).querySelector(`[data-testid=hero-shot] img[data-mode=${mode}]`)!;
+        const shown = Math.max(...[...img.getAttribute("sizes")!.matchAll(/(\d+)px\)?\s+(\d+)px/g)].map((x) => Number(x[2])));
+        expect(img.getAttribute("srcset"), where).toBe(`/shots/${CALM_HERO}-${mode}.webp 1600w, /shots/${CALM_HERO}-${mode}@2x.webp 3200w, /shots/${CALM_HERO}-${mode}@3x.webp 4800w`);
+        expect(img.getAttribute("data-full"), where).toBe(`/shots/${CALM_HERO}-${mode}@3x.webp`);
+        // its 3× file has at least 3 device pixels for each of the page's at the widest it's shown
+        expect(4800 / shown, where).toBeGreaterThanOrEqual(3);
+        // its own windows on its own paper: no window drawn around it
+        expect(img.closest(".letter-window, .lumen-window"), where).toBeNull();
+      }
+    // a picture without a 3× file keeps 1× and 2× only
+    const other = page("en", "letter").querySelector(`img[src="/shots/${CALM_WM.shot}-light.webp"]`)!;
+    expect(other.getAttribute("srcset")).not.toContain("@3x");
   });
 
   it("shows the email app under the hero's words: its Inbox, after the line that says “What matters” is Terno Pro's, first to load, and once (the owner, ninth round)", () => {
@@ -834,7 +845,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       for (const design of CALM_DESIGNS) {
         const where = `${lang} ${design}`;
         const doc = page(lang, design);
-        expect(CALM_HERO, where).toBe("inbox");
+        expect(CALM_HERO, where).toBe("hero");
         const shot = doc.querySelector("[data-testid=hero-shot]")!;
         expect(shot, where).not.toBeNull();
         const hero = `img[src="/shots/${CALM_HERO}-light.webp"], img[src="/shots/${CALM_HERO}-dark.webp"]`;

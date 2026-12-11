@@ -392,6 +392,7 @@ export const es: SiteCopy = {
   /** los diseños de la app por su nombre, como los llaman sus Ajustes */
   designs: { lumen: "Lumen", atelier: "Atelier", macos: "macOS", luma: "Luma", graphite: "Grafito", relief: "Relieve" },
   alt: {
+    hero: "La bandeja de entrada de Terno con 43 conversaciones sin leer junto a «Lo importante», que muestra solo las tres que te necesitan, cada una unida a su conversación en la bandeja",
     inbox: "La bandeja unificada de Terno: conversaciones de cuatro cuentas en una lista, con una conversación abierta al lado",
     "inbox-macos": "Terno con el diseño macOS, compacto y al estilo de Apple Mail",
     "inbox-atelier": "Terno con el diseño Atelier, títulos con serifa sobre papel",

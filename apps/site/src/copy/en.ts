@@ -453,6 +453,7 @@ export const en = {
   /** the app's designs by name, as its Settings call them */
   designs: { lumen: "Lumen", atelier: "Atelier", macos: "macOS", luma: "Luma", graphite: "Graphite", relief: "Relief" },
   alt: {
+    hero: "Terno’s Inbox with 43 unread conversations beside “What matters”, which lists only the three that need you, each traced back to its conversation in the Inbox",
     inbox: "Terno’s unified inbox: conversations from four accounts in one list, a conversation open beside it",
     "inbox-macos": "Terno in the macOS design, compact and Apple-Mail-like",
     "inbox-atelier": "Terno in the Atelier design, with serif titles on paper",

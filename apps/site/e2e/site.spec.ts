@@ -209,8 +209,8 @@ test("only the shown mode of a picture downloads; the other waits for the switch
   page.on("request", (r) => r.url().includes("/shots/") && fetched.push(new URL(r.url()).pathname));
   await page.goto("/designs/lumen/");
   await page.waitForLoadState("networkidle");
-  // the hero's picture, the email app's Inbox (plan 341, ninth round), comes in its light mode only
-  expect(fetched.some((f) => f.startsWith("/shots/inbox-light"))).toBe(true);
+  // the hero's picture, the email app's Inbox beside What matters (plans 341, 377), comes in its light mode only
+  expect(fetched.some((f) => f.startsWith("/shots/hero-light"))).toBe(true);
   expect(fetched.filter((f) => f.includes("-dark"))).toEqual([]);
 });
 
@@ -420,17 +420,23 @@ test("pricing's two cards line up: their buttons and the lines under them start 
   }
 });
 
-// the owner's follow-up (plan 341): the hero's Inbox is sharp where it needs to be and no heavier than that: a Retina
-// desktop takes its 2× file, a 1× phone its 1× file
-test("the hero's picture: the 2× file on a Retina desktop, the 1× file on a 1× phone (plan 341)", async ({ browser }) => {
-  for (const [label, width, height, dpr, file] of [["desktop 2×", 1440, 900, 2, "inbox-light@2x.webp"], ["phone 1×", 390, 844, 1, "inbox-light.webp"]] as const)
-    for (const path of ["/", "/designs/lumen/"]) {
+// the owner's follow-ups (plans 341, 377): the hero is sharp where it needs to be and no heavier than that: a Retina
+// desktop takes its 2× file, a screen at 300 % (a 4K one) its 3× file, a 1× phone its 1× file
+test("the hero's picture: the 2× file on a Retina desktop, the 3× file at 300 %, the 1× file on a 1× phone (plans 341, 377)", async ({ browser }) => {
+  // at 300 % Lumen shows it at 1024 px, which its 2× file (3200) covers; Letter's 1088 needs the 3× file
+  const cases = [["desktop 2×", 1440, 900, 2, { "/": "hero-light@2x.webp", "/designs/lumen/": "hero-light@2x.webp" }], ["4K at 300 %", 1280, 720, 3, { "/": "hero-light@3x.webp", "/designs/lumen/": "hero-light@2x.webp" }], ["phone 1×", 390, 844, 1, { "/": "hero-light.webp", "/designs/lumen/": "hero-light.webp" }]] as const;
+  for (const [label, width, height, dpr, files] of cases)
+    for (const path of ["/", "/designs/lumen/"] as const) {
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr });
       const page = await context.newPage();
       await page.goto(path);
-      const img = page.locator("[data-shot]:has(img[src='/shots/inbox-light.webp']) img[data-mode=light]").first();
+      const img = page.locator("[data-testid=hero-shot] img[data-mode=light]").first();
       await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), { message: `${label} ${path}` }).toBe(true);
-      expect((await img.evaluate((i: HTMLImageElement) => i.currentSrc)).split("/shots/")[1], `${label} ${path}`).toBe(file);
+      const file = (await img.evaluate((i: HTMLImageElement) => i.currentSrc)).split("/shots/")[1]!;
+      expect(file, `${label} ${path}`).toBe(files[path]);
+      // never softer than the screen: the file (1600 px across at 1×) has a pixel for each device pixel it covers
+      const across = 1600 * Number(/@(\d)x\./.exec(file)?.[1] ?? 1);
+      expect(across, `${label} ${path}`).toBeGreaterThanOrEqual((await img.evaluate((i: HTMLImageElement) => i.getBoundingClientRect().width)) * dpr);
       await context.close();
     }
 });
@@ -738,8 +744,9 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       await expect(art, path).toBeVisible();
       const artBox = (await art.boundingBox())!;
       expect([artBox.width > 200, artBox.height > 150, artBox.x >= 0, artBox.x + artBox.width <= width + 0.5], path).toEqual([true, true, true, true]);
-      // the hero shows the email app: its Inbox is the first picture on the page, under the words (plan 341, ninth round)
-      await expect(shots.first().locator("img[src='/shots/inbox-light.webp']"), path).toBeAttached();
+      // the hero shows the email app: its Inbox beside What matters is the first picture on the page, under the words
+      // (plans 341, 377)
+      await expect(shots.first().locator("img[src='/shots/hero-light.webp']"), path).toBeAttached();
     }
     expect(failed).toEqual([]);
   });
