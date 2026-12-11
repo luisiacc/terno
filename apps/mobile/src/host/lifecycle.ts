@@ -3,7 +3,7 @@ import { mailbox } from "../rpc";
 import { backgroundChecks } from "./background";
 import { phoneMailboxFiles } from "./connect";
 import { lifecycleNative } from "./lifecycle-native";
-import { answerResponse } from "./notices";
+import { answerResponse, storeFind, tapTarget, type FindMessage } from "./notices";
 import { notices, noticeOpen } from "./phone-notices";
 
 /**
@@ -24,6 +24,11 @@ export function installLifecycle(): void {
     const open = await mailbox.opened();
     return open?.which === "mail" ? open.engine : null;
   };
+  /** where a notification's message is in yours now (null: gone, or yours isn't open) */
+  const find: FindMessage = async (ref) => {
+    const engine = await yours();
+    return engine ? storeFind(engine.store)(ref) : null;
+  };
 
   const checks = backgroundChecks(port, {
     active,
@@ -34,26 +39,30 @@ export function installLifecycle(): void {
       const open = await mailbox.opened();
       if (!open) return null;
       const { backend, store } = open.engine;
-      return { which: open.which, mailbox: { hasAccounts: async () => (await store.accounts.list()).length > 0, check: (until) => backend.backgroundCheck({ until }) } };
+      return { which: open.which, mailbox: { hasAccounts: async () => (await store.accounts.list()).length > 0, check: (until, signal) => backend.backgroundCheck({ until, signal }) } };
     },
+    posted: (withinMs) => attention.posted(withinMs),
     now: () => performance.now(),
+    wall: () => Date.now(),
     log,
   });
 
   attention.categories();
-  port.addListener("refresh", (e) => void checks.refresh(e.id));
+  port.addListener("refresh", (e) => void checks.refresh(e));
   port.addListener("refreshExpired", (e) => checks.expired(e.id));
   port.addListener("response", (e) => {
     void answerResponse(e, port, {
-      open: (target) => noticeOpen.set(target),
+      // where it opens is read once yours is on the screen (a tap while the sample mail is open switches first)
+      open: (data) => noticeOpen.set({ resolve: () => tapTarget(data, find) }),
+      find,
       async act(threadId, action) {
         const engine = await yours();
         if (!engine) return;
         // a check may have left the ops quiet as it ended: this one goes now, while iOS holds the app awake for it
-        engine.backend.resume();
+        engine.backend.resumeBehind();
         await mailbox.get().client.call("threads.act", { threadIds: [threadId], action });
-        // and nothing is left talking to a server when iOS suspends the app again
-        if (!active()) await engine.backend.quiesce(3000);
+        // and nothing is left talking to a server when iOS suspends the app again (only while it's away)
+        await engine.backend.quietForBackground(3000);
       },
       async copied(messageId) {
         await (await yours())?.backend.codeCopied(messageId);
@@ -63,13 +72,27 @@ export function installLifecycle(): void {
     });
   });
 
+  /** iOS's answer last read: the badge is written again once it lets Terno badge (Astra's review, 14) */
+  let permission: string | null = null;
+  const permissionRead = () =>
+    void port.permission().then((p) => {
+      const could = permission === "granted" || permission === "provisional";
+      permission = p;
+      if (!could && (p === "granted" || p === "provisional")) attention.reapplyBadge();
+    }, () => {});
+  permissionRead();
+
   let was = AppState.currentState;
   AppState.addEventListener("change", (state) => {
     if (state === was) return;
     was = state;
     if (state === "background") void checks.left();
-    // a code past its end goes (Notification Center keeps it until it's taken away)
-    if (state === "active") void attention.sweepCodes();
+    if (state === "active") {
+      // a code past its end goes (Notification Center keeps it until it's taken away)
+      void attention.sweepCodes();
+      // the permission may have been given in iOS Settings meanwhile
+      permissionRead();
+    }
   });
 
   // the sample mail notifies nothing: what yours posted goes as it opens, the badge with it

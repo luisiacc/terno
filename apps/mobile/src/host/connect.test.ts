@@ -11,7 +11,8 @@ vi.mock("../demo/seed", () => ({ demoSeedStopped: () => false, readCorpus: () =>
 const disk = { full: true };
 const started: { oauth?: unknown; cloud?: { cloudUrl: string }; deviceName?: string; attention?: unknown; network?: unknown }[] = [];
 // plan 381: the phone's attention host and network, faked
-const phoneNotices = { badge() {}, notify() {} };
+const phoneHost = { badge() {}, notify() {} };
+const phoneNotices = { host: vi.fn(() => phoneHost) };
 vi.mock("./phone-notices", () => ({ notices: phoneNotices }));
 vi.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: true }), addNetworkStateListener: () => ({ remove() {} }) }));
 vi.mock("./engine", () => ({ startEngine: async (options: (typeof started)[number]) => (started.push(options), { stop: async () => {} }) }));
@@ -49,7 +50,10 @@ describe("plan 379 §1: opening one of the phone's mailboxes", () => {
     expect(started[1]!.cloud).toBeUndefined();
     expect(started[0]!.deviceName).toBe("iPhone 16 Pro");
     // plan 381 §4: yours notifies and badges; the sample mail does neither. Both know the network
-    expect(started[0]!.attention).toBe(phoneNotices);
+    // the host names each notice's message through yours' store (Astra's review, 1)
+    const attention = started[0]!.attention as (store: unknown) => unknown;
+    expect(attention({ links: {}, drafts: {} })).toBe(phoneHost);
+    expect(phoneNotices.host).toHaveBeenCalledOnce();
     expect(started[1]!.attention).toBeUndefined();
     expect(started[0]!.network).toBeDefined();
   });

@@ -154,6 +154,30 @@ describe("plan 376: the phone's engine", () => {
     await engine.stop();
   });
 
+  it("Astra's review, 8: the screen changing while the mailbox opens is caught up once the engine is up, either way", async () => {
+    // launched behind, brought to the screen during the open
+    let changed: ((active: boolean) => void) | null = null;
+    let active = false;
+    const toFront = await startEngine(
+      options(join(dir, "early-front.db"), { screen: { active: () => active, behind: () => true, listen: (c) => ((changed = c), () => {}) }, seed: async () => ((active = true), changed!(true), false) }),
+      createMemoryTransportPair()[1],
+    );
+    expect(toFront.backend.front.away).toBe(false);
+    expect((toFront.backend as unknown as { inFront: Set<string> }).inFront.has("phone")).toBe(true);
+    await toFront.stop();
+
+    // launched on the screen, left during the open
+    let left: ((active: boolean) => void) | null = null;
+    let shown = true;
+    const toBack = await startEngine(
+      options(join(dir, "early-back.db"), { screen: { active: () => shown, behind: () => false, listen: (c) => ((left = c), () => {}) }, seed: async () => ((shown = false), left!(false), false) }),
+      createMemoryTransportPair()[1],
+    );
+    expect(toBack.backend.front.away).toBe(true);
+    expect((toBack.backend as unknown as { inFront: Set<string> }).inFront.has("phone")).toBe(false);
+    await toBack.stop();
+  });
+
   it("plan 381 §8: a launch onto the screen that reads not yet active (inactive, unknown) doesn't start away", async () => {
     const engine = await startEngine(options(join(dir, "launching.db"), { screen: { active: () => false, behind: () => false, listen: () => () => {} } }), createMemoryTransportPair()[1]);
     expect(engine.backend.front.away).toBe(false);

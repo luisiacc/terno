@@ -38,9 +38,20 @@ export interface NoticeCategory {
 /** a refresh iOS granted: `refreshDone(id)` ends it (once; an expiry already ended it natively) */
 export interface RefreshEvent {
   id: number;
+  /** when iOS granted it (ms since 1970): its time counts from here, not from when JS heard of it */
+  at: number;
 }
 
-/** a tap ("open") or an action ("archive", "markRead", "copy"); `responseDone(key)` lets iOS suspend the app again */
+/** iOS's expiry of a refresh */
+export interface RefreshExpired {
+  id: number;
+}
+
+/**
+ * A tap ("open") or an action ("archive", "markRead", "copy"); `responseDone(key)` lets iOS suspend the app again. An
+ * action is kept natively until then (Astra's review, 9): one iOS let go of before JS stored it comes again at the next
+ * launch, with the same key.
+ */
 export interface ResponseEvent {
   key: string;
   id: string;
@@ -63,7 +74,7 @@ export interface LifecyclePort {
   delivered(): Promise<DeliveredNotice[]>;
   setBadge(count: number): Promise<void>;
   addListener(event: "refresh", listener: (e: RefreshEvent) => void): EventSubscription;
-  addListener(event: "refreshExpired", listener: (e: RefreshEvent) => void): EventSubscription;
+  addListener(event: "refreshExpired", listener: (e: RefreshExpired) => void): EventSubscription;
   addListener(event: "response", listener: (e: ResponseEvent) => void): EventSubscription;
 }
 

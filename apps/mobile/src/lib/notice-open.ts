@@ -34,9 +34,9 @@ export function noticeHref(target: NoticeTarget, accounts: readonly Account[]): 
 export function useNoticeOpen(pending: ReturnType<typeof pendingOpen>, which: Which, accounts: readonly Account[] | null, welcome: boolean): void {
   const router = useRouter();
   const switchMailbox = useSwitchMailbox();
-  const target = useSyncExternalStore(pending.subscribe, pending.peek);
+  const tap = useSyncExternalStore(pending.subscribe, pending.peek);
   useEffect(() => {
-    if (!target) return;
+    if (!tap) return;
     if (which !== "mail") {
       void switchMailbox("mail");
       return;
@@ -44,7 +44,12 @@ export function useNoticeOpen(pending: ReturnType<typeof pendingOpen>, which: Wh
     if (!accounts) return;
     pending.take();
     if (welcome) return;
-    if (router.canDismiss()) router.dismissAll();
-    router.navigate(noticeHref(target, accounts));
-  }, [target, which, accounts, welcome, pending, router, switchMailbox]);
+    // where it opens is read in yours now: the message the notification named, wherever it is (Astra's review, 1)
+    void tap.resolve().then((target) => {
+      // another tap came meanwhile: that one opens
+      if (pending.peek()) return;
+      if (router.canDismiss()) router.dismissAll();
+      router.navigate(noticeHref(target, accounts));
+    }, () => {});
+  }, [tap, which, accounts, welcome, pending, router, switchMailbox]);
 }

@@ -14,6 +14,7 @@ import { startEngine, type Engine, type EngineOptions } from "./engine";
 import { whichOf, type Which } from "./mailbox";
 import { expoFileSystem, fileUrl, mobilePlatform, pathOf, secureKeyStore, systemAuthBrowser } from "./expo";
 import { phoneClients } from "./oauth-clients";
+import { storeNames } from "./notices";
 import { notices } from "./phone-notices";
 import { signInSheet } from "./sign-in-sheet";
 import { TernoSqlite } from "terno-sqlite";
@@ -21,6 +22,10 @@ import { jsiSqliteDriver } from "./sqlite-driver";
 import { phoneBodyPreparation, phoneIncomingProcessor, phoneSigningWorker } from "./worker-port";
 import { openWorklet } from "./worklets";
 import app from "../../app.json";
+
+/** plan 381 §4: yours' notifications, each naming its message through the mailbox's store; none without the module */
+const attention = notices;
+const phoneAttentionHost: EngineOptions["attention"] = attention ? (store) => attention.host(storeNames(store)) : undefined;
 
 /**
  * Plan 376 step 5: the engine's work off the JS thread, each on a worklet runtime made when first needed. Body preparation
@@ -86,7 +91,7 @@ function phoneOptions(which: Which): EngineOptions {
     },
     network: phoneNetwork,
     // plan 381 §4: yours notifies and badges; the sample mail does neither
-    ...(!demo && notices && { attention: notices }),
+    ...(!demo && phoneAttentionHost && { attention: phoneAttentionHost }),
     log: (level, message, extra) => {
       if (__DEV__) console[level === "info" ? "log" : level](`[engine] ${message}`, extra ?? "");
     },

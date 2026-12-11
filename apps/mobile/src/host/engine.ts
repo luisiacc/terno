@@ -75,10 +75,11 @@ export interface EngineOptions {
    */
   network?: { online(): Promise<boolean>; listen(changed: (online: boolean) => void): () => void };
   /**
-   * Plan 381 §4: notifications and the badge (yours only; the sample mail notifies nothing). With it, catch-up is news:
-   * a cold launch's first pass says what came since the last life, as a background check needs (§2).
+   * Plan 381 §4: notifications and the badge (yours only; the sample mail notifies nothing), for the mailbox's store (a
+   * notification names its message through it). With it, catch-up is news: a cold launch's first pass says what came
+   * since the last life, as a background check needs (§2).
    */
-  attention?: AttentionHost;
+  attention?: (store: MailStore) => AttentionHost;
 }
 
 export interface Engine {
@@ -113,6 +114,36 @@ export async function startEngine(options: EngineOptions, transport: Transport):
   cipherReady.catch(() => {});
   let store: SqlMailStore | null = null;
   let backend: BackendCore | null = null;
+  const screen = options.screen;
+  /** plan 381 §8: launched behind (iOS's refresh, a notification's action) */
+  const startedAway = screen?.behind?.() === true;
+  /**
+   * Listened to from the first moment, not once the engine is up: the app may come to the screen (or leave it) while the
+   * mailbox opens, and that change is what the engine needs then (Astra's review, 8)
+   */
+  let started: BackendCore | null = null;
+  let screenChangedEarly = false;
+  let online = true;
+  let onlineHeard: boolean | null = null;
+  const stopWaking =
+    screen?.listen((active) => {
+      if (started) atScreen(started, active);
+      else screenChangedEarly = true;
+    }) ?? (() => {});
+  const stopNetwork =
+    options.network?.listen((next) => {
+      if (!started) return void (onlineHeard = next);
+      if (next === online) return;
+      online = next;
+      started.networkChanged(next, next ? "online" : "offline");
+    }) ?? (() => {});
+  /** behind, the phone counts as away (model calls held); back in front it wakes as after a Mac's sleep */
+  const atScreen = (b: BackendCore, active: boolean) => {
+    if (active) b.away(false);
+    b.windowFocus(PHONE_CLIENT, active);
+    if (active) b.networkChanged(online, "wake");
+    else b.away(true);
+  };
   /** the database itself: the path is let go only once it's closed (Astra's plan 379 review) */
   let database: { readonly isOpen: boolean } | null = null;
   /** what was built goes: a backend stops its own work and closes the store; otherwise the store closes alone */
@@ -124,7 +155,9 @@ export async function startEngine(options: EngineOptions, transport: Transport):
     await (built ? built.stop() : opened?.close())?.catch(() => {});
   };
   try {
-    let online = (await options.network?.online().catch(() => true)) ?? true;
+    online = (await options.network?.online().catch(() => true)) ?? true;
+    // a change heard while it was read is the newer word
+    if (onlineHeard !== null) online = onlineHeard;
     for (let attempt = 0; ; attempt++) {
       const db = openDatabaseWith(options.driver, options.path, { uuid: () => options.platform.uuid() });
       database = db;
@@ -146,9 +179,9 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         ...(options.openExternal ? { openExternal: options.openExternal } : {}),
         host: MOBILE_HOST,
         sliceBudgetMs: PHONE_SLICE_MS,
-        ...(options.attention ? { attention: options.attention, catchUpIsNews: true } : {}),
+        ...(options.attention ? { attention: options.attention(store), catchUpIsNews: true } : {}),
         // plan 381 §8: launched behind (a background refresh), model calls and Terno's server wait for the front
-        ...(options.screen?.behind?.() ? { away: true } : {}),
+        ...(startedAway ? { away: true } : {}),
         online,
         demoAi: options.demoAi,
         ...(options.incomingProcessor ? { incomingProcessor: options.incomingProcessor() } : {}),
@@ -167,26 +200,19 @@ export async function startEngine(options: EngineOptions, transport: Transport):
       }
       break;
     }
-    const started = backend!;
-    const seeded = (await options.seed?.(started.store, started)) ?? false;
-    await started.start();
-    const disconnect = started.connect(transport, { clientId: PHONE_CLIENT, origin: "renderer" });
-    const screen = options.screen;
-    if (screen?.active()) started.windowFocus(PHONE_CLIENT, true);
-    // plan 381 §8: behind, the phone counts as away (model calls held); back in front it wakes as after a Mac's sleep
-    const stopWaking =
-      screen?.listen((active) => {
-        if (active) started.away(false);
-        started.windowFocus(PHONE_CLIENT, active);
-        if (active) started.networkChanged(online, "wake");
-        else started.away(true);
-      }) ?? (() => {});
-    const stopNetwork =
-      options.network?.listen((next) => {
-        if (next === online) return;
-        online = next;
-        started.networkChanged(next, next ? "online" : "offline");
-      }) ?? (() => {});
+    const up = backend!;
+    const seeded = (await options.seed?.(up.store, up)) ?? false;
+    await up.start();
+    const disconnect = up.connect(transport, { clientId: PHONE_CLIENT, origin: "renderer" });
+    started = up;
+    // where the screen is now: a change while the mailbox opened (or a launch behind that's in front by now) is caught up
+    if (screen && (screenChangedEarly || (startedAway && screen.active()))) atScreen(up, screen.active());
+    else if (screen?.active()) up.windowFocus(PHONE_CLIENT, true);
+    // the network changed after it was read and before the engine was up
+    if (onlineHeard !== null && onlineHeard !== online) {
+      online = onlineHeard;
+      up.networkChanged(online, online ? "online" : "offline");
+    }
     let stopping: Promise<void> | null = null;
     const opened = store!;
     const db = database!;
@@ -197,7 +223,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         disconnect();
         transport.close();
         try {
-          await started.stop();
+          await up.stop();
         } catch (error) {
           // a stop that failed part way still closes the database, so the mailbox can open again
           await opened.close().catch(() => {});
@@ -207,8 +233,10 @@ export async function startEngine(options: EngineOptions, transport: Transport):
           if (!db.isOpen) owned.delete(options.path);
         }
       })());
-    return { backend: started, store: opened, seeded, stop };
+    return { backend: up, store: opened, seeded, stop };
   } catch (error) {
+    stopWaking();
+    stopNetwork();
     transport.close();
     await close();
     owned.delete(options.path);

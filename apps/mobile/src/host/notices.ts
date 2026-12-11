@@ -1,7 +1,9 @@
 import { noticeTarget, type NoticeTarget } from "@terno/client/notice-target";
-import { noticeText, type MailNotice } from "@terno/core";
+import type { AttentionHost } from "@terno/backend/portable";
+import { MESSAGE_ID_MAX, noticeText, type MailNotice } from "@terno/core";
 import { t } from "@terno/i18n";
-import type { LifecyclePort, ResponseEvent } from "./lifecycle-native";
+import type { MailStore } from "@terno/store";
+import type { LifecyclePort, PostedNotice, ResponseEvent } from "./lifecycle-native";
 
 /**
  * Plan 381 §4: the phone's `AttentionHost`, for yours only (the sample mail notifies nothing). The backend decides who
@@ -9,18 +11,35 @@ import type { LifecyclePort, ResponseEvent } from "./lifecycle-native";
  * per conversation, with actions only where they're exact. Plain TS over the module's port, tested under Node.
  */
 
+/**
+ * A message named so it survives: an account and its Message-ID. SQLite gives a deleted row's id to the next one, so a
+ * notification that named only a conversation's id could archive another conversation by the time its action came
+ * (Astra's review, 1); the name is resolved again when the tap or the action comes, and one that's gone does nothing.
+ */
+export interface MessageRef {
+  accountId: number;
+  rfcMessageId: string;
+}
+
 /** what a notification carries for a tap or an action (JSON in its userInfo; the digits never: Copy is native) */
 export interface NoticeData {
   target: NoticeTarget;
-  /** the one conversation it's about, for Archive, Mark as Read and the sweeps */
+  /** the one conversation it was about when posted, for the sweeps (a removal only) */
   threadId?: number;
-  /** a code's message, for `codeCopied` */
-  messageId?: number;
+  /** its newest message (a code's own message), for Archive, Mark as Read, Copy and a tap */
+  ref?: MessageRef;
   /** a code's end: swept once past it */
   expiresAt?: number;
 }
 
 const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
+
+function refOf(v: unknown): MessageRef | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if (!isId(o.accountId) || typeof o.rfcMessageId !== "string" || !o.rfcMessageId || o.rfcMessageId.length > MESSAGE_ID_MAX) return null;
+  return { accountId: o.accountId, rfcMessageId: o.rfcMessageId };
+}
 
 /** a notification's data as an earlier post wrote it; null for anything else (an older build's, a broken one) */
 export function parseNoticeData(text: string): NoticeData | null {
@@ -39,10 +58,11 @@ export function parseNoticeData(text: string): NoticeData | null {
   else if (target.to === "inbox" && (target.accountId === null || isId(target.accountId))) parsed = { to: "inbox", accountId: target.accountId };
   else if (target.to === "whatMatters" || target.to === "followups") parsed = { to: target.to };
   else return null;
+  const ref = refOf(o.ref);
   return {
     target: parsed,
     ...(isId(o.threadId) && { threadId: o.threadId }),
-    ...(isId(o.messageId) && { messageId: o.messageId }),
+    ...(ref && { ref }),
     ...(Number.isSafeInteger(o.expiresAt) && { expiresAt: o.expiresAt as number }),
   };
 }
@@ -64,12 +84,45 @@ export function threadOf(notice: MailNotice, target: NoticeTarget): string {
 
 /**
  * The actions a notice offers: Archive and Mark as Read only on new mail of one conversation that shows who and what
- * (a burst, a reminder or a redacted notice names nothing to act on); Copy on a code whose digits came, as the desktop's
+ * (a burst, a reminder or a redacted notice names nothing to act on) and that is named durably (`ref`); Copy on a code
+ * whose digits came, as the desktop's
  */
-export function categoryOf(notice: MailNotice, target: NoticeTarget, code: string | undefined): "" | "mail" | "code" {
+export function categoryOf(notice: MailNotice, target: NoticeTarget, code: string | undefined, ref: MessageRef | null = null): "" | "mail" | "code" {
   if (notice.kind === "code") return code !== undefined && isId(notice.messageId) ? "code" : "";
-  if (notice.kind === undefined && target.to === "thread" && notice.count === 1 && notice.senders.length > 0) return "mail";
+  if (notice.kind === undefined && target.to === "thread" && notice.count === 1 && notice.senders.length > 0 && ref) return "mail";
   return "";
+}
+
+/** how yours names a notice's message when it's posted (its store), resolved again when it's answered */
+export interface NoticeNames {
+  /** a conversation's newest message's Message-ID */
+  threadRef(threadId: number): Promise<string | null>;
+  /** a message's Message-ID */
+  messageRef(messageId: number): Promise<string | null>;
+}
+
+/** the name of what a notice is about: a code's message, or one conversation's newest; none for a burst */
+async function nameOf(notice: MailNotice, target: NoticeTarget, names: NoticeNames): Promise<MessageRef | null> {
+  const accountId = notice.accountId;
+  if (!isId(accountId)) return null;
+  const rfcMessageId = notice.kind === "code" ? (isId(notice.messageId) ? await names.messageRef(notice.messageId) : null) : target.to === "thread" ? await names.threadRef(target.threadId) : null;
+  return rfcMessageId ? { accountId, rfcMessageId } : null;
+}
+
+/** a store's names, for the engine's host */
+export function storeNames(store: Pick<MailStore, "links" | "drafts">): NoticeNames {
+  return {
+    threadRef: async (threadId) => (await store.links.newest([threadId])).get(threadId) ?? null,
+    messageRef: (messageId) => store.drafts.messageRef(messageId),
+  };
+}
+
+/** where a name points now in a store: the message and its conversation, or null once it's gone */
+export function storeFind(store: Pick<MailStore, "drafts">): (ref: MessageRef) => Promise<{ messageId: number; threadId: number } | null> {
+  return async (ref) => {
+    const found = await store.drafts.findMessage(ref.accountId, ref.rfcMessageId);
+    return found ? { messageId: found.id, threadId: found.threadId } : null;
+  };
 }
 
 export interface PhoneAttentionDeps {
@@ -80,10 +133,17 @@ export interface PhoneAttentionDeps {
 }
 
 export interface PhoneAttention {
-  badge(count: number): void;
-  notify(notice: MailNotice, code?: string): void;
+  /** the engine's `AttentionHost` for yours: its notices named through its store */
+  host(names: NoticeNames): AttentionHost;
   /** the categories' buttons in the phone's language, once a launch (iOS keeps them; a new language replaces them) */
   categories(): void;
+  /**
+   * Every post and badge write still under way (a failed post tried once more), waited for up to `withinMs`: a background
+   * check isn't over until iOS has what it said (Astra's review, 11). True when nothing is left unsaid.
+   */
+  posted(withinMs: number): Promise<boolean>;
+  /** iOS's badge permission may have just come: the badge is written again, whatever was written before (Astra's review, 14) */
+  reapplyBadge(): void;
   /** a conversation was opened or acted on: its notifications go, as reading it in Apple Mail takes them away */
   sweepThreads(threadIds: readonly number[]): Promise<void>;
   /** codes past their end go (the desktop removes them on a timer, which a suspended phone can't keep) */
@@ -92,9 +152,66 @@ export interface PhoneAttention {
   clear(): Promise<void>;
 }
 
+/** posts that failed, kept to be tried again (at most this many: the newest win) */
+const MAX_UNPOSTED = 20;
+
 export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "delivered" | "setBadge" | "setCategories">, deps: PhoneAttentionDeps): PhoneAttention {
-  let shownBadge: number | null = null;
+  /** the number the badge should show, and the one iOS last took (null: none, or it may not have shown it) */
+  let desiredBadge: number | null = null;
+  let appliedBadge: number | null = null;
+  let writingBadge = false;
+  /** posts and badge writes under way (they never reject) */
+  const outstanding = new Set<Promise<void>>();
+  /** posts go one at a time, in the order they were said (a burst's later notice replaces its earlier one under one id) */
+  let posting: Promise<void> = Promise.resolve();
+  /** posts iOS refused, by id, until one goes through */
+  const unposted = new Map<string, PostedNotice>();
   const failed = (what: string) => (error: unknown) => deps.log?.(`[notices] ${what}`, error);
+
+  const track = (work: Promise<void>) => {
+    const p = work.catch(failed("work"));
+    outstanding.add(p);
+    void p.finally(() => outstanding.delete(p));
+  };
+
+  /** a notification made (`make`: null for none), posted after those before it; one iOS refuses is kept to try again */
+  const post = (make: () => Promise<PostedNotice | null>) =>
+    track(
+      (posting = posting.then(async () => {
+        const n = await make();
+        if (!n) return;
+        await port.post(n).then(
+          () => void unposted.delete(n.id),
+          (error: unknown) => {
+            failed("post")(error);
+            unposted.delete(n.id);
+            unposted.set(n.id, n);
+            while (unposted.size > MAX_UNPOSTED) unposted.delete(unposted.keys().next().value!);
+          },
+        );
+      })),
+    );
+
+  /** the badge iOS should show, written until what it took is what's wanted (one write at a time) */
+  const writeBadge = () => {
+    if (writingBadge || desiredBadge === null || desiredBadge === appliedBadge) return;
+    writingBadge = true;
+    const n = desiredBadge;
+    track(
+      port.setBadge(n).then(
+        () => {
+          appliedBadge = n;
+          writingBadge = false;
+          writeBadge();
+        },
+        (error: unknown) => {
+          appliedBadge = null;
+          writingBadge = false;
+          failed("badge")(error);
+        },
+      ),
+    );
+  };
 
   /** the delivered notifications `pick` chooses, taken away */
   const sweep = async (pick: (thread: string, data: NoticeData | null) => boolean) => {
@@ -102,46 +219,70 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
     if (ids.length) port.remove(ids);
   };
 
-  return {
-    badge(count) {
-      const n = Math.max(0, Math.floor(count));
-      if (n === shownBadge) return;
-      shownBadge = n;
-      void port.setBadge(n).catch(failed("badge"));
-    },
-
-    notify(notice, code) {
-      // Apple Mail's way: what's new is on the screen already; reminders, promises and the brief still come
-      if ((notice.kind === undefined || notice.kind === "code") && deps.active()) return;
-      const target = noticeTarget(notice);
-      const text = noticeText(notice);
-      const category = categoryOf(notice, target, code);
+  const notify = (names: NoticeNames, notice: MailNotice, code?: string) => {
+    // Apple Mail's way: what's new is on the screen already; reminders, promises and the brief still come
+    if ((notice.kind === undefined || notice.kind === "code") && deps.active()) return;
+    const target = noticeTarget(notice);
+    const text = noticeText(notice);
+    // named at once, while the message is surely there (the notice is a moment old); posted in its turn
+    const made = (async (): Promise<PostedNotice> => {
+      const ref = await nameOf(notice, target, names).catch(() => null);
+      const category = categoryOf(notice, target, code, ref);
       const data: NoticeData = {
         target,
         ...(target.to === "thread" && { threadId: target.threadId }),
-        ...(notice.kind === "code" && isId(notice.messageId) && { messageId: notice.messageId }),
+        ...(ref && { ref }),
         ...(notice.kind === "code" && notice.expiresAt !== undefined && { expiresAt: notice.expiresAt }),
       };
-      void port
-        .post({
-          // the backend's id: the same burst replaces its notification, as the web's tag does
-          id: notice.id,
-          title: text.title,
-          subtitle: text.subtitle,
-          body: text.body,
-          thread: threadOf(notice, target),
-          category,
-          data: JSON.stringify(data),
-          ...(category === "code" && code !== undefined && notice.expiresAt !== undefined && { code, expiresAt: notice.expiresAt }),
-        })
-        .catch(failed("post"));
-    },
+      return {
+        // the backend's id: the same burst replaces its notification, as the web's tag does
+        id: notice.id,
+        title: text.title,
+        subtitle: text.subtitle,
+        body: text.body,
+        thread: threadOf(notice, target),
+        category,
+        data: JSON.stringify(data),
+        ...(category === "code" && code !== undefined && notice.expiresAt !== undefined && { code, expiresAt: notice.expiresAt }),
+      };
+    })();
+    post(() => made);
+  };
+
+  return {
+    host: (names) => ({
+      badge(count) {
+        desiredBadge = Math.max(0, Math.floor(count));
+        writeBadge();
+      },
+      notify: (notice, code) => notify(names, notice, code),
+    }),
 
     categories() {
       port.setCategories([
         { id: "mail", actions: [{ id: "archive", title: t("actions.archive") }, { id: "markRead", title: t("actions.markRead") }] },
         { id: "code", actions: [{ id: "copy", title: t("notify.copy") }] },
       ]);
+    },
+
+    async posted(withinMs) {
+      // what iOS refused goes again, once each (one refused again is kept again)
+      const again = [...unposted.values()];
+      unposted.clear();
+      for (const n of again) post(async () => n);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const all = (async () => {
+        // a post can start another (a name resolved, then the post): until none is left
+        while (outstanding.size) await Promise.all(outstanding);
+      })();
+      const done = await Promise.race([all.then(() => true), new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), Math.max(0, withinMs))))]);
+      clearTimeout(timer);
+      return done && unposted.size === 0;
+    },
+
+    reapplyBadge() {
+      appliedBadge = null;
+      writeBadge();
     },
 
     sweepThreads(threadIds) {
@@ -156,15 +297,33 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
 
     async clear() {
       await sweep(() => true).catch(failed("clear"));
-      shownBadge = 0;
-      await port.setBadge(0).catch(failed("badge"));
+      unposted.clear();
+      desiredBadge = 0;
+      writeBadge();
+      await Promise.all(outstanding);
     },
   };
 }
 
+/** where a name points now: the message and its conversation, or null once it's gone */
+export type FindMessage = (ref: MessageRef) => Promise<{ messageId: number; threadId: number } | null>;
+
+/**
+ * Where a tap opens now: a conversation through its message's name (gone, or never named: its account's Inbox, since an
+ * id alone may name another conversation by now); anything else as it was posted
+ */
+export async function tapTarget(data: NoticeData, find: FindMessage): Promise<NoticeTarget> {
+  if (data.target.to !== "thread") return data.target;
+  const accountId = data.ref?.accountId ?? data.target.accountId ?? null;
+  const found = data.ref ? await find(data.ref).catch(() => null) : null;
+  return found ? { to: "thread", threadId: found.threadId, ...(accountId !== null && { accountId }) } : { to: "inbox", accountId };
+}
+
 export interface ResponseDeps {
   /** a tap: what to open, once yours is on the screen (`pendingOpen`) */
-  open(target: NoticeTarget): void;
+  open(data: NoticeData): void;
+  /** where a message's name points now in yours */
+  find: FindMessage;
   /** Archive or Mark as Read on yours: resolves once the op is stored (it waits for the network if there's none) */
   act(threadId: number, action: "archive" | "markRead"): Promise<void>;
   /** Copy: the digits are on the pasteboard already (native); the backend reads the conversation as an in-app copy does */
@@ -175,19 +334,20 @@ export interface ResponseDeps {
 
 /**
  * A tap or an action from a notification (§4). An action's `responseDone` comes only after its work is stored, and
- * always, so iOS never waits out the module's 25 s for nothing; an action whose conversation is gone does nothing.
+ * always, so iOS never waits out the module's 25 s for nothing; an action whose message is gone does nothing (its name
+ * is resolved now, never its old id: Astra's review, 1).
  */
 export async function answerResponse(e: ResponseEvent, port: Pick<LifecyclePort, "responseDone">, deps: ResponseDeps): Promise<void> {
   const data = parseNoticeData(e.data);
   try {
     if (!data) return;
-    if (e.action === "open") return deps.open(data.target);
-    if ((e.action === "archive" || e.action === "markRead") && data.threadId !== undefined) {
-      await deps.act(data.threadId, e.action);
-      await deps.sweepThreads([data.threadId]);
-    } else if (e.action === "copy" && data.messageId !== undefined) {
-      await deps.copied(data.messageId);
-    }
+    if (e.action === "open") return deps.open(data);
+    if (!data.ref || !(e.action === "archive" || e.action === "markRead" || e.action === "copy")) return;
+    const found = await deps.find(data.ref);
+    if (!found) return;
+    if (e.action === "copy") return await deps.copied(found.messageId);
+    await deps.act(found.threadId, e.action);
+    await deps.sweepThreads(data.threadId !== undefined && data.threadId !== found.threadId ? [found.threadId, data.threadId] : [found.threadId]);
   } catch (error) {
     deps.log?.(`[notices] ${e.action} didn't finish`, error);
   } finally {
@@ -195,24 +355,29 @@ export async function answerResponse(e: ResponseEvent, port: Pick<LifecyclePort,
   }
 }
 
+/** a tap waiting for yours: where it opens is worked out once yours is open (its message's name, resolved then) */
+export interface PendingTap {
+  resolve(): Promise<NoticeTarget>;
+}
+
 /**
- * A tap's destination, kept until yours is on the screen to open it (a cold launch's tap comes before any screen):
- * the latest only, taken once.
+ * A tap, kept until yours is on the screen to open it (a cold launch's tap comes before any screen): the latest only,
+ * taken once.
  */
 export function pendingOpen() {
-  let target: NoticeTarget | null = null;
+  let tap: PendingTap | null = null;
   const listeners = new Set<() => void>();
   return {
-    set(next: NoticeTarget) {
-      target = next;
+    set(next: PendingTap) {
+      tap = next;
       for (const l of listeners) l();
     },
-    take(): NoticeTarget | null {
-      const taken = target;
-      target = null;
+    take(): PendingTap | null {
+      const taken = tap;
+      tap = null;
       return taken;
     },
-    peek: () => target,
+    peek: () => tap,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
