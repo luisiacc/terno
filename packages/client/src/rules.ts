@@ -12,13 +12,25 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /**
  * Plan 90: the enabled ones of these rules off at once, each only if unchanged since read. The token `similar.undo` takes
  * to turn back on exactly those (an edit meanwhile wins), or null when none was on (nothing asked: the call takes one id
- * at least).
+ * at least). Never throws: a failure partway still gives the token for what it turned off before it (the error's
+ * details), so its Undo is offered (Astra's review, 14).
  */
-export async function turnRulesOff(rpc: RpcLike, filters: readonly Pick<Filter, "id" | "enabled">[]): Promise<{ changed: number; filterUndo: number | null }> {
+export async function turnRulesOff(rpc: RpcLike, filters: readonly Pick<Filter, "id" | "enabled">[]): Promise<{ changed: number; filterUndo: number | null; error: string | null }> {
   const ids = filters.filter((f) => f.enabled).map((f) => f.id);
-  if (!ids.length) return { changed: 0, filterUndo: null };
-  return rpc.call("filters.setEnabled", { ids, enabled: false });
+  if (!ids.length) return { changed: 0, filterUndo: null, error: null };
+  try {
+    return { ...(await rpc.call("filters.setEnabled", { ids, enabled: false })), error: null };
+  } catch (error) {
+    const token = (error as { details?: { filterUndo?: unknown } }).details?.filterUndo;
+    return { changed: 0, filterUndo: typeof token === "number" ? token : null, error: errorText(error) };
+  }
 }
+
+/**
+ * One rule on or off (its switch in the list): only its enabled state changes, never its rule or name, so an edit made
+ * on another device since this list was read stays (Astra's review, 4; `filters.save` would write the list's copy back).
+ */
+export const setRuleEnabled = (rpc: RpcLike, id: number, enabled: boolean) => rpc.call("filters.setEnabled", { ids: [id], enabled });
 
 /** Turned off rules back on, as they were (`turnRulesOff`'s token) */
 export const turnRulesBack = (rpc: RpcLike, filterUndo: number) => rpc.call("similar.undo", { undoId: null, filterUndo });

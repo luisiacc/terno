@@ -1,5 +1,5 @@
 import { conditionText } from "@terno/client/rule-text";
-import { turnRulesBack, turnRulesOff } from "@terno/client/rules";
+import { setRuleEnabled, turnRulesBack, turnRulesOff } from "@terno/client/rules";
 import type { Filter } from "@terno/core";
 import { t, translate, type TextKey } from "@terno/i18n";
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
@@ -52,8 +52,9 @@ export default function Rules() {
     ruleEdit.start(f);
     router.push("/settings/rule" as Href);
   };
+  // only its switch: never the list's copy of the rule written back over another device's edit (Astra's review, 4)
   const setEnabled = (f: Filter, enabled: boolean) =>
-    void client.call("filters.save", { id: f.id, name: f.name, enabled, source: f.source, rule: f.rule }).then(
+    void setRuleEnabled(client, f.id, enabled).then(
       () => (setUndoOff(null), refresh()),
       (e: unknown) => snack.error(errorText(e)),
     );
@@ -73,19 +74,15 @@ export default function Rules() {
   const on = auto.filter((f) => f.enabled).length;
   const forwarding = boot.categories.filter((c) => c.forward);
   const allOff = async () => {
-    try {
-      const r = await turnRulesOff(client, auto);
-      snack.show(t("filters.auto.allOff", { count: r.changed }));
-      setUndoOff(r.filterUndo);
-    } catch (e) {
-      snack.error(errorText(e));
-    }
+    const r = await turnRulesOff(client, auto);
+    if (r.error === null) snack.show(t("filters.auto.allOff", { count: r.changed }));
+    else snack.error(r.error);
+    // a failure partway still offers the Undo of what it turned off (Astra's review, 14)
+    setUndoOff(r.filterUndo);
     refresh();
   };
-  const back = (filterUndo: number) => {
-    setUndoOff(null);
-    void turnRulesBack(client, filterUndo).then(refresh, (e: unknown) => snack.error(errorText(e)));
-  };
+  // the Undo stays until it has worked
+  const back = (filterUndo: number) => void turnRulesBack(client, filterUndo).then(() => (setUndoOff(null), refresh()), (e: unknown) => snack.error(errorText(e)));
   return (
     <>
       <Stack.Screen options={{ title: t("settings.tab.filters") }} />

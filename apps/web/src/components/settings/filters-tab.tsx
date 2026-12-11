@@ -6,7 +6,7 @@ import { Switch } from "@terno/ui/components/switch";
 import { Pencil, Plus, Trash2 } from "@terno/ui/icons";
 import { t, translate, type TextKey } from "@terno/i18n";
 import { useEffect, useState } from "react";
-import { turnRulesBack, turnRulesOff } from "@terno/client/rules";
+import { setRuleEnabled, turnRulesBack, turnRulesOff } from "@terno/client/rules";
 import { conditionText } from "~/lib/rule-text";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
@@ -50,7 +50,8 @@ function FilterItem({ filter, onChange }: { filter: Filter; onChange: () => void
         checked={filter.enabled}
         onCheckedChange={async (enabled) => {
           try {
-            await client.call("filters.save", { id: filter.id, name: filter.name, enabled, source: filter.source, rule: filter.rule });
+            // only its switch: another window's edit of the rule stays (plan 382, Astra's review, 4)
+            await setRuleEnabled(client, filter.id, enabled);
             onChange();
           } catch (e) {
             snack.error(errorText(e));
@@ -119,15 +120,12 @@ function CategoryForwardItem({ category }: { category: Category }) {
 
 /** Plan 90: Terno's filters off at once; the undo token that turns back on exactly those (an edit meanwhile wins). */
 async function turnAllOff(filters: Filter[]): Promise<number | null> {
-  try {
-    const r = await turnRulesOff(client, filters);
-    // said, not offered: the dock is under this dialog, so the Undo sits where the button was
-    snack.success(t("filters.auto.allOff", { count: r.changed }));
-    return r.filterUndo;
-  } catch (e) {
-    snack.error(errorText(e));
-    return null;
-  }
+  const r = await turnRulesOff(client, filters);
+  // said, not offered: the dock is under this dialog, so the Undo sits where the button was
+  if (r.error === null) snack.success(t("filters.auto.allOff", { count: r.changed }));
+  else snack.error(r.error);
+  // plan 382 (Astra's review, 14): a failure partway still offers the Undo of what it turned off
+  return r.filterUndo;
 }
 
 /**
@@ -206,8 +204,8 @@ export function FiltersTab() {
                   aria-label={t("filters.auto.allOffUndo")}
                   onClick={() => {
                     const filterUndo = undoOff;
-                    setUndoOff(null);
-                    void turnRulesBack(client, filterUndo).then(refresh, (e: unknown) => snack.error(errorText(e)));
+                    // kept until it has worked (plan 382, Astra's review, 14)
+                    void turnRulesBack(client, filterUndo).then(() => (setUndoOff(null), refresh()), (e: unknown) => snack.error(errorText(e)));
                   }}
                 >
                   {t("common.undo")}
