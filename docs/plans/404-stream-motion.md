@@ -7,3 +7,9 @@ Plans 133, 141, 163 and 401. The still capture settings disable both CSS motion 
 ## Revisions after the Codex review
 
 Override both still defaults in the video runner only. Apply a short feathered CSS mask to the visible suffix of a normalized paragraph, settling old spans into plain text. Keep six recent Ask pieces keyed by character offset with citations intact. Test motion preferences and geometry. Check the actual encoded videos and reuse their final frames as posters.
+
+## Code review and verification
+
+Review found that completed draft paragraphs retained animated spans. Consolidate them as soon as the stream moves on, with a 100-paragraph regression test. A recording now fails at its frame budget before the final wait, and each run gets a unique directory so FFmpeg cannot mix frames. The capture clock excludes screenshot overhead from the slow-response timer. The site requests versioned URLs to bypass the old one-day clip cache.
+
+The 190 affected app unit tests, five app browser scenarios, seven site scenarios, site rendering, design source scan, both typechecks, lint and site build passed. Inspected light and dark frames, tested handoff geometry with motion on and off, and checked rotation on consecutive frames of each 30 fps MP4. The separate architecture scan still matches the pre-existing blog table label “Direct cached fetch (Terno)” as a network call. The transient stream is outside the static AI rating shots, which show the prompt and finished messages.

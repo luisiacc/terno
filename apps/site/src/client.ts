@@ -339,7 +339,8 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   const play = () => {
     if (still.matches) return;
     started = true;
-    const src = `/shots/${demo.dataset.recording}-${shownMode(shot)}.mp4`;
+    // The still-motion versions of Ask and Draft may still be in the one-day shots cache.
+    const src = `/shots/${demo.dataset.recording}-${shownMode(shot)}.mp4${hero ? "" : "?v=2"}`;
     if (video.getAttribute("src") !== src) video.src = src;
     else video.currentTime = 0;
     video.muted = true;

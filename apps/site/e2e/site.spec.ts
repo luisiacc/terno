@@ -1347,7 +1347,7 @@ test("Horizon plays both app recordings once, with localized keyboard replay in 
     await expect(video).not.toHaveAttribute("src");
     await demo.locator("[data-midpoint]").evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
     await expect(video).toBeVisible();
-    await expect(video).toHaveAttribute("src", `/shots/${name}-light.mp4`);
+    await expect(video).toHaveAttribute("src", `/shots/${name}-light.mp4?v=2`);
     expect(await video.evaluate((v: HTMLVideoElement) => v.muted && v.duration < 5 && v.videoWidth > 1000)).toBe(true);
     await video.evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - 0.15; });
     await expect(video).toBeHidden();
@@ -1369,11 +1369,11 @@ test("the app recordings match the preview theme and leave their results zoomabl
   await page.goto("/designs/letter/");
   const demo = page.locator("[data-recording=demo-ask]");
   await demo.scrollIntoViewIfNeeded();
-  await expect(demo.locator("video")).toHaveAttribute("src", "/shots/demo-ask-dark.mp4");
+  await expect(demo.locator("video")).toHaveAttribute("src", "/shots/demo-ask-dark.mp4?v=2");
   await demo.locator('button[data-show="light"]').click();
   await expect(demo.locator("video")).toBeHidden();
   await demo.getByRole("button", { name: COPY.en.horizon.replay }).click();
-  await expect(demo.locator("video")).toHaveAttribute("src", "/shots/demo-ask-light.mp4");
+  await expect(demo.locator("video")).toHaveAttribute("src", "/shots/demo-ask-light.mp4?v=2");
   await demo.locator("img:visible").click();
   await expect(page.locator("dialog img")).toHaveAttribute("src", "/shots/demo-ask-light@2x.webp");
 });
@@ -1527,7 +1527,7 @@ test("Horizon takes the full Inbox to three actions and holds the result until r
 test("reduced motion keeps Horizon’s Inbox still and zoomable with no video request", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const requests: string[] = [];
-  page.on("request", r => { if (r.url().endsWith(".mp4")) requests.push(r.url()); });
+  page.on("request", r => { if (new URL(r.url()).pathname.endsWith(".mp4")) requests.push(r.url()); });
   await page.goto("/es/");
   const hero = page.getByTestId("hero-shot");
   await hero.scrollIntoViewIfNeeded();
