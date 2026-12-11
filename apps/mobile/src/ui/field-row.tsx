@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
+import { SAVED_IDLE, savedAnswered, savedEnd, savedShown, savedTyped, type SavedState } from "../lib/saved-field";
 import { usePalette } from "../theme";
 import { type } from "./type";
 
@@ -24,31 +25,37 @@ export function FieldRow({ first, code = false, label, style, ...props }: TextIn
 }
 
 /**
- * Plan 383 §3: a labelled field whose text is saved when it's done (Return, or leaving it), never per keystroke. What's
- * typed stays while it's typed; `save` says whether it went in (a refusal puts back the value, and the caller says why).
- * A value changed elsewhere shows unless something is being typed over it.
+ * Plan 383 §3: a labelled field whose text is saved when it's done (Return, or leaving it), never per keystroke, and only
+ * when something was typed (`lib/saved-field`). What's typed stays while it's typed and saved; `save` says whether it
+ * went in (a refusal keeps it, to try again, and the caller says why). A value changed elsewhere shows unless something
+ * is being typed over it.
  */
 export function SavedField({ first, label, value, save, hint, ...props }: Omit<TextInputProps, "value" | "onChangeText" | "onEndEditing"> & { first: boolean; label: string; value: string; save: (text: string) => Promise<boolean>; hint?: string }) {
-  const [text, setText] = useState(value);
-  const [typing, setTyping] = useState(false);
-  const shown = typing ? text : value;
-  // what was typed stays shown while it's saved; then the value as it now is
-  const done = async () => {
-    if (text !== value && !(await save(text))) setText(value);
-    setTyping(false);
+  // the state as the last event left it: a save's answer reads it when it comes, not as this render saw it
+  const now = useRef<SavedState>(SAVED_IDLE);
+  const [state, setState] = useState<SavedState>(SAVED_IDLE);
+  const go = (next: SavedState) => {
+    now.current = next;
+    setState(next);
+  };
+  const done = () => {
+    const r = savedEnd(now.current, value);
+    go(r.state);
+    if (!r.save) return;
+    const { id, text } = r.save;
+    void save(text).then(
+      (ok) => go(savedAnswered(now.current, id, ok)),
+      () => go(savedAnswered(now.current, id, false)),
+    );
   };
   return (
     <FieldRow
       first={first}
       label={label}
-      value={shown}
+      value={savedShown(state, value)}
       accessibilityHint={hint}
-      onChangeText={(next) => {
-        setTyping(true);
-        setText(next);
-      }}
-      onFocus={() => setText(value)}
-      onEndEditing={() => void done()}
+      onChangeText={(next) => go(savedTyped(now.current, next))}
+      onEndEditing={done}
       returnKeyType="done"
       {...props}
     />
