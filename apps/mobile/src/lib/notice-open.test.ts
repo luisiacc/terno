@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
 vi.mock("./mailbox-context", () => ({ useSwitchMailbox: () => async () => true }));
-const { noticeHref } = await import("./notice-open");
+vi.mock("./space", () => ({ useSpace: () => ({}) }));
+const { noticeHref, noticeSpace } = await import("./notice-open");
 
 /** Plan 381 §4: where a notification's tap lands in yours */
 const account = (id: number, o: Partial<Account> = {}) => ({ id, email: `a${id}@x.com`, displayName: `Account ${id}`, ...o }) as Account;
@@ -17,6 +18,21 @@ describe("plan 381 §4: a tap's destination", () => {
     expect(noticeHref({ to: "inbox", accountId: 2 }, [account(1), account(2)])).toMatchObject({ pathname: "/mail/list", params: { view: "inbox", title: "Account 2", accountId: "2" } });
     expect(noticeHref({ to: "inbox", accountId: 9 }, [account(1), account(2)])).toMatchObject({ pathname: "/mail/list", params: { view: "inbox", title: "Inbox" } });
     expect(noticeHref({ to: "inbox", accountId: null }, [account(1), account(2)])).not.toHaveProperty("params.accountId");
+  });
+
+  it("lands in its account's space: the open one if it holds it, else the first that does, else All accounts (plan 382, Astra's review, 8)", () => {
+    const work = { id: "w", name: "Work", accounts: [1, 2] } as never;
+    const home = { id: "h", name: "Home", accounts: [3] } as never;
+    const inWork = { ids: [1, 2], offered: [work, home] };
+    expect(noticeSpace({ to: "thread", threadId: 7, accountId: 2 }, inWork)).toBeUndefined();
+    expect(noticeSpace({ to: "thread", threadId: 7, accountId: 3 }, inWork)).toBe("h");
+    expect(noticeSpace({ to: "inbox", accountId: 4 }, inWork)).toBeNull();
+    expect(noticeSpace({ to: "thread", threadId: 7 }, inWork)).toBeNull();
+    // every account's: stays
+    expect(noticeSpace({ to: "inbox", accountId: null }, inWork)).toBeUndefined();
+    expect(noticeSpace({ to: "whatMatters" }, inWork)).toBeUndefined();
+    // no space open: everything is shown already
+    expect(noticeSpace({ to: "thread", threadId: 7, accountId: 3 }, { ids: null, offered: [work, home] })).toBeUndefined();
   });
 
   it("the brief and promises come due open What matters", () => {
