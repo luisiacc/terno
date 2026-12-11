@@ -10,6 +10,11 @@ export const es: SiteCopy = {
   },
   skip: "Ir al contenido",
   horizon: {
+    transcript: "Transcripción",
+    recordings: {
+      "demo-ask": "¿Qué dijo Isabella sobre el pago?\n\nEl 18 de octubre, Isabella dijo que Larch and Pine pagaría la factura en dos partes: 4200 dólares ese mes y el resto cuando se publicaran las páginas de producto [1]. El 27 de octubre escribió que había enviado los primeros 4200 dólares esa mañana por transferencia bancaria y que deberían llegarte a más tardar el viernes. La segunda mitad se pagará cuando se publiquen las páginas de producto [2].\n\n[1] Isabella Grant · Re: Factura 2026-044 · 18 oct\n[2] Isabella Grant · El primer pago está en camino · 27 oct",
+      "demo-draft": "Theo Park · Cena del viernes\nReservé mesa para el viernes. Leo cree que vamos a cenar los dos solos, ¡así que la fiesta sigue siendo una sorpresa!\n\n«Dale las gracias y dile que recuerdo lo que me contó la semana pasada».\n\nHola, Theo:\n\n¡Gracias por reservar la mesa! Recuerdo lo que me contaste la semana pasada. Leo cree que vais a cenar los dos solos. ¡Qué ganas!\n\nSam",
+    },
     replay: "Repetir",
     title: "Dale un respiro",
     emphasis: "a tu correo.",

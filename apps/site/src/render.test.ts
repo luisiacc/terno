@@ -1279,7 +1279,8 @@ describe("honest about what's free and what's Pro (the owner, plan 341)", () => 
         expect(note.textContent, where).toContain(COPY[lang].calm.hero.note);
         expect(COPY[lang].calm.hero.note, where).toMatch(lang === "es" ? /La app de correo es gratis; Terno Pro añade la IA/ : /The email app is free; Terno Pro adds the AI/);
         const pricing = d.getElementById("pricing")!;
-        const above = [...d.querySelectorAll("main *")].filter((e) => !e.children.length && !!(e.compareDocumentPosition(pricing) & 4)).map((e) => e.textContent).join(" ");
+        // The Ask transcript quotes Isabella’s invoice amount, unrelated to the price of Pro.
+        const above = [...d.querySelectorAll("main *")].filter((e) => !e.matches("[data-recording=demo-ask] details p") && !e.children.length && !!(e.compareDocumentPosition(pricing) & 4)).map((e) => e.textContent).join(" ");
         expect(above, where).not.toMatch(/US\$|\$\d/);
         expect(note.querySelector('a[href="#pricing"]'), where).not.toBeNull();
         expect(!!(d.getElementById("download")!.compareDocumentPosition(note) & 4), where).toBe(true);

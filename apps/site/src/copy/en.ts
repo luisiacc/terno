@@ -11,6 +11,11 @@ export const en = {
   },
   skip: "Skip to content",
   horizon: {
+    transcript: "Transcript",
+    recordings: {
+      "demo-ask": "What did Isabella say about the payment?\n\nIsabella said on 18 October that Larch and Pine would pay the invoice in two halves: $4,200 that month, and the rest once the product pages are live [1]. On 27 October she wrote that the first $4,200 went out that morning by bank transfer and should reach you by Friday, with the second half following when the product pages go live [2].\n\n[1] Isabella Grant · Re: Invoice 2026-044 · Oct 18\n[2] Isabella Grant · First payment is on its way · Oct 27",
+      "demo-draft": "Theo Park · Dinner on Friday\nI booked a table for Friday. Leo thinks it’s just the two of us, so the party’s still a surprise!\n\n“Thank him and say I remember what he told me last week.”\n\nHi Theo,\n\nThanks for booking the table! I remember what you told me last week. Leo thinks it’s just the two of you. Can’t wait!\n\nSam",
+    },
     replay: "Replay",
     title: "Email with",
     emphasis: "room to breathe.",

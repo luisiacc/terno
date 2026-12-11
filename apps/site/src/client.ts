@@ -323,7 +323,10 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   video.addEventListener("playing", () => { video.hidden = false; });
   video.addEventListener("ended", stop);
   video.addEventListener("error", stop);
-  replay.addEventListener("click", play);
+  replay.addEventListener("click", () => {
+    if (!visible) video.parentElement!.scrollIntoView({ block: "center", behavior: "instant" });
+    play();
+  });
   shot.addEventListener("click", stop);
   systemDark.addEventListener("change", stop);
   still.addEventListener("change", update);
@@ -331,6 +334,6 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   new IntersectionObserver(([entry]) => {
     visible = entry!.isIntersecting;
     update();
-  }, { rootMargin: "-48px 0px" }).observe(demo);
+  }).observe(demo.querySelector("[data-midpoint]")!);
   update();
 }

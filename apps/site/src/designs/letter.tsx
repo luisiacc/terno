@@ -73,10 +73,15 @@ function Recording({ copy, name }: { copy: SiteCopy; name: "demo-draft" | "demo-
     <figure data-recording={name}>
       <div className="letter-detail site-tools-none">
         <Shot name={name} copy={copy} sizes="(min-width: 700px) 640px, calc(100vw - 2.5rem)" className="block h-auto w-full" />
+        <span data-midpoint className="pointer-events-none absolute top-1/2 left-1/2 size-px" aria-hidden="true" />
         <video muted playsInline preload="none" aria-hidden="true" hidden className="pointer-events-none absolute inset-0 w-full" />
       </div>
-      <figcaption className="mt-2 text-center text-sm text-(--l-link)">
-        <button type="button" hidden className="cursor-pointer px-3 py-1 hover:underline">{copy.horizon.replay}</button>
+      <figcaption className="mt-3 flex items-start justify-between gap-3 text-sm text-(--l-muted)">
+        <details>
+          <summary className="w-fit cursor-pointer py-1 hover:text-(--l-ink)">{copy.horizon.transcript}</summary>
+          <p className="mt-2 leading-relaxed whitespace-pre-line text-(--l-soft)">{copy.horizon.recordings[name]}</p>
+        </details>
+        <button type="button" hidden className="cursor-pointer py-1 text-(--l-link) hover:underline">{copy.horizon.replay}</button>
       </figcaption>
     </figure>
   );

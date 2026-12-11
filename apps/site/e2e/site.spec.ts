@@ -1384,3 +1384,28 @@ test("without JavaScript both complete results remain readable", async ({ browse
   }
   await page.close();
 });
+
+test("a glimpse of the recording does not start playback and Replay brings it back into view", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await page.goto("/");
+  const demo = page.locator("[data-recording=demo-ask]");
+  const video = demo.locator("video");
+  const frame = demo.locator(".letter-detail");
+  await frame.evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().top - innerHeight + 85, behavior: "instant" }));
+  await expect(frame).toBeInViewport();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(video).not.toHaveAttribute("src");
+  await demo.locator("figcaption").evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  await demo.getByRole("button", { name: "Replay" }).click();
+  await expect(video).toBeInViewport({ ratio: 0.5 });
+});
+
+test("Spanish transcripts include the reply and both payment sources", async ({ page }) => {
+  await page.goto("/es/");
+  for (const [name, text] of [["demo-draft", "Hola, Theo"], ["demo-ask", "2026-044"]]) {
+    const demo = page.locator(`[data-recording=${name}]`);
+    await expect(demo.locator("summary")).toHaveText("Transcripción");
+    await demo.locator("summary").click();
+    await expect(demo.locator("details")).toContainText(text!);
+  }
+});
