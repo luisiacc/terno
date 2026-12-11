@@ -11,6 +11,10 @@ import { type } from "./type";
 
 /** more chips than this fold into "Ana, Bob and 3 more" while the field isn't being edited (the desktop's) */
 const COLLAPSE_OVER = 3;
+/** the contract's cap on what a suggestion leaves out */
+const EXCLUDE_MAX = 600;
+/** a suggestion asked while the index warms is asked once more after this */
+const NOT_READY_MS = 400;
 
 const say = (words: string) => AccessibilityInfo.announceForAccessibility(words);
 const nameOf = (a: { name: string; email: string }) => a.name || a.email;
@@ -76,20 +80,31 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
   const token = tokenAt(field.text, field.text.length);
   const query = focused ? token.query : "";
   const ask = `${accountId} ${query}`;
-  const exclude = [...field.chips.map((c) => c.address.email.toLowerCase()), ...others.flatMap(emailsIn)];
+  const taken = new Set([...field.chips.map((c) => c.address.email.toLowerCase()), ...others.flatMap(emailsIn)]);
   useEffect(() => {
     if (!query) return setFound(null);
     let live = true;
-    client
-      .call("compose.suggestRecipients", { query, exclude, accountId, limit: 6 })
-      .then((r) => live && setFound({ ask, items: r.items }))
-      .catch(() => live && setFound(null));
+    let again: ReturnType<typeof setTimeout> | null = null;
+    const exclude = [...taken].slice(0, EXCLUDE_MAX);
+    const lookup = (retry: boolean) =>
+      client
+        .call("compose.suggestRecipients", { query, exclude, accountId, limit: 6 })
+        .then((r) => {
+          if (!live) return;
+          setFound({ ask, items: r.items });
+          // the index still warming: once more, a moment later (the desktop's autocomplete)
+          if (!r.ready && retry) again = setTimeout(() => void lookup(false), NOT_READY_MS);
+        })
+        .catch(() => live && setFound(null));
+    void lookup(true);
     return () => {
       live = false;
+      if (again) clearTimeout(again);
     };
   }, [ask]);
-  // none while it can't be changed (sent, or the AI writing for these people: plan 380, Astra's review 3)
-  const items = editable && found?.ask === ask ? found.items : [];
+  // none while it can't be changed (sent, or the AI writing for these people: plan 380, Astra's review 3); past the cap,
+  // or put in since it was asked: never offered twice
+  const items = editable && found?.ask === ask ? found.items.filter((a) => !taken.has(a.email.toLowerCase())) : [];
   const pick = (person: { name: string; email: string }) => {
     if (!editable || found?.ask !== ask) return;
     const { state, added } = insert({ ...field, text: "" }, [person], others.flatMap(emailsIn));
@@ -104,7 +119,8 @@ export function RecipientField({ label, value, others, accountId, autoFocus, edi
   const [handlers] = useState(() => ({ tap: (key: number) => latest.current.onTap(key), remove: (chip: Chip) => latest.current.removeChip(chip), edit: (key: number) => latest.current.editChip(key) }));
   const chipView = (c: Chip) => <ChipView key={c.key} chip={c} selected={selected === c.key} editable={editable} onTap={handlers.tap} onRemove={handlers.remove} onEdit={handlers.edit} />;
 
-  const collapsed = !focused && field.chips.length > COLLAPSE_OVER && !field.text;
+  // an entry that isn't an address is never folded away: Send names it, and it has to be seen to be fixed
+  const collapsed = !focused && field.chips.length > COLLAPSE_OVER && !field.text && field.chips.every((c) => c.valid);
   return (
     <>
       <View style={[styles.field, { borderBottomColor: p.hair }]}>
@@ -194,6 +210,7 @@ const ChipView = memo(function ChipView({ chip, selected, editable, onTap, onRem
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={name}
+      hitSlop={{ top: 8, bottom: 8 }}
       accessibilityState={{ selected, disabled: !editable }}
       accessibilityActions={editable ? [{ name: "remove", label: t("compose.recipients.remove", { name: chipLabel(chip) }) }, { name: "edit", label: t("common.edit") }] : []}
       onAccessibilityAction={act}
@@ -205,6 +222,12 @@ const ChipView = memo(function ChipView({ chip, selected, editable, onTap, onRem
       <Text numberOfLines={1} style={[type.subhead, styles.chipText, { color: ink }]}>
         {chipLabel(chip)}
       </Text>
+      {/* selected, its own way out: no keyboard's Backspace needed (Neon's review, 10); VoiceOver has the Remove action */}
+      {selected && editable ? (
+        <Pressable accessibilityElementsHidden importantForAccessibility="no-hide-descendants" hitSlop={10} onPress={() => onRemove(chip)}>
+          <Icon name="close" size={11} color={ink} />
+        </Pressable>
+      ) : null}
     </Pressable>
   );
 });

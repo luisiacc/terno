@@ -162,7 +162,11 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
   const send = async (confirmed = false) => {
     if (held) return;
     const wrong = recipientProblem(f);
-    if (wrong) return setProblem(wrong.message);
+    if (wrong) {
+      // the entry it names may be in Cc or Bcc: shown, where it can be fixed (Neon's review, 11)
+      if (f.ccText || f.bccText) setFolded(false);
+      return setProblem(wrong.message);
+    }
     if (!confirmed && emptyMessage(f)) {
       Alert.alert(t("compose.emptySend.question"), undefined, [
         { text: t("common.cancel"), style: "cancel" },

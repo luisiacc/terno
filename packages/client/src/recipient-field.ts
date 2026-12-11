@@ -104,8 +104,20 @@ export function commit(s: FieldState): { state: FieldState; added: Address[] } {
  * of a recipient.
  */
 export function unclosed(text: string): boolean {
-  const quotes = (text.match(/(?<!\\)"/g) ?? []).length;
-  return quotes % 2 === 1 || text.lastIndexOf("<") > text.lastIndexOf(">");
+  // the same walk as tokenAt's: an escape inside quotes, brackets inside quotes are a name's
+  let inQuotes = false;
+  let inAngle = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "\\" && inQuotes) {
+      i++;
+      continue;
+    }
+    if (ch === '"' && !inAngle) inQuotes = !inQuotes;
+    else if (ch === "<" && !inQuotes) inAngle = true;
+    else if (ch === ">" && !inQuotes) inAngle = false;
+  }
+  return inQuotes || inAngle;
 }
 
 /**

@@ -100,6 +100,10 @@ describe("unclosed (plan 383)", () => {
     expect(unclosed('"Pérez, Luis" <l@y.com>')).toBe(false);
     expect(unclosed('"a \\" b')).toBe(true);
     expect(unclosed("ana@x.io")).toBe(false);
+    // brackets inside a closed name are the name's; an escaped backslash before a quote closes it (Neon's review, 9)
+    expect(unclosed('"A < B" <a@b.io>')).toBe(false);
+    expect(unclosed('"A < B" <a@b')).toBe(true);
+    expect(unclosed('"a\\\\" <a@b.io>')).toBe(false);
     expect(unclosed("")).toBe(false);
   });
 });
