@@ -32,6 +32,22 @@ export function mailBaseCss(font: string, clip: boolean): string {
   return `html{overflow-y:clip}html,body{margin:0;padding:0;background:var(--m-bg);color:var(--m-fg);font:${font};-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;overflow-wrap:break-word;color-scheme:var(--m-scheme)}${WRAP_CSS}body{padding:var(--m-pad);${clip ? `max-height:${FRAME_MAX_HEIGHT}px;overflow:clip;box-sizing:border-box;position:relative;contain:paint` : ""}}[data-terno-flow]{display:flow-root}img{max-width:100%;height:auto;overflow-wrap:normal}a{color:var(--m-link)}table{max-width:100%}[data-terno-flow] blockquote[type=cite]{margin:0 0 0 .8ex;padding-left:1ex;border-left:1px solid color-mix(in srgb,currentColor 30%,transparent)}[data-terno-flow] pre{white-space:pre-wrap}`;
 }
 
+const VIEWPORT_UNIT = /(-?(?:\d+\.?\d*|\.\d+))(s|l|d)?(vh|vmin|vmax)\b/gi;
+
+/**
+ * Plan 377 (Astra's step 3 review, 10): a mail's viewport-relative lengths as pixels of a fixed viewport. A frame as
+ * tall as its mail makes `100vh` the mail's own height: a section of it, then a footer, measures taller each time the
+ * frame grows to fit, up to the cap. `width` and `height`: the viewport they stand for (the screen's).
+ */
+export function freezeViewportUnits(css: string, width: number, height: number): string {
+  if (!/v(?:h|min|max)/i.test(css)) return css;
+  return css.replace(VIEWPORT_UNIT, (_all, n: string, _kind: string | undefined, unit: string) => {
+    const u = unit.toLowerCase();
+    const base = u === "vh" ? height : u === "vmin" ? Math.min(width, height) : Math.max(width, height);
+    return `${Math.round(Number(n) * base) / 100}px`;
+  });
+}
+
 /** Plan 315: the elements a mail's sheet positions or crops (a selector list from `applyMailStyles`). */
 export function watchedIn(body: HTMLElement, watched: string): HTMLElement[] {
   if (!watched) return [];

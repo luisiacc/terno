@@ -1,3 +1,4 @@
+import { t } from "@terno/i18n";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Redirect, Stack } from "expo-router";
 import { useEffect, useState } from "react";
@@ -248,7 +249,7 @@ export default function Runtime() {
   if (!devTools()) return <Redirect href="/" />;
   return (
     <>
-      <Stack.Screen options={{ title: "Runtime" }} />
+      <Stack.Screen options={{ title: t("mobile.dev.runtime") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.body}>
         {checks.map(([name, value]) => (
           <Text key={name} style={[styles.line, { color: p.ink }]}>{`${name}: ${value}`}</Text>

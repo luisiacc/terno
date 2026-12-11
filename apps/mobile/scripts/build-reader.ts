@@ -23,6 +23,8 @@ export interface ReaderBundle {
   script: string;
   csp: { blocked: string; remote: string };
   css: string;
+  /** the full view's (plan 377, Astra's step 3 review 11): no height cap, the page scrolls */
+  fullCss: string;
 }
 
 export async function buildReader(): Promise<ReaderBundle> {
@@ -40,7 +42,7 @@ export async function buildReader(): Promise<ReaderBundle> {
     legalComments: "none",
     logLevel: "silent",
   });
-  return { script: result.outputFiles[0]!.text, csp: { blocked: csp(false), remote: csp(true) }, css: `${THEMED_CSS}${mailBaseCss("var(--m-font)", true)}${PHONE_CSS}` };
+  return { script: result.outputFiles[0]!.text, csp: { blocked: csp(false), remote: csp(true) }, css: `${THEMED_CSS}${mailBaseCss("var(--m-font)", true)}${PHONE_CSS}`, fullCss: `${THEMED_CSS}${mailBaseCss("var(--m-font)", false)}${PHONE_CSS}` };
 }
 
 async function main() {
@@ -56,6 +58,8 @@ async function main() {
       `export const READER_CSP = ${JSON.stringify(bundle.csp)};`,
       "/** the shell's stylesheet: the reader's themed and base rules */",
       `export const READER_CSS =\n  ${JSON.stringify(bundle.css)};`,
+      "/** the full view's: the same, uncapped */",
+      `export const READER_FULL_CSS =\n  ${JSON.stringify(bundle.fullCss)};`,
       "",
     ].join("\n"),
   );

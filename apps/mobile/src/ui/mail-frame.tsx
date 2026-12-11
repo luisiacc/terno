@@ -3,13 +3,14 @@ import { dataUrl, resolveCidSources } from "@terno/client/cid";
 import type { MessageDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Linking, StyleSheet, Text, View, useColorScheme } from "react-native";
+import { Linking, Modal, Platform, Pressable, StyleSheet, Text, View, useColorScheme } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { useClient } from "../client-context";
 import { mailColors } from "../lib/mail-colors";
 import { allowRemoteFor, useRemoteAllowed } from "../lib/remote-consent";
-import type { ReaderEvent, ReaderLink } from "../lib/reader-protocol";
-import { picturesCall, readerInjection, readerShell } from "../lib/reader-shell";
+import type { ReaderConfig, ReaderEvent, ReaderLink } from "../lib/reader-protocol";
+import { allowsLoad, pageKey, picturesCall, readerInjection, readerShell } from "../lib/reader-shell";
 import { metrics, usePalette } from "../theme";
 import { Pill } from "./kit";
 
@@ -19,110 +20,193 @@ const FONT = "17px/24px -apple-system, system-ui, sans-serif";
 type NoProps = Record<never, never>;
 const Web = WebView<NoProps>;
 const yieldTo = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/** a page the system took away this often is shown as its text instead */
+const MAX_CRASHES = 2;
 
 type Ready = Extract<ReaderEvent, { kind: "ready" }>;
 
+export interface MailFrameProps {
+  message: MessageDetail;
+  /** the conversation holds spam (`inSpam || hasSpam`, the desktop's): nothing loads on its own */
+  spam: boolean;
+  remoteImages: "ask" | "always";
+  /** the setting's "HTML mail": Match theme, or Always paper */
+  appearance: "auto" | "paper";
+  onLink: (link: ReaderLink) => void;
+}
+
 /**
  * Plan 377 §3: one message's HTML, in a WebView closed down to a picture of the mail: no script of the mail's own (the
- * shell's CSP), no navigation (every link comes back here), no file access, no windows, nothing remote until "Load
- * content" (plan 37) or the setting allows it, never in Spam on its own (plan 154). It is as tall as its mail and never
- * scrolls inside (the screen scrolls); its quoted history starts folded (plan 318). Its own pictures (cid:) come from
- * the engine (plan 351: they show on their own, unless it's in Spam).
+ * shell's CSP), no navigation (every one refused, a tapped link handed here), no file access, no windows, no cookies
+ * kept, nothing remote until "Load content" (plan 37) or the setting allows it, never in Spam on its own (plan 154). It
+ * is as tall as its mail and never scrolls inside (the screen scrolls); what can't be seen that way (past the height
+ * cap, a box of its own that scrolls) opens whole in the full view. Its quoted history starts folded (plan 318); its own
+ * pictures (cid:) come from the engine (plan 351: they show on their own, unless it's in Spam).
  */
-export function MailFrame({ message, spam, remoteImages, onLink }: { message: MessageDetail; spam: boolean; remoteImages: "ask" | "always"; onLink: (link: ReaderLink) => void }) {
+export function MailFrame({ message, spam, remoteImages, appearance, onLink }: MailFrameProps) {
   const p = usePalette();
   const client = useClient();
   const dark = useColorScheme() === "dark";
   const allowed = useRemoteAllowed(message.id, { remoteImages, spam });
   const [folded, setFolded] = useState(true);
   const [original, setOriginal] = useState(false);
-  const [ready, setReady] = useState<Ready | null>(null);
-  const [height, setHeight] = useState(0);
   const [inlineClicked, setInlineClicked] = useState(false);
+  const [crashes, setCrashes] = useState(0);
+  const [full, setFull] = useState(false);
+  // what the current page said: a page's word counts only for that page (Astra's step 3 review, 9)
+  const [ready, setReady] = useState<(Ready & { key: string }) | null>(null);
+  const [height, setHeight] = useState(0);
+  const [clipped, setClipped] = useState(false);
   const web = useRef<WebView<NoProps>>(null);
   const html = message.bodyHtml ?? "";
-  const colors = useMemo(() => mailColors(p, dark), [p, dark]);
-  const shell = useMemo(() => readerShell(allowed, FONT), [allowed]);
-  const injection = useMemo(() => readerInjection({ html, folded, appearance: "auto", dark, original, colors, font: FONT, gutter: metrics.gutter }), [html, folded, dark, original, colors]);
-  // a change the page can't take in place (a looser CSP, the quote, the look) loads it again; its height stays meanwhile
-  const load = `${allowed}|${folded}|${original}|${dark}|${message.id}`;
   const cidAllowed = message.isSent || !spam || inlineClicked;
-  const cids = ready?.cids;
+  const key = useMemo(() => pageKey({ messageId: message.id, html, remote: allowed, inline: cidAllowed, folded, original, dark, appearance, crashes }), [message.id, html, allowed, cidAllowed, folded, original, dark, appearance, crashes]);
+  const colors = useMemo(() => mailColors(p, dark), [p, dark]);
+  const config = useMemo((): ReaderConfig => ({ html, folded, appearance, dark, original, colors, font: FONT, gutter: metrics.gutter, full: false }), [html, folded, appearance, dark, original, colors]);
+  const current = ready?.key === key ? ready : null;
+  const cids = current?.cids;
 
   useEffect(() => {
     if (!cids?.length || !cidAllowed) return;
+    // the page that asked: a newer one (the quote, the look) asks again for itself
+    const target = web.current;
     let live = true;
     const read = async (part: { assetId: string; filename: string; mime: string; size: number }) => joinBytes(await readAttachment(client, message.accountId, part));
     void resolveCidSources(cids, message.attachments, read, () => live, yieldTo).then((sources) => {
-      if (live && sources) web.current?.injectJavaScript(picturesCall(sources.map((s) => (s ? dataUrl(s) : null))));
+      if (live && sources && web.current === target) target?.injectJavaScript(picturesCall(sources.map((s) => (s ? dataUrl(s) : null))));
     });
     return () => {
       live = false;
     };
   }, [cids, cidAllowed, client, message.accountId, message.attachments]);
 
-  const onMessage = (event: WebViewMessageEvent) => {
-    let data: ReaderEvent;
-    try {
-      data = JSON.parse(event.nativeEvent.data) as ReaderEvent;
-    } catch {
-      return;
-    }
-    if (data.kind === "ready") setReady(data);
-    else if (data.kind === "height" && Number.isFinite(data.height)) setHeight(Math.max(1, Math.round(data.height)));
-    else if (data.kind === "link") onLink(data.link);
+  const onEvent = (data: ReaderEvent) => {
+    if (data.kind === "ready") setReady({ ...data, key });
+    else if (data.kind === "height" && Number.isFinite(data.height)) {
+      setHeight(Math.max(1, Math.round(data.height)));
+      setClipped(data.clipped === true);
+    } else if (data.kind === "link") onLink(data.link);
   };
 
+  // the system took the page away (memory, in the background): another, or its words after that
+  if (crashes > MAX_CRASHES) {
+    return (
+      <Text selectable style={[styles.fallback, { color: p.inkRead }]}>
+        {(message.bodyText ?? message.snippet).trim()}
+      </Text>
+    );
+  }
+  // the controls follow the last page's word, so they don't blink while a new one loads
+  const said = current ?? ready;
   // Show original and Match theme only where there's a conversion to take back: in dark
-  const looks = dark && (ready?.darkened === true || original);
-  const controls = ready && ((ready.remote && !allowed) || ready.quote || looks || (ready.cids.length > 0 && !cidAllowed));
+  const looks = dark && appearance === "auto" && (said?.darkened === true || original);
+  const blockedRemote = said?.remote === true && !allowed;
+  const blockedInline = (said?.cids.length ?? 0) > 0 && !cidAllowed;
   return (
     <View>
-      <Web
-        key={load}
+      <MailWeb
+        key={key}
         ref={web}
-        source={{ html: shell }}
-        injectedJavaScriptBeforeContentLoaded={injection}
-        onMessage={onMessage}
-        // the shell is the only page: the mail never navigates it, nor opens another
-        originWhitelist={["about:blank"]}
-        onShouldStartLoadWithRequest={(r: { url: string }) => r.url === "about:blank"}
-        setSupportMultipleWindows={false}
-        javaScriptCanOpenWindowsAutomatically={false}
-        allowFileAccess={false}
-        allowFileAccessFromFileURLs={false}
-        allowUniversalAccessFromFileURLs={false}
-        mixedContentMode="never"
-        incognito
-        cacheEnabled={false}
-        dataDetectorTypes="none"
-        allowsLinkPreview={false}
-        scrollEnabled={false}
-        bounces={false}
-        overScrollMode="never"
-        showsVerticalScrollIndicator={false}
-        showsHorizontalScrollIndicator={false}
-        textInteractionEnabled
-        accessibilityLabel={t("reader.mailContent")}
-        style={{ height: height || 1, backgroundColor: "transparent" }}
-        containerStyle={styles.frame}
+        allowed={allowed}
+        config={config}
+        full={false}
+        onEvent={onEvent}
+        onGone={() => setCrashes((c) => c + 1)}
+        style={{ height: height || 1 }}
       />
-      {controls ? (
+      {said && (blockedRemote || said.quote || looks || blockedInline || clipped) ? (
         <View style={styles.controls}>
-          {ready.remote && !allowed ? (
+          {blockedRemote ? (
             <View style={styles.remote}>
               <Text style={[styles.note, { color: p.ink2 }]}>{t("reader.remote.blocked")}</Text>
               <Pill label={t("reader.remote.load")} onPress={() => allowRemoteFor(message.id)} />
             </View>
           ) : null}
           <View style={styles.pills}>
-            {ready.cids.length > 0 && !cidAllowed ? <Pill label={t("attachments.loadInline")} onPress={() => setInlineClicked(true)} /> : null}
-            {ready.quote ? <Pill label={folded ? t("reader.quote.show") : t("reader.quote.hide")} onPress={() => setFolded((f) => !f)} /> : null}
+            {clipped ? <Pill label={t("reader.full.show")} onPress={() => setFull(true)} /> : null}
+            {blockedInline ? <Pill label={t("attachments.loadInline")} onPress={() => setInlineClicked(true)} /> : null}
+            {said.quote ? <Pill label={folded ? t("reader.quote.show") : t("reader.quote.hide")} expanded={!folded} onPress={() => setFolded((f) => !f)} /> : null}
             {looks ? <Pill label={original ? t("reader.mail.matchTheme") : t("reader.mail.showOriginal")} onPress={() => setOriginal((o) => !o)} /> : null}
           </View>
         </View>
       ) : null}
+      {full && <FullMessage allowed={allowed} config={{ ...config, folded: false, full: true }} onLink={onLink} onClose={() => setFull(false)} />}
     </View>
+  );
+}
+
+/**
+ * One page of mail: the shell, the page's script put in before it, every load but the shell's refused (the package's
+ * own whitelist would hand a refused URL to the system: `["*"]` gives every one to `allowsLoad`), no new windows. No
+ * cookies kept: iOS gives the page its own store that's never written (`incognito`); Android's `incognito` would clear
+ * the app's shared cookie jar, so there third-party cookies are refused (Astra's step 3 review, 3).
+ */
+function MailWeb({ ref, allowed, config, full, onEvent, onGone, style }: { ref?: React.Ref<WebView<NoProps>>; allowed: boolean; config: ReaderConfig; full: boolean; onEvent: (e: ReaderEvent) => void; onGone?: () => void; style: object }) {
+  const shell = useMemo(() => readerShell(allowed, FONT, full), [allowed, full]);
+  const injection = useMemo(() => readerInjection(config), [config]);
+  const onMessage = (event: WebViewMessageEvent) => {
+    try {
+      onEvent(JSON.parse(event.nativeEvent.data) as ReaderEvent);
+    } catch {
+      // (not the page's)
+    }
+  };
+  return (
+    <Web
+      ref={ref}
+      source={{ html: shell, baseUrl: "about:blank" }}
+      injectedJavaScriptBeforeContentLoaded={injection}
+      onMessage={onMessage}
+      originWhitelist={["*"]}
+      onShouldStartLoadWithRequest={(r: { url: string }) => allowsLoad(r.url)}
+      onOpenWindow={() => {}}
+      setSupportMultipleWindows={false}
+      javaScriptCanOpenWindowsAutomatically={false}
+      allowFileAccess={false}
+      allowFileAccessFromFileURLs={false}
+      allowUniversalAccessFromFileURLs={false}
+      mixedContentMode="never"
+      incognito={Platform.OS === "ios"}
+      thirdPartyCookiesEnabled={false}
+      sharedCookiesEnabled={false}
+      domStorageEnabled={false}
+      cacheEnabled={false}
+      dataDetectorTypes="none"
+      allowsLinkPreview={false}
+      scrollEnabled={full}
+      bounces={full}
+      overScrollMode={full ? "always" : "never"}
+      showsVerticalScrollIndicator={full}
+      showsHorizontalScrollIndicator={false}
+      textInteractionEnabled
+      onContentProcessDidTerminate={onGone}
+      onRenderProcessGone={onGone}
+      accessibilityLabel={t("reader.mailContent")}
+      style={[style, { backgroundColor: "transparent" }]}
+      containerStyle={full ? styles.fullFrame : styles.frame}
+    />
+  );
+}
+
+/** The whole mail in a sheet of its own, scrolling: what the conversation's frame cuts (the desktop's full view) */
+function FullMessage({ allowed, config, onLink, onClose }: { allowed: boolean; config: ReaderConfig; onLink: (link: ReaderLink) => void; onClose: () => void }) {
+  const p = usePalette();
+  const { bottom } = useSafeAreaInsets();
+  const [crashes, setCrashes] = useState(0);
+  return (
+    <Modal visible presentationStyle="pageSheet" animationType="slide" allowSwipeDismissal onRequestClose={onClose}>
+      <View style={[styles.sheet, { backgroundColor: p.bg }]}>
+        <View style={[styles.sheetBar, { borderBottomColor: p.hair }]}>
+          <Text accessibilityRole="header" style={[styles.sheetTitle, { color: p.ink }]}>
+            {t("reader.full.title")}
+          </Text>
+          <Pressable accessibilityRole="button" hitSlop={10} onPress={onClose}>
+            <Text style={[styles.done, { color: p.accent }]}>{t("reader.find.done")}</Text>
+          </Pressable>
+        </View>
+        <MailWeb key={crashes} allowed={allowed} config={config} full onEvent={(e) => e.kind === "link" && onLink(e.link)} onGone={() => setCrashes((c) => c + 1)} style={{ flex: 1, marginBottom: bottom }} />
+      </View>
+    </Modal>
   );
 }
 
@@ -133,8 +217,14 @@ export function openWebLink(href: string): void {
 
 const styles = StyleSheet.create({
   frame: { marginHorizontal: -metrics.gutter, flexGrow: 0 },
+  fullFrame: { flex: 1 },
   controls: { marginTop: 12, gap: 10 },
   remote: { gap: 8, alignItems: "flex-start" },
   note: { fontSize: 15, lineHeight: 20 },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  fallback: { fontSize: 17, lineHeight: 24 },
+  sheet: { flex: 1 },
+  sheetBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: metrics.gutter, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth },
+  sheetTitle: { fontSize: 17, fontWeight: "600" },
+  done: { fontSize: 17, fontWeight: "600" },
 });

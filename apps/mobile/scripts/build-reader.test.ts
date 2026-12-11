@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { READER_CSP, READER_CSS, READER_SCRIPT } from "../src/host/reader-bundle";
+import { READER_CSP, READER_CSS, READER_FULL_CSS, READER_SCRIPT } from "../src/host/reader-bundle";
 import { buildReader } from "./build-reader";
 
 describe("plan 377 step 3: the phone's mail page", () => {
@@ -10,6 +10,7 @@ describe("plan 377 step 3: the phone's mail page", () => {
     expect(READER_SCRIPT === fresh.script).toBe(true);
     expect(READER_CSP).toEqual(fresh.csp);
     expect(READER_CSS).toBe(fresh.css);
+    expect(READER_FULL_CSS).toBe(fresh.fullCss);
     // mail runs no script: the shell's policy names none
     expect(READER_CSP.blocked).not.toMatch(/script-src/);
     expect(READER_CSP.blocked).toMatch(/default-src 'none'/);

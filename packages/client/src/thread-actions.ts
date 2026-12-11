@@ -225,13 +225,16 @@ export function folderTargetOk(rows: readonly ThreadSummary[], place: ListPlace,
   return movable(rows) && !refusesFolder(factsOf(rows), to.accountId) && !listingFolder(s, to.accountId, to.key);
 }
 
+/** What an act did: failed (false), or done, and whether its rows left the list it was done from */
+export type Acted = false | "left" | "stayed";
+
 /**
  * Plan 377: an act on conversations as every list does it: the rows change at once (they leave, or change in place where
  * they stay: a search keeps its results), the backend acts, and the host says so with an Undo (one conversation's read
  * and star show in the row itself, as the desktop's). A failure puts the rows back and says why; an Undo puts them back
  * at once, and the backend's answer follows.
  */
-export async function actOnThreads(rpc: RpcLike, rows: readonly ThreadSummary[], action: ThreadAction, place: ListPlace, list: ListHolds | null, say: ActSaid): Promise<boolean> {
+export async function actOnThreads(rpc: RpcLike, rows: readonly ThreadSummary[], action: ThreadAction, place: ListPlace, list: ListHolds | null, say: ActSaid): Promise<Acted> {
   const ids = rows.map((r) => r.id);
   if (!ids.length) return false;
   const leaves = place.query.trim() ? false : !staysInView(place, action);
@@ -247,7 +250,7 @@ export async function actOnThreads(rpc: RpcLike, rows: readonly ThreadSummary[],
         return rpc.call("threads.undo", { undoId });
       });
     }
-    return true;
+    return leaves ? "left" : "stayed";
   } catch (error) {
     held?.end();
     say.failed(t("actions.failed", { error: error instanceof Error ? error.message : String(error) }));
@@ -269,7 +272,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * Plan 377: Move to a category, as the desktop's picker (`categories.moveThreads`, the move's Undo through
  * `categorize.undo`). A row leaves a category's list for another, and the Inbox for a category it hides.
  */
-export async function moveToCategory(rpc: RpcLike, rows: readonly ThreadSummary[], to: Pick<Category, "id" | "name" | "showInInbox">, place: ListPlace, list: ListHolds | null, say: ActSaid): Promise<boolean> {
+export async function moveToCategory(rpc: RpcLike, rows: readonly ThreadSummary[], to: Pick<Category, "id" | "name" | "showInInbox">, place: ListPlace, list: ListHolds | null, say: ActSaid): Promise<Acted> {
   const ids = rows.map((r) => r.id);
   if (!ids.length) return false;
   const leaves = !place.query.trim() && ((place.categoryId !== null && place.categoryId !== to.id) || (inPlainInbox(place) && !to.showInInbox));
@@ -281,7 +284,7 @@ export async function moveToCategory(rpc: RpcLike, rows: readonly ThreadSummary[
       held?.end();
       return rpc.call("categorize.undo", { batchId });
     });
-    return true;
+    return leaves ? "left" : "stayed";
   } catch (error) {
     held?.end();
     say.failed(t("category.moveFailed", { error: errorText(error) }));
@@ -294,7 +297,7 @@ export async function moveToCategory(rpc: RpcLike, rows: readonly ThreadSummary[
  * that account, and not from Trash or Spam (`refusesFolder`, said by the menu that offers it). A row the backend keeps in
  * the Inbox (a category shown there) stays there.
  */
-export async function moveToFolder(rpc: RpcLike, rows: readonly ThreadSummary[], to: FolderDrop, place: ListPlace, categories: readonly Pick<Category, "id" | "showInInbox">[], list: ListHolds | null, say: ActSaid): Promise<boolean> {
+export async function moveToFolder(rpc: RpcLike, rows: readonly ThreadSummary[], to: FolderDrop, place: ListPlace, categories: readonly Pick<Category, "id" | "showInInbox">[], list: ListHolds | null, say: ActSaid): Promise<Acted> {
   const ids = rows.map((r) => r.id);
   if (!ids.length || !folderTargetOk(rows, place, to)) return false;
   const s = { accountId: place.accountId ?? null, folder: place.folder, query: place.query, view: place.view };
@@ -308,7 +311,7 @@ export async function moveToFolder(rpc: RpcLike, rows: readonly ThreadSummary[],
       hidden?.end();
       return rpc.call("threads.undo", { undoId });
     });
-    return true;
+    return leaving.length ? "left" : "stayed";
   } catch (error) {
     hidden?.end();
     // stored, then failed after (its Inbox pin): the backend gives the move's Undo with the error (Astra's step 2 review, 5)

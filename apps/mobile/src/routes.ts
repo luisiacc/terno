@@ -1,3 +1,5 @@
+import type { ListPlace } from "@terno/client/thread-actions";
+import { TABS, VIEWS } from "@terno/core";
 /**
  * Where a conversation opens: in the stack of the tab whose list it was tapped in, so Back returns to that list (the
  * Search tab's results, not the Inbox; What matters' feed, plan 375).
@@ -12,8 +14,42 @@ export const READER_ROUTES = { mail: "/mail/[id]", search: "/search/[id]", matte
 /** What matters' newsletters page (the digest), in its own stack */
 export const NEWSLETTERS_ROUTE = "/(matters)/newsletters";
 
-export function readerHref(tab: ListTab, id: string) {
-  return { pathname: READER_ROUTES[tab], params: { id } };
+/**
+ * A conversation in a tab's stack; `from`: the list it was opened from, so the reader acts as that list does (a move
+ * names the folder it leaves, and the reader goes back only when the conversation left the list: Astra's step 3
+ * review, 5)
+ */
+export function readerHref(tab: ListTab, id: string, from?: ListPlace) {
+  return { pathname: READER_ROUTES[tab], params: { id, ...(from ? { from: hexParam(JSON.stringify(from)) } : {}) } };
+}
+
+/** The list a reader was opened from, as `readerHref` wrote it; null for a param that isn't one */
+export function placeOfParam(param: string | undefined): ListPlace | null {
+  const text = param === undefined ? null : textOfHex(param);
+  if (text === null) return null;
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof v !== "object" || v === null) return null;
+  const o = v as Record<string, unknown>;
+  const id = (x: unknown) => x === null || x === undefined || (typeof x === "number" && Number.isInteger(x) && x > 0);
+  const str = (x: unknown, max: number) => typeof x === "string" && x.length <= max;
+  if (!(VIEWS as readonly unknown[]).includes(o.view) || !str(o.query, 1000) || !(o.folder === null || str(o.folder, 1000)) || !id(o.categoryId) || !id(o.reviewCategoryId) || !id(o.accountId)) return null;
+  if (!(o.gmailTab === undefined || o.gmailTab === null || (TABS as readonly unknown[]).includes(o.gmailTab))) return null;
+  return {
+    view: o.view as ListPlace["view"],
+    query: o.query as string,
+    folder: (o.folder as string | null) ?? null,
+    categoryId: (o.categoryId as number | null | undefined) ?? null,
+    reviewCategoryId: (o.reviewCategoryId as number | null | undefined) ?? null,
+    ...(o.accountId != null ? { accountId: o.accountId as number } : {}),
+    ...(o.gmailTab != null ? { gmailTab: o.gmailTab as ListPlace["gmailTab"] } : {}),
+    ...(o.followups === true ? { followups: true } : {}),
+    ...(o.putAway === true ? { putAway: true } : {}),
+  };
 }
 
 /** Plan 377: one mailbox's list in the Mail tab (a view, an account's, a category's, a folder's) */
@@ -39,13 +75,21 @@ export function mailboxHref(params: MailboxParams) {
  * review, 2).
  */
 export function folderParam(key: string): string {
-  let out = "";
-  for (let i = 0; i < key.length; i++) out += key.charCodeAt(i).toString(16).padStart(4, "0");
-  return out;
+  return hexParam(key);
 }
 
 /** The folder key a route param names, or null for a param that isn't one */
 export function folderOfParam(param: string): string | null {
+  return textOfHex(param);
+}
+
+function hexParam(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) out += text.charCodeAt(i).toString(16).padStart(4, "0");
+  return out;
+}
+
+function textOfHex(param: string): string | null {
   if (!/^(?:[0-9a-f]{4})+$/.test(param)) return null;
   let out = "";
   for (let i = 0; i < param.length; i += 4) out += String.fromCharCode(parseInt(param.slice(i, i + 4), 16));

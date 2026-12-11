@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { folderOfParam, folderParam, mailboxHref, NEWSLETTERS_ROUTE, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
+import { folderOfParam, folderParam, mailboxHref, NEWSLETTERS_ROUTE, placeOfParam, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "app");
 
@@ -32,5 +32,29 @@ describe("reader routes", () => {
     }
     expect(folderParam("Work%2FQ4")).not.toBe(folderParam("Work/Q4"));
     expect(folderOfParam("Work")).toBeNull();
+  });
+});
+
+// Astra's review of step 3, 5: the reader acts from the list it was opened from (a folder, a search), not a guess
+describe("the list a reader was opened from", () => {
+  it("goes through the route and back", () => {
+    const place = { view: "all" as const, accountId: 2, categoryId: null, reviewCategoryId: null, folder: "Work/Q4 ñ", query: "from:ana \"x\"" };
+    const href = readerHref("mail", "7", place);
+    expect(href.params.id).toBe("7");
+    expect(href.params.from).toMatch(/^[0-9a-f]+$/);
+    expect(placeOfParam(href.params.from)).toEqual(place);
+    const starred = { view: "starred" as const, categoryId: 3, reviewCategoryId: null, folder: null, query: "", followups: true };
+    expect(placeOfParam(readerHref("mail", "7", starred).params.from)).toEqual(starred);
+  });
+
+  it("refuses a param that isn't one", () => {
+    const hex = (s: string) => [...s].map((c) => c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
+    expect(placeOfParam(undefined)).toBeNull();
+    expect(placeOfParam("zz")).toBeNull();
+    expect(placeOfParam(hex("not json"))).toBeNull();
+    expect(placeOfParam(hex("null"))).toBeNull();
+    expect(placeOfParam(hex(JSON.stringify({ view: "inbox", query: "", folder: null, categoryId: -1, reviewCategoryId: null })))).toBeNull();
+    expect(placeOfParam(hex(JSON.stringify({ view: "drafts", query: "", folder: null, categoryId: null, reviewCategoryId: null })))).toBeNull();
+    expect(placeOfParam(hex(JSON.stringify({ view: 3, query: "", folder: null, categoryId: null, reviewCategoryId: null })))).toBeNull();
   });
 });

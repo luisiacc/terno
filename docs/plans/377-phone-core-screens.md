@@ -149,3 +149,23 @@ Eighteen findings, all fixed; each one Node can reach has a test that fails with
 - **`MailFrame`** (`src/ui/mail-frame.tsx`): one WebView per open HTML message, the shell (`lib/reader-shell.ts`, tested: the CSP, the config as data whatever the mail holds, the pictures' call) with the page put in before it. Closed down as Neon's review 2 asks; its height follows the page's; "Load content" (the desktop's words) reloads it with the looser CSP, for the session (`lib/remote-consent.ts`); the quote and Show original reload it too. Its own pictures show on their own unless it's in Spam (plan 351), read from the engine and handed in. A web link opens in the browser; an address waits for the composer (step 4).
 - **The reader** (`src/screens/reader.tsx`): unread and last messages open, the rest show who and a line, a tap opens or closes one, each keeping how it first showed (reading it never folds it). Plain text is native, its quote folded. Files are rows under the message and open in place: `expo-file-system`'s `File.preview` (Quick Look on iOS, the system's viewer on Android) has it now, so Neon's share-sheet interim (11) is only the fallback; a copy goes in a cache folder emptied at launch.
 - **The toolbar** is iOS's own (`Stack.Toolbar`, `ui/reader-toolbar.tsx`; a bar of the same buttons on Android): the place's first two acts (Archive and Delete; Not spam …), Move to, and More (read, star, the rest). The acts are the row's (`ui/thread-menu.ts`, taken out of `thread-row.tsx` for both), and an act that moves it away goes back. Reply joins with step 4.
+
+### Astra's review of step 3
+
+Fifteen findings, all fixed; each one Node can reach has a test that fails without its fix (`reader/page.test.ts` runs the page in jsdom), the rest are checked on the simulator.
+
+1. **The WebView loads nothing but its shell.** `react-native-webview` hands an off-whitelist URL to `Linking.openURL` before Terno's check runs, so the whitelist is `*` and `onShouldStartLoadWithRequest` allows `about:blank` alone (`allowsLoad`); links are the page's, posted to the app after `menuLink`'s check (`<area>` too); `window.open` is refused.
+2. **A conversation with any message in Spam is spam for all of it** (`spamConversation`, the print sheet's rule): its pictures wait.
+3. **Android keeps its cookie jar**: `incognito` is iOS's only (on Android it clears the shared jar); third-party and shared cookies and DOM storage are off.
+4. **Android shares a file** (the user picks the app); only iOS opens it in place, in Quick Look (`howToOpen`). Android's preview handed it to any app claiming the sender's type.
+5. **The reader acts from the list it was opened from**: the row puts its place in the route (`readerHref(tab, id, place)`, hex like a folder's key, checked by `placeOfParam`), and the acts say whether the conversation left that list (`Acted`: `"left"` or `"stayed"`). Back follows that answer, so Archive from Search stays, Unstar from Starred goes back, a folder move names the folder it leaves. A deep link acts from where the conversation is.
+6. **Opening reads it once** (`readOnOpen`): Mark Unread from the reader stays unread until it's opened again.
+7. **A slow act goes back only from the reader while it's shown** (`navigation.isFocused()`).
+8. **A changed body is a new page** (`pageKey` hashes the HTML), as are remote consent, its own pictures allowed or not, the look and the quote.
+9. **Pictures answer only the page that asked**: the injection names the page key it was read for, and moving it to Spam makes another page.
+10. **`100vh` can't grow the WebView**: viewport units are frozen to the screen's size in the sheet and in `style` attributes before measuring.
+11. **Mail wider or taller than its frame shows whole**: positioned, cropped or scrolling boxes are clipped in place and the page says so (`clipped`); "Show full message" opens it in a sheet that scrolls and zooms (`readerShell(…, full)`).
+12. **A page the system took away comes back** (`onContentProcessDidTerminate`, `onRenderProcessGone`), twice; then the message shows as text.
+13. **One opened file is kept at a time**: the folder is emptied before each open and when one fails.
+14. **"Always paper" holds** (`settings.htmlMailAppearance`), and Show original / Match theme shows only in dark with Match theme on.
+15. **Move to shows once** in the toolbar: `threadMenu(…, "place")` no longer adds it.

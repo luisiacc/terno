@@ -26,7 +26,8 @@ describe("actOnThreads (plan 377)", () => {
     const rpc = { call: vi.fn(async (m: string, p: unknown) => (calls.push([m, p]), m === "threads.act" ? { affected: 1, undoId: 7 } : { restored: 1 })) } as unknown as RpcLike;
     const { log, list } = holds();
     const done = vi.fn();
-    await actOnThreads(rpc, [row(1)], "archive", INBOX, list, { done, failed: vi.fn() });
+    // the phone's reader goes back only when the conversation left the list it was opened from (Astra's step 3 review, 5)
+    expect(await actOnThreads(rpc, [row(1)], "archive", INBOX, list, { done, failed: vi.fn() })).toBe("left");
     expect(log).toEqual(["hide 1", "done"]);
     expect(done.mock.calls[0]![0]).toBe("Archived");
     await done.mock.calls[0]![1]();
@@ -38,10 +39,13 @@ describe("actOnThreads (plan 377)", () => {
     const rpc = { call: vi.fn(async () => ({ affected: 1, undoId: 3 })) } as unknown as RpcLike;
     const a = holds();
     const done = vi.fn();
-    await actOnThreads(rpc, [row(1)], "markRead", INBOX, a.list, { done, failed: vi.fn() });
+    expect(await actOnThreads(rpc, [row(1)], "markRead", INBOX, a.list, { done, failed: vi.fn() })).toBe("stayed");
     expect(a.log).toEqual(["patch 1 read", "done"]);
     const b = holds();
-    await actOnThreads(rpc, [row(2)], "archive", { ...INBOX, query: "invoice" }, b.list, { done, failed: vi.fn() });
+    expect(await actOnThreads(rpc, [row(2)], "archive", { ...INBOX, query: "invoice" }, b.list, { done, failed: vi.fn() })).toBe("stayed");
+    // without a list to hold (the reader's), the answer is the same
+    expect(await actOnThreads(rpc, [row(3)], "archive", INBOX, null, { done, failed: vi.fn() })).toBe("left");
+    expect(await actOnThreads(rpc, [row(4)], "unstar", { ...INBOX, view: "starred" }, null, { done, failed: vi.fn() })).toBe("left");
     expect(b.log).toEqual(["patch 2 place", "done"]);
   });
 
@@ -86,14 +90,14 @@ describe("moves (plan 377)", () => {
     const rpc = { call: vi.fn(async (m: string, p: unknown) => (calls.push([m, p]), m === "categories.moveThreads" ? { batchId: 4, moved: [1], addedIds: [1] } : { removed: 1 })) } as unknown as RpcLike;
     const { log, list } = holds();
     const done = vi.fn();
-    await moveToCategory(rpc, [row(1)], { id: 9, name: "Bills", showInInbox: false }, INBOX, list, { done, failed: vi.fn() });
+    expect(await moveToCategory(rpc, [row(1)], { id: 9, name: "Bills", showInInbox: false }, INBOX, list, { done, failed: vi.fn() })).toBe("left");
     expect(log).toEqual(["hide 1", "done"]);
     expect(done.mock.calls[0]![0]).toBe("Moved to Bills");
     await done.mock.calls[0]![1]();
     expect(calls.at(-1)).toEqual(["categorize.undo", { batchId: 4 }]);
     // shown in the Inbox: it stays, in its new category
     const b = holds();
-    await moveToCategory(rpc, [row(2)], { id: 9, name: "Bills", showInInbox: true }, INBOX, b.list, { done, failed: vi.fn() });
+    expect(await moveToCategory(rpc, [row(2)], { id: 9, name: "Bills", showInInbox: true }, INBOX, b.list, { done, failed: vi.fn() })).toBe("stayed");
     expect(b.log).toEqual(["patch 2 category", "done"]);
   });
 
@@ -103,7 +107,7 @@ describe("moves (plan 377)", () => {
     const { log, list } = holds();
     const done = vi.fn();
     const place = { ...INBOX, view: "all" as const, accountId: 2, folder: "Label_1" };
-    await moveToFolder(rpc, [row(1, { accountId: 2, categoryIds: [] })], { accountId: 2, key: "Label_2", name: "Work" }, place, [], list, { done, failed: vi.fn() });
+    expect(await moveToFolder(rpc, [row(1, { accountId: 2, categoryIds: [] })], { accountId: 2, key: "Label_2", name: "Work" }, place, [], list, { done, failed: vi.fn() })).toBe("left");
     expect(calls[0]).toEqual(["folders.moveThreads", { accountId: 2, folder: "Label_2", from: "Label_1", threadIds: [1] }]);
     expect(log).toEqual(["hide 1", "done"]);
     expect(done.mock.calls[0]![0]).toBe("Moved to Work");

@@ -1,13 +1,16 @@
 import { formatBytes, initials, messageDate } from "@terno/client/format";
 import { threadsChanged } from "@terno/client/query";
 import { splitTextQuote } from "@terno/client/quote";
+import { spamConversation } from "@terno/client/remote-consent";
 import type { ListPlace } from "@terno/client/thread-actions";
-import { messageParts, type AttachmentInfo, type MessageDetail, type ThreadAction, type ThreadDetail } from "@terno/core";
+import { messageParts, type AttachmentInfo, type MessageDetail, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { openAttachment } from "../lib/attachment-open";
+import { readOnOpen } from "../lib/read-on-open";
+import { placeOfParam } from "../routes";
 import { useBoot } from "../lib/boot";
 import { useRpc } from "../lib/use-rpc";
 import { useClient } from "../client-context";
@@ -23,23 +26,21 @@ import { useHidesTabBar } from "../ui/tab-bar";
 import { moveEntry, threadMenu, type ThreadActs } from "../ui/thread-menu";
 import type { ReaderLink } from "../lib/reader-protocol";
 
-/** what leaves the conversation where it's shown: the reader goes back to its list (iOS Mail's) */
-const LEAVES = new Set<ThreadAction>(["archive", "trash", "spam", "notSpam", "moveToInbox"]);
-
 /**
  * The conversation (design 04-reader), pushed with iOS's own transition in whichever tab's stack opened it: its subject,
  * then every message, oldest first. A message opens unread or last, the rest show who and a line (the desktop's
  * `opensAt`), a tap opens or closes one. HTML mail shows in its own closed-down WebView (`MailFrame`), plain text
  * natively, each with its quoted history folded (plan 318) and its files listed to open in place. The toolbar acts on
- * the conversation as its row's menu does, and goes back once it's moved away. Opening it marks it read, as the
- * desktop does; the lists under it follow from their answers.
+ * the conversation as its row's menu does, from the list it was opened from (`from`), and goes back once it's left that
+ * list (iOS Mail's). Opening it marks it read, once, as the desktop does; the lists under it follow from their answers.
  */
 export function Reader() {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
   const boot = useBoot();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const navigation = useNavigation();
+  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const threadId = Number(id);
   const valid = Number.isInteger(threadId) && threadId > 0;
   const { data, error } = useRpc("threads.get", valid ? { threadId } : null, [threadsChanged([threadId])]);
@@ -49,12 +50,19 @@ export function Reader() {
   // the reader's toolbar takes the bottom (never in a preview, which has none)
   useHidesTabBar(!preview);
   const unread = data?.thread.unread === true;
+  const loaded = data !== undefined;
+  const looked = useRef(false);
+  // a new opening (back to it from a pushed screen) reads it again
+  useFocusEffect(useCallback(() => () => void (looked.current = false), []));
   useFocusEffect(
     useCallback(() => {
+      const at = readOnOpen(looked.current, { loaded, unread, preview });
+      looked.current = at.looked;
       // a failure leaves it unread, as it was
-      if (unread && !preview) client.call("threads.act", { threadIds: [threadId], action: "markRead" }).catch(() => {});
-    }, [client, unread, threadId, preview]),
+      if (at.mark) client.call("threads.act", { threadIds: [threadId], action: "markRead" }).catch(() => {});
+    }, [client, loaded, unread, threadId, preview]),
   );
+  const listed = useMemo(() => placeOfParam(from), [from]);
   if (!valid || (error && !data)) {
     // a link to a conversation that isn't here (gone, or a stale deep link): say so, and the way back
     return (
@@ -75,15 +83,16 @@ export function Reader() {
         </View>
       ) : (
         <>
-          <Conversation data={data} remoteImages={boot?.settings.remoteImages ?? "ask"} />
-          {!preview && <Toolbar data={data} acts={{ client, boot, place: placeOf(data.thread), list: null, left: (a) => LEAVES.has(a) && router.canGoBack() && router.back() }} />}
+          <Conversation data={data} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
+          {!preview && <Toolbar data={data} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back() }} />}
         </>
       )}
     </>
   );
 }
 
-/** where the reader acts from: where the conversation is, not a list's (the list under it follows the answer) */
+/** where a reader opened without its list (a deep link) acts from: where the conversation is */
 const placeOf = (thread: ThreadDetail["thread"]): ListPlace => ({ view: thread.inTrash ? "trash" : thread.inSpam ? "spam" : thread.inInbox ? "inbox" : "all", categoryId: null, reviewCategoryId: null, folder: null, query: "" });
 
 function Toolbar({ data, acts }: { data: ThreadDetail; acts: ThreadActs }) {
@@ -96,7 +105,7 @@ function Toolbar({ data, acts }: { data: ThreadDetail; acts: ThreadActs }) {
   return <ReaderToolbar id={thread.id} buttons={buttons} />;
 }
 
-function Conversation({ data, remoteImages }: { data: ThreadDetail; remoteImages: "ask" | "always" }) {
+function Conversation({ data, remoteImages, appearance }: { data: ThreadDetail; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const { thread, messages } = data;
   const last = messages[messages.length - 1];
@@ -109,20 +118,20 @@ function Conversation({ data, remoteImages }: { data: ThreadDetail; remoteImages
     if (unseen.length) setShown(new Map([...shown, ...unseen.map((m) => [m.id, opensAt(m)] as const)]));
   }, [messages]);
   const isOpen = (m: MessageDetail) => toggled.get(m.id) ?? shown.get(m.id) ?? opensAt(m);
-  const spam = thread.inSpam;
+  const spam = spamConversation(thread);
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: p.bg }} contentContainerStyle={styles.page}>
       <Text accessibilityRole="header" style={[styles.subject, { color: p.ink }]}>
         {thread.subject || t("common.noSubject")}
       </Text>
       {messages.map((m, i) => (
-        <Message key={m.id} message={m} first={i === 0} open={isOpen(m)} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} />
+        <Message key={m.id} message={m} first={i === 0} open={isOpen(m)} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} />
       ))}
     </ScrollView>
   );
 }
 
-function Message({ message, first, open, toggle, spam, remoteImages }: { message: MessageDetail; first: boolean; open: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always" }) {
+function Message({ message, first, open, toggle, spam, remoteImages, appearance }: { message: MessageDetail; first: boolean; open: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const name = message.from.name || message.from.email;
   const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
@@ -150,7 +159,7 @@ function Message({ message, first, open, toggle, spam, remoteImages }: { message
       </Pressable>
       {open && (
         <View style={styles.body}>
-          {message.bodyHtml ? <MailFrame message={message} spam={spam} remoteImages={remoteImages} onLink={onLink} /> : <PlainBody text={message.bodyText ?? message.snippet} />}
+          {message.bodyHtml ? <MailFrame message={message} spam={spam} remoteImages={remoteImages} appearance={appearance} onLink={onLink} /> : <PlainBody text={message.bodyText ?? message.snippet} />}
           {files.length > 0 && <Files message={message} files={files} />}
         </View>
       )}

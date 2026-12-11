@@ -30,6 +30,8 @@ export interface ReaderConfig {
   font: string;
   /** the page's side margin, as the screen's text: px */
   gutter: number;
+  /** the full view: the whole mail, scrolling in its own page, nothing capped or cropped */
+  full: boolean;
 }
 
 /** what a tapped link is (`@terno/reader/menu-link`'s MenuLink): an address to write to, or a page to open */
@@ -38,7 +40,8 @@ export type ReaderLink = { kind: "mail"; to: string; subject: string } | { kind:
 export type ReaderEvent =
   /** prepared and shown: whether it's designed (its own colors), darkened, has remote pictures held back, a quote folded, and its own pictures' sources (cid:), in order */
   | { kind: "ready"; designed: boolean; darkened: boolean; remote: boolean; quote: boolean; cids: string[] }
-  | { kind: "height"; height: number }
+  /** its height, and whether some of it can't be seen there (past the cap, or in a box of its own that scrolls) */
+  | { kind: "height"; height: number; clipped: boolean }
   | { kind: "link"; link: ReaderLink };
 
 /** The page's functions the screen calls (by injected script) */

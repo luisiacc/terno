@@ -6,3 +6,11 @@
 export function remoteAllowed(messageId: number, settings: { remoteImages: "ask" | "always"; spam?: boolean }, allowed: ReadonlySet<number>): boolean {
   return (settings.remoteImages === "always" && !settings.spam) || allowed.has(messageId);
 }
+
+/**
+ * Whether a conversation's mail counts as spam for its pictures: in Spam, or holding any message that is (the rest of
+ * it is read alongside, so none of it loads on its own: Astra's review of plan 377 step 3, 2)
+ */
+export function spamConversation(thread: { inSpam: boolean; hasSpam?: boolean }): boolean {
+  return thread.inSpam || thread.hasSpam === true;
+}

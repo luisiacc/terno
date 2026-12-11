@@ -9,11 +9,11 @@
  * CSP has no script-src); this one runs because the WebView puts it in, before the document.
  */
 import DOMPurify from "dompurify";
-import { FRAME_MAX_HEIGHT, holdHeight, pictureSettled, sanitizeReaderBody, watchedIn } from "@terno/reader/frame";
+import { FRAME_MAX_HEIGHT, freezeViewportUnits, holdHeight, pictureSettled, sanitizeReaderBody, watchedIn } from "@terno/reader/frame";
 import { fitMailWrap, forgetMailWrap } from "@terno/reader/mail";
 import { darkenMail, darkenPictures } from "@terno/reader/mail-dark";
 import { prepareMailHtml } from "@terno/reader/mail-prepare";
-import { linkAt } from "@terno/reader/menu-link";
+import { menuLink } from "@terno/reader/menu-link";
 import { CONFIG_GLOBAL, PAGE_CALLS, type MailColors, type ReaderConfig, type ReaderEvent } from "../src/lib/reader-protocol";
 
 interface Bridge {
@@ -39,7 +39,8 @@ function look(mail: "paper" | "themed" | "dark", config: ReaderConfig): void {
   root.dataset.mail = mail;
 }
 
-function start(): void {
+/** Runs once the document is there (exported for its test) */
+export function start(): void {
   const send = bridge();
   const config = page[CONFIG_GLOBAL] as ReaderConfig | undefined;
   const flow = document.querySelector<HTMLElement>("[data-terno-flow]");
@@ -48,13 +49,21 @@ function start(): void {
   const prepared = prepareMailHtml(config.html, (html) => sanitizeReaderBody(purify, html), { section: false, protocolRelative: false, cache: null });
   const folded = config.folded && prepared.main !== null;
   const remote = folded ? prepared.remoteMain : prepared.remoteFull;
+  // its viewport-relative lengths as the screen's (Astra's step 3 review, 10): the frame grows to fit the mail, so a
+  // `100vh` of its own would grow with it
+  const freeze = (css: string) => freezeViewportUnits(css, screen.width, screen.height);
   if (prepared.styles.css) {
     const sheet = document.createElement("style");
-    sheet.textContent = prepared.styles.css;
+    sheet.textContent = freeze(prepared.styles.css);
     document.head.append(sheet);
   }
   // the mail's own pictures wait for the screen's data (nothing fetches cid:): their sources, in order
   flow.innerHTML = folded ? prepared.main! : prepared.clean;
+  for (const el of flow.querySelectorAll<HTMLElement>("[style]")) {
+    const style = el.getAttribute("style")!;
+    const frozen = freeze(style);
+    if (frozen !== style) el.setAttribute("style", frozen);
+  }
   const own = [...flow.querySelectorAll("img")].filter((img) => /^cid:/i.test(img.getAttribute("src") ?? ""));
   const cids = own.map((img) => img.getAttribute("src")!);
   for (const img of own) {
@@ -74,25 +83,34 @@ function start(): void {
   if (work !== "none" && (work === "pictures" || darkened)) darkenPictures(flow, config.colors.paper.bg, config.colors.themed.bg);
   look(darkened ? "dark" : config.appearance === "paper" || designed ? "paper" : "themed", config);
 
-  // plan 315: what the mail's sheet positions or crops, read once
-  const positioned = [...new Set([...watchedIn(flow, prepared.styles.watched), ...flow.querySelectorAll<HTMLElement>("[style]")])].filter((el) => {
-    const position = getComputedStyle(el).position;
-    return position === "absolute" || position === "fixed";
-  });
-  let last = -1;
+  // plan 315: what the mail's sheet positions or crops, read once; a box of its own that scrolls is cut to its height
+  // here (the frame never scrolls inside), and says the mail is clipped (the desktop's, Astra's step 3 review 11)
+  const positioned: HTMLElement[] = [];
+  const cropped: HTMLElement[] = [];
+  for (const el of new Set([...watchedIn(flow, prepared.styles.watched), ...flow.querySelectorAll<HTMLElement>("[style]")])) {
+    const cs = getComputedStyle(el);
+    if (cs.position === "absolute" || cs.position === "fixed") positioned.push(el);
+    if (cs.overflowY === "auto" || cs.overflowY === "scroll" || cs.overflowY === "hidden" || cs.overflowY === "clip") cropped.push(el);
+  }
+  if (!config.full) for (const el of cropped) if (getComputedStyle(el).overflowY !== "hidden" && getComputedStyle(el).overflowY !== "clip") el.style.setProperty("overflow-y", "clip", "important");
+  let last = "";
   const measure = () => {
     const body = document.body;
-    body.style.height = "auto";
+    if (!config.full) body.style.height = "auto";
     const pad = getComputedStyle(body);
     const side = Number.parseFloat(pad.paddingLeft) + Number.parseFloat(pad.paddingRight);
     fitMailWrap(flow, document.documentElement.clientWidth - side, true);
+    // the full view scrolls in its own page: nothing to report
+    if (config.full) return;
     const zoom = Number(flow.style.zoom) || 1;
     const content = Math.ceil(Math.max(Math.max(flow.getBoundingClientRect().height, flow.scrollHeight * zoom) + Number.parseFloat(pad.paddingTop) + Number.parseFloat(pad.paddingBottom), positioned.reduce((bottom, el) => Math.max(bottom, el.getBoundingClientRect().bottom), 0)));
     const height = Math.min(FRAME_MAX_HEIGHT, content);
+    const clipped = content > FRAME_MAX_HEIGHT || cropped.some((el) => el.scrollHeight > el.clientHeight + 1);
     body.style.height = `${height}px`;
-    if (height === last) return;
-    last = height;
-    send({ kind: "height", height });
+    const said = `${height}|${clipped}`;
+    if (said === last) return;
+    last = said;
+    send({ kind: "height", height, clipped });
   };
   // a picture that loaded, or failed, changes the mail's height and maybe what runs past its width
   const settled = (event: Event) => {
@@ -109,10 +127,12 @@ function start(): void {
   document.addEventListener(
     "click",
     (event) => {
-      const anchor = (event.target as Element | null)?.closest?.("a");
+      // a link or an image map's area (Astra's step 3 review, 1): none navigates the page; the screen decides
+      const anchor = (event.target as Element | null)?.closest?.("a, area");
       if (!anchor) return;
       event.preventDefault();
-      const link = linkAt(anchor);
+      const href = anchor.getAttribute("href")?.trim();
+      const link = href ? menuLink(href) : null;
       if (link) send({ kind: "link", link });
     },
     true,

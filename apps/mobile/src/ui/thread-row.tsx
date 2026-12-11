@@ -40,7 +40,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   const boot = useBoot();
   const date = listDate(thread.lastDate);
   const from = thread.fromName || thread.fromEmail;
-  const href = readerHref(tab, String(thread.id));
+  const href = readerHref(tab, String(thread.id), acts?.place);
   const open = () => router.push(href);
   const act = (action: ThreadAction) => acts && actOn(thread, action, { client, boot, place: acts.place, list: acts.list });
   const openMenu = useOwnedMenu(thread.id);

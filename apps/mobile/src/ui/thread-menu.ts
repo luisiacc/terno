@@ -37,8 +37,8 @@ export interface ThreadActs {
   place: ListPlace;
   /** the list whose rows the act holds while it runs; none from the reader (its list follows the answer) */
   list: PagedThreads | null;
-  /** after an act that takes it out of where it's shown (the reader goes back) */
-  left?: (action: ThreadAction) => void;
+  /** after an act that took it out of the list it was opened from (the reader goes back) */
+  left?: () => void;
 }
 
 export const actName = (thread: ThreadSummary, action: ThreadAction) => (action === "moveToInbox" && thread.inTrash ? t("actions.restoreToInbox") : t(ACT[action]!.label));
@@ -46,18 +46,20 @@ export const actIcon = (thread: ThreadSummary, action: ThreadAction): IconName =
 
 export function actOn(thread: ThreadSummary, action: ThreadAction, o: ThreadActs): void {
   void actOnThreads(o.client, [thread], action, o.place, o.list, SAY).then((done) => {
-    if (done) o.left?.(action);
+    if (done === "left") o.left?.();
   });
 }
 
 /** The conversation's place acts (Archive, Delete, Not spam …): what the reader's toolbar shows first */
 export const placeActs = (thread: ThreadSummary, boot: Bootstrap | null): ThreadAction[] => placeActionsOf(thread, boot?.accounts ?? []).map((x) => x.action);
 
+/** The whole menu (a row's): read, star, the place's acts, Move to. `only`: just read and star, or just the place's acts */
 export function threadMenu(thread: ThreadSummary, o: ThreadActs, only?: "state" | "place"): MenuEntry[] {
   const state: ThreadAction[] = [thread.unread ? "markRead" : "markUnread", thread.starred ? "unstar" : "star"];
   const actions: ThreadAction[] = only === "place" ? placeActs(thread, o.boot) : only === "state" ? state : [...state, ...placeActs(thread, o.boot)];
   const menu: MenuEntry[] = actions.map((a) => ({ key: a, label: actName(thread, a), icon: actIcon(thread, a), ...(a === "trash" || a === "spam" ? { destructive: true } : {}), onPress: () => actOn(thread, a, o) }));
-  const move = only === "state" ? null : moveEntry(thread, o);
+  // Move to once, in the whole menu (the reader's toolbar has its own button: Astra's step 3 review, 15)
+  const move = only ? null : moveEntry(thread, o);
   if (move) menu.push(move);
   return menu;
 }
@@ -70,7 +72,7 @@ export function moveEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry | nul
     moveChoices(thread, o.place, boot.categories, boot.folders, (choice) => {
       const run = choice.kind === "category" ? moveToCategory(o.client, [thread], choice.category, o.place, o.list, SAY) : moveToFolder(o.client, [thread], choice.folder, o.place, boot.categories, o.list, SAY);
       void run.then((done) => {
-        if (done) o.left?.("archive");
+        if (done === "left") o.left?.();
       });
     });
   return { key: "move", label: t("actions.moveTo"), icon: "move", choices };
