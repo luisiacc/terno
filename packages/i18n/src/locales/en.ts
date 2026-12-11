@@ -4740,6 +4740,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.people.gone": "This person’s page isn’t available. They may be one of your own addresses, or their mail is in an account kept out of the Inbox.",
   "mobile.people.email": "Email",
   "mobile.reader.missing": "This conversation isn’t here anymore. It may have been deleted on another device.",
+  "mobile.reader.otherSpace": "This conversation is in an account outside this space.",
   "mobile.tab.mail": "Mail",
   "mobile.mailboxes": "Mailboxes",
   "mobile.allInboxes": "All Inboxes",

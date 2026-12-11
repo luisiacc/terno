@@ -13,7 +13,8 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { openAttachment } from "../lib/attachment-open";
 import { offersReplyAll } from "../lib/compose-open";
 import { composer } from "../lib/composer";
-import { readOnOpen } from "../lib/read-on-open";
+import { outsideSpace, readOnOpen } from "../lib/read-on-open";
+import { useSpace } from "../lib/space";
 import { messageOfParam, newCategoryHref, placeOfParam } from "../routes";
 import { useBoot } from "../lib/boot";
 import { useRpc } from "../lib/use-rpc";
@@ -60,20 +61,29 @@ export function Reader() {
   useHidesTabBar(!preview);
   const unread = data?.thread.unread === true;
   const loaded = data !== undefined;
+  // plan 382 (Astra's review, 9): a conversation outside the space (switched with it open) isn't shown, read or acted on
+  const { ids } = useSpace();
+  const outside = data !== undefined && outsideSpace(ids, data.thread.accountId);
   const looked = useRef(false);
   // a new opening (back to it from a pushed screen) reads it again
   useFocusEffect(useCallback(() => () => void (looked.current = false), []));
   useFocusEffect(
     useCallback(() => {
-      const at = readOnOpen(looked.current, { loaded, unread, preview });
+      const at = readOnOpen(looked.current, { loaded, unread, preview, outside });
       const opened = at.looked && !looked.current;
       looked.current = at.looked;
       // a failure leaves it unread, as it was
       if (at.mark) client.call("threads.act", { threadIds: [threadId], action: "markRead" }).catch(() => {});
       // plan 381 §4: opened, its notifications go, as reading it in Apple Mail takes them away
       if (opened) void notices?.sweepThreads([threadId]);
-    }, [client, loaded, unread, threadId, preview]),
+    }, [client, loaded, unread, threadId, preview, outside]),
   );
+  // back to the list it came from, now the space's
+  useEffect(() => {
+    if (!outside || preview || !navigation.isFocused()) return;
+    if (router.canGoBack()) router.back();
+    else router.replace("/mail");
+  }, [outside, preview, navigation, router]);
   const listed = useMemo(() => placeOfParam(from), [from]);
   // its drafts, read again as a composer closes (no event says the phone's own saves: Astra's step 4 review, 5, 15)
   const touched = useSyncExternalStore(composer.subscribe, composer.touched);
@@ -83,6 +93,16 @@ export function Reader() {
   const draftsRead = allDrafts !== undefined || draftsError !== null;
   // the AI card's: what Reply opened by hand tells it (plan 380 §4)
   const ai = useRef<ReaderAiHandle | null>(null);
+  if (outside) {
+    return (
+      <>
+        <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false }} />
+        <Empty text={t("mobile.reader.otherSpace")}>
+          <Pill filled label={t("review.empty.inbox")} onPress={() => router.replace("/mail")} />
+        </Empty>
+      </>
+    );
+  }
   if (!valid || (error && !data)) {
     // a link to a conversation that isn't here (gone, or a stale deep link): say so, and the way back
     return (
@@ -105,7 +125,7 @@ export function Reader() {
         <>
           <Conversation data={data} at={messageOfParam(message)} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
-          {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back(), newCategory: (id) => router.push(newCategoryHref(id)) }} />}
+          {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} within={ids} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back(), newCategory: (id) => router.push(newCategoryHref(id)) }} />}
         </>
       )}
     </>
@@ -115,7 +135,7 @@ export function Reader() {
 /** where a reader opened without its list (a deep link) acts from: where the conversation is */
 const placeOf = (thread: ThreadDetail["thread"]): ListPlace => ({ view: thread.inTrash ? "trash" : thread.inSpam ? "spam" : thread.inInbox ? "inbox" : "all", categoryId: null, reviewCategoryId: null, folder: null, query: "" });
 
-function Toolbar({ data, draft, ai, acts }: { data: ThreadDetail; draft: Draft | null; ai: { current: ReaderAiHandle | null }; acts: ThreadActs }) {
+function Toolbar({ data, draft, ai, within, acts }: { data: ThreadDetail; draft: Draft | null; ai: { current: ReaderAiHandle | null }; within: readonly number[] | null; acts: ThreadActs }) {
   const thread = data.thread;
   const place = threadMenu(thread, acts, "place");
   const move = moveEntry(thread, acts);
@@ -126,7 +146,7 @@ function Toolbar({ data, draft, ai, acts }: { data: ThreadDetail; draft: Draft |
   const write = (kind: "reply" | "replyAll" | "forward") => () => {
     // they're writing it themselves: a reply being prepared stops (plan 380 §4)
     ai.current?.composing();
-    void composer.open(acts.client, draft ? { kind: "draft", draft } : { kind, detail: data }, accounts);
+    void composer.open(acts.client, draft ? { kind: "draft", draft } : { kind, detail: data }, accounts, within);
   };
   const reply: MenuEntry = {
     key: "reply",
@@ -151,6 +171,7 @@ function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearan
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
+  const { ids } = useSpace();
   const { thread, messages } = data;
   const last = messages[messages.length - 1];
   const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id || m.id === at;
@@ -189,7 +210,7 @@ function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearan
           key={d.id}
           accessibilityRole="button"
           accessibilityLabel={`${t("compose.draft")}, ${d.bodyText.trim()}`}
-          onPress={() => void composer.open(client, { kind: "draft", draft: d }, boot?.accounts ?? [])}
+          onPress={() => void composer.open(client, { kind: "draft", draft: d }, boot?.accounts ?? [], ids)}
           style={({ pressed }) => [styles.message, styles.draft, { borderTopColor: p.hair, backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}
         >
           <Text style={[styles.draftLabel, { color: p.danger }]}>{t("compose.draft")}</Text>
@@ -208,13 +229,14 @@ function Message({ message, first, onPlaced, open, toggle, spam, remoteImages, a
   const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
   const client = useClient();
   const boot = useBoot();
+  const { ids } = useSpace();
   const onLink = useCallback(
     (link: ReaderLink) => {
       // an address starts a message to it, from the account it came to (plan 284); a page opens in the browser
       if (link.kind === "web") openWebLink(link.href);
-      else void composer.open(client, { kind: "new", accountId: message.accountId, to: link.to, subject: link.subject }, boot?.accounts ?? []);
+      else void composer.open(client, { kind: "new", accountId: message.accountId, to: link.to, subject: link.subject }, boot?.accounts ?? [], ids);
     },
-    [client, boot, message.accountId],
+    [client, boot, message.accountId, ids],
   );
   return (
     <View onLayout={onPlaced && ((e) => onPlaced(e.nativeEvent.layout.y))} style={[styles.message, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
