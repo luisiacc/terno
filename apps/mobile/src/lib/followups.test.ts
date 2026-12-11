@@ -4,12 +4,13 @@ import type { FollowupRow } from "@terno/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { snack } from "../ui/snack-store";
 import { actOnFollowup } from "./act";
-import { followupLater, followupWords, followupsShown, inboxAccounts, threadFollowups } from "./followups";
+import { followupLater, followupWords, followupsShown, inboxAccounts, lateCount, threadFollowups } from "./followups";
 
 const NOW = new Date(2026, 9, 22, 16, 0).getTime();
 const DAY = 86_400_000;
 const row = (o: Partial<FollowupRow> = {}): FollowupRow => ({ id: 1, threadId: 7, messageId: 3, kind: "awaiting", state: "open", personName: "Arjun Ramírez", personEmail: "arjun@x.test", text: "", quote: null, sentAt: NOW - 2 * DAY, dueAt: NOW + 3 * DAY, revision: 4, dated: false, ...o }) as FollowupRow;
-const on: AiOffer = { devAi: null, settings: { ai: {}, followups: { enabled: true } } as never, accounts: [{ id: 1, ai: true, feed: true }] };
+const AI = { provider: "ollama", model: "m", needsKey: false, hasKey: false, keyConfirmed: false, keyUnreadable: false, keys: {} };
+const on: AiOffer = { devAi: null, settings: { ai: AI, followups: { enabled: true } } as never, accounts: [{ id: 1, ai: true, feed: true }] };
 const thread = { id: 7, accountId: 1, inTrash: false, inSpam: false };
 
 beforeEach(() => snack.clear());
@@ -24,10 +25,16 @@ describe("a conversation's follow-ups in the reader (plan 380 §7)", () => {
 
   it("only where follow-ups are offered: on, and the account's AI on", () => {
     const rows = [row()];
-    expect(threadFollowups(rows, thread, { ...on, settings: { ai: {}, followups: { enabled: false } } as never })).toEqual([]);
+    expect(threadFollowups(rows, thread, { ...on, settings: { ai: AI, followups: { enabled: false } } as never })).toEqual([]);
     expect(threadFollowups(rows, thread, { ...on, accounts: [{ id: 1, ai: false, feed: true }] })).toEqual([]);
     expect(followupsShown(on)).toBe(true);
     expect(followupsShown({ ...on, accounts: [{ id: 1, ai: false, feed: true }] })).toBe(false);
+  });
+
+  it("none on a mailbox whose AI can't run (a fresh Free one, its setting on by default): neither the reader's nor Mailboxes' (Astra's review, 9)", () => {
+    const free: AiOffer = { ...on, settings: { ai: { ...AI, provider: "none" }, followups: { enabled: true } } as never };
+    expect(threadFollowups([row()], thread, free)).toEqual([]);
+    expect(followupsShown(free)).toBe(false);
   });
 
   it("says the desktop's words; a promise of theirs whose debtor wrote since asks first", () => {
@@ -48,6 +55,15 @@ describe("a conversation's follow-ups in the reader (plan 380 §7)", () => {
     const failing = { call: async () => Promise.reject(new Error("It changed meanwhile.")), on: () => () => {} } as unknown as RpcLike;
     expect(await actOnFollowup(failing, row(), "done")).toBe(false);
     expect(snack.current()).toMatchObject({ error: true, text: "It changed meanwhile." });
+  });
+});
+
+describe("Mailboxes' Follow-ups number", () => {
+  it("counts the conversations late among those the list shows, never an account's it leaves out (Astra's review, 10)", () => {
+    const rows = [row({ id: 1, threadId: 7, state: "due" }), row({ id: 2, threadId: 7, state: "due" }), row({ id: 3, threadId: 8, state: "due" }), row({ id: 4, threadId: 9, state: "open" })];
+    expect(lateCount(rows, [{ id: 7 }, { id: 9 }])).toBe(1);
+    expect(lateCount(rows, [{ id: 7 }, { id: 8 }, { id: 9 }])).toBe(2);
+    expect(lateCount(rows, undefined)).toBe(0);
   });
 });
 

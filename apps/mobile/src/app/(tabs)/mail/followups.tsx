@@ -4,7 +4,7 @@ import { Stack, useRouter } from "expo-router";
 import { useEffect, useMemo } from "react";
 import { StyleSheet } from "react-native";
 import { useBoot } from "../../../lib/boot";
-import { followupsShown, inboxAccounts } from "../../../lib/followups";
+import { followupsQuestion, followupsShown } from "../../../lib/followups";
 import { aiOffer } from "../../../lib/offer";
 import { useRpc } from "../../../lib/use-rpc";
 import { usePalette } from "../../../theme";
@@ -23,7 +23,7 @@ export default function Followups() {
   const router = useRouter();
   const boot = useBoot();
   const shown = boot !== null && followupsShown(aiOffer(boot));
-  const question = useMemo(() => (shown && boot ? { onTop: false, ...inboxAccounts(boot.accounts) } : null), [shown, boot]);
+  const question = useMemo(() => (shown && boot ? followupsQuestion(boot.accounts) : null), [shown, boot]);
   const { data, error } = useRpc("followups.threads", question, ["followups", "changed"]);
   useEffect(() => {
     if (boot && !shown && router.canGoBack()) router.back();

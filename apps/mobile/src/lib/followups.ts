@@ -1,20 +1,22 @@
-import { followupsOffered, type AiOffer } from "@terno/client/ai-offer";
+import { aiFeaturesOffered, followupsOffered, type AiOffer } from "@terno/client/ai-offer";
 import { laterPresets } from "@terno/client/dated";
-import { followupLine, followupWhen, mayHaveArrived } from "@terno/client/followups";
+import { countsLate, followupLine, followupWhen, mayHaveArrived } from "@terno/client/followups";
 import { outOfAllInbox, type FollowupRow, type MessageDetail, type RemindPreset, type ThreadSummary } from "@terno/core";
 import { t } from "@terno/i18n";
 
 /**
  * Plan 380 §7: follow-ups on the phone, apart from their drawing. A conversation's open ones (the backend's snapshot,
  * `followups.list`, kept by its `followups` event) show in the reader as rows, each in the desktop's words, with Done and
- * Later; the Follow-ups mailbox lists their conversations. Both only where follow-ups are offered (`followupsOffered`),
- * and never for mail in Trash or Spam (the desktop's rule).
+ * Later; the Follow-ups mailbox lists their conversations. Both only where follow-ups are offered (`followupsOffered`)
+ * on a mailbox whose AI can run (the phone's gate for every AI place, `aiFeaturesOffered`: a fresh Free mailbox, whose
+ * follow-ups setting is on by default, shows none: Astra's review of steps 5 and 6, 9), and never for mail in Trash or
+ * Spam (the desktop's rule).
  */
 
 type Conversation = Pick<ThreadSummary, "id" | "accountId" | "inTrash" | "inSpam">;
 
 /** does this conversation show follow-ups: offered for its account, and it isn't in Trash or Spam */
-export const followupsIn = (thread: Conversation, offer: AiOffer): boolean => !thread.inTrash && !thread.inSpam && followupsOffered(offer, thread.accountId);
+export const followupsIn = (thread: Conversation, offer: AiOffer): boolean => !thread.inTrash && !thread.inSpam && aiFeaturesOffered(offer) && followupsOffered(offer, thread.accountId);
 
 /** the open ones of one conversation, the most pressing first (due before open, then by when they come back) */
 export function threadFollowups(rows: readonly FollowupRow[] | undefined, thread: Conversation, offer: AiOffer): FollowupRow[] {
@@ -37,7 +39,18 @@ export function followupWords(row: FollowupRow, messages: readonly Pick<MessageD
 export const followupLater = (now = Date.now()): RemindPreset[] => laterPresets({ before: null, limit: null }, now);
 
 /** Mailboxes' Follow-ups row shows where follow-ups are on for any account (its list asks the backend by account) */
-export const followupsShown = (offer: AiOffer): boolean => (offer.accounts ?? []).some((a) => followupsOffered(offer, a.id));
+export const followupsShown = (offer: AiOffer): boolean => aiFeaturesOffered(offer) && (offer.accounts ?? []).some((a) => followupsOffered(offer, a.id));
+
+/**
+ * Mailboxes' Follow-ups number: the conversations with something late (the desktop's `countsLate`) among those its list
+ * shows (`followups.threads`, by the same accounts), so it never counts one the list leaves out (Astra's review, 10).
+ * Nothing until the list is known.
+ */
+export function lateCount(rows: readonly FollowupRow[] | undefined, listed: readonly Pick<ThreadSummary, "id">[] | undefined): number {
+  if (!rows?.length || !listed?.length) return 0;
+  const shown = new Set(listed.map((t) => t.id));
+  return new Set(rows.filter((r) => countsLate(r) && shown.has(r.threadId)).map((r) => r.threadId)).size;
+}
 
 /**
  * `followups.threads`' (and To sort's) question: never an account kept out of all accounts' Inbox (plan 356), as the
@@ -48,3 +61,6 @@ export function inboxAccounts(accounts: readonly { id: number; unified?: boolean
   const inside = accounts.filter((a) => !out.includes(a.id)).map((a) => a.id);
   return out.length && inside.length ? { accounts: inside } : {};
 }
+
+/** the Follow-ups list's question (`followups.threads`), Mailboxes' number asking the same one */
+export const followupsQuestion = (accounts: readonly { id: number; unified?: boolean }[]) => ({ onTop: false, ...inboxAccounts(accounts) });

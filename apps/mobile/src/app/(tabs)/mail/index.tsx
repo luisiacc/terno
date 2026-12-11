@@ -4,9 +4,8 @@ import { Stack, useFocusEffect, useNavigation, useRouter, type Href } from "expo
 import { useCallback, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useBoot } from "../../../lib/boot";
-import { countsLate } from "@terno/client/followups";
 import { reviewTotals } from "@terno/client/review";
-import { followupsShown } from "../../../lib/followups";
+import { followupsQuestion, followupsShown, lateCount } from "../../../lib/followups";
 import { firstInbox, mailboxRows, type MailboxRow, type Page } from "../../../lib/mailboxes";
 import { aiOffer } from "../../../lib/offer";
 import { useRpc } from "../../../lib/use-rpc";
@@ -27,11 +26,13 @@ export default function Mailboxes() {
   const p = usePalette();
   const router = useRouter();
   const boot = useBoot();
-  // plan 380 §7: Follow-ups where they're offered, with the conversations late (the desktop's sidebar number); To sort
-  // with the suggestions waiting
+  // plan 380 §7: Follow-ups where they're offered, with the conversations late (the desktop's sidebar number) among those
+  // its list shows (Astra's review of steps 5 and 6, 10); To sort with the suggestions waiting
   const followups = boot !== null && followupsShown(aiOffer(boot));
   const { data: open } = useRpc("followups.list", followups ? {} : null, ["followups"]);
-  const late = useMemo(() => new Set((open?.rows ?? []).filter(countsLate).map((r) => r.threadId)).size, [open]);
+  const question = useMemo(() => (followups && boot ? followupsQuestion(boot.accounts) : null), [followups, boot]);
+  const { data: listed } = useRpc("followups.threads", question, ["followups", "changed"]);
+  const late = useMemo(() => lateCount(open?.rows, listed?.items), [open, listed]);
   const rows = useMemo(() => (boot ? mailboxRows(boot, { followups: followups ? late : null, toSort: reviewTotals(boot.categories, boot.counts.categorySuggestions).total }) : []), [boot, followups, late]);
   const navigation = useNavigation();
   // the stack as it was made: a link that opened another of the tab's screens put this one under it
