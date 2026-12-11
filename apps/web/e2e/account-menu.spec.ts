@@ -306,7 +306,8 @@ test.describe("the account menu", () => {
     const shownAccounts = async () => (await rows(page).evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-thread-id"))))).map(accountOf);
     // plan 356: its newest sent conversation at the top of Sent, there before the switch
     const sentTop = db.get<{ id: number }>("SELECT id FROM threads WHERE account_id = ? AND has_sent = 1 AND in_trash = 0 AND in_spam = 0 ORDER BY last_date DESC LIMIT 1", b)!.id;
-    db.run("UPDATE threads SET last_date = (SELECT max(last_date) FROM threads) + 1000 WHERE id = ?", sentTop);
+    // (Sent is ordered by the last you sent, plan 391)
+    db.run("UPDATE threads SET last_date = (SELECT max(last_date) FROM threads) + 1000, sent_date = (SELECT max(last_date) FROM threads) + 1000 WHERE id = ?", sentTop);
     const sentRow = page.locator(`[data-testid=thread-row][data-thread-id="${sentTop}"]`);
     await page.getByTestId("nav-sent").click();
     await expect(sentRow).toBeVisible();
