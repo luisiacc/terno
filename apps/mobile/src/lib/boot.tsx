@@ -1,5 +1,6 @@
 import { liveBootstrap, type LiveBootstrap } from "@terno/client/boot";
 import type { Bootstrap } from "@terno/core/rpc";
+import { getLocale } from "@terno/i18n";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useClient } from "../client-context";
 import { EngineFailed } from "../ui/engine-failed";
@@ -25,6 +26,9 @@ export function BootProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const next = liveBootstrap(client, (boot) => setHeld({ client, boot }), () => setFailed(client));
     setLive({ client, live: next });
+    // the engine writes in the phone's language while its setting follows the system (summaries, forwards: plan 383,
+    // Neon's review 5); the phone's language is set once, at launch (i18n.ts)
+    void client.call("app.locale", { locale: getLocale() }).catch(() => {});
     return () => next.stop();
   }, [client]);
   const { boot, mine, failing } = bootShown(held, live, failed, client);

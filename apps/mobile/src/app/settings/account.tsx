@@ -2,15 +2,19 @@ import { accountStatus, accountTroubled, needsSignIn, serviceLabel } from "@tern
 import { aiFeaturesOffered } from "@terno/client/ai-offer";
 import { signInMethod } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { windowLabel } from "@terno/client/sync-window";
+import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { useClient } from "../../client-context";
 import { useBoot } from "../../lib/boot";
 import { useMailbox } from "../../lib/mailbox-context";
+import { accountEdits, type AccountEdit } from "../../lib/account-edits";
 import { aiOffer } from "../../lib/offer";
+import { accountRows } from "../../lib/settings";
 import { connectAccount, GOOGLE_PERMISSIONS, removeAccount } from "../../lib/sign-in";
 import { markOf, usePalette } from "../../theme";
+import { SavedField } from "../../ui/field-row";
 import { Row, Section } from "../../ui/grouped";
 import { Loading } from "../../ui/kit";
 import { snack } from "../../ui/snack-store";
@@ -20,6 +24,8 @@ import { snack } from "../../ui/snack-store";
  * it needs it (the system's sheet, as Welcome); Remove Account after the system's confirm. One act at a time; an account
  * that goes while shown takes the page back with it, and the last one's removal brings Welcome (Neon 11). Where the AI
  * features are offered, its Use AI and Show in “What matters” switches (plan 211, plan 380 §7).
+ * Plan 383 §3: the desktop's parts as sections: its name, sender name and color; how much mail it downloads and whether
+ * it's in the all-accounts Inbox; its AI (with follow-ups); its connection. Each change shows at once (`accountEdits`).
  */
 export default function AccountPage() {
   const p = usePalette();
@@ -31,8 +37,9 @@ export default function AccountPage() {
   const account = boot?.accounts.find((a) => String(a.id) === id) ?? null;
   const [busy, setBusy] = useState<"signIn" | "remove" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  // a switch shows its new place at once; put back if it couldn't be saved
-  const [switched, setSwitched] = useState<{ ai?: boolean; feed?: boolean }>({});
+  // every change shows at once, the newest per field, until the backend has it (Neon's review, 6)
+  const [edits] = useState(() => accountEdits((accountId, patch) => client.call("accounts.update", { id: accountId, ...patch })));
+  useSyncExternalStore(edits.subscribe, edits.version);
 
   // gone (removed here or elsewhere): back to the list, or out of Settings when it was the last
   const gone = boot !== null && account === null;
@@ -44,6 +51,7 @@ export default function AccountPage() {
   }, [gone, last, router]);
 
   if (!boot || !account) return <Loading label={t("settings.tab.accounts")} />;
+  const shown = edits.shown(account);
   const sample = which === "demo";
   const method = signInMethod(account.kind);
 
@@ -74,15 +82,19 @@ export default function AccountPage() {
   };
 
   // plan 211's per-account switches, where the AI features are offered at all (plan 380 §7)
-  const ai = aiFeaturesOffered(aiOffer(boot));
-  const setSwitch = async (patch: { ai?: boolean; feed?: boolean }) => {
-    setSwitched((was) => ({ ...was, ...patch }));
-    try {
-      await client.call("accounts.update", { id: account.id, ...patch });
-    } catch (error) {
-      setSwitched((was) => ({ ...was, ...Object.fromEntries(Object.keys(patch).map((k) => [k, undefined])) }));
-      snack.error(error instanceof Error && error.message ? error.message : t("mobile.settings.saveFailed"));
+  const rows = accountRows(shown, boot.accounts.length, aiFeaturesOffered(aiOffer(boot)));
+  /** saved, or said why not (a snack: it outlives the page) */
+  const save = async (patch: AccountEdit, setting: string): Promise<boolean> => {
+    const error = await edits.edit(account.id, patch);
+    if (error) snack.error(t("mobile.account.saveFailed", { setting, error: error.message || t("mobile.settings.saveFailed") }));
+    return error === null;
+  };
+  const saveName = async (text: string) => {
+    if (!text.trim()) {
+      snack.error(t("settings.nameEmpty"));
+      return false;
     }
+    return save({ displayName: text.trim() }, t("account.name"));
   };
 
   const confirmRemove = () =>
@@ -103,10 +115,20 @@ export default function AccountPage() {
             lines={[{ text: serviceLabel(account.kind) }, { text: problem ?? accountStatus(account, Date.now()), danger: problem !== null || accountTroubled(account) }]}
           />
         </Section>
-        {ai && (
-          <Section note={t("mobile.ai.accountNote")}>
-            <Row first label={t("account.ai")} accessory={{ kind: "switch", on: switched.ai ?? account.ai !== false, onChange: (on) => void setSwitch({ ai: on }) }} />
-            <Row first={false} label={t("account.feed")} accessory={{ kind: "switch", on: switched.feed ?? account.feed !== false, onChange: (on) => void setSwitch({ feed: on }) }} />
+        <Section note={t("account.sender.hint")}>
+          <SavedField first label={t("account.name")} hint={t("mobile.account.nameHint")} value={shown.displayName} save={saveName} autoCapitalize="words" />
+          <SavedField first={false} label={t("account.sender")} value={shown.senderName} save={(text) => save({ senderName: text.trim() }, t("account.sender"))} autoCapitalize="words" textContentType="name" />
+          <Row first={false} label={t("settings.color")} lead={<View style={[styles.diamond, { backgroundColor: markOf(p, shown.color) }]} />} accessory={{ kind: "next" }} onPress={() => router.push({ pathname: "/settings/account-color", params: { id } } as Href)} />
+        </Section>
+        <Section title={t("account.part.mailbox")} note={rows.allInbox ? t("account.allInbox.hint") : undefined}>
+          <Row first label={t("account.window.label")} value={shown.syncWindowDays === null ? t("mobile.window.general") : windowLabel(shown.syncWindowDays)} accessory={{ kind: "next" }} onPress={() => router.push({ pathname: "/settings/sync-window", params: { account: id } } as Href)} />
+          {rows.allInbox && <Row first={false} label={t("account.allInbox")} accessory={{ kind: "switch", on: shown.unified !== false, onChange: (unified) => void save({ unified }, t("account.allInbox")) }} />}
+        </Section>
+        {rows.ai && (
+          <Section title={t("account.part.ai")} note={t("mobile.ai.accountNote")}>
+            <Row first label={t("account.ai")} accessory={{ kind: "switch", on: shown.ai !== false, onChange: (on) => void save({ ai: on }, t("account.ai")) }} />
+            <Row first={false} label={t("account.feed")} accessory={{ kind: "switch", on: shown.feed !== false, onChange: (on) => void save({ feed: on }, t("account.feed")) }} />
+            {rows.followups && <Row first={false} label={t("account.followups")} lines={[{ text: t("account.followups.hint") }]} accessory={{ kind: "switch", on: shown.followups !== false, onChange: (on) => void save({ followups: on }, t("account.followups")) }} />}
           </Section>
         )}
         {sample ? (
@@ -115,11 +137,11 @@ export default function AccountPage() {
           <>
             {needsSignIn(account) && method !== "password" && (
               <Section>
-                <Row first label={t("account.signInAgain")} value={busy === "signIn" ? "…" : undefined} accessory={{ kind: "next" }} onPress={busy ? undefined : () => void signIn()} />
+                <Row first label={t("account.signInAgain")} value={busy === "signIn" ? "…" : undefined} accessory={{ kind: "next" }} disabled={busy !== null} onPress={() => void signIn()} />
               </Section>
             )}
             <Section>
-              <Row first label={t("account.remove")} tone="danger" value={busy === "remove" ? "…" : undefined} onPress={busy ? undefined : confirmRemove} />
+              <Row first label={t("account.remove")} tone="danger" value={busy === "remove" ? "…" : undefined} disabled={busy !== null} onPress={confirmRemove} />
             </Section>
           </>
         )}
