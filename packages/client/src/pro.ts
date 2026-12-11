@@ -1,4 +1,5 @@
 import { PAIR_CODE_DIGITS, type DevicesState, type Plan, type PlanState } from "@terno/core";
+import { localeTag, t, type Key } from "@terno/i18n";
 import type { RpcLike } from "./rpc";
 
 /**
@@ -134,6 +135,20 @@ export function proStanding(state: PlanState | undefined, hasOwner: boolean): Pr
   if (purchase.claim === "paid") return { kind: "starting" };
   // signed in to a Terno account without Pro: it's still signed in, and can sign out (Astra's plan 380 review, 5)
   return { kind: "free", canSignIn: hasOwner, account: purchase.account };
+}
+
+/** Plan 385 §4 (Neon's review, 4): what Pro adds, its own six lines feature by feature as setup names them (the owner, 2026-11-28), for every host's offer */
+export const PRO_BENEFITS = ["pro.plan.benefit.1", "pro.plan.benefit.2", "pro.plan.benefit.3", "pro.plan.benefit.4", "pro.plan.benefit.5", "pro.plan.benefit.6"] as const satisfies readonly Key[];
+
+/**
+ * Pro's line: its name (plan 308: the plan's own, Pro+, or Pro in the app's words), with when it renews or until when it
+ * lasts (a date the token doesn't give reads as plain Pro)
+ */
+export function proLine(plan: Extract<Plan, { tier: "pro" }>): string {
+  const name = plan.name ?? t("pro.plan.pro");
+  if (plan.periodEnd === null) return name;
+  const date = new Intl.DateTimeFormat(localeTag(), { day: "numeric", month: "long" }).format(plan.periodEnd);
+  return t(plan.renews ? "pro.plan.renews" : "pro.plan.until", { name, date });
 }
 
 export type DevicesRefusal = { ok: false; error: string; stepUp: boolean; kind: string | null };

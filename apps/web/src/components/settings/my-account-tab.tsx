@@ -1,7 +1,8 @@
-import type { OfferTier, Plan } from "@terno/core";
-import { localeTag, t } from "@terno/i18n";
+import type { OfferTier } from "@terno/core";
+import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Check } from "@terno/ui/icons";
+import { PRO_BENEFITS, proLine } from "@terno/client/pro";
 import { useEffect, useState } from "react";
 import { richT } from "~/lib/i18n";
 import { changePlan, checkPurchase, openPortal, readPlans, signOutOfTerno } from "~/lib/pro-account";
@@ -14,20 +15,6 @@ import { TernoAiReady } from "../terno-ai-ready";
 import { DevicesGroup } from "./devices-group";
 import { OwnerCard } from "./owner-card";
 import { ConfirmDialog, SettingsGroup } from "./parts";
-
-const longDate = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "numeric", month: "long" }).format(ms);
-
-/**
- * Pro's line: when it renews, or until when it lasts (rev. 11: a date the token doesn't give reads as plain Pro). Plan
- * 308: named as the plan is (Pro+, or Pro in the app's own words).
- */
-function proLine(plan: Extract<Plan, { tier: "pro" }>): string {
-  const name = tierName(plan);
-  if (plan.periodEnd === null) return name;
-  return plan.renews ? t("pro.plan.renews", { name, date: longDate(plan.periodEnd) }) : t("pro.plan.until", { name, date: longDate(plan.periodEnd) });
-}
-
-const PRO_BENEFITS = ["pro.plan.benefit.1", "pro.plan.benefit.2", "pro.plan.benefit.3", "pro.plan.benefit.4", "pro.plan.benefit.5", "pro.plan.benefit.6"] as const;
 
 /** What a plan does: the catalog's lines for it, or Pro's own six, feature by feature as setup names them (the owner, 2026-11-28). */
 function Benefits({ tier }: { tier: OfferTier | null }) {

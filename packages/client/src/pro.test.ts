@@ -1,7 +1,9 @@
 import { FREE_PLAN, type DevicesState, type PlanState } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
-import { describe, expect, it } from "vitest";
-import { codeDigits, codeKind, devicesAccount, proAccount, proStanding } from "./pro";
+import { setLocale } from "@terno/i18n";
+import en from "@terno/i18n/locales/en";
+import { beforeAll, describe, expect, it } from "vitest";
+import { codeDigits, codeKind, devicesAccount, PRO_BENEFITS, proAccount, proLine, proStanding } from "./pro";
 import type { RpcLike } from "./rpc";
 
 function fake(answers: Record<string, (params: unknown) => unknown>) {
@@ -129,5 +131,22 @@ describe("devicesAccount", () => {
     expect(applied).toEqual([state]);
     expect(await devices.remove("install-1234", false)).toEqual({ ok: false, error: "Confirm it’s you first.", stepUp: true, kind: null });
     expect(f.calls.at(-1)).toEqual(["devices.remove", { installId: "install-1234", lostOrStolen: false }]);
+  });
+});
+
+describe("plan 385 §4: Pro's line and what it adds, one for every host", () => {
+  beforeAll(() => setLocale("en", en));
+
+  it("names the plan, with when it renews or until when it lasts; no date is plain Pro", () => {
+    const pro = { tier: "pro" as const, renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month" as const };
+    expect(proLine(pro)).toBe("Pro");
+    expect(proLine({ ...pro, name: "Pro+" })).toBe("Pro+");
+    expect(proLine({ ...pro, periodEnd: Date.UTC(2027, 0, 15, 12) })).toMatch(/^Pro.*January 15/);
+    expect(proLine({ ...pro, renews: false, periodEnd: Date.UTC(2027, 0, 15, 12) })).not.toBe(proLine({ ...pro, periodEnd: Date.UTC(2027, 0, 15, 12) }));
+  });
+
+  it("Pro's six benefits, each in the catalog", () => {
+    expect(PRO_BENEFITS).toHaveLength(6);
+    for (const key of PRO_BENEFITS) expect(en[key]).toBeTruthy();
   });
 });

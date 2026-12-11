@@ -1,7 +1,7 @@
 /** Plan 372: Terno Pro through StoreKit 2, framework-free (the phone's My Account and its root's transaction listener). */
 import type { AppleSubmitResult } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { APPLE_PRO_PRODUCT_ID, appleOffered, appleVia, createApplePurchase, followTransactions, type AppleStore, type ApplePurchaseState, type StorePurchase, type StoreTransaction } from "./apple-purchase";
+import { APPLE_PRO_PRODUCT_ID, appleOffered, appleOfferView, appleVia, createApplePurchase, followTransactions, type AppleStore, type ApplePurchaseState, type StorePurchase, type StoreTransaction } from "./apple-purchase";
 
 const PRODUCT = APPLE_PRO_PRODUCT_ID;
 const TOKEN = "6f1c1f4e-4a3e-4c55-9a40-6b1f0e0c9a11";
@@ -259,5 +259,37 @@ describe("plan 372: where the App Store offer shows", () => {
     expect(appleOffered({ ...free, purchase: { ...free.purchase, claim: "paid" } }, { demo: false, storeKit: true })).toBe(false);
     expect(appleOffered({ ...free, offer: { available: false, tiers: [], revision: null } }, { demo: false, storeKit: true })).toBe(false);
     expect(appleOffered({ ...free, plan: { tier: "pro", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month", store: "apple" } }, { demo: false, storeKit: true })).toBe(false);
+  });
+
+  describe("plan 385 §4: what My Account shows of it", () => {
+    const ios = { demo: false, storeKit: true };
+    const priced = { product: { id: PRODUCT, displayPrice: "$17.99" }, missing: false };
+    const missing = { product: null, missing: true };
+
+    it("the sample mail: shown with StoreKit's price, never sold (plan 347 holds), even with a catalog that sells", () => {
+      expect(appleOfferView(free, { demo: true, storeKit: true }, priced)).toEqual({ kind: "sample", price: "$17.99" });
+      expect(appleOfferView(undefined, { demo: true, storeKit: true }, null)).toEqual({ kind: "sample", price: null });
+      expect(appleOffered(free, { demo: true, storeKit: true })).toBe(false);
+    });
+
+    it("eligible: sold with its price; StoreKit without the product says so; still loading is neither", () => {
+      expect(appleOfferView(free, ios, priced)).toEqual({ kind: "sell", price: "$17.99", missing: false });
+      expect(appleOfferView(free, ios, missing)).toEqual({ kind: "sell", price: null, missing: true });
+      expect(appleOfferView(free, ios, null)).toEqual({ kind: "sell", price: null, missing: false });
+    });
+
+    it("an empty catalog and a paid purchase being confirmed each have their own state", () => {
+      expect(appleOfferView({ ...free, offer: { available: false, tiers: [], revision: null } }, ios, priced)).toEqual({ kind: "closed" });
+      expect(appleOfferView({ ...free, offer: { ...free.offer, tiers: [] } }, ios, priced)).toEqual({ kind: "closed" });
+      expect(appleOfferView({ ...free, purchase: { ...free.purchase, claim: "paid" } }, ios, priced)).toEqual({ kind: "confirming" });
+    });
+
+    it("nothing for Pro already, without StoreKit, without a server, or by a dev run's stand-in", () => {
+      expect(appleOfferView({ ...free, plan: { tier: "pro", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month", store: "apple" } }, ios, priced)).toEqual({ kind: "none" });
+      expect(appleOfferView(free, { demo: false, storeKit: false }, null)).toEqual({ kind: "none" });
+      expect(appleOfferView(free, { demo: true, storeKit: false }, null)).toEqual({ kind: "none" });
+      expect(appleOfferView({ plan: { tier: "free" }, offer: { available: false, tiers: [], revision: null } }, ios, priced)).toEqual({ kind: "none" });
+      expect(appleOfferView({ ...free, offer: { ...free.offer, standIn: true } }, ios, priced)).toEqual({ kind: "none" });
+    });
   });
 });

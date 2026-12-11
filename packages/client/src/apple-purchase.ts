@@ -21,6 +21,30 @@ export function appleOffered(state: PlanState | undefined, o: { demo: boolean; s
   return !!state && o.storeKit && !o.demo && !state.offer.standIn && proOfferEligible({ state, simulated: false, demo: o.demo });
 }
 
+/**
+ * Plan 385 §4 (Astra's review, 6–7; Neon's, 4): what My Account shows of Pro's App Store offer, only as far as the app can
+ * tell the cases apart:
+ * - `sample`: the sample mail. Pro is shown, never sold (plan 347): what it adds and StoreKit's price, and the way to your
+ *   own mail, where the same card sells. Nothing to buy or restore here.
+ * - `sell`: offered (`appleOffered`): Get Pro and Restore Purchases, with StoreKit's price; `missing` when StoreKit has no
+ *   such product or can't be reached, said in one line.
+ * - `closed`: Terno's server sells no plan right now (its catalog is empty or off), said in one line.
+ * - `confirming`: a paid purchase is being confirmed (Pro's own Starting row says so).
+ * - `none`: nothing to offer here: Pro already, no App Store on this phone, no server in this build, or a dev run's
+ *   stand-in.
+ */
+export type AppleOfferView = { kind: "sample"; price: string | null } | { kind: "sell"; price: string | null; missing: boolean } | { kind: "closed" } | { kind: "confirming" } | { kind: "none" };
+
+export function appleOfferView(state: PlanState | undefined, o: { demo: boolean; storeKit: boolean }, store: Pick<ApplePurchaseState, "product" | "missing"> | null): AppleOfferView {
+  if (!o.storeKit) return { kind: "none" };
+  const price = store?.product?.displayPrice ?? null;
+  if (o.demo) return { kind: "sample", price };
+  if (appleOffered(state, o)) return { kind: "sell", price, missing: !price && !!store?.missing };
+  if (!state?.purchase || state.offer.standIn || state.plan.tier === "pro") return { kind: "none" };
+  if (state.purchase.claim === "paid") return { kind: "confirming" };
+  return !state.offer.available || state.offer.tiers.length === 0 ? { kind: "closed" } : { kind: "none" };
+}
+
 /** a transaction as StoreKit hands it out: its id (to finish it) and its signed JWS (what Terno's server verifies) */
 export interface StoreTransaction {
   id: string;
