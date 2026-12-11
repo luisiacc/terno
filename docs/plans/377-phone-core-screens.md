@@ -177,3 +177,23 @@ Fifteen findings, all fixed; each one Node can reach has a test that fails witho
 - **What opens it** (`lib/compose-open.ts`, `lib/composer.ts`): New message (the rightmost bar button on Mail's screens, from the list's account or the first the Inbox shows), an address in a mail (from the account it came to), Reply, Reply all (only where it reaches someone Reply doesn't) and Forward in the reader's Reply menu, a Drafts row. A composer already open is kept, its draft saved, before another opens.
 - **Send** asks before a message with nothing in it, then holds it for the Undo window: a pill over the tab bar (`ui/held-send.tsx`, design 10) says who it went to, its border draining over the window (react-native-svg; whole with reduced motion), and Undo takes it back (`scheduled.cancel`) and reopens the draft; too late says so.
 - **Not yet:** recipients as chips (design 05 draws them; they're text for now), attachments and photos, the AI Write button (Stage 4), rich text (Stage 6).
+
+### Astra's review of step 4
+
+Fifteen findings, all fixed (a844f1c4d); each one Node can reach has a test that fails without its fix (`draft-session`, `send-draft`, `composer`, `compose-open`, `held-send`, `scheduled-failures`), the rest are checked on the simulator.
+
+1. **Send freezes the draft.** Edits are refused while it's stored and held, a second Send is refused (`compose.cantChangeNow`), and every failure thaws it; Send works on the fields it was given.
+2. **Save and close keeps the only copy.** If the store refuses, the composer comes back with "Not saved" rather than closing.
+3. **Leaving the app saves.** The draft is flushed when the app leaves the foreground and when the message loses focus. The engine runs in the app's own process, so a draft lives as long as the app; nothing is written apart from `drafts.save`.
+4. **Discard deletes only the revision it saw**, and a refused delete brings the composer back with "Not deleted".
+5. **Drafts and the reader hear a save** (`composer.touched`), and a Drafts row reads its draft fresh before reopening it.
+6. **A prefilled draft (Reply, Forward, an address) is stored before it closes** (`materialize`), even untouched, if it was meant to be kept.
+7. **A forward's files are shown**, each with remove; the ones the phone can't send (no stored part) are named.
+8. **A held send that fails later says so**: "Couldn't send …" with Open Draft (`watchScheduledFailures`).
+9. **A plain-text edit drops the old HTML body**, so what's sent is what's on screen.
+10. **From is locked while files ride along**: they belong to the account they came from.
+11. **A stale send reopens as a recovered draft** (`session.lose()`), its text kept.
+12. **A late Undo never replaces a newer composer** (`composer.generation()`).
+13. **The pill sits above a snack.**
+14. **Suggestions answer only the token they were asked for** (keyed by account, the token's place and its text).
+15. **The reader shows the conversation's draft** after the messages ("Draft" and its first line), and Reply reopens it rather than starting another.
