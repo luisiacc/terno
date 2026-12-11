@@ -334,3 +334,15 @@ Codex reviewed the series (twelve points). Each fix has a test that fails withou
   Ops share the passes' one serialized session, a move waits for the pass (plan 107), and the drain stops the worker as
   the passes end. A test that queues a trash during a held pass never sees the MOVE go during the check. Only a change
   queued behind a pass that the settle cuts is left unknown, as iOS's own deadline would leave it.
+
+## Integration with plan 386, and Astra's review of it
+
+On the phone branch the form sits behind `ConnectChoices`' iCloud and other mail (`onOther`): Settings → Add account pushes `settings/add-account-imap`, Welcome's Add your mail pushes `welcome/other-mail`, which lands on Mail through `landOnMail` (`ImapAccountForm`'s `onDone`). The Settings-only "Other mail" button the build added went; the choices are one component. Astra's review of that wiring (7 findings, all fixed in one commit):
+
+1. The form had its own busy state, so Back to Add your mail while the server checked the password let the sample mail open (or a sign-in start) under it. The form now runs under the choices' flow: `ConnectFlow.hold(busy, work)` holds the one busy state until the work settles, Mail landed included. Tests: a hold blocks `openSample`, `connect` and a second hold, frees on settle and on a throw, and never calls the choices' `connected`.
+2. Sign In Again offered Continue with Google for a Gmail address, which adds an account rather than reconnecting this one: `adviceFor` takes the sign-ins on offer, none when signing in again.
+3. A new account from Settings' top-level Add account row left the picker in history (`dismissTo("/settings/accounts")` replaced only the form): it now pops the form and the picker under it, back to Settings or Accounts.
+4. On Android the form offered Google's sign-in (not built there) or Microsoft's (no signature hash): advice follows `connectChoice`'s providers; Gmail falls to its app password. Test in `imap-form.test.ts`.
+5. The onboarding form's Back is named Add your mail on both paths (`headerBackTitle`).
+6. The form is titled as the choice that opened it (`otherMailTitle`: Other mail on Android); `mobile.imap.choice` went.
+7. The success haptic on a new account, as the sign-ins have.
