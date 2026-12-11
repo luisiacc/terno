@@ -4777,6 +4777,16 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.ai.sample": "The sample mail uses an offline demo model, so you can try every AI feature without an account.",
   "mobile.ai.features": "Features",
   "mobile.ai.accountNote": "Turn these off and this account’s mail is never sent to the AI, or shown in “What matters”.",
+  // plan 381: notifications and the app icon's number on the phone
+  "mobile.notify.ask": "Get a notification when new mail needs you.",
+  "mobile.notify.turnOn": "Turn On",
+  "mobile.settings.notify": "Notify me of new mail",
+  "mobile.settings.notify.hint": "New mail from people you’ve written to, replies in your conversations, and mail Gmail marks important, found when Terno checks in the background. iOS decides how often it checks.",
+  "mobile.settings.notify.hintWhatMatters": "New mail that needs you in “What matters”, found when Terno checks in the background. iOS decides how often it checks.",
+  "mobile.settings.notify.denied": "Notifications from Terno are off in iOS Settings. Allow them there to hear about new mail.",
+  "mobile.settings.notify.openSettings": "Open Settings",
+  "mobile.settings.badge.hint": "Unread conversations in the Inbox of every account.",
+  "mobile.settings.badge.hintWhatMatters": "What needs you in “What matters”.",
   "web.provider.gmailInPage": "In the browser, Gmail connects with Google sign-in on this page.",
 
   // ── system notifications (plan 41)

@@ -1,10 +1,14 @@
-import { UNDO_SEND_SECONDS } from "@terno/core";
+import { todayOffered } from "@terno/client/ai-offer";
 import type { SettingsChange } from "@terno/client/boot";
+import { leadScreen, UNDO_SEND_SECONDS } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import { Linking, Platform, ScrollView, StyleSheet } from "react-native";
+import { lifecycleNative } from "../../host/lifecycle-native";
 import { useBoot, useChangeSettings } from "../../lib/boot";
 import { languageName, perAppLanguage } from "../../lib/settings";
+import { useMailbox } from "../../lib/mailbox-context";
+import { useNotifyPermission } from "../../lib/notify-permission";
 import { Row, Section } from "../../ui/grouped";
 import { Loading } from "../../ui/kit";
 import { snack } from "../../ui/snack-store";
@@ -19,6 +23,8 @@ import { snack } from "../../ui/snack-store";
 export default function General() {
   const boot = useBoot();
   const save = useChangeSettings();
+  const { which } = useMailbox();
+  const { permission, request } = useNotifyPermission();
   if (!boot) {
     return (
       <>
@@ -58,6 +64,8 @@ export default function General() {
               <Row key={n} first={false} label={t("settings.general.undoSendTime.seconds", { count: n })} accessory={{ kind: "check", on: s.undoSendSeconds === n }} onPress={() => change({ undoSendSeconds: n })} />
             ))}
         </Section>
+        {/* plan 381 §5: yours only (the sample mail notifies nothing), where the phone can notify */}
+        {which === "mail" && lifecycleNative() && <Notifications settings={s} lead={leadScreen(s.firstScreen, todayOffered({ devAi: boot.devAi ?? null, settings: s, accounts: boot.accounts }))} permission={permission} request={request} change={change} />}
         <Section title={t("mobile.settings.reading")} note={s.remoteImages === "always" ? t("settings.general.remoteImages.hintOn") : t("settings.general.remoteImages.hint")}>
           <Row first label={t("settings.general.remoteImages")} accessory={{ kind: "switch", on: s.remoteImages === "always", onChange: (on) => change({ remoteImages: on ? "always" : "ask" }) }} />
         </Section>
@@ -66,6 +74,39 @@ export default function General() {
           <Row first={false} label={t("settings.appearance.htmlMail.paper")} accessory={{ kind: "check", on: s.htmlMailAppearance === "paper" }} onPress={() => change({ htmlMailAppearance: "paper" })} />
         </Section>
       </ScrollView>
+    </>
+  );
+}
+
+/**
+ * Notifications (plan 381 §5): the switch, sender and subject, and the app icon's number, with the phone's words. iOS's
+ * permission comes first: not yet asked, turning it on asks; refused, one line says where to allow it, with Open Settings.
+ */
+function Notifications({ settings: s, lead, permission, request, change }: {
+  settings: NonNullable<ReturnType<typeof useBoot>>["settings"];
+  lead: ReturnType<typeof leadScreen>;
+  permission: ReturnType<typeof useNotifyPermission>["permission"];
+  request: ReturnType<typeof useNotifyPermission>["request"];
+  change: (patch: SettingsChange) => void;
+}) {
+  const denied = permission === "denied";
+  const allowed = permission === "granted" || permission === "provisional";
+  const on = s.notifications && allowed;
+  const toggle = async (next: boolean) => {
+    if (next && permission === "notDetermined" && (await request()) === "denied") return;
+    change({ notifications: next });
+  };
+  const hint = lead === "whatMatters" ? t("mobile.settings.notify.hintWhatMatters") : t("mobile.settings.notify.hint");
+  return (
+    <>
+      <Section title={t("settings.general.notifications")} note={denied ? t("mobile.settings.notify.denied") : hint}>
+        <Row first label={t("mobile.settings.notify")} accessory={{ kind: "switch", on, disabled: denied, onChange: (next) => void toggle(next) }} />
+        {denied && <Row first={false} label={t("mobile.settings.notify.openSettings")} accessory={{ kind: "open" }} onPress={() => void Linking.openSettings()} />}
+        <Row first={false} label={t("settings.general.notifyPreview")} lines={[{ text: t("settings.general.notifyPreview.hint") }]} accessory={{ kind: "switch", on: s.notificationPreview, disabled: !on, onChange: (notificationPreview) => change({ notificationPreview }) }} />
+      </Section>
+      <Section note={t(lead === "whatMatters" ? "mobile.settings.badge.hintWhatMatters" : "mobile.settings.badge.hint")}>
+        <Row first label={t(lead === "whatMatters" ? "settings.general.badgeWhatMattersWeb" : "settings.general.badgeWeb")} accessory={{ kind: "switch", on: s.dockBadge, onChange: (dockBadge) => change({ dockBadge }) }} />
+      </Section>
     </>
   );
 }

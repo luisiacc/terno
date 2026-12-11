@@ -1,4 +1,4 @@
-import { BackendCore, type BackendCoreOptions, type CloudSetup, type SecretCipher } from "@terno/backend/portable";
+import { BackendCore, type AttentionHost, type BackendCoreOptions, type CloudSetup, type SecretCipher } from "@terno/backend/portable";
 import type { HostInfo, Transport } from "@terno/core/rpc";
 import { openDatabaseWith, SqlMailStore, type SqliteDriver } from "@terno/db/portable";
 import type { IncomingProcessor } from "@terno/mail/incoming-processing";
@@ -61,6 +61,16 @@ export interface EngineOptions {
    * due reminders, sends and a look at the mail come at once.
    */
   screen?: { active(): boolean; listen(changed: (active: boolean) => void): () => void };
+  /**
+   * Plan 381 §7: the device's network (expo-network), its state at start and each change. Offline, accounts say so at
+   * once and nothing polls; a probe looks when it returns (plan 20). None: online, as before.
+   */
+  network?: { online(): Promise<boolean>; listen(changed: (online: boolean) => void): () => void };
+  /**
+   * Plan 381 §4: notifications and the badge (yours only; the sample mail notifies nothing). With it, catch-up is news:
+   * a cold launch's first pass says what came since the last life, as a background check needs (§2).
+   */
+  attention?: AttentionHost;
 }
 
 export interface Engine {
@@ -106,6 +116,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
     await (built ? built.stop() : opened?.close())?.catch(() => {});
   };
   try {
+    let online = (await options.network?.online().catch(() => true)) ?? true;
     for (let attempt = 0; ; attempt++) {
       const db = openDatabaseWith(options.driver, options.path, { uuid: () => options.platform.uuid() });
       database = db;
@@ -127,6 +138,10 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         ...(options.openExternal ? { openExternal: options.openExternal } : {}),
         host: MOBILE_HOST,
         sliceBudgetMs: PHONE_SLICE_MS,
+        ...(options.attention ? { attention: options.attention, catchUpIsNews: true } : {}),
+        // plan 381 §8: launched behind (a background refresh), model calls and Terno's server wait for the front
+        ...(options.screen && !options.screen.active() ? { away: true } : {}),
+        online,
         demoAi: options.demoAi,
         ...(options.incomingProcessor ? { incomingProcessor: options.incomingProcessor() } : {}),
         ...(options.signingWorker ? { signingWorker: options.signingWorker } : {}),
@@ -150,10 +165,19 @@ export async function startEngine(options: EngineOptions, transport: Transport):
     const disconnect = started.connect(transport, { clientId: PHONE_CLIENT, origin: "renderer" });
     const screen = options.screen;
     if (screen?.active()) started.windowFocus(PHONE_CLIENT, true);
+    // plan 381 §8: behind, the phone counts as away (model calls held); back in front it wakes as after a Mac's sleep
     const stopWaking =
       screen?.listen((active) => {
+        if (active) started.away(false);
         started.windowFocus(PHONE_CLIENT, active);
-        if (active) started.networkChanged(true, "wake");
+        if (active) started.networkChanged(online, "wake");
+        else started.away(true);
+      }) ?? (() => {});
+    const stopNetwork =
+      options.network?.listen((next) => {
+        if (next === online) return;
+        online = next;
+        started.networkChanged(next, next ? "online" : "offline");
       }) ?? (() => {});
     let stopping: Promise<void> | null = null;
     const opened = store!;
@@ -161,6 +185,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
     const stop = () =>
       (stopping ??= (async () => {
         stopWaking();
+        stopNetwork();
         disconnect();
         transport.close();
         try {

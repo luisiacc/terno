@@ -4,4 +4,6 @@
  */
 import "./src/polyfills";
 import "./src/i18n";
+// plan 381: the lifecycle's listeners, before any screen (a background launch renders none)
+import "./src/host/install-lifecycle";
 import "expo-router/entry";

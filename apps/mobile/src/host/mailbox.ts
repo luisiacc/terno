@@ -28,7 +28,12 @@ export interface MailboxClient {
   close(): void;
 }
 
-export interface MailboxDeps<C extends MailboxClient> {
+/** what an open gives back: at least a way to stop it */
+export interface OpenEngine {
+  stop(): Promise<void>;
+}
+
+export interface MailboxDeps<C extends MailboxClient, E extends OpenEngine = OpenEngine> {
   /** which mailbox was open last; anything unreadable is `mail` */
   readOpen(): Which;
   /** remembered for the next launch; one that can't be written leaves yours to open (Astra's plan 379 review) */
@@ -36,7 +41,7 @@ export interface MailboxDeps<C extends MailboxClient> {
   /** the folder builds before plan 379 wrote (only ever the demo): gone, quietly if it can't be */
   removeLegacy(): void;
   makeClient(): C;
-  start(which: Which, transport: Transport): Promise<{ stop(): Promise<void> }>;
+  start(which: Which, transport: Transport): Promise<E>;
   /** before a switch: puts away what's open (a draft saved, stores cleared); a reason to stay where it is, or null */
   beforeSwitch(): Promise<string | null>;
   log?(message: string, error: unknown): void;
@@ -48,8 +53,13 @@ export interface MailboxState<C> {
   engine: EngineKind;
 }
 
-export interface Mailboxes<C> {
+export interface Mailboxes<C, E extends OpenEngine = OpenEngine> {
   get(): MailboxState<C>;
+  /**
+   * Plan 381: the open mailbox's engine once its open settles (null: it failed, or a newer open replaced it), for the
+   * host's own work behind the screens (a background check, a notification's action)
+   */
+  opened(): Promise<{ which: Which; engine: E } | null>;
   subscribe(listener: () => void): () => void;
   /** at launch: the old folder gone, the last mailbox opened */
   boot(): void;
@@ -59,11 +69,11 @@ export interface Mailboxes<C> {
   switchTo(which: Which): Promise<"switched" | "already" | "busy" | { refused: string }>;
 }
 
-export function mailboxes<C extends MailboxClient>(deps: MailboxDeps<C>): Mailboxes<C> {
+export function mailboxes<C extends MailboxClient, E extends OpenEngine = OpenEngine>(deps: MailboxDeps<C, E>): Mailboxes<C, E> {
   let state: MailboxState<C> = { which: "mail", client: deps.makeClient(), engine: "opening" };
   /** the latest open's number: an older one that comes up late is stopped, never shown */
   let generation = 0;
-  let running: Promise<{ stop(): Promise<void> } | null> = Promise.resolve(null);
+  let running: Promise<E | null> = Promise.resolve(null);
   let switching = false;
   let booted = false;
   const listeners = new Set<() => void>();
@@ -99,6 +109,15 @@ export function mailboxes<C extends MailboxClient>(deps: MailboxDeps<C>): Mailbo
 
   return {
     get: () => state,
+    async opened() {
+      // a switch or retry may replace the open meanwhile: the latest one's, once it settles
+      for (;;) {
+        const mine = generation;
+        const engine = await running;
+        if (mine !== generation) continue;
+        return engine && state.engine === "ready" ? { which: state.which, engine } : null;
+      }
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

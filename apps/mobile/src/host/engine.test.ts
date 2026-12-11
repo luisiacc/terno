@@ -136,6 +136,68 @@ describe("plan 376: the phone's engine", () => {
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
+  it("plan 381 §8: launched behind, it starts away; on the screen it's back before it wakes; leaving, away again", async () => {
+    let changed: ((active: boolean) => void) | null = null;
+    const engine = await startEngine(options(join(dir, "away.db"), { screen: { active: () => false, listen: (c) => ((changed = c), () => {}) } }), createMemoryTransportPair()[1]);
+    expect(engine.backend.front.away).toBe(true);
+    const order: string[] = [];
+    vi.spyOn(engine.backend, "away").mockImplementation(function (this: BackendCore, away: boolean) {
+      order.push(`away ${away}`);
+      BackendCore.prototype.away.call(this, away);
+    });
+    vi.spyOn(engine.backend, "networkChanged").mockImplementation(() => void order.push("wake"));
+    changed!(true);
+    expect(engine.backend.front.away).toBe(false);
+    changed!(false);
+    expect(engine.backend.front.away).toBe(true);
+    expect(order).toEqual(["away false", "wake", "away true"]);
+    await engine.stop();
+  });
+
+  it("plan 381 §7: the network's state at start and each change reach the engine; the wake says the real state", async () => {
+    let changed: ((online: boolean) => void) | null = null;
+    let active: ((active: boolean) => void) | null = null;
+    const stopListening = vi.fn();
+    const engine = await startEngine(
+      options(join(dir, "net.db"), {
+        network: { online: async () => false, listen: (c) => ((changed = c), stopListening) },
+        screen: { active: () => true, listen: (c) => ((active = c), () => {}) },
+      }),
+      createMemoryTransportPair()[1],
+    );
+    expect((engine.backend as unknown as { connectivity: { online: boolean } }).connectivity.online).toBe(false);
+    const net = vi.spyOn(engine.backend, "networkChanged");
+    changed!(false);
+    expect(net).not.toHaveBeenCalled();
+    active!(false);
+    active!(true);
+    expect(net).toHaveBeenLastCalledWith(false, "wake");
+    changed!(true);
+    expect(net).toHaveBeenLastCalledWith(true, "online");
+    changed!(false);
+    expect(net).toHaveBeenLastCalledWith(false, "offline");
+    await engine.stop();
+    expect(stopListening).toHaveBeenCalledOnce();
+  });
+
+  it("plan 381 §7: an action taken offline is stored, and is still queued after the engine stops and opens again", async () => {
+    const path = join(dir, "offline-op.db");
+    const offline = { online: async () => false, listen: () => () => {} };
+    const [c1, s1] = createMemoryTransportPair();
+    const first = await startEngine(options(path, { network: offline, seed: async (store) => (await seedDemo(store, { threads: 5, accounts: 1 }), true) }), s1);
+    const client = new RpcClient(c1);
+    const [thread] = (await client.call("threads.list", { view: "inbox", limit: 1 })).items;
+    await client.call("threads.act", { threadIds: [thread!.id], action: "archive" });
+    const queued = (await first.store.debug.snapshot()).ops.filter((o) => o.state !== "done");
+    expect(queued.length).toBeGreaterThan(0);
+    await first.stop();
+
+    const again = await startEngine(options(path, { network: offline }), createMemoryTransportPair()[1]);
+    const after = (await again.store.debug.snapshot()).ops.filter((o) => o.state !== "done");
+    expect(after.map((o) => o.id)).toEqual(queued.map((o) => o.id));
+    await again.stop();
+  });
+
   it("Neon's plan 380 review (4): the phone is a window in front while it's on the screen, and not once it leaves", async () => {
     let changed: ((active: boolean) => void) | null = null;
     const focus = vi.spyOn(BackendCore.prototype, "windowFocus");

@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { useBoot } from "../../../lib/boot";
 import { folderOfParam, type MailboxParams } from "../../../routes";
 import { ThreadList } from "../../../ui/thread-list";
+import { ConnectionLine } from "../../../ui/connection-line";
 import { HeaderActions } from "../../../ui/header-actions";
 
 /** One mailbox (plan 377 §2): a view, an account's Inbox, a category's or a folder's list, a page at a time, its rows acting through it. */
@@ -29,7 +30,7 @@ export default function Mailbox() {
     <>
       <Stack.Screen options={{ title }} />
       <HeaderActions compose={{ accountId }} />
-      <ThreadList source={source} tab="mail" label={title} empty={t(inbox ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} />
+      <ThreadList source={source} tab="mail" label={title} empty={t(inbox ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={<ConnectionLine />} />
     </>
   );
 }

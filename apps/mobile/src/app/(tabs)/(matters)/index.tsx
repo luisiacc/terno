@@ -8,6 +8,7 @@ import { useRpc } from "../../../lib/use-rpc";
 import { usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
 import { Loading, Pill } from "../../../ui/kit";
+import { ConnectionLine } from "../../../ui/connection-line";
 import { DigestItem, FeedItem } from "../../../ui/feed-row";
 import { HeaderActions } from "../../../ui/header-actions";
 
@@ -68,9 +69,12 @@ export default function WhatMatters() {
         data={items}
         keyExtractor={(d) => d.key}
         ListHeaderComponent={
-          <Text accessibilityRole="summary" style={[styles.lead, { color: p.sentence }]}>
-            {clear ? t("today.empty") : [lead.due, lead.waiting].filter(Boolean).join(" ")}
-          </Text>
+          <>
+            <ConnectionLine />
+            <Text accessibilityRole="summary" style={[styles.lead, { color: p.sentence }]}>
+              {clear ? t("today.empty") : [lead.due, lead.waiting].filter(Boolean).join(" ")}
+            </Text>
+          </>
         }
         renderItem={({ item, index }) => <Entry d={item} now={now} first={index === 0 || items[index - 1]?.type === "pills"} digest={list.digest} pills={pills} />}
       />

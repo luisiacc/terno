@@ -9,10 +9,13 @@ import { clearOpenedAttachments } from "../lib/attachment-open";
 import { ClientProvider } from "../client-context";
 import { BootProvider, useBoot } from "../lib/boot";
 import { MailboxProvider, type MailboxControl } from "../lib/mailbox-context";
+import { useNoticeOpen } from "../lib/notice-open";
 import { landsOnMail, welcomeShown } from "../lib/sign-in";
+import { noticeOpen } from "../host/phone-notices";
 import { mailbox } from "../rpc";
 import { palettes, usePalette } from "../theme";
 import { MenuSheetHost } from "../ui/action-sheet";
+import { NotifyAsk } from "../ui/notify-ask";
 import { ComposerHost } from "../ui/composer";
 import { DevicesWatch } from "../ui/devices-watch";
 import { EngineFailed } from "../ui/engine-failed";
@@ -88,6 +91,8 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
     onLanded();
     router.navigate("/mail");
   }, [welcome, accounts, landing, onLanded, router]);
+  // plan 381 §4: a notification's tap, once yours is on the screen
+  useNoticeOpen(noticeOpen, which, accounts, welcome);
   if (!boot) return <Opening />;
   return (
     <>
@@ -102,6 +107,8 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
         </Stack.Protected>
       </Stack>
       {!welcome && <ComposerHost />}
+      {/* plan 381 §5: notifications offered at a calm moment, yours only */}
+      {!welcome && which === "mail" && <NotifyAsk />}
     </>
   );
 }

@@ -9,7 +9,11 @@ vi.mock("terno-sqlite", () => ({ TernoSqlite: {} }));
 vi.mock("../demo/corpus", () => ({ DEMO_CORPUS_GZ: "" }));
 vi.mock("../demo/seed", () => ({ demoSeedStopped: () => false, readCorpus: () => null, seedPhoneDemo: async () => {} }));
 const disk = { full: true };
-const started: { oauth?: unknown; cloud?: { cloudUrl: string }; deviceName?: string }[] = [];
+const started: { oauth?: unknown; cloud?: { cloudUrl: string }; deviceName?: string; attention?: unknown; network?: unknown }[] = [];
+// plan 381: the phone's attention host and network, faked
+const phoneNotices = { badge() {}, notify() {} };
+vi.mock("./phone-notices", () => ({ notices: phoneNotices }));
+vi.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: true }), addNetworkStateListener: () => ({ remove() {} }) }));
 vi.mock("./engine", () => ({ startEngine: async (options: (typeof started)[number]) => (started.push(options), { stop: async () => {} }) }));
 // the worker runtimes are made when a job first needs one: never, here
 vi.mock("./worklets", () => ({ openWorklet: () => { throw new Error("no worker runtime in this test"); } }));
@@ -44,6 +48,10 @@ describe("plan 379 §1: opening one of the phone's mailboxes", () => {
     expect(started[0]!.cloud?.cloudUrl).toBe("https://cloud.terno.app");
     expect(started[1]!.cloud).toBeUndefined();
     expect(started[0]!.deviceName).toBe("iPhone 16 Pro");
+    // plan 381 §4: yours notifies and badges; the sample mail does neither. Both know the network
+    expect(started[0]!.attention).toBe(phoneNotices);
+    expect(started[1]!.attention).toBeUndefined();
+    expect(started[0]!.network).toBeDefined();
   });
 });
 

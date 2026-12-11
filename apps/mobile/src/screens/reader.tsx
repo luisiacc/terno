@@ -32,6 +32,7 @@ import { useHidesTabBar } from "../ui/tab-bar";
 import type { MenuEntry } from "../ui/menu-store";
 import { categoryEntry, moveEntry, threadMenu, type ThreadActs } from "../ui/thread-menu";
 import type { ReaderLink } from "../lib/reader-protocol";
+import { notices } from "../host/phone-notices";
 
 /**
  * The conversation (design 04-reader), pushed with iOS's own transition in whichever tab's stack opened it: its subject,
@@ -64,9 +65,12 @@ export function Reader() {
   useFocusEffect(
     useCallback(() => {
       const at = readOnOpen(looked.current, { loaded, unread, preview });
+      const opened = at.looked && !looked.current;
       looked.current = at.looked;
       // a failure leaves it unread, as it was
       if (at.mark) client.call("threads.act", { threadIds: [threadId], action: "markRead" }).catch(() => {});
+      // plan 381 §4: opened, its notifications go, as reading it in Apple Mail takes them away
+      if (opened) void notices?.sweepThreads([threadId]);
     }, [client, loaded, unread, threadId, preview]),
   );
   const listed = useMemo(() => placeOfParam(from), [from]);

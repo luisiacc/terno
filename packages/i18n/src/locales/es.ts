@@ -4709,6 +4709,16 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.ai.sample": "El correo de ejemplo usa un modelo de demostración sin conexión, para que pruebes todas las funciones de IA sin una cuenta.",
   "mobile.ai.features": "Funciones",
   "mobile.ai.accountNote": "Desactívalas y el correo de esta cuenta nunca se envía a la IA ni aparece en «Lo importante».",
+  // plan 381: notifications and the app icon's number on the phone
+  "mobile.notify.ask": "Recibe un aviso cuando un correo nuevo te necesite.",
+  "mobile.notify.turnOn": "Activar",
+  "mobile.settings.notify": "Avisarme del correo nuevo",
+  "mobile.settings.notify.hint": "Correo nuevo de personas a las que has escrito, respuestas en tus conversaciones y lo que Gmail marca como importante, cuando Terno revisa en segundo plano. iOS decide cada cuánto revisa.",
+  "mobile.settings.notify.hintWhatMatters": "Correo nuevo que te necesita en «Lo importante», cuando Terno revisa en segundo plano. iOS decide cada cuánto revisa.",
+  "mobile.settings.notify.denied": "Las notificaciones de Terno están desactivadas en Ajustes de iOS. Actívalas allí para enterarte del correo nuevo.",
+  "mobile.settings.notify.openSettings": "Abrir Ajustes",
+  "mobile.settings.badge.hint": "Conversaciones sin leer en Entrada de todas las cuentas.",
+  "mobile.settings.badge.hintWhatMatters": "Lo que te necesita en «Lo importante».",
   "web.provider.gmailInPage": "En el navegador, Gmail se conecta con el inicio de sesión de Google de esta página.",
 
   // ── system notifications (plan 41)

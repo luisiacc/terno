@@ -55,6 +55,7 @@ const ICONS = {
   rules: { ios: "line.3.horizontal.decrease.circle", android: "filter_alt" },
   signature: { ios: "signature", android: "signature" },
   snippet: { ios: "text.quote", android: "short_text" },
+  offline: { ios: "wifi.slash", android: "wifi_off" },
 } as const;
 
 export type IconName = keyof typeof ICONS;

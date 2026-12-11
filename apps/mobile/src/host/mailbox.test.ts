@@ -196,4 +196,23 @@ describe("plan 379 §1: the phone's two mailboxes", () => {
     expect(h.m.get().engine).toBe("ready");
     expect(h.deps.log).toHaveBeenCalledWith("[mailbox] not remembered", expect.any(Error));
   });
+
+  it("plan 381: opened() is the open mailbox's engine once it settles, the latest open's after a switch, null when it failed", async () => {
+    const h = harness();
+    expect(await h.m.opened()).toBeNull();
+    h.m.boot();
+    const first = h.m.opened();
+    h.opens[0]!.resolve();
+    expect(await first).toMatchObject({ which: "mail", engine: { stop: expect.any(Function) } });
+    const switching = h.m.switchTo("demo");
+    const during = h.m.opened();
+    await h.settle();
+    h.opens[1]!.reject(new Error("no space"));
+    await switching;
+    expect(await during).toBeNull();
+    h.m.retry();
+    const again = h.m.opened();
+    h.opens[2]!.resolve();
+    expect((await again)?.which).toBe("demo");
+  });
 });

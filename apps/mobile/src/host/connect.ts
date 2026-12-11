@@ -7,12 +7,14 @@ import { AppState, Linking, Platform } from "react-native";
 import { DEMO_CORPUS_GZ } from "../demo/corpus";
 import { demoSeedStopped, readCorpus, seedPhoneDemo } from "../demo/seed";
 import * as Device from "expo-device";
+import * as Network from "expo-network";
 import { mobileCipher } from "./cipher";
 import { phoneCloud } from "./cloud";
 import { startEngine, type Engine, type EngineOptions } from "./engine";
 import { whichOf, type Which } from "./mailbox";
 import { expoFileSystem, fileUrl, mobilePlatform, pathOf, secureKeyStore, systemAuthBrowser } from "./expo";
 import { phoneClients } from "./oauth-clients";
+import { notices } from "./phone-notices";
 import { signInSheet } from "./sign-in-sheet";
 import { TernoSqlite } from "terno-sqlite";
 import { jsiSqliteDriver } from "./sqlite-driver";
@@ -79,11 +81,27 @@ function phoneOptions(which: Which): EngineOptions {
         return () => sub.remove();
       },
     },
+    network: phoneNetwork,
+    // plan 381 §4: yours notifies and badges; the sample mail does neither
+    ...(!demo && notices && { attention: notices }),
     log: (level, message, extra) => {
       if (__DEV__) console[level === "info" ? "log" : level](`[engine] ${message}`, extra ?? "");
     },
   };
 }
+
+/**
+ * Plan 381 §7: the device's network from expo-network (NWPathMonitor; ConnectivityManager on Android). Online unless it
+ * says otherwise: a reachability it doesn't know yet isn't offline.
+ */
+const onlineOf = (s: Network.NetworkState) => s.isConnected !== false && s.isInternetReachable !== false;
+const phoneNetwork: NonNullable<EngineOptions["network"]> = {
+  online: async () => onlineOf(await Network.getNetworkStateAsync()),
+  listen(changed) {
+    const sub = Network.addNetworkStateListener((s) => changed(onlineOf(s)));
+    return () => sub.remove();
+  },
+};
 
 /** Opens `which`'s engine on the screens' transport; options that can't be built fail the open, never throw */
 export async function phoneStart(which: Which, transport: Transport): Promise<Engine> {
