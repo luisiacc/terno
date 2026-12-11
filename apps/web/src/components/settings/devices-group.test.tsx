@@ -267,7 +267,7 @@ describe("plan 320: Devices in My Account", () => {
     await click("devices-share-ai-switch");
     expect(calls("devices.setSwitch")).toEqual([{ switch: "shareAiWork", on: false }]);
     expect(q("devices-share-ai-switch")!.getAttribute("aria-checked")).toBe("false");
-    expect(text("devices-joined")).toContain("This Mac now uses the settings from your other devices. 200 snippets is the most Terno keeps; the 12 oldest from this Mac weren’t added.Use this Mac’s settings instead");
+    expect(text("devices-joined")).toContain("This Mac now uses the settings from your other devices. 200 snippets is the most Terno keeps; the 12 oldest from this device weren’t added.Use this Mac’s settings instead");
     answers.set("devices.restoreOwnSettings", () => PAIRED);
     await click("devices-restore");
     await settle();

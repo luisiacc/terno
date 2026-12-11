@@ -262,7 +262,8 @@ export async function connectExistingGoogle(b: Backend, account: Account, flow: 
     // plan 379: a sign-in the person closed (the phone's sheet) or let run out says so, as Microsoft's does, and so do
     // Google's own refusals (declined, an administrator's policy, no mail access; Astra's plan 379 review); anything
     // else stays Google's invalid answer
-    if (isSignInEnded(error) || error instanceof ProviderError) throw error;
+    // in its own words, still the person's request refused (BAD_REQUEST), never our failure
+    if (isSignInEnded(error) || error instanceof ProviderError) throw new RpcError("BAD_REQUEST", error.message, undefined, { i18n: error.i18n, cause: error });
     throw invalidRenewal();
   }
   b.assertSignIn(account.id, flow);
