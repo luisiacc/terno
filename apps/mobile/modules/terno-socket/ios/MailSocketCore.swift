@@ -27,8 +27,8 @@ public struct MailSocketTls: Sendable {
 
 /// a socket's bytes come in pieces at most this big (the engine asks again for more)
 let readChunk = 64 * 1024
-/// STARTTLS's handshake: the trust answer comes this soon or the upgrade fails
-let handshakeSeconds: Double = 30
+/// a TLS handshake (from the start or STARTTLS): the trust answer comes this soon or the socket fails
+public let handshakeSeconds: Double = 30
 
 final class MailConnection: @unchecked Sendable {
   let task: URLSessionStreamTask
@@ -103,19 +103,29 @@ final class MailConnection: @unchecked Sendable {
 public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   private let lock = NSLock()
   private var connections: [Int: MailConnection] = [:]
-  private var byTask: [Int: MailConnection] = [:]
+  /// by the task itself: a stream task's `taskIdentifier` is 0 for every one (measured), so it can't tell two apart
+  private var byTask: [ObjectIdentifier: MailConnection] = [:]
   private var nextId = 1
   /// extra roots for tests on a Mac (a fixture's CA); never set by the app, which trusts only the system
   private let anchors: [SecCertificate]
-  private lazy var session: URLSession = {
+  private let handshake: Double
+  /// one session for every socket, made under the lock (a lazy var isn't thread-safe: two first opens at once made two,
+  /// and task ids are per session), let go by `invalidate` (a session keeps its delegate until then)
+  private var made: URLSession?
+  private var session: URLSession {
+    lock.lock(); defer { lock.unlock() }
+    if let made { return made }
     let configuration = URLSessionConfiguration.default
     configuration.urlCache = nil
     configuration.httpCookieStorage = nil
-    return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-  }()
+    let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+    made = session
+    return session
+  }
 
-  public init(anchors: [SecCertificate] = []) {
+  public init(anchors: [SecCertificate] = [], handshakeSeconds: Double = handshakeSeconds) {
     self.anchors = anchors
+    self.handshake = handshakeSeconds
   }
 
   private func connection(_ id: Int) throws -> MailConnection {
@@ -129,7 +139,7 @@ public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked 
     let id = nextId
     nextId += 1
     connections[id] = c
-    byTask[c.task.taskIdentifier] = c
+    byTask[ObjectIdentifier(c.task)] = c
     return id
   }
 
@@ -149,8 +159,18 @@ public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked 
         // handshake does, before any trust answer, and its bytes wait for the first `read`
         task.readData(ofMinLength: 1, maxLength: readChunk, timeout: 0) { data, atEOF, error in
           let result = Self.readResult(c, data, atEOF, error)
-          if case .failure(let failure) = result { c.settleTrust(.failure(failure)) }
+          switch result {
+          case .failure(let failure): c.settleTrust(.failure(failure))
+          // the server closed before any trust answer: no handshake is coming (Codex code review 3; CFNetwork was seen
+          // to hold this read until the deadline below instead, which ends it then)
+          case .success(nil): c.settleTrust(.failure(MailSocketFailure(code: "ECONNRESET", message: "The server closed the connection before TLS")))
+          default: break
+          }
           c.hold(result)
+        }
+        // a server that takes the connection and never answers the handshake (Codex code review 3), as startTls
+        DispatchQueue.global().asyncAfter(deadline: .now() + self.handshake) {
+          c.settleTrust(.failure(MailSocketFailure(code: "ETIMEDOUT", message: "TLS didn't start in time")))
         }
       }
       return (id, tls)
@@ -189,7 +209,7 @@ public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked 
         c.awaitTrust { continuation.resume(with: $0.mapError { $0 as Error }) }
         // the handshake starts here, with nothing pending (measured: the trust question comes within milliseconds)
         c.task.startSecureConnection()
-        DispatchQueue.global().asyncAfter(deadline: .now() + handshakeSeconds) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + self.handshake) {
           c.settleTrust(.failure(MailSocketFailure(code: "ETIMEDOUT", message: "TLS didn't start in time")))
         }
       }
@@ -202,7 +222,7 @@ public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked 
   public func close(id: Int) {
     lock.lock()
     let c = connections.removeValue(forKey: id)
-    if let c { byTask.removeValue(forKey: c.task.taskIdentifier) }
+    if let c { byTask.removeValue(forKey: ObjectIdentifier(c.task)) }
     lock.unlock()
     guard let c, !c.closed else { return }
     c.closed = true
@@ -217,11 +237,21 @@ public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked 
     for id in ids { close(id: id) }
   }
 
+  /// every socket closed and the session let go (with its hold on this delegate): the module's teardown
+  public func invalidate() {
+    closeAll()
+    lock.lock()
+    let session = made
+    made = nil
+    lock.unlock()
+    session?.invalidateAndCancel()
+  }
+
   // MARK: trust
 
   public func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
     lock.lock()
-    let c = byTask[task.taskIdentifier]
+    let c = byTask[ObjectIdentifier(task)]
     lock.unlock()
     guard let c, challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = challenge.protectionSpace.serverTrust else {
       // no client certificates on the phone

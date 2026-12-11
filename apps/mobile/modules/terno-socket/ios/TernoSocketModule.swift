@@ -10,7 +10,7 @@ public final class TernoSocketModule: Module {
     Name("TernoSocket")
 
     OnDestroy {
-      self.core.closeAll()
+      self.core.invalidate()
     }
 
     AsyncFunction("open") { (host: String, port: Int, secure: Bool) async throws -> [String: Any] in

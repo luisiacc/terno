@@ -48,11 +48,15 @@ function info(native: TernoSocketNative, id: number, tls: { authorized: boolean 
   };
 }
 
-function socket(native: TernoSocketNative, opening: Promise<{ id: number; tls?: { authorized: boolean } }>, wantTls: boolean): MailSocket & { id: Promise<number> } {
+/**
+ * `known`: the id when it's known before the opening ends (STARTTLS upgrades the open connection), so a close during
+ * the handshake cancels it at once (Codex code review 3) rather than after it.
+ */
+function socket(native: TernoSocketNative, opening: Promise<{ id: number; tls?: { authorized: boolean } }>, wantTls: boolean, known?: Promise<number>): MailSocket & { id: Promise<number> } {
   let closed = false;
   let done!: () => void;
   const ended = new Promise<void>((resolve) => (done = resolve));
-  const id = opening.then((o) => o.id);
+  const id = known ?? opening.then((o) => o.id);
   // a failed open is reported by `opened`; the id alone is only for close() and upgrade()
   id.catch(() => {});
   const opened = opening.then(
@@ -96,7 +100,7 @@ export function nativeMailSockets(native: TernoSocketNative): MailSocketApi {
     upgrade(plain) {
       const id = ids.get(plain);
       if (!id) throw new Error("Not a socket this adapter opened");
-      const made = socket(native, id.then(async (n) => ({ id: n, ...(await native.startTls(n)) })), true);
+      const made = socket(native, id.then(async (n) => ({ id: n, ...(await native.startTls(n)) })), true, id);
       ids.set(made, made.id);
       return made;
     },

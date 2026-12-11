@@ -98,4 +98,26 @@ describe("the phone's mail socket (plan 387)", () => {
     await expect(late.opened).rejects.toMatchObject({ code: "ECONNRESET" });
     expect(close).toHaveBeenLastCalledWith(8);
   });
+
+  it("Codex code review 3: closing during STARTTLS's handshake closes the connection at once, not after the handshake", async () => {
+    let handshake!: (tls: { tls: { authorized: boolean } }) => void;
+    const close = vi.fn();
+    const native = {
+      open: vi.fn(async () => ({ id: 4 })),
+      read: vi.fn(async () => null),
+      write: vi.fn(async () => {}),
+      // a handshake the server never finishes
+      startTls: vi.fn(() => new Promise<{ tls: { authorized: boolean } }>((resolve) => (handshake = resolve))),
+      close,
+    } satisfies TernoSocketNative;
+    const api = nativeMailSockets(native);
+    const plain = api.open({ host: "mail.example.test", port: 587, secure: false });
+    await plain.opened;
+    const upgraded = api.upgrade!(plain, { host: "mail.example.test", port: 587 });
+    await vi.waitFor(() => expect(native.startTls).toHaveBeenCalledWith(4));
+    upgraded.close();
+    await vi.waitFor(() => expect(close).toHaveBeenCalledWith(4));
+    handshake({ tls: { authorized: true } });
+    await expect(upgraded.opened).rejects.toMatchObject({ code: "ECONNRESET" });
+  });
 });

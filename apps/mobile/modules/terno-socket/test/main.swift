@@ -1,6 +1,7 @@
 // Plan 387: drives MailSocketCore (iOS's socket, which macOS's CFNetwork runs too) against the SMTP fixture, for
 // src/host/socket-apple.test.ts. Arguments: the fixture's CA, then the ports of a STARTTLS server, an implicit TLS one,
-// one whose certificate names another host, one that refuses STARTTLS, and a closed port. One line per case.
+// one whose certificate names another host, one that refuses STARTTLS, a closed port, one that takes the connection and
+// never answers, and one that closes at once. One line per case.
 import Foundation
 import Security
 let a = CommandLine.arguments
@@ -56,3 +57,33 @@ do {
   _ = try await untrusted.open(host: "127.0.0.1", port: Int(a[3])!, secure: true)
   print("untrusted: unexpected")
 } catch { print("untrusted: fail:\(code(error))") }
+// Codex code review 3: TLS from the start ends when the server never answers the handshake, or closes first
+let quick = MailSocketCore(anchors: [ca], handshakeSeconds: 1)
+let stalledFrom = Date()
+do {
+  _ = try await quick.open(host: "127.0.0.1", port: Int(a[7])!, secure: true)
+  print("stalled: unexpected")
+} catch { print("stalled: fail:\(code(error)) inTime=\(Date().timeIntervalSince(stalledFrom) < 5)") }
+let eofFrom = Date()
+do {
+  _ = try await quick.open(host: "127.0.0.1", port: Int(a[8])!, secure: true)
+  print("eof: unexpected")
+} catch { print("eof: fail inTime=\(Date().timeIntervalSince(eofFrom) < 5)") }
+// Codex code review 8: first opens at once share one session, and the core lets it go
+let fresh = MailSocketCore(anchors: [ca])
+let opened = await withTaskGroup(of: Bool.self) { group in
+  for _ in 0..<8 {
+    group.addTask {
+      do {
+        let (id, tls) = try await fresh.open(host: "127.0.0.1", port: Int(a[3])!, secure: true)
+        fresh.close(id: id)
+        return tls?.authorized == true
+      } catch { return false }
+    }
+  }
+  var all = true
+  for await ok in group { all = all && ok }
+  return all
+}
+fresh.invalidate()
+print("concurrent: \(opened ? "ok" : "fail")")
