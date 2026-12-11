@@ -35,6 +35,7 @@
     "@terno/db": "workspace:*",
     "@terno/i18n": "workspace:*",
     "@terno/mail": "workspace:*",
+    "@terno/richtext": "workspace:*",
     "@terno/store": "workspace:*",
     "@terno/sync": "workspace:*",
     "@terno/ui": "workspace:*",

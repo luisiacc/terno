@@ -1,4 +1,4 @@
-import { signatureImageHash, type AttachmentRef, type UndoSendSeconds } from "@terno/core";
+import { signatureImageHash, signatureImages, type AttachmentRef, type UndoSendSeconds } from "@terno/core";
 import { t } from "@terno/i18n";
 import { textToHtml } from "@terno/richtext/quote";
 import { mergeAttachmentRefs } from "./compose-fields";
@@ -31,26 +31,60 @@ export function emptyMessage(d: Pick<DraftFields, "mode" | "bodyText" | "attachm
   return d.mode !== "forward" && !d.bodyText.trim() && !(d.attachments ?? []).some((a) => signatureImageHash(a.contentId ?? "") === null);
 }
 
+/** How a host reads a signature's stored HTML through the schema (the phone: `schemaHtml` with the inert DOM). */
+export type SchemaReader = (html: string) => string;
+
+declare const read: unique symbol;
+/** A signature as it goes (`asSent`): only this is sent, counted, previewed or staged. */
+export type SentSignature = ResolvedSignature & { readonly [read]: true };
+
+/** what each reader last read, and what it became (a composer asks on every change) */
+const lastRead = new WeakMap<SchemaReader, { html: string; out: string }>();
+
+/**
+ * Astra's code review of plan 385 §5, 2: a signature as it goes, by the desktop's rule (plan 351: only schema HTML goes
+ * out): its stored HTML read through the schema by the host's reader, and the pictures that HTML still names. An import
+ * or a sync may carry markup the editor never writes (a remote picture, a script, a link to anywhere): none of it is
+ * sent, previewed, counted or staged. HTML that can't be read goes as none (the text alone).
+ */
+export function asSent(sig: ResolvedSignature | null, readSchema: SchemaReader): SentSignature | null {
+  if (!sig) return null;
+  if (!sig.html) return sig as SentSignature;
+  let last = lastRead.get(readSchema);
+  if (last?.html !== sig.html) {
+    let out: string;
+    try {
+      out = readSchema(sig.html);
+    } catch {
+      out = "";
+    }
+    last = { html: sig.html, out };
+    lastRead.set(readSchema, last);
+  }
+  return (last.out === sig.html ? sig : { ...sig, html: last.out, images: signatureImages(last.out) }) as SentSignature;
+}
+
 /**
  * The parts of a send for these fields and its signature (the desktop's rules, plan 351): the text part (what was written,
  * the signature's text under "-- ", the quote); with a signature that has HTML, an HTML part too (the phone's text as
- * lines, the signature's HTML, the quote: revision 4); the files, a signature's pictures only while its HTML names them.
+ * lines, the signature's HTML as the schema reads it, the quote: revision 4); the files, a signature's pictures only
+ * while that HTML names them.
  */
-export function sendParts(d: DraftFields, signature: ResolvedSignature | null): { bodyText: string; bodyHtml: string | undefined; attachments: AttachmentRef[] } {
-  const html = signature?.html ?? "";
+export function sendParts(d: DraftFields, sig: SentSignature | null): { bodyText: string; bodyHtml: string | undefined; attachments: AttachmentRef[] } {
+  const html = sig?.html ?? "";
   return {
-    bodyText: sendBody(d, signature?.text ?? ""),
+    bodyText: sendBody(d, sig?.text ?? ""),
     // the phone writes plain text: the HTML part is its lines (a desktop draft's formatting went when it was edited here)
     bodyHtml: html ? sendHtml(textToHtml(d.bodyText), d, html) : undefined,
     attachments: (d.attachments ?? []).filter((a) => {
       const hash = signatureImageHash(a.contentId ?? "");
-      return hash === null || (html !== "" && signature!.images.includes(hash));
+      return hash === null || (html !== "" && sig!.images.includes(hash));
     }),
   };
 }
 
 /** What `compose.send` takes for these fields and the draft's signature */
-export function sendParams(d: DraftFields, signature: ResolvedSignature | null) {
+export function sendParams(d: DraftFields, signature: SentSignature | null) {
   return {
     accountId: d.accountId,
     to: validRecipients(d.toText),
@@ -70,12 +104,12 @@ export function sendParams(d: DraftFields, signature: ResolvedSignature | null) 
  * before its last save, so the draft (then the send, or the held send its Undo gives back) owns it. One a send undone
  * left is kept. A From changed and not stored yet is stored first: a store never takes both in one save (round 2 #2).
  */
-async function stagePictures(rpc: RpcLike, session: DraftSession, signature: ResolvedSignature | null): Promise<string | null> {
+async function stagePictures(rpc: RpcLike, session: DraftSession, sig: SentSignature | null): Promise<string | null> {
   const d = session.fields;
-  if (!signature?.images.length || !signature.html) return null;
+  if (!sig?.images.length || !sig.html) return null;
   let refs: AttachmentRef[];
   try {
-    refs = await signatureAttachments(rpc, d.accountId, signature, d.attachments ?? []);
+    refs = await signatureAttachments(rpc, d.accountId, sig, d.attachments ?? []);
   } catch (error) {
     return [t("signatures.error.imageMissing"), message(error)].join(" ");
   }
@@ -92,7 +126,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * reply sent untouched is stored first (6); a stored revision the store no longer has makes the draft gone, to keep as
  * a copy (11).
  */
-export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSeconds: UndoSendSeconds | null; signature: ResolvedSignature | null; now?: () => number }): Promise<SendOutcome> {
+export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSeconds: UndoSendSeconds | null; signature: SentSignature | null; now?: () => number }): Promise<SendOutcome> {
   if (session.isFrozen) return { kind: "failed", message: t("compose.cantChangeNow") };
   session.freeze();
   const d = session.fields;

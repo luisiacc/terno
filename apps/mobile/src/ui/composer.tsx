@@ -19,6 +19,7 @@ import { fromChoices } from "../lib/compose-open";
 import { composer, type ComposerOpen } from "../lib/composer";
 import { heldSend, sentTo } from "../lib/held-send";
 import { commitFields, type RecipientName } from "../lib/recipient-entry";
+import { sentSignature } from "../lib/sent-signature";
 import { useSignaturePictures } from "../lib/signature-pictures";
 import { useWatched, useWriting } from "../lib/use-writing";
 import { markOf, metrics, usePalette } from "../theme";
@@ -162,7 +163,8 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
   const files = (f.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
   const account = accounts.find((a) => a.id === f.accountId);
   const signatures = boot?.signatures ?? null;
-  const signature = resolveSignature(f, accounts, signatures);
+  // as it goes: read through the editor's schema, as the desktop sends it (Astra's code review of §5, 2)
+  const signature = sentSignature(resolveSignature(f, accounts, signatures));
   const signatureName = signature ? signatures?.find((s) => s.id === signature.id)?.name || t("signatures.untitled") : t("compose.signature.none");
   // plan 385 §5: its pictures show under its text, as they'll go (a signature that is only a logo too), read while this is open
   const signaturePictures = picturesIn(signature?.html ?? "");

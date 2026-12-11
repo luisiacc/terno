@@ -2,8 +2,7 @@ import { fileTooLarge, gmailRefusal, incomingRef, stageFiles, type FileSource } 
 import { mergeAttachmentRefs } from "@terno/client/compose-fields";
 import type { DraftSession } from "@terno/client/draft-session";
 import type { RpcLike } from "@terno/client/rpc";
-import { sendParts } from "@terno/client/send-draft";
-import type { ResolvedSignature } from "@terno/client/signature-choice";
+import { sendParts, type SentSignature } from "@terno/client/send-draft";
 import { unstagedPictures } from "@terno/client/signature-list";
 import { MAX_ATTACHMENT_BYTES, attachmentMessageBudgetAsync, type Account, type AttachmentRef } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -19,8 +18,8 @@ export interface AttachTo {
   rpc: RpcLike;
   session: DraftSession;
   accounts: readonly Account[];
-  /** the draft's signature as it resolves now */
-  signature: ResolvedSignature | null;
+  /** the draft's signature as it resolves now, as it goes (`sentSignature`) */
+  signature: SentSignature | null;
   /** the composer is still this draft's (not closed, sent or replaced) */
   open(): boolean;
   /** the phone yields a frame per await; a long body's count lets the screen draw between parts */

@@ -4,7 +4,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { NO_AUTO, type DraftFields } from "./draft-fields";
 import { DraftSession } from "./draft-session";
 import type { RpcLike } from "./rpc";
-import { emptyMessage, sendDraft, sendParts } from "./send-draft";
+import { inertDom } from "@terno/richtext/inert-dom";
+import { schemaHtml } from "@terno/richtext/parse";
+import { asSent, emptyMessage, sendDraft, sendParts } from "./send-draft";
 import type { ResolvedSignature } from "./signature-choice";
 
 const fields = (over: Partial<DraftFields> = {}): DraftFields => ({
@@ -12,7 +14,10 @@ const fields = (over: Partial<DraftFields> = {}): DraftFields => ({
   bodyText: "", bodyHtml: "", quotedText: "", includeQuote: false, inReplyToMessageId: null, forwardOfMessageId: null, uiState: "open", ...over,
 });
 
-const sig = (text: string, html = "", images: string[] = []): ResolvedSignature => ({ id: "g_sig000000001", text, html, images, edited: false });
+const raw = (text: string, html = "", images: string[] = []): ResolvedSignature => ({ id: "g_sig000000001", text, html, images, edited: false });
+/** the phone's reading: the desktop's schema, with the inert DOM */
+const readSchema = (html: string) => schemaHtml(html, inertDom);
+const sig = (text: string, html = "", images: string[] = []) => asSent(raw(text, html, images), readSchema);
 
 /** a store that answers at once; `fail` names a method that fails */
 function store(fail?: string) {
@@ -179,4 +184,33 @@ describe("plan 385 §5: the phone sends a signature as the desktop does", () => 
     expect(parts).toEqual({ bodyText: "Hi\n\n-- \nAna", bodyHtml: undefined, attachments: [] });
     expect(sendParts(fields({ bodyText: "", attachments: [stale] }), sig("", logo, [hash])).attachments).toEqual([]);
   });
+});
+
+describe("Astra's code review of plan 385 §5", () => {
+  beforeAll(() => setLocale("en", en));
+  const hash = "c".repeat(32);
+  const other = "e".repeat(32);
+  const cid = (h: string) => `terno-sig-${h}@terno`;
+  const picture = (h: string) => `<div><img src="cid:${cid(h)}" alt="" width="240" style="max-width:100%;height:auto"></div>`;
+
+  // 2: stored HTML went out as it was
+  it("2: the signature goes as the schema reads it; a picture only markup outside it names is never staged or sent", async () => {
+    const html = `<div>Ana <a href="javascript:alert(1)">call</a></div><div><img src="https://tracker.example/p.gif"></div><script>alert(1)</script>${picture(hash)}<noscript>${picture(other)}</noscript>`;
+    const { rpc, calls } = store();
+    const s = new DraftSession(rpc, fields());
+    s.edit({ bodyText: "Hi" });
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: sig("Ana", html, [hash, other]) })).toEqual({ kind: "sent" });
+    expect(calls.filter((c) => c[0] === "signatures.attach").map((c) => c[1].hash)).toEqual([hash]);
+    const sent = calls.find((c) => c[0] === "compose.send")![1];
+    expect(sent.bodyHtml).not.toMatch(/javascript|tracker|script|alert|noscript/);
+    expect(sent.bodyHtml).toContain(`src="cid:${cid(hash)}"`);
+    expect(sent.bodyHtml).not.toContain(other);
+    expect(sent.attachments).toEqual([expect.objectContaining({ contentId: cid(hash) })]);
+    expect(sig("Ana", html, [hash, other])?.images).toEqual([hash]);
+    // the editor's own HTML is what it was; HTML that can't be read goes as none
+    const own = raw("Ana", `<div>Ana</div>${picture(hash)}`, [hash]);
+    expect(asSent(own, readSchema)).toBe(own);
+    expect(asSent(own, () => { throw new Error("too deep"); })).toMatchObject({ text: "Ana", html: "", images: [] });
+  });
+
 });

@@ -397,6 +397,9 @@ importers:
       '@terno/mail':
         specifier: workspace:*
         version: link:../../packages/mail
+      '@terno/richtext':
+        specifier: workspace:*
+        version: link:../../packages/richtext
       '@terno/store':
         specifier: workspace:*
         version: link:../../packages/store
