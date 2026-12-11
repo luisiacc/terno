@@ -6,6 +6,8 @@ import { ownerHistory, sqlDb } from "@terno/db";
 import { IdbMailStore } from "@terno/idb";
 import { IDBFactory } from "fake-indexeddb";
 import { ProviderAuthError, type GmailConnectResult, type GmailRenewalProof, type ProviderRegistry } from "@terno/mail";
+import { signInEnded } from "@terno/mail/portable";
+import { L } from "@terno/i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { onSqlite } from "./test/store-axis";
@@ -388,6 +390,16 @@ describe.each(["SQL", "IndexedDB"] as const)("%s deliberate credential renewal",
     expect(asked).toMatchObject({ loginHint: who.email });
     expect(asked).not.toHaveProperty("scopes");
     expect((await t.client.call("app.bootstrap", {})).settings).not.toHaveProperty("googlePhotosPending");
+  });
+
+  it("plan 379: a sign-in the person closed says so, never Google's invalid answer, and the credential stays", async () => {
+    const t = await setup(kind);
+    t.connect.mockImplementationOnce(async () => { throw signInEnded(L("mobile.signIn.closed")); });
+    const closed = await outcome(t.client.call("accounts.reconnect", { id: t.account.id }));
+    expect(closed).toMatchObject({ error: { i18n: { key: "mobile.signIn.closed" } } });
+    t.connect.mockImplementationOnce(async () => { throw new Error("synthetic consent declined"); });
+    expect(await outcome(t.client.call("accounts.reconnect", { id: t.account.id }))).toMatchObject({ error: { i18n: { key: "errors.google.invalidResponse" } } });
+    expect(await t.backend.provider(t.account.id)).not.toBeNull();
   });
 
   it("returned rotation commits before reconnect success", async () => {

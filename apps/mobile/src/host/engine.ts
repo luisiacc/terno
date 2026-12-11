@@ -1,4 +1,4 @@
-import { BackendCore, type SecretCipher } from "@terno/backend/portable";
+import { BackendCore, type BackendCoreOptions, type SecretCipher } from "@terno/backend/portable";
 import type { HostInfo, Transport } from "@terno/core/rpc";
 import { openDatabaseWith, SqlMailStore, type SqliteDriver } from "@terno/db/portable";
 import type { IncomingProcessor } from "@terno/mail/incoming-processing";
@@ -26,6 +26,10 @@ export interface EngineOptions {
   platform: Platform;
   cipher: () => Promise<SecretCipher>;
   providers: ProviderRegistry;
+  /** the build's own OAuth clients, the only ones a sign-in or refresh uses (plan 379 §5) */
+  oauth?: Pick<BackendCoreOptions, "googleClients" | "microsoftClients">;
+  /** opens a page in the system's browser; the backend offers sign-in only where the host can (plan 379 §4) */
+  openExternal?: (url: string) => Promise<void>;
   version: string;
   /** a new mailbox's first contents (the demo account), with the engine built but not started; true if it seeded */
   seed?: (store: MailStore, backend: BackendCore) => Promise<boolean>;
@@ -105,6 +109,8 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         version: options.version,
         cipher: await cipherReady,
         providers: options.providers,
+        ...options.oauth,
+        ...(options.openExternal ? { openExternal: options.openExternal } : {}),
         host: MOBILE_HOST,
         sliceBudgetMs: PHONE_SLICE_MS,
         demoAi: options.demoAi,

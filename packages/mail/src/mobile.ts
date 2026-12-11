@@ -17,6 +17,8 @@ import { ProviderError, type ProviderRegistry } from "./types";
 
 export type { CodeAuthorization, CodeReceiver, OpenCodeReceiver, ReceivedCode } from "./oauth-receiver";
 export { readRedirect } from "./oauth-receiver";
+export { signInEnded } from "./oauth-flow";
+export { ProviderError } from "./types";
 
 export interface MobileRegistryOptions {
   /** the host's sign-in sheet on its registered redirect */

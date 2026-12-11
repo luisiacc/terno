@@ -27,6 +27,14 @@ class SignInEnded extends ProviderError {
   }
 }
 
+/**
+ * A sign-in that ended without the provider's answer: the person closed it (plan 379: the phone's sheet), it ran out of
+ * time, or the host couldn't open one. Said to them in these words, never reported as our bug, and never mistaken for
+ * the provider's invalid answer.
+ */
+export const signInEnded = (message: Localized): ProviderError => new SignInEnded(message, false);
+export const isSignInEnded = (error: unknown): error is ProviderError => error instanceof SignInEnded;
+
 /** One deadline covers headers and bodies, including fetch implementations that ignore abort. */
 export async function withSignIn<T>(options: { signal?: AbortSignal; timeoutMs?: number; words: SignInWords; keep?(error: unknown): boolean }, run: (flow: SignInFlow) => Promise<T>): Promise<T> {
   const abort = new AbortController();

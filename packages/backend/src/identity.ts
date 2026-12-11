@@ -4,7 +4,7 @@ import { isOAuthKind, isValidEmail, messageOf, OAUTH_SUBJECT, signInMethod, unha
 import { RpcError, type OwnerIdentity } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { OAuthAdmission, OwnerClaim, OwnerDecision, SecretIntent } from "@terno/store";
-import { microsoftMailGranted, oauthToken, type GmailAccountConfig, type GmailConnectResult, type GmailRenewalProof, type ImapAccountConfig, type MicrosoftConnectResult, type OutlookAccountConfig } from "@terno/mail/portable";
+import { isSignInEnded, microsoftMailGranted, oauthToken, type GmailAccountConfig, type GmailConnectResult, type GmailRenewalProof, type ImapAccountConfig, type MicrosoftConnectResult, type OutlookAccountConfig } from "@terno/mail/portable";
 import type { BackendCore as Backend } from "./core";
 import { oauthClientFor, rememberedClient } from "./oauth-clients";
 
@@ -257,7 +257,12 @@ export async function connectExistingGoogle(b: Backend, account: Account, flow: 
   if (!b.options.openExternal) throw new RpcError("UNAVAILABLE", L("errors.googleConnectNeedsDesktop"));
   let result: GmailConnectResult;
   try { result = await b.options.providers.connectGmail({ clientId: oauth.clientId, clientSecret: oauth.clientSecret, openExternal: b.options.openExternal, signal: AbortSignal.any([b.abort.signal, flow.signal]), fetch: b.net.fetchFor("mail"), loginHint: account.email, allowOmittedRefreshToken: true }); }
-  catch { b.assertSignIn(account.id, flow); throw invalidRenewal(); }
+  catch (error) {
+    b.assertSignIn(account.id, flow);
+    // plan 379: a sign-in the person closed (the phone's sheet) or let run out says so, as Microsoft's does
+    if (isSignInEnded(error)) throw error;
+    throw invalidRenewal();
+  }
   b.assertSignIn(account.id, flow);
   validateGoogleConnection(result, "renewal");
   if (result.email.toLowerCase() !== account.email.toLowerCase()) throw new RpcError("BAD_REQUEST", L("errors.googleConnectedOther", { got: result.email, expected: account.email }));

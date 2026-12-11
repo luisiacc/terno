@@ -1,8 +1,10 @@
 import type { Platform } from "@terno/store";
 import { Directory, File } from "expo-file-system";
 import { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, getItemAsync, setItemAsync } from "expo-secure-store";
+import { dismissAuthSession, openAuthSessionAsync } from "expo-web-browser";
 import type { KeyStore } from "./cipher";
 import { platformFiles, type FileEntry, type FileSystem } from "./files";
+import type { AuthBrowser } from "./sign-in-sheet";
 import { nextTask } from "./yield";
 
 /**
@@ -60,3 +62,9 @@ export function mobilePlatform(): Platform {
     files: platformFiles(expoFileSystem()),
   };
 }
+
+/** iOS's sign-in sheet (ASWebAuthenticationSession), sharing Safari's sign-ins: not ephemeral (plan 379 §4) */
+export const systemAuthBrowser: AuthBrowser = {
+  open: (url, redirect) => openAuthSessionAsync(url, redirect, { preferEphemeralSession: false }),
+  dismiss: () => dismissAuthSession(),
+};

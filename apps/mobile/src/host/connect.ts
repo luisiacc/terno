@@ -1,12 +1,14 @@
 import { createMemoryTransportPair, type Transport } from "@terno/core/rpc";
 import { mobileRegistry } from "@terno/mail/mobile";
 import { Directory, Paths } from "expo-file-system";
-import { AppState } from "react-native";
+import { AppState, Linking, Platform } from "react-native";
 import { DEMO_CORPUS_GZ } from "../demo/corpus";
 import { demoSeedStopped, readCorpus, seedPhoneDemo } from "../demo/seed";
 import { mobileCipher } from "./cipher";
 import { startEngine, type Engine, type EngineOptions } from "./engine";
-import { expoFileSystem, fileUrl, mobilePlatform, pathOf, secureKeyStore } from "./expo";
+import { expoFileSystem, fileUrl, mobilePlatform, pathOf, secureKeyStore, systemAuthBrowser } from "./expo";
+import { phoneClients } from "./oauth-clients";
+import { signInSheet } from "./sign-in-sheet";
 import { TernoSqlite } from "terno-sqlite";
 import { jsiSqliteDriver } from "./sqlite-driver";
 import { phoneBodyPreparation, phoneIncomingProcessor, phoneSigningWorker } from "./worker-port";
@@ -47,8 +49,13 @@ function phoneOptions(): EngineOptions {
     path: `${dir}/terno.db`,
     platform: mobilePlatform(),
     cipher: () => mobileCipher(secureKeyStore),
-    // signing in comes with plan 370 Stage 3; the demo account needs no sheet
-    providers: mobileRegistry({ receiver: async () => { throw new Error("Signing in isn't on the phone yet"); } }),
+    // plan 379 §4, §5: iOS's sign-in sheet on the build's own public clients
+    providers: mobileRegistry({ receiver: signInSheet(systemAuthBrowser, { os: Platform.OS, bundleId: app.expo.ios.bundleIdentifier }) }),
+    oauth: phoneClients(app.expo.extra?.oauth),
+    // the sign-in itself is the sheet's; this is the browser for anything else the backend opens
+    openExternal: async (url) => {
+      await Linking.openURL(url);
+    },
     version: app.expo.version,
     demoAi: true,
     incomingProcessor: () => phoneIncomingProcessor(openWorklet),

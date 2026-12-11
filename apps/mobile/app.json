@@ -32,10 +32,24 @@
           "root": "./src/app",
           "asyncRoutes": false
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Terno opens your photos only when you choose ones to attach.",
+          "cameraPermission": "Terno uses the camera only when you take a photo to attach.",
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "oauth": {
+        "google": "616504883804-69qq9cmqbdgao0forg4q0bctijra266d.apps.googleusercontent.com",
+        "microsoft": "aa6a1a73-b980-47e9-9b13-e0c62f443159"
+      }
     }
   }
 }
