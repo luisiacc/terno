@@ -131,3 +131,20 @@ Gemini 4 Neon (read-only, against the code) gave twelve points. Taken unless sai
 10. **A selected chip has a × to remove it**, so nobody depends on the keyboard's Backspace (unreliable on an empty field with some Android keyboards). Selecting keeps the keyboard. There's no chip menu; the no-reply line is in the chip's VoiceOver name.
 11. **Chips grow with Dynamic Type** (a minimum height, not a fixed one) and keep a 44 pt touch target; a field holding an entry that isn't an address never folds; Send's refusal unfolds Cc and Bcc. Suggestions exclude at most 600 addresses (the contract's cap), are filtered against all three fields, and are asked once more after 400 ms when the index isn't ready yet.
 12. **`windowChoices(general, current)`** lists an account's own window when it's none of the usual ones; the phone's hints don't speak of a sidebar or an empty field.
+
+## Built
+
+Commits on `t3/phone-settings-storage`: `f99fae89c` (the moves), `947f59bf1` (chips), `d25334ea4` (Neon's chip points), `3b0886996` (Settings' parts), `21c7a1c6e` (the pages).
+
+- **`@terno/client`** gained `recipient-field` (the desktop's chip model, with `unclosed`), `sync-window` (`windowChoices(general, current)`, `windowLabel`), `storage-view` (the views' colors, the chosen amount, its words) and `color-labels`. The web re-exports each; its Storage tab and recipient field read them.
+- **Chips** (`apps/mobile/src/ui/recipient-field.tsx`, its logic in `lib/recipient-entry.ts`): as §7 and Neon's 9–11 say. The composer no longer tracks which field has focus.
+- **Settings:** Mail now lists Storage after AI.
+  - **General** starts with Language (the language's own name; it opens Terno's page in the system's Settings).
+  - **An account:** Name and Sender name as labelled fields saved when done (an empty name is refused); Color (its own page); Mailbox with Download mail from (its own page: "Same as all accounts" with the general window under it, then the windows, an account's own odd one kept) and Show in all-accounts Inbox; AI with Track follow-ups while its AI is on. Every change goes through `accountEdits`.
+  - **Storage:** the usage header and bar, Mail by mailbox, Download mail from (all accounts, this device's), Free up space (Older Than on its own page; Inbox, Archive, Spam and Trash as checks: Sent is never removable, `REMOVABLE_BUCKETS`; Remove… confirmed by the system's alert, with its progress), and Clear AI data, confirmed.
+- **The engine** is told the phone's language when a mailbox opens (`app.locale`).
+- **Not built here, owed:** What matters' settings and "In your words" (Neon 2–4: their own plan); Separate Promotions and Social / Other (with those places in Mailboxes); error reports on the phone (§6); whether a phone's language should outrank a Mac's synced one in the engine's own words (Neon 5).
+
+**Tests run** (Node 24.21.0): unit, `packages/client` `recipient-field`, `sync-window`, `storage-view`; `apps/mobile` `recipient-entry`, `account-edits`, `storage-job`, `settings`, `put-away`, `routes`, `app-config`; web `recipients`, `settings-values`; i18n `i18n` (the scan test's only failures are `apps/cloud/src/copy.ts` and `apps/site/src/blog/posts-batch-4.ts`, from before this branch). Typecheck: mobile (app and scripts), client (code and tests), web, i18n. Lint: oxlint on every touched path. Web e2e: `storage.spec.ts` and `recipients.spec.ts`, 5 passed. `pnpm --filter @terno/mobile workers` rebuilt after the locale changes.
+
+**On the simulator (not driven here):** each new page in light and dark and at the largest text size; chips in the composer (typing with `,` and space, Backspace twice, tap and tap again, the × on a selected chip, a paste of a list, a wrong address in the danger ink, the folded summary), with VoiceOver's Remove and Edit actions; Storage's bar and a removal's progress; Language opening the system's Settings.
