@@ -8,7 +8,7 @@ import { dismissSnack, registerUndo, snack, snackPublication, withdrawSnack, typ
 import { activeFilter } from "~/lib/unread-filter";
 import { forgetReturned } from "~/state/put-away";
 import type { ListFilter } from "@terno/core";
-import { getApp, getSelectionWriteRevision, inPlainInbox, inSeparateTab, openedByApp, setApp, setAppOpened, type AppState, type ScopeSelection, ownList } from "~/state/app";
+import { getApp, getSelectionWriteRevision, inPlainInbox, inSeparateTab, noteTravel, openedByApp, setApp, setAppOpened, travelOf, type AppState, type ScopeSelection, type Travel, ownList } from "~/state/app";
 import { leavingTop, letGoOfTop, listKey, listRow, moveNextRows, onlyOnTop, patchRows, reloadList, useList } from "~/state/list";
 import { invalidateThreads, useThreads } from "~/state/threads";
 import { closePage, currentPage, listLayout, readerShown } from "~/lib/page";
@@ -258,6 +258,8 @@ interface SelectionBefore {
   left: number | null;
   /** the open row was the app's (plan 158): Undo puts it back as the app's */
   byApp: boolean;
+  /** plan 395: the way the cursor was moving onto it: Undo puts that back too */
+  travel: Travel;
   /** the open row was the newsletter the digest opened (plan 145): an action that went back to the digest is undone by opening it from there again */
   fromDigest: boolean;
   /** the selection the action left, as written: any choice since (even back to the same row, or a check taken off again) is newer */
@@ -272,7 +274,7 @@ interface SelectionBefore {
 
 const selectionBefore = (): SelectionBefore => {
   const s = getApp();
-  return { key: listKey(), checked: s.checked, scope: s.scope, selectedId: s.selectedId, anchorId: s.anchorId, left: s.selectedId, byApp: s.selectedId !== null && openedByApp(s.selectedId), fromDigest: s.selectedId !== null && useToday.getState().fromDigest === s.selectedId, revision: -1, leftChecked: s.checked, leftScope: s.scope, feed: s.today ? feedBefore() : null, feedMoves: useFeedRow.getState().moves };
+  return { key: listKey(), checked: s.checked, scope: s.scope, selectedId: s.selectedId, anchorId: s.anchorId, left: s.selectedId, byApp: s.selectedId !== null && openedByApp(s.selectedId), travel: travelOf(s.selectedId), fromDigest: s.selectedId !== null && useToday.getState().fromDigest === s.selectedId, revision: -1, leftChecked: s.checked, leftScope: s.scope, feed: s.today ? feedBefore() : null, feedMoves: useFeedRow.getState().moves };
 };
 
 /** What the action itself left selected: the line a newer choice is measured from. */
@@ -318,6 +320,7 @@ function restoreSelection(before: SelectionBefore, focusAtStart: Element | null 
   if (fromDigest && before.selectedId !== null) reopenFromDigest(before.selectedId);
   else if (before.byApp) setAppOpened(before.selectedId);
   else setApp({ selectedId: before.selectedId });
+  noteTravel(before.selectedId, before.travel);
   keysBack();
 }
 
@@ -388,17 +391,25 @@ function leaveFeed(action: ThreadAction, targets: readonly number[]): void {
 }
 
 /**
- * Superhuman-style: the open row is being removed, so the cursor moves to the next thread that isn't (or the one before).
- * The app opened it, not the user (plan 158): Undo puts that back as the app's.
+ * The open row is being removed, so the cursor moves on to the nearest thread that isn't: the way the user was moving
+ * first (plan 395: up after k, else down), the other way when there's none. The app opened it, not the user (plan 158):
+ * Undo puts that back as the app's. The row it lands on keeps the way, so a run of removals goes on as it started.
  */
 function stepPast(targets: readonly number[]): void {
   const { selectedId } = getApp();
   if (selectedId === null || !targets.includes(selectedId)) return;
   const { items, index } = useList.getState();
-  const start = index.get(selectedId) ?? 0;
+  // (a conversation that isn't among the loaded rows sits before the first: down finds the first that stays, Codex critique)
+  const at = index.get(selectedId) ?? -1;
   const removed = new Set(targets);
-  const next = items.slice(start + 1).find((t) => !removed.has(t.id)) ?? items.slice(0, start).reverse().find((t) => !removed.has(t.id));
+  const nearest = (dir: Travel): ThreadSummary | undefined => {
+    for (let i = at + dir; i >= 0 && i < items.length; i += dir) if (!removed.has(items[i]!.id)) return items[i];
+    return undefined;
+  };
+  const dir = travelOf(selectedId);
+  const next = nearest(dir) ?? nearest(dir === 1 ? -1 : 1);
   setAppOpened(next?.id ?? null);
+  if (next) noteTravel(next.id, dir);
 }
 
 /** Rows an action outside the thread actions took out of the list, and how it puts them back. */

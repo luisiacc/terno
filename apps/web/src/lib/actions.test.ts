@@ -26,7 +26,7 @@ vi.mock("~/rpc/connection", () => ({
 }));
 
 const { act, said } = await import("./actions");
-const { getApp, navigate, setAccounts, setApp } = await import("~/state/app");
+const { getApp, navigate, noteTravel, setAccounts, setApp, travelOf } = await import("~/state/app");
 const { useList } = await import("~/state/list");
 const { resetSnacks, runUndo, undoLast, useSnack } = await import("~/lib/snack");
 
@@ -94,6 +94,19 @@ describe("Undo puts the selection back (plan 158)", () => {
     expect(getApp().selectedId).toBe(3);
     await undo();
     await vi.waitFor(() => expect([...getApp().checked]).toEqual([1, 2]));
+    expect(getApp().selectedId).toBe(1);
+  });
+
+  it("plan 395: and the way the cursor was moving, so the next Archive after Undo goes the same way", async () => {
+    acted();
+    setApp({ selectedId: 2 });
+    noteTravel(2, -1);
+    await act("archive");
+    expect(getApp().selectedId).toBe(1);
+    await undo();
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(2));
+    expect(travelOf(2)).toBe(-1);
+    await act("archive");
     expect(getApp().selectedId).toBe(1);
   });
 

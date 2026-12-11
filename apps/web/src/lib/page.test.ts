@@ -30,7 +30,8 @@ const { extendSelection, pickRow, pressRow, releaseRow, selectAll, selectWhere, 
 const { loadThread, useThreads } = await import("~/state/threads");
 const { openCompose } = await import("./compose");
 const { useDrafts } = await import("./drafts");
-const { getApp, navigate, setApp } = await import("~/state/app");
+const { getApp, navigate, setApp, setListAutoSelection, travelOf } = await import("~/state/app");
+const { move } = await import("./keyboard");
 const { editCount, flushDeferredRefresh, listAnchor, listKey, patchRows, refreshList, reloadList, syncRow, useList } = await import("~/state/list");
 
 const row = (id: number): ThreadSummary => ({ id, unread: true, starred: false, categoryIds: [], lastDate: 1000 - id }) as unknown as ThreadSummary;
@@ -412,5 +413,80 @@ describe("plan 210 (Codex code review): Esc from inside a mail frame", () => {
     setApp({ today: false, view: "inbox", selectedId: 2 });
     forwardNavKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
     expect(getApp().selectedId).toBe(2);
+  });
+});
+
+describe("plan 395: a removal steps on the way the cursor was moving", () => {
+  const five = () => {
+    const items = [row(1), row(2), row(3), row(4), row(5)];
+    useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])), key: listKey(), itemsKey: listKey() });
+  };
+
+  it("after k, Archive opens the row above, and the next Archive goes on up (List's page and Split)", async () => {
+    five();
+    setApp({ selectedId: 4, readerOpen: true });
+    move(-1, true);
+    expect(getApp().selectedId).toBe(3);
+    await act("archive");
+    expect(currentPage()).toBe("list");
+    expect(getApp().selectedId).toBe(2);
+    await act("archive");
+    expect(getApp().selectedId).toBe(1);
+    // at the top: nothing left above, so down
+    await act("archive");
+    expect(getApp().selectedId).toBe(4);
+    layout("split");
+    five();
+    setApp({ selectedId: 3 });
+    move(-1, true);
+    await act("trash");
+    expect(getApp().selectedId).toBe(1);
+  });
+
+  it("after j it's down, as before; a click on a row, even the one k reached, is down again", async () => {
+    layout("split");
+    five();
+    setApp({ selectedId: 2 });
+    move(1, true);
+    await act("archive");
+    expect(getApp().selectedId).toBe(4);
+    move(-1, true);
+    expect(getApp().selectedId).toBe(2);
+    pressRow(2, { meta: false, ctrl: false, shift: false });
+    await act("archive");
+    expect(getApp().selectedId).toBe(4);
+  });
+
+  it("a ⌘-click checks without forgetting the way; a removal of several skips every removed row going up", async () => {
+    layout("split");
+    five();
+    setApp({ selectedId: 5 });
+    move(-1, true);
+    pressRow(3, { meta: true, ctrl: true, shift: false });
+    expect(travelOf(4)).toBe(-1);
+    // ⇧K grows the range up: the cursor's way too
+    extendSelection(-1);
+    expect(getApp().selectedId).toBe(3);
+    expect(travelOf(3)).toBe(-1);
+    await act("archive", [3, 4]);
+    expect(getApp().selectedId).toBe(2);
+  });
+
+  it("another list forgets it, even coming back to the same row (Codex critique #1)", () => {
+    five();
+    setApp({ selectedId: 3 });
+    move(-1, true);
+    expect(travelOf(2)).toBe(-1);
+    setApp({ selectedId: null });
+    setListAutoSelection(2);
+    expect(travelOf(2)).toBe(1);
+  });
+
+  it("a conversation that isn't among the loaded rows steps to the first that stays, not the second (Codex critique #4)", async () => {
+    layout("split");
+    five();
+    setApp({ selectedId: 99 });
+    await act("archive", [99]);
+    expect(getApp().selectedId).toBe(1);
   });
 });

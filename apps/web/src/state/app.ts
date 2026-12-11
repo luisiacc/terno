@@ -226,6 +226,25 @@ export const openedByApp = (id: number): boolean => openedSelf.id === id;
 export function chooseOpenThread(): void {
   openedSelf.id = null;
 }
+/**
+ * Plan 395: the way the cursor last moved onto the open row (k, ↑ or ⇧K up; anything else down), so a removal steps on
+ * the same way. Any write that moves the selection elsewhere forgets it (a click, another mailbox, a reload's pick);
+ * the steps that keep it (`move`, the step past a removal, Undo) write it again after their own write.
+ */
+export type Travel = 1 | -1;
+const travel: { id: number | null; dir: Travel } = { id: null, dir: 1 };
+export function noteTravel(id: number | null, dir: Travel): void {
+  travel.id = id;
+  travel.dir = dir;
+}
+/** Which way a removal of `id` steps first: up only while the keys brought the cursor up onto it. */
+export const travelOf = (id: number | null): Travel => (id !== null && travel.id === id ? travel.dir : 1);
+/** A plain click on a row: down again, even on the row the keys reached. */
+export const forgetTravel = (): void => noteTravel(null, 1);
+useApp.subscribe((s, prev) => {
+  if (s.selectedId !== prev.selectedId && travel.id !== s.selectedId) forgetTravel();
+});
+
 /** A selection write is the user's: on the same thread it chooses it, anywhere else what the app opened isn't open any more. */
 function noteSelectionWrite(): void {
   markSelectionIntent();

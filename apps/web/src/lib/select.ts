@@ -9,7 +9,7 @@ import { listScroller } from "~/components/thread-list";
 import { feedKeyThread } from "~/lib/feed-focus";
 import type { ThreadScope } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
-import { getApp, markSelectionIntent, setApp, type AppState } from "~/state/app";
+import { forgetTravel, getApp, markSelectionIntent, noteTravel, setApp, type AppState } from "~/state/app";
 import { currentScope, listKey, onlyOnTop, useList } from "~/state/list";
 import { groupsOf } from "~/state/review-groups";
 import { warmNext } from "~/lib/warm";
@@ -65,6 +65,8 @@ export function pressRow(id: number, m: PressModifiers): void {
     setApp({ checked: toggle(base(), id), anchorId: id, scope: null });
     return;
   }
+  // plan 395: a plain click chooses the row, so a removal steps down from it again (the keys' way up is forgotten)
+  forgetTravel();
   if (s.checked.size > 1 && s.checked.has(id)) {
     collapseOnClick = id;
     if (s.selectedId !== id) {
@@ -150,6 +152,8 @@ export function extendSelection(delta: number): void {
   const order = listOrder();
   const r = extend(s.checked, order, s.anchorId ?? s.selectedId, s.selectedId, delta);
   setApp({ checked: r.checked, selectedId: r.cursor, anchorId: r.anchor, scope: null });
+  // plan 395: ⇧J/⇧K move the cursor too: a removal of the range steps on the way it grew
+  if (r.cursor !== s.selectedId) noteTravel(r.cursor, delta < 0 ? -1 : 1);
   const i = r.cursor === null ? undefined : order.index.get(r.cursor);
   if (i !== undefined) {
     listScroller.scrollToIndex?.(i);

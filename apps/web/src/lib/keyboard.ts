@@ -11,7 +11,7 @@ import { focusReader, movePane } from "~/lib/pane-focus";
 import { announce } from "~/lib/announce";
 import { clearSelection, extendSelection, isMac, keyThread, selectAll, selectWhere, toggleCurrent } from "~/lib/select";
 import { openFocusedMenu, openMenuForSelection } from "~/components/thread-menu";
-import { chooseOpenThread, getApp, markSelectionIntent, navigate, setApp } from "~/state/app";
+import { chooseOpenThread, getApp, markSelectionIntent, navigate, noteTravel, setApp } from "~/state/app";
 import { previewSetup, useSetup } from "~/lib/first-run";
 
 const setupShown = () => {
@@ -172,6 +172,8 @@ export function move(delta: number, byKey = false, fromPagination = false) {
   const before = document.activeElement;
   // the cursor moves; in Split that opens it, in List's list page it's only the cursor (Enter opens)
   setApp({ selectedId: id });
+  // plan 395: the way it went (j/k, the arrows, Newer and Older), so a removal of this row steps on the same way
+  noteTravel(id, delta < 0 ? -1 : 1);
   if (byKey) followCursor(id, before);
   // where it is now: a read row the filter kept may have just left above it
   listScroller.scrollToIndex?.(useList.getState().index.get(id) ?? next);
