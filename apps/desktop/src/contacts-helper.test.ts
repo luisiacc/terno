@@ -63,7 +63,7 @@ describe("the Contacts reader (plan 328)", () => {
   it("the app has a folder for every language it ships, English's too, so macOS opens it in the person's first (an English-first Mac listing Spanish opened it in Spanish)", async () => {
     const usage = await contactsUsage();
     const folders = macLocalizations(usage);
-    expect(folders.map((f) => f.path)).toEqual(["en.lproj/InfoPlist.strings", "es.lproj/InfoPlist.strings"]);
+    expect(folders.map((f: { path: string }) => f.path)).toEqual(["en.lproj/InfoPlist.strings", "es.lproj/InfoPlist.strings"]);
     expect(folders[0]!.strings).toBe(infoPlistStrings(usage.en));
     expect(folders[1]!.strings).toBe(infoPlistStrings(usage.es));
   });
