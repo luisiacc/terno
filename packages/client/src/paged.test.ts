@@ -28,7 +28,7 @@ const page = (ids: number[], next: number | null): ThreadPage => ({ items: ids.m
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const ids = (s: PagedState | undefined) => s?.items.map((r) => r.id);
 
-describe("pagedThreads (plan 377)", () => {
+describe("pagedThreads (plan 397)", () => {
   it("pages on, and from the top asks for as many rows as are shown", async () => {
     const f = fake();
     let last: PagedState | undefined;

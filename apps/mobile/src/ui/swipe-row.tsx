@@ -9,7 +9,7 @@ import { Icon, type IconName } from "./icon";
 import { ripple } from "./kit";
 
 /**
- * Plan 377 §1: a row that swipes, as iOS Mail's do. A short swipe opens its buttons and the row stays open: leading the
+ * Plan 397 §1: a row that swipes, as iOS Mail's do. A short swipe opens its buttons and the row stays open: leading the
  * one act, trailing More (the row's menu) and the act, each tapped or not (Astra's step 2 review, 6: a swipe meant to
  * reach More deleted the conversation). A long one, past half the row, does that side's act at once: the row leaves with
  * it, its snack has the Undo. A tap on the open row closes it. Swipes are a shortcut: the same acts are in the row's menu

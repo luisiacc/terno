@@ -44,9 +44,9 @@ export function IntroPager() {
   const scroller = useRef<ScrollViewInstance>(null);
   const [page, setPage] = useState(0);
   // the page actually in view (the offset at a page's edge), not where Continue is taking it: the reel starts once page 2
-  // is there, swiped or stepped, and stops as a drag leaves it (Astra's review of plan 396, 1)
+  // is there, swiped or stepped, and stops as a drag leaves it (Astra's review of plan 398, 1)
   const [inView, setInView] = useState(0);
-  // page 2's reel is built once the pages first move toward it, not as the app opens (Astra's code review of plan 396, 9)
+  // page 2's reel is built once the pages first move toward it, not as the app opens (Astra's code review of plan 398, 9)
   const [armed, setArmed] = useState(false);
   const shown = useShown();
   // built once as the pages open: their dates don't move while they show
@@ -64,7 +64,7 @@ export function IntroPager() {
     if (reduced) setInView(next);
   };
   // a new width (a rotation, Split View) leaves the offset between pages: put the page back, without a slide, and say
-  // which is in view (no scroll event follows a programmatic jump) (Astra's code review of plan 396, 7)
+  // which is in view (no scroll event follows a programmatic jump) (Astra's code review of plan 398, 7)
   const pageNow = useRef(page);
   const laidWidth = useRef(width);
   useEffect(() => {

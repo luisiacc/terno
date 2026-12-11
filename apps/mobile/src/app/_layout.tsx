@@ -45,7 +45,7 @@ export default function RootLayout() {
   // the last mailbox opened (plan 379 §1); its screens come once its engine is open, so no call's deadline runs while it
   // opens (the sample mail seeds first, behind the system's spinner); a failed open shows what happened and Try Again
   useEffect(() => mailbox.boot(), []);
-  // files opened last time are copies: they go at launch (plan 377 §3)
+  // files opened last time are copies: they go at launch (plan 397 §3)
   useEffect(clearOpenedAttachments, []);
   const box = useSyncExternalStore(mailbox.subscribe, mailbox.get);
   // set by a sign-in on Welcome, for the client it signed in on: the tabs open on Mail once the account is there, whichever
@@ -130,7 +130,7 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Protected guard={!welcome}>
           <Stack.Screen name="(tabs)" />
-          {/* Settings (plan 377 §6, design 09): a page sheet over everything, with its own stack */}
+          {/* Settings (plan 397 §6, design 09): a page sheet over everything, with its own stack */}
           <Stack.Screen name="settings" options={{ presentation: "modal" }} />
         </Stack.Protected>
         {/* plan 386: the onboarding's steps, a stack of their own inside this slot */}

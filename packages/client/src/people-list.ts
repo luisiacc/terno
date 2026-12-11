@@ -3,7 +3,7 @@ import { orderedOpen, type PeopleHeld } from "./people";
 import type { RpcLike } from "./rpc";
 
 /**
- * Plan 377 §5 (Astra's step 5 review): People's list for a host without the desktop's stores, framework-free. It reads
+ * Plan 397 §5 (Astra's step 5 review): People's list for a host without the desktop's stores, framework-free. It reads
  * only while it's shown (`show`): events heard while it's away mark it stale, and showing it again reads once. Reads
  * don't overlap: one heard while another is on its way asks once more after it. Everyone is asked back by its version
  * (`known`), so an unchanged index sends none of it. While the contacts index warms, one `people.ready` waits for it and

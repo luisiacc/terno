@@ -14,7 +14,7 @@ const detail = (cc: { name: string; email: string }[] = []) =>
   }) as unknown as ThreadDetail;
 const accounts = [{ id: 1, email: "other@acme.studio", unified: false }, { id: 2, email: me.email }] as Account[];
 
-describe("what opens the phone's composer (plan 377 §4)", () => {
+describe("what opens the phone's composer (plan 397 §4)", () => {
   beforeAll(() => setLocale("en", en));
 
   it("a new message is from the account asked for, else the first the Inbox shows", () => {

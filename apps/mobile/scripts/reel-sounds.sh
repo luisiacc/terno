@@ -1,5 +1,5 @@
 #!/bin/sh
-# Plan 396: the What matters reel's sounds, made here by synthesis (nothing to license; the recipe is the source).
+# Plan 398: the What matters reel's sounds, made here by synthesis (nothing to license; the recipe is the source).
 # WAV at 22.05 kHz (the highest partial is 4.7 kHz), not AAC: AAC's encoder delay would put ~45 ms of silence before a
 # tick meant to land with its row.
 # Run from apps/mobile: sh scripts/reel-sounds.sh (needs ffmpeg). Writes assets/sounds/.

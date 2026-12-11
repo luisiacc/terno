@@ -6,7 +6,7 @@ import { WriteSession } from "./ai-write";
 import { composeStart, type ComposeRequest } from "./compose-open";
 
 /**
- * Plan 377 §4: the phone's one composer, a sheet over everything (ui/composer's host). Opening it makes the draft's
+ * Plan 397 §4: the phone's one composer, a sheet over everything (ui/composer's host). Opening it makes the draft's
  * session (`DraftSession`: saved as the user writes). Closing says what became of the draft (`sayWith`: the host's
  * snack). The sheet goes as it's pulled down, but a draft that couldn't be stored comes back with why, never lost
  * (Astra's step 4 review, 2); so does one Delete couldn't delete (4). A composer already open is kept first, its draft

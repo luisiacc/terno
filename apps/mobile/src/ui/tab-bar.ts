@@ -2,7 +2,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useSyncExternalStore } from "react";
 
 /**
- * Plan 377 §3: a screen with its own bottom toolbar (the reader) puts the tab bar away while it's shown, with the
+ * Plan 397 §3: a screen with its own bottom toolbar (the reader) puts the tab bar away while it's shown, with the
  * system's own motion (`UITabBarController.setTabBarHidden(_:animated:)`), as a detail view does in iOS's apps: the
  * floating tab bar covered the toolbar. Counted, so a reader over a reader keeps it away.
  */

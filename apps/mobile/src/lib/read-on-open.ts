@@ -1,6 +1,6 @@
 /**
  * Opening a conversation reads it, once per opening: after that, Mark Unread from the reader stays unread until it's
- * opened again (Astra's review of plan 377 step 3, 6). `looked`: this opening has seen the conversation.
+ * opened again (Astra's review of plan 397 step 3, 6). `looked`: this opening has seen the conversation.
  */
 export function readOnOpen(looked: boolean, at: { loaded: boolean; unread: boolean; preview: boolean; outside?: boolean }): { looked: boolean; mark: boolean } {
   // plan 382 (Astra's review, 9): one outside the space isn't shown, so it isn't read

@@ -6,7 +6,7 @@ import { isAvailableAsync, shareAsync } from "expo-sharing";
 import { Platform } from "react-native";
 
 /**
- * Plan 377 §3: an attachment opens in place in iOS's Quick Look (`File.preview`, inside the app), else the share sheet,
+ * Plan 397 §3: an attachment opens in place in iOS's Quick Look (`File.preview`, inside the app), else the share sheet,
  * where the user picks the app. Android always shares: its preview hands the file to any app claiming the sender's
  * type (Astra's review of step 3, 4). Its bytes are read from the engine into a cache folder, named by
  * `attachmentFilename`; one file is kept at a time (the last opened), the folder emptied before each open and at launch.

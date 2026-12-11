@@ -8,7 +8,7 @@ import { choicesOf, useOwnedMenu, type MenuEntry } from "./menu-store";
 import { ripple } from "./kit";
 
 /**
- * Plan 377 §3: the reader's bottom bar. On iOS the system's own toolbar (`Stack.Toolbar`), each button an SF Symbol and
+ * Plan 397 §3: the reader's bottom bar. On iOS the system's own toolbar (`Stack.Toolbar`), each button an SF Symbol and
  * each menu iOS's; on Android a bar of the same buttons whose menus are the root's sheet (Stage 6 makes it Material's).
  * `buttons` act at once; an entry with choices (Move to, More) opens them.
  */

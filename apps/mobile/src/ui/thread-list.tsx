@@ -14,7 +14,7 @@ import { type } from "./type";
 import { ThreadRow, type RowActs } from "./thread-row";
 
 /**
- * Plan 377 §1: a list of conversations (a mailbox, a search's results), a page at a time (`usePaged`), recycled rows
+ * Plan 397 §1: a list of conversations (a mailbox, a search's results), a page at a time (`usePaged`), recycled rows
  * (FlashList), asking the next page near the end. Pulling it down checks for new mail (`sync.now`) and asks again. The
  * list stays mounted from the start, its spinner inside it, so the native header's insets never change under it (Astra's
  * review, 10). `empty` is what it says with no rows (`arriving` instead while an account's first download runs); `hint` stands in while there's nothing to ask (Search before typing);

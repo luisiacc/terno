@@ -34,7 +34,7 @@ vi.mock("expo-file-system", () => {
 const { openAttachment } = await import("./attachment-open");
 const ref = (assetId: string) => ({ assetId, filename: "a.pdf", mime: "application/pdf" }) as never;
 
-describe("opening an attachment (plan 377 §3)", () => {
+describe("opening an attachment (plan 397 §3)", () => {
   beforeEach(() => {
     log.length = 0;
   });

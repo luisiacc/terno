@@ -18,7 +18,7 @@ function holds() {
   return { log, list: { hide: hold("hide"), patch: (ids: readonly number[], _change: unknown, key: string) => hold(`patch`)([...ids, key].join(" ") as unknown as number[]) } };
 }
 
-describe("actOnThreads (plan 377)", () => {
+describe("actOnThreads (plan 397)", () => {
   beforeAll(() => setLocale("en", en));
 
   it("takes Archive's rows out at once, says so with an Undo that puts them back", async () => {
@@ -82,7 +82,7 @@ describe("actOnThreads (plan 377)", () => {
   });
 });
 
-describe("moves (plan 377)", () => {
+describe("moves (plan 397)", () => {
   beforeAll(() => setLocale("en", en));
 
   it("to a category the Inbox hides: the row leaves, and the Undo takes the batch back", async () => {

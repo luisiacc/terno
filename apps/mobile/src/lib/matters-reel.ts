@@ -2,7 +2,7 @@ import type { FeedRow } from "@terno/client/feed";
 import type { ReelRow } from "@terno/client/onboarding-sample";
 
 /**
- * Plan 396: the What matters reel's timeline, in milliseconds on one clock (0 → `end`). Pure numbers: the view reads them
+ * Plan 398: the What matters reel's timeline, in milliseconds on one clock (0 → `end`). Pure numbers: the view reads them
  * in worklets, the cues (sounds and haptics) fire as the clock crosses their marks. The story: the pile rushes up and
  * brakes; the seven that matter light one after another, faster as they go, while the rest recede; a breath; the rest
  * fall away as the seven gather into three stacks on the rows' places; each stack resolves into its What matters row,
@@ -136,7 +136,7 @@ export interface ReelRunner {
 }
 
 /**
- * Plan 396 (Astra's review, 2, 5, 7, 8): each time the page becomes active the reel runs from the start; leaving stops it
+ * Plan 398 (Astra's review, 2, 5, 7, 8): each time the page becomes active the reel runs from the start; leaving stops it
  * and silences it; a cue from a run that has since stopped or been replaced is dropped; the still never opens audio.
  */
 export function reelRunner(cues: ReelCues, clock: ReelClock, plan: () => ReelPlan): ReelRunner {

@@ -37,7 +37,7 @@ export interface MailFrameProps {
 }
 
 /**
- * Plan 377 §3: one message's HTML, in a WebView closed down to a picture of the mail: no script of the mail's own (the
+ * Plan 397 §3: one message's HTML, in a WebView closed down to a picture of the mail: no script of the mail's own (the
  * shell's CSP), no navigation (every one refused, a tapped link handed here), no file access, no windows, no cookies
  * kept, nothing remote until "Load content" (plan 37) or the setting allows it, never in Spam on its own (plan 154). It
  * is as tall as its mail and never scrolls inside (the screen scrolls); what can't be seen that way (past the height

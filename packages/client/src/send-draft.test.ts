@@ -35,7 +35,7 @@ function store(fail?: string) {
   return { rpc, calls };
 }
 
-describe("a composer's Send (plan 377 §4)", () => {
+describe("a composer's Send (plan 397 §4)", () => {
   beforeAll(() => setLocale("en", en));
 
   it("stores the draft first, then holds it for the Undo window on the stored revision", async () => {

@@ -10,7 +10,7 @@ export const ripple = (p: Pick<Palette, "hair">, shape?: RippleShape) => rippleF
 export const showsPressed = (pressed: boolean): boolean => pressed && Platform.OS === "ios";
 
 /**
- * Plan 377 §1: the phone's small controls, drawn once. `Pill` is the quiet outlined pill (What matters' Earlier, Try
+ * Plan 397 §1: the phone's small controls, drawn once. `Pill` is the quiet outlined pill (What matters' Earlier, Try
  * Again); `filled` is the tinted one (a reader's answer, Go to Inbox). `Loading` is the system's spinner in the middle
  * of a screen, named for VoiceOver.
  */

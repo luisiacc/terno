@@ -30,7 +30,7 @@ const VOLUME: Partial<Record<ReelSound, number>> = { whoosh: 0.7, chime: 0.8 };
 const SEEK_LATE = 120;
 
 /**
- * Plan 396: the What matters reel's sounds and haptics (`ReelCues`). The players open with a run that may sound (never
+ * Plan 398: the What matters reel's sounds and haptics (`ReelCues`). The players open with a run that may sound (never
  * for a skip, Reduce Motion or a screen reader) and close when it stops: its page left, or its sounds done (on Android
  * an open player polls its status, Astra's code review, 3). The session mixes with what's playing and keeps a silenced
  * phone silent. A cue before the players are ready, or after a failure to open them, is felt but not heard; a sound

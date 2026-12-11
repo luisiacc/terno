@@ -6,7 +6,7 @@ import { type } from "./type";
 import { ripple, showsPressed } from "./kit";
 
 /**
- * Plan 377 §6 (design 09): iOS's inset grouped list, drawn once for Settings: a section is a rounded card on the grouped
+ * Plan 397 §6 (design 09): iOS's inset grouped list, drawn once for Settings: a section is a rounded card on the grouped
  * ground with its title above and a note below; a row is 52 pt, its hairline starting under its text. `titleRef`: the
  * title's native view, for a screen reader's focus moved to it.
  */

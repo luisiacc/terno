@@ -18,7 +18,7 @@ import { threadRowText, type ThreadRowText } from "./row-text";
 import { SwipeRow, type SwipeAct } from "./swipe-row";
 import { ACT, actOn, threadMenu } from "./thread-menu";
 
-/** Where a list's rows are and what holds them while an act runs: a row acts through its list (plan 377 §2) */
+/** Where a list's rows are and what holds them while an act runs: a row acts through its list (plan 397 §2) */
 export interface RowActs {
   place: ListPlace;
   list: PagedThreads | null;

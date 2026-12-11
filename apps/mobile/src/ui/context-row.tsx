@@ -8,7 +8,7 @@ import { RowSurface } from "./row-surface";
 export type { MenuEntry };
 
 /**
- * Plan 377 §1: a list row with a menu on a long press: on iOS the system's own, over a preview of what the row opens
+ * Plan 397 §1: a list row with a menu on a long press: on iOS the system's own, over a preview of what the row opens
  * (`Link.Preview`: the screen in preview mode, which marks nothing read); on Android the root's menu sheet with the same
  * entries, closed if this row goes or becomes another while it's open (Astra's review, 8). An entry with choices is a
  * submenu (Later's, Move's). With nothing to preview (`href` null: a draft opens a sheet) the long press opens the sheet

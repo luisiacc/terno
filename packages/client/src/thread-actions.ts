@@ -6,7 +6,7 @@ import { placeActions } from "./places";
 import type { RpcLike } from "./rpc";
 
 /**
- * Plan 377 (Neon's review, 6): what an act on conversations does to a list, and what it says, for every host: whether a
+ * Plan 397 (Neon's review, 6): what an act on conversations does to a list, and what it says, for every host: whether a
  * row stays in the list it was in (`staysInView`), how a row that stays looks at once (`patched`), and the snack's words
  * (`said`, the Undo's name). Moved from the web's `lib/actions.ts`, which keeps the stores and the snacks.
  */
@@ -229,7 +229,7 @@ export function folderTargetOk(rows: readonly ThreadSummary[], place: ListPlace,
 export type Acted = false | "left" | "stayed";
 
 /**
- * Plan 377: an act on conversations as every list does it: the rows change at once (they leave, or change in place where
+ * Plan 397: an act on conversations as every list does it: the rows change at once (they leave, or change in place where
  * they stay: a search keeps its results), the backend acts, and the host says so with an Undo (one conversation's read
  * and star show in the row itself, as the desktop's). A failure puts the rows back and says why; an Undo puts them back
  * at once, and the backend's answer follows.
@@ -269,7 +269,7 @@ export function swipeActs(row: Pick<ThreadSummary, "unread" | "inInbox" | "inSpa
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * Plan 377: Move to a category, as the desktop's picker (`categories.moveThreads`, the move's Undo through
+ * Plan 397: Move to a category, as the desktop's picker (`categories.moveThreads`, the move's Undo through
  * `categorize.undo`). A row leaves a category's list for another, and the Inbox for a category it hides.
  */
 export async function moveToCategory(rpc: RpcLike, rows: readonly ThreadSummary[], to: Pick<Category, "id" | "name" | "showInInbox">, place: ListPlace, list: ListHolds | null, say: ActSaid): Promise<Acted> {
@@ -293,7 +293,7 @@ export async function moveToCategory(rpc: RpcLike, rows: readonly ThreadSummary[
 }
 
 /**
- * Plan 377: Move to one of the account's own folders, as the desktop's (`folders.moveThreads`, plan 127): only rows of
+ * Plan 397: Move to one of the account's own folders, as the desktop's (`folders.moveThreads`, plan 127): only rows of
  * that account, and not from Trash or Spam (`refusesFolder`, said by the menu that offers it). A row the backend keeps in
  * the Inbox (a category shown there) stays there.
  */

@@ -14,7 +14,7 @@ import { useOwnedMenu, type MenuEntry } from "./menu-store";
 import { ripple } from "./kit";
 
 /**
- * Plan 377 (designs 02, 03, 08): a screen's bar buttons at its end, drawn together (a screen has one toolbar a side).
+ * Plan 397 (designs 02, 03, 08): a screen's bar buttons at its end, drawn together (a screen has one toolbar a side).
  * `compose`: New message, from the list's account when it's one account's (§4). `settings`: you, as your initials, opening
  * Settings (§6), on the tabs' root screens. `more`: the screen's ⋯, its entries in the menu sheet (Search's Ask history,
  * plan 380). iOS's own glass buttons; plain ones in Android's bar.

@@ -27,7 +27,7 @@ interface Measured {
 }
 
 /**
- * Plan 396: page 2's picture, What matters shown. Forty Inbox rows rush up and brake; the seven that matter light one by
+ * Plan 398: page 2's picture, What matters shown. Forty Inbox rows rush up and brake; the seven that matter light one by
  * one while the rest recede; the rest fall away as the seven gather into stacks on the What matters rows' places; each
  * stack resolves into its row; Maya's card rises under them. The rows and the card are the real ones, laid out in flow
  * (they hold the picture's height, and the reel lands on where they measured); the reel is an overlay above them.

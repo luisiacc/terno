@@ -1,4 +1,4 @@
-/** Plan 377 §6: an account's line, shared by the desktop's Settings → Accounts and the phone's. */
+/** Plan 397 §6: an account's line, shared by the desktop's Settings → Accounts and the phone's. */
 import type { Account, AccountSyncState } from "@terno/core";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";

@@ -156,7 +156,7 @@ Neon read the plan against the code and made 11 points. All 11 are taken, and th
 On `t3/sync-scheduled-sends`, as revision 11 lays it out:
 
 - **Cloud** (6c324a7bb): `sends/set`, `sends/claim`, `sends/report` and `sends/status` in `apps/cloud/src/share/sends.ts`, all signed. Report, status and a cancel need no Pro. The rows survive a new epoch and are swept after 30 days. `FakeShare` keeps the same rules.
-- **Stores** (ed6bd874a): SQL v94 and IndexedDB v48, shape only, no CHECK lists.
+- **Stores** (ed6bd874a): SQL v95 (v94 before the rebase onto main, where plan 391 took v94) and IndexedDB v48, shape only, no CHECK lists.
   - `scheduled_sends` gains `sync_id`, `sync_rev` and `message_id`.
   - New `shared_sends` and `send_reports`.
   - `queueSend` sends a shared send only under a claim kept here, at the revision held, once, with the Message-ID and threading it was given.
@@ -191,7 +191,7 @@ Astra reviewed the built series against the bar: a message never goes out twice,
 - **Taking a send back to one device is its own state, `local`.** It used to be a cancel, so a send the person had cancelled on another device looked like permission to send here. `local` moves a scheduled row to `local` (held by that install, idempotent for it, free like cancel). A cancel from scheduled still wins, and the device gives the draft back.
 - **The person's cancel goes to the object first.** "Don't send" and "Edit message" on a shared send are a draft again only once the object cancelled it. Claimed, sent or unsure elsewhere, they say so. Unreachable, the cancel is kept on the row (`cancel_at`). Nothing sends it meanwhile, the list says so, and the draft comes back once the cancel goes through.
 
-The store keeps more of each send for this (SQL v95, IndexedDB v49, shape only):
+The store keeps more of each send for this (SQL v96, IndexedDB v49, shape only):
 
 - `scheduled_sends` gains `sync_acct`, `minted_at`, `pub_rev` and `cancel_at`.
 - `shared_sends` and `send_reports` gain `acct`.

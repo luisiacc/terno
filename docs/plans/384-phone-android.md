@@ -1,7 +1,7 @@
 # Plan 384: the phone on Android, and the engine's leftovers (plans 370 Stage 6, 376)
 
 - **Status:** built (see Built); landed beside plans 372, 380–383 on `t3/finish-android-plan-384`.
-- **Builds on:** `t3/phone-android-material` at `5e442da93` (plan 380's last commit). Plans 370 (the phone), 376 (the engine on the phone), 377 (core screens), 379 (accounts), 380 (AI and Pro).
+- **Builds on:** `t3/phone-android-material` at `5e442da93` (plan 380's last commit). Plans 370 (the phone), 376 (the engine on the phone), 397 (core screens), 379 (accounts), 380 (AI and Pro).
 - **Beside, not inside:** notifications (381), organising parity (382), settings and storage (383), send later (371) and Pro purchase (372) are other agents' work. This plan changes none of their screens or services.
 
 ## The request
@@ -111,7 +111,7 @@ Neon (Gemini 4, high) read the plan against the installed packages and made 12 p
 6. **Back.** On Android a `<Modal>` is its own dialog window: Back reaches only its `onRequestClose`, never `BackHandler`, so `WriteSheet`'s listener inside the composer's modal is dead and Back closed the composer under it. No `useBackClose`: the composer's `onRequestClose` asks the Write sheet first; the menu sheet already does this for its submenu.
 7. **Edge to edge, three bugs:** the tabs already pad their stacks by the navigation bar's inset, so the reader's bar padded twice; the snack and the held-send pill sit `metrics.tabBar` (iOS's 49 pt) up, inside Android's 80 dp navigation bar; the composer's and the full message's modals draw under the status bar, and `automaticallyAdjustKeyboardInsets` is iOS only.
 8. **Bars and tabs:** the Search tab has no Material icon (`role` is ignored on Android); the tab bar gets the palette's colours; `TabStack` sets `headerShadowVisible: false` and the page's colour (no "hairline once scrolled": screens 4.31 has none on Android, so it's flat); Settings' root needs its own Up button, since it is the root of its own stack; Search's header field gets the palette's colours and clears its words when Back closes it.
-9. **The reader's WebView on Android** (plan 377's deferred check) is verified on the emulator: the injected script's timing against the CSP and the height reports.
+9. **The reader's WebView on Android** (plan 397's deferred check) is verified on the emulator: the injected script's timing against the CSP and the height reports.
 10. **Outlook on Android:** `dismissAuthSession` throws on Android (guarded); `connect.ts` passes the Android package and the signature hash; the redirect is compared by its parts, decoded, as Entra encodes the hash's `+`, `/` and `=`; and expo-router ignores the `msauth` intent (`+native-intent.tsx`). Built and unit-tested; it can't be tried end to end until the owner registers the hash.
 11. **Gmail on Android moves to the next plan, whole.** It needs the broker to renew silently, `mobileRegistry` to take it, `accounts.connectGmailToken` from the phone's sign-in, and revocation without a refresh token. The sheet keeps refusing Gmail on Android in plain words.
 12. **Press states:** `RowSurface`'s and the grouped rows' pressed tints are iOS only, so Android shows the ripple alone; the hard-coded iOS sizes in the reader, the composer and the menu sheet take the type roles.

@@ -5,7 +5,7 @@ import { useClient } from "../client-context";
 import { useSpace } from "./space";
 
 /**
- * People's list for the screen (plan 377 §5): the shared store (`peopleListStore`), one for the phone's connection, read
+ * People's list for the screen (plan 397 §5): the shared store (`peopleListStore`), one for the phone's connection, read
  * only while the screen is focused, in the space's accounts or else the all-accounts Inbox's (plan 356, plan 382), read again
  * when they change.
  */

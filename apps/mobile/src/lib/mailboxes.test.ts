@@ -9,7 +9,7 @@ const labelOf = (r: MailboxRow) => (r.kind === "more" ? "(more)" : r.label);
 const counts = { inboxUnread: 5, inboxUnreadByAccount: { 1: 2, 2: 3 }, categoryUnread: { 9: 4 }, categoryTotal: {}, categorySuggestions: {}, folderUnread: { "2:Label_1": 1 } } as unknown as Counts;
 const account = (id: number, email: string, unified = true) => ({ id, email, displayName: "", color: "rose", unified }) as unknown as Account;
 
-describe("Mailboxes (plan 377)", () => {
+describe("Mailboxes (plan 397)", () => {
   beforeAll(() => setLocale("en", en));
 
   it("one account: its Inbox, Starred, Show more over Sent, Drafts, Archive, Spam and Trash, categories, its folders", () => {

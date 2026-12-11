@@ -2,7 +2,7 @@ import type { RpcLike } from "@terno/client/rpc";
 import type { ScheduledFailure, ScheduledSnapshot } from "@terno/core/rpc";
 
 /**
- * Plan 377 §4 (Astra's step 4 review, 8): a held or scheduled send the backend couldn't send went back to Drafts; the
+ * Plan 397 §4 (Astra's step 4 review, 8): a held or scheduled send the backend couldn't send went back to Drafts; the
  * phone says so, once each, with Open draft, and tells the backend it was seen (`scheduled.ackFailed`). Read at start
  * and from every `scheduled` event.
  */

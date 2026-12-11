@@ -55,7 +55,7 @@ export function Reader() {
   const valid = Number.isInteger(threadId) && threadId > 0;
   const { data, error } = useRpc("threads.get", valid ? { threadId } : null, [threadsChanged([threadId])]);
   // only opening it reads it: never a long press's preview, nor the screen the preview loads under it before it's
-  // opened, which isn't focused (Astra's review of plan 377 step 1, 11; seen on the simulator)
+  // opened, which isn't focused (Astra's review of plan 397 step 1, 11; seen on the simulator)
   const preview = useIsPreview();
   // the reader's toolbar takes the bottom (never in a preview, which has none)
   useHidesTabBar(!preview);

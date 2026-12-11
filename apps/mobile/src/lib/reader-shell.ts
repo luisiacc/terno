@@ -2,7 +2,7 @@ import { READER_CSP, READER_CSS, READER_FULL_CSS, READER_SCRIPT } from "../host/
 import { CONFIG_GLOBAL, PAGE_CALLS, type ReaderConfig } from "./reader-protocol";
 
 /**
- * Plan 377 §3: a message's WebView document. The shell is fixed: the CSP (remote pictures held back until the user's
+ * Plan 397 §3: a message's WebView document. The shell is fixed: the CSP (remote pictures held back until the user's
  * "Load images", or the setting, allow them: a meta CSP can't be loosened, so allowing reloads the shell, Neon's review
  * 2), the reader's CSS, an empty flow. The mail goes in by the page's script, which the WebView puts in before the
  * document with the message's config (`readerInjection`).

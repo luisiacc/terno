@@ -8,7 +8,7 @@ import { discardStuckWriting, stuckWriting } from "./writing";
 
 /**
  * Plan 379 §1: which mailbox is open, and the way to the other, for the screens that offer it (Welcome, Settings). The
- * root layout gives it, so a screen never imports the app's connection (as with the client, plan 377 §1).
+ * root layout gives it, so a screen never imports the app's connection (as with the client, plan 397 §1).
  */
 export interface MailboxControl {
   which: Which;

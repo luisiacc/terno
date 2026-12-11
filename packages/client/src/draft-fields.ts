@@ -4,7 +4,7 @@ import { t } from "@terno/i18n";
 import { emailDocument, GAP, textToHtml } from "@terno/richtext/quote";
 
 /**
- * A draft's content as every composer holds it (plan 377 §4: the desktop's `DraftFields`, moved for the phone), and the
+ * A draft's content as every composer holds it (plan 397 §4: the desktop's `DraftFields`, moved for the phone), and the
  * pure rules over it: what's saved for its recipients, what's sent, whether anything was written.
  */
 

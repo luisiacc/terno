@@ -159,7 +159,7 @@ describe("plan 386 §3: page 2's Continue", () => {
   }
 });
 
-describe("plan 396: the reel plays while page 2 is in view (Astra's review, 1 and 2)", () => {
+describe("plan 398: the reel plays while page 2 is in view (Astra's review, 1 and 2)", () => {
   const scroll = (x: number) => (render().pager.props.onScroll as (e: unknown) => void)({ nativeEvent: { contentOffset: { x } } });
 
   it("not from Continue's press, but once the slide reaches page 2; a drag away stops it", () => {

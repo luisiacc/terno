@@ -3,7 +3,7 @@ import { typeScale, type TypeRole } from "./type-scale";
 
 const ROLES: TypeRole[] = ["largeTitle", "title", "title3", "headline", "body", "callout", "subhead", "footnote", "caption"];
 
-describe("the type scale (plan 377 §1, plan 384 §4)", () => {
+describe("the type scale (plan 397 §1, plan 384 §4)", () => {
   it("keeps iOS's text styles", () => {
     expect(typeScale("ios").body).toEqual({ fontSize: 17, lineHeight: 22, letterSpacing: -0.43 });
     expect(typeScale("ios").headline.fontWeight).toBe("600");

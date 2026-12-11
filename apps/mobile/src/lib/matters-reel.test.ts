@@ -4,7 +4,7 @@ import { LATE_CUE, REEL, reelGeometry, reelPlan, reelRunner, resolveAt, type Ree
 
 const sample = onboardingSample(Date.UTC(2026, 11, 11, 12));
 
-describe("plan 396: the What matters reel's timeline", () => {
+describe("plan 398: the What matters reel's timeline", () => {
   const plan = reelPlan(sample.reel, sample.feed, 3);
 
   it("lights the seven that matter in the stream's order, faster as it goes, all before the breath", () => {
@@ -64,7 +64,7 @@ describe("plan 396: the What matters reel's timeline", () => {
   });
 });
 
-describe("plan 396: a run's life", () => {
+describe("plan 398: a run's life", () => {
   const setup = () => {
     const cues = { prepare: vi.fn(async () => true), play: vi.fn(), stop: vi.fn(), release: vi.fn() } satisfies ReelCues;
     const clock = { start: vi.fn(), finish: vi.fn(), cancel: vi.fn() };

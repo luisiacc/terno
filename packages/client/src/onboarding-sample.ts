@@ -15,7 +15,7 @@ export interface OnboardingSample {
   inbox: ThreadSummary[];
   feed: FeedRow[];
   card: { summary: AiSummary; reply: PreparedReply };
-  /** plan 396: page 2's reel, the forty Inbox rows that become `feed` */
+  /** plan 398: page 2's reel, the forty Inbox rows that become `feed` */
   reel: ReelRow[];
 }
 

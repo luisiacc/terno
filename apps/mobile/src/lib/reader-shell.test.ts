@@ -14,7 +14,7 @@ const config = {
   gutter: 20,
 } as unknown as ReaderConfig;
 
-describe("the reader's WebView document (plan 377 §3)", () => {
+describe("the reader's WebView document (plan 397 §3)", () => {
   it("holds remote pictures back until allowed; mail runs no script either way", () => {
     expect(readerShell(false, config.font)).not.toMatch(/img-src[^;]*https/);
     expect(readerShell(true, config.font)).toMatch(/img-src[^;]*https/);

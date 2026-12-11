@@ -1,5 +1,5 @@
 /**
- * Plan 377 §3: the phone's mail page, bundled for its WebView (`platform: "browser"`, apart from the worklet bundles):
+ * Plan 397 §3: the phone's mail page, bundled for its WebView (`platform: "browser"`, apart from the worklet bundles):
  * reader/page.ts with @terno/reader and DOMPurify, as one script, and what the screen's shell takes from @terno/reader
  * (the CSP with and without remote pictures, the base and themed CSS), so the app's own code never imports the DOM
  * package. All land in src/host/reader-bundle.ts as plain strings; build-reader.test.ts holds them against a fresh
@@ -23,7 +23,7 @@ export interface ReaderBundle {
   script: string;
   csp: { blocked: string; remote: string };
   css: string;
-  /** the full view's (plan 377, Astra's step 3 review 11): no height cap, the page scrolls */
+  /** the full view's (plan 397, Astra's step 3 review 11): no height cap, the page scrolls */
   fullCss: string;
 }
 

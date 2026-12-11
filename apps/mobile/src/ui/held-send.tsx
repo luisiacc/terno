@@ -18,7 +18,7 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
 const SNACK_ROOM = 60;
 
 /**
- * Plan 377 §4 (design 10): a message held for its Undo window, as a pill over the tab bar: who it went to and Undo, its
+ * Plan 397 §4 (design 10): a message held for its Undo window, as a pill over the tab bar: who it went to and Undo, its
  * border draining over the window (owner: countdown = pill border). Undo takes it back and reopens its draft. Said once
  * to VoiceOver, with how long there is. With reduced motion the border stays whole.
  */

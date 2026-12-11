@@ -3,7 +3,7 @@ import type { RpcLike } from "@terno/client/rpc";
 import type { Draft } from "@terno/core/rpc";
 
 /**
- * Plan 377 §4: a message held for its Undo window (plan 158, `compose.hold`), one at a time on the phone: a newer send
+ * Plan 397 §4: a message held for its Undo window (plan 158, `compose.hold`), one at a time on the phone: a newer send
  * takes the pill's place (the older one still goes at its time). The pill (ui/held-send) drains its border over the
  * window (owner: countdown = pill border, never "Sending in Xs") and goes when it ends.
  */

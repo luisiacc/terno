@@ -2,7 +2,7 @@ import { signatureImageCid, signatureImageHash, signatureImages, signatureKind, 
 import { linksIn, spelledHref } from "@terno/richtext/links";
 import { IMAGE_STYLE, SIGNATURE_PICTURE_WIDTH } from "@terno/richtext/quote";
 
-/** Plan 351 (moved for the phone, plan 377 §4): which signature a draft goes out with. */
+/** Plan 351 (moved for the phone, plan 397 §4): which signature a draft goes out with. */
 
 /** What a draft is sent with: its own choice, else its account's default for its mode (§2.4). */
 export interface ResolvedSignature {

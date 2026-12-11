@@ -6,7 +6,7 @@ import type { AiSettings, Bootstrap } from "@terno/core/rpc";
 import { getLocale, localeTag, LOCALES, t } from "@terno/i18n";
 
 /**
- * Plan 377 §6: Settings' logic, apart from its screens. Who the account button and Settings' card show: the owner Terno
+ * Plan 397 §6: Settings' logic, apart from its screens. Who the account button and Settings' card show: the owner Terno
  * knows, else the first account (a demo has no owner); nobody when there's no account yet.
  */
 export function whoAmI(boot: Pick<Bootstrap, "owner" | "accounts">): { name: string; email: string } | null {

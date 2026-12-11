@@ -24,7 +24,7 @@ export function systemSetting(event: "reduceMotionChanged" | "screenReaderChange
       });
       sub = mine;
       // what it is now (it may have changed while nobody listened); a change heard meanwhile is newer, and a read from a
-      // subscription since replaced counts for nothing (plan 396, Astra's code review, 4)
+      // subscription since replaced counts for nothing (plan 398, Astra's code review, 4)
       void read().then((on) => !heard && sub === mine && tell(on), () => {});
     }
     return () => {
@@ -46,7 +46,7 @@ export function useReduceMotion(): boolean {
 }
 
 /**
- * VoiceOver or TalkBack is on (plan 396: the reel stays still and silent, so it never talks over them). Until the system
+ * VoiceOver or TalkBack is on (plan 398: the reel stays still and silent, so it never talks over them). Until the system
  * has said, it counts as on: the reel waits the moment it takes rather than start over a screen reader.
  */
 export function useScreenReader(): boolean {

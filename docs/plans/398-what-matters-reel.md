@@ -1,4 +1,4 @@
-# 396 · What matters, shown: the onboarding's page 2 as a five-second reel
+# 398 · What matters, shown: the onboarding's page 2 as a five-second reel
 
 ## The request (verbatim)
 
@@ -127,3 +127,7 @@ Nine findings, all fixed, each with a test that fails without it:
 7. **A width change** (rotation, Split View) left the pager between pages. It goes back to its page without a slide, and that page counts as in view (`onboarding.test.tsx`).
 8. **A failure partway through opening the players** leaked those already made. Each is kept as it's made and closed on the failure; the next run tries again.
 9. **The overlay was built as the app opened.** It is built once the pages first move toward page 2.
+
+## Renumbered (2026-12-11)
+
+This plan was 396 until the phone branch was rebased onto main, where 396 is recipient addresses. Commits before the rebase say "plan 396"; they mean this plan.

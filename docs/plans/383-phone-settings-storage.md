@@ -1,7 +1,7 @@
 # Plan 383: Settings, storage and recipient chips on the phone (plan 370, Stage 6)
 
 - **Status:** proposed.
-- **Builds on:** `t3/phone-settings-storage` at `5e442da93` (plan 380 landed). Plans 370 (the phone), 377 (core screens, Settings' shell), 379 (accounts), 380 (AI and Pro); on the desktop plans 34 (chips), 69 (storage), 79 (sync window), 86/275 (separate tabs), 132 (clear AI data), 211 (per-account AI), 238 (all-accounts Inbox), 247 (What matters' settings), 294 (Settings' layout).
+- **Builds on:** `t3/phone-settings-storage` at `5e442da93` (plan 380 landed). Plans 370 (the phone), 397 (core screens, Settings' shell), 379 (accounts), 380 (AI and Pro); on the desktop plans 34 (chips), 69 (storage), 79 (sync window), 86/275 (separate tabs), 132 (clear AI data), 211 (per-account AI), 238 (all-accounts Inbox), 247 (What matters' settings), 294 (Settings' layout).
 
 ## The request
 
@@ -13,7 +13,7 @@ The owner's standing request (plan 370): "we need to build all our current featu
 
 ## What exists
 
-- **The phone's Settings** (plan 377 §6) is a sheet with its own stack: the me card (My Account, plan 380), then Mail (Accounts, General, AI) and App (About Terno). A section comes when what it opens is built: no dead rows. Its parts are `ui/grouped.tsx` (`Section`, `Row` with `next`/`open`/`check`/`switch` accessories), `ui/field-row.tsx` (a text field as a row), and `useChangeSettings` (`@terno/client/boot`'s `changeSettings`: shown at once, put back with a snack when it can't be saved).
+- **The phone's Settings** (plan 397 §6) is a sheet with its own stack: the me card (My Account, plan 380), then Mail (Accounts, General, AI) and App (About Terno). A section comes when what it opens is built: no dead rows. Its parts are `ui/grouped.tsx` (`Section`, `Row` with `next`/`open`/`check`/`switch` accessories), `ui/field-row.tsx` (a text field as a row), and `useChangeSettings` (`@terno/client/boot`'s `changeSettings`: shown at once, put back with a snack when it can't be saved).
 - **General** has Undo send and its window, remote pictures, and HTML mail in dark. **An account's page** (plan 379 §6, plan 380 §7) has its line, Use AI and Show in “What matters”, Sign In Again and Remove.
 - **The engine is the desktop's** (plan 376), so every RPC the desktop's Settings uses is there: `settings.update`, `accounts.update`, `storage.report`/`storage.remove` with `bulkProgress`, `ai.summaries.clear`, `writing.profiles.clear`, `compose.suggestRecipients`, `dated.status`, `dated.mutes`, `today.*`.
 - **The desktop's sections** (`apps/web/src/components/settings/tabs.ts`), and what each holds:
@@ -30,7 +30,7 @@ The owner's standing request (plan 370): "we need to build all our current featu
   | Storage | usage, by mailbox, free up space, AI data, backup (export/import) | §4 |
   | About | version, links, diagnostics (error reports, logs), updates, feedback | version and links built; §6 |
   | Dev | Dev mode | a local build's; the phone has its own dev screens |
-- **Recipients in the phone's composer** are one text field per row (plan 377 §4): the addresses as typed, with suggestions for the one at the caret (`compose.suggestRecipients`) that replace it. Send checks them (`recipientProblem`). There are no chips: a wrong address is only said when Send refuses it.
+- **Recipients in the phone's composer** are one text field per row (plan 397 §4): the addresses as typed, with suggestions for the one at the caret (`compose.suggestRecipients`) that replace it. Send checks them (`recipientProblem`). There are no chips: a wrong address is only said when Send refuses it.
 - **The desktop's chips** (plan 34): `apps/web/src/lib/recipient-field.ts` is the pure model (chips derived from the field's text, `insert`, `commit`, `remove`, `edit`, `serialize`, the labels and the no-reply hint), unit-tested in `recipients.test.ts`; `components/recipient-input.tsx` is its DOM field (keys, selection, undo, the suggestion list). The field's text stays the draft's model, so drafts and autosave are unchanged.
 - **The sync window's choices** (`windowChoices`, `windowLabel`) are in `apps/web/src/lib/settings-values.ts`, used by Add Account and the first-sync pill.
 
@@ -48,7 +48,7 @@ Settings' home becomes: the me card; **Mail**: Accounts, General, What matters (
 
 - **Language** (first row): the language in use, by its own name. The phone follows iOS's language for Terno, which iOS keeps per app (Settings → Terno → Language) and shows in its own controls too; the row opens that page (`Linking.openSettings()`), with the note "Terno uses your iPhone's language. To use another one for Terno alone, change it in Settings." The phone never writes `settings.language`: it syncs (plan 348), and a desktop's choice would otherwise leave the phone's system controls in another language than its words (plan 370's first run).
 - Sending (Undo send, its window), Reading (remote pictures), HTML mail: as built.
-- **Not on the phone:** default mail app (iOS needs Apple's mail-client entitlement, which has to be asked for: For the owner), open at login, keyboard, tips (the phone has no tips yet), send sound (the phone plays none), who is a person (plan 382's rules page holds the per-sender rules; the desktop shows them here, the phone with the other rules). Notifications: plan 381. There's no "marking read" or "default account" setting on any host: reading marks read on open (plan 377), and a new message's From is the account in view (`compose-open.ts`).
+- **Not on the phone:** default mail app (iOS needs Apple's mail-client entitlement, which has to be asked for: For the owner), open at login, keyboard, tips (the phone has no tips yet), send sound (the phone plays none), who is a person (plan 382's rules page holds the per-sender rules; the desktop shows them here, the phone with the other rules). Notifications: plan 381. There's no "marking read" or "default account" setting on any host: reading marks read on open (plan 397), and a new message's From is the account in view (`compose-open.ts`).
 
 ### 3. Accounts
 

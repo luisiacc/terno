@@ -20,7 +20,7 @@ const links = () => [
 const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
 
 /**
- * Settings → About Terno (plan 377 §6): the app's version and build as the system has them (what TestFlight shows), the
+ * Settings → About Terno (plan 397 §6): the app's version and build as the system has them (what TestFlight shows), the
  * Terms, Privacy, License and Source pages (each opens in the browser only when tapped), and the line the desktop ends on.
  */
 export default function About() {

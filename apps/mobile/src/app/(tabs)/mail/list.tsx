@@ -10,7 +10,7 @@ import { ThreadList } from "../../../ui/thread-list";
 import { ConnectionLine } from "../../../ui/connection-line";
 import { HeaderActions } from "../../../ui/header-actions";
 
-/** One mailbox (plan 377 §2): a view, an account's Inbox, a category's or a folder's list, a page at a time, its rows acting through it. */
+/** One mailbox (plan 397 §2): a view, an account's Inbox, a category's or a folder's list, a page at a time, its rows acting through it. */
 export default function Mailbox() {
   const params = useLocalSearchParams<Omit<MailboxParams, "view"> & { view: string }>();
   const view = (["inbox", "starred", "sent", "archive", "spam", "trash", "all"] as const).find((v) => v === params.view) ?? "inbox";

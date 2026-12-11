@@ -1,5 +1,5 @@
 /**
- * Plan 377 §3: what the reader screen and its WebView page (apps/mobile/reader/page.ts) say to each other. The screen
+ * Plan 397 §3: what the reader screen and its WebView page (apps/mobile/reader/page.ts) say to each other. The screen
  * hands the page one message's HTML and how to show it (`ReaderConfig`, set before the page's script runs); the page
  * answers with what it found and its height, and hands every tapped link back (`ReaderEvent`). Plain data, both ways.
  */

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { READER_CSP, READER_CSS, READER_FULL_CSS, READER_SCRIPT } from "../src/host/reader-bundle";
 import { buildReader } from "./build-reader";
 
-describe("plan 377 step 3: the phone's mail page", () => {
+describe("plan 397 step 3: the phone's mail page", () => {
   it("ships the code as it is (else: pnpm --filter @terno/mobile reader)", async () => {
     const fresh = await buildReader();
     expect(READER_SCRIPT === fresh.script).toBe(true);

@@ -6,7 +6,7 @@ export type SettingsChange = ParamsOf<"settings.update">;
 import type { RpcLike } from "./rpc";
 
 /**
- * Plan 377 (Neon's review, 9): what every screen reads of the app (accounts, categories, folders, counts, settings,
+ * Plan 397 (Neon's review, 9): what every screen reads of the app (accounts, categories, folders, counts, settings,
  * signatures, the plan), asked once and kept current from the backend's own events, for any host. An event that comes
  * while an ask is on its way is kept and laid over its answer, which is published at once (never held back), and asked
  * once more in case the answer was read before the event's change. A failed first ask is tried again a few times, then

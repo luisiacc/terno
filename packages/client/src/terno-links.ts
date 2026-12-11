@@ -25,7 +25,7 @@ const SITE_LANGS: readonly string[] = ["es"];
 
 /**
  * The site's Terms or Privacy page in the user's language where the site has it, else English (the phone's About,
- * plan 377 §6; Astra's step 6 review, 7).
+ * plan 397 §6; Astra's step 6 review, 7).
  */
 export function legalPage(page: "terms" | "privacy", locale: string): string {
   return `${SITE}${SITE_LANGS.includes(locale) ? `/${locale}` : ""}/${page}/`;

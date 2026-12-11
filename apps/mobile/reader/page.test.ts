@@ -16,7 +16,7 @@ function open(c: ReaderConfig) {
   start();
 }
 
-describe("the phone's mail page (plan 377 §3)", () => {
+describe("the phone's mail page (plan 397 §3)", () => {
   beforeEach(() => {
     posted = [];
     page.ReactNativeWebView = { postMessage: (m: string) => posted.push(JSON.parse(m) as ReaderEvent) };

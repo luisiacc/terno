@@ -35,7 +35,7 @@ export function mailBaseCss(font: string, clip: boolean): string {
 const VIEWPORT_UNIT = /(-?(?:\d+\.?\d*|\.\d+))(s|l|d)?(vh|vmin|vmax)\b/gi;
 
 /**
- * Plan 377 (Astra's step 3 review, 10): a mail's viewport-relative lengths as pixels of a fixed viewport. A frame as
+ * Plan 397 (Astra's step 3 review, 10): a mail's viewport-relative lengths as pixels of a fixed viewport. A frame as
  * tall as its mail makes `100vh` the mail's own height: a section of it, then a footer, measures taller each time the
  * frame grows to fit, up to the cap. `width` and `height`: the viewport they stand for (the screen's).
  */

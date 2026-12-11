@@ -1,5 +1,5 @@
 /**
- * Plan 377 §3: the phone's mail page, run in each message's WebView before its document loads (bundled by
+ * Plan 397 §3: the phone's mail page, run in each message's WebView before its document loads (bundled by
  * scripts/build-reader.ts into src/host/reader-bundle.ts). It takes the message from the screen (`ReaderConfig` on
  * `__ternoReader`) and does what the desktop's reader does in its frame, with the same code (@terno/reader): sanitize it
  * into an inert document, write its stylesheet's paint onto its elements, find whether it's designed and has remote

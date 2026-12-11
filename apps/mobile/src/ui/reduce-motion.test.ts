@@ -14,7 +14,7 @@ vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
 
 const { systemSetting } = await import("./reduce-motion");
 
-describe("plan 396: a system setting's store (Astra's code review, 4)", () => {
+describe("plan 398: a system setting's store (Astra's code review, 4)", () => {
   it("a read from a subscription since replaced counts for nothing", async () => {
     const reads: ((on: boolean) => void)[] = [];
     const setting = systemSetting("screenReaderChanged", () => new Promise<boolean>((r) => reads.push(r)));

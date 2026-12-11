@@ -25,7 +25,7 @@ const NONE = {};
 type Row = { kind: "heading" } | { kind: "elsewhere"; send: ScheduledElsewhere } | { kind: "draft"; draft: Draft };
 
 /**
- * The drafts (plan 377 §2), newest first: to whom, the subject and the start of what's written; one opens the composer.
+ * The drafts (plan 397 §2), newest first: to whom, the subject and the start of what's written; one opens the composer.
  * Above them, sends another device scheduled (plan 371), soonest first, whose one act here is Don't send.
  */
 export default function Drafts() {

@@ -12,7 +12,7 @@ export const TAB_DIRS = { mail: "mail", search: "search", matters: "(matters)", 
 export const READER_ROUTES = { mail: "/mail/[id]", search: "/search/[id]", matters: "/(matters)/[id]", people: "/people/[id]" } as const satisfies Record<ListTab, string>;
 
 /**
- * A person's page (plan 377 §5), in People's stack: by their address, their name to show while it loads. Both go as hex,
+ * A person's page (plan 397 §5), in People's stack: by their address, their name to show while it loads. Both go as hex,
  * as a folder's key does: the router decodes a param twice, so "sales%41@x" came back as "salesA@x", another person
  * (Astra's step 5 review, 1).
  */
@@ -77,7 +77,7 @@ export function placeOfParam(param: string | undefined): ListPlace | null {
   };
 }
 
-/** Plan 377: one mailbox's list in the Mail tab (a view, an account's, a category's, a folder's) */
+/** Plan 397: one mailbox's list in the Mail tab (a view, an account's, a category's, a folder's) */
 export const MAILBOX_ROUTE = "/mail/list";
 
 export interface MailboxParams {
@@ -121,7 +121,7 @@ function textOfHex(param: string): string | null {
   return out;
 }
 
-/** Plan 377: the Mail tab's drafts */
+/** Plan 397: the Mail tab's drafts */
 export const DRAFTS_ROUTE = "/mail/drafts";
 
 /** Plan 380 §7: the Mail tab's Follow-ups and To sort */

@@ -13,7 +13,7 @@ const store = () => {
   return { rpc, calls };
 };
 
-describe("the phone's composer (plan 377 §4)", () => {
+describe("the phone's composer (plan 397 §4)", () => {
   it("keeps a written draft when it's pulled down; one with nothing in it just goes", async () => {
     const said: Closed[] = [];
     composer.sayWith((c) => said.push(c));

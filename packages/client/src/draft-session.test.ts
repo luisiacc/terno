@@ -26,7 +26,7 @@ const tick = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
 
-describe("a composer's draft (plan 377 §4, Neon's review 5)", () => {
+describe("a composer's draft (plan 397 §4, Neon's review 5)", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 

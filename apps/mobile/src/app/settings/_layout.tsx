@@ -5,7 +5,7 @@ import { ROOT_FIRST } from "../../ui/stack";
 /** a link to a page of Settings has Settings under it */
 export const unstable_settings = ROOT_FIRST;
 
-/** Settings' own stack inside its sheet (plan 377 §6): pages push within the sheet, on the grouped ground. */
+/** Settings' own stack inside its sheet (plan 397 §6): pages push within the sheet, on the grouped ground. */
 export default function SettingsStack() {
   const p = usePalette();
   return (

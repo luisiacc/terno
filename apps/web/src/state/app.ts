@@ -443,7 +443,7 @@ export function setFolders(folders: Folder[]): void {
 }
 
 /** Plan 83: the Inbox itself (not a category's tab of it, a folder, a Gmail tab, Revisar or a search): what hidden categories and Gmail tabs leave. */
-/** Plan 377: shared with the phone (@terno/client/thread-actions) */
+/** Plan 397: shared with the phone (@terno/client/thread-actions) */
 export { inPlainInbox, inSeparateTab };
 
 /** Plan 86: is this thread out of the Inbox in a Gmail tab its account keeps apart? */

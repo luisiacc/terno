@@ -42,7 +42,7 @@ describe("the phone's onboarding sample (plan 386)", () => {
   });
 });
 
-describe("page 2's reel (plan 396)", () => {
+describe("page 2's reel (plan 398)", () => {
   it("forty Inbox rows; seven are the three What matters rows' mail, three, two and two, the first of each its own conversation", () => {
     const s = onboardingSample(Date.UTC(2026, 11, 11, 12));
     expect(s.reel).toHaveLength(40);

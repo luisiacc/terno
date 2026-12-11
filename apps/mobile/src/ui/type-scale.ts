@@ -1,6 +1,6 @@
 import type { TextStyle } from "react-native";
 
-/** A role of the phone's type scale (plan 377 §1); a screen takes a role, never a bare size */
+/** A role of the phone's type scale (plan 397 §1); a screen takes a role, never a bare size */
 export type TypeRole = "largeTitle" | "title" | "title3" | "headline" | "body" | "callout" | "subhead" | "footnote" | "caption";
 
 type RoleStyle = Pick<TextStyle, "fontSize" | "lineHeight" | "fontWeight" | "letterSpacing">;

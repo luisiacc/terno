@@ -8,7 +8,7 @@ new DataView(png.buffer).setUint32(20, 1);
 const part = { id: 1, assetId: "00000000-0000-4000-8000-000000000001", filename: "photo.png", mime: "image/png", size: 24, contentId: "Photo@Test" };
 const now = () => Promise.resolve();
 
-describe("a message's own pictures (plan 377: the phone hands them to its WebView)", () => {
+describe("a message's own pictures (plan 397: the phone hands them to its WebView)", () => {
   it("each source in order: this message's unambiguous parts as data, read once; anything else null", async () => {
     const read = vi.fn(async () => png);
     const out = await resolveCidSources(["CID:photo%40test", "https://pixel.invalid/a", "cid:photo@test", "cid:other@x"], [part], read, () => true, now);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { outsideSpace, readOnOpen } from "./read-on-open";
 
-describe("reading on open (plan 377 step 3)", () => {
+describe("reading on open (plan 397 step 3)", () => {
   it("marks an unread conversation read once it's loaded, never in a preview", () => {
     expect(readOnOpen(false, { loaded: false, unread: false, preview: false })).toEqual({ looked: false, mark: false });
     expect(readOnOpen(false, { loaded: true, unread: true, preview: true })).toEqual({ looked: false, mark: false });

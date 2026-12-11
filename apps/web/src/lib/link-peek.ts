@@ -5,7 +5,7 @@
  * ignores, so nothing is said.
  */
 import { t } from "@terno/i18n";
-import { menuLink, type MenuLink } from "~/lib/menu-link";
+import { menuLink, type MenuLink } from "@terno/reader/menu-link";
 
 export interface LinkDestination {
   /** "http://" for a page that isn't encrypted; none for https and addresses */

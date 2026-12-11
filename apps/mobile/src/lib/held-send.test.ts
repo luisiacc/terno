@@ -5,7 +5,7 @@ import { heldSend, sentTo, undoHeldSend } from "./held-send";
 const rpcWith = (cancel: () => unknown, drafts: unknown[] = [{ id: 4 }]) =>
   ({ call: vi.fn(async (m: string) => (m === "scheduled.cancel" ? cancel() : drafts)) }) as unknown as RpcLike;
 
-describe("Undo send on the phone (plan 377 §4)", () => {
+describe("Undo send on the phone (plan 397 §4)", () => {
   it("takes the message back and reopens its draft", async () => {
     const reopen = vi.fn(() => true);
     expect(await undoHeldSend(rpcWith(() => ({ ok: true })), 4, reopen)).toBe("reopened");

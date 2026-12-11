@@ -4,7 +4,7 @@ import { attachmentFilename, inAllInbox, messageParts, type Account, type Thread
 import type { Draft } from "@terno/core/rpc";
 
 /**
- * Plan 377 §4: what opens the phone's composer, and the fields it opens with, as the desktop's: a new message (from
+ * Plan 397 §4: what opens the phone's composer, and the fields it opens with, as the desktop's: a new message (from
  * the account asked for, else the first one shown in the Inbox), one to an address a link named, a reply, reply all or
  * forward of the conversation read (`replyFields`), or a stored draft as it was kept.
  */

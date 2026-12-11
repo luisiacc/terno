@@ -25,7 +25,7 @@ describe("itemWhen", () => {
   });
 });
 
-describe("a person's row (plan 377 §5: the phone's, in the desktop's words)", () => {
+describe("a person's row (plan 397 §5: the phone's, in the desktop's words)", () => {
   const waiting = (subject: string, came: number): PersonItem => ({ kind: "today", item: { id: `w:${subject}`, thread: { ...thread, subject, waitingSince: came }, why: { kind: "waiting", text: "" } } as never });
 
   it("the first thing open now, how long it's waited, and how many more", () => {

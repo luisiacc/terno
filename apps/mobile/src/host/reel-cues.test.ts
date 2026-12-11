@@ -45,7 +45,7 @@ const { reelCues } = await import("./reel-cues");
 const tick = { at: 0, sound: "tick-1" as const };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-describe("plan 396: the reel's players (Astra's code review, 2, 3 and 8)", () => {
+describe("plan 398: the reel's players (Astra's code review, 2, 3 and 8)", () => {
   beforeEach(() => {
     made.length = 0;
     felt.length = 0;

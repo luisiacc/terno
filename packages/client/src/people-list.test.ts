@@ -1,4 +1,4 @@
-/** Plan 377 §5, Astra's step 5 review (3, 9, 11, 12, 13): People's list as a phone reads it. */
+/** Plan 397 §5, Astra's step 5 review (3, 9, 11, 12, 13): People's list as a phone reads it. */
 import type { PeopleList, PersonOpen } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import { peopleListStore } from "./people-list";

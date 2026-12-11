@@ -1,4 +1,4 @@
-# Plan 377: the phone's core screens (plan 370, Stage 2)
+# Plan 397: the phone's core screens (plan 370, Stage 2)
 
 - **Status:** proposed.
 - **Builds on:** plan 370 (Stage 2: "Inbox, Mailboxes, the reader, compose and reply, search, What matters, People, settings shell. `packages/client` grows here"), plan 375 (What matters on the phone), plan 376 (the engine on the phone, steps 1–5 built and reviewed).
@@ -243,3 +243,7 @@ Eight findings, all fixed (ea5a9011f); `boot.test.ts` and `terno-links.test.ts` 
 6. **A row with nothing to open was announced as a dimmed button**: it's text now (`ui/grouped.tsx`).
 7. **Terms and Privacy opened in English for a Spanish phone**: `legalPage(page, locale)` gives the site's `/es/` page.
 8. **A link that couldn't open did nothing**: a snack says which address it couldn't open.
+
+## Renumbered (2026-12-11)
+
+This plan was 377 until the phone branch was rebased onto main, where 377 is the site's hero thread. Commits before the rebase say "plan 377"; they mean this plan.

@@ -5,7 +5,7 @@ import { listDate } from "./format";
 import { todaySentence, todayWhen } from "./today-sentence";
 
 /**
- * Plan 281's words for People (moved for the phone, plan 377 §5): what an open item is, how long it's waited, and when
+ * Plan 281's words for People (moved for the phone, plan 397 §5): what an open item is, how long it's waited, and when
  * it's due or back. The desktop's glyphs and tints stay in its components.
  */
 

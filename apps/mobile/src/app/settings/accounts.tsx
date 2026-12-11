@@ -9,7 +9,7 @@ import { Row, Section } from "../../ui/grouped";
 import { Loading } from "../../ui/kit";
 
 /**
- * Settings → Accounts (plan 377 §6): each account in its order, its diamond in its color, its address and service, and
+ * Settings → Accounts (plan 397 §6): each account in its order, its diamond in its color, its address and service, and
  * how it's doing in the desktop's words (`accountStatus`), opening its page (signing in again, removing: plan 379 §6);
  * then Add account, or in the sample mail the way to your own (§3).
  */

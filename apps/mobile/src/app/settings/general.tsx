@@ -14,7 +14,7 @@ import { Loading } from "../../ui/kit";
 import { snack } from "../../ui/snack-store";
 
 /**
- * Settings → General (plan 377 §6): the settings the phone acts on, with the desktop's words. Language (plan 383 §2): the
+ * Settings → General (plan 397 §6): the settings the phone acts on, with the desktop's words. Language (plan 383 §2): the
  * one Terno shows, the system's for it, changed where the system keeps each app's (iOS, Android 13 and later) (the phone never writes the synced setting,
  * which would leave the system's own controls in another language). Sending: Undo send and how
  * long it waits. Reading: remote pictures, and HTML mail in dark (Match theme or Always paper). Each change shows at

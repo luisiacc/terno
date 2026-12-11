@@ -3,7 +3,7 @@ import { RpcError, type Events, type ParamsOf } from "@terno/core/rpc";
 import type { RpcLike } from "./rpc";
 
 /**
- * Plan 377 §1: a mailbox's conversations, or a search's, a page at a time, kept current without polling, for any host.
+ * Plan 397 §1: a mailbox's conversations, or a search's, a page at a time, kept current without polling, for any host.
  * It asks the first page, the next when `more()` is called (a list near its end), and on a `changed` that concerns it
  * asks again from the top for as many rows as are shown, page after page past the backend's 500, so the rows stay where
  * they were. An act's rows change at once, before the backend answers: `hide` takes them out (Archive), `patch` changes

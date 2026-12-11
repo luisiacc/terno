@@ -2,7 +2,7 @@
 /** Plan 395: what the link line says, what a screen reader hears, and whose line it is. */
 import { describe, expect, it, vi } from "vitest";
 import { createLinkPeek, describeLink, describeLinks, destinationOf, sameSite, spokenDestination } from "./link-peek";
-import { menuLink } from "./menu-link";
+import { menuLink } from "@terno/reader/menu-link";
 
 const web = (href: string, words = "Read more") => describeLink(menuLink(href), words);
 const anchor = (html: string): HTMLAnchorElement => {

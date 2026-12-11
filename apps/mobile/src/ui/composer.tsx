@@ -41,7 +41,7 @@ composer.sayWith((closed) => {
 });
 
 /**
- * Plan 377 §4 (design 05): the phone's composer, a page sheet over everything, with its grabber: Close, the title, Send;
+ * Plan 397 §4 (design 05): the phone's composer, a page sheet over everything, with its grabber: Close, the title, Send;
  * To, then Cc/Bcc and From folded into one line until tapped, Subject, and the message in plain text with the signature
  * under it and the quote folded. It's saved as it's written (`DraftSession`); pulling it down keeps it. Send checks the
  * recipients, asks before a message with nothing in it, and holds it for the Undo window (the pill, `HeldSendPill`).

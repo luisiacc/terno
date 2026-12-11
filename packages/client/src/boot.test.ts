@@ -25,7 +25,7 @@ function fake() {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const boot = (n: number) => ({ accounts: [{ id: n }], categories: [], counts: { n } }) as unknown as Bootstrap;
 
-describe("liveBootstrap (plan 377)", () => {
+describe("liveBootstrap (plan 397)", () => {
   it("follows the backend's events; one that came while it asked is laid over the answer, shown at once, and asked once more", async () => {
     const f = fake();
     const seen: Bootstrap[] = [];

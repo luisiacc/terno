@@ -11,7 +11,7 @@ import type { IconName } from "./icon";
 import { snack } from "./snack-store";
 
 /**
- * Plan 377: what can be done to one conversation, as a list's row and the reader both offer it: read, star, the acts
+ * Plan 397: what can be done to one conversation, as a list's row and the reader both offer it: read, star, the acts
  * its place offers by the desktop's rules (`placeActionsOf`), Move to (none from Trash or Spam), each with the
  * desktop's words and Undo (through @terno/client's actOnThreads, moveToCategory and moveToFolder).
  */

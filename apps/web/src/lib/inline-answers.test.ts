@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { answersInside, keepAnswers, quotedText, repliedTo } from "./inline-answers";
-import { splitTextQuote } from "./quote";
-import { withoutTrailingQuote } from "./quote-html";
+import { splitTextQuote } from "@terno/client/quote";
+import { withoutTrailingQuote } from "@terno/reader/quote-html";
 
 // plan 394: made-up text, in the shapes our own audit found
 const ORIGINAL_TEXT = [

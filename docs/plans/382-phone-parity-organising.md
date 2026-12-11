@@ -1,7 +1,7 @@
 # Plan 382: organising mail on the phone (plan 370, Stage 6, first half)
 
 - **Status:** proposed.
-- **Builds on:** plan 370 (Stage 6: "Parity: rules, categories, signatures, snippets, send later and undo send, Spaces, storage, every settings section that applies; Android's Material pass"), plans 377 (core screens, the settings shell, `@terno/client`), 379 (accounts), 380 (AI and Pro).
+- **Builds on:** plan 370 (Stage 6: "Parity: rules, categories, signatures, snippets, send later and undo send, Spaces, storage, every settings section that applies; Android's Material pass"), plans 397 (core screens, the settings shell, `@terno/client`), 379 (accounts), 380 (AI and Pro).
 - **Branch:** `t3/phone-parity-organising`.
 - **The desktop's plans:** categories 67, 83, 116, 237, 282, 319, 321; rules (filters) 89, 90, 116, 128, 161, 321; signatures 351; snippets 93; Spaces 326.
 
@@ -14,7 +14,7 @@ From the parent agent (owner's standing request, 2026-12-11: "continue your work
 ## What exists
 
 - **The engine has all of it.** The phone runs the desktop's backend (plan 376), so every RPC is there: `categories.*` and `categorize.stats`, `filters.list|save|delete|setEnabled|preview|apply|inactive`, `similar.undo`, `signatures.list|save|delete`, `snippets.list|save|delete`, `spaces.list|edit`, and the `accounts` parameter (plan 326) on `threads.list`, `threads.search`, `counts.get`, `today.list|history|digest`. Settings sync (plan 321/348) carries categories, rules and settings between devices already.
-- **The phone's settings** (plan 377 §6): Settings is a sheet with its own stack (`app/settings`), a grouped-list kit (`ui/grouped.tsx`: `Section`, `Row` with next/open/check/switch), and `useChangeSettings` (a change shown at once, put back if refused). Mail has Accounts and General; App has About. The index says Signatures, Snippets and Rules come with Stage 6, and no dead rows.
+- **The phone's settings** (plan 397 §6): Settings is a sheet with its own stack (`app/settings`), a grouped-list kit (`ui/grouped.tsx`: `Section`, `Row` with next/open/check/switch), and `useChangeSettings` (a change shown at once, put back if refused). Mail has Accounts and General; App has About. The index says Signatures, Snippets and Rules come with Stage 6, and no dead rows.
 - **The phone's lists act through `@terno/client/thread-actions`** (`actOnThreads`, `moveToCategory`, `moveToFolder`) and one menu (`ui/thread-menu.ts`): read, star, the place's acts, **Move to** (an exclusive move into a category or a folder). There's no way to add a conversation to a second category or take it out of one.
 - **The phone's composer** (`ui/composer.tsx`, plain text) draws the draft's signature under the body (`resolveSignature`, `@terno/client/signature-choice`) but can't change it; there are no snippets.
 - **The live bootstrap** (`@terno/client/boot`) holds accounts, categories, folders, counts, settings (with `useSpaces` and `spaces`), signatures and the plan, patched from their events. It doesn't hear `spaces` (the backend announces a spaces edit with its own event and revision).

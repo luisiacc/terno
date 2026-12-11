@@ -9,7 +9,7 @@ import type { ResolvedSignature } from "./signature-choice";
 import { discardStaged, signatureAttachments } from "./signature-list";
 
 /**
- * Plan 377 §4: a composer's Send, as the desktop's (plan 158): the recipients checked, the draft stored first (the
+ * Plan 397 §4: a composer's Send, as the desktop's (plan 158): the recipients checked, the draft stored first (the
  * send is fenced by its stored revision), then held for the user's Undo window (`compose.hold`, on the backend's clock;
  * `scheduled.cancel` takes it back), or sent at once with Undo send off. Plain text: what was written, the signature's
  * text, the quote. Nothing more is saved once it's held or sent.

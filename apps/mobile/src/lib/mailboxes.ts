@@ -5,7 +5,7 @@ import type { IconName } from "../ui/icon";
 import type { MailboxParams } from "../routes";
 
 /**
- * Plan 377 §2: Mailboxes (design 03) as rows, apart from their drawing so a test reads them: the Inbox (all accounts' when
+ * Plan 397 §2: Mailboxes (design 03) as rows, apart from their drawing so a test reads them: the Inbox (all accounts' when
  * there are several, then each one's), the standard places, Drafts, the categories, then each account's own folders. An
  * account's mark is a diamond, a category's a dot, as on the desktop (plan 194). A box that `open`s nothing (null) is a
  * folder that only groups others.

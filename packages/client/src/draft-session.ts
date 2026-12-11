@@ -3,7 +3,7 @@ import { nothingTyped, recipients, type DraftFields } from "./draft-fields";
 import type { RpcLike } from "./rpc";
 
 /**
- * Plan 377 §4: one composer's draft, kept as `drafts.save` keeps it (Neon's review, 5). Framework-free on `RpcLike`.
+ * Plan 397 §4: one composer's draft, kept as `drafts.save` keeps it (Neon's review, 5). Framework-free on `RpcLike`.
  *
  * - It's saved once the user has written something (a reply only prefilled isn't), after `QUIET_MS` without typing and
  *   at most `MAX_WAIT_MS` after the first unsaved edit, one save at a time; edits made during a save go in the next.

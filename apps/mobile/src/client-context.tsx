@@ -2,7 +2,7 @@ import type { RpcLike } from "@terno/client/rpc";
 import { createContext, useContext, type ReactNode } from "react";
 
 /**
- * Plan 377 §1 (Neon, after plan 376 step 4): screens reach the engine through the client the root layout gives them, never
+ * Plan 397 §1 (Neon, after plan 376 step 4): screens reach the engine through the client the root layout gives them, never
  * by importing the app's connection, so a test can give a screen a fake one.
  */
 const ClientContext = createContext<RpcLike | null>(null);
