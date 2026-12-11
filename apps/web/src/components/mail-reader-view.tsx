@@ -4,15 +4,17 @@ import { Component, createContext, useCallback, useContext, useLayoutEffect, use
 import { getApp } from "~/state/app";
 import { cancelReaderScroll } from "~/lib/reader-scroll";
 import { forwardPrintKey } from "~/lib/print-open";
+import { createLinkPeek, type LinkPeek } from "~/lib/link-peek";
 
 interface Opening { ticket: { valid: boolean }; lease: object; owner: unknown; focusRequest: number | null; trigger: HTMLElement; fallback: HTMLElement | null; scroller: HTMLElement | null; top: number; y: number }
-interface ReaderView { threadId: number | null; active: object | null; target: HTMLDivElement | null; focus(element: HTMLElement | null): void; open(lease: object, trigger: HTMLElement): void; close(lease: object, restore?: boolean): void }
+interface ReaderView { threadId: number | null; active: object | null; target: HTMLDivElement | null; /** plan 395: where a hovered or focused link goes, for the line at this view's foot */ peek: LinkPeek; focus(element: HTMLElement | null): void; open(lease: object, trigger: HTMLElement): void; close(lease: object, restore?: boolean): void }
 const Context = createContext<ReaderView | null>(null);
 export const useMailReaderView = () => useContext(Context);
 
 export function MailReaderView({ identity, focusRequest = null, children }: { identity: unknown; focusRequest?: number | null; children: ReactNode }) {
   const [opening, setOpening] = useState<Opening | null>(null);
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  const [peek] = useState(createLinkPeek);
   const source = useRef<HTMLDivElement>(null);
   const returning = useRef<Opening | null>(null);
   const escape = useRef<((event: KeyboardEvent) => void) | null>(null);
@@ -85,7 +87,7 @@ export function MailReaderView({ identity, focusRequest = null, children }: { id
     return () => { window.removeEventListener("focusin", intent, true); window.removeEventListener("pointerdown", intent, true); unregisterBack(); window.removeEventListener("keydown", capture, true); if (escape.current === keys) escape.current = null; observer.disconnect(); };
   }, [active, close, target]);
   return (
-    <Context.Provider value={{ threadId: typeof identity === "number" ? identity : null, active: active?.lease ?? null, target, open, close, focus: (element) => { if (active?.ticket.valid && (document.activeElement === document.body || document.activeElement === active.trigger || target?.contains(document.activeElement))) element?.focus({ preventScroll: true }); } }}>
+    <Context.Provider value={{ threadId: typeof identity === "number" ? identity : null, active: active?.lease ?? null, target, peek, open, close, focus: (element) => { if (active?.ticket.valid && (document.activeElement === document.body || document.activeElement === active.trigger || target?.contains(document.activeElement))) element?.focus({ preventScroll: true }); } }}>
       <div className="relative h-full min-h-0" onKeyDown={(event) => escape.current?.(event.nativeEvent)}>
         <div ref={source} inert={Boolean(active)} aria-hidden={active ? true : undefined} className="h-full min-h-0" style={{ visibility: active ? "hidden" : undefined }}>{children}</div>
         <div ref={setTarget} className={active ? "absolute inset-0 flex min-h-0 flex-col bg-background" : "hidden"} data-full-message-host />

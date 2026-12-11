@@ -79,6 +79,7 @@ import { viewLabel } from "~/lib/format";
 import { listKey, useList } from "~/state/list";
 import { useReviewGroups } from "~/state/review-groups";
 import { Badge } from "@terno/ui/components/badge";
+import { LinkPeekLine } from "./link-peek";
 import { useSnack } from "~/lib/snack";
 import { aiAllowed, askOffered, repliesOffered, summariesOffered } from "~/lib/ai";
 import { noteShown, summarizable, summarize, useSummaries } from "~/lib/summaries";
@@ -1519,7 +1520,7 @@ function ReaderContent() {
   const summarize = summarizeOffered && summarizable(thread);
 
   return (
-    <section ref={sectionRef} tabIndex={page ? -1 : undefined} data-page={page ? "" : undefined} aria-labelledby={detail ? "reader-subject" : undefined} aria-label={detail ? undefined : listedSubject !== undefined ? listedSubject || t("common.noSubject") : t("reader.label")} aria-busy={selectedId !== null && !detail && !gone ? true : undefined} onPointerDownCapture={chooseOpenThread} className="@container flex h-full min-h-0 flex-col bg-background outline-none" data-testid="reader">
+    <section ref={sectionRef} tabIndex={page ? -1 : undefined} data-page={page ? "" : undefined} aria-labelledby={detail ? "reader-subject" : undefined} aria-label={detail ? undefined : listedSubject !== undefined ? listedSubject || t("common.noSubject") : t("reader.label")} aria-busy={selectedId !== null && !detail && !gone ? true : undefined} onPointerDownCapture={chooseOpenThread} className="@container relative flex h-full min-h-0 flex-col bg-background outline-none" data-testid="reader">
       {/* the same gutter as the conversation below, so the two columns share their edges */}
       <div ref={toolbarRef} className="drag-region scroll-hairline data-context:after:opacity-0! relative shrink-0 overflow-hidden [scrollbar-gutter:stable]">
         {/* on the conversation's column: the first glyph on its left edge, the last control on its right, whatever the width; words as they fit */}
@@ -1623,6 +1624,8 @@ function ReaderContent() {
           )}
         </div>
       </div>
+      {/* plan 395: where a hovered or focused link goes, over the conversation's foot on its column */}
+      <LinkPeekLine column={COLUMN} bottom={dock} />
     </section>
   );
 }

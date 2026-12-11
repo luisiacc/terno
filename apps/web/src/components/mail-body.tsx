@@ -31,7 +31,18 @@ import { openLink } from "~/lib/open-link";
 import { linkAt, menuLink } from "~/lib/menu-link";
 import { replayMenu } from "~/lib/menu-origin";
 import { writeTo } from "~/lib/write-to";
+import { describeLinkFor, describeLinks, destinationOf } from "~/lib/link-peek";
 export { openLink };
+
+/** Work for when the page is idle (soon at the latest); the returned function cancels it. */
+function idle(work: () => void): () => void {
+  if (typeof requestIdleCallback === "function") {
+    const id = requestIdleCallback(work, { timeout: 500 });
+    return () => cancelIdleCallback(id);
+  }
+  const id = setTimeout(work, 0);
+  return () => clearTimeout(id);
+}
 
 const MAX_HEIGHT = FRAME_MAX_HEIGHT;
 const WEB = import.meta.env.VITE_TARGET === "web";
@@ -172,6 +183,9 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   useLayoutEffect(() => { accountRef.current = accountId; }, [accountId]);
   const marksRef = useRef(marks);
   const view = useMailReaderView();
+  // plan 395: the view's link line, read by the frame's listeners (the view's object is new each render; its peek isn't)
+  const peekRef = useRef(view?.peek);
+  useLayoutEffect(() => { peekRef.current = view?.peek; }, [view?.peek]);
   const closeView = view?.close;
   const [opening, setOpening] = useState(0);
   const lease = useMemo(() => ({}), [html, messageId, accountId, attachments.map((a) => `${a.assetId}:${a.contentId}`).join("|")]);
@@ -447,6 +461,35 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           // (and one that failed before this: a quick refusal can beat the document's setup)
           for (const img of d.images) if (img.complete && !img.naturalWidth && img.hasAttribute("crossorigin") && img.getAttribute("src")) img.removeAttribute("crossorigin");
         }
+        // plan 395: where a link goes, while it's hovered or reached with Tab (a click's focus says nothing: plan 54)
+        const linkIn = (node: EventTarget | null) => (node as Element | null)?.closest?.("a[href]") ?? null;
+        const onOver = (e: MouseEvent) => {
+          const a = linkIn(e.target);
+          const link = a && destinationOf(a);
+          if (a && link) peekRef.current?.show("hover", a, link);
+        };
+        // (into the link's own children it's still the link)
+        const onOut = (e: MouseEvent) => {
+          const a = linkIn(e.target);
+          if (a && linkIn(e.relatedTarget) !== a) peekRef.current?.hide("hover", a);
+        };
+        const onFocusIn = (e: FocusEvent) => {
+          const a = linkIn(e.target);
+          if (!a || !a.matches(":focus-visible")) return;
+          describeLinkFor(a);
+          const link = destinationOf(a);
+          if (link) peekRef.current?.show("focus", a, link);
+        };
+        const onFocusOut = (e: FocusEvent) => {
+          const a = linkIn(e.target);
+          if (a) peekRef.current?.hide("focus", a);
+        };
+        // the links' descriptions for a screen reader, once the mail is shown (no layout read, off its first paint)
+        const describing = idle(() => describeLinks(d.body));
+        d.addEventListener("mouseover", onOver);
+        d.addEventListener("mouseout", onOut);
+        d.addEventListener("focusin", onFocusIn);
+        d.addEventListener("focusout", onFocusOut);
         d.addEventListener("click", onClick);
         d.addEventListener("auxclick", onAuxClick);
         d.addEventListener("contextmenu", onMenu);
@@ -488,6 +531,12 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           d.removeEventListener("load", loadedMedia, true);
           d.removeEventListener("error", loadedMedia, true);
           d.removeEventListener("error", plainAgain, true);
+          describing();
+          d.removeEventListener("mouseover", onOver);
+          d.removeEventListener("mouseout", onOut);
+          d.removeEventListener("focusin", onFocusIn);
+          d.removeEventListener("focusout", onFocusOut);
+          peekRef.current?.forget(d);
           d.removeEventListener("click", onClick);
           d.removeEventListener("auxclick", onAuxClick);
           d.removeEventListener("contextmenu", onMenu);
@@ -628,6 +677,23 @@ function findsHistory(marks: BodyMatch | null | undefined): marks is BodyMatch {
 export function TextBody({ text, marks }: { text: string; /** plan 158: a search's words (plan 317: or the find bar's phrase) */ marks?: BodyMatch | null }) {
   const [showQuoted, setShowQuoted] = useState(false);
   const { main, quoted } = useMemo(() => splitTextQuote(text), [text]);
+  // plan 395: where a link goes, on the view's line, as in HTML mail (its words are its address: no description needed)
+  const peek = useMailReaderView()?.peek;
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const body = bodyRef.current;
+    return () => { if (body) peek?.forget(body); };
+  }, [peek]);
+  const show = (kind: "hover" | "focus", a: Element) => {
+    const link = destinationOf(a);
+    if (link) peek?.show(kind, a, link);
+  };
+  const linkEvents = {
+    onMouseEnter: (e: React.MouseEvent<HTMLAnchorElement>) => show("hover", e.currentTarget),
+    onMouseLeave: (e: React.MouseEvent<HTMLAnchorElement>) => peek?.hide("hover", e.currentTarget),
+    onFocus: (e: React.FocusEvent<HTMLAnchorElement>) => { if (e.currentTarget.matches(":focus-visible")) show("focus", e.currentTarget); },
+    onBlur: (e: React.FocusEvent<HTMLAnchorElement>) => peek?.hide("focus", e.currentTarget),
+  };
   // the find bar's only match is in the folded history: it opens (a search's never does, plan 318)
   useEffect(() => {
     if (findsHistory(marks) && quoted && !textHolds(main, marks) && textHolds(quoted, marks)) setShowQuoted(true);
@@ -651,7 +717,7 @@ export function TextBody({ text, marks }: { text: string; /** plan 158: a search
     list.map(({ text: part, parts }, i) =>
       i % 2 ? (
         // ⇧F10 on it opens the conversation's menu with the link's items, as a right-click does (plan 284)
-        <a key={i} href={part} data-context-menu={ownsLinkMenu(menuLink(part)) || undefined} className="text-primary underline-offset-2 hover:underline" onClick={(e) => (e.preventDefault(), openLink(part))}>
+        <a key={i} href={part} data-context-menu={ownsLinkMenu(menuLink(part)) || undefined} className="text-primary underline-offset-2 hover:underline" onClick={(e) => (e.preventDefault(), openLink(part))} {...linkEvents}>
           <Marked text={part} needles={undefined} parts={parts ?? null} testId="reader-match" body />
         </a>
       ) : (
@@ -660,7 +726,7 @@ export function TextBody({ text, marks }: { text: string; /** plan 158: a search
     );
   return (
     // the measure: about 75 characters a line, in every style's body type
-    <div data-testid="message-text" className={cn("type-body whitespace-pre-wrap", READ_MEASURE, "text-foreground [overflow-wrap:anywhere]")}>
+    <div ref={bodyRef} data-testid="message-text" className={cn("type-body whitespace-pre-wrap", READ_MEASURE, "text-foreground [overflow-wrap:anywhere]")}>
       {render(pieces.main)}
       {quoted && (
         <>
