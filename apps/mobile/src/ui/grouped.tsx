@@ -29,6 +29,17 @@ export interface Line {
   danger?: boolean;
 }
 
+/**
+ * Plan 382 (Neon's review, 11): a switch at a row's end that isn't the row: the row opens its page, the switch is its own
+ * control, named for the screen reader (a rule's or a category's on and off beside the way into it).
+ */
+export interface TrailingSwitch {
+  on: boolean;
+  onChange: (on: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}
+
 type Accessory = { kind: "next" } | { kind: "open" } | { kind: "check"; on: boolean } | { kind: "switch"; on: boolean; onChange: (on: boolean) => void; disabled?: boolean } | { kind: "none" };
 
 /**
@@ -38,7 +49,7 @@ type Accessory = { kind: "next" } | { kind: "open" } | { kind: "check"; on: bool
  * `disabled`: an act that can't be done now (Remove… with nothing chosen): a disabled button to a screen reader, its
  * label dimmed (plan 383, Neon's review 8).
  */
-export function Row({ icon, lead, label, lines = [], value, accessory = { kind: "none" }, first, onPress, hint, tone, disabled = false }: { icon?: IconName; lead?: ReactNode; label: string; lines?: readonly Line[]; value?: string; accessory?: Accessory; first: boolean; onPress?: () => void; hint?: string; tone?: "accent" | "danger"; disabled?: boolean }) {
+export function Row({ icon, lead, label, lines = [], value, accessory = { kind: "none" }, first, onPress, hint, tone, disabled = false, trailing }: { icon?: IconName; lead?: ReactNode; label: string; lines?: readonly Line[]; value?: string; accessory?: Accessory; first: boolean; onPress?: () => void; hint?: string; tone?: "accent" | "danger"; disabled?: boolean; trailing?: TrailingSwitch }) {
   const p = usePalette();
   const [pressed, setPressed] = useState(false);
   const toggle = accessory.kind === "switch";
@@ -47,7 +58,7 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
   const label_ = [label, ...lines.map((l) => l.text)].join(", ");
   const body = (
     <>
-      {!first && <View style={[styles.hair, { left: inset, backgroundColor: p.hair }]} />}
+      {!first && !trailing && <View style={[styles.hair, { left: inset, backgroundColor: p.hair }]} />}
       {(icon || lead) && <View style={styles.icon}>{lead ?? (icon && <Icon name={icon} size={20} color={p.ink2} />)}</View>}
       <View style={styles.words}>
         <Text style={[type.body, { color: disabled ? p.ink3 : tone === "accent" ? p.accent : tone === "danger" ? p.danger : p.ink }]}>{label}</Text>
@@ -68,7 +79,7 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
       </View>
     );
   }
-  return (
+  const row = (
     <Pressable
       accessibilityRole={toggle ? "switch" : accessory.kind === "open" ? "link" : "button"}
       accessibilityLabel={label_}
@@ -97,6 +108,21 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
       )}
     </Pressable>
   );
+  if (!trailing) return row;
+  return (
+    <View style={styles.split}>
+      {!first && <View style={[styles.hair, { left: inset, backgroundColor: p.hair }]} />}
+      <View style={styles.splitRow}>{row}</View>
+      <Switch
+        value={trailing.on}
+        disabled={trailing.disabled}
+        onValueChange={trailing.onChange}
+        trackColor={{ true: p.tab }}
+        accessibilityLabel={trailing.label}
+        style={styles.trailing}
+      />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -108,4 +134,7 @@ const styles = StyleSheet.create({
   hair: { position: "absolute", top: 0, right: 0, height: StyleSheet.hairlineWidth },
   icon: { width: 28, alignItems: "center" },
   words: { flex: 1, gap: 2 },
+  split: { flexDirection: "row", alignItems: "center" },
+  splitRow: { flex: 1 },
+  trailing: { marginRight: 16 },
 });

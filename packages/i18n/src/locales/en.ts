@@ -4930,6 +4930,15 @@ It contains none of your mail, contacts, settings or keys.
   "ai.provenance.details": "About this AI text",
   "ai.copy": "Copy",
   "ai.copied": "Copied",
+  // plan 382: the phone's organising pages
+  "mobile.settings.sorting": "Sorting",
+  "mobile.settings.writing": "Writing",
+  "mobile.off": "Off",
+  "mobile.categories.name": "Name",
+  "mobile.categories.nameEmpty": "Give the category a name.",
+  "mobile.categories.color": "Color",
+  "mobile.categories.saveFailed": "Couldn’t save the change: {error}",
+  "mobile.categories.askAi.hint": "Suggests a category for new mail the rules and the engine can’t place, by asking your AI.",
 } as const;
 
 export default en;

@@ -4861,6 +4861,15 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "ai.provenance.details": "Sobre este texto de la IA",
   "ai.copy": "Copiar",
   "ai.copied": "Copiado",
+  // plan 382: the phone's organising pages
+  "mobile.settings.sorting": "Organización",
+  "mobile.settings.writing": "Escritura",
+  "mobile.off": "Desactivado",
+  "mobile.categories.name": "Nombre",
+  "mobile.categories.nameEmpty": "Ponle un nombre a la categoría.",
+  "mobile.categories.color": "Color",
+  "mobile.categories.saveFailed": "No se pudo guardar el cambio: {error}",
+  "mobile.categories.askAi.hint": "Sugiere una categoría para el correo nuevo que ni las reglas ni el motor saben colocar, preguntando a tu IA.",
 } as const;
 
 export default es satisfies LocaleCheck<typeof es>;

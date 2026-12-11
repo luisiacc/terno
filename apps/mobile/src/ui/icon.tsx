@@ -49,6 +49,12 @@ const ICONS = {
   history: { ios: "clock.arrow.circlepath", android: "history" },
   warning: { ios: "exclamationmark.circle", android: "error" },
   storage: { ios: "internaldrive", android: "storage" },
+  // plan 382: Settings' organising pages
+  spaces: { ios: "square.stack", android: "layers" },
+  categories: { ios: "tag", android: "label" },
+  rules: { ios: "line.3.horizontal.decrease.circle", android: "filter_alt" },
+  signature: { ios: "signature", android: "signature" },
+  snippet: { ios: "text.quote", android: "short_text" },
 } as const;
 
 export type IconName = keyof typeof ICONS;

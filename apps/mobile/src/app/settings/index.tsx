@@ -15,9 +15,10 @@ import { Loading } from "../../ui/kit";
 import { type } from "../../ui/type";
 
 /**
- * Settings (plan 377 §6, design 09): who you are (in the sample mail, what it is and the way to your own: plan 379 §3), then Mail (Accounts, General, AI: plan 380, Storage: plan 383) and App (About Terno). A section comes
- * when what it opens is built (no dead rows): Notifications with Stage 5, Signatures, Snippets and Rules with 6. The card
- * opens My Account: Terno Pro and the account's devices (plan 380 §3).
+ * Settings (plan 377 §6, design 09): who you are (in the sample mail, what it is and the way to your own: plan 379 §3), then
+ * Mail (Accounts, Spaces with two accounts or more, General, AI: plan 380, Storage: plan 383), Sorting (Categories, Rules:
+ * plan 382), Writing (Signatures, Snippets) and App (About Terno). A section comes when what it opens is built (no dead
+ * rows). The card opens My Account: Terno Pro and the account's devices (plan 380 §3).
  */
 export default function Settings() {
   const router = useRouter();
@@ -49,9 +50,18 @@ export default function Settings() {
           {me && <MeCard me={me} plan={proStanding(boot.plan, !!boot.owner)} onPress={() => router.push("/settings/my-account" as Href)} />}
           <Section title={t("mobile.tab.mail")}>
             <Row first icon="accounts" label={t("settings.tab.accounts")} value={formatNumber(boot.accounts.length)} accessory={{ kind: "next" }} onPress={() => router.push("/settings/accounts" as Href)} />
+            {boot.accounts.length > 1 && <Row first={false} icon="spaces" label={t("settings.spaces.title")} value={boot.settings.useSpaces ? undefined : t("mobile.off")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/spaces" as Href)} />}
             <Row first={false} icon="general" label={t("settings.tab.general")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/general" as Href)} />
             <Row first={false} icon="ai" label={t("settings.tab.ai")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/ai" as Href)} />
             <Row first={false} icon="storage" label={t("settings.tab.storage")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/storage" as Href)} />
+          </Section>
+          <Section title={t("mobile.settings.sorting")}>
+            <Row first icon="categories" label={t("settings.tab.categories")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/categories" as Href)} />
+            <Row first={false} icon="rules" label={t("settings.tab.filters")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/rules" as Href)} />
+          </Section>
+          <Section title={t("mobile.settings.writing")}>
+            <Row first icon="signature" label={t("settings.tab.signatures")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/signatures" as Href)} />
+            <Row first={false} icon="snippet" label={t("settings.tab.snippets")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/snippets" as Href)} />
           </Section>
           <Section title={t("mobile.settings.app")}>
             <Row first icon="about" label={t("mobile.settings.about")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/about" as Href)} />
