@@ -1,6 +1,6 @@
 import { taskOf, taskSaid, waitingSaid, type TodayTask } from "@terno/client/dated";
 import { followupAct, taskAct, type TaskAction } from "@terno/client/today-actions";
-import type { PersonItem } from "@terno/core";
+import type { FollowupRow, PersonItem } from "@terno/core";
 import type { RpcLike } from "@terno/client/rpc";
 import { t } from "@terno/i18n";
 import { snack } from "../ui/snack-store";
@@ -30,8 +30,16 @@ export async function actOnPersonItem(client: RpcLike, item: PersonItem, action:
     // (a waiting conversation's snack names it by its subject: on their page, who it's with goes without saying)
     return task ? actOnTask(client, task.kind === "waiting" ? { ...task, name: item.item.thread.subject?.trim() || task.name } : task, action, at) : false;
   }
+  return actOnFollowup(client, item.row, action, at);
+}
+
+/**
+ * Done, Remove and Later on a follow-up (a person's page, the reader's rows: plan 380 §7), the act the desktop's, with
+ * its words and Undo in the phone's snack. False when it failed (the snack said why).
+ */
+export async function actOnFollowup(client: RpcLike, row: FollowupRow, action: TaskAction, at?: number): Promise<boolean> {
   try {
-    const { undo, said } = await followupAct(client, item.row, action, at);
+    const { undo, said } = await followupAct(client, row, action, at);
     snack.show(said, undo);
     return true;
   } catch (error) {

@@ -26,6 +26,7 @@ import { MailFrame, openWebLink } from "../ui/mail-frame";
 import { ReaderAi, type ReaderAiHandle } from "../ui/reader-ai";
 import { ReaderToolbar } from "../ui/reader-toolbar";
 import { snack } from "../ui/snack-store";
+import { ThreadFollowups } from "../ui/thread-followups";
 import { useHidesTabBar } from "../ui/tab-bar";
 import type { MenuEntry } from "../ui/menu-store";
 import { moveEntry, threadMenu, type ThreadActs } from "../ui/thread-menu";
@@ -156,6 +157,8 @@ function Conversation({ data, drafts, ai, remoteImages, appearance }: { data: Th
         {thread.subject || t("common.noSubject")}
       </Text>
       {ai && <ReaderAi detail={data} drafts={drafts} handle={ai} />}
+      {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
+      <ThreadFollowups thread={thread} messages={messages} />
       {messages.map((m, i) => (
         <Message key={m.id} message={m} first={i === 0} open={isOpen(m)} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} />
       ))}

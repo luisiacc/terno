@@ -114,3 +114,11 @@ function textOfHex(param: string): string | null {
 
 /** Plan 377: the Mail tab's drafts */
 export const DRAFTS_ROUTE = "/mail/drafts";
+
+/** Plan 380 §7: the Mail tab's Follow-ups and To sort */
+export const FOLLOWUPS_ROUTE = "/mail/followups";
+export const TO_SORT_ROUTE = "/mail/to-sort";
+
+/** Plan 380 §6: Ask's answer, and its past questions, in the Search tab's stack */
+export const ASK_ROUTE = "/search/ask";
+export const ASK_HISTORY_ROUTE = "/search/ask-history";
