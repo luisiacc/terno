@@ -1,5 +1,6 @@
 import type { Snippet, SnippetFields } from "@terno/core";
 import { client } from "~/rpc/connection";
+import { snippetBackend } from "@terno/client/signature-list";
 import { autosavedList, newItemId } from "./autosaved-list";
 import { retireTip } from "./tips";
 
@@ -10,17 +11,8 @@ import { retireTip } from "./tips";
  * (plan 351's autosaved list, shared with signatures).
  */
 
-const snippets = autosavedList<Snippet, SnippetFields, void>({
-  list: () => client.call("snippets.list", {}),
-  save: (id, fields, base, force) => client.call("snippets.save", { ...fields, id, base, ...(force ? { force: true } : {}) }),
-  remove: async (id) => {
-    await client.call("snippets.delete", { id });
-  },
-  restore: (id, fields) => client.call("snippets.save", { ...fields, id, base: null }),
-  fieldsOf: ({ name, bodyHtml, bodyText, subject, to, cc, bcc }) => ({ name, bodyHtml, bodyText, subject, to, cc, bcc }),
-  // plan 333: someone who makes snippets needs no tip about them
-  onPut: () => retireTip("snippets"),
-});
+// plan 333: someone who makes snippets needs no tip about them
+const snippets = autosavedList<Snippet, SnippetFields, void>(snippetBackend(client, () => retireTip("snippets")));
 
 export const useSnippets = snippets.useList;
 export const reloadSnippets = snippets.reload;

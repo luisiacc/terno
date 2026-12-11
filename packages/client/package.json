@@ -46,6 +46,7 @@
     "./send-draft": "./src/send-draft.ts",
     "./signature-choice": "./src/signature-choice.ts",
     "./storage-view": "./src/storage-view.ts",
+    "./signature-list": "./src/signature-list.ts",
     "./snippet-fill": "./src/snippet-fill.ts",
     "./space-scope": "./src/space-scope.ts",
     "./summaries": "./src/summaries.ts",
@@ -63,7 +64,8 @@
   },
   "dependencies": {
     "@terno/core": "workspace:*",
-    "@terno/i18n": "workspace:*"
+    "@terno/i18n": "workspace:*",
+    "@terno/richtext": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

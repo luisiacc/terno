@@ -832,6 +832,9 @@ importers:
       '@terno/i18n':
         specifier: workspace:*
         version: link:../i18n
+      '@terno/richtext':
+        specifier: workspace:*
+        version: link:../richtext
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

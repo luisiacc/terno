@@ -7,7 +7,6 @@ import {
   SIGNATURE_IMAGES_PER,
   type Account,
   type AttachmentRef,
-  type DraftSignature,
   type Signature,
   type SignatureFields,
 } from "@terno/core";
@@ -20,6 +19,7 @@ import { autosavedList, newItemId } from "./autosaved-list";
 import type { Undo } from "./snack";
 import { create } from "zustand";
 import { resolveSignature, type ResolvedSignature } from "@terno/client/signature-choice";
+import { signatureBackend, type Cleared } from "@terno/client/signature-list";
 
 /**
  * Plan 351: the signatures (one list, every account's), what a draft goes
@@ -27,24 +27,9 @@ import { resolveSignature, type ResolvedSignature } from "@terno/client/signatur
  * the backend's `signatures` event, so a composer never waits for it.
  */
 
-type Cleared = { accountId: number; kind: "new" | "reply" }[];
-
-const signatures = autosavedList<Signature, SignatureFields, Cleared>({
-  list: () => client.call("signatures.list", {}),
-  save: (id, fields, base, force) => client.call("signatures.save", { ...fields, id, base, ...(force ? { force: true } : {}) }),
-  remove: async (id) => (await client.call("signatures.delete", { id })).cleared,
-  // Undo: the same signature, and the defaults it was where they're still empty (Codex critique 5: never over a newer choice)
-  restore: async (id, fields, cleared) => {
-    const saved = await client.call("signatures.save", { ...fields, id, base: null, restore: true });
-    for (const { accountId, kind } of cleared) {
-      const account = getApp().accounts.find((a) => a.id === accountId);
-      const field = kind === "new" ? "signatureNew" : "signatureReply";
-      if (account && account[field] === null) await patchAccount(accountId, { [field]: id }).catch(() => {});
-    }
-    return saved;
-  },
-  fieldsOf: ({ name, html, text }) => ({ name, html, text }),
-});
+const signatures = autosavedList<Signature, SignatureFields, Cleared>(
+  signatureBackend(client, { accounts: () => getApp().accounts, setDefault: (accountId, field, id) => patchAccount(accountId, { [field]: id }) }),
+);
 
 export const useSignatures = signatures.useList;
 export const { load: loadSignatures, reload: reloadSignatures, useSaveStatus, useUnsaved, beginEdit, unsavedContent, queueSave, flushSave, retrySave, keepMine, loadTheirs } = signatures;
@@ -74,19 +59,7 @@ export function installSignatures(initial: readonly Signature[] | undefined): ()
   return client.on("signatures", (list) => useSignatures.setState({ list }));
 }
 
-export { resolveSignature, type ResolvedSignature } from "@terno/client/signature-choice";
-
-/**
- * A choice from the Signature menu, as a draft edit: the pictures a send made the draft's files of (a send undone)
- * go with it, unless the new one names them too (Codex code review 8: they'd hold From, unseen).
- */
-export function chooseSignature(d: { accountId: number; mode: "new" | "reply" | "replyAll" | "forward"; attachments?: readonly AttachmentRef[] }, id: string | null, accounts: readonly Account[], list: readonly Signature[] | null): { signature: DraftSignature; attachments?: AttachmentRef[] } {
-  const signature = { id };
-  const next = resolveSignature({ ...d, signature }, accounts, list);
-  const files = d.attachments ?? [];
-  const kept = files.filter((a) => { const hash = signatureImageHash(a.contentId ?? ""); return hash === null || (next?.images.includes(hash) ?? false); });
-  return kept.length !== files.length ? { signature, attachments: kept } : { signature };
-}
+export { chooseSignature, resolveSignature, type ResolvedSignature } from "@terno/client/signature-choice";
 
 /** The draft's signature now, from the app's state. */
 export const draftSignatureNow = (d: Parameters<typeof resolveSignature>[0]): ResolvedSignature | null => resolveSignature(d, getApp().accounts, useSignatures.getState().list);
