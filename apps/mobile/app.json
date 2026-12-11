@@ -40,6 +40,15 @@
           "cameraPermission": "Terno uses the camera only when you take a photo to attach.",
           "microphonePermission": false
         }
+      ],
+      [
+        "./plugins/android-locales",
+        {
+          "locales": [
+            "en",
+            "es"
+          ]
+        }
       ]
     ],
     "experiments": {

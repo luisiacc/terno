@@ -51,6 +51,13 @@ export const thisDevice = (os: string): string => t(os === "ios" ? "mobile.devic
 export const languageName = (): string => LOCALES[getLocale()].name;
 
 /**
+ * Whether the system has a language for each app (iOS; Android from 13, API 33, for an app declaring its languages:
+ * app.json's `plugins/android-locales`), so General's Language row can send the person there. Elsewhere Terno follows the
+ * phone's language, and the row only says so (Astra's review 10).
+ */
+export const perAppLanguage = (os: string, version: string | number): boolean => os === "ios" || (os === "android" && Number(version) >= 33);
+
+/**
  * Plan 383 §3–4: Download mail from's choices. For all accounts, the usual windows (and the one set, if it's none of
  * them); for one account, "Same as all accounts" (no window of its own: `null`) first, with the general one under it.
  */

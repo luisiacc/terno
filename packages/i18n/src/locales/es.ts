@@ -4613,6 +4613,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.account.saveFailed": "No se pudo guardar {setting}: {error}",
   "mobile.language.noteIos": "Terno usa el idioma de tu iPhone. Para usar otro solo en Terno, cámbialo en Ajustes → Apps → Terno.",
   "mobile.language.noteAndroid": "Terno usa el idioma de tu teléfono. Para usar otro solo en Terno, cámbialo en Ajustes → Aplicaciones → Terno.",
+  "mobile.language.noteSystem": "Terno usa el idioma de tu teléfono. Para cambiarlo, cambia el idioma del teléfono en Ajustes.",
   "mobile.language.open": "Abre Terno en Ajustes",
   "mobile.language.failed": "No se pudo abrir Ajustes. Abre la app Ajustes y busca Terno.",
   "mobile.pro.title": "Terno Pro",

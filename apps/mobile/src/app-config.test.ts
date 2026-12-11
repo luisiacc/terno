@@ -1,4 +1,5 @@
 import { LOCALE_IDS } from "@terno/i18n";
+import { createRequire } from "node:module";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +13,14 @@ describe("app.json", () => {
   // without them iOS draws its own controls (the Search tab, Back, Cancel) in English beside translated labels
   it("declares every language Terno ships to iOS", () => {
     expect([...ios.infoPlist.CFBundleLocalizations].sort()).toEqual([...LOCALE_IDS].sort());
+  });
+
+  // plan 383, Astra's review 10: Android 13+ offers a language for Terno alone only when the app declares its languages
+  it("declares every language Terno ships to Android, as its locale config", () => {
+    const entry = expo.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "./plugins/android-locales");
+    expect([...entry[1].locales].sort()).toEqual([...LOCALE_IDS].sort());
+    const { localesXml } = createRequire(import.meta.url)("../plugins/android-locales.js");
+    expect(localesXml(["en", "es"])).toContain('<locale android:name="en"/>\n  <locale android:name="es"/>');
   });
 
   // plan 373: what a TestFlight build needs from the config

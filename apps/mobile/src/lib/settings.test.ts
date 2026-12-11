@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
-import { accountRows, aiStateLine, aiSwitches, languageName, thisDevice, whoAmI, windowRows } from "./settings";
+import { accountRows, aiStateLine, aiSwitches, languageName, perAppLanguage, thisDevice, whoAmI, windowRows } from "./settings";
 
 const account = (email: string, displayName = "", senderName = "") => ({ email, displayName, senderName }) as never;
 
@@ -60,5 +60,13 @@ describe("Settings' pages (plan 383)", () => {
     expect(accountRows({ unified: false }, 1, true).allInbox).toBe(true);
     expect(accountRows({ unified: true }, 2, false)).toEqual({ allInbox: true, ai: false, followups: false });
     expect(accountRows({ unified: true, ai: false }, 2, true).followups).toBe(false);
+  });
+});
+
+describe("General's Language row (plan 383, Astra's review 10)", () => {
+  it("sends the person to a language for Terno alone only where the system has one: iOS, Android 13 and later", () => {
+    expect(perAppLanguage("ios", "18.2")).toBe(true);
+    expect(perAppLanguage("android", 33)).toBe(true);
+    expect(perAppLanguage("android", 32)).toBe(false);
   });
 });

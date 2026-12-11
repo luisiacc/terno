@@ -4,14 +4,14 @@ import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import { Linking, Platform, ScrollView, StyleSheet } from "react-native";
 import { useBoot, useChangeSettings } from "../../lib/boot";
-import { languageName } from "../../lib/settings";
+import { languageName, perAppLanguage } from "../../lib/settings";
 import { Row, Section } from "../../ui/grouped";
 import { Loading } from "../../ui/kit";
 import { snack } from "../../ui/snack-store";
 
 /**
  * Settings → General (plan 377 §6): the settings the phone acts on, with the desktop's words. Language (plan 383 §2): the
- * one Terno shows, the system's for it, changed where iOS keeps each app's (the phone never writes the synced setting,
+ * one Terno shows, the system's for it, changed where the system keeps each app's (iOS, Android 13 and later) (the phone never writes the synced setting,
  * which would leave the system's own controls in another language). Sending: Undo send and how
  * long it waits. Reading: remote pictures, and HTML mail in dark (Match theme or Always paper). Each change shows at
  * once and is put back if it can't be saved (the live bootstrap's `changeSettings`).
@@ -36,9 +36,16 @@ export default function General() {
     <>
       <Stack.Screen options={{ title: t("settings.tab.general") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
-        <Section note={t(Platform.OS === "ios" ? "mobile.language.noteIos" : "mobile.language.noteAndroid")}>
-          <Row first label={t("language.label")} value={languageName()} accessory={{ kind: "open" }} hint={t("mobile.language.open")} onPress={() => void Linking.openSettings().catch(() => snack.error(t("mobile.language.failed")))} />
-        </Section>
+        {perAppLanguage(Platform.OS, Platform.Version) ? (
+          <Section note={t(Platform.OS === "ios" ? "mobile.language.noteIos" : "mobile.language.noteAndroid")}>
+            <Row first label={t("language.label")} value={languageName()} accessory={{ kind: "open" }} hint={t("mobile.language.open")} onPress={() => void Linking.openSettings().catch(() => snack.error(t("mobile.language.failed")))} />
+          </Section>
+        ) : (
+          // no language for one app here: the row says which, and where it comes from
+          <Section note={t("mobile.language.noteSystem")}>
+            <Row first label={t("language.label")} value={languageName()} />
+          </Section>
+        )}
         <Section title={t("mobile.settings.sending")} note={s.undoSend ? t("settings.general.undoSendTime.hint") : undefined}>
           <Row
             first

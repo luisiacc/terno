@@ -4681,6 +4681,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.account.saveFailed": "Couldn’t save {setting}: {error}",
   "mobile.language.noteIos": "Terno uses your iPhone’s language. To use another one for Terno alone, change it in Settings → Apps → Terno.",
   "mobile.language.noteAndroid": "Terno uses your phone’s language. To use another one for Terno alone, change it in Settings → Apps → Terno.",
+  "mobile.language.noteSystem": "Terno uses your phone’s language. To change it, change your phone’s language in Settings.",
   "mobile.language.open": "Opens Terno in Settings",
   "mobile.language.failed": "Couldn’t open Settings. Open the Settings app and find Terno there.",
   "mobile.pro.title": "Terno Pro",
