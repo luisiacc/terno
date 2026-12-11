@@ -3,8 +3,6 @@ import {
   bytesBase64,
   signatureImageCid,
   signatureImageHash,
-  signatureImages,
-  signatureKind,
   SIGNATURE_IMAGE_MAX,
   SIGNATURE_IMAGES_PER,
   type Account,
@@ -21,6 +19,7 @@ import { patchAccount } from "./accounts";
 import { autosavedList, newItemId } from "./autosaved-list";
 import type { Undo } from "./snack";
 import { create } from "zustand";
+import { resolveSignature, type ResolvedSignature } from "@terno/client/signature-choice";
 
 /**
  * Plan 351: the signatures (one list, every account's), what a draft goes
@@ -75,31 +74,7 @@ export function installSignatures(initial: readonly Signature[] | undefined): ()
   return client.on("signatures", (list) => useSignatures.setState({ list }));
 }
 
-/** What a draft is sent with: its own choice, else its account's default for its mode (§2.4). */
-export interface ResolvedSignature {
-  /** the signature it comes from (null: an edited copy of one deleted since, or none) */
-  id: string | null;
-  html: string;
-  text: string;
-  /** the pictures it names (hashes) */
-  images: string[];
-  /** edited for this message */
-  edited: boolean;
-}
-
-export function resolveSignature(d: { signature?: DraftSignature | null; accountId: number; mode: "new" | "reply" | "replyAll" | "forward" }, accounts: readonly Account[], list: readonly Signature[] | null): ResolvedSignature | null {
-  const choice = d.signature ?? null;
-  if (choice && choice.html !== undefined && choice.text !== undefined) return { id: choice.id, html: choice.html, text: choice.text, images: signatureImages(choice.html), edited: true };
-  let id: string | null;
-  if (choice) id = choice.id;
-  else {
-    const account = accounts.find((a) => a.id === d.accountId);
-    id = account ? (signatureKind(d.mode) === "new" ? account.signatureNew : account.signatureReply) : null;
-  }
-  // one deleted since resolves to none (§2.4: sending another one quietly would be worse)
-  const s = id ? list?.find((x) => x.id === id) : undefined;
-  return s ? { id: s.id, html: s.html, text: s.text, images: signatureImages(s.html), edited: false } : null;
-}
+export { resolveSignature, type ResolvedSignature } from "@terno/client/signature-choice";
 
 /**
  * A choice from the Signature menu, as a draft edit: the pictures a send made the draft's files of (a send undone)

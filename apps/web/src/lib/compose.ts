@@ -6,6 +6,7 @@ import { attachmentUploading, draftAttachmentBudget } from "./attachments";
 import { breadcrumb, captureUi } from "~/lib/diag";
 import { useDraftRecovery } from "~/lib/draft-recovery-ui";
 import { firstInvalid, SELECT_INVALID } from "./recipient-field";
+import { recipientProblem } from "@terno/client/draft-fields";
 import { clearEmptySend, sayProblem, useEmptySend, type SendQuestion } from "./send-problem";
 import { endTyping } from "./recipient-typing";
 import type { DraftMode } from "@terno/core/rpc";
@@ -1305,13 +1306,7 @@ function showRecipient(key: string, field: "to" | "cc" | "bcc") {
   );
 }
 
-/** Nobody to send to (in To, Cc or Bcc), or something typed that isn't an address: said at the field when it's on screen (plan 158), its first invalid chip selected. */
-function recipientProblem(d: LocalDraft): { field: "to" | "cc" | "bcc"; message: string } | null {
-  const bad = (["to", "cc", "bcc"] as const).map((field) => ({ field, entry: firstInvalid(d[`${field}Text`]) })).find((b) => b.entry !== null);
-  if (bad) return { field: bad.field, message: t("compose.invalidRecipient", { entry: bad.entry! }) };
-  // plan 392: anyone in To, Cc or Bcc (Bcc alone goes); nobody anywhere is said at To
-  return hasRecipient({ to: validRecipients(d.toText), cc: validRecipients(d.ccText), bcc: validRecipients(d.bccText) }) ? null : { field: "to", message: t("compose.noRecipient") };
-}
+/** Nobody to send to, or something typed that isn't an address: said at the field when it's on screen (plan 158), its first invalid chip selected. */
 function sayRecipientProblem(key: string, problem: { field: "to" | "cc" | "bcc"; message: string }): void {
   // Send ends the typing: the strip and Send's tooltip name the wrong entry again (plan 209)
   endTyping(key);

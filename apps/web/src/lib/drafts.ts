@@ -1,10 +1,10 @@
-import { formatAddressList, parseAddressList, signatureBlock, signatureImageHash, type Address } from "@terno/core";
+import { parseAddressList, signatureBlock, signatureImageHash, type Address } from "@terno/core";
 import { t } from "@terno/i18n";
-import type { Draft, DraftAddress, DraftMode, ReplyContext } from "@terno/core/rpc";
+import type { Draft, DraftMode, ReplyContext } from "@terno/core/rpc";
 import { create } from "zustand";
 import { emailDocument, GAP, textToHtml } from "@terno/richtext/quote";
 import { client } from "~/rpc/connection";
-import { nothingTyped, recipients, type AutoRecipients, type DraftFields } from "@terno/client/draft-fields";
+import { draftFields, nothingTyped, recipients, type AutoRecipients, type DraftFields } from "@terno/client/draft-fields";
 import { exposeForTests } from "~/lib/render-probe";
 
 /**
@@ -219,8 +219,8 @@ export function sendHtml(bodyHtml: string, d: Pick<LocalDraft, "quotedText" | "i
 
 /** A draft as the backend stored it, in the renderer's shape. */
 export function fromServer(d: Draft): LocalDraft {
-  const text = (list: DraftAddress[]) => formatAddressList(list.map(({ name, email }) => ({ name, email })));
   return {
+    ...draftFields(d),
     key: `srv-${d.id}`,
     id: d.id,
     revision: d.revision,
@@ -228,34 +228,13 @@ export function fromServer(d: Draft): LocalDraft {
     status: "saved",
     localRev: 0,
     savedRev: 0,
-    accountId: d.accountId,
-    threadId: d.threadId,
-    showSourceContext: d.showSourceContext ?? false,
     ...(d.showSourceContext ? { sourceContextThreadId: d.presentationThreadId ?? null } : {}),
-    mode: d.mode,
-    toText: text(d.to),
-    ccText: text(d.cc),
-    bccText: text(d.bcc),
-    auto: { to: d.to.filter((a) => a.auto).map((a) => a.email), cc: d.cc.filter((a) => a.auto).map((a) => a.email), bcc: d.bcc.filter((a) => a.auto).map((a) => a.email) },
-    subject: d.subject,
-    subjectEdited: d.subjectEdited,
-    bodyText: d.bodyText,
-    bodyHtml: d.bodyHtml ?? "",
-    attachments: d.attachments ?? [],
     attachmentOwner: Boolean(d.attachments?.length),
-    quotedText: d.quotedText,
-    includeQuote: d.includeQuote,
-    replyContext: d.replyContext ?? null,
-    inReplyToMessageId: d.inReplyToMessageId,
-    forwardOfMessageId: d.forwardOfMessageId,
-    uiState: d.uiState,
     updatedAt: d.updatedAt,
     sending: false,
     bodyVersion: 0,
     canonical: false,
     tooLong: false,
-    handoff: d.handoff ?? null,
-    signature: d.signature ?? null,
   };
 }
 

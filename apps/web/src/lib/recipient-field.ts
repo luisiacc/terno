@@ -134,10 +134,7 @@ export function restoreRemoved(removed: string, current: string): string {
 }
 
 /** The first entry that isn't an address, for Send's message. */
-export function firstInvalid(text: string): string | null {
-  const bad = parseAddressList(text).find((a) => !isValidEmail(a.email));
-  return bad ? bad.email || bad.name : null;
-}
+export { firstInvalid } from "@terno/client/draft-fields";
 
 /** "Ana, Bob and 12 more" (the unfocused summary, the collapsed draft): names before the count. */
 export function summaryNames(chips: readonly Chip[], shown: number): string[] {

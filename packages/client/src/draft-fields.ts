@@ -1,5 +1,6 @@
-import { isValidEmail, parseAddressList, signatureBlock, signatureImageHash, type Address, type AttachmentRef, type DraftSignature, type Handoff } from "@terno/core";
-import type { DraftAddress, DraftMode, ReplyContext } from "@terno/core/rpc";
+import { formatAddressList, hasRecipient, isValidEmail, parseAddressList, signatureBlock, signatureImageHash, type Address, type AttachmentRef, type DraftSignature, type Handoff } from "@terno/core";
+import type { Draft, DraftAddress, DraftMode, ReplyContext } from "@terno/core/rpc";
+import { t } from "@terno/i18n";
 
 /**
  * A draft's content as every composer holds it (plan 377 §4: the desktop's `DraftFields`, moved for the phone), and the
@@ -43,6 +44,35 @@ export interface DraftFields {
   signature?: DraftSignature | null;
 }
 
+/** A stored draft's fields, as a composer holds them (recipients as text, Terno's own remembered per field) */
+export function draftFields(d: Draft): DraftFields {
+  const text = (list: DraftAddress[]) => formatAddressList(list.map(({ name, email }) => ({ name, email })));
+  const auto = (list: DraftAddress[]) => list.filter((a) => a.auto).map((a) => a.email);
+  return {
+    accountId: d.accountId,
+    threadId: d.threadId,
+    showSourceContext: d.showSourceContext ?? false,
+    mode: d.mode,
+    toText: text(d.to),
+    ccText: text(d.cc),
+    bccText: text(d.bcc),
+    auto: { to: auto(d.to), cc: auto(d.cc), bcc: auto(d.bcc) },
+    subject: d.subject,
+    subjectEdited: d.subjectEdited,
+    bodyText: d.bodyText,
+    bodyHtml: d.bodyHtml ?? "",
+    attachments: d.attachments ?? [],
+    quotedText: d.quotedText,
+    includeQuote: d.includeQuote,
+    replyContext: d.replyContext ?? null,
+    inReplyToMessageId: d.inReplyToMessageId,
+    forwardOfMessageId: d.forwardOfMessageId,
+    uiState: d.uiState,
+    handoff: d.handoff ?? null,
+    signature: d.signature ?? null,
+  };
+}
+
 /**
  * Recipients as typed, for saving: everything, unfinished addresses too
  * ("bob@" must survive a reload), `auto` on the ones Terno filled in.
@@ -77,4 +107,18 @@ export function nothingTyped(d: Pick<DraftFields, "bodyText" | "bodyHtml" | "sub
     const auto = d.auto[field].map((email) => email.toLowerCase());
     return parseAddressList(d[`${field}Text`]).every((a) => auto.includes(a.email.toLowerCase()));
   });
+}
+
+/** The first entry in a field that isn't an email address, as typed */
+export function firstInvalid(text: string): string | null {
+  const bad = parseAddressList(text).find((a) => !isValidEmail(a.email));
+  return bad ? bad.email || bad.name : null;
+}
+
+/** Why it can't be sent as it is (something typed that isn't an address, or nobody to send it to), and where */
+export function recipientProblem(d: Pick<DraftFields, "toText" | "ccText" | "bccText">): { field: "to" | "cc" | "bcc"; message: string } | null {
+  const bad = (["to", "cc", "bcc"] as const).map((field) => ({ field, entry: firstInvalid(d[`${field}Text`]) })).find((b) => b.entry !== null);
+  if (bad) return { field: bad.field, message: t("compose.invalidRecipient", { entry: bad.entry! }) };
+  // plan 392: anyone in To, Cc or Bcc (Bcc alone goes); nobody anywhere is said at To
+  return hasRecipient({ to: validRecipients(d.toText), cc: validRecipients(d.ccText), bcc: validRecipients(d.bccText) }) ? null : { field: "to", message: t("compose.noRecipient") };
 }
