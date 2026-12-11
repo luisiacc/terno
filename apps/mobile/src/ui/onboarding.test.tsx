@@ -11,6 +11,7 @@ let reduced = false;
 const pushed: unknown[] = [];
 let plan: unknown = undefined;
 let storeKit = false;
+let shown = true;
 let states: unknown[] = [];
 let hook = 0;
 
@@ -45,13 +46,13 @@ vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({}) }));
 vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 16 } }));
 vi.mock("./brand-mark", () => ({ BrandMark: "BrandMark" }));
 vi.mock("./connect-choices", () => ({ ConnectChoices: "ConnectChoices" }));
-vi.mock("./feed-row", () => ({ FeedItemStill: "FeedItemStill" }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
+vi.mock("./matters-reel", () => ({ MattersReel: "MattersReel" }));
 vi.mock("./primary-button", () => ({ PrimaryButton: "PrimaryButton" }));
-vi.mock("./reader-ai", () => ({ AiCardView: "AiCardView" }));
 vi.mock("./reduce-motion", () => ({ useReduceMotion: () => reduced }));
 vi.mock("./thread-row", () => ({ ThreadRowStill: "ThreadRowStill" }));
 vi.mock("./type", () => ({ type: {} }));
+vi.mock("./use-shown", () => ({ useShown: () => shown }));
 
 const { IntroPager } = await import("./onboarding");
 
@@ -66,7 +67,7 @@ function* elements(node: ReactNode): Generator<ReactElement<Record<string, unkno
 const render = () => {
   hook = 0;
   const tree = [...elements(IntroPager())];
-  return { pager: tree.find((e) => e.type === "ScrollView" && e.props.horizontal)!, next: tree.find((e) => e.type === "PrimaryButton")! };
+  return { pager: tree.find((e) => e.type === "ScrollView" && e.props.horizontal)!, next: tree.find((e) => e.type === "PrimaryButton")!, reel: tree.find((e) => e.type === "MattersReel")! };
 };
 
 beforeEach(() => {
@@ -76,6 +77,7 @@ beforeEach(() => {
   pushed.length = 0;
   plan = undefined;
   storeKit = false;
+  shown = true;
 });
 
 describe("plan 386: the intro's Continue (Astra's code review, 4)", () => {
@@ -134,4 +136,34 @@ describe("plan 386 §3: page 2's Continue", () => {
       expect(pushed).toEqual(["/welcome/pro", "/welcome/add-mail"]);
     });
   }
+});
+
+describe("plan 396: the reel plays while page 2 is in view (Astra's review, 1 and 2)", () => {
+  const scroll = (x: number) => (render().pager.props.onScroll as (e: unknown) => void)({ nativeEvent: { contentOffset: { x } } });
+
+  it("not from Continue's press, but once the slide reaches page 2; a drag away stops it", () => {
+    (render().next.props.onPress as () => void)();
+    // Continue moved the dots at once; the slide is still on its way
+    expect(states[0]).toBe(1);
+    expect(render().reel.props.playing).toBe(false);
+    scroll(WIDTH / 2);
+    expect(render().reel.props.playing).toBe(false);
+    scroll(WIDTH);
+    expect(render().reel.props.playing).toBe(true);
+    scroll(WIDTH - 40);
+    expect(render().reel.props.playing).toBe(false);
+  });
+
+  it("only while its screen is in front and the app active", () => {
+    scroll(WIDTH);
+    shown = false;
+    expect(render().reel.props.playing).toBe(false);
+  });
+
+  it("with Reduce Motion, Continue's page change is the arrival (no slide to wait for)", () => {
+    reduced = true;
+    (render().next.props.onPress as () => void)();
+    expect(render().reel.props.playing).toBe(true);
+    reduced = false;
+  });
 });

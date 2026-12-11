@@ -1,7 +1,6 @@
 import { connectionLine } from "@terno/client/connection";
 import { t } from "@terno/i18n";
-import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
@@ -10,6 +9,7 @@ import { usePalette } from "../theme";
 import { Icon } from "./icon";
 import { Pill } from "./kit";
 import { type } from "./type";
+import { useShown } from "./use-shown";
 
 /** Date.now(), once a second while `ticking` and the app is on the screen (nothing ticks otherwise) */
 function useNow(ticking: boolean): number {
@@ -49,23 +49,6 @@ export function ConnectionLine() {
   }, [offline]);
   if (!offline || !accounts) return null;
   return <Line accounts={accounts} />;
-}
-
-/** this screen is in front and the app on the screen */
-function useShown(): boolean {
-  const [focused, setFocused] = useState(false);
-  const [active, setActive] = useState(() => AppState.currentState === "active");
-  useFocusEffect(
-    useCallback(() => {
-      setFocused(true);
-      return () => setFocused(false);
-    }, []),
-  );
-  useEffect(() => {
-    const sub = AppState.addEventListener("change", (state) => setActive(state === "active"));
-    return () => sub.remove();
-  }, []);
-  return focused && active;
 }
 
 function Line({ accounts }: { accounts: NonNullable<ReturnType<typeof useBoot>>["accounts"] }) {

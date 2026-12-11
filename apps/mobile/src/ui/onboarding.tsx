@@ -12,18 +12,17 @@ import { afterIntro, offersPro } from "../lib/onboarding";
 import { metrics, usePalette } from "../theme";
 import { BrandMark } from "./brand-mark";
 import { ConnectChoices } from "./connect-choices";
-import { FeedItemStill } from "./feed-row";
 import { ripple, showsPressed } from "./kit";
+import { MattersReel } from "./matters-reel";
 import { PrimaryButton } from "./primary-button";
-import { AiCardView } from "./reader-ai";
 import { useReduceMotion } from "./reduce-motion";
 import { ThreadRowStill } from "./thread-row";
 import { type } from "./type";
+import { useShown } from "./use-shown";
 
 const ADD_MAIL = "/welcome/add-mail" as Href;
 const PRO = "/welcome/pro" as Href;
 const PAGES = 2;
-const none = () => {};
 
 /** the intro's seen: Skip, or page 2 finished (plan 386, Astra's review 6) */
 const introSeen = () => onboardingRecord.note({ introSeen: true });
@@ -44,6 +43,10 @@ export function IntroPager() {
   const { width, height, fontScale } = useWindowDimensions();
   const scroller = useRef<ScrollViewInstance>(null);
   const [page, setPage] = useState(0);
+  // the page actually in view (the offset at a page's edge), not where Continue is taking it: the reel starts once page 2
+  // is there, swiped or stepped, and stops as a drag leaves it (Astra's review of plan 396, 1)
+  const [inView, setInView] = useState(0);
+  const shown = useShown();
   // built once as the pages open: their dates don't move while they show
   const [sample] = useState(onboardingSample);
   // a small phone or large text: two rows, so the words keep their room (at accessibility sizes the page scrolls)
@@ -55,6 +58,7 @@ export function IntroPager() {
     const next = Math.max(0, Math.min(PAGES - 1, n));
     scroller.current?.scrollTo({ x: next * width, animated: !reduced });
     setPage(next);
+    if (reduced) setInView(next);
   };
   const onward = () => {
     introSeen();
@@ -62,6 +66,11 @@ export function IntroPager() {
     router.push(afterIntro({ offerPro: offersPro(boot?.plan, { storeKit: !!appStore }), proHandedOff }) === "pro" ? PRO : ADD_MAIL);
   };
   const settled = (e: NativeSyntheticEvent<NativeScrollEvent>) => setPage(Math.round(e.nativeEvent.contentOffset.x / width));
+  const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const x = e.nativeEvent.contentOffset.x;
+    const near = Math.round(x / width);
+    setInView(Math.abs(x - near * width) < 1 ? near : -1);
+  };
   const adjust = (e: AccessibilityActionEvent) => goTo(page + (e.nativeEvent.actionName === "increment" ? 1 : -1));
   const pageStyle = { width, paddingTop: insets.top + 52 };
 
@@ -74,6 +83,8 @@ export function IntroPager() {
         bounces={false}
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={settled}
+        onScroll={scrolled}
+        scrollEventThrottle={16}
         style={styles.screen}
       >
         <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 0} importantForAccessibility={page !== 0 ? "no-hide-descendants" : "auto"}>
@@ -86,7 +97,7 @@ export function IntroPager() {
           </View>
         </ScrollView>
         <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 1} importantForAccessibility={page !== 1 ? "no-hide-descendants" : "auto"}>
-          <MattersPreview sample={sample} rows={rows} />
+          <MattersReel sample={sample} rows={rows} playing={inView === 1 && shown} />
           <View style={styles.words}>
             <Text accessibilityRole="header" style={[type.largeTitle, styles.center, { color: p.ink }]}>{t("today.title")}</Text>
             <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.matters.lede")}</Text>
@@ -138,20 +149,6 @@ function InboxPreview({ sample, rows }: { sample: OnboardingSample; rows: number
   );
 }
 
-/** Page 2's picture: What matters' real rows, and Maya's card with its summary and two answers */
-function MattersPreview({ sample, rows }: { sample: OnboardingSample; rows: number }) {
-  return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {sample.feed.slice(0, rows).map((row, i) => (
-        <FeedItemStill key={row.id} row={row} now={sample.now} first={i === 0} />
-      ))}
-      <View style={styles.card}>
-        <AiCardView still summary={{ kind: "ready", summary: sample.card.summary }} reply={{ phase: "ready", row: sample.card.reply }} onRetry={none} onAnswer={none} />
-      </View>
-    </View>
-  );
-}
-
 /**
  * Plan 386 step 4: Add your mail. The mark, the title, where your mail is, and the choices Settings' Add account shares
  * (`ConnectChoices`), with the sample mail under them. Connected: Mail opens once the account is there, whichever comes
@@ -180,7 +177,6 @@ const styles = StyleSheet.create({
   words: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: metrics.gutter + 12, paddingTop: 28 },
   center: { textAlign: "center" },
   title: { marginTop: 6 },
-  card: { paddingHorizontal: metrics.gutter, paddingTop: 12 },
   skip: { position: "absolute", right: metrics.gutter, minHeight: 44, justifyContent: "center" },
   pressed: { opacity: 0.6 },
   bar: { paddingHorizontal: metrics.gutter, paddingTop: 12, gap: 16 },
