@@ -1,4 +1,4 @@
-import { formatAddress, isNoReply, isValidEmail, parseAddressList, repairAddresses, type Address } from "@terno/core";
+import { canonicalAddress, formatAddress, isNoReply, isValidEmail, parseAddressList, repairAddresses, type Address } from "@terno/core";
 import { tokenAt } from "./recipients";
 
 /**
@@ -24,12 +24,19 @@ export interface FieldState {
   text: string;
   /** where a commit goes among the chips (an edited chip goes back to its place) */
   at: number;
+  /**
+   * A chip opened for editing: the text it shows (`chipEditText`) and the entry it is in the draft (its `text`). While
+   * the input holds that text unchanged, the draft keeps the entry, so opening a chip never changes what's sent (an
+   * entry that isn't an address, `"a@x.com, b@x.com"`, would otherwise turn into two addresses: Astra's review 2).
+   */
+  opened?: { text: string; entry: string };
 }
 
 let nextKey = 1;
 
+/** A chip for `address` as the draft writes it (`canonicalAddress`): what it shows, says and checks is what's sent (Astra's review 4). */
 export function chip(address: Address): Chip {
-  const a = { name: address.name.trim(), email: address.email.trim() };
+  const a = canonicalAddress(address);
   return { key: nextKey++, address: a, valid: isValidEmail(a.email), text: formatAddress(a) };
 }
 
@@ -61,14 +68,22 @@ export function derive(value: string, focused: boolean): FieldState {
   return { chips, text: typing ? value.slice(tail.start).replace(/^\s+/, "") : "", at: chips.length };
 }
 
+/** What `text` in the input stands for in the draft: an opened chip's own entry while it's as it was opened, else the text. */
+export function written(s: FieldState, text = s.text): string {
+  return s.opened && text === s.opened.text ? s.opened.entry : text;
+}
+
 /** The field's text: the chips as written, with what is being typed in its place. */
 export function serialize(s: FieldState): string {
   const parts = s.chips.map((c) => c.text);
-  if (s.text.trim()) parts.splice(Math.min(s.at, parts.length), 0, s.text.trim());
+  const typing = written(s).trim();
+  if (typing) parts.splice(Math.min(s.at, parts.length), 0, typing);
   return parts.join(", ");
 }
 
-/** The lowercased addresses of chips (valid or not). */
+/** An address's key for "already there": its canonical address, lowercased (`canonicalAddress`). */
+const keyOf = (email: string) => canonicalAddress({ name: "", email }).email.toLowerCase();
+/** The keys of chips (valid or not). */
 const keysOf = (chips: readonly Chip[]) => new Set(chips.map((c) => c.address.email.toLowerCase()));
 
 /**
@@ -79,10 +94,10 @@ const keysOf = (chips: readonly Chip[]) => new Set(chips.map((c) => c.address.em
  */
 export function insert(s: FieldState, list: readonly Address[], others: Iterable<string> = []): { state: FieldState; added: Address[] } {
   const seen = keysOf(s.chips);
-  for (const e of others) seen.add(e.toLowerCase());
+  for (const e of others) seen.add(keyOf(e));
   const added: Address[] = [];
   for (const a of list) {
-    const key = a.email.trim().toLowerCase();
+    const key = keyOf(a.email);
     if (!key || seen.has(key)) continue;
     seen.add(key);
     added.push(a);
@@ -92,10 +107,13 @@ export function insert(s: FieldState, list: readonly Address[], others: Iterable
   return { state: { chips, text: "", at: at + added.length }, added };
 }
 
-/** What was typed, committed: one or several chips ("a@x.com b@y.com"), cleaned as a paste would be. */
-export function commit(s: FieldState): { state: FieldState; added: Address[] } {
-  if (!s.text.trim()) return { state: { ...s, text: "", at: s.chips.length }, added: [] };
-  const { state, added } = insert(s, typedAddresses(s.text));
+/**
+ * What was typed, committed: one or several chips ("a@x.com b@y.com"), cleaned as a paste would be; `others`: the
+ * addresses in the draft's other fields (never put in twice).
+ */
+export function commit(s: FieldState, others: Iterable<string> = []): { state: FieldState; added: Address[] } {
+  if (!s.text.trim()) return { state: { chips: s.chips, text: "", at: s.chips.length }, added: [] };
+  const { state, added } = insert(s, typedAddresses(written(s)), others);
   return { state: { ...state, at: state.chips.length }, added };
 }
 
@@ -132,15 +150,21 @@ export function typedAddresses(text: string): Address[] {
 /** Chips removed by key; the commit place follows. */
 export function remove(s: FieldState, keys: ReadonlySet<number>): FieldState {
   const before = s.chips.slice(0, s.at).filter((c) => keys.has(c.key)).length;
-  return { chips: s.chips.filter((c) => !keys.has(c.key)), text: s.text, at: Math.max(0, s.at - before) };
+  return { ...s, chips: s.chips.filter((c) => !keys.has(c.key)), at: Math.max(0, s.at - before) };
 }
 
-/** A chip turned back into text, its place kept for the commit (what was being typed is committed first). */
-export function edit(s: FieldState, key: number): FieldState {
-  const first = commit(s).state;
+/**
+ * A chip turned back into text, its place kept for the commit (what was being typed is committed first, by the same
+ * rule as any commit: `others`, the draft's other fields' addresses, aren't put in twice). Until it's changed, the draft
+ * keeps the chip's own entry (`opened`).
+ */
+export function edit(s: FieldState, key: number, others: Iterable<string> = []): FieldState {
+  const first = commit(s, others).state;
   const i = first.chips.findIndex((c) => c.key === key);
   if (i < 0) return first;
-  return { chips: first.chips.filter((c) => c.key !== key), text: chipEditText(first.chips[i]!), at: i };
+  const c = first.chips[i]!;
+  const text = chipEditText(c);
+  return { chips: first.chips.filter((x) => x.key !== key), text, at: i, opened: { text, entry: c.text } };
 }
 
 /**

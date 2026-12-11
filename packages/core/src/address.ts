@@ -34,8 +34,7 @@ const quoted = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}
  * it wasn't (Codex review 2).
  */
 export function formatAddress(a: Address): string {
-  const email = a.email.replace(INVISIBLE, "").trim();
-  const name = a.name.replace(INVISIBLE, " ").replace(/\s+/g, " ").trim();
+  const { email, name } = canonicalAddress(a);
   const whole = () => quoted(name ? `${name} ${email}` : email);
   if (NOT_AN_ADDRESS.test(email)) return whole();
   const text = !name ? email : `${NEEDS_QUOTES.test(name) ? quoted(name) : name} <${email}>`;
@@ -44,6 +43,14 @@ export function formatAddress(a: Address): string {
   // mailto: wouldn't), else as one quoted entry (Codex code review 3)
   const back = parseAddressList(text);
   return back.length === 1 && back[0]!.email === email && back[0]!.name === name ? text : whole();
+}
+
+/**
+ * An address as it is written out (`formatAddress`): no invisible characters in the address, the name's spaces folded.
+ * What shows it, says it and checks it reads this, so it never differs from what the draft keeps and Send takes.
+ */
+export function canonicalAddress(a: Address): Address {
+  return { name: a.name.replace(INVISIBLE, " ").replace(/\s+/g, " ").trim(), email: a.email.replace(INVISIBLE, "").trim() };
 }
 
 export function formatAddressList(list: readonly Address[]): string {

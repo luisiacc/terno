@@ -107,3 +107,36 @@ describe("unclosed (plan 383)", () => {
     expect(unclosed("")).toBe(false);
   });
 });
+
+describe("Astra's review of the chips (plan 383)", () => {
+  it("a chip opened for editing keeps its own entry in the draft until it's changed (2)", () => {
+    const s = commit({ ...EMPTY, text: '"a@example.com, b@example.com"' }).state;
+    const editing = edit(s, s.chips[0]!.key);
+    expect(editing.text).toBe("a@example.com, b@example.com");
+    // the draft, and so Send, still see one entry that isn't an address
+    expect(serialize(editing)).toBe('"a@example.com, b@example.com"');
+    expect(validRecipients(serialize(editing))).toEqual([]);
+    expect(firstInvalid(serialize(editing))).toBe("a@example.com, b@example.com");
+    const back = commit(editing).state;
+    expect(back.chips.map((c) => [c.address.email, c.valid])).toEqual([["a@example.com, b@example.com", false]]);
+    // changed, it's what was typed
+    expect(serialize({ ...editing, text: "a@example.com" })).toBe("a@example.com");
+  });
+
+  it("a chip is its address as the draft keeps it: an invisible character never makes it look wrong yet send (4)", () => {
+    const s = commit({ ...EMPTY, text: "ana@exa​mple.com" }).state;
+    const c = s.chips[0]!;
+    expect([c.address.email, c.valid, chipName(c)]).toEqual(["ana@example.com", true, "ana@example.com"]);
+    expect(serialize(s)).toBe("ana@example.com");
+    expect(firstInvalid(serialize(s))).toBeNull();
+    // and it's the same person as the one without it
+    expect(insert(EMPTY, [{ name: "", email: "ana@exa​mple.com" }], ["ana@example.com"]).added).toEqual([]);
+  });
+
+  it("editing commits what's typed against the draft's other fields (3)", () => {
+    const s = { ...derive("c@x.io", false), text: "bob@y.io" };
+    const editing = edit(s, s.chips[0]!.key, ["bob@y.io"]);
+    expect(editing.chips).toEqual([]);
+    expect(serialize(editing)).toBe("c@x.io");
+  });
+});
