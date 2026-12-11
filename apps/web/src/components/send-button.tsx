@@ -206,7 +206,7 @@ function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onS
     // asked from Send itself (a click, Enter on it): that button just gave its place, so focus goes to this Send, never lost.
     // Asked once a wait ended (plan 392 after landing), the place was the wait's Cancel: this Cancel, so Enter never sends
     const lost = !document.activeElement || document.activeElement === document.body;
-    if (lost) (useEmptySend.getState().waited ? dismiss : confirm).current?.focus({ preventScroll: true });
+    if (lost) (reason === "files" && useEmptySend.getState().waited ? dismiss : confirm).current?.focus({ preventScroll: true });
     const form = root.current?.closest("form");
     const typed = () => clearEmptySend(draftKey);
     form?.addEventListener("input", typed);

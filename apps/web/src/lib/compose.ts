@@ -1343,7 +1343,7 @@ async function waitForForwardFiles(key: string, pressed: LocalDraft, sendAt: num
   let late = false, putAway = false;
   const timer = setTimeout(() => { late = true; stop.abort(); }, FORWARD_SEND_WAIT_MS);
   // (Codex code review round 2 #4) the row shows at once, so Cancel and Esc reach a wait still looking at the original
-  useEmptySend.setState({ key, sendAt, reason: "attaching", answered });
+  useEmptySend.setState({ key, sendAt, reason: "attaching", answered, waited: false });
   const unwatch = [
     // a Reply made of it, other recipients, another From: the wait ends and nothing goes (Send again sends what's there)
     useDrafts.subscribe((s) => { if (!sameSend(pressed, s.drafts[key])) stop.abort(); }),
@@ -1394,7 +1394,8 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
   // a draft that forwards another one now (converted in place) has that one's files looked at again
   const forwardOf = draft?.mode === "forward" ? (draft.forwardOfMessageId ?? null) : null;
   const answered = said.filter((q) => q !== "files" || pending.forwardOf === forwardOf);
-  const ask = (reason: SendQuestion) => useEmptySend.setState({ key, sendAt, reason, answered, forwardOf });
+  // every question replaces the one before whole: nothing of another draft's (its wait) carries over
+  const ask = (reason: SendQuestion, waited = false) => useEmptySend.setState({ key, sendAt, reason, answered, forwardOf, waited });
   // plan 392: a forward's files still coming are waited for here; ones that can't come are asked about
   if (draft && !answered.includes("files")) {
     const now = forwardFilesForSend(key, draft, sendAt, answered);
@@ -1408,7 +1409,7 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
     }
     if (files === "cancelled") return false;
     // (after landing, Codex review #5) asked after a wait, not by a press: the keys go to Cancel, the safe answer
-    if (files === "missing") { useEmptySend.setState({ key, sendAt, reason: "files", answered, forwardOf, waited: typeof now !== "string" }); return false; }
+    if (files === "missing") { ask("files", typeof now !== "string"); return false; }
   }
   // plan 162 (after ai162-r04): a note for AI would go as the email: asked once, at the action row, Write it first
   if (!answered.includes("note") && isNote(key)) {

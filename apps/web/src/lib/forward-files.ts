@@ -151,6 +151,9 @@ export function fetchForwardFiles(key: string, source: Source, placed: readonly 
   if (!isForwardOf(d, source.messageId)) { stopSession(key); return; }
   // (after landing, Codex review #2) starting over is still fetching: a Send waiting on it never hears "nothing owed" between the two
   stopSession(key, false);
+  // (round 2 #3) nor "couldn't come" from the try before (Try again): they're being fetched again
+  const before = useForwardFiles.getState()[key];
+  if (before?.status === "failed") setStatus(key, { status: "fetching", names: before.names });
   const previous = sources.get(key);
   if (previous && previous.messageId !== source.messageId) offered.delete(offeredKey(key, previous.messageId));
   sources.set(key, source);

@@ -628,6 +628,35 @@ describe("plan 392: Send and a forward's files", () => {
     expect(useEmptySend.getState()).toMatchObject({ key, reason: "files", forwardOf: 4 });
   });
 
+  it("Try again after the files couldn't come: Send waits for the new try, never asks at once (after landing, round 2 #3)", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(notCaptured());
+    await vi.advanceTimersByTimeAsync(FORWARD_FILE_DELAYS[1] + FORWARD_FILE_DELAYS[2]);
+    await flush();
+    expect(useForwardFiles.getState()[key]?.status).toBe("failed");
+    retryForwardFiles(key);
+    const going = sendDraft(key);
+    await flush();
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "attaching" });
+    useThreads.setState({ details: new Map([[7, captured()]]) });
+    expect(await going).toBe(true);
+    expect((sends()[0]![1] as { attachments?: AttachmentRef[] }).attachments).toEqual([ref]);
+  });
+
+  it("a question after a timed-out forward's is asked as by a press, nothing of the wait carried over (after landing, round 2 #6)", async () => {
+    vi.useFakeTimers();
+    const key = await hanging();
+    const going = sendDraft(key);
+    await flush();
+    await vi.advanceTimersByTimeAsync(FORWARD_SEND_WAIT_MS);
+    expect(await going).toBe(false);
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "files", waited: true });
+    // Send on another draft, written nothing: its question replaces this one whole
+    const blank = createDraft({ ...replyFields("reply", notCaptured(), account), toText: "ana@example.test", quotedText: "" });
+    expect(await sendDraft(blank)).toBe(false);
+    expect(useEmptySend.getState()).toMatchObject({ key: blank, reason: "empty", waited: false });
+  });
+
   it("after a reload, an original that can't be looked at is asked about (Codex code review #5)", async () => {
     vi.useFakeTimers();
     const { key } = await forward(notCaptured());

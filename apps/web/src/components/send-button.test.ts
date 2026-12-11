@@ -37,6 +37,13 @@ it("plan 392 after landing (Codex review #5): Send without the attachments? aske
     act(() => clearEmptySend(key));
     await render();
   }
+  // only the files question asked after a wait: another question's Send keeps the keys (round 2 #6)
+  const blank = createDraft({ ...newFields(1), toText: "ana@x.io" });
+  act(() => useEmptySend.setState({ key: blank, reason: "empty", waited: true }));
+  (document.activeElement as HTMLElement | null)?.blur();
+  await act(() => root.render(createElement(SendOrAsk, { d: useDrafts.getState().drafts[blank]!, onSend: () => {}, children: null })));
+  expect(focused()).toBe("compose-empty-send");
+  act(() => clearEmptySend(blank));
   act(() => root.unmount());
   form.remove();
 });
