@@ -32,9 +32,9 @@ const WORD_BYTES = 45;
  * takes, each at most 75 characters and never splitting a character
  * (plan 34), folded onto their own lines.
  */
-function encodeWords(value: string): string {
+function encodeWords(value: string, always = false): string {
   const v = oneLine(value);
-  if (ASCII.test(v)) return v;
+  if (!always && ASCII.test(v)) return v;
   const words: string[] = [];
   let chunk = "";
   let size = 0;
@@ -50,6 +50,33 @@ function encodeWords(value: string): string {
   }
   if (chunk) words.push(`=?UTF-8?B?${base64(chunk)}?=`);
   return words.join(FOLD);
+}
+
+/** a run longer than this has no space to fold at: it goes as encoded words (the line limit is 998 octets) */
+const LONGEST_RUN = 900;
+
+/**
+ * Unstructured header text (Subject): plain ASCII as it is, folded at its spaces once past 78 characters (unfolding
+ * gives the same text back); encoded words when it isn't ASCII or a run without a space would overflow a line.
+ */
+function headerText(value: string, label: number): string {
+  const v = oneLine(value);
+  if (!ASCII.test(v) || v.split(" ").some((word) => word.length > LONGEST_RUN)) return encodeWords(v, true);
+  if (label + v.length <= 78) return v;
+  const words = v.split(" ");
+  let out = words[0]!;
+  let line = label + out.length;
+  for (const word of words.slice(1)) {
+    // never a line of whitespace alone: an empty word (a double space) stays on its line
+    if (word && line + 1 + word.length > 78) {
+      out += FOLD + word;
+      line = 1 + word.length;
+    } else {
+      out += " " + word;
+      line += 1 + word.length;
+    }
+  }
+  return out;
 }
 
 function formatAddress(a: Address): string {
@@ -89,11 +116,12 @@ export async function buildRawPortable(p: SendPayload, options: { now?: Date; sm
     ...(p.to.length ? [`To: ${addressList(p.to)}`] : []),
     ...(p.cc.length ? [`Cc: ${addressList(p.cc)}`] : []),
     ...(p.bcc.length && !options.smtp ? [`Bcc: ${addressList(p.bcc)}`] : []),
-    `Subject: ${encodeWords(p.subject)}`,
+    `Subject: ${headerText(p.subject, "Subject: ".length)}`,
     `Date: ${rfc5322Date(options.now ?? new Date())}`,
     `Message-ID: <${oneLine(p.messageId)}>`,
     ...(p.inReplyTo ? [`In-Reply-To: <${oneLine(p.inReplyTo)}>`] : []),
-    ...(p.references.length ? [`References: ${p.references.map((r) => `<${oneLine(r)}>`).join(" ")}`] : []),
+    // one id a line: a long thread's chain stays within the line limit (RFC 5322 §2.1.1)
+    ...(p.references.length ? [`References: ${p.references.map((r) => `<${oneLine(r)}>`).join(FOLD)}`] : []),
     "X-Mailer: Terno",
     "MIME-Version: 1.0",
   ];

@@ -25,6 +25,25 @@ it("round-trips through a MIME parser: encoded words, threading headers, UTF-8 b
   expect(parsed.text?.replace(/\r\n/g, "\n")).toBe("línea uno\nlínea dos ".repeat(30));
 });
 
+it("plan 387 (Codex code review 9): a long subject and a long thread's References stay within SMTP's line limit and read back the same", async () => {
+  const references = Array.from({ length: 40 }, (_, i) => `CAF${i}x${"q".repeat(60)}@mail.example.com`);
+  const subjects = ["s".repeat(998), `${"word ".repeat(190)}end`, `Re:  two  spaces ${"x".repeat(80)} and more ${"y ".repeat(60)}z`];
+  for (const subject of subjects) {
+    for (const smtp of [true, false]) {
+      const raw = await buildRawPortable({ ...base, subject, inReplyTo: references.at(-1)!, references }, { smtp });
+      const text = new TextDecoder().decode(raw);
+      const head = text.slice(0, text.indexOf("\r\n\r\n"));
+      // octets, CRLF excluded (RFC 5321 §4.5.3.1.6); folded where it can be: one id a line, words within 78
+      expect(Math.max(...head.split("\r\n").map((l) => new TextEncoder().encode(l).length))).toBeLessThanOrEqual(998);
+      expect(head.split("\r\n").filter((l) => l.startsWith(" <CAF"))).toHaveLength(references.length - 1);
+      expect(head.split("\r\n").some((l) => /^\s*$/.test(l))).toBe(false);
+      const parsed = await parseRaw(raw);
+      expect(parsed.subject).toBe(subject);
+      expect(parsed.references).toEqual(references);
+    }
+  }
+});
+
 it("no header can be injected through a name, a subject or an id", async () => {
   const raw = await buildRawPortable({ ...base, to: [{ name: "Ana\r\nBcc: spy@evil.com", email: "ana@example.com" }], subject: "Hola\r\nBcc: spy@evil.com", messageId: "m1\r\nBcc: x@y" });
   const text = new TextDecoder().decode(raw);
