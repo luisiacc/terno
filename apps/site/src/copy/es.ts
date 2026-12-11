@@ -10,6 +10,18 @@ export const es: SiteCopy = {
   },
   skip: "Ir al contenido",
   horizon: {
+    drafting: {
+      sender: "Theo Park",
+      date: "La semana pasada",
+      message: "Reservé mesa para el viernes. Leo cree que vamos a cenar los dos solos, ¡así que la fiesta sigue siendo una sorpresa!",
+      label: "Redactar con IA",
+      prompt: "Dale las gracias y dile que recuerdo lo que me contó la semana pasada.",
+      draft: "Borrador para Theo",
+      greeting: "Hola, Theo:",
+      reply: "¡Gracias por reservar la mesa! Recuerdo que me dijiste que Leo cree que vais a cenar los dos solos. No le diré nada de la fiesta.",
+      replay: "Repetir",
+      enter: "Intro",
+    },
     title: "Dale un respiro",
     emphasis: "a tu correo.",
     subtitle: "¿Tienes 43 correos sin leer y solo 3 necesitan tu atención? Abre «Lo importante» en Terno Pro para ver solo esos tres.",

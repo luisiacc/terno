@@ -294,3 +294,45 @@ for (const ask of document.querySelectorAll<HTMLElement>("[data-ask]")) {
   document.addEventListener("visibilitychange", run);
   still.addEventListener("change", run);
 }
+
+// Keep the server-rendered draft readable without motion or JavaScript. Only opacity changes as the words arrive.
+for (const demo of document.querySelectorAll<HTMLElement>("[data-illustration=draft]")) {
+  const replay = demo.querySelector("button")!;
+  const enter = demo.querySelector("kbd")!;
+  let visible = false;
+  const reset = () => {
+    observer.disconnect();
+    document.removeEventListener("visibilitychange", start);
+    delete demo.dataset.waiting;
+    demo.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+  };
+  const play = () => {
+    reset();
+    const reveal = (selector: string, start: number, duration: number) => {
+      const words = demo.querySelectorAll(selector);
+      words.forEach((word, i) => word.animate({ opacity: [0, 1] }, { duration: 90, delay: start + duration * i / words.length, fill: "backwards" }));
+    };
+    reveal(".draft-request span", 200, 1700);
+    enter.animate({ transform: ["scale(1)", "scale(.9)", "scale(1)"] }, { duration: 100, delay: 2100 });
+    reveal(".draft-response span", 2450, 2300);
+  };
+  const start = () => {
+    if (visible && !document.hidden && demo.hasAttribute("data-waiting")) play();
+  };
+  const observer = new IntersectionObserver(([entry]) => {
+    visible = entry!.intersectionRatio >= 0.45;
+    start();
+  }, { threshold: 0.45 });
+  const updateMotion = () => {
+    replay.hidden = still.matches;
+    if (still.matches) reset();
+  };
+  replay.addEventListener("click", play);
+  still.addEventListener("change", updateMotion);
+  updateMotion();
+  if (!still.matches) {
+    demo.dataset.waiting = "";
+    observer.observe(demo);
+    document.addEventListener("visibilitychange", start);
+  }
+}

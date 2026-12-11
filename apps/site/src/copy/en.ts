@@ -11,6 +11,18 @@ export const en = {
   },
   skip: "Skip to content",
   horizon: {
+    drafting: {
+      sender: "Theo Park",
+      date: "Last week",
+      message: "I booked a table for Friday. Leo thinks it’s just the two of us, so the party’s still a surprise!",
+      label: "Draft with AI",
+      prompt: "Thank him and say I remember what he told me last week.",
+      draft: "Draft to Theo",
+      greeting: "Hi Theo,",
+      reply: "Thanks for booking the table! I remember you said Leo thinks it’s just you two. I won’t spoil the surprise.",
+      replay: "Replay",
+      enter: "Enter",
+    },
     title: "Email with",
     emphasis: "room to breathe.",
     subtitle: "43 unread emails, but only 3 need your attention? Open “What matters” in Terno Pro to see just those three.",

@@ -741,7 +741,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         // every part a section of its own (an h2, set as a part's title); the AI's after who can read your mail (the twelfth round)
         // a drawn part (the AI tools' connector) has its drawing where a picture would be, and no picture
         const freePart = (r: { id: keyof typeof c.reasons } & ({ shot: string } | { art: string })) => ({ id: r.id, shots: ("shot" in r ? [r.shot] : []) as readonly string[], art: "art" in r ? r.art : undefined, ai: false });
-        const parts = [...CALM_EARLY.map(freePart), ...CALM_AI.map((r) => ({ id: r.id, shots: r.shots as readonly string[], art: undefined, ai: true })), ...CALM_FREE.map(freePart)];
+        const parts = [...CALM_EARLY.map(freePart), ...CALM_AI.map((r) => ({ id: r.id, ...(design === "letter" && r.id === "replies" ? { shots: [], art: "draft" } : { shots: r.shots as readonly string[], art: undefined }), ai: true })), ...CALM_FREE.map(freePart)];
         const titles = parts.map((r) => heading(doc, c.reasons[r.id].title, "h2")!);
         for (const [i, r] of parts.entries()) {
           const where = `${lang} ${design} ${r.id}`;

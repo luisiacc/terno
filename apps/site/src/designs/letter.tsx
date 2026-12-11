@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
+import { DraftDemo } from "../parts/draft-demo";
 import { AgentsAsk } from "../parts/agents-ask";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
 import { DOWNLOAD_ANCHOR, PhoneGet, PlatformDownloads, WaitlistLink } from "../parts/download";
@@ -190,7 +191,7 @@ export const Letter: HomeDesign = ({ copy }) => {
           {/* the rest of the AI, each part saying it's Terno Pro's */}
           {CALM_AI.map(({ id, shots }) => (
             <Part key={id} id={id} f={c.reasons[id]} note={c.pro}>
-              {shots.map((shot) => (id === "people" ? <AppWindow key={shot} copy={copy} name={shot} /> : <Detail key={shot} copy={copy} name={shot} />))}
+              {id === "replies" ? <DraftDemo copy={copy} /> : shots.map((shot) => (id === "people" ? <AppWindow key={shot} copy={copy} name={shot} /> : <Detail key={shot} copy={copy} name={shot} />))}
             </Part>
           ))}
 
