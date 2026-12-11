@@ -10,7 +10,7 @@ import { useClient } from "../client-context";
  * the front (one an outage kept goes again); each one Transaction.updates brings (a renewal, Ask to Buy approved, a
  * purchase on another device) goes as it comes. StoreKit finishes one only on the server's final word.
  */
-export function AppleWatch() {
+export function StoreWatch() {
   const client = useClient();
   useEffect(() => {
     if (!appStore) return;

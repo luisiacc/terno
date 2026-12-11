@@ -16,7 +16,7 @@ import { mailbox } from "../rpc";
 import { palettes, usePalette } from "../theme";
 import { MenuSheetHost } from "../ui/action-sheet";
 import { NotifyAsk } from "../ui/notify-ask";
-import { AppleWatch } from "../ui/apple-watch";
+import { StoreWatch } from "../ui/store-watch";
 import { ComposerHost } from "../ui/composer";
 import { DevicesWatch } from "../ui/devices-watch";
 import { EngineFailed } from "../ui/engine-failed";
@@ -62,7 +62,7 @@ export default function RootLayout() {
         {/* plan 380 §3: what the account's devices ask, said on every screen (yours only: the sample mail has no account) */}
         {box.which === "mail" && <DevicesWatch />}
         {/* plan 372: the App Store's transactions, sent to Terno's server and finished on its word (yours only) */}
-        {box.which === "mail" && <AppleWatch />}
+        {box.which === "mail" && <StoreWatch />}
         {/* above a native sheet too (Settings): Undo while it holds (Astra's step 6 review, 3) */}
         <Overlay>
           <HeldSendPill />

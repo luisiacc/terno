@@ -215,7 +215,7 @@ Built on `t3/apple-pro-subscriptions`, 2026-12-11, in six commits: the server (`
 - **The phone.**
   - `modules/terno-iap` is an Expo module in Swift. It's autolinked from `modules/`, so `package.json` doesn't change. It adds no entitlement (`Terno.entitlements` stays empty after prebuild).
   - It uses `purchase(confirmIn:)` on iOS 17 and later. `Transaction.updates` runs only while the root listens.
-  - `AppleWatch` is the listener. It sits at the root for your mailbox only and drains on each return to the front.
+  - `StoreWatch` is the listener. It sits at the root for your mailbox only and drains on each return to the front.
   - My Account on Free shows:
     - the six lines and `pro.buy.ai`;
     - "Terno Pro", StoreKit's `displayPrice` in large figures, and "1 month, renews automatically";
