@@ -173,6 +173,25 @@ const big = lightbox?.querySelector<HTMLImageElement>("[data-lightbox-img]");
 // a double-click opens it with the first click; the second, landing on the backdrop, mustn't close it
 let openedAt = 0;
 function enlarge(shot: HTMLElement) {
+  const movie = shot.closest('[data-recording="flow"]')?.querySelector("video");
+  if (movie && !movie.hidden && lightbox && big) {
+    movie.pause();
+    const player = document.createElement("video");
+    player.controls = player.muted = player.playsInline = true;
+    player.src = movie.src;
+    player.setAttribute("aria-label", shot.querySelector("img")!.alt);
+    big.hidden = true;
+    lightbox.append(player);
+    openedAt = performance.now();
+    lightbox.showModal();
+    void player.play().catch(() => player.focus());
+    lightbox.addEventListener("close", () => {
+      player.pause();
+      player.remove();
+      big.hidden = false;
+    }, { once: true });
+    return;
+  }
   const img = shot.querySelector<HTMLImageElement>(`img[data-mode="${shownMode(shot)}"]`);
   if (img) showPicture(img.dataset.full ?? img.currentSrc, img.alt);
 }
@@ -201,6 +220,7 @@ lightbox?.addEventListener("click", (e) => {
   // the close button always; anywhere but the picture once the opening click (or double-click) is over
   const onClose = (e.target as Element).closest("[data-close]");
   if (!onClose && performance.now() - openedAt <= 400) return;
+  if (e.target instanceof HTMLVideoElement) return;
   if (big && e.target === big && !onClearSpace(big, e)) return;
   lightbox.close();
 });
@@ -222,6 +242,7 @@ document.addEventListener("click", (e) => {
     e.preventDefault();
     shot.dataset.show = mode.dataset.show;
     syncShot(shot);
+    shot.dispatchEvent(new Event("modechange"));
   } else if (target.closest("button[data-zoom]") || (target instanceof HTMLImageElement && target.parentElement === shot)) {
     e.preventDefault();
     enlarge(shot);
@@ -303,6 +324,7 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   const video = demo.querySelector("video")!;
   const replay = demo.querySelector<HTMLButtonElement>("figcaption button")!;
   let visible = false;
+  const hero = demo.dataset.recording === "flow";
   let started = false;
   const stop = () => {
     video.pause();
@@ -319,18 +341,35 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   };
   const update = () => {
     replay.hidden = still.matches;
-    if (still.matches || !visible || document.hidden) stop();
-    else if (!started) play();
+    if (still.matches) {
+      stop();
+      if (hero) started = false;
+    } else if (!visible || document.hidden || lightbox?.open) {
+      if (hero) video.pause();
+      else stop();
+    } else if (!started) play();
+    else if (hero && video.paused && !video.ended) void video.play().catch(stop);
   };
   video.addEventListener("playing", () => { video.hidden = false; });
-  video.addEventListener("ended", stop);
+  if (!hero) video.addEventListener("ended", stop);
   video.addEventListener("error", stop);
   replay.addEventListener("click", () => {
     if (!visible) video.parentElement!.scrollIntoView({ block: "center", behavior: "instant" });
     play();
   });
-  shot.addEventListener("click", stop);
-  systemDark.addEventListener("change", stop);
+  if (hero) {
+    const changeMode = () => {
+      stop();
+      started = false;
+      update();
+    };
+    shot.addEventListener("modechange", changeMode);
+    if (!pinned) systemDark.addEventListener("change", changeMode);
+    lightbox?.addEventListener("close", update);
+  } else {
+    shot.addEventListener("click", stop);
+    systemDark.addEventListener("change", stop);
+  }
   still.addEventListener("change", update);
   document.addEventListener("visibilitychange", update);
   new IntersectionObserver(([entry]) => {

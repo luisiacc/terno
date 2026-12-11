@@ -23,9 +23,11 @@ import { pathToFileURL } from "node:url";
 import { chromium, type Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
 import { type Box, checkLook, ctx, dispose, encode, fencedPage, openApp, pictureSettings, seedProfile, serveWeb, site } from "./lib";
+import { renderFilm } from "./inbox-film";
 import { SHOWCASE_NOW } from "./showcase";
 
-const raw = join(site, ".shots-raw-hero");
+const film = process.argv.includes("--film");
+const raw = join(site, film ? ".shots-raw-film" : ".shots-raw-hero");
 const SCALE = 3;
 /** The Inbox's window and What matters' (narrower, so its lines sit near the sidebar) */
 const INBOX_WINDOW = { width: 1440, height: 900 };
@@ -38,8 +40,8 @@ const THREE = [
   { subject: "Dinner Saturday?", initials: "MR", tone: "rose", line: "Answer Marta about dinner with Alex Saturday.", when: "by Sat" },
   { subject: "Homepage concepts, round two", initials: "PN", tone: "lime", line: "Answer Priya about wrapping the headline after “made”.", when: "since 9:06 AM" },
 ] as const;
-/** the conversation open beside the list (one of the three, so its highlight is one of them) */
-const OPEN = "Homepage concepts, round two";
+/** Leave all three unread for the film. The still highlights Priya. */
+const OPEN = film ? "Lisbon offsite: flights and the plan" : "Homepage concepts, round two";
 /** the canvas, in CSS px (rendered at 3×) */
 const CANVAS = { width: 1600, height: 1000 };
 
@@ -97,7 +99,7 @@ const countThree = (page: Page) =>
   });
 
 async function inbox(page: Page): Promise<InboxGeometry> {
-  // the first conversation, opened as the app starts, is read before Priya's is opened (opening another before its read
+  // the first conversation, opened as the app starts, is read before opening the next thread (opening another before its read
   // lands would leave it new: Codex review)
   await page.waitForFunction(() => [...document.querySelectorAll("*")].some((e) => e.childElementCount === 0 && e.textContent === "44 unread"), null, { timeout: 15_000 });
   const row = page.locator("[data-testid=thread-row]").filter({ has: page.getByTestId("row-subject").filter({ hasText: OPEN }) }).first();
@@ -105,7 +107,7 @@ async function inbox(page: Page): Promise<InboxGeometry> {
   await page.getByTestId("reader-subject").filter({ hasText: OPEN }).waitFor();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await countThree(page);
-  // the conversations read on the way (the first one, then Priya's) leave 43: waited for, the count follows the reads
+  // the conversations read on the way (the first one, then the featured reader) leave 43: waited for, the count follows the reads
   const unread = page.getByText(/^\d+ unread$/).filter({ visible: true }).first();
   await page.waitForFunction(() => [...document.querySelectorAll("*")].some((e) => e.childElementCount === 0 && e.textContent === "43 unread"), null, { timeout: 15_000 }).catch(async () => {
     throw new Error(`the Inbox says “${await unread.innerText()}”, not “43 unread”`);
@@ -113,8 +115,10 @@ async function inbox(page: Page): Promise<InboxGeometry> {
   const list = await box(page, "[data-testid=thread-list]");
   const rows = (await page.getByTestId("thread-row").filter({ visible: true }).all()).map((r) => r.boundingBox());
   const three: Box[] = [];
-  for (const t of THREE) {
-    const b = await page.locator("[data-testid=thread-row]").filter({ has: page.getByTestId("row-subject").filter({ hasText: t.subject }) }).first().boundingBox();
+  for (const t of film ? [...THREE].reverse() : THREE) {
+    const item = page.locator("[data-testid=thread-row]").filter({ has: page.getByTestId("row-subject").filter({ hasText: t.subject }) }).first();
+    if (film && (await item.getAttribute("data-unread")) !== "true") throw new Error(`Expected unread: ${t.subject}`);
+    const b = await item.boundingBox();
     if (!b || b.y + b.height > INBOX_WINDOW.height) throw new Error(`“${t.subject}” isn't on the Inbox's first screen`);
     three.push(b);
   }
@@ -161,12 +165,12 @@ async function whatMatters(page: Page): Promise<WmGeometry> {
     for (const r of made.slice(1)) group.insertBefore(r, others[0] ?? null);
     others.forEach((r, i) => (r.style.transform = `translateY(${(three.length + i) * pitch}px)`));
     group.style.height = `${(three.length + others.length) * pitch}px`;
-  }, THREE);
+  }, film ? [...THREE].reverse() : THREE);
   await countThree(page);
   await page.waitForTimeout(300);
   const content = union([await box(page, "[data-testid=list-title]"), await box(page, "[data-testid=wm-options]"), ...(await Promise.all((await page.getByTestId("wm-item").all()).map((r) => r.boundingBox()))).filter((b): b is Box => b !== null), await box(page, "[data-testid=wm-pills]")]);
   const three: Box[] = [];
-  for (let i = 0; i < THREE.length; i++) three.push(await box(page, `[data-hero="${i}"] [data-testid=wm-sentence]`));
+  for (let i = 0; i < THREE.length; i++) three.push(await box(page, `[data-hero="${i}"] [data-testid=${film ? "wm-item" : "wm-sentence"}]`));
   const pane = await page.getByTestId("wm-feed").evaluate((el) => {
     for (let e: Element | null = el; e; e = e.parentElement) {
       const bg = getComputedStyle(e).backgroundColor;
@@ -251,6 +255,10 @@ function composition(mode: Mode, files: { inbox: string; wm: string }, g: { inbo
 }
 
 async function main() {
+  if (film && process.argv.includes("--render-only")) {
+    await renderFilm(raw);
+    return;
+  }
   rmSync(raw, { recursive: true, force: true });
   const captures = join(raw, "captures");
   mkdirSync(captures, { recursive: true });
@@ -291,6 +299,10 @@ async function main() {
         const wmFile = join(captures, `wm-${mode}.png`);
         const gi = (await take(INBOX_WINDOW, inboxFile, inbox)) as InboxGeometry;
         const gw = (await take(WM_WINDOW, wmFile, whatMatters)) as WmGeometry;
+        if (film) {
+          writeFileSync(join(raw, mode + ".json"), JSON.stringify({ inbox: gi, wm: gw, scale: SCALE, window: INBOX_WINDOW }));
+          continue;
+        }
         const html = join(raw, `hero-${mode}.html`);
         writeFileSync(html, composition(mode, { inbox: pathToFileURL(inboxFile).href, wm: pathToFileURL(wmFile).href }, { inbox: gi, wm: gw }));
         const page = await browser.newPage({ viewport: CANVAS, deviceScaleFactor: SCALE });
@@ -315,7 +327,8 @@ async function main() {
     await dispose(cleanup);
   }
   if (blocked.size) console.log(`(aborted requests to: ${[...blocked].join(", ")})`);
-  encode(raw, { only: ["hero"], scale: SCALE });
+  if (film) await renderFilm(raw);
+  else encode(raw, { only: ["hero"], scale: SCALE });
 }
 
 await main();

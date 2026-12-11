@@ -859,7 +859,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     }
   });
 
-  it("takes the hero at 3× too, sharp on a 4K screen at 300 % at the size the page shows it, with no window around it (plan 377)", () => {
+  it("takes the hero at 3× too, sharp on a 4K screen at 300 % at the size the page shows it (plans 377 and 403)", () => {
     const m = shots as Record<string, { width: number; height: number; x3?: boolean }>;
     // the Inbox's own pictures stay in their bigger window (the Open Graph image comes from them)
     for (const mode of ["light", "dark"]) expect(m[`inbox-${mode}`], mode).toEqual(HERO_WINDOW);
@@ -868,14 +868,15 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     for (const design of CALM_DESIGNS)
       for (const mode of ["light", "dark"]) {
         const where = `${design} ${mode}`;
+        const name = design === "letter" ? "flow" : CALM_HERO;
+        const width = design === "letter" ? 1440 : 1600;
         const img = page("en", design).querySelector(`[data-testid=hero-shot] img[data-mode=${mode}]`)!;
         const shown = Math.max(...[...img.getAttribute("sizes")!.matchAll(/(\d+)px\)?\s+(\d+)px/g)].map((x) => Number(x[2])));
-        expect(img.getAttribute("srcset"), where).toBe(`/shots/${CALM_HERO}-${mode}.webp 1600w, /shots/${CALM_HERO}-${mode}@2x.webp 3200w, /shots/${CALM_HERO}-${mode}@3x.webp 4800w`);
-        expect(img.getAttribute("data-full"), where).toBe(`/shots/${CALM_HERO}-${mode}@3x.webp`);
+        expect(img.getAttribute("srcset"), where).toBe(`/shots/${name}-${mode}.webp ${width}w, /shots/${name}-${mode}@2x.webp ${width * 2}w, /shots/${name}-${mode}@3x.webp ${width * 3}w`);
+        expect(img.getAttribute("data-full"), where).toBe(`/shots/${name}-${mode}@3x.webp`);
         // its 3× file has at least 3 device pixels for each of the page's at the widest it's shown
-        expect(4800 / shown, where).toBeGreaterThanOrEqual(3);
-        // its own windows on its own paper: no window drawn around it
-        expect(img.closest(".letter-window, .lumen-window"), where).toBeNull();
+        expect(width * 3 / shown, where).toBeGreaterThanOrEqual(3);
+        expect(!!img.closest(".letter-window, .lumen-window"), where).toBe(design === "letter");
       }
     // a picture without a 3× file keeps 1× and 2× only
     const other = page("en", "letter").querySelector(`img[src="/shots/${CALM_WM.shot}-light.webp"]`)!;
@@ -887,14 +888,14 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       for (const design of CALM_DESIGNS) {
         const where = `${lang} ${design}`;
         const doc = page(lang, design);
-        expect(CALM_HERO, where).toBe("hero");
+        const name = design === "letter" ? "flow" : CALM_HERO;
         const shot = doc.querySelector("[data-testid=hero-shot]")!;
         expect(shot, where).not.toBeNull();
-        const hero = `img[src="/shots/${CALM_HERO}-light.webp"], img[src="/shots/${CALM_HERO}-dark.webp"]`;
+        const hero = `img[src="/shots/${name}-light.webp"], img[src="/shots/${name}-dark.webp"]`;
         const imgs = [...shot.querySelectorAll(hero)];
         expect(imgs.map((i) => i.getAttribute("data-mode")), where).toEqual(["light", "dark"]);
         for (const img of imgs) {
-          expect(img.getAttribute("alt"), where).toBe(COPY[lang].alt[CALM_HERO]);
+          expect(img.getAttribute("alt"), where).toBe(COPY[lang].alt[name]);
           expect(img.getAttribute("fetchpriority"), where).toBe("high");
         }
         const h1 = doc.querySelector("h1")!;

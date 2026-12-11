@@ -396,5 +396,15 @@
   "palette-monokai-dark": {
     "width": 1280,
     "height": 800
+  },
+  "flow-dark": {
+    "width": 1440,
+    "height": 900,
+    "x3": true
+  },
+  "flow-light": {
+    "width": 1440,
+    "height": 900,
+    "x3": true
   }
 }

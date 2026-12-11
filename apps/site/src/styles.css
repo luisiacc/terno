@@ -261,7 +261,8 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
 }
 .site-lightbox[open] { display: grid; }
 .site-lightbox::backdrop { background: transparent; }
-.site-lightbox img { max-width: 100%; max-height: calc(100dvh - 6vmin); width: auto; height: auto; border-radius: 10px; box-shadow: 0 30px 80px rgb(0 0 0 / 0.5); }
+.site-lightbox :is(img, video) { max-width: 100%; max-height: calc(100dvh - 6vmin); width: auto; height: auto; border-radius: 10px; box-shadow: 0 30px 80px rgb(0 0 0 / 0.5); }
+.site-lightbox video { width: 100%; object-fit: contain; }
 .site-lightbox img[src^="/shots/hero-"] { box-shadow: none; }
 .site-lightbox .site-lightbox-close {
   position: fixed; top: 16px; right: 16px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px;

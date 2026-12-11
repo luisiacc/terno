@@ -58,6 +58,16 @@
 .horizon-actions { justify-content: center; gap: 25px; flex-wrap: wrap; margin: 30px auto 54px; font-size: 15px; font-weight: 520; }
 .horizon-actions a:first-child { padding: 15px 23px; }
 .horizon-hero figure { max-width: 1088px; margin: auto; }
+.horizon-hero figcaption { position: absolute; top: 100%; width: 100%; padding-top: 10px; }
+.horizon-hero figcaption button {
+  padding: 5px 14px;
+  border-radius: 99px;
+  color: white;
+  background: rgb(9 23 45 / 72%);
+  font-size: 14px;
+  cursor: pointer;
+}
+.horizon-hero figcaption button:hover { background: #09172d; }
 .horizon-setup { padding-block: 60px; border-bottom: 1px solid var(--l-line); text-align: center; }
 .horizon h2 { font-size: clamp(38px, 4.2vw, 64px); }
 .horizon-story, .horizon-wide, .horizon #faq { padding-top: clamp(80px, 10vw, 150px); }

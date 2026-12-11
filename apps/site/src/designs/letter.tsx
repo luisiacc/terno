@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
+import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { ThemeGallery } from "../parts/theme-gallery";
 import { AgentsAsk } from "../parts/agents-ask";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
@@ -50,12 +50,26 @@ function AppWindow({ copy, name }: { copy: SiteCopy; name: ShotName }) {
   );
 }
 
-/** The hero's picture (plan 377): two windows on a transparent canvas, so no window around it; wide, whole at every width. */
 function HeroPicture({ copy }: { copy: SiteCopy }) {
   return (
-    <figure className="site-app-shot relative" data-testid="hero-shot">
-      <Shot name={CALM_HERO} copy={copy} eager sizes="(min-width: 1128px) 1088px, calc(100vw - 2.5rem)" />
+    <figure className="site-app-shot relative" data-testid="hero-shot" data-recording="flow">
+      <Window className="letter-window">
+        <Shot name="flow" copy={copy} eager sizes="(min-width: 1128px) 1088px, calc(100vw - 2.5rem)" />
+        <Playback />
+      </Window>
+      <figcaption>
+        <button type="button" hidden>{copy.horizon.replay}</button>
+      </figcaption>
     </figure>
+  );
+}
+
+function Playback() {
+  return (
+    <>
+      <span data-midpoint className="pointer-events-none absolute top-1/2 left-1/2 size-px" aria-hidden="true" />
+      <video muted playsInline preload="none" aria-hidden="true" hidden className="pointer-events-none absolute inset-0 w-full" />
+    </>
   );
 }
 
@@ -74,8 +88,7 @@ function Recording({ copy, name }: { copy: SiteCopy; name: "demo-draft" | "demo-
     <figure data-recording={name}>
       <div className="letter-detail site-tools-none">
         <Shot name={name} copy={copy} sizes="(min-width: 700px) 640px, calc(100vw - 2.5rem)" className="block h-auto w-full" />
-        <span data-midpoint className="pointer-events-none absolute top-1/2 left-1/2 size-px" aria-hidden="true" />
-        <video muted playsInline preload="none" aria-hidden="true" hidden className="pointer-events-none absolute inset-0 w-full" />
+        <Playback />
       </div>
       <figcaption className="mt-3 flex items-start justify-between gap-3 text-sm text-(--l-muted)">
         <details>

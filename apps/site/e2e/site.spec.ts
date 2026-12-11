@@ -424,7 +424,7 @@ test("pricing's two cards line up: their buttons and the lines under them start 
 // desktop takes its 2× file, a screen at 300 % (a 4K one) its 3× file, a 1× phone its 1× file
 test("the hero's picture: the 2× file on a Retina desktop, the 3× file at 300 %, the 1× file on a 1× phone (plans 341, 377)", async ({ browser }) => {
   // at 300 % Lumen shows it at 1024 px, which its 2× file (3200) covers; Letter's 1088 needs the 3× file
-  const cases = [["desktop 2×", 1440, 900, 2, { "/": "hero-light@2x.webp", "/designs/lumen/": "hero-light@2x.webp" }], ["4K at 300 %", 1280, 720, 3, { "/": "hero-light@3x.webp", "/designs/lumen/": "hero-light@2x.webp" }], ["phone 1×", 390, 844, 1, { "/": "hero-light.webp", "/designs/lumen/": "hero-light.webp" }]] as const;
+  const cases = [["desktop 2×", 1440, 900, 2, { "/": "flow-light@2x.webp", "/designs/lumen/": "hero-light@2x.webp" }], ["4K at 300 %", 1280, 720, 3, { "/": "flow-light@3x.webp", "/designs/lumen/": "hero-light@2x.webp" }], ["phone 1×", 390, 844, 1, { "/": "flow-light.webp", "/designs/lumen/": "hero-light.webp" }]] as const;
   for (const [label, width, height, dpr, files] of cases)
     for (const path of ["/", "/designs/lumen/"] as const) {
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr });
@@ -435,7 +435,7 @@ test("the hero's picture: the 2× file on a Retina desktop, the 3× file at 300 
       const file = (await img.evaluate((i: HTMLImageElement) => i.currentSrc)).split("/shots/")[1]!;
       expect(file, `${label} ${path}`).toBe(files[path]);
       // never softer than the screen: the file (1600 px across at 1×) has a pixel for each device pixel it covers
-      const across = 1600 * Number(/@(\d)x\./.exec(file)?.[1] ?? 1);
+      const across = (path === "/" ? 1440 : 1600) * Number(/@(\d)x\./.exec(file)?.[1] ?? 1);
       expect(across, `${label} ${path}`).toBeGreaterThanOrEqual((await img.evaluate((i: HTMLImageElement) => i.getBoundingClientRect().width)) * dpr);
       await context.close();
     }
@@ -775,7 +775,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       expect([artBox.width > 200, artBox.height > 150, artBox.x >= 0, artBox.x + artBox.width <= width + 0.5], path).toEqual([true, true, true, true]);
       // the hero shows the email app: its Inbox beside What matters is the first picture on the page, under the words
       // (plans 341, 377)
-      await expect(shots.first().locator("img[src='/shots/hero-light.webp']"), path).toBeAttached();
+      const poster = path.includes("lumen") ? "hero" : "flow";
+      await expect(shots.first().locator(`img[src='/shots/${poster}-light.webp']`), path).toBeAttached();
     }
     expect(failed).toEqual([]);
   });
@@ -1251,9 +1252,9 @@ test("Horizon loads its landscape and links to the example and downloads in both
   }
 });
 
-test("Horizon leaves the landscape visible around both windows in every hero image", async ({ page }) => {
+test("Lumen keeps the transparent two-window hero", async ({ page }) => {
   await page.clock.install();
-  await page.goto("/");
+  await page.goto("/designs/lumen/");
   const hero = page.getByTestId("hero-shot");
   await expect(hero).toHaveCSS("box-shadow", "none");
   await hero.locator("img:visible").click();
@@ -1302,7 +1303,7 @@ test("Horizon leaves the landscape visible around both windows in every hero ima
 });
 
 test("the hero threads stay fine and readable on both the pale page and the dark lightbox", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/designs/lumen/");
   for (const mode of ["light", "dark"]) {
     const image = page.getByTestId("hero-shot").locator(`img[data-mode=${mode}]`);
     const strokes = await image.evaluate(async (el: HTMLImageElement) => {
@@ -1483,4 +1484,46 @@ test("swiping the theme gallery switches the inbox without opening the lightbox"
   await gallery.getByRole("button", { name: COPY.es.horizon.gallery.previous }).tap();
   await expect(gallery.locator("[aria-current]")).toHaveAttribute("data-theme-id", "nord");
   await page.close();
+});
+
+test("Horizon takes the full Inbox to three actions and holds the result until replay", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const hero = page.getByTestId("hero-shot");
+  const video = hero.locator("video");
+  await hero.scrollIntoViewIfNeeded();
+  await expect(video).toBeVisible();
+  await expect(video).toHaveAttribute("src", "/shots/flow-light.mp4");
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0);
+  await page.locator("#pricing").evaluate((el) => el.scrollIntoView({ behavior: "instant" }));
+  await expect(video).toHaveJSProperty("paused", true);
+  await hero.scrollIntoViewIfNeeded();
+  await expect(video).toHaveJSProperty("paused", false);
+  await expect(video).toHaveJSProperty("ended", true, { timeout: 8000 });
+  await expect(video).toBeVisible();
+  await hero.locator("figcaption button").press("Enter");
+  await expect(video).toHaveJSProperty("paused", false);
+  await hero.locator("img:visible").click();
+  await expect(page.locator("dialog video")).toBeVisible();
+  await expect(video).toHaveJSProperty("paused", true);
+  await page.keyboard.press("Escape");
+  await expect(video).toHaveJSProperty("paused", false);
+  await hero.locator('[data-show="dark"]').click();
+  await expect(video).toHaveAttribute("src", "/shots/flow-dark.mp4");
+  await expect(video).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(video).toBeHidden();
+  await expect(hero.locator("figcaption button")).toBeHidden();
+});
+
+test("reduced motion keeps Horizon’s Inbox still and zoomable with no video request", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const requests: string[] = [];
+  page.on("request", r => { if (r.url().endsWith(".mp4")) requests.push(r.url()); });
+  await page.goto("/es/");
+  const hero = page.getByTestId("hero-shot");
+  await hero.scrollIntoViewIfNeeded();
+  await hero.getByAltText(COPY.es.alt.flow).filter({ visible: true }).click();
+  await expect(page.locator("dialog img")).toHaveAttribute("src", /flow-light@3x.webp$/);
+  expect(requests).toEqual([]);
 });
