@@ -32,7 +32,12 @@ export function useRpc<M extends MethodName>(method: M, params: ParamsOf<M> | nu
   const events = on.map((w) => (typeof w === "string" ? w : w.event)).join();
   useEffect(() => {
     if (key === null || params === null) return;
-    return watchRpc(client, method, params, on, (answer) => setKept({ key, answer }));
+    const stop = watchRpc(client, method, params, on, (answer) => setKept({ key, answer }));
+    // its answers go with it: the same question asked again, or of another client, waits for its own (Astra's review, 4)
+    return () => {
+      stop();
+      setKept(null);
+    };
     // `params` and `on` are the question's (`key`, `events`)
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [client, method, key, events]);

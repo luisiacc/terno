@@ -1,5 +1,6 @@
 import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
+import type { ListPlace } from "@terno/client/thread-actions";
 import { useMemo, useState } from "react";
 import { Empty } from "../../ui/empty";
 import { ThreadList } from "../../ui/thread-list";
@@ -13,6 +14,8 @@ export default function Search() {
   const [query, setQuery] = useState("");
   const q = query.trim();
   const source = useMemo(() => (q ? { search: { query: q } } : null), [q]);
+  // a search looks everywhere and keeps its rows where they are after an act (they show where they went)
+  const place = useMemo<ListPlace>(() => ({ view: "all", categoryId: null, reviewCategoryId: null, folder: null, query: q }), [q]);
   return (
     <>
       <Stack.Screen
@@ -22,7 +25,7 @@ export default function Search() {
           headerSearchBarOptions: { placeholder: t("common.search"), hideNavigationBar: false, onChangeText: (e) => setQuery(e.nativeEvent.text) },
         }}
       />
-      <ThreadList source={source} tab="search" label={t("common.search")} empty={t("list.empty.searchTitle", { query: q })} hint={<Empty inList text={t("mobile.search.hint")} />} keep />
+      <ThreadList source={source} tab="search" label={t("common.search")} empty={t("list.empty.searchTitle", { query: q })} hint={<Empty inList text={t("mobile.search.hint")} />} keep place={place} />
     </>
   );
 }

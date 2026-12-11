@@ -1,4 +1,5 @@
 import { Stack } from "expo-router";
+import type { ReactNode } from "react";
 import { Platform } from "react-native";
 import { usePalette } from "../theme";
 
@@ -6,7 +7,7 @@ import { usePalette } from "../theme";
  * Each tab's navigation stack: iOS's large title over glass, collapsing as the list scrolls. A tab's layout also exports
  * `unstable_settings` so a screen reached by a link still has the tab's root under it, and Back names it.
  */
-export function TabStack() {
+export function TabStack({ children }: { children?: ReactNode }) {
   const p = usePalette();
   return (
     <Stack
@@ -19,7 +20,9 @@ export function TabStack() {
         headerLargeTitleStyle: { color: p.ink },
         contentStyle: { backgroundColor: p.bg },
       }}
-    />
+    >
+      {children}
+    </Stack>
   );
 }
 

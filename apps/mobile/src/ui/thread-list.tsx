@@ -1,44 +1,58 @@
 import type { PageSource } from "@terno/client/paged";
+import type { ListPlace } from "@terno/client/thread-actions";
 import { FlashList } from "@shopify/flash-list";
-import { useState, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useClient } from "../client-context";
 import { usePaged } from "../lib/use-paged";
 import type { ListTab } from "../routes";
 import { usePalette } from "../theme";
 import { Empty } from "./empty";
-import { Loading } from "./kit";
-import { ThreadRow } from "./thread-row";
+import { ThreadRow, type RowActs } from "./thread-row";
 
 /**
  * Plan 377 §1: a list of conversations (a mailbox, a search's results), a page at a time (`usePaged`), recycled rows
- * (FlashList), asking the next page near the end. Pulling it down checks for new mail (`sync.now`) and asks again.
- * `empty` is what it says with no rows; `hint` stands in for the list while there's nothing to ask (Search before typing);
- * `keep` shows the last source's rows until the new one's come.
+ * (FlashList), asking the next page near the end. Pulling it down checks for new mail (`sync.now`) and asks again. The
+ * list stays mounted from the start, its spinner inside it, so the native header's insets never change under it (Astra's
+ * review, 10). `empty` is what it says with no rows; `hint` stands in while there's nothing to ask (Search before typing);
+ * `keep` shows the last source's rows until the new one's come, shown but not opened or acted on (Astra's review, 3).
+ * With `place` its rows act (swipes, menu) through the list.
  */
-export function ThreadList({ source, tab, label, empty, hint, keep = false }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean }) {
+export function ThreadList({ source, tab, label, empty, hint, keep = false, place }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace }) {
   const p = usePalette();
   const client = useClient();
-  const { items, loading, error, list } = usePaged(source, keep);
+  const { items, loading, error, list, stale } = usePaged(source, keep);
   const [pulling, setPulling] = useState(false);
-  if (source && loading && !items.length) return <Loading label={label} />;
+  const acts = useMemo<RowActs | undefined>(() => (place && list ? { place, list } : undefined), [place, list]);
   const refresh = async () => {
     setPulling(true);
     await client.call("sync.now", { reason: "user" }).catch(() => {});
     list?.refresh();
     setPulling(false);
   };
+  const waiting = (
+    <View style={styles.wait}>
+      <ActivityIndicator accessibilityLabel={label} />
+    </View>
+  );
   return (
     <FlashList
       contentInsetAdjustmentBehavior="automatic"
       style={{ backgroundColor: p.bg }}
-      contentContainerStyle={{ flexGrow: 1 }}
+      contentContainerStyle={styles.content}
       data={items}
+      extraData={acts}
       keyExtractor={(x) => String(x.id)}
       onEndReached={() => list?.more()}
       onEndReachedThreshold={1}
-      {...(source ? { refreshing: pulling, onRefresh: () => void refresh() } : {})}
-      ListEmptyComponent={!source ? hint : <Empty inList text={error ?? empty} />}
-      renderItem={({ item, index }) => <ThreadRow thread={item} tab={tab} first={index === 0} />}
+      {...(source && list ? { refreshing: pulling, onRefresh: () => void refresh() } : {})}
+      ListEmptyComponent={!source ? hint : loading ? waiting : <Empty inList text={error ?? empty} />}
+      renderItem={({ item, index }) => <ThreadRow thread={item} tab={tab} first={index === 0} {...(acts ? { acts } : {})} inert={stale} />}
     />
   );
 }
+
+const styles = StyleSheet.create({
+  content: { flexGrow: 1 },
+  wait: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 80 },
+});

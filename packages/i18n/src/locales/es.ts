@@ -4550,6 +4550,11 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.search.hint": "Encuentra correo por quién lo envió, su asunto o cualquier palabra que contenga.",
   "mobile.reader.missing": "Esta conversación ya no está aquí. Puede que se haya eliminado en otro dispositivo.",
   "mobile.tab.mail": "Correo",
+  "mobile.mailboxes": "Buzones",
+  "mobile.allInboxes": "Todas las bandejas",
+  "mobile.drafts": "Borradores",
+  "mobile.folders": "Carpetas",
+  "mobile.move.title": "Mover a",
   "mobile.engine.failed": "Terno no pudo abrir el correo de este teléfono. Vuelve a intentarlo y, si sigue pasando, reinicia la app.",
   "web.provider.gmailInPage": "En el navegador, Gmail se conecta con el inicio de sesión de Google de esta página.",
 

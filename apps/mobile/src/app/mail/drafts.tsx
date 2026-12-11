@@ -1,0 +1,70 @@
+import { listDate } from "@terno/client/format";
+import type { Draft } from "@terno/core/rpc";
+import { t } from "@terno/i18n";
+import { FlashList } from "@shopify/flash-list";
+import { Stack } from "expo-router";
+import { StyleSheet, Text, View } from "react-native";
+import { useRpc } from "../../lib/use-rpc";
+import { metrics, usePalette } from "../../theme";
+import { Empty } from "../../ui/empty";
+import { Loading } from "../../ui/kit";
+import { RowSurface } from "../../ui/row-surface";
+import { type } from "../../ui/type";
+
+const NONE = {};
+
+/** The drafts (plan 377 §2), newest first: to whom, the subject and the start of what's written; one opens the composer. */
+export default function Drafts() {
+  const p = usePalette();
+  const { data, error } = useRpc("drafts.list", NONE, ["drafts", "changed"]);
+  const drafts = [...(data ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
+  return (
+    <>
+      <Stack.Screen options={{ title: t("mobile.drafts") }} />
+      {!data && !error ? (
+        <Loading label={t("mobile.drafts")} />
+      ) : (
+        <FlashList
+          contentInsetAdjustmentBehavior="automatic"
+          style={{ backgroundColor: p.bg }}
+          contentContainerStyle={styles.content}
+          data={drafts}
+          keyExtractor={(d) => String(d.id)}
+          ListEmptyComponent={<Empty inList text={error ?? t("list.empty.title")} />}
+          renderItem={({ item, index }) => <DraftRow draft={item} first={index === 0} />}
+        />
+      )}
+    </>
+  );
+}
+
+function DraftRow({ draft, first }: { draft: Draft; first: boolean }) {
+  const p = usePalette();
+  const to = draft.to.map((a) => a.name || a.email).join(", ");
+  const subject = draft.subject || t("common.noSubject");
+  return (
+    <RowSurface style={styles.row} first={first} label={[to, subject, draft.bodyText.slice(0, 120)].filter(Boolean).join(", ")}>
+      <View style={styles.l1}>
+        <Text numberOfLines={1} style={[type.headline, styles.to, { color: p.ink }]}>
+          {to || subject}
+        </Text>
+        <Text style={[type.subhead, { color: p.ink2 }]}>{listDate(draft.updatedAt)}</Text>
+      </View>
+      {to ? (
+        <Text numberOfLines={1} style={[type.subhead, { color: p.inkRead }]}>
+          {subject}
+        </Text>
+      ) : null}
+      <Text numberOfLines={2} style={[type.subhead, { color: p.ink2 }]}>
+        {draft.bodyText.trim()}
+      </Text>
+    </RowSurface>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { flexGrow: 1 },
+  row: { paddingHorizontal: metrics.gutter, paddingVertical: 12, gap: 1 },
+  l1: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  to: { flex: 1 },
+});

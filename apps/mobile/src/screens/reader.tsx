@@ -2,8 +2,8 @@ import type { MessageDetail } from "@terno/core";
 import { initials, messageDate } from "@terno/client/format";
 import { threadsChanged } from "@terno/client/query";
 import { t } from "@terno/i18n";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect } from "react";
+import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRpc } from "../lib/use-rpc";
 import { useClient } from "../client-context";
@@ -24,11 +24,16 @@ export function Reader() {
   const threadId = Number(id);
   const valid = Number.isInteger(threadId) && threadId > 0;
   const { data, error } = useRpc("threads.get", valid ? { threadId } : null, [threadsChanged([threadId])]);
+  // only opening it reads it: never a long press's preview, nor the screen the preview loads under it before it's
+  // opened, which isn't focused (Astra's review of plan 377 step 1, 11; seen on the simulator)
+  const preview = useIsPreview();
   const unread = data?.thread.unread === true;
-  useEffect(() => {
-    // once it's on screen; a failure leaves it unread, as it was
-    if (unread) client.call("threads.act", { threadIds: [threadId], action: "markRead" }).catch(() => {});
-  }, [client, unread, threadId]);
+  useFocusEffect(
+    useCallback(() => {
+      // a failure leaves it unread, as it was
+      if (unread && !preview) client.call("threads.act", { threadIds: [threadId], action: "markRead" }).catch(() => {});
+    }, [client, unread, threadId, preview]),
+  );
   if (!valid || (error && !data)) {
     // a link to a conversation that isn't here (gone, or a stale deep link): say so, and the way back
     return (

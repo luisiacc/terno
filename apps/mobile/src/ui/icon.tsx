@@ -15,6 +15,21 @@ const ICONS = {
   up: { ios: "chevron.up", android: "expand_less" },
   down: { ios: "chevron.down", android: "expand_more" },
   calendar: { ios: "calendar", android: "calendar_today" },
+  inbox: { ios: "tray", android: "inbox" },
+  inboxes: { ios: "tray.2", android: "all_inbox" },
+  starred: { ios: "star", android: "star" },
+  unstar: { ios: "star.slash", android: "star_border" },
+  sent: { ios: "paperplane", android: "send" },
+  drafts: { ios: "doc", android: "draft" },
+  archive: { ios: "archivebox", android: "archive" },
+  spam: { ios: "xmark.bin", android: "report" },
+  trash: { ios: "trash", android: "delete" },
+  folder: { ios: "folder", android: "folder" },
+  read: { ios: "envelope.open", android: "drafts" },
+  unread: { ios: "envelope.badge", android: "mark_email_unread" },
+  restore: { ios: "tray.and.arrow.up", android: "restore_from_trash" },
+  move: { ios: "folder", android: "drive_file_move" },
+  reply: { ios: "arrowshape.turn.up.left", android: "reply" },
 } as const;
 
 export type IconName = keyof typeof ICONS;

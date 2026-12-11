@@ -1,5 +1,7 @@
-import { isCategoryAction, TAB_ACTION, TAB_CODE, type ThreadAction, type ThreadSummary, type Tab, type View } from "@terno/core";
+import { isCategoryAction, TAB_ACTION, TAB_CODE, type Category, type ThreadAction, type ThreadSummary, type Tab, type View } from "@terno/core";
 import { t } from "@terno/i18n";
+import { leavesList, sourceFolder, type FolderDrop } from "./folder-rules";
+import type { RpcLike } from "./rpc";
 
 /**
  * Plan 377 (Neon's review, 6): what an act on conversations does to a list, and what it says, for every host: whether a
@@ -10,6 +12,8 @@ import { t } from "@terno/i18n";
 /** Where a list is: the view, and what narrows it */
 export interface ListPlace {
   view: View;
+  /** one account's list (its Inbox, its folder) */
+  accountId?: number | null;
   gmailTab?: Tab | null;
   categoryId: number | null;
   reviewCategoryId: number | null;
@@ -159,3 +163,104 @@ export function patched(t: ThreadSummary, action: ThreadAction): ThreadSummary {
   }
 }
 
+
+/** The rows an act holds in a list while it runs (`@terno/client/paged`'s holds) */
+export interface ListHolds {
+  hide(ids: readonly number[]): { end(): void; done(): void };
+  patch(ids: readonly number[], change: (row: ThreadSummary) => ThreadSummary): { end(): void; done(): void };
+}
+
+/** What a host shows after an act: its words and the Undo, or what failed */
+export interface ActSaid {
+  done(text: string, undo: (() => Promise<unknown>) | null): void;
+  failed(text: string): void;
+}
+
+/**
+ * Plan 377: an act on conversations as every list does it: the rows change at once (they leave, or change in place where
+ * they stay: a search keeps its results), the backend acts, and the host says so with an Undo (one conversation's read
+ * and star show in the row itself, as the desktop's). A failure puts the rows back and says why; an Undo puts them back
+ * at once, and the backend's answer follows.
+ */
+export async function actOnThreads(rpc: RpcLike, rows: readonly ThreadSummary[], action: ThreadAction, place: ListPlace, list: ListHolds | null, say: ActSaid): Promise<boolean> {
+  const ids = rows.map((r) => r.id);
+  if (!ids.length) return false;
+  const leaves = place.query.trim() ? false : !staysInView(place, action);
+  const held = list ? (leaves ? list.hide(ids) : list.patch(ids, (r) => patched(r, action))) : null;
+  try {
+    const { undoId } = await rpc.call("threads.act", { threadIds: ids, action });
+    held?.done();
+    if (SNACK_ALWAYS.has(action) || ids.length > 1) {
+      say.done(said(action, ids.length), undoId === null ? null : async () => {
+        held?.end();
+        return rpc.call("threads.undo", { undoId });
+      });
+    }
+    return true;
+  } catch (error) {
+    held?.end();
+    say.failed(t("actions.failed", { error: error instanceof Error ? error.message : String(error) }));
+    return false;
+  }
+}
+
+/** A row's swipe acts by where it is: read state leading; trailing Archive, Delete from the archive, Restore, Not spam */
+export function swipeActs(row: Pick<ThreadSummary, "unread" | "inInbox" | "inSpam" | "inTrash">): { leading: ThreadAction; trailing: ThreadAction } {
+  const leading: ThreadAction = row.unread ? "markRead" : "markUnread";
+  const where = row.inTrash ? "trash" : row.inSpam ? "spam" : row.inInbox === false ? "archive" : "inbox";
+  const trailing: ThreadAction = where === "trash" ? "moveToInbox" : where === "spam" ? "notSpam" : where === "archive" ? "trash" : "archive";
+  return { leading, trailing };
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Plan 377: Move to a category, as the desktop's picker (`categories.moveThreads`, the move's Undo through
+ * `categorize.undo`). A row leaves a category's list for another, and the Inbox for a category it hides.
+ */
+export async function moveToCategory(rpc: RpcLike, rows: readonly ThreadSummary[], to: Pick<Category, "id" | "name" | "showInInbox">, place: ListPlace, list: ListHolds | null, say: ActSaid): Promise<boolean> {
+  const ids = rows.map((r) => r.id);
+  if (!ids.length) return false;
+  const leaves = !place.query.trim() && ((place.categoryId !== null && place.categoryId !== to.id) || (inPlainInbox(place) && !to.showInInbox));
+  const held = list ? (leaves ? list.hide(ids) : list.patch(ids, (r) => ({ ...r, categoryIds: [to.id] }))) : null;
+  try {
+    const { batchId } = await rpc.call("categories.moveThreads", { to: to.id, threadIds: ids, source: "picker" });
+    held?.done();
+    say.done(t("category.filed.moved", { count: ids.length, category: to.name }), async () => {
+      held?.end();
+      return rpc.call("categorize.undo", { batchId });
+    });
+    return true;
+  } catch (error) {
+    held?.end();
+    say.failed(t("category.moveFailed", { error: errorText(error) }));
+    return false;
+  }
+}
+
+/**
+ * Plan 377: Move to one of the account's own folders, as the desktop's (`folders.moveThreads`, plan 127): only rows of
+ * that account, and not from Trash or Spam (`refusesFolder`, said by the menu that offers it). A row the backend keeps in
+ * the Inbox (a category shown there) stays there.
+ */
+export async function moveToFolder(rpc: RpcLike, rows: readonly ThreadSummary[], to: FolderDrop, place: ListPlace, categories: readonly Pick<Category, "id" | "showInInbox">[], list: ListHolds | null, say: ActSaid): Promise<boolean> {
+  const ids = rows.map((r) => r.id);
+  if (!ids.length) return false;
+  const s = { accountId: place.accountId ?? null, folder: place.folder, query: place.query, view: place.view };
+  const leaving = rows.filter((r) => leavesList(s, r, categories, to.key)).map((r) => r.id);
+  const hidden = list && leaving.length ? list.hide(leaving) : null;
+  try {
+    const r = await rpc.call("folders.moveThreads", { accountId: to.accountId, folder: to.key, from: sourceFolder(s, to), threadIds: ids });
+    hidden?.done();
+    const undoId = r.undoId;
+    say.done(t("folder.move.done", { count: ids.length, folder: to.name }), undoId === null ? null : async () => {
+      hidden?.end();
+      return rpc.call("threads.undo", { undoId });
+    });
+    return true;
+  } catch (error) {
+    hidden?.end();
+    say.failed(t("folder.move.failed", { folder: to.name, error: errorText(error) }));
+    return false;
+  }
+}

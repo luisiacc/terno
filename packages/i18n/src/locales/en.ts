@@ -4618,6 +4618,11 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.search.hint": "Find mail by who sent it, its subject or any word in it.",
   "mobile.reader.missing": "This conversation isn’t here anymore. It may have been deleted on another device.",
   "mobile.tab.mail": "Mail",
+  "mobile.mailboxes": "Mailboxes",
+  "mobile.allInboxes": "All Inboxes",
+  "mobile.drafts": "Drafts",
+  "mobile.folders": "Folders",
+  "mobile.move.title": "Move to",
   "mobile.engine.failed": "Terno couldn’t open the mail on this phone. Try again, and if it keeps happening, restart the app.",
   "web.provider.gmailInPage": "In the browser, Gmail connects with Google sign-in on this page.",
 

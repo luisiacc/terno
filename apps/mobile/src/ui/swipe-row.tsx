@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import ReanimatedSwipeable, { SwipeDirection, type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { metrics, usePalette } from "../theme";
@@ -8,7 +8,8 @@ import { Icon, type IconName } from "./icon";
  * Plan 377 §1: a row that swipes, as iOS Mail's do: a full swipe either way commits that side's act, and the row leaves
  * with it (its snack has the Undo). Swipes are a shortcut: the same acts are in the row's menu and its screen reader
  * actions, so the actions here are hidden from VoiceOver. A row with no act on a side doesn't swipe that way. A recycled
- * row (a list's `id` changes under it) closes, so a half-swiped row never shows on another conversation.
+ * row (a list's `id` changes under it) is a new swipeable, made before it's drawn, so a half-swiped row never shows on
+ * another conversation and a late gesture's callback reaches only its own (Astra's review, 9).
  */
 export interface SwipeAct {
   color: string;
@@ -22,10 +23,10 @@ const SWIPE = 88;
 export function SwipeRow({ id, leading, trailing, children }: { id: number | string; leading?: SwipeAct | null; trailing?: SwipeAct | null; children: ReactNode }) {
   const p = usePalette();
   const swipe = useRef<SwipeableMethods>(null);
-  useEffect(() => () => swipe.current?.close(), [id]);
   if (!leading && !trailing) return children;
   return (
     <ReanimatedSwipeable
+      key={id}
       ref={swipe}
       friction={1.4}
       leftThreshold={SWIPE}

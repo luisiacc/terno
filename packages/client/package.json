@@ -8,6 +8,7 @@
     "./boot": "./src/boot.ts",
     "./dated": "./src/dated.ts",
     "./feed": "./src/feed.ts",
+    "./folder-rules": "./src/folder-rules.ts",
     "./format": "./src/format.ts",
     "./paged": "./src/paged.ts",
     "./places": "./src/places.ts",

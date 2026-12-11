@@ -2,6 +2,7 @@
  * The phone's one style (plan 370): Atelier's palette in light and dark, from
  * docs/design/mobile/kit.css (oklch converted to sRGB hex; React Native takes hex).
  */
+import { CATEGORY_COLORS, categoryColor } from "@terno/core";
 import { useColorScheme } from "react-native";
 
 export type Palette = {
@@ -108,3 +109,6 @@ export const metrics = {
 export function usePalette(): Palette {
   return useColorScheme() === "dark" ? dark : light;
 }
+
+/** A category's or account's mark in this palette (CATEGORY_COLORS' order is the marks' c1…c8) */
+export const markOf = (p: Palette, color: unknown): string => p.marks[CATEGORY_COLORS.indexOf(categoryColor(color))] ?? p.ink2;

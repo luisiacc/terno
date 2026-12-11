@@ -1,15 +1,88 @@
-import { t } from "@terno/i18n";
-import { Stack } from "expo-router";
-import { ThreadList } from "../../ui/thread-list";
+import { formatNumber, t } from "@terno/i18n";
+import { FlashList } from "@shopify/flash-list";
+import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
+import { useCallback, useMemo, useRef } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useBoot } from "../../lib/boot";
+import { mailboxRows, type MailboxRow } from "../../lib/mailboxes";
+import { DRAFTS_ROUTE, mailboxHref } from "../../routes";
+import { markOf, metrics, usePalette } from "../../theme";
+import { Icon } from "../../ui/icon";
+import { Loading } from "../../ui/kit";
+import { type } from "../../ui/type";
 
-const INBOX = { list: { view: "inbox" as const } };
-
-/** The Inbox (design 02-inbox), a page at a time and kept current by the backend's events. */
-export default function Inbox() {
+/**
+ * Mailboxes (design 03), the Mail tab's root: the Inbox (all accounts', then each one's), the places, Drafts, the
+ * categories and each account's folders, with unread counts. As the tab is first shown, the Inbox is put over it without
+ * the push's motion, as Apple Mail opens, so Back from the Inbox says Mailboxes.
+ */
+export default function Mailboxes() {
+  const p = usePalette();
+  const router = useRouter();
+  const boot = useBoot();
+  const rows = useMemo(() => (boot ? mailboxRows(boot) : []), [boot]);
+  const opened = useRef(false);
+  // on the tab's first focus, not on mounting: every tab mounts at launch, and a push from an unfocused one moves the app
+  // to its tab
+  useFocusEffect(
+    useCallback(() => {
+      if (opened.current) return;
+      opened.current = true;
+      router.push(mailboxHref({ view: "inbox", title: t("view.inbox"), instant: "1" }) as Href);
+    }, [router]),
+  );
   return (
     <>
-      <Stack.Screen options={{ title: t("view.inbox") }} />
-      <ThreadList source={INBOX} tab="mail" label={t("view.inbox")} empty={t("list.empty.inboxTitle")} />
+      <Stack.Screen options={{ title: t("mobile.mailboxes") }} />
+      {!boot ? (
+        <Loading label={t("mobile.mailboxes")} />
+      ) : (
+        <FlashList
+          contentInsetAdjustmentBehavior="automatic"
+          style={{ backgroundColor: p.bg }}
+          contentContainerStyle={styles.content}
+          data={rows}
+          keyExtractor={(r) => r.key}
+          getItemType={(r) => r.kind}
+          renderItem={({ item, index }) => <Row row={item} first={index === 0 || rows[index - 1]?.kind === "header"} />}
+        />
+      )}
     </>
   );
 }
+
+function Row({ row, first }: { row: MailboxRow; first: boolean }) {
+  const p = usePalette();
+  const router = useRouter();
+  if (row.kind === "header") {
+    return (
+      <Text accessibilityRole="header" style={[type.footnote, styles.header, { color: p.ink2 }]}>
+        {row.label}
+      </Text>
+    );
+  }
+  const open = () => router.push((row.open === "drafts" ? DRAFTS_ROUTE : mailboxHref(row.open)) as Href);
+  const label = row.count ? `${row.label}, ${t("list.row.unread")} ${formatNumber(row.count)}` : row.label;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={open} style={({ pressed }) => [styles.row, { paddingLeft: metrics.gutter + row.depth * 20, backgroundColor: pressed ? p.fill : p.bg }]}>
+      {!first && <View style={[styles.hair, { left: metrics.gutter + 40 + row.depth * 20, backgroundColor: p.hair }]} />}
+      <View style={styles.icon}>{row.icon ? <Icon name={row.icon} size={22} color={p.accent} /> : <View style={[row.mark?.shape === "diamond" ? styles.diamond : styles.dot, { backgroundColor: markOf(p, row.mark?.color) }]} />}</View>
+      <Text numberOfLines={1} style={[type.body, styles.label, { color: p.ink }]}>
+        {row.label}
+      </Text>
+      {row.count > 0 && <Text style={[type.body, { color: p.ink2 }]}>{formatNumber(row.count)}</Text>}
+      <Icon name="next" size={14} color={p.ink3} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingBottom: 40 },
+  header: { paddingHorizontal: metrics.gutter, paddingTop: 28, paddingBottom: 6, textTransform: "uppercase" },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingRight: metrics.gutter },
+  hair: { position: "absolute", top: 0, right: 0, height: StyleSheet.hairlineWidth },
+  icon: { width: 28, alignItems: "center" },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  diamond: { width: 9, height: 9, borderRadius: 1.5, transform: [{ rotate: "45deg" }] },
+  label: { flex: 1 },
+});

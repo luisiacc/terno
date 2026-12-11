@@ -1,5 +1,5 @@
 import type { ThreadSummary } from "@terno/core";
-import type { Events, ParamsOf } from "@terno/core/rpc";
+import { RpcError, type Events, type ParamsOf } from "@terno/core/rpc";
 import type { RpcLike } from "./rpc";
 
 /**
@@ -8,7 +8,10 @@ import type { RpcLike } from "./rpc";
  * asks again from the top for as many rows as are shown, page after page past the backend's 500, so the rows stay where
  * they were. An act's rows change at once, before the backend answers: `hide` takes them out (Archive), `patch` changes
  * them in place (Read, Star). If the act fails or is undone, `end` puts them back now; once it's `done` they stay as the
- * act left them until an answer asked after it. An answer an ask from the top overtook is dropped.
+ * act left them until an answer asked after it; a newer act on a row takes it from an older one, so the older can't
+ * bring back what the newer changed. An answer an ask from the top overtook is dropped. A search's cursor holds the
+ * mailbox's revision: once mail changed under it the backend says STALE, and the list asks again from the top, as deep.
+ * Any change can bring a search a new match (a body arrives), so a search asks again on every change.
  */
 
 export const PAGE_ROWS = 50;
@@ -47,8 +50,11 @@ export interface PagedThreads {
   stop(): void;
 }
 
+/** how many times in a row a STALE cursor starts the list over before it gives up and says so */
+const STALE_TRIES = 3;
+
 interface Hold {
-  ids: ReadonlySet<number>;
+  ids: Set<number>;
   /** null: the rows leave */
   change: ((row: ThreadSummary) => ThreadSummary) | null;
   /** once done: the generation an answer must be newer than to end it */
@@ -69,6 +75,8 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
   let paging = false;
   let fromTop = false;
   let again = false;
+  /** STALE answers since the last good one */
+  let stale = 0;
   const holds = new Set<Hold>();
 
   const page = async (after: Cursor, limit: number): Promise<{ items: ThreadSummary[]; nextCursor: Cursor }> => {
@@ -85,6 +93,7 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
     push({ items, loading, done: !loading && cursor === null, error });
   };
   const failed = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const isStale = (e: unknown) => e instanceof RpcError && e.code === "STALE";
 
   const settle = () => {
     fromTop = false;
@@ -94,7 +103,7 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
     }
   };
 
-  const top = () => {
+  const top = (depth = 0) => {
     if (!live) return;
     if (fromTop) {
       again = true;
@@ -103,23 +112,30 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
     fromTop = true;
     paging = false;
     const mine = ++generation;
-    const wanted = Math.max(pageRows, rows.length);
+    const wanted = Math.max(pageRows, rows.length, depth);
     void (async () => {
       try {
-        // as many rows as were shown, in pages the backend takes
+        // as many rows as were shown, in pages the backend takes; a conversation that moved down between two pages
+        // (its newest message went) comes once
         let got = await page(null, Math.min(MAX_PAGE, wanted));
-        const fresh = [...got.items];
-        while (got.nextCursor !== null && fresh.length < wanted && live && mine === generation) {
-          got = await page(got.nextCursor, Math.min(MAX_PAGE, wanted - fresh.length));
-          fresh.push(...got.items);
+        const fresh = new Map(got.items.map((r) => [r.id, r]));
+        while (got.nextCursor !== null && fresh.size < wanted && live && mine === generation) {
+          got = await page(got.nextCursor, Math.min(MAX_PAGE, wanted - fresh.size));
+          for (const r of got.items) if (!fresh.has(r.id)) fresh.set(r.id, r);
         }
         if (!live || mine !== generation) return;
-        rows = fresh;
+        rows = [...fresh.values()];
         cursor = got.nextCursor;
         for (const h of holds) if (h.after !== null && mine > h.after) holds.delete(h);
         error = null;
+        stale = 0;
       } catch (e) {
         if (!live || mine !== generation) return;
+        if (isStale(e) && ++stale < STALE_TRIES) {
+          fromTop = false;
+          return top(wanted);
+        }
+        stale = 0;
         error = failed(e);
       }
       loading = false;
@@ -145,13 +161,17 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
       (e: unknown) => {
         if (!live || mine !== generation) return;
         paging = false;
+        // the mail changed under a search's cursor: the same rows and the next page, from the top
+        if (isStale(e)) return top(rows.length + pageRows);
         error = failed(e);
         publish();
       },
     );
   };
 
-  const concerns = (e: Events["changed"]) => e.views || e.threadIds.length === 0 || rows.some((r) => e.threadIds.includes(r.id));
+  // a list's rows change only with a change to them, or to the views; while a page is on its way, its rows aren't known
+  // yet, so any change asks again; a search can gain a match from any change
+  const concerns = (e: Events["changed"]) => "search" in source || fromTop || paging || e.views || e.threadIds.length === 0 || rows.some((r) => e.threadIds.includes(r.id));
   const off = rpc.on("changed", (e) => {
     if (concerns(e)) top();
   });
@@ -159,6 +179,8 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
 
   const hold = (ids: readonly number[], change: Hold["change"]): Held => {
     const h: Hold = { ids: new Set(ids), change, after: null };
+    // the newest act on a row is what it shows: an older one, still running, lets go of it
+    for (const older of holds) for (const id of ids) older.ids.delete(id);
     holds.add(h);
     publish();
     return {
@@ -176,7 +198,7 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
 
   return {
     more,
-    refresh: top,
+    refresh: () => top(),
     hide: (ids) => hold(ids, null),
     patch: (ids, change) => hold(ids, change),
     stop() {

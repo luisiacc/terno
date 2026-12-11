@@ -1,5 +1,6 @@
 import type { ThreadSummary } from "@terno/core";
 import type { ThreadPage } from "@terno/core/rpc";
+import { RpcError } from "@terno/core/rpc";
 import { describe, expect, it } from "vitest";
 import { pagedThreads, type PagedState } from "./paged";
 import type { RpcLike } from "./rpc";
@@ -150,5 +151,92 @@ describe("pagedThreads (plan 377)", () => {
     list.stop();
     f.change();
     expect(f.asks).toHaveLength(2);
+  });
+
+  describe("Astra's review of step 1", () => {
+    it("1: a search's cursor gone STALE starts over from the top, as deep, a bounded number of times", async () => {
+      const f = fake();
+      let last: PagedState | undefined;
+      const list = pagedThreads(f.rpc, { search: { query: "x" } }, (s) => (last = s), 2);
+      f.asks[0]!.answer(page([1, 2], 2));
+      await settle();
+      list.more();
+      f.asks[1]!.fail(new RpcError("STALE", "stale"));
+      await settle();
+      expect(f.asks[2]!.params).toEqual({ query: "x", limit: 4 });
+      // a chained refresh that goes stale too: again, then it says so
+      f.asks[2]!.fail(new RpcError("STALE", "stale"));
+      await settle();
+      f.asks[3]!.fail(new RpcError("STALE", "stale"));
+      await settle();
+      f.asks[4]!.fail(new RpcError("STALE", "stale"));
+      await settle();
+      expect(f.asks).toHaveLength(5);
+      expect(last!.error).toBe("stale");
+    });
+
+    it("2: a search asks again on any change; a list does while a page is on its way", async () => {
+      const f = fake();
+      pagedThreads(f.rpc, { search: { query: "x" } }, () => {}, 2);
+      f.asks[0]!.answer(page([1], null));
+      await settle();
+      f.change({ threadIds: [9], views: false });
+      expect(f.asks).toHaveLength(2);
+      const g = fake();
+      const list = pagedThreads(g.rpc, { list: { view: "inbox" } }, () => {}, 2);
+      g.asks[0]!.answer(page([1, 2], 2));
+      await settle();
+      list.more();
+      g.change({ threadIds: [3], views: false });
+      g.asks[1]!.answer(page([3], null));
+      await settle();
+      expect(g.asks).toHaveLength(3);
+    });
+
+    it("6: a conversation on two pages of a deep refresh comes once", async () => {
+      const f = fake();
+      let last: PagedState | undefined;
+      const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 3);
+      f.asks[0]!.answer(page([1, 2, 3], 3));
+      await settle();
+      list.more();
+      f.asks[1]!.answer(page([4, 5, 6], 6));
+      await settle();
+      f.change();
+      f.asks[2]!.answer(page([1, 2, 3, 4, 5, 6].slice(0, 6), 6));
+      await settle();
+      expect(ids(last)).toEqual([1, 2, 3, 4, 5, 6]);
+      // past one page: the second repeats a row
+      const g = fake();
+      let seen: PagedState | undefined;
+      const deep = pagedThreads(g.rpc, { list: { view: "inbox" } }, (s) => (seen = s), 500);
+      const n = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+      g.asks[0]!.answer(page(n(0, 500), 499));
+      await settle();
+      deep.more();
+      g.asks[1]!.answer(page(n(500, 2), null));
+      await settle();
+      g.change();
+      g.asks[2]!.answer(page(n(0, 500), 499));
+      await settle();
+      g.asks[3]!.answer(page([499, 500, 501], null));
+      await settle();
+      expect(seen!.items).toHaveLength(502);
+      expect(new Set(ids(seen)).size).toBe(502);
+    });
+
+    it("7: a newer act on a row wins over an older one still running", async () => {
+      const f = fake();
+      let last: PagedState | undefined;
+      const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 5);
+      f.asks[0]!.answer(page([1], null));
+      await settle();
+      list.patch([1], (r) => ({ ...r, unread: false }));
+      const unread = list.patch([1], (r) => ({ ...r, unread: true }));
+      unread.done();
+      f.asks[1]!.answer({ items: [{ id: 1, unread: true } as ThreadSummary], nextCursor: null });
+      await settle();
+      expect(last!.items[0]).toEqual({ id: 1, unread: true });
+    });
   });
 });

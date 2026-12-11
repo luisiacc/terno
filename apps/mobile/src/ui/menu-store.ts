@@ -31,8 +31,12 @@ const publish = (m: MenuShown | null) => {
 };
 
 export const menuSheet = {
-  open(entries: MenuEntry[], title?: string): void {
-    if (entries.length) publish({ id: nextId++, entries, ...(title ? { title } : {}) });
+  /** shows it; the id closes it when what opened it is gone (Astra's review, 8) */
+  open(entries: MenuEntry[], title?: string): number | null {
+    if (!entries.length) return null;
+    const id = nextId++;
+    publish({ id, entries, ...(title ? { title } : {}) });
+    return id;
   },
   close(id: number): void {
     if (current?.id === id) publish(null);

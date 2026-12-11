@@ -89,3 +89,32 @@ Neon (Gemini 4 Neon) gave eleven points, seven of them blocking their steps; all
 9. **`ClientProvider` is only a context;** the root layout opens the engine. One live store of `app.bootstrap` (accounts, categories, folders, settings, signatures), patched from their events, serves Mailboxes, Move, Compose, the reader and Settings.
 10. **People's words** come from where they are: `itemParts`, `waited`, `itemWhen` (`components/people/person-item.tsx`) and `orderedOpen`, `openNow`, `matchedParts` (`state/people.ts`), to `@terno/client/people`. A `warming` index waits for `people.ready` and asks again; `people.lastEmails` is asked for the rows on screen.
 11. **The reader bundle** is its own build (`platform: "browser"`, a plain string, its own freshness test), apart from the worklet bundles. Attachments open through the share sheet on both systems for now (Quick Look is Stage 6), named by `attachmentFilename`, in a cache folder cleared at launch. The Mail tab's Inbox opens over Mailboxes without a visible push. The steps go in Neon's order: foundation, lists, the reader (gate first), compose, People and Settings.
+
+## Step 1 (built, 7fef3dea5)
+
+The foundation as designed: the client context, the live bootstrap, the paged list, FlashList, and the kit (type scale, `Pill`, `Loading`, `SwipeRow`, `ContextRow`, one root menu sheet). The web's `places.ts` and the pure half of `actions.ts` moved to `@terno/client` (45e2c7e44). `apps/web/src/lib/actions.test.ts` has four failures that already fail at bfd24bd97, before the move; Astra confirmed the move doesn't change them.
+
+### Astra's review of step 1
+
+Twelve findings, all fixed; each Node-testable one has a test that fails without its fix.
+
+1. **A search's cursor holds the mailbox's revision**, so after a write the next page is STALE and Search stopped paging. The list now starts over from the top, as deep as it was, up to three times in a row before it says so (`paged.test.ts`).
+2. **Any change can bring a search a new match** (a body arrives), so a search asks again on every `changed`; a list does while a page is on its way, when its rows aren't known yet.
+3. **The last search's rows**, kept while the new words are asked, are drawn but can't be opened or acted on (`inert`).
+4. **A subscription's answers go with it**: `usePaged` and `useRpc` never show an ended subscription's handle or answer for the same question asked again, nor another client's; the bootstrap is held with its client.
+5. **The bootstrap is never held back**: an event during the ask is laid over the answer, which shows at once, and it's asked once more (never a chain). A failed first ask is tried again three times, then Try Again (`boot.test.ts`).
+6. **A deep refresh counts each conversation once**, when one moves from one page to the next between the two asks.
+7. **A newer act on a row takes it from an older one still running**, so Mark Read then Mark Unread can't end read.
+8. **The menu sheet closes** when the row that opened it goes or becomes another.
+9. **A recycled row is a new swipeable** (keyed by its conversation), so a half swipe never shows on another.
+10. **The list stays mounted while it loads**, its spinner inside it, so the search header's inset doesn't jump.
+11. **The long press shows the conversation's preview** (`Link.Preview`), and neither the preview nor the screen it loads under it marks it read: the reader reads only when focused. Seen on the simulator: the loaded screen marked it read before the fix.
+12. **The phone's own settings changes** are laid on the bootstrap (`useBootApply`).
+
+## Step 2 (built): Mail
+
+- **Mailboxes** (`app/mail/index.tsx`, rows from `lib/mailboxes.ts` with a test): All Inboxes and each account's (diamonds), Starred, Sent, Drafts, Archive, Spam, Trash, the categories (dots), each account's folders (a `\Noselect` parent is a heading). The Inbox goes over it, without motion, when the tab is first shown (on its first focus: every tab mounts at launch, and a push from an unfocused tab moved the app to Mail).
+- **A mailbox** (`app/mail/list.tsx`): any view, account, category or folder, on the paged list.
+- **Rows act** (`ui/thread-row.tsx`, the shared `actOnThreads`, `moveToCategory`, `moveToFolder` and `swipeActs` in `@terno/client/thread-actions`, tested): leading swipe Read or Unread; trailing Archive, or Delete from the archive, Restore from Trash, Not spam from Spam; the long press's menu (read, star, archive or back to the Inbox, delete, spam, Move to: the categories and the account's folders, never from Trash or Spam), each with the desktop's words and Undo. The web's `folder-rules.ts` moved to `@terno/client` for it.
+- **Drafts** lists them; opening one comes with the composer (step 4).
+- Seen on the simulator: Mailboxes, swipe Archive then Undo, Move to Inbox from the menu with its preview.

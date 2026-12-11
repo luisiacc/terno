@@ -15,3 +15,23 @@ export const NEWSLETTERS_ROUTE = "/(matters)/newsletters";
 export function readerHref(tab: ListTab, id: string) {
   return { pathname: READER_ROUTES[tab], params: { id } };
 }
+
+/** Plan 377: one mailbox's list in the Mail tab (a view, an account's, a category's, a folder's) */
+export const MAILBOX_ROUTE = "/mail/list";
+
+export interface MailboxParams {
+  view: "inbox" | "starred" | "sent" | "archive" | "spam" | "trash" | "all";
+  title: string;
+  accountId?: string;
+  categoryId?: string;
+  folder?: string;
+  /** shown without the push's motion: the Inbox put over Mailboxes as the tab opens */
+  instant?: "1";
+}
+
+export function mailboxHref(params: MailboxParams) {
+  return { pathname: MAILBOX_ROUTE, params: { ...params } };
+}
+
+/** Plan 377: the Mail tab's drafts */
+export const DRAFTS_ROUTE = "/mail/drafts";
