@@ -1,6 +1,7 @@
 import type { Account } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { afterIntro, CONNECT_IDLE, connectChoice, connectFlow, connectFlowOf, onboardingRecordOf, onboardingStart, PRO_STEP_BUILT, type ConnectState } from "./onboarding";
+import type { PlanState } from "@terno/core";
+import { afterIntro, CONNECT_IDLE, connectChoice, connectFlow, connectFlowOf, offersPro, onboardingRecordOf, onboardingStart, PRO_STEP_BUILT, proStepNext, type ConnectState } from "./onboarding";
 import { landsOnMail, type Connected } from "./sign-in";
 
 vi.mock("../host/sign-in-sheet", () => ({ SIGN_IN_CLOSED: "mobile.signIn.closed" }));
@@ -27,10 +28,47 @@ describe("plan 386: where Welcome opens", () => {
     expect(onboardingStart({ ...none, sampleKept: true })).toBe("addMail");
   });
 
-  it("page 2's Continue goes to Add your mail until the Pro step is built", () => {
-    expect(PRO_STEP_BUILT).toBe(false);
+  it("page 2's Continue goes to the Pro step when it's offered, otherwise to Add your mail", () => {
     expect(afterIntro({ offerPro: false })).toBe("addMail");
     expect(afterIntro({ offerPro: true })).toBe("pro");
+  });
+});
+
+describe("plan 386 §3: whether page 2's Continue offers Pro", () => {
+  const tier = { id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: null, yearly: null };
+  const free = { plan: { tier: "free" }, offer: { available: true, tiers: [tier], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } } as unknown as PlanState;
+  it("built, iOS with StoreKit, a catalog that sells, Free with nothing paid waiting: the Pro step", () => {
+    expect(PRO_STEP_BUILT).toBe(true);
+    expect(offersPro(free, { storeKit: true })).toBe(true);
+    expect(afterIntro({ offerPro: offersPro(free, { storeKit: true }) })).toBe("pro");
+  });
+
+  it("anything else goes straight to Add your mail", () => {
+    // not built, no StoreKit (Android), no plan yet
+    expect(offersPro(free, { storeKit: true, built: false })).toBe(false);
+    expect(offersPro(free, { storeKit: false })).toBe(false);
+    expect(offersPro(undefined, { storeKit: true })).toBe(false);
+    // a catalog that sells nothing, a dev run's stand-in, a purchase already paid (bought, then Back past Add your mail)
+    expect(offersPro({ ...free, offer: { ...free.offer, available: false } }, { storeKit: true })).toBe(false);
+    expect(offersPro({ ...free, offer: { ...free.offer, tiers: [] } }, { storeKit: true })).toBe(false);
+    expect(offersPro({ ...free, offer: { ...free.offer, standIn: true } }, { storeKit: true })).toBe(false);
+    expect(offersPro({ ...free, purchase: { ...free.purchase!, claim: "paid" } }, { storeKit: true })).toBe(false);
+    expect(offersPro({ ...free, plan: { tier: "pro" } } as unknown as PlanState, { storeKit: true })).toBe(false);
+  });
+});
+
+describe("plan 386 §3: what the Pro step does with a purchase's result (Astra's review, 1 and 3)", () => {
+  it("a purchase made goes on to Add your mail with its line: received, never \"Pro is on\" (no account yet)", () => {
+    expect(proStepNext({ outcome: "pro", error: null })).toEqual({ kind: "onward", line: "mobile.onboarding.pro.received", bought: true });
+    expect(proStepNext({ outcome: "later", error: null })).toEqual({ kind: "onward", line: "mobile.onboarding.pro.later", bought: true });
+    // waiting for approval: on to Add your mail, without the purchase's haptic
+    expect(proStepNext({ outcome: "pending", error: null })).toEqual({ kind: "onward", line: "mobile.onboarding.pro.pending", bought: false });
+  });
+
+  it("a closed sheet stays, silent; anything else stays with its line under the buttons", () => {
+    expect(proStepNext({ outcome: null, error: null })).toEqual({ kind: "stay", line: null });
+    expect(proStepNext({ outcome: null, error: "Terno’s server can’t be reached." })).toEqual({ kind: "stay", line: { said: "Terno’s server can’t be reached." } });
+    for (const outcome of ["linked", "ended", "none", "refused"] as const) expect(proStepNext({ outcome, error: null })).toEqual({ kind: "stay", line: { key: `mobile.pro.apple.${outcome}` } });
   });
 });
 

@@ -1,11 +1,14 @@
 import type { AttemptError } from "@terno/client/account-status";
-import type { Account } from "@terno/core";
+import { appleOffered, type AppleOutcome } from "@terno/client/apple-purchase";
+import type { Account, PlanState } from "@terno/core";
+import type { Key } from "@terno/i18n";
+import { APPLE_OUTCOME_LINE, type AppleResult } from "./apple-purchase";
 import type { Connected, ConnectMethod } from "./sign-in";
 
 /**
- * Plan 386: the phone's onboarding, in the protected Welcome slot. Two intro pages (Terno, What matters), then Add your mail;
- * the Terno Pro step (§3) is a seam until it's built: `afterIntro` takes `offerPro`, false for now. The intro shows once
- * (`introSeen`, this phone's record), and Add your mail opens directly whenever the person has been past Welcome before.
+ * Plan 386: the phone's onboarding, in the protected Welcome slot. Two intro pages (Terno, What matters), the Terno Pro step
+ * where the App Store offers it (§3), then Add your mail. The intro shows once (`introSeen`, this phone's record), and Add
+ * your mail opens directly whenever the person has been past Welcome before.
  */
 
 export interface OnboardingRecord {
@@ -41,16 +44,41 @@ export function onboardingStart(o: { introSeen: boolean; mailShown: boolean; sam
   return o.introSeen || o.mailShown || o.sampleKept ? "addMail" : "intro";
 }
 
-/**
- * Page 2's Continue: the Terno Pro step when the App Store offers it (plan 386 §3), otherwise Add your mail. `offerPro` is
- * false until the Pro step is built (`PRO_STEP_BUILT`).
- */
+/** Page 2's Continue: the Terno Pro step when the App Store offers it (plan 386 §3), otherwise Add your mail */
 export function afterIntro(o: { offerPro: boolean }): "pro" | "addMail" {
   return o.offerPro ? "pro" : "addMail";
 }
 
-/** Plan 386 §3's seam: no Pro step yet, so nothing offers Pro before the account; its route and `appleOffered` come with it */
-export const PRO_STEP_BUILT = false;
+/** Plan 386 §3: the Terno Pro step is built (the seam it was until then; a build can still turn it off here) */
+export const PRO_STEP_BUILT = true;
+
+/**
+ * Whether page 2's Continue offers Pro (§3): as My Account sells it (`appleOffered`: iOS with StoreKit, a catalog that
+ * sells, Free with no paid purchase waiting), and Welcome is never the sample mail. Read once, as Continue is pressed:
+ * eligibility decides only whether the step is entered (Astra's review, 3).
+ */
+export function offersPro(plan: PlanState | undefined, o: { storeKit: boolean; built?: boolean }): boolean {
+  return (o.built ?? PRO_STEP_BUILT) && appleOffered(plan, { demo: false, storeKit: o.storeKit });
+}
+
+/**
+ * What the Terno Pro step does with what Get Pro or Restore Purchases came to (§3, Astra's review 1 and 3):
+ * - a purchase made (`pro`; `later`, its word to come; `pending`, waiting for approval): its line as a snack, and Add your
+ *   mail in place of this step, so Back can't open Get Pro again. With no account yet, a purchase is received, never "on":
+ *   Pro starts when the first account connects (the paid claim, plan 344).
+ * - a closed sheet: nothing, the person stays
+ * - anything else (another account's, ended, nothing to restore, refused, a failure): its line under the buttons
+ */
+export type ProStepNext = { kind: "onward"; line: (typeof ONWARD)[keyof typeof ONWARD]; bought: boolean } | { kind: "stay"; line: { key: (typeof APPLE_OUTCOME_LINE)[keyof typeof APPLE_OUTCOME_LINE] } | { said: string } | null };
+
+const ONWARD = { pro: "mobile.onboarding.pro.received", later: "mobile.onboarding.pro.later", pending: "mobile.onboarding.pro.pending" } as const satisfies Partial<Record<AppleOutcome, Key>>;
+
+export function proStepNext(r: AppleResult): ProStepNext {
+  const { outcome } = r;
+  if (outcome === "pro" || outcome === "later" || outcome === "pending") return { kind: "onward", line: ONWARD[outcome], bought: outcome !== "pending" };
+  if (outcome) return { kind: "stay", line: { key: APPLE_OUTCOME_LINE[outcome] } };
+  return { kind: "stay", line: r.error ? { said: r.error } : null };
+}
 
 // ── Add your mail's choices ─────────────────────────────────────────────────────────────────────────────────────────────
 

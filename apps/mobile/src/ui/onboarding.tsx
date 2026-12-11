@@ -4,9 +4,11 @@ import { useRouter, type Href } from "expo-router";
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { appStore } from "../../modules/terno-iap";
 import { onboardingRecord } from "../host/onboarding-record";
+import { useBoot } from "../lib/boot";
 import { useMailbox } from "../lib/mailbox-context";
-import { afterIntro, PRO_STEP_BUILT } from "../lib/onboarding";
+import { afterIntro, offersPro } from "../lib/onboarding";
 import { metrics, usePalette } from "../theme";
 import { BrandMark } from "./brand-mark";
 import { ConnectChoices } from "./connect-choices";
@@ -19,6 +21,7 @@ import { ThreadRowStill } from "./thread-row";
 import { type } from "./type";
 
 const ADD_MAIL = "/welcome/add-mail" as Href;
+const PRO = "/welcome/pro" as Href;
 const PAGES = 2;
 const none = () => {};
 
@@ -27,14 +30,15 @@ const introSeen = () => onboardingRecord.note({ introSeen: true });
 
 /**
  * Plan 386's intro: two pages, swiped or stepped with Continue (page 1, Terno; page 2, What matters), each a preview of the
- * real rows over its words. Skip (page 1) and page 2's Continue go on to Add your mail, or to the Terno Pro step once it's
- * built and the App Store offers it (§3: `afterIntro`'s `offerPro`, false until then). With Reduce Motion, Continue
- * changes the page without moving it.
+ * real rows over its words. Skip (page 1) goes on to Add your mail; page 2's Continue to the Terno Pro step where the App
+ * Store offers it (§3, `offersPro`, read as it's pressed), otherwise to Add your mail. With Reduce Motion, Continue changes
+ * the page without moving it.
  */
 export function IntroPager() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const boot = useBoot();
   const reduced = useReduceMotion();
   const { width, height, fontScale } = useWindowDimensions();
   const scroller = useRef<ScrollViewInstance>(null);
@@ -53,8 +57,7 @@ export function IntroPager() {
   };
   const onward = () => {
     introSeen();
-    // plan 386 §3's seam: `PRO_STEP_BUILT && appleOffered` once the Pro step lands, and its route with it
-    if (afterIntro({ offerPro: PRO_STEP_BUILT }) === "addMail") router.push(ADD_MAIL);
+    router.push(afterIntro({ offerPro: offersPro(boot?.plan, { storeKit: !!appStore }) }) === "pro" ? PRO : ADD_MAIL);
   };
   const settled = (e: NativeSyntheticEvent<NativeScrollEvent>) => setPage(Math.round(e.nativeEvent.contentOffset.x / width));
   const adjust = (e: AccessibilityActionEvent) => goTo(page + (e.nativeEvent.actionName === "increment" ? 1 : -1));
