@@ -7,7 +7,7 @@ vi.hoisted(() => {
 });
 vi.mock("~/rpc/connection", () => ({ client: { call: () => Promise.resolve({}), on: () => () => {} } }));
 
-const { firstHolding, markDocument, needlesMatch, piecesOf, readerMarks, setCurrentMark } = await import("./reader-marks");
+const { firstHolding, markDocument, markTextParts, needlesMatch, piecesOf, readerMarks, setCurrentMark } = await import("./reader-marks");
 const needles = needlesMatch(rowMatchOf("pago")!.body)!;
 const phrase = (text: string) => ({ key: `find:${text}`, parts: phraseFinder(text)! });
 const root = (html: string) => {
@@ -140,3 +140,18 @@ describe("plan 317: a find's phrase in a loaded mail", () => {
     el.remove();
   });
 });
+
+describe("plan 394: a plain-text body's find across its links", () => {
+  it("a phrase running into a link is one match, a mark per piece in one group, the first counting", () => {
+    const parts = markTextParts(["Write to ", "ana@acme.example", " today"], phrase("to ana@acme"), "s");
+    expect(parts[0]).toEqual([{ text: "Write ", hit: false }, { text: "to ", hit: true, group: "s0", first: true }]);
+    expect(parts[1]).toEqual([{ text: "ana@acme", hit: true, group: "s0", first: false }, { text: ".example", hit: false }]);
+    expect(parts[2]).toBeNull();
+  });
+
+  it("never across the reply and its history", () => {
+    const parts = markTextParts(["see you", " then", "see you"], phrase("then see"), "s", [2]);
+    expect(parts.every((p) => p === null)).toBe(true);
+  });
+});
+
