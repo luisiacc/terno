@@ -54,4 +54,10 @@ describe("app.json", () => {
     expect(ios.entitlements?.["aps-environment"]).toBeUndefined();
     expect(JSON.stringify(expo.plugins)).not.toContain("expo-notifications");
   });
+  // plan 396: the reel's sounds play in front only; expo-audio's plugin otherwise asks for the microphone, background
+  // audio (a mode App Review questions) and Android's recording and foreground services
+  it("plays sound without the microphone or background audio", () => {
+    const entry = expo.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-audio");
+    expect(entry?.[1]).toEqual({ microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false, enableBackgroundRecording: false });
+  });
 });
