@@ -101,8 +101,10 @@ describe("proStanding", () => {
   });
 
   it("offers a sign-in on Free only with an account to send the code to", () => {
-    expect(proStanding({ ...FREE_PLAN, purchase }, true)).toEqual({ kind: "free", canSignIn: true });
-    expect(proStanding({ ...FREE_PLAN, purchase }, false)).toEqual({ kind: "free", canSignIn: false });
+    expect(proStanding({ ...FREE_PLAN, purchase }, true)).toEqual({ kind: "free", canSignIn: true, account: null });
+    expect(proStanding({ ...FREE_PLAN, purchase }, false)).toEqual({ kind: "free", canSignIn: false, account: null });
+    // a code for an account without Pro still signs in (Astra's plan 380 review, 5)
+    expect(proStanding({ ...FREE_PLAN, purchase: { ...purchase, account: "ana@example.com" } }, true)).toMatchObject({ kind: "free", account: "ana@example.com" });
   });
 
   it("says Pro, its consent, a purchase starting, and asking again first", () => {

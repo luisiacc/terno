@@ -143,17 +143,21 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
 }
 
 /**
- * A settings change laid over what's shown: a group (`summaries`, `followups` …) changed in part keeps the rest of its
- * fields (Neon's plan 380 review, 2); anything else is replaced
+ * A settings change laid over what's shown: a group `settings.update` takes in part (`summaries`, `followups` …) keeps the
+ * rest of its fields (Neon's plan 380 review, 2); anything else, a map the backend replaces whole included, is replaced
+ * (Astra's plan 380 review, 12)
  */
 function layered(base: AppSettings, patch: SettingsChange): AppSettings {
   const next: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(patch)) {
     const was = next[key];
-    next[key] = isGroup(was) && isGroup(value) ? { ...was, ...value } : value;
+    next[key] = PARTIAL_GROUPS.has(key) && isGroup(was) && isGroup(value) ? { ...was, ...value } : value;
   }
   return next as unknown as AppSettings;
 }
+
+/** the settings groups whose update is partial (contract.ts's settingsPatch) */
+const PARTIAL_GROUPS: ReadonlySet<string> = new Set(["ai", "agents", "summaries", "ask", "replies", "today", "followups", "dated"]);
 
 const isGroup = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 

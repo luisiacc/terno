@@ -1,4 +1,4 @@
-import type { DevicesState, DevicesStatus, DeviceView, PairingFailure } from "@terno/core";
+import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, MAX_CUSTOM_THEMES, NOT_NEWSLETTERS_MAX, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DevicesStatus, type DeviceView, type PairingFailure } from "@terno/core";
 import { t } from "@terno/i18n";
 import { calendarDay } from "./format";
 import { reminderTime } from "./when";
@@ -61,3 +61,17 @@ export const joinNeedsYou = (state: DevicesState): boolean => {
   const j = state.joining;
   return !!j && (j.phase === "code" || j.phase === "stepUp" || j.phase === "failed") && state.pairing?.role !== "joiner";
 };
+
+/** plan 348 §5: what a first join's union past a limit left out, said per record kind (a kind with no line says nothing) */
+const NOT_ADDED: Readonly<Record<string, (count: number) => string>> = {
+  snippet: (count) => t("devices.notAdded.snippet", { count, max: SNIPPETS_MAX }),
+  theme: (count) => t("devices.notAdded.theme", { count, max: MAX_CUSTOM_THEMES }),
+  favFolders: (count) => t("devices.notAdded.favFolders", { count, max: FAVORITES_MAX }),
+  mute: (count) => t("devices.notAdded.mute", { count, max: DATED_MUTES_MAX }),
+  mutePair: (count) => t("devices.notAdded.mutePair", { count, max: DATED_MUTE_PAIRS_MAX }),
+  shown: (count) => t("devices.notAdded.shown", { count, max: SHOWN_SENDERS_MAX }),
+  person: (count) => t("devices.notAdded.person", { count, max: PERSON_RULES_MAX }),
+  notNewsletter: (count) => t("devices.notAdded.notNewsletter", { count, max: NOT_NEWSLETTERS_MAX }),
+};
+
+export const notAddedLines = (notAdded: DevicesState["notAdded"]): string[] => notAdded.flatMap((n) => NOT_ADDED[n.kind]?.(n.count) ?? []);

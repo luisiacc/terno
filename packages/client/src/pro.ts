@@ -115,11 +115,12 @@ export function codeKind(digits: string, deviceAllowed: boolean): "email" | "dev
 /**
  * Plan 298 §3: where the person stands with Pro on this device, for My Account's first rows: Pro (with its renewal),
  * Pro waiting for Terno AI's yes, Pro needing the person to confirm it's still them, a purchase being started, or Free
- * (with a sign-in offered where a server is there and there's an account to send its code to).
+ * (with a sign-in offered where a server is there and there's an account to send its code to, and the Terno account it's
+ * signed in to, if any).
  */
 export type ProStanding =
   | { kind: "unavailable" }
-  | { kind: "free"; canSignIn: boolean }
+  | { kind: "free"; canSignIn: boolean; account: string | null }
   | { kind: "starting" }
   | { kind: "signInAgain"; account: string }
   | { kind: "pro"; plan: Extract<Plan, { tier: "pro" }>; account: string | null; aiConsent: boolean };
@@ -131,7 +132,8 @@ export function proStanding(state: PlanState | undefined, hasOwner: boolean): Pr
   if (purchase.signInAgain && purchase.account) return { kind: "signInAgain", account: purchase.account };
   if (state.plan.tier === "pro") return { kind: "pro", plan: state.plan, account: purchase.account, aiConsent: purchase.aiConsent };
   if (purchase.claim === "paid") return { kind: "starting" };
-  return { kind: "free", canSignIn: hasOwner };
+  // signed in to a Terno account without Pro: it's still signed in, and can sign out (Astra's plan 380 review, 5)
+  return { kind: "free", canSignIn: hasOwner, account: purchase.account };
 }
 
 export type DevicesRefusal = { ok: false; error: string; stepUp: boolean; kind: string | null };

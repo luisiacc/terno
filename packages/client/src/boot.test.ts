@@ -162,4 +162,14 @@ describe("Terno AI's settings (Neon's plan 380 review, 2)", () => {
     live.take("plan", { plan: { tier: "free" } } as never);
     expect(seen.at(-1)!.plan).toEqual({ plan: { tier: "free" } });
   });
+
+  it("a map the backend replaces whole is replaced while it's on its way (Astra's plan 380 review, 12)", async () => {
+    const f = fake();
+    const seen: Bootstrap[] = [];
+    const live = liveBootstrap(f.rpc, (b) => seen.push(b));
+    f.asks[0]!({ ...boot(1), settings: { ...settings, designFonts: { lumen: "x" } } as never });
+    await settle();
+    void live.changeSettings({ designFonts: {} } as never);
+    expect((seen.at(-1)!.settings as unknown as { designFonts: object }).designFonts).toEqual({});
+  });
 });

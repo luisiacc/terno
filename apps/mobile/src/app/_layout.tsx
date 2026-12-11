@@ -14,6 +14,7 @@ import { mailbox } from "../rpc";
 import { palettes, usePalette } from "../theme";
 import { MenuSheetHost } from "../ui/action-sheet";
 import { ComposerHost } from "../ui/composer";
+import { DevicesWatch } from "../ui/devices-watch";
 import { EngineFailed } from "../ui/engine-failed";
 import { HeldSendPill } from "../ui/held-send";
 import { Overlay } from "../ui/overlay";
@@ -54,6 +55,8 @@ export default function RootLayout() {
       {box.engine === "failed" ? <EngineFailed onRetry={mailbox.retry} /> : box.engine === "opening" ? <Opening /> : (
       <BootProvider>
         <Screens which={box.which} landing={landing === box.client} onLanded={() => setLanding(null)} />
+        {/* plan 380 §3: what the account's devices ask, said on every screen (yours only: the sample mail has no account) */}
+        {box.which === "mail" && <DevicesWatch />}
         {/* above a native sheet too (Settings): Undo while it holds (Astra's step 6 review, 3) */}
         <Overlay>
           <HeldSendPill />

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
 import { useBoot } from "../../lib/boot";
 import { codeHandoff } from "../../lib/code-handoff";
-import { useDevices, usePro } from "../../lib/pro";
+import { useDevicesCommands, useDevicesState, usePro } from "../../lib/pro";
 import { usePalette } from "../../theme";
 import { FieldRow } from "../../ui/field-row";
 import { Row, Section } from "../../ui/grouped";
@@ -26,14 +26,18 @@ const BODY = { signIn: "mobile.pro.signIn.body", again: "pro.confirm.again.body"
  * that account can show instead. Confirmed, the page goes back (and a Devices act that waited for it runs).
  */
 export default function ProCode() {
-  const params = useLocalSearchParams<{ for?: string; email?: string }>();
+  const params = useLocalSearchParams<{ for?: string; op?: string }>();
   const purpose: Purpose = params.for === "again" || params.for === "stepUp" ? params.for : "signIn";
   const p = usePalette();
   const router = useRouter();
   const boot = useBoot();
   const pro = usePro();
-  const { devices, state: devicesState } = useDevices();
-  const email = params.email || (purpose === "again" ? boot?.plan?.purchase?.account : purpose === "stepUp" ? devicesState?.account : boot?.owner?.email) || "";
+  // the devices as they're held: opening this page asks the server nothing (Astra's review, 11)
+  const devices = useDevicesCommands();
+  const { state: devicesState } = useDevicesState();
+  const email = (purpose === "again" ? boot?.plan?.purchase?.account : purpose === "stepUp" ? devicesState?.account : boot?.owner?.email) || "";
+  /** the act on Devices this code is for, if any: only this page's own runs (Astra's review, 1) */
+  const op = params.op ?? null;
 
   const via = useMemo<CodeVia>(
     () =>
@@ -42,18 +46,22 @@ export default function ProCode() {
         : { send: (to) => pro.sendCode(to), verify: (code, to) => pro.verifyCode(code, to), device: (code) => pro.deviceCode(code), watch: (c, w) => pro.watchCode(c, w) },
     [purpose, pro, devices],
   );
-  const [state, setState] = useState<CodeEntryState | null>(null);
-  const entry = useMemo(() => createCodeEntry(via, email, setState), [via, email]);
+  // each controller's own snapshot: a new one (another address, another connection) never shows the last one's (Astra's review, 10)
+  const [held, setHeld] = useState<{ key: object; state: CodeEntryState } | null>(null);
+  const { key, entry } = useMemo(() => {
+    const key = {};
+    return { key, entry: createCodeEntry(via, email, (state) => setHeld({ key, state })) };
+  }, [via, email]);
   useEffect(() => () => entry.dispose(), [entry]);
-  const s = state ?? entry.state();
+  const s = held?.key === key ? held.state : entry.state();
 
   useEffect(() => {
     if (!s.done) return;
     router.back();
-    if (purpose === "stepUp") codeHandoff.confirmed();
+    if (op) codeHandoff.confirmed(op);
   }, [s.done]);
   // left without the code: what waited for it never runs
-  useEffect(() => () => void (purpose === "stepUp" && !entry.state().done && codeHandoff.clear()), [entry]);
+  useEffect(() => () => void (op && !entry.state().done && codeHandoff.cancel(op)), [entry, op]);
 
   const typing = s.address !== null;
   const typed = typing && isValidEmail(s.address!.trim());
@@ -81,7 +89,6 @@ export default function ProCode() {
               keyboardType="number-pad"
               textContentType="oneTimeCode"
               autoComplete="one-time-code"
-              maxLength={8}
               editable={s.busy !== "verify"}
               accessibilityLabel={t(s.sentOther ? "pro.confirm.anyCode" : "pro.confirm.code")}
               placeholder={s.sentOther ? "········" : "······"}

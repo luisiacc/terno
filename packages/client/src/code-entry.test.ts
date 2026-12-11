@@ -99,4 +99,22 @@ describe("createCodeEntry (plan 380 §3)", () => {
     expect(stop).toHaveBeenCalled();
     expect(seen).toHaveLength(count);
   });
+
+  it("a code the mailbox brought during a refused resend is tried for the code still standing (Astra's plan 380 review, 7)", async () => {
+    let refuse: ((v: { error: string }) => void) | null = null;
+    let sends = 0;
+    const verify = vi.fn(async () => null);
+    const { e, mailbox, last } = entry({
+      send: (email) => (sends++ ? new Promise((r) => (refuse = r)) : Promise.resolve({ email })),
+      verify,
+    });
+    await e.send();
+    const again = e.send();
+    mailbox("123456");
+    expect(verify).not.toHaveBeenCalled();
+    refuse!({ error: "Too many codes." });
+    await again;
+    expect(verify).toHaveBeenCalledWith("123456", "ana@example.com");
+    expect(last().done).toBe(true);
+  });
 });

@@ -119,7 +119,17 @@ export function createCodeEntry(via: CodeVia, email: string, publish: (state: Co
       const sent = await via.send(to);
       working = false;
       if (!live) return;
-      if ("error" in sent) return set({ busy: null, error: sent.error });
+      if ("error" in sent) {
+        set({ busy: null, error: sent.error });
+        // a code the mailbox brought meanwhile is for the challenge still standing (Astra's plan 380 review, 7)
+        const next = waiting;
+        waiting = null;
+        if (next && state.sentTo && !tried.has(next)) {
+          set({ code: next });
+          await submit(next);
+        }
+        return;
+      }
       tried = new Set();
       waiting = null;
       // as the send says, never the field's own guess

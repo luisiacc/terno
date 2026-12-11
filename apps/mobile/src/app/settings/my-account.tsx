@@ -1,16 +1,19 @@
-import { deviceName, deviceWhen, devicesShown, groupedCode, orderedDevices, pairingFailureLine, seenLine } from "@terno/client/devices";
+import { deviceName, deviceWhen, devicesShown, groupedCode, notAddedLines, orderedDevices, pairingFailureLine, seenLine } from "@terno/client/devices";
 import { dayDate } from "@terno/client/format";
 import { proStanding, type DevicesAccount, type DevicesOutcome } from "@terno/client/pro";
 import { PROVIDER, proRouting } from "@terno/client/pro-routing";
 import type { DevicesState, DeviceView, Plan } from "@terno/core";
+import type { ManagedAi } from "@terno/core/rpc";
 import { PAIR_CODE_DIGITS } from "@terno/core";
 import { localeTag, t } from "@terno/i18n";
-import { Stack, useRouter, type Href } from "expo-router";
+import { Stack, useNavigation, useRouter, type Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useBoot } from "../../lib/boot";
 import { codeHandoff } from "../../lib/code-handoff";
-import { useDevices, usePro } from "../../lib/pro";
+import { devicesStore } from "../../lib/devices-store";
+import { useDevicesCommands, useDevicesState, usePro } from "../../lib/pro";
+import { useClient } from "../../client-context";
 import { usePalette } from "../../theme";
 import { FieldRow } from "../../ui/field-row";
 import { Row, Section } from "../../ui/grouped";
@@ -37,9 +40,12 @@ function proLine(plan: Extract<Plan, { tier: "pro" }>): string {
 export default function MyAccount() {
   const boot = useBoot();
   const router = useRouter();
+  const navigation = useNavigation();
   const pro = usePro();
-  // Terno's plans, read as this opens (the backend reads at most hourly)
+  const devices = useDevicesCommands();
+  // Terno's plans, read as this opens (the backend reads at most hourly); the devices' list from the server, likewise
   useEffect(() => pro.readPlans(), [pro]);
+  useEffect(() => void devices.read(), [devices]);
   if (!boot) {
     return (
       <>
@@ -49,19 +55,33 @@ export default function MyAccount() {
     );
   }
   const standing = proStanding(boot.plan, !!boot.owner);
-  const code = (purpose: "signIn" | "again" | "stepUp", email?: string) => router.push({ pathname: "/settings/pro-code", params: { for: purpose, ...(email ? { email } : {}) } } as unknown as Href);
+  const code = (purpose: "signIn" | "again" | "stepUp", op?: string) => router.push({ pathname: "/settings/pro-code", params: { for: purpose, ...(op ? { op } : {}) } } as unknown as Href);
+  /**
+   * a code to the account before an act, and the act once it checks out: only while this page is in front, so a refusal
+   * that comes after it was left never opens a code page (Astra's review, 1); `then` absent, the backend resumes by itself
+   */
+  const stepUp = (then?: () => Promise<unknown>) => {
+    if (!navigation.isFocused()) return;
+    code("stepUp", then ? codeHandoff.wait(then) : undefined);
+  };
   return (
     <>
       <Stack.Screen options={{ title: t("settings.tab.account") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
-        <ProSection standing={standing} owner={boot.owner?.email ?? null} onCode={code} />
-        {standing.kind !== "unavailable" && <DevicesSection onStepUp={(email, then) => (codeHandoff.wait(then), code("stepUp", email))} />}
+        <ProSection standing={standing} owner={boot.owner?.email ?? null} managed={boot.settings.ai.managed ?? null} onCode={code} />
+        {standing.kind !== "unavailable" && <DevicesSection onStepUp={stepUp} />}
       </ScrollView>
     </>
   );
 }
 
-function ProSection({ standing, owner, onCode }: { standing: ReturnType<typeof proStanding>; owner: string | null; onCode: (purpose: "signIn" | "again") => void }) {
+/** Terno AI as it stands now: on, waiting for the person's yes, or paused until a date (Astra's review, 8) */
+function aiLine(managed: ManagedAi | null, consent: boolean): string {
+  if (managed?.state === "paused" && managed.pausedUntil) return t("pro.paused.title", { date: longDate(managed.pausedUntil) });
+  return consent && managed?.state !== "needsConsent" ? t("pro.plan.pro.hint") : t("pro.plan.pro.waiting");
+}
+
+function ProSection({ standing, owner, managed, onCode }: { standing: ReturnType<typeof proStanding>; owner: string | null; managed: ManagedAi | null; onCode: (purpose: "signIn" | "again") => void }) {
   const p = usePalette();
   const pro = usePro();
   const [consenting, setConsenting] = useState(false);
@@ -92,7 +112,13 @@ function ProSection({ standing, owner, onCode }: { standing: ReturnType<typeof p
         </Section>
       );
     case "free":
-      return (
+      // signed in to a Terno account without Pro: said, with Sign out (Astra's review, 5)
+      return standing.account ? (
+        <Section title={t("pro.plan.title")}>
+          <Row first label={t("pro.plan.free")} lines={[{ text: t("pro.linked", { email: standing.account }) }]} />
+          <Row first={false} tone="danger" label={t("pro.signOut")} onPress={signOut} />
+        </Section>
+      ) : (
         <Section title={t("pro.plan.title")} note={standing.canSignIn ? t("mobile.pro.signIn.hint") : t("pro.confirm.noOwner")}>
           <Row first label={t("pro.plan.free")} lines={[{ text: t("mobile.pro.free.hint") }]} />
           {standing.canSignIn && <Row first={false} tone="accent" label={t("mobile.pro.signIn")} accessory={{ kind: "next" }} onPress={() => onCode("signIn")} />}
@@ -115,10 +141,10 @@ function ProSection({ standing, owner, onCode }: { standing: ReturnType<typeof p
       return (
         <>
           <Section title={t("pro.plan.title")} note={t("mobile.pro.managed")}>
-            <Row first label={proLine(standing.plan)} lines={[{ text: standing.aiConsent ? t("pro.plan.pro.hint") : t("pro.plan.pro.waiting") }, ...(other ? [{ text: t("pro.linked", { email: other }) }] : [])]} />
+            <Row first label={proLine(standing.plan)} lines={[{ text: aiLine(managed, standing.aiConsent) }, ...(other ? [{ text: t("pro.linked", { email: other }) }] : [])]} />
             <Row first={false} tone="danger" label={t("pro.signOut")} onPress={signOut} />
           </Section>
-          {!standing.aiConsent && (
+          {(!standing.aiConsent || managed?.state === "needsConsent") && (
             <Section title={t("pro.ai.title")} note={`${t("firstRun.pro.data.relay")} ${t("mobile.pro.dataLocal")}`}>
               <View accessible style={styles.block}>
                 <Text style={[type.subhead, { color: p.ink2 }]}>{t("pro.ai.body")}</Text>
@@ -139,8 +165,10 @@ function ProSection({ standing, owner, onCode }: { standing: ReturnType<typeof p
 }
 
 /** Plan 320 on the phone: what the desktop's Devices group shows, in grouped rows */
-function DevicesSection({ onStepUp }: { onStepUp: (email: string, then: () => Promise<unknown>) => void }) {
-  const { state, devices } = useDevices();
+function DevicesSection({ onStepUp }: { onStepUp: (then?: () => Promise<unknown>) => void }) {
+  const client = useClient();
+  const { state, notMe } = useDevicesState();
+  const devices = useDevicesCommands();
   const [busy, setBusy] = useState<string | null>(null);
   if (!state || !devicesShown(state)) return null;
 
@@ -150,7 +178,7 @@ function DevicesSection({ onStepUp }: { onStepUp: (email: string, then: () => Pr
     const done = await work();
     setBusy(null);
     if (done.ok) return;
-    if (done.stepUp) onStepUp(state.account ?? "", () => act(name, work));
+    if (done.stepUp) onStepUp(() => act(name, work));
     else snack.error(done.error);
   };
   const remove = (d: DeviceView) => {
@@ -166,12 +194,28 @@ function DevicesSection({ onStepUp }: { onStepUp: (email: string, then: () => Pr
   const member = status === "paired" || status === "lapsed";
   const stopped = status === "lapsed" || status === "gone";
   const note = [stopped ? t("devices.stopped") : null, status === "paired" && state.aloneUntil !== null ? t("devices.alone") : null, t("devices.footer")].filter(Boolean).join("\n\n");
+  /** That's not me: the join ends, and Sign out all other devices is offered (Astra's review, 3) */
+  const rejectJoin = () =>
+    void act("notMe", async () => {
+      const done = await devices.notMe();
+      if (done.ok) devicesStore.setNotMe(client, true);
+      return done;
+    });
+  const signOutAll = () =>
+    void act("signOutOthers", async () => {
+      const done = await signOutOthers(devices);
+      if (done.ok) {
+        devicesStore.setNotMe(client, false);
+        if (state.pairing?.role === "opener") void devices.cancelPairing();
+      }
+      return done;
+    });
 
   return (
     <>
-      {pairing?.role === "opener" && <OpenerCard state={state} onDone={() => void act("cancel", devices.cancelPairing)} onNotMe={() => void act("notMe", devices.notMe)} />}
+      {pairing?.role === "opener" && <OpenerCard state={state} onDone={() => void act("cancel", devices.cancelPairing)} onNotMe={rejectJoin} onSignOutOthers={signOutAll} />}
       {(joining || pairing?.role === "joiner") && <Joining state={state} devices={devices} busy={busy} act={act} onStepUp={onStepUp} />}
-      <Notices state={state} devices={devices} busy={busy} act={act} onNotYou={(d) => remove(d)} />
+      <Notices state={state} notMe={notMe} devices={devices} busy={busy} act={act} onNotYou={(d) => remove(d)} onSignOutOthers={signOutAll} onDismissNotMe={() => devicesStore.setNotMe(client, false)} />
       <Section title={t("devices.title")} note={note}>
         {status === "off" && !joining && <Row first label={t("mobile.devices.off.title")} lines={[{ text: t("devices.off.hint") }]} />}
         {(status === "setUpElsewhere" || status === "removed") && <Row first label={status === "removed" ? t("mobile.devices.removed") : t("devices.setUpElsewhere")} />}
@@ -180,6 +224,20 @@ function DevicesSection({ onStepUp }: { onStepUp: (email: string, then: () => Pr
           <>
             <Row first={false} label={t("devices.shareAi")} accessory={{ kind: "switch", on: state.switches.shareAiWork, disabled: busy === "switch", onChange: (on) => void act("switch", () => devices.setSwitch("shareAiWork", on)) }} />
             <Row first={false} label={t("devices.syncSettings")} lines={[{ text: t("devices.syncSettings.hint") }]} accessory={{ kind: "switch", on: state.switches.syncSettings, disabled: busy === "switch", onChange: (on) => void act("switch", () => devices.setSwitch("syncSettings", on)) }} />
+            {/* a first join took the account's settings: what it left out, and this phone's own back while they're kept (Astra's review, 4) */}
+            {state.restoreUntil !== null && (
+              <Row
+                first={false}
+                tone="accent"
+                label={t("mobile.devices.restore")}
+                lines={[t("mobile.devices.joined"), ...notAddedLines(state.notAdded)].map((text) => ({ text }))}
+                onPress={busy ? undefined : () => void act("restore", async () => {
+                  const done = await devices.restoreOwnSettings();
+                  if (done.ok) snack.show(t("mobile.devices.restored"));
+                  return done;
+                })}
+              />
+            )}
           </>
         )}
       </Section>
@@ -193,9 +251,9 @@ type Act = (name: string, work: () => Promise<DevicesOutcome>) => Promise<void>;
  * What the desktop says above its list (§4.7 items 5 and 7): the code showing on another device, with Show code here; a
  * device added since this phone last looked, with Not you? (Remove, lost or stolen); one Terno couldn't confirm
  */
-function Notices({ state, devices, busy, act, onNotYou }: { state: DevicesState; devices: DevicesAccount; busy: string | null; act: Act; onNotYou: (d: DeviceView) => void }) {
+function Notices({ state, notMe, devices, busy, act, onNotYou, onSignOutOthers, onDismissNotMe }: { state: DevicesState; notMe: boolean; devices: DevicesAccount; busy: string | null; act: Act; onNotYou: (d: DeviceView) => void; onSignOutOthers: () => void; onDismissNotMe: () => void }) {
   const shown = state.codeShownOn && state.pairing?.role !== "opener";
-  if (!shown && !state.added.length && !state.suspected) return null;
+  if (!shown && !state.added.length && !state.suspected && !notMe) return null;
   const named = (installId: string, name: string | null) => name ?? state.devices.find((d) => d.installId === installId)?.name ?? null;
   return (
     <Section>
@@ -220,8 +278,15 @@ function Notices({ state, devices, busy, act, onNotYou }: { state: DevicesState;
       {state.suspected && (
         <>
           <Row first={!shown && !state.added.length} label={t("devices.suspected")} />
-          <Row first={false} tone="danger" label={t("devices.signOutOthers")} onPress={busy ? undefined : () => void act("signOutOthers", () => signOutOthers(devices))} />
+          <Row first={false} tone="danger" label={t("devices.signOutOthers")} onPress={busy ? undefined : onSignOutOthers} />
           <Row first={false} tone="accent" label={t("devices.addedNotice.dismiss")} onPress={() => void act("dismiss", () => devices.dismissNotice("suspected"))} />
+        </>
+      )}
+      {notMe && (
+        <>
+          <Row first={!shown && !state.added.length && !state.suspected} label={t("devices.notMe.done")} />
+          <Row first={false} tone="danger" label={t("devices.signOutOthers")} onPress={busy ? undefined : onSignOutOthers} />
+          <Row first={false} tone="accent" label={t("devices.addedNotice.dismiss")} onPress={onDismissNotMe} />
         </>
       )}
     </Section>
@@ -263,7 +328,7 @@ function DeviceRows({ state, onRemove }: { state: DevicesState; onRemove: (d: De
  * Another device joining by a code this phone shows (§4.7 item 5): the code in large figures with when it was asked,
  * then each step until it's added, or why not; Cancel ends this side, That's not me ends the join
  */
-function OpenerCard({ state, onDone, onNotMe }: { state: DevicesState; onDone: () => void; onNotMe: () => void }) {
+function OpenerCard({ state, onDone, onNotMe, onSignOutOthers }: { state: DevicesState; onDone: () => void; onNotMe: () => void; onSignOutOthers: () => void }) {
   const p = usePalette();
   const pairing = state.pairing!;
   if (pairing.phase === "showing" && pairing.code) {
@@ -291,7 +356,8 @@ function OpenerCard({ state, onDone, onNotMe }: { state: DevicesState; onDone: (
   if (pairing.phase === "failed")
     return (
       <Section>
-        <Row first label={pairingFailureLine(pairing.failure)} lines={[]} />
+        <Row first label={pairingFailureLine(pairing.failure)} />
+        {pairing.failure === "tryFailed" && <Row first={false} tone="danger" label={t("devices.signOutOthers")} onPress={onSignOutOthers} />}
         <Row first={false} tone="accent" label={t("devices.done")} onPress={onDone} />
       </Section>
     );
@@ -304,7 +370,7 @@ function OpenerCard({ state, onDone, onNotMe }: { state: DevicesState; onDone: (
 }
 
 /** this phone joining the account's devices: by itself, or with the code another device shows (§4.7) */
-function Joining({ state, devices, busy, act, onStepUp }: { state: DevicesState; devices: DevicesAccount; busy: string | null; act: Act; onStepUp: (email: string, then: () => Promise<unknown>) => void }) {
+function Joining({ state, devices, busy, act, onStepUp }: { state: DevicesState; devices: DevicesAccount; busy: string | null; act: Act; onStepUp: (then?: () => Promise<unknown>) => void }) {
   const joining = state.joining;
   const pairing = state.pairing?.role === "joiner" ? state.pairing : null;
   if (pairing?.phase === "added")
@@ -319,8 +385,9 @@ function Joining({ state, devices, busy, act, onStepUp }: { state: DevicesState;
   const codeInstead = joining.offerCode ? <Row first={false} tone="accent" label={t("devices.joining.useCode")} onPress={busy ? undefined : () => void act("useCode", devices.switchToCode)} /> : null;
   if (joining.phase === "stepUp")
     return (
+      // the code's check resumes the join itself: nothing is asked again after it (Astra's review, 6)
       <Section note={t("devices.joining.stepUp.body")}>
-        <Row first tone="accent" label={t("devices.stepUp.title")} accessory={{ kind: "next" }} onPress={() => onStepUp(state.account ?? "", () => act("joinAgain", devices.joinAgain))} />
+        <Row first tone="accent" label={t("devices.stepUp.title")} accessory={{ kind: "next" }} onPress={() => onStepUp()} />
       </Section>
     );
   if (joining.phase === "failed") {
@@ -370,7 +437,6 @@ function JoinCode({ codeShowing, mailboxFailed, working, enterCode }: { codeShow
           value={code}
           editable={!busy}
           keyboardType="number-pad"
-          maxLength={PAIR_CODE_DIGITS}
           accessibilityLabel={t("devices.join.label")}
           placeholder="········"
           onChangeText={(text) => {

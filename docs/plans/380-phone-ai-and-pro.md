@@ -172,3 +172,18 @@ Neon read the plan against the code and made twelve points. What changed:
 10. **App Store.** Manage subscription names no website: "Managed where you subscribed" until plan 372 knows where a purchase came from. The phone's engine never opens a checkout or Creem's portal in the browser. Pro on the phone ships to TestFlight; the App Store waits on plan 372's in-app purchase (guideline 3.1.3(b)).
 11. **Order and checks.** Write's session is built before the reply pills use it. My Account is checked on the simulator against a local stand-in server (a dev build's own `extra.cloud` pointing at loopback), never the owner's account.
 12. **iOS details.** The code field is a one-time-code field on the number pad that takes 8 digits whole, and its watch ends when the sheet goes. A device asking to join, one added, or one Terno couldn't confirm is said outside Settings too, as the desktop's main window does. Sign in is never offered in the sample mail.
+
+### Astra's review of steps 1 and 2
+
+1. **A code page ran another act.** Every act waiting for a step-up code shared one slot. Each wait now has its own id, which its code page carries: only that page runs it, a page left without the code cancels it, and a refusal that comes after My Account was left opens nothing.
+2. **The join code was only in My Account.** A watcher on every screen (`DevicesWatch`) brings My Account forward when another device asks to join. It says a device added, one Terno couldn't confirm, and this phone's join needing the person, once each, with Open Devices.
+3. **"That's not me" hid the way out.** It now leaves "The new device wasn't added…" with Sign out all other devices. A pairing that failed its try offers the same.
+4. **The first join's settings.** "This iPhone now uses the settings from your other devices", what a limit left out, and Use This iPhone's Settings Instead, while they're kept.
+5. **Signed in without Pro read as signed out.** Free with a Terno account says which, with Sign out.
+6. **A join's step-up asked twice.** The code's check resumes the join itself, so nothing is asked again after it.
+7. **A resend refused** now tries a code the mailbox brought meanwhile, for the code still standing.
+8. **Terno AI paused read as on.** The line follows `managed`: on, waiting for the yes, or paused until a date.
+9. **A pasted "4829 1305" lost a digit.** The fields have no character limit; the digits are cut, not the text.
+10. **A new code controller showed the last one's state.** Each controller's snapshot is held under its own key.
+11. **The code page read the devices again.** The devices live in one store per mailbox, fed once at the root; only My Account asks the server for the list.
+12. **A map the backend replaces whole** (`designFonts`) is replaced while a change is on its way; only the partial groups merge.

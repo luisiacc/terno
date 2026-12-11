@@ -1,4 +1,4 @@
-import { DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, FAVORITES_MAX, MAX_CUSTOM_THEMES, NOT_NEWSLETTERS_MAX, PAIR_CODE_DIGITS, PERSON_RULES_MAX, SHOWN_SENDERS_MAX, SNIPPETS_MAX, type DevicesState, type DeviceView, type JoiningView, type PairingView } from "@terno/core";
+import { PAIR_CODE_DIGITS, type DevicesState, type DeviceView, type JoiningView, type PairingView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@terno/ui/components/alert-dialog";
 import { Button } from "@terno/ui/components/button";
@@ -24,7 +24,7 @@ import {
   verifyStepUpCode,
   type DevicesOutcome,
 } from "~/lib/devices";
-import { deviceName, devicesShown, orderedDevices, seenLine } from "@terno/client/devices";
+import { deviceName, devicesShown, notAddedLines, orderedDevices, seenLine } from "@terno/client/devices";
 import { dayDate } from "~/lib/format";
 import { snack } from "~/lib/snack";
 import { useApp } from "~/state/app";
@@ -39,18 +39,6 @@ import { SettingsGroup, SettingsNote, SettingsRow } from "./parts";
  * (its own join's steps, the code prompt, "{device} was added") shows here. The backend holds every step: this draws
  * its state and asks it to act, a code to the Terno account first when it asks.
  */
-
-/** plan 348 §5: what a first join's union past a limit left out, said per record kind (a kind with no line says nothing) */
-const NOT_ADDED: Readonly<Record<string, (count: number) => string>> = {
-  snippet: (count) => t("devices.notAdded.snippet", { count, max: SNIPPETS_MAX }),
-  theme: (count) => t("devices.notAdded.theme", { count, max: MAX_CUSTOM_THEMES }),
-  favFolders: (count) => t("devices.notAdded.favFolders", { count, max: FAVORITES_MAX }),
-  mute: (count) => t("devices.notAdded.mute", { count, max: DATED_MUTES_MAX }),
-  mutePair: (count) => t("devices.notAdded.mutePair", { count, max: DATED_MUTE_PAIRS_MAX }),
-  shown: (count) => t("devices.notAdded.shown", { count, max: SHOWN_SENDERS_MAX }),
-  person: (count) => t("devices.notAdded.person", { count, max: PERSON_RULES_MAX }),
-  notNewsletter: (count) => t("devices.notAdded.notNewsletter", { count, max: NOT_NEWSLETTERS_MAX }),
-};
 
 export { devicesShown } from "@terno/client/devices";
 
@@ -211,7 +199,7 @@ function Devices({ state }: { state: DevicesState }) {
             </SettingsRow>
             {state.restoreUntil !== null && (
               <div className="flex min-h-11 items-center gap-4 py-2.5" data-testid="devices-joined">
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground">{[t("devices.joined"), ...state.notAdded.flatMap((n) => NOT_ADDED[n.kind]?.(n.count) ?? [])].join(" ")}</p>
+                <p className="min-w-0 flex-1 text-xs text-muted-foreground">{[t("devices.joined"), ...notAddedLines(state.notAdded)].join(" ")}</p>
                 <Button
                   variant="outline"
                   size="sm"

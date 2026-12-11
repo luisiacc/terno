@@ -46,6 +46,10 @@ export const snack = {
   errorWith(text: string, action: string, run: () => Promise<unknown>): void {
     publish({ id: nextId++, text, error: true, undo: createUndo(run), action });
   },
+  /** news with a way to it (a device added: Open Devices), run once */
+  showWith(text: string, action: string, run: () => Promise<unknown>): void {
+    publish({ id: nextId++, text, undo: createUndo(run), action });
+  },
   /** a failure after part of the act was stored: says so, with that part's Undo (Astra's step 2 review, 5) */
   failedWithUndo(text: string, run: () => Promise<unknown>): void {
     publish({ id: nextId++, text, error: true, undo: createUndo(run) });
