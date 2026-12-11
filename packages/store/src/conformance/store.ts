@@ -349,9 +349,12 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         await ingest(store, [msg({ accountId: a!, providerMsgId: "sib1", inReplyTo: "<gone@x>", references: ["<gone@x>"] })]);
         await ingest(store, [msg({ accountId: a!, providerMsgId: "sib2", inReplyTo: "gone@x", references: ["gone@x"] })]);
         expect(await threadOf(store, "sib2")).toBe(await threadOf(store, "sib1"));
-        // a reply to one sibling only joins the same conversation
-        await ingest(store, [msg({ accountId: a!, providerMsgId: "nephew", inReplyTo: "m-unknown@x", references: ["gone@x", "m-unknown@x"] })]);
+        // a reply naming only one sibling, and one sharing only an ancestor nobody holds, join the same conversation
+        await ingest(store, [msg({ accountId: a!, providerMsgId: "nephew", rfcMessageId: "nephew@x", inReplyTo: "sib2-id@x", references: [] })]);
+        await ingest(store, [msg({ accountId: a!, providerMsgId: "sib2b", rfcMessageId: "sib2-id@x", inReplyTo: "gone@x", references: ["gone@x"] })]);
         expect(await threadOf(store, "nephew")).toBe(await threadOf(store, "sib1"));
+        await ingest(store, [msg({ accountId: a!, providerMsgId: "cousin", inReplyTo: "also-gone@x", references: ["gone@x", "also-gone@x"] })]);
+        expect(await threadOf(store, "cousin")).toBe(await threadOf(store, "sib1"));
         // in one batch, the root shared past a long References list (beyond the probe's tail)
         const chain = Array.from({ length: 40 }, (_, i) => `hop${i}@x`);
         await ingest(store, [
@@ -364,7 +367,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         await store.debug.verify();
       });
 
-      it("plan 391: a shared reference never joins Gmail conversations nor another account's", async () => {
+      it("plan 391: a shared reference never joins conversations a provider names, nor another account's", async () => {
         const store = await fresh();
         const [g, i] = await withAccounts(store);
         await ingest(store, [
@@ -372,9 +375,13 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
           msg({ accountId: g!, providerMsgId: "g2", providerThreadId: "T2", inReplyTo: "gone@x", references: ["gone@x"] }),
           msg({ accountId: i!, providerMsgId: "i1", inReplyTo: "gone@x", references: ["gone@x"] }),
         ]);
-        expect(await threadOf(store, "g2")).not.toBe(await threadOf(store, "g1"));
-        expect(await threadOf(store, "i1")).not.toBe(await threadOf(store, "g1"));
-        expect(await threadOf(store, "i1")).not.toBe(await threadOf(store, "g2"));
+        // a message of the Gmail account that came without its thread id never merges Gmail's two conversations
+        await ingest(store, [msg({ accountId: g!, providerMsgId: "g3", inReplyTo: "gone@x", references: ["gone@x"] })]);
+        const [t1, t2, t3] = [await threadOf(store, "g1"), await threadOf(store, "g2"), await threadOf(store, "g3")];
+        expect(new Set([t1, t2, t3]).size).toBe(3);
+        expect(await threadOf(store, "i1")).not.toBe(t1);
+        expect(await threadOf(store, "i1")).not.toBe(t2);
+        await store.debug.verify();
       });
 
       it("never merges on subject alone, nor across accounts", async () => {

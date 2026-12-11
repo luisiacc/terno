@@ -2,7 +2,7 @@ import { userLabels, writeFolders, type FoldedThread } from "./folders";
 import { oneFolderAccounts, placeMessage } from "./message-folders";
 import { insertAttachments, replaceAttachments } from "./attachments";
 import { addressKey, canonicalMessageId, BODY_TAIL_TOKENS, baseSubject, categoryOf, threadTabState, emailDomain, unsubscribeJson, featuresFromBlob, normalizeText, threadFacts, trailingTokens, type Address, type FactContext, type FactRow } from "@terno/core";
-import { bodyCode, codeSubject, incomingCode, makeSnippet, referenceProbe, storedReply, requireGmailRefresh, acceptFlagObservation, ThreadMerges, flagObservationValid, type LocalFlagField, type FlagObservation, type IncomingMessage, type ModelDelta } from "@terno/store";
+import { bodyCode, codeSubject, incomingCode, makeSnippet, REF_PROBE_ROWS, referenceProbe, storedReply, requireGmailRefresh, acceptFlagObservation, ThreadMerges, flagObservationValid, type LocalFlagField, type FlagObservation, type IncomingMessage, type ModelDelta } from "@terno/store";
 import { bindSqlPromotedFlags, sqlFlags } from "./flag-intents";
 
 export type { IncomingAttachment, IncomingLocation, IncomingMessage } from "@terno/store";
@@ -40,6 +40,13 @@ export function recipientsText(to: Address[], cc: Address[], bcc: Address[]): st
 /** plan 201: the canonical form, which links name messages by */
 const normalizeMessageId = canonicalMessageId;
 
+/** Plan 391: each probed key's first rows (one primary-key range each), with whether a provider names its thread. */
+const probeSql = (n: number) =>
+  Array.from({ length: n }, () =>
+    `SELECT * FROM (SELECT m.thread_id, r.ref, t.provider_thread_id IS NOT NULL AS named FROM message_refs r JOIN messages m ON m.id = r.message_id JOIN threads t ON t.id = m.thread_id
+     WHERE r.account_id = ? AND r.ref = ? LIMIT ${REF_PROBE_ROWS})`,
+  ).join(" UNION ALL ");
+
 /**
  * Finds or creates the thread for a new message. Uses the provider thread id
  * when present (Gmail); otherwise RFC 5322 Message-ID / In-Reply-To / References,
@@ -71,16 +78,12 @@ function resolveThread(db: Db, msg: IncomingMessage, rfcId: string | null, refs:
       candidates.add(row.thread_id);
     }
   }
-  // messages that reference this one, or (plan 391) share one of its references: replies to an original we don't hold
+  // messages that reference this one, or (plan 391) share one of its references (replies to an original we don't hold,
+  // in a conversation no provider names), the first REF_PROBE_ROWS of each key
   const probe = referenceProbe(rfcId, refs);
   if (probe.length > 0) {
-    for (const row of db.all<{ thread_id: number }>(
-      `SELECT DISTINCT m.thread_id FROM message_refs r JOIN messages m ON m.id = r.message_id
-       WHERE r.account_id = ? AND r.ref IN (${placeholders(probe.length)})`,
-      msg.accountId,
-      ...probe,
-    )) {
-      candidates.add(row.thread_id);
+    for (const row of db.all<{ thread_id: number; ref: string; named: number }>(probeSql(probe.length), ...probe.flatMap((ref) => [msg.accountId, ref]))) {
+      if (row.ref === rfcId || !row.named) candidates.add(row.thread_id);
     }
   }
   if (candidates.size === 0) {

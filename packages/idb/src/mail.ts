@@ -83,7 +83,7 @@ import { accountScope, inAccountScope, isAccountKind, type AccountScope } from "
 import type { OwnerIdentity } from "@terno/core/rpc";
 import { acceptFlagObservation, bindFlagTarget, flagObservationValid, localFlagIntent, settleFlagEffects, type FlagObservation } from "@terno/store";
 import { bindIdbPromotedFlags, idbFlags } from "./flag-intents";
-import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, keepInPage, referenceProbe, operationFlagFields, type LocalFlagField, type OpPark, type DraftInput, type DraftRow, type IncomingMessage, type ListParams, type ModelDelta, type OpRow, type OwnerClaim, type MessageState, type Page, type ScopeParams, type SearchMessageDoc, type SearchThreadDoc } from "@terno/store";
+import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, keepInPage, REF_PROBE_ROWS, referenceProbe, operationFlagFields, type LocalFlagField, type OpPark, type DraftInput, type DraftRow, type IncomingMessage, type ListParams, type ModelDelta, type OpRow, type OwnerClaim, type MessageState, type Page, type ScopeParams, type SearchMessageDoc, type SearchThreadDoc } from "@terno/store";
 import type { MemDb, Row, Table } from "./mem";
 import { accountsOutOfInbox, hiddenCategories, tabHiddenTest } from "./inbox-hidden";
 import { answeredThreads, factsReady, noteSentMail, ownAddresses, ownMailChanged, recomputeContext, referencesOfOwn, type FactsQueue } from "./facts";
@@ -672,9 +672,17 @@ function resolveThread(c: Ctx, msg: IncomingMessage, rfcId: string | null, refs:
   const candidates = new Set<number>();
   // plan 259 (review round 4): another copy of this very message (Sent's and the received one) shares its conversation
   for (const ref of rfcId ? [...refs, rfcId] : refs) for (const m of messages.by("rfc", msg.accountId, ref)) candidates.add(m.thread_id);
-  // messages that reference this one, or (plan 391) share one of its references: replies to an original we don't hold
+  // messages that reference this one, or (plan 391) share one of its references (replies to an original we don't hold,
+  // in a conversation no provider names), the first REF_PROBE_ROWS of each key
   const refRows = T(c, "message_refs");
-  for (const ref of referenceProbe(rfcId, refs)) for (const r of refRows.by("ref", msg.accountId, ref)) candidates.add(messages.get(r.message_id)!.thread_id);
+  for (const ref of referenceProbe(rfcId, refs)) {
+    let read = 0;
+    for (const k of refRows.keysBy("ref", msg.accountId, ref)) {
+      if (read++ >= REF_PROBE_ROWS) break;
+      const threadId = messages.get(refRows.rows.get(k)!.message_id)!.thread_id as number;
+      if (ref === rfcId || threads.get(threadId)?.provider_thread_id == null) candidates.add(threadId);
+    }
+  }
   if (candidates.size === 0) return newThread(c, msg.accountId, null);
   const sorted = [...candidates].sort((x, y) => x - y);
   const keep = sorted[0]!;

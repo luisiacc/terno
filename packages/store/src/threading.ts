@@ -6,6 +6,12 @@
  */
 export const REF_PROBE_HEAD = 2;
 export const REF_PROBE_TAIL = 18;
+/**
+ * The most `message_refs` rows read per key: a root everybody answered (a list's announcement) has thousands, almost
+ * all in one conversation already, so its first rows name it. The shared-reference rule joins only conversations no
+ * provider names (a Gmail thread is Gmail's to group, even when one of its messages came without the id).
+ */
+export const REF_PROBE_ROWS = 64;
 
 export function referenceProbe(rfcId: string | null, refs: readonly string[]): string[] {
   const picked = refs.length <= REF_PROBE_HEAD + REF_PROBE_TAIL ? refs : [...refs.slice(0, REF_PROBE_HEAD), ...refs.slice(-REF_PROBE_TAIL)];
