@@ -14,6 +14,7 @@ import { clearRemoteConsent } from "./remote-consent";
  */
 export async function putAwayForSwitch(): Promise<string | null> {
   if (heldSend.current() || composer.busy()) return t("mobile.mailbox.sendingFirst");
+  if (composer.attaching()) return t("mobile.mailbox.filesFirst");
   if (!(await composer.putAway())) return t("mobile.mailbox.draftFirst");
   snack.clear();
   menuSheet.clear();

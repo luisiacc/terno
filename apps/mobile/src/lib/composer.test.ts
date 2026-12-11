@@ -138,5 +138,18 @@ describe("plan 379 §1: putting the composer away before another mailbox opens (
     (rpc.call as ReturnType<typeof vi.fn>).mockImplementation(async () => ({}));
     await composer.discard(composer.current()!);
   });
+
+  it("stays while files are being added to the draft (plan 379 §8)", async () => {
+    const { rpc } = store();
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const open = composer.current()!;
+    composer.setAttaching(open, true);
+    expect(composer.attaching()).toBe(true);
+    expect(await composer.putAway()).toBe(false);
+    expect(composer.current()).toBe(open);
+    composer.setAttaching(open, false);
+    expect(await composer.putAway()).toBe(true);
+    expect(composer.attaching()).toBe(false);
+  });
 });
 

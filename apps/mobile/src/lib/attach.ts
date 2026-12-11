@@ -1,0 +1,96 @@
+import { fileTooLarge, gmailRefusal, incomingRef, stageFiles, type FileSource } from "@terno/client/attachment-stage";
+import { mergeAttachmentRefs } from "@terno/client/compose-fields";
+import { sendBody } from "@terno/client/draft-fields";
+import type { DraftSession } from "@terno/client/draft-session";
+import type { RpcLike } from "@terno/client/rpc";
+import { MAX_ATTACHMENT_BYTES, attachmentMessageBudgetAsync, signatureImageHash, type Account, type AttachmentRef } from "@terno/core";
+import { t } from "@terno/i18n";
+
+/**
+ * Plan 379 §8: files picked on the phone go into its draft, by the desktop's rules (plan 76, plan 293). A Gmail account
+ * leaves out what Gmail won't send and says why; a file mail can't carry at all is named with the limit; the message's
+ * size is checked before anything is stored (the phone sends plain text: what was written, the signature's text, the
+ * quote, and the draft's files). Staged a chunk at a time (`stageFiles`), each step checking the draft is still there,
+ * still open and still on that account; what's staged is the draft's only once it's taken, else it's discarded.
+ */
+export interface AttachTo {
+  rpc: RpcLike;
+  session: DraftSession;
+  accounts: readonly Account[];
+  /** the draft's signature as sent, in text */
+  signature: string;
+  /** the composer is still this draft's (not closed, sent or replaced) */
+  open(): boolean;
+  /** the phone yields a frame per await; a long body's count lets the screen draw between parts */
+  yieldTo(): Promise<void>;
+}
+
+/** what came of it: how many went in, and what's said (Gmail's refusals, the size, a failure); null says nothing */
+export interface Attached {
+  added: number;
+  problem: string | null;
+}
+
+/** the files as sent: a signature's pictures go only with HTML, which the phone's plain text hasn't */
+const sentFiles = (refs: readonly AttachmentRef[] | undefined) => (refs ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
+
+export async function attachToDraft(to: AttachTo, picked: readonly FileSource[]): Promise<Attached> {
+  const accountId = to.session.fields.accountId;
+  const account = to.accounts.find((a) => a.id === accountId);
+  if (!account) return { added: 0, problem: t("errors.accountGone") };
+  let files = picked;
+  const said: string[] = [];
+  // plan 293: each file Gmail won't send is said and left out; a batch too big to send is refused for its size below, so
+  // no archive of it is opened (one file at a time, as the desktop)
+  if (account.kind === "gmail" && files.reduce((n, f) => n + f.size, 0) <= MAX_ATTACHMENT_BYTES) {
+    const kept: FileSource[] = [];
+    for (const f of files) {
+      const refusal = await gmailRefusal(f);
+      if (refusal) said.push(refusal);
+      else kept.push(f);
+    }
+    files = kept;
+  }
+  const say = (more?: string) => [...said, ...(more ? [more] : [])].join(" ") || null;
+  if (!files.length) return { added: 0, problem: say() };
+  const huge = fileTooLarge(files);
+  if (huge) return { added: 0, problem: say(huge) };
+
+  const fits = (refs: readonly AttachmentRef[]) => {
+    const d = to.session.fields;
+    return attachmentMessageBudgetAsync(sendBody(d, to.signature), undefined, [...sentFiles(d.attachments), ...refs], to.yieldTo);
+  };
+  if (!(await fits(files.map((f) => incomingRef(f))))) return { added: 0, problem: say(t("attachments.tooLarge")) };
+
+  const check = () => {
+    const s = to.session;
+    if (!to.open() || s.isFrozen || s.status === "gone" || s.fields.accountId !== accountId) throw new Error(t("attachments.unavailable"));
+  };
+  let staged: AttachmentRef[];
+  try {
+    staged = await stageFiles(to.rpc, accountId, files, { check });
+  } catch (error) {
+    return { added: 0, problem: say(error instanceof Error ? error.message : t("attachments.unavailable")) };
+  }
+  const discard = async () => {
+    for (const ref of staged) await to.rpc.call("attachments.discard", { accountId, assetId: ref.assetId }).catch(() => {});
+  };
+  try {
+    check();
+    // typed meanwhile: checked again against the draft as it is now
+    if (!(await fits(staged))) {
+      await discard();
+      return { added: 0, problem: say(t("attachments.tooLarge")) };
+    }
+    check();
+  } catch (error) {
+    await discard();
+    return { added: 0, problem: say(error instanceof Error ? error.message : t("attachments.unavailable")) };
+  }
+  if (!to.session.edit({ attachments: mergeAttachmentRefs(to.session.fields.attachments ?? [], staged) })) {
+    await discard();
+    return { added: 0, problem: say(t("attachments.unavailable")) };
+  }
+  void to.session.flush();
+  return { added: staged.length, problem: say() };
+}

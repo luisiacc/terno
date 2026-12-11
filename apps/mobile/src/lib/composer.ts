@@ -30,6 +30,7 @@ const listeners = new Set<() => void>();
 const publish = (c: ComposerOpen | null) => {
   current = c;
   busy = false;
+  attaching = false;
   for (const l of listeners) l();
 };
 let said: (closed: Closed) => void = () => {};
@@ -44,6 +45,8 @@ const settle = (work: Promise<void>): Promise<void> => {
 };
 /** the open composer is sending: it can't be pulled down or put away (review, 1) */
 let busy = false;
+/** the open composer's files are being added: it can't be pulled down or put away until they're in (plan 379 §8) */
+let attaching = false;
 
 const back = (open: ComposerOpen, problem: string): void => publish({ ...open, id: nextId++, problem });
 const bump = (): void => {
@@ -93,7 +96,7 @@ export const composer = {
     while (settling) await settling;
     const open = current;
     if (!open) return true;
-    if (busy || open.session.isFrozen) return false;
+    if (busy || attaching || open.session.isFrozen) return false;
     publish(null);
     const closed = await open.session.close();
     bump();
@@ -121,6 +124,12 @@ export const composer = {
   },
   current: (): ComposerOpen | null => current,
   busy: (): boolean => busy,
+  attaching: (): boolean => attaching,
+  setAttaching(open: ComposerOpen, now: boolean): void {
+    if (current?.session !== open.session || attaching === now) return;
+    attaching = now;
+    for (const l of listeners) l();
+  },
   setBusy(open: ComposerOpen, now: boolean): void {
     if (current?.session !== open.session || busy === now) return;
     busy = now;

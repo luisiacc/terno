@@ -6,8 +6,11 @@ import { formatBytes } from "@terno/client/format";
 import { formatAddressList, signatureImageHash, type Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useClient } from "../client-context";
+import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
+import { nextTask } from "../host/yield";
+import { attachToDraft } from "../lib/attach";
 import { useBoot } from "../lib/boot";
 import { composer, type ComposerOpen } from "../lib/composer";
 import { heldSend, sentTo } from "../lib/held-send";
@@ -31,6 +34,7 @@ composer.sayWith((closed) => {
 export function ComposerHost() {
   const open = useSyncExternalStore(composer.subscribe, composer.current);
   const busy = useSyncExternalStore(composer.subscribe, composer.busy);
+  const attaching = useSyncExternalStore(composer.subscribe, composer.attaching);
   // the last one stays drawn while its sheet slides away
   const last = useRef<ComposerOpen | null>(null);
   if (open) last.current = open;
@@ -41,7 +45,7 @@ export function ComposerHost() {
       visible={open !== null}
       presentationStyle="pageSheet"
       animationType="slide"
-      allowSwipeDismissal={!busy}
+      allowSwipeDismissal={!busy && !attaching}
       onRequestClose={() => {
         if (open) void composer.close(open);
       }}
@@ -67,6 +71,9 @@ function Composer({ open }: { open: ComposerOpen }) {
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(open.problem);
   const [focus, setFocus] = useState<"to" | "cc" | "bcc" | null>(null);
+  /** how many files are being added: Send, Close and From wait for them (plan 379 §8) */
+  const [adding, setAdding] = useState(0);
+  const held = sending || adding > 0;
 
   const edit = (patch: Partial<DraftFields>) => {
     if (!session.edit(patch)) return;
@@ -87,12 +94,13 @@ function Composer({ open }: { open: ComposerOpen }) {
   const signature = resolveSignature(f, accounts, boot?.signatures ?? null);
 
   const cancel = () => {
+    if (held) return;
     if (nothingTyped(f)) return void composer.close(open);
     choose([{ label: t("compose.discard"), destructive: true, run: () => void composer.discard(open) }, { label: t("compose.collapse"), run: () => void composer.close(open) }]);
   };
 
   const send = async (confirmed = false) => {
-    if (sending) return;
+    if (held) return;
     const wrong = recipientProblem(f);
     if (wrong) return setProblem(wrong.message);
     if (!confirmed && emptyMessage(f)) {
@@ -118,23 +126,65 @@ function Composer({ open }: { open: ComposerOpen }) {
   };
 
   // files belong to the account they came to: another From can't carry them (the desktop's rule; review, 10)
-  const fromLocked = files.length > 0;
+  const fromLocked = files.length > 0 || adding > 0;
   const pickFrom = () => {
     if (accounts.length < 2) return;
     if (fromLocked) return setProblem(t("mobile.compose.fromFiles", { email: account?.email ?? "" }));
     choose(accounts.map((a) => ({ label: a.email, run: () => edit({ accountId: a.id }) })));
   };
 
+  const attachFrom = async (from: PickFrom) => {
+    let picked: Picked;
+    try {
+      picked = await pickFiles(from);
+    } catch (error) {
+      return setProblem(t("mobile.compose.pickFailed", { error: error instanceof Error ? error.message : String(error) }));
+    }
+    if (picked.denied) {
+      Alert.alert(t("mobile.compose.cameraDenied"), undefined, [
+        { text: t("common.cancel"), style: "cancel" },
+        { text: t("mobile.compose.openSettings"), onPress: () => void Linking.openSettings() },
+      ]);
+      return;
+    }
+    if (!picked.files.length) return;
+    const still = () => composer.current()?.session === session;
+    // picked while it closed or sent: nothing goes in, and the copies go
+    if (!still() || sending) return picked.files.forEach((x) => x.release());
+    setAdding(picked.files.length);
+    composer.setAttaching(open, true);
+    try {
+      const result = await attachToDraft({ rpc: client, session, accounts, signature: signature?.text ?? "", open: still, yieldTo: nextTask }, picked.files);
+      if (still()) {
+        setF(session.fields);
+        setProblem(result.problem);
+      } else if (result.problem) snack.error(result.problem);
+    } finally {
+      for (const x of picked.files) x.release();
+      setAdding(0);
+      composer.setAttaching(open, false);
+    }
+  };
+  const attach = () =>
+    choose([
+      { label: t("mobile.compose.photoLibrary"), run: () => void attachFrom("photos") },
+      { label: t("mobile.compose.takePhoto"), run: () => void attachFrom("camera") },
+      { label: t("mobile.compose.chooseFile"), run: () => void attachFrom("files") },
+    ]);
+
   return (
     <View style={[styles.sheet, { backgroundColor: p.bg }]}>
       <View style={styles.bar}>
-        <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} accessibilityState={{ disabled: sending }} disabled={sending} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
           <Icon name="close" size={17} color={p.ink} />
         </Pressable>
         <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, styles.title, { color: p.ink }]}>
           {t(TITLES[f.mode])}
         </Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={t("common.send")} accessibilityState={{ busy: sending, disabled: sending }} hitSlop={6} onPress={() => void send()} style={[styles.round, { backgroundColor: p.accent }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
+          <Icon name="attachment" size={18} color={p.ink} />
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("common.send")} accessibilityState={{ busy: sending, disabled: held }} disabled={adding > 0} hitSlop={6} onPress={() => void send()} style={[styles.round, { backgroundColor: p.accent }, adding > 0 && styles.dim]}>
           {sending ? <ActivityIndicator color={p.onAccent} /> : <Icon name="send" size={18} color={p.onAccent} />}
         </Pressable>
       </View>
@@ -194,7 +244,7 @@ function Composer({ open }: { open: ComposerOpen }) {
           textAlignVertical="top"
           style={[styles.body, { color: p.ink }]}
         />
-        {files.length > 0 || open.missing.length > 0 ? (
+        {files.length > 0 || open.missing.length > 0 || adding > 0 ? (
           <View style={styles.files}>
             {files.map((a) => (
               <View key={a.assetId} style={[styles.file, { backgroundColor: p.fill }]}>
@@ -202,11 +252,17 @@ function Composer({ open }: { open: ComposerOpen }) {
                 <Text numberOfLines={1} style={[type.subhead, styles.grow, { color: p.ink }]}>
                   {a.filename} <Text style={{ color: p.ink2 }}>{formatBytes(a.size)}</Text>
                 </Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.removeFile", { name: a.filename })} disabled={sending} hitSlop={8} onPress={() => edit({ attachments: (f.attachments ?? []).filter((x) => x.assetId !== a.assetId) })}>
+                <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.compose.removeFile", { name: a.filename })} disabled={held} hitSlop={8} onPress={() => edit({ attachments: (f.attachments ?? []).filter((x) => x.assetId !== a.assetId) })}>
                   <Icon name="close" size={14} color={p.ink2} />
                 </Pressable>
               </View>
             ))}
+            {adding > 0 ? (
+              <View accessibilityLiveRegion="polite" style={[styles.file, { backgroundColor: p.fill }]}>
+                <ActivityIndicator />
+                <Text style={[type.subhead, styles.grow, { color: p.ink2 }]}>{t("mobile.compose.adding", { count: adding })}</Text>
+              </View>
+            ) : null}
             {open.missing.length > 0 ? <Text style={[type.footnote, { color: p.ink2 }]}>{t("mobile.compose.filesMissing", { count: open.missing.length, names: open.missing.join(", ") })}</Text> : null}
           </View>
         ) : null}
@@ -333,4 +389,5 @@ const styles = StyleSheet.create({
   quoted: { fontSize: 15, lineHeight: 21 },
   files: { paddingHorizontal: metrics.gutter, marginTop: 14, gap: 8 },
   file: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14 },
+  dim: { opacity: 0.4 },
 });

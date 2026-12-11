@@ -87,7 +87,22 @@ The Inbox while an account's first sync runs and nothing has come yet says "Gett
 
 ### 8. Attachments in compose
 
-A paperclip in the composer's bar opens a menu: **Photo Library** (`expo-image-picker`, many at once) and **Files** (`expo-document-picker`). Each file is copied into the engine's attachment store through the same RPC the desktop's composer uses, shown as a chip under the subject (name, size, ✕), and sent with the draft. The 25 MB provider limits are said before sending, in the desktop's words. All three native modules (web browser, image picker, document picker) come in one pod install.
+A paperclip in the composer's bar, between the title and Send, opens the system's action sheet. It offers:
+
+- **Photo Library:** `expo-image-picker`, many at once, through iOS's picker, which asks no permission. HEIC comes as JPEG (`Compatible`).
+- **Take Photo:** the camera asks first. When it isn't allowed, an alert offers Open Settings.
+- **Choose File:** `expo-document-picker`, many at once.
+
+Each pick is a copy in the app's cache, read a chunk at a time (expo `File.open()`, a handle per read). It goes through the same staging as the desktop's composer: `@terno/client/attachment-stage`, which this step moved out of the web.
+
+- **Gmail's refusals:** on a Gmail account, a file Gmail won't send is said and left out.
+- **Size:** a file past the 18 MB limit is named with it, and the message's size is checked against the draft as sent (plain text) before anything is stored and again after.
+- **Taking the files:** the draft takes them only if it is still open and still on that account. Otherwise what was stored is discarded.
+- **Where they show:** they appear as chips below the message (name, size, ✕), where the composer already listed a forward's files.
+- **While they're added:** a row says so with the system spinner, and Send, Close, From, pulling the sheet down and a mailbox switch all wait.
+- **Afterwards:** the cache copies go.
+
+All three native modules (web browser, image picker, document picker) come in one pod install.
 
 ## Steps
 
@@ -167,7 +182,7 @@ Neon (Gemini 4 Neon, high) gave twelve points, nine blocking. Taken:
 
 ### Astra's review of steps 1–3
 
-Astra (GPT-6.2, high) made 11 points. All are fixed, each with a test that fails without its fix:
+Astra (GPT-6.2, high) made 12 points. All are fixed, each with a test that fails without its fix:
 
 1. **P0: a sign-in on the phone never finished.** Gmail's and Outlook's token exchanges, and every Gmail API read, came back with an empty body. The network policy put the provider's stream into a new `Response`, and React Native's `Response` drops a stream it's given (plan 376 measured this). `streamResponse` (in `net-policy.ts`) now makes the stream the response's body, and its readers (`text`, `json`, `arrayBuffer`, `bytes`) read from it. The test runs on the phone's `Request` and `Response`.
 2. **Provider requests followed redirects.** React Native's `Request` drops `redirect`, and Expo's fetch then uses `follow`. `redirect: "error"` now goes to the fetch in its init too, which is where Expo's fetch reads it first.
