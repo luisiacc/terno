@@ -2,13 +2,14 @@ import { draftingOffered } from "@terno/client/ai-offer";
 import type { WriteTone } from "@terno/client/ai-write";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
 import { emptyMessage, sendDraft } from "@terno/client/send-draft";
-import { resolveSignature } from "@terno/client/signature-choice";
+import { chooseSignature, resolveSignature } from "@terno/client/signature-choice";
+import { insertSnippet, type SnippetInserted } from "@terno/client/snippet-fill";
 import { formatBytes } from "@terno/client/format";
 import { derive, serialize, type FieldState } from "@terno/client/recipient-field";
-import { signatureImageHash, type Account } from "@terno/core";
+import { signatureImageHash, type Account, type Snippet } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type HostInstance } from "react-native";
+import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type HostInstance, type TextInputInstance } from "react-native";
 import { useClient } from "../client-context";
 import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
@@ -17,10 +18,13 @@ import { useBoot } from "../lib/boot";
 import { composer, type ComposerOpen } from "../lib/composer";
 import { heldSend, sentTo } from "../lib/held-send";
 import { commitFields, type RecipientName } from "../lib/recipient-entry";
+import { useWatched, useWriting } from "../lib/use-writing";
 import { markOf, metrics, usePalette } from "../theme";
 import { FadeWords } from "./fade-words";
 import { Icon } from "./icon";
+import { KEYBOARD_BAR_HEIGHT, KeyboardBar } from "./keyboard-bar";
 import { Pill } from "./kit";
+import { menuSheet, type MenuEntry } from "./menu-store";
 import { RecipientField } from "./recipient-field";
 import { snack } from "./snack-store";
 import { type } from "./type";
@@ -119,6 +123,22 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
   }, [sheetShown]);
   // the AI changed the draft (its words, an Undo): what's on screen follows
   useEffect(() => write.subscribe(() => setF(session.fields)), [write, session]);
+  // plan 382 §5: snippets go in at the caret from the bar on the keyboard, with an Undo there (the snack is under this sheet)
+  const lists = useWriting();
+  const snippets = useWatched(lists.snippetCells.list);
+  const [bodyFocused, setBodyFocused] = useState(false);
+  const selection = useRef({ start: f.bodyText.length, end: f.bodyText.length });
+  const bodyRef = useRef<TextInputInstance>(null);
+  const [inserted, setInserted] = useState<{ name: string; undo: SnippetInserted["undo"] } | null>(null);
+  useEffect(() => {
+    if (bodyFocused) lists.snippets.load();
+  }, [bodyFocused, lists]);
+  // the body gives way to the AI's words (no blur comes from a field that's gone), and what it wrote isn't a snippet's to take out
+  useEffect(() => {
+    if (!writing) return;
+    setBodyFocused(false);
+    setInserted(null);
+  }, [writing]);
 
   const edit = (patch: Partial<DraftFields>) => {
     // while it writes nothing here changes: the words are being written for the draft as it was
@@ -137,9 +157,42 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
   }, [session]);
   const files = (f.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
   const account = accounts.find((a) => a.id === f.accountId);
-  const signature = resolveSignature(f, accounts, boot?.signatures ?? null);
+  const signatures = boot?.signatures ?? null;
+  const signature = resolveSignature(f, accounts, signatures);
+  const signatureName = signature ? signatures?.find((s) => s.id === signature.id)?.name || t("signatures.untitled") : t("compose.signature.none");
   // each submission, Try Again too, as the draft is now: its gate and its account's signature
   const now = { offered, signature: signature?.text ?? null };
+
+  /** Plan 382 §4: this draft's signature, another, or none (its pictures go with the one they belong to); `edit` refuses while the AI writes */
+  const pickSignature = () => {
+    const use = (id: string | null) => () => edit(chooseSignature(session.fields, id, accounts, signatures));
+    pick(t("compose.signature"), [
+      { key: "none", label: t("compose.signature.none"), checked: !signature, onPress: use(null) },
+      ...(signatures ?? []).map((s): MenuEntry => ({ key: s.id, label: s.name || t("signatures.untitled"), checked: signature?.id === s.id, onPress: use(s.id) })),
+    ]);
+  };
+  /** A snippet in place of the selection: its recipients and subject only where empty; its Undo beside the button */
+  const putSnippet = (s: Snippet) => {
+    // the sheet may have been open when the AI began: nothing goes in while it writes
+    if (write.writing || sending) return;
+    const name = s.name || t("snippets.untitled");
+    const out = insertSnippet(session.fields, s, selection.current, account);
+    edit(out.patch);
+    selection.current = { start: out.caret, end: out.caret };
+    requestAnimationFrame(() => bodyRef.current?.setSelection(out.caret, out.caret));
+    setInserted({ name, undo: out.undo });
+    AccessibilityInfo.announceForAccessibility(t("snippets.inserted", { name }));
+  };
+  const undoSnippet = () => {
+    if (write.writing) return;
+    const back = inserted?.undo(session.fields);
+    setInserted(null);
+    if (back) edit(back);
+  };
+  const pickSnippet = () => {
+    if (!snippets?.length) return setProblem(t("mobile.snippets.empty"));
+    pick(t("settings.tab.snippets"), snippets.map((s): MenuEntry => ({ key: s.id, label: s.name || t("snippets.untitled"), subtitle: s.bodyText.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? "", onPress: () => putSnippet(s) })));
+  };
 
   const startWrite = () => {
     // what was said stays through a Stop or a failure, for the next opening; it goes once it has written
@@ -298,7 +351,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
             {sending ? <ActivityIndicator color={p.onAccent} /> : <Icon name="send" size={18} color={p.onAccent} />}
           </Pressable>
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.page}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.page, bodyFocused && styles.pageOverBar]}>
           {problem ? <Text accessibilityRole="alert" style={[type.subhead, styles.problem, { color: p.danger }]}>{problem}</Text> : null}
           {status === "gone" ? (
             <View style={styles.gone}>
@@ -348,10 +401,16 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
             </View>
           ) : (
           <TextInput
+            ref={bodyRef}
             accessibilityLabel={t("compose.body")}
             value={f.bodyText}
             onChangeText={editBody}
-            onBlur={() => void session.flush()}
+            onSelectionChange={(e) => void (selection.current = e.nativeEvent.selection)}
+            onFocus={() => setBodyFocused(true)}
+            onBlur={() => {
+              setBodyFocused(false);
+              void session.flush();
+            }}
             editable={!sending}
             placeholder={t(PLACEHOLDERS[f.mode])}
             placeholderTextColor={p.ink3}
@@ -401,6 +460,14 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
               {open.missing.length > 0 ? <Text style={[type.footnote, { color: p.ink2 }]}>{t("mobile.compose.filesMissing", { count: open.missing.length, names: open.missing.join(", ") })}</Text> : null}
             </View>
           ) : null}
+          {signatures?.length ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`${t("compose.signature")}: ${signatureName}`} accessibilityState={{ disabled: held }} disabled={held} onPress={pickSignature} style={[styles.signatureChoice, held && styles.dim]}>
+              <Text style={[type.footnote, { color: p.ink2 }]}>
+                {t("compose.signature")}: {signatureName}
+              </Text>
+              <Icon name="down" size={11} color={p.ink2} />
+            </Pressable>
+          ) : null}
           {signature?.text.trim() ? <Text style={[styles.signature, { color: p.ink2 }]}>{signature.text.trim()}</Text> : null}
           {f.quotedText && f.includeQuote ? (
             <View style={styles.quote}>
@@ -416,6 +483,12 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
             </View>
           ) : null}
         </ScrollView>
+        {bodyFocused && !writing ? (
+          <KeyboardBar>
+            <Pill icon="snippet" label={t("settings.tab.snippets")} disabled={held} onPress={pickSnippet} />
+            {inserted ? <Pill icon="undo" label={t("mobile.compose.snippetUndo", { name: inserted.name })} disabled={held} onPress={undoSnippet} /> : null}
+          </KeyboardBar>
+        ) : null}
       </View>
       {sheetShown ? <WriteSheet reply={f.mode === "reply" || f.mode === "replyAll"} words={f.bodyText.trim().length > 0} said={said} tone={tone} onSaid={setSaid} onTone={setTone} onWrite={startWrite} onClose={closeSheet} /> : null}
     </View>
@@ -426,6 +499,16 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
 function AccountMark({ account }: { account: Account }) {
   const p = usePalette();
   return <View style={[styles.diamond, { backgroundColor: markOf(p, account.color) }]} />;
+}
+
+/**
+ * Plan 382: one of a list that may be long (snippets, signatures): iOS's action sheet, which scrolls; Android's menu
+ * sheet (its dialog shows three buttons at most). The one in use is marked where the platform can.
+ */
+function pick(title: string, entries: MenuEntry[]): void {
+  if (Platform.OS !== "ios") return void menuSheet.open(entries, title);
+  const labels = [...entries.map((e) => (e.checked ? `✓ ${e.label}` : e.label)), t("common.cancel")];
+  ActionSheetIOS.showActionSheetWithOptions({ title, options: labels, cancelButtonIndex: entries.length }, (i) => entries[i]?.onPress?.());
 }
 
 /** The system's own choice: iOS's action sheet, Android's dialog */
@@ -453,6 +536,8 @@ const styles = StyleSheet.create({
   half: { width: 38, height: 40, alignItems: "center", justifyContent: "center" },
   title: { textAlign: "center" },
   page: { paddingBottom: 40 },
+  pageOverBar: { paddingBottom: 40 + KEYBOARD_BAR_HEIGHT },
+  signatureChoice: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: 44, paddingHorizontal: metrics.gutter, marginTop: 6 },
   problem: { marginHorizontal: metrics.gutter, marginVertical: 8 },
   gone: { marginHorizontal: metrics.gutter, marginVertical: 8, gap: 8, alignItems: "flex-start" },
   field: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, marginLeft: metrics.gutter, paddingRight: metrics.gutter, borderBottomWidth: StyleSheet.hairlineWidth },

@@ -4997,6 +4997,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.snippets.rich": "This snippet has formatting, so its text is shown here as it is. Change it in Terno on your computer.",
   "mobile.snippets.showFills": "Add Subject or Recipients",
   "mobile.snippets.empty": "No snippets yet. Save a reply you write often, then put it into any draft from the Snippets button above the keyboard.",
+  "mobile.compose.snippetUndo": "Take Out “{name}”",
 } as const;
 
 export default en;

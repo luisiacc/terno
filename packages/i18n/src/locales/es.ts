@@ -4928,6 +4928,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.snippets.rich": "Esta plantilla tiene formato, así que su texto se muestra aquí tal cual. Cámbiala en Terno en tu ordenador.",
   "mobile.snippets.showFills": "Añadir asunto o destinatarios",
   "mobile.snippets.empty": "Aún no hay plantillas. Guarda una respuesta que escribes a menudo e insértala en cualquier borrador con el botón Plantillas sobre el teclado.",
+  "mobile.compose.snippetUndo": "Quitar «{name}»",
 } as const;
 
 export default es satisfies LocaleCheck<typeof es>;
