@@ -1,9 +1,12 @@
 import type { CodeAuthorization } from "@terno/mail/mobile";
 import { describe, expect, it, vi } from "vitest";
-import { redirectFor, signInSheet, SIGN_IN_CLOSED, type AuthBrowser, type SheetResult } from "./sign-in-sheet";
+import { isSignInRedirect, redirectFor, signInSheet, SIGN_IN_CLOSED, type AuthBrowser, type SheetResult } from "./sign-in-sheet";
 
 const GOOGLE_ID = "123-abc.apps.googleusercontent.com";
 const ios = { os: "ios", bundleId: "dev.terno.mobile" };
+/** a signature hash with each character Entra encodes */
+const HASH = "ab+c/d1E=";
+const android = { os: "android", bundleId: "dev.terno.mobile", androidPackage: "dev.terno.mobile", androidSignatureHash: HASH };
 
 function authorization(provider: "google" | "microsoft" = "google"): CodeAuthorization {
   return {
@@ -39,14 +42,28 @@ const keyOf = (error: unknown) => (error as { i18n?: { key: string } }).i18n?.ke
 
 describe("redirectFor", () => {
   it("is Google's iOS client's reversed id, and Microsoft's msauth redirect", () => {
-    expect(redirectFor(authorization("google"), ios.bundleId)).toBe("com.googleusercontent.apps.123-abc:/oauth2redirect");
-    expect(redirectFor(authorization("microsoft"), ios.bundleId)).toBe("msauth.dev.terno.mobile://auth");
+    expect(redirectFor(authorization("google"), ios)).toBe("com.googleusercontent.apps.123-abc:/oauth2redirect");
+    expect(redirectFor(authorization("microsoft"), ios)).toBe("msauth.dev.terno.mobile://auth");
+  });
+
+  it("plan 384: is msauth://<package>/<hash, URL-encoded> on Android; Google and an unset hash are refused in words", () => {
+    expect(redirectFor(authorization("microsoft"), android)).toBe("msauth://dev.terno.mobile/ab%2Bc%2Fd1E%3D");
+    const refused = (f: () => unknown) => {
+      try {
+        f();
+      } catch (error) {
+        return keyOf(error);
+      }
+      return null;
+    };
+    expect(refused(() => redirectFor(authorization("google"), android))).toBe("mobile.signIn.androidNotYet");
+    expect(refused(() => redirectFor(authorization("microsoft"), { ...android, androidSignatureHash: null }))).toBe("mobile.signIn.androidUnset");
   });
 
   it("refuses a Google client that isn't an iOS client", () => {
     const a = authorization("google");
-    expect(() => redirectFor({ ...a, params: { client_id: "desktop-client" } }, ios.bundleId)).toThrow(/iOS client/);
-    expect(() => redirectFor({ ...a, params: { client_id: ".apps.googleusercontent.com" } }, ios.bundleId)).toThrow(/iOS client/);
+    expect(() => redirectFor({ ...a, params: { client_id: "desktop-client" } }, ios)).toThrow(/iOS client/);
+    expect(() => redirectFor({ ...a, params: { client_id: ".apps.googleusercontent.com" } }, ios)).toThrow(/iOS client/);
   });
 });
 
@@ -116,11 +133,32 @@ describe("signInSheet", () => {
     expect(keyOf(await receiver.code.catch((e: unknown) => e))).toBe(SIGN_IN_CLOSED);
   });
 
-  it("isn't on Android yet", async () => {
+  it("isn't on Android yet for Google", async () => {
     const { browser } = fakeBrowser();
     const open = vi.spyOn(browser, "open");
-    const error = await signInSheet(browser, { os: "android", bundleId: "dev.terno.mobile" })(authorization()).catch((e: unknown) => e);
+    const error = await signInSheet(browser, android)(authorization()).catch((e: unknown) => e);
     expect(keyOf(error)).toBe("mobile.signIn.androidNotYet");
     expect(open).not.toHaveBeenCalled();
+  });
+
+  it("plan 384: signs in to Outlook on Android, its redirect compared decoded (Entra encodes the hash its own way)", async () => {
+    const { browser, answer } = fakeBrowser();
+    const receiver = await signInSheet(browser, android)(authorization("microsoft"));
+    expect(browser.opened[0]!.redirect).toBe("msauth://dev.terno.mobile/ab%2Bc%2Fd1E%3D");
+    expect(new URL(browser.opened[0]!.url).searchParams.get("redirect_uri")).toBe("msauth://dev.terno.mobile/ab%2Bc%2Fd1E%3D");
+    answer({ type: "success", url: "msauth://dev.terno.mobile/ab%2Bc%2fd1E=?code=k&state=s1" });
+    await expect(receiver.code).resolves.toEqual({ code: "k", redirectUri: "msauth://dev.terno.mobile/ab%2Bc%2Fd1E%3D" });
+    const other = fakeBrowser();
+    const wrong = await signInSheet(other.browser, android)(authorization("microsoft"));
+    other.answer({ type: "success", url: "msauth://dev.terno.mobile/another?code=k&state=s1" });
+    await expect(wrong.code).rejects.toThrow("invalid");
+  });
+
+  it("plan 384: a sign-in's redirect is the sheet's, never a page (the router leaves it)", () => {
+    expect(isSignInRedirect("msauth://dev.terno.mobile/ab%2Bc?code=1")).toBe(true);
+    expect(isSignInRedirect("msauth.dev.terno.mobile://auth?code=1")).toBe(true);
+    expect(isSignInRedirect("com.googleusercontent.apps.123-abc:/oauth2redirect?code=1")).toBe(true);
+    expect(isSignInRedirect("terno://dev/vectors")).toBe(false);
+    expect(isSignInRedirect("/mail")).toBe(false);
   });
 });

@@ -45,8 +45,10 @@ function phoneOptions(which: Which): EngineOptions {
     path: `${dir}/terno.db`,
     platform: mobilePlatform(),
     cipher: () => mobileCipher(secureKeyStore),
-    // plan 379 §4, §5: iOS's sign-in sheet on the build's own public clients
-    providers: mobileRegistry({ receiver: signInSheet(systemAuthBrowser, { os: Platform.OS, bundleId: app.expo.ios.bundleIdentifier }) }),
+    // plan 379 §4, §5: iOS's sign-in sheet on the build's own public clients; Android's Custom Tab on its signature (plan 384 §5)
+    providers: mobileRegistry({
+      receiver: signInSheet(systemAuthBrowser, { os: Platform.OS, bundleId: app.expo.ios.bundleIdentifier, androidPackage: app.expo.android.package, androidSignatureHash: app.expo.extra?.oauth?.androidSignatureHash ?? null }),
+    }),
     // only yours connects accounts: the sample mail has no clients to sign in with (Astra's plan 379 review)
     ...(!demo && { oauth: phoneClients(app.expo.extra?.oauth) }),
     // plan 380 §1: Pro's server, yours only (the sample mail never sells or reaches it, chooseCloud's rule)
