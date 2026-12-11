@@ -52,6 +52,8 @@ import { DB_FILE } from "./legacy-profile";
 import { registerPrint } from "./print";
 import { registerMboxExport } from "./mbox-export";
 import { registerAttachmentOpen } from "./attachment-open";
+import { quarantineDownloads } from "./download-quarantine";
+import { quarantine } from "./quarantine";
 import { isTrustedSender, testImapInsecure, testPdfDir, testSmtpPort } from "./print-policy";
 import { demoFilesWanted, testClock, testDevAi, testNetLog } from "./test-hooks";
 import { demoFacesDir, takeDemoCorpus } from "./demo-corpus";
@@ -1230,6 +1232,8 @@ if (!app.requestSingleInstanceLock()) {
     registerAttachmentOpen({ trusted, testDir: testPdfDir(process.env, app.isPackaged, demo) });
     // plan 366: a saved attachment's dialog says its name, not a blob: address (Windows shows the title; macOS doesn't)
     if (process.platform === "win32") titleSaveDialogs(session.defaultSession);
+    // plan 392: Electron marks no download: a saved attachment gets the internet's mark here, as an opened one does
+    quarantineDownloads(session.defaultSession, (path) => quarantine(path), (errno) => diagLog.warn("attachment.quarantine_failed", errno ? { errno } : {}));
     await switchLanguage(language, systemLanguages());
     // plan 226: run from outside Applications, Terno first offers to move there (in the menu's language); a move quits
     // and relaunches from Applications, so nothing else starts. The quit gate opens only while the move quits.
