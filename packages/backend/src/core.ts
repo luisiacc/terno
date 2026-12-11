@@ -221,6 +221,11 @@ export interface BackendCoreOptions {
 
 /** Plan 381: how long before a background check's end its passes stop being waited for, so what they found is said in time */
 export const BACKGROUND_SETTLE_MS = 4000;
+/**
+ * Plan 381 (Astra's review, 4): a send a background check starts gets this long to finish before the check settles: no op
+ * starts later than this before the settle, so iOS never suspends the app with a send still talking to its server
+ */
+export const BACKGROUND_DRAIN_MS = 5000;
 
 /** Plan 381: `work`'s answer, or undefined once the monotonic clock passes `by` */
 async function within<T>(work: Promise<T>, by: number): Promise<T | undefined> {
@@ -583,6 +588,8 @@ export class BackendCore {
       // plan 320 §4.7: the Pro mailbox's connection here, when its provider can hide a join message; a window in front
       joinMailbox: (email) => this.joinMailboxOf(email),
       inFront: () => this.inFront.size > 0,
+      // plan 381 (Astra's review, 5): behind other apps, nothing of Devices reaches Terno's server
+      away: () => this.front.away,
       now: () => this.now(),
       yieldTurn: () => this.platform.yield(),
       ...(options.signingWorker ? { signingWorker: options.signingWorker } : {}),
@@ -1303,8 +1310,10 @@ export class BackendCore {
     void this.fillSyncIds().catch((error: unknown) => this.log("warn", "categories' sync ids couldn't be filled", error instanceof Error ? error.message : error));
     // the digest's timer, and anything a quit left pending
     void this.today.start().catch((error: unknown) => captureError(error, { code: "ai.failed" }));
-    // plan 87: reminders come due whether or not mail syncs (what came due while it was closed shows at once)
-    this.refreshReminders();
+    // plan 87: reminders come due whether or not mail syncs (what came due while it was closed shows at once); a background
+    // launch reads them once its check's passes are in (a reply they bring ends a no-reply reminder before it's said:
+    // Astra's review, 12), or at the front
+    if (!this.front.away) this.refreshReminders();
     // plan 179: what's pinned (a change to mail looks again only while something is)
     this.pins.refresh().catch((error: unknown) => {
       captureError(error, { code: "pins.failed" });
@@ -1327,6 +1336,7 @@ export class BackendCore {
     // plan 381: Devices pulls records and may join, Pro asks Terno's server: away, they wait for the front
     if (this.front.away)
       this.atFront = async () => {
+        this.refreshReminders();
         await this.pro.front().catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
         await devices();
       };
@@ -1444,10 +1454,42 @@ export class BackendCore {
     this.front.set(away && !this.stopped);
     if (away || this.stopped) return;
     // a background check left the ops quiet as it ended: in front they run
-    this.resume();
+    this.resumeBehind();
     const start = this.atFront;
     this.atFront = null;
-    void start?.();
+    // what a start away left (Devices' start), then what Devices was asked while away (Astra's review, 5)
+    void (async () => {
+      await start?.();
+      await this.devices.front();
+    })().catch(() => {});
+  }
+
+  /** plan 381: the ops are quiet because the phone went behind (not for a quit or an update) */
+  private quietBehind = false;
+
+  /**
+   * Plan 381 (Astra's review, 3): the ops go quiet as the phone's background work ends (a check, a notification's
+   * action), so no send is left talking to its server when iOS suspends the app. Only while away: back in front meanwhile
+   * (the drain awaits), they run again rather than stay paused. "sending": a send still is at `deadlineMs`; its op stays
+   * running, so a relaunch's recovery reads it as unknown and never sends it again.
+   */
+  async quietForBackground(deadlineMs: number): Promise<"idle" | "sending"> {
+    if (!this.front.away || this.stopped) return "idle";
+    this.quietBehind = true;
+    const quiet = await this.quiesce(deadlineMs);
+    // back in front while it drained: the front's resume may have come before the drain went quiet, so it's done again
+    if (!this.front.away) {
+      this.quietBehind = false;
+      this.resume();
+    }
+    return quiet;
+  }
+
+  /** plan 381: the ops a background end left quiet run again (a new check, an action, the front) */
+  resumeBehind(): void {
+    if (!this.quietBehind) return;
+    this.quietBehind = false;
+    this.resume();
   }
 
   /** plan 381: what a start away from the screen left for the front (Devices' start) */
@@ -1464,10 +1506,12 @@ export class BackendCore {
   async backgroundCheck(o: { until: number }): Promise<{ finished: boolean }> {
     if (this.stopped) return { finished: true };
     const settleBy = o.until - BACKGROUND_SETTLE_MS;
+    // a send started here has BACKGROUND_DRAIN_MS to finish before the settle (Astra's review, 4)
+    const drainFrom = settleBy - BACKGROUND_DRAIN_MS;
     // the ops a check before this one left quiet (below) go again
-    this.resume();
+    this.resumeBehind();
     // scheduled sends that came due while the phone slept go now (plan 370 §8 4), queued actions with them
-    await within(this.scheduled.refresh().catch(() => undefined), settleBy);
+    await within(this.scheduled.refresh().catch(() => undefined), drainFrom);
     this.kickWorker();
     const passes: Promise<void>[] = [];
     if (this.connectivity.online) {
@@ -1481,13 +1525,17 @@ export class BackendCore {
         passes.push((this.syncing.get(account.id) ?? this.syncAccount(account.id)).catch(() => {}));
       }
     }
-    const finished = (await within(Promise.all(passes).then(() => true), settleBy)) ?? false;
-    if (this.stopped) return { finished };
-    // after the passes: a reply this wake brought settles a no-reply reminder before it's said (Neon's review, 4)
-    await within(this.reminders.refresh().catch((error: unknown) => void captureError(error, { code: "reminders.failed" })), settleBy);
+    const all = Promise.all(passes).then(() => true);
     // no send left talking to its server when iOS suspends the app (it would come back unknown): the worker goes quiet
-    // until the next wake or the front (Neon's review, 4)
-    await this.quiesce(Math.max(0, settleBy - performance.now()));
+    // once the passes are in or at drainFrom, whichever is first, with the drain's time still ahead (Neon's review, 4;
+    // Astra's, 4), and stays quiet until the next wake or the front; the passes themselves may go on to settleBy
+    const drained = within(all, drainFrom).then(() => this.quietForBackground(Math.max(0, settleBy - performance.now())));
+    let finished = (await within(all, settleBy)) ?? false;
+    // after the passes: a reply this wake brought settles a no-reply reminder before it's said (Neon's review, 4)
+    if (!this.stopped) await within(this.reminders.refresh().catch((error: unknown) => void captureError(error, { code: "reminders.failed" })), settleBy);
+    // a send still under way isn't a finished check: iOS hears so
+    if ((await drained) === "sending") finished = false;
+    if (this.stopped) return { finished };
     // the badge now, not after the counts' coalescing
     await this.sendCounts().catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
     // bounded too: a screen still reading the store when iOS's time ends says its notice on the next wake

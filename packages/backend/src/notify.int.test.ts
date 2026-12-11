@@ -13,6 +13,7 @@ import { createAccount, sqlDb, type IncomingMessage } from "@terno/db";
 import type { ProviderRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
+import { BACKGROUND_DRAIN_MS, BACKGROUND_SETTLE_MS } from "./core";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -403,5 +404,48 @@ describe("plan 381: a background check on the phone", () => {
     t.backend.away(true);
     t.backend.away(false);
     expect(devices).toHaveBeenCalledOnce();
+  });
+
+  it("Astra's review, 3: back in front while a check's ops go quiet, they run: the front's resume isn't undone by the drain", async () => {
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, away: true });
+    await t.backend.start();
+    // the person opens the app as the check starts its drain (a held send released first)
+    vi.spyOn(t.backend.scheduled, "releaseHolds").mockImplementation(async () => (t.backend.away(false), 0));
+    await t.backend.backgroundCheck({ until: until() });
+    expect(t.backend.front.away).toBe(false);
+    expect((t.backend as unknown as { draining: boolean }).draining).toBe(false);
+  });
+
+  it("Astra's review, 4: the ops go quiet with the drain's time still ahead while a pass runs on, and a send under way at the end isn't a finished check", async () => {
+    let release!: () => void;
+    const hanging = new Promise<void>((r) => (release = r));
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, async sync() { await hanging; }, async execute() {}, async close() {} }) };
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, providers, away: true });
+    createAccount(sqlDb(t.backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" });
+    await t.backend.start();
+    const quiesce = vi.spyOn(t.backend, "quiesce").mockResolvedValue("sending");
+    const check = t.backend.backgroundCheck({ until: until(BACKGROUND_SETTLE_MS + BACKGROUND_DRAIN_MS + 200) });
+    // at drainFrom, not after the passes' settle
+    await expect.poll(() => quiesce.mock.calls.length, { timeout: 2000 }).toBe(1);
+    expect(quiesce.mock.calls[0]![0]).toBeGreaterThan(BACKGROUND_DRAIN_MS - 1000);
+    release();
+    await expect(check).resolves.toEqual({ finished: false });
+  });
+
+  it("Astra's review, 12: started away, reminders are read once the check's passes are in (a reply ends a no-reply reminder first), not at start", async () => {
+    const order: string[] = [];
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, async sync() { order.push("pass"); }, async execute() {}, async close() {} }) };
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, providers, away: true });
+    createAccount(sqlDb(t.backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" });
+    const reminders = t.backend.reminders;
+    const real = reminders.refresh.bind(reminders);
+    const refresh = vi.spyOn(reminders, "refresh").mockImplementation(() => (order.push("reminders"), real()));
+    await t.backend.start();
+    expect(order).toEqual([]);
+    await t.backend.backgroundCheck({ until: until() });
+    expect(order).toEqual(["pass", "reminders"]);
+    // the front reads them too
+    t.backend.away(false);
+    await expect.poll(() => refresh.mock.calls.length).toBe(2);
   });
 });
