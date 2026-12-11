@@ -196,7 +196,13 @@ function PlanGroup() {
           <p className="text-sm font-medium">{title}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
         </div>
-        {pro && purchase?.account && !purchase.signInAgain && (
+        {/* plan 372: bought on the iPhone, it's managed in Apple's subscriptions, never Creem's page */}
+        {pro && purchase?.account && !purchase.signInAgain && plan.store === "apple" && (
+          <p className="shrink-0 pt-0.5 text-xs text-muted-foreground" data-testid="plan-managed-apple">
+            {t("pro.manage.apple")}
+          </p>
+        )}
+        {pro && purchase?.account && !purchase.signInAgain && plan.store !== "apple" && (
           <Button variant="outline" size="sm" loading={opening} onClick={() => void manage()} data-testid="plan-manage">
             {t("pro.manage")}
           </Button>

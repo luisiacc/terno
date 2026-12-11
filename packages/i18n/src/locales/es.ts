@@ -824,6 +824,7 @@ const es = {
   "pro.plan.pro.waiting": "Terno AI empieza en cuanto digas que sí aquí abajo.",
   "pro.linked": "Sesión de Pro iniciada como {email}",
   "pro.manage": "Gestionar suscripción",
+  "pro.manage.apple": "Se gestiona en Suscripciones de Apple",
   "pro.restore": "Restaurar compra",
   "pro.restore.hint": "¿Ya compraste Pro, en este Mac o en otro?",
   "pro.signOut": "Cerrar sesión",

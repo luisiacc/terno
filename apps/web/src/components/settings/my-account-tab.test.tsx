@@ -76,3 +76,14 @@ describe("plan 320: the Terno account in My Account", () => {
     expect(q("pro-confirm-other")).not.toBeNull();
   });
 });
+
+describe("plan 372: Pro bought on the iPhone", () => {
+  it("says it's managed in Apple's subscriptions, never Creem's page; one bought on terno.app keeps Manage subscription", async () => {
+    await show({ account: "ana@gmail.com" }, { ...PRO, store: "apple" });
+    expect(q("plan-managed-apple")!.textContent).toBe("Managed in Apple Subscriptions");
+    expect(q("plan-manage")).toBeNull();
+    await show({ account: "ana@gmail.com" }, { ...PRO, store: "web" });
+    expect(q("plan-managed-apple")).toBeNull();
+    expect(q("plan-manage")!.textContent).toBe("Manage subscription");
+  });
+});

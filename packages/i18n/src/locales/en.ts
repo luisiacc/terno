@@ -835,6 +835,7 @@ const en = {
   "pro.plan.pro.waiting": "Terno AI starts once you say yes below.",
   "pro.linked": "Signed in to Pro as {email}",
   "pro.manage": "Manage subscription",
+  "pro.manage.apple": "Managed in Apple Subscriptions",
   "pro.restore": "Restore purchase",
   "pro.restore.hint": "Bought Pro before, on this Mac or another?",
   "pro.signOut": "Sign out",
