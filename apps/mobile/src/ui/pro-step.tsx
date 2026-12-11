@@ -4,7 +4,7 @@ import { legalPage } from "@terno/client/terno-links";
 import { getLocale, rich, t } from "@terno/i18n";
 import { Stack, usePreventRemove, useRouter, type Href } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { appStore } from "../../modules/terno-iap";
 import { onboardingRecord } from "../host/onboarding-record";
@@ -58,7 +58,13 @@ export function ProStep() {
     const result = await appleAct(flow, action);
     if (!result) return;
     const next = proStepNext(result, action);
-    if (next.kind === "stay") return setSaid(next.line);
+    if (next.kind === "stay") {
+      setSaid(next.line);
+      // VoiceOver has no live region (Android's says the line as it shows): the line's said once, as its action ends, even
+      // when it's the same words as the last time (Astra's code review of step 3, 4)
+      if (next.line && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(lineText(next.line));
+      return;
+    }
     if (next.confirmed) successHaptic();
     snack.show(t(next.line));
     // Back from Add your mail and Continue again never offers it a second time, though the plan may read Free until it's confirmed
@@ -74,7 +80,7 @@ export function ProStep() {
   const getPro = !!price && (busy === "buy" || (busy === null && view.kind === "sell"));
   const waiting = view.kind === "sell" && !price && !view.missing;
   const why = getPro || busy ? null : view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "sell" && view.missing ? t("mobile.pro.apple.missing") : view.kind === "confirming" ? t("mobile.onboarding.pro.received") : null;
-  const line = said ? ("said" in said ? said.said : t(said.key)) : null;
+  const line = said ? lineText(said) : null;
   // a failure, or a subscription that can't be taken here, reads as an error (as My Account says them)
   const alarm = !!said && ("said" in said || said.key === "mobile.pro.apple.linked" || said.key === "mobile.pro.apple.refused");
 
@@ -120,6 +126,9 @@ export function ProStep() {
     </>
   );
 }
+
+/** a result's line under the buttons, in words */
+const lineText = (line: NonNullable<Extract<ProStepNext, { kind: "stay" }>["line"]>) => ("said" in line ? line.said : t(line.key));
 
 /** a quiet action in the accent: the step's ways on, and its small links (44 pt tall to the touch) */
 function TextButton({ label, a11y, onPress, disabled = false, strong = false, small = false }: { label: string; a11y?: string; onPress: () => void; disabled?: boolean; strong?: boolean; small?: boolean }) {

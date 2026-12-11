@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
   pro: null as unknown,
   store: null as unknown,
   noted: [] as unknown[],
+  announced: [] as string[],
+  os: "ios",
 }));
 h.pro = { readPlans: h.readPlans };
 h.client = {
@@ -52,7 +54,13 @@ vi.mock("react-native", () => {
   type P = { ref?: Ref<unknown>; children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string };
   const aria = (p: P) => ({ ref: p.ref as Ref<HTMLElement>, "aria-label": p.accessibilityLabel, role: p.accessibilityRole === "header" ? "heading" : p.accessibilityRole === "alert" ? "alert" : undefined });
   return {
-    Platform: { OS: "ios", select: (o: Record<string, unknown>) => o.ios ?? o.default },
+    Platform: {
+      get OS() {
+        return h.os;
+      },
+      select: (o: Record<string, unknown>) => o.ios ?? o.default,
+    },
+    AccessibilityInfo: { announceForAccessibility: (text: string) => h.announced.push(text) },
     StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 },
     useColorScheme: () => "light",
     View: (p: P) => createElement("div", aria(p), p.children),
@@ -116,7 +124,8 @@ beforeEach(() => {
   h.purchase = async () => ({ kind: "purchased", transaction: { id: "1", jws: "h.1.s" } });
   h.submit = async () => ({ finish: true, state: "active" });
   h.current = [];
-  for (const list of [h.pushed, h.replaced, h.shown, h.errors, h.prevent, h.noted]) list.length = 0;
+  for (const list of [h.pushed, h.replaced, h.shown, h.errors, h.prevent, h.noted, h.announced]) list.length = 0;
+  h.os = "ios";
   h.screen = {};
   vi.clearAllMocks();
 });
@@ -260,5 +269,34 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     expect(h.shown).toEqual([t("mobile.onboarding.pro.received")]);
     expect(h.haptic).toHaveBeenCalledTimes(1);
     expect(h.prevent.at(-1)).toBe(false);
+  });
+
+  it("VoiceOver hears each finished action's line under the buttons once, the same words twice too; a closed sheet and a purchase made say nothing there (Astra's code review of step 3, 4)", async () => {
+    await render();
+    await press(t("mobile.pro.apple.restore"));
+    await press(t("mobile.pro.apple.restore"));
+    expect(alert()).toBe(t("mobile.pro.apple.none"));
+    expect(h.announced).toEqual([t("mobile.pro.apple.none"), t("mobile.pro.apple.none")]);
+    h.prepare = async () => {
+      throw new Error("Terno’s server can’t be reached. Check your connection and try again.");
+    };
+    await press(GET);
+    expect(h.announced.at(-1)).toBe("Terno’s server can’t be reached. Check your connection and try again.");
+    h.prepare = null;
+    h.purchase = async () => ({ kind: "cancelled" });
+    await press(GET);
+    expect(h.announced).toHaveLength(3);
+    // a purchase made goes on with its snack, which announces itself
+    h.purchase = async () => ({ kind: "purchased", transaction: { id: "5", jws: "h.5.s" } });
+    await press(GET);
+    expect(h.announced).toHaveLength(3);
+  });
+
+  it("on Android the line's live region says it: nothing announced on top", async () => {
+    h.os = "android";
+    await render();
+    await press(t("mobile.pro.apple.restore"));
+    expect(alert()).toBe(t("mobile.pro.apple.none"));
+    expect(h.announced).toEqual([]);
   });
 });
