@@ -6,8 +6,10 @@ import type { PreparedReply, ThreadDetail } from "@terno/core";
 /**
  * Plan 380 §4 (plan 144, plan 339; the web's lib/replies.ts): the reply prepared for a conversation the phone's reader
  * has open, framework-free over the connection. Asked once the reader opens on a conversation that waits for the user's
- * answer (never a preview, Spam or Trash, nor one with a draft); `aiReply` brings it as it's written and when it's ready.
- * Leaving sends `ai.replyLeave`. Another message in the conversation, or one that stopped waiting, takes it away.
+ * answer (never a preview, Spam or Trash, nor one with a draft: not before its drafts are read); `aiReply` brings it as
+ * it's written and when it's ready. Leaving sends `ai.replyLeave`. Another message in the conversation, one that stopped
+ * waiting, or a draft of it saved meanwhile takes it away. Reply opened by hand (`composing`) stops one on its way, and
+ * nothing is asked after.
  *
  * Use and a pill (`take`) mark the row used (`ai.replyAct use`, once at a time) and the card goes; `giveBack` (the
  * draft it landed in taken back to nothing, or deleted) brings it back while it still answers the newest message.
@@ -18,15 +20,17 @@ export interface ReplyContext {
   /** `repliesOffered` for the conversation's account */
   offered: boolean;
   preview: boolean;
-  /** a draft of this conversation exists, or a composer is open on it */
-  drafted: boolean;
+  /** a saved draft of this conversation, other than one open in the composer; null: its drafts aren't read yet */
+  drafted: boolean | null;
+  /** a composer is open on it */
+  composing: boolean;
   /** the user's own addresses */
   mine: readonly string[];
 }
 
 /** Whether a reply is prepared for this conversation as the reader shows it (the web's rules, plan 144 and 215). */
 export function prepares(detail: ThreadDetail, c: Omit<ReplyContext, "mine">, now = Date.now()): boolean {
-  return c.offered && !c.preview && !c.drafted && !detail.thread.inSpam && !detail.thread.inTrash && waitsForReply(detail.thread, now);
+  return c.offered && !c.preview && c.drafted === false && !c.composing && !detail.thread.inSpam && !detail.thread.inTrash && waitsForReply(detail.thread, now);
 }
 
 export class ReplyCard {
@@ -44,6 +48,10 @@ export class ReplyCard {
   private taking = false;
   private closed = false;
   private asks = 0;
+  /** Reply was opened by hand: nothing more is asked */
+  private composed = false;
+  /** the conversation as last shown: a body that came while it was asked is seen when the answer comes */
+  private last: { detail: ThreadDetail; c: ReplyContext } | null = null;
 
   constructor(
     private readonly rpc: RpcLike,
@@ -65,22 +73,30 @@ export class ReplyCard {
     if (this.closed) return;
     const newest = detail.messages.at(-1)?.id ?? null;
     this.latest = newest;
+    this.last = { detail, c };
     if (this.reading) {
-      // another message came in, or it no longer waits: what's shown answered the last one, and nothing starts again
-      if ((this.newest !== null && newest !== this.newest) || !waitsForReply(detail.thread, this.now()) || !c.offered) this.leave();
-      else if (this.waitingFor !== null && detail.messages.find((m) => m.id === this.waitingFor)?.bodyState === "full") {
-        this.waitingFor = null;
-        void this.ask(detail, c);
-      }
+      // another message came in, or it no longer waits: what's shown answered the last one, and nothing starts again. A
+      // draft saved here is the reply: one prepared beside it goes (Astra's review of plan 380 steps 3 and 4, 5)
+      if ((this.newest !== null && newest !== this.newest) || !waitsForReply(detail.thread, this.now()) || !c.offered || c.drafted === true) this.leave();
+      else this.bodyCame();
       return;
     }
-    if (this.asks > 0 || !prepares(detail, c, this.now())) return;
+    if (this.asks > 0 || this.composed || !prepares(detail, c, this.now())) return;
     void this.ask(detail, c);
   }
 
-  /** Reply opened by hand while it writes: they asked for something else (the web's `composing`) */
+  /**
+   * Reply opened by hand: they asked for something else (the web's `composing`). Nothing is asked from now on; one on its
+   * way (asked, writing, or waiting for a body) stops, and what comes of it late is nobody's. A ready one stays.
+   */
   composing(): void {
-    if (!this.reading || this.shown?.phase !== "writing") return;
+    if (this.closed) return;
+    this.composed = true;
+    if (!this.reading || this.shown?.phase === "ready") return;
+    this.asks++;
+    this.waitingFor = null;
+    this.off?.();
+    this.off = null;
     this.show(null);
     void this.rpc.call("ai.replyStop", { threadId: this.threadId, dismiss: false }).catch(() => {});
   }
@@ -137,7 +153,19 @@ export class ReplyCard {
     const r = await this.rpc.call("ai.prepareReply", { threadId: this.threadId, accountId: detail.thread.accountId, to, cc, timezone: this.timezone() }).catch(() => ({ status: "none" as const }));
     if (this.closed || !this.reading || seq !== this.asks) return;
     if (r.status === "ready") this.show(r.row.state === "ready" ? { phase: "ready", row: r.row } : null);
-    else if (r.status === "waitingBody") this.waitingFor = r.messageId;
+    else if (r.status === "waitingBody") {
+      this.waitingFor = r.messageId;
+      // it may have come while this was asked: no change would say so again (review, 8). Once, for what was shown since
+      if (this.last?.detail !== detail) this.bodyCame();
+    }
+  }
+
+  /** The message it waits on has its text now (as last shown): asked again */
+  private bodyCame(): void {
+    const last = this.last;
+    if (this.waitingFor === null || !last || last.detail.messages.find((m) => m.id === this.waitingFor)?.bodyState !== "full") return;
+    this.waitingFor = null;
+    void this.ask(last.detail, last.c);
   }
 
   private listen(): void {

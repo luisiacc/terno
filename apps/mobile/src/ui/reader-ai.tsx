@@ -32,9 +32,10 @@ const uuid = () => globalThis.crypto.randomUUID();
 /**
  * Plan 380 §4 (design 04): the conversation's AI card, under its subject. Asked only while the reader is open and in
  * focus (never a preview): the summary where `summariesOffered` lets it, and the reply answers where `repliesOffered` does,
- * on one Whisper card. `handle` gets what the toolbar needs of it.
+ * on one Whisper card. `handle` gets what the toolbar needs of it. `drafts`: the conversation's, null until they're read
+ * (nothing is prepared before: one may be there).
  */
-export function ReaderAi({ detail, drafts, handle }: { detail: ThreadDetail; drafts: readonly Draft[]; handle: { current: ReaderAiHandle | null } }) {
+export function ReaderAi({ detail, drafts, handle }: { detail: ThreadDetail; drafts: readonly Draft[] | null; handle: { current: ReaderAiHandle | null } }) {
   const client = useClient();
   const boot = useBoot();
   const thread = detail.thread;
@@ -69,9 +70,12 @@ export function ReaderAi({ detail, drafts, handle }: { detail: ThreadDetail; dra
     cards.summary.changed(sources);
   }, [cards, sources]);
   const mine = (boot?.accounts ?? []).map((a) => a.email);
-  const drafted = drafts.length > 0 || composer.current()?.session.fields.threadId === thread.id;
+  const open = composer.current();
+  // the composer's own draft isn't one beside it: a reply taken back to nothing there brings the card back
+  const drafted = drafts === null ? null : drafts.some((d) => d.id !== open?.session.stored?.id);
+  const composing = open?.session.fields.threadId === thread.id;
   useEffect(() => {
-    cards?.reply?.shows(detail, { offered: replies, preview: false, drafted, mine });
+    cards?.reply?.shows(detail, { offered: replies, preview: false, drafted, composing, mine });
   });
   const summary = useCard(cards?.summary ?? null, NOTHING);
   const reply = useCard(cards?.reply ?? null, null);
@@ -93,6 +97,7 @@ export function ReaderAi({ detail, drafts, handle }: { detail: ThreadDetail; dra
       answer,
       now: (fields) => ({ offered: draftingOffered(offer, fields.accountId), signature: resolveSignature(fields, accounts, boot?.signatures ?? null)?.text ?? null }),
       stale: () => snack.error(t("mobile.replies.stale")),
+      changed: () => snack.error(t("mobile.replies.changed")),
     });
   };
   return <AiCardView summary={summary} reply={reply} onRetry={() => cards?.summary?.retry()} onAnswer={land} />;

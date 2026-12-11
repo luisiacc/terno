@@ -4703,6 +4703,7 @@ It contains none of your mail, contacts, settings or keys.
   // plan 380 §4–5: the reader's summary and reply answers, and Write with AI in the composer
   "mobile.summary.failed": "Couldn’t summarize this conversation.",
   "mobile.replies.stale": "That reply is out of date. Tap Reply to write one.",
+  "mobile.replies.changed": "The draft changed while the reply was opening, so it wasn’t put in.",
   "mobile.mailbox.writingFirst": "AI is still writing in your draft. Wait for it to finish, or stop it, then try again.",
   "mobile.write.placeholder": "What should it say?",
   "mobile.write.hintReply": "Writes in your draft, in your voice, from this conversation.",

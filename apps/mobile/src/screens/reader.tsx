@@ -71,8 +71,10 @@ export function Reader() {
   const listed = useMemo(() => placeOfParam(from), [from]);
   // its drafts, read again as a composer closes (no event says the phone's own saves: Astra's step 4 review, 5, 15)
   const touched = useSyncExternalStore(composer.subscribe, composer.touched);
-  const { data: allDrafts } = useRpc("drafts.list", valid && !preview ? {} : null, ["drafts", "changed"], touched);
+  const { data: allDrafts, error: draftsError } = useRpc("drafts.list", valid && !preview ? {} : null, ["drafts", "changed"], touched);
   const drafts = useMemo(() => (allDrafts ?? []).filter((d) => d.threadId === threadId).sort((a, b) => b.updatedAt - a.updatedAt), [allDrafts, threadId]);
+  // the AI card prepares nothing until it knows whether there's a draft here (a list that couldn't be read says none)
+  const draftsRead = allDrafts !== undefined || draftsError !== null;
   // the AI card's: what Reply opened by hand tells it (plan 380 §4)
   const ai = useRef<ReaderAiHandle | null>(null);
   if (!valid || (error && !data)) {
@@ -95,7 +97,7 @@ export function Reader() {
         </View>
       ) : (
         <>
-          <Conversation data={data} drafts={drafts} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          <Conversation data={data} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
           {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back() }} />}
         </>
@@ -135,7 +137,7 @@ function Toolbar({ data, draft, ai, acts }: { data: ThreadDetail; draft: Draft |
 }
 
 /** `ai`: the AI card's handle, null in a preview (which asks no AI: plan 380, nothing starts from a screen that isn't open) */
-function Conversation({ data, drafts, ai, remoteImages, appearance }: { data: ThreadDetail; drafts: readonly Draft[]; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+function Conversation({ data, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -156,7 +158,7 @@ function Conversation({ data, drafts, ai, remoteImages, appearance }: { data: Th
       <Text accessibilityRole="header" style={[styles.subject, { color: p.ink }]}>
         {thread.subject || t("common.noSubject")}
       </Text>
-      {ai && <ReaderAi detail={data} drafts={drafts} handle={ai} />}
+      {ai && <ReaderAi detail={data} drafts={draftsRead ? drafts : null} handle={ai} />}
       {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
       <ThreadFollowups thread={thread} messages={messages} />
       {messages.map((m, i) => (

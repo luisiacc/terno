@@ -110,4 +110,18 @@ describe("the reader's summary card (plan 380 §4)", () => {
     await settle();
     expect(c.state).toEqual({ kind: "ready", summary: summary("Newer") });
   });
+
+  it("a body that came while it was written is seen when it's done: it doesn't stay blank (Astra's review, 8)", async () => {
+    let first: ((v: unknown) => void) | null = null;
+    const { rpc, calls } = engine({ "ai.summaries.get": () => ({ state: "none" }), "ai.summarize": () => (first === null ? new Promise((r) => (first = r)) : { status: "ready", summary: summary("Now") }) });
+    const c = card(rpc);
+    c.open("1:pending:0");
+    await settle();
+    c.changed("1:full:0");
+    first!({ status: "waitingBody" });
+    await settle();
+    await settle();
+    expect(calls.filter((x) => x.method === "ai.summarize")).toHaveLength(2);
+    expect(c.state).toEqual({ kind: "ready", summary: summary("Now") });
+  });
 });

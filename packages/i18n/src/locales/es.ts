@@ -4635,6 +4635,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   // plan 380 §4–5: the reader's summary and reply answers, and Write with AI in the composer
   "mobile.summary.failed": "No se pudo resumir esta conversación.",
   "mobile.replies.stale": "Esa respuesta ya no está al día. Toca Responder para escribir una.",
+  "mobile.replies.changed": "El borrador cambió mientras se abría la respuesta, así que no se añadió.",
   "mobile.mailbox.writingFirst": "La IA aún está escribiendo en tu borrador. Espera a que termine, o detenla, y vuelve a intentarlo.",
   "mobile.write.placeholder": "¿Qué debería decir?",
   "mobile.write.hintReply": "Escribe en tu borrador, con tu estilo, a partir de esta conversación.",

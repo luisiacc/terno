@@ -13,7 +13,9 @@ import { t } from "@terno/i18n";
  * - the summary;
  * - one line, with Try Again, when it couldn't be written (or the automatic one for new mail failed: `failed`).
  *
- * A summary being written when the reader goes is left to finish: the backend keeps it for the next opening.
+ * A summary being written when the reader goes is left to finish: the backend keeps it for the next opening. The
+ * messages changing while one is written (a body that came) are looked at again once it's done: no other change would
+ * ask (Astra's review of plan 380 steps 3 and 4, 8).
  */
 export type SummaryShown = { kind: "nothing" } | { kind: "writing" } | { kind: "ready"; summary: AiSummary } | { kind: "failed"; message: string };
 
@@ -100,12 +102,20 @@ export class SummaryCard {
     this.reads++;
     this.show({ kind: "writing" });
     const since = this.o.since();
+    const asked = this.sources;
     try {
       const result = await this.rpc.call("ai.summarize", { threadId: this.threadId, requestId, ...(since !== undefined ? { since } : {}) });
       if (this.running !== requestId) return;
       this.running = null;
-      if (result.status === "ready") return this.show({ kind: "ready", summary: result.summary });
-      // the message's text isn't here yet: nothing is said, and it goes on when it is
+      const moved = this.sources !== asked;
+      if (result.status === "ready") {
+        this.show({ kind: "ready", summary: result.summary });
+        // written from the messages as they were: what's stored now may be out of date
+        if (moved) void this.read(true);
+        return;
+      }
+      // the message's text isn't here yet: nothing is said, and it goes on when it is (now, if it came meanwhile)
+      if (moved) return void this.summarize();
       this.waiting = true;
       this.show(NOTHING);
     } catch (error) {

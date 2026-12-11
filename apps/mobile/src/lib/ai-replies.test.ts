@@ -15,7 +15,7 @@ const me = { name: "Luis", email: "luis@acme.studio" };
 const message = (id: number, bodyState = "full") => ({ id, accountId: 2, isSent: false, from: yuki, to: [me], cc: [], subject: "Propuesta", date: 1, bodyText: "¿El jueves?", bodyState, snippet: "", attachments: [] });
 const detail = (o: { messages?: ReturnType<typeof message>[]; waitingSince?: number | null; inSpam?: boolean; inTrash?: boolean } = {}) =>
   ({ thread: { id: 7, accountId: 2, subject: "Propuesta", waitingSince: o.waitingSince === undefined ? NOW - 1000 : o.waitingSince, inSpam: o.inSpam ?? false, inTrash: o.inTrash ?? false }, messages: o.messages ?? [message(3)] }) as unknown as ThreadDetail;
-const ctx = (over: Partial<ReplyContext> = {}): ReplyContext => ({ offered: true, preview: false, drafted: false, mine: [me.email], ...over });
+const ctx = (over: Partial<ReplyContext> = {}): ReplyContext => ({ offered: true, preview: false, drafted: false, composing: false, mine: [me.email], ...over });
 const row = (over: Partial<PreparedReply> = {}) => ({ rowId: "row1", threadId: 7, revision: 1, state: "ready", body: "Sí, el jueves.", answers: [], answeringMessageId: 3, to: [yuki], cc: [], ...over }) as PreparedReply;
 const accounts = [{ id: 2, email: me.email }] as Account[];
 
@@ -33,6 +33,9 @@ describe("the reader's reply answers (plan 380 §4)", () => {
     expect(prepares(detail({ inTrash: true }), ctx(), NOW)).toBe(false);
     expect(prepares(detail(), ctx({ preview: true }), NOW)).toBe(false);
     expect(prepares(detail(), ctx({ drafted: true }), NOW)).toBe(false);
+    // its drafts not read yet: one may be there
+    expect(prepares(detail(), ctx({ drafted: null }), NOW)).toBe(false);
+    expect(prepares(detail(), ctx({ composing: true }), NOW)).toBe(false);
     expect(prepares(detail(), ctx({ offered: false }), NOW)).toBe(false);
   });
 
@@ -99,6 +102,59 @@ describe("the reader's reply answers (plan 380 §4)", () => {
     expect(c.card.state).toBeNull();
     expect(c.calls.at(-1)).toEqual({ method: "ai.replyStop", params: { threadId: 7, dismiss: false } });
   });
+
+  it("waits for the conversation's drafts before asking, and a draft saved beside a ready one takes it away (Astra's review, 5)", async () => {
+    const c = card({ "ai.prepareReply": () => ({ status: "ready", row: row() }) });
+    c.card.shows(detail(), ctx({ drafted: null }));
+    await settle();
+    expect(c.methods()).toEqual([]);
+    c.card.shows(detail(), ctx());
+    await settle();
+    expect(c.card.state).toMatchObject({ phase: "ready" });
+    c.card.shows(detail(), ctx({ drafted: true }));
+    expect(c.card.state).toBeNull();
+    expect(c.methods()).toEqual(["ai.prepareReply", "ai.replyLeave"]);
+  });
+
+  it("Reply opened by hand before a word is written stops it, and what comes of it late is nobody's (review, 6)", async () => {
+    let answer!: (v: unknown) => void;
+    const c = card({ "ai.prepareReply": () => new Promise((r) => (answer = r)) });
+    c.card.shows(detail(), ctx());
+    c.card.composing();
+    expect(c.calls.at(-1)).toEqual({ method: "ai.replyStop", params: { threadId: 7, dismiss: false } });
+    answer({ status: "ready", row: row() });
+    await settle();
+    c.emit("aiReply", { threadId: 7, phase: "writing", text: "late" });
+    expect(c.card.state).toBeNull();
+
+    // waiting for a body: the body coming asks nothing
+    const w = card({ "ai.prepareReply": () => ({ status: "waitingBody", messageId: 3 }) });
+    w.card.shows(detail({ messages: [message(3, "pending")] }), ctx());
+    await settle();
+    w.card.composing();
+    w.card.shows(detail({ messages: [message(3, "full")] }), ctx());
+    await settle();
+    expect(w.methods()).toEqual(["ai.prepareReply", "ai.replyStop"]);
+
+    // before anything was asked: nothing is, after
+    const b = card({ "ai.prepareReply": () => ({ status: "started" }) });
+    b.card.composing();
+    b.card.shows(detail(), ctx());
+    await settle();
+    expect(b.methods()).toEqual([]);
+  });
+
+  it("a body that came while it was asked is seen when the answer says it's still downloading (review, 8)", async () => {
+    let first: ((v: unknown) => void) | null = null;
+    const c = card({ "ai.prepareReply": () => (first === null ? new Promise((r) => (first = r)) : { status: "ready", row: row() }) });
+    c.card.shows(detail({ messages: [message(3, "pending")] }), ctx());
+    c.card.shows(detail({ messages: [message(3, "full")] }), ctx());
+    first!({ status: "waitingBody", messageId: 3 });
+    await settle();
+    await settle();
+    expect(c.methods()).toEqual(["ai.prepareReply", "ai.prepareReply"]);
+    expect(c.card.state).toEqual({ phase: "ready", row: row() });
+  });
 });
 
 describe("Use and a pill land in the reply composer (plan 339 on the phone)", () => {
@@ -112,8 +168,9 @@ describe("Use and a pill land in the reply composer (plan 339 on the phone)", ()
     c.card.shows(detail(), ctx());
     await settle();
     let stale = 0;
-    const go = (answer: Parameters<typeof landReply>[0]["answer"]) => landReply({ rpc: c.rpc, card: c.card, detail: detail(), accounts, answer, now: () => ({ offered: true, signature: "Luis" }), stale: () => stale++ });
-    return { ...c, go, stale: () => stale };
+    let changed = 0;
+    const go = (answer: Parameters<typeof landReply>[0]["answer"]) => landReply({ rpc: c.rpc, card: c.card, detail: detail(), accounts, answer, now: () => ({ offered: true, signature: "Luis" }), stale: () => stale++, changed: () => changed++ });
+    return { ...c, go, stale: () => stale, changed: () => changed };
   };
 
   it("Use marks the row used, the card goes, and its words are the reply's body", async () => {
@@ -150,5 +207,21 @@ describe("Use and a pill land in the reply composer (plan 339 on the phone)", ()
     await settle();
     expect(c.stale()).toBe(1);
     expect(composer.current()).toBeNull();
+  });
+
+  it("a composer written in while the row was being taken gets none of it, and the card is offered again (Astra's review, 2)", async () => {
+    let act!: (v: unknown) => void;
+    const c = await land({ "ai.replyAct": (p) => (p.action === "use" ? new Promise((r) => (act = r)) : { ...row(), revision: 3, state: "ready" }) }, row());
+    const going = c.go(null);
+    await settle();
+    const open = composer.current()!;
+    open.session.edit({ toText: "someone@else.com" });
+    act({ ...row(), revision: 2, state: "used" });
+    await going;
+    await settle();
+    expect(open.session.fields).toMatchObject({ toText: "someone@else.com", bodyText: "" });
+    expect(c.changed()).toBe(1);
+    expect(c.calls.at(-1)!.params).toMatchObject({ action: "restore", revision: 2 });
+    expect(c.card.state).toMatchObject({ phase: "ready", row: { revision: 3 } });
   });
 });
