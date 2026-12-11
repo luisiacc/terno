@@ -738,8 +738,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
         const box = (await img.boundingBox())!;
         expect(box.width * box.height, `${path} #${i}`).toBeGreaterThan(100 * 60);
       }
-      // the drawn slot (the AI tools' connector): there, shown, at a real size, within the screen
-      const art = page.locator("main [data-illustration=agents]");
+      // the drawn slot (the AI tools' answer, plan 378): there, shown, at a real size, within the screen
+      const art = page.locator("main [data-illustration=agents-ask]");
       await art.scrollIntoViewIfNeeded();
       await expect(art, path).toBeVisible();
       const artBox = (await art.boundingBox())!;
@@ -758,20 +758,35 @@ test("on a phone every picture shows whole, at its own aspect ratio (plan 341)",
     await page.setViewportSize({ width, height: 844 });
     for (const path of ["/", "/es/", ...DESIGNS.map((d) => `/designs/${d}/`)]) {
       await page.goto(path);
-      // the AI tools' connector, drawn: stacked (one column), every part inside the drawing and the screen, either side
-      const art = page.locator("main [data-illustration=agents]");
+      // the AI tools' answer, drawn (plan 378): every part, of every app's conversation, inside the drawing and the screen
+      const art = page.locator("main [data-illustration=agents-ask]");
       if (!path.includes("midnight")) {
         await art.scrollIntoViewIfNeeded();
-        const fits = await art.evaluate((f) => {
+        const outside = await art.evaluate((f) => {
           const b = f.getBoundingClientRect();
-          const inside = [...f.querySelectorAll("*")].every((e) => {
-            const r = e.getBoundingClientRect();
-            return r.left >= Math.max(0, b.left) - 0.5 && r.right <= Math.min(innerWidth, b.right) + 0.5;
-          });
-          const columns = getComputedStyle(f.firstElementChild!).gridTemplateColumns.split(" ").length;
-          return { inside, columns };
+          // (a drawing's gradient defines no box of its own; the text for assistive technology isn't drawn)
+          return [...f.querySelectorAll("*")]
+            .filter((e) => !e.closest(".sr-only"))
+            .filter((e) => {
+              const r = e.getBoundingClientRect();
+              return !(!r.width && !r.height) && !(r.left >= Math.max(0, b.left) - 0.5 && r.right <= Math.min(innerWidth, b.right) + 0.5);
+            })
+            .map((e) => `${e.tagName} ${e.getAttribute("class") ?? ""}`);
         });
-        expect(fits, `${path} ${width} agents`).toEqual({ inside: true, columns: 1 });
+        expect(outside, `${path} ${width} agents`).toEqual([]);
+        // and every line of text inside the window that would clip it (Codex review: a box can hold text wider than it)
+        const clipped = await art.locator(".ask-window").evaluate((w) => {
+          const b = w.getBoundingClientRect();
+          const walker = document.createTreeWalker(w, NodeFilter.SHOW_TEXT);
+          const out: string[] = [];
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            for (const r of range.getClientRects()) if (r.width && (r.left < b.left - 0.5 || r.right > b.right + 0.5)) out.push(n.textContent!.slice(0, 30));
+          }
+          return out;
+        });
+        expect(clipped, `${path} ${width} agents text`).toEqual([]);
       }
       // every picture shown: drawn at its file's proportions, and nothing around it (a frame, the screen) cuts any side of
       // it, except a Midnight peek's foot, which its stage hides at every width by design (and Ask's peek, framed at every
@@ -1005,4 +1020,110 @@ test("pricing's buttons follow the window across the phone's width, and back (pl
     await expect.poll(state, os).toEqual(wide);
     await context.close();
   }
+});
+
+// plan 378: the AI tools' answer asks in Claude, then ChatGPT, then Gemini, every 6 s while it's on screen; a mark in its
+// foot shows that app's and stops it; the window never changes size; nothing the CSP refuses while it moves
+test.describe("the AI tools' answer (plan 378)", () => {
+  const shown = (page: import("@playwright/test").Page) =>
+    page.locator("[data-illustration=agents-ask] .ask-chat").evaluateAll((chats) =>
+      chats.filter((c) => [...c.querySelectorAll<HTMLElement>(".ask-step")].every((s) => getComputedStyle(s).visibility === "visible" && getComputedStyle(s).opacity === "1")).map((c) => c.getAttribute("data-ask-i")),
+    );
+
+  test("cycles Claude, ChatGPT, Gemini while on screen, holds its size, and a mark stops it on that app", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    await page.clock.install();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const ask = page.locator("[data-illustration=agents-ask]");
+    // off screen it doesn't move
+    await page.clock.runFor(13_000);
+    await expect(ask).toHaveAttribute("data-ask", "0");
+    await ask.scrollIntoViewIfNeeded();
+    // the observer hears it's on screen (real time: the page's clock is held)
+    await page.waitForTimeout(500);
+    const box = await ask.boundingBox();
+    const next = await page.locator("footer").last().boundingBox();
+    for (const n of ["1", "2", "0"]) {
+      await page.clock.runFor(6_100);
+      await expect(ask).toHaveAttribute("data-ask", n);
+      await expect.poll(() => shown(page)).toEqual([n]);
+      // the window as tall as the tallest of the three: nothing under it moves
+      expect(await ask.boundingBox(), n).toEqual(box);
+      expect(await page.locator("footer").last().boundingBox(), n).toEqual(next);
+    }
+    // a hidden tab doesn't move it either
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.clock.runFor(13_000);
+    await expect(ask).toHaveAttribute("data-ask", "0");
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { value: false, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    // Gemini's mark: its conversation, pressed, and the cycle stops there
+    const gemini = ask.getByRole("button", { name: "Gemini" });
+    await expect(gemini).toBeEnabled();
+    await gemini.click();
+    await expect(ask).toHaveAttribute("data-ask", "2");
+    await expect(gemini).toHaveAttribute("aria-pressed", "true");
+    await expect(ask.getByRole("button", { name: "Claude" })).toHaveAttribute("aria-pressed", "false");
+    await page.clock.runFor(20_000);
+    await expect(ask).toHaveAttribute("data-ask", "2");
+    await expect.poll(() => shown(page)).toEqual(["2"]);
+    expect(errors).toEqual([]);
+  });
+
+  test("holds while a mark has keyboard focus, and only moves with most of it on screen", async ({ page }) => {
+    await page.clock.install();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const ask = page.locator("[data-illustration=agents-ask]");
+    // a sliver at the screen's foot: it waits
+    await ask.evaluate((el) => scrollTo({ top: scrollY + el.getBoundingClientRect().top - innerHeight + 40, behavior: "instant" }));
+    await page.waitForTimeout(500);
+    await page.clock.runFor(13_000);
+    await expect(ask).toHaveAttribute("data-ask", "0");
+    await ask.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    // a mark focused: what it says doesn't change under the reader
+    await ask.getByRole("button", { name: "ChatGPT" }).focus();
+    await page.clock.runFor(13_000);
+    await expect(ask).toHaveAttribute("data-ask", "0");
+    await page.keyboard.press("Enter");
+    await expect(ask).toHaveAttribute("data-ask", "1");
+    await expect(ask.getByRole("button", { name: "ChatGPT" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("stays on Claude's for a reader who asks for less motion, whose marks still show each app's", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.clock.install();
+    await page.goto("/");
+    const ask = page.locator("[data-illustration=agents-ask]");
+    await ask.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    await page.clock.runFor(20_000);
+    await expect(ask).toHaveAttribute("data-ask", "0");
+    await ask.getByRole("button", { name: "ChatGPT" }).click();
+    // at once: nothing animates for this reader
+    expect(await shown(page)).toEqual(["1"]);
+  });
+});
+
+test.describe("without the script", () => {
+  test.use({ javaScriptEnabled: false });
+  test("the AI tools' answer is Claude's, whole, and its marks aren't buttons that do nothing (plan 378)", async ({ page }) => {
+    await page.goto("/");
+    const ask = page.locator("[data-illustration=agents-ask]");
+    await ask.scrollIntoViewIfNeeded();
+    expect(await shown(page)).toEqual(["0"]);
+    for (const name of ["Claude", "ChatGPT", "Gemini"]) await expect(ask.getByRole("button", { name })).toBeDisabled();
+  });
+  const shown = (page: import("@playwright/test").Page) =>
+    page.locator("[data-illustration=agents-ask] .ask-chat").evaluateAll((chats) =>
+      chats.filter((c) => [...c.querySelectorAll<HTMLElement>(".ask-step")].every((s) => getComputedStyle(s).visibility === "visible" && getComputedStyle(s).opacity === "1")).map((c) => c.getAttribute("data-ask-i")),
+    );
 });

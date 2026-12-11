@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
-import { AgentsArt } from "../parts/agents-art";
+import { AgentsAsk } from "../parts/agents-ask";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
 import { DOWNLOAD_ANCHOR, DownloadLinux, DownloadMac, DownloadWindows, OtherDownloads, PhoneGet, WaitlistLink } from "../parts/download";
 import { WINDOWS_STORE } from "../windows";
@@ -189,7 +189,7 @@ export const Letter: HomeDesign = ({ copy }) => {
               )
             }
           >
-            {"art" in part ? <AgentsArt copy={copy} className="mt-10" /> : <Detail copy={copy} name={part.shot} narrow={part.narrow} />}
+            {"art" in part ? <AgentsAsk copy={copy} className="mt-10" /> : <Detail copy={copy} name={part.shot} narrow={part.narrow} />}
           </Part>
         ))}
 

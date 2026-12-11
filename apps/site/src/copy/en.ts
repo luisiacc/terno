@@ -109,6 +109,38 @@ export const en = {
       accounts: "Your accounts",
       running: "Only while Terno is running",
     },
+    /**
+     * the AI tools' part on the home page (parts/agents-ask.tsx, plan 378): a question asked in Claude, then ChatGPT, then
+     * Gemini, answered from the showcase's mail through Terno. Each line's `who` leads it in bold; `from` names the
+     * showcase's accounts (Personal, Northwind, Studio, Outlook) it came from. The apps' names and the tool's aren't
+     * translated; the sentence for assistive technology covers all three
+     */
+    agentsAsk: {
+      label:
+        "An AI app on your computer, Claude, ChatGPT or Gemini, answering questions from your mail through Terno: what Marta and Priya asked this week, whether Isabella has paid, what’s due by Friday. It reads through Terno on this computer, read only unless you allow more, and only while Terno is running.",
+      foot: "On this computer, only while Terno is running",
+      pick: "Example shown",
+      chats: {
+        claude: {
+          question: "What did Marta and Priya ask me for this week?",
+          lines: [
+            { who: "Marta", text: "asked whether dinner with Alex on Saturday still works.", from: "Personal" },
+            { who: "Priya", text: "wants the headline to wrap after “made”, and the third photo swapped for one from the workshop shoot.", from: "Studio" },
+          ],
+        },
+        chatgpt: {
+          question: "Has Isabella paid the invoice yet?",
+          lines: [{ who: "Half is on its way.", text: "She sent it by bank transfer, due to arrive by Friday. The rest follows when the product pages go live.", from: "Studio" }],
+        },
+        gemini: {
+          question: "What’s due by Friday?",
+          lines: [
+            { who: "Theo", text: "wants your comments on the Q4 roadmap draft by Friday.", from: "Northwind" },
+            { who: "Nadia", text: "needs your onboarding screens before Thursday’s design review.", from: "Northwind" },
+          ],
+        },
+      },
+    },
     closing: {
       title: "Your mail, made to measure.",
       body: "The email app is free for Mac and Linux. Terno Pro adds the AI.",

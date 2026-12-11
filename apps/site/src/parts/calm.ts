@@ -45,8 +45,8 @@ export const CALM_LOOKS = [
 ] as const satisfies readonly { id: keyof SiteCopy["calm"]["free"]["looks"]; shot: ShotName; mode: "light" | "dark" }[];
 
 type FreePart = { id: Reason; shot: ShotName; narrow: boolean };
-/** a part drawn rather than captured (`art`): the AI tools' connector (parts/agents-art.tsx, the owner's follow-up) */
-type DrawnPart = { id: Reason; art: "agents" };
+/** a part drawn rather than captured (`art`): the AI tools' answer, Ask (parts/agents-ask.tsx, plan 378) */
+type DrawnPart = { id: Reason; art: "agents-ask" };
 
 /**
  * The free wins right under the hero (the thirteenth round): search across every account, then the connector for AI tools
@@ -54,7 +54,7 @@ type DrawnPart = { id: Reason; art: "agents" };
  */
 export const CALM_EARLY = [
   { id: "search", shot: "find-detail", narrow: true },
-  { id: "agents", art: "agents" },
+  { id: "agents", art: "agents-ask" },
 ] as const satisfies readonly (FreePart | DrawnPart)[];
 
 /** the free app's own parts after its break */

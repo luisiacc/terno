@@ -535,3 +535,116 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
   padding: 0.8rem 0;
   font-size: 15px;
 }
+
+/* the AI tools' part, Ask (parts/agents-ask.tsx, plan 378): a window in the design's paper; the app shown is `data-ask`
+   on the figure (client.ts steps it). All three apps and conversations share one grid cell, so the window is as tall as
+   the tallest and never jumps. The outgoing one fades and sinks a little, quickly; the incoming one rises into place in
+   a cascade (title, question, tool call, answer). Only opacity and transform move; the reduced-motion rule above turns
+   the transitions off, and client.ts doesn't step it then */
+.ask { --ask-paper: var(--l-raise, var(--l-bg)); --ask-key: var(--l-key, var(--l-band)); }
+.ask-window {
+  overflow: hidden;
+  border: 1px solid var(--l-line);
+  border-radius: 14px;
+  background: var(--ask-paper);
+  box-shadow: var(--l-shadow);
+}
+.ask-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 40px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--l-line);
+  font-size: 13px;
+  font-weight: 500;
+}
+.ask-dots { display: flex; gap: 6px; }
+.ask-dots i { width: 10px; height: 10px; border-radius: 99px; background: var(--l-line); }
+.ask-stack { display: grid; }
+.ask-stack > * { grid-area: 1 / 1; }
+.ask-app { display: flex; align-items: center; gap: 7px; }
+.ask-body { padding: 20px 22px 22px; font-size: 15px; line-height: 1.55; }
+.ask-q { display: flex; gap: 10px; }
+.ask-prompt { color: var(--l-muted); }
+.ask-call { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; font-size: 13px; }
+.ask-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px 3px 4px;
+  border: 1px solid var(--l-line);
+  border-radius: 99px;
+  background: var(--ask-key);
+  font-weight: 500;
+}
+.ask-chip svg { border-radius: 5px; }
+.ask-read { display: inline-flex; align-items: center; gap: 5px; color: var(--l-muted); }
+.ask-answer { margin-top: 14px; padding-left: 14px; border-left: 2px solid var(--l-line); }
+.ask-answer > p + p { margin-top: 8px; }
+.ask-answer strong { font-weight: 600; }
+.ask-acct { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; font-size: 12.5px; color: var(--l-muted); white-space: nowrap; vertical-align: 0.05em; }
+.ask-acct i { width: 7px; height: 7px; border-radius: 1.5px; transform: rotate(45deg); }
+.ask-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--l-muted);
+}
+.ask-where { display: inline-flex; align-items: center; gap: 6px; }
+.ask-tiles { display: inline-flex; gap: 6px; }
+.ask-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--l-line);
+  border-radius: 7px;
+  background: var(--ask-paper);
+  color: var(--l-ink, var(--l-fg));
+}
+/* the marks of the apps not shown are faint; the button itself, and its focus ring, never are */
+.ask-tile svg { opacity: 0.4; }
+@container (max-width: 440px) {
+  .ask-body { padding: 16px 16px 18px; font-size: 14px; }
+}
+
+/* the state: hidden (and out of reach of selection and find) once faded; the one shown, in place. The one leaving
+   (`data-ask-out`, for a moment) fades and lifts a little; the one arriving rises from just below, its parts in turn,
+   starting as the other is nearly gone so two never overlap */
+.ask-step {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(6px);
+}
+.ask[data-ask-out="0"] [data-ask-i="0"] .ask-step, .ask[data-ask-out="0"] .ask-step[data-ask-i="0"],
+.ask[data-ask-out="1"] [data-ask-i="1"] .ask-step, .ask[data-ask-out="1"] .ask-step[data-ask-i="1"],
+.ask[data-ask-out="2"] [data-ask-i="2"] .ask-step, .ask[data-ask-out="2"] .ask-step[data-ask-i="2"] { transform: translateY(-4px); }
+.ask[data-ask="0"] [data-ask-i="0"] .ask-step, .ask[data-ask="0"] .ask-step[data-ask-i="0"],
+.ask[data-ask="1"] [data-ask-i="1"] .ask-step, .ask[data-ask="1"] .ask-step[data-ask-i="1"],
+.ask[data-ask="2"] [data-ask-i="2"] .ask-step, .ask[data-ask="2"] .ask-step[data-ask-i="2"] {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
+/* motion only once it has moved (`data-ask-live`, client.ts): never on the page's first style, which Chrome can otherwise
+   animate inside a container query's container */
+.ask[data-ask-live] .ask-step { transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms; }
+.ask[data-ask-live][data-ask="0"] [data-ask-i="0"] .ask-step, .ask[data-ask-live][data-ask="0"] .ask-step[data-ask-i="0"],
+.ask[data-ask-live][data-ask="1"] [data-ask-i="1"] .ask-step, .ask[data-ask-live][data-ask="1"] .ask-step[data-ask-i="1"],
+.ask[data-ask-live][data-ask="2"] [data-ask-i="2"] .ask-step, .ask[data-ask-live][data-ask="2"] .ask-step[data-ask-i="2"] {
+  transition: opacity 480ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--ask-delay), transform 480ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--ask-delay), visibility 0s;
+}
+.ask[data-ask-live] .ask-tile svg { transition: opacity 400ms ease; }
+.ask-step { --ask-delay: 140ms; }
+.ask-d1 { --ask-delay: 180ms; }
+.ask-d2 { --ask-delay: 230ms; }
+.ask-d3 { --ask-delay: 280ms; }
+.ask-tile:enabled { cursor: pointer; }
+.ask-tile:enabled:hover svg { opacity: 0.75; }
+.ask[data-ask="0"] .ask-tile[data-ask-i="0"] svg, .ask[data-ask="1"] .ask-tile[data-ask-i="1"] svg, .ask[data-ask="2"] .ask-tile[data-ask-i="2"] svg { opacity: 1; }

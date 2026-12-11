@@ -201,3 +201,72 @@ document.addEventListener("click", (e) => {
     enlarge(shot);
   }
 });
+
+// the AI tools' part (parts/agents-ask.tsx, plan 378): the next app's conversation every few seconds, Claude, ChatGPT,
+// Gemini and round again, only while most of it is on screen and the tab is shown, and not at all for a reader who asks
+// for less motion. Its foot's marks show their app's and stop the cycle for good (a reader's way to pause it, WCAG
+// 2.2.2). The one leaving is marked `data-ask-out` for a moment, so it lifts away while the next rises; `data-ask-live`
+// lets it move only from the first change on (styles.css)
+const ASK_EVERY = 6000;
+const ASK_OUT = 400;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+for (const ask of document.querySelectorAll<HTMLElement>("[data-ask]")) {
+  const picks = [...ask.querySelectorAll<HTMLButtonElement>("button[data-ask-pick]")];
+  const count = ask.querySelectorAll(".ask-chat").length;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let out: ReturnType<typeof setTimeout> | undefined;
+  let seen = false;
+  let held = false;
+  let focused = false;
+  const moving = () => seen && !held && !focused && !document.hidden && !still.matches && count > 1;
+  const show = (i: number) => {
+    const from = ask.dataset.ask!;
+    if (from === String(i)) return;
+    ask.dataset.askLive = "";
+    ask.dataset.askOut = from;
+    ask.dataset.ask = String(i);
+    for (const b of picks) b.setAttribute("aria-pressed", String(b.dataset.askPick === String(i)));
+    clearTimeout(out);
+    if (!still.matches) out = setTimeout(() => delete ask.dataset.askOut, ASK_OUT);
+    else delete ask.dataset.askOut;
+  };
+  const run = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (moving())
+      timer = setTimeout(() => {
+        if (!moving()) return;
+        show((Number(ask.dataset.ask) + 1) % count);
+        run();
+      }, ASK_EVERY);
+  };
+  for (const b of picks) {
+    b.disabled = false;
+    b.addEventListener("click", () => {
+      held = true;
+      run();
+      show(Number(b.dataset.askPick));
+    });
+  }
+  // keyboard focus on its marks holds it, so what a mark says (pressed or not) doesn't change under the reader
+  const group = picks[0]?.parentElement;
+  group?.addEventListener("focusin", () => {
+    focused = true;
+    run();
+  });
+  group?.addEventListener("focusout", (e) => {
+    if (group.contains((e as FocusEvent).relatedTarget as Node | null)) return;
+    focused = false;
+    run();
+  });
+  // at least half of it on screen (the observer also calls at 0, so it hears it leave)
+  new IntersectionObserver(
+    ([entry]) => {
+      seen = entry!.intersectionRatio >= 0.5;
+      run();
+    },
+    { threshold: [0, 0.5] },
+  ).observe(ask);
+  document.addEventListener("visibilitychange", run);
+  still.addEventListener("change", run);
+}

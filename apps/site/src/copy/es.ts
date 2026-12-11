@@ -83,6 +83,32 @@ export const es: SiteCopy = {
       accounts: "Tus cuentas",
       running: "Solo con Terno en marcha",
     },
+    agentsAsk: {
+      label:
+        "Una app de IA en tu ordenador, Claude, ChatGPT o Gemini, respondiendo preguntas sobre tu correo a través de Terno: qué pidieron Marta y Priya esta semana, si Isabella ha pagado, qué hay para el viernes. Lee a través de Terno en este ordenador, solo leer salvo que le des más permisos, y solo con Terno en marcha.",
+      foot: "En este ordenador, solo con Terno en marcha",
+      pick: "Ejemplo mostrado",
+      chats: {
+        claude: {
+          question: "¿Qué me pidieron Marta y Priya esta semana?",
+          lines: [
+            { who: "Marta", text: "pregunta si sigue en pie la cena del sábado con Alex.", from: "Personal" },
+            { who: "Priya", text: "quiere que el titular salte de línea después de «made» y cambiar la tercera foto por una de la sesión en el taller.", from: "Studio" },
+          ],
+        },
+        chatgpt: {
+          question: "¿Ya pagó Isabella la factura?",
+          lines: [{ who: "La mitad va en camino.", text: "La envió por transferencia y debería llegar el viernes. El resto llega cuando las páginas de producto estén publicadas.", from: "Studio" }],
+        },
+        gemini: {
+          question: "¿Qué tengo para el viernes?",
+          lines: [
+            { who: "Theo", text: "quiere tus comentarios sobre el borrador del roadmap del Q4 para el viernes.", from: "Northwind" },
+            { who: "Nadia", text: "necesita tus pantallas de onboarding antes de la revisión de diseño del jueves.", from: "Northwind" },
+          ],
+        },
+      },
+    },
     closing: {
       title: "Tu correo, hecho a medida.",
       body: "La app de correo es gratis para Mac y Linux. Terno Pro añade la IA.",

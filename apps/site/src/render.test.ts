@@ -2,6 +2,7 @@ import { JSDOM } from "jsdom";
 import { describe, expect, it, vi } from "vitest";
 import { COPY } from "./copy";
 import { POLICY_DATES } from "./copy/windows";
+import { ASK_APPS } from "./parts/agents-ask";
 import { BLOG_POSTS, blogMarkdownPath, blogPath } from "./blog/posts";
 import { render, routes, staticTextFiles } from "./entry-server";
 import { BUILTIN_THEMES, DEFAULT_AGENTS, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
@@ -952,21 +953,74 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     for (const lang of LANGS) expect(COPY[lang].meta.description, lang).not.toMatch(/the few|los pocos/);
   });
 
-  it("draws the AI tools' connector (the owner's follow-up): the tools with their own marks, Terno on this computer at the app's Read only, the accounts, only while Terno is running; one picture to assistive technology", () => {
+  it("asks in Claude, then ChatGPT, then Gemini (plan 378): a question answered from the showcase's mail through Terno at the app's Read only, Claude's shown without the script; one picture to assistive technology", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const where = `${lang} ${design}`;
-        const a = COPY[lang].calm.agentsArt;
-        const art = page(lang, design).querySelector("[data-illustration=agents]")!;
-        expect([art.tagName, art.getAttribute("role"), art.getAttribute("aria-label")], where).toEqual(["FIGURE", "img", a.label]);
-        for (const name of ["Claude Code", "Codex", "Claude Desktop"]) expect(art.textContent, `${where} ${name}`).toContain(name);
-        // Claude's mark for Claude Code and Claude Desktop, OpenAI's for Codex; Terno's own icon
-        expect([...art.querySelectorAll("[data-agent-mark]")].map((m) => m.getAttribute("data-agent-mark")), where).toEqual(["claude", "openai", "claude"]);
+        const a = COPY[lang].calm.agentsAsk;
+        const doc = page(lang, design);
+        // the drawing (its foot's words and buttons included) around the one picture
+        const ask = doc.querySelector("[data-illustration=agents-ask]")!;
+        const art = ask.querySelector("figure[role=img]")!;
+        expect([art.tagName, art.getAttribute("role"), art.getAttribute("aria-label"), ask.getAttribute("data-ask")], where).toEqual(["FIGURE", "img", a.label, "0"]);
+        // the old connector isn't on the home page any more (the blog keeps it, below)
+        expect(doc.querySelector("[data-illustration=agents]"), where).toBeNull();
+        // each app, its own mark: in the title bar, then the foot's buttons; a conversation for each, at the same place
+        expect([...art.querySelectorAll(".ask-app")].map((e) => e.textContent), where).toEqual(ASK_APPS.map((app) => app.name));
+        expect([...ask.querySelectorAll("[data-agent-mark]")].map((m) => m.getAttribute("data-agent-mark")), where).toEqual(["claude", "openai", "gemini", "claude", "openai", "gemini"]);
+        expect(art.querySelectorAll(".ask-chat"), where).toHaveLength(ASK_APPS.length);
+        // the foot's buttons, outside the picture: each named by its app, Claude's pressed, and disabled until the script
+        // takes them up (so without it there's no button that does nothing)
+        const picks = [...ask.querySelectorAll("button[data-ask-pick]")];
+        expect(picks.map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-pressed"), b.hasAttribute("disabled"), art.contains(b)]), where).toEqual(
+          ASK_APPS.map((app, i) => [app.name, String(i === 0), true, false]),
+        );
+        expect(picks[0]!.parentElement!.getAttribute("aria-label"), where).toBe(a.pick);
+        // Gemini's gradient: an id of its own in each drawing, each mark filled from its own
+        for (const mark of doc.querySelectorAll("[data-agent-mark=gemini]")) expect(mark.querySelector("path")!.getAttribute("fill"), where).toBe(`url(#${mark.querySelector("linearGradient")!.id})`);
+        const ids = [...doc.querySelectorAll("[data-agent-mark=gemini] linearGradient")].map((g) => g.id);
+        expect(new Set(ids).size, where).toBe(ids.length);
+        for (const [i, app] of ASK_APPS.entries()) {
+          const chat = a.chats[app.id];
+          const shown = art.querySelector(`.ask-chat[data-ask-i="${i}"]`)!;
+          expect(shown.textContent, `${where} ${app.id}`).toContain(chat.question);
+          // each line, then the showcase's account it came from, in its own colour (Codex review: per line, not per answer)
+          const lines = [...shown.querySelectorAll(".ask-answer > p")];
+          expect(lines.map((l) => [l.querySelector("strong")!.textContent, l.querySelector(".ask-acct")!.textContent]), `${where} ${app.id}`).toEqual(chat.lines.map((l) => [l.who, l.from]));
+          for (const [k, line] of chat.lines.entries()) {
+            expect(lines[k]!.textContent, `${where} ${app.id}`).toBe(`${line.who} ${line.text}${line.from}`);
+            expect(["Personal", "Northwind", "Studio", "Outlook"], `${where} ${line.from}`).toContain(line.from);
+            expect(lines[k]!.querySelector(".ask-acct i[class*='bg-[#']"), `${where} ${line.from}`).not.toBeNull();
+          }
+          // and as text for assistive technology, still, outside the picture: the app, its question, each line and account
+          const transcript = ask.querySelector("ul.sr-only")!;
+          expect(art.contains(transcript), where).toBe(false);
+          expect(transcript.children[i]!.textContent, `${where} ${app.id}`).toBe(`${app.name}: ${chat.question} ${chat.lines.map((l) => `${l.who} ${l.text} (${l.from})`).join(" ")}`);
+          // Terno's search tool by its MCP name, at the app's own words for Read only
+          expect(shown.textContent, `${where} ${app.id}`).toContain(`Terno · search_emails${COPY[lang].calm.agentsArt.read}`);
+        }
         expect(art.querySelector('svg rect[fill="#3A86FF"]'), where).not.toBeNull();
-        for (const words of [a.computer, a.read, a.more, a.accounts, a.running]) expect(art.textContent, `${where} ${words}`).toContain(words);
+        expect(ask.textContent, where).toContain(a.foot);
         // no inline style (the CSP refuses them)
-        expect(art.querySelectorAll("[style]"), where).toHaveLength(0);
+        expect(ask.querySelectorAll("[style]"), where).toHaveLength(0);
       }
+    // only what the connector is: on this computer, only while Terno runs, never "all your mail"
+    for (const lang of LANGS) expect(COPY[lang].calm.agentsAsk.label, lang).not.toMatch(/all your mail|todo tu correo|spam|papelera|trash/i);
+    // read only as the default, not a promise (Codex review): the user may allow more
+    expect(COPY.en.calm.agentsAsk.label).toContain("read only unless you allow more");
+    expect(COPY.es.calm.agentsAsk.label).toContain("solo leer salvo que le des más permisos");
+    expect(COPY.en.calm.agentsAsk.foot).toBe("On this computer, only while Terno is running");
+  });
+
+  it("keeps the AI tools' connector on the blog, whose captions describe it: the tools with their own marks, Terno on this computer at the app's Read only, the accounts, only while Terno is running", () => {
+    const doc = new JSDOM(render(routes().find((r) => r.path === blogPath("connect-claude-code-to-email-mcp"))!).body).window.document;
+    const a = COPY.en.calm.agentsArt;
+    const art = doc.querySelector("[data-illustration=agents]")!;
+    expect([art.tagName, art.getAttribute("role"), art.getAttribute("aria-label")]).toEqual(["FIGURE", "img", a.label]);
+    for (const name of ["Claude Code", "Codex", "Claude Desktop"]) expect(art.textContent, name).toContain(name);
+    expect([...art.querySelectorAll("[data-agent-mark]")].map((m) => m.getAttribute("data-agent-mark"))).toEqual(["claude", "openai", "claude"]);
+    for (const words of [a.computer, a.read, a.more, a.accounts, a.running]) expect(art.textContent, words).toContain(words);
+    expect(art.querySelectorAll("[style]")).toHaveLength(0);
     // the app's own default level and its words (Codex review: from the app, so a rename or a new default fails here); the
     // site's "running" (not the app's "open")
     expect(DEFAULT_AGENTS).toEqual({ enabled: true, access: "read" });
