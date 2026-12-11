@@ -10,7 +10,8 @@ vi.stubGlobal("IntersectionObserver", class { constructor(private cb: (e: { isIn
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => ({})), on: () => () => {} } }));
 
-const { WhatMattersFeed, drawn } = await import("./feed");
+const { WhatMattersFeed } = await import("./feed");
+const { drawn } = await import("@terno/client/feed");
 const { useToday } = await import("~/state/today");
 const { listAnchor, useList } = await import("~/state/list");
 

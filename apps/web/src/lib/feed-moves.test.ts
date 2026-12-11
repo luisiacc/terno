@@ -86,7 +86,7 @@ it("Codex code review #4: an Undo's row only pushed along by another arriving is
 });
 
 it("plan 324: with the feed's own projection, the pills' slot neither leaves nor arrives as rows go around it", async () => {
-  const { drawn: project } = await import("~/components/what-matters/feed");
+  const { drawn: project } = await import("@terno/client/feed");
   useToday.setState({ rows: [row("a", 1), row("b", 2)] });
   document.body.innerHTML = `<div data-feed-rows></div>`;
   stop = installFeedMoves((s) => project(s.rows, false).map((d) => ({ key: d.key })));

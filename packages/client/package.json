@@ -5,8 +5,12 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./dated": "./src/dated.ts",
+    "./feed": "./src/feed.ts",
     "./format": "./src/format.ts",
-    "./thread-label": "./src/thread-label.ts"
+    "./thread-label": "./src/thread-label.ts",
+    "./today-sentence": "./src/today-sentence.ts",
+    "./when": "./src/when.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"

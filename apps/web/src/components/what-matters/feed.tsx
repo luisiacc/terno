@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { DIGEST_ROW_ID, showsFinished, todayBadge, type FeedRowId, type ThreadSummary, type TodayItem } from "@terno/core";
+import { DIGEST_ROW_ID, showsFinished, todayBadge, type FeedRowId, type ThreadSummary } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Skeleton } from "@terno/ui/components/skeleton";
@@ -21,7 +21,8 @@ import { listLayout } from "~/lib/page";
 import { renderProbe } from "~/lib/render-probe";
 import { getApp, useApp } from "~/state/app";
 import { listAnchor, loadMore, useList } from "~/state/list";
-import { comingBucket, digestLabel, feedRow, openFeedRow, setComingUpOpen, useFeedRow, useToday, type FeedRow } from "~/state/today";
+import { comingBucket, digestLabel, drawn, faceOf, itemWho, type Drawn, type Face, type FeedRow } from "@terno/client/feed";
+import { feedRow, openFeedRow, setComingUpOpen, useFeedRow, useToday } from "~/state/today";
 import { EmptyState } from "../empty-state";
 import { listScroller } from "~/lib/list-scroller";
 import { ThreadMenu } from "../thread-menu";
@@ -44,18 +45,6 @@ export const FEED_ROWS_ID = "wm-feed-rows";
  * Earlier (the history, newest first, paged in as the feed nears its end), each opening its rows below them.
  */
 
-type Drawn =
-  | { type: "item"; key: string; row: FeedRow }
-  /** `centred`: the open part's only entry under the horizon (the owner: a short line alone on the left looked lost) */
-  | { type: "digest"; key: string; row: FeedRow; centred: boolean }
-  /** plan 324: Coming up's and Earlier's pills, after the open part and the digest, before what they open; centred with it */
-  | { type: "pills"; key: string; centred: boolean }
-  /** plan 222: nothing needs you, above what's ahead and Earlier; not an item (no keys land on it) */
-  | { type: "clear"; key: string };
-
-/** Plan 324: the pills' entry, one per feed, its key stable whatever's under it. */
-const PILLS_KEY = "pills";
-
 /**
  * Plan 324: a pill just pressed open (`which`): once its own rows are drawn under the pills, a few of them come into view
  * (Codex code review, 5: Earlier's, not Coming up's above them). The next answer settles it either way, rows or none.
@@ -64,38 +53,6 @@ const opening: { which: "coming" | "earlier" | null } = { which: null };
 /** Plan 324 (Codex code review, 6): the pill that had the focus when pressed, to have it again once the feed is redrawn. */
 const pillFocus: { which: "coming" | "earlier" | null } = { which: null };
 const opensHere = (which: "coming" | "earlier", d: Drawn) => d.type === "item" && (which === "earlier" ? d.row.group === "history" : comingBucket(d.row.group) !== null);
-
-/**
- * The rows in order and the digest's, no headings (plan 324). The pills after the open part and the automated row, before
- * Coming up's rows (while it's open, plan 210, iteration 4) and the history: what they open draws below them, so opening
- * one never moves them. Always drawn (Earlier is always offered). Plan 222: a clear What matters (`clear`) heads it with
- * its horizon; when nothing else is open, the automated row and the pills are centred under it, as the empty feed's pills
- * are (what opens below them stays on the column's edge, so opening one still never moves them).
- */
-export function drawn(rows: readonly FeedRow[], clear: boolean): Drawn[] {
-  const out: Drawn[] = clear ? [{ type: "clear", key: "clear" }] : [];
-  let prev: FeedRow["group"];
-  let placed = false;
-  // only the horizon (and the digest) above the pills so far
-  let alone = clear;
-  for (const row of rows) {
-    if (row.threadId === DIGEST_ROW_ID) {
-      out.push({ type: "digest", key: row.id, row, centred: alone && !placed });
-      continue;
-    }
-    // (a held row keeps its group, else the one above it)
-    const kind = row.group ?? prev;
-    prev = kind;
-    if (!placed && (comingBucket(kind) !== null || kind === "history")) {
-      out.push({ type: "pills", key: PILLS_KEY, centred: alone });
-      placed = true;
-    }
-    if (!placed) alone = false;
-    out.push({ type: "item", key: row.id, row });
-  }
-  if (!placed) out.push({ type: "pills", key: PILLS_KEY, centred: alone });
-  return out;
-}
 
 /**
  * Opens the row's conversation beside the feed (List: as its page), as a click on a list's row does; on the row already
@@ -110,33 +67,6 @@ function openItem(row: FeedRow): void {
   pressRow(row.threadId, { meta: false, ctrl: false, shift: false });
   releaseRow(row.threadId);
 }
-
-/**
- * Who an item is from, as the feed says it: a promise's person (you sent its last message); a dated item's own sender, from
- * its message (plan 210, iteration 3: not the conversation's latest, "Gary" on Lakeshore's premium); else the sender.
- */
-const senderOf = (thread: ThreadSummary, task: TodayTask | undefined, entry: TodayItem | undefined): string =>
-  task?.kind === "promise" && task.person ? task.person.name : entry?.from ? entry.from.name || entry.from.email : thread.fromName || thread.fromEmail;
-
-/**
- * Who an item is about, said to a screen reader and in its title (the tile shows their face): whom a promise of yours was
- * made to, else `senderOf`'s.
- */
-export const itemWho = (thread: ThreadSummary, task: TodayTask | undefined, entry: TodayItem | undefined): string =>
-  task?.kind === "promise" && task.person ? t("whatMatters.to", { name: task.person.name }) : senderOf(thread, task, entry);
-
-/**
- * Whose face leads an item's second line (the owner, 2026-11-18): the one it names, `senderOf`'s. Their icon as the list
- * shows it (plan 22: never on spam). Plan 158's `person` (their photo or initials, never their company's logo): the one you
- * promised something to is a person; another sender is one when the list knows it of the conversation's sender.
- */
-export const faceOf = (thread: ThreadSummary, task: TodayTask | undefined, entry: TodayItem | undefined): Face => {
-  const icon = !thread.inSpam && !thread.hasSpam && !thread.spamHeld;
-  const own = (email: string) => email.toLowerCase() === thread.fromEmail.toLowerCase() && thread.person === true;
-  if (task?.kind === "promise" && task.person) return { name: task.person.name, email: task.person.email, icon, person: true };
-  if (entry?.from) return { name: entry.from.name, email: entry.from.email, icon, person: own(entry.from.email) };
-  return { name: thread.fromName, email: thread.fromEmail, icon, person: thread.person === true };
-};
 
 /** The right-click menu is a conversation's: the digest's item has none (its row on the list has none either). */
 const menuId = (id: number): number | undefined => (id === DIGEST_ROW_ID ? undefined : id);
@@ -515,14 +445,6 @@ export interface ItemProps {
   face?: Face;
   /** as wide as its words, in the middle of the column (the digest alone under the horizon, `drawn`) */
   centred?: boolean;
-}
-
-/** An item's avatar: who, their icon allowed (plan 22), and whether they write as a person (plan 158). */
-interface Face {
-  name: string;
-  email: string;
-  icon: boolean;
-  person: boolean;
 }
 
 /**

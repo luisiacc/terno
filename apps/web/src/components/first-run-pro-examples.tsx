@@ -21,7 +21,8 @@ import { ReplyReadyView } from "./reply-ready";
 import { FollowupCardView } from "./thread-followups";
 import { debtorOf, owedOf, ThreadRowView } from "./thread-row";
 import { SummaryCardView } from "./thread-summary";
-import { COLUMN, drawn, faceOf, Item, itemWho, LEFT_EDGE } from "./what-matters/feed";
+import { drawn, faceOf, itemWho } from "@terno/client/feed";
+import { COLUMN, Item, LEFT_EDGE } from "./what-matters/feed";
 import { TodayLineView } from "./what-matters/today-line";
 
 /**

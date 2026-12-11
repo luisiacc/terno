@@ -1,9 +1,10 @@
 import { todayAvailable } from "~/lib/ai";
-import { addressKey, dayKeyOf, DIGEST_FEED_ROW, DIGEST_ROW_ID, type DigestItem, type DigestRow, type FeedRowId, type HistoryKey, type ItemRef, type TodayCounts, type TodayGroupKind, type TodayHistoryItem, type TodayItem, type TodayList, type TodayWhy, type ThreadSummary } from "@terno/core";
+import { addressKey, dayKeyOf, DIGEST_FEED_ROW, DIGEST_ROW_ID, type DigestItem, type DigestRow, type FeedRowId, type HistoryKey, type ItemRef, type TodayCounts, type TodayHistoryItem, type TodayList, type ThreadSummary } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useState } from "react";
 import { create } from "zustand";
-import { alsoLine, taskOf, type TodayTask } from "~/lib/dated";
+import { comingBucket, comingUpCount, feedRows, type FeedRow } from "@terno/client/feed";
+import type { TodayTask } from "~/lib/dated";
 import { momentsOfList, type Moment } from "~/lib/clear";
 import type { ReaderItem } from "~/lib/reader-items";
 import { client } from "~/rpc/connection";
@@ -11,63 +12,8 @@ import type { Undo } from "~/lib/snack";
 import { getApp, navigate, setApp, useApp } from "./app";
 import { moveNextRows, reloadList } from "./list";
 
-/**
- * Plan 145: Today's shape on the list: which rows begin a section, and the digest. Rows themselves are the ordinary
- * thread rows, with what they say in the snippet's place.
- */
-/**
- * Plan 210: the feed's headings: Missed, Today, a day ahead (`day:YYYY-MM-DD`; the owner, by day, not by kind), and the
- * history below them. Iteration 3: Today's "Waiting on you" (`waiting`), a quiet sub-heading inside Today. Iteration 4
- * (the Codex review's revision 9): Coming up is the feed's last part, behind its own disclosure, its rows under buckets of
- * their own (`coming:YYYY-MM-DD`, `coming:week:YYYY-MM-DD`), never joining the days above. Iteration 5 (revision 5):
- * Ahead (`ahead`), what shows past the seven days, one heading after them with no date in it, before Coming up.
- */
-export type FeedGroupKind = "missed" | "today" | "waiting" | `day:${string}` | `week:${string}` | "ahead" | `coming:${string}` | "history";
-
-/** Plan 210 (iteration 4): a Coming up bucket's own key (`displayBucket`'s: a day, or `week:` and its Monday), or null. */
-export const comingBucket = (kind: FeedGroupKind | undefined): string | null => (kind?.startsWith("coming:") ? kind.slice(7) : null);
-
-/** A feed heading's day ("YYYY-MM-DD"), or null for Missed, Today, a week and the history (iteration 4: Coming up's too). */
-export const groupDay = (kind: FeedGroupKind): string | null => {
-  const k = comingBucket(kind) ?? kind;
-  return k.startsWith("day:") ? k.slice(4) : comingBucket(kind) !== null && !k.startsWith("week:") ? k : null;
-};
-
-/** Plan 210 (iteration 3, revision 9): a week's heading's Monday ("YYYY-MM-DD"), past the first two weeks' days; else null. */
-export const groupWeek = (kind: FeedGroupKind): string | null => {
-  const k = comingBucket(kind) ?? kind;
-  return k.startsWith("week:") ? k.slice(5) : null;
-};
-
-/**
- * The headings' order: Missed, Today, its Waiting on you, the days in theirs, Ahead (iteration 5), Coming up's buckets in
- * theirs, the history (as text: a day's key sorts as its day).
- */
-// (a week's buckets come after every day's: the days end on a Sunday, its Monday is past them)
-const rankOf = (kind: FeedGroupKind): string => (kind === "missed" ? "0" : kind === "today" ? "1" : kind === "waiting" ? "1w" : kind === "ahead" ? "3" : kind === "history" ? "5" : `${comingBucket(kind) !== null ? "4" : "2"}${groupDay(kind) ?? groupWeek(kind)}`);
-
-/**
- * Plan 210 (iteration 2, the owner: "a row per item"): one of the feed's rows, by its own identity (`FeedRowId`: an item's,
- * a waiting conversation's, a reminder's, the digest's), never its conversation's: two items of one conversation are two
- * rows, each opened, walked by j/k, held and acted on apart. Its conversation is what opening it shows.
- */
-export interface FeedRow {
-  id: FeedRowId;
-  /** the conversation it opens (the digest's row: `DIGEST_ROW_ID`) */
-  threadId: number;
-  /** its heading; none for the digest's */
-  group?: FeedGroupKind;
-  /** an open-part row: what the backend said of it */
-  entry?: TodayItem;
-  /** a history line */
-  line?: TodayHistoryItem;
-  /** what its Done, Remove, Later and D act on; none for a waiting row, a reminder, a history line or a held row */
-  task?: TodayTask;
-  /** one of Coming up's, under its bucket while Coming up is open: drawn quietly */
-  ahead?: boolean;
-  /** no longer the backend's (done, settled, moved) but kept where it was while it's open or checked: words only */
-  held?: boolean;
-}
+/** The feed's groups, rows and words moved to @terno/client (plan 375), so the phone draws What matters alike. */
+export { comingBucket, digestLabel, groupDay, groupWeek, type FeedGroupKind, type FeedRow } from "@terno/client/feed";
 
 /**
  * Plan 161: what the digest page was left as, so opening a newsletter and coming back finds it so: the rows unticked
@@ -542,43 +488,9 @@ export function installToday(): void {
   });
 }
 
-/** Plan 162 (after ai162-r02): what's still in the Inbox, read or not: the page lists them all (the row counted the unread, "1" beside 4) */
-const inInbox = (digest: DigestRow): number => digest.liveIds.length + (digest.readIds?.length ?? 0);
-
-/** What the digest's row says, and the header's way to it (plan 161). */
-export const digestLabel = (digest: DigestRow): string =>
-  digest.state === "pending" ? t("today.digest.preparing") : digest.state === "failed" ? t("today.digest.failedShort") : digest.automated ? t("today.digest.automatedRow", { count: inInbox(digest) }) : inInbox(digest) ? t("today.digest.row", { count: inInbox(digest) }) : t("today.digest.archivedRow", { count: Math.max(0, digest.items.length - (digest.readIds?.length ?? 0)) });
-
-/** A promise in Coming up or Missed names a day (only dated ones are placed there), whatever an older backend said of it. */
-const dayKnown = (why: TodayWhy, kind: TodayGroupKind): TodayWhy => (why.promise && why.promise.dated === undefined && (kind === "comingUp" || kind === "ahead" || why.missed) ? { ...why, promise: { ...why.promise, dated: true } } : why);
-
 /** Plan 204 (after the panel, revision 10): the digest's place in the list, its last option; no thread has its id (it's never checked or acted on). */
 function digestThread(): ThreadSummary {
   return { id: DIGEST_ROW_ID, accountId: 0, subject: t("today.newsletters"), snippet: "", fromName: t("today.newsletters"), fromEmail: "", lastDate: 0, messageCount: 1, unread: false, starred: false, hasAttachments: false, categoryIds: [], inInbox: false, inSpam: false, inTrash: false } as unknown as ThreadSummary;
-}
-
-/**
- * Plan 210: the sections as the feed's groups, in order: Missed, Today, then a group per day ahead. Iteration 3 (revision
- * 9): a heading ahead is the section's bucket, the backend's (`displayBucket`): its day for the first two weeks, then its
- * week, whose rows go by their own days. Iteration 4 (revision 9): while it's open, Coming up's rows are its own buckets
- * after them all, in the backend's order, never joining a day above. Iteration 5 (revision 5): what shows past the seven
- * days is one group, Ahead, by the backend's order (its rows' own days), between the days and Coming up.
- */
-function feedGroups(list: TodayList, open: boolean): { kind: FeedGroupKind; items: { item: TodayItem; section: TodayGroupKind }[] }[] {
-  const today = dayKeyOf(list.now || Date.now());
-  const groups = new Map<FeedGroupKind, { item: TodayItem; section: TodayGroupKind }[]>();
-  for (const section of list.sections) {
-    if (section.kind === "comingUp" && !open) continue;
-    const day = section.day ?? null;
-    const bucket = section.bucket ?? day;
-    // (Today's "Waiting on you" is its own heading, under Today's: plan 210, iteration 3)
-    const kind: FeedGroupKind =
-      section.kind === "comingUp" ? `coming:${bucket ?? today}` : section.kind === "ahead" ? "ahead" : section.kind === "missed" ? "missed" : section.part === "waiting" ? "waiting" : day === null || day <= today ? "today" : bucket!.startsWith("week:") ? (bucket as `week:${string}`) : `day:${day}`;
-    const rows = groups.get(kind) ?? [];
-    for (const item of section.items) rows.push({ item, section: section.kind });
-    groups.set(kind, rows);
-  }
-  return [...groups.entries()].sort(([a], [b]) => (rankOf(a) < rankOf(b) ? -1 : rankOf(a) > rankOf(b) ? 1 : 0)).map(([kind, items]) => ({ kind, items }));
 }
 
 /**
@@ -613,53 +525,10 @@ export function heldRows(): FeedRowId[] {
  */
 export function todayAnswer(list: TodayList, before: readonly ThreadSummary[]): { items: ThreadSummary[]; publish: () => void } {
   const open = useToday.getState().comingUpOpen;
-  const comingUp = list.sections.reduce((n, x) => n + (x.kind === "comingUp" ? x.items.length : 0), 0);
-  const rows: FeedRow[] = [];
-  for (const group of feedGroups(list, open)) {
-    for (const { item, section } of group.items) {
-      const why = dayKnown(item.why, section);
-      const task = taskOf(why, Date.now(), item.thread);
-      const entry = why === item.why ? item : { ...item, why };
-      rows.push({ id: item.id, threadId: item.thread.id, group: group.kind, entry, ...(task ? { task: item.also?.length ? { ...task, also: item.also.map((a) => alsoLine(a)).join(" · ") } : task } : {}), ...(section === "comingUp" ? { ahead: true } : {}) });
-    }
-  }
-  // held rows where they were: after the nearest row before them that's still here, in their own group (a row the
-  // selection keeps, words only: what it was is no longer the backend's to act on)
-  const prior = useToday.getState().rows;
-  const keep = new Set(heldRows());
-  const here = new Set(rows.map((r) => r.id));
+  const comingUp = comingUpCount(list);
   // plan 249: a held row the user's words now hide lets go, but for the one open in the reader (its place is kept while read)
-  const hidden = new Set(list.hidden ?? []);
-  const reading = hidden.size ? feedRow(useFeedRow.getState().opened)?.id : undefined;
-  prior.forEach((was, i) => {
-    if (!keep.has(was.id) || here.has(was.id) || (hidden.has(was.id) && was.id !== reading)) return;
-    let at = 0;
-    for (let k = i - 1; k >= 0; k--) {
-      const idx = rows.findIndex((r) => r.id === prior[k]!.id);
-      if (idx >= 0) {
-        at = idx + 1;
-        break;
-      }
-    }
-    const { task: _task, ...words } = was;
-    rows.splice(at, 0, { ...words, held: true });
-    here.add(was.id);
-  });
-  // plan 324 (Codex code review, 8): a held row put back by its old neighbour stays in its own part: the open part above
-  // Coming up, whatever arrived meanwhile, so no live row lands under the pills (a stable sort keeps each part's order)
-  rows.sort((a, b) => (comingBucket(a.group) !== null ? 1 : 0) - (comingBucket(b.group) !== null ? 1 : 0));
-  // plan 204 (after the panel, revision 10): the digest is the open part's last row, under no heading of its own; plan 210
-  // (iteration 4): Coming up's buckets come after it, the feed's last part before the history
-  if (list.digest) {
-    const coming = rows.findIndex((r) => comingBucket(r.group) !== null);
-    rows.splice(coming < 0 ? rows.length : coming, 0, { id: DIGEST_FEED_ROW, threadId: DIGEST_ROW_ID });
-  }
-  // plan 210: the history after the automated section, its first page (or as deep as the list had it): a line per item
-  for (const line of list.history?.items ?? []) {
-    if (here.has(line.id)) continue;
-    here.add(line.id);
-    rows.push({ id: line.id, threadId: line.thread.id, group: "history", line });
-  }
+  const reading = list.hidden?.length ? feedRow(useFeedRow.getState().opened)?.id : undefined;
+  const rows = feedRows(list, { comingUpOpen: open, prior: useToday.getState().rows, held: new Set(heldRows()), reading });
   // the list's threads: each once, in the rows' order, as the backend or the list had them
   const threads = new Map<number, ThreadSummary>();
   const had = new Map(before.map((t) => [t.id, t]));
