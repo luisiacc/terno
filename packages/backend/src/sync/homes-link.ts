@@ -2,14 +2,16 @@ import { homesSetResponse, toBase64Url, type HomesSetRequest, type HomesSetRespo
 import { addressToken, type ShareKeys } from "@terno/sync";
 import { isTerminal, type HomesSetBody } from "./engine";
 import type { HomesEngine } from "./homes";
-import type { ShareFailure, ShareResult, ShareTransport, TimeSync } from "./transport";
+import { callSends, openOutcome, sealOutcome, type SendsLink, type SendsRoute } from "./sends-link";
+import type { Schema, ShareFailure, ShareResult, ShareTransport, TimeSync } from "./transport";
 
 /**
  * Plan 321 §5 (the code review's G1): a forward home's way to Terno while no records engine runs because Pro lapsed. A
  * lapse changes nothing for forwards: the home keeps confirming within its hour (`homes/set` confirm needs no Pro), and
- * learns from each answer whether it's still the home. Nothing else: no pull, no push, no timer of its own.
+ * learns from each answer whether it's still the home. Plan 371: a shared scheduled send's report, status and cancel need
+ * no Pro either, and go this way too. Nothing else: no pull, no push, no timer of its own.
  */
-export class HomesLink implements HomesEngine {
+export class HomesLink implements HomesEngine, SendsLink {
   private last: HomeView[] = [];
 
   constructor(
@@ -59,5 +61,19 @@ export class HomesLink implements HomesEngine {
       this.last = [...this.last.filter((h) => h.token !== home.token), home];
     } else if (isTerminal(res.failure)) this.o.refused(res.failure);
     return res;
+  }
+
+  async sends<T>(route: SendsRoute, body: Record<string, unknown>, schema: Schema<T>): Promise<ShareResult<T> | null> {
+    const res = await callSends(this.o.transport, this.o.keys, this.o.epoch, route, body, schema);
+    if (!res.ok && isTerminal(res.failure)) this.o.refused(res.failure);
+    return res;
+  }
+
+  sealOutcome(sendId: string, revision: number, plain: string): Promise<string> {
+    return sealOutcome(this.o.keys, this.o.epoch, sendId, revision, plain);
+  }
+
+  openOutcome(sendId: string, revision: number, sealed: string): Promise<string | null> {
+    return openOutcome(this.o.keys, this.o.epoch, sendId, revision, sealed);
   }
 }

@@ -805,6 +805,23 @@ export interface ScheduledInfo {
   subject: string;
   error: string | null;
   retryAt: number | null;
+  /**
+   * Plan 371: it sends from this Mac alone though the person has other devices (not shared: too large, or scheduled
+   * before this Mac had them); absent when it's shared, or there are no other devices to say it of
+   */
+  here?: true;
+  /** plan 371: the device that claimed it went quiet: this message may not have been sent */
+  unsure?: true;
+}
+/** Plan 371: a send another device scheduled, kept here too (it may send from here at its time); it can be cancelled, never edited */
+export interface ScheduledElsewhere {
+  sendId: string;
+  sendAt: number;
+  accountId: number;
+  to: { name: string; email: string }[];
+  subject: string;
+  /** the device that claimed it went quiet: this message may not have been sent */
+  unsure?: true;
 }
 /** Plan 94: a scheduled send that couldn't go and won't be tried again (its draft is a draft again), until the user saw it */
 export interface ScheduledFailure {
@@ -817,6 +834,8 @@ export interface ScheduledFailure {
 export interface ScheduledSnapshot {
   items: ScheduledInfo[];
   failed: ScheduledFailure[];
+  /** plan 371: other devices' sends kept here, soonest first (absent: none) */
+  elsewhere?: ScheduledElsewhere[];
 }
 /** Plan 182: a scheduled send (or Send's Undo window) went: the copy it was queued as */
 export interface ScheduledSent {
@@ -1309,6 +1328,8 @@ export const contract = {
   "scheduled.reschedule": m<{ ok: true }>()(z.object({ draftId: id, sendAt: z.number().int().nonnegative() }).strict()),
   /** the draft is an ordinary draft again */
   "scheduled.cancel": m<{ ok: true }>()(z.object({ draftId: id }).strict()),
+  /** plan 371: another device's send cancelled from here (false: it had gone already, or was being sent) */
+  "scheduled.cancelElsewhere": m<{ ok: boolean }>()(z.object({ sendId: z.string().regex(/^[A-Za-z0-9_-]{22}$/) }).strict()),
   /** failures the user has seen */
   "scheduled.ackFailed": m<{ ok: true }>()(z.object({ ids: z.array(z.string().max(64)).max(100) }).strict()),
   /** null: the draft is gone (sent or discarded elsewhere). A stale baseRevision never overwrites: it saves a new draft. */

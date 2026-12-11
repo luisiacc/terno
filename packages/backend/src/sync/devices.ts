@@ -11,6 +11,7 @@ import type { CallsAccess } from "./calls";
 import { RecordsEngine, UNRECORDED_KEY, withUnrecorded } from "./engine";
 import type { HomesEngine } from "./homes";
 import { HomesLink } from "./homes-link";
+import type { SendsLink } from "./sends-link";
 import { rootName, ShareKeyring } from "./keys";
 import { DEVICE_KIND, readDeviceRecord, type KindRegistry, type MailAccountRef } from "./kinds";
 import { ACCT_KIND } from "./kinds/accounts";
@@ -114,6 +115,8 @@ export interface DevicesHost {
    * holds are released and their queues drop
    */
   leavingSync?(): Promise<void>;
+  /** plan 371: a pull finished (a shared scheduled send's outcome is read after one) */
+  pulled?(): void;
   /** plan 320 §3.5 (A8): this Mac is a member again (a start, a sign-in, Pro back, Devices opened): a Clear AI data kept from before goes */
   sharingSettled?(): void;
   now(): number;
@@ -346,9 +349,10 @@ export class DevicesService {
   /**
    * Plan 321 §5 (review G1): what confirms this Mac's forward homes: the records engine while it syncs, else, while Pro is
    * lapsed with syncing on here, a light link that only confirms (a lapse changes nothing for forwards). Null otherwise:
-   * syncing off, removed, signed out, sharing gone. No request of its own.
+   * syncing off, removed, signed out, sharing gone. No request of its own. Plan 371: a shared scheduled send's report,
+   * status and cancel (no Pro needed) go the same way.
    */
-  async homesLink(): Promise<HomesEngine | null> {
+  async homesLink(): Promise<(HomesEngine & SendsLink) | null> {
     const running = this.records();
     if (running) return running;
     const access = this.access;
@@ -678,6 +682,7 @@ export class DevicesService {
         this.members = null;
         this.membersGen++;
         this.publish();
+        this.host.pulled?.();
       },
       now: () => this.host.now(),
       yieldTurn: () => this.host.yieldTurn(),

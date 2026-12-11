@@ -49,6 +49,7 @@ import { Reminders } from "./reminders";
 import { Pins } from "./pins";
 import { TabsBackfill } from "./tabs";
 import { ScheduledSends, type ComposeSendParams } from "./scheduled";
+import { ScheduledSync } from "./sync/scheduled-sync";
 import { Forwarding } from "./forwarding";
 import { ForwardHomes } from "./sync/homes";
 import { ForwardTakeover } from "./sync/takeover";
@@ -472,6 +473,8 @@ export class BackendCore {
   readonly pins: Pins;
   /** plan 94: scheduled sends: one timer for the next one, sent through compose.send's own path */
   readonly scheduled: ScheduledSends;
+  /** plan 371: Send later kept by every device holding the account */
+  readonly scheduledSync: ScheduledSync;
   /** plan 116: forwards of new mail: one timer for the next one, sent through compose's own durable path */
   readonly forwards: Forwarding;
   /** plan 321 §5: each mail account's forward home (only the home sends an account's synced forwards) */
@@ -542,7 +545,12 @@ export class BackendCore {
       },
       // plan 321 §5: what each pull says of the forward homes, and leaving sync releasing them
       homes: (views) => this.forwardHomes.pulled(views),
-      leavingSync: () => this.forwardHomes.leaveSync(),
+      leavingSync: async () => {
+        await this.scheduledSync.leaveSync().catch(() => {});
+        await this.forwardHomes.leaveSync();
+      },
+      // plan 371: a shared scheduled send's outcome is read after a pull
+      pulled: () => void this.scheduledSync.wake(),
       // plan 320 §3.5 (A8): a Clear AI data kept from before goes once this Mac is a member again
       sharingSettled: () => void this.callShare.resume().catch(() => {}),
       // plan 320 §4.7: the Pro mailbox's connection here, when its provider can hide a join message; a window in front
@@ -789,14 +797,30 @@ export class BackendCore {
       store: this.store,
       now: () => this.now(),
       emit: (snapshot) => this.server.emit("scheduled", snapshot),
-      send: async (p) => {
-        const { threadId, messageId } = await this.queueComposeSend(p, { renderer: true, scheduledAt: p.scheduledAt });
+      send: async ({ scheduledAt, shared, messageId: rfc, ...p }) => {
+        const { threadId, messageId } = await this.queueComposeSend(p, { renderer: true, scheduledAt, ...(shared && rfc && { shared, messageId: rfc }) });
         return { threadId, messageId };
       },
       sent: (info) => this.server.emit("scheduledSent", info, { origins: ["renderer", "dev"] }),
       draftsBack: () => this.server.emit("drafts", { reason: "scheduled" }),
       log: (level, message, extra) => this.log(level, message, extra),
     });
+    this.scheduledSync = new ScheduledSync({
+      store: this.store,
+      engine: () => this.devices.records(),
+      link: () => this.devices.homesLink(),
+      standing: () => this.devices.standing(),
+      canSend: async (accountId) => !!(await this.store.accounts.get(accountId)) && !(await this.accountStatus(accountId)).signInRequired,
+      sendable: (accountId, refs) => this.assertGmailSendable(accountId, [...refs]),
+      queue: async (params, o) => void (await this.queueComposeSend(params, { renderer: true, ...o })),
+      settled: (draftId, outcome) => this.scheduled.settledElsewhere(draftId, outcome),
+      waitsChanged: () => this.scheduled.sharedChanged(),
+      changed: () => this.scheduled.poke(),
+      now: () => this.now(),
+      log: (level, message, extra) => this.log(level, message, extra),
+    });
+    for (const k of this.scheduledSync.adapters()) this.syncKinds.register(k);
+    this.scheduled.useShare(this.scheduledSync);
     this.forwards = new Forwarding({
       store: this.store,
       now: () => this.now(),
@@ -1263,6 +1287,8 @@ export class BackendCore {
     await this.pro.start().catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
     // plan 320: a paired Mac's records engine pulls once; an unpaired one does nothing
     await this.devices.start().catch((error: unknown) => this.log("warn", "Devices couldn't start", error instanceof Error ? error.name : error));
+    // plan 371 (revision 3): shared scheduled sends are claimed only once Devices knows where this Mac stands
+    this.scheduledSync.started();
     // plan 116: forwards a quit left waiting (or half sent), and new mail a crash left unlooked-at
     void this.forwards.start().catch((error: unknown) => {
       captureError(error, { code: "forward.failed" });
@@ -1541,6 +1567,7 @@ export class BackendCore {
       this.refreshReminders();
       this.today.wake();
       this.scheduled.poke();
+      void this.scheduledSync.wake();
       // plan 321 §5: the look sends only what this Mac may (a home past its hour holds until it confirms, here)
       this.forwards.poke();
       this.forwardHomes.wake();
@@ -1549,6 +1576,8 @@ export class BackendCore {
     if (online) {
       // plan 321 §5 (review A14): a home's confirmation or a take that couldn't go tries again now, not on its backoff
       if (reason !== "wake") this.forwardHomes.wake();
+      // plan 371: a claim, a report or a cancel that couldn't go tries again now
+      if (reason !== "wake") void this.scheduledSync.wake();
       this.summaries.wake({ network: true });
       this.followups.wake({ network: true });
       this.dated.wake({ network: true });
@@ -1801,6 +1830,7 @@ export class BackendCore {
     await this.today.stop();
     // plan 94: no new scheduled send starts; the one in flight finishes before the store closes (awaited below)
     const scheduledStopped = this.scheduled.stop();
+    this.scheduledSync.stop();
     const forwardsStopped = this.forwards.stop();
     this.forwardHomes.stop();
     this.takeover.stop();
@@ -1913,7 +1943,7 @@ export class BackendCore {
     return assertGmailSendable(this.store, accountId, attachments, () => this.yieldTurn());
   }
 
-  async queueComposeSend(p: ComposeSendParams, o: { renderer: boolean; scheduledAt?: number }): Promise<{ opId: string; threadId: number; messageId: number }> {
+  async queueComposeSend(p: ComposeSendParams, o: { renderer: boolean; scheduledAt?: number; /** plan 371: a shared send, under this Mac's claim */ shared?: { sendId: string; revision?: number }; messageId?: string; threading?: import("@terno/store").SendThreading }): Promise<{ opId: string; threadId: number; messageId: number }> {
     // plan 392: somebody in To, Cc or Bcc (the schema says so too; a scheduled row is parsed again at its time)
     if (!hasRecipient(p)) throw new RpcError("BAD_REQUEST", L("compose.noRecipient"));
     // plan 293 (CASA 5.2.1): never queue for Gmail what Gmail won't send (a send now, Undo Send's fallback, a scheduled send's turn)
@@ -1934,6 +1964,9 @@ export class BackendCore {
       attachments: p.attachments,
       recordReply: o.renderer,
       ...(o.scheduledAt !== undefined && { scheduledAt: o.scheduledAt }),
+      ...(o.shared && { shared: o.shared }),
+      ...(o.messageId !== undefined && { messageId: o.messageId }),
+      ...(o.threading && { threading: o.threading }),
       // plan 133 §8: only the renderer knows what was typed; a scheduled send kept what it said in its params
       ...(p.draftId !== undefined && { writing: { authored: o.renderer && p.authoredText !== undefined ? canonicalAuthored(p.authoredText) : null } }),
       // plan 392: a reply (the person's or an agent's) marks what it answers read, when it goes
@@ -4091,6 +4124,8 @@ export class BackendCore {
     this.server.emit("op", this.opInfo(op));
     // plan 116: a forward's send settled
     if (op.kind === "send") this.forwards.opSettled(op.id);
+    // plan 371: a send queued under this Mac's claim reports what became of it
+    if (op.kind === "send") this.scheduledSync.opSettled(op);
   }
 
   /** Plan 116: a body arrived (a sync's, or one the reader asked for): its filters and category may make it go; a forward waiting for its files goes now. */

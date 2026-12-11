@@ -50,6 +50,7 @@
     "src/sync/kinds/personal.test.ts",
     "src/sync/kinds/threads.test.ts",
     "src/sync/kinds/categories.test.ts",
-    "src/sync/kinds/acts.test.ts"
+    "src/sync/kinds/acts.test.ts",
+    "src/sync/scheduled-sync.test.ts"
   ]
 }

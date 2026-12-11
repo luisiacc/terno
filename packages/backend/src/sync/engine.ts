@@ -25,7 +25,8 @@ import { addressToken, holdsToken, openRecord, recordId, sealRecord, SealTooLarg
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "../slicer";
 import { CLOCK_KEY, readClock, SyncClock } from "./clock";
 import { accountKey, accountOfKey, DEVICE_KIND, InvalidRecord, SEED_KIND, type ApplyResult, type FirstJoinContext, type KindAdapter, type KindRegistry, type LocalValue, type MailAccountRef, type RemoteChange } from "./kinds";
-import type { ShareFailure, ShareResult, ShareTransport, TimeSync } from "./transport";
+import { callSends, openOutcome, sealOutcome, type SendsLink, type SendsRoute } from "./sends-link";
+import type { Schema, ShareFailure, ShareResult, ShareTransport, TimeSync } from "./transport";
 
 /** a `homes/set` as the engine sends it (its epoch added) */
 export type HomesSetBody = HomesSetRequest extends infer R ? (R extends unknown ? Omit<R, "epoch"> : never) : never;
@@ -223,7 +224,7 @@ function writtenOf(value: unknown): number | undefined {
   return typeof w === "number" && Number.isSafeInteger(w) && w >= 0 ? w : undefined;
 }
 
-export class RecordsEngine {
+export class RecordsEngine implements SendsLink {
   private readonly clock: SyncClock;
   private state = new Map<string, string>();
   private loaded = false;
@@ -353,6 +354,30 @@ export class RecordsEngine {
       this.host.homes?.(this.lastHomes);
     } else if (isTerminal(res.failure)) this.halt(res.failure);
     return res;
+  }
+
+  /** Plan 371 §2: a signed `sends/*` call in this epoch. Null once stopped, signed out or without Pro. */
+  async sends<T>(route: SendsRoute, body: Record<string, unknown>, schema: Schema<T>): Promise<ShareResult<T> | null> {
+    if (this.halted) return null;
+    const t = await this.host.transport();
+    if (!t || this.halted) return null;
+    let res: ShareResult<T>;
+    try {
+      res = await callSends(t, this.host.keys, this.host.epoch, route, body, schema, this.abort.signal);
+    } catch {
+      // stopped meanwhile
+      return null;
+    }
+    if (!res.ok && isTerminal(res.failure)) this.halt(res.failure);
+    return res;
+  }
+
+  sealOutcome(sendId: string, revision: number, plain: string): Promise<string> {
+    return sealOutcome(this.host.keys, this.host.epoch, sendId, revision, plain);
+  }
+
+  openOutcome(sendId: string, revision: number, sealed: string): Promise<string | null> {
+    return openOutcome(this.host.keys, this.host.epoch, sendId, revision, sealed);
   }
 
   /**

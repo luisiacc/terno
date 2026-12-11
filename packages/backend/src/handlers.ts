@@ -1445,6 +1445,7 @@ export function createHandlers(b: Backend): Handlers {
       if (!(await b.scheduled.cancel(draftId))) throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));
       return { ok: true as const };
     },
+    "scheduled.cancelElsewhere": async ({ sendId }) => ({ ok: await b.scheduledSync.cancelElsewhere(sendId) }),
     "scheduled.ackFailed": async ({ ids }) => {
       await b.scheduled.ackFailed(ids);
       return { ok: true as const };

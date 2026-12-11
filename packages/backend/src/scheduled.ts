@@ -1,7 +1,7 @@
 import { SCHEDULED_BYTES_MAX, SCHEDULED_MAX } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import { contract, RpcError, type ParsedParamsOf, type ScheduledFailure, type ScheduledInfo, type ScheduledSent, type ScheduledSnapshot } from "@terno/core/rpc";
-import type { MailStore, ScheduledSend } from "@terno/store";
+import type { MailStore, ScheduledRow, ScheduledSend } from "@terno/store";
 
 /**
  * Plan 94's scheduled sends, on the backend: one timer for the soonest one
@@ -38,12 +38,43 @@ export function retryDelay(sinceSendAt: number): number {
   return 60 * 60_000;
 }
 
+/** Plan 371: a shared send's turn, as its claim decided */
+export type SharedTurn =
+  /** this Mac holds the claim: it sends, under it, with the Message-ID minted when it was scheduled */
+  | { go: { sendId: string; messageId: string } }
+  /** not now (early, or Terno can't be reached): in this long */
+  | { wait: number }
+  /** it sends from here alone now (no other device can claim it): as a local send */
+  | { local: true }
+  /** settled elsewhere, or waiting on another device: nothing to do here */
+  | { done: true };
+
+/** what became of this Mac's shared send on another device */
+export type SettledElsewhere = { kind: "sent" } | { kind: "givenBack"; message: string } | { kind: "cancelled" };
+
+/**
+ * Plan 371: the one hook through which a scheduled send is shared with the account's other devices (`ScheduledSync`).
+ * This class keeps its timers, holds and fences; the hook publishes, claims and reports.
+ */
+export interface ScheduledShare {
+  /** scheduled here (or again, or at a new time): shared when it may be */
+  scheduled(draftId: number): Promise<void>;
+  /** a shared send this Mac unscheduled (cancelled, or edited): the other devices' copies go */
+  unscheduled(row: ScheduledRow): Promise<void>;
+  /** a shared send is due: whether it goes from here */
+  due(row: ScheduledRow): Promise<SharedTurn>;
+  /** it went under this Mac's claim but couldn't be queued, for good: the claim reports it given back */
+  failed(row: ScheduledRow, error: unknown): Promise<void>;
+  /** what the windows show of the list: where each sends from, what's unsure, the other devices' sends */
+  decorate(snapshot: ScheduledSnapshot, list: readonly ScheduledSend[]): Promise<ScheduledSnapshot>;
+}
+
 export interface ScheduledHost {
   readonly store: MailStore;
   now(): number;
   emit(snapshot: ScheduledSnapshot): void;
   /** compose.send's durable part (throws when nothing was queued) and its effects: the queued copy */
-  send(params: ComposeSendParams & { scheduledAt: number }): Promise<{ threadId: number; messageId: number }>;
+  send(params: ComposeSendParams & { scheduledAt: number; shared?: { sendId: string }; messageId?: string }): Promise<{ threadId: number; messageId: number }>;
   /** plan 182: it went: which copy it became, for the window that held it (its card gives way to that copy) */
   sent(info: ScheduledSent): void;
   /** a draft is a draft again: the windows load it */
@@ -84,8 +115,17 @@ export class ScheduledSends {
   /** those that are Send's Undo window: in memory, since after a restart one is due and goes first anyway */
   private holds = new Set<number>();
   private stopped = false;
+  /** plan 371: shared sends' hook (none: every send is this Mac's alone) */
+  private share: ScheduledShare | null = null;
+  /** plan 371: shared sends waiting on their claim (early, unreachable: until then; settled elsewhere or unsure: for good) */
+  private readonly waits = new Map<number, number>();
 
   constructor(private readonly host: ScheduledHost) {}
+
+  /** plan 371 */
+  useShare(share: ScheduledShare): void {
+    this.share = share;
+  }
 
   /** when the timer runs next (null: none armed); for tests */
   get nextAt(): number | null {
@@ -148,9 +188,23 @@ export class ScheduledSends {
       this.ids.add(params.draftId);
       if (hold) this.holds.add(params.draftId);
       else this.holds.delete(params.draftId);
+      // plan 371: Undo's hold never syncs; a scheduled send is shared once it's kept here
+      this.waits.delete(params.draftId);
+      if (!hold) this.shared(params.draftId);
       this.poke();
     }
     return r;
+  }
+
+  /** plan 371: published in the background (a failure leaves it local, and the list says so) */
+  private shared(draftId: number): void {
+    void this.share?.scheduled(draftId).then(
+      () => this.poke(),
+      (error: unknown) => {
+        captureError(error, { code: "scheduled.failed" });
+        this.host.log("warn", "a scheduled send couldn't be shared", error instanceof Error ? error.message : error);
+      },
+    );
   }
 
   /** A quit: what's held for its Undo goes now, as a send in flight would, not whenever the app next opens. How many there were. */
@@ -167,6 +221,9 @@ export class ScheduledSends {
   async reschedule(draftId: number, sendAt: number): Promise<boolean> {
     const ok = await this.host.store.scheduled.reschedule(draftId, sendAt);
     if (ok) {
+      // a shared one's revision rose with its time: the other devices hear it
+      if ((await this.host.store.scheduled.get(draftId))?.syncId) this.shared(draftId);
+      this.waits.delete(draftId);
       this.holds.delete(draftId);
       this.poke();
     }
@@ -174,7 +231,10 @@ export class ScheduledSends {
   }
 
   async cancel(draftId: number): Promise<boolean> {
+    const row = await this.host.store.scheduled.get(draftId);
     const ok = await this.host.store.scheduled.delete(draftId);
+    // plan 371: a shared one's copies go on the other devices (its claim refused there from now)
+    if (ok && row?.syncId) await this.share?.unscheduled(row).catch((error: unknown) => captureError(error, { code: "scheduled.failed" }));
     if (ok) {
       this.ids.delete(draftId);
       this.poke();
@@ -182,6 +242,28 @@ export class ScheduledSends {
       if (this.holds.delete(draftId)) this.host.draftsBack();
     }
     return ok;
+  }
+
+  /** plan 371: what a shared send waits on may have changed (a wake, a pull, the network back): it's asked again */
+  sharedChanged(): void {
+    if (!this.waits.size) return;
+    this.waits.clear();
+    this.poke();
+  }
+
+  /**
+   * Plan 371: this Mac's shared send was settled by another device: sent (its draft goes, as a send here would take it),
+   * given back (a draft again, saying why), or cancelled there (a draft again, quietly).
+   */
+  async settledElsewhere(draftId: number, outcome: SettledElsewhere): Promise<void> {
+    const store = this.host.store;
+    const s = (await store.scheduled.list()).find((x) => x.draftId === draftId);
+    if (!s) return;
+    if (outcome.kind === "givenBack") return this.giveBack(s, new Error(outcome.message));
+    await store.scheduled.delete(draftId);
+    if (outcome.kind === "sent") await store.drafts.delete(draftId);
+    this.host.draftsBack();
+    this.poke();
   }
 
   async ackFailed(ids: readonly string[]): Promise<void> {
@@ -195,7 +277,7 @@ export class ScheduledSends {
     // only these can be judged by what's about to be read: a hold made while this runs isn't in it, and isn't gone
     const heldAtStart = [...this.holds];
     let list = await store.scheduled.list();
-    const due = list.filter((s) => (s.retryAt ?? s.sendAt) <= this.host.now());
+    const due = list.filter((s) => (s.retryAt ?? s.sendAt) <= this.host.now() && !((this.waits.get(s.draftId) ?? 0) > this.host.now()));
     const tried = new Set(due.map((s) => s.draftId));
     // one that couldn't even note its failure (the store refused) waits a minute, in memory; the others go on
     const held = new Map<number, number>();
@@ -212,7 +294,9 @@ export class ScheduledSends {
     const failed = await store.settings.get<ScheduledFailure[]>(FAILED_KEY, []);
     this.ids = new Set(list.map((s) => s.draftId));
     for (const draftId of heldAtStart) if (!this.ids.has(draftId)) this.holds.delete(draftId);
-    const snapshot: ScheduledSnapshot = { items: list.filter((s) => !this.holds.has(s.draftId)).map(toInfo), failed };
+    const shown = list.filter((s) => !this.holds.has(s.draftId));
+    let snapshot: ScheduledSnapshot = { items: shown.map(toInfo), failed };
+    if (this.share) snapshot = await this.share.decorate(snapshot, shown);
     if (this.stopped) return snapshot;
     this.arm(list, tried, held);
     const text = JSON.stringify(snapshot);
@@ -234,13 +318,23 @@ export class ScheduledSends {
     } catch (error) {
       return this.giveBack(s, error);
     }
+    // plan 371: a shared one goes from here only under this Mac's claim
+    let shared: { sendId: string; messageId: string } | undefined;
+    if (row.syncId && this.share) {
+      const turn = await this.share.due(row);
+      if ("wait" in turn) return void this.waits.set(s.draftId, this.host.now() + turn.wait);
+      if ("done" in turn) return void this.waits.set(s.draftId, Infinity);
+      if ("go" in turn) shared = turn.go;
+    }
     try {
-      const { threadId, messageId } = await this.host.send({ ...params, scheduledAt: row.sendAt });
+      const { threadId, messageId } = await this.host.send({ ...params, scheduledAt: row.sendAt, ...(shared && { shared: { sendId: shared.sendId }, messageId: shared.messageId }) });
       this.host.log("info", "scheduled send queued");
       // queued: nothing after this can fail the send
       try { this.host.sent({ draftId: s.draftId, threadId, messageId }); } catch (error) { captureError(error, { code: "scheduled.failed" }); }
       return;
     } catch (error) {
+      // plan 371: the claim was this Mac's, so the other devices hear it won't go from here (never silence)
+      if (shared && (permanent(error) || error instanceof RpcError)) await this.share?.failed(row, error);
       // a cancel or a new time won the race: nothing to say
       if (error instanceof RpcError && error.code === "STALE" && (error.details as { reason?: string } | undefined)?.reason === "unscheduled") return;
       if (permanent(error)) return this.giveBack(s, error);
@@ -270,8 +364,9 @@ export class ScheduledSends {
     this.armedAt = null;
     const now = this.host.now();
     let next = Infinity;
+    for (const [draftId] of this.waits) if (!list.some((s) => s.draftId === draftId)) this.waits.delete(draftId);
     for (const s of list) {
-      const at = held.get(s.draftId) ?? s.retryAt ?? s.sendAt;
+      const at = held.get(s.draftId) ?? this.waits.get(s.draftId) ?? s.retryAt ?? s.sendAt;
       const when = at <= now && tried.has(s.draftId) ? now + 60_000 : at;
       if (when < next) next = when;
     }
