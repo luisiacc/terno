@@ -73,7 +73,9 @@ it("refuses unsupported transport contracts and returns fresh consumable raw res
   fixture.accounts.set("synthetic", "synthetic@example.test");
   const url = "https://gmail.googleapis.com/gmail/v1/users/me/messages/m?format=raw";
   const request = (resource = url, init: RequestInit = {}) => new Request(resource, { headers: { authorization: "Bearer synthetic" }, redirect: "error", ...init });
-  const first = await fixture.transport(request()), second = await fixture.transport(request());
+  // the network policy's own call: the snapshot Request, and `redirect` again for React Native's fetch (plan 379)
+  const sent = { redirect: "error" } as const;
+  const first = await fixture.transport(request(), sent), second = await fixture.transport(request(), sent);
   expect(first).not.toBe(second);
   expect(new Uint8Array(await first.arrayBuffer())).toEqual(wire);
   expect(new Uint8Array(await second.arrayBuffer())).toEqual(wire);
@@ -90,8 +92,11 @@ it("refuses unsupported transport contracts and returns fresh consumable raw res
     request(url, { headers: { authorization: "synthetic" } }),
     request(`${url}&format=raw`),
   ];
-  for (const input of invalid) await expect(fixture.transport(input)).rejects.toThrow("Unsupported incoming fixture request");
-  expect(fixture.unexpected).toHaveLength(invalid.length);
+  for (const input of invalid) await expect(fixture.transport(input, sent)).rejects.toThrow("Unsupported incoming fixture request");
+  // any other init is another contract
+  await expect(fixture.transport(request(), undefined)).rejects.toThrow("Unsupported incoming fixture request");
+  await expect(fixture.transport(request(), { redirect: "error", method: "GET" })).rejects.toThrow("Unsupported incoming fixture request");
+  expect(fixture.unexpected).toHaveLength(invalid.length + 2);
   expect(fixture.requests).toHaveLength(2);
 });
 

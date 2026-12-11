@@ -22,7 +22,7 @@ async function mailbox(kind: "SQL" | "IndexedDB", mode: "normal" | "local" | "go
   const history: { messages: { id: string }[]; labelsRemoved: { message: { id: string } }[] }[] = [];
   const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const refuse = (): never => { unexpected.push(`Unexpected synthetic Gmail route: ${input instanceof Request ? input.url : String(input)}`); throw new Error(unexpected.at(-1)); };
-    if (!(input instanceof Request) || init !== undefined || input.method !== "GET" || input.redirect !== "error" || !["Bearer synthetic:me@example.test", "Bearer synthetic:peer@example.test"].includes(input.headers.get("authorization") ?? "")) return refuse();
+    if (!(input instanceof Request) || !(init && Object.keys(init).join() === "redirect" && init.redirect === "error") || input.method !== "GET" || input.redirect !== "error" || !["Bearer synthetic:me@example.test", "Bearer synthetic:peer@example.test"].includes(input.headers.get("authorization") ?? "")) return refuse();
     const url = new URL(input.url);
     if (url.origin !== new URL(api).origin || !url.pathname.startsWith(`${new URL(api).pathname}/`)) return refuse();
     requests.push(url);

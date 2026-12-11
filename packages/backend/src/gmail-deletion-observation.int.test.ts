@@ -31,7 +31,7 @@ async function mailbox(kind: "SQL" | "IndexedDB") {
   let hold: { id: string; format: string; entered: ReturnType<typeof gate>; release: ReturnType<typeof gate>; settled: ReturnType<typeof gate> } | undefined;
   const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const refuse = (): never => { unexpected.push("Unexpected synthetic Gmail route"); throw new Error(unexpected.at(-1)); };
-    if (!(input instanceof Request) || init !== undefined || input.method !== "GET" || input.redirect !== "error" || input.headers.get("authorization") !== "Bearer synthetic") return refuse();
+    if (!(input instanceof Request) || !(init && Object.keys(init).join() === "redirect" && init.redirect === "error") || input.method !== "GET" || input.redirect !== "error" || input.headers.get("authorization") !== "Bearer synthetic") return refuse();
     const url = new URL(input.url);
     if (url.origin !== new URL(api).origin || !url.pathname.startsWith(`${new URL(api).pathname}/`)) return refuse();
     requests.push(url);

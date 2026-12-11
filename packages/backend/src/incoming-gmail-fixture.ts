@@ -17,7 +17,7 @@ export function incomingGmailFixture(options: {
   const unexpected: string[] = [];
   const refuse = (): never => { unexpected.push("Unsupported incoming fixture request"); throw new Error(unexpected.at(-1)); };
   const transport = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    if (!(input instanceof Request) || init !== undefined || input.method !== "GET" || input.redirect !== "error") return refuse();
+    if (!(input instanceof Request) || !(init && Object.keys(init).join() === "redirect" && init.redirect === "error") || input.method !== "GET" || input.redirect !== "error") return refuse();
     const url = new URL(input.url);
     const authorization = input.headers.get("authorization");
     if (!authorization?.startsWith("Bearer ")) return refuse();
