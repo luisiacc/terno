@@ -137,7 +137,7 @@ class MailSockets {
 
   companion object {
     /** Node's code for what went wrong */
-    fun failure(e: Throwable, c: MailConnection? = null): MailSocketFailure {
+    internal fun failure(e: Throwable, c: MailConnection? = null): MailSocketFailure {
       if (e is MailSocketFailure) return e
       if (c != null && c.closed) return MailSocketFailure("EPIPE", "The socket is closed", e)
       val code = when (e) {
