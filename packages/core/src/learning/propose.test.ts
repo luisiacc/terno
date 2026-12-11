@@ -92,3 +92,12 @@ describe("learned filter names", () => {
     expect(capFilterName("Á".repeat(200))).toBe(`${"Á".repeat(FILTER_NAME_MAX - 1)}…`);
   });
 });
+
+describe("a domain's subdomains (plan 393)", () => {
+  it("mail valued at a subdomain vetoes the domain's rule, which would reach it; a sibling's doesn't", () => {
+    const corp = [...times(3, () => act("archive", "a@shop.com")), ...times(3, () => act("archive", "b@shop.com"))];
+    expect(proposeLearnedFilters(corp, { now: NOW }).map((p) => p.key)).toContain("domain:shop.com:archive");
+    expect(proposeLearnedFilters([...corp, act("star", "news@news.shop.com")], { now: NOW }).map((p) => p.key)).not.toContain("domain:shop.com:archive");
+    expect(proposeLearnedFilters([...corp, act("star", "news@badshop.com")], { now: NOW }).map((p) => p.key)).toContain("domain:shop.com:archive");
+  });
+});

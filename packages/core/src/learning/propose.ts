@@ -1,5 +1,6 @@
 import type { TextKey } from "@terno/i18n";
 import type { FilterRule } from "../rules/schema";
+import { inDomain } from "../text";
 import type { UserActionKind } from "../types";
 
 export interface LearningAction {
@@ -95,6 +96,8 @@ export function proposeLearnedFilters(
   const since = options.now - windowMs;
 
   const buckets = new Map<string, Bucket>();
+  // plan 393: a domain's rule takes its subdomains, so mail valued in any of them vetoes it too
+  const valued = new Set<string>();
   const touch = (scope: LearnedScope, value: string, a: LearningAction) => {
     if (!value) return;
     const id = `${scope}:${value}`;
@@ -118,6 +121,7 @@ export function proposeLearnedFilters(
     touch("sender", email, normalized);
     if (a.listId) touch("list", a.listId.toLowerCase(), normalized);
     if (domain && !CONSUMER_DOMAINS.has(domain)) touch("domain", domain, normalized);
+    if (domain && PROTECTIVE.has(a.action)) valued.add(domain);
   }
 
   const proposals: LearnedProposal[] = [];
@@ -127,7 +131,7 @@ export function proposeLearnedFilters(
   for (const scope of order) {
     for (const b of buckets.values()) {
       if (b.scope !== scope || b.protective > 0) continue;
-      if (scope === "domain" && b.senders.size < 2) continue;
+      if (scope === "domain" && (b.senders.size < 2 || [...valued].some((d) => inDomain(d, b.value)))) continue;
       if (scope === "sender" && coveredSenders.has(b.value)) continue;
       const total = b.counts.archive + b.counts.trash + b.counts.spam;
       if (total === 0) continue;
