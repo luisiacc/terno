@@ -166,6 +166,8 @@ export interface BackendCoreOptions {
   checkClockOnStart?: boolean;
   /** plan 267: how long opening the repairs list waits for Gmail (tests shorten it); REPAIR_DETAIL_MS otherwise */
   repairDetailMs?: number;
+  /** plan 392: how long a retried send's server lookup may take (tests shorten it); SENT_CHECK_MS otherwise */
+  sentCheckMs?: number;
   /** start sync loops and the ops worker on start() (tests disable) */
   autoSync?: boolean;
   /** how often every account is polled (default SYNC_INTERVAL_MS) */
@@ -259,6 +261,8 @@ const AUTO_NOTICE_GATHER_MS = 1500;
 const RECHECK_FOCUS_MS = 10 * 60_000;
 /** plan 267: how long opening the repairs list waits for Gmail to say which messages they are (the rest next time) */
 export const REPAIR_DETAIL_MS = 8000;
+/** Plan 392: a retried send's server lookup, under the 30 s an RPC caller waits by default. */
+export const SENT_CHECK_MS = 20_000;
 
 /** plan 228: the accounts' addresses for the recipient index, each by the name its mail goes out under */
 function ownAddresses(accounts: readonly Account[]): OwnAddress[] {
@@ -4123,12 +4127,18 @@ export class BackendCore {
     if (!provider?.sentMessage) return false;
     const messageId = (JSON.parse(op.payload_json) as Partial<SendPayload> | null)?.messageId;
     if (typeof messageId !== "string" || !messageId) return false;
+    // (Codex code review #4) bounded here, well inside the caller's own wait, whether or not the provider heeds the
+    // signal: a lookup the caller gave up on never goes on to send it again
+    const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.options.sentCheckMs ?? SENT_CHECK_MS)]);
+    let found: boolean;
     try {
-      return await provider.sentMessage(messageId, AbortSignal.any([this.abort.signal, AbortSignal.timeout(30_000)]));
+      found = await Promise.race([provider.sentMessage(messageId, signal), new Promise<never>((_, reject) => { const stop = () => reject(signal.reason); if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true }); })]);
     } catch (error) {
       this.log("warn", "a send couldn't be looked for before its retry", error instanceof Error ? error.message : error);
       throw new RpcError("UNAVAILABLE", L("errors.send.checkFailed"));
     }
+    // (Codex code review #3) a sync may have brought its copy while the server was asked
+    return found || await this.store.ops.sentSeen(opId);
   }
 
   /**

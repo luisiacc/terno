@@ -71,6 +71,7 @@ async function setup(options: { dir?: string; now?: () => number } = {}) {
     demoAi: true,
     now: options.now ?? (() => NOW),
     autoSync: false,
+    sentCheckMs: 300,
   });
   await backend.store.ready;
   const [c, s] = createMemoryTransportPair();
@@ -512,6 +513,30 @@ describe("sending", () => {
       // discard and markSent never ask
       await client.call("ops.resolveUnknown", { opId, resolution: "markSent" });
       expect(p.sentMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it("a lookup past its time refuses the retry, and its late answer sends nothing (Codex code review #4)", async () => {
+      const { backend, client, p, opId } = await unknownSend();
+      let late!: (found: boolean) => void;
+      // a provider that doesn't heed the signal
+      p.sentMessage = () => new Promise<boolean>((r) => { late = r; });
+      await expect(client.call("ops.resolveUnknown", { opId, resolution: "retry" })).rejects.toMatchObject({ code: "UNAVAILABLE" });
+      late(false);
+      await tick();
+      await backend.runWorker();
+      expect(p.executed).toEqual([]);
+      expect(getOp(sqlDb(backend.store), opId)!.state).toBe("unknown");
+    });
+
+    it("a copy synced while the server was asked marks it sent (Codex code review #3)", async () => {
+      const { backend, client, p, accountId, opId, messageId } = await unknownSend();
+      p.sentMessage = async () => {
+        await backend.ingestSliced([incoming(accountId, { rfcMessageId: messageId, isSent: true, inInbox: false, isRead: true, from: { name: "Me", email: "me@example.com" } })]);
+        return false;
+      };
+      expect(await client.call("ops.resolveUnknown", { opId, resolution: "retry" })).toEqual({ ok: true, sent: true });
+      await backend.runWorker();
+      expect(p.executed).toEqual([]);
     });
   });
 

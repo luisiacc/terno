@@ -3915,6 +3915,27 @@ describe("sending through SMTP", () => {
     await backend.runWorker();
     expect(sqlDb(backend.store).get("SELECT state FROM ops WHERE id = ?", opId)).toEqual({ state: "unknown" });
   });
+
+  it("plan 392: Retry of a send lost after DATA looks in Sent first: a refused search refuses it, a copy there marks it sent", async () => {
+    const { imap, backend, client, addAccount } = await setup({ smtp: { dropDuringData: true } });
+    const account = await addAccount(imap.port);
+    const { opId } = await client.call("compose.send", { accountId: account.id, to: [{ name: "", email: "ana@example.com" }], subject: "Lost after DATA", bodyText: "y" });
+    await backend.runWorker();
+    const state = () => sqlDb(backend.store).get<{ state: string }>("SELECT state FROM ops WHERE id = ?", opId)!.state;
+    expect(state()).toBe("unknown");
+    // a SEARCH the server refused (tagged NO) is no answer: never read as "not there", so nothing is sent again
+    let refuse = true;
+    const refused = imap.server.script.add({ on: "command", command: "UID SEARCH", when: (ctx: { mailbox: string | null }) => refuse && ctx.mailbox === "Sent", send: "$TAG NO [UNAVAILABLE] Not now\r\n" } as never);
+    await expect(client.call("ops.resolveUnknown", { opId, resolution: "retry" })).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    expect(refused!.hits).toBeGreaterThan(0);
+    expect(state()).toBe("unknown");
+    refuse = false;
+    // the server had taken it and filed it: Retry finds it and marks it sent
+    const messageId = (JSON.parse((await backend.store.ops.get(opId))!.payload_json) as { messageId: string }).messageId;
+    imap.server.control.addMessage("Sent", { raw: `Message-ID: <${messageId}>\r\nFrom: me@example.com\r\nTo: ana@example.com\r\nSubject: Lost after DATA\r\n\r\ny\r\n` });
+    expect(await client.call("ops.resolveUnknown", { opId, resolution: "retry" })).toEqual({ ok: true, sent: true });
+    expect(state()).toBe("succeeded");
+  });
 });
 
 it.each([false, true])("preserves the queued Sent-copy choice when configuration changes before SMTP (requested=%s)", async (requested) => {

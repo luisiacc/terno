@@ -1878,7 +1878,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
   /** Plan 392: this account's server has been seen putting sent mail in Sent itself (the account remembers it too). */
   let filesSent = config.sentFiledByServer === true;
 
-  /** Plan 392: the copy in Sent with this Message-ID, the first found (null: none, no Sent, or the search failed). */
+  /** Plan 392: the copy in Sent with this Message-ID, the first found (null: none, or no Sent); a refused search throws. */
   async function sentCopyOf(messageId: string): Promise<{ mailbox: string; uidValidity?: string; uid: number } | null> {
     const c = await connection();
     const sent = (await discoverRoles(c)).sent;
@@ -1886,6 +1886,8 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
     const lock = await c.getMailboxLock(sent);
     try {
       const uids = await c.search({ header: { "message-id": `<${messageId}>` } }, { uid: true });
+      // (Codex code review #1) a refused SEARCH is no answer, never "not there": a retry must not send it again
+      if (uids === false) searchRefused(c);
       // SEARCH HEADER matches a substring: only a copy whose Message-ID is exactly this one counts
       for (const uid of uids ? [...uids].sort((x, y) => x - y).slice(0, 4) : []) {
         const m = await c.fetchOne(uid, { envelope: true }, { uid: true });
