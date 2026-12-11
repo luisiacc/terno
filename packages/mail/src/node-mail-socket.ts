@@ -89,6 +89,9 @@ const wrap = (socket: Socket, opened: Promise<MailSocketInfo>): MailSocket => ({
  */
 function end(socket: Socket): void {
   if (socket.destroyed) return;
+  // a "readable" listener keeps the stream paused whatever resume() says: the reader's goes first (a pending read
+  // still ends with the stream's end or close)
+  socket.removeAllListeners("readable");
   socket.on("data", () => {});
   socket.resume();
   socket.end();
