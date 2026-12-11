@@ -44,14 +44,29 @@ export function supportedFilters(said: readonly unknown[] | undefined): readonly
 }
 
 /**
+ * Does a filter mean anything in this mailbox? Unread doesn't in Sent (plan 395: what you sent was never unread to you),
+ * nor Starred in Starred.
+ */
+export function offersFilter(m: Pick<Mailbox, "view" | "folder">, filter: ListFilter): boolean {
+  const view = m.folder ? null : m.view;
+  return !(filter === "unread" && view === "sent") && !(filter === "starred" && view === "starred");
+}
+
+/** The filters this mailbox offers, of those the backend knows, in their order (the header's, the palette's). */
+export function offeredFilters(m: Pick<Mailbox, "view" | "folder">, supported: readonly ListFilter[]): ListFilter[] {
+  return supported.filter((f) => offersFilter(m, f));
+}
+
+/**
  * The current list's filter, if any. "Revisar" (a category's suggestions) and
  * Reminders are never filtered, and a remembered filter the backend doesn't
- * know reads as none (it would be refused).
+ * know reads as none (it would be refused), as does one the mailbox doesn't
+ * offer (plan 395: an Unread remembered in Sent stops filtering with its switch).
  */
 export function activeFilter(m: Mailbox & { listFilters: ListFilters; supportedFilters?: readonly ListFilter[]; actionPreview?: string | null; today?: boolean; people?: boolean }): ListFilter | undefined {
   // plan 143: a preview shows every row Apply acts on, whatever All Mail's filter is
   const f = m.reviewCategoryId === null && !m.reminders && !m.followups && !m.putAway && !m.today && !m.people && !m.actionPreview ? m.listFilters.get(mailboxKey(m)) : undefined;
-  return f && (m.supportedFilters ?? LIST_FILTERS).includes(f) ? f : undefined;
+  return f && (m.supportedFilters ?? LIST_FILTERS).includes(f) && offersFilter(m, f) ? f : undefined;
 }
 
 /** Is the current list filtered to unread threads (the unread toggle's state, its "Filtered by" count)? */

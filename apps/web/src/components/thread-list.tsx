@@ -6,7 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlarmClock, ChevronDown, FolderInput, Inbox, Info, ListFilter, Search, SquarePen, ListChecks } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { LIST_BAR_ROOM } from "~/lib/pane-lines";
-import { activeFilter } from "~/lib/unread-filter";
+import { activeFilter, offeredFilters } from "~/lib/unread-filter";
 import { setListFilter } from "~/lib/unread";
 import { ASK_QUESTION_MAX, matchesFilter, rowMatchOf, savesRuleOnly, separatesTabs, tabRef, type ListFilter as QuickFilter } from "@terno/core";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
@@ -135,11 +135,12 @@ function filterName(f: QuickFilter): string {
   return t(FILTER_NAME[f]);
 }
 
-/** The filters this list offers (not Starred in Starred): one set, in the menu and the chips alike. */
+/** The filters this list offers (not Unread in Sent, nor Starred in Starred): one set, in the menu and the chips alike. */
 function useOfferedFilters(): readonly QuickFilter[] {
   const view = useApp((s) => s.view);
+  const folder = useApp((s) => s.folder);
   const supported = useApp((s) => s.supportedFilters);
-  return useMemo(() => supported.filter((f) => !(f === "starred" && view === "starred")), [supported, view]);
+  return useMemo(() => offeredFilters({ view, folder }, supported), [supported, view, folder]);
 }
 
 /** The filters behind More filters: what isn't All or Unread. */
@@ -157,10 +158,12 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
   const n = filter === "unread" && !search && total && total.n > 0 ? `${formatNumber(total.n)}${total.capped ? "+" : ""}` : null;
   const more = useMemo(() => offered.filter(MORE_FILTERS), [offered]);
   const other = filter && filter !== "unread" ? filter : undefined;
-  const moreName = other ? t("list.filter.moreOn", { name: filterName(other) }) : t("list.filter.more");
+  // plan 395: where Unread means nothing (Sent) there's no All | Unread: the menu is the filters, All first in it
+  const segments = offered.includes("unread");
+  const moreName = segments ? (other ? t("list.filter.moreOn", { name: filterName(other) }) : t("list.filter.more")) : other ? t("list.filter.menuOn", { name: filterName(other) }) : t("list.filter.menu");
   return (
     <div data-testid="filter-control" className="no-drag flex shrink-0 items-center gap-1">
-      <ToggleGroup
+      {segments && <ToggleGroup
         data-testid="filter-segments"
         aria-label={t("list.filter.label")}
         variant="segmented"
@@ -193,7 +196,7 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
             </TooltipContent>
           </Tooltip>
         ))}
-      </ToggleGroup>
+      </ToggleGroup>}
       {more.length > 0 && (
         <DropdownMenu>
           <Tooltip>
@@ -218,7 +221,12 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
             <TooltipContent>{moreName}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="min-w-48">
-            <DropdownMenuRadioGroup value={other ?? ""} onValueChange={(v) => setListFilter(v === other ? undefined : (v as QuickFilter))}>
+            <DropdownMenuRadioGroup value={other ?? (segments ? "" : "all")} onValueChange={(v) => setListFilter(v === other || v === "all" ? undefined : (v as QuickFilter))}>
+              {!segments && (
+                <DropdownMenuRadioItem value="all" closeOnClick data-testid="filter-option-all">
+                  <span className="min-w-0 flex-1 truncate">{t("list.filter.all")}</span>
+                </DropdownMenuRadioItem>
+              )}
               {more.map((f) => (
                 <DropdownMenuRadioItem key={f} value={f} closeOnClick data-testid={`filter-option-${f}`}>
                   <span className="min-w-0 flex-1 truncate">{filterName(f)}</span>
@@ -993,8 +1001,8 @@ function UnreadEmptyState({ filter }: { filter: QuickFilter }) {
         className={cn("mt-3", search && "self-start")}
         onClick={() => {
           setListFilter(undefined);
-          // the filter's control stays: the header button, or Lumen's "All" chip
-          (unreadFilterButton.current ?? document.querySelector<HTMLElement>("[data-testid=quick-filter-all]"))?.focus();
+          // the filter's control stays: the header button, Lumen's "All" chip, or (plan 395: Sent) the filters' menu
+          (unreadFilterButton.current ?? document.querySelector<HTMLElement>("[data-testid=quick-filter-all], [data-testid=filter-menu]"))?.focus();
         }}
       >
         {t("list.unreadEmpty.clear")}

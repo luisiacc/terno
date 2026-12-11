@@ -6,7 +6,7 @@
  */
 import { reflowRemoval } from "~/lib/flash";
 import { matchesFilter, type ListFilter } from "@terno/core";
-import { activeFilter, isUnreadOnly, mailboxKey, saveListFilters, withFilter } from "~/lib/unread-filter";
+import { activeFilter, isUnreadOnly, mailboxKey, offersFilter, saveListFilters, withFilter } from "~/lib/unread-filter";
 import { getApp, setApp, useApp, ownList } from "~/state/app";
 import { patchRows, useList } from "~/state/list";
 
@@ -18,7 +18,8 @@ export function canToggleUnread(s = getApp()): boolean {
 /** The current mailbox's quick filter (none: everything); remembered across launches. */
 export function setListFilter(filter: ListFilter | undefined): void {
   const s = getApp();
-  if (!canToggleUnread(s) || activeFilter(s) === filter) return;
+  // (plan 395: one the mailbox doesn't offer does nothing, as ⇧U in Sent)
+  if (!canToggleUnread(s) || activeFilter(s) === filter || (filter && !offersFilter(s, filter))) return;
   const listFilters = withFilter(s.listFilters, mailboxKey(s), filter);
   saveListFilters(listFilters);
   // a multi-selection was taken on the other list; the open thread stays open

@@ -1746,6 +1746,8 @@ const es = {
   "list.filter.overflow": "Más",
   "list.filter.more": "Más filtros",
   "list.filter.moreOn": "Más filtros: {name} activo",
+  "list.filter.menu": "Filtros",
+  "list.filter.menuOn": "Filtros: {name} activo",
   "list.filter.allHelp": "Todas las conversaciones",
   "list.filter.unreadHelp": "Solo las conversaciones sin leer",
   "list.filter.onCount": "Mostrando: {name} · {n}",

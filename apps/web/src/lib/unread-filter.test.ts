@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeFilter, isUnreadOnly, LEGACY_FILTERS, LEGACY_KEY, loadListFilters, mailboxKey, MAX_KEYS, parseLegacy, parseStored, saveListFilters, STORAGE_KEY, supportedFilters, withFilter } from "./unread-filter";
+import { activeFilter, isUnreadOnly, LEGACY_FILTERS, offeredFilters, offersFilter, LEGACY_KEY, loadListFilters, mailboxKey, MAX_KEYS, parseLegacy, parseStored, saveListFilters, STORAGE_KEY, supportedFilters, withFilter } from "./unread-filter";
 
 const inbox = { view: "inbox" as const, accountId: null, categoryId: null, reviewCategoryId: null };
 
@@ -67,5 +67,20 @@ describe("the quick filter's state (plan 12's unread filter, generalized in plan
     const people = new Map([["inbox||", "people" as const]]);
     expect(activeFilter({ ...inbox, listFilters: people, supportedFilters: supportedFilters(undefined) })).toBeUndefined();
     expect(activeFilter({ ...inbox, listFilters: people, supportedFilters: supportedFilters(["unread", "people"]) })).toBe("people");
+  });
+
+  it("plan 395: Unread isn't offered in Sent (nor Starred in Starred), and one remembered there stops filtering", () => {
+    const sent = { ...inbox, view: "sent" as const };
+    expect(offersFilter(sent, "unread")).toBe(false);
+    expect(offersFilter(sent, "attachments")).toBe(true);
+    expect(offersFilter(inbox, "unread")).toBe(true);
+    // a folder lists as All Mail with its own key: everything is offered
+    expect(offersFilter({ view: "all", folder: "Work" }, "unread")).toBe(true);
+    expect(offeredFilters({ view: "starred" }, ["unread", "attachments", "starred"])).toEqual(["unread", "attachments"]);
+    const remembered = new Map([["sent||", "unread" as const], ["inbox||", "unread" as const], ["sent|2|", "starred" as const]]);
+    expect(activeFilter({ ...sent, listFilters: remembered })).toBeUndefined();
+    expect(isUnreadOnly({ ...sent, listFilters: remembered })).toBe(false);
+    expect(activeFilter({ ...inbox, listFilters: remembered })).toBe("unread");
+    expect(activeFilter({ ...sent, accountId: 2, listFilters: remembered })).toBe("starred");
   });
 });

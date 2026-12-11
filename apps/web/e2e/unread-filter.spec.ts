@@ -8,7 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { DevServer } from "../../backend-dev/src/server";
 import { sqlDb } from "../../backend-dev/src/server";
-import { expect, focusList, selectedRow, stabilize, test, scenario, pickFilter } from "./fixtures";
+import { expect, focusList, navTo, selectedRow, stabilize, test, scenario, pickFilter } from "./fixtures";
 
 // baselines are at twice the pixels; everything else draws at one (plan 139)
 test.use({ deviceScaleFactor: 2 });
@@ -134,6 +134,27 @@ test.describe("the toggle", () => {
       const unread = new Set(db(server).all<{ id: number }>("SELECT id FROM threads WHERE in_inbox = 1 AND unread_count > 0").map((r) => r.id));
       expect(shown.every((id) => unread.has(id))).toBe(true);
       await expect(page.getByTestId("search-stats")).toContainText(`${shown.length.toLocaleString("en-US")} conversations`);
+    });
+    await scenario("plan 395: Sent has no All | Unread, and an Unread remembered there filters nothing; ⇧U does nothing", async () => {
+      await page.evaluate(() => localStorage.setItem("terno:list-filter", JSON.stringify([["sent||", "unread"]])));
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await navTo(page, "sent");
+      await expect(page.getByTestId("list-title")).toContainText("Sent");
+      await showing(page, false);
+      await expect(page.getByTestId("filter-segments")).toHaveCount(0);
+      // the other filters are still there, in a menu called what it is, All first
+      await expect(page.getByTestId("filter-menu")).toHaveAccessibleName("Filters");
+      await focusList(page);
+      await page.keyboard.press("Shift+U");
+      await showing(page, false);
+      await page.getByTestId("filter-menu").click();
+      await expect(page.getByRole("menuitemradio").first()).toHaveText("All");
+      await expect(page.getByRole("menuitemradio").first()).toHaveAttribute("aria-checked", "true");
+      await expect(page.getByTestId("filter-option-attachments")).toBeVisible();
+      await expect(page.getByRole("menuitemradio", { name: "Unread" })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => localStorage.removeItem("terno:list-filter"));
     });
   });
 
