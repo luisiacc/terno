@@ -13,9 +13,9 @@ import type { MailSocket, MailSocketApi, MailSocketInfo, MailSocketReader, MailS
 export interface SmtpTimeouts {
   /** TCP and TLS, until the socket is open */
   connectMs: number;
-  /** the server's 220 */
+  /** the server's 220, all of it */
   greetingMs: number;
-  /** any later reply */
+  /** any later reply, and any write (a server that stops reading DATA) */
   socketMs: number;
 }
 
@@ -99,6 +99,8 @@ interface Extensions {
   pipelining: boolean;
   eightBit: boolean;
   smtpUtf8: boolean;
+  /** AUTH was advertised at all (nodemailer signs in only then: a relay that takes mail by address has no AUTH) */
+  authOffered: boolean;
   auth: AuthMechanism[];
 }
 
@@ -110,6 +112,7 @@ function parseEhlo(reply: string): Extensions {
     pipelining: has("PIPELINING"),
     eightBit: has("8BITMIME"),
     smtpUtf8: has("SMTPUTF8"),
+    authOffered: lines.some((line) => /^AUTH[ =]/.test(line)),
     auth: AUTH_ORDER.filter((m) => authLine.includes(m)),
   };
 }
@@ -144,7 +147,7 @@ export class SmtpSession {
   private reader: MailSocketReader | null = null;
   private writer: MailSocketWriter | null = null;
   private buffered = new Uint8Array(0);
-  private extensions: Extensions = { pipelining: false, eightBit: false, smtpUtf8: false, auth: [] };
+  private extensions: Extensions = { pipelining: false, eightBit: false, smtpUtf8: false, authOffered: false, auth: [] };
   private readonly timeouts: SmtpTimeouts;
   private closed = false;
   /** the server answered DATA with 354: from here a lost connection may have delivered the message */
@@ -165,7 +168,8 @@ export class SmtpSession {
     const { host, port, secure, sockets } = this.options;
     const servername = isIp(host) ? undefined : host;
     await this.attach(sockets.open({ host, port, secure, servername }), "CONN");
-    const greeting = await this.reply(this.timeouts.greetingMs);
+    // one deadline for the whole greeting, as nodemailer's: a server can't hold it open a byte at a time
+    const greeting = await this.reply(this.timeouts.greetingMs, "CONN", performance.now() + this.timeouts.greetingMs);
     if (!greeting.startsWith("220")) throw this.fail(smtpError("Invalid greeting", "EPROTOCOL", greeting, "CONN"));
     const requireTls = !secure && !this.options.allowInsecure;
     let ehlo = await this.command(`EHLO ${this.name}`);
@@ -219,6 +223,9 @@ export class SmtpSession {
   }
 
   private async authenticate(): Promise<void> {
+    // nodemailer's rule (allowsAuth): no AUTH advertised, no sign-in; a relay that refuses mail without one says so at
+    // MAIL FROM (530). Over required STARTTLS this is the advertisement after TLS, which can't be stripped
+    if (!this.extensions.authOffered) return;
     const { user, password } = this.options;
     const mechanism: AuthMechanism = this.extensions.auth[0] ?? "PLAIN";
     const command = `AUTH ${mechanism}`;
@@ -288,10 +295,15 @@ export class SmtpSession {
     if (ext.pipelining) {
       // RFC 2920: the envelope and DATA in one write; the replies come back in order
       await this.write(utf8ToBytes([mailFrom, ...envelope.to.map((to) => `RCPT TO:<${to}>`), "DATA", ""].join("\r\n")));
-      const mail = await this.reply();
+      // a 421 is the server closing (RFC 5321 §3.8): its answer is kept, not the read of the replies that won't come
+      const closing = (reply: string, command: string) => {
+        if (reply.startsWith("421")) throw this.fail(smtpError("Server terminates connection", "ECONNECTION", reply, command));
+        return reply;
+      };
+      const mail = closing(await this.reply(), "MAIL FROM");
       if (!mail.startsWith("2")) mailError = smtpError("Mail command failed", "EENVELOPE", mail, "MAIL FROM");
-      for (const to of envelope.to) onRcpt(to, await this.reply());
-      data = await this.reply();
+      for (const to of envelope.to) onRcpt(to, closing(await this.reply(), "RCPT TO"));
+      data = closing(await this.reply(), "DATA");
       const failed = envelopeError(data);
       if (failed) {
         if (data.startsWith("3")) {
@@ -329,8 +341,9 @@ export class SmtpSession {
   async quit(): Promise<void> {
     if (this.closed) return;
     try {
-      await this.write(utf8ToBytes("QUIT\r\n"));
-      await this.reply(Math.min(this.timeouts.socketMs, 5000)).catch(() => "");
+      const briefly = Math.min(this.timeouts.socketMs, 5000);
+      await this.write(utf8ToBytes("QUIT\r\n"), "QUIT", briefly);
+      await this.reply(briefly).catch(() => "");
     } catch {
       // nothing of it matters once the message is in or the session failed
     } finally {
@@ -355,21 +368,22 @@ export class SmtpSession {
     return this.reply(undefined, command);
   }
 
-  private async write(bytes: Uint8Array, command = "CONN"): Promise<void> {
+  private async write(bytes: Uint8Array, command = "CONN", timeoutMs = this.timeouts.socketMs): Promise<void> {
     if (this.closed || !this.writer) throw smtpError("Connection closed", "ECONNECTION", null, command);
     try {
-      await this.writer.write(bytes);
+      // bounded as a read is: a server that stops reading (a full window during DATA) times out, as nodemailer's socket did
+      await this.deadline(this.writer.write(bytes), timeoutMs, command);
     } catch (error) {
-      throw this.fail(smtpError(error instanceof Error ? error.message : String(error), "ESOCKET", null, command, error));
+      throw this.fail((error as SmtpError)?.code === "ETIMEDOUT" ? error : smtpError(error instanceof Error ? error.message : String(error), "ESOCKET", null, command, error));
     }
   }
 
   /** one reply, all its lines ("250-…" until "250 …") */
-  private async reply(timeoutMs = this.timeouts.socketMs, command = "CONN"): Promise<string> {
+  private async reply(timeoutMs = this.timeouts.socketMs, command = "CONN", until?: number): Promise<string> {
     const lines: string[] = [];
     let size = 0;
     for (;;) {
-      const line = await this.line(timeoutMs, command);
+      const line = await this.line(timeoutMs, command, until);
       size += line.length;
       if (size > MAX_REPLY) throw this.fail(smtpError("Server response exceeds maximum allowed size", "EPROTOCOL", null, command));
       lines.push(line);
@@ -377,7 +391,8 @@ export class SmtpSession {
     }
   }
 
-  private async line(timeoutMs: number, command: string): Promise<string> {
+  /** `until`: an absolute deadline (performance.now()) that each read's own timeout never passes */
+  private async line(timeoutMs: number, command: string, until?: number): Promise<string> {
     for (;;) {
       const end = indexOfCrlf(this.buffered);
       if (end >= 0) {
@@ -389,7 +404,7 @@ export class SmtpSession {
       if (this.closed || !this.reader) throw smtpError("Connection closed", "ECONNECTION", null, command);
       let chunk: { done: boolean; value?: Uint8Array | undefined };
       try {
-        chunk = await this.deadline(this.reader.read(), timeoutMs, command);
+        chunk = await this.deadline(this.reader.read(), until === undefined ? timeoutMs : Math.max(0, Math.min(timeoutMs, until - performance.now())), command);
       } catch (error) {
         throw this.fail((error as SmtpError)?.code === "ETIMEDOUT" ? error : smtpError(error instanceof Error ? error.message : String(error), "ESOCKET", null, command, error));
       }

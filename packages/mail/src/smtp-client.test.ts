@@ -229,6 +229,73 @@ describe("the portable SMTP client (plan 387)", () => {
   });
 });
 
+describe("the portable SMTP client where nodemailer's sending set the rule (plan 387, Codex code review)", () => {
+  it("6: a relay that advertises no AUTH gets no sign-in, for a send and a check alike", async () => {
+    const lines: string[] = [];
+    const relay = await scripted((line, socket, state) => {
+      lines.push(line);
+      if (line.startsWith("EHLO")) socket.write("250-relay\r\n250 PIPELINING\r\n");
+      else if (line.startsWith("AUTH")) socket.write("502 5.5.1 Not implemented\r\n");
+      else if (basic(line, socket, state)) return;
+      else if (line === ".") socket.write("250 queued\r\n");
+      else if (line === "QUIT") socket.end("221 bye\r\n");
+    });
+    await expect(sendOverSmtp(relay.config, payload(), undefined, { sockets: nodeMailSockets(), buildRaw: portable })).resolves.toMatchObject({ rejected: [] });
+    await expect(verifyOverSmtp(relay.config, { sockets: nodeMailSockets() })).resolves.toBeUndefined();
+    expect(lines.filter((l) => l.startsWith("AUTH"))).toEqual([]);
+    expect(lines.filter((l) => l.startsWith("MAIL"))).toHaveLength(1);
+  });
+
+  it("10: a 421 in a pipelined envelope is the server's deferral, not a lost connection", async () => {
+    for (const at of ["MAIL", "RCPT"]) {
+      const closing = await scripted((line, socket) => {
+        if (line.startsWith("EHLO")) socket.write("250-scripted\r\n250-PIPELINING\r\n250 AUTH PLAIN\r\n");
+        else if (line.startsWith("AUTH")) socket.write("235 ok\r\n");
+        else if (line.startsWith(at)) socket.end("421 4.7.0 Try again later, closing connection\r\n");
+        else if (line.startsWith("MAIL")) socket.write("250 ok\r\n");
+      });
+      const error = await sendOverSmtp(closing.config, payload(), undefined, { sockets: nodeMailSockets(), buildRaw: portable }).catch((e: unknown) => e);
+      expect(error).toMatchObject({ retryable: true, deferred: true, ambiguous: false });
+      expect(String((error as Error).message)).toContain("421");
+    }
+  });
+
+  it("2: a server that stops reading the message times out (unknown: it may have it), as nodemailer's socket timeout did", async () => {
+    const stalled = await scripted((line, socket, state) => {
+      if (line === "DATA") {
+        state.data = true;
+        socket.write("354 go\r\n");
+        // never reads again: the client's window fills
+        socket.pause();
+      } else basic(line, socket, state);
+    });
+    const big = Buffer.from(`From: sender@example.test\r\nTo: recipient@example.test\r\nSubject: big\r\n\r\n${`${"a".repeat(76)}\r\n`.repeat(150_000)}`);
+    const started = performance.now();
+    const error = await sendOverSmtp(stalled.config, payload(), undefined, { sockets: nodeMailSockets(), buildRaw: async () => big, timeouts: { socketMs: 300 } }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ ambiguous: true, retryable: false });
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  it("11: the greeting has one deadline, not one per byte", async () => {
+    const open = new Set<Socket>();
+    const server = createServer((socket) => {
+      open.add(socket);
+      socket.on("error", () => {});
+      const greeting = "220 slow ESMTP\r\n";
+      let i = 0;
+      const timer = setInterval(() => (i < greeting.length ? socket.write(greeting[i++]!) : clearInterval(timer)), 60);
+      socket.on("close", () => clearInterval(timer));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    closes.push(() => new Promise<void>((resolve) => { for (const socket of open) socket.destroy(); server.close(() => resolve()); }));
+    const config = { host: "127.0.0.1", port: (server.address() as { port: number }).port, secure: false, user: "u", password: "p", allowInsecure: true };
+    const started = performance.now();
+    const error = await sendOverSmtp(config, payload(), undefined, { sockets: nodeMailSockets(), buildRaw: portable, timeouts: { greetingMs: 300 } }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ retryable: true, network: true, ambiguous: false });
+    expect(performance.now() - started).toBeLessThan(800);
+  });
+});
+
 describe("verified TLS is a condition of a session (revision 3, the Node adapter)", () => {
   it.each(["wrong name on the upgraded connection", "STARTTLS refused"] as const)("%s: no credential is written", async (fault) => {
     const fixture = await startSmtpFixture({ ...certificates, cert: fault === "wrong name on the upgraded connection" ? certificates.wrongCert : certificates.cert }, () => (fault === "STARTTLS refused" ? { upgrade: "refuse" } : {}));
