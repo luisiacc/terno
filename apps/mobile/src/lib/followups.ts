@@ -1,5 +1,5 @@
 import { aiFeaturesOffered, followupsOffered, type AiOffer } from "@terno/client/ai-offer";
-import { laterPresets } from "@terno/client/dated";
+import { laterPresets, laterStart } from "@terno/client/dated";
 import { countsLate, followupLine, followupWhen, mayHaveArrived } from "@terno/client/followups";
 import { outOfAllInbox, type FollowupRow, type MessageDetail, type RemindPreset, type ThreadSummary } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -37,6 +37,23 @@ export function followupWords(row: FollowupRow, messages: readonly Pick<MessageD
 
 /** Later's choices: any moment ahead, as the desktop's card offers */
 export const followupLater = (now = Date.now()): RemindPreset[] => laterPresets({ before: null, limit: null }, now);
+
+/**
+ * Later's own moment ("Pick a date…", the desktop's, Astra's review of steps 5 and 6, 14): where the picker starts
+ * (tomorrow at 9, the desktop's reminder picker's), and the moment picked as Later takes it: to the minute, and only
+ * ahead (null for one that's past, "Pick a time in the future").
+ */
+export const followupLaterStart = (now = Date.now()): number => laterStart({ before: null, limit: null }, now);
+
+export function followupLaterAt(picked: number, now = Date.now()): number | null {
+  const at = Math.floor(picked / 60_000) * 60_000;
+  return Number.isFinite(at) && at > now ? at : null;
+}
+
+/** Android picks the day, then the time: the two as one moment, in the phone's time zone */
+export function dayAtTime(day: Date, time: Date): number {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), time.getHours(), time.getMinutes()).getTime();
+}
 
 /** Mailboxes' Follow-ups row shows where follow-ups are on for any account (its list asks the backend by account) */
 export const followupsShown = (offer: AiOffer): boolean => aiFeaturesOffered(offer) && (offer.accounts ?? []).some((a) => followupsOffered(offer, a.id));

@@ -4,7 +4,7 @@ import type { FollowupRow } from "@terno/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { snack } from "../ui/snack-store";
 import { actOnFollowup } from "./act";
-import { followupLater, followupWords, followupsShown, inboxAccounts, lateCount, threadFollowups } from "./followups";
+import { dayAtTime, followupLater, followupLaterAt, followupLaterStart, followupWords, followupsShown, inboxAccounts, lateCount, threadFollowups } from "./followups";
 
 const NOW = new Date(2026, 9, 22, 16, 0).getTime();
 const DAY = 86_400_000;
@@ -55,6 +55,24 @@ describe("a conversation's follow-ups in the reader (plan 380 §7)", () => {
     const failing = { call: async () => Promise.reject(new Error("It changed meanwhile.")), on: () => () => {} } as unknown as RpcLike;
     expect(await actOnFollowup(failing, row(), "done")).toBe(false);
     expect(snack.current()).toMatchObject({ error: true, text: "It changed meanwhile." });
+  });
+});
+
+describe("Later's own moment (Astra's review, 14)", () => {
+  it("starts tomorrow at 9, takes a moment ahead to the minute, and none that's past", () => {
+    expect(followupLaterStart(NOW)).toBe(new Date(2026, 9, 23, 9, 0).getTime());
+    expect(followupLaterAt(NOW + DAY + 59_999, NOW)).toBe(NOW + DAY);
+    expect(followupLaterAt(NOW, NOW)).toBeNull();
+    expect(followupLaterAt(NOW - 60_000, NOW)).toBeNull();
+    expect(dayAtTime(new Date(2026, 9, 30, 9, 0), new Date(2026, 9, 23, 17, 45))).toBe(new Date(2026, 9, 30, 17, 45).getTime());
+  });
+
+  it("acts on the follow-up as it was when the moment was picked: its id and revision", async () => {
+    const calls: [string, unknown][] = [];
+    const rpc = { call: vi.fn(async (m: string, p: unknown) => (calls.push([m, p]), { undoId: "u1", row: null })), on: () => () => {} } as unknown as RpcLike;
+    const at = followupLaterAt(NOW + 3 * DAY, NOW)!;
+    await actOnFollowup(rpc, row({ id: 12, revision: 9 }), "later", at);
+    expect(calls[0]).toEqual(["followups.act", { id: 12, revision: 9, action: "later", dueAt: at }]);
   });
 });
 
