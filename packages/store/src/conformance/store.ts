@@ -7,7 +7,7 @@ import type { Cursor, SuggestionKey } from "../types";
 import type { Reason } from "@terno/core";
 import { DEFERRED_RETRY_MS } from "../types";
 import { backfillFacts, ingest, msg, seedThroughCommands, threadOf, withAccounts } from "./fixtures";
-import { byRecency, VIEW_TEST, type SearchCorpus } from "./oracle";
+import { byRecency, listOrder, VIEW_TEST, type SearchCorpus } from "./oracle";
 import { SearchReplica } from "./replica";
 import { defineSearchConformance } from "./search";
 import { defineSearchStateConformance } from "./search-state";
@@ -46,6 +46,7 @@ import { defineUnsubscribeConformance } from "./unsubscribe";
 import { defineHiddenInboxConformance } from "./hidden-inbox";
 import { defineAccountOutOfInboxConformance } from "./account-out-of-inbox";
 import { defineSpacesConformance } from "./spaces";
+import { defineSentOrderConformance } from "./sent-order";
 import { defineTabsConformance } from "./tabs";
 import { defineCodesConformance } from "./codes";
 import { defineJoinDropConformance } from "./join-drop";
@@ -149,6 +150,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
       return next;
     });
     defineSpacesConformance(fresh);
+    defineSentOrderConformance(fresh);
     defineCodesConformance(fresh);
     defineJoinDropConformance(fresh);
     defineViewUnreadConformance(fresh);
@@ -1161,7 +1163,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
               } while (cursor);
               const expected = docs
                 .filter((t) => VIEW_TEST[view](t) && (scope.accountId === undefined || t.accountId === scope.accountId) && (scope.categoryId === undefined || t.categoryIds.includes(scope.categoryId)) && keeps[filter](t))
-                .sort(byRecency)
+                .sort(listOrder(view, snap.messages))
                 .map((t) => t.threadId);
               expect(ids, `${view} ${JSON.stringify(scope)} filter=${filter}`).toEqual(expected);
               if (filter !== "none") {

@@ -3,7 +3,7 @@ import type { FolderCountCursor, FolderPlace, LeaveFolderPayload, ListParams, Mo
 import { applyFolderOp, applyFolderOpOne, applyLocationOpOne, isFolderOp, keepInPage, mergedBehind, oneFolderPerMessage } from "@terno/store";
 import { forgetStretch, pendingAfter, stretch, threadStretch } from "./folder-export";
 import { FILTER_TEST, seekAfter, T, threadMerges, toSummary, VIEW_TEST, type Ctx, type R } from "./mail";
-import type { Key } from "./mem";
+import type { Key, MemDb } from "./mem";
 
 /**
  * Plan 68: an account's own folders and which threads are in them (the SQL adapter's folders.ts). Membership is
@@ -407,6 +407,49 @@ export function replaceFolders(c: Ctx, accountId: number, next: readonly Provide
 }
 
 /** One slice of a pending rebuild (the SQL adapter's rebuildFolders): old rows first, then locations by UID. */
+/**
+ * Plan 391 (SQL v94): Sent is ordered by the last message you sent. A mailbox from before has no `sent_date` (it reads as
+ * the last date, the old order): its Sent threads get one, a window of `limit` threads by id per slice (SQLite's
+ * fillSentDates), after the folder work, through folders.rebuild. Its last slice names a thread, so the lists refresh once.
+ */
+const SENT_DATES = "sent_dates_backfill";
+
+/** Started when a mailbox from before opens (its logical schema below 94) and holds any thread. */
+export function startSentDates(db: MemDb): void {
+  if (db.table("threads").size > 0) db.table("settings").put({ key: SENT_DATES, value_json: JSON.stringify({ after: 0 }) });
+}
+
+export function sentDatesPending(c: Ctx): boolean {
+  return T(c, "settings").get(SENT_DATES) !== undefined;
+}
+
+export function fillSentDates(c: Ctx, limit: number): { more: boolean; touched: number[] } {
+  const settings = T(c, "settings");
+  const row = settings.get(SENT_DATES);
+  if (!row) return { more: false, touched: [] };
+  const state = JSON.parse(row.value_json as string) as { after: number; max?: number };
+  const threads = T(c, "threads");
+  const messages = T(c, "messages");
+  // `max`: the last id when the walk began (later threads come with their date)
+  let max = state.max ?? 0;
+  if (state.max === undefined) for (const k of threads.rows.keys()) max = Math.max(max, Number(k));
+  const to = Math.min(max, state.after + Math.max(1, Math.floor(limit)));
+  for (let id = state.after + 1; id <= to; id++) {
+    const t = threads.get(id);
+    // only rows still without one: a recompute meanwhile wrote the right one, and a thread leaving Trash or Spam is recomputed
+    if (!t || t.has_sent !== 1 || t.in_trash !== 0 || t.in_spam !== 0 || t.sent_date != null) continue;
+    let sent: number | null = null;
+    for (const m of messages.by("fk_thread_id", id)) if (m.is_sent && !m.is_draft && !m.is_trash && !m.is_spam && (sent === null || m.date > sent)) sent = m.date as number;
+    if (sent !== null) threads.update(t, { sent_date: sent });
+  }
+  if (to >= max) {
+    settings.delete(SENT_DATES);
+    return { more: false, touched: to > 0 ? [to] : [] };
+  }
+  settings.put({ key: SENT_DATES, value_json: JSON.stringify({ after: to, max }) });
+  return { more: true, touched: [] };
+}
+
 export function rebuildFolders(c: Ctx, limit: number): { more: boolean; touched: number[] } {
   const jobs = T(c, "folder_rebuilds");
   const job = jobs.all().next().value as R | undefined;

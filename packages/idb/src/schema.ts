@@ -70,10 +70,14 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * absent, and their unique indexes are in-memory ones here (`sync`).
  * SQL v92 (plan 320 §6) adds `dated_items.born_text` and `born_day` and `followups.born_day`: absent on older records reads as
  * none (the words and day now stand for them), so no version change.
+ * SQL v93 (plan 369) adds `ai_turns.reach`: an absent one reads as the best few, so no version change.
+ * SQL v94 (plan 391) adds `threads.sent_date`, Sent's order: an absent one reads as the thread's last date (the order from
+ * before), so no version change; a mailbox from before (logical schema below 94) asks folders.rebuild's slices to fill it
+ * (store.ts), and SQL's `threads_sent_on` is an in-memory order here (`Ctx.sentOrder`).
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
-export const LOGICAL_SCHEMA = 92;
+export const LOGICAL_SCHEMA = 94;
 /** the last logical schema that changed what the instant search index holds (its snapshots carry it) */
 export const SEARCH_SCHEMA = 7;
 

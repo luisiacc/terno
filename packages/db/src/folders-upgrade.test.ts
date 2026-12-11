@@ -45,7 +45,11 @@ it("v23 backfill attempts each distinct membership once per slice and rolls prog
     expect(db.all("SELECT folder FROM thread_folders ORDER BY folder")).toEqual([...labels, "Label_late"].sort().map((folder) => ({ folder })));
     expect(db.all("SELECT id, provider_msg_id FROM messages ORDER BY id")).toEqual(identities);
     expect(db.all("SELECT * FROM folder_backfill")).toEqual([]);
+    // then the tally, and v94's Sent dates last (plan 391)
+    expect(rebuildFolders(db, 250).more).toBe(true);
+    expect(db.all("SELECT * FROM view_unread_backfill")).toEqual([]);
     expect(rebuildFolders(db, 250).more).toBe(false);
+    expect(db.all("SELECT * FROM sent_dates_backfill")).toEqual([]);
     expect(db.get("SELECT n FROM attempts")).toEqual({ n: 41 });
     expect(db.all("SELECT account_id, folder, count(*) AS n FROM thread_folders WHERE unread = 1 GROUP BY account_id, folder ORDER BY folder")).toEqual(db.all("SELECT account_id, folder, n FROM folder_unread ORDER BY folder"));
   } finally { if (db.isOpen) db.close(); rmSync(dir, { recursive: true, force: true }); }

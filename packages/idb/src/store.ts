@@ -34,7 +34,7 @@ import { idbRecipientReceipts } from "./recipient-receipts";
 import { detachedReply } from "@terno/store";
 import { idbSendCopies } from "./send-copies";
 import { reserveSendCopy, startCopyWire, appendCopyWire, sealCopyWire, acceptCopySubmission, recordCopy, forgetCopySlice, pruneSavedCopySlice, resetCopyWireSlice, copyWarningText, clearRecipientWarning, sendWarningFlags, submissionAccepted } from "@terno/store";
-import { addMessageLabels, carryFolder, clearFolder, confirmRebuilt, countFolderMessages, listFolders, rebuildFolders, replaceFolders } from "./folders";
+import { addMessageLabels, carryFolder, clearFolder, confirmRebuilt, countFolderMessages, fillSentDates, listFolders, rebuildFolders, replaceFolders, sentDatesPending, startSentDates } from "./folders";
 import { placeMessage } from "./message-folders";
 import { COOLDOWN_TICKETS, bindCooldown, decodeCooldown, encodeCooldown, mailboxDigest, mailboxKeyValid, PROVIDER_COOLDOWN_KEY, copyOpAdmission } from "@terno/store";
 import { keptThreads, resolveSimilarPage, similarOffers, similarScopesOf } from "./similar";
@@ -187,6 +187,8 @@ import {
   summariesInOrder,
   T,
   ThreadOrder,
+  sentKey,
+  VIEW_TEST,
   ScopeIndex,
   FILTER_TEST,
   threadDoc,
@@ -332,6 +334,7 @@ export class IdbMailStore implements MailStore {
     bodyOwnership(db).onRetired = () => this.queueBodyGarbage(true);
     const order = new ThreadOrder(db);
     const filterOrders = Object.fromEntries(LIST_FILTERS.map((f) => [f, new ThreadOrder(db, FILTER_TEST[f])])) as Record<ListFilter, ThreadOrder>;
+    const sentOrder = new ThreadOrder(db, VIEW_TEST.sent, sentKey);
     const facts = new FactsQueue(db);
     const scopes = new ScopeIndex(db);
     const closedOrders = { dated: new ClosedOrder(db, "dated_items", (r) => r.state !== "open"), followups: new ClosedOrder(db, "followups", (r) => r.kind === "promise" && (r.state === "done" || r.state === "dismissed")), waiting: new ClosedOrder(db, "waiting_acts", (r) => r.state === "done", { key: "message_id", at: "at" }) };
@@ -340,6 +343,7 @@ export class IdbMailStore implements MailStore {
       db,
       order,
       filterOrders,
+      sentOrder,
       closedOrders,
       facts,
       scopes,
@@ -396,6 +400,15 @@ export class IdbMailStore implements MailStore {
       const tabsFrom = typeof meta.logicalSchema === "number" && meta.logicalSchema < 78 ? meta.logicalSchema : null;
       if (tabsFrom !== null) {
         db.tx(() => (tabsFrom < 37 ? startTabsBackfill(db) : requestTabRefresh(db)));
+        const commit = db.takeCommit();
+        if (commit) {
+          await persist(idb, commit, "strict", o.platform);
+          db.confirm();
+        }
+      }
+      // plan 391 (SQL v94): one from before gets the date of your last sent message on each Sent thread, in folders.rebuild's slices
+      if (typeof meta.logicalSchema === "number" && meta.logicalSchema < 94) {
+        db.tx(() => startSentDates(db));
         const commit = db.takeCommit();
         if (commit) {
           await persist(idb, commit, "strict", o.platform);
@@ -2026,7 +2039,12 @@ export class IdbMailStore implements MailStore {
       const r = await this.command(() => {
         const own = rebuildFolders(this.c, limit);
         const fill = this.backfill;
-        if (own.more || !fill) return own;
+        if (own.more) return own;
+        // plan 391: Sent's dates once the folder work and the labels are done
+        if (!fill) {
+          const sent = fillSentDates(this.c, limit);
+          return { more: sent.more, touched: [...own.touched, ...sent.touched] };
+        }
         // a bounded stretch of the messages each slice, the scan kept between slices (Codex R45: one command scanning
         // every message first); at most a batch of labelled ones written a slice (by message: Codex R15)
         // a batch scanned but not saved yet (its command rolled back) is written again first (Codex R18)
@@ -2044,7 +2062,7 @@ export class IdbMailStore implements MailStore {
           }
           fill.pending = batch;
         }
-        return { more: !fill.done, touched: [...own.touched, ...addMessageLabels(this.c, fill.pending)] };
+        return { more: !fill.done || sentDatesPending(this.c), touched: [...own.touched, ...addMessageLabels(this.c, fill.pending)] };
       });
       // saved: the batch, and the folder walk's slice, are done with
       if (this.backfill) this.backfill.pending = null;

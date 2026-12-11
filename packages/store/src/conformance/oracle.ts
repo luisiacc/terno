@@ -61,6 +61,18 @@ export function byRecency(a: SearchThreadDoc, b: SearchThreadDoc): number {
   return b.lastDate - a.lastDate || b.threadId - a.threadId;
 }
 
+/**
+ * A list page's order in `view` (plan 391): Sent by the last message you sent (not a draft, nor in Trash or Spam), every
+ * other view by recency; from the snapshot's messages, never an engine's column.
+ */
+export function listOrder(view: View, messages: readonly { threadId: number; date: number; isSent: boolean; isDraft: boolean; isTrash: boolean; isSpam: boolean }[]): (a: SearchThreadDoc, b: SearchThreadDoc) => number {
+  if (view !== "sent") return byRecency;
+  const sent = new Map<number, number>();
+  for (const m of messages) if (m.isSent && !m.isDraft && !m.isTrash && !m.isSpam) sent.set(m.threadId, Math.max(sent.get(m.threadId) ?? -Infinity, m.date));
+  const key = (t: SearchThreadDoc) => sent.get(t.threadId) ?? t.lastDate;
+  return (a, b) => key(b) - key(a) || b.threadId - a.threadId;
+}
+
 /** Thread ids matching `query`, newest first. */
 export function oracleSearch(corpus: SearchCorpus, query: string, now: number, scope: UiScope = {}): number[] {
   const q = parseSearch(query, now);

@@ -3,7 +3,7 @@ import { generateDataset } from "@terno/mock-data";
 import { describe, expect, it } from "vitest";
 import type { MailStore, StoreSnapshot } from "../mail-store";
 import { backfillFacts, ingest, msg, seedThroughCommands, threadOf, withAccounts } from "./fixtures";
-import { byRecency, VIEW_TEST } from "./oracle";
+import { listOrder, VIEW_TEST } from "./oracle";
 
 const NOW = Date.UTC(2026, 9, 22, 15, 30);
 const DAY = 86_400_000;
@@ -291,7 +291,7 @@ export function defineFactsConformance(fresh: () => Promise<MailStore>, reopen: 
             } while (cursor);
             const expected = docs
               .filter((t) => VIEW_TEST[view](t) && (scope.accountId === undefined || t.accountId === scope.accountId) && (scope.categoryId === undefined || t.categoryIds.includes(scope.categoryId)) && keeps[filter](t))
-              .sort(byRecency)
+              .sort(listOrder(view, snap.messages))
               .map((t) => t.threadId);
             const label = `${view} ${JSON.stringify(scope)} ${filter}`;
             expect(ids, label).toEqual(expected);

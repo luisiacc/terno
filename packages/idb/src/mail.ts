@@ -83,7 +83,7 @@ import { accountScope, inAccountScope, isAccountKind, type AccountScope } from "
 import type { OwnerIdentity } from "@terno/core/rpc";
 import { acceptFlagObservation, bindFlagTarget, flagObservationValid, localFlagIntent, settleFlagEffects, type FlagObservation } from "@terno/store";
 import { bindIdbPromotedFlags, idbFlags } from "./flag-intents";
-import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, keepInPage, REF_PROBE_ROWS, referenceProbe, operationFlagFields, type LocalFlagField, type OpPark, type DraftInput, type DraftRow, type IncomingMessage, type ListParams, type ModelDelta, type OpRow, type OwnerClaim, type MessageState, type Page, type ScopeParams, type SearchMessageDoc, type SearchThreadDoc } from "@terno/store";
+import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, keepInPage, REF_PROBE_ROWS, referenceProbe, sentOrdered, operationFlagFields, type LocalFlagField, type OpPark, type DraftInput, type DraftRow, type IncomingMessage, type ListParams, type ModelDelta, type OpRow, type OwnerClaim, type MessageState, type Page, type ScopeParams, type SearchMessageDoc, type SearchThreadDoc } from "@terno/store";
 import type { MemDb, Row, Table } from "./mem";
 import { accountsOutOfInbox, hiddenCategories, tabHiddenTest } from "./inbox-hidden";
 import { answeredThreads, factsReady, noteSentMail, ownAddresses, ownMailChanged, recomputeContext, referencesOfOwn, type FactsQueue } from "./facts";
@@ -110,6 +110,8 @@ export interface Ctx {
   order: ThreadOrder;
   /** the same order, per quick filter (unread, attachments, starred): a filtered page never walks the threads it leaves out */
   filterOrders: Record<ListFilter, ThreadOrder>;
+  /** plan 391: Sent's threads by the last you sent (`sentKey`) */
+  sentOrder: ThreadOrder;
   /** plan 210: closed items and closed promises of yours by closing time (SQLite's `dated_closed` and `followups_closed`) */
   closedOrders: { dated: ClosedOrder; followups: ClosedOrder; /** plan 215: a waiting conversation's Done by `(at, message_id)` */ waiting: ClosedOrder };
   scopes: ScopeIndex;
@@ -151,7 +153,8 @@ function waitingFrom(now: number | undefined): number {
  * page walks. Kept current from row changes (undo included): a few changes
  * are placed by binary search, many (an import slice) re-sort once. With
  * `keep`, only the threads it accepts (the unread filter's order): a thread
- * crossing it is placed or taken out like a date change.
+ * crossing it is placed or taken out like a date change. With `date`, another
+ * date than `last_date` (plan 391: Sent's, the last you sent).
  */
 export class ThreadOrder {
   private ids: number[] = [];
@@ -163,11 +166,12 @@ export class ThreadOrder {
   constructor(
     db: MemDb,
     private readonly keep: (row: R) => boolean = () => true,
+    private readonly date: (row: R) => number = (row) => row.last_date as number,
   ) {
     db.onRow((table, row, prev) => {
       if (table !== "threads") return;
       const id = (row ?? prev)!.id as number;
-      if (row && prev && row.last_date === prev.last_date && keep(row) === keep(prev)) return;
+      if (row && prev && date(row) === date(prev) && keep(row) === keep(prev)) return;
       this.pending.add(id);
     });
   }
@@ -199,7 +203,7 @@ export class ThreadOrder {
       this.ids = [];
       for (const t of threads.all()) {
         if (!this.keep(t)) continue;
-        this.lastDate.set(t.id, t.last_date);
+        this.lastDate.set(t.id, this.date(t));
         this.ids.push(t.id);
       }
       this.ids.sort(this.cmp);
@@ -213,7 +217,7 @@ export class ThreadOrder {
         }
         const row = threads.get(id);
         if (!row || !this.keep(row)) continue;
-        this.lastDate.set(id, row.last_date);
+        this.lastDate.set(id, this.date(row));
         this.ids.splice(this.position(id), 0, id);
       }
     }
@@ -652,6 +656,7 @@ function newThread(c: Ctx, accountId: number, providerThreadId: string | null): 
     is_starred: 0,
     in_inbox: 0,
     has_sent: 0,
+    sent_date: null,
     in_trash: 0,
     in_spam: 0,
     person: null,
@@ -963,6 +968,8 @@ export function recomputeThreads(c: Ctx, threadIds: Iterable<number>): void {
     let starred = 0;
     let inbox = 0;
     let sent = 0;
+    // plan 391: the newest message you sent that makes it Sent's (what Sent is ordered by)
+    let sentDate: number | null = null;
     let trashAll = 1;
     let visible = 0;
     let visibleNonspam = 0;
@@ -977,7 +984,11 @@ export function recomputeThreads(c: Ctx, threadIds: Iterable<number>): void {
       if (m.has_attachments) att = 1;
       if (m.is_starred && !m.is_trash) starred = 1;
       if (m.in_inbox && !m.is_trash && !m.is_spam) inbox = 1;
-      if (m.is_sent && !m.is_trash && !m.is_spam) sent = 1;
+      if (m.is_sent && !m.is_trash && !m.is_spam) {
+        sent = 1;
+        // a server draft of yours (sent and draft) never moves Sent
+        if (!m.is_draft && (sentDate === null || m.date > sentDate)) sentDate = m.date;
+      }
       if (!m.is_trash) {
         trashAll = 0;
         visible++;
@@ -1009,6 +1020,7 @@ export function recomputeThreads(c: Ctx, threadIds: Iterable<number>): void {
       is_starred: starred,
       in_inbox: inbox,
       has_sent: sent,
+      sent_date: sentDate,
       in_trash: trashAll,
       in_spam: visible > 0 && visibleNonspam === 0 ? 1 : 0,
       person: f ? f.person : null,
@@ -1221,6 +1233,9 @@ export function restoreMessages(c: Ctx, states: readonly MessageState[]): { thre
 
 // ───────────────────────────── lists, threads, counts ─────────────────────────────
 
+/** Plan 391: what Sent is ordered by, SQLite's `coalesce(sent_date, last_date)`: a row from before reads as its last date. */
+export const sentKey = (t: R): number => (t.sent_date ?? t.last_date) as number;
+
 export const VIEW_TEST: Record<View, (t: R) => boolean> = {
   inbox: (t) => t.in_inbox === 1,
   starred: (t) => t.is_starred === 1 && t.in_trash === 0 && t.in_spam === 0,
@@ -1385,20 +1400,29 @@ export function listThreads(c: Ctx, asked: ListParams): Page {
   if (p.tab !== undefined) return tabPage(c, p);
   const threads = T(c, "threads");
   const filter = listFilterOf(p);
-  const order = filter ? c.filterOrders[filter] : c.order;
+  // plan 391: Sent walks its own order (the last you sent), filtered or not, testing the filter on its rows
+  const bySent = sentOrdered(p);
+  const order = bySent ? c.sentOrder : filter ? c.filterOrders[filter] : c.order;
+  const date = bySent ? sentKey : (t: R) => t.last_date as number;
+  const summary = bySent ? (t: R) => ({ ...toSummary(c, t), lastDate: sentKey(t) }) : (t: R) => toSummary(c, t);
   const ids = order.current(threads);
   const test = VIEW_TEST[p.view];
   const inCategory = p.categoryId === undefined ? null : T(c, "thread_categories");
   const hidden = hiddenFor(c, p);
   // waiting: the window at the caller's clock; its order is by date and waiting_since <= last_date, so the walk stops at the cutoff
+  // (Sent's order is by another date: there a thread outside the window is skipped)
   const cutoff = filter === "waiting" ? waitingFrom(p.now) : null;
   const rows: R[] = [];
   for (let i = p.cursor ? order.after(threads, p.cursor) : 0; i < ids.length && rows.length <= p.limit; i++) {
     const t = threads.get(ids[i]!)!;
     if (cutoff !== null) {
-      if (t.last_date < cutoff) break;
+      if (t.last_date < cutoff) {
+        if (bySent) continue;
+        break;
+      }
       if (t.waiting_since < cutoff) continue;
     }
+    if (bySent && filter && !FILTER_TEST[filter](t)) continue;
     if (!test(t)) continue;
     if (!reaches(t.account_id)) continue;
     if (inCategory && !inCategory.has(t.id, p.categoryId)) continue;
@@ -1406,16 +1430,16 @@ export function listThreads(c: Ctx, asked: ListParams): Page {
     rows.push(t);
   }
   const hasMore = rows.length > p.limit;
-  const items = (hasMore ? rows.slice(0, p.limit) : rows).map((t) => toSummary(c, t));
+  const items = (hasMore ? rows.slice(0, p.limit) : rows).map(summary);
   const last = items[items.length - 1];
   const page = { items, nextCursor: hasMore && last ? { lastDate: last.lastDate, id: last.id } : null };
   if (!filter || !p.keepIds?.length) return page;
   // the kept threads, against the view without the filter (and after the cursor, like the page)
-  const after = (t: R) => !p.cursor || t.last_date < p.cursor.lastDate || (t.last_date === p.cursor.lastDate && t.id < p.cursor.id);
+  const after = (t: R) => !p.cursor || date(t) < p.cursor.lastDate || (date(t) === p.cursor.lastDate && t.id < p.cursor.id);
   const kept = [...new Set(p.keepIds)]
     .map((id) => threads.get(id))
     .filter((k): k is R => !!k && test(k) && reaches(k.account_id) && (!inCategory || inCategory.has(k.id, p.categoryId)) && !hidden?.(k.id) && after(k));
-  return keepInPage(page, kept.map((k) => toSummary(c, k)));
+  return keepInPage(page, kept.map(summary));
 }
 
 /** A view's thread ids above `after`, ascending, up to `limit`: a category walks its memberships, not the whole mailbox. */

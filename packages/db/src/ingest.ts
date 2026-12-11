@@ -547,6 +547,8 @@ export function recomputeThreads(db: Db, threadIds: Iterable<number>): void {
     let starred = 0;
     let inbox = 0;
     let sent = 0;
+    // plan 391: the newest message you sent that makes it Sent's (what Sent is ordered by)
+    let sentDate: number | null = null;
     let trashAll = 1;
     let visible = 0;
     let visibleNonspam = 0;
@@ -565,7 +567,11 @@ export function recomputeThreads(db: Db, threadIds: Iterable<number>): void {
       if (m.has_attachments) att = 1;
       if (m.is_starred && !m.is_trash) starred = 1;
       if (m.in_inbox && !m.is_trash && !m.is_spam) inbox = 1;
-      if (m.is_sent && !m.is_trash && !m.is_spam) sent = 1;
+      if (m.is_sent && !m.is_trash && !m.is_spam) {
+        sent = 1;
+        // a server draft of yours (sent and draft) never moves Sent
+        if (!m.is_draft && (sentDate === null || m.date > sentDate)) sentDate = m.date;
+      }
       if (!m.is_trash) {
         trashAll = 0;
         visible++;
@@ -586,7 +592,7 @@ export function recomputeThreads(db: Db, threadIds: Iterable<number>): void {
     db.run(
       `UPDATE threads SET subject = ?, snippet = ?, code = ?, last_date = ?, last_from_name = ?, last_from_email = ?,
          message_count = ?, unread_count = ?, has_attachments = ?, is_starred = ?, in_inbox = ?,
-         has_sent = ?, in_trash = ?, in_spam = ?, person = ?, waiting_since = ?, tab = ?, only_yours = ?
+         has_sent = ?, sent_date = ?, in_trash = ?, in_spam = ?, person = ?, waiting_since = ?, tab = ?, only_yours = ?
        WHERE id = ?`,
       baseSubject(first.subject) || first.subject,
       latest.snippet,
@@ -601,6 +607,7 @@ export function recomputeThreads(db: Db, threadIds: Iterable<number>): void {
       starred,
       inbox,
       sent,
+      sentDate,
       trashAll,
       inSpam,
       f ? f.person : null,

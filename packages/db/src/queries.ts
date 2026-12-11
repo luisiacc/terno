@@ -10,7 +10,7 @@ import type {
   View,
   SearchView,
 } from "@terno/core";
-import { keepInPage, mergeAccountIds, mergeAccountPages, type ListParams, type Page, type ScopeParams } from "@terno/store";
+import { keepInPage, mergeAccountIds, mergeAccountPages, sentOrdered, type ListParams, type Page, type ScopeParams } from "@terno/store";
 import { placeholders, type Db, type Param } from "./sqlite";
 import { factsReady } from "./facts";
 import { accountsOffSql, hidingSql, inboxHiding, NO_HIDING, type InboxHiding } from "./inbox-hiding";
@@ -46,10 +46,16 @@ export const allSent = (p: ScopeParams) => p.view === "sent" && p.accountId === 
 /** What a view reads of the hiding: the plain Inbox's and all-accounts Sent's; nothing for any other (its SQL is what it was). */
 const hidingOf = (db: Db, p: ScopeParams): InboxHiding => (plainInbox(p) || allSent(p) ? inboxHiding(db) : NO_HIDING);
 
-export const SUMMARY_COLUMNS = `t.id, t.account_id, t.subject, t.snippet, t.last_date, t.last_from_name,
+/** Plan 391: what Sent is ordered by, textually `threads_sent_on`'s expression so the planner can use it. */
+export const SENT_KEY = "coalesce(t.sent_date, t.last_date)";
+
+/** A summary's columns; `date`: what its `last_date` is (Sent's rows: the last you sent, plan 391). */
+const summaryColumns = (date = "t.last_date") => `t.id, t.account_id, t.subject, t.snippet, ${date} AS last_date, t.last_from_name,
   t.last_from_email, t.message_count, t.unread_count, t.is_starred, t.has_attachments, t.person, t.waiting_since, t.in_inbox, t.in_spam, t.in_trash,
   t.tab, t.only_yours, t.code, EXISTS (SELECT 1 FROM messages s INDEXED BY messages_thread WHERE s.thread_id = t.id AND s.is_spam = 1) AS has_spam,
   (SELECT group_concat(category_id) FROM thread_categories WHERE thread_id = t.id) AS cats`;
+
+export const SUMMARY_COLUMNS = summaryColumns();
 
 export interface SummaryRow {
   id: number;
@@ -184,9 +190,17 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
   // picks a view's date index instead and reads a row per thread, or sorts a category: measured in plan 12)
   const filter = listFilterOf(p);
   const f = filter ? filterSql(filter, p.now) : null;
+  // plan 391: Sent walks its own order (the last you sent), filtered or not, testing the filter on its rows
+  const bySent = sentOrdered(p);
+  const date = bySent ? SENT_KEY : "t.last_date";
   // plan 68: a folder walks its memberships by date (outer, CROSS JOIN), filtered or not, and joins the threads
   // plan 86: a Gmail tab walks its own index (account, tab, date), filtered or not, testing the filter on its rows
-  const threads = p.tab !== undefined ? "threads t INDEXED BY threads_tab_date" : f && p.folder === undefined ? `threads t INDEXED BY ${f.byDate}` : "threads t";
+  const threads =
+    p.tab !== undefined ? "threads t INDEXED BY threads_tab_date"
+    // (the kept rows by key: never a walk of Sent's index to avoid sorting a handful)
+    : bySent ? (only !== undefined ? "threads t NOT INDEXED" : p.categoryId === undefined ? "threads t INDEXED BY threads_sent_on" : "threads t")
+    : f && p.folder === undefined ? `threads t INDEXED BY ${f.byDate}`
+    : "threads t";
   if (f) {
     where.push(f.where);
     params.push(...f.params);
@@ -201,7 +215,7 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
     params.push(...h.params);
   }
   let from = threads;
-  let order = "t.last_date DESC, t.id DESC";
+  let order = `${date} DESC, t.id DESC`;
   // the kept threads of a filtered folder: looked up by key, each tested for the folder (never a walk of it, Codex R1)
   const folderPage = p.folder !== undefined && only === undefined;
   // a folder reads through the account's list: one it no longer lists holds nothing (its rows wait unseen)
@@ -231,7 +245,11 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
     where.push("t.account_id = ?");
     params.push(p.accountId);
   }
-  if (p.cursor) {
+  if (p.cursor && bySent) {
+    // the bound first: with it SQLite seeks the expression's index; the row value alone is a walk from the top (measured)
+    where.push(`${SENT_KEY} <= ? AND (${SENT_KEY}, t.id) < (?, ?)`);
+    params.push(p.cursor.lastDate, p.cursor.lastDate, p.cursor.id);
+  } else if (p.cursor) {
     where.push(folderPage ? "(tf.last_date, tf.thread_id) < (?, ?)" : "(t.last_date, t.id) < (?, ?)");
     params.push(p.cursor.lastDate, p.cursor.id);
   }
@@ -241,7 +259,7 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
   }
   params.push(p.limit + 1);
   return {
-    sql: `SELECT ${SUMMARY_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")}
+    sql: `SELECT ${bySent ? summaryColumns(SENT_KEY) : SUMMARY_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")}
      ORDER BY ${order} LIMIT ?`,
     params,
   };

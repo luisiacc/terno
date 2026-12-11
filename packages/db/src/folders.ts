@@ -555,11 +555,42 @@ function tallyViewUnread(db: Db, limit: number, left: () => boolean): { more: bo
   return { more: true, touched: [] };
 }
 
+/**
+ * The upgrade's Sent dates (schema 94, plan 391), a window of `limit` threads by id at a time: each Sent thread from before
+ * gets the date of your last message in it, which Sent is ordered by, read from its newest messages down (the first one
+ * you sent ends the walk). Only rows still without one: a recompute meanwhile wrote the right one, and a thread that
+ * leaves Trash or Spam is recomputed. Its last slice names a thread, so the lists refresh once, never per slice.
+ */
+function fillSentDates(db: Db, limit: number, left: () => boolean): { more: boolean; touched: number[] } {
+  const fill = db.get<{ after_id: number }>("SELECT after_id FROM sent_dates_backfill LIMIT 1");
+  if (!fill) return { more: false, touched: [] };
+  const range = db.get<{ last: number | null; c: number }>("SELECT max(id) AS last, count(*) AS c FROM (SELECT id FROM threads WHERE id > ? ORDER BY id LIMIT ?)", fill.after_id, limit)!;
+  if (range.last !== null) {
+    db.run(
+      `UPDATE threads SET sent_date = (SELECT m.date FROM messages m INDEXED BY messages_thread
+         WHERE m.thread_id = threads.id AND m.is_sent = 1 AND m.is_draft = 0 AND m.is_trash = 0 AND m.is_spam = 0 ORDER BY m.date DESC LIMIT 1)
+       WHERE id > ? AND id <= ? AND has_sent = 1 AND in_trash = 0 AND in_spam = 0 AND sent_date IS NULL`,
+      fill.after_id,
+      range.last,
+    );
+  }
+  if (range.c < limit) {
+    db.run("DELETE FROM sent_dates_backfill");
+    // (a last window that came out empty names the one before's last thread)
+    const last = range.last ?? fill.after_id;
+    return { more: left(), touched: last > 0 ? [last] : [] };
+  }
+  db.run("UPDATE sent_dates_backfill SET after_id = ?", range.last);
+  return { more: true, touched: [] };
+}
+
 export function rebuildFolders(db: Db, limit: number): { more: boolean; touched: number[] } {
   return db.tx(() => {
     const job = db.get<{ account_id: number; key: string; phase: number; after_uidvalidity: number; after_uid: number }>("SELECT account_id, key, phase, after_uidvalidity, after_uid FROM folder_rebuilds LIMIT 1");
-    const left = () => db.get("SELECT 1 FROM folder_rebuilds UNION ALL SELECT 1 FROM folder_backfill UNION ALL SELECT 1 FROM view_unread_backfill LIMIT 1") !== undefined;
-    if (!job && db.get("SELECT 1 FROM folder_backfill") === undefined) return tallyViewUnread(db, limit, left);
+    const left = () => db.get("SELECT 1 FROM folder_rebuilds UNION ALL SELECT 1 FROM folder_backfill UNION ALL SELECT 1 FROM view_unread_backfill UNION ALL SELECT 1 FROM sent_dates_backfill LIMIT 1") !== undefined;
+    if (!job && db.get("SELECT 1 FROM folder_backfill") === undefined) {
+      return db.get("SELECT 1 FROM view_unread_backfill") !== undefined ? tallyViewUnread(db, limit, left) : fillSentDates(db, limit, left);
+    }
     if (!job) return backfill(db, limit, left);
     const done = () => db.run("DELETE FROM folder_rebuilds WHERE account_id = ? AND key = ?", job.account_id, job.key);
     if (!isFolder(db, job.account_id, job.key)) {

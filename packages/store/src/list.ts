@@ -1,5 +1,12 @@
 import type { ThreadSummary } from "@terno/core";
-import type { Page } from "./types";
+import type { Page, ScopeParams } from "./types";
+
+/**
+ * Plan 391: Sent is ordered by the last message you sent in each conversation (its `sent_date`, or its last date while
+ * that's unknown), not by the newest of any kind; its rows' `lastDate` is that date, so the cursor, a space's merge and
+ * the kept rows hold unchanged. A folder keeps its own order; a tab is never Sent.
+ */
+export const sentOrdered = (p: Pick<ScopeParams, "view" | "folder" | "tab">): boolean => p.view === "sent" && p.folder === undefined && p.tab === undefined;
 
 const before = (a: ThreadSummary, b: { lastDate: number; id: number }) => a.lastDate > b.lastDate || (a.lastDate === b.lastDate && a.id > b.id);
 
