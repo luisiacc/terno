@@ -44,6 +44,7 @@
     "./rule-draft": "./src/rule-draft.ts",
     "./rule-text": "./src/rule-text.ts",
     "./rule-words": "./src/rule-words.ts",
+    "./rules": "./src/rules.ts",
     "./send-draft": "./src/send-draft.ts",
     "./signature-choice": "./src/signature-choice.ts",
     "./storage-view": "./src/storage-view.ts",

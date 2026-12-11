@@ -1,10 +1,8 @@
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { snack } from "~/lib/snack";
-import { trackJob } from "~/lib/actions";
+import { applyRule } from "@terno/client/rules";
 import { reloadList } from "~/state/list";
-
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Plan 89: a filter applied to existing mail runs in the background, owned
@@ -13,16 +11,11 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * partway, how many it changed before that.
  */
 export async function applyFilter(id: number, name: string): Promise<void> {
-  const progress = trackJob(t("filters.applying", { name }));
-  try {
-    const r = await client.call("filters.apply", { id, jobId: progress.jobId });
-    snack.success(t("filters.applied", { count: r.affectedThreads }), { id: progress.snackId, duration: 6000 });
-  } catch (error) {
-    const done = (error as { details?: { affectedThreads?: unknown } }).details?.affectedThreads;
-    const message = typeof done === "number" && done > 0 ? t("filters.applyPartial", { count: done, error: errorText(error) }) : t("filters.applyFailed", { error: errorText(error) });
-    snack.error(message, { id: progress.snackId });
-  } finally {
-    progress.stop();
-    void reloadList({ keepSelection: true });
-  }
+  const title = t("filters.applying", { name });
+  const snackId = snack.loading(t("actions.job", { title }));
+  // plan 382: the job and its words are the phone's too (`@terno/client/rules`)
+  const r = await applyRule(client, id, (done, total) => done < total && snack.progress(snackId, t("actions.jobProgress", { title, done, total })));
+  if (r.ok) snack.success(r.text, { id: snackId, duration: 6000 });
+  else snack.error(r.text, { id: snackId });
+  void reloadList({ keepSelection: true });
 }
