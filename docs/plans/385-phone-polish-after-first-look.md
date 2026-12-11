@@ -229,3 +229,51 @@ Section 5 (signature pictures) is built separately.
   - What matters' spacing;
   - Settings' first section;
   - My Account in the sample mail and with your own mail. Check where the Free row's scroll lands under the large title.
+
+## Built: section 5 (signatures: pictures)
+
+Branch `t3/phone-signature-pictures`. Astra's points 1–5 and Neon's 1–3 and 7 are in.
+
+- **Shared code** (`@terno/client`; the desktop imports it from there):
+  - `sendHtml` → `draft-fields.ts`.
+  - `signatureAttachments` (it now takes the RPC) and `unstagedPictures` (the budget's pictures that aren't files yet) → `signature-list.ts`.
+  - The size ladder → `signature-image.ts`: `keptAsIs`, `signatureSizes`, `signatureEncodings`, `fitsSignature`. The desktop's `prepareSignatureImage` draws by it.
+  - `IMAGE_STYLE` and `SIGNATURE_PICTURE_WIDTH` move into `@terno/richtext/quote`, which has no DOM, so the phone can write the editor's `<img>`.
+- **Sending** (`send-draft.ts`):
+  - `sendDraft` takes the resolved signature.
+  - Send stores the draft. It then stages the signature's missing pictures as the draft's own inline files (`signatures.attach`, through `DraftSession.editHeld` while the draft is frozen). A content id left after Undo is reused. It stores the draft again, then sends.
+  - The send carries the text part (`-- ` + text) and, when the signature has HTML, an HTML part: the phone's lines, then the signature's HTML, then the quote.
+  - A picture that can't be staged stops the send and says so.
+  - `sendParts` is shared with the budget (`lib/attach.ts`), which counts the HTML part and the pictures that aren't files yet at their largest.
+  - The composer shows the signature's pictures under its text, so a signature that is only a picture shows too. They're read while the composer is open (`lib/signature-pictures.ts`, data: URIs).
+- **The model** (`signature-choice.ts`):
+  - `textAndPictures`: plain lines with pictures alone on the lines under them. Anything else is null: shown, not edited.
+  - `textAndPicturesHtml`: unchanged → the opened HTML, to the byte (a renamed desktop rich signature keeps it). New text keeps the pictures. A new picture keeps the text's lines as they were.
+  - `pictureHtml` writes exactly what the desktop's editor writes. The width is 240 when the picture is wider, else none. A test runs it through `toEmailHtml` and `parseHtml`, and `signatureText` leaves the logo's line out.
+  - Also `picturesIn` and `roomForPicture` (six different pictures; the same one twice counts once).
+  - `editableAsText` is unchanged (snippets share it).
+- **The page** (Settings → Signatures → a signature):
+  - Thumbnails sit under the text, each with "Remove picture N".
+  - "Add picture" opens `host/pick-picture.ts`: images only, one pick. The picture is resized with `expo-image-manipulator` by the shared ladder. The original is read only when it can go as it is. The real encoded bytes are checked, then the picture is kept with `signatures.putImage`, and the thumbnail shows from its own bytes.
+  - The six-picture limit is checked before the picker opens, again before the upload, and again when the picture is added. The message is translated.
+  - The backend's errors (storage full, wrong type) are shown as they are.
+  - `useListEditor` now merges every change into the current value (`lib/edited-value.ts`), not a render's copy. Its `later()` applies a picture only to the editing session that asked for it: closing the page or "Load theirs" drops it.
+  - A rich desktop signature shows its pictures as thumbnails, with nothing to edit.
+  - The `photo` glyph is added to `ICONS`. "mobile.signatures.rich" now says formatting or pictures beside the text.
+- **Photo permission:**
+  - `app.json` gains `locales` (`apps/mobile/locales/{en,es}.json`: `NSPhotoLibraryUsageDescription` and `NSCameraUsageDescription`).
+  - The text comes from the catalog (`mobile.permission.photos` and `.camera`). `scripts/permission-strings.test.ts` checks that the files match it.
+- **New native dependency:** `expo-image-manipulator ~58.0.16`, the SDK 58 version. It needs a prebuild and native builds, which weren't run because the simulator was in use.
+- **Tests:**
+  - `send-draft.test.ts`: Send carries the inline picture, staged before the last save; Undo reuses it; a staging failure; plain text alone.
+  - `attach.test.ts`: the budget near the limit, with the picture not yet a file and already a file.
+  - `signature-choice.test.ts`: the desktop round trip, the model, the six-picture rule.
+  - Also `signature-image.test.ts`, `signature-list.test.ts`, `writing-edit.test.ts`, `edited-value.test.ts`, `pick-picture.test.ts`, `signature-pictures.test.ts` and `permission-strings.test.ts`.
+  - The desktop's signature, draft, compose and attachment tests pass unchanged.
+  - Typecheck: mobile (and its scripts config), client (and its test config), web, richtext, i18n.
+  - Lint is clean on the changed code.
+  - `pnpm --filter @terno/mobile workers` was run.
+- **Not done:**
+  - Screenshots on the simulator in light and dark.
+  - The desktop's `signatures.spec` e2e (the desktop's behaviour didn't change; only imports moved).
+- **Known divergence:** the phone sends the signature's stored HTML as it is. It can't read it through the schema without a DOM. The HTML is the desktop's or phone's own output, and it is what the budget already counted.
