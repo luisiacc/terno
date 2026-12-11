@@ -2,13 +2,14 @@ import { WRITE_TONES, type WriteTone } from "@terno/client/ai-write";
 import { WRITING_ONE_OFF_MAX } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import Animated, { FadeIn, useAnimatedKeyboard, useAnimatedStyle, useReducedMotion } from "react-native-reanimated";
+import Animated, { FadeIn, useAnimatedKeyboard, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { metrics, usePalette } from "../theme";
 import { Icon } from "./icon";
 import { type } from "./type";
 import { ripple, showsPressed } from "./kit";
 import { sheetBottom } from "./sheet-inset";
+import { useReduceMotion } from "./reduce-motion";
 
 /**
  * Plan 380 §5 (design 14): Write with AI's sheet, drawn over the composer inside its own sheet (never a second modal over
@@ -18,7 +19,7 @@ import { sheetBottom } from "./sheet-inset";
  */
 export function WriteSheet({ reply, words, said, tone, onSaid, onTone, onWrite, onClose }: { reply: boolean; words: boolean; said: string; tone: WriteTone | null; onSaid: (said: string) => void; onTone: (tone: WriteTone | null) => void; onWrite: () => void; onClose: () => void }) {
   const p = usePalette();
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const keyboard = useAnimatedKeyboard();
   const insets = useSafeAreaInsets();
   const os = Platform.OS;

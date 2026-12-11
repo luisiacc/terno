@@ -1,7 +1,7 @@
 import { t } from "@terno/i18n";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
-import Animated, { Easing, useAnimatedProps, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedProps, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { useClient } from "../client-context";
@@ -12,6 +12,7 @@ import { watchScheduledFailures } from "../lib/scheduled-failures";
 import { metrics, usePalette } from "../theme";
 import { snack } from "./snack-store";
 import { ripple } from "./kit";
+import { useReduceMotion } from "./reduce-motion";
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 /** a snack's height and the gap above it */
@@ -50,7 +51,7 @@ function Pill({ held }: { held: HeldSend }) {
   const { bottom } = useSafeAreaInsets();
   // above a snack shown meanwhile, so Undo stays in reach for the whole window (review, 13)
   const snackShown = useSyncExternalStore(snack.subscribe, snack.current) !== null;
-  const reduced = useReducedMotion();
+  const reduced = useReduceMotion();
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const left = Math.max(0, held.goesAt - Date.now());

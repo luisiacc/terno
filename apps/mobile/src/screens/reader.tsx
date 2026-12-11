@@ -35,6 +35,7 @@ import { categoryEntry, moveEntry, threadMenu, type ThreadActs } from "../ui/thr
 import type { ReaderLink } from "../lib/reader-protocol";
 import { notices } from "../host/phone-notices";
 import { type } from "../ui/type";
+import { haptic } from "../lib/haptics";
 
 /**
  * The conversation (design 04-reader), pushed with iOS's own transition in whichever tab's stack opened it: its subject,
@@ -135,6 +136,12 @@ export function Reader() {
 /** where a reader opened without its list (a deep link) acts from: where the conversation is */
 const placeOf = (thread: ThreadDetail["thread"]): ListPlace => ({ view: thread.inTrash ? "trash" : thread.inSpam ? "spam" : thread.inInbox ? "inbox" : "all", categoryId: null, reviewCategoryId: null, folder: null, query: "" });
 
+/** a toolbar button's act, felt as it's tapped: Delete firmer than the rest (plan 399 §5) */
+const felt = (e: MenuEntry): MenuEntry => {
+  const run = e.onPress;
+  return run ? { ...e, onPress: () => ((e.destructive ? haptic.destructive : haptic.act)(), run()) } : e;
+};
+
 function Toolbar({ data, draft, ai, within, acts }: { data: ThreadDetail; draft: Draft | null; ai: { current: ReaderAiHandle | null }; within: readonly number[] | null; acts: ThreadActs }) {
   const thread = data.thread;
   const place = threadMenu(thread, acts, "place");
@@ -159,7 +166,7 @@ function Toolbar({ data, draft, ai, within, acts }: { data: ThreadDetail; draft:
     ],
   };
   // the place's first two acts as buttons (Archive, Delete; Not spam …), Move to, Reply, then More: read, star, the rest
-  const buttons = [...place.slice(0, 2), ...(move ? [move] : []), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: [...state, ...place.slice(2), ...(category ? [category] : [])] }];
+  const buttons = [...place.slice(0, 2).map(felt), ...(move ? [move] : []), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: [...state, ...place.slice(2), ...(category ? [category] : [])] }];
   return <ReaderToolbar id={thread.id} buttons={buttons} />;
 }
 

@@ -14,6 +14,7 @@ import { allowsLoad, pageKey, picturesCall, readerInjection, readerShell } from 
 import { metrics, usePalette } from "../theme";
 import { Pill, ripple } from "./kit";
 import { ModalPage } from "./modal-page";
+import { useReduceMotion } from "./reduce-motion";
 
 /** the reader's type, as the native text beside it (17/24, the system face) */
 const FONT = "17px/24px -apple-system, system-ui, sans-serif";
@@ -194,8 +195,9 @@ function FullMessage({ allowed, config, onLink, onClose }: { allowed: boolean; c
   const p = usePalette();
   const { bottom } = useSafeAreaInsets();
   const [crashes, setCrashes] = useState(0);
+  const reduced = useReduceMotion();
   return (
-    <Modal visible presentationStyle="pageSheet" animationType="slide" allowSwipeDismissal onRequestClose={onClose}>
+    <Modal visible presentationStyle="pageSheet" animationType={reduced ? "none" : "slide"} allowSwipeDismissal onRequestClose={onClose}>
       <ModalPage>
         <View style={[styles.sheetBar, { borderBottomColor: p.hair }]}>
           <Text accessibilityRole="header" style={[styles.sheetTitle, { color: p.ink }]}>

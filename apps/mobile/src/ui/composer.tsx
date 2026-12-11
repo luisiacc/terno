@@ -17,6 +17,7 @@ import { attachToDraft } from "../lib/attach";
 import { useBoot } from "../lib/boot";
 import { fromChoices } from "../lib/compose-open";
 import { composer, type ComposerOpen } from "../lib/composer";
+import { haptic } from "../lib/haptics";
 import { heldSend, sentTo } from "../lib/held-send";
 import { commitFields, type RecipientName } from "../lib/recipient-entry";
 import { sentSignature } from "../lib/sent-signature";
@@ -32,6 +33,7 @@ import { RecipientField } from "./recipient-field";
 import { SignatureImage } from "./signature-image";
 import { snack } from "./snack-store";
 import { type } from "./type";
+import { useReduceMotion } from "./reduce-motion";
 import { WriteSheet } from "./write-sheet";
 import { ModalPage } from "./modal-page";
 
@@ -55,6 +57,10 @@ export function ComposerHost() {
   const busy = useSyncExternalStore(composer.subscribe, composer.busy);
   const attaching = useSyncExternalStore(composer.subscribe, composer.attaching);
   const writing = useSyncExternalStore(composer.subscribe, composer.writing);
+  // Write's sheet open inside: a swipe would take the composer away under it (iOS ends the outer sheet before anyone
+  // hears), so the sheet holds it; Back and Cancel close Write first (plan 399 §8, Astra's UI review, 8)
+  const [inner, setInner] = useState(false);
+  const reduced = useReduceMotion();
   // the last one stays drawn while its sheet slides away
   const last = useRef<ComposerOpen | null>(null);
   if (open) last.current = open;
@@ -64,14 +70,14 @@ export function ComposerHost() {
     <Modal
       visible={open !== null}
       presentationStyle="pageSheet"
-      animationType="slide"
-      allowSwipeDismissal={!busy && !attaching && !writing}
+      animationType={reduced ? "none" : "slide"}
+      allowSwipeDismissal={!busy && !attaching && !writing && !inner}
       onRequestClose={() => {
         if (back.current?.()) return;
         if (open) void composer.close(open);
       }}
     >
-      <ModalPage>{shown && <Composer key={shown.id} open={shown} back={back} />}</ModalPage>
+      <ModalPage>{shown && <Composer key={shown.id} open={shown} back={back} onInner={setInner} />}</ModalPage>
     </Modal>
   );
 }
@@ -79,7 +85,7 @@ export function ComposerHost() {
 const TITLES = { new: "compose.newMessage", reply: "compose.form.replyEmpty", replyAll: "compose.bar.replyAll", forward: "compose.form.forwardEmpty" } as const;
 const PLACEHOLDERS = { new: "compose.bodyPlaceholder.new", reply: "compose.bodyPlaceholder.reply", replyAll: "compose.bodyPlaceholder.reply", forward: "compose.bodyPlaceholder.forward" } as const;
 
-function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => boolean) | null } }) {
+function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current: (() => boolean) | null }; onInner: (shown: boolean) => void }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -119,8 +125,12 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
   }, [offered]);
   useEffect(() => {
     back.current = sheetShown ? () => (closeSheet(), true) : null;
-    return () => void (back.current = null);
-  }, [back, sheetShown, closeSheet]);
+    onInner(sheetShown);
+    return () => {
+      back.current = null;
+      onInner(false);
+    };
+  }, [back, sheetShown, closeSheet, onInner]);
   useEffect(() => {
     if (sheetShown || !refocus.current) return;
     refocus.current = false;
@@ -254,6 +264,7 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
     if (wrong) {
       // the entry it names may be in Cc or Bcc: shown, where it can be fixed (Neon's review, 11)
       if (d.ccText || d.bccText) setFolded(false);
+      haptic.warning();
       return setProblem(wrong.message);
     }
     if (!confirmed && emptyMessage(d)) {
@@ -267,11 +278,16 @@ function Composer({ open, back }: { open: ComposerOpen; back: { current: (() => 
     composer.setBusy(open, true);
     const settings = boot?.settings;
     const out = await sendDraft(client, session, { holdSeconds: settings?.undoSend ? settings.undoSendSeconds : null, signature });
+    // held for Undo is an act taken (a tap); sent at once is the outcome itself (plan 399 §5)
     if (out.kind === "held") {
+      haptic.act();
       heldSend.show({ draftId: out.draftId, goesAt: out.goesAt, windowMs: out.windowMs, ...sentTo(d) });
       composer.sent(open);
-    } else if (out.kind === "sent") composer.sent(open);
-    else {
+    } else if (out.kind === "sent") {
+      haptic.success();
+      composer.sent(open);
+    } else {
+      haptic.error();
       setSending(false);
       composer.setBusy(open, false);
       setProblem(out.message);
