@@ -59,3 +59,11 @@ Seven findings; four fixed, the rest recorded.
    button, which can't hold another control). The ⋯ (keyboard reachable) shows the person's address and copies it.
 6. **Known limit** · Copying the sole-recipient line as text runs name and address together (the gap is layout, not a
    space). Copy address in the ⋯ is the way to take it.
+
+## Owner change after landing
+
+> in n1, lets only show the email when they hover, not always
+
+The To line says names only, one recipient too. Hovering it shows everyone's name and address (one person by name
+included); only a line that is a single bare address has no tooltip. Review finding 4's sole-address layout and the
+copy limit (6) are gone with it.
