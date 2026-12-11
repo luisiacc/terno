@@ -1,4 +1,4 @@
-import type { DevicesState } from "@terno/core";
+import { devicesAccount, type DevicesOutcome } from "@terno/client/pro";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { openSettings } from "~/lib/settings-place";
@@ -9,46 +9,32 @@ import { setApp } from "~/state/app";
  * devices state, applied as the `devices` event applies it; a refusal comes back as what to say (the backend's words,
  * already plain), never thrown, with `stepUp` when a code to the Terno account comes first and the refusal's kind.
  */
-export type DevicesRefusal = { ok: false; error: string; stepUp: boolean; kind: string | null };
-export type DevicesOutcome = { ok: true } | DevicesRefusal;
+export type { DevicesOutcome, DevicesRefusal } from "@terno/client/pro";
 
-const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-function refusal(error: unknown): DevicesRefusal {
-  const details = (error as { details?: { stepUp?: boolean; share?: string; pairing?: string } } | null)?.details;
-  return { ok: false, error: said(error), stepUp: details?.stepUp === true, kind: details?.pairing ?? details?.share ?? null };
-}
-
-async function run(work: () => Promise<DevicesState>): Promise<DevicesOutcome> {
-  try {
-    setApp({ devices: await work() });
-    return { ok: true };
-  } catch (error) {
-    return refusal(error);
-  }
-}
+/** Plan 380: the calls every host shares (`@terno/client/pro`), applied as the `devices` event applies them */
+const devices = devicesAccount(client, (state) => setApp({ devices: state }));
 
 /** Devices opened: the server's list and a pull while this Mac has a key (nothing for one device) */
-export const readDevices = () => run(() => client.call("devices.state", {}));
+export const readDevices = devices.read;
 /** Start over's confirm: the account's devices as the server lists them now, or why not (a code first, unreachable) */
-export const listDevicesNow = () => run(() => client.call("devices.list", {}));
-export const cancelPairing = () => run(() => client.call("devices.cancelPairing", {}));
+export const listDevicesNow = devices.listNow;
+export const cancelPairing = devices.cancelPairing;
 /** §4.7 item 5, this Mac joining with a code: resolves once it's added, or why not (the steps meanwhile come as `devices` events) */
-export const enterCode = (code: string) => run(() => client.call("devices.enterCode", { code }));
+export const enterCode = devices.enterCode;
 /** §4.7: "Use a code instead", while this Mac waits for its other devices */
-export const switchToCode = () => run(() => client.call("devices.useCode", {}));
+export const switchToCode = devices.switchToCode;
 /** §4.7: "Try again", after this Mac's join ran out */
-export const joinAgain = () => run(() => client.call("devices.joinAgain", {}));
+export const joinAgain = devices.joinAgain;
 /** §4.7 item 5: "Show code here", for the joining device whose code another device shows */
-export const showCodeHere = () => run(() => client.call("devices.showCodeHere", {}));
+export const showCodeHere = devices.showCodeHere;
 /** §4.7 item 7: "That's not me" on the code prompt: the join ends, and Sign out all other devices is offered */
 export async function notMe(): Promise<DevicesOutcome> {
-  const done = await run(() => client.call("devices.notMe", {}));
+  const done = await devices.notMe();
   if (done.ok) useDevicesAsk.setState({ notMe: true });
   return done;
 }
 /** §4.7 item 7: "{device} was added" dismissed */
-export const dismissAdded = (installId: string) => run(() => client.call("devices.dismissAdded", { installId }));
+export const dismissAdded = devices.dismissAdded;
 
 /** the one banner for several added devices, closed: each of their notices goes, one at a time */
 export async function dismissAllAdded(installIds: readonly string[]): Promise<DevicesOutcome> {
@@ -60,34 +46,18 @@ export async function dismissAllAdded(installIds: readonly string[]): Promise<De
   return done;
 }
 /** §4.7 items 5 and 7 (the code review, G12): "Terno couldn't confirm" or "The code is showing on {device}" dismissed */
-export const dismissNotice = (notice: "suspected" | "codeShownOn") => run(() => client.call("devices.dismissNotice", { notice }));
-export const removeDevice = (installId: string, lostOrStolen: boolean) => run(() => client.call("devices.remove", { installId, lostOrStolen }));
-export const startOver = () => run(() => client.call("devices.startOver", {}));
-export const setDevicesSwitch = (name: "shareAiWork" | "syncSettings", on: boolean) => run(() => client.call("devices.setSwitch", { switch: name, on }));
-export const restoreOwnSettings = () => run(() => client.call("devices.restoreOwnSettings", {}));
+export const dismissNotice = devices.dismissNotice;
+export const removeDevice = devices.remove;
+export const startOver = devices.startOver;
+export const setDevicesSwitch = devices.setSwitch;
+export const restoreOwnSettings = devices.restoreOwnSettings;
 
 /** step-up: a code to the Terno account's address (Pro's own send, so its watch fills the field), then the code */
-export async function sendStepUpCode(): Promise<{ email: string } | { error: string }> {
-  try {
-    return await client.call("devices.sendCode", {});
-  } catch (error) {
-    return { error: said(error) };
-  }
-}
-
-export async function verifyStepUpCode(code: string): Promise<string | null> {
-  const done = await run(() => client.call("devices.verifyCode", { code }));
-  return done.ok ? null : done.error;
-}
+export const sendStepUpCode = devices.sendStepUpCode;
+export const verifyStepUpCode = devices.verifyStepUpCode;
 
 /** §4.3 step 7, after a failed try (step-up): every other session of the account ends; how many, or why not */
-export async function signOutOtherDevices(): Promise<{ ok: true; ended: number } | DevicesRefusal> {
-  try {
-    return { ok: true, ...(await client.call("devices.signOutOthers", {})) };
-  } catch (error) {
-    return refusal(error);
-  }
-}
+export const signOutOtherDevices = devices.signOutOthers;
 
 /**
  * §4.7 item 7, what the main window's notices hand to Devices: an act that may need a code to the Terno account first

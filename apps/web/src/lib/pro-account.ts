@@ -1,4 +1,5 @@
 import type { PlanState, Price } from "@terno/core";
+import { proAccount } from "@terno/client/pro";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { useSetup } from "~/lib/first-run";
@@ -59,81 +60,37 @@ export function proLinkOpened(): void {
   void checkPurchase();
 }
 
+/** Plan 380: the calls every host shares (`@terno/client/pro`), applied here as the `plan` event applies them */
+const pro = proAccount(client, (plan) => applyPlan(plan));
+
 /** A code to the Terno account's address (plan 320: the owner's unless another is given); where it went, or why not. */
-export async function sendCode(email?: string): Promise<{ email: string; device?: true } | { error: string }> {
-  try {
-    return await client.call("plan.sendCode", email ? { email } : {});
-  } catch (error) {
-    return { error: said(error) };
-  }
-}
+export const sendCode = (email?: string) => pro.sendCode(email);
 
 /**
  * Plan 304: while this window's code field is open, the backend watches the owner's mailbox (Spam included) for the code
- * just sent, and `onCode` hears it. The listener is attached before the watch starts (a code already there comes at
- * once); `stop` removes the listener and ends this window's watch. Says whether anything is being watched for (a code
- * kept in the dev outbox isn't mailed: the field is typed).
+ * just sent, and `onCode` hears it; `stop` removes the listener and ends this window's watch.
  */
-export function watchCode(onCode: (code: string) => void, onWatching: (watching: boolean) => void): () => void {
-  let live = true;
-  // Codex review #6: the backend says when the watch is over (expired, replaced, the owner changed, the code taken)
-  let over = false;
-  const off = client.on("proCode", ({ code }) => {
-    if (!live) return;
-    if (code === null) {
-      over = true;
-      off();
-      onWatching(false);
-      return;
-    }
-    onCode(code);
-  });
-  client.call("plan.watchCode", {}).then(
-    ({ watching }) => {
-      // an end heard before this answer stands
-      if (live && !over) onWatching(watching);
-    },
-    () => {
-      if (live) onWatching(false);
-    },
-  );
-  return () => {
-    if (!live) return;
-    live = false;
-    off();
-    void client.call("plan.stopCodeWatch", {}).catch(() => {});
-  };
-}
+export const watchCode = (onCode: (code: string) => void, onWatching: (watching: boolean) => void) => pro.watchCode(onCode, onWatching);
 
 /** the code, for the address it was sent to (plan 320: the Terno account's, which may not be the owner's) */
-export function verifyCode(code: string, email?: string): Promise<string | null> {
-  return run(() => client.call("plan.verifyCode", { code, ...(email ? { email } : {}) }), applyPlan);
-}
+export const verifyCode = (code: string, email?: string) => pro.verifyCode(code, email);
 
 /** Plan 320, the one-code design (A): the 8 digits another device shows, after a code went to another address */
-export function deviceCode(code: string): Promise<string | null> {
-  return run(() => client.call("plan.deviceCode", { code }), applyPlan);
-}
+export const deviceCode = (code: string) => pro.deviceCode(code);
 
 /** Plan 320 §3.5: Sign out of Terno. This Mac leaves the Terno account (and unpairs); its mail and purchases stay. */
-export function signOutOfTerno(): Promise<string | null> {
-  return run(() => client.call("plan.signOut", {}), applyPlan);
-}
+export const signOutOfTerno = () => pro.signOut();
 
-export function openPortal(): Promise<string | null> {
-  return run(() => client.call("plan.portal", {}));
-}
+export const openPortal = () => pro.portal();
 
-export function consentToTernoAi(consent: boolean): Promise<string | null> {
-  return run(() => client.call("plan.consentAi", { consent }), applyPlan);
-}
+export const consentToTernoAi = (consent: boolean) => pro.consentAi(consent);
 
 /**
  * Plan 308: Terno's plans, read when a Pro screen opens (setup's Pro step, My Account). The backend reads at most hourly
  * and never without a server; a read that fails keeps what's shown, so nothing is said.
  */
 export function readPlans(): void {
-  void run(() => client.call("plan.catalog", {}), applyPlan);
+  pro.readPlans();
 }
 
 /** Plan 308: Upgrade to a higher plan; why not, else null (the plan comes back as the new one). */

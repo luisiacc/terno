@@ -23,6 +23,7 @@
     "./people": "./src/people.ts",
     "./people-list": "./src/people-list.ts",
     "./places": "./src/places.ts",
+    "./pro": "./src/pro.ts",
     "./query": "./src/query.ts",
     "./quote": "./src/quote.ts",
     "./recipients": "./src/recipients.ts",
