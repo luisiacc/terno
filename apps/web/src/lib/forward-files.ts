@@ -65,7 +65,11 @@ export function setForwardOpenProbe(probe: () => boolean): void {
 const offeredKey = (key: string, messageId: number) => `${key}:${messageId}`;
 const isForwardOf = (d: LocalDraft | undefined, messageId: number): d is LocalDraft => !!d && d.mode === "forward" && d.forwardOfMessageId === messageId && !d.recovery;
 const same = (a: ForwardFiles | undefined, b: ForwardFiles) => JSON.stringify(a) === JSON.stringify(b);
-const setState = (key: string, state: ForwardFiles | null) =>
+const setState = (key: string, state: ForwardFiles | null) => {
+  setStatus(key, state);
+  changed(key);
+};
+const setStatus = (key: string, state: ForwardFiles | null) =>
   useForwardFiles.setState((s) => {
     if (!state) {
       if (!(key in s)) return s;
@@ -75,6 +79,48 @@ const setState = (key: string, state: ForwardFiles | null) =>
     }
     return same(s[key], state) ? s : { ...s, [key]: state };
   }, true);
+
+/** plan 392: who waits on a draft's files (Send): told whenever its status changes or its tries stop */
+const waiters = new Map<string, Set<() => void>>();
+function changed(key: string): void {
+  for (const w of waiters.get(key) ?? []) w();
+}
+
+/**
+ * Plan 392: where a forward's files stand for Send. `ready`: nothing owed (not a forward of anything this device
+ * looked at, or every file joined); `fetching`: a try is bringing them; `missing`: they couldn't come (failed, too
+ * large, or a From that can't carry them).
+ */
+export type ForwardFilesOutcome = "ready" | "fetching" | "missing";
+export function forwardFilesOutcome(key: string): ForwardFilesOutcome {
+  const status = useForwardFiles.getState()[key];
+  if (status) return status.status === "fetching" ? "fetching" : "missing";
+  return sessions.has(key) ? "fetching" : "ready";
+}
+
+/** Plan 392: whether this device has looked for this forward's files (after a reload, Send looks first). */
+export const forwardFilesKnown = (key: string): boolean => sources.has(key);
+
+/** Plan 392: resolves once the files are no longer coming (`ready` or `missing`), or `cancelled` when `signal` aborts. */
+export function whenForwardFilesSettle(key: string, signal: AbortSignal): Promise<"ready" | "missing" | "cancelled"> {
+  return new Promise((resolve) => {
+    const done = (outcome: "ready" | "missing" | "cancelled") => {
+      waiters.get(key)?.delete(check);
+      if (!waiters.get(key)?.size) waiters.delete(key);
+      signal.removeEventListener("abort", cancel);
+      resolve(outcome);
+    };
+    const check = () => {
+      const outcome = forwardFilesOutcome(key);
+      if (outcome !== "fetching") done(outcome);
+    };
+    const cancel = () => done("cancelled");
+    if (signal.aborted) return resolve("cancelled");
+    waiters.set(key, (waiters.get(key) ?? new Set()).add(check));
+    signal.addEventListener("abort", cancel);
+    check();
+  });
+}
 
 function retryCapture(accountId: number, messageId: number): Promise<void> {
   let running = retrying.get(messageId);
@@ -167,6 +213,7 @@ function stopSession(key: string): void {
   sessions.delete(key);
   clearTimeout(session.timer);
   session.unsubscribe();
+  changed(key);
 }
 
 const alive = (s: Session) => sessions.get(s.key) === s;
@@ -324,4 +371,5 @@ export function resetForwardFiles(): void {
   janitor?.(); janitor = null;
   sources.clear(); offered.clear(); retrying.clear();
   useForwardFiles.setState({}, true);
+  for (const key of waiters.keys()) changed(key);
 }

@@ -2760,6 +2760,8 @@ const es = {
   "compose.noRecipient": "Añade un destinatario para enviar",
   "compose.finishRecipient": "Termina el destinatario que estás escribiendo para enviar",
   "compose.emptySend.question": "¿Enviar sin mensaje?",
+  "compose.attachingFiles": "Adjuntando archivos…",
+  "compose.filesMissing.question": "¿Enviar sin los adjuntos?",
   "compose.recipients.list": "Destinatarios en {field}",
   "compose.recipients.invalid": "No es una dirección de correo válida",
   "compose.recipients.noReply": "Es posible que esta dirección no acepte respuestas",

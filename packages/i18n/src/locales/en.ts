@@ -2789,6 +2789,8 @@ const en = {
   "compose.noRecipient": "Add a recipient to send",
   "compose.finishRecipient": "Finish the recipient you’re typing to send",
   "compose.emptySend.question": "Send without a message?",
+  "compose.attachingFiles": "Attaching files…",
+  "compose.filesMissing.question": "Send without the attachments?",
   "compose.recipients.list": "{field} recipients",
   "compose.recipients.invalid": "Not a valid email address",
   "compose.recipients.noReply": "This address may not accept replies",

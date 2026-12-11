@@ -2,13 +2,14 @@
  * Plan 60: a forward opens whatever the state of its original’s files, and the
  * missing ones are asked for again (three tries) and join the draft as they come.
  */
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Account, AttachmentRef, MessageDetail, ThreadDetail } from "@terno/core";
 import type { DraftInput } from "@terno/store";
 import { t } from "@terno/i18n";
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("~/rpc/connection", () => ({ client: { call: (method: string, params: unknown) => method === "drafts.sourceContext" ? Promise.resolve({ threadId: 7, accountId: 1 }) : rpc(method, params) } }));
-const { openCompose } = await import("./compose");
+const { openCompose, sendDraft } = await import("./compose");
+const { clearEmptySend, useEmptySend } = await import("./send-problem");
 const { replyFields } = await import("./compose-fields");
 const { createDraft, editDraft, flushDraft, forgetDraft, setDraftTransport, useDrafts } = await import("./drafts");
 const { setApp } = await import("~/state/app");
@@ -42,7 +43,7 @@ const retries = () => rpc.mock.calls.filter(([method]) => method === "attachment
 const theDraft = () => Object.values(useDrafts.getState().drafts)[0]!;
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-afterEach(() => { vi.useRealTimers(); resetForwardFiles(); for (const key of Object.keys(useDrafts.getState().drafts)) forgetDraft(key); rpc.mockReset(); resetSnacks(); });
+afterEach(() => { vi.useRealTimers(); resetForwardFiles(); clearEmptySend(useEmptySend.getState().key ?? ""); for (const key of Object.keys(useDrafts.getState().drafts)) forgetDraft(key); rpc.mockReset(); resetSnacks(); });
 
 it("tries three times on the schedule, then offers Try again, which tries three more", async () => {
   vi.useFakeTimers();
@@ -328,4 +329,65 @@ it("From changed during the last retry waits for the original's account instead 
 it("names the files in English and Spanish", async () => {
   expect(t("compose.forwardFiles.failed", { count: 1, names: "report.pdf" })).toBe("Couldn’t get report.pdf, so this forward won’t include it.");
   expect(t("compose.forwardFiles.failed", { count: 2, names: "a.pdf and b.pdf" })).toBe("Couldn’t get a.pdf and b.pdf, so this forward won’t include them.");
+});
+
+describe("plan 392: Send and a forward's files", () => {
+  const sends = () => rpc.mock.calls.filter(([method]) => method === "compose.send" || method === "compose.hold");
+  async function forward(detail: ThreadDetail) {
+    const b = backend(detail);
+    await openCompose("forward", 7);
+    const key = theDraft().key;
+    editDraft(key, { toText: "ana@example.test" });
+    return { ...b, key };
+  }
+
+  it("waits while the files are coming (Attaching files…), then sends with them", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(notCaptured());
+    await vi.waitFor(() => expect(retries()).toBe(1));
+    await flush();
+    const going = sendDraft(key);
+    await flush();
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "attaching" });
+    expect(sends()).toEqual([]);
+    useThreads.setState({ details: new Map([[7, captured()]]) });
+    expect(await going).toBe(true);
+    expect(useEmptySend.getState().key).toBeNull();
+    expect(sends()).toHaveLength(1);
+    expect((sends()[0]![1] as { attachments?: AttachmentRef[] }).attachments).toEqual([ref]);
+  });
+
+  it("files that couldn't come ask Send without the attachments?, and the next Send is the answer", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(notCaptured());
+    await vi.advanceTimersByTimeAsync(FORWARD_FILE_DELAYS[1] + FORWARD_FILE_DELAYS[2]);
+    await flush();
+    expect(useForwardFiles.getState()[key]?.status).toBe("failed");
+    expect(await sendDraft(key)).toBe(false);
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "files" });
+    expect(sends()).toEqual([]);
+    expect(await sendDraft(key)).toBe(true);
+    expect(sends()).toHaveLength(1);
+  });
+
+  it("Cancel while attaching sends nothing, and a forward whose files are in sends at once", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(notCaptured());
+    await vi.waitFor(() => expect(retries()).toBe(1));
+    await flush();
+    const going = sendDraft(key);
+    await flush();
+    expect(useEmptySend.getState().reason).toBe("attaching");
+    clearEmptySend(key);
+    expect(await going).toBe(false);
+    expect(sends()).toEqual([]);
+    expect(useDrafts.getState().drafts[key]?.sending).toBeFalsy();
+    resetForwardFiles();
+    forgetDraft(key);
+
+    const ready = await forward(captured());
+    await vi.waitFor(() => expect(useDrafts.getState().drafts[ready.key]!.attachments).toEqual([ref]));
+    expect(await sendDraft(ready.key)).toBe(true);
+    expect(sends()).toHaveLength(1);
+  });
 });

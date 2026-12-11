@@ -4,6 +4,7 @@ import { Button } from "@terno/ui/components/button";
 import { CloseButton } from "@terno/ui/components/close-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { Shortcut } from "@terno/ui/components/shortcut";
+import { Spinner } from "@terno/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
 import { Clock, Send, Sparkles } from "@terno/ui/icons";
@@ -12,7 +13,7 @@ import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
 import { useFilesOnTheirWay } from "~/lib/attachments";
 import { emptyMessage, validRecipients, type LocalDraft } from "~/lib/drafts";
-import { clearEmptySend, useEmptySend } from "~/lib/send-problem";
+import { clearEmptySend, useEmptySend, type SendQuestion } from "~/lib/send-problem";
 import { firstInvalid } from "~/lib/recipient-field";
 import { shownInvalid, useRecipientTyping } from "~/lib/recipient-typing";
 import { SendLaterPicker } from "./send-later-picker";
@@ -140,7 +141,52 @@ export function SendOrAsk({ d, onSend, children }: { d: LocalDraft; onSend: (sen
   // a file or a picture came in meanwhile: there's a message now
   useEffect(() => { if (reason === "empty" && !empty) clearEmptySend(d.key); }, [reason, empty, d.key]);
   if (reason === null || (reason === "empty" && !empty) || d.sending) return children;
-  return <EmptySendQuestion draftKey={d.key} onSend={onSend} note={reason === "note"} />;
+  // plan 392: Send waits for a forward's files, in the row, then goes by itself
+  if (reason === "attaching") return <AttachingFiles draftKey={d.key} />;
+  return <EmptySendQuestion draftKey={d.key} onSend={onSend} reason={reason} />;
+}
+
+/**
+ * Plan 392: Send pressed on a forward whose original's files are still coming: "Attaching files…" in the row, with a
+ * way out (Cancel, Esc or typing); the Send goes on its own once they're in, or asks if they can't come.
+ */
+function AttachingFiles({ draftKey }: { draftKey: string }) {
+  const root = useRef<HTMLDivElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const toText = () => root.current?.closest("form")?.querySelector<HTMLElement>("[data-testid=compose-body]")?.focus({ preventScroll: true });
+  useLayoutEffect(() => {
+    // pressed from Send itself: that button just gave its place, so focus stays in the row
+    if (!document.activeElement || document.activeElement === document.body) cancel.current?.focus({ preventScroll: true });
+    const form = root.current?.closest("form");
+    const typed = () => clearEmptySend(draftKey);
+    form?.addEventListener("input", typed);
+    return () => form?.removeEventListener("input", typed);
+  }, [draftKey]);
+  const stop = () => {
+    clearEmptySend(draftKey);
+    toText();
+  };
+  return (
+    <div
+      ref={root}
+      data-testid="compose-attaching"
+      className="flex min-w-0 items-center gap-1"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        stop();
+      }}
+    >
+      <span role="status" className="mr-2 flex min-w-0 items-center gap-2 pl-1 text-[length:var(--ds-text-control)] font-medium">
+        <Spinner aria-hidden />
+        <span className="truncate">{t("compose.attachingFiles")}</span>
+      </span>
+      <Button ref={cancel} type="button" size="sm" variant="outline" data-testid="compose-attaching-cancel" onClick={stop}>
+        {t("common.cancel")}
+      </Button>
+    </div>
+  );
 }
 
 /**
@@ -149,7 +195,8 @@ export function SendOrAsk({ d, onSend, children }: { d: LocalDraft; onSend: (sen
  * question's Send is, and **Generate** the secondary beside it; the keys go to Generate, the safe answer.
  * Esc, Cancel or typing put it away.
  */
-function EmptySendQuestion({ draftKey, onSend, note = false }: { draftKey: string; onSend: (sendAt?: number) => void; note?: boolean }) {
+function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onSend: (sendAt?: number) => void; reason: SendQuestion }) {
+  const note = reason === "note";
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
@@ -187,7 +234,7 @@ function EmptySendQuestion({ draftKey, onSend, note = false }: { draftKey: strin
       }}
     >
       <span id={id} role="alert" className="mr-2 truncate pl-1 text-[length:var(--ds-text-control)] font-medium">
-        {t(note ? "aiDraft.note.question" : "compose.emptySend.question")}
+        {t(note ? "aiDraft.note.question" : reason === "files" ? "compose.filesMissing.question" : "compose.emptySend.question")}
       </span>
       {note ? (
         <>
