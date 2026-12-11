@@ -75,15 +75,45 @@ describe("answers written inside quoted history (plan 394)", () => {
     expect(answersInside(["anything"], null)).toBe(false);
   });
 
-  it("the mail a reply quotes: the one its In-Reply-To names, else the one before it", () => {
+  it("the mail a reply quotes: the newest earlier one its references name, else the one before it", () => {
     const a = { id: 1, rfcMessageId: "a@x", references: [], bodyHtml: null, bodyText: "a" };
     const b = { id: 2, rfcMessageId: "b@x", references: ["a@x"], bodyHtml: null, bodyText: "b" };
+    // References alone, oldest first (Codex code review): B, not A
     const c = { id: 3, rfcMessageId: "c@x", references: ["a@x", "b@x"], bodyHtml: null, bodyText: "c" };
     const d = { id: 4, rfcMessageId: "d@x", references: [], bodyHtml: null, bodyText: "d" };
-    expect(repliedTo([a, b, c, d], c)).toBe(a);
-    expect(repliedTo([a, b, c, d], b)).toBe(a);
-    expect(repliedTo([a, b, c, d], d)).toBe(c);
-    expect(repliedTo([a, b, c, d], a)).toBeUndefined();
+    // In-Reply-To first, as the stores keep it: a reply to A written after B
+    const e = { id: 5, rfcMessageId: "e@x", references: ["a@x"], bodyHtml: null, bodyText: "e" };
+    const all = [a, b, c, d, e];
+    expect(repliedTo(all, c)).toBe(b);
+    expect(repliedTo(all, b)).toBe(a);
+    expect(repliedTo(all, d)).toBe(c);
+    expect(repliedTo(all, e)).toBe(a);
+    expect(repliedTo(all, a)).toBeUndefined();
+  });
+
+  // Codex code review
+  it("a short answer whose word is elsewhere in the original is still an answer", () => {
+    const asked = "Do you approve the budget?\nReply with Yes or No.\nThanks,\nAna";
+    expect(answersInside(["Do you approve the budget?", "Yes.", "Reply with Yes or No.", "Thanks,", "Ana"], asked)).toBe(true);
+    expect(answersInside(["Do you approve the budget?", "Reply with Yes or No.", "Thanks,", "Ana"], asked)).toBe(false);
+    // a line wrapped differently ends the one above it: not an answer
+    expect(answersInside(["Do you approve the", "budget?", "Reply with Yes or No."], asked)).toBe(false);
+  });
+
+  it("text after a block is a line of its own, as drawn", () => {
+    const html = '<p>Done.</p><div id="divRplyFwdMsg">From: Ana<br>Sent: Monday<br>Subject: Question</div>Can you deploy?<div>Yes.</div><p>Can you test?</p>';
+    expect(withoutTrailingQuote(html, keepAnswers({ bodyHtml: null, bodyText: "Can you deploy?\nCan you test?" }))).toBeNull();
+  });
+
+  it("an attribution's fold leaves a picture on its line (Codex code review)", () => {
+    const main = withoutTrailingQuote('<p>Thanks</p><div><img src="cid:sig" alt="sig"> On Monday, Ana wrote:</div><blockquote>Old news</blockquote>');
+    expect(main).toContain("<img");
+    expect(main).not.toContain("Old news");
+    expect(main).not.toContain("wrote:");
+  });
+
+  it("a [cid: run with no end is read at once", () => {
+    expect(answersInside(["x y z"], "[cid:".repeat(8000))).toBe(false);
   });
 
   it("reads an HTML original's text once, its blocks apart", () => {

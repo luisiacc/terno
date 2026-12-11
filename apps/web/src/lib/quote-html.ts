@@ -56,14 +56,28 @@ const LINE_ENDS = new Set(["BR", "P", "DIV", "LI", "TR", "TD", "TH", "H1", "H2",
 /** The most history read as lines (plan 394): what `keep` compares is its start, where answers sit. */
 const HISTORY_CHARS = 100_000;
 
-/** The text from `node` to the end of `root`, in lines as drawn (plan 394: the history a fold would hide). */
+/**
+ * The text from `node` to the end of `root`, in lines as drawn (plan 394: the history a fold would hide): a block starts
+ * and ends a line ("<div>…</div>Can you deploy?" is two). One walk, in document order.
+ */
 function linesFrom(node: Node, root: Node): string[] {
-  const walker = root.ownerDocument!.createTreeWalker(root, 0x5 /* elements and text */);
-  walker.currentNode = node;
   let text = "";
-  for (let n: Node | null = node; n && text.length < HISTORY_CHARS; n = walker.nextNode()) {
+  let n: Node | null = node;
+  while (n && n !== root && text.length < HISTORY_CHARS) {
     if (n.nodeType === 3) text += n.nodeValue;
     else if (LINE_ENDS.has(n.nodeName)) text += "\n";
+    if (n.nodeType === 1 && n.firstChild) {
+      n = n.firstChild;
+      continue;
+    }
+    // up out of finished elements (each block's end a line's end), then on to the next sibling
+    while (n && n !== root && !n.nextSibling) {
+      n = n.parentNode;
+      if (n && n !== root && LINE_ENDS.has(n.nodeName)) text += "\n";
+    }
+    if (!n || n === root) break;
+    if (LINE_ENDS.has(n.nodeName)) text += "\n";
+    n = n.nextSibling;
   }
   return text.split("\n");
 }
@@ -165,7 +179,8 @@ export function stripTrailingQuote(root: Element | DocumentFragment, keep?: (his
     const block = last!.parentElement?.closest("div, p, li, td, blockquote");
     // the attribution's own line goes, never the reply sharing its block
     if (block && root.contains(block) && block.textContent!.trim() === words && !block.querySelector("img")) block.remove();
-    else for (const n of line) n.parentNode!.removeChild(n);
+    // (its words only: a picture sharing the line is the reply's, Codex review of plan 394)
+    else for (const n of line) if (n.nodeType === 3) n.parentNode!.removeChild(n);
   }
   for (const q of trailing) q.remove();
   return true;
