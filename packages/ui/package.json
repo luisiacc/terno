@@ -12,6 +12,7 @@
     "./themes/*": "./src/themes/*.ts",
     "./designs/*": "./src/designs/*.ts",
     "./brand/shapes": "./src/brand/provider-mark-shapes.ts",
+    "./brand/mark": "./src/brand/mark.generated.ts",
     "./brand/*": "./src/brand/*.tsx",
     "./icons": "./src/icons.ts"
   },

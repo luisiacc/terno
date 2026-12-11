@@ -39,7 +39,7 @@ export type Palette = {
   aiCard: string;
   /** a pill on an AI card (kit.css .ai-card .pill): the page in light, a lift of white in dark */
   aiPill: string;
-  /** Terno's mark (Welcome, design 12): the icon's navy in both modes, white letter over 12:1 */
+  /** Terno's app icon's blue (brand/terno-icon.svg), the same in both modes: the tile under the white mark on Welcome */
   brand: string;
   /** category and account marks, c1…c8 */
   marks: readonly string[];
@@ -70,7 +70,7 @@ const light: Palette = {
   scrim: "#00000052",
   aiCard: "#f2f1eea6",
   aiPill: "#ffffff",
-  brand: "#1e3553",
+  brand: "#3A86FF",
   marks: ["#b35660", "#ad7130", "#6f834d", "#5b7f5a", "#4a7c84", "#86563b", "#7d6a92", "#77746d"],
   avatars: [
     ["#b4666d1c", "#7c3c42"], ["#a9733a1c", "#744711"], ["#728b451c", "#475b1d"], ["#5990591c", "#305f31"],
@@ -101,7 +101,7 @@ const dark: Palette = {
   scrim: "#0000008a",
   aiCard: "#4bb6f20d",
   aiPill: "#ffffff17",
-  brand: "#1e3553",
+  brand: "#3A86FF",
   marks: ["#ea8189", "#ebb25f", "#9ac86d", "#62c197", "#64c2cc", "#c39277", "#cd85d8", "#9a9fa5"],
   avatars: [
     ["#e3909629", "#fab6ba"], ["#d79e6529", "#efc093"], ["#9cb66f29", "#bed49b"], ["#84bc8229", "#abd9aa"],

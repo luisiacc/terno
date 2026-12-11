@@ -1,26 +1,25 @@
-import { StyleSheet, Text, View } from "react-native";
-import { metrics, usePalette } from "../theme";
+import { MARK_SHAPES } from "@terno/ui/brand/mark";
+import Svg, { Path, Rect } from "react-native-svg";
+import { usePalette } from "../theme";
+
+/** the app icon's envelope is lighter than the page mark's (brand/terno-icon.svg: 0.45, terno-mark-blue.svg: 0.35) */
+const ICON_ENVELOPE = 0.45;
 
 /**
- * Terno's "t" mark (design 12): the icon's navy in both modes, a white serif letter over 12:1, a hairline edge, corners at
- * the icon's ratio. By size: 56 pt under page 1's preview, 84 pt on Add your mail. Decoration: the title beside it names it.
+ * Terno's app icon as the home screen shows it (brand/terno-icon.svg): the T over an envelope from the generated mark
+ * (`pnpm brand`), in white on the icon's blue tile. By size: 56 pt under page 1's preview, 84 pt on Add your mail.
+ * Decoration: the title beside it names it.
  */
 export function BrandMark({ size }: { size: number }) {
   const p = usePalette();
-  const letter = Math.round(size * 0.55);
   return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[styles.mark, { width: size, height: size, borderRadius: Math.round(size * 0.26), backgroundColor: p.brand, borderColor: p.hair }]}
-    >
-      {/* i18n-ignore: the icon's letter, the same in every language */}
-      <Text allowFontScaling={false} style={[styles.letter, { fontSize: letter, lineHeight: Math.round(letter * 1.13) }]}>t</Text>
-    </View>
+    <Svg width={size} height={size} viewBox="0 0 100 100" color="#ffffff" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Rect width={100} height={100} rx={24} fill={p.brand} />
+      {MARK_SHAPES.map((s, i) => {
+        const { strokeOpacity, ...props } = s.props as typeof s.props & { strokeOpacity?: number };
+        const opacity = strokeOpacity === undefined ? undefined : ICON_ENVELOPE;
+        return s.tag === "rect" ? <Rect key={i} {...props} strokeOpacity={opacity} /> : <Path key={i} {...props} strokeOpacity={opacity} />;
+      })}
+    </Svg>
   );
 }
-
-const styles = StyleSheet.create({
-  mark: { borderWidth: StyleSheet.hairlineWidth, alignItems: "center", justifyContent: "center" },
-  letter: { color: metrics.onFill, fontFamily: "Georgia" },
-});
