@@ -366,9 +366,15 @@ importers:
       '@terno/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@terno/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@terno/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@terno/store':
+        specifier: workspace:*
+        version: link:../../packages/store
       expo:
         specifier: 58.1.2
         version: 58.1.2(@babel/core@7.29.7(supports-color@7.2.0))(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(expo-router@58.0.35)(react-dom@19.3.1(react@19.3.0))(react-native-worklets@0.13.0(@babel/core@7.29.7(supports-color@7.2.0))(@react-native/metro-config@0.89.0(@babel/core@7.29.7(supports-color@7.2.0))(supports-color@7.2.0))(react-native@0.88.2(@babel/core@7.29.7(supports-color@7.2.0))(@react-native/metro-config@0.89.0(@babel/core@7.29.7(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)(supports-color@7.2.0))(react-native@0.88.2(@babel/core@7.29.7(supports-color@7.2.0))(@react-native/metro-config@0.89.0(@babel/core@7.29.7(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)(supports-color@7.2.0)(typescript@7.0.2)
@@ -378,6 +384,9 @@ importers:
       expo-dev-client:
         specifier: ~58.0.22
         version: 58.0.22(expo@58.1.2)(react-native@0.88.2(@babel/core@7.29.7(supports-color@7.2.0))(@react-native/metro-config@0.89.0(@babel/core@7.29.7(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.0)(supports-color@7.2.0))
+      expo-file-system:
+        specifier: ~58.0.17
+        version: 58.0.17(expo@58.1.2)(react-native@0.88.2(@babel/core@7.29.7(supports-color@7.2.0))(@react-native/metro-config@0.89.0(@babel/core@7.29.7(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.0)(supports-color@7.2.0))
       expo-linking:
         specifier: ~58.0.17
         version: 58.0.17(expo@58.1.2)(react-native@0.88.2(@babel/core@7.29.7(supports-color@7.2.0))(@react-native/metro-config@0.89.0(@babel/core@7.29.7(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)(supports-color@7.2.0)(typescript@7.0.2)
@@ -414,13 +423,13 @@ importers:
       react-native-worklets:
         specifier: 0.13.0
         version: 0.13.0(@babel/core@7.29.7(supports-color@7.2.0))(@react-native/metro-config@0.89.0(@babel/core@7.29.7(supports-color@7.2.0))(supports-color@7.2.0))(react-native@0.88.2(@babel/core@7.29.7(supports-color@7.2.0))(@react-native/metro-config@0.89.0(@babel/core@7.29.7(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.0)(supports-color@7.2.0))(react@19.3.0)(supports-color@7.2.0)
+      terno-sqlite:
+        specifier: link:./modules/terno-sqlite
+        version: link:modules/terno-sqlite
     devDependencies:
       '@terno/backend':
         specifier: workspace:*
         version: link:../../packages/backend
-      '@terno/db':
-        specifier: workspace:*
-        version: link:../../packages/db
       '@terno/mail':
         specifier: workspace:*
         version: link:../../packages/mail

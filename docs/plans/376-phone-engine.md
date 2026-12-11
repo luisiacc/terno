@@ -1,0 +1,135 @@
+# Plan 376: the engine on the phone (plan 370, Stage 1)
+
+## The request
+
+The owner, 2026-12-10: "ok, lets now begin and complete the plan 370 fully, don't stop until all of that is done please, after building every step get an astra review looking for possible bugs, also get thoughts from neon here on organization. lets try to reuse whatever we can of core logic that can be reused and create reusable packages,components, at the end we need a maintainable codebase."
+
+Plan 370's Stage 1: "the SQLite JSI module and driver, Hermes polyfills (`crypto.subtle` and `getRandomValues`, `structuredClone`, `TextDecoder` with `fatal`, streaming fetch bodies), the mobile `Platform` and cipher (Keychain/Keystore), the demo mailbox. Conformance suite and the AI vectors on a device. First-sync jank measured." Its gates before Stage 2 are listed there (Codex 1, 2, 4, 6).
+
+## What exists
+
+- **The phone talks RPC** (plan 375). The other end is a demo server over a snapshot, behind one call: `apps/mobile/src/host/connect.ts`. The screens use `@terno/core/rpc`'s client and `@terno/client`'s shared logic.
+- **The engine is host-agnostic.** `BackendCore` comes from `@terno/backend/portable`. The web hosts it in a worker (`apps/web/src/web/worker/backend.worker.ts`): it opens a `MailStore` through a driver, then passes `platform`, `cipher`, `providers`, `incomingProcessor`, `signingWorker` and `host`, and connects a transport.
+- **Storage takes a driver.** `SqliteDriver` (`packages/db/src/connection.ts`) is synchronous, with `exec`, `prepare` (`all`, `get`, `run`, `finalize`), JS scalar `function`s, `inTransaction` and `close`. `openDatabaseWith(driver, path)` (`@terno/db/portable`) registers the functions and migrates. node:sqlite runs SQLite 3.53.4, with FTS5.
+- **The providers** are in `@terno/mail/mobile`: `mobileRegistry({ receiver })` covers demo, Gmail REST and Graph, with no Node in reach.
+- **The demo mailbox:** `seedDemo(store, { mailbox })` from `@terno/backend/demo` takes the generated dataset or the written corpus (plan 292). `BackendCore`'s `demoAi` serves a demo model.
+
+## Design
+
+### 1. `terno-sqlite`: a C++ Turbo Module
+
+`apps/mobile/modules/terno-sqlite` is a local React Native library: a `package.json` with a `codegenConfig`, a TypeScript spec (`NativeTernoSqlite.ts`), and one C++ implementation shared by iOS and Android (`cpp/`), over the **vendored SQLite 3.53.4 amalgamation** (the same version as node:sqlite) built with FTS5. React Native 0.88 autolinks pure C++ Turbo Modules on both systems: iOS through `codegenConfig.ios.modulesProvider`, Android through `react-native.config.js`'s `cxxModuleCMakeListsPath`. So `AppDelegate`, `OnLoad.cpp` and the generated projects stay untouched, and `expo prebuild` regenerates them.
+
+The interface works on handles, so codegen can express it and nothing crosses the bridge but numbers, strings, arrays and plain objects:
+
+- `open(path, readonly) → db`, `close(db)`, `exec(db, sql)`, `inTransaction(db)`
+- `prepare(db, sql) → stmt`, `all(stmt, params) → Row[]`, `get(stmt, params) → Row | null`, `run(stmt, params) → { changes, lastInsertRowid }`, `finalize(stmt)`
+- `createFunction(db, name, deterministic, fn)`: `sqlite3_create_function_v2` with the JS function held by the module and called **synchronously on the JS thread**, inside the `step` that needs it. Every call into the module is a synchronous method on the JS thread, so the callback always runs where the runtime is.
+
+Values cover `SqlValue`: `null`, `number` (a `REAL`, or an `INTEGER` that fits 2^53), `bigint` (larger integers both ways; Hermes has `BigInt`), `string`, and `Uint8Array` (BLOBs, copied once each way). A row is a plain object, keyed by column name in order. Errors throw JS `Error`s with SQLite's message and code (`SQLITE_BUSY`, `SQLITE_CONSTRAINT_UNIQUE`…), as node:sqlite's do. A statement used after `finalize`, or after its connection closed, throws. Closing finalizes what's left (`sqlite3_close_v2`).
+
+Compile options follow node:sqlite's: `SQLITE_ENABLE_FTS5`, `SQLITE_ENABLE_DBSTAT_VTAB`, `SQLITE_DQS=0`, `SQLITE_DEFAULT_MEMSTATUS=0`, `SQLITE_OMIT_DEPRECATED`, `SQLITE_THREADSAFE=2` (one connection per thread), `SQLITE_DEFAULT_WAL_SYNCHRONOUS=1`, `SQLITE_ENABLE_MATH_FUNCTIONS`.
+
+### 2. The driver: `apps/mobile/src/host/sqlite-driver.ts`
+
+This implements `SqliteDriver` over the module (`id: "jsi-sqlite"`). Paths sit under the app's private documents directory, and the pragmas are the desktop's for a single-connection WAL file. `features` are `{ externalReaders: false, checkpointWorker: false, mmap: false, compactOnOpen: true }`. There's no checkpoint worker: autocheckpoint stays on, since the phone's imports are small, and Stage 5's pause checkpoints with TRUNCATE.
+
+**Conformance on the device:** `packages/db`'s driver contract cases move to a runner that needs no Node (no `node:sqlite`, no `fs`): it opens, binds every type, nests savepoints and rolls back, reopens, migrates, finalizes, closes, and reads errors. The same runner runs under vitest on node:sqlite, so it is checked on both, and in the app from a development screen (`/dev/sqlite`, only in development builds), with its result read by the device tools.
+
+### 3. Hermes polyfills (`src/polyfills.ts`, loaded first by `index.ts`)
+
+- `crypto.getRandomValues` and `crypto.randomUUID`, from `expo-crypto` (native CSPRNG)
+- `crypto.subtle` for what the engine uses: HMAC-SHA256, SHA-256, AES-GCM and Ed25519. These come from `@noble/hashes`, `@noble/ciphers` and `@noble/curves`, the same libraries the desktop's signer uses, behind a `SubtleCrypto`-shaped object covering only those algorithms. Anything else throws `NotSupportedError`. The vectors check them.
+- `TextDecoder` with `fatal`, and `structuredClone` where Hermes lacks them (checked at startup, installed only if missing)
+- streaming `fetch` bodies: Expo's `expo/fetch` (WinterCG) gives `ReadableStream` bodies and `AbortSignal`, installed as the global `fetch` for the engine
+
+### 4. The host (`apps/mobile/src/host/`)
+
+- `platform.ts`: `uuid` from `crypto.randomUUID`; `yield` through `setTimeout(0)` (a macrotask, as the contract asks); `files` on `expo-file-system`'s new API under `Paths.document/terno/`, with `replace` written to a temporary file and moved over the old one.
+- `cipher.ts`: the engine's key-wrapping cipher, its key in the Keychain (iOS, `expo-secure-store` with `WHEN_UNLOCKED_THIS_DEVICE_ONLY`) or the Keystore (Android), made on first launch. It has the same interface as `apps/web/src/web/worker/cipher.ts`.
+- `engine.ts` (**EngineHost**), the one owner of the mailbox. It opens the database, builds `BackendCore` with `host: { kind: "mobile", capabilities: { imap: false, agents: false, backgroundSync: true, network: "native" } }` and `mobileRegistry`, and starts it.
+  - It **pauses** when the app leaves the screen (`AppState` `background`): it stops the engine's timers, checkpoints WAL with TRUNCATE and closes the database, so iOS never kills the app for holding a file lock while suspended (`0xdead10cc`).
+  - It **resumes** on `active`. A resume racing a pause waits for it.
+  - `BackendCore` gains `pause()`/`resume()` (plan 370 §2 item 5a). `pause()` stops the sync loop, the categorizer's idle work and retries, and waits for in-flight slices. `resume()` restarts them and syncs once.
+- `connect.ts` keeps its one call. It returns the engine's memory transport once the engine is ready. Until then the screens show their loading state, as they do now.
+
+### 5. The demo mailbox on the engine
+
+The phone's demo becomes the engine seeded with **the written corpus** (plan 292), as the desktop's `dev:demo-ai` seeds it. A build step (`pnpm --filter @terno/mobile demo:dataset`) writes the corpus's `MockDataset` as JSON into the app's assets. On first launch, `seedDemo(store, { mailbox: () => corpus })` seeds it, with times relative to the device's now, and `demoAi` gives What matters its rows through the same demo model the web uses. With that, `src/demo/server.ts`, `shift.ts` and `snapshot.json` go: the phone runs the real engine everywhere.
+
+If the corpus's JSON is over 4 MB compressed, the generated dataset (`generateDataset`, code only) is the fallback, and the plan records it.
+
+### 6. What else is in plan 370's Stage 1, and where it goes
+
+- **The incoming processor:** Gmail JSON and Graph MIME capture, off the JS thread, in a worklet runtime (`react-native-worklets`' `createWorkletRuntime`) running `@terno/mail/incoming-processing`. It is its own step after the engine boots on the demo mailbox, which doesn't use it.
+- **The signing worker** (ML-DSA-65 + Ed25519) runs in the same worklet runtime. It is timed in that step.
+- **OAuth on both systems** is a gate that needs the owner. It needs a Google iOS client, an Android client (package name + signing SHA-1) and the Entra redirects. The plan lists exactly what to register, and the code receiver (`ASWebAuthenticationSession` via `expo-web-browser`'s `openAuthSessionAsync`) is built against a fake provider until then.
+- **The AI vectors in Hermes** (`shared-requests`, `inWords`, `join-v1`) run through the same device-runner pattern as the conformance cases.
+
+## Tests
+
+- **The module's C++** is covered by the conformance runner, on node:sqlite under vitest and on the simulator.
+- **`sqlite-driver.ts`, `platform.ts`, `cipher.ts` and `engine.ts`** have unit tests against fakes of the native module, files, keychain and `AppState`:
+  - pause, then resume;
+  - a resume during a pause;
+  - a pause during startup;
+  - a pause with a slice in flight;
+  - a cipher key made once and kept.
+- **`BackendCore.pause()`/`resume()`**: a unit test in `packages/backend` that no timer fires while paused and that a sync runs on resume.
+- **On the simulator:** first launch seeds the demo, What matters shows its rows, and the app survives going to the background and back with the database closed and reopened.
+
+## Perf and resources
+
+- One connection, synchronous calls on the JS thread, as the web worker's engine (but on the UI's thread for now). First-sync jank is measured with the demo's seed and a 5k-thread import, and the stall per slice is reported. Past 32 ms the engine moves to a worklet runtime, behind the same transport (plan 370 decision 2).
+- Nothing runs in the background in this stage: paused means closed.
+
+## Out of scope
+
+- Real accounts on the phone (Stage 3). The OAuth registrations are listed for the owner.
+- Background refresh and notifications (Stage 5).
+- IMAP (Stage 7).
+
+## Revisions after Neon's review
+
+Neon (Gemini 4, high) checked the plan against the installed React Native 0.88.2, Expo 58 and `packages/*`. It made 11 points, and each one changes the plan:
+
+1. **iOS linking.** A pure C++ module still needs a podspec and an Objective-C++ provider (`RCTModuleProvider`). `modulesProvider` is the old form, so the module uses `codegenConfig.ios.modules.TernoSqlite.className`. Built: `terno-sqlite.podspec` and `ios/TernoSqliteProvider.mm`.
+2. **Android linking.** `react-native.config.js` sets all three `cxxModule*` fields with `sourceDir: "cpp"`. The class lives in `facebook::react`, under the header's name (`TernoSqlite`), with `kModuleName`. `codegenConfig.android.javaPackageName` is set.
+3. **What codegen can express.** It has no `bigint` and no `Uint8Array`, so values cross as `UnsafeMixed`, arrays and `UnsafeObject`, which the C++ reads as `jsi::Value`/`jsi::Array`. That also changes two calls:
+   - `get` returns an array of none or one row, and the driver returns `undefined` past the end.
+   - `createFunction` takes the arity: the function's own `fn.length`, as on node:sqlite and WASM.
+4. **Calling JS from inside a step.**
+   - A thrown error never unwinds through SQLite's C frames. It is held, the step fails, and once SQLite returns the original error is thrown again. `terno_part_match` relies on this.
+   - When the module is torn down, JS functions are leaked rather than released, because the runtime may already be gone.
+   - Closing a connection, or finalizing a statement, from inside its own step is refused.
+5. **`bodyPreparation`.** The browser factory needs `Worker`, which Hermes lacks. `@terno/store` gains `inThreadBodyPreparationFactory`: the same preparation on the caller's thread, each message a macrotask apart. The phone uses it until the worklet runtime takes it.
+6. **The driver's contract.**
+   - `compactOnOpen` is false, because compaction is `node:fs`.
+   - No `mmap_size`.
+   - The page cache is 16 MB, and `releaseIdleCache` gives it back at rest.
+   - `get` returns `undefined`.
+   - Statements reset and clear their bindings on every way out.
+   - `inTransaction` reads `sqlite3_get_autocommit`.
+7. **`crypto.subtle`.** It also needs SHA-512 (the signed share requests). ML-DSA's `raw-seed` import must throw a real `DOMException` `NotSupportedError`, so `keys.ts` falls back. Every `BufferSource` view is honoured.
+8. **`TextDecoder`.** It needs `windows-1252` and `latin1` as well as UTF-8 with `fatal`. Expo 58 already installs `DOMException`, `structuredClone` and `expo/fetch`, so the polyfills add only what is missing, after Expo's runtime.
+9. **No `pause()`/`resume()` on `BackendCore`.** `stop()` covers about 20 services and their timers, and `SqlMailStore.close()` is terminal. So the host builds anew instead:
+   - On `background`: a WAL `TRUNCATE` checkpoint, then `backend.stop()` and close.
+   - On `active`: a fresh store and `BackendCore`, attached to the same `RpcClient`, which already survives a backend restart.
+   - `rpc.ts` creates its client before the engine is ready and attaches it once it is.
+10. **The demo corpus is too big to bundle as it is.** Its JSON is 26 MB raw and 4.1 MB gzipped. `seedDemo` doesn't move a written mailbox to today, and `demoAi` fills no What matters rows. So the phone bundles a trimmed corpus (the threads What matters uses, plus a sample) and moves it to the device's days when it seeds. What matters' rows are written by the same `fill()` the snapshot script uses, moved into a shared module.
+11. **Order and homes.**
+    - The worklet runtime comes right after the engine boots on the demo, because body preparation, incoming processing and signing all share it.
+    - The conformance runner lives in `packages/db` (`@terno/db/conformance`), so node:sqlite, WASM and the phone run the same cases.
+    - The AI vector runners go in their packages.
+    - The AES-GCM key-wrapping framing shared with the web's `cipher.ts` moves to a portable module rather than being copied.
+
+## Step 1 (built): `terno-sqlite`, its driver and the contract on the device
+
+- **The module:** `apps/mobile/modules/terno-sqlite`, with SQLite 3.53.4. Its source id is the same as node:sqlite's.
+- **The driver:** `apps/mobile/src/host/sqlite-driver.ts` (`jsiSqliteDriver`).
+- **The contract:** `@terno/db/conformance` (`DRIVER_CASES`, 11 cases). Integers past 2^53 and how numbers are bound aren't part of it: node:sqlite binds every number as a REAL and refuses to read a larger integer. The phone binds integral numbers as INTEGERs and reads large ones as BigInts, which is SQLite-WASM's rule.
+- **Where it runs:**
+  - under vitest, on node:sqlite and on SQLite-WASM;
+  - on a node-backed fake of the module, which checks the driver's JS;
+  - on the simulator, from `terno://dev/sqlite`. That screen shows only in development builds, or in a release bundled with `EXPO_PUBLIC_DEV_TOOLS=1`.
+- **Result on the iPhone 17 Pro Max simulator (iOS 26.1):** "PASS 11/11 · 2026-07-24 19:02:57". That includes opening the Terno database and migrating it to the latest schema.
