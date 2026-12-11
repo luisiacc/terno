@@ -13,7 +13,8 @@ export type SheetResult = { type: "success"; url: string } | { type: "cancel" | 
 
 /** The system's sheet (`expo-web-browser` in the app; a fake in tests) */
 export interface AuthBrowser {
-  open(url: string, redirect: string): Promise<SheetResult>;
+  /** `returnTo`: what the sheet waits for (`listenFor`); on Android a link that doesn't start with it is never seen */
+  open(url: string, returnTo: string): Promise<SheetResult>;
   dismiss(): void;
 }
 
@@ -50,6 +51,16 @@ export function redirectFor(a: Pick<CodeAuthorization, "provider" | "params">, h
   return `com.googleusercontent.apps.${id.slice(0, -suffix.length)}:/oauth2redirect`;
 }
 
+/**
+ * What the sheet waits for. iOS's session matches the redirect's scheme itself. On Android, expo-web-browser waits for a
+ * link that starts with this string, literally, and Entra's callback spells the hash's escapes its own way (`%2f`, a
+ * bare `=`), so it listens on the redirect's stable `msauth://<package>/`; the whole redirect, decoded, and the state
+ * are checked once it's back (Astra's review of plan 384, 2).
+ */
+export function listenFor(redirectUri: string, host: SheetHost): string {
+  return host.os === "android" ? `msauth://${host.androidPackage}/` : redirectUri;
+}
+
 /** A redirect's scheme, host and path, decoded: Entra may encode the hash's `+`, `/` and `=` differently than we did */
 const redirectParts = (url: string): string | null => {
   const query = url.indexOf("?");
@@ -77,7 +88,7 @@ export function signInSheet(browser: AuthBrowser, host: SheetHost): OpenCodeRece
     url.searchParams.set("redirect_uri", redirectUri);
     up = true;
     let answered = false;
-    const code = browser.open(url.toString(), redirectUri).then(
+    const code = browser.open(url.toString(), listenFor(redirectUri, host)).then(
       (result) => {
         answered = true;
         if (result.type !== "success") throw closed();

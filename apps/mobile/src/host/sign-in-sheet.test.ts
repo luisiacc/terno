@@ -1,6 +1,6 @@
 import type { CodeAuthorization } from "@terno/mail/mobile";
 import { describe, expect, it, vi } from "vitest";
-import { isSignInRedirect, redirectFor, signInSheet, SIGN_IN_CLOSED, type AuthBrowser, type SheetResult } from "./sign-in-sheet";
+import { isSignInRedirect, listenFor, redirectFor, signInSheet, SIGN_IN_CLOSED, type AuthBrowser, type SheetResult } from "./sign-in-sheet";
 
 const GOOGLE_ID = "123-abc.apps.googleusercontent.com";
 const ios = { os: "ios", bundleId: "dev.terno.mobile" };
@@ -20,15 +20,20 @@ function authorization(provider: "google" | "microsoft" = "google"): CodeAuthori
   };
 }
 
-/** A sheet answered by the test: `answer` resolves the open one */
-function fakeBrowser() {
+/**
+ * A sheet answered by the test: `answer` resolves the open one. With `literalPrefix`, as expo-web-browser on Android, a
+ * link that doesn't start with what the sheet waits for is never seen: the person is left to close the tab (a dismiss).
+ */
+function fakeBrowser({ literalPrefix = false } = {}) {
   let answer: (r: SheetResult) => void = () => {};
   const browser: AuthBrowser & { opened: { url: string; redirect: string }[]; dismissed: number } = {
     opened: [],
     dismissed: 0,
     open(url, redirect) {
       this.opened.push({ url, redirect });
-      return new Promise((resolve) => (answer = resolve));
+      return new Promise((resolve) => {
+        answer = (r) => resolve(literalPrefix && r.type === "success" && !r.url.startsWith(redirect) ? { type: "dismiss" } : r);
+      });
     },
     dismiss() {
       this.dismissed++;
@@ -41,6 +46,11 @@ function fakeBrowser() {
 const keyOf = (error: unknown) => (error as { i18n?: { key: string } }).i18n?.key;
 
 describe("redirectFor", () => {
+  it("Astra's review of plan 384 (2): the sheet waits for the whole redirect on iOS, msauth://<package>/ on Android", () => {
+    expect(listenFor("msauth.dev.terno.mobile://auth", ios)).toBe("msauth.dev.terno.mobile://auth");
+    expect(listenFor("msauth://dev.terno.mobile/ab%2Bc%2Fd1E%3D", android)).toBe("msauth://dev.terno.mobile/");
+  });
+
   it("is Google's iOS client's reversed id, and Microsoft's msauth redirect", () => {
     expect(redirectFor(authorization("google"), ios)).toBe("com.googleusercontent.apps.123-abc:/oauth2redirect");
     expect(redirectFor(authorization("microsoft"), ios)).toBe("msauth.dev.terno.mobile://auth");
@@ -142,16 +152,21 @@ describe("signInSheet", () => {
   });
 
   it("plan 384: signs in to Outlook on Android, its redirect compared decoded (Entra encodes the hash its own way)", async () => {
-    const { browser, answer } = fakeBrowser();
+    // Astra's review (2): Expo's Android sheet matches its prefix literally, so it waits on msauth://<package>/ only
+    const { browser, answer } = fakeBrowser({ literalPrefix: true });
     const receiver = await signInSheet(browser, android)(authorization("microsoft"));
-    expect(browser.opened[0]!.redirect).toBe("msauth://dev.terno.mobile/ab%2Bc%2Fd1E%3D");
+    expect(browser.opened[0]!.redirect).toBe("msauth://dev.terno.mobile/");
     expect(new URL(browser.opened[0]!.url).searchParams.get("redirect_uri")).toBe("msauth://dev.terno.mobile/ab%2Bc%2Fd1E%3D");
     answer({ type: "success", url: "msauth://dev.terno.mobile/ab%2Bc%2fd1E=?code=k&state=s1" });
     await expect(receiver.code).resolves.toEqual({ code: "k", redirectUri: "msauth://dev.terno.mobile/ab%2Bc%2Fd1E%3D" });
-    const other = fakeBrowser();
+    const other = fakeBrowser({ literalPrefix: true });
     const wrong = await signInSheet(other.browser, android)(authorization("microsoft"));
     other.answer({ type: "success", url: "msauth://dev.terno.mobile/another?code=k&state=s1" });
     await expect(wrong.code).rejects.toThrow("invalid");
+    const stale = fakeBrowser({ literalPrefix: true });
+    const late = await signInSheet(stale.browser, android)(authorization("microsoft"));
+    stale.answer({ type: "success", url: "msauth://dev.terno.mobile/ab%2Bc%2fd1E=?code=k&state=other" });
+    await expect(late.code).rejects.toThrow("invalid");
   });
 
   it("plan 384: a sign-in's redirect is the sheet's, never a page (the router leaves it)", () => {

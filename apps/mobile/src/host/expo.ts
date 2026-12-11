@@ -73,7 +73,7 @@ export function mobilePlatform(): Platform {
 
 /** iOS's sign-in sheet (ASWebAuthenticationSession), sharing Safari's sign-ins: not ephemeral (plan 379 §4) */
 export const systemAuthBrowser: AuthBrowser = {
-  open: (url, redirect) => openAuthSessionAsync(url, redirect, { preferEphemeralSession: false }),
+  open: (url, returnTo) => openAuthSessionAsync(url, returnTo, { preferEphemeralSession: false }),
   // Android has no session to dismiss (a Custom Tab): expo-web-browser's call is iOS's only (plan 384, Neon 10)
   dismiss: () => {
     if (System.OS === "ios") dismissAuthSession();
