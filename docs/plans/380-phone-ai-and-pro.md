@@ -187,3 +187,36 @@ Neon read the plan against the code and made twelve points. What changed:
 10. **A new code controller showed the last one's state.** Each controller's snapshot is held under its own key.
 11. **The code page read the devices again.** The devices live in one store per mailbox, fed once at the root; only My Account asks the server for the list.
 12. **A map the backend replaces whole** (`designFonts`) is replaced while a change is on its way; only the partial groups merge.
+
+
+### Built: steps 3 and 4
+
+With Neon's review folded in (Write headless first, no `tone` field, the composer's locks, no second modal, the reply lifecycle, nothing kept across mailboxes).
+
+- **Shared rules** (`@terno/client`, the web re-exporting them): `ai-write` holds `ai.compose`'s request from a draft's fields (`composeRequest`: kind, the conversation and the message answered, valid recipients, `needsSubject`, the words written as `draft`, the files by name without the signature's pictures, `timezone`), the tones' words (the desktop's Shorter and Warmer, and a new Formal, put after what to say in `instruction`) and the reply window (`waitsForReply`). `summaries` holds `summarizable` and plan 279's unread start (`nextShownUnread`). `draftingOffered` takes the draft's account.
+- **Controllers**, framework-free and tested:
+  - `lib/ai-summary.ts`: `SummaryCard`;
+  - `lib/ai-replies.ts`: `ReplyCard` and `prepares`;
+  - `lib/reply-land.ts`: Use and a pill;
+  - `lib/ai-write.ts`: `WriteSession`, one per composer, on `ComposerOpen.write`.
+- **The composer's locks.** While Write streams, `composer.writing()` holds close, delete, replacement, swipe and `putAwayForSwitch` (`mobile.mailbox.writingFirst`). `ai.composeEnd` runs however the composer closes: kept, deleted, put away or sent. A draft brought back because it couldn't be stored keeps its session.
+- **No state across mailboxes.** The cards live with the reader's focus and the Write session with its composer, so a mailbox switch (which puts the composer away) leaves nothing behind.
+- **UI:**
+  - `ui/reader-ai.tsx`: the card under the subject;
+  - `ui/write-sheet.tsx`: an overlay inside the composer's own sheet, lifted by `useAnimatedKeyboard`;
+  - `ui/fade-words.tsx`: the word fade, two 50 ms steps, none with Reduce Motion;
+  - palette `aiCard` and `aiPill`: light is kit.css's tint at 65 %, dark the accent's 5 %.
+
+Decisions:
+
+- **The summary is written by itself on opening** when there's none or it's out of date (this plan's §4; the desktop waits for Summarize). It's written again when the messages change while open. A summary still being written when the reader goes is left to finish, so the backend keeps it.
+- **The card shows the summary's paragraph only**, as design 04. The items and the "since" view are the desktop's.
+- **The card's text lines up with the conversation's.** It sits 8 pt from the screen's edge with 12 pt inside, so its words start on the page's 20 pt line (AGENTS' alignment rule). Design 04 had it 16 in.
+- **Tones are optional.** None selected is the user's own voice. Tapping the chosen tone again clears it.
+- **Write over words already in the body uses them as the material.** The answer replaces them. One Undo, "Restore what you wrote", brings back the user's own words even after a second Write, and stays until it's used or the composer closes.
+- **Stop keeps nothing.** The draft stays as it was.
+- **Every field is read-only while it writes**, not only the body. The desktop's "written for someone else" choice isn't needed then.
+- **A pill or Use always opens a fresh reply.** Nothing is prepared where a draft exists. A row that moved on says `mobile.replies.stale`, and the empty reply it opened goes again.
+- **The Write button and Attach share one capsule in the bar.** The centred title keeps 97 pt on a 393 pt phone. Design 05's keyboard accessory bar is left for later.
+
+For the simulator (the parent): the card and the sheet in light and dark on the sample mail, the keyboard lift inside the page sheet, the title beside the pair on a small phone, and Android's Back with the sheet open (it closes the composer, not the sheet).
