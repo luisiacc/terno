@@ -6,7 +6,9 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { ingest, msg, withAccounts } from "@terno/store/conformance";
 import { afterEach, expect, it } from "vitest";
-import { databaseName } from "./schema";
+import { fillSentDates, startSentDates } from "./folders";
+import type { Ctx } from "./mail";
+import { createMemDb, databaseName } from "./schema";
 import { IdbMailStore } from "./store";
 
 const platform = { uuid: () => crypto.randomUUID(), yield: () => new Promise<void>((resolve) => setImmediate(resolve)) };
@@ -73,4 +75,21 @@ it("a mailbox from before reads Sent in the old order until the slices fill its 
   await again.whenLoaded();
   expect(await again.folders.rebuild(10)).toEqual({ more: false, touched: [] });
   expect(await sent(again)).toEqual([[recent, NOW - 3 * DAY], [answered, NOW - 5 * DAY]]);
+});
+
+// Codex code review, round 2: ids that thinned out (an account removed) are crossed by a jump, not walked a stretch a slice
+it("a gap of 100,000 ids costs the fill a slice at most", () => {
+  const db = createMemDb();
+  db.tx(() => {
+    db.table("accounts").insert({ id: 1, kind: "imap" });
+    for (const [id, date] of [[1, 5], [100_001, 10], [200_002, 20]] as const) {
+      db.table("threads").insert({ id, account_id: 1, has_sent: 1, in_trash: 0, in_spam: 0, last_date: date + 1 });
+      db.table("messages").insert({ id, thread_id: id, account_id: 1, date, is_sent: 1, is_draft: 0, is_trash: 0, is_spam: 0 });
+    }
+    startSentDates(db);
+  });
+  let slices = 0;
+  for (let more = true; more; slices++) more = db.tx(() => fillSentDates({ db } as unknown as Ctx, 250)).more;
+  expect(slices).toBeLessThanOrEqual(3);
+  expect([1, 100_001, 200_002].map((id) => db.table("threads").get(id)!.sent_date)).toEqual([5, 10, 20]);
 });

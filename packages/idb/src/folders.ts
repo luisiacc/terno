@@ -423,6 +423,18 @@ export function sentDatesPending(c: Ctx): boolean {
   return T(c, "settings").get(SENT_DATES) !== undefined;
 }
 
+const SENT_DATES_JUMPS = 4;
+
+/** The lowest thread id above `after` (Infinity: none). */
+function nextThreadId(threads: { rows: ReadonlyMap<unknown, unknown> }, after: number): number {
+  let next = Infinity;
+  for (const k of threads.rows.keys()) {
+    const id = Number(k);
+    if (id > after && id < next) next = id;
+  }
+  return next;
+}
+
 export function fillSentDates(c: Ctx, limit: number): { more: boolean; touched: number[] } {
   const settings = T(c, "settings");
   const row = settings.get(SENT_DATES);
@@ -433,12 +445,20 @@ export function fillSentDates(c: Ctx, limit: number): { more: boolean; touched: 
   // `max`: the last id when the walk began (later threads come with their date)
   let max = state.max ?? 0;
   if (state.max === undefined) for (const k of threads.rows.keys()) max = Math.max(max, Number(k));
-  // `limit` threads a slice, and no more than twenty times as many ids looked at (a mailbox whose ids thinned out)
+  // `limit` threads a slice; a gap in the ids (an account removed) is crossed by a jump to the next live id, one walk of
+  // the keys (the table keeps no order), a few a slice, so a gap costs a slice at most, never one per stretch of ids
   const n = Math.max(1, Math.floor(limit));
   let to = state.after;
-  for (let seen = 0, looked = 0; to < max && seen < n && looked < n * 20; looked++) {
+  for (let seen = 0, missed = 0, jumps = 0; to < max && seen < n; ) {
     const t = threads.get(++to);
-    if (!t) continue;
+    if (!t) {
+      if (++missed < n) continue;
+      if (jumps++ === SENT_DATES_JUMPS) break;
+      to = Math.min(max, nextThreadId(threads, to)) - 1;
+      missed = 0;
+      continue;
+    }
+    missed = 0;
     seen++;
     // only rows still without one: a recompute meanwhile wrote the right one, and a thread leaving Trash or Spam is recomputed
     if (t.has_sent !== 1 || t.in_trash !== 0 || t.in_spam !== 0 || t.sent_date != null) continue;
