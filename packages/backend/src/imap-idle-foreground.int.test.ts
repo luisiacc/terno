@@ -7,6 +7,7 @@ import { ImapFlow } from "imapflow";
 import type { SessionInfo } from "imapkit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
+import { BACKGROUND_SETTLE_MS } from "./core";
 import { sqlDb } from "@terno/db";
 import { bounded, deferred, idleFixture, rawIdleMail } from "./test/imap-idle-fixture";
 
@@ -421,4 +422,79 @@ describe("plan 266: a body run yields to an Inbox arrival", () => {
     await expect.poll(() => sqlDb(t.backend.store).get<{ c: number }>("SELECT count(*) AS c FROM messages WHERE body_state = 'full'")!.c, { timeout: 8000 }).toBe(13);
     expect((await detail(t, "arrival")).messages[0]!.bodyText).toBe("Arrival bytes\n");
   });
+});
+
+describe("plan 387: the phone behind and back", () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const open = (w: Wire) => w.server.control.sessions().length;
+
+  it("Astra's review, 7: leaving while the listener logs in closes it and every socket; waking gives one IDLE session", async () => {
+    const w = await wire();
+    const t = await account(w);
+    const owner = await listener(w);
+    const previous = w.idles.length;
+    const start = w.commands.length;
+    // the listener's next login is slow: the phone goes behind while it's under way
+    const slow = w.server.script.add({ on: "command", command: "LOGIN", times: 1, delay: 400 });
+    try {
+      expect(w.server.control.disconnect(owner, { text: "server restart" })).toBe(1);
+      const done = w.completions.length;
+      await w.wait(() => (w.commands.slice(start).some((c) => c.command === "LOGIN") ? true : undefined), "the listener's login under way");
+      // not answered yet
+      expect(w.completions.slice(done).some((c) => c.command === "LOGIN")).toBe(false);
+      t.backend.away(true);
+      await w.wait(() => (open(w) === 0 ? true : undefined), "every socket closes behind");
+      // past the slow login and several reconnect delays: nothing comes back while away
+      await sleep(800);
+      expect(open(w)).toBe(0);
+      expect(w.idles.length).toBe(previous);
+      expect(w.commands.slice(start).some((c) => c.command === "SELECT" || c.command === "EXAMINE")).toBe(false);
+      // the host's way back: in front, then the wake
+      t.backend.away(false);
+      t.backend.networkChanged(true, "wake");
+      await listener(w, previous);
+      await sleep(600);
+      expect(w.idles.length).toBe(previous + 1);
+      expect(w.active.size).toBe(1);
+    } finally { slow.remove(); }
+  });
+
+  it("Astra's review, 6: a check's pass on a stalled FETCH ends at the settle with its socket, quietly; one the front took over goes on", async () => {
+    const w = await wire();
+    const t = await account(w);
+    await listener(w);
+    t.backend.away(true);
+    await w.wait(() => (open(w) === 0 ? true : undefined), "every socket closes behind");
+    /** a FETCH reached the server (a delay rule counts its hit only once the delay is over) */
+    const fetched = (from: number) => w.wait(() => (w.commands.slice(from).some((c) => c.command === "UID FETCH") ? true : undefined), "the FETCH");
+    // a server that stalls the new mail's FETCH
+    const stall = w.server.script.add({ on: "command", command: "UID FETCH", times: 1, delay: 5000 });
+    try {
+      w.server.control.addMessage("INBOX", { raw: rawIdleMail("stalled", "Stalled bytes") });
+      const from = w.commands.length;
+      const started = performance.now();
+      const check = t.backend.backgroundCheck({ until: started + BACKGROUND_SETTLE_MS + 1500 });
+      await fetched(from);
+      await expect(check).resolves.toEqual({ finished: false });
+      // at the settle, not at the FETCH's end
+      expect(performance.now() - started).toBeLessThan(2500);
+      await w.wait(() => (open(w) === 0 ? true : undefined), "the check's session closes at the settle", 1000);
+      // no failure: the account says what it said before, and the next wake or the front checks again
+      const state = (await t.client.call("app.bootstrap", {})).accounts.find((a) => a.id === t.account.id)!.syncState;
+      expect(state).toMatchObject({ status: "idle", lastError: null, connection: null });
+    } finally { stall.remove(); }
+
+    // the front comes back while a check's pass waits on a slow FETCH: at the settle that pass isn't closed
+    const slow = w.server.script.add({ on: "command", command: "UID FETCH", times: 1, delay: 2000 });
+    try {
+      const from = w.commands.length;
+      const check = t.backend.backgroundCheck({ until: performance.now() + BACKGROUND_SETTLE_MS + 1000 });
+      await fetched(from);
+      t.backend.away(false);
+      await expect(check).resolves.toEqual({ finished: false });
+      expect(open(w)).toBe(1);
+      await expect.poll(async () => (await t.client.call("threads.list", { view: "inbox" })).items.map((x) => x.subject), { timeout: 4000 }).toContain("stalled");
+    } finally { slow.remove(); }
+  });
+
 });

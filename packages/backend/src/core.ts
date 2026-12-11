@@ -219,6 +219,12 @@ export interface BackendCoreOptions {
   away?: boolean;
 }
 
+/**
+ * Plan 387: the IMAP accounts one background check reaches. iOS gives a refresh about 30 s, and a TLS connect and login
+ * cost one to two seconds each before any mail: the least recently checked go first, so none starves.
+ */
+export const BACKGROUND_IMAP_ACCOUNTS = 3;
+
 /** Plan 381: how long before a background check's end its passes stop being waited for, so what they found is said in time */
 export const BACKGROUND_SETTLE_MS = 4000;
 /**
@@ -1468,7 +1474,8 @@ export class BackendCore {
    */
   away(away: boolean): void {
     this.front.set(away && !this.stopped);
-    if (away || this.stopped) return;
+    if (away && !this.stopped) return void this.suspendBehind();
+    if (this.stopped) return;
     // a background check left the ops quiet as it ended: in front they run
     this.resumeBehind();
     const start = this.atFront;
@@ -1478,6 +1485,20 @@ export class BackendCore {
       await start?.();
       await this.devices.front();
     })().catch(() => {});
+  }
+
+  /**
+   * Plan 387 (Astra's review, 7): behind, push stops first (each watcher's pending connect and timer with it, so nothing
+   * reconnects behind the app), then every provider drops its sockets. Back in front, the host's wake resets them and
+   * push comes back (`reconnect`).
+   */
+  private suspendBehind(): void {
+    for (const off of this.unwatch.values()) off();
+    this.unwatch.clear();
+    for (const [id, p] of this.providers) {
+      const life = this.lifetimes.get(id);
+      void p.then((provider) => { if (life && this.current(life)) provider?.suspend?.(); }, () => {});
+    }
   }
 
   /** plan 381: the ops are quiet because the phone went behind (not for a quit or an update) */
@@ -1533,23 +1554,45 @@ export class BackendCore {
     await within(this.scheduled.refresh().catch(() => undefined), drainFrom, signal);
     this.kickWorker();
     const passes: Promise<void>[] = [];
+    /** plan 387 (Astra's review, 6): IMAP passes this check starts, closed at its settle unless the front took them */
+    const behind = new AbortController();
+    const owned: number[] = [];
     if (this.connectivity.online) {
+      const imap: { id: number; lastSyncAt: number }[] = [];
       for (const account of await this.store.accounts.list()) {
         if (this.stopped) break;
         // one waiting out a retry or a cooldown keeps its own time (a frozen timer that's overdue fires as the app wakes)
         const retryAt = this.connectivity.retryAt(account.id);
         if (this.connectivity.pending(account.id) && retryAt !== null && retryAt > this.now()) continue;
-        if ((await this.accountStatus(account.id)).signInRequired) continue;
+        const status = await this.accountStatus(account.id);
+        if (status.signInRequired) continue;
         // a pass already running (the launch's own) is waited for, not followed by another (Neon's review, 3)
-        passes.push((this.syncing.get(account.id) ?? this.syncAccount(account.id)).catch(() => {}));
+        const running = this.syncing.get(account.id);
+        if (running) passes.push(running.catch(() => {}));
+        else if (account.kind === "imap") imap.push({ id: account.id, lastSyncAt: status.project().lastSyncAt ?? 0 });
+        else passes.push(this.syncAccount(account.id).catch(() => {}));
+      }
+      // a TLS connect and a login take a second or two each: a few accounts a check, the least recently checked first
+      for (const { id } of imap.sort((a, b) => a.lastSyncAt - b.lastSyncAt).slice(0, BACKGROUND_IMAP_ACCOUNTS)) {
+        owned.push(id);
+        passes.push(this.syncAccount(id, undefined, { signal: behind.signal }).catch(() => {}));
       }
     }
+    // a server that stalls a handshake or a FETCH would hold the pass past iOS's time: at the settle (or once the passes
+    // are in), still behind, the check's own IMAP passes end and their sessions close, so the app freezes with no socket
+    // open (a pass the front took over meanwhile goes on)
+    const releaseBehind = () => {
+      if (!this.front.away || this.stopped || !owned.length) return;
+      behind.abort(new DOMException("The background check ended", "AbortError"));
+      for (const id of owned) void this.providers.get(id)?.then((provider) => provider?.suspend?.(), () => {});
+    };
     const all = Promise.all(passes).then(() => true);
     // no send left talking to its server when iOS suspends the app (it would come back unknown): the worker goes quiet
     // once the passes are in or at drainFrom, whichever is first, with the drain's time still ahead (Neon's review, 4;
     // Astra's, 4), and stays quiet until the next wake or the front; the passes themselves may go on to settleBy
     const drained = within(all, drainFrom, signal).then(() => this.quietForBackground(signal?.aborted ? 0 : Math.max(0, settleBy - performance.now())));
     let finished = (await within(all, settleBy, signal)) ?? false;
+    releaseBehind();
     // after the passes: a reply this wake brought settles a no-reply reminder before it's said (Neon's review, 4)
     if (!this.stopped) await within(this.reminders.refresh().catch((error: unknown) => void captureError(error, { code: "reminders.failed" })), settleBy, signal);
     // a send still under way isn't a finished check: iOS hears so
@@ -3090,9 +3133,10 @@ export class BackendCore {
   private watchAccount(accountId: number, known?: MailProvider): void {
     if (this.stopped) return;
     const life = this.lifetime(accountId);
-    if (!this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
+    // plan 387: push only in front (a background check's passes connect, check and leave)
+    if (this.front.away || !this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
     void (known ? Promise.resolve(known) : this.provider(accountId)).then((provider) => {
-      if (!provider?.watch || !this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
+      if (!provider?.watch || this.front.away || !this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
       this.unwatch.set(accountId, provider.watch(() => { if (this.current(life)) this.syncInBackground(accountId); }));
     }, () => {}); // a provider that can't be made: the pass reports it (plan 263, code review round 2 #1)
   }
@@ -3276,7 +3320,7 @@ export class BackendCore {
    * nothing of itself in the account's status (no "syncing", no new "synced at"), so a check with nothing new writes
    * and publishes nothing. One already running isn't followed by another: the running pass reads the same mail.
    */
-  syncAccount(accountId: number, captureRetry?: { locator: import("@terno/core").CaptureLocator; revision: number; check(): void }, o: { quick?: boolean } = {}): Promise<void> {
+  syncAccount(accountId: number, captureRetry?: { locator: import("@terno/core").CaptureLocator; revision: number; check(): void }, o: { quick?: boolean; signal?: AbortSignal } = {}): Promise<void> {
     if (this.stopped || this.requests.get(accountId)?.paused) return Promise.resolve();
     const life = this.lifetime(accountId);
     if (!this.current(life)) return Promise.resolve();
@@ -3341,7 +3385,8 @@ export class BackendCore {
       const sink: SyncSink = {
         ...(captureRetry && { captureRetry: { locator: captureRetry.locator, revision: captureRetry.revision } }),
         ...(o.quick && { quick: true as const }),
-        signal: life.abort.signal,
+        // plan 387: a background check's pass ends at the check's settle
+        signal: o.signal ? AbortSignal.any([life.abort.signal, o.signal]) : life.abort.signal,
         blockCapture: async (locator, reason, revision) => {
           checkCurrent();
           const write = () => this.accountWrite(life, () => this.store.captureRepairs.block(accountId, locator, reason, revision, checkCurrent));
@@ -3545,6 +3590,9 @@ export class BackendCore {
         if (more && this.current(life)) this.continueBackfill(accountId);
       } catch (caught) {
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
+        // plan 387: closed at a background check's end: no failure, the account says what it said before the pass,
+        // and the next wake or the front checks again
+        if (o.signal?.aborted) return void (await statusRun?.end({ status: before?.syncState.status ?? "idle", connection: before?.syncState.connection ?? null }));
         const error = caught instanceof FlagObservationError ? new FlagConnectionError() : caught;
         const message = error instanceof Error ? error.message : String(error);
         const lastErrorI18n = textRef((error as { i18n?: unknown } | null)?.i18n) ?? null;

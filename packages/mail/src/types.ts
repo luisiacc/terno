@@ -423,6 +423,12 @@ export interface MailProvider {
    * is left alone; push reconnects at once.
    */
   reset?(): void;
+  /**
+   * Plan 387: the app left the screen (the phone): the host has stopped push (`watch`'s stop) first, so nothing
+   * reconnects behind it; every other socket goes now, without LOGOUT (the system is about to freeze or kill them).
+   * Nothing reconnects until something asks: a background check's pass, or the wake's `reset`.
+   */
+  suspend?(): void;
   /** plan 20: the sync tick asks push whether it still hears the server (a dead session reconnects) */
   heartbeat?(): void;
   /**

@@ -13,7 +13,7 @@ import { createAccount, sqlDb, type IncomingMessage } from "@terno/db";
 import type { ProviderRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
-import { BACKGROUND_DRAIN_MS, BACKGROUND_SETTLE_MS } from "./core";
+import { BACKGROUND_DRAIN_MS, BACKGROUND_IMAP_ACCOUNTS, BACKGROUND_SETTLE_MS } from "./core";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -469,5 +469,26 @@ describe("plan 381: a background check on the phone", () => {
     // the front reads them too
     t.backend.away(false);
     await expect.poll(() => refresh.mock.calls.length).toBe(2);
+  });
+
+  it("plan 387 (Astra's review, 6): a check reaches a few IMAP accounts, the least recently checked first, so none starves", async () => {
+    const synced: number[] = [];
+    const providers: ProviderRegistry = { ...scripted([]), create: (ctx) => ({ async verify() {}, async sync() { synced.push(ctx.account.id); }, async execute() {}, async close() {} }) };
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, providers });
+    const ids = [1, 2, 3, 4, 5].map((i) => createAccount(sqlDb(t.backend.store), { kind: "imap", email: `me${i}@example.com`, displayName: "Me", color: "brown" }).id);
+    await t.backend.start();
+    // checked in this order, a moment apart: the first is the least recent
+    for (const id of ids) {
+      await t.backend.syncAccount(id);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    t.backend.away(true);
+    synced.length = 0;
+    await expect(t.backend.backgroundCheck({ until: until() })).resolves.toEqual({ finished: true });
+    expect(BACKGROUND_IMAP_ACCOUNTS).toBe(3);
+    expect(synced.sort()).toEqual(ids.slice(0, 3));
+    synced.length = 0;
+    await t.backend.backgroundCheck({ until: until() });
+    expect(synced.sort()).toEqual([ids[0]!, ids[3]!, ids[4]!].sort());
   });
 });

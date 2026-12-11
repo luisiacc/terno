@@ -967,6 +967,21 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
   let incomingReset = new AbortController();
   /** the one connect in flight: a sync and an op asking together share it */
   let connecting: { gen: number; promise: Promise<ImapFlow>; session: ImapFlow | null } | null = null;
+  /**
+   * A session still connecting is abandoned and the cached one closes now (never LOGOUT on a dead socket or one the
+   * system is about to freeze); a pass still running fails as after a network change.
+   */
+  const dropSessions = () => {
+    generation++;
+    incomingReset.abort(ProviderError.network(L("errors.network.changed")));
+    incomingReset = new AbortController();
+    const pending = connecting;
+    connecting = null;
+    pending?.session?.close();
+    const c = client;
+    client = null;
+    c?.close();
+  };
 
   function connection(): Promise<ImapFlow> {
     if (client?.usable) return Promise.resolve(client);
@@ -3119,18 +3134,14 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
     },
 
     reset() {
-      // the network changed: a session still connecting is abandoned, the cached one closes now (never
-      // LOGOUT on a dead socket), and IDLE reconnects at once
-      generation++;
-      incomingReset.abort(ProviderError.network(L("errors.network.changed")));
-      incomingReset = new AbortController();
-      const pending = connecting;
-      connecting = null;
-      pending?.session?.close();
-      const c = client;
-      client = null;
-      c?.close();
+      // the network changed: IDLE reconnects at once
+      dropSessions();
       for (const w of watchers) w.restart();
+    },
+
+    suspend() {
+      // plan 387: the host stopped IDLE (its pending connect and its timer) before this, so nothing reconnects
+      dropSessions();
     },
 
     async close() {
