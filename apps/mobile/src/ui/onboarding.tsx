@@ -44,10 +44,12 @@ export function IntroPager() {
   // a small phone or large text: two rows, so the words keep their room (at accessibility sizes the page scrolls)
   const rows = height < 700 || fontScale > 1.3 ? 2 : 3;
 
+  // scrollTo alone moves the pages: a render never writes the offset, so the slide runs to its end (Astra's code review, 4);
+  // `page` follows for the dots and what VoiceOver reads
   const goTo = (n: number) => {
     const next = Math.max(0, Math.min(PAGES - 1, n));
-    setPage(next);
     scroller.current?.scrollTo({ x: next * width, animated: !reduced });
+    setPage(next);
   };
   const onward = () => {
     introSeen();
@@ -67,7 +69,6 @@ export function IntroPager() {
         bounces={false}
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={settled}
-        contentOffset={{ x: page * width, y: 0 }}
         style={styles.screen}
       >
         <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 0} importantForAccessibility={page !== 0 ? "no-hide-descendants" : "auto"}>
