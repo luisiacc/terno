@@ -8,31 +8,28 @@ import { appStore } from "../../modules/terno-iap";
 import { onboardingRecord } from "../host/onboarding-record";
 import { useBoot } from "../lib/boot";
 import { useMailbox } from "../lib/mailbox-context";
-import { afterIntro, offersPro } from "../lib/onboarding";
 import { metrics, usePalette } from "../theme";
 import { BrandMark } from "./brand-mark";
 import { ConnectChoices } from "./connect-choices";
 import { ripple, showsPressed } from "./kit";
 import { MattersReel } from "./matters-reel";
+import { useOnboardingFlow } from "./onboarding-flow";
+import { CloseButton } from "./onboarding-stack";
 import { PrimaryButton } from "./primary-button";
 import { useReduceMotion } from "./reduce-motion";
 import { ThreadRowStill } from "./thread-row";
 import { type } from "./type";
 import { useShown } from "./use-shown";
 
-const ADD_MAIL = "/welcome/add-mail" as Href;
-const PRO = "/welcome/pro" as Href;
 const PAGES = 2;
-
-/** the intro's seen: Skip, or page 2 finished (plan 386, Astra's review 6) */
-const introSeen = () => onboardingRecord.note({ introSeen: true });
 
 /**
  * Plan 386's intro: two pages, swiped or stepped with Continue (page 1, Terno; page 2, What matters), each a preview of the
  * real rows over its words. Skip (page 1) goes on to Add your mail; page 2's Continue to the Terno Pro step where the App
  * Store offers it (§3, `offersPro`, read as it's pressed) and the step hasn't already handed a purchase off, otherwise to
- * Add your mail. With Reduce Motion, Continue changes
- * the page without moving it.
+ * Add your mail. With Reduce Motion, Continue changes the page without moving it. The intro's seen (Skip, or page 2
+ * finished: plan 386, Astra's review 6) is noted in Welcome's flow only; Show Setup Again's preview (plan 400) notes
+ * nothing and has Close at the bar's start.
  */
 export function IntroPager() {
   const p = usePalette();
@@ -40,6 +37,8 @@ export function IntroPager() {
   const router = useRouter();
   const boot = useBoot();
   const reduced = useReduceMotion();
+  const flow = useOnboardingFlow();
+  const introSeen = () => flow.note({ introSeen: true });
   const { width, height, fontScale } = useWindowDimensions();
   const scroller = useRef<ScrollViewInstance>(null);
   const [page, setPage] = useState(0);
@@ -79,7 +78,7 @@ export function IntroPager() {
   const onward = () => {
     introSeen();
     const { proHandedOff } = onboardingRecord.read();
-    router.push(afterIntro({ offerPro: offersPro(boot?.plan, { storeKit: !!appStore }), proHandedOff }) === "pro" ? PRO : ADD_MAIL);
+    router.push(flow.way.route(flow.way.offerPro(boot?.plan, { storeKit: !!appStore, proHandedOff }) ? "pro" : "add-mail") as Href);
   };
   const settled = (e: NativeSyntheticEvent<NativeScrollEvent>) => setPage(Math.round(e.nativeEvent.contentOffset.x / width));
   const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -128,13 +127,18 @@ export function IntroPager() {
           accessibilityRole="button"
           onPress={() => {
             introSeen();
-            router.push(ADD_MAIL);
+            router.push(flow.way.route("add-mail") as Href);
           }}
           hitSlop={8}
           style={({ pressed }) => [styles.skip, { top: insets.top + 6 }, showsPressed(pressed) && styles.pressed]}
         >
           <Text style={[type.body, { color: p.accent }]}>{t("mobile.onboarding.skip")}</Text>
         </Pressable>
+      ) : null}
+      {flow.close ? (
+        <View style={[styles.close, { top: insets.top + 6 }]}>
+          <CloseButton onPress={flow.close} />
+        </View>
       ) : null}
       <View style={[styles.bar, { paddingBottom: insets.bottom + 16 }]}>
         <View
@@ -169,13 +173,15 @@ function InboxPreview({ sample, rows }: { sample: OnboardingSample; rows: number
 /**
  * Plan 386 step 4: Add your mail. The mark, the title, where your mail is, and the choices Settings' Add account shares
  * (`ConnectChoices`), with the sample mail under them. Connected: Mail opens once the account is there, whichever comes
- * first (the root's `landOnMail`), even when this page has already gone.
+ * first (the root's `landOnMail`), even when this page has already gone. In Show Setup Again's preview (plan 400) a sign-in
+ * is a real one and closes the preview; the sample mail isn't offered there (it would change the mailbox you're in).
  */
 export function AddYourMail() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { landOnMail } = useMailbox();
   const router = useRouter();
+  const flow = useOnboardingFlow();
   return (
     <ScrollView style={{ backgroundColor: p.bg }} contentContainerStyle={[styles.addMail, { paddingTop: insets.top + 44, paddingBottom: insets.bottom + 16 }]}>
       <View style={styles.top}>
@@ -183,7 +189,7 @@ export function AddYourMail() {
         <Text accessibilityRole="header" style={[type.largeTitle, styles.center, styles.title, { color: p.ink }]}>{t("mobile.onboarding.addMail.title")}</Text>
         <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.addMail.lede")}</Text>
       </View>
-      <ConnectChoices sample onConnected={landOnMail} onOther={() => router.push("/welcome/other-mail" as Href)} />
+      <ConnectChoices sample={!flow.way.preview} onConnected={flow.close ?? landOnMail} onOther={() => router.push(flow.way.route("other-mail") as Href)} />
     </ScrollView>
   );
 }
@@ -195,6 +201,7 @@ const styles = StyleSheet.create({
   center: { textAlign: "center" },
   title: { marginTop: 6 },
   skip: { position: "absolute", right: metrics.gutter, minHeight: 44, justifyContent: "center" },
+  close: { position: "absolute", left: metrics.gutter, minHeight: 44, minWidth: 44, justifyContent: "center" },
   pressed: { opacity: 0.6 },
   bar: { paddingHorizontal: metrics.gutter, paddingTop: 12, gap: 16 },
   dots: { flexDirection: "row", alignSelf: "center", gap: 8, padding: 6 },

@@ -1,7 +1,7 @@
 import type { Account } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
 import type { PlanState } from "@terno/core";
-import { afterIntro, CONNECT_IDLE, connectChoice, connectFlow, connectFlowOf, offersPro, onboardingRecordOf, onboardingStart, PRO_STEP_BUILT, proStepNext, type ConnectState } from "./onboarding";
+import { afterIntro, CONNECT_IDLE, PREVIEW_WAY, WELCOME_WAY, connectChoice, connectFlow, connectFlowOf, offersPro, onboardingRecordOf, onboardingStart, PRO_STEP_BUILT, proStepNext, type ConnectState } from "./onboarding";
 import { landsOnMail, type Connected } from "./sign-in";
 
 vi.mock("../host/sign-in-sheet", () => ({ SIGN_IN_CLOSED: "mobile.signIn.closed" }));
@@ -61,6 +61,26 @@ describe("plan 386 §3: whether page 2's Continue offers Pro", () => {
     expect(offersPro({ ...free, offer: { ...free.offer, standIn: true } }, { storeKit: true })).toBe(false);
     expect(offersPro({ ...free, purchase: { ...free.purchase!, claim: "paid" } }, { storeKit: true })).toBe(false);
     expect(offersPro({ ...free, plan: { tier: "pro" } } as unknown as PlanState, { storeKit: true })).toBe(false);
+  });
+});
+
+describe("plan 400: Welcome's steps and Show Setup Again's", () => {
+  const free = { plan: { tier: "free" }, offer: { available: true, tiers: [{ id: "pro" }], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } } as unknown as PlanState;
+  const pro = { ...free, plan: { tier: "pro" } } as unknown as PlanState;
+  it("each under its own route", () => {
+    expect(WELCOME_WAY.route("add-mail")).toBe("/welcome/add-mail");
+    expect(PREVIEW_WAY.route("pro")).toBe("/setup/pro");
+    expect([WELCOME_WAY.preview, PREVIEW_WAY.preview]).toEqual([false, true]);
+  });
+
+  it("Welcome offers Pro as page 2's Continue decides it; the preview wherever the build sells it", () => {
+    expect(WELCOME_WAY.offerPro(free, { storeKit: true, proHandedOff: false })).toBe(true);
+    expect(WELCOME_WAY.offerPro(free, { storeKit: true, proHandedOff: true })).toBe(false);
+    expect(WELCOME_WAY.offerPro(pro, { storeKit: true, proHandedOff: false })).toBe(false);
+    expect(PREVIEW_WAY.offerPro(pro, { storeKit: true, proHandedOff: true })).toBe(true);
+    expect(PREVIEW_WAY.offerPro(undefined, { storeKit: true, proHandedOff: false })).toBe(true);
+    expect(PREVIEW_WAY.offerPro(free, { storeKit: false, proHandedOff: false })).toBe(false);
+    expect(PREVIEW_WAY.offerPro(free, { storeKit: true, proHandedOff: false, built: false })).toBe(false);
   });
 });
 

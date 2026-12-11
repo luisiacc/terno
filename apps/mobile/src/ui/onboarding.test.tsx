@@ -69,6 +69,14 @@ vi.mock("./reduce-motion", () => ({ useReduceMotion: () => reduced }));
 vi.mock("./thread-row", () => ({ ThreadRowStill: "ThreadRowStill" }));
 vi.mock("./type", () => ({ type: {} }));
 vi.mock("./use-shown", () => ({ useShown: () => shown }));
+// Welcome's flow, or Show Setup Again's preview (plan 400): the real ways, the record as the stand-in above
+const { WELCOME_WAY, PREVIEW_WAY } = await import("../lib/onboarding");
+const closed = vi.fn();
+let preview = false;
+vi.mock("./onboarding-flow", () => ({
+  useOnboardingFlow: () => (preview ? { way: PREVIEW_WAY, note: () => {}, close: closed } : { way: WELCOME_WAY, note: (change: Partial<typeof record>) => Object.assign(record, change), close: null }),
+}));
+vi.mock("./onboarding-stack", () => ({ CloseButton: "CloseButton" }));
 
 const { IntroPager } = await import("./onboarding");
 
@@ -85,7 +93,7 @@ const render = () => {
   refHook = 0;
   effectHook = 0;
   const tree = [...elements(IntroPager())];
-  return { pager: tree.find((e) => e.type === "ScrollView" && e.props.horizontal)!, next: tree.find((e) => e.type === "PrimaryButton")!, reel: tree.find((e) => e.type === "MattersReel")! };
+  return { tree, pager: tree.find((e) => e.type === "ScrollView" && e.props.horizontal)!, next: tree.find((e) => e.type === "PrimaryButton")!, reel: tree.find((e) => e.type === "MattersReel")! };
 };
 
 beforeEach(() => {
@@ -99,6 +107,8 @@ beforeEach(() => {
   plan = undefined;
   storeKit = false;
   shown = true;
+  preview = false;
+  closed.mockClear();
 });
 
 describe("plan 386: the intro's Continue (Astra's code review, 4)", () => {
@@ -208,5 +218,46 @@ describe("plan 398: the reel plays while page 2 is in view (Astra's review, 1 an
     render();
     expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 844, animated: false });
     expect(render().reel.props.playing).toBe(true);
+  });
+});
+
+describe("plan 400: Settings' Show Setup Again, a preview of the intro", () => {
+  const free = { plan: { tier: "free" }, offer: { available: true, tiers: [{ id: "pro" }], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } };
+  const finish = () => {
+    (render().next.props.onPress as () => void)();
+    (render().next.props.onPress as () => void)();
+  };
+
+  it("walks its own steps and notes nothing: the real Welcome still opens on the intro", () => {
+    preview = true;
+    finish();
+    expect(pushed).toEqual(["/setup/add-mail"]);
+    states = [];
+    const skip = render().tree.find((e) => e.type === "Pressable" && e.props.accessibilityRole === "button")!;
+    (skip.props.onPress as () => void)();
+    expect(pushed).toEqual(["/setup/add-mail", "/setup/add-mail"]);
+    expect(record).toEqual({ introSeen: false, mailShown: false, proHandedOff: false });
+  });
+
+  it("offers Terno Pro wherever the build sells it, whatever the plan reads or a purchase handed off", () => {
+    preview = true;
+    storeKit = true;
+    plan = { ...free, plan: { tier: "pro" } };
+    record.proHandedOff = true;
+    finish();
+    expect(pushed).toEqual(["/setup/pro"]);
+    // no StoreKit (Android): no step to show
+    storeKit = false;
+    states = [];
+    finish();
+    expect(pushed).toEqual(["/setup/pro", "/setup/add-mail"]);
+  });
+
+  it("has Close on the pages, Welcome none", () => {
+    expect(render().tree.some((e) => e.type === "CloseButton")).toBe(false);
+    preview = true;
+    const close = render().tree.find((e) => e.type === "CloseButton")!;
+    (close.props.onPress as () => void)();
+    expect(closed).toHaveBeenCalledOnce();
   });
 });

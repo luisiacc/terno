@@ -17,7 +17,7 @@ import { type } from "../../ui/type";
 /**
  * Settings (plan 397 §6, design 09): who you are (in the sample mail, what it is and the way to your own: plan 379 §3), then
  * Mail (Accounts, Spaces with two accounts or more, General, AI: plan 380, Storage: plan 383), Sorting (Categories, Rules:
- * plan 382), Writing (Signatures, Snippets) and App (About Terno). A section comes when what it opens is built (no dead
+ * plan 382), Writing (Signatures, Snippets) and App (About Terno, Show Setup Again: plan 400). A section comes when what it opens is built (no dead
  * rows). The card opens My Account: Terno Pro and the account's devices (plan 380 §3).
  *
  * Plan 385 §3: with your own mail, Add account comes first, above the card; the sample mail's section keeps the way to
@@ -74,6 +74,8 @@ export default function Settings() {
           </Section>
           <Section title={t("mobile.settings.app")}>
             <Row first icon="about" label={t("mobile.settings.about")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/about" as Href)} />
+            {/* plan 400: the onboarding again, as a preview that changes nothing (the desktop's Help → Show Setup Again) */}
+            <Row first={false} icon="setup" label={t("menu.showSetup")} accessory={{ kind: "next" }} onPress={() => router.push("/setup" as Href)} />
           </Section>
         </ScrollView>
       )}

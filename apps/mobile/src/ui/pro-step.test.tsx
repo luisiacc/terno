@@ -300,3 +300,19 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     expect(h.announced).toEqual([]);
   });
 });
+
+describe("plan 400: Terno Pro in Settings' Show Setup Again", () => {
+  it("a purchase is a real one, but the record stays as it was and Add your mail is the preview's", async () => {
+    const { OnboardingFlowProvider } = await import("./onboarding-flow");
+    const { PREVIEW_WAY } = await import("../lib/onboarding");
+    const flow = { way: PREVIEW_WAY, note: () => {}, close: () => {} };
+    await act(async () => root.render(createElement(OnboardingFlowProvider, { value: flow, children: createElement(ProStep) })));
+    await act(async () => {});
+    await press(t("mobile.onboarding.pro.skip"));
+    await press(GET);
+    expect(h.pushed).toEqual(["/setup/add-mail"]);
+    expect(h.replaced).toEqual(["/setup/add-mail"]);
+    expect(h.shown).toEqual([t("mobile.onboarding.pro.received")]);
+    expect(h.noted).toEqual([]);
+  });
+});

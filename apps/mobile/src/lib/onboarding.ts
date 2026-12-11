@@ -71,6 +71,34 @@ export function offersPro(plan: PlanState | undefined, o: { storeKit: boolean; b
 }
 
 /**
+ * Settings → Show Setup Again (plan 400, as the desktop's Help → Show Setup Again, plan 297): the onboarding's steps over
+ * the app as a preview, nothing saved. Welcome's steps live under /welcome and note this phone's record; the preview's
+ * live under /setup and note nothing, and offer Terno Pro wherever this build sells it, whatever the plan reads now
+ * (there's nothing to hand off: a purchase made in it is a real one, and the record stays as it was).
+ */
+export type OnboardingStep = "pro" | "add-mail" | "other-mail";
+
+export interface OnboardingWay {
+  preview: boolean;
+  /** the step's route in this flow */
+  route(step: OnboardingStep): string;
+  /** whether page 2's Continue goes on to Terno Pro */
+  offerPro(plan: PlanState | undefined, o: { storeKit: boolean; proHandedOff: boolean; built?: boolean }): boolean;
+}
+
+export const WELCOME_WAY: OnboardingWay = {
+  preview: false,
+  route: (step) => `/welcome/${step}`,
+  offerPro: (plan, o) => afterIntro({ offerPro: offersPro(plan, o), proHandedOff: o.proHandedOff }) === "pro",
+};
+
+export const PREVIEW_WAY: OnboardingWay = {
+  preview: true,
+  route: (step) => `/setup/${step}`,
+  offerPro: (_plan, o) => (o.built ?? PRO_STEP_BUILT) && o.storeKit,
+};
+
+/**
  * What the Terno Pro step does with what Get Pro or Restore Purchases came to (§3, Astra's review 1 and 3):
  * - a purchase made (`pro`; `later`, its word to come; `pending`, waiting for approval): its line as a snack, and Add your
  *   mail in place of this step, so Back can't open Get Pro again. With no account yet, a purchase is received, never "on":

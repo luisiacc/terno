@@ -41,6 +41,7 @@ const ICONS = {
   add: { ios: "plus.circle", android: "add_circle" },
   general: { ios: "gearshape", android: "settings" },
   about: { ios: "info.circle", android: "info" },
+  setup: { ios: "hand.wave", android: "waving_hand" },
   write: { ios: "sparkles", android: "auto_awesome" },
   pen: { ios: "pencil.line", android: "edit" },
   undo: { ios: "arrow.uturn.backward", android: "undo" },

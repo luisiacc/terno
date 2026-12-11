@@ -7,7 +7,6 @@ import { useEffect, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { appStore } from "../../modules/terno-iap";
-import { onboardingRecord } from "../host/onboarding-record";
 import { appleAct } from "../lib/apple-purchase";
 import { useBoot } from "../lib/boot";
 import { successHaptic } from "../lib/haptics";
@@ -16,11 +15,10 @@ import { usePro } from "../lib/pro";
 import { useApplePurchase } from "../lib/use-apple-purchase";
 import { metrics, usePalette } from "../theme";
 import { ripple, showsPressed } from "./kit";
+import { useOnboardingFlow } from "./onboarding-flow";
 import { PrimaryButton } from "./primary-button";
 import { snack } from "./snack-store";
 import { type } from "./type";
-
-const ADD_MAIL = "/welcome/add-mail" as Href;
 
 /** the four of Pro's six lines the step shows (§3): What matters, Summaries, Follow-ups, Ask your mail */
 export const PRO_STEP_BENEFITS = [PRO_BENEFITS[0], PRO_BENEFITS[2], PRO_BENEFITS[4], PRO_BENEFITS[5]] as const;
@@ -40,6 +38,8 @@ export function ProStep() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const onboarding = useOnboardingFlow();
+  const addMailRoute = onboarding.way.route("add-mail") as Href;
   const boot = useBoot();
   const pro = usePro();
   const { flow, state } = useApplePurchase(true);
@@ -68,10 +68,10 @@ export function ProStep() {
     if (next.confirmed) successHaptic();
     snack.show(t(next.line));
     // Back from Add your mail and Continue again never offers it a second time, though the plan may read Free until it's confirmed
-    onboardingRecord.note({ proHandedOff: true });
-    router.replace(ADD_MAIL);
+    onboarding.note({ proHandedOff: true });
+    router.replace(addMailRoute);
   };
-  const addMail = () => router.push(ADD_MAIL);
+  const addMail = () => router.push(addMailRoute);
   const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
 
   const view = appleOfferView(boot?.plan, { demo: false, storeKit: !!appStore }, state);
