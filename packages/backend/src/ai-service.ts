@@ -154,7 +154,7 @@ export class AiService {
       monthlyLimitUsd: async () => (await readSettings(b.store)).ai.monthlyLimitUsd,
       // plan 249: the words' worker sends on the dated task too, each with its own sources (the Codex review's revision 7)
       // plan 280 (revision 4): the follow-ups reader's received mail has its own last look
-      untilFront: (signal) => b.front.wait(signal),
+      front: b.front,
       beforeAhead: (task) => (task === "digest" ? b.today.holdingUp() : task === "dated" ? Promise.all([b.dated.holdingUp(), b.words.worker.holdingUp()]).then(() => {}) : task === "followup" ? b.followups.holdingUp() : b.replies.holdingUp()),
     });
     this.limiter = new AiLimiter(host);

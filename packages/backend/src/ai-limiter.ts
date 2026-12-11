@@ -108,8 +108,11 @@ export interface AiLimiterHost {
   beforeAhead?(task: LimiterTask): Promise<void>;
   /** plan 298: where the book is kept; Terno AI's requests have their own, outside the user's spend and ceiling */
   bookKey?: string;
-  /** plan 381: resolves once the phone is on the screen (a background task's model call waits while it's away); absent: never away */
-  untilFront?(signal: AbortSignal): Promise<void>;
+  /**
+   * plan 381: the phone's place (a background task's model call waits while it's away, and looks again at the last moment
+   * before it leaves); absent: never away
+   */
+  front?: { readonly away: boolean; wait(signal: AbortSignal): Promise<void> };
 }
 
 const cancelledError = (error: unknown): boolean => error instanceof AiError && error.kind === "cancelled";
@@ -276,12 +279,24 @@ export class AiLimiter {
    * and the charge happen with no await between them.
    */
   private async admit(o: WrapOptions, counted: LimiterTask | "byHand", req: CompletionRequest, preempt?: () => void, again = false): Promise<Admitted> {
+    for (;;) {
+      const admitted = await this.admitOnce(o, counted, req, preempt, again);
+      // plan 381 (Astra's review, 7): the phone went behind while this waited for its minute, the local model or its last
+      // look: it never left, so it isn't counted and gives its slot back, and goes once the phone is in front again
+      if (o.foreground || !this.host.front?.away) return admitted;
+      this.forget(admitted.reservation);
+      admitted.release();
+      again = true;
+    }
+  }
+
+  private async admitOnce(o: WrapOptions, counted: LimiterTask | "byHand", req: CompletionRequest, preempt: (() => void) | undefined, again: boolean): Promise<Admitted> {
     const { price } = priceFor(o.model, o.local);
     const worst = { inputTokens: estimateInputTokens(req), outputTokens: req.maxTokens, usd: worstCaseUsd(price, req) };
     const task = o.task as BackgroundTask;
     if (!o.foreground) {
       // plan 381: a phone behind other apps calls no model; the work goes once it's back in front
-      if (this.host.untilFront) await this.host.untilFront(req.signal).catch(() => { throw stoppedBy(req.signal); });
+      if (this.host.front) await this.host.front.wait(req.signal).catch(() => { throw stoppedBy(req.signal); });
       const book = await this.bookFor(false);
       this.checkCeilings(book!, task, worst, await this.host.monthlyLimitUsd());
       // (a preempted request going again already had its share: Codex critique #2)

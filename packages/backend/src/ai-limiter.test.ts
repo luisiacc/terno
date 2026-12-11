@@ -34,7 +34,7 @@ describe("AiLimiter", () => {
     const gate = new FrontGate();
     let calls = 0;
     const counting: ModelTransport = { complete: async () => (calls++, { text: "", stop: "end", usage: { inputTokens: 1, outputTokens: 1 } }) };
-    const limiter = new AiLimiter({ ...host(), untilFront: (signal) => gate.wait(signal) });
+    const limiter = new AiLimiter({ ...host(), front: gate });
     const background = limiter.wrap(counting, { task: "summary", model: "gpt-6-luna", local: false, foreground: false });
     const person = limiter.wrap(counting, { task: "writing", model: "gpt-6-luna", local: false, foreground: true });
     gate.set(true);
@@ -54,6 +54,27 @@ describe("AiLimiter", () => {
     // in front, nothing waits
     await background.complete(req());
     expect(calls).toBe(3);
+  });
+
+  it("plan 381 (Astra's review, 7): a background call admitted in front waits again if the phone goes behind before it leaves, uncounted meanwhile", async () => {
+    const gate = new FrontGate();
+    let calls = 0;
+    const counting: ModelTransport = { complete: async () => (calls++, { text: "", stop: "end", usage: { inputTokens: 1, outputTokens: 1 } }) };
+    const h = host();
+    // its last look (after the minute's slot and the local model) is where the phone leaves the screen
+    let looks = 0;
+    const limiter = new AiLimiter({ ...h, front: gate, beforeAhead: async () => void (looks++ === 0 && gate.set(true)) });
+    const background = limiter.wrap(counting, { task: "digest", model: "gpt-6-luna", local: false, foreground: false });
+    let done = false;
+    const call = background.complete(req()).then(() => (done = true));
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(calls).toBe(0);
+    expect(done).toBe(false);
+    const book = await h.store.settings.get<Record<string, Record<string, { requests: number }>>>("ai:usage", {});
+    expect(book[dayKey(h.clock.now)]?.digest?.requests ?? 0).toBe(0);
+    gate.set(false);
+    await call;
+    expect(calls).toBe(1);
   });
 
   it("plan 239: no daily budget: background tasks go on past the old ceilings (300 summaries, 600k tokens of What matters' reading)", async () => {
