@@ -22,14 +22,15 @@ export function inWordsInstants(): number[] {
 }
 
 const NUMERIC = new Map<string, Intl.DateTimeFormat>();
-const WEEKDAY = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 } as Record<string, number>;
 
 /** An instant's wall clock in `zone`, from numbers only (no words a platform might choose differently) */
 export function wallFieldsIn(ms: number, zone: string): WallFields {
   let f = NUMERIC.get(zone);
-  if (!f) NUMERIC.set(zone, (f = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", weekday: "short", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" })));
+  if (!f) NUMERIC.set(zone, (f = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" })));
   const p = Object.fromEntries(f.formatToParts(ms).map((x) => [x.type, x.value]));
-  return { weekday: WEEKDAY[p.weekday!] ?? -1, day: Number(p.day), month: Number(p.month) - 1, year: Number(p.year), hour: Number(p.hour) % 24, minute: Number(p.minute) };
+  const [year, month, day] = [Number(p.year), Number(p.month) - 1, Number(p.day)];
+  // the weekday from the date itself, never from a platform's word for it (Neon's review of plan 384, 5)
+  return { weekday: new Date(Date.UTC(year, month, day)).getUTCDay(), day, month, year, hour: Number(p.hour) % 24, minute: Number(p.minute) };
 }
 
 /** The matrix's lines, `<ms> <zone> <language> <words>`, as `__vectors__/in-words.txt` keeps them (Node's ICU wrote it) */
