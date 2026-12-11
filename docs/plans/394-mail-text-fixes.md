@@ -116,3 +116,22 @@ Decided while building:
 - A security banner some servers insert at the top of quoted mail reads as an answer when the mail we hold doesn't carry it: that history is shown whole. Rare, and it errs toward showing.
 - Codes: a label right after "your", "my", "the", "tu", "su"… doesn't count ("verify your account: 482913" introduces a code).
 - Attribution lines in HTML are read as their whole line (back to the block's start or a `<br>`), so "… schreef Ana <ana@x>:" with the address as a link folds.
+
+## What the Codex code review changed
+
+Two rounds (the owner's cap). Every finding came with a regression test that fails without its fix.
+
+**Round 1** (12 findings, all fixed):
+
+- Codes: a label with its number sign (`your invoice number: 482913`) never introduces a code, even after "your"; a code word or phrase wrapped onto the next line (`postal\ncode`) is still read; the code finder's history header knows Date, Fecha, Datum and Data, as the reader's does.
+- Previews: a Markdown link's target may hold one balanced pair (`a_(b)`), and a broken one fails at once instead of rescanning a run of spaces; a line that fills its 8,192 characters counts at once, so a preview it completes doesn't wait for the line's end.
+- Links: an address starting with `_` links whole (the tokenizer read it as emphasis), in plain text and HTML; in HTML mail a URL that punctuation and another element's text carry on isn't linked short, and one ending its block links; parts that don't spell the text read mark nothing.
+- Inline answers: the quoted mail is the newest earlier one a reply's references name (References alone lists them oldest first), indexed once per conversation; a line of one or two words is the original's only as one of its lines or as the end of the line above, so "Yes." between two questions is an answer even when "yes" is elsewhere; the history's lines end at a block's end as well as its start; an attribution's fold leaves a picture on its line; a `[cid:` run with no end is read at once, and the history is read to 100,000 characters.
+
+**Round 2** (8 findings, all fixed):
+
+- A plain-text body is linked as written. Round 1 normalized it to NFC first, which was slow on a hostile run of combining marks and sent a link somewhere its text didn't say. A body whose search matcher reads a different length now goes unmarked (the guard from round 1) rather than mis-marked.
+- In HTML mail, the punctuation a URL's own text ends in counts together with the next element's text (`https://example.com.` then `au`).
+- Inline answers: an answer on its question's line (`Can you deploy? Yes.`) keeps the history, because the question's three-word runs count as the original's; a parent dated after its reply by a sender's clock is still the one it quotes; an address bracket with no end (`<@@@…`) is read at once.
+- Codes: a history header reads with no space after its colons (`Date:Monday`); a number sign alone (`Your invoice # 482913`) marks a label.
+- Previews: a Markdown link with a bracketed target (`[Docs](<https://…>)`) or a target padded with spaces keeps its words (the bracketed-URL rule had run first and eaten the target).
