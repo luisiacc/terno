@@ -1,4 +1,5 @@
 import { retryIn } from "@terno/client/account-status";
+import { connectionLine } from "@terno/client/connection";
 import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -42,21 +43,17 @@ function useNow(active: boolean): number {
  */
 export function ConnectionPill() {
   const accounts = useApp((s) => s.accounts);
-  const down = accounts.filter((a) => a.syncState.connection);
-  if (!down.length) return null;
-  return <Pill down={down} total={accounts.length} />;
+  if (!accounts.some((a) => a.syncState.connection)) return null;
+  return <Pill accounts={accounts} />;
 }
 
-function Pill({ down, total }: { down: Account[]; total: number }) {
-  const retryAt = Math.min(...down.map((a) => (a.syncState.connection?.state === "offline" ? (a.syncState.connection.retryAt ?? Infinity) : Infinity)));
-  const reconnectingNow = down.some((a) => a.syncState.connection?.state === "reconnecting");
-  const now = useNow(Number.isFinite(retryAt) && !reconnectingNow);
-  // the retry's time came and its pass hasn't said so yet: it's reconnecting
-  const reconnecting = reconnectingNow || (Number.isFinite(retryAt) && retryAt <= now);
-  // one account of several is that account's server, not the device
-  const one = down.length === 1 && total > 1 ? down[0]!.displayName : null;
-  const title = reconnecting ? t("connection.reconnecting") : one ? t("connection.accountOffline", { name: one }) : t("connection.offline");
-  const when = !reconnecting && Number.isFinite(retryAt) ? t("connection.retryingIn", { time: retryIn(retryAt - now) }) : null;
+function Pill({ accounts }: { accounts: Account[] }) {
+  // ticks only while a retry's countdown shows (plan 381 moved the words to @terno/client, for the phone's line too)
+  const counting = connectionLine(accounts, -Infinity);
+  const now = useNow(counting?.retryAt != null && !counting.reconnecting);
+  const line = connectionLine(accounts, now);
+  if (!line) return null;
+  const { title, when, reconnecting } = line;
   return (
     <div className="flex shrink-0" data-testid="connection-pill" data-state={reconnecting ? "reconnecting" : "offline"}>
       <div className="flex min-w-0 flex-1 items-center gap-2 rounded-2xl border border-sidebar-border py-1 pr-1 pl-2.5 text-xs">
