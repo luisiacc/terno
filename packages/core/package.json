@@ -16,7 +16,9 @@
     "./mailbox": "./src/mailbox/index.ts",
     "./mail-link": "./src/mail-link.ts",
     "./attachment-open": "./src/attachment-open.ts",
-    "./color": "./src/color.ts"
+    "./color": "./src/color.ts",
+    "./mailto": "./src/mailto.ts",
+    "./text": "./src/text.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

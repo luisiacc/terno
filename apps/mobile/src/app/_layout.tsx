@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, useColorScheme, View } from "react-native";
 import { engineState } from "../host/connect";
+import { clearOpenedAttachments } from "../lib/attachment-open";
 import { ClientProvider } from "../client-context";
 import { BootProvider } from "../lib/boot";
 import { client, connect } from "../rpc";
@@ -13,6 +14,7 @@ import { palettes, usePalette } from "../theme";
 import { MenuSheetHost } from "../ui/action-sheet";
 import { EngineFailed } from "../ui/engine-failed";
 import { Snack } from "../ui/snack";
+import { useTabBarHidden } from "../ui/tab-bar";
 
 /** The phone's tabs (design 01–08): What matters, Mail, People, and iOS's own Search tab apart. */
 export default function RootLayout() {
@@ -26,7 +28,10 @@ export default function RootLayout() {
   // the tabs come once the engine is open, so no screen's call times out while it opens (a first launch seeds the demo
   // first, behind the system's spinner); a failed open shows what happened and Try Again in their place
   useEffect(connect, []);
+  // files opened last time are copies: they go at launch (plan 377 §3)
+  useEffect(clearOpenedAttachments, []);
   const engine = useSyncExternalStore(engineState.subscribe, () => engineState.get().kind);
+  const tabBarHidden = useTabBarHidden();
   return (
     // gesture handler's root, for What matters' swipes (plan 375)
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -35,7 +40,7 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       {engine === "failed" ? <EngineFailed onRetry={connect} /> : engine === "opening" ? <Opening /> : (
       <BootProvider>
-      <NativeTabs tintColor={p.tab}>
+      <NativeTabs tintColor={p.tab} hidden={tabBarHidden}>
         <NativeTabs.Trigger name="(matters)">
           {/* SF Symbols has no outline sparkles: the selected tab shows by its capsule and tint */}
           <NativeTabs.Trigger.Icon sf="sparkles" md="auto_awesome" />

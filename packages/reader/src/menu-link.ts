@@ -1,4 +1,4 @@
-import { mailtoLink } from "@terno/core";
+import { mailtoLink } from "@terno/core/mailto";
 
 /** Plan 284: a link a right-click was on, as the reader's menu offers it */
 export type MenuLink = { kind: "mail"; to: string; subject: string } | { kind: "web"; href: string };

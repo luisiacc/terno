@@ -2,7 +2,7 @@
  * Quoted history in HTML mail, for what leaves it out: printing and copying a
  * conversation as text, and the reader, which folds it (`quote.ts` is the plain-text half).
  */
-import { FORWARDED } from "@terno/core";
+import { FORWARDED } from "@terno/core/text";
 import { ATTRIBUTION } from "@terno/client/quote";
 
 const says = (n: Node) => (n.nodeType === 3 ? Boolean(n.nodeValue!.trim()) : (n as Element).tagName === "IMG");

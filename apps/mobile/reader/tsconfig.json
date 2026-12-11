@@ -1,0 +1,6 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  // the reader's page runs in the WebView, a browser's DOM; its build script and test on Node, with the reader's CSS
+  "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["node"], "noEmit": true },
+  "include": ["page.ts", "../src/lib/reader-protocol.ts", "../scripts/build-reader.ts", "../scripts/build-reader.test.ts"]
+}

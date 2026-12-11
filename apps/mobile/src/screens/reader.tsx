@@ -1,25 +1,44 @@
-import type { MessageDetail } from "@terno/core";
-import { initials, messageDate } from "@terno/client/format";
+import { formatBytes, initials, messageDate } from "@terno/client/format";
 import { threadsChanged } from "@terno/client/query";
+import { splitTextQuote } from "@terno/client/quote";
+import type { ListPlace } from "@terno/client/thread-actions";
+import { messageParts, type AttachmentInfo, type MessageDetail, type ThreadAction, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { openAttachment } from "../lib/attachment-open";
+import { useBoot } from "../lib/boot";
 import { useRpc } from "../lib/use-rpc";
 import { useClient } from "../client-context";
-import { usePalette } from "../theme";
+import { metrics, usePalette } from "../theme";
 import { Avatar, colorOf } from "../ui/avatar";
 import { Empty } from "../ui/empty";
+import { Icon } from "../ui/icon";
+import { Pill } from "../ui/kit";
+import { MailFrame, openWebLink } from "../ui/mail-frame";
+import { ReaderToolbar } from "../ui/reader-toolbar";
+import { snack } from "../ui/snack-store";
+import { useHidesTabBar } from "../ui/tab-bar";
+import { moveEntry, threadMenu, type ThreadActs } from "../ui/thread-menu";
+import type { ReaderLink } from "../lib/reader-protocol";
+
+/** what leaves the conversation where it's shown: the reader goes back to its list (iOS Mail's) */
+const LEAVES = new Set<ThreadAction>(["archive", "trash", "spam", "notSpam", "moveToInbox"]);
 
 /**
  * The conversation (design 04-reader), pushed with iOS's own transition in whichever tab's stack opened it: its subject,
- * then every message, oldest first, each with who wrote it, when and its words (plain text until the WebView reader of
- * Stage 2). Opening it marks it read, as the desktop does; the lists under it follow from their answers.
+ * then every message, oldest first. A message opens unread or last, the rest show who and a line (the desktop's
+ * `opensAt`), a tap opens or closes one. HTML mail shows in its own closed-down WebView (`MailFrame`), plain text
+ * natively, each with its quoted history folded (plan 318) and its files listed to open in place. The toolbar acts on
+ * the conversation as its row's menu does, and goes back once it's moved away. Opening it marks it read, as the
+ * desktop does; the lists under it follow from their answers.
  */
 export function Reader() {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
+  const boot = useBoot();
   const { id } = useLocalSearchParams<{ id: string }>();
   const threadId = Number(id);
   const valid = Number.isInteger(threadId) && threadId > 0;
@@ -27,6 +46,8 @@ export function Reader() {
   // only opening it reads it: never a long press's preview, nor the screen the preview loads under it before it's
   // opened, which isn't focused (Astra's review of plan 377 step 1, 11; seen on the simulator)
   const preview = useIsPreview();
+  // the reader's toolbar takes the bottom (never in a preview, which has none)
+  useHidesTabBar(!preview);
   const unread = data?.thread.unread === true;
   useFocusEffect(
     useCallback(() => {
@@ -40,9 +61,7 @@ export function Reader() {
       <>
         <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false }} />
         <Empty text={t("mobile.reader.missing")}>
-          <Pressable accessibilityRole="button" onPress={() => router.replace("/mail")} style={[styles.pill, { backgroundColor: p.fill }]}>
-            <Text style={[styles.pillText, { color: p.accent }]}>{t("review.empty.inbox")}</Text>
-          </Pressable>
+          <Pill filled label={t("review.empty.inbox")} onPress={() => router.replace("/mail")} />
         </Empty>
       </>
     );
@@ -55,50 +74,160 @@ export function Reader() {
           <ActivityIndicator accessibilityLabel={t("mobile.loading")} />
         </View>
       ) : (
-        <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: p.bg }} contentContainerStyle={styles.page}>
-          <Text accessibilityRole="header" style={[styles.subject, { color: p.ink }]}>
-            {data.thread.subject || t("common.noSubject")}
-          </Text>
-          {data.messages.map((m, i) => (
-            <Message key={m.id} message={m} first={i === 0} />
-          ))}
-        </ScrollView>
+        <>
+          <Conversation data={data} remoteImages={boot?.settings.remoteImages ?? "ask"} />
+          {!preview && <Toolbar data={data} acts={{ client, boot, place: placeOf(data.thread), list: null, left: (a) => LEAVES.has(a) && router.canGoBack() && router.back() }} />}
+        </>
       )}
     </>
   );
 }
 
-function Message({ message, first }: { message: MessageDetail; first: boolean }) {
+/** where the reader acts from: where the conversation is, not a list's (the list under it follows the answer) */
+const placeOf = (thread: ThreadDetail["thread"]): ListPlace => ({ view: thread.inTrash ? "trash" : thread.inSpam ? "spam" : thread.inInbox ? "inbox" : "all", categoryId: null, reviewCategoryId: null, folder: null, query: "" });
+
+function Toolbar({ data, acts }: { data: ThreadDetail; acts: ThreadActs }) {
+  const thread = data.thread;
+  const place = threadMenu(thread, acts, "place");
+  const move = moveEntry(thread, acts);
+  const state = threadMenu(thread, acts, "state");
+  // the place's first two acts as buttons (Archive, Delete; Not spam …), the rest under More with read and star
+  const buttons = [...place.slice(0, 2), ...(move ? [move] : []), { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: [...state, ...place.slice(2)] }];
+  return <ReaderToolbar id={thread.id} buttons={buttons} />;
+}
+
+function Conversation({ data, remoteImages }: { data: ThreadDetail; remoteImages: "ask" | "always" }) {
+  const p = usePalette();
+  const { thread, messages } = data;
+  const last = messages[messages.length - 1];
+  const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id;
+  // each message keeps how it first showed: reading it (which this screen does) never folds it away
+  const [shown, setShown] = useState(() => new Map(messages.map((m) => [m.id, opensAt(m)])));
+  const [toggled, setToggled] = useState<ReadonlyMap<number, boolean>>(new Map());
+  useEffect(() => {
+    const unseen = messages.filter((m) => !shown.has(m.id));
+    if (unseen.length) setShown(new Map([...shown, ...unseen.map((m) => [m.id, opensAt(m)] as const)]));
+  }, [messages]);
+  const isOpen = (m: MessageDetail) => toggled.get(m.id) ?? shown.get(m.id) ?? opensAt(m);
+  const spam = thread.inSpam;
+  return (
+    <ScrollView contentInsetAdjustmentBehavior="automatic" style={{ backgroundColor: p.bg }} contentContainerStyle={styles.page}>
+      <Text accessibilityRole="header" style={[styles.subject, { color: p.ink }]}>
+        {thread.subject || t("common.noSubject")}
+      </Text>
+      {messages.map((m, i) => (
+        <Message key={m.id} message={m} first={i === 0} open={isOpen(m)} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} />
+      ))}
+    </ScrollView>
+  );
+}
+
+function Message({ message, first, open, toggle, spam, remoteImages }: { message: MessageDetail; first: boolean; open: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always" }) {
   const p = usePalette();
   const name = message.from.name || message.from.email;
+  const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
+  const onLink = useCallback((link: ReaderLink) => {
+    // a link to write to waits for the composer (step 4); a page opens in the browser
+    if (link.kind === "web") openWebLink(link.href);
+  }, []);
   return (
     <View style={[styles.message, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
-      <View style={styles.from}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${name}, ${messageDate(message.date)}`} onPress={toggle} style={styles.from}>
         <Avatar initials={initials(name)} color={colorOf(message.from.email || name)} />
         <View style={styles.who}>
-          <Text numberOfLines={1} style={[styles.name, { color: p.ink }]}>
-            {name}
-          </Text>
-          <Text style={[styles.date, { color: p.ink2 }]}>{messageDate(message.date)}</Text>
+          <View style={styles.l1}>
+            <Text numberOfLines={1} style={[styles.name, { color: p.ink }]}>
+              {name}
+            </Text>
+            <Text style={[styles.date, { color: p.ink2 }]}>{messageDate(message.date)}</Text>
+          </View>
+          {!open && (
+            <Text numberOfLines={1} style={[styles.snippet, { color: p.ink2 }]}>
+              {message.snippet}
+            </Text>
+          )}
         </View>
-      </View>
-      <Text selectable style={[styles.body, { color: p.inkRead }]}>
-        {(message.bodyText ?? message.snippet).trim()}
+      </Pressable>
+      {open && (
+        <View style={styles.body}>
+          {message.bodyHtml ? <MailFrame message={message} spam={spam} remoteImages={remoteImages} onLink={onLink} /> : <PlainBody text={message.bodyText ?? message.snippet} />}
+          {files.length > 0 && <Files message={message} files={files} />}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** a plain-text message, its quoted history folded until asked (plan 318) */
+function PlainBody({ text }: { text: string }) {
+  const p = usePalette();
+  const [shown, setShown] = useState(false);
+  const { main, quoted } = useMemo(() => splitTextQuote(text.trim()), [text]);
+  return (
+    <>
+      <Text selectable style={[styles.text, { color: p.inkRead }]}>
+        {(main || quoted).trim()}
       </Text>
+      {main && quoted ? (
+        <>
+          <View style={styles.pills}>
+            <Pill label={shown ? t("reader.quote.hide") : t("reader.quote.show")} expanded={shown} onPress={() => setShown((s) => !s)} />
+          </View>
+          {shown && (
+            <Text selectable style={[styles.text, styles.quoted, { color: p.ink2, borderLeftColor: p.hair }]}>
+              {quoted.trim()}
+            </Text>
+          )}
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** a message's files: each opens in place (Quick Look on iOS), read from the engine as it's tapped */
+function Files({ message, files }: { message: MessageDetail; files: readonly AttachmentInfo[] }) {
+  const p = usePalette();
+  const client = useClient();
+  const [opening, setOpening] = useState<number | null>(null);
+  const open = (a: AttachmentInfo) => {
+    if (!a.assetId || opening !== null) return;
+    setOpening(a.id);
+    openAttachment(client, message.accountId, { assetId: a.assetId, filename: a.filename, mime: a.mime, size: a.size })
+      .catch(() => snack.error(t("attachments.openFailed", { name: a.filename })))
+      .finally(() => setOpening(null));
+  };
+  return (
+    <View accessibilityRole="list" accessibilityLabel={t("reader.attachments")} style={[styles.files, { borderColor: p.hair }]}>
+      {files.map((a, i) => (
+        <Pressable key={a.id} accessibilityRole="button" accessibilityLabel={t("attachments.open", { name: a.filename })} accessibilityState={{ disabled: !a.assetId, busy: opening === a.id }} disabled={!a.assetId} onPress={() => open(a)} style={({ pressed }) => [styles.file, i > 0 && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }, pressed && { backgroundColor: p.fill }]}>
+          <Icon name="attachment" size={18} color={p.ink2} />
+          <Text numberOfLines={1} style={[styles.fileName, { color: a.assetId ? p.ink : p.ink2 }]}>
+            {a.filename}
+          </Text>
+          {opening === a.id ? <ActivityIndicator /> : <Text style={[styles.fileSize, { color: p.ink2 }]}>{formatBytes(a.size)}</Text>}
+        </Pressable>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: 20, paddingBottom: 40 },
+  page: { paddingHorizontal: metrics.gutter, paddingBottom: 40 },
   wait: { flex: 1, alignItems: "center", justifyContent: "center" },
   subject: { fontSize: 28, lineHeight: 34, fontWeight: "700", letterSpacing: 0.36, marginTop: 8, marginBottom: 8 },
-  message: { paddingVertical: 16 },
-  from: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 12 },
+  message: { paddingVertical: 14 },
+  from: { flexDirection: "row", alignItems: "center", gap: 12 },
   who: { flex: 1, minWidth: 0 },
-  name: { fontSize: 17, fontWeight: "600" },
-  date: { fontSize: 15, marginTop: 2 },
-  body: { fontSize: 17, lineHeight: 24 },
-  pill: { marginTop: 16, minHeight: 44, paddingHorizontal: 20, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  pillText: { fontSize: 17, fontWeight: "500" },
+  l1: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  name: { flex: 1, fontSize: 17, fontWeight: "600" },
+  date: { fontSize: 15 },
+  snippet: { fontSize: 15, lineHeight: 20, marginTop: 2 },
+  body: { marginTop: 14 },
+  text: { fontSize: 17, lineHeight: 24 },
+  quoted: { marginTop: 10, paddingLeft: 12, borderLeftWidth: 2 },
+  pills: { flexDirection: "row", marginTop: 12 },
+  files: { marginTop: 16, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, overflow: "hidden" },
+  file: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingHorizontal: 14 },
+  fileName: { flex: 1, fontSize: 16 },
+  fileSize: { fontSize: 14 },
 });

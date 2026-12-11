@@ -1,9 +1,8 @@
-import { folderRows } from "@terno/client/folder-tree";
 import { initials, listDate } from "@terno/client/format";
 import type { PagedThreads } from "@terno/client/paged";
 import { threadLabel } from "@terno/client/thread-label";
-import { actOnThreads, categoryTargets, folderTargetOk, movable, moveToCategory, moveToFolder, placeActionsOf, swipeActs, type ActSaid, type ListPlace } from "@terno/client/thread-actions";
-import type { Category, Folder, ThreadAction, ThreadSummary } from "@terno/core";
+import { swipeActs, type ListPlace } from "@terno/client/thread-actions";
+import type { ThreadAction, ThreadSummary } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { useRouter } from "expo-router";
 import { memo } from "react";
@@ -14,33 +13,15 @@ import { readerHref, type ListTab } from "../routes";
 import { markOf, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { ContextRow, type MenuEntry } from "./context-row";
-import type { IconName } from "./icon";
 import { useOwnedMenu } from "./menu-store";
-import { snack } from "./snack-store";
 import { SwipeRow, type SwipeAct } from "./swipe-row";
+import { ACT, actOn, threadMenu } from "./thread-menu";
 
 /** Where a list's rows are and what holds them while an act runs: a row acts through its list (plan 377 §2) */
 export interface RowActs {
   place: ListPlace;
   list: PagedThreads | null;
 }
-
-const SAY: ActSaid = { done: (text, undo) => snack.show(text, undo), failed: (text, undo) => (undo ? snack.failedWithUndo(text, undo) : snack.error(text)) };
-
-type ActLabel = "actions.archive" | "actions.trash" | "actions.markSpam" | "actions.notSpam" | "actions.moveToInbox" | "actions.markRead" | "actions.markUnread" | "actions.star" | "actions.unstar";
-
-const ACT: Record<ThreadAction, { label: ActLabel; icon: IconName } | undefined> = {
-  archive: { label: "actions.archive", icon: "archive" },
-  trash: { label: "actions.trash", icon: "trash" },
-  spam: { label: "actions.markSpam", icon: "spam" },
-  notSpam: { label: "actions.notSpam", icon: "inbox" },
-  moveToInbox: { label: "actions.moveToInbox", icon: "inbox" },
-  markRead: { label: "actions.markRead", icon: "read" },
-  markUnread: { label: "actions.markUnread", icon: "unread" },
-  star: { label: "actions.star", icon: "starred" },
-  unstar: { label: "actions.unstar", icon: "unstar" },
-  toPrimary: undefined, toPromotions: undefined, toSocial: undefined, toUpdates: undefined, toForums: undefined, toNoCategory: undefined, toOther: undefined,
-};
 
 const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" ? p.danger : action === "archive" ? p.later : action === "markRead" || action === "markUnread" ? p.unread : p.done);
 
@@ -61,8 +42,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   const from = thread.fromName || thread.fromEmail;
   const href = readerHref(tab, String(thread.id));
   const open = () => router.push(href);
-  const act = (action: ThreadAction) => acts && void actOnThreads(client, [thread], action, acts.place, acts.list, SAY);
-  const named = (action: ThreadAction) => (action === "moveToInbox" && thread.inTrash ? t("actions.restoreToInbox") : t(ACT[action]!.label));
+  const act = (action: ThreadAction) => acts && actOn(thread, action, { client, boot, place: acts.place, list: acts.list });
   const openMenu = useOwnedMenu(thread.id);
 
   let menu: MenuEntry[] | null = null;
@@ -74,18 +54,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
     const short = (action: ThreadAction) => (action === "markRead" ? t("mobile.swipe.read") : action === "markUnread" ? t("mobile.swipe.unread") : action === "moveToInbox" ? t("mobile.swipe.restore") : t(ACT[action]!.label));
     leading = { color: swipeColor(swipe.leading, p), icon: ACT[swipe.leading]!.icon, label: short(swipe.leading), run: () => act(swipe.leading) };
     trailing = { color: swipeColor(swipe.trailing, p), icon: thread.inTrash ? "restore" : ACT[swipe.trailing]!.icon, label: short(swipe.trailing), run: () => act(swipe.trailing) };
-    const actions: ThreadAction[] = [thread.unread ? "markRead" : "markUnread", thread.starred ? "unstar" : "star", ...placeActionsOf(thread, boot?.accounts ?? []).map((x) => x.action)];
-    menu = actions.map((a) => ({ key: a, label: named(a), icon: a === "moveToInbox" && thread.inTrash ? "restore" : ACT[a]!.icon, ...(a === "trash" || a === "spam" ? { destructive: true } : {}), onPress: () => act(a) }));
-    if (boot && movable([thread])) {
-      const place = acts.place;
-      // built as the submenu opens (Astra's step 2 review, 14)
-      const choices = () =>
-        moveChoices(thread, place, boot.categories, boot.folders, (choice) => {
-          if (choice.kind === "category") void moveToCategory(client, [thread], choice.category, place, acts.list, SAY);
-          else void moveToFolder(client, [thread], choice.folder, place, boot.categories, acts.list, SAY);
-        });
-      menu.push({ key: "move", label: t("actions.moveTo"), icon: "move", choices });
-    }
+    menu = threadMenu(thread, { client, boot, place: acts.place, list: acts.list });
   }
   const voice = menu?.map((m) => ({ name: m.key, label: m.label }));
   const onAction = (e: AccessibilityActionEvent) => {
@@ -125,34 +94,6 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
     </SwipeRow>
   );
 });
-
-type Choice = { kind: "category"; category: Pick<Category, "id" | "name" | "showInInbox"> } | { kind: "folder"; folder: { accountId: number; key: string; name: string } };
-
-/** an account's folders as Move to lists them, made once per catalog (every row of a list shares it) */
-const folderChoices = new WeakMap<readonly Folder[], Map<number, { key: string; name: string; depth: number }[]>>();
-function foldersOf(folders: readonly Folder[], accountId: number) {
-  let byAccount = folderChoices.get(folders);
-  if (!byAccount) folderChoices.set(folders, (byAccount = new Map()));
-  let own = byAccount.get(accountId);
-  if (!own) {
-    // as the desktop's: the tree's places to go, the first 250
-    own = folderRows(folders, accountId).flatMap((f) => (f.selectable && f.key !== null ? [{ key: f.key, name: f.name, depth: f.depth }] : [])).slice(0, 250);
-    byAccount.set(accountId, own);
-  }
-  return own;
-}
-
-/** Move to's places: the categories (all but the one it's only in), then its account's folders but the one listed */
-function moveChoices(thread: ThreadSummary, place: ListPlace, categories: readonly Category[], folders: readonly Folder[], move: (c: Choice) => void): MenuEntry[] {
-  const out: MenuEntry[] = categoryTargets(thread, [...categories].sort((a, b) => a.position - b.position)).map((c) => ({ key: `c:${c.id}`, label: c.name, onPress: () => move({ kind: "category", category: c }) }));
-  const accountId = thread.accountId;
-  if (accountId === undefined) return out;
-  for (const f of foldersOf(folders, accountId)) {
-    if (!folderTargetOk([thread], place, { accountId, key: f.key })) continue;
-    out.push({ key: `f:${f.key}`, label: `${"  ".repeat(f.depth)}${f.name}`, icon: "folder", onPress: () => move({ kind: "folder", folder: { accountId, key: f.key, name: f.name } }) });
-  }
-  return out;
-}
 
 const PAD_TOP = 12;
 const AVATAR = 40;

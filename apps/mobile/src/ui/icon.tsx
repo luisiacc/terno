@@ -31,6 +31,7 @@ const ICONS = {
   move: { ios: "folder", android: "drive_file_move" },
   reply: { ios: "arrowshape.turn.up.left", android: "reply" },
   more: { ios: "ellipsis.circle", android: "more_horiz" },
+  attachment: { ios: "paperclip", android: "attach_file" },
 } as const;
 
 export type IconName = keyof typeof ICONS;

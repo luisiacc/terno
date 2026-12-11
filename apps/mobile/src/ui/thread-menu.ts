@@ -1,0 +1,106 @@
+import { folderRows } from "@terno/client/folder-tree";
+import type { PagedThreads } from "@terno/client/paged";
+import { actOnThreads, categoryTargets, folderTargetOk, movable, moveToCategory, moveToFolder, placeActionsOf, type ActSaid, type ListPlace } from "@terno/client/thread-actions";
+import type { RpcLike } from "@terno/client/rpc";
+import type { Category, Folder, ThreadAction, ThreadSummary } from "@terno/core";
+import type { Bootstrap } from "@terno/core/rpc";
+import { t } from "@terno/i18n";
+import type { MenuEntry } from "./context-row";
+import type { IconName } from "./icon";
+import { snack } from "./snack-store";
+
+/**
+ * Plan 377: what can be done to one conversation, as a list's row and the reader both offer it: read, star, the acts
+ * its place offers by the desktop's rules (`placeActionsOf`), Move to (none from Trash or Spam), each with the
+ * desktop's words and Undo (through @terno/client's actOnThreads, moveToCategory and moveToFolder).
+ */
+export const SAY: ActSaid = { done: (text, undo) => snack.show(text, undo), failed: (text, undo) => (undo ? snack.failedWithUndo(text, undo) : snack.error(text)) };
+
+type ActLabel = "actions.archive" | "actions.trash" | "actions.markSpam" | "actions.notSpam" | "actions.moveToInbox" | "actions.markRead" | "actions.markUnread" | "actions.star" | "actions.unstar";
+
+export const ACT: Record<ThreadAction, { label: ActLabel; icon: IconName } | undefined> = {
+  archive: { label: "actions.archive", icon: "archive" },
+  trash: { label: "actions.trash", icon: "trash" },
+  spam: { label: "actions.markSpam", icon: "spam" },
+  notSpam: { label: "actions.notSpam", icon: "inbox" },
+  moveToInbox: { label: "actions.moveToInbox", icon: "inbox" },
+  markRead: { label: "actions.markRead", icon: "read" },
+  markUnread: { label: "actions.markUnread", icon: "unread" },
+  star: { label: "actions.star", icon: "starred" },
+  unstar: { label: "actions.unstar", icon: "unstar" },
+  toPrimary: undefined, toPromotions: undefined, toSocial: undefined, toUpdates: undefined, toForums: undefined, toNoCategory: undefined, toOther: undefined,
+};
+
+export interface ThreadActs {
+  client: RpcLike;
+  boot: Bootstrap | null;
+  place: ListPlace;
+  /** the list whose rows the act holds while it runs; none from the reader (its list follows the answer) */
+  list: PagedThreads | null;
+  /** after an act that takes it out of where it's shown (the reader goes back) */
+  left?: (action: ThreadAction) => void;
+}
+
+export const actName = (thread: ThreadSummary, action: ThreadAction) => (action === "moveToInbox" && thread.inTrash ? t("actions.restoreToInbox") : t(ACT[action]!.label));
+export const actIcon = (thread: ThreadSummary, action: ThreadAction): IconName => (action === "moveToInbox" && thread.inTrash ? "restore" : ACT[action]!.icon);
+
+export function actOn(thread: ThreadSummary, action: ThreadAction, o: ThreadActs): void {
+  void actOnThreads(o.client, [thread], action, o.place, o.list, SAY).then((done) => {
+    if (done) o.left?.(action);
+  });
+}
+
+/** The conversation's place acts (Archive, Delete, Not spam …): what the reader's toolbar shows first */
+export const placeActs = (thread: ThreadSummary, boot: Bootstrap | null): ThreadAction[] => placeActionsOf(thread, boot?.accounts ?? []).map((x) => x.action);
+
+export function threadMenu(thread: ThreadSummary, o: ThreadActs, only?: "state" | "place"): MenuEntry[] {
+  const state: ThreadAction[] = [thread.unread ? "markRead" : "markUnread", thread.starred ? "unstar" : "star"];
+  const actions: ThreadAction[] = only === "place" ? placeActs(thread, o.boot) : only === "state" ? state : [...state, ...placeActs(thread, o.boot)];
+  const menu: MenuEntry[] = actions.map((a) => ({ key: a, label: actName(thread, a), icon: actIcon(thread, a), ...(a === "trash" || a === "spam" ? { destructive: true } : {}), onPress: () => actOn(thread, a, o) }));
+  const move = only === "state" ? null : moveEntry(thread, o);
+  if (move) menu.push(move);
+  return menu;
+}
+
+/** Move to, its places built as it opens (Astra's step 2 review, 14); null where nothing moves */
+export function moveEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry | null {
+  const boot = o.boot;
+  if (!boot || !movable([thread])) return null;
+  const choices = () =>
+    moveChoices(thread, o.place, boot.categories, boot.folders, (choice) => {
+      const run = choice.kind === "category" ? moveToCategory(o.client, [thread], choice.category, o.place, o.list, SAY) : moveToFolder(o.client, [thread], choice.folder, o.place, boot.categories, o.list, SAY);
+      void run.then((done) => {
+        if (done) o.left?.("archive");
+      });
+    });
+  return { key: "move", label: t("actions.moveTo"), icon: "move", choices };
+}
+
+type Choice = { kind: "category"; category: Pick<Category, "id" | "name" | "showInInbox"> } | { kind: "folder"; folder: { accountId: number; key: string; name: string } };
+
+/** an account's folders as Move to lists them, made once per catalog (every row of a list shares it) */
+const folderChoices = new WeakMap<readonly Folder[], Map<number, { key: string; name: string; depth: number }[]>>();
+function foldersOf(folders: readonly Folder[], accountId: number) {
+  let byAccount = folderChoices.get(folders);
+  if (!byAccount) folderChoices.set(folders, (byAccount = new Map()));
+  let own = byAccount.get(accountId);
+  if (!own) {
+    // as the desktop's: the tree's places to go, the first 250
+    own = folderRows(folders, accountId).flatMap((f) => (f.selectable && f.key !== null ? [{ key: f.key, name: f.name, depth: f.depth }] : [])).slice(0, 250);
+    byAccount.set(accountId, own);
+  }
+  return own;
+}
+
+/** Move to's places: the categories (all but the one it's only in), then its account's folders but the one listed */
+function moveChoices(thread: ThreadSummary, place: ListPlace, categories: readonly Category[], folders: readonly Folder[], move: (c: Choice) => void): MenuEntry[] {
+  const out: MenuEntry[] = categoryTargets(thread, [...categories].sort((a, b) => a.position - b.position)).map((c) => ({ key: `c:${c.id}`, label: c.name, onPress: () => move({ kind: "category", category: c }) }));
+  const accountId = thread.accountId;
+  if (accountId === undefined) return out;
+  for (const f of foldersOf(folders, accountId)) {
+    if (!folderTargetOk([thread], place, { accountId, key: f.key })) continue;
+    out.push({ key: `f:${f.key}`, label: `${"  ".repeat(f.depth)}${f.name}`, icon: "folder", onPress: () => move({ kind: "folder", folder: { accountId, key: f.key, name: f.name } }) });
+  }
+  return out;
+}
+
