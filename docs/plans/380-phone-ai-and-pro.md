@@ -253,3 +253,19 @@ Built with Neon's review of the plan folded in (it overrides the plan where they
   - **Four switches:** Summaries, Reply answers, Ask and Follow-ups. Follow-ups is added because both its places need it on. A Free mailbox doesn't show them (`aiFeaturesOffered`).
   - **No `ai.usage`.** Under Terno AI it's always 0.
   - **The account page** gains Use AI and Show in "What matters" (`accounts.update { ai | feed }`).
+
+### Astra's review of steps 3 and 4
+
+1. **Restore erased what was typed after Write.** The Undo now puts back the subject only while it's still the one Write filled. Over words typed since, it keeps them, and the snack "Back to before the AI draft" brings them back with its Undo (`bringBack`), as the desktop's edited Undo does (plan 161).
+2. **Use could land a reply after its people changed.** The composer opens at once and could be written in while the row was being taken. Before the words go in, `landReply` checks the account, To, Cc, Bcc and body are as they opened. Changed, nothing lands, the row is given back, and `mobile.replies.changed` says why.
+3. **Recipient suggestions could be tapped while it wrote.** They're hidden while a field can't be changed, a pick then does nothing, and the composer's edits are refused while Write runs.
+4. **Android's Back closed the whole composer from the Write sheet.** The Modal's `onRequestClose` hears Back, never a `BackHandler`: it now closes an open sheet first. The sheet's own listener is gone.
+5. **A prepared reply stayed beside a saved draft.** Nothing is prepared until the conversation's drafts are read (`drafted: null`). A draft saved there, other than the one open in the composer, takes the card away.
+6. **Reply opened before the first written word left it running.** `composing` is recorded at once, so nothing is asked after. An ask on its way gets `ai.replyStop`, and its late answer, its events and a body it waited for are nobody's.
+7. **Try Again used the last account's signature and skipped the gate.** Each submission, Try Again too, takes `WriteNow`: `draftingOffered` and the signature for the draft as it is then. The sheet closes, and Try Again isn't offered, where Write isn't.
+8. **A body that came during a request could leave the card blank.** The summary keeps the messages it was asked from and, if they changed by the end, asks again (still downloading) or reads what's stored (ready). The reply card looks once more at the conversation as last shown when told it's still downloading.
+9. **Stop lost what was typed in the sheet.** What to say stays through a Stop or a failure, and goes once Write has written (`WriteAsk.written`).
+10. **A new message with words in it couldn't be rewritten with a tone alone.** Write is offered when the body has words, too.
+11. **A cut-off answer looked finished.** `stop: "length"` keeps the words and says "This was cut off." above Restore (`cutOff`).
+12. **The composer stayed readable under the Write sheet.** Its controls are hidden from VoiceOver and TalkBack while the sheet is open, and closing the sheet puts the screen reader back on the Write button.
+13. **Reduce Motion turned on while the app ran left the fade going.** `useReduceMotion` follows `reduceMotionChanged` (Reanimated's hook is read once, at launch), and a fade under way settles at once.
