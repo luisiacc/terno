@@ -3,10 +3,11 @@
 import { act, Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ScheduledInfo } from "@terno/core/rpc";
+import type { ScheduledElsewhere, ScheduledInfo } from "@terno/core/rpc";
 
-const mocks = vi.hoisted(() => ({ open: vi.fn(async (_key: string) => {}) }));
+const mocks = vi.hoisted(() => ({ open: vi.fn(async (_key: string) => {}), call: vi.fn(async (_method: string, _params: unknown): Promise<unknown> => ({ ok: true })) }));
 vi.mock("~/lib/compose", () => ({ openStoredDraft: mocks.open, composeIntent: () => 0, focusDraftOnScreen: () => false }));
+vi.mock("~/rpc/connection", () => ({ client: { call: mocks.call, on: () => () => {} } }));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 
@@ -39,7 +40,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   for (const key of Object.keys(useDrafts.getState().drafts)) forgetDraft(key);
-  useScheduled.setState({ items: [], byDraft: new Map() });
+  useScheduled.setState({ items: [], byDraft: new Map(), elsewhere: [] });
   host.remove(); vi.clearAllMocks();
 });
 
@@ -166,6 +167,32 @@ describe("the drafts row (plan 175)", () => {
     expect(q(`[data-testid=strip-item][data-key="${older}"]`)).not.toBeNull();
     await act(async () => editDraft(older, { subject: "Otro asunto" }));
     expect(q("[data-testid=strip-item]")!.textContent).toContain("Otro asunto");
+  });
+});
+
+const elsewhere = (sendId: string, subject: string): ScheduledElsewhere => ({ sendId, subject, accountId: 1, to: [{ name: "Ana", email: "ana@example.com" }], sendAt: Date.now() + 3_600_000 });
+
+describe("another device's scheduled send (plan 371)", () => {
+  it("alone is its own row, saying where it was scheduled; Don't send is all it offers, and cancels it", async () => {
+    useScheduled.setState({ elsewhere: [elsewhere("AAAAAAAAAAAAAAAAAAAAAA", "Desde el iPhone")] });
+    await render();
+    const row = q("[data-testid=strip-elsewhere]")!;
+    expect(row.textContent).toContain("Desde el iPhone");
+    expect(row.textContent).toContain("Scheduled on another device");
+    await act(async () => row.click());
+    await act(async () => {});
+    expect(q("[data-testid=send-later-edit]")).toBeNull();
+    await act(async () => q("[data-testid=elsewhere-dont-send]")!.click());
+    expect(mocks.call).toHaveBeenCalledWith("scheduled.cancelElsewhere", { sendId: "AAAAAAAAAAAAAAAAAAAAAA" });
+  });
+
+  it("counts as a scheduled send beside drafts and this device's own, and is listed after them", async () => {
+    written("Borrador", 1);
+    useScheduled.setState({ items: [scheduled(90, "Programado")], byDraft: new Map(), elsewhere: [elsewhere("BBBBBBBBBBBBBBBBBBBBBB", "Otro")] });
+    await render();
+    expect(q("[data-testid=strip-summary]")!.textContent).toBe("1 draft·2 scheduledTo Ana Torres");
+    await openMenu();
+    expect(all("[data-testid=strip-item], [data-testid=strip-scheduled], [data-testid=strip-elsewhere]").map((el) => el.dataset.testid)).toEqual(["strip-item", "strip-scheduled", "strip-elsewhere"]);
   });
 });
 

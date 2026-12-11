@@ -58,6 +58,16 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, done }: { c
               {t("sendLater.retrying", { error: current.error, when: reminderWhen(current.retryAt ?? current.sendAt) })}
             </p>
           )}
+          {current.unsure && (
+            <p className="text-xs text-destructive-ink" data-testid="send-later-unsure">
+              {t("sendLater.unsure")}
+            </p>
+          )}
+          {current.here && (
+            <p className="text-xs text-muted-foreground" data-testid="send-later-here">
+              {t("sendLater.here")}
+            </p>
+          )}
         </div>
       )}
       <div ref={listRef} className="flex flex-col gap-px" role="group" aria-label={t("sendLater.title")}>

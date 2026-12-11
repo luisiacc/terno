@@ -1,7 +1,7 @@
 import { t } from "@terno/i18n";
 import { cn } from "@terno/ui/lib/utils";
 import { parseAddressList } from "@terno/core";
-import type { ScheduledInfo } from "@terno/core/rpc";
+import type { ScheduledElsewhere, ScheduledInfo } from "@terno/core/rpc";
 import { PopoverTrigger } from "@terno/ui/components/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { ChevronDown, Clock, PenLine } from "@terno/ui/icons";
@@ -15,7 +15,7 @@ import { authored, useDrafts, type LocalDraft } from "~/lib/drafts";
 import { reminderShort, reminderWhen } from "~/lib/when";
 import { shownInvalid, useRecipientTyping } from "~/lib/recipient-typing";
 import { useScheduled } from "~/lib/scheduled";
-import { ScheduledPopover } from "./scheduled-popover";
+import { ElsewherePopover, ScheduledPopover } from "./scheduled-popover";
 
 /** What a draft's line shows, and nothing else: typing in its body renders no line. */
 interface DraftLine {
@@ -49,7 +49,7 @@ function recipientsLine(toText: string): string {
 }
 
 /** Plan 94's "To …" line, from a scheduled send's addresses. */
-function scheduledTo(s: ScheduledInfo): string {
+function scheduledTo(s: Pick<ScheduledInfo, "to">): string {
   const first = s.to[0];
   if (!first) return "";
   const name = first.name || first.email;
@@ -155,7 +155,7 @@ function peopleLine(drafts: readonly string[], scheduled: readonly ScheduledInfo
 function useHandsOver(ref: React.RefObject<HTMLElement | null>, handOver: React.RefObject<boolean>) {
   useLayoutEffect(() => () => {
     const active = document.activeElement;
-    if (active && (ref.current?.contains(active) || active.closest("[data-testid=strip-menu], [data-testid=scheduled-popover]"))) handOver.current = true;
+    if (active && (ref.current?.contains(active) || active.closest("[data-testid=strip-menu], [data-testid=scheduled-popover], [data-testid=elsewhere-popover]"))) handOver.current = true;
   }, []);
 }
 
@@ -218,6 +218,35 @@ function ScheduledRow({ s, handOver }: { s: ScheduledInfo; handOver: React.RefOb
   );
 }
 
+/** Plan 371: the one send, another device's: what and to whom, and when; a click offers Don't send (Cancel only). */
+function ElsewhereRow({ e, handOver }: { e: ScheduledElsewhere; handOver: React.RefObject<boolean> }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useHandsOver(ref, handOver);
+  const recipients = scheduledTo(e);
+  return (
+    <ElsewherePopover e={e} align="start">
+      {(open) => (
+        <PopoverTrigger
+          render={
+            <button
+              ref={ref}
+              type="button"
+              data-testid="strip-elsewhere"
+              aria-label={t("sendLater.elsewhereItem", { recipients: recipients || t("compose.strip.none"), when: reminderWhen(e.sendAt) })}
+              className={cn(ROW, open ? "before:bg-row-hover" : "hover:before:bg-row-hover")}
+            />
+          }
+        >
+          <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="relative min-w-0 shrink-0 truncate font-medium">{e.subject || t("common.noSubject")}</span>
+          <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{t("sendLater.elsewhere")}</span>
+          <span className={cn("relative shrink-0 text-xs tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{reminderShort(e.sendAt)}</span>
+        </PopoverTrigger>
+      )}
+    </ElsewherePopover>
+  );
+}
+
 // a menu item's second part: the row's own muted ink, at the body's weight
 const ITEM_REST = "min-w-0 flex-1 truncate font-normal";
 
@@ -250,6 +279,17 @@ function ScheduledItem({ s, choose }: { s: ScheduledInfo; choose: (s: ScheduledI
   );
 }
 
+function ElsewhereItem({ e, choose }: { e: ScheduledElsewhere; choose: (e: ScheduledElsewhere) => void }) {
+  return (
+    <DropdownMenuItem data-testid="strip-elsewhere" onClick={() => choose(e)}>
+      <Clock aria-hidden />
+      <span className="min-w-0 shrink truncate">{e.subject || t("common.noSubject")}</span>
+      <span className={cn(ITEM_REST, "text-muted-foreground")}>{t("sendLater.elsewhere")}</span>
+      <span className={cn("shrink-0 text-xs font-normal tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{reminderShort(e.sendAt)}</span>
+    </DropdownMenuItem>
+  );
+}
+
 /** Whether `key` opened: shown in its conversation, on the reader pane, or pinned (each takes focus itself, maybe a frame later). */
 const draftOpened = (key: string) => getApp().compose?.key === key || getApp().draftShown?.key === key || pinnedKey() === key;
 
@@ -259,7 +299,7 @@ const draftOpened = (key: string) => getApp().compose?.key === key || getApp().d
  * the thread menu's Reply does); a scheduled send chosen there opens Send later on it, under the row, for as long as
  * it's scheduled.
  */
-function Several({ drafts, scheduled, handOver }: { drafts: number; scheduled: readonly ScheduledInfo[]; handOver: React.RefObject<boolean> }) {
+function Several({ drafts, scheduled, elsewhere, handOver }: { drafts: number; scheduled: readonly ScheduledInfo[]; elsewhere: readonly ScheduledElsewhere[]; handOver: React.RefObject<boolean> }) {
   const rowRef = useRef<HTMLButtonElement>(null);
   useHandsOver(rowRef, handOver);
   const handOff = useRef(false);
@@ -268,6 +308,11 @@ function Several({ drafts, scheduled, handOver }: { drafts: number; scheduled: r
   const pickedSend = picked === null ? undefined : scheduled.find((s) => s.draftId === picked);
   // sent, cancelled or moved elsewhere meanwhile: its Send later goes with it, and doesn't come back if it does
   useEffect(() => { if (picked !== null && !pickedSend) setPicked(null); }, [picked, pickedSend]);
+  // plan 371: another device's, chosen: its Don't send, under the row, for as long as it's kept here
+  const [pickedElsewhere, setPickedElsewhere] = useState<string | null>(null);
+  const pickedOther = pickedElsewhere === null ? undefined : elsewhere.find((e) => e.sendId === pickedElsewhere);
+  useEffect(() => { if (pickedElsewhere !== null && !pickedOther) setPickedElsewhere(null); }, [pickedElsewhere, pickedOther]);
+  const sends = scheduled.length + elsewhere.length;
   const chooseDraft = (key: string) => {
     handOff.current = true;
     const before = composeIntent();
@@ -284,6 +329,10 @@ function Several({ drafts, scheduled, handOver }: { drafts: number; scheduled: r
     handOff.current = true;
     setPicked(s.draftId);
   };
+  const chooseElsewhere = (e: ScheduledElsewhere) => {
+    handOff.current = true;
+    setPickedElsewhere(e.sendId);
+  };
   return (
     <>
       <DropdownMenu>
@@ -292,8 +341,8 @@ function Several({ drafts, scheduled, handOver }: { drafts: number; scheduled: r
         >
           {drafts > 0 ? <PenLine className="relative size-3.5 shrink-0 text-draft-foreground" aria-hidden /> : <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
           {drafts > 0 && <span className="relative shrink-0 font-medium">{t("compose.strip.count", { count: drafts })}</span>}
-          {drafts > 0 && scheduled.length > 0 && <span aria-hidden className="relative text-muted-foreground">·</span>}
-          {scheduled.length > 0 && <span className={cn("relative shrink-0", drafts > 0 ? "text-muted-foreground" : "font-medium")}>{t("compose.strip.scheduled", { count: scheduled.length })}</span>}
+          {drafts > 0 && sends > 0 && <span aria-hidden className="relative text-muted-foreground">·</span>}
+          {sends > 0 && <span className={cn("relative shrink-0", drafts > 0 ? "text-muted-foreground" : "font-medium")}>{t("compose.strip.scheduled", { count: sends })}</span>}
           {people.length > 0 && <span className="relative min-w-0 flex-1 truncate text-muted-foreground" data-testid="strip-summary-people">{t("compose.strip.to", { recipients: people.join(", ") })}</span>}
           <ChevronDown className="relative ms-auto size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         </DropdownMenuTrigger>
@@ -307,16 +356,20 @@ function Several({ drafts, scheduled, handOver }: { drafts: number; scheduled: r
             return !handedOff;
           }}
         >
-          <MenuItems scheduled={scheduled} chooseDraft={chooseDraft} chooseScheduled={chooseScheduled} />
+          <MenuItems scheduled={scheduled} elsewhere={elsewhere} chooseDraft={chooseDraft} chooseScheduled={chooseScheduled} chooseElsewhere={chooseElsewhere} />
         </DropdownMenuContent>
       </DropdownMenu>
       {pickedSend && <ScheduledPopover s={pickedSend} align="start" open onOpenChange={(open) => { if (!open) setPicked(null); }} anchor={rowRef} finalFocus={rowRef} />}
+      {pickedOther && <ElsewherePopover e={pickedOther} align="start" open onOpenChange={(open) => { if (!open) setPickedElsewhere(null); }} anchor={rowRef} finalFocus={rowRef} />}
     </>
   );
 }
 
-/** The dropdown's items, drafts newest first and then scheduled sends: mounted, and following the drafts, only while it's open. */
-function MenuItems({ scheduled, chooseDraft, chooseScheduled }: { scheduled: readonly ScheduledInfo[]; chooseDraft: (key: string) => void; chooseScheduled: (s: ScheduledInfo) => void }) {
+/**
+ * The dropdown's items, drafts newest first, then scheduled sends, then other devices' (plan 371): mounted, and following
+ * the drafts, only while it's open.
+ */
+function MenuItems({ scheduled, elsewhere, chooseDraft, chooseScheduled, chooseElsewhere }: { scheduled: readonly ScheduledInfo[]; elsewhere: readonly ScheduledElsewhere[]; chooseDraft: (key: string) => void; chooseScheduled: (s: ScheduledInfo) => void; chooseElsewhere: (e: ScheduledElsewhere) => void }) {
   const keys = useDraftKeys();
   return (
     <>
@@ -325,6 +378,9 @@ function MenuItems({ scheduled, chooseDraft, chooseScheduled }: { scheduled: rea
       ))}
       {scheduled.map((s) => (
         <ScheduledItem key={s.draftId} s={s} choose={chooseScheduled} />
+      ))}
+      {elsewhere.map((e) => (
+        <ElsewhereItem key={e.sendId} e={e} choose={chooseElsewhere} />
       ))}
     </>
   );
@@ -340,11 +396,13 @@ function MenuItems({ scheduled, chooseDraft, chooseScheduled }: { scheduled: rea
 export function DraftsStrip() {
   const drafts = useDraftCount();
   const scheduled = useScheduled((s) => s.items);
+  // plan 371: other devices' sends kept here count as scheduled sends
+  const elsewhere = useScheduled((s) => s.elsewhere);
   const rootRef = useRef<HTMLDivElement>(null);
   const handOver = useRef(false);
   const count = typeof drafts === "string" ? 1 : drafts;
-  const total = count + scheduled.length;
-  const shape = total > 1 ? "several" : typeof drafts === "string" ? `draft:${drafts}` : total === 1 ? `scheduled:${scheduled[0]!.draftId}` : "none";
+  const total = count + scheduled.length + elsewhere.length;
+  const shape = total > 1 ? "several" : typeof drafts === "string" ? `draft:${drafts}` : scheduled.length === 1 ? `scheduled:${scheduled[0]!.draftId}` : elsewhere.length === 1 ? `elsewhere:${elsewhere[0]!.sendId}` : "none";
   useLayoutEffect(() => {
     if (!handOver.current) return;
     handOver.current = false;
@@ -357,11 +415,13 @@ export function DraftsStrip() {
     // selection never touches it
     <div ref={rootRef} className="hairline-b mb-1.5 flex shrink-0 items-center pb-1" data-testid="drafts-strip" role="group" aria-label={t("compose.strip.label")}>
       {total > 1 ? (
-        <Several drafts={count} scheduled={scheduled} handOver={handOver} />
+        <Several drafts={count} scheduled={scheduled} elsewhere={elsewhere} handOver={handOver} />
       ) : typeof drafts === "string" ? (
         <DraftRow key={drafts} draftKey={drafts} handOver={handOver} />
-      ) : (
+      ) : scheduled.length ? (
         <ScheduledRow key={scheduled[0]!.draftId} s={scheduled[0]!} handOver={handOver} />
+      ) : (
+        <ElsewhereRow key={elsewhere[0]!.sendId} e={elsewhere[0]!} handOver={handOver} />
       )}
     </div>
   );

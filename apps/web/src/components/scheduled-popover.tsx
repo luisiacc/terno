@@ -1,10 +1,10 @@
-import type { ScheduledInfo } from "@terno/core/rpc";
+import type { ScheduledElsewhere, ScheduledInfo } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
-import { Clock } from "@terno/ui/icons";
+import { Ban, Clock } from "@terno/ui/icons";
 import { useState, type RefObject } from "react";
 import { reminderShort, reminderWhen } from "~/lib/when";
-import { editScheduled, rescheduleScheduled, useScheduled } from "~/lib/scheduled";
+import { cancelElsewhere, editScheduled, rescheduleScheduled, useScheduled } from "~/lib/scheduled";
 import { SendLaterPicker } from "./send-later-picker";
 
 /**
@@ -25,6 +25,42 @@ export function ScheduledPopover({ s, align, children, open: given, onOpenChange
           onPick={(at) => void (at === "now" ? rescheduleScheduled(s.draftId, Date.now(), true) : rescheduleScheduled(s.draftId, at))}
           onEdit={() => void editScheduled(s.draftId)}
         />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * Plan 371: a send another device scheduled, kept here too: when it goes, and Don't send (it's edited only where it was
+ * scheduled). Under the trigger `children` renders, or opened by its owner under `anchor`, as Send later's is.
+ */
+export function ElsewherePopover({ e, align, children, open: given, onOpenChange, anchor, finalFocus }: { e: ScheduledElsewhere; align: "start" | "end"; children?: (open: boolean) => React.ReactNode; open?: boolean; onOpenChange?: (open: boolean) => void; anchor?: RefObject<HTMLElement | null>; finalFocus?: RefObject<HTMLElement | null> }) {
+  const [own, setOwn] = useState(false);
+  const open = given ?? own;
+  const setOpen = (next: boolean) => (onOpenChange ?? setOwn)(next);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      {children?.(open)}
+      <PopoverContent side="bottom" align={align} sideOffset={4} anchor={anchor} finalFocus={finalFocus} className="w-72 gap-2 rounded-menu p-1.5" data-testid="elsewhere-popover" aria-label={t("sendLater.elsewhere")}>
+        <div className="flex flex-col gap-0.5 px-2 pt-1">
+          <p className="text-xs text-muted-foreground">{t("sendLater.elsewhere")}</p>
+          <p className="text-xs text-muted-foreground" data-testid="elsewhere-when">
+            {t("sendLater.current", { when: reminderWhen(e.sendAt) })}
+          </p>
+          {e.unsure && <p className="text-xs text-destructive-ink">{t("sendLater.unsure")}</p>}
+        </div>
+        <button
+          type="button"
+          data-testid="elsewhere-dont-send"
+          className="flex h-8 w-full items-center gap-3 rounded-md px-2 text-left text-sm outline-none hover:bg-accent/50 hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground [&>svg]:size-[1.15em] [&>svg]:shrink-0 [&>svg]:text-muted-foreground"
+          onClick={() => {
+            setOpen(false);
+            void cancelElsewhere(e.sendId);
+          }}
+        >
+          <Ban aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{t("sendLater.dontSend")}</span>
+        </button>
       </PopoverContent>
     </Popover>
   );

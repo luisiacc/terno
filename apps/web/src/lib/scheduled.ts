@@ -1,5 +1,5 @@
 import { t } from "@terno/i18n";
-import type { ScheduledInfo, ScheduledSnapshot } from "@terno/core/rpc";
+import type { ScheduledElsewhere, ScheduledInfo, ScheduledSnapshot } from "@terno/core/rpc";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { forgetScheduledDrafts, loadDrafts, scheduledDrafts, useDrafts } from "~/lib/drafts";
@@ -20,9 +20,13 @@ import { heldById, settleHeld } from "~/lib/held-sends";
 interface ScheduledState {
   items: readonly ScheduledInfo[];
   byDraft: ReadonlyMap<number, ScheduledInfo>;
+  /** plan 371: sends another device scheduled, kept here too (Don't send only) */
+  elsewhere: readonly ScheduledElsewhere[];
 }
 
-export const useScheduled = create<ScheduledState>(() => ({ items: [], byDraft: new Map() }));
+const NONE: readonly ScheduledElsewhere[] = [];
+
+export const useScheduled = create<ScheduledState>(() => ({ items: [], byDraft: new Map(), elsewhere: NONE }));
 
 scheduledDrafts.has = (id) => useScheduled.getState().byDraft.has(id);
 
@@ -32,7 +36,7 @@ const said = new Set<string>();
 export function applyScheduled(snapshot: ScheduledSnapshot): void {
   const before = useScheduled.getState().byDraft;
   const byDraft = new Map(snapshot.items.map((s) => [s.draftId, s]));
-  useScheduled.setState({ items: snapshot.items, byDraft });
+  useScheduled.setState({ items: snapshot.items, byDraft, elsewhere: snapshot.elsewhere?.length ? snapshot.elsewhere : NONE });
   // unscheduled (in any window) or given back: a draft again here too. Its `drafts` event may have come first,
   // while the id was still excluded from hydration; a sent one is simply not there to load
   if ([...before.keys()].some((id) => !byDraft.has(id))) void loadDrafts().catch(() => {});
@@ -94,6 +98,16 @@ async function openDraftById(draftId: number, pinned = false, owner?: ReturnType
     await openStoredDraft(d.key);
   } finally {
     owner?.stop();
+  }
+}
+
+/** Plan 371: another device's send, not sent after all (it can be cancelled here, never edited). */
+export async function cancelElsewhere(sendId: string): Promise<void> {
+  try {
+    const { ok } = await client.call("scheduled.cancelElsewhere", { sendId });
+    if (!ok) snack(t("sendLater.alreadyGone"));
+  } catch (error) {
+    snack.error(t("sendLater.dontSendFailed", { error: errorText(error) }));
   }
 }
 
