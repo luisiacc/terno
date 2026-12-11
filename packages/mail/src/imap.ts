@@ -670,6 +670,12 @@ export interface ImapTimeouts {
   reconnectMaxMs: number;
   /** SMTP's socket timeout (a stall after DATA is ambiguous either way) */
   smtpSocketMs: number;
+  /**
+   * Plan 392: when a send looks in Sent for the server's own copy before appending Terno's, counted from the SMTP
+   * acceptance: an account not known to file sent mail, and one seen filing it (a slower filing is still caught).
+   */
+  sentFiledLooksMs: readonly number[];
+  sentFiledLearnedLooksMs: readonly number[];
 }
 
 export const IMAP_TIMEOUTS: ImapTimeouts = {
@@ -681,6 +687,8 @@ export const IMAP_TIMEOUTS: ImapTimeouts = {
   reconnectMs: 1000,
   reconnectMaxMs: 60_000,
   smtpSocketMs: 60_000,
+  sentFiledLooksMs: [0, 1_000],
+  sentFiledLearnedLooksMs: [0, 1_000, 3_000, 8_000],
 };
 
 const SPECIAL_USE: Record<string, Role> = {
@@ -1867,6 +1875,50 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
     }
   }
 
+  /** Plan 392: this account's server has been seen putting sent mail in Sent itself (the account remembers it too). */
+  let filesSent = config.sentFiledByServer === true;
+
+  /** Plan 392: the copy in Sent with this Message-ID, the first found (null: none, no Sent, or the search failed). */
+  async function sentCopyOf(messageId: string): Promise<{ mailbox: string; uidValidity?: string; uid: number } | null> {
+    const c = await connection();
+    const sent = (await discoverRoles(c)).sent;
+    if (!sent) return null;
+    const lock = await c.getMailboxLock(sent);
+    try {
+      const uids = await c.search({ header: { "message-id": `<${messageId}>` } }, { uid: true });
+      // SEARCH HEADER matches a substring: only a copy whose Message-ID is exactly this one counts
+      for (const uid of uids ? [...uids].sort((x, y) => x - y).slice(0, 4) : []) {
+        const m = await c.fetchOne(uid, { envelope: true }, { uid: true });
+        if (!m || messageKey(m.envelope?.messageId) !== messageKey(messageId)) continue;
+        const validity = c.mailbox ? c.mailbox.uidValidity : undefined;
+        return { mailbox: sent, ...(validity && { uidValidity: String(validity) }), uid };
+      }
+      return null;
+    } finally {
+      lock.release();
+    }
+  }
+
+  /**
+   * Plan 392: before appending, the server's own copy of what SMTP just accepted, looked for in Sent a few times (more
+   * for an account seen filing). Found: it's the Sent copy, and Terno's would be a second. Only ever skips an APPEND for
+   * a copy it saw; a failed look counts as none (the APPEND goes: never lose the only copy).
+   */
+  async function serverFiledCopy(messageId: string): Promise<{ mailbox: string; uidValidity?: string; uid: number } | null> {
+    let waited = 0;
+    for (const at of filesSent ? timeouts.sentFiledLearnedLooksMs : timeouts.sentFiledLooksMs) {
+      if (at > waited) await new Promise((r) => setTimeout(r, at - waited));
+      waited = Math.max(waited, at);
+      try {
+        const found = await sentCopyOf(messageId);
+        if (found) { filesSent = true; return found; }
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   async function send(payload: SendPayload, op: ProviderOp): Promise<{ providerMsgId: string; warning?: Localized }> {
     const password = await ctx.getSecret("password");
     if (!password) throw new ProviderAuthError(L("errors.imap.noPassword"));
@@ -1879,6 +1931,12 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         await op.sentCopy?.accepted(warning);
       } catch {
         return { providerMsgId: messageKey(payload.messageId)!, warning: sentCopyWarning("unknown", warning) };
+      }
+      const filed = await serverFiledCopy(payload.messageId);
+      if (filed) {
+        // the server's copy is the Sent copy (recorded as its, so the account learns the server files sent mail)
+        try { await op.sentCopy?.record("saved", { ...filed, server: true }); } catch { /* Accepted and filed: the latch owns the outcome. */ }
+        return { providerMsgId: messageKey(payload.messageId)!, warning };
       }
       const copy = await appendCopy(raw, op.sentCopy);
       return { providerMsgId: messageKey(payload.messageId)!, warning: sentCopyWarning(copy, warning) };

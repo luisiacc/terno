@@ -15,4 +15,4 @@ export * from "./gmail-web";
 export * from "./incoming";
 export * from "./provider-http";
 
-export { sentCopyWarning } from "./sent-copy";
+export { sentCopyWarning, type SentCopyHooks } from "./sent-copy";

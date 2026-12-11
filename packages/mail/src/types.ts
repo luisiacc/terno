@@ -450,6 +450,8 @@ export interface ImapAccountConfig {
   senderName: string;
   /** whether to APPEND sent mail to the Sent folder (most generic IMAP servers need it) */
   appendToSent: boolean;
+  /** plan 392: the server was seen putting sent mail in Sent itself: a send looks for that copy longer before appending */
+  sentFiledByServer?: boolean;
 }
 
 export interface GmailAccountConfig {

@@ -80,7 +80,7 @@ interface Captured {
   rcpt: string[];
 }
 
-async function startSmtp(behaviour: { rejectRcpt?: string; dropDuringData?: boolean; tempFailRcpt?: string } = {}) {
+async function startSmtp(behaviour: { rejectRcpt?: string; dropDuringData?: boolean; tempFailRcpt?: string; /** plan 392: a server that files sent mail itself */ received?: (raw: string) => void } = {}) {
   const received: Captured[] = [];
   const server = new SMTPServer({
     authOptional: true,
@@ -102,6 +102,7 @@ async function startSmtp(behaviour: { rejectRcpt?: string; dropDuringData?: bool
           return;
         }
         received.push({ raw: data, rcpt: session.envelope.rcptTo.map((r) => r.address) });
+        behaviour.received?.(data);
         cb();
       });
     },
@@ -3543,6 +3544,25 @@ describe("IMAP identity and safety (review fixes)", () => {
 });
 
 describe("sending through SMTP", () => {
+  // plan 392: a server that puts what it sent in Sent itself gets no second copy from Terno
+  it.each([{ late: 0 }, { late: 400 }])("takes the copy a server filed in Sent for the Sent copy, appending none: %j", async ({ late }) => {
+    const files: { imap?: Awaited<ReturnType<typeof startImap>> } = {};
+    const file = (raw: string) => files.imap!.server.control.addMessage("Sent", { raw: raw.replace(/^Bcc:.*\r?\n/gim, "").replace(/^/, "Received: from filing.test\r\n") });
+    const t = await setup({ smtp: { received: (raw) => (late ? void setTimeout(() => file(raw), late) : file(raw)) } });
+    files.imap = t.imap;
+    const account = await t.addAccount(t.imap.port);
+    const { opId } = await t.client.call("compose.send", { accountId: account.id, to: [{ name: "", email: "ana@example.com" }], subject: "Filed by the server", bodyText: "Synthetic" });
+    await t.backend.runWorker();
+    expect(t.smtp.received).toHaveLength(1);
+    const copies = t.imap.server.control.listMessages("Sent", { raw: true }) as { uid: number; raw: Buffer }[];
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.raw.toString()).toMatch(/^Received: from filing\.test/);
+    expect(await t.backend.store.sendCopies.get(opId)).toMatchObject({ submission: "accepted", copy: "saved", mailbox: "Sent", uid: copies[0]!.uid });
+    expect((await t.backend.store.ops.get(opId))?.state).toBe("succeeded");
+    // the account learned it: later sends look longer before appending
+    expect((await t.backend.store.accounts.config<Record<string, unknown>>(account.id))!.config.sentFiledByServer).toBe(true);
+  });
+
   it("plan 392: sends a message with only Bcc recipients, with no To line and the Bcc kept off the wire", async () => {
     const t = await setup();
     const account = await t.addAccount(t.imap.port);
@@ -3553,6 +3573,20 @@ describe("sending through SMTP", () => {
     expect(t.smtp.received).toHaveLength(1);
     expect(t.smtp.received[0]!.rcpt).toEqual(["hidden@example.com"]);
     expect(t.smtp.received[0]!.raw).not.toMatch(/^(To|Bcc):/mi);
+  });
+
+  it("appends Terno's copy when Sent can't be searched (never loses the only copy)", async () => {
+    const t = await setup();
+    const account = await t.addAccount(t.imap.port);
+    const refused = t.imap.server.script.add({ on: "command", command: "UID SEARCH", when: (ctx: { mailbox: string | null }) => ctx.mailbox === "Sent", send: "$TAG NO [UNAVAILABLE] Not now\r\n" } as never);
+    const { opId } = await t.client.call("compose.send", { accountId: account.id, to: [{ name: "", email: "ana@example.com" }], subject: "Search refused", bodyText: "Synthetic" });
+    await t.backend.runWorker();
+    expect(refused!.hits).toBeGreaterThan(0);
+    const copies = t.imap.server.control.listMessages("Sent", { raw: true }) as { raw: Buffer }[];
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.raw.toString()).toBe(t.smtp.received[0]!.raw);
+    expect(await t.backend.store.sendCopies.get(opId)).toMatchObject({ copy: "saved" });
+    expect((await t.backend.store.accounts.config<Record<string, unknown>>(account.id))!.config.sentFiledByServer).toBeUndefined();
   });
 
   it.each([

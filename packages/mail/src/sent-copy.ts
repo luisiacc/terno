@@ -4,7 +4,8 @@ import type { SentCopyState } from "@terno/core";
 export interface SentCopyHooks {
   prepare(raw: Uint8Array): Promise<Uint8Array>;
   accepted(warning?: Localized): Promise<void>;
-  record(copy: SentCopyState, identity?: { mailbox: string; uidValidity?: string; uid?: number }): Promise<void>;
+  /** `server` (plan 392): the copy is the one the server filed itself, not Terno's APPEND */
+  record(copy: SentCopyState, identity?: { mailbox: string; uidValidity?: string; uid?: number; server?: true }): Promise<void>;
 }
 
 export function sentCopyWarning(copy: SentCopyState, warning?: Localized): Localized | undefined {

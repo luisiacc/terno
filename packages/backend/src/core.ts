@@ -12,7 +12,7 @@ import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/di
 import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type Transport } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { AWAITING_AUTH, FlagObservationError, isFolderOp, oneFolderPerMessage, operationFlagFields, type FlagObservation, type ClassifierInput, type ForwardFiling, type IncomingMessage, type MailStore, type OpRow, type Platform, type ProviderStore } from "@terno/store";
-import type { ImapAccountConfig } from "@terno/mail";
+import type { ImapAccountConfig, SentCopyHooks } from "@terno/mail";
 import { IncomingPipeline, throttled, ProviderIdentityError, ProviderCooldownError, ProviderAuthError, ProviderError, RequestNotDispatchedError, type IncomingProcessor, type MailProvider, type ProviderRegistry, type RequestDescriptor, type MailAdmission, type SendPayload, type SyncSink } from "@terno/mail/portable";
 import { Autocomplete, DESKTOP_AUTOCOMPLETE_PEAK, DESKTOP_CONTACT_CAPS, WEB_AUTOCOMPLETE_PEAK, WEB_CONTACT_CAPS, type OwnAddress } from "@terno/store/autocomplete";
 import { AiService, defaultAiFactory, type AiFactory } from "./ai-service";
@@ -3945,7 +3945,7 @@ export class BackendCore {
         ...(receipt && { sentCopyRequested: receipt.copyRequested, sentCopy: {
           prepare: (raw) => this.accountWrite(life, () => prepareCopyWire(this.store, op.id, raw, () => this.platform.yield(), () => { this.assertCurrent(life); if (hold() || credentials !== this.credentialsOf(op.account_id) || this.providers.get(op.account_id) !== opening) throw new ProviderError(L("errors.sentCopy.unavailable"), true); })),
           accepted: (warning) => { sendAccepted = { ...sendAccepted, warning: warning ? encodeText(warning) : null }; return this.accountWrite(life, () => this.store.sendCopies.accepted(op.id, sendAccepted!.warning)); },
-          record: (copy, identity) => this.accountWrite(life, () => this.store.sendCopies.record(op.id, copy, identity)),
+          record: (copy, identity) => this.accountWrite(life, () => this.recordSentCopy(op.id, op.account_id, copy, identity)),
         } }),
       });
       accepted = true;
@@ -4100,6 +4100,23 @@ export class BackendCore {
 
   private readonly copyActions = new Set<string>();
 
+  /**
+   * Plan 392: a send's Sent copy as the provider found it. One the server filed itself (`server`) teaches the account
+   * that its server files sent mail: later sends look for that copy longer before appending Terno's.
+   */
+  private async recordSentCopy(id: string, accountId: number, copy: import("@terno/core").SentCopyState, identity?: Parameters<SentCopyHooks["record"]>[1]): Promise<void> {
+    const { server, ...place } = identity ?? { mailbox: "" };
+    await this.store.sendCopies.record(id, copy, identity && place);
+    if (!server) return;
+    // (best effort: the copy is recorded; a later send learns it again)
+    try {
+      const config = (await this.store.accounts.config<Record<string, unknown>>(accountId))?.config;
+      if (config && config.sentFiledByServer !== true) await this.store.accounts.setProviderConfig(accountId, { ...config, sentFiledByServer: true });
+    } catch (error) {
+      this.log("warn", "an account couldn't remember that its server files sent mail", error instanceof Error ? error.message : error);
+    }
+  }
+
   async repairSentCopy(id: string): Promise<import("@terno/core").SentCopyState> {
     if (this.copyActions.size >= 2 || this.copyActions.has(id) || this.sendsInFlight.has(id) || this.stopped || this.draining) throw new RpcError("BAD_REQUEST", L("errors.sentCopy.unavailable"));
     this.copyActions.add(id);
@@ -4121,7 +4138,7 @@ export class BackendCore {
           await this.afterFolderChange(row.accountId, () => provider.repairSentCopy!({ raw, messageId, mailbox: row.mailbox }, {
             prepare: async () => raw,
             accepted: async () => { throw new Error("Copy repair cannot submit SMTP"); },
-            record: (copy, identity) => { this.assertCurrent(life); return this.store.sendCopies.record(id, copy, identity); },
+            record: (copy, identity) => { this.assertCurrent(life); return this.recordSentCopy(id, row.accountId, copy, identity); },
           }));
           this.assertCurrent(life);
           const after = await this.store.sendCopies.get(id);
