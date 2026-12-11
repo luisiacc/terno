@@ -1,6 +1,7 @@
 import { formatAddressList, hasRecipient, isValidEmail, parseAddressList, signatureBlock, signatureImageHash, type Address, type AttachmentRef, type DraftSignature, type Handoff } from "@terno/core";
 import type { Draft, DraftAddress, DraftMode, ReplyContext } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
+import { emailDocument, GAP, textToHtml } from "@terno/richtext/quote";
 
 /**
  * A draft's content as every composer holds it (plan 377 §4: the desktop's `DraftFields`, moved for the phone), and the
@@ -92,6 +93,18 @@ export function sendBody(d: Pick<DraftFields, "bodyText" | "quotedText" | "inclu
   const parts = [d.bodyText.replace(/\s+$/, ""), signatureBlock(signature)].filter(Boolean);
   const body = parts.join("\n\n");
   return d.includeQuote && d.quotedText ? `${body}\n\n${d.quotedText}` : body;
+}
+
+/**
+ * sendBody's HTML twin (plan 16): the written part's mail HTML (trailing empty lines dropped), the signature's HTML
+ * (plan 351: under no visible "-- ": the text part keeps that), the quote. Moved from the desktop for the phone (plan 385).
+ */
+export function sendHtml(bodyHtml: string, d: Pick<DraftFields, "quotedText" | "includeQuote">, signatureHtml = "", quotedHtml?: string): string {
+  const body = bodyHtml.replace(/(<div><br><\/div>)+$/, "");
+  const sig = signatureHtml.replace(/(<div><br><\/div>)+$/, "");
+  let html = [body, sig && `<div>${sig}</div>`].filter(Boolean).join(GAP);
+  if (d.includeQuote && d.quotedText) html += (html ? GAP : "") + (quotedHtml ?? textToHtml(d.quotedText));
+  return emailDocument(html);
 }
 
 /**

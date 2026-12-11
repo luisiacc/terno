@@ -1,7 +1,8 @@
-import type { Account, Signature, SignatureFields, Snippet, SnippetFields } from "@terno/core";
+import { signatureImageCid, SIGNATURE_IMAGE_MAX, type Account, type AttachmentRef, type Signature, type SignatureFields, type Snippet, type SnippetFields } from "@terno/core";
 import { formatList, t } from "@terno/i18n";
 import type { ListBackend } from "./autosaved-list";
 import type { RpcLike } from "./rpc";
+import type { ResolvedSignature } from "./signature-choice";
 
 /**
  * Plan 382: how snippets (plan 93) and signatures (plan 351) are kept by the backend, as the autosaved list asks, for
@@ -62,4 +63,29 @@ export function usedFor(s: Signature, accounts: readonly Account[]): string | nu
     onlyReply.length ? t("signatures.usedFor.reply", { accounts: formatList(onlyReply) }) : null,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
+}
+
+/**
+ * Plan 351 §2.6 (revision 3), moved for the phone (plan 385 §5): before a draft goes, each picture its signature names
+ * becomes one of its files (one already there, a send undone, is kept), so the draft and then the send own them like
+ * any image in its text. The refs to add.
+ */
+export async function signatureAttachments(rpc: RpcLike, accountId: number, sig: ResolvedSignature | null, have: readonly AttachmentRef[]): Promise<AttachmentRef[]> {
+  if (!sig?.images.length) return [];
+  const out: AttachmentRef[] = [];
+  for (const hash of sig.images) {
+    if (have.some((r) => r.contentId === signatureImageCid(hash))) continue;
+    out.push(await rpc.call("signatures.attach", { accountId, hash }));
+  }
+  return out;
+}
+
+/**
+ * What the attachment budget counts for a signature's pictures that aren't the draft's files yet: each at its size when
+ * known (`sizeOf`), else at the largest a picture can be (plan 351, Astra review).
+ */
+export function unstagedPictures(sig: ResolvedSignature | null, have: readonly AttachmentRef[] | undefined, sizeOf: (hash: string) => number | undefined = () => undefined): AttachmentRef[] {
+  return (sig?.images ?? [])
+    .filter((h) => !have?.some((r) => r.contentId === signatureImageCid(h)))
+    .map((h): AttachmentRef => ({ assetId: `signature-${h}`, filename: "signature", mime: "image/png", size: sizeOf(h) ?? SIGNATURE_IMAGE_MAX, contentId: signatureImageCid(h) }));
 }

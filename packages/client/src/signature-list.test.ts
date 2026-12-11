@@ -1,7 +1,7 @@
-import type { Account } from "@terno/core";
+import { SIGNATURE_IMAGE_MAX, type Account } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import type { RpcLike } from "./rpc";
-import { signatureBackend, snippetBackend } from "./signature-list";
+import { signatureAttachments, signatureBackend, snippetBackend, unstagedPictures } from "./signature-list";
 
 const recorder = () => {
   const calls: [string, unknown][] = [];
@@ -44,5 +44,25 @@ describe("where a signature is used (plan 382: the phone's list too)", () => {
     ] as never;
     expect(usedFor({ id: "g_1" } as never, accounts)).toBe("New messages and replies · a@x.test · New messages · b@x.test");
     expect(usedFor({ id: "g_3" } as never, accounts)).toBeNull();
+  });
+});
+
+describe("a signature's pictures as a draft's files (plan 351 revision 3, shared with the phone: plan 385 §5)", () => {
+  const sig = { id: "g_sig000000001", html: "", text: "", images: ["a".repeat(32), "b".repeat(32)], edited: false };
+  const ref = (hash: string) => ({ assetId: `x${hash[0]}`, filename: "signature", mime: "image/png", size: 10, contentId: `terno-sig-${hash}@terno` });
+
+  it("stages each picture the draft doesn't have yet; one already its file (a send undone) is kept", async () => {
+    const calls: [string, unknown][] = [];
+    const rpc = { call: async (m: string, p: { hash: string }) => (calls.push([m, p]), ref(p.hash)) } as unknown as RpcLike;
+    const added = await signatureAttachments(rpc, 3, sig, [ref("a".repeat(32))]);
+    expect(calls).toEqual([["signatures.attach", { accountId: 3, hash: "b".repeat(32) }]]);
+    expect(added.map((r) => r.contentId)).toEqual([`terno-sig-${"b".repeat(32)}@terno`]);
+    expect(await signatureAttachments(rpc, 3, null, [])).toEqual([]);
+  });
+
+  it("counts the pictures not yet staged at their known size, else the largest a picture can be", () => {
+    const counted = unstagedPictures(sig, [ref("a".repeat(32))], (h) => (h === "z" ? 1 : undefined));
+    expect(counted).toEqual([{ assetId: `signature-${"b".repeat(32)}`, filename: "signature", mime: "image/png", size: SIGNATURE_IMAGE_MAX, contentId: `terno-sig-${"b".repeat(32)}@terno` }]);
+    expect(unstagedPictures(sig, [], () => 5).map((r) => r.size)).toEqual([5, 5]);
   });
 });

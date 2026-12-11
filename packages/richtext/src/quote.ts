@@ -9,6 +9,12 @@ import { isSafeHref } from "./links";
 
 export const QUOTE_STYLE = "margin:0 0 0 0.8ex;border-left:2px solid #ccc;padding-left:1ex";
 
+/** An image in mail HTML (plan 76): the reader's own max-width scales a wide one down. */
+export const IMAGE_STYLE = "max-width:100%;height:auto";
+
+/** Plan 351: how wide a signature's picture shows at most when nothing says otherwise (a logo, at twice its pixels for sharp screens). */
+export const SIGNATURE_PICTURE_WIDTH = 240;
+
 export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

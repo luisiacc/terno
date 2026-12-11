@@ -1,7 +1,7 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import { spelledLinks } from "./autolinks";
 import { FONT_CSS, HIGHLIGHT_HEX, HIGHLIGHT_INK, SIZE_CSS, TEXT_HEX, type Font, type Highlight, type Size, type TextColor } from "./palette";
-import { encodeSpaces, escapeHtml, QUOTE_STYLE } from "./quote";
+import { encodeSpaces, escapeHtml, IMAGE_STYLE, QUOTE_STYLE } from "./quote";
 import { blockStyle } from "./schema";
 
 /**
@@ -15,7 +15,6 @@ import { blockStyle } from "./schema";
  */
 
 export const LIST_STYLE = "margin:0 0 0 24px;padding:0";
-export const IMAGE_STYLE = "max-width:100%;height:auto";
 
 const styleAttr = (style: string) => (style ? ` style="${style}"` : "");
 

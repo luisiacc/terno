@@ -1,5 +1,6 @@
 import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode } from "prosemirror-model";
 import { isSafeHref } from "./links";
+import { SIGNATURE_PICTURE_WIDTH } from "./quote";
 import { imageCid, schema } from "./schema";
 import { nearestTextColor, TEXT_HEX } from "./palette";
 
@@ -199,9 +200,6 @@ export function parseHtml(html: string, impl?: DOMImplementation): PMNode {
   const parsed = parser.parse(doc.body);
   return parsed.copy(restoreText(parsed.content));
 }
-
-/** Plan 351: how wide a signature's picture shows at most when nothing says otherwise (a logo, at twice its pixels for sharp screens). */
-export const SIGNATURE_PICTURE_WIDTH = 240;
 
 /** A picture made ours for an import: its content id and its own size in pixels. */
 export interface ImportedPicture {

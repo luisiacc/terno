@@ -50,6 +50,7 @@
     "./rules": "./src/rules.ts",
     "./send-draft": "./src/send-draft.ts",
     "./signature-choice": "./src/signature-choice.ts",
+    "./signature-image": "./src/signature-image.ts",
     "./storage-view": "./src/storage-view.ts",
     "./signature-list": "./src/signature-list.ts",
     "./snippet-fill": "./src/snippet-fill.ts",

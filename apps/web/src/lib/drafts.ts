@@ -2,7 +2,6 @@ import { parseAddressList, signatureBlock, signatureImageHash, type Address } fr
 import { t } from "@terno/i18n";
 import type { Draft, DraftMode, ReplyContext } from "@terno/core/rpc";
 import { create } from "zustand";
-import { emailDocument, GAP, textToHtml } from "@terno/richtext/quote";
 import { client } from "~/rpc/connection";
 import { draftFields, nothingTyped, recipients, type AutoRecipients, type DraftFields } from "@terno/client/draft-fields";
 import { exposeForTests } from "~/lib/render-probe";
@@ -200,22 +199,10 @@ const drop = (key: string) =>
 
 // ───────────────────────────── pure helpers ─────────────────────────────
 
-export { recipients, sendBody, validRecipients } from "@terno/client/draft-fields";
+export { recipients, sendBody, sendHtml, validRecipients } from "@terno/client/draft-fields";
 
 /** The signature block appended below what is written (core's, shared with plan 116's forwards). */
 export { signatureBlock };
-
-/**
- * sendBody's HTML twin (plan 16): the written part's mail HTML (trailing empty lines dropped), the signature's HTML
- * (plan 351: schema HTML, under no visible "-- ": the text part keeps that), the quote.
- */
-export function sendHtml(bodyHtml: string, d: Pick<LocalDraft, "quotedText" | "includeQuote">, signatureHtml = "", quotedHtml?: string): string {
-  const body = bodyHtml.replace(/(<div><br><\/div>)+$/, "");
-  const sig = signatureHtml.replace(/(<div><br><\/div>)+$/, "");
-  let html = [body, sig && `<div>${sig}</div>`].filter(Boolean).join(GAP);
-  if (d.includeQuote && d.quotedText) html += (html ? GAP : "") + (quotedHtml ?? textToHtml(d.quotedText));
-  return emailDocument(html);
-}
 
 /** A draft as the backend stored it, in the renderer's shape. */
 export function fromServer(d: Draft): LocalDraft {

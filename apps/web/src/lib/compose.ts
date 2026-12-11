@@ -18,7 +18,8 @@ import { invalidateThreads, loadThread, useThreads } from "~/state/threads";
 import { registerUndo, snack, useSnack } from "./snack";
 import { answered, convertFields, forwardAccountMismatch, newFields, replyFields, mergeAttachmentRefs, subjectFor } from "./compose-fields";
 import { sentRefs, withSentImages } from "./inline-images";
-import { draftSignatureNow, signatureAttachments, signatureParts, signatureStamp } from "./signatures";
+import { draftSignatureNow, signatureParts, signatureStamp } from "./signatures";
+import { signatureAttachments } from "@terno/client/signature-list";
 import { signatureImageCid } from "@terno/core";
 import { textToHtml } from "@terno/richtext/quote";
 import { FORWARD_SEND_WAIT_MS, ensureForwardFiles, fetchForwardFiles, forwardFilesKnown, forwardFilesOutcome, setForwardOpenProbe, whenForwardFilesSettle } from "./forward-files";
@@ -1239,7 +1240,7 @@ async function stageSignatureImages(key: string, asked: boolean): Promise<boolea
   if (!d || (!asked && emptyMessage(d))) return true;
   let refs: AttachmentRef[];
   try {
-    refs = await signatureAttachments(d.accountId, draftSignatureNow(d), d.attachments ?? []);
+    refs = await signatureAttachments(client, d.accountId, draftSignatureNow(d), d.attachments ?? []);
   } catch (error) {
     snack.error(t("signatures.error.imageMissing"), { description: error instanceof Error ? error.message : undefined });
     return false;

@@ -19,7 +19,8 @@ import { autosavedList, newItemId } from "./autosaved-list";
 import type { Undo } from "./snack";
 import { create } from "zustand";
 import { resolveSignature, type ResolvedSignature } from "@terno/client/signature-choice";
-import { signatureBackend, type Cleared } from "@terno/client/signature-list";
+import { signatureBackend, unstagedPictures, type Cleared } from "@terno/client/signature-list";
+import { fitsSignature, keptAsIs, signatureEncodings, signatureSizes } from "@terno/client/signature-image";
 
 /**
  * Plan 351: the signatures (one list, every account's), what a draft goes
@@ -85,7 +86,7 @@ export const signatureStamp = (d: Parameters<typeof resolveSignature>[0]): strin
 /** What the attachment budget counts for a draft's signature: its parts, and each picture not yet its file at its largest. */
 export function signatureBudget(d: Parameters<typeof resolveSignature>[0] & { attachments?: readonly AttachmentRef[] }): { text: string; html: string; pictures: AttachmentRef[] } {
   const sig = draftSignatureNow(d);
-  const pictures = (sig?.images ?? []).filter((h) => !d.attachments?.some((r) => r.contentId === signatureImageCid(h))).map((h): AttachmentRef => ({ assetId: `signature-${h}`, filename: "signature", mime: "image/png", size: pictureSizes.get(h) ?? SIGNATURE_IMAGE_MAX, contentId: signatureImageCid(h) }));
+  const pictures = unstagedPictures(sig, d.attachments, (h) => pictureSizes.get(h));
   // its stored HTML as it is (a budget needs its size, not the schema's reading: that is Send's)
   return { text: sig?.text ?? "", html: sig?.html ?? "", pictures };
 }
@@ -94,21 +95,6 @@ export function signatureBudget(d: Parameters<typeof resolveSignature>[0] & { at
 
 /** A signature's picture as an attachment ref: the draft's own file for it, if it has one. */
 export const isSignatureImageRef = (ref: Pick<AttachmentRef, "contentId">): boolean => signatureImageHash(ref.contentId ?? "") !== null;
-
-/**
- * §2.6 (revision 3): before a draft goes, each picture its signature names
- * becomes one of its files (one already there is kept), so the draft and then
- * the send own them like any image in the text. The refs to add.
- */
-export async function signatureAttachments(accountId: number, sig: ResolvedSignature | null, have: readonly AttachmentRef[]): Promise<AttachmentRef[]> {
-  if (!sig?.images.length) return [];
-  const out: AttachmentRef[] = [];
-  for (const hash of sig.images) {
-    if (have.some((r) => r.contentId === signatureImageCid(hash))) continue;
-    out.push(await client.call("signatures.attach", { accountId, hash }));
-  }
-  return out;
-}
 
 const urls = new Map<string, Promise<string | null>>();
 /** each picture's bytes, once read or kept here: what the budget counts (the largest one can be until then; Astra review) */
@@ -133,9 +119,6 @@ export function signatureImageUrl(hash: string): Promise<string | null> {
   return url;
 }
 
-const LONG_SIDE = 800;
-const TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-
 /** A picture ready to keep: its bytes and its size in pixels. */
 export interface PreparedPicture {
   bytes: Uint8Array;
@@ -146,33 +129,22 @@ export interface PreparedPicture {
 /** Thrown with words the editor shows. */
 export class SignatureImageError extends Error {}
 
-/**
- * Revision 8: a picture for a signature: at most 800 px on its long side and
- * SIGNATURE_IMAGE_MAX bytes. A small one of an allowed type goes as it is (an
- * animated GIF stays animated); another is drawn again, as PNG when it has
- * transparency to keep, else JPEG, smaller until it fits.
- */
+/** Revision 8: a picture for a signature, by the shared ladder (`@terno/client/signature-image`), drawn on a canvas. */
 export async function prepareSignatureImage(file: Blob): Promise<PreparedPicture> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (!bitmap) throw new SignatureImageError(t("signatures.error.imageType"));
   try {
-    // WebP is drawn again: Terno's reader shows PNG, GIF and JPEG inline (Codex code review 13)
-    const fitsAsIs = TYPES.has(file.type) && file.type !== "image/webp" && file.size <= SIGNATURE_IMAGE_MAX && Math.max(bitmap.width, bitmap.height) <= LONG_SIDE * 2;
-    if (fitsAsIs) return { bytes: new Uint8Array(await file.arrayBuffer()), width: bitmap.width, height: bitmap.height };
-    for (let side = LONG_SIDE; side >= 100; side = Math.floor(side * 0.75)) {
-      const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    if (keptAsIs({ type: file.type, bytes: file.size, width: bitmap.width, height: bitmap.height })) return { bytes: new Uint8Array(await file.arrayBuffer()), width: bitmap.width, height: bitmap.height };
+    for (const size of signatureSizes(bitmap.width, bitmap.height)) {
       const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.width = size.width;
+      canvas.height = size.height;
       const g = canvas.getContext("2d", { willReadFrequently: true })!;
       g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      // PNG while it has transparency to keep; an opaque one (a photo, a screenshot) may go as JPEG, drawn on white so
-      // nothing turns black (Gemini review: never a blurred thumbnail where a JPEG fits)
       const data = g.getImageData(0, 0, canvas.width, canvas.height).data;
       let transparent = false;
       for (let i = 3; i < data.length; i += 4) if (data[i]! < 255) { transparent = true; break; }
-      const tries: [string, number | undefined][] = transparent ? [["image/png", undefined]] : [["image/png", undefined], ["image/jpeg", 0.9], ["image/jpeg", 0.8]];
-      for (const [type, quality] of tries) {
+      for (const { type, quality } of signatureEncodings(transparent)) {
         if (type === "image/jpeg") {
           g.globalCompositeOperation = "destination-over";
           g.fillStyle = "#ffffff";
@@ -180,7 +152,7 @@ export async function prepareSignatureImage(file: Blob): Promise<PreparedPicture
           g.globalCompositeOperation = "source-over";
         }
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
-        if (blob && blob.size <= SIGNATURE_IMAGE_MAX) return { bytes: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
+        if (blob && fitsSignature(blob.size)) return { bytes: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
       }
     }
     throw new SignatureImageError(t("signatures.picture.tooLarge"));
