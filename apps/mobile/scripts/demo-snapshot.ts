@@ -16,17 +16,17 @@ import { sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { demoCorpusDataset } from "@terno/mock-data";
 import { readCorpusSources } from "@terno/mock-data/corpus-node";
+import { SNAPSHOT_ZONE } from "../src/demo/shift";
 
 /** the corpus's people live in London: its days are London's (the package script sets it too, before anything reads the zone) */
-process.env.TZ = "Europe/London";
+process.env.TZ = SNAPSHOT_ZONE;
 
 const CORPUS = resolve(__dirname, "../../../packages/mock-data/demo-corpus");
 const OUT = resolve(__dirname, "../src/demo/snapshot.json");
 /** Friday 23 October 2026, 08:40 in London: the morning after the corpus's newest mail (15:30 UTC on the 22nd, plan 292 §10) */
 const NOW = new Date(2026, 9, 23, 8, 40).getTime();
-/** bytes: past this, bodies are trimmed (see `trim`), then the indent goes */
+/** bytes: past this, bodies are plain text only (see `plainText`), then the indent goes */
 const SIZE_BUDGET = 800_000;
-const BODY_TEXT_MAX = 4_000;
 
 /** a local wall-clock moment, `days` from NOW's day */
 const at = (days: number, h: number, m = 0) => {
@@ -154,11 +154,11 @@ async function main(): Promise<void> {
     for (const id of [...ids].sort((a, b) => a - b)) threads[id] = await client.call("threads.get", { threadId: id });
 
     check(today, threads);
-    // over the budget: bodies as plain text only, and only their first 4,000 characters (the phone's reader shows text until
-    // Stage 2); still over, without the indent
+    // over the budget: bodies as plain text only, whole (the phone's reader shows text until Stage 2, and search reads every
+    // word: Astra's review); still over, without the indent
     const snapshot = { version: 1, now: NOW, today, inbox, threads };
-    const trimmed = { ...snapshot, threads: trim(threads) };
-    const json = [write(snapshot, 1), write(trimmed, 1), write(trimmed, 0)].find((j) => Buffer.byteLength(j) <= SIZE_BUDGET) ?? write(trimmed, 0);
+    const plain = { ...snapshot, threads: plainText(threads) };
+    const json = [write(snapshot, 1), write(plain, 1), write(plain, 0)].find((j) => Buffer.byteLength(j) <= SIZE_BUDGET) ?? write(plain, 0);
     writeFileSync(OUT, json);
     const open = today.sections.reduce((n, x) => n + x.items.length, 0);
     const kinds = new Set(today.sections.flatMap((x) => x.items.flatMap((i) => (i.why.item ? [i.why.item.kind] : []))));
@@ -273,9 +273,9 @@ function check(today: TodayList, threads: Record<string, ThreadDetail>): void {
   if (absent.length) throw new Error(`conversations named but not fetched: ${absent.join(", ")}`);
 }
 
-/** the bodies as plain text, each its first 4,000 characters */
-function trim(threads: Record<string, ThreadDetail>): Record<string, ThreadDetail> {
-  return Object.fromEntries(Object.entries(threads).map(([id, t]) => [id, { ...t, messages: t.messages.map((m) => ({ ...m, bodyHtml: null, bodyText: m.bodyText === null ? null : m.bodyText.slice(0, BODY_TEXT_MAX) })) }]));
+/** the bodies as plain text only */
+function plainText(threads: Record<string, ThreadDetail>): Record<string, ThreadDetail> {
+  return Object.fromEntries(Object.entries(threads).map(([id, t]) => [id, { ...t, messages: t.messages.map((m) => ({ ...m, bodyHtml: null })) }]));
 }
 
 /** keys sorted at every level, so a regeneration diffs cleanly */

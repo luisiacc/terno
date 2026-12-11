@@ -1,0 +1,57 @@
+import { createUndo, runOnce, type Undo } from "@terno/client/undo";
+import { t } from "@terno/i18n";
+
+/**
+ * The phone's snack, without its drawing (plan 375): what an act did, in words, with its Undo, one at a time (a new one
+ * replaces the last). The Undo is the shared token (@terno/client/undo): pressed twice, it runs once; when it fails, the
+ * snack says so and offers the same Undo again (Neon's review, 11). Each is said once to VoiceOver and TalkBack, by
+ * `announce`, never also as a live region (it was heard twice on Android).
+ */
+
+export interface SnackShown {
+  id: number;
+  text: string;
+  /** an error says what failed */
+  error?: boolean;
+  undo?: Undo;
+  /** the Undo is offered again, after it failed: its button says Retry */
+  retry?: boolean;
+}
+
+let current: SnackShown | null = null;
+let nextId = 1;
+let announce: (text: string) => void = () => {};
+const listeners = new Set<() => void>();
+const publish = (s: SnackShown | null) => {
+  current = s;
+  for (const l of listeners) l();
+  if (s) announce(s.text);
+};
+
+export const snack = {
+  show(text: string, run?: (() => Promise<unknown>) | null): void {
+    publish({ id: nextId++, text, ...(run ? { undo: createUndo(run) } : {}) });
+  },
+  error(text: string, retry?: Undo): void {
+    publish({ id: nextId++, text, error: true, ...(retry ? { undo: retry, retry: true } : {}) });
+  },
+  dismiss(id: number): void {
+    if (current?.id === id) publish(null);
+  },
+  /** its button: the snack goes and the Undo runs, once; a failure says so with a retry */
+  undo(shown: SnackShown): void {
+    const undo = shown.undo;
+    if (!undo) return;
+    snack.dismiss(shown.id);
+    runOnce(undo).catch((error: unknown) => snack.error(t("snack.undoFailed", { error: error instanceof Error ? error.message : String(error) }), undo));
+  },
+  current: (): SnackShown | null => current,
+  subscribe(l: () => void): () => void {
+    listeners.add(l);
+    return () => listeners.delete(l);
+  },
+  /** the host's screen reader (set once, by the snack's view) */
+  announceWith(fn: (text: string) => void): void {
+    announce = fn;
+  },
+};

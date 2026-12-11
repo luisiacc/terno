@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { DATED_KINDS, type ThreadDetail, type TodayList } from "@terno/core";
-import type { ThreadPage } from "@terno/core/rpc";
+import { createMemoryTransportPair, RpcClient, type ThreadPage } from "@terno/core/rpc";
 import { describe, expect, it } from "vitest";
+import { createDemoServer, type DemoSnapshot } from "./server";
 
 /** Plan 375 §2: the phone's demo data (scripts/demo-snapshot.ts) holds everything "What matters" can show. */
 interface Snapshot {
@@ -59,5 +60,20 @@ describe("the demo snapshot (plan 375)", () => {
     const named = [...inbox.items.map((t) => t.id), ...rows.map(({ item }) => item.thread.id), ...(today.history?.items.map((i) => i.thread.id) ?? []), ...(today.digest?.items.map((i) => i.threadId) ?? [])];
     expect(named.filter((id) => threads[id]?.thread.id !== id)).toEqual([]);
     expect(Object.values(threads).every((t) => t.messages.length > 0)).toBe(true);
+  });
+
+  // Astra's review, 9: bodies were cut at 4,000 characters, so the reader and search lost their ends
+  it("keeps every body whole, as plain text", () => {
+    const bodies = Object.values(threads).flatMap((t) => t.messages.map((m) => m.bodyText ?? ""));
+    expect(bodies.some((b) => b.length > 4_000)).toBe(true);
+    expect(Object.values(threads).every((t) => t.messages.every((m) => m.bodyHtml === null))).toBe(true);
+  });
+
+  it("the demo server counts its rows as the engine did", async () => {
+    const [c, s] = createMemoryTransportPair();
+    createDemoServer(snapshot as unknown as DemoSnapshot, () => snapshot.now).connect(s, { clientId: "phone", origin: "renderer" });
+    const list = await new RpcClient(c).call("today.list", {});
+    expect(list.counts).toEqual(today.counts);
+    expect(list.sections.map((x) => x.items.length)).toEqual(today.sections.map((x) => x.items.length));
   });
 });

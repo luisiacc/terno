@@ -104,3 +104,43 @@ Neon (Gemini 4 Neon, high) read the plan against the code and made 12 points. Ta
 10. **Lists follow the reader:** the demo server emits `changed` and `todayChanged`, and every list asks again on them, so reading a conversation unbolds it under the reader.
 11. **What matters' stack** has its own reader (`/(matters)/[id]`) and newsletters page; the routes test covers both. A cold deep link's Back title still needs a look on the simulator.
 12. **Search** keeps one `FlatList` always, its empty state being the hint or "No results", so the inset never changes under the bar. The plan's hint copy now matches the catalog's, and §5 item 5 now describes `p.tab`.
+
+## Revisions after Astra's code review
+
+Astra (GPT-6.2 Astra, high) reviewed the series and found 12 bugs. Every one is fixed, each with a test that fails without the fix.
+
+1. **Archive all took newsletters read meanwhile.** The demo server now works out the digest's unread and read rows from each thread's state when asked, and Archive all checks again when it runs: only what's still unread in the Inbox goes (`server.test.ts`).
+2. **An old Undo could put back the wrong row.** What the person did is now a record beside the snapshot, never an edit of it: each Done, Remove or Later is an entry with its own number. An Undo whose entry was replaced since fails as STALE, in the catalog's words. The newer act's Undo puts back what it replaced (a Later that came back, then Done).
+3. **Archive's Undo read a conversation unread again.** A thread's Undo puts back only the fields its own act changed, and only where they still hold what the act set.
+4. **The reader showed the last conversation's answer, or its error, while the next one loaded.** An answer is kept with its question (`answerFor`, `questionKey`).
+5. **A row put off never came back.** Every answer is worked out from the snapshot and the record at the moment it's asked. A Later whose time has passed shows in its own place again, and counts again.
+6. **The date shift was a day off in zones behind London, and London's 12:00 read 5:00 AM in Chicago.** The shift now counts days from the snapshot's London day to the device's day, and keeps London's wall-clock time (`moveMs`). London's offset follows the UK's own rule rather than `Intl`, which Hermes doesn't support the same way on every platform; a test checks the rule against `Intl` over three years. A test runs in five zones, Kiritimati and Honolulu among them.
+7. **Overdue never went down when its row did.** The header's numbers are counted from the rows shown, as `countsOf` counts them. A promise under Waiting on you is broken and needed on a later day, so it's also overdue. The snapshot test checks that the server's counts equal the engine's.
+8. **Not a newsletter left the digest's count behind.** The senders are kept as a set, and the digest's rows are worked out without them. The Undo names its own entry (`newsletterAgain` with `id`).
+9. **The snapshot cut bodies at 4,000 characters.** Bodies are now kept whole, as plain text (705 KB). The script and the server share `SNAPSHOT_ZONE`.
+10. **No Open in the menu, and no menu on Android.** One shared list, `taskMenu` in `@terno/client/today-actions` (Open, Done, Later's choices, Remove), is drawn as iOS's own menu and, on Android, as a sheet (`ui/action-sheet.tsx`). The newsletters page does the same.
+11. **Every Undo was kept forever.** Only the last 50 are kept (`UNDOS_KEPT`, as the backend's).
+12. **Errors were English only.** The server's failures are `L()` catalog messages (`errors.threadGone`, `errors.undoGone`, `errors.dated.changed`, `errors.followups.changed`, `errors.dated.later`, and the new `mobile.demo.notHere`). The phone's `RpcClient` translates them, as the desktop's does.
+
+The simulator turned up three more problems, fixed in the same round:
+
+- **Swipe actions showed through every row.** `Link asChild` drops a function style, so the row had no background. Every list row is now `RowSurface`: opaque, with its pressed state held in the row and set as a plain style.
+- **A long when squeezed the sentence.** A when of more than 12 characters now goes under the sentence (`whenBeside`).
+- **Platform glyphs were named in screens.** They now come from `ui/icon.tsx`: an SF Symbol on iOS, its Material Symbol on Android.
+
+## Organization (Neon's review of the phone's codebase)
+
+Neon read `apps/mobile` and the plan 370 stages for organization (15 points). Taken in this round:
+
+- **Shared acts and the Undo token in `@terno/client`.** `today-actions` holds `taskAct` (and `datedAct`, `promiseAct`, `waitingAct`), `archiveNewsletters`, `notNewsletter` and `taskMenu`. `undo` holds `createUndo` and `runOnce` (pressed twice, an Undo runs once; when it fails, it's ready again). The web's `dated.ts` and `snack.ts` call them. The phone's `lib/act.ts` is now the phone's snack wording and nothing else.
+- **`query`** (`watchRpc`, `threadsChanged`) asks again when an event says something changed, and can narrow an event by its payload. The reader now asks again only for its own conversation. `rpc` holds `RpcLike`, the connection seam: shared code takes the connection as an argument.
+- **The phone's snack** is a store (`ui/snack-store.ts`, tested in Node) and a view. Each message is spoken once by `announce`; the live region was dropped, since TalkBack read it twice. A failed Undo is offered again as Retry.
+- **The entry** is `apps/mobile/index.ts`: polyfills, then the language, then expo-router's entry. The demo is behind `host/connect.ts`, the one call Stage 1 replaces.
+- **Theme metrics** (gutter, face, hairline inset, tab bar, ink on a fill) and a `scrim` token live in `theme.ts`.
+- **`HostInfo.kind` takes `"mobile"`**, and the backend gives it the browser tab's smaller autocomplete budget.
+
+Changed from Neon's advice:
+
+- **No `@terno/client/react`, `ClientProvider` or `createClientRuntime` yet.** `@terno/client` doesn't depend on React: a `react` peer there would resolve to the catalog's 19.3.1 beside the phone's pinned 19.3.0, and two Reacts in one bundle break hooks. The framework-free part (`watchRpc`) is shared, and each app keeps its own few-line hook. A runtime container waits for the first stateful store to move (Stage 2), when it has something to hold.
+
+Left for later stages: the Atelier and WCAG test of the phone's palette, a reactive language, the RN component harness, the HTML reader spike, and `pause()`/`resume()` with `EngineHost` in Stage 1.

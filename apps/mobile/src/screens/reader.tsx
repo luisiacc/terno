@@ -1,5 +1,6 @@
 import type { MessageDetail } from "@terno/core";
 import { initials, messageDate } from "@terno/client/format";
+import { threadsChanged } from "@terno/client/query";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
@@ -21,7 +22,7 @@ export function Reader() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const threadId = Number(id);
   const valid = Number.isInteger(threadId) && threadId > 0;
-  const { data, error } = useRpc("threads.get", valid ? { threadId } : null, ["changed"]);
+  const { data, error } = useRpc("threads.get", valid ? { threadId } : null, [threadsChanged([threadId])]);
   const unread = data?.thread.unread === true;
   useEffect(() => {
     // once it's on screen; a failure leaves it unread, as it was

@@ -27,6 +27,8 @@ export type Palette = {
   /** the swipe actions' fills under white words: Done's green and Later's indigo, as iOS's own, over 5:1 */
   done: string;
   later: string;
+  /** under a sheet */
+  scrim: string;
   /** category and account marks, c1…c8 */
   marks: readonly string[];
   /** a person's avatar: their color as ink on a faint tint of it (owner, 2026-12-10) */
@@ -52,6 +54,7 @@ const light: Palette = {
   danger: "#c13e2e",
   done: "#1a7f37",
   later: "#5856d6",
+  scrim: "#00000052",
   marks: ["#b35660", "#ad7130", "#6f834d", "#5b7f5a", "#4a7c84", "#86563b", "#7d6a92", "#77746d"],
   avatars: [
     ["#b4666d1c", "#7c3c42"], ["#a9733a1c", "#744711"], ["#728b451c", "#475b1d"], ["#5990591c", "#305f31"],
@@ -78,6 +81,7 @@ const dark: Palette = {
   danger: "#f76d6e",
   done: "#1a7f37",
   later: "#5856d6",
+  scrim: "#0000008a",
   marks: ["#ea8189", "#ebb25f", "#9ac86d", "#62c197", "#64c2cc", "#c39277", "#cd85d8", "#9a9fa5"],
   avatars: [
     ["#e3909629", "#fab6ba"], ["#d79e6529", "#efc093"], ["#9cb66f29", "#bed49b"], ["#84bc8229", "#abd9aa"],
@@ -86,6 +90,20 @@ const dark: Palette = {
 };
 
 export const palettes = { light, dark } as const;
+
+/** The phone's shared measures (Neon's review, 10): rows, faces and the bars every screen sits between. */
+export const metrics = {
+  /** a row's side margin, as iOS's lists */
+  gutter: 20,
+  /** a face (avatar, a line's mark) */
+  face: 40,
+  /** where a row's hairline starts: under the text, past the face (gutter + face + 12) */
+  hairInset: 72,
+  /** UIKit's tab bar content height; the floating iOS 26 bar sits on the safe area's bottom inset */
+  tabBar: 49,
+  /** words on a filled swipe action, over 5:1 on `done` and `later` */
+  onFill: "#ffffff",
+} as const;
 
 export function usePalette(): Palette {
   return useColorScheme() === "dark" ? dark : light;

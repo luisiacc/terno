@@ -1,23 +1,27 @@
 import { initials } from "@terno/client/format";
+import { archiveNewsletters, notNewsletter } from "@terno/client/today-actions";
 import type { DigestItem } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Link, Stack } from "expo-router";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { Link, Stack, useRouter, type Href } from "expo-router";
+import { useState } from "react";
+import { FlatList, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRpc } from "../../lib/use-rpc";
 import { readerHref } from "../../routes";
 import { client } from "../../rpc";
-import { usePalette } from "../../theme";
+import { metrics, usePalette } from "../../theme";
+import { ActionSheet } from "../../ui/action-sheet";
 import { Avatar, colorOf } from "../../ui/avatar";
 import { Empty } from "../../ui/empty";
-import { snack } from "../../ui/snack";
+import { RowSurface } from "../../ui/row-surface";
+import { snack } from "../../ui/snack-store";
 
 const TODAY = {};
 
 /**
  * The newsletters page (plan 375 §4; the desktop's digest page, plans 145, 161 and 235), pushed from What matters' row: a
  * row per newsletter, its line under its subject, those still unread in the Inbox in full ink and the rest quieter. Archive
- * all takes the unread ones out of the Inbox (plan 145: read mail stays), with Undo; a long press says a sender isn't a
- * newsletter, with Undo. Opening one reads it in this stack.
+ * all takes the unread ones out of the Inbox (plan 145: read mail stays), with Undo; a long press (iOS's menu, Android's
+ * sheet) opens it or says its sender isn't a newsletter, with Undo. Opening one reads it in this stack.
  */
 export default function Newsletters() {
   const p = usePalette();
@@ -26,9 +30,8 @@ export default function Newsletters() {
   const archivable = digest?.items.filter((i) => live.has(i.threadId)) ?? [];
   const archive = async () => {
     try {
-      const r = await client.call("today.digestArchive", { items: archivable.map((i) => ({ threadId: i.threadId, lastDate: i.lastDate, messageCount: i.messageCount, ...(i.fromEmail ? { fromEmail: i.fromEmail } : {}) })) });
-      const undoId = r.undoId;
-      snack.show(t("today.digest.archived", { count: r.archived }), undoId === null ? undefined : () => client.call("threads.undo", { undoId }));
+      const { archived, undo } = await archiveNewsletters(client, archivable);
+      snack.show(t("today.digest.archived", { count: archived }), undo);
     } catch (error) {
       snack.error(error instanceof Error ? error.message : String(error));
     }
@@ -63,49 +66,75 @@ export default function Newsletters() {
 
 function Newsletter({ item, unread, first }: { item: DigestItem; unread: boolean; first: boolean }) {
   const p = usePalette();
-  const notNewsletter = async () => {
-    const sender = item.from || item.fromEmail || "";
+  const router = useRouter();
+  const [sheet, setSheet] = useState(false);
+  const href = readerHref("matters", String(item.threadId)) as Href;
+  const sender = item.from || item.fromEmail || "";
+  const notOne = async () => {
     try {
-      await client.call("today.notNewsletter", { senders: [{ email: item.fromEmail ?? "", name: item.from }] });
-      snack.show(t("today.digest.notNewsletterDone", { sender }), () => client.call("today.newsletterAgain", { email: item.fromEmail ?? "" }));
+      snack.show(t("today.digest.notNewsletterDone", { sender }), await notNewsletter(client, [{ email: item.fromEmail ?? "", name: item.from }]));
     } catch {
       snack.error(t("today.digest.notNewsletterFailed", { sender }));
     }
   };
-  return (
-    <Link href={readerHref("matters", String(item.threadId))} asChild>
-      <Link.Trigger>
-        <Pressable accessibilityRole="button" accessibilityLabel={[item.from, item.subject, item.line].filter(Boolean).join(", ")} style={({ pressed }) => [styles.row, { backgroundColor: pressed ? p.fill : p.bg }]}>
-          {!first && <View style={[styles.hair, { backgroundColor: p.hair }]} />}
-          <Avatar initials={initials(item.from || item.fromEmail || "?")} color={colorOf(item.fromEmail || item.from)} />
-          <View style={styles.main}>
-            <Text numberOfLines={1} style={[styles.from, { color: unread ? p.ink : p.ink2 }, unread && styles.bold]}>
-              {item.from}
-            </Text>
-            <Text numberOfLines={1} style={[styles.subject, { color: unread ? p.inkRead : p.ink2 }]}>
-              {item.subject || t("common.noSubject")}
-            </Text>
-            {item.line && (
-              <Text numberOfLines={3} style={[styles.line, { color: p.ink2 }]}>
-                {item.line}
-              </Text>
-            )}
-          </View>
-        </Pressable>
-      </Link.Trigger>
-      {item.fromEmail ? (
+  const label = [item.from, item.subject, item.line].filter(Boolean).join(", ");
+  const content = (
+    <>
+      <Avatar initials={initials(item.from || item.fromEmail || "?")} color={colorOf(item.fromEmail || item.from)} />
+      <View style={styles.main}>
+        <Text numberOfLines={1} style={[styles.from, { color: unread ? p.ink : p.ink2 }, unread && styles.bold]}>
+          {item.from}
+        </Text>
+        <Text numberOfLines={1} style={[styles.subject, { color: unread ? p.inkRead : p.ink2 }]}>
+          {item.subject || t("common.noSubject")}
+        </Text>
+        {item.line && (
+          <Text numberOfLines={3} style={[styles.line, { color: p.ink2 }]}>
+            {item.line}
+          </Text>
+        )}
+      </View>
+    </>
+  );
+  const actions = item.fromEmail ? [{ name: "notNewsletter", label: t("today.digest.notNewsletter") }] : undefined;
+  const onAction = () => void notOne();
+  if (Platform.OS === "ios" && item.fromEmail) {
+    return (
+      <Link href={href} asChild>
+        <Link.Trigger>
+          <RowSurface style={styles.row} first={first} label={label} actions={actions} onAction={onAction}>
+            {content}
+          </RowSurface>
+        </Link.Trigger>
         <Link.Menu>
-          <Link.MenuAction title={t("today.digest.notNewsletter")} icon="xmark.circle" onPress={() => void notNewsletter()} />
+          <Link.MenuAction title={t("common.open")} icon="arrow.up.right.square" onPress={() => router.push(href)} />
+          <Link.MenuAction title={t("today.digest.notNewsletter")} icon="xmark.circle" onPress={onAction} />
         </Link.Menu>
+      </Link>
+    );
+  }
+  return (
+    <>
+      <RowSurface style={styles.row} first={first} label={label} actions={actions} onAction={onAction} onPress={() => router.push(href)} {...(item.fromEmail ? { onLongPress: () => setSheet(true) } : {})}>
+        {content}
+      </RowSurface>
+      {item.fromEmail ? (
+        <ActionSheet
+          open={sheet}
+          onClose={() => setSheet(false)}
+          entries={[
+            { key: "open", label: t("common.open"), icon: "open", onPress: () => router.push(href) },
+            { key: "notNewsletter", label: t("today.digest.notNewsletter"), icon: "remove", onPress: onAction },
+          ]}
+        />
       ) : null}
-    </Link>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   action: { fontSize: 17 },
-  row: { flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 13 },
-  hair: { position: "absolute", top: 0, left: 72, right: 0, height: StyleSheet.hairlineWidth },
+  row: { flexDirection: "row", gap: 12, paddingHorizontal: metrics.gutter, paddingTop: 12, paddingBottom: 13 },
   main: { flex: 1, minWidth: 0 },
   from: { fontSize: 17, lineHeight: 22, letterSpacing: -0.41 },
   bold: { fontWeight: "600" },

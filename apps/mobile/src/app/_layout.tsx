@@ -1,5 +1,3 @@
-import "../polyfills";
-import "../i18n";
 import { t } from "@terno/i18n";
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";

@@ -2,10 +2,7 @@ import type { ReactNode } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { usePalette } from "../theme";
-
-/** UIKit's tab bar content height; the floating iOS 26 bar sits on the safe area's bottom inset */
-const TAB_BAR = 49;
+import { metrics, usePalette } from "../theme";
 
 /**
  * A quiet empty screen under a large title: one sentence, centered in the space left between the header and the tab
@@ -18,7 +15,7 @@ export function Empty({ text, children, inList = false }: { text: string; childr
   const p = usePalette();
   const header = useHeaderHeight();
   const { bottom } = useSafeAreaInsets();
-  const under = Platform.OS === "ios" ? header + bottom + TAB_BAR : 0;
+  const under = Platform.OS === "ios" ? header + bottom + metrics.tabBar : 0;
   if (inList) {
     return (
       <View style={[styles.box, { paddingBottom: under }]}>

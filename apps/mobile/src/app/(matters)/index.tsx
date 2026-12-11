@@ -2,12 +2,12 @@ import { comingUpCount, drawn, feedRows, todayLead, type Drawn } from "@terno/cl
 import { todayBadge, type DigestRow } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
-import { SymbolView } from "expo-symbols";
 import { useMemo, useState, type ReactNode } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRpc } from "../../lib/use-rpc";
 import { usePalette } from "../../theme";
 import { Empty } from "../../ui/empty";
+import { Icon } from "../../ui/icon";
 import { DigestItem, FeedItem } from "../../ui/feed-row";
 
 const ASK = { held: [], history: { through: null } };
@@ -50,7 +50,7 @@ export default function WhatMatters() {
   const coming = comingUpCount(list);
   const pills = (
     <View style={styles.pills}>
-      <Pill label={t("today.history")} icon={earlierOpen ? "chevron.up" : "chevron.down"} open={earlierOpen} onPress={() => setEarlierOpen(!earlierOpen)} />
+      <Pill label={t("today.history")} icon={earlierOpen ? "up" : "down"} open={earlierOpen} onPress={() => setEarlierOpen(!earlierOpen)} />
       {coming > 0 && <Pill label={t("whatMatters.comingUpPill", { count: coming })} icon="calendar" open={comingOpen} onPress={() => setComingOpen(!comingOpen)} />}
     </View>
   );
@@ -81,11 +81,11 @@ function Entry({ d, now, first, digest, pills }: { d: Drawn; now: number; first:
   return null;
 }
 
-function Pill({ label, icon, open, onPress }: { label: string; icon: "chevron.up" | "chevron.down" | "calendar"; open: boolean; onPress: () => void }) {
+function Pill({ label, icon, open, onPress }: { label: string; icon: "up" | "down" | "calendar"; open: boolean; onPress: () => void }) {
   const p = usePalette();
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onPress} hitSlop={6} style={({ pressed }) => [styles.pill, { borderColor: p.hair, backgroundColor: pressed ? p.fill : "transparent" }]}>
-      <SymbolView name={icon} size={12} tintColor={open ? p.ink : p.ink2} />
+      <Icon name={icon} size={12} color={open ? p.ink : p.ink2} />
       <Text style={[styles.pillText, { color: open ? p.ink : p.ink2 }]}>{label}</Text>
     </Pressable>
   );

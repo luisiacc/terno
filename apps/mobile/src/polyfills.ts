@@ -1,6 +1,6 @@
 /**
  * What Hermes, the phone's JavaScript engine, lacks and Terno's shared code uses (plan 370, Stage 1's polyfills start
- * here). Imported first by the root layout, before any module that formats. Each installs only where the engine has
+ * here). Imported first by the entry (index.ts), before any module that formats. Each installs only where the engine has
  * none, with the data for every language Terno ships (`LOCALE_IDS`; polyfills.test.ts checks the two lists agree).
  */
 // first: the plural and list polyfills resolve every tag through Intl.Locale ("es-MX" threw without it)

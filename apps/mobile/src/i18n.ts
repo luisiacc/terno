@@ -1,6 +1,6 @@
 /**
  * The phone's language: the system's, through the same catalogs and t() as the
- * desktop. Imported first by the root layout so every screen reads it set.
+ * desktop. Imported by the entry (index.ts), after the polyfills, so every screen reads it set.
  */
 import { resolveLocale, setLocale } from "@terno/i18n";
 import es from "@terno/i18n/locales/es";

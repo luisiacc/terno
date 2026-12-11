@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ThreadSummary } from "@terno/core";
 import { readerHref, type ListTab } from "../routes";
-import { usePalette } from "../theme";
+import { metrics, usePalette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 
 /**
@@ -56,7 +56,7 @@ const DOT = 8;
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: 12, paddingTop: PAD_TOP, paddingBottom: 13, paddingHorizontal: 20 },
-  hair: { position: "absolute", top: 0, left: 72, right: 0, height: StyleSheet.hairlineWidth },
+  hair: { position: "absolute", top: 0, left: metrics.hairInset, right: 0, height: StyleSheet.hairlineWidth },
   // on the avatar's middle
   unread: { position: "absolute", left: 6, top: PAD_TOP + (AVATAR - DOT) / 2, width: DOT, height: DOT, borderRadius: DOT / 2 },
   main: { flex: 1, minWidth: 0 },

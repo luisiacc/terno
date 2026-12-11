@@ -3,6 +3,9 @@ import { CATEGORY_COLORS } from "@terno/core";
 import { StyleSheet, Text, View } from "react-native";
 import { usePalette } from "../theme";
 
+/** the quiet one (slate): a line of Earlier, nobody's own */
+export const NEUTRAL = 8;
+
 /** A person's color, 1…8, from their address (or name), as the desktop picks it (`avatarColor`). */
 export const colorOf = (seed: string): number => CATEGORY_COLORS.indexOf(avatarColor(seed.toLowerCase())) + 1;
 
