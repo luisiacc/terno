@@ -3,6 +3,7 @@ import {
   baseSubject,
   capFilterName,
   filterRuleSchema,
+  inDomain,
   normalizeText,
   redactAddresses,
   subjectKey,
@@ -251,7 +252,8 @@ export class ActionsService {
     // a dropped group isn't a sender (revision 6): only a domain that's wholly dropped, and nobody's shared one, can say it
     const keptDomains = new Set(p.keptGroups.map((g) => g.domain));
     const dropped = [...new Set(p.droppedGroups.map((g) => g.domain))];
-    const fits = dropped.every((d) => d !== "" && !keptDomains.has(d) && !CONSUMER_DOMAINS.has(d)) && conditions.length + dropped.length <= CONDITIONS_MAX;
+    // plan 393: a domain's condition takes its subdomains, so a kept subdomain of a dropped one can't be said either
+    const fits = dropped.every((d) => d !== "" && ![...keptDomains].some((k) => inDomain(k, d)) && !CONSUMER_DOMAINS.has(d)) && conditions.length + dropped.length <= CONDITIONS_MAX;
     if (!fits) return { keep: { kind: "disabled", reason: "exceptions" }, conditions };
     const held: Condition[] = [...conditions, ...dropped.map((value): Condition => ({ field: "fromDomain", op: "equals", value, negate: true }))];
     if (!filterRuleSchema.safeParse(this.ruleFor(p.plan, held, 1)).success) return { keep: { kind: "disabled", reason: "exceptions" }, conditions };

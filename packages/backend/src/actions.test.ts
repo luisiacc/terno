@@ -867,6 +867,17 @@ describe("+ new mail too", () => {
       if (s.status !== "done") throw new Error(s.status);
       expect(s.preview.keep).toEqual({ kind: "disabled", reason: "exceptions" });
     });
+
+    it("plan 393: a dropped domain with a kept subdomain can't say it either (its condition would take the subdomain too)", async () => {
+      const { model, put, preview, check } = await setup();
+      await put({ subject: "Invoice one", from: { name: "Ana", email: "ana@news.both.test" } });
+      await put({ subject: "Invoice two", from: { name: "Bob", email: "bob@both.test" } });
+      model.check = dropping("Bob");
+      const p = await preview({ meaning: true });
+      const r = await check(p);
+      if (r.status !== "done") throw new Error(r.status);
+      expect(r.preview.keep).toEqual({ kind: "disabled", reason: "exceptions" });
+    });
   });
 });
 
