@@ -715,7 +715,8 @@ export function TextBody({ text, marks, quotes, accountId }: { text: string; /**
   useEffect(() => () => marksChanged(), []);
   // the whole body, links and the history shown included, is marked under one budget: a long mail repeating the words is
   // a few hundred marks, not one each (Codex series review)
-  const splits = useMemo(() => ({ main: linkPieces(main), quoted: quoted && showQuoted ? linkPieces(quoted) : { pieces: [], hrefs: [] } }), [main, quoted, showQuoted]);
+  // (in NFC, as the matchers read it and as an HTML mail's marked text is set: a match's offsets are the text's own)
+  const splits = useMemo(() => ({ main: linkPieces(main.normalize("NFC")), quoted: quoted && showQuoted ? linkPieces(quoted.normalize("NFC")) : { pieces: [], hrefs: [] } }), [main, quoted, showQuoted]);
   // (a phrase is found across a link's edge, the reply and its history apart: plan 394)
   const scope = useId();
   const pieces = useMemo(() => {

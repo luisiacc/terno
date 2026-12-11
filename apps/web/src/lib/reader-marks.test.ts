@@ -153,5 +153,10 @@ describe("plan 394: a plain-text body's find across its links", () => {
     const parts = markTextParts(["see you", " then", "see you"], phrase("then see"), "s", [2]);
     expect(parts.every((p) => p === null)).toBe(true);
   });
+
+  it("parts that don't spell the text read (a normalization changed it) mark nothing, never move a link's text (Codex code review)", () => {
+    expect(markTextParts(["Hello \u0344"], phrase("Hello"), "s")).toEqual([null]);
+    expect(markTextParts(["Cafe\u0301 ", "https://example.com"], phrase("example"), "s").every((p) => p === null)).toBe(true);
+  });
 });
 

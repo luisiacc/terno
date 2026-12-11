@@ -28,6 +28,11 @@ describe("links in plain-text mail (plan 394)", () => {
     expect(mailtoLink(href)?.to).toBe("ana%team@acme.example");
   });
 
+  it("an address starting with _ is the whole address (Codex code review)", () => {
+    expect(links("write to _ops@acme.example.")).toEqual([["_ops@acme.example", "mailto:_ops@acme.example"]]);
+    expect(links("_see_ https://acme.example")).toEqual([["https://acme.example", "https://acme.example"]]);
+  });
+
   it("nothing in words, other schemes or a URL inside a word", () => {
     expect(links("nothing here, javascript:alert(1), ahttps://x.example, www.santo")).toEqual([]);
   });
@@ -55,6 +60,12 @@ describe("links written as text in HTML mail (plan 394)", () => {
     expect(linkify("<p>https://acme.example/<b>reset</b></p>").querySelectorAll("a")).toHaveLength(0);
     expect(linkify("<p><b>https://acme.example</b>.</p>").querySelector("a")?.getAttribute("href")).toBe("https://acme.example");
     expect(linkify("<p>https://acme.example<br>next line</p>").querySelector("a")?.getAttribute("href")).toBe("https://acme.example");
+  });
+
+  it("a URL another element carries on past punctuation isn't cut short; one ending its block links (Codex code review)", () => {
+    expect(linkify("<p>https://example.com<span>.au/reset</span></p>").querySelectorAll("a")).toHaveLength(0);
+    expect(linkify("<p>https://acme.example</p><span>Thanks</span>").querySelector("a")?.getAttribute("href")).toBe("https://acme.example");
+    expect(linkify("<p>Write to _ops@acme.example</p>").querySelector("a")?.getAttribute("href")).toBe("mailto:_ops@acme.example");
   });
 
   it("leaves text with nothing to link as it is", () => {

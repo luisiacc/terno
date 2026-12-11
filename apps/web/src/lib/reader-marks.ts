@@ -191,7 +191,8 @@ export function markTextParts(pieces: readonly string[], match: BodyMatch | null
     const read = run.join("").slice(0, Math.max(0, chars));
     chars -= read.length;
     const found = read && marks > 0 ? match.parts(read) : null;
-    if (found) {
+    // (parts that don't spell the text read, as a normalization may make them, mark nothing: never a link's text moved)
+    if (found && found.reduce((n, p) => n + p.text.length, 0) === read.length) {
       // each part laid over the pieces it spans, by offset (both in order: one pass)
       let piece = 0, pieceStart = 0, at = 0;
       for (const part of found) {

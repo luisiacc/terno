@@ -1,4 +1,17 @@
-import { linksIn, type FoundLink } from "@terno/richtext";
+import { isEmailAddress, linksIn, type FoundLink } from "@terno/richtext";
+
+/**
+ * Every link in `text`, as `linksIn` finds them, but a bare address whole: the tokenizer takes a leading "_" for an
+ * emphasis mark, where "_ops@acme.example" is an address of its own (Codex review of plan 394).
+ */
+export function textLinks(text: string): FoundLink[] {
+  return linksIn(text).map((link) => {
+    if (!link.href.startsWith("mailto:") || /^mailto:/i.test(text.slice(link.start, link.end))) return link;
+    let start = link.start;
+    while (start > 0 && text[start - 1] === "_" && isEmailAddress(text.slice(start - 1, link.end))) start--;
+    return start === link.start ? link : { start, end: link.end, href: `mailto:${text.slice(start, link.end)}` };
+  });
+}
 
 /**
  * Where a link found in `text` goes: the tokenizer's href, but a bare address as written, its "%" a character rather than
@@ -19,7 +32,7 @@ export function linkPieces(text: string): { pieces: string[]; hrefs: (string | n
   const pieces: string[] = [];
   const hrefs: (string | null)[] = [];
   let at = 0;
-  for (const link of linksIn(text)) {
+  for (const link of textLinks(text)) {
     pieces.push(text.slice(at, link.start));
     hrefs.push(null);
     pieces.push(text.slice(link.start, link.end));
