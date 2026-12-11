@@ -92,9 +92,10 @@ describe("the Follow-ups list's question", () => {
     expect(inboxAccounts([{ id: 2, unified: false }])).toEqual({});
   });
 
-  it("names a space's accounts always, those kept out of the Inbox left out while any is in it (plan 382 §6)", () => {
+  it("names every account of a space, those kept out of the all-accounts Inbox too (plan 382 §6; Astra's review, 11)", () => {
     expect(inboxAccounts([{ id: 1 }, { id: 2, unified: true }], true)).toEqual({ accounts: [1, 2] });
-    expect(inboxAccounts([{ id: 1 }, { id: 2, unified: false }], true)).toEqual({ accounts: [1] });
+    // a mixed space: the space names its accounts, the all-accounts Inbox's rule isn't its
+    expect(inboxAccounts([{ id: 1 }, { id: 2, unified: false }], true)).toEqual({ accounts: [1, 2] });
     expect(inboxAccounts([{ id: 2, unified: false }], true)).toEqual({ accounts: [2] });
   });
 });

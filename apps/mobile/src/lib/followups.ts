@@ -72,12 +72,13 @@ export function lateCount(rows: readonly FollowupRow[] | undefined, listed: read
 /**
  * `followups.threads`' (and To sort's) question: never an account kept out of all accounts' Inbox (plan 356), as the
  * desktop's lists. With every account kept out (one account, kept out), its own is the Inbox (`firstInbox`): all of them.
- * In a space (plan 382 §6, `scoped`) the accounts are the space's, always named: no list means every account.
+ * In a space (plan 382 §6, `scoped`) the accounts are every one of the space's, always named (no list means every
+ * account): the space chose them, so the all-accounts Inbox's rule doesn't apply (Astra's review, 11).
  */
 export function inboxAccounts(accounts: readonly { id: number; unified?: boolean }[], scoped = false): { accounts?: number[] } {
+  if (scoped) return { accounts: accounts.map((a) => a.id) };
   const out = outOfAllInbox(accounts);
   const inside = accounts.filter((a) => !out.includes(a.id)).map((a) => a.id);
-  if (scoped) return { accounts: inside.length ? inside : accounts.map((a) => a.id) };
   return out.length && inside.length ? { accounts: inside } : {};
 }
 
