@@ -151,3 +151,56 @@ Astra (GPT-6.2, high) made 10 points. Nine are fixed, each with a contract case.
    - finalizing or closing from inside a step is refused, and the connection stays usable.
 9. **The fake honours the arity.** The driver's fake of the module registers functions with the arity it's given, and a call with the wrong count of arguments fails to prepare.
 10. **A native case** reads an integer past 2^53 as a BigInt and echoes it exactly through a function.
+
+### Astra's review of step 2 (the polyfills)
+
+Astra (GPT-6.2, high) made 11 points. Nine are fixed, each with a test that fails without its fix. Two need native text support and wait for it, as below. Measured on the simulator at `terno://dev/runtime`:
+
+- **@noble's SHA-256 under Hermes:** 1 MB takes ~400 ms.
+- **The native digest:** 18 MB takes 13 ms, all of it on the thread.
+- **`setTimeout(0)`:** ~16 ms, a frame, so every yield on the phone costs about that.
+- **`MessageChannel`:** absent.
+- **`TransformStream`:** present.
+- **`new Response(stream).body`:** `undefined`.
+
+1. **A key's bytes were reachable.** A static method returned them, and a key's algorithm, uses and extractability could be written. Now:
+   - the bytes and the permissions live in a module-private `WeakMap`;
+   - the key is frozen, its metadata is read-only and frozen;
+   - the uses are a copy;
+   - the constructor refuses anyone but `importKey`.
+2. **Graph's incoming mail and Show Original read nothing on the phone.** `truncated()` wrapped the cut stream in a new `Response`, and React Native's `Response` (whatwg-fetch's) drops a stream it is given. The fix is in shared code: `truncated()` returns the body, and `readIncomingBody` takes anything with a `body`.
+3. **Hashing blocked the thread.** An 18 MB attachment's fingerprint was hashed in one turn, at @noble's speed. Digests now go to expo-crypto's native one (CommonCrypto, MessageDigest) through `makeSubtle({ digest })`. Without a native digest, @noble hashes 64 KB slices, letting the thread go after each 8 ms run.
+4. **Ed25519 is now verified as Node's OpenSSL does it**, not as noble's cofactored check does:
+   - S below the order;
+   - a canonical key that isn't of small order;
+   - `[S]B − [k]A` encoding to R's own bytes.
+
+   A differential test against Node covers torsion in R, torsion in the key (both answers), every small-order key, non-canonical keys and S + L. The device refuses a torsion-in-R vector that noble accepts.
+5. **The incoming processor's yield between text parts** made a `MessageChannel`, which React Native lacks. Shared code now uses a timer where there is none.
+6. **Shift_JIS and the other charsets Hermes' `TextDecoder` lacks**, so a Japanese subject could become mojibake. *Waits for the native text module* (see below).
+7. **`Intl.Segmenter` for CJK.** The FormatJS polyfill has no dictionary, so it splits 東京都内 into single characters where ICU gives 東京 / 都内, and AI's cut at a word can keep one more character than on the desktop. This is only where the text is cut: it isn't a wrong answer, and nothing synced depends on it. *Waits for the native text module.*
+8. **`DecompressionStream`** for the Gmail check's look inside a .tgz. It is now `installDecompression` on fflate, with these bounds:
+   - input fed in 1 KB slices, at most ~1 MB of output each;
+   - the thread let go after each 256 KB of output, so a reader stopping at its bound cancels a gzip bomb within a slice.
+
+   The shared `gmailBlocked` finds a `.ps1` in a .tgz with it, and returned null without it.
+9. **Key import checks the uses and the HMAC length as Node does.** The same cases get the same error names from both. A bit length in part of a byte is refused as unsupported.
+10. **AES-GCM takes only the protocol's 12-byte IV.** Any other length is `NotSupportedError`, and an encryption failure is `OperationError`.
+11. **The tests.**
+    - The polyfill test removes Node's `crypto` and `DecompressionStream` first, and checks the Expo stand-in is called, its digest too.
+    - The AES test decrypts Node's ciphertext with the phone's subset.
+
+**The native text module** (6 and 7), built with Stage 3's mail reading: one small Expo module with two calls.
+
+- **Decoding a charset Hermes lacks:**
+  - iOS: `CFStringConvertIANACharSetNameToEncoding`;
+  - Android: `java.nio.charset`;
+  - wrapped behind `TextDecoder` for labels Hermes refuses.
+- **Word boundaries:**
+  - iOS: `CFStringTokenizer`;
+  - Android: ICU's `BreakIterator`;
+  - behind `Intl.Segmenter`'s word granularity.
+
+Until then, Japanese, Chinese and Korean mail on the phone reads with the fallbacks above. The demo has none.
+
+**AES-GCM and HMAC stay on @noble.** The protocol seals small records, so this hasn't been measured on large inputs. If sync ever seals large blobs, measure it first.

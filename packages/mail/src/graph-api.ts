@@ -322,9 +322,12 @@ function createSlots(width: number) {
   };
 }
 
-/** The first `max` bytes of a body, the rest cancelled: over the capture policy, the worker reads its headers only. */
-/** A response cut at `max` bytes (exported for its test) */
-export function truncated(response: Response, max: number): Response {
+/**
+ * The first `max` bytes of a body, the rest cancelled: over the capture policy, the worker reads its headers only
+ * (exported for its test). A body, never a new Response around it: React Native's Response drops a stream it's given, so
+ * the phone read none (plan 376, Astra's review of step 2, 2).
+ */
+export function truncated(response: Response, max: number): { readonly body: ReadableStream<Uint8Array> | null } {
   const reader = response.body?.getReader();
   if (!reader) return response;
   let seen = 0;
@@ -344,7 +347,7 @@ export function truncated(response: Response, max: number): Response {
     },
     cancel(reason) { return reader.cancel(reason); },
   });
-  return new Response(stream, { status: response.status, headers: response.headers });
+  return { body: stream };
 }
 
 /** A search box query as KQL: words only (anything else is a space), each property's words restricted to it. */

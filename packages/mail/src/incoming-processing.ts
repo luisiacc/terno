@@ -399,7 +399,14 @@ function unitsText(units: Uint16Array): string {
 async function restoreIncomingText(result: IncomingWireResult, check: () => void, preserveParts = false): Promise<IncomingProcessingResult> {
   const fields = result.textParts!;
   if (!record(fields) || Object.keys(fields).some((key) => key !== "text" && key !== "html")) throw new IncomingProcessingError("worker-fault");
-  const channel = new MessageChannel();
+  // a macrotask between parts: a MessageChannel's where there is one (no 4 ms clamp), a timer's on the phone, whose
+  // React Native has none (plan 376, Astra's review of step 2, 5)
+  const channel = typeof MessageChannel === "function" ? new MessageChannel() : undefined;
+  const nextTask = () => new Promise<void>((resolve) => {
+    if (!channel) { setTimeout(resolve, 0); return; }
+    (channel.port1 as typeof channel.port1 & { onmessage: (() => void) | null }).onmessage = () => resolve();
+    channel.port2.postMessage(0);
+  });
   let complete = false;
   try {
     for (const field of ["text", "html"] as const) {
@@ -419,7 +426,7 @@ async function restoreIncomingText(result: IncomingWireResult, check: () => void
           levels[level] = text;
         }
         parts[index] = new Uint16Array(0);
-        await new Promise<void>((resolve) => { (channel.port1 as typeof channel.port1 & { onmessage: (() => void) | null }).onmessage = () => resolve(); channel.port2.postMessage(0); });
+        await nextTask();
       }
       parts.length = 0;
       let text = "";
@@ -434,6 +441,6 @@ async function restoreIncomingText(result: IncomingWireResult, check: () => void
   } finally {
     if (!complete && result.message.bodyParts) { for (const parts of Object.values(result.message.bodyParts)) parts.length = 0; delete result.message.bodyParts; }
     for (const field of ["text", "html"] as const) if (Array.isArray(fields[field])) fields[field]!.length = 0;
-    channel.port1.close(); channel.port2.close();
+    channel?.port1.close(); channel?.port2.close();
   }
 }

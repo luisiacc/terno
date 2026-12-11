@@ -1,9 +1,10 @@
 // Plan 259 stage 2a: the Graph provider's read side against a synthetic Graph (test/microsoft.fixture.ts).
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FlagUpdate, IncomingMessage, ProviderFolder } from "@terno/store";
 import { createNodeIncomingProcessor } from "../../backend/src/incoming-worker";
 import { createGraphApiProvider, GRAPH_CONCURRENCY, GraphApiError, graphSearch, truncated, type GraphTokenSource } from "./graph-api";
 import { IncomingPipeline } from "./incoming";
+import { readIncomingBody } from "./incoming-body";
 import { requestHttp } from "./provider-http";
 import { SyntheticMicrosoft } from "./test/microsoft.fixture";
 import { type AccountRequests, type MailProvider, type Observation429, type ProviderContext, type SyncSink } from "./types";
@@ -743,6 +744,16 @@ describe("Graph provider: flag snapshots, bodies, search", () => {
     await end;
     expect(ended).toBe(true);
     expect(source.body!.locked).toBe(false);
+  });
+
+  it("plan 376, Astra's review of step 2 (2): the cut body reaches its reader where Response drops a stream it's given (React Native's)", async () => {
+    const source = new Response(new Uint8Array(20).fill(0x61));
+    vi.stubGlobal("Response", class { readonly body = undefined; });
+    try {
+      const body = await readIncomingBody(truncated(source, 15), { signal: new AbortController().signal, limit: 100, promote: async () => () => {} });
+      expect(body.bytes).toBe(15);
+      body.release();
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("plan 272's code review #1: a closed Show original stops waiting on a mailbox proof another request started, and gives its read permit back", async () => {

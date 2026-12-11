@@ -4,10 +4,11 @@
  * that formats or hashes. Each installs only where the engine has none, with the data for every language Terno ships
  * (`LOCALE_IDS`; polyfills.test.ts checks the two lists agree). Hermes already has TextEncoder and a TextDecoder that
  * knows UTF-8 (with `fatal`), windows-1252, latin1 and the ISO-8859 family; Expo adds DOMException, structuredClone,
- * fetch with streaming bodies, AbortSignal.any and Blob.
+ * fetch with streaming bodies, AbortSignal.any, Blob and TransformStream.
  */
-import { getRandomValues, randomUUID } from "expo-crypto";
+import { digest, getRandomValues, randomUUID, type CryptoDigestAlgorithm } from "expo-crypto";
 import { installCrypto } from "./host/crypto";
+import { installDecompression } from "./host/decompression";
 // first: the plural and list polyfills resolve every tag through Intl.Locale ("es-MX" threw without it)
 import "@formatjs/intl-getcanonicallocales/polyfill.js";
 import "@formatjs/intl-locale/polyfill.js";
@@ -22,8 +23,12 @@ import "@formatjs/intl-listformat/locale-data/es.js";
 // AI's cut at a word (cutAtWord in @terno/ai's dated.ts): words and graphemes, no locale data needed
 import "@formatjs/intl-segmenter/polyfill.js";
 
-// crypto: the device's CSPRNG for random values and ids, the @noble libraries for crypto.subtle's subset
+// crypto: the device's CSPRNG for random values and ids, its digests, the @noble libraries for the rest of crypto.subtle's subset
 installCrypto(globalThis as { crypto?: Partial<Crypto> }, {
   getRandomValues: (array) => getRandomValues(array as unknown as Uint8Array) as unknown as typeof array,
   randomUUID,
+  // CommonCrypto on iOS, MessageDigest on Android: @noble's SHA-256 runs at ~2.5 MB/s on Hermes (terno://dev/runtime)
+  digest: (hash, data) => digest(hash as CryptoDigestAlgorithm, data),
 });
+// the Gmail check's look inside a .tgz (gmail-blocked.ts)
+installDecompression(globalThis as Parameters<typeof installDecompression>[0]);

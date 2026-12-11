@@ -14,7 +14,7 @@ export interface IncomingBody {
 }
 
 /** Own exact buffers before transfer; never keep pulling while waiting for promotion. */
-export async function readIncomingBody(response: Response, options: { signal: AbortSignal; limit: number; promote(signal: AbortSignal): Promise<() => void> }): Promise<IncomingBody> {
+export async function readIncomingBody(response: { readonly body: ReadableStream<Uint8Array> | null }, options: { signal: AbortSignal; limit: number; promote(signal: AbortSignal): Promise<() => void> }): Promise<IncomingBody> {
   const { signal, limit } = options;
   if (!Number.isSafeInteger(limit) || limit <= 0) throw new RangeError("Invalid incoming response limit");
   const reader = response.body?.getReader();

@@ -379,6 +379,19 @@ it("reconstructs exact transferred UTF16 text, including a surrogate pair crossi
   } finally { await h.processor.close(); }
 });
 
+it("plan 376, Astra's review of step 2 (5): restores text in parts on a runtime with no MessageChannel (React Native's)", async () => {
+  const h = harness();
+  vi.stubGlobal("MessageChannel", undefined);
+  try {
+    const pending = h.processor.run(input(), new AbortController().signal);
+    const parts = [new Uint16Array(32768).fill(67), new Uint16Array([68])];
+    const packed = { kind: "mime" as const, message: { ...result.message, text: null, html: null }, textParts: { text: parts } };
+    h.answer(h.hosts[0]!, packed);
+    expect((await pending).message.text === "C".repeat(32768) + "D").toBe(true);
+    await h.processor.whenIdle();
+  } finally { vi.unstubAllGlobals(); await h.processor.close(); }
+});
+
 it("restores a part exactly across its internal decoding chunks: a pair split at 8,192 units, lone surrogates kept", async () => {
   const h = harness();
   try {
