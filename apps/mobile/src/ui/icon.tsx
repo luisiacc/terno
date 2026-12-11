@@ -38,6 +38,7 @@ const ICONS = {
   forward: { ios: "arrowshape.turn.up.right", android: "forward" },
   replyAll: { ios: "arrowshape.turn.up.left.2", android: "reply_all" },
   accounts: { ios: "envelope", android: "mail" },
+  add: { ios: "plus.circle", android: "add_circle" },
   general: { ios: "gearshape", android: "settings" },
   about: { ios: "info.circle", android: "info" },
   write: { ios: "sparkles", android: "auto_awesome" },

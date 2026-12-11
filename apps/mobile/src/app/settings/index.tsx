@@ -19,6 +19,9 @@ import { type } from "../../ui/type";
  * Mail (Accounts, Spaces with two accounts or more, General, AI: plan 380, Storage: plan 383), Sorting (Categories, Rules:
  * plan 382), Writing (Signatures, Snippets) and App (About Terno). A section comes when what it opens is built (no dead
  * rows). The card opens My Account: Terno Pro and the account's devices (plan 380 §3).
+ *
+ * Plan 385 §3: with your own mail, Add account comes first, above the card; the sample mail's section keeps the way to
+ * your own, then Terno Pro, which opens My Account's card (shown there, not sold: plan 347).
  */
 export default function Settings() {
   const router = useRouter();
@@ -45,6 +48,12 @@ export default function Settings() {
           {which === "demo" && (
             <Section title={t("mobile.sample.title")} note={t("mobile.sample.body")}>
               <Row first icon="accounts" label={t("mobile.sample.add")} accessory={{ kind: "next" }} onPress={() => void switchMailbox("mail")} />
+              <Row first={false} icon="ai" label={t("mobile.pro.title")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/my-account" as Href)} />
+            </Section>
+          )}
+          {which === "mail" && (
+            <Section>
+              <Row first icon="add" label={t("mobile.account.add")} tone="accent" accessory={{ kind: "next" }} onPress={() => router.push("/settings/add-account" as Href)} />
             </Section>
           )}
           {me && <MeCard me={me} plan={proStanding(boot.plan, !!boot.owner)} onPress={() => router.push("/settings/my-account" as Href)} />}

@@ -1,19 +1,20 @@
-import { APPLE_PRO_PRODUCT_ID, appleOffered, appleVia, createApplePurchase, type AppleOutcome, type ApplePurchaseFlow, type ApplePurchaseState } from "@terno/client/apple-purchase";
+import { APPLE_PRO_PRODUCT_ID, appleOffered, appleOfferView, appleVia, createApplePurchase, type AppleOutcome, type ApplePurchaseFlow, type ApplePurchaseState } from "@terno/client/apple-purchase";
 import { deviceName, deviceWhen, devicesShown, groupedCode, notAddedLines, orderedDevices, pairingFailureLine, seenLine } from "@terno/client/devices";
 import { dayDate } from "@terno/client/format";
-import { proStanding, type DevicesAccount, type DevicesOutcome } from "@terno/client/pro";
+import { PRO_BENEFITS, proLine, proStanding, type DevicesAccount, type DevicesOutcome } from "@terno/client/pro";
 import { legalPage } from "@terno/client/terno-links";
 import { PROVIDER, proRouting } from "@terno/client/pro-routing";
-import type { DevicesState, DeviceView, Plan } from "@terno/core";
+import type { DevicesState, DeviceView } from "@terno/core";
 import type { ManagedAi } from "@terno/core/rpc";
 import { PAIR_CODE_DIGITS } from "@terno/core";
 import { getLocale, localeTag, rich, t, type Key } from "@terno/i18n";
 import { Stack, useNavigation, useRouter, type Href } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { appStore } from "../../../modules/terno-iap";
 import { restoreMark } from "../../host/expo";
 import { useBoot } from "../../lib/boot";
+import { useSwitchMailbox } from "../../lib/mailbox-context";
 import { codeHandoff } from "../../lib/code-handoff";
 import { devicesStore } from "../../lib/devices-store";
 import { useDevicesCommands, useDevicesState, usePro } from "../../lib/pro";
@@ -27,19 +28,16 @@ import { type } from "../../ui/type";
 
 const longDate = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "numeric", month: "long" }).format(ms);
 
-/** Pro's line: its name, with when it renews or until when it lasts (a date the token doesn't give reads as plain Pro) */
-function proLine(plan: Extract<Plan, { tier: "pro" }>): string {
-  const name = plan.name ?? t("pro.plan.pro");
-  if (plan.periodEnd === null) return name;
-  return t(plan.renews ? "pro.plan.renews" : "pro.plan.until", { name, date: longDate(plan.periodEnd) });
-}
-
 /**
  * Settings → My Account (plan 380 §3, design 13): Terno Pro, then the account's devices. Pro says its plan and renewal,
  * asks for Terno AI's yes where it's waiting for one, and signs out; on Free, Sign in to Terno Pro sends the code, and
  * Pro is offered through the App Store (plan 372). A purchase is managed where it was made: iOS's own sheet for one
  * bought here, never a website named for one bought on terno.app (App Store 3.1.1). Devices is the desktop's (plan 320): the list with Remove, this phone's own join, the code another device
  * types, and the two switches; an act that needs a code to the Terno account first asks for it, then runs.
+ *
+ * Plan 385 §4: what the App Store offer shows is `appleOfferView`'s. In the sample mail Pro's card is shown and not sold
+ * (plan 347), its button the way to your own mail; with yours, the Free row leads to the offer, or says in one line why
+ * there's none (an empty catalog). The sample mail reads nothing from Terno's server here.
  */
 export default function MyAccount() {
   const boot = useBoot();
@@ -47,9 +45,18 @@ export default function MyAccount() {
   const navigation = useNavigation();
   const pro = usePro();
   const devices = useDevicesCommands();
+  const demo = boot?.demo;
   // Terno's plans, read as this opens (the backend reads at most hourly); the devices' list from the server, likewise
-  useEffect(() => pro.readPlans(), [pro]);
-  useEffect(() => void devices.read(), [devices]);
+  useEffect(() => {
+    if (demo === false) pro.readPlans();
+  }, [pro, demo]);
+  useEffect(() => {
+    if (demo === false) void devices.read();
+  }, [devices, demo]);
+  // StoreKit's price, read only where a card shows it: the sample mail's, or one that sells
+  const apple = useAppleFlow(!!boot && !!appStore && (boot.demo || appleOffered(boot.plan, { demo: boot.demo, storeKit: true })));
+  const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const [offerAt, setOfferAt] = useState<number | null>(null);
   if (!boot) {
     return (
       <>
@@ -68,13 +75,20 @@ export default function MyAccount() {
     if (!navigation.isFocused()) return;
     code("stepUp", then ? codeHandoff.wait(then) : undefined);
   };
+  const view = appleOfferView(boot.plan, { demo: boot.demo, storeKit: !!appStore }, apple.state);
+  const card = view.kind === "sample" || view.kind === "sell";
+  const free: FreeOffer = { line: view.kind === "closed" ? t("mobile.pro.closed") : null, onPress: card && offerAt !== null ? () => scroll.current?.scrollTo({ y: offerAt, animated: false }) : undefined };
   return (
     <>
       <Stack.Screen options={{ title: t("settings.tab.account") }} />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
-        <ProSection standing={standing} owner={boot.owner?.email ?? null} managed={boot.settings.ai.managed ?? null} onCode={code} />
-        {/* plan 372: Pro through the App Store, where the desktop would offer it (never in the sample mail) */}
-        {appleOffered(boot.plan, { demo: boot.demo, storeKit: !!appStore }) && <AppleOffer />}
+      <ScrollView ref={scroll} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
+        <ProSection standing={standing} owner={boot.owner?.email ?? null} managed={boot.settings.ai.managed ?? null} onCode={code} free={free} />
+        {/* plan 372: Pro through the App Store, where the desktop would offer it; plan 385: shown, not sold, in the sample mail */}
+        {card && (
+          <View onLayout={(e) => setOfferAt(e.nativeEvent.layout.y)}>
+            {view.kind === "sell" && apple.flow ? <AppleOffer flow={apple.flow} state={apple.state} missing={view.missing} /> : view.kind === "sample" ? <SampleOffer price={view.price} /> : null}
+          </View>
+        )}
         {standing.kind !== "unavailable" && <DevicesSection onStepUp={stepUp} />}
       </ScrollView>
     </>
@@ -87,7 +101,17 @@ function aiLine(managed: ManagedAi | null, consent: boolean): string {
   return consent && managed?.state !== "needsConsent" ? t("pro.plan.pro.hint") : t("pro.plan.pro.waiting");
 }
 
-function ProSection({ standing, owner, managed, onCode }: { standing: ReturnType<typeof proStanding>; owner: string | null; managed: ManagedAi | null; onCode: (purpose: "signIn" | "again") => void }) {
+/** Plan 385 §4: the Free row, leading to the offer below where one shows, or saying why there's none */
+interface FreeOffer {
+  line: string | null;
+  onPress?: () => void;
+}
+
+function FreeRow({ hint, offer }: { hint: string; offer: FreeOffer }) {
+  return <Row first label={t("pro.plan.free")} lines={[{ text: hint }, ...(offer.line ? [{ text: offer.line }] : [])]} accessory={offer.onPress ? { kind: "next" } : undefined} hint={offer.onPress ? t("mobile.pro.free.offer") : undefined} onPress={offer.onPress} />;
+}
+
+function ProSection({ standing, owner, managed, onCode, free }: { standing: ReturnType<typeof proStanding>; owner: string | null; managed: ManagedAi | null; onCode: (purpose: "signIn" | "again") => void; free: FreeOffer }) {
   const p = usePalette();
   const pro = usePro();
   const [consenting, setConsenting] = useState(false);
@@ -116,19 +140,19 @@ function ProSection({ standing, owner, managed, onCode }: { standing: ReturnType
     case "unavailable":
       return (
         <Section title={t("pro.plan.title")}>
-          <Row first label={t("pro.plan.free")} lines={[{ text: t("mobile.pro.free.hint") }]} />
+          <FreeRow hint={t("mobile.pro.free.hint")} offer={free} />
         </Section>
       );
     case "free":
       // signed in to a Terno account without Pro: said, with Sign out (Astra's review, 5)
       return standing.account ? (
         <Section title={t("pro.plan.title")}>
-          <Row first label={t("pro.plan.free")} lines={[{ text: t("pro.linked", { email: standing.account }) }]} />
+          <FreeRow hint={t("pro.linked", { email: standing.account })} offer={free} />
           <Row first={false} tone="danger" label={t("pro.signOut")} onPress={signOut} />
         </Section>
       ) : (
         <Section title={t("pro.plan.title")} note={standing.canSignIn ? t("mobile.pro.signIn.hint") : t("pro.confirm.noOwner")}>
-          <Row first label={t("pro.plan.free")} lines={[{ text: t("mobile.pro.free.hint") }]} />
+          <FreeRow hint={t("mobile.pro.free.hint")} offer={free} />
           {standing.canSignIn && <Row first={false} tone="accent" label={t("mobile.pro.signIn")} accessory={{ kind: "next" }} onPress={() => onCode("signIn")} />}
         </Section>
       );
@@ -175,8 +199,6 @@ function ProSection({ standing, owner, managed, onCode }: { standing: ReturnType
   }
 }
 
-const BENEFITS = ["pro.plan.benefit.1", "pro.plan.benefit.2", "pro.plan.benefit.3", "pro.plan.benefit.4", "pro.plan.benefit.5", "pro.plan.benefit.6"] as const satisfies readonly Key[];
-
 /** what each outcome of Get Pro or Restore Purchases says; `pro` is said by the plan itself, which turns to Pro */
 const OUTCOME_LINE = {
   pending: "mobile.pro.apple.pending",
@@ -188,58 +210,88 @@ const OUTCOME_LINE = {
 } as const satisfies Record<Exclude<AppleOutcome, "pro">, Key>;
 
 /**
+ * The App Store's purchase flow for this mailbox's client, made in the effect so a remount never keeps one already
+ * disposed; only while `active` (a card that shows StoreKit's price). Its state is null until the product is read.
+ */
+function useAppleFlow(active: boolean): { flow: ApplePurchaseFlow | null; state: ApplePurchaseState | null } {
+  const client = useClient();
+  const [state, setState] = useState<ApplePurchaseState | null>(null);
+  const [flow, setFlow] = useState<ApplePurchaseFlow | null>(null);
+  useEffect(() => {
+    if (!active || !appStore) return;
+    const made = createApplePurchase(appStore, appleVia(client), setState, { mark: restoreMark });
+    setFlow(made);
+    void made.load(APPLE_PRO_PRODUCT_ID);
+    return () => {
+      made.dispose();
+      setFlow(null);
+      setState(null);
+    };
+  }, [client, active]);
+  return { flow, state };
+}
+
+/** What Pro adds (the desktop's six lines and what Terno AI sends), then StoreKit's price where it's known */
+function ProCard({ price, note, children }: { price: string | null; note?: string; children: ReactNode }) {
+  const p = usePalette();
+  return (
+    <Section title={t("pro.plan.adds")} note={note}>
+      <View style={styles.block}>
+        {PRO_BENEFITS.map((key) => (
+          <Text key={key} style={[type.subhead, { color: p.ink2 }]}>
+            {rich(key, { b: (chunk: string) => <Text key={chunk} style={{ color: p.ink, fontWeight: "600" }}>{chunk}</Text> })}
+          </Text>
+        ))}
+        <Text style={[type.footnote, styles.aside, { color: p.ink2 }]}>{t("pro.buy.ai")}</Text>
+      </View>
+      {price ? (
+        <View accessible accessibilityLabel={`${t("mobile.pro.apple.name")}, ${t("mobile.pro.apple.length")}, ${price}`} style={[styles.block, styles.priced, { borderTopColor: p.hair }]}>
+          <Text style={[type.subhead, { color: p.ink }]}>{t("mobile.pro.apple.name")}</Text>
+          <Text style={[styles.price, { color: p.ink }]}>{price}</Text>
+          <Text style={[type.footnote, { color: p.ink2 }]}>{t("mobile.pro.apple.length")}</Text>
+        </View>
+      ) : null}
+      {children}
+    </Section>
+  );
+}
+
+/**
+ * Plan 385 §4 (Astra's review, 6): the sample mail's Pro, information only. A demo never sells (plan 347), so there's no
+ * Get Pro or Restore: its one button switches to your own mail, where the same card sells.
+ */
+function SampleOffer({ price }: { price: string | null }) {
+  const switchMailbox = useSwitchMailbox();
+  return (
+    <ProCard price={price} note={t("mobile.pro.sample.note")}>
+      <Row first={false} tone="accent" label={t("mobile.pro.sample.add")} onPress={() => void switchMailbox("mail")} />
+    </ProCard>
+  );
+}
+
+/**
  * Plan 372: Pro's offer through the App Store, as the desktop's plan group words it (the six things it adds, what Terno
  * AI sends), with what App Store guideline 3.1.2(c) asks before the purchase: the subscription's title and length, its
  * price (StoreKit's, in the person's currency) largest, how it renews and is cancelled, and the Terms and Privacy. Then
  * Get Pro and Restore Purchases; what came of either stays said under them.
  */
-function AppleOffer() {
+function AppleOffer({ flow, state, missing }: { flow: ApplePurchaseFlow; state: ApplePurchaseState | null; missing: boolean }) {
   const p = usePalette();
-  const client = useClient();
-  const [state, setState] = useState<ApplePurchaseState | null>(null);
-  const [flow, setFlow] = useState<ApplePurchaseFlow | null>(null);
-  // one purchase flow per mailbox's client, made in the effect so a remount never keeps one already disposed
-  useEffect(() => {
-    if (!appStore) return;
-    const made = createApplePurchase(appStore, appleVia(client), setState, { mark: restoreMark });
-    setFlow(made);
-    void made.load(APPLE_PRO_PRODUCT_ID);
-    return () => made.dispose();
-  }, [client]);
   useEffect(() => {
     if (state?.outcome === "pro") snack.show(t("mobile.pro.apple.bought"));
     else if (state?.error) snack.error(state.error);
   }, [state?.outcome, state?.error]);
-  if (!flow) return null;
   const price = state?.product?.displayPrice ?? null;
   const busy = state?.busy ?? null;
   const said = state?.outcome && state.outcome !== "pro" ? t(OUTCOME_LINE[state.outcome]) : null;
   const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
   return (
     <>
-      <Section title={t("pro.plan.adds")} note={price ? t("mobile.pro.apple.terms", { price }) : undefined}>
-        <View style={styles.block}>
-          {BENEFITS.map((key) => (
-            <Text key={key} style={[type.subhead, { color: p.ink2 }]}>
-              {rich(key, { b: (chunk: string) => <Text key={chunk} style={{ color: p.ink, fontWeight: "600" }}>{chunk}</Text> })}
-            </Text>
-          ))}
-          <Text style={[type.footnote, styles.aside, { color: p.ink2 }]}>{t("pro.buy.ai")}</Text>
-        </View>
-        {price ? (
-          <View accessible accessibilityLabel={`${t("mobile.pro.apple.name")}, ${t("mobile.pro.apple.length")}, ${price}`} style={[styles.block, styles.priced, { borderTopColor: p.hair }]}>
-            <Text style={[type.subhead, { color: p.ink }]}>{t("mobile.pro.apple.name")}</Text>
-            <Text style={[styles.price, { color: p.ink }]}>{price}</Text>
-            <Text style={[type.footnote, { color: p.ink2 }]}>{t("mobile.pro.apple.length")}</Text>
-          </View>
-        ) : state?.missing ? (
-          <Row first={false} label={t("mobile.pro.apple.missing")} />
-        ) : (
-          <Row first={false} lead={<ActivityIndicator />} label={t("mobile.loading")} />
-        )}
+      <ProCard price={price} note={price ? t("mobile.pro.apple.terms", { price }) : undefined}>
+        {price ? null : missing ? <Row first={false} label={t("mobile.pro.apple.missing")} /> : <Row first={false} lead={<ActivityIndicator />} label={t("mobile.loading")} />}
         {price && <Row first={false} tone="accent" lead={busy === "buy" ? <ActivityIndicator /> : undefined} label={busy === "buy" ? t("mobile.pro.apple.buying") : t("pro.get", { price })} onPress={busy ? undefined : () => void flow.buy()} />}
         <Row first={false} tone="accent" lead={busy === "restore" ? <ActivityIndicator /> : undefined} label={busy === "restore" ? t("mobile.pro.apple.restoring") : t("mobile.pro.apple.restore")} onPress={busy ? undefined : () => void flow.restore()} />
-      </Section>
+      </ProCard>
       {said ? (
         <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[type.footnote, styles.lead, { color: state?.outcome === "linked" || state?.outcome === "refused" ? p.danger : p.ink2 }]}>
           {said}
