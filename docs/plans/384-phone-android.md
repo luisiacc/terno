@@ -1,6 +1,6 @@
 # Plan 384: the phone on Android, and the engine's leftovers (plans 370 Stage 6, 376)
 
-- **Status:** proposed.
+- **Status:** built (see Built); landed beside plans 372, 380–383 on `t3/finish-android-plan-384`.
 - **Builds on:** `t3/phone-android-material` at `5e442da93` (plan 380's last commit). Plans 370 (the phone), 376 (the engine on the phone), 377 (core screens), 379 (accounts), 380 (AI and Pro).
 - **Beside, not inside:** notifications (381), organising parity (382), settings and storage (383), send later (371) and Pro purchase (372) are other agents' work. This plan changes none of their screens or services.
 
@@ -134,3 +134,14 @@ On `t3/phone-android-material`, from 5e442da93. Commits in order: ae7e57eac (ter
 
 **Open:** the keyboard against the composer on Android wasn't seen (the emulator's hardware keyboard keeps the soft one away); the reader's WebView for HTML mail on Android (Neon 9) wasn't exercised beyond plain-text mail; three-button navigation not tried; Gmail on Android (next plan); the UI rating for Android screens; the iOS dev screens again on the simulator.
 
+
+### Landing beside plans 372, 380–383
+
+Cherry-picked onto `t3/finish-android-plan-384`, which already had the first eight (through 9fad8136b), after plan 382's last commit, in order, never a merge: 2ab19bb70 (the Material pass), bf6ea8256 (terno-text), d20a192c7 (the vectors in Hermes), a2bd9dac2 (Outlook on Android), b260f3ba6 (modals edge to edge), 29a30b3c9 (this section's first part), 6d732b10e (the ripple pass for what was built since). What changed against the branch as it had grown:
+
+- **Back in the composer.** The branch already had Astra's fix: the composer modal's `onRequestClose` asks a `back` ref the Composer sets while Write with AI's sheet is open. That stays; `ui/inner-back.ts` and its test went, so there is one way, not two.
+- **The composer** kept everything plan 382 and Astra's review gave it (recipient chips in `ui/recipient-field.tsx`, the snippet `KeyboardBar`, Signature ⌄, the sheet's accessibility hiding) and took 384's ripples, type roles (body, streamed text, signature, quote) and `ModalPage`. The keyboard bar is absolute in a page `ModalPage` pads by the navigation bar on Android; Reanimated's keyboard height already leaves that bar out (not translucent), so the bar meets the keyboard's top. Not seen on a device.
+- **The menu sheet** keeps plan 382's checked entries and submenu note (the note on `type.footnote`), with the ripple helper in place of its own `android_ripple`.
+- **The ripple pass, complete:** every `Pressable` in `apps/mobile/src` that is a control spreads `ripple(p)` and draws its pressed fill through `showsPressed`; scrims and the swipe row's tap-away stay without. Most of what plans 380–383 added goes through `Row`, `Pill` and `RowSurface`, which already had it; the rest took it here: the recipient field's chips, their ×, its collapsed summary and suggestions, To sort's Not, the space switcher's Android button, and a category's colour swatches (round, so borderless).
+- **Generated files:** `worker-bundles.ts` was regenerated after the i18n merge (`pnpm --filter @terno/mobile workers`) and again at the end, unchanged; `vectors-data.ts` too.
+- **Checked on this branch** (Node v24.21.0): `vitest --project unit` over apps/mobile, packages/client, packages/sync and the backend's vectors, 128 files and 762 tests pass, as do shared-requests and in-words; `tsc` for apps/mobile (app, scripts, reader), packages/backend (both configs), packages/sync; oxlint on apps/mobile/src and packages/client/src, clean. `packages/backend/src/dated.test.ts` fails 7 What matters history tests (`history` undefined). Nothing here touches what they run, so they failed before this landing. Native, one after the other: iOS `expo prebuild --platform ios --clean` then the Release iphonesimulator build, BUILD SUCCEEDED with terno-text; Android `pnpm --filter @terno/mobile android:build`, BUILD SUCCESSFUL, `app-release.apk`. No simulator or emulator was driven: the ripples, Back and the keyboard bar on Android are still to be seen on a device.
