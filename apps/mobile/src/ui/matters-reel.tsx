@@ -14,6 +14,9 @@ import { useReduceMotion, useScreenReader } from "./reduce-motion";
 const none = () => {};
 /** a cue this late (the JS thread stalled) is dropped rather than heard out of time */
 const LATE = 250;
+/** a landed stack's inset from its row's place, and how far each card behind its lead peeks out below it */
+const INSET = 5;
+const PEEK = 4;
 
 interface Rect2 {
   y: number;
@@ -170,14 +173,14 @@ function Overlay({ p, clock, reel, lit, measured }: { p: Palette; clock: SharedV
         <Edge p={p} side="bottom" />
       </Animated.View>
       {order.map((l) => (
-        <LitRow key={reel[l.index]!.id} p={p} dark={dark} clock={clock} lit={l} row={reel[l.index]!} rowHeight={geo.rowHeight} from={geo.from} to={geo.to} target={target(l.slot)} />
+        <LitRow key={reel[l.index]!.id} p={p} dark={dark} clock={clock} lit={l} stackSize={lit.filter((x) => x.slot === l.slot).length} row={reel[l.index]!} rowHeight={geo.rowHeight} from={geo.from} to={geo.to} target={target(l.slot)} />
       ))}
     </View>
   );
 }
 
 /** one of the seven: lit in the stream, then a card that glides onto its row's place, squares into its stack and resolves */
-function LitRow({ p, dark, clock, lit, row, rowHeight, from, to, target }: { p: Palette; dark: boolean; clock: SharedValue<number>; lit: ReelLit; row: ReelRow; rowHeight: number; from: number; to: number; target: Rect2 }) {
+function LitRow({ p, dark, clock, lit, stackSize, row, rowHeight, from, to, target }: { p: Palette; dark: boolean; clock: SharedValue<number>; lit: ReelLit; stackSize: number; row: ReelRow; rowHeight: number; from: number; to: number; target: Rect2 }) {
   const { index, depth, litAt, kept, slot } = lit;
   const resolve = resolveAt(slot);
   const back = depth > 0;
@@ -187,9 +190,12 @@ function LitRow({ p, dark, clock, lit, row, rowHeight, from, to, target }: { p: 
     const on = outCubic(clamp01((t - litAt) / REEL.litFade));
     const g = outQuart(clamp01((t - REEL.gather[0]) / (REEL.gather[1] - REEL.gather[0])));
     // in the stream until the gather, then onto the row's place (behind its lead, a little lower and smaller)
+    // landed: inset on its row's place so the stacks stand apart, the ones behind peeking out below their lead
     const rest = index * rowHeight + to;
-    const y = t < REEL.gather[0] ? index * rowHeight + stripY(t, from, to) : rest + (target.y + 3 * depth - rest) * g;
-    const height = rowHeight + (target.height - rowHeight) * g;
+    const landY = target.y + INSET + PEEK * depth;
+    const landHeight = target.height - 2 * INSET - PEEK * (stackSize - 1);
+    const y = t < REEL.gather[0] ? index * rowHeight + stripY(t, from, to) : rest + (landY - rest) * g;
+    const height = rowHeight + (landHeight - rowHeight) * g;
     // resolving: the lead settles (1.018 → 1) and fades into the row beneath; the ones behind slide under it and go
     const r = clamp01((t - resolve) / REEL.resolveFor);
     const settle = outCubic(r);
@@ -200,7 +206,7 @@ function LitRow({ p, dark, clock, lit, row, rowHeight, from, to, target }: { p: 
     let opacity = 1;
     if (back) opacity = (1 - (1 - (depth === 1 ? 0.55 : 0.3)) * g) * (1 - tuck);
     else opacity = 1 - clamp01((t - resolve - 40) / 160);
-    let shift = back ? -3 * depth * tuck : 0;
+    let shift = back ? -PEEK * depth * tuck : 0;
     // a small phone's third stack forms, then leaves (its row isn't on the page)
     if (!kept) {
       opacity = opacity * (1 - r);
@@ -215,7 +221,7 @@ function LitRow({ p, dark, clock, lit, row, rowHeight, from, to, target }: { p: 
     <Animated.View style={[styles.lit, { backgroundColor: p.bg, borderColor: back ? p.hair : "transparent" }, card]}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: p.ai }, wash]} />
       <Animated.View style={[styles.bar, { backgroundColor: p.ai }, bar]} />
-      <Animated.View style={[styles.litWords, { height: rowHeight }, words]}>
+      <Animated.View style={[styles.litWords, words]}>
         <RowWords p={p} row={row} height={rowHeight} />
       </Animated.View>
     </Animated.View>
@@ -298,7 +304,7 @@ const styles = StyleSheet.create({
   strip: { position: "absolute", left: 0, right: 0, top: 0 },
   mini: { flexDirection: "row", alignItems: "center", paddingHorizontal: metrics.gutter },
   lit: { position: "absolute", top: 0, left: metrics.gutter - 8, right: metrics.gutter - 8, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  litWords: { flexDirection: "row", alignItems: "center", paddingHorizontal: 8 },
+  litWords: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 },
   bar: { position: "absolute", left: 0, top: 0, bottom: 0, width: 2.5 },
   dot: { width: 6, height: 6, borderRadius: 3, marginRight: 8 },
   words: { flex: 1 },
