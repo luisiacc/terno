@@ -1,6 +1,8 @@
-import type { DigestItem, RemindPreset } from "@terno/core";
-import { laterChoices, type DatedRef, type TodayTask } from "./dated";
+import type { DigestItem, FollowupRow, RemindPreset } from "@terno/core";
+import { t } from "@terno/i18n";
+import { laterChoices, taskSaid, type DatedRef, type TodayTask } from "./dated";
 import type { RpcLike } from "./rpc";
+import { reminderDated } from "./when";
 
 /**
  * Plan 375 (Neon's review, 8): Done, Remove and Later on a What matters row, as every host sends them: a dated item, a
@@ -15,6 +17,23 @@ export type UndoRun = () => Promise<void>;
 export async function datedAct(rpc: RpcLike, item: Pick<DatedRef, "id" | "revision">, action: TaskAction, until?: number): Promise<UndoRun | null> {
   const { undoId } = await rpc.call("dated.act", { id: item.id, revision: item.revision, action, ...(until !== undefined ? { until } : {}) });
   return undoId === null ? null : () => rpc.call("dated.undo", { undoId }).then(() => undefined);
+}
+
+/**
+ * Plan 142: Done, Remove or Later on a follow-up row (a reply owed to you, a promise of theirs), with its Undo and the words
+ * its snack says, the desktop's and the phone's.
+ */
+export async function followupAct(rpc: RpcLike, row: FollowupRow, action: TaskAction, dueAt?: number): Promise<{ undo: UndoRun | null; said: string }> {
+  const { undoId } = await rpc.call("followups.act", { id: row.id, revision: row.revision, action, ...(dueAt !== undefined ? { dueAt } : {}) });
+  return { undo: undoId === null ? null : () => rpc.call("followups.undo", { undoId }).then(() => undefined), said: followupSaid(row, action, dueAt) };
+}
+
+/** What a follow-up's act says: a promise by its words; else done, not a promise (theirs) or dismissed, or when it's back */
+export function followupSaid(row: Pick<FollowupRow, "kind" | "text" | "dueAt">, action: TaskAction, dueAt?: number): string {
+  if (row.kind === "promise") return taskSaid(action, row.text);
+  if (action === "done") return t("followup.snack.done");
+  if (action === "dismiss") return t(row.kind === "theirs" ? "followup.snack.notAPromise" : "followup.snack.dismissed");
+  return t("followup.snack.later", { date: reminderDated(dueAt ?? row.dueAt) });
 }
 
 export async function promiseAct(rpc: RpcLike, task: Extract<TodayTask, { kind: "promise" }>, action: TaskAction, at?: number): Promise<UndoRun | null> {

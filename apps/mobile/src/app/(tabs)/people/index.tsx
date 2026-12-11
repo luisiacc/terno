@@ -1,42 +1,41 @@
 import { initials, listDate } from "@terno/client/format";
-import { personRow } from "@terno/client/people";
-import type { PersonEntry, PersonOpen } from "@terno/core";
+import { peopleRows, personRow, type PeopleRow } from "@terno/client/people";
 import { t } from "@terno/i18n";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type ViewToken } from "@shopify/flash-list";
 import { Stack, useRouter } from "expo-router";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { useRpc } from "../../../lib/use-rpc";
+import { usePeopleList } from "../../../lib/people";
 import { personHref } from "../../../routes";
 import { metrics, usePalette } from "../../../theme";
 import { Avatar, colorOf } from "../../../ui/avatar";
 import { Empty } from "../../../ui/empty";
 import { HeaderActions } from "../../../ui/header-actions";
-import { Loading } from "../../../ui/kit";
+import { Loading, Pill } from "../../../ui/kit";
 import { RowSurface } from "../../../ui/row-surface";
 import { type } from "../../../ui/type";
 
-const ASK = {};
-type Row = { kind: "open"; person: PersonOpen } | { kind: "quiet"; person: PersonEntry & { key: string } };
+type Row = Extract<PeopleRow, { kind: "person" }>;
 
 /**
  * People (plan 281, design 08): one list, longest wait first: who has something open with you, its first thing in words
- * and how long it's waited, then everyone else you write to, quieter, with your last email. A row opens their page.
+ * and how long it's waited, then everyone else you write to, quieter, with your last email. A row opens their page, and
+ * holds its place while they're worked on. Read only while it's shown (`usePeopleList`); a refresh that fails says so
+ * over the rows it keeps, with Try Again.
  */
 export default function People() {
   const p = usePalette();
-  const { data, error } = useRpc("people.list", ASK, ["todayChanged", "changed", "personRules"]);
-  const rows = useMemo<Row[]>(() => {
-    if (!data) return [];
-    const open = new Set(data.open.map((o) => o.key));
-    return [...data.open.map((person) => ({ kind: "open" as const, person })), ...(data.everyone ?? []).filter((e) => !open.has(e.key)).map((person) => ({ kind: "quiet" as const, person }))];
-  }, [data]);
+  const { state, store } = usePeopleList();
+  const { list, failed, held, lastEmails } = state;
+  const rows = useMemo(() => peopleRows(list, "", null, held, "longest").filter((r): r is Row => r.kind === "person"), [list, held]);
   const now = Date.now();
+  const onViewable = useCallback(({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => store.askLastEmails(viewableItems.flatMap((v) => (v.item && !v.item.open ? [v.item.email] : []))), [store]);
+  const notice = failed ? t("people.listFailed") : list?.index === "off" ? t("people.off") : null;
   return (
     <>
       <Stack.Screen options={{ title: t("people.title") }} />
       <HeaderActions compose={{}} settings />
-      {!data && !error ? (
+      {!list && !failed ? (
         <Loading label={t("people.title")} />
       ) : (
         <FlashList
@@ -44,26 +43,48 @@ export default function People() {
           style={{ backgroundColor: p.bg }}
           contentContainerStyle={styles.content}
           data={rows}
-          keyExtractor={(r) => r.person.key}
-          getItemType={(r) => r.kind}
-          ListEmptyComponent={<Empty inList text={error ? t("people.listFailed") : data?.index === "warming" ? t("people.warming") : t("people.empty")} />}
-          renderItem={({ item, index }) => <PersonListRow row={item} first={index === 0} now={now} />}
+          keyExtractor={(r) => r.key}
+          getItemType={(r) => (r.open?.items.length ? "open" : "quiet")}
+          onViewableItemsChanged={onViewable}
+          ListHeaderComponent={
+            rows.length > 0 && notice ? (
+              <View style={styles.notice}>
+                <Text style={[type.subhead, styles.noticeText, { color: p.ink2 }]}>{notice}</Text>
+                {failed && <Pill label={t("app.tryAgain")} onPress={store.refresh} />}
+              </View>
+            ) : null
+          }
+          ListEmptyComponent={
+            <Empty inList text={notice ?? (list?.index === "warming" ? t("people.warming") : t("people.empty"))}>
+              {failed && <Pill label={t("app.tryAgain")} onPress={store.refresh} />}
+            </Empty>
+          }
+          renderItem={({ item, index }) => <PersonListRow row={item} first={index === 0} now={now} last={lastEmails.get(item.email)} onOpen={() => store.hold(item.key)} />}
         />
       )}
     </>
   );
 }
 
-function PersonListRow({ row, first, now }: { row: Row; first: boolean; now: number }) {
+/** `last`: their last conversation's date as their page has it (0: none; undefined: not asked yet), never the index's */
+function PersonListRow({ row, first, now, last, onOpen }: { row: Row; first: boolean; now: number; last: number | undefined; onOpen: () => void }) {
   const p = usePalette();
   const router = useRouter();
-  const { person } = row;
+  const person = row;
   const name = person.name || person.email;
-  const open = row.kind === "open" ? personRow(row.person, now) : null;
-  const quietLine = row.kind === "quiet" && row.person.last ? t("people.lastEmail", { when: listDate(row.person.last, now) }) : person.email;
+  const open = row.open && row.open.items.length ? personRow(row.open, now) : null;
+  const quietLine = !open && last ? t("people.lastEmail", { when: listDate(last, now) }) : person.email;
   const label = open ? [name, `${open.label}, ${open.text}`, open.when?.said, open.more ? t("people.moreSaid", { count: open.more }) : null].filter(Boolean).join(", ") : `${name}, ${quietLine}`;
   return (
-    <RowSurface first={first} style={styles.row} label={label} onPress={() => router.push(personHref(person.email, name))}>
+    <RowSurface
+      first={first}
+      style={styles.row}
+      label={label}
+      onPress={() => {
+        onOpen();
+        router.push(personHref(person.email, name));
+      }}
+    >
       <Avatar initials={initials(name)} color={colorOf(person.email || name)} />
       <View style={styles.main}>
         <View style={styles.l1}>
@@ -96,4 +117,6 @@ const styles = StyleSheet.create({
   quiet: { fontWeight: "400" },
   when: { fontWeight: "500" },
   kind: { fontWeight: "500" },
+  notice: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: metrics.gutter, paddingVertical: 10 },
+  noticeText: { flex: 1 },
 });

@@ -4567,6 +4567,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.settings.sending": "Envío",
   "mobile.settings.reading": "Lectura",
   "mobile.settings.saveFailed": "No se pudo guardar este ajuste, así que vuelve a estar como antes. Inténtalo de nuevo.",
+  "mobile.people.gone": "La página de esta persona no está disponible. Puede ser una de tus propias direcciones, o su correo está en una cuenta que no aparece en la bandeja de entrada.",
   "mobile.people.email": "Correo",
   "mobile.reader.missing": "Esta conversación ya no está aquí. Puede que se haya eliminado en otro dispositivo.",
   "mobile.tab.mail": "Correo",

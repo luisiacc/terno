@@ -3,12 +3,13 @@ import type { FollowupsSnapshot } from "@terno/core";
 import { t } from "@terno/i18n";
 import { followupsOffered } from "~/lib/ai";
 import type { LeftRows } from "~/lib/actions";
-import { promiseWhen, taskSaid, type Acted } from "~/lib/dated";
+import { promiseWhen, type Acted } from "~/lib/dated";
 import { onExplicitOpen } from "~/lib/open-dwell";
 import { registerUndo, snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { getApp, navigate, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
+import { followupSaid } from "@terno/client/today-actions";
 import { reloadList } from "~/state/list";
 import { dayDate, reminderDated } from "~/lib/when";
 
@@ -143,15 +144,13 @@ export function rowLine(rows: readonly FollowupRow[] | undefined, now = Date.now
  */
 /** Resolves to false when it failed, else its Undo (plan 355: a row's tick unticks again when it wasn't, or with it). */
 export async function actOnFollowup(row: FollowupRow, action: "done" | "dismiss" | "later", dueAt?: number, left?: LeftRows): Promise<Acted> {
-  const text = row.kind === "promise" ? row.text : null;
   try {
     const { undoId } = await client.call("followups.act", { id: row.id, revision: row.revision, action, ...(dueAt !== undefined ? { dueAt } : {}) });
     const run = () => client.call("followups.undo", { undoId: undoId! }).then(() => undefined);
     // plan 210 (iteration 2): What matters' rows it took out come back with its Undo
     const undo = undoId === null ? null : registerUndo(() => (left ? left.undo(run) : run()));
     // plan 280: a promise of theirs is done, or wasn’t one
-    const theirs = row.kind === "theirs";
-    const said = text !== null ? taskSaid(action, text) : action === "done" ? t("followup.snack.done") : action === "dismiss" ? t(theirs ? "followup.snack.notAPromise" : "followup.snack.dismissed") : t("followup.snack.later", { date: reminderDated(dueAt ?? row.dueAt) });
+    const said = followupSaid(row, action, dueAt);
     snack.success(said, undo ? { action: { label: t("common.undo"), name: t("followup.undo"), undo } } : {});
     return { undo };
   } catch (error) {

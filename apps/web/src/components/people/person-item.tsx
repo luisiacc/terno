@@ -5,7 +5,7 @@ import { CalendarClock, Clock, ListChecks, MessageSquareReply } from "@terno/ui/
 import { cn } from "@terno/ui/lib/utils";
 import type { ComponentType } from "react";
 import { shortcutFor } from "@terno/core";
-import { laterChoices, laterPresets, taskOf } from "~/lib/dated";
+import { taskOf } from "~/lib/dated";
 import { actOnCardItem, actOnPersonItem, openFromPerson, pickPersonLater } from "~/lib/people";
 import { withoutName } from "~/lib/people-text";
 import { TASK_GIVES_WAY, TASK_SLOT, TaskBody, TaskControls, TaskDone, TaskMenu, TaskRow, TaskTick, TaskTickSpace } from "../task-row";
@@ -31,7 +31,7 @@ export function itemTone(item: PersonItem): string {
   return item.item.why.kind === "promise" ? "text-unread" : "text-muted-foreground";
 }
 
-import { itemParts, itemWhen } from "@terno/client/people";
+import { itemParts, itemWhen, personLaterPresets } from "@terno/client/people";
 export { itemParts, itemWhen, waited } from "@terno/client/people";
 
 /** Plan 388: an item's words under its person, their name taken out of the AI's (`withoutName`): the list's and the page's. */
@@ -107,12 +107,7 @@ export function PersonItemLine({ item, morphName, name }: { item: PersonItem; mo
   );
 }
 
-/** An item's Later moments now: a reply owed to you, anywhere ahead; one of What matters', in its window. */
-export function personLaterPresets(item: PersonItem, now: number) {
-  if (item.kind === "awaiting") return laterPresets({ before: null, limit: null }, now);
-  const task = taskOf(item.item.why, now, item.item.thread);
-  return task ? laterChoices(task, now) : [];
-}
+export { personLaterPresets };
 
 /**
  * Later's presets in its window, then a moment of your own (What matters' own picker, `PersonLaterDialog`): the page's menu

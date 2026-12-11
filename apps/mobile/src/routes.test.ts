@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { folderOfParam, folderParam, mailboxHref, NEWSLETTERS_ROUTE, placeOfParam, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
+import { folderOfParam, folderParam, mailboxHref, NEWSLETTERS_ROUTE, personHref, personOfParams, placeOfParam, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
 
 /** the tabs live in a group under the root stack, so Settings can be a sheet over them (plan 377 §6) */
 const APP = join(dirname(fileURLToPath(import.meta.url)), "app", "(tabs)");
@@ -57,5 +57,20 @@ describe("the list a reader was opened from", () => {
     expect(placeOfParam(hex(JSON.stringify({ view: "inbox", query: "", folder: null, categoryId: -1, reviewCategoryId: null })))).toBeNull();
     expect(placeOfParam(hex(JSON.stringify({ view: "drafts", query: "", folder: null, categoryId: null, reviewCategoryId: null })))).toBeNull();
     expect(placeOfParam(hex(JSON.stringify({ view: 3, query: "", folder: null, categoryId: null, reviewCategoryId: null })))).toBeNull();
+  });
+});
+
+describe("a person's route (Astra's step 5 review, 1)", () => {
+  it("an address and a name go through as they are, whatever URL encoding they hold", () => {
+    for (const [email, name] of [["sales%41@example.com", "Ana %20 Ruiz"], ["o'brien+x@x.test", "Ünal, Ayşe"]] as const) {
+      const { params } = personHref(email, name);
+      // the router decodes a param once more as it reads it
+      const read = { email: decodeURIComponent(params.email), name: decodeURIComponent(params.name) };
+      expect(personOfParams(read)).toEqual({ email, name });
+    }
+  });
+  it("a route that isn't one is none", () => {
+    expect(personOfParams({})).toBeNull();
+    expect(personOfParams({ email: "zz" })).toBeNull();
   });
 });
