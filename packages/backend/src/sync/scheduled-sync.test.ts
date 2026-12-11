@@ -14,6 +14,7 @@ import { IdbMailStore } from "@terno/idb";
 import { demoRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "../backend";
+import type { IncomingMessage } from "@terno/store";
 import type { ComposeSendParams } from "../scheduled";
 import { RecordsEngine } from "./engine";
 import { SCHED_KIND, SCHED_PART_KIND } from "./kinds/scheduled";
@@ -227,6 +228,53 @@ describe("plan 371: Send later kept by every device, a SQLite Mac and an Indexed
     await A.backend.scheduledSync.wake();
     await vi.waitFor(async () => expect(await A.store.scheduled.get(draftId)).toBeNull());
     expect(await A.sends()).toEqual([]);
+  });
+
+  it("unknown, then its Message-ID turns up in Sent after a sync: it was sent after all, and the draft goes", async () => {
+    const { share, clock, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    await published(share, A, B);
+    clock.now = NOW + HOUR;
+    await B.backend.scheduledSync.wake();
+    expect(await B.sends()).toHaveLength(1);
+    clock.now = NOW + HOUR + 11 * 60_000;
+    expect((await A.backend.scheduled.refresh()).items).toEqual([expect.objectContaining({ draftId, unsure: true })]);
+    // not in Sent yet: still unknown, never taken as not sent
+    await A.backend.scheduledSync.wake();
+    expect(await A.store.scheduled.get(draftId)).not.toBeNull();
+    const { messageId } = (await A.store.scheduled.get(draftId))!;
+    const copy: IncomingMessage = {
+      accountId: A.gmail.id, providerMsgId: "sent-1", providerThreadId: null, rfcMessageId: messageId!, inReplyTo: null, references: [], from: { name: "Ana", email: ANA }, to: [bob], cc: [], bcc: [],
+      subject: "Lunch", date: NOW + HOUR, snippet: "", bodyText: "Friday?", bodyHtml: null, bodyState: "full", listId: null, isRead: true, isStarred: false,
+      inInbox: false, isSent: true, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 100,
+    };
+    await A.backend.ingestSliced([copy], false);
+    await A.backend.scheduledSync.wake();
+    await vi.waitFor(async () => expect(await A.store.scheduled.get(draftId)).toBeNull());
+    expect((await A.store.drafts.list()).map((d) => d.id)).not.toContain(draftId);
+    expect(await A.sends()).toEqual([]);
+  });
+
+  it("leaving sync cancels each shared send on the object first; it's then this Mac's alone, and the other's copy goes", async () => {
+    const { share, clock, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    const sendId = await published(share, A, B);
+    await A.backend.scheduledSync.leaveSync();
+    expect(share.sends.get(sendId)).toMatchObject({ state: "cancelled" });
+    expect(await A.store.scheduled.get(draftId)).toMatchObject({ syncId: null });
+    await A.flush();
+    await B.engine.pull();
+    await vi.waitFor(async () => expect(await B.store.sharedSends.list()).toEqual([]));
+    // no longer syncing: at its time it goes from here, asking no one
+    A.records.mockReturnValue(null);
+    A.standing.mockReturnValue("off");
+    const claims = calls(share, "sends/claim", A);
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    expect(await A.sends()).toHaveLength(1);
+    expect(calls(share, "sends/claim", A)).toBe(claims);
+    await B.backend.scheduledSync.wake();
+    expect(await B.sends()).toEqual([]);
   });
 
   it("a claim granted but not queued (a store hiccup) is asked again with its own attempt and granted again: it goes once, late", async () => {
