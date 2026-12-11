@@ -47,8 +47,9 @@ const CANDIDATE = /(?<![\p{L}\p{N}_#$€£¥+/@=]|[\p{L}\p{N}][.,-]|\p{N}\s)(\d{
 const QUOTE_HEADER = new RegExp(
   String.raw`(?:^|\s)(?:` +
   [
-    String.raw`(?:on|el|le|il|em) .{0,120}? (?:wrote|escribi[oó]|a écrit|ha scritto|escreveu) ?:`,
-    String.raw`(?:am|op) .{0,120}? (?:schrieb|schreef) .{0,200}?:`,
+    // (an attribution may wrap onto a second line, as the reader reads it)
+    String.raw`(?:on|el|le|il|em) .{0,120}?(?:\n.{0,80}?)? (?:wrote|escribi[oó]|a écrit|ha scritto|escreveu) ?:`,
+    String.raw`(?:am|op) .{0,120}? (?:schrieb|schreef) .{0,200}?(?:\n.{0,80}?)?:`,
     String.raw`-{2,} ?on .{0,200}? wrote ?-{2,}`,
     String.raw`-{2,} ?(?:mensaje (?:original|reenviado)|original message|forwarded message|message d'origine|ursprüngliche nachricht|messaggio (?:originale|inoltrato)|mensagem (?:original|encaminhada)|oorspronkelijk bericht|doorgestuurd bericht) ?-{2,}`,
     String.raw`(?:from|de|von|da|van) ?: [^]{0,200}?\s(?:sent|enviado(?: el)?|enviada|gesendet|envoyé|inviato|verzonden) ?: [^]{0,200}?\s(?:subject|asunto|betreff|objet|oggetto|assunto|onderwerp) ?:`,

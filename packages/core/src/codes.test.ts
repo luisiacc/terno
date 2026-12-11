@@ -137,6 +137,9 @@ describe("verification codes (plan 72)", () => {
       "Ok\n\nDe: Acme <no-reply@acme.test>\nEnviada: segunda-feira\nAssunto: Acesso\n\ncode 111111",
       "Ok\n\nVan: Acme <no-reply@acme.test>\nVerzonden: maandag\nOnderwerp: Toegang\n\ncode 111111",
       "Ok -----Messaggio originale----- code 111111",
+      // wrapped onto two lines, as the reader folds it (Codex review of the plan)
+      "Bedankt!\n\nOp ma 3 nov 2026 om 10:02 schreef Acme\n<no-reply@acme.test>:\n\nJe code: 111111",
+      "Thanks!\n\nOn Tue, Oct 20, 2026 at 10:12 AM Acme <\nno-reply@acme.test> wrote:\n\nYour code: 111111",
     ]) expect(text(reply), reply).toBeNull();
   });
 
