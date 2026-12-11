@@ -1363,6 +1363,70 @@ describe("plan 372: Pro through Apple", () => {
     expect(paths(fake)).toEqual([]);
   });
 
+  it("Astra's review, 3 and 11: what the server took is kept before StoreKit finishes, so a failed start is done again on wake", async () => {
+    const fake = await cloud();
+    const { client, backend, events } = setup({ cloud: fake });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    const ready = await client.call("plan.applePrepare", {});
+    // the server takes the purchase, then starting Pro fails (a 5xx)
+    fake.onRequest = async (path) => {
+      if (path === "/v1/claims/start") throw new Error("down for a moment");
+    };
+    expect(await client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000011" }) })).toEqual({ finish: true, state: "active" });
+    expect(backend.pro.isPro()).toBe(false);
+    // the purchase is kept as paid, under the proof the server gave again (the one made ready no longer works)
+    expect(await claimsOf(backend)).toEqual([expect.objectContaining({ state: "paid" })]);
+    fake.onRequest = null;
+    await client.call("sync.focus", { focused: true });
+    await expect.poll(() => events.at(-1)?.plan.tier).toBe("pro");
+    expect(paths(fake).filter((p) => p === "/v1/claims/start").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("Astra's review, 3: a transaction the server took isn't finished when it can't be written down here", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    const ready = await client.call("plan.applePrepare", {});
+    const put = backend.store.settings.set.bind(backend.store.settings);
+    backend.store.settings.set = (async (key: string, value: unknown) => {
+      if (key === RECORD_KEY && (value as { claims?: { state: string }[] }).claims?.some((c) => c.state === "paid")) throw new Error("disk full");
+      return put(key, value);
+    }) as typeof backend.store.settings.set;
+    expect(await client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000012" }) })).toEqual({ finish: false, state: "later" });
+  });
+
+  it("Astra's review, 4: a transaction goes with the session held here, and with none once signed out", async () => {
+    const fake = await cloud();
+    const { client } = setup({ cloud: fake });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    const ready = await client.call("plan.applePrepare", {});
+    expect(fake.calls.find((c) => c.path === "/v1/apple/claim")?.body).toEqual({});
+    await client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000013" }) });
+    await expect.poll(async () => (await client.call("app.bootstrap", {})).plan?.plan.tier).toBe("pro");
+    await client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000013" }) });
+    const sent = fake.calls.filter((c) => c.path === "/v1/apple/transactions");
+    expect(sent.at(-1)?.body.session).toEqual(expect.any(String));
+    await client.call("plan.signOut", {});
+    await client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000013" }), restore: true });
+    expect(fake.calls.filter((c) => c.path === "/v1/apple/transactions").at(-1)?.body).not.toHaveProperty("session");
+  });
+
+  it("Astra's review, 5: a terno.app subscriber isn't sold an App Store purchase, nor an App Store subscriber a checkout", async () => {
+    const fake = await cloud();
+    const web = await proRun(fake);
+    // past the window's own check (a state the window read before Pro arrived): the server says no
+    const refused = await errorOf(web.backend.pro.applePrepare());
+    expect(refused?.message).toBe("This Terno account already pays for Pro, so there’s nothing more to buy. Manage it where you subscribed.");
+    expect(fake.calls.find((c) => c.path === "/v1/apple/claim")?.body.session).toEqual(expect.any(String));
+
+    const fake2 = await cloud();
+    const { client, backend } = setup({ cloud: fake2 });
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    const ready = await client.call("plan.applePrepare", {});
+    await client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000014" }) });
+    await expect.poll(() => backend.pro.isPro()).toBe(true);
+    expect((await errorOf(backend.pro.checkout()))?.message).toBe("This Terno account already pays for Pro, so there’s nothing more to buy. Manage it where you subscribed.");
+  });
+
   it("the desktop's checkout never opens an App Store purchase made ready as its own", async () => {
     const fake = await cloud();
     const { client, opened } = setup({ cloud: fake });

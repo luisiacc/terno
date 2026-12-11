@@ -188,6 +188,8 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
     const installId = install && installs.get(install[1]!) === install[2] ? install[1]! : null;
     const session = /^Session (.+)$/.exec(auth ?? "");
     const signedIn = session ? sessions.get(session[1]!) ?? null : null;
+    // plan 372 (Astra's review, 4 and 5): the session an install sends beside its own credential
+    const held = typeof body.session === "string" ? sessions.get(body.session) ?? null : null;
     switch (path) {
       case "/v1/installs": {
         const made = { installId: id(), installSecret: secret() };
@@ -196,6 +198,7 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
       }
       case "/v1/checkout": {
         if (!installId) return fail(401, "unauthorized");
+        if (held && subs.get(held.account)?.store === "apple") return fail(409, "already_subscribed");
         const plans = fake.plans("en");
         if (body.revision !== undefined && body.revision !== plans.revision) return fail(409, "offer_changed");
         const tier = fake.saysTier && typeof body.tier === "string" ? body.tier : "pro";
@@ -325,6 +328,7 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
       // plan 372: Pro through Apple. A pending purchase of this install's is made ready again (the same token, a new proof)
       case "/v1/apple/claim": {
         if (!installId) return fail(401, "unauthorized");
+        if (held && subs.get(held.account)?.interval) return fail(409, "already_subscribed");
         const reused = [...claims].find(([, c]) => c.install === installId && c.state === "pending" && c.apple);
         const claimSecret = secret();
         if (reused) {
@@ -347,7 +351,7 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         if (tx.bundleId !== APPLE_BUNDLE_ID || tx.productId !== APPLE_PRO_PRODUCT) return fail(400, "bad_request");
         const state = tx.expiresDate > now() ? "active" : "ended";
         const kept = fake.appleTransactions.get(tx.originalTransactionId);
-        if (kept?.account) return fail(409, "already_linked");
+        if (kept?.account && kept.account !== held?.account) return fail(409, "already_linked");
         const byToken = [...claims].find(([, c]) => c.apple === tx.appAccountToken);
         const claim = kept?.claim ?? byToken?.[0] ?? null;
         const k = claim ? claims.get(claim) : undefined;
@@ -355,7 +359,10 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         if (k.install !== installId) return fail(409, "already_linked");
         fake.appleTransactions.set(tx.originalTransactionId, { account: k.account, claim });
         if (k.state === "pending" && state === "active") k.state = "paid";
-        return [200, { state }];
+        // Astra's review, 11: the buying install's paid purchase, its proof given again
+        if (k.state !== "paid" || state !== "active") return [200, { state }];
+        k.secret = secret();
+        return [200, { state, claim: { claimId: claim, claimSecret: k.secret } }];
       }
       case "/v1/ai/credential": {
         if (!signedIn) return fail(401, "unauthorized");

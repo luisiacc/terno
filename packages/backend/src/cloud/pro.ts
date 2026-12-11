@@ -144,6 +144,9 @@ export function cloudRpcError(error: unknown, op: "code" | "other" = "other"): R
       return new RpcError("BAD_REQUEST", L(op === "code" ? "errors.cloud.tooManyCodes" : "errors.cloud.tryAgainAt", { time: retryTime(error.until) }), details);
     case "portal_shared":
       return new RpcError("BAD_REQUEST", L("errors.cloud.portalShared"), details);
+    // plan 372 (Astra's review, 5): one subscription per person, whichever store
+    case "already_subscribed":
+      return new RpcError("BAD_REQUEST", L("errors.cloud.alreadySubscribed"), details);
     case "already_processed":
       return new RpcError("BAD_REQUEST", L("errors.cloud.alreadyProcessed"), details);
     case "change_refused":
@@ -529,6 +532,16 @@ export class ProService implements ProAccess {
   }
 
   /**
+   * Plan 372 (Astra's review, 4 and 5): the session this install holds now, sent beside the install's credential where
+   * the server must know which account asks (a purchase, a restore); none once signed out here, whatever the server
+   * still holds
+   */
+  private async heldSession(record: CloudRecord): Promise<{ session?: string }> {
+    const session = this.refreshable(record) ? await this.secret(this.names.session) : null;
+    return session ? { session } : {};
+  }
+
+  /**
    * Rev. 5, plan 320 §3.4: an owner event (run on every one). When the owner's address is no longer the one the Terno
    * account was signed in under, this Mac leaves that account and unpairs (a Mac handed to someone else keeps neither
    * the first person's Pro nor their key); the same owner keeps it, whether or not the account's mailbox is here.
@@ -693,7 +706,8 @@ export class ProService implements ProAccess {
   /** `/v1/apple/claim`, its proof kept, in the record's turn */
   private async appleClaim(from: CloudRecord): Promise<{ made: ApplePurchase; record: CloudRecord }> {
     const { record, auth } = await this.install(from);
-    const made = await this.need().post("/v1/apple/claim", {}, appleClaimResponse, auth);
+    // an account that already pays for Pro is refused here (`already_subscribed`), never billed twice
+    const made = await this.need().post("/v1/apple/claim", await this.heldSession(record), appleClaimResponse, auth);
     // a server that sells another product isn't bought from: StoreKit would sell what the window didn't show
     if (made.productId !== APPLE_PRO_PRODUCT) throw new RpcError("UNAVAILABLE", L("errors.pro.planUnavailable"));
     await this.host.secrets.put(this.claimName(made.claimId), made.claimSecret, "other");
@@ -706,8 +720,13 @@ export class ProService implements ProAccess {
    * An App Store transaction (StoreKit's signed JWS: a purchase, a renewal, one approved later, Restore's) sent to Terno's
    * server, which verifies it. Revision 10: the answer says whether StoreKit may finish it: a final one (taken, Pro or
    * not; another account's; refused for good) does, anything else (unreachable, a 5xx, no purchase for it yet) keeps it for
-   * the next start. Restore makes this install's purchase ready first, so one the server never heard of has a home. Pro
-   * then follows as a checkout's does: a paid purchase starts, the account's entitlement is read again.
+   * the next start. Restore makes this install's purchase ready first, so one the server never heard of has a home. It
+   * goes with the session held here (Astra's review, 4), never one signed out of. Pro then follows as a checkout's does:
+   * a paid purchase starts, the account's entitlement is read again.
+   *
+   * Astra's review, 3: what the server took is written down before StoreKit may finish it: a purchase it paid (its proof,
+   * given again) is kept as paid, and the record is marked stale. Starting Pro or reading the entitlement can then fail
+   * here (a 5xx) and the next wake still does it. If that can't be written, the transaction isn't finished.
    */
   async appleSubmit(jws: string, restore = false): Promise<AppleSubmitResult> {
     this.need();
@@ -715,8 +734,10 @@ export class ProService implements ProAccess {
       try {
         let record = await this.load();
         if (restore && !record.claims.some((c) => c.state === "pending" && !c.checkoutUrl)) record = (await this.appleClaim(record)).record;
-        const { auth } = await this.install(record);
-        return (await this.need().post("/v1/apple/transactions", { jws }, appleTransactionResponse, auth)).state;
+        const installed = await this.install(record);
+        const answer = await this.need().post("/v1/apple/transactions", { jws, ...(await this.heldSession(installed.record)) }, appleTransactionResponse, installed.auth);
+        await this.keepAppleAnswer(answer.claim);
+        return answer.state;
       } catch (error) {
         if (error instanceof CloudRequestError && error.code === "already_linked") return "linked";
         if (error instanceof CloudRequestError && error.code === "bad_request" && error.status === 400) return "refused";
@@ -729,6 +750,17 @@ export class ProService implements ProAccess {
       await this.refresh().catch((error: unknown) => this.host.log("warn", "Pro wasn't read after an App Store transaction", error instanceof RpcError ? error.message : error instanceof Error ? error.name : error));
     }
     return { finish: state !== "later", state };
+  }
+
+  /** Astra's review, 3 and 11: the server took a transaction; its paid purchase (when given) is kept, and Pro is due a look */
+  private async keepAppleAnswer(claim: { claimId: string; claimSecret: string } | undefined): Promise<void> {
+    const record = await this.load();
+    if (!claim) return this.save({ ...record, stale: true });
+    // the proof before the record that names it, as a checkout's: a crash between leaves a proof the record doesn't name
+    await this.host.secrets.put(this.claimName(claim.claimId), claim.claimSecret, "other");
+    const known = record.claims.find((c) => c.id === claim.claimId);
+    const kept: Claim = { ...(known ?? { id: claim.claimId, createdAt: this.host.now(), interval: "month", tier: PRO_TIER_ID }), state: "paid" };
+    await this.keepClaims(record, [...record.claims.filter((c) => c.id !== claim.claimId), kept], claim.claimId);
   }
 
   /** one try at a checkout, on the plans' revision the window showed (or the last read); the checkout's URL */
@@ -753,7 +785,8 @@ export class ProService implements ProAccess {
         // plan 308: on the plans the user was shown (a change since is refused, `offer_changed`, and they're read again)
         // (Codex code review #1: the window's, where it says which it showed)
         const revision = shown ?? record.catalog?.data.revision;
-        const made = await this.need().post("/v1/checkout", { interval, tier, ...(revision !== undefined ? { revision } : {}) }, checkoutResponse, installed.auth);
+        // plan 372 (Astra's review, 5): with the session held here, so an App Store subscriber isn't sold a second one
+        const made = await this.need().post("/v1/checkout", { interval, tier, ...(revision !== undefined ? { revision } : {}), ...(await this.heldSession(record)) }, checkoutResponse, installed.auth);
         if (!checkoutUrlAllowed(made.checkoutUrl)) throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
         // plan 307 (Codex #8): a server that doesn't say it sold what was asked (one from before plan 307 sells monthly
         // whatever it's asked) isn't opened as yearly

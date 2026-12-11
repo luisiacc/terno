@@ -931,6 +931,7 @@ const en = {
   "errors.cloud.notSignedIn": "Confirm it’s you first: send a code to your address.",
   "errors.cloud.portalFailed": "Terno couldn’t open your subscription’s page in your browser. Try again.",
   "errors.cloud.alreadyPaid": "This purchase is already paid. Confirm it’s you in Settings → My Account to start using Pro.",
+  "errors.cloud.alreadySubscribed": "This Terno account already pays for Pro, so there’s nothing more to buy. Manage it where you subscribed.",
   "errors.cloud.portalShared": "This subscription can’t be managed from here. Manage it from the link in Creem’s email.",
   "errors.cloud.alreadyProcessed": "Terno’s server already handled that. Nothing more to do.",
   "errors.cloud.priceNowMonth": "{name} now costs {price} a month.",

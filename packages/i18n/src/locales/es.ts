@@ -920,6 +920,7 @@ const es = {
   "errors.cloud.notSignedIn": "Confirma primero que eres tú: envía un código a tu dirección.",
   "errors.cloud.portalFailed": "Terno no pudo abrir la página de tu suscripción en el navegador. Inténtalo de nuevo.",
   "errors.cloud.alreadyPaid": "Esta compra ya está pagada. Confirma que eres tú en Ajustes → Mi cuenta para empezar a usar Pro.",
+  "errors.cloud.alreadySubscribed": "Esta cuenta de Terno ya paga Pro, así que no hay nada más que comprar. Gestiónalo donde te suscribiste.",
   "errors.cloud.portalShared": "Esta suscripción no se puede gestionar desde aquí. Gestiónala desde el enlace del correo de Creem.",
   "errors.cloud.alreadyProcessed": "El servidor de Terno ya lo gestionó. No hay nada más que hacer.",
   "errors.cloud.priceNowMonth": "{name} ahora cuesta {price} al mes.",
