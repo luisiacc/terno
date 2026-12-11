@@ -1,4 +1,4 @@
-import type { PartOfDay } from "@terno/core";
+import type { PartOfDay, RemindPresetId } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 
 /** Plan 87's moments in words (plan 94's scheduled sends say theirs the same way); no imports of the app. */
@@ -177,3 +177,20 @@ export function freeUntil(next: { at: number; timed: boolean } | "today" | null,
   if (days < 7) return t("whatMatters.clear.untilDay", { day: fmt().weekdayLong.format(next.at) });
   return t("whatMatters.clear.untilDate", { date: dayOf(next.at, now) });
 }
+
+/** A Later or reminder preset's name (plan 87); the desktop's menus and the phone's say them alike (plan 375). */
+const PRESET_KEYS = {
+  laterToday: "remind.preset.laterToday",
+  tomorrow: "remind.preset.tomorrow",
+  weekend: "remind.preset.weekend",
+  nextWeek: "remind.preset.nextWeek",
+  in1d: "remind.preset.in1d",
+  in3d: "remind.preset.in3d",
+  in1w: "remind.preset.in1w",
+  in2w: "remind.preset.in2w",
+} as const satisfies Record<RemindPresetId, string>;
+
+export const presetLabel = (id: RemindPresetId): string => t(PRESET_KEYS[id]);
+
+/** A preset's moment beside its name: "Tomorrow" says the day itself, so only its time ("Tomorrow  9:00 AM", "Next week  Mon 9:00 AM"). */
+export const presetWhen = (p: { id: RemindPresetId; at: number }, now = Date.now()): string => (p.id === "tomorrow" || p.id === "laterToday" ? reminderTime(p.at) : reminderShort(p.at, now));
