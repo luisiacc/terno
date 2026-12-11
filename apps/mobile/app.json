@@ -25,10 +25,12 @@
       }
     },
     "android": {
-      "package": "dev.terno.mobile"
+      "package": "dev.terno.mobile",
+      "allowBackup": false
     },
     "plugins": [
       "./plugins/android-auth",
+      "./plugins/android-backup",
       [
         "expo-router",
         {
