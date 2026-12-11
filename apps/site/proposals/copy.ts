@@ -18,7 +18,6 @@ const en = {
   archive: "Clear a whole stack at once.",
   ask: "Ask your inbox.",
   trust: "Your mail lives on your computer.",
-  extras: "Privacy and AI",
 };
 
 const es: typeof en = {
@@ -38,7 +37,6 @@ const es: typeof en = {
   archive: "Archiva todo de una vez.",
   ask: "Pregúntale a tu correo.",
   trust: "Tu correo vive en tu computadora.",
-  extras: "Privacidad e IA",
 };
 
 export const words = { en, es };

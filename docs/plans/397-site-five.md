@@ -19,3 +19,11 @@ Use the development server only, under /concepts/{en,es}/{name}/. Keep the conce
 - Signal opens in dark mode with a search result, then archive, Ask and follow-ups.
 - Focus pairs the unread and waiting counts with Thread, then follows a request through reply, promise and archive.
 - Circle frames People with demo portraits, then covers people, replies and search.
+
+## Revisions after the Codex code review
+
+The preview now has its own command, `pnpm --filter @terno/site concepts`. Open /concepts/en/horizon/ on its printed loopback port and use the five-way switcher. The ordinary dev command and the prerenderer do not register these routes. Explicit download clicks in the proposal server go to the public release Worker, retaining the language. Tests check the redirect without fetching an installer.
+
+The first browser run exposed the axe context issue and a low-contrast footnote in Signal. Use a browser context per viewport and scheme, with Signal's own pricing colors. The check follows both switches, toggles pictures, opens and dismisses the lightbox with the keyboard, verifies the phone link with a stub clipboard and checks the desktop downloads. Run `pnpm --filter @terno/site exec tsx proposals/check.ts http://127.0.0.1:5299` with the running port. Set SHOTS to a scratch directory for full-page and hero captures.
+
+Visual review also caught the missing serif variable and the phone heading over the ridges. Use the site's bundled Instrument Serif by name and move the mobile landscape below the text. These are marketing proposals only, outside the mail app screen rating set.
