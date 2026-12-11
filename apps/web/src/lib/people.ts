@@ -376,8 +376,10 @@ export async function actOnPersonItem(item: PersonItem, action: "done" | "dismis
   if (gone) {
     // the keyboard goes to the next item drawn (else the one before, else the page's New message), never to nowhere;
     // the ⋯ menu's Remove counts as the item's own (its menu is drawn apart from the row)
-    const row = document.querySelector<HTMLElement>(`[data-testid=person-item][data-item="${CSS.escape(id)}"]`);
-    const next = ((row?.nextElementSibling ?? row?.previousElementSibling) as HTMLElement | null)?.dataset.item;
+    // (across the page's groups: the last one open, the first put off is next)
+    const drawn = [...document.querySelectorAll<HTMLElement>("[data-testid=person-page] [data-testid=person-item]")];
+    const at = drawn.findIndex((el) => el.dataset.item === id);
+    const next = at < 0 ? undefined : (drawn[at + 1] ?? drawn[at - 1])?.dataset.item;
     const was = document.activeElement;
     const hadFocus = was?.closest("[data-testid=person-item]") != null || was?.closest("[data-testid=person-item-menu]") != null;
     takeOff(id);

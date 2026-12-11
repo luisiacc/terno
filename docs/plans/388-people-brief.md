@@ -151,3 +151,17 @@ Codex's critique (12 points) against the code, and what each changed:
 10. **The brief and the rows share their rules:** `itemParts` takes its label from `briefKind`, so the two can't drift; the brief counts the page's own open partition with one `now`, groups by thread id (not subject), and falls back to the address's local part.
 11. **Layout:** the page's lists are `@container/items` (the row's wide and narrow forms), with the lists' 2 px gap between lit rows; Copy is BoardUI's `IconButton`; hidden controls show on focus within; the page's motion is its existing morph.
 12. **A render-count gate:** `people-view.spec.ts` asserts that choosing another person redraws at most four `PeopleRow`s (theirs and the one left, plus their page's last-email date), never the list. The regex cache is bounded (500 names).
+
+## What the Codex code review changed
+
+Seven findings, all fixed:
+
+1. **The People ⋯ menu let the mail's keys through** (⌘Z ran the last Undo behind it). The menu now holds the app's keys itself (`TaskMenu` sets `menuOpen` while open and clears it on close or unmount), so every place gets it; the reader keeps only its `b` cleanup. Unit test in `task-row.test.tsx`.
+2. **Focus after an item went could leave the list** when the next item sat under Later (a sibling lookup stopped at its list). The next is now the next drawn item across the page's groups. Unit test in `state/people.test.ts` (fails without the fix).
+3. **Shift+Tab skipped Done and ⋯** (hidden with `display: none`). They're now faded, never out of the tab order, laid over the date's slot (`TaskControls rest="over"`, `TASK_SLOT`); the date fades for them. e2e: Shift+Tab from the first conversation reaches the last item's ⋯, then Done, shown.
+4. **The date left the accessibility tree on focus**: with the fade it stays (opacity, not `hidden`).
+5. **The AI demo's People step** (`apps/desktop/scripts/demo-ai-prepare.mjs`) waited on the removed count line, clicked the removed Later trigger and looked for the badge: it now settles on the rows, opens ⋯ → Later, and reads `person-row-more`. (Checked for syntax; not run, as it prepares a whole demo profile.)
+6. **Name removal** missed "García, Ana" (first name after the comma, `firstName`'s rule; the name turned "Ana García" too) and rewrote addresses ("ana@example.com" → "them@…"): a name inside an address or another hyphenated name is never touched. Unit tests.
+7. **The render-count gate passed with no probe**: it now requires a count above zero and settles on the probe's count holding, not fixed waits.
+
+Seen while testing, not from this change: `today.spec.ts`'s "Coming up's pill…" scenario fails on main as well (a What matters ink comparison), and `hand-to.spec.ts`'s palette scenario flakes under load on main's code and this branch alike.

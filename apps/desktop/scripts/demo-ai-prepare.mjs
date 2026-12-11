@@ -530,15 +530,16 @@ const STEPS = {
     await page.getByTestId("nav-people").click();
     await page.getByTestId("people").waitFor();
     const list = page.getByTestId("people-rows");
-    const line = async () => (await page.getByTestId("people-line").textContent())?.trim() ?? "";
-    // settled: Open's line holds for 10 s (What matters' readers may still be at it)
+    // (plan 388: the rows' words and how many are drawn; the count line is only a search's now)
+    const line = async () => `${(await list.textContent())?.trim() ?? ""}|${await list.locator("[data-testid=person-row]").count()}`;
+    // settled: Open's rows hold for 10 s (What matters' readers may still be at it)
     const end = Date.now() + 180_000;
     for (let last = "", since = Date.now(); Date.now() < end; await page.waitForTimeout(1000)) {
       const now = await line();
       if (now !== last) [last, since] = [now, Date.now()];
       else if (Date.now() - since > 10_000) break;
     }
-    d.log(`  People: ${await line()}`);
+    d.log(`  People: ${await list.locator("[data-testid=person-row]").count()} rows drawn`);
     /**
      * One person tried: their page holds one item, a conversation waiting on your reply (its id, never the words: the
      * language may be Spanish), put off to Later's last preset. Recorded before the click, so a launch stopped after it
@@ -565,11 +566,14 @@ const STEPS = {
       }
       if ((await item.getAttribute("data-later")) !== null) return false;
       await item.hover();
-      await item.getByTestId("person-item-later").click();
-      const menu = page.getByTestId("person-item-later-menu");
+      // (plan 388: Later is the first item of its ⋯ menu, its presets a submenu)
+      await item.getByTestId("person-item-more").click();
+      await page.getByTestId("person-item-menu-later").click();
+      const menu = page.getByTestId("person-item-menu-later-list");
       await menu.waitFor();
-      const presets = menu.locator("[role=menuitem]:not([data-testid=person-item-later-pick])");
-      if (!(await presets.count())) { await page.keyboard.press("Escape"); return false; }
+      const presets = menu.locator("[role=menuitem]:not([data-testid=person-item-menu-later-pick])");
+      // (Escape twice: the submenu, then ⋯)
+      if (!(await presets.count())) { await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); return false; }
       const choice = (await presets.last().innerText()).replace(/\s+/g, " ").trim();
       progress.add(`person:${key}`);
       await presets.last().click();
@@ -580,7 +584,7 @@ const STEPS = {
     };
     // a launch stopped mid-way: the person it chose, first (they may sit at Open's end by now)
     const chosen = progress.list().filter((k) => k.startsWith("person:")).map((k) => k.slice(7));
-    // Open, top to bottom through the virtual list: each row drawn above Everyone's heading, with nothing else open (no +N)
+    // Open, top to bottom through the virtual list: each row drawn above Everyone's heading, with nothing else open (no "and N more")
     // (a first pass over Open for the person a stopped launch chose, when there's one: anyone else only after)
     for (let pass = chosen.length ? 0 : 1; ; pass++) {
       const tried = new Set();
@@ -588,7 +592,7 @@ const STEPS = {
       for (let bottom = false; !bottom; ) {
         const rows = await list.locator("[data-testid=person-row]").evaluateAll((els) => {
           const everyone = document.querySelector("[data-testid=people-heading][data-kind=everyone]");
-          return els.filter((r) => !everyone || r.compareDocumentPosition(everyone) & Node.DOCUMENT_POSITION_FOLLOWING).map((r) => ({ key: r.dataset.key, more: !!r.querySelector("[data-slot=badge]") }));
+          return els.filter((r) => !everyone || r.compareDocumentPosition(everyone) & Node.DOCUMENT_POSITION_FOLLOWING).map((r) => ({ key: r.dataset.key, more: !!r.querySelector("[data-testid=person-row-more]") }));
         });
         for (const r of rows) {
           if (r.more || tried.has(r.key) || (pass === 0 && !chosen.includes(r.key))) continue;

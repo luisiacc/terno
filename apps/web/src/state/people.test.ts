@@ -327,6 +327,23 @@ describe("Done by a click (Codex review of the QA fixes)", () => {
   });
 });
 
+describe("plan 388 (Codex review): the keyboard after an item goes", () => {
+  it("Remove from its ⋯ menu (drawn apart from the row) lands on the next drawn item, across Open and Later", async () => {
+    navigate({ people: true });
+    setApp({ person: "ana@x.test" });
+    const page: PersonPage = { key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", items: [waiting(1, "Phase 2"), waiting(3, "Budget")], conversations: [], more: false };
+    usePeople.setState({ page, list: { open: [open("ana@x.test", "Ana Ruiz", page.items)], everyone: [], everyoneVersion: 1, index: "ready" } });
+    const item = (id: string) => `<li data-testid="person-item" data-item="${id}"><button data-testid="person-item-open">${id}</button></li>`;
+    document.body.innerHTML = `<section data-testid="person-page"><ul>${item("waiting:1")}</ul><ul>${item("waiting:3")}</ul></section><div data-testid="person-item-menu"><button id="remove">Remove</button></div>`;
+    document.getElementById("remove")!.focus();
+    call.mockImplementation(() => Promise.resolve(null));
+    const acting = actOnPersonItem(page.items[0]!, "dismiss");
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("waiting:3"));
+    await acting;
+    document.body.innerHTML = "";
+  });
+});
+
 describe("Esc after Open in People (owner, after the QA panel; Codex review)", () => {
   const page = (key: string): PersonPage => ({ key, email: key, name: key, items: [], conversations: [], more: false });
   const answer = () =>

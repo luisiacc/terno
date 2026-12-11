@@ -3,7 +3,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TaskBody, TaskControls, TaskDone, TaskRow, TaskText, TaskTick, type TaskRowState } from "./task-row";
+import { useApp } from "~/state/app";
+import { TaskBody, TaskControls, TaskDone, TaskMenu, TaskRow, TaskText, TaskTick, type TaskRowState } from "./task-row";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
@@ -92,6 +93,28 @@ describe("TaskRow", () => {
   it("a struck row with no Undo stays still", async () => {
     await draw({ state: "done", done: vi.fn(), untick: null });
     expect(tick().getAttribute("aria-readonly")).toBe("true");
+  });
+
+  it("Codex review: its ⋯ menu holds the mail's keys while open (⌘Z undoes nothing behind it), and lets them go with the row", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const row = (open: boolean) => (
+      <ul>
+        <TaskRow label="Pay the invoice" done={vi.fn()}>
+          <TaskMenu testPrefix="t" span={{ before: null, limit: null }} open={open} acts={{ later: vi.fn(), hand: null, remove: vi.fn() }} />
+        </TaskRow>
+      </ul>
+    );
+    await act(async () => root!.render(row(false)));
+    expect(useApp.getState().menuOpen).toBe(false);
+    await act(async () => root!.render(row(true)));
+    expect(useApp.getState().menuOpen).toBe(true);
+    await act(async () => root!.render(row(false)));
+    expect(useApp.getState().menuOpen).toBe(false);
+    await act(async () => root!.render(row(true)));
+    await act(async () => root!.render(<ul />));
+    expect(useApp.getState().menuOpen).toBe(false);
   });
 
   it("a part outside a row says so", () => {

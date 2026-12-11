@@ -9,6 +9,7 @@ import { Check, Ellipsis } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { createContext, use, useEffect, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode, type Ref } from "react";
 import { laterNote, laterPresets, laterStart, type LaterWindow } from "~/lib/dated";
+import { setApp } from "~/state/app";
 import { ItemActionItems, type ItemActs, type ItemMenuParts, type ItemMenuWords } from "./item-actions";
 import { WhenForm } from "./when-fields";
 
@@ -179,11 +180,12 @@ export const struck = (state: TaskRowState) => cn("decoration-transparent transi
 
 /**
  * The row's controls, shown on hover, while the row holds the focus, its menu is open or its picker is (`picking`), and
- * always on a touch screen; only on a live row. At rest on a wide row, `rest="room"` keeps their room (so the words wrap
- * the same); `rest="none"` takes none, for a place whose row ends in something of its own that gives way to them
- * (`TASK_REST_GIVES_WAY` on it), so that end lines up with the column at rest.
+ * always on a touch screen; only on a live row. At rest they're only faded (never out of the tab order: Shift+Tab reaches
+ * them). On a wide row, `rest="room"` keeps their room (so the words wrap the same); `rest="over"` lays them over the end of
+ * a slot the place holds (`TASK_SLOT`, with something of its own in it that fades for them: `TASK_GIVES_WAY`), so the
+ * row's end lines up with the column at rest. On a touch screen they sit beside it, both shown.
  */
-export function TaskControls({ picking = false, rest = "room", className, children, ...span }: ComponentProps<"span"> & { picking?: boolean; rest?: "room" | "none" }) {
+export function TaskControls({ picking = false, rest = "room", className, children, ...span }: ComponentProps<"span"> & { picking?: boolean; rest?: "room" | "over" }) {
   const row = useTaskRow();
   if (row.state !== "live") return null;
   return (
@@ -191,10 +193,8 @@ export function TaskControls({ picking = false, rest = "room", className, childr
       {...span}
       data-picking={picking || undefined}
       className={cn(
-        "flex shrink-0 items-center gap-1",
-        rest === "room"
-          ? "transition-opacity duration-fast @min-[480px]/items:opacity-0 group-hover/item:opacity-100 group-focus-within/item:opacity-100 has-[[aria-expanded=true]]:opacity-100 data-picking:opacity-100 pointer-coarse:opacity-100"
-          : "@min-[480px]/items:hidden @min-[480px]/items:group-hover/item:flex @min-[480px]/items:group-focus-within/item:flex @min-[480px]/items:has-[[aria-expanded=true]]:flex @min-[480px]/items:data-picking:flex @min-[480px]/items:pointer-coarse:flex",
+        "flex shrink-0 items-center gap-1 transition-opacity duration-fast @min-[480px]/items:opacity-0 group-hover/item:opacity-100 group-focus-within/item:opacity-100 has-[[aria-expanded=true]]:opacity-100 data-picking:opacity-100 pointer-coarse:opacity-100",
+        rest === "over" && "@min-[480px]/items:absolute @min-[480px]/items:inset-y-0 @min-[480px]/items:end-0 pointer-coarse:static",
         className,
       )}
     >
@@ -203,9 +203,12 @@ export function TaskControls({ picking = false, rest = "room", className, childr
   );
 }
 
-/** What a row ends in where its controls take no room at rest: it gives way to them while they show (on a touch screen both show). */
-export const TASK_REST_GIVES_WAY =
-  "@min-[480px]/items:group-hover/item:hidden @min-[480px]/items:group-focus-within/item:hidden @min-[480px]/items:group-has-[[aria-expanded=true]]/item:hidden @min-[480px]/items:pointer-coarse:inline";
+/** The slot a row's `rest="over"` controls lie over: room for them, its own content at its end. */
+export const TASK_SLOT = "relative flex shrink-0 items-center justify-end gap-2 @min-[480px]/items:min-w-36";
+
+/** What a slot holds besides the controls: it fades while they show (kept for a screen reader); on a touch screen both show. */
+export const TASK_GIVES_WAY =
+  "transition-opacity duration-fast @min-[480px]/items:group-hover/item:opacity-0 @min-[480px]/items:group-focus-within/item:opacity-0 @min-[480px]/items:group-has-[[aria-expanded=true]]/item:opacity-0 pointer-coarse:opacity-100";
 
 const QUIET = "text-muted-foreground hover:text-foreground aria-expanded:text-foreground";
 
@@ -275,6 +278,13 @@ export function TaskMenu({ acts, span, testPrefix, open: openProp, onOpenChange,
     setPickingOwn(next);
     onPicking?.(next);
   };
+  // the mail's keys wait while it's open (⌘Z never undoes behind it, a letter never archives the conversation beside it),
+  // and never stay blocked behind a row that went with it open
+  useEffect(() => {
+    if (!open) return;
+    setApp({ menuOpen: true });
+    return () => setApp({ menuOpen: false });
+  }, [open]);
   const now = Date.now();
   const back = () => moreRef.current?.focus({ preventScroll: true });
   return (

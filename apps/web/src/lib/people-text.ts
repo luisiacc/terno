@@ -32,12 +32,15 @@ function patterns(name: string): readonly { re: RegExp; to: string }[] {
   let list = compiled.get(id);
   if (list) return list;
   const full = name.trim().replace(/\s+/gu, " ");
-  const first = full.split(" ")[0] ?? "";
+  // "García, Ana" is written "Ana García" in the words, and her first name is the one after the comma (`firstName`'s rule)
+  const comma = full.indexOf(",");
+  const turned = comma > 0 ? `${full.slice(comma + 1).trim()} ${full.slice(0, comma).trim()}` : full;
   // the full name first (so "Priya Natarajan" goes whole), then the first name alone; a one-letter name is too likely a word
-  const names = [...new Set([full, first])].filter((n) => [...n].length > 1).map((n) => escape(n).replace(/ /gu, "\\s+"));
-  // whole words only, any case, letters of any script (\p{L}): "Ana" never inside "Banana"
-  const before = "(?<![\\p{L}\\p{N}])";
-  const after = "(?![\\p{L}\\p{N}])";
+  const names = [...new Set([full, turned, firstName(full, "")])].filter((n) => [...n].length > 1).map((n) => escape(n).replace(/ /gu, "\\s+"));
+  // whole words only, any case, letters of any script (\p{L}): "Ana" never inside "Banana", nor in an address
+  // ("ana@example.com", "luis.ana@…") or another hyphenated name ("Mary-Ana")
+  const before = "(?<![\\p{L}\\p{N}@._%+\\-])";
+  const after = "(?![\\p{L}\\p{N}]|[@._\\-][\\p{L}\\p{N}])";
   const lead = preps ? `(?:(?:${preps})\\s+)?` : "";
   list = names.flatMap((n) => [
     // a possessive ("Priya’s draft" → "their draft"); where the locale has no word for it, the name and the mark go

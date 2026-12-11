@@ -119,15 +119,32 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     await expect(page.getByTestId("person-conversation").filter({ hasText: "Phase 2 scope" })).toBeVisible();
     const [i, j] = await items(page).evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
     expect(j!.top - i!.bottom).toBe(2);
-    // plan 388: at rest an item's when ends on the conversations' dates' edge; on hover Done and ⋯ take its place
+    // plan 388: at rest an item's when ends on the conversations' dates' edge; on hover (or the keyboard in the row) Done
+    // and ⋯ lie over it, the when faded (still read to a screen reader); at rest they're faded, never out of the tab order
     await page.mouse.move(0, 0);
+    await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     const first = items(page).nth(0);
     const right = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().right);
-    await expect(first.getByTestId("person-item-done")).toBeHidden();
-    expect(Math.abs((await right(first.getByTestId("person-item-when"))) - (await right(page.getByTestId("person-conversation-when").first())))).toBeLessThanOrEqual(1);
+    const actions = first.getByTestId("person-item-actions");
+    const when = first.getByTestId("person-item-when");
+    await expect(actions).toHaveCSS("opacity", "0");
+    await expect(when).toHaveCSS("opacity", "1");
+    expect(Math.abs((await right(when)) - (await right(page.getByTestId("person-conversation-when").first())))).toBeLessThanOrEqual(1);
     await first.hover();
-    await expect(first.getByTestId("person-item-done")).toBeVisible();
-    await expect(first.getByTestId("person-item-when")).toBeHidden();
+    await expect(actions).toHaveCSS("opacity", "1");
+    await expect(when).toHaveCSS("opacity", "0");
+    await page.mouse.move(0, 0);
+    // Shift+Tab from the first conversation reaches the last item's ⋯, then its Done, shown as the keyboard comes in
+    const last = items(page).last();
+    await page.getByTestId("person-conversation").first().focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(last.getByTestId("person-item-more")).toBeFocused();
+    await expect(last.getByTestId("person-item-actions")).toHaveCSS("opacity", "1");
+    await page.keyboard.press("Shift+Tab");
+    await expect(last.getByTestId("person-item-done")).toBeFocused();
+    // (its tooltip goes with the focus, for what follows)
+    await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0);
     await axeBothModes(page, '[data-testid="people"]', '[data-testid="person-page"]');
   });
 
@@ -427,15 +444,27 @@ test.describe("People's filter and People in a focused account (plan 287)", () =
       const renders = () => page.evaluate(() => (window as unknown as { __renders?: Record<string, number> }).__renders?.PeopleRow ?? 0);
       await expect.poll(() => rows.count()).toBeGreaterThan(6);
       const drawn = await rows.count();
+      // settled: the probe's count holds (the page's read lands, and its last-email date with it)
+      const settled = async () => {
+        let last = -1;
+        await expect.poll(async () => {
+          const now = await renders();
+          const same = now === last;
+          last = now;
+          return same;
+        }, { intervals: [300] }).toBe(true);
+        return last;
+      };
       await rows.nth(1).click();
-      await expect(page.getByTestId("person-page")).toBeVisible();
-      // (the page's read lands, and its last-email date with it)
-      await page.waitForTimeout(500);
-      const before = await renders();
+      await expect(page.getByTestId("person-loading")).toHaveCount(0);
+      const before = await settled();
       await rows.nth(3).click();
       await expect(rows.nth(3)).toHaveAttribute("aria-current", "true");
-      await page.waitForTimeout(500);
-      expect(await renders() - before).toBeLessThanOrEqual(4);
+      await expect(page.getByTestId("person-loading")).toHaveCount(0);
+      const delta = (await settled()) - before;
+      // the probe counts (a build without it would pass any bound), and never the whole list
+      expect(delta).toBeGreaterThan(0);
+      expect(delta).toBeLessThanOrEqual(4);
       expect(drawn).toBeGreaterThan(4);
       await fresh(page);
       await page.getByTestId("nav-people").click();

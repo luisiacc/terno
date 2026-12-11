@@ -38,6 +38,14 @@ describe("withoutName (en)", () => {
     expect(withoutName("Priya's", "Priya")).toBe("Their");
   });
 
+  it("Codex review: a name written surname first; never inside an address or another hyphenated name", () => {
+    expect(withoutName("Send Ana the revised SOW", "García, Ana")).toBe("Send them the revised SOW");
+    expect(withoutName("Thank Ana García for the notes", "García, Ana")).toBe("Thank them for the notes");
+    expect(withoutName("Send Ana a note at ana@example.com", "Ana Ruiz")).toBe("Send them a note at ana@example.com");
+    expect(withoutName("Copy luis.ana@example.com and Mary-Ana", "Ana")).toBe("Copy luis.ana@example.com and Mary-Ana");
+    expect(withoutName("Call Ana.", "Ana")).toBe("Call them.");
+  });
+
   it("regex characters in a name are only letters to match", () => {
     expect(withoutName("Thank J.R. for (it)", "J.R.")).toBe("Thank them for (it)");
     expect(withoutName("Thank JxRx for it", "J.R.")).toBe("Thank JxRx for it");

@@ -9,7 +9,7 @@ import { laterChoices, laterPresets, taskOf } from "~/lib/dated";
 import { listDate } from "~/lib/format";
 import { actOnCardItem, actOnPersonItem, openFromPerson, pickPersonLater } from "~/lib/people";
 import { briefKind, withoutName } from "~/lib/people-text";
-import { TASK_REST_GIVES_WAY, TaskBody, TaskControls, TaskDone, TaskMenu, TaskRow, TaskTick, TaskTickSpace } from "../task-row";
+import { TASK_GIVES_WAY, TASK_SLOT, TaskBody, TaskControls, TaskDone, TaskMenu, TaskRow, TaskTick, TaskTickSpace } from "../task-row";
 import { presetLabel, presetWhen } from "~/lib/reminders";
 import { todaySentence, todayWhen } from "~/lib/today-sentence";
 
@@ -117,7 +117,7 @@ export function PersonItemLine({ item, morphName, name }: { item: PersonItem; mo
       lineClassName="py-1.5 text-base"
     >
       {actable ? <TaskTick testId="person-item-tick" /> : <TaskTickSpace />}
-      <TaskBody className="@min-[480px]/items:items-center">
+      <TaskBody className="@min-[480px]/items:items-baseline">
         <button
           type="button"
           data-testid="person-item-open"
@@ -129,23 +129,28 @@ export function PersonItemLine({ item, morphName, name }: { item: PersonItem; mo
           <span className="text-muted-foreground"> · </span>
           {text}
         </button>
-        {when.text && (
-          <span data-testid="person-item-when" className={cn("shrink-0 text-sm tabular", actable && TASK_REST_GIVES_WAY, when.late ? "font-medium text-destructive-ink" : "text-muted-foreground")}>
-            {when.text}
+        {/* the when at the column's edge; Done and ⋯ over it on hover and focus (faded, never out of the tab order) */}
+        {(when.text || actable) && (
+          <span className={TASK_SLOT}>
+            {when.text && (
+              <span data-testid="person-item-when" className={cn("text-sm tabular", actable && TASK_GIVES_WAY, when.late ? "font-medium text-destructive-ink" : "text-muted-foreground")}>
+                {when.text}
+              </span>
+            )}
+            {actable && (
+              <TaskControls data-testid="person-item-actions" rest="over">
+                <TaskDone testId="person-item-done" shortcut={DONE_KEY} />
+                <TaskMenu
+                  testPrefix="person-item"
+                  span={{ before: null, limit: null }}
+                  presets={personLaterPresets(item, now)}
+                  pickLater={() => pickPersonLater(item)}
+                  words={{ remove: t("people.menu.remove"), removeNote: t("people.menu.removeNote"), laterNote: t("people.menu.laterNote") }}
+                  acts={{ later: (at) => void actOnPersonItem(item, "later", at), hand: null, remove: () => void actOnPersonItem(item, "dismiss") }}
+                />
+              </TaskControls>
+            )}
           </span>
-        )}
-        {actable && (
-          <TaskControls data-testid="person-item-actions" rest="none">
-            <TaskDone testId="person-item-done" shortcut={DONE_KEY} />
-            <TaskMenu
-              testPrefix="person-item"
-              span={{ before: null, limit: null }}
-              presets={personLaterPresets(item, now)}
-              pickLater={() => pickPersonLater(item)}
-              words={{ remove: t("people.menu.remove"), removeNote: t("people.menu.removeNote"), laterNote: t("people.menu.laterNote") }}
-              acts={{ later: (at) => void actOnPersonItem(item, "later", at), hand: null, remove: () => void actOnPersonItem(item, "dismiss") }}
-            />
-          </TaskControls>
         )}
       </TaskBody>
     </TaskRow>

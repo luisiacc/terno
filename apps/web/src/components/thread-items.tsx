@@ -13,7 +13,7 @@ import { handTo, seenOfReaderItem } from "~/lib/hand-to";
 import { historyWhen, todayWhen } from "~/lib/today-sentence";
 import { actOnReaderItem, actOnTodayRow, closeReaderLater } from "~/lib/today-task";
 import { client } from "~/rpc/connection";
-import { getApp, setApp, useApp } from "~/state/app";
+import { getApp, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
 import { forgetDone, noteDone, releaseDone, useDoneHere, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
 import { AI_CARD, AI_INSET } from "./ai-card";
@@ -493,13 +493,10 @@ function ReaderControls({ itemKey, span, acts }: { itemKey: string | null; span:
   useEffect(() => {
     if (keyed) setOpen(true);
   }, [keyed]);
+  // (the menu holds the app's keys itself: here, b's request is let go as it closes)
   useEffect(() => {
     if (!open) return;
-    setApp({ menuOpen: true });
-    return () => {
-      closeReaderLater();
-      setApp({ menuOpen: false });
-    };
+    return () => closeReaderLater();
   }, [open]);
   return (
     <TaskControls data-testid="thread-dated-controls" picking={picking}>
