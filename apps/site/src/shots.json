@@ -358,5 +358,15 @@
   "ai-draft-light": {
     "width": 628,
     "height": 687
+  },
+  "hero-dark": {
+    "width": 1600,
+    "height": 1000,
+    "x3": true
+  },
+  "hero-light": {
+    "width": 1600,
+    "height": 1000,
+    "x3": true
   }
 }

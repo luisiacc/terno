@@ -32,11 +32,11 @@ export const freePort = () =>
   });
 
 /** The showcase mailbox into an empty profile, as the demo seeds it; `ai` adds what the AI pictures read. */
-export async function seedProfile(dir: string, o: { ai?: boolean } = {}): Promise<void> {
+export async function seedProfile(dir: string, o: { ai?: boolean; unread?: number } = {}): Promise<void> {
   const server = await startDevServer({ port: 0, dataDir: dir, token: "seed", seed: false, autoSync: false, now: () => SHOWCASE_NOW });
   try {
     const { backend } = server;
-    const data = showcaseDataset({ ai: o.ai });
+    const data = showcaseDataset({ ai: o.ai, unread: o.unread });
     const seeded = await backend.store.dev.seed(data, { now: SHOWCASE_NOW, learningSignals: true });
     // as seedDemo does: demo accounts sync from nothing and need no secret
     for (const [i, id] of seeded.accountIds.entries()) {
@@ -109,10 +109,10 @@ export async function dispose(cleanup: (() => unknown)[]): Promise<void> {
   }
 }
 
-/** A 2× page that reaches only the web build and the backend: anything else is aborted and named in `blocked`. */
-export async function fencedPage(browser: Browser, o: { webPort: number; backendUrl: string; mode: "light" | "dark"; blocked: Set<string>; viewport?: { width: number; height: number } }): Promise<Page> {
+/** A 2× page (`scale`: another) that reaches only the web build and the backend: anything else is aborted and named in `blocked`. */
+export async function fencedPage(browser: Browser, o: { webPort: number; backendUrl: string; mode: "light" | "dark"; blocked: Set<string>; viewport?: { width: number; height: number }; scale?: number }): Promise<Page> {
   const backendPort = new URL(o.backendUrl).port;
-  const page = await browser.newPage({ viewport: o.viewport ?? VIEWPORT, deviceScaleFactor: 2, locale: "en-US", timezoneId: "America/Los_Angeles", colorScheme: o.mode, reducedMotion: "reduce" });
+  const page = await browser.newPage({ viewport: o.viewport ?? VIEWPORT, deviceScaleFactor: o.scale ?? 2, locale: "en-US", timezoneId: "America/Los_Angeles", colorScheme: o.mode, reducedMotion: "reduce" });
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     const local = url.hostname === "127.0.0.1" && (url.port === String(o.webPort) || url.port === backendPort);
@@ -342,8 +342,10 @@ const RETIRED = ["ai-today"];
  * WebP at 2× (the capture) and 1× for every PNG in `raw`, and their 1× sizes into src/shots.json (merged with what's
  * there). `og`: the Open Graph image from the dark inbox (Midnight, the site's design, is dark).
  */
-export function encode(raw: string, o: { og?: boolean; only?: readonly string[] } = {}): void {
-  const manifest: Record<string, { width: number; height: number }> = {};
+export function encode(raw: string, o: { og?: boolean; only?: readonly string[]; scale?: 2 | 3 } = {}): void {
+  // plan 377: captures at 3× also give a 3× file, for 4K screens at 300 % (the manifest says so: `x3`)
+  const scale = o.scale ?? 2;
+  const manifest: Record<string, { width: number; height: number; x3?: true }> = {};
   // written aside and put in place together once every one is encoded: a failure between a light and a dark never
   // publishes one beside an older run's other (Codex review, plan 341)
   const staged: [string, string][] = [];
@@ -358,15 +360,20 @@ export function encode(raw: string, o: { og?: boolean; only?: readonly string[] 
     if (RETIRED.includes(name) || (o.only && !o.only.includes(name))) continue;
     const src = join(raw, png);
     const [w, h] = execFileSync("magick", ["identify", "-format", "%w %h", src], { encoding: "utf8" }).split(" ").map(Number) as [number, number];
+    // a 3× capture's 2× and 1× files are exactly two thirds and a third of it, as the page's srcset says (Codex review)
+    if (scale === 3 && (w % 3 || h % 3)) throw new Error(`${png} is ${w}×${h}: a 3× capture's sides divide by 3`);
     // sharp_yuv keeps colored text and hairlines from bleeding (WebP's chroma is half resolution otherwise)
+    const webp = (file: string, width?: number) =>
+      execFileSync("cwebp", ["-quiet", "-q", "92", "-m", "6", "-sharp_yuv", ...(width ? ["-resize", String(width), "0"] : []), src, "-o", aside(join(out, file))]);
     try {
-      execFileSync("cwebp", ["-quiet", "-q", "92", "-m", "6", "-sharp_yuv", src, "-o", aside(join(out, `${base}@2x.webp`))]);
-      execFileSync("cwebp", ["-quiet", "-q", "92", "-m", "6", "-sharp_yuv", "-resize", String(Math.round(w / 2)), "0", src, "-o", aside(join(out, `${base}.webp`))]);
+      if (scale === 3) webp(`${base}@3x.webp`);
+      webp(`${base}@2x.webp`, scale === 3 ? Math.round((w * 2) / 3) : undefined);
+      webp(`${base}.webp`, Math.round(w / scale));
     } catch (error) {
       for (const [next] of staged) rmSync(next, { force: true });
       throw error;
     }
-    manifest[base] = { width: Math.round(w / 2), height: Math.round(h / 2) };
+    manifest[base] = { width: Math.round(w / scale), height: Math.round(h / scale), ...(scale === 3 && { x3: true as const }) };
   }
   for (const [next, file] of staged) renameSync(next, file);
   if (o.og) {

@@ -500,7 +500,7 @@ function messagesOf(t: Thread, key: string, now: number): MockMessage[] {
  * app without Pro: a client's change of plans and her payment, a scope decision, a promise and an unanswered question in
  * sent mail, and the week's newsletters.
  */
-export function showcaseDataset(o: { now?: number; older?: number; ai?: boolean } = {}): MockDataset {
+export function showcaseDataset(o: { now?: number; older?: number; ai?: boolean; unread?: number } = {}): MockDataset {
   const now = o.now ?? SHOWCASE_NOW;
   const random = prng(96);
   const messages: MockMessage[] = CURATED.flatMap((t, i) => messagesOf(t, `cur${i}`, now));
@@ -531,6 +531,16 @@ export function showcaseDataset(o: { now?: number; older?: number; ai?: boolean 
         now,
       ),
     );
+  }
+  // plan 377: the hero's busy Inbox, its newest `unread` conversations new (each one's latest message from someone else)
+  if (o.unread) {
+    const latest = new Map<string, MockMessage>();
+    for (const m of messages) {
+      const key = `${m.accountIndex}:${m.providerThreadId}`;
+      if (!latest.has(key) || m.date > latest.get(key)!.date) latest.set(key, m);
+    }
+    const inbox = [...latest.values()].filter((m) => m.inInbox && !m.isSent).sort((a, b) => b.date - a.date);
+    for (const m of inbox.slice(0, o.unread)) m.isRead = false;
   }
   return { accounts: ACCOUNTS, categories: CATEGORIES, messages };
 }

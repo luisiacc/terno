@@ -1,5 +1,6 @@
 .shots-raw/
 .shots-raw-ai/
+.shots-raw-hero/
 .ssr/
 dist/
 .wrangler/
