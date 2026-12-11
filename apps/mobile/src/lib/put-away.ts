@@ -1,5 +1,6 @@
 import { t } from "@terno/i18n";
 import { menuSheet } from "../ui/menu-store";
+import { putAwayWriting } from "./writing";
 import { snack } from "../ui/snack-store";
 import { clearAsk } from "./ask";
 import { clearOpenedAttachments } from "./attachment-open";
@@ -22,6 +23,8 @@ export async function putAwayForSwitch(): Promise<string | null> {
   // plan 383 (Neon's review, 7): freeing up space finishes in the mailbox it started in
   if (storageJob.get().removing) return t("mobile.mailbox.storageFirst");
   if (!(await composer.putAway())) return t("mobile.mailbox.draftFirst");
+  // plan 382: a snippet or signature still saving is saved first, then forgotten (the other mailbox lists its own)
+  if (!(await putAwayWriting())) return t("mobile.mailbox.listsFirst");
   snack.clear();
   menuSheet.clear();
   clearRemoteConsent();

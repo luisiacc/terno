@@ -9,6 +9,7 @@ vi.mock("../ui/snack-store", () => ({ snack: { clear: () => {} } }));
 vi.mock("./attachment-open", () => ({ clearOpenedAttachments: () => {} }));
 vi.mock("./remote-consent", () => ({ clearRemoteConsent: () => {} }));
 vi.mock("./held-send", () => ({ heldSend: { current: () => null } }));
+vi.mock("./writing", () => ({ putAwayWriting: async () => true }));
 
 const { composer } = await import("./composer");
 const { putAwayForSwitch } = await import("./put-away");

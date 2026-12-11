@@ -1,4 +1,5 @@
 import type { Account, Signature, SignatureFields, Snippet, SnippetFields } from "@terno/core";
+import { formatList, t } from "@terno/i18n";
 import type { ListBackend } from "./autosaved-list";
 import type { RpcLike } from "./rpc";
 
@@ -48,4 +49,17 @@ export function signatureBackend(rpc: RpcLike, host: SignatureHost): ListBackend
     },
     fieldsOf: ({ name, html, text }) => ({ name, html, text }),
   };
+}
+
+/** Where a signature is used ("New messages and replies · ana@work.com"), or null. */
+export function usedFor(s: Signature, accounts: readonly Account[]): string | null {
+  const both = accounts.filter((a) => a.signatureNew === s.id && a.signatureReply === s.id).map((a) => a.email);
+  const onlyNew = accounts.filter((a) => a.signatureNew === s.id && a.signatureReply !== s.id).map((a) => a.email);
+  const onlyReply = accounts.filter((a) => a.signatureReply === s.id && a.signatureNew !== s.id).map((a) => a.email);
+  const parts = [
+    both.length ? t("signatures.usedFor.both", { accounts: formatList(both) }) : null,
+    onlyNew.length ? t("signatures.usedFor.new", { accounts: formatList(onlyNew) }) : null,
+    onlyReply.length ? t("signatures.usedFor.reply", { accounts: formatList(onlyReply) }) : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
 }

@@ -4952,6 +4952,12 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.rules.matching": "Mail it matches now",
   "mobile.rules.matches": { one: "Matches # conversation", other: "Matches # conversations" },
   "mobile.rules.forwardKept": "It also forwards new mail it matches. To change who it goes to, use Terno on your computer.",
+  "mobile.signatures.rich": "This signature has pictures or formatting, so it’s shown here as it is. Change it in Terno on your computer.",
+  "mobile.mailbox.listsFirst": "A snippet or signature is still saving. Try again in a moment.",
+  "mobile.snippets.footer": "Put one into a message from the Snippets button above the keyboard while you write.",
+  "mobile.snippets.rich": "This snippet has formatting, so its text is shown here as it is. Change it in Terno on your computer.",
+  "mobile.snippets.showFills": "Add Subject or Recipients",
+  "mobile.snippets.empty": "No snippets yet. Save a reply you write often, then put it into any draft from the Snippets button above the keyboard.",
 } as const;
 
 export default en;

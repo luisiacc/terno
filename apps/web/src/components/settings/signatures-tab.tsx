@@ -1,5 +1,6 @@
 import { signaturePreview, type Account, type Signature } from "@terno/core";
-import { formatList, t } from "@terno/i18n";
+import { t } from "@terno/i18n";
+import { usedFor } from "@terno/client/signature-list";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { cn } from "@terno/ui/lib/utils";
@@ -15,19 +16,6 @@ import SignatureEditor from "../composer/signature-editor";
 export async function removeSignature(signature: Signature): Promise<void> {
   const undo = await deleteSignature(signature);
   if (undo) useSignatureEditor.setState({ deleted: { id: signature.id, name: signature.name || t("signatures.untitled"), undo } });
-}
-
-/** Where a signature is used ("New messages and replies · ana@work.com"), or null. */
-function usedFor(s: Signature, accounts: readonly Account[]): string | null {
-  const both = accounts.filter((a) => a.signatureNew === s.id && a.signatureReply === s.id).map((a) => a.email);
-  const onlyNew = accounts.filter((a) => a.signatureNew === s.id && a.signatureReply !== s.id).map((a) => a.email);
-  const onlyReply = accounts.filter((a) => a.signatureReply === s.id && a.signatureNew !== s.id).map((a) => a.email);
-  const parts = [
-    both.length ? t("signatures.usedFor.both", { accounts: formatList(both) }) : null,
-    onlyNew.length ? t("signatures.usedFor.new", { accounts: formatList(onlyNew) }) : null,
-    onlyReply.length ? t("signatures.usedFor.reply", { accounts: formatList(onlyReply) }) : null,
-  ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : null;
 }
 
 function SignatureRow({ signature }: { signature: Signature }) {

@@ -46,6 +46,10 @@ export const snack = {
   errorWith(text: string, action: string, run: () => Promise<unknown>): void {
     publish({ id: nextId++, text, error: true, undo: createUndo(run), action });
   },
+  /** plan 382: words with an Undo made elsewhere (a deleted snippet's, from the shared list) */
+  offer(text: string, undo: Undo): void {
+    publish({ id: nextId++, text, undo });
+  },
   /** news with a way to it (a device added: Open Devices), run once */
   showWith(text: string, action: string, run: () => Promise<unknown>): void {
     publish({ id: nextId++, text, undo: createUndo(run), action });

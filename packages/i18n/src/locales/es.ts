@@ -4883,6 +4883,12 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.rules.matching": "Correo que coincide ahora",
   "mobile.rules.matches": { one: "Coincide con # conversación", other: "Coincide con # conversaciones" },
   "mobile.rules.forwardKept": "También reenvía el correo nuevo que coincide. Para cambiar a quién va, usa Terno en tu ordenador.",
+  "mobile.signatures.rich": "Esta firma tiene imágenes o formato, así que aquí se muestra tal cual. Cámbiala en Terno en tu ordenador.",
+  "mobile.mailbox.listsFirst": "Una plantilla o firma aún se está guardando. Vuelve a intentarlo en un momento.",
+  "mobile.snippets.footer": "Inserta una en un mensaje con el botón Plantillas que hay sobre el teclado mientras escribes.",
+  "mobile.snippets.rich": "Esta plantilla tiene formato, así que su texto se muestra aquí tal cual. Cámbiala en Terno en tu ordenador.",
+  "mobile.snippets.showFills": "Añadir asunto o destinatarios",
+  "mobile.snippets.empty": "Aún no hay plantillas. Guarda una respuesta que escribes a menudo e insértala en cualquier borrador con el botón Plantillas sobre el teclado.",
 } as const;
 
 export default es satisfies LocaleCheck<typeof es>;
