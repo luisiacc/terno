@@ -27,7 +27,7 @@ import { forwardMouseNav, forwardNavKey } from "~/lib/page";
 import { chooseOpenThread } from "~/state/app";
 import { allowRemoteFor, remoteAllowed, useRemoteConsent } from "~/lib/remote-consent";
 import { htmlHolds, MAIL_INTERACTION, markDocument, markTextParts, marksChanged, textHolds, type BodyMatch, type TextPart } from "~/lib/reader-marks";
-import { linkPieces } from "~/lib/text-links";
+import { linkPieces } from "@terno/reader/text-links";
 import { Marked } from "./match-mark";
 
 import { openLink } from "~/lib/open-link";

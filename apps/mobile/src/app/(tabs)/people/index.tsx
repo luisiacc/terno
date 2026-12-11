@@ -74,7 +74,7 @@ function PersonListRow({ row, first, now, last, onOpen }: { row: Row; first: boo
   const name = person.name || person.email;
   const open = row.open && row.open.items.length ? personRow(row.open, now) : null;
   const quietLine = !open && last ? t("people.lastEmail", { when: listDate(last, now) }) : person.email;
-  const label = open ? [name, `${open.label}, ${open.text}`, open.when?.said, open.more ? t("people.moreSaid", { count: open.more }) : null].filter(Boolean).join(", ") : `${name}, ${quietLine}`;
+  const label = open ? [name, `${open.label}, ${open.text}`, open.when?.said, open.more ? t("people.andMore", { count: open.more }) : null].filter(Boolean).join(", ") : `${name}, ${quietLine}`;
   return (
     <RowSurface
       first={first}
@@ -97,7 +97,7 @@ function PersonListRow({ row, first, now, last, onOpen }: { row: Row; first: boo
           {open ? (
             <>
               <Text style={[styles.kind, { color: p.ink }]}>{open.label}</Text> · {open.text}
-              {open.more ? ` ${t("people.more", { count: open.more })}` : ""}
+              {open.more ? ` ${t("people.andMore", { count: open.more })}` : ""}
             </>
           ) : (
             quietLine

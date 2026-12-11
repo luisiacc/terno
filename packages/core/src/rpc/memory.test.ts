@@ -4,6 +4,9 @@ import { createMemoryTransportPair } from "./memory";
 
 const msg = (id: number) => ({ id, method: "m", params: {} }) as unknown as RpcMessage;
 const tick = () => new Promise((r) => setTimeout(r, 0));
+/** Node's process, as the test runs there (core has no Node types: it runs on the phone too) */
+type Listener = (e: unknown) => void;
+const process = (globalThis as unknown as { process: { on(e: string, l: Listener): void; off(e: string, l: Listener): void; listeners(e: string): Listener[] } }).process;
 
 describe("the in-memory transport", () => {
   it("plan 376: holds what arrives before anything listens, then hands it over in order, ahead of later messages", async () => {
