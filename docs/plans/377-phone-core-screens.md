@@ -203,3 +203,30 @@ Fifteen findings, all fixed (a844f1c4d); each one Node can reach has a test that
 - **Shared:** People's words (`itemParts`, `waited`, `itemWhen`) moved from the web's `person-item.tsx` to `@terno/client/people` with their tests, and `personRow` (a row's name, its first open thing in People's words, how long it's waited, or the last email) is new there; the web re-exports them.
 - **The list** (`app/people/index.tsx`, design 08): one list, longest wait first (plan 281): who has something open, then everyone else you write to with your last email's date, each with the person's tint. A FlashList, refreshed on People's events.
 - **A person** (`app/people/person.tsx`, design 11): their name and address, Email (a new message to them), what's open between you (Done and Later on a swipe, as What matters' rows, through `actOnTask`), and your last conversations, each opening in People's own reader (`app/people/[id].tsx`, `personHref`).
+
+### Astra's review of step 5
+
+Thirteen findings, all fixed (3bec21264); `people-list.test.ts`, `routes.test.ts` and the moved web tests cover what Node can reach, and the simulator the rest.
+
+1. **A person's address and name go through the route as hex**, as a folder's key does: the router decodes a param twice, so `sales%41@x` became `salesA@x` (`personHref`, `personOfParams`).
+2. **People reads in the all-accounts Inbox's accounts** (plan 356, `allAccountsFilter`): an account kept out of it is out of the list and of a person's page.
+3. **While the contacts index warms, one `people.ready` waits for it** and the list reads again; "couldn't load" (`off`) is said over rows too.
+4. **Email writes from the newest conversation's account**, as the desktop's page does.
+5. **A reply owed to you has Done and Later** through its follow-up (`followupAct`, `followupSaid` in `@terno/client/today-actions`, the web's words now from there).
+6. **Every item has a long-press menu and VoiceOver actions**: Done and each Later moment (`personLaterPresets`, moved from the web).
+7. **What's put off sits under Later** on a person's page.
+8. **The reader opened from a person acts from All Mail**: archiving keeps it in their conversations, so it doesn't go back.
+9. **"Last email" is the person's page's date** (`people.lastEmails` for the rows drawn, in one batch, asked again when mail changes), never the index's.
+10. **A page the backend has none for, or a route that names nobody, says so** with Back, rather than spinning.
+11. **The list reads only while it's shown** (a stale mark while away), never two reads at once, and asks Everyone back by its version (`known`): the shared store `@terno/client/people-list`.
+12. **The person worked on keeps their place**: their row is held where it was in Open (`hold`; the web's `peopleRows`, `orderedOpen`, `openNow` and `matchedParts` moved to `@terno/client/people`).
+13. **A failed refresh is said over the rows it keeps**, with Try Again, on the list and a person's page.
+
+## Step 6 (built, d0bf1cdb5): Settings
+
+- **A root stack:** the tabs moved into `app/(tabs)` (routes unchanged: a group isn't in the URL), so Settings is a modal page sheet over them (`app/settings`, its own stack, pages pushed within the sheet).
+- **Settings** (design 09): you (the owner, else the first account: `whoAmI`), then Mail (Accounts, General) and App (About Terno). My Account and Pro (Stage 4), Notifications (5), Signatures, Snippets, Rules (6) come when they're built: no dead rows.
+- **Accounts:** each in order, its diamond, address and service, and how it's doing in the desktop's words (`accountStatus`, moved to `@terno/client/account-status` with `needsSignIn`, `localized`, `retryIn`, `serviceLabel`).
+- **General:** Undo send and its time, Always load remote images, HTML mail (Match theme or Always paper), the settings the phone acts on, in the desktop's words. A change shows at once and is put back, with a snack, if it can't be saved (`changeSettings`).
+- **About:** the version and build as the system has them (`expo-application`), Terms, Privacy, License and Source (`@terno/client/terno-links`, opened only on a tap), and the licence line.
+- **The account button** (your initials, `ui/header-actions.tsx`) is on What matters, Mailboxes and People; Compose joins it there, since a screen has one toolbar a side. A grouped-list kit (`ui/grouped.tsx`: 26 pt cards, 52 pt rows, the hairline under the text) draws the pages.
