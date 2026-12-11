@@ -112,5 +112,44 @@ describe("changeSettings (Astra's step 6 review, 1 and 2)", () => {
     f.emit("settings", { ...settings, undoSendSeconds: 30 });
     expect(last()).toMatchObject({ undoSendSeconds: 30, remoteImages: "ask" });
   });
+
+  it("a group changed in part keeps the rest of its fields while it's on its way (Neon's plan 380 review, 2)", async () => {
+    const f = fake();
+    const seen: Bootstrap[] = [];
+    const live = liveBootstrap(f.rpc, (b) => seen.push(b));
+    f.asks[0]!({ ...boot(1), settings: { ...settings, summaries: { enabled: false, enabledAt: 7 } } as never });
+    await settle();
+    void live.changeSettings({ summaries: { enabled: true } } as never);
+    expect(seen.at(-1)!.settings).toMatchObject({ summaries: { enabled: true, enabledAt: 7 } });
+  });
 });
 
+describe("Terno AI's settings (Neon's plan 380 review, 2)", () => {
+  const settings = { undoSendSeconds: 5, ai: { managed: "off" } } as unknown as Bootstrap["settings"];
+
+  it("follows the aiSettings event: Pro starting or Terno AI's yes reach every gate at once", async () => {
+    const f = fake();
+    const seen: Bootstrap[] = [];
+    liveBootstrap(f.rpc, (b) => seen.push(b));
+    f.asks[0]!({ ...boot(1), settings });
+    await settle();
+    f.emit("aiSettings", { ai: { managed: "on" } });
+    expect(seen.at(-1)!.settings).toMatchObject({ undoSendSeconds: 5, ai: { managed: "on" } });
+  });
+
+  it("one heard while it asked is laid over the answer, and asked once more; a whole settings after it wins", async () => {
+    const f = fake();
+    const seen: Bootstrap[] = [];
+    liveBootstrap(f.rpc, (b) => seen.push(b));
+    f.emit("aiSettings", { ai: { managed: "on" } });
+    f.asks[0]!({ ...boot(1), settings });
+    await settle();
+    expect(seen.at(-1)!.settings).toMatchObject({ ai: { managed: "on" } });
+    expect(f.asks).toHaveLength(2);
+    f.emit("aiSettings", { ai: { managed: "paused" } });
+    f.emit("settings", { ...settings, ai: { managed: "on" } });
+    f.asks[1]!({ ...boot(1), settings });
+    await settle();
+    expect(seen.at(-1)!.settings).toMatchObject({ ai: { managed: "on" } });
+  });
+});

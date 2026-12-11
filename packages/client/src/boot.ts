@@ -42,7 +42,9 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
   /** settings changes on their way, in the order made */
   const pending = new Map<number, SettingsChange>();
   let nextChange = 0;
-  const shown = (b: Bootstrap): Bootstrap => (pending.size ? { ...b, settings: Object.assign({}, b.settings, ...pending.values()) as AppSettings } : b);
+  /** Terno AI's settings heard while an ask was on its way, unless a whole `settings` came after them */
+  let heardAi: AppSettings["ai"] | null = null;
+  const shown = (b: Bootstrap): Bootstrap => (pending.size ? { ...b, settings: [...pending.values()].reduce<AppSettings>(layered, b.settings) } : b);
   const publish = () => boot && live && push(shown(boot));
   /** confirmed settings: the backend's answer or event */
   const confirm = (settings: AppSettings) => {
@@ -52,16 +54,20 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
   const ask = () => {
     asking = true;
     heard = {};
+    heardAi = null;
     rpc.call("app.bootstrap", {}).then(
       (answer) => {
         if (!live) return;
         asking = false;
         failures = 0;
         const late = heard;
+        const lateAi = heardAi;
         heard = {};
+        heardAi = null;
         boot = { ...answer, ...late };
+        if (lateAi) boot = { ...boot, settings: { ...boot.settings, ai: lateAi } };
         publish();
-        if (Object.keys(late).length && !checked) {
+        if ((Object.keys(late).length || lateAi) && !checked) {
           checked = true;
           ask();
         } else checked = false;
@@ -86,8 +92,20 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
     rpc.on(key, (value: unknown) => {
       if (!live) return;
       if (asking) heard = { ...heard, [key]: value };
+      // a whole settings holds Terno AI's as they are now
+      if (key === "settings") heardAi = null;
       if (!boot) return;
       boot = { ...boot, [key]: value };
+      publish();
+    }),
+  );
+  // plan 380 (Neon's review, 2): Pro starting, Terno AI's yes, a pause or an end come as Terno AI's settings alone
+  offs.push(
+    rpc.on("aiSettings", ({ ai }) => {
+      if (!live) return;
+      if (asking) heardAi = ai;
+      if (!boot) return;
+      boot = { ...boot, settings: { ...boot.settings, ai } };
       publish();
     }),
   );
@@ -121,6 +139,21 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
     },
   };
 }
+
+/**
+ * A settings change laid over what's shown: a group (`summaries`, `followups` …) changed in part keeps the rest of its
+ * fields (Neon's plan 380 review, 2); anything else is replaced
+ */
+function layered(base: AppSettings, patch: SettingsChange): AppSettings {
+  const next: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    const was = next[key];
+    next[key] = isGroup(was) && isGroup(value) ? { ...was, ...value } : value;
+  }
+  return next as unknown as AppSettings;
+}
+
+const isGroup = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function defaultWait(ms: number, then: () => void): () => void {
   const timer = setTimeout(then, ms);
