@@ -1100,6 +1100,19 @@ test("the To row: Tab goes To, Subject, text; Cc and Bcc by key or button; the s
     await expect(page.getByTestId("compose-hide-subject")).toHaveCount(0);
     await page.getByTestId("compose-discard").click();
   });
+  await scenario("a display name cannot impersonate the address of another sending account", async () => {
+    const accounts = await server.backend.store.accounts.list();
+    for (const [i, account] of accounts.entries()) {
+      await server.backend.server.invoke("accounts.update", { id: account.id, displayName: accounts[(i + 1) % accounts.length]!.email }, { clientId: "setup", origin: "dev" });
+    }
+    await page.reload();
+    await openRow(page, 0);
+    await page.keyboard.press("r");
+    const trigger = page.getByTestId("compose-show-from");
+    await expect(trigger).toBeVisible();
+    const address = (await page.getByTestId("compose-from-label").innerText()).slice("from ".length);
+    await expect(trigger).toHaveAccessibleName(`Sending from ${address}. Click to change.`);
+  });
 });
 
 test("the composer's states: unavailable Send, Saving and Saved, an invalid address in words (plan 158)", async ({ app: page }) => {

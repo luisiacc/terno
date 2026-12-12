@@ -1076,7 +1076,7 @@ const GROUPS: Group[] = [
   },
 ];
 
-const MORE_W = 36;
+const MORE_W = 28;
 /** what folds first when the composer is narrow (the least used); bold, italic, underline and lists stay longest */
 const FOLD_ORDER = ["clear", "strike", "font", "quote", "indent", "size", "align", "history", "color", "lists", "style"];
 
@@ -1159,7 +1159,7 @@ function FormatGroup({ group, c, s, last }: { group: Group; c: ComposerControlle
       <ToolbarGroup data-format-group={group.id} className="shrink-0 gap-px">
         {group.render(c, s)}
       </ToolbarGroup>
-      {group.sep && !last && <ToolbarSeparator className="mx-0.5" />}
+      {group.sep && !last && <ToolbarSeparator className="mx-0.5 w-px" />}
     </>
   );
 }
