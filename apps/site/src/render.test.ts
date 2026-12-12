@@ -846,7 +846,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       }
   });
 
-  it("Horizon introduces the email app and shows the 43-to-3 example in the film", () => {
+  it("Horizon introduces the email app and describes the 43-to-3 example in the hero alt text", () => {
     for (const lang of LANGS) {
       const doc = page(lang, "letter");
       const hero = doc.querySelector(".horizon-hero")!;
@@ -854,7 +854,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       expect(subtitle).toMatch(lang === "en"
         ? /email app for all your accounts.*puts what matters first.*drafts replies in your voice.*when to follow up/
         : /app de correo.*todas tus cuentas.*prioridad a lo importante.*respuestas con tu estilo.*hacer seguimiento/);
-      expect(hero.querySelector("img")?.alt).toMatch(/\b43\b.*(three|tres)/);
+      expect(hero.querySelector<HTMLImageElement>("[data-recording=flow] img")?.alt).toMatch(/\b43\b.*(three|tres)/);
       expect([...hero.querySelectorAll("a")].map(a => a.hash)).toEqual(["#download", "#what-matters"]);
       expect(after(hero, doc.getElementById("download")!)).toBe(true);
     }
