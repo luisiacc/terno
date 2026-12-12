@@ -38,12 +38,15 @@ export function ProStep() {
   const addMailRoute = onboarding.way.route("add-mail") as Href;
   const boot = useBoot();
   const pro = usePro();
-  const { flow, state } = useApplePurchase(true);
+  // Welcome is never the sample mail; Show Setup Again can be over it, and there nothing is bought or restored, as in My
+  // Account (plan 400, Astra's code review 6): neither StoreKit nor Terno's plans are asked (plan 416, Astra's code review, 8)
+  const sample = useMailbox().which === "demo";
+  const { flow, state } = useApplePurchase(!sample);
   const [said, setSaid] = useState<Extract<ProStepNext, { kind: "stay" }>["line"]>(null);
   // Terno's plans, read as a Pro screen opens (at most hourly), as My Account does
   useEffect(() => {
-    pro.readPlans();
-  }, [pro]);
+    if (!sample) pro.readPlans();
+  }, [pro, sample]);
   const busy = state?.busy ?? null;
   // what runs can't be left: the purchase's answer has a screen to come back to
   usePreventRemove(busy !== null, () => {});
@@ -70,22 +73,20 @@ export function ProStep() {
   const addMail = () => router.push(addMailRoute);
   const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
 
-  // Welcome is never the sample mail; Show Setup Again can be over it, and there nothing is bought or restored, as in My
-  // Account (plan 400, Astra's code review 6)
-  const sample = useMailbox().which === "demo";
   const view = appleOfferView(boot?.plan, { demo: sample, storeKit: !!appStore }, state);
   const price = state?.product?.displayPrice ?? null;
   // Get Pro only with StoreKit's price, while it's sold; one running keeps its button whatever the plan says meanwhile
-  const { getPro, waiting, why } = offerButtons(view, price, busy);
+  const { getPro, waiting, why } = offerButtons(view, price, busy, "setup");
   const line = said ? lineText(said) : null;
   // a failure, or a subscription that can't be taken here, reads as an error (as My Account says them)
   const alarm = !!said && ("said" in said || said.key === "mobile.pro.apple.linked" || said.key === "mobile.pro.apple.refused");
-  // the preview's Close, drawn in the page's dark (the stack's own is in the system's scheme)
-  const close = onboarding.close;
+  // the preview's Close, drawn in the page's dark (the stack's own is in the system's scheme); gone while an action runs,
+  // as Back is: a close the held page refused would spend the preview's one close (Astra's code review, 5)
+  const close = busy === null ? onboarding.close : null;
 
   return (
     <>
-      <Stack.Screen options={{ gestureEnabled: busy === null, headerBackVisible: busy === null, headerTintColor: palettes.dark.accent, ...(close ? { headerRight: () => <SchemeLock scheme="dark"><CloseButton onPress={close} /></SchemeLock> } : {}) }} />
+      <Stack.Screen options={{ gestureEnabled: busy === null, headerBackVisible: busy === null, headerTintColor: palettes.dark.accent, headerRight: close ? () => <SchemeLock scheme="dark"><CloseButton onPress={close} /></SchemeLock> : undefined }} />
       <ProOfferPage
         unread={boot?.counts.inboxUnread ?? null}
         sample={sample}

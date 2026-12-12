@@ -39,7 +39,7 @@ export function painsThatFit(room: number, heights: readonly (number | undefined
   return heights.length;
 }
 
-type OfferWhy = "mobile.pro.closed" | "mobile.pro.apple.missing" | "mobile.onboarding.pro.received" | "mobile.pro.sample.note";
+type OfferWhy = "mobile.pro.closed" | "mobile.pro.apple.missing" | "mobile.onboarding.pro.received" | "mobile.pro.apple.later" | "mobile.pro.sample.note";
 
 /** what the offer's buttons can do, from `appleOfferView` and StoreKit's state (setup and Settings alike) */
 export interface OfferButtons {
@@ -51,10 +51,14 @@ export interface OfferButtons {
   why: OfferWhy | null;
 }
 
-export function offerButtons(view: { kind: string; missing?: boolean }, price: string | null, busy: "buy" | "restore" | null): OfferButtons {
+/**
+ * `place`: a purchase being confirmed says so in each place's words: setup has no mail yet ("Add your mail to start Pro"),
+ * Settings has (Astra's code review, 6)
+ */
+export function offerButtons(view: { kind: string; missing?: boolean }, price: string | null, busy: "buy" | "restore" | null, place: "setup" | "settings"): OfferButtons {
   const getPro = price !== null && (busy === "buy" || (busy === null && view.kind === "sell"));
   const waiting = view.kind === "sell" && !price && !view.missing;
   const why: OfferWhy | null =
-    getPro || busy ? null : view.kind === "closed" ? "mobile.pro.closed" : view.kind === "sell" && view.missing ? "mobile.pro.apple.missing" : view.kind === "confirming" ? "mobile.onboarding.pro.received" : view.kind === "sample" ? "mobile.pro.sample.note" : null;
+    getPro || busy ? null : view.kind === "closed" ? "mobile.pro.closed" : view.kind === "sell" && view.missing ? "mobile.pro.apple.missing" : view.kind === "confirming" ? (place === "setup" ? "mobile.onboarding.pro.received" : "mobile.pro.apple.later") : view.kind === "sample" ? "mobile.pro.sample.note" : null;
   return { getPro, waiting, why };
 }

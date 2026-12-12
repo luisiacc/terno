@@ -1,8 +1,9 @@
 import { proSampleCast } from "@terno/client/first-run-pro-sample";
 import type { FeedRow } from "@terno/client/feed";
 import { t } from "@terno/i18n";
+import { useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { OFFER_PAINS, offerTitle, painsThatFit } from "../lib/pro-offer";
@@ -30,9 +31,18 @@ const BAR = 44;
  * different things once Pro is bought.
  */
 export function ProOfferPage({ unread, sample, dock }: { unread: number | null; sample: boolean; dock: ReactNode }) {
+  // the light status bar only while this page is in front: a page pushed over it (Add your mail) has the system's
+  // (Astra's code review, 4)
+  const [front, setFront] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setFront(true);
+      return () => setFront(false);
+    }, []),
+  );
   return (
     <SchemeLock scheme="dark">
-      <StatusBar style="light" />
+      {front ? <StatusBar style="light" /> : null}
       <Page unread={sample ? null : unread} dock={dock} />
     </SchemeLock>
   );
@@ -44,10 +54,13 @@ function Page({ unread, dock }: { unread: number | null; dock: ReactNode }) {
   const title = offerTitle(unread);
   const [box, setBox] = useState(0);
   const [content, setContent] = useState(0);
-  const [middle, setMiddle] = useState(0);
   const [top, setTop] = useState(0);
-  // what's left for the pains once the title, the lede and the rows have theirs
-  const room = middle - top - PAINS_TOP - MIDDLE_BOTTOM;
+  const [dockHeight, setDockHeight] = useState(0);
+  const padTop = insets.top + BAR;
+  const padBottom = insets.bottom + 8;
+  // what the screen leaves for the pains once the title, the rows and the buttons have theirs, never what the pains
+  // shown already take: a price, terms or a line arriving under the buttons takes pains away (Astra's code review, 2)
+  const room = box - padTop - padBottom - top - dockHeight - MIDDLE_BOTTOM - PAINS_TOP;
   const [heights, setHeights] = useState<(number | undefined)[]>([]);
   const shown = painsThatFit(room, heights, PAIN_GAP);
   const measure = (i: number) => (e: LayoutChangeEvent) => {
@@ -60,11 +73,11 @@ function Page({ unread, dock }: { unread: number | null; dock: ReactNode }) {
       scrollEnabled={content > box + 1}
       onLayout={(e) => setBox(e.nativeEvent.layout.height)}
       onContentSizeChange={(_, h) => setContent(h)}
-      contentContainerStyle={[styles.page, { paddingTop: insets.top + BAR, paddingBottom: insets.bottom + 8 }]}
+      contentContainerStyle={[styles.page, { paddingTop: padTop, paddingBottom: padBottom }]}
     >
       {/* the problem and its answer, centred in what the buttons leave */}
-      <View style={styles.middle} onLayout={(e) => setMiddle(e.nativeEvent.layout.height)}>
-        <View style={styles.top} onLayout={(e) => setTop(e.nativeEvent.layout.height)}>
+      <View style={styles.middle}>
+        <View testID="pro-offer-top" style={styles.top} onLayout={(e) => setTop(e.nativeEvent.layout.height)}>
           <Text accessibilityRole="header" style={[type.largeTitle, styles.title, { color: p.ink }]}>
             {title.kind === "own" ? t("mobile.pro.offer.own", { count: title.count }) : t("mobile.pro.offer.sample")}
             {"\n"}
@@ -73,21 +86,24 @@ function Page({ unread, dock }: { unread: number | null; dock: ReactNode }) {
           <Text style={[type.subhead, { color: p.ink2 }]}>{t("mobile.pro.offer.lede")}</Text>
           <Matters />
         </View>
-        <View style={styles.pains}>
+        {/* no room kept for pains when none shows (Astra's code review, 3) */}
+        <View style={[styles.pains, shown > 0 && styles.painsShown]}>
           {OFFER_PAINS.slice(0, shown).map((line) => (
             <Pain key={line.pain} line={line} p={p} />
           ))}
           {/* each pain measured at the page's width, unseen, so the room decides how many show */}
-          <View style={styles.measure} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <View testID="pro-offer-measure" style={styles.measure} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {OFFER_PAINS.map((line, i) => (
-              <View key={line.pain} onLayout={measure(i)}>
+              <View key={line.pain} testID={`pro-offer-pain-${i}`} onLayout={measure(i)}>
                 <Pain line={line} p={p} />
               </View>
             ))}
           </View>
         </View>
       </View>
-      <View style={styles.dock}>{dock}</View>
+      <View testID="pro-offer-dock" style={styles.dock} onLayout={(e) => setDockHeight(e.nativeEvent.layout.height)}>
+        {dock}
+      </View>
     </ScrollView>
   );
 }
@@ -129,7 +145,7 @@ function Matters() {
           {row.when.text ? <Text style={[type.footnote, { color: row.when.tone === "missed" ? p.danger : p.ink2 }]}>{row.when.text}</Text> : null}
         </View>
       ))}
-      <Text style={[type.caption, styles.sampleNote, { color: p.ink3 }]}>{t("mobile.pro.offer.sampleMail")}</Text>
+      <Text style={[type.caption, styles.sampleNote, { color: p.ink2 }]}>{t("mobile.pro.offer.sampleMail")}</Text>
     </View>
   );
 }
@@ -205,7 +221,8 @@ const styles = StyleSheet.create({
   sentence: { flex: 1 },
   sampleNote: { textAlign: "right", paddingBottom: 8 },
   middle: { flex: 1, justifyContent: "center", paddingBottom: MIDDLE_BOTTOM },
-  pains: { gap: PAIN_GAP, paddingTop: PAINS_TOP },
+  pains: { gap: PAIN_GAP },
+  painsShown: { paddingTop: PAINS_TOP },
   measure: { position: "absolute", left: 0, right: 0, top: 0, opacity: 0, gap: PAIN_GAP },
   dock: { gap: 6, paddingTop: 8 },
   center: { textAlign: "center" },

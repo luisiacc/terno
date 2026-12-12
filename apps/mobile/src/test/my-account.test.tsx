@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   success: vi.fn(),
   outcome: null as { outcome: string | null; error: string | null } | null,
   back: vi.fn(),
+  announced: [] as string[],
 }));
 h.pro = { readPlans: h.readPlans };
 h.devices = { read: h.readDevices };
@@ -54,13 +55,13 @@ vi.mock("react-native", () => {
     TextInput: () => null,
     Alert: { alert: vi.fn() },
     Linking: { openURL: vi.fn(async () => {}) },
-    AccessibilityInfo: { sendAccessibilityEvent: h.focus },
+    AccessibilityInfo: { sendAccessibilityEvent: h.focus, announceForAccessibility: (s: string) => h.announced.push(s) },
   };
 });
 vi.mock("expo-router", () => {
   const Stack = { Screen: () => null, Toolbar: Object.assign(() => null, { Button: () => null }) };
   const router = { push: (to: unknown) => h.pushed.push(to), back: h.back, canDismiss: () => false, dismissAll() {} };
-  return { Stack, useRouter: () => router, useNavigation: () => ({ isFocused: () => true }), usePreventRemove: () => {} };
+  return { Stack, useRouter: () => router, useNavigation: () => ({ isFocused: () => true }), usePreventRemove: () => {}, useFocusEffect: () => {} };
 });
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -111,6 +112,7 @@ beforeEach(() => {
   h.which = "demo";
   h.storeKit = true;
   h.pushed.length = 0;
+  h.announced.length = 0;
   vi.clearAllMocks();
 });
 afterEach(() => act(() => root.unmount()));
@@ -208,5 +210,36 @@ describe("Get Pro on the offer's page (plan 400, Astra's review 23)", () => {
     await act(async () => button(t("pro.get", { price: "$14.99" }))!.click());
     expect(h.success).not.toHaveBeenCalled();
     expect(h.back).not.toHaveBeenCalled();
+  });
+});
+
+describe("plan 416: the offer's page in Settings (Astra's code review)", () => {
+  it("reads Terno's plans once as it opens, though the answer publishes a new boot (1)", async () => {
+    h.which = "mail";
+    await render(ProOffer);
+    h.boot = { ...boot };
+    await render(ProOffer);
+    h.boot = { ...boot };
+    await render(ProOffer);
+    expect(h.readPlans).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes onto My Account once when Pro arrives while it's open, with no button pressed (6)", async () => {
+    h.which = "mail";
+    await render(ProOffer);
+    expect(h.back).not.toHaveBeenCalled();
+    h.boot = { ...boot, plan: { ...free, plan: { tier: "pro" } } };
+    await render(ProOffer);
+    await render(ProOffer);
+    expect(h.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("VoiceOver hears what Restore came to each time, the same words twice too (7)", async () => {
+    h.which = "mail";
+    h.outcome = { outcome: "none", error: null };
+    await render(ProOffer);
+    await act(async () => button(t("mobile.pro.apple.restore"))!.click());
+    await act(async () => button(t("mobile.pro.apple.restore"))!.click());
+    expect(h.announced).toEqual([t("mobile.pro.apple.none"), t("mobile.pro.apple.none")]);
   });
 });

@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   noted: [] as unknown[],
   announced: [] as string[],
   os: "ios",
+  asked: 0,
 }));
 h.pro = { readPlans: h.readPlans };
 h.client = {
@@ -41,7 +42,7 @@ h.client = {
   },
 };
 h.store = {
-  product: (id: string) => (h.product ? h.product() : Promise.resolve({ id, displayPrice: "$17.99" })),
+  product: (id: string) => (h.asked++, h.product ? h.product() : Promise.resolve({ id, displayPrice: "$17.99" })),
   purchase: () => h.purchase!(),
   unfinished: async () => [],
   current: async () => h.current,
@@ -63,7 +64,7 @@ vi.mock("react-native", () => {
     AccessibilityInfo: { announceForAccessibility: (text: string) => h.announced.push(text) },
     StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 },
     useColorScheme: () => "light",
-    View: (p: P) => createElement("div", aria(p), p.children),
+    View: (p: P & { testID?: string }) => createElement("div", { ...aria(p), "data-testid": p.testID }, p.children),
     Text: (p: P) => createElement("span", aria(p), p.children),
     Pressable: (p: P & { onPress?: () => void; disabled?: boolean }) => createElement("button", { ...aria(p), disabled: p.disabled, onClick: p.onPress }, p.children),
     ScrollView: (p: P) => createElement("div", null, p.children),
@@ -80,6 +81,7 @@ vi.mock("expo-router", () => {
     Stack: { Screen: ({ options }: { options: Record<string, unknown> }) => ((h.screen = options), null) },
     useRouter: () => router,
     usePreventRemove: (on: boolean) => h.prevent.push(on),
+    useFocusEffect: () => {},
   };
 });
 vi.mock("../../modules/terno-iap", () => ({ appStore: h.store }));
@@ -108,7 +110,12 @@ const render = async () => {
 };
 const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name);
 const press = (name: string) => act(async () => button(name)!.click());
-const text = () => host.textContent ?? "";
+/** what's on screen: the page's unseen measuring copies left out (Astra's code review, 10) */
+const text = () => {
+  const visible = host.cloneNode(true) as HTMLElement;
+  visible.querySelector("[data-testid=pro-offer-measure]")?.remove();
+  return visible.textContent ?? "";
+};
 const alert = () => host.querySelector("[role=alert]")?.textContent ?? null;
 const held = <T,>() => {
   let release: (v: T) => void = () => {};
@@ -128,6 +135,7 @@ beforeEach(() => {
   h.current = [];
   for (const list of [h.pushed, h.replaced, h.shown, h.errors, h.prevent, h.noted, h.announced]) list.length = 0;
   h.os = "ios";
+  h.asked = 0;
   h.screen = {};
   vi.clearAllMocks();
 });
@@ -137,7 +145,7 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
   it("plan 416: the problem first (the sample's count before there's mail), what Pro is and what Terno AI sends; Get Pro, its terms, then the ways on", async () => {
     await render();
     expect(host.querySelector("[role=heading]")?.textContent).toBe(`${t("mobile.pro.offer.sample")}\n${t("mobile.pro.offer.sample.few")}`);
-    for (const line of [t("mobile.pro.offer.lede"), t("mobile.pro.offer.sampleMail"), t("mobile.pro.offer.promise"), t("pro.buy.ai"), t("mobile.pro.offer.terms", { price: "$17.99" })]) expect(text()).toContain(line);
+    for (const line of [t("mobile.pro.offer.lede"), t("mobile.pro.offer.sampleMail"), t("pro.buy.ai"), t("mobile.pro.offer.terms", { price: "$17.99" })]) expect(text()).toContain(line);
     const names = [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
     expect(names).toEqual([GET, t("mobile.onboarding.pro.skip"), t("mobile.onboarding.pro.already"), t("mobile.pro.apple.restore"), t("mobile.settings.terms"), t("mobile.settings.privacy")]);
     // Terno's plans read as a Pro screen opens
@@ -317,6 +325,26 @@ describe("plan 400: Terno Pro in Settings' Show Setup Again", () => {
   });
 });
 
+describe("plan 416: Show Setup Again's Close while an action runs (Astra's code review, 5)", () => {
+  it("is gone while Get Pro runs, as Back is, and back once it ends", async () => {
+    const { OnboardingFlowProvider } = await import("./onboarding-flow");
+    const { PREVIEW_WAY } = await import("../lib/onboarding");
+    const flow = { way: PREVIEW_WAY, note: () => {}, close: () => {} };
+    const answer = held<Answer>();
+    h.submit = () => answer.p;
+    const draw = () => act(async () => root.render(createElement(OnboardingFlowProvider, { value: flow, children: createElement(ProStep) })));
+    await draw();
+    await act(async () => {});
+    expect(h.screen.headerRight).toBeTypeOf("function");
+    await press(GET);
+    await draw();
+    expect(h.screen.headerRight).toBeUndefined();
+    await answer.release({ finish: true, state: "refused" });
+    await draw();
+    expect(h.screen.headerRight).toBeTypeOf("function");
+  });
+});
+
 describe("plan 400: Terno Pro in Show Setup Again over the sample mail (Astra's code review, 6)", () => {
   it("says nothing's bought there: no Get Pro, and Restore held", async () => {
     const { OnboardingFlowProvider } = await import("./onboarding-flow");
@@ -329,5 +357,8 @@ describe("plan 400: Terno Pro in Show Setup Again over the sample mail (Astra's 
     expect(button(GET)).toBeUndefined();
     expect(text()).toContain(t("mobile.pro.sample.note"));
     expect(button(t("mobile.pro.apple.restore"))!.disabled).toBe(true);
+    // neither StoreKit nor Terno's plans asked for the sample mail (Astra's code review of plan 416, 8)
+    expect(h.asked).toBe(0);
+    expect(h.readPlans).not.toHaveBeenCalled();
   });
 });

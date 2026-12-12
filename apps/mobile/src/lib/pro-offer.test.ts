@@ -30,15 +30,17 @@ describe("plan 416: the pains that fit, so the page never scrolls", () => {
 
 describe("plan 416: what the offer's buttons can do", () => {
   it("Get Pro only with StoreKit's price while it's sold; one running keeps it whatever the plan says", () => {
-    expect(offerButtons({ kind: "sell" }, "$17.99", null)).toEqual({ getPro: true, waiting: false, why: null });
-    expect(offerButtons({ kind: "sell" }, null, null)).toEqual({ getPro: false, waiting: true, why: null });
-    expect(offerButtons({ kind: "sell", missing: true }, null, null)).toEqual({ getPro: false, waiting: false, why: "mobile.pro.apple.missing" });
-    expect(offerButtons({ kind: "none" }, "$17.99", "buy")).toEqual({ getPro: true, waiting: false, why: null });
-    expect(offerButtons({ kind: "none" }, "$17.99", null)).toEqual({ getPro: false, waiting: false, why: null });
+    expect(offerButtons({ kind: "sell" }, "$17.99", null, "setup")).toEqual({ getPro: true, waiting: false, why: null });
+    expect(offerButtons({ kind: "sell" }, null, null, "setup")).toEqual({ getPro: false, waiting: true, why: null });
+    expect(offerButtons({ kind: "sell", missing: true }, null, null, "setup")).toEqual({ getPro: false, waiting: false, why: "mobile.pro.apple.missing" });
+    expect(offerButtons({ kind: "none" }, "$17.99", "buy", "setup")).toEqual({ getPro: true, waiting: false, why: null });
+    expect(offerButtons({ kind: "none" }, "$17.99", null, "setup")).toEqual({ getPro: false, waiting: false, why: null });
   });
   it("says why there's nothing to buy: a closed catalog, a purchase being confirmed, the sample mail", () => {
-    expect(offerButtons({ kind: "closed" }, null, null).why).toBe("mobile.pro.closed");
-    expect(offerButtons({ kind: "confirming" }, null, null).why).toBe("mobile.onboarding.pro.received");
-    expect(offerButtons({ kind: "sample" }, "$17.99", null)).toEqual({ getPro: false, waiting: false, why: "mobile.pro.sample.note" });
+    expect(offerButtons({ kind: "closed" }, null, null, "setup").why).toBe("mobile.pro.closed");
+    expect(offerButtons({ kind: "confirming" }, null, null, "setup").why).toBe("mobile.onboarding.pro.received");
+    // Settings has mail already: never "Add your mail to start Pro" there (Astra's code review, 6)
+    expect(offerButtons({ kind: "confirming" }, null, null, "settings").why).toBe("mobile.pro.apple.later");
+    expect(offerButtons({ kind: "sample" }, "$17.99", null, "setup")).toEqual({ getPro: false, waiting: false, why: "mobile.pro.sample.note" });
   });
 });

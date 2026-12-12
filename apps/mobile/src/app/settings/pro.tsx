@@ -2,8 +2,8 @@ import { appleOfferView } from "@terno/client/apple-purchase";
 import { legalPage } from "@terno/client/terno-links";
 import { getLocale, t } from "@terno/i18n";
 import { Stack, usePreventRemove, useRouter } from "expo-router";
-import { useEffect } from "react";
-import { ActivityIndicator, Linking, StyleSheet } from "react-native";
+import { useEffect, useRef } from "react";
+import { AccessibilityInfo, ActivityIndicator, Linking, Platform, StyleSheet } from "react-native";
 import { appStore } from "../../../modules/terno-iap";
 import { appleAct, APPLE_OUTCOME_LINE } from "../../lib/apple-purchase";
 import { useBoot } from "../../lib/boot";
@@ -34,15 +34,30 @@ export default function ProOffer() {
   const { flow, state } = useApplePurchase(!!boot && !!appStore && !sample);
   // the person's own Inbox unread, every account's, as the desktop's sidebar box counts it (plan 334; Codex's critique, 4)
   const unread = boot && !sample ? boot.counts.inboxUnread : null;
+  // Terno's plans, read once as the page opens: the answer publishes a new boot, so never on the boot itself (Astra's
+  // code review, 1)
+  const reads = !!boot && !sample;
   useEffect(() => {
-    if (boot && !sample) pro.readPlans();
-  }, [pro, boot, sample]);
+    if (reads) pro.readPlans();
+  }, [pro, reads]);
   const busy = state?.busy ?? null;
   usePreventRemove(busy !== null, () => {});
+  // Pro arriving while the page is open (Ask to Buy approved, a purchase confirmed late): the page closes onto My
+  // Account, which says it; the outcome line it had goes with it (Astra's code review, 6)
+  const left = useRef(false);
+  const leave = () => {
+    if (left.current) return;
+    left.current = true;
+    router.back();
+  };
+  const isPro = boot?.plan?.plan.tier === "pro";
+  useEffect(() => {
+    if (isPro && busy === null) leave();
+  });
 
   const view = appleOfferView(boot?.plan, { demo: sample, storeKit: !!appStore }, state);
   const price = state?.product?.displayPrice ?? null;
-  const { getPro, waiting, why } = offerButtons(view, price, busy);
+  const { getPro, waiting, why } = offerButtons(view, price, busy, "settings");
   const said = state?.outcome && state.outcome !== "pro" ? t(APPLE_OUTCOME_LINE[state.outcome]) : null;
   const alarm = state?.outcome === "linked" || state?.outcome === "refused";
 
@@ -53,8 +68,11 @@ export default function ProOffer() {
     if (result?.outcome === "pro") {
       haptic.success();
       snack.show(t("mobile.pro.apple.bought"));
-      router.back();
+      leave();
     } else if (result?.error) snack.error(result.error);
+    // VoiceOver has no live region: the line under the buttons is said once as its action ends, the same words again too
+    // (Astra's code review, 7); Android's live region says it
+    else if (result?.outcome && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(t(APPLE_OUTCOME_LINE[result.outcome]));
   };
   const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
   const legal = [

@@ -4727,7 +4727,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.pro.sample.add": "Añade tu cuenta para tener Pro",
   "mobile.pro.sample.note": "En el correo de ejemplo no se puede comprar nada. Añade tu propia cuenta y Pro se ofrece allí.",
   "mobile.pro.offer.own": "{count} sin leer.",
-  "mobile.pro.offer.own.few": "Unos pocos te necesitan.",
+  "mobile.pro.offer.own.few": "Pro encuentra los que te necesitan.",
   "mobile.pro.offer.sample": "43 sin leer.",
   "mobile.pro.offer.sample.few": "3 te necesitan.",
   "mobile.pro.offer.lede": "Terno Pro lee tu correo según llega y te muestra solo lo que te necesita, y para cuándo.",

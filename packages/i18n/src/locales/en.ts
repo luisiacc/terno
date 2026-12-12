@@ -4795,7 +4795,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.pro.sample.add": "Add your account to get Pro",
   "mobile.pro.sample.note": "Nothing can be bought in the sample mail. Add your own account and Pro is offered there.",
   "mobile.pro.offer.own": "{count} unread.",
-  "mobile.pro.offer.own.few": "A few need you.",
+  "mobile.pro.offer.own.few": "Pro finds the few that need you.",
   "mobile.pro.offer.sample": "43 unread.",
   "mobile.pro.offer.sample.few": "3 need you.",
   "mobile.pro.offer.lede": "Terno Pro reads your mail as it arrives and shows only what needs you, and by when.",
