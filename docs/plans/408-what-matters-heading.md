@@ -7,3 +7,7 @@ Use the approved “43 unread. Only 3 need you.” for plan 398’s What matters
 ## Revisions after the Codex review
 
 Verified the quoted text is calm.problem.title in Letter and Lumen. The suggested whatMatters.title is a different field. Spanish reads “43 correos sin leer. Solo 3 necesitan tu atención.”
+
+## Verification
+
+The first mobile screenshot left “Only” on the first line. Grouped the second sentence in Horizon so it stays together when space allows. Checked the result at 390 px in English and Spanish and at 1440 px in light and dark. The build, typecheck, lint and 183 rendering tests passed. The copy review found no defects.
