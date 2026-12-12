@@ -142,7 +142,7 @@ beforeEach(() => {
 afterEach(() => act(() => root.unmount()));
 
 describe("plan 386 step 3: what Terno Pro shows", () => {
-  it("plan 416: the problem first (the sample's count before there's mail), what Pro is and what Terno AI sends; Get Pro, its terms, then the ways on", async () => {
+  it("plan 421: the problem first (the sample's count before there's mail), what Pro is and what Terno AI sends; Get Pro, its terms, then the ways on", async () => {
     await render();
     expect(host.querySelector("[role=heading]")?.textContent).toBe(`${t("mobile.pro.offer.sample")}\n${t("mobile.pro.offer.sample.few")}`);
     for (const line of [t("mobile.pro.offer.lede"), t("mobile.pro.offer.sampleMail"), t("pro.buy.ai"), t("mobile.pro.offer.terms", { price: "$17.99" })]) expect(text()).toContain(line);
@@ -325,7 +325,7 @@ describe("plan 400: Terno Pro in Settings' Show Setup Again", () => {
   });
 });
 
-describe("plan 416: Show Setup Again's Close while an action runs (Astra's code review, 5)", () => {
+describe("plan 421: Show Setup Again's Close while an action runs (Astra's code review, 5)", () => {
   it("is gone while Get Pro runs, as Back is, and back once it ends", async () => {
     const { OnboardingFlowProvider } = await import("./onboarding-flow");
     const { PREVIEW_WAY } = await import("../lib/onboarding");
@@ -357,7 +357,7 @@ describe("plan 400: Terno Pro in Show Setup Again over the sample mail (Astra's 
     expect(button(GET)).toBeUndefined();
     expect(text()).toContain(t("mobile.pro.sample.note"));
     expect(button(t("mobile.pro.apple.restore"))!.disabled).toBe(true);
-    // neither StoreKit nor Terno's plans asked for the sample mail (Astra's code review of plan 416, 8)
+    // neither StoreKit nor Terno's plans asked for the sample mail (Astra's code review of plan 421, 8)
     expect(h.asked).toBe(0);
     expect(h.readPlans).not.toHaveBeenCalled();
   });

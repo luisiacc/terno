@@ -217,7 +217,7 @@ export function itemIdentities(c: Ctx, o: { refs?: readonly { source: ItemIdenti
   return out;
 }
 
-/** Plan 413: see the store's `decided` (each table's closed order of the person's closings, newest first). */
+/** Plan 420: see the store's `decided` (each table's closed order of the person's closings, newest first). */
 export function decidedItems(c: Ctx, o: { source: ItemIdentity["source"]; since: number; after: ClosedAt | null; limit: number }): DecidedItem[] {
   const table = { dated: "dated_items", promise: "followups", wanted: "wanted_items" } as const;
   return c.closedOrders.decided[o.source].page(T(c, table[o.source]), o).map((r): DecidedItem => {

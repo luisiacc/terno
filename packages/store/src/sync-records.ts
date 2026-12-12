@@ -23,7 +23,7 @@ export const SYNC_WAITING_MAX = 10_000;
 /** …and for at most this long since they were applied. */
 export const SYNC_WAITING_MS = 30 * 86_400_000;
 /**
- * Plan 413 (revision 8): the person's acts on AI rows (plan 320 §6's `act`) wait for their row while they live, apart from
+ * Plan 420 (revision 8): the person's acts on AI rows (plan 320 §6's `act`) wait for their row while they live, apart from
  * the bound above: their own expiry, by their clock (`pruneWaitingActs`), and their own count, so other kinds' waiting
  * records never push a completion out. `pruneWaiting` leaves them.
  */
@@ -126,7 +126,7 @@ export interface SyncRecordsStore {
   waiting(acct: string, msgKeys: readonly string[]): Promise<SyncRecord[]>;
   /**
    * Binds a record to its local thread (null: none, so it waits again). False: no such record, or the thread is gone; with
-   * `hlc` (plan 413: a delayed bind binds only the clock it applied), also when the record is at another clock now
+   * `hlc` (plan 420: a delayed bind binds only the clock it applied), also when the record is at another clock now
    */
   bindThread(acct: string, kind: string, key: string, threadId: number | null, o?: { hlc?: string }): Promise<boolean>;
   /**
@@ -135,7 +135,7 @@ export interface SyncRecordsStore {
    */
   pruneWaiting(acct: string, o: { now: number; maxAgeMs?: number; max?: number; limit: number }): Promise<{ dropped: number; more: boolean }>;
   /**
-   * Plan 413: drops waiting acts whose clock is before `before` (an expired one's), then the oldest by clock past `max`
+   * Plan 420: drops waiting acts whose clock is before `before` (an expired one's), then the oldest by clock past `max`
    * (`SYNC_ACTS_WAITING_MAX`); at most `limit` in one call. How many went, and whether more would.
    */
   pruneWaitingActs(acct: string, o: { before: string; max?: number; limit: number }): Promise<{ dropped: number; more: boolean }>;

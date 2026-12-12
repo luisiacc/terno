@@ -1,7 +1,7 @@
 import type { Key } from "@terno/i18n";
 
 /**
- * Plan 416: the Pro offer's words, framework-free. It leads with the problem: the person's own unread count where there's
+ * Plan 421: the Pro offer's words, framework-free. It leads with the problem: the person's own unread count where there's
  * one worth naming (the desktop's sidebar box names it from 20, plan 334), else the sample's. Free has no AI, so a count of
  * what needs them is only ever the sample's.
  */

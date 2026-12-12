@@ -117,7 +117,7 @@ beforeEach(() => {
 });
 afterEach(() => act(() => root.unmount()));
 
-describe("Pro's offer from the sample mail (plan 385 §4, plan 416; a demo never sells, plan 347)", () => {
+describe("Pro's offer from the sample mail (plan 385 §4, plan 421; a demo never sells, plan 347)", () => {
   it("Settings → My Account → the Free row opens the offer's page: its way to your own mail, neither Get Pro nor Restore, nothing read", async () => {
     await render(Settings);
     await act(async () => button(t("mobile.pro.title"))!.click());
@@ -151,7 +151,7 @@ describe("Pro's offer from the sample mail (plan 385 §4, plan 416; a demo never
   });
 });
 
-describe("Pro's offer with your own mail (plan 416)", () => {
+describe("Pro's offer with your own mail (plan 421)", () => {
   it("sells: Get Pro with StoreKit's price, its terms and what Terno AI sends, Restore; Terno's plans read; My Account reads devices", async () => {
     h.which = "mail";
     await render(MyAccount);
@@ -213,7 +213,7 @@ describe("Get Pro on the offer's page (plan 400, Astra's review 23)", () => {
   });
 });
 
-describe("plan 416: the offer's page in Settings (Astra's code review)", () => {
+describe("plan 421: the offer's page in Settings (Astra's code review)", () => {
   it("reads Terno's plans once as it opens, though the answer publishes a new boot (1)", async () => {
     h.which = "mail";
     await render(ProOffer);

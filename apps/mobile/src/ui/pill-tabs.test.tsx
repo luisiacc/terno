@@ -1,7 +1,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The Inbox's pills, rendered by hand: what a press is felt as (plan 412: the owner asked for haptics on them) */
+/** The Inbox's pills, rendered by hand: what a press is felt as (plan 419: the owner asked for haptics on them) */
 const felt: string[] = [];
 vi.mock("react-native", () => ({ Pressable: "Pressable", ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));
 vi.mock("../lib/haptics", () => ({ haptic: { selection: () => void felt.push("selection") } }));
@@ -27,7 +27,7 @@ beforeEach(() => {
   felt.length = 0;
 });
 
-describe("plan 412 §2: the pills", () => {
+describe("plan 419 §2: the pills", () => {
   it("another pill ticks and is chosen; the one chosen does nothing", () => {
     const onChoose = vi.fn();
     const pills = [...elements(PillTabs({ tabs, chosen: "main", onChoose, label: "Inbox" }))].filter((e) => e.type === "Pressable");
@@ -44,7 +44,7 @@ describe("plan 412 §2: the pills", () => {
     expect(pills.map((p) => [p.props.accessibilityLabel, (p.props.accessibilityState as { selected: boolean }).selected])).toEqual([["Inbox, 3", true], ["Newsletters", false]]);
   });
 
-  it("each pill's target is 44 pt tall round its 32 pt pill (Astra's review of plan 412, 13)", () => {
+  it("each pill's target is 44 pt tall round its 32 pt pill (Astra's review of plan 419, 13)", () => {
     const pills = [...elements(PillTabs({ tabs, chosen: "main", onChoose: () => {}, label: "Inbox" }))].filter((e) => e.type === "Pressable");
     for (const pill of pills) expect((pill.props.style as { minHeight: number }).minHeight).toBeGreaterThanOrEqual(44);
   });

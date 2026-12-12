@@ -94,7 +94,7 @@ export function threadMenu(thread: ThreadSummary, o: ThreadActs, only?: "state" 
 /**
  * The reader's More (its toolbar shows the place's first two acts and Reply): `lead` first (Move to, Forward: the owner,
  * 2026-12-12), then read and star, the place's other acts, Category ▸, and Not a newsletter when opened from the
- * Newsletters pill (Astra's review of plan 412, 4)
+ * Newsletters pill (Astra's review of plan 419, 4)
  */
 export function readerMore(thread: ThreadSummary, o: ThreadActs, place: readonly MenuEntry[], lead: readonly MenuEntry[] = []): MenuEntry[] {
   const category = categoryEntry(thread, o);
@@ -103,7 +103,7 @@ export function readerMore(thread: ThreadSummary, o: ThreadActs, place: readonly
 }
 
 /**
- * Plan 412 §2: Not a newsletter, from the Newsletters pill (its row, or the reader opened from it): the sender goes on
+ * Plan 419 §2: Not a newsletter, from the Newsletters pill (its row, or the reader opened from it): the sender goes on
  * plan 166's list (the digest follows), its conversations back to the Inbox
  */
 export function newsletterEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry | null {

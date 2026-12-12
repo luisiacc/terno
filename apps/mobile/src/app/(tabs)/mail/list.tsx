@@ -12,7 +12,7 @@ import { ConnectionLine } from "../../../ui/connection-line";
 import { HeaderActions } from "../../../ui/header-actions";
 
 /**
- * One mailbox (plan 397 §2): a view, a category's, a folder's or (plan 412 §3) a provider's label, a page at a time, its
+ * One mailbox (plan 397 §2): a view, a category's, a folder's or (plan 419 §3) a provider's label, a page at a time, its
  * rows acting through it. Opened from the Mail menu, so it's the Mail scope's: one account's, a Space's, or every one.
  */
 export default function Mailbox() {
@@ -22,7 +22,7 @@ export default function Mailbox() {
   const categoryId = params.categoryId ? Number(params.categoryId) : null;
   const folder = params.folder ? folderOfParam(params.folder) : null;
   const tab = TABS.find((x) => x === params.tab) ?? null;
-  // plan 412: every account's list is the Mail scope's (a folder names its own account, while it's in the scope)
+  // plan 419: every account's list is the Mail scope's (a folder names its own account, while it's in the scope)
   const scope = useMailScope();
   const boot = useBoot();
   const reads = namedReads(scope, named);

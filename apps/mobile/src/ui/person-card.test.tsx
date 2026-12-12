@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Plan 417: a sender's card, in the head of the menu sheet. React Native's views are DOM elements (a pressable is a
+ * Plan 422: a sender's card, in the head of the menu sheet. React Native's views are DOM elements (a pressable is a
  * button named as VoiceOver names it); the page's answer, the router and the sheet's close are given here. An item is
  * drawn by People's own words (`itemParts`, `itemWhen`), stood in for by its fields.
  */
@@ -75,7 +75,7 @@ beforeEach(() => {
 });
 afterEach(() => act(() => root.unmount()));
 
-describe("plan 417: what the card shows", () => {
+describe("plan 422: what the card shows", () => {
   it("asks for their page in People's scope, one conversation more than shown, the open one named", async () => {
     await render();
     expect(h.asked.at(-1)).toEqual({ email: "ana@x.test", conversations: CARD_CONVERSATIONS + 1, except: 9, filter: SCOPE });
@@ -158,7 +158,7 @@ describe("plan 417: what the card shows", () => {
   });
 });
 
-describe("plan 417: what a press does", () => {
+describe("plan 422: what a press does", () => {
   beforeEach(() => {
     h.answer = { data: page({ items: [item("a", 4), item("here", 9), item("b", 5), item("c", 6)], conversations: [thread(8, "Lunch")] }), error: null };
   });

@@ -61,7 +61,7 @@ describe("What matters' acts, on every host (plan 375)", () => {
     ]);
   });
 
-  it("Not a newsletter's Undo puts back the sender the cap dropped (Astra's review of plan 412, 5)", async () => {
+  it("Not a newsletter's Undo puts back the sender the cap dropped (Astra's review of plan 419, 5)", async () => {
     const calls: [string, unknown][] = [];
     const added = [{ id: "n@2", email: "n@x.example", name: "", at: 2 }];
     const evicted = [{ id: "o@1", email: "old@x.example", name: "Old", at: 1 }];

@@ -119,15 +119,15 @@ export interface Ctx {
     followups: ClosedOrder;
     /** plan 215: a waiting conversation's Done by `(at, message_id)` */
     waiting: ClosedOrder;
-    /** plan 413: each table's rows the person closed (SQLite v98's `*_decided`), for their past acts' upload */
+    /** plan 420: each table's rows the person closed (SQLite v98's `*_decided`), for their past acts' upload */
     decided: { dated: ClosedOrder; promise: ClosedOrder; wanted: ClosedOrder };
   };
   scopes: ScopeIndex;
   /** plan 17: the threads whose facts the backfill hasn't computed yet */
   facts: FactsQueue;
-  /** plan 412: the threads whose newsletter fact it hasn't worked out yet */
+  /** plan 419: the threads whose newsletter fact it hasn't worked out yet */
   newsletters: FactsQueue;
-  /** plan 412: the Inbox's newsletters by recency (SQLite's `threads_news_date`): Newsletters never walks the rest */
+  /** plan 419: the Inbox's newsletters by recency (SQLite's `threads_news_date`): Newsletters never walks the rest */
   newsletterOrder: ThreadOrder;
   /** the late tables (messages…) are in: until then a thread's messages read as none (plan 64: spam mail isn't known yet) */
   late?: { loaded: boolean };
@@ -956,7 +956,7 @@ export function setMessageBody(c: Ctx, messageId: number, bodyText: string | nul
   else T(c, "message_bodies").put({ message_id: messageId, body_text: bodyText, body_html: bodyHtml, capture_id: capture?.id ?? null, body_preview: capture?.preview ?? null });
   if (capture) { T(c, "body_heads").put({ message_id: messageId, capture_id: capture.id }); T(c, "body_captures").update(T(c, "body_captures").get(capture.id)!, { message_id: messageId }); }
   else T(c, "body_heads").delete(messageId);
-  // plan 412: a code the body brought makes no newsletter: its thread's fact is worked out again (in the Inbox meanwhile)
+  // plan 419: a code the body brought makes no newsletter: its thread's fact is worked out again (in the Inbox meanwhile)
   const thread = code ? T(c, "threads").get(row.thread_id) : undefined;
   if (thread?.newsletter === 1) T(c, "threads").update(thread, { newsletter: null, newsletter_from: null });
 }
@@ -1047,7 +1047,7 @@ export function recomputeThreads(c: Ctx, threadIds: Iterable<number>): void {
       in_spam: visible > 0 && visibleNonspam === 0 ? 1 : 0,
       person: f ? f.person : null,
       waiting_since: f ? f.waitingSince : null,
-      // plan 412
+      // plan 419
       newsletter: f ? f.newsletter : null,
       newsletter_from: f ? f.newsletterFrom : null,
     });
@@ -1282,7 +1282,7 @@ export const SEARCH_VIEW_TEST: Record<SearchView, (t: R) => boolean> = { ...VIEW
  */
 export function inboxHiddenTest(c: Ctx, tabs = true): ((threadId: number) => boolean) | null {
   const hidden = hiddenCategories(c.db);
-  // plan 86: a Gmail tab its account keeps apart (a column of the thread row); plan 412: All shows them (`tabs` false)
+  // plan 86: a Gmail tab its account keeps apart (a column of the thread row); plan 419: All shows them (`tabs` false)
   const tabbed = tabs ? tabHiddenTest(c.db) : null;
   if (!hidden && !tabbed) return null;
   const memberships = T(c, "thread_categories");
@@ -1315,11 +1315,11 @@ function hiddenFor(c: Ctx, p: ScopeParams): ((threadId: number) => boolean) | nu
   return (id) => out.has(threads.get(id)?.account_id as number) || !!hidden?.(id);
 }
 
-/** Plan 412: the Inbox's newsletters as the fact says (`newsletterOrder` keeps these): what the reader tests comes after. */
+/** Plan 419: the Inbox's newsletters as the fact says (`newsletterOrder` keeps these): what the reader tests comes after. */
 export const NEWSLETTER_ROW = (t: R): boolean => t.in_inbox === 1 && t.newsletter === 1;
 
 /**
- * Plan 412 (SQLite's newsletterSql): a newsletter of the plain Inbox at read: its fact, and none starred, answered or
+ * Plan 419 (SQLite's newsletterSql): a newsletter of the plain Inbox at read: its fact, and none starred, answered or
  * Social, nor from a sender kept in the Inbox (plan 166's list, the shown senders).
  */
 export function newsletterTest(keys: readonly string[] | undefined): (t: R) => boolean {
@@ -1327,7 +1327,7 @@ export function newsletterTest(keys: readonly string[] | undefined): (t: R) => b
   return (t) => NEWSLETTER_ROW(t) && t.is_starred === 0 && t.has_sent === 0 && t.tab !== 2 && !kept?.has(t.newsletter_from as string);
 }
 
-/** Plan 412: the plain Inbox's part's own test beyond its hiding (All's is the hiding without the tabs): null for none. */
+/** Plan 419: the plain Inbox's part's own test beyond its hiding (All's is the hiding without the tabs): null for none. */
 function partTest(p: ScopeParams): ((t: R) => boolean) | null {
   if (p.view !== "inbox" || p.part === undefined || p.part === "all") return null;
   const news = newsletterTest(p.notNewsletters);
@@ -1347,7 +1347,7 @@ function tabKeeps(p: ScopeParams): (t: R | undefined) => t is R {
  * newest `limit + 1` that pass, so a sparse or empty tab never walks the mailbox.
  */
 function tabPage(c: Ctx, p: ListParams, scope: AccountScope): Page {
-  // plan 412: a tab across accounts is each account's own walk, merged (as SQLite's space reads it)
+  // plan 419: a tab across accounts is each account's own walk, merged (as SQLite's space reads it)
   if (scope.kind === "set") {
     const page = mergeAccountPages(scope.ids.map((accountId) => tabPage(c, { ...p, accountId, accounts: undefined, keepIds: undefined }, { kind: "one", id: accountId })), p.limit);
     if (!listFilterOf(p) || !p.keepIds?.length) return page;
@@ -1390,7 +1390,7 @@ function tabPage(c: Ctx, p: ListParams, scope: AccountScope): Page {
 
 /** A tab's thread ids above `after`, ascending: its members that pass, sorted (a tab is a part of one Inbox). */
 function tabScopeIds(c: Ctx, p: ScopeParams & { after?: number; limit: number }, scope: AccountScope): number[] {
-  // plan 412: across accounts, each account's, merged
+  // plan 419: across accounts, each account's, merged
   if (scope.kind === "set") return mergeAccountIds(scope.ids.map((accountId) => tabScopeIds(c, { ...p, accountId, accounts: undefined }, { kind: "one", id: accountId })), p.limit);
   const threads = T(c, "threads");
   const pass = tabKeeps(p);
@@ -1466,7 +1466,7 @@ export function listThreads(c: Ctx, asked: ListParams): Page {
   const filter = listFilterOf(p);
   // plan 391: Sent walks its own order (the last you sent), filtered or not, testing the filter on its rows
   const bySent = sentOrdered(p);
-  // plan 412: Newsletters walks the Inbox's newsletters alone (a filter's order still wins: it's the sparser)
+  // plan 419: Newsletters walks the Inbox's newsletters alone (a filter's order still wins: it's the sparser)
   const order = bySent ? c.sentOrder : filter ? c.filterOrders[filter] : p.part === "newsletters" ? c.newsletterOrder : c.order;
   const date = bySent ? sentKey : (t: R) => t.last_date as number;
   const summary = bySent ? (t: R) => sentSummary(c, t) : (t: R) => toSummary(c, t);
@@ -1665,7 +1665,7 @@ export function getCounts(c: Ctx, now: number, accounts?: readonly number[]): Co
   return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(c, out, scope), ...waitingCounts(c, now, scope), folderUnread: folderUnreadCounts(c), tabUnread, viewUnread };
 }
 
-/** Plan 412: see the store's `newsletterSenders`. */
+/** Plan 419: see the store's `newsletterSenders`. */
 export function newsletterSenders(c: Ctx, threadIds: readonly number[]): { threadId: number; email: string; name: string }[] {
   const threads = T(c, "threads");
   const messages = T(c, "messages");
@@ -1682,7 +1682,7 @@ export function newsletterSenders(c: Ctx, threadIds: readonly number[]): { threa
 }
 
 /**
- * Plan 412 (SQLite's inboxPartCounts): unread threads in each of the phone's pills, with the lists' own tests, from the
+ * Plan 419 (SQLite's inboxPartCounts): unread threads in each of the phone's pills, with the lists' own tests, from the
  * unread order (never the read mailbox); Promotions from the tab's unread index over the accounts the backend resolved.
  */
 export function inboxPartCounts(c: Ctx, s: InboxPartScope): InboxPartCounts {

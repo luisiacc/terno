@@ -120,7 +120,7 @@ export function defineAiActsConformance(fresh: () => Promise<MailStore>): void {
       expect(await queued(store)).toEqual(["change", "done", "f", "f-undo", "g", "g-undo", "h", "reopen", "unchange"]);
     });
 
-    it("plan 413: the rows the person closed (Done, Remove, Hand to…), one source at a time, newest closing first, paged without a skip; nothing a reader or mail closed", async () => {
+    it("plan 420: the rows the person closed (Done, Remove, Hand to…), one source at a time, newest closing first, paged without a skip; nothing a reader or mail closed", async () => {
       const { store, got, item, finish, promise } = await setup();
       const slip = await got({ providerMsgId: "slip", rfcMessageId: "slip@x" });
       await finish(slip.id, slip.thread, { rows: [0, 1, 2, 3, 4, 5].map((i) => item({ item: i, kind: i === 5 ? "pay" : "respond", text: `Item ${i}` })) });

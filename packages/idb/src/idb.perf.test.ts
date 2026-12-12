@@ -614,9 +614,9 @@ it("plan 326: a space of the two smallest accounts pages, filters, scopes and co
   expect(counts.ms, "space: counts").toBeLessThanOrEqual(5 * MULT);
 }, 900_000);
 
-// plan 412, revisions 8 and 9: the phone's pills in a mailbox 40% newsletters, one nearly all (Main sparse) and one with none;
+// plan 419, revisions 8 and 9: the phone's pills in a mailbox 40% newsletters, one nearly all (Main sparse) and one with none;
 // Newsletters walks its own order (cold, then pages), the tab across accounts merges the accounts' walks; 500 senders named out
-it("plan 412: Inbox, Newsletters, All and Promotions across accounts, mixed and skewed: cold, pages, scopes and counts within a frame", async () => {
+it("plan 419: Inbox, Newsletters, All and Promotions across accounts, mixed and skewed: cold, pages, scopes and counts within a frame", async () => {
   const inbox = seeded.threads.filter((t) => t.inInbox);
   const accounts = [...new Set(seeded.threads.map((t) => t.accountId))];
   const keys = Array.from({ length: 500 }, (_, i) => `sender${i}@nowhere.test`);

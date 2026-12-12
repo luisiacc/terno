@@ -63,7 +63,7 @@ it(`migrates a v13 mailbox of 57,000 conversations to today in ≤ ${MIGRATION_M
   }
 });
 
-// plan 412 (revision 7): v97 leaves the newsletter fact NULL on a mailbox whose other facts are done; its own backfill's
+// plan 419 (revision 7): v97 leaves the newsletter fact NULL on a mailbox whose other facts are done; its own backfill's
 // first slices, cold, within the same budget
 it(`after v97 at 57,000 conversations the newsletter backfill's first slices stay within ${SLICE_MS} ms`, { timeout: 300_000 }, async () => {
   const path = scratch.path("newsletters.db");

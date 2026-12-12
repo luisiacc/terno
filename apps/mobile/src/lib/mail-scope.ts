@@ -7,10 +7,10 @@ import { firstInbox } from "./mailboxes";
 import { useSpace, type SpaceView } from "./space";
 
 /**
- * Plan 412 §1: the Mail tab's scope: all accounts (the Space's, while one is on), a Space, or one account. The account is
+ * Plan 419 §1: the Mail tab's scope: all accounts (the Space's, while one is on), a Space, or one account. The account is
  * Mail's own choice (What matters and People keep the Space's), never remembered: the tab opens on all accounts. A Space
  * stays the app's (plan 382), so choosing one here is the same switch as before. Every page the Mail menu opens reads its
- * accounts from here (Codex review of plan 412, 10), as they read the Space's before.
+ * accounts from here (Codex review of plan 419, 10), as they read the Space's before.
  */
 export type MailChoice = { kind: "all" } | { kind: "space"; id: string } | { kind: "account"; id: number };
 
@@ -45,7 +45,7 @@ export function mailScopeOf(space: Pick<SpaceView, "space" | "ids" | "accounts">
 
 /**
  * A page that names its account (a folder's): its reads while that account is in the scope; null once it isn't (taken out
- * of the Space shown, or removed), so the page shows nothing of it and goes back (Astra's review of plan 412, 2)
+ * of the Space shown, or removed), so the page shows nothing of it and goes back (Astra's review of plan 419, 2)
  */
 export function namedReads(scope: Pick<MailScope, "accounts" | "reads">, named: number | null): MailScope["reads"] | null {
   if (named === null) return scope.reads;

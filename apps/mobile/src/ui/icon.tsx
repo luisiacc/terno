@@ -17,7 +17,7 @@ const ICONS = {
   calendar: { ios: "calendar", android: "calendar_today" },
   inbox: { ios: "tray", android: "inbox" },
   inboxes: { ios: "tray.2", android: "all_inbox" },
-  // plan 412: the provider's labels outside the pills (Gmail's Social, Outlook's Other)
+  // plan 419: the provider's labels outside the pills (Gmail's Social, Outlook's Other)
   social: { ios: "person.2", android: "group" },
   otherMail: { ios: "tray.full", android: "move_to_inbox" },
   starred: { ios: "star", android: "star" },

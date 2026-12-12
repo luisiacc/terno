@@ -130,7 +130,7 @@ export interface FactRow {
   /** `local:…` until the server has the sent copy */
   provider_msg_id: string | null;
   /**
-   * plan 412: what says a message carries a sign-in code (its stored code, absent as none; else its subject and snippet, as
+   * plan 419: what says a message carries a sign-in code (its stored code, absent as none; else its subject and snippet, as
    * the digest reads mail stored before plan 261). Read for one message a thread: a store may leave the subject out (and so
    * all three) and answer `details`
    */
@@ -144,7 +144,7 @@ export interface FactDetails {
   to_json: string;
   cc_json: string;
   rfc_message_id: string | null;
-  /** plan 412 (absent from a store that reads no newsletter: no code known) */
+  /** plan 419 (absent from a store that reads no newsletter: no code known) */
   code?: string | null;
   subject?: string;
   snippet?: string;
@@ -194,7 +194,7 @@ export interface FactContext {
   answered(rfcMessageId: string): boolean;
   /** a local copy (`local:…`) whose send failed: it reached nobody, so it counts for nothing */
   failedSend(messageId: number): boolean;
-  /** a row's To, Cc and Message-ID (plan 412: and its code's signs) when the store left them out of its rows (read for one message per thread) */
+  /** a row's To, Cc and Message-ID (plan 419: and its code's signs) when the store left them out of its rows (read for one message per thread) */
   details?(messageId: number): FactDetails;
   /**
    * plan 215: you marked this message as needing no reply (Done on What matters' waiting row): it counts as answered. Asked
@@ -228,13 +228,13 @@ export interface ThreadFacts {
   /** the newest visible message waits for your reply: its date */
   waitingSince: number | null;
   /**
-   * plan 412: the conversation is a newsletter: its newest visible inbound message is bulk mail (List-Id or bulk headers),
+   * plan 419: the conversation is a newsletter: its newest visible inbound message is bulk mail (List-Id or bulk headers),
    * not Gmail's Updates, carries no sign-in code, isn't from a person, nor from a sender named like a security desk you've
    * never written to. What the reader leaves out besides (starred, answered, Social, the senders kept out of the digest) is
    * tested at read, so a change there moves the conversation at once
    */
   newsletter: 0 | 1;
-  /** plan 412: that message's sender (an addressKey), what Not a newsletter names; null when it's no newsletter */
+  /** plan 419: that message's sender (an addressKey), what Not a newsletter names; null when it's no newsletter */
   newsletterFrom: string | null;
 }
 
@@ -260,7 +260,7 @@ const mineOf = (m: FactRow, ctx: FactContext) => m.is_sent === 1 || ctx.own(addr
 const visibleOf = (m: FactRow) => !m.is_trash && !m.is_spam;
 
 /**
- * Plan 412: is the newest visible inbound message a newsletter's? Bulk mail (List-Id, bulk headers), not Gmail's Updates
+ * Plan 419: is the newest visible inbound message a newsletter's? Bulk mail (List-Id, bulk headers), not Gmail's Updates
  * (the digest's own line), from no person, with no sign-in code (the stored one, else the digest's reading of its subject
  * and snippet), and not from a sender named like a security desk you've never written to (plan 204's guard).
  */
@@ -273,7 +273,7 @@ function newsletterOf(m: FactRow, person: boolean, ctx: FactContext, text: () =>
 
 /**
  * The facts from the newest visible message and the newest inbound one of the right pool; `visible`: that inbound one is
- * of the visible messages (plan 412: never the trashed fallback, which is no newsletter).
+ * of the visible messages (plan 419: never the trashed fallback, which is no newsletter).
  */
 function decide(newest: FactRow | null, inbound: FactRow | null, ctx: FactContext, visible: boolean): WaitingFacts {
   // a row's To, Cc and Message-ID: its own, else the store's, read once a message (the inbound one is often the newest)
@@ -286,7 +286,7 @@ function decide(newest: FactRow | null, inbound: FactRow | null, ctx: FactContex
     if ((m.to_json === undefined || m.rfc_message_id === undefined) && ctx.details) return stored(m);
     return { to_json: m.to_json ?? "[]", cc_json: m.cc_json ?? "[]", rfc_message_id: m.rfc_message_id ?? null };
   };
-  // plan 412: the code's signs, the row's own when it has them (the same one read the store's details read)
+  // plan 419: the code's signs, the row's own when it has them (the same one read the store's details read)
   const textOf = (m: FactRow) => (m.subject !== undefined ? { code: m.code ?? null, subject: m.subject, snippet: m.snippet } : ctx.details ? stored(m) : {});
   // plan 278: the Message-ID says whether a sending service sent it
   const person = inbound !== null && senderIsPerson({ ...inbound, rfc_message_id: inbound.rfc_message_id !== undefined ? inbound.rfc_message_id : detailsOf(inbound).rfc_message_id }, ctx);

@@ -1,5 +1,5 @@
 /**
- * Plan 413: the first run after an update sends what the person decided in What matters before syncing (Done, Remove, Hand
+ * Plan 420: the first run after an update sends what the person decided in What matters before syncing (Done, Remove, Hand
  * to…), at 50k+ threads (LARGE_MAILBOX, SQLite): 5,000 closed rows within an act's lifetime, read in pages of 100 (each
  * page's message keys in one read), each made into a record at its own time, read again and written with the page's
  * cursor, a turn between pages (pages of 500 held the loop ~44 ms, 250 ~28 ms, 100 ~14 ms on 2026-12-11). No slice holds the event loop past the slicer's budget. Timed with `watchLoop` (busy time between

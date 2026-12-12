@@ -90,7 +90,7 @@ export interface LocalValue {
 }
 
 /**
- * Plan 413: a value the person decided before this Mac recorded it (before it synced, or while no engine ran): it goes up
+ * Plan 420: a value the person decided before this Mac recorded it (before it synced, or while no engine ran): it goes up
  * at the time they decided it (`at`, its clock), so a newer act on any device still wins it.
  */
 export interface PastValue extends LocalValue {
@@ -102,7 +102,7 @@ export interface PastValue extends LocalValue {
   ref: string;
 }
 
-/** Plan 413: an ungated kind's past decisions, for the first upload in place of `localValues` (each at its own time). */
+/** Plan 420: an ungated kind's past decisions, for the first upload in place of `localValues` (each at its own time). */
 export interface PastRecords {
   /**
    * A page in the adapter's own order (its cursor, `after`; null: the start) of what was decided at or after `since`, each
@@ -183,17 +183,17 @@ export interface KindAdapter {
   /** this Mac's values in stable key order, after `after`, at most `limit` (seeding, a first join, a first upload) */
   localValues?(after: string | null, limit: number): Promise<LocalValue[]>;
   /**
-   * Plan 413: an ungated kind's past decisions, uploaded in its place (`localValues` is for seeding and joins): on each
+   * Plan 420: an ungated kind's past decisions, uploaded in its place (`localValues` is for seeding and joins): on each
    * engine's first pull, from where the last pass began, so what was decided while no engine ran goes up too.
    */
   readonly past?: PastRecords;
   /**
-   * Plan 413 (revision 6): after a pulled slice's mirror rows are written, the records it left waiting (applied before their
+   * Plan 420 (revision 6): after a pulled slice's mirror rows are written, the records it left waiting (applied before their
    * mail or row was here): a reader that wrote the row meanwhile may have missed them, so they're looked at again.
    */
   waited?(records: readonly { key: string; hlc: string }[]): void;
   /**
-   * Plan 413 (Astra's review, 5): a slice of the records still waiting for their mail or row when an engine starts (once a
+   * Plan 420 (Astra's review, 5): a slice of the records still waiting for their mail or row when an engine starts (once a
    * run, after its first pull): a landing missed while no engine ran (the reader wrote the row then) is made now.
    */
   land?(records: readonly SyncRecord[]): Promise<void>;

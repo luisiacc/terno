@@ -1,5 +1,5 @@
 /**
- * Plan 412: the phone's Inbox pills. A part of the plain Inbox (view "inbox", no tab, folder nor category):
+ * Plan 419: the phone's Inbox pills. A part of the plain Inbox (view "inbox", no tab, folder nor category):
  * - `main`: the plain Inbox less its newsletters;
  * - `newsletters`: the plain Inbox's newsletters alone (a thread's `newsletter` fact, less what's starred, answered,
  *   Social, or from a sender kept out of the digest);
@@ -10,7 +10,7 @@
 export const INBOX_PARTS = ["main", "newsletters", "all"] as const;
 export type InboxPart = (typeof INBOX_PARTS)[number];
 
-/** Plan 412: unread conversations in each pill, with the lists' own predicates. */
+/** Plan 419: unread conversations in each pill, with the lists' own predicates. */
 export interface InboxPartCounts {
   main: number;
   newsletters: number;
@@ -19,7 +19,7 @@ export interface InboxPartCounts {
   all: number;
 }
 
-/** Plan 412: the pills' counts, and whether Promotions is a pill at all (an account in scope has it and separates tabs). */
+/** Plan 419: the pills' counts, and whether Promotions is a pill at all (an account in scope has it and separates tabs). */
 export interface InboxPartsResult extends InboxPartCounts {
   promotionsShown: boolean;
 }

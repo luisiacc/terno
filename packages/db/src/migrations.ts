@@ -2180,11 +2180,11 @@ CREATE TABLE send_cancels (
   acct TEXT NOT NULL
 ) WITHOUT ROWID;
 ` },
-  // plan 412: a thread's newsletter fact (NULL until worked out: in the Inbox's main part, nothing hidden on a guess) and
+  // plan 419: a thread's newsletter fact (NULL until worked out: in the Inbox's main part, nothing hidden on a guess) and
   // the sender it names, written with the other facts; the facts backfill fills a thread from before in its own slices
   // (`threads_news_pending`), never Waiting's count. The lists' partial indexes carry what the reader tests at read
   // (starred, answered, Social, the sender), so a page and a count walk the index alone. Shape only.
-  { version: 97, name: "Newsletters apart in the phone's Inbox (plan 412)", sql: `
+  { version: 97, name: "Newsletters apart in the phone's Inbox (plan 419)", sql: `
 ALTER TABLE threads ADD COLUMN newsletter INTEGER;
 ALTER TABLE threads ADD COLUMN newsletter_from TEXT;
 CREATE INDEX threads_news_date ON threads(last_date DESC, id DESC, account_id, unread_count, is_starred, has_sent, tab, newsletter_from) WHERE in_inbox = 1 AND newsletter = 1;
@@ -2192,11 +2192,11 @@ CREATE INDEX threads_news_acct ON threads(account_id, last_date DESC, id DESC, u
 CREATE INDEX threads_news_id ON threads(id, account_id, unread_count, is_starred, has_sent, tab, newsletter_from) WHERE in_inbox = 1 AND newsletter = 1;
 CREATE INDEX threads_news_pending ON threads(last_date DESC, id DESC) WHERE newsletter IS NULL;
 ` },
-  // plan 413: what the person finished before a device synced goes up to their other devices. Each table's rows the person
+  // plan 420: what the person finished before a device synced goes up to their other devices. Each table's rows the person
   // closed (theirs, or a Hand to…), the newest closing first, so a page walks only those (`today.decided`); and the acts
   // waiting for their row by clock, for their own expiry and bound (`pruneWaitingActs`), apart from the other waiting
   // records'. Indexes only (shape), each partial: what they cover is a few thousand rows at 50k.
-  { version: 98, name: "What you finished goes to your other devices (plan 413)", sql: `
+  { version: 98, name: "What you finished goes to your other devices (plan 420)", sql: `
 CREATE INDEX dated_decided ON dated_items(closed_at DESC, id DESC) WHERE closed_at IS NOT NULL AND ((closed_reason = 'user' AND state IN ('done', 'dismissed')) OR (closed_reason = 'handed' AND state = 'done'));
 CREATE INDEX followups_decided ON followups(closed_at DESC, id DESC) WHERE closed_at IS NOT NULL AND ((closed_reason = 'user' AND state IN ('done', 'dismissed')) OR (closed_reason = 'handed' AND state = 'done'));
 CREATE INDEX wanted_decided ON wanted_items(closed_at DESC, id DESC) WHERE closed_at IS NOT NULL AND ((closed_reason = 'user' AND state IN ('done', 'dismissed')) OR (closed_reason = 'handed' AND state = 'done'));

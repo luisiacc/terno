@@ -669,7 +669,7 @@ export function createHandlers(b: Backend): Handlers {
     "app.import": ({ data }) => importMailbox(b, data),
 
     // the Waiting filter reads its window from the backend's clock
-    // plan 412: a tab across accounts and the Inbox's parts are resolved here, as select-all's are
+    // plan 419: a tab across accounts and the Inbox's parts are resolved here, as select-all's are
     "threads.list": async (p) => store.threads.list({ ...(await inboxWhere(b, p)), now: b.now() }),
 
     "threads.search": async (params, ctx) => {

@@ -490,7 +490,7 @@ export function setMessageBody(
     messageId,
   );
   if (updated.changes === 0) return;
-  // plan 412: a code the body brought makes no newsletter: its thread's fact is worked out again (in the Inbox meanwhile)
+  // plan 419: a code the body brought makes no newsletter: its thread's fact is worked out again (in the Inbox meanwhile)
   if (code) db.run("UPDATE threads SET newsletter = NULL, newsletter_from = NULL WHERE id = (SELECT thread_id FROM messages WHERE id = ?) AND newsletter = 1", messageId);
   if (capture) db.run("INSERT INTO body_heads(message_id,capture_id) VALUES(?,?) ON CONFLICT(message_id) DO UPDATE SET capture_id=excluded.capture_id", messageId, capture.id);
   else db.run("DELETE FROM body_heads WHERE message_id=?", messageId);
@@ -628,7 +628,7 @@ export function recomputeThreads(db: Db, threadIds: Iterable<number>): void {
       inSpam,
       f ? f.person : null,
       f ? f.waitingSince : null,
-      // plan 412
+      // plan 419
       f ? f.newsletter : null,
       f ? f.newsletterFrom : null,
       tabs.tab,

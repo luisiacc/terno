@@ -16,7 +16,7 @@ import { Loading, ripple, showsPressed } from "../../../ui/kit";
 import { type } from "../../../ui/type";
 
 /**
- * Plan 412 §3: Folders, from the Mail menu: the Mail scope's accounts' folder trees (each under its account's name when
+ * Plan 419 §3: Folders, from the Mail menu: the Mail scope's accounts' folder trees (each under its account's name when
  * there are several), as the desktop draws them; each opens its list.
  */
 export default function Folders() {

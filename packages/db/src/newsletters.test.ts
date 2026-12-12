@@ -14,7 +14,7 @@ afterAll(() => {
 const NOW = Date.UTC(2026, 11, 11, 12);
 const DAY = 86_400_000;
 
-// Plan 412, revision 7: v97 leaves every conversation's newsletter fact NULL. Its backfill is its own: Waiting stays known
+// Plan 419, revision 7: v97 leaves every conversation's newsletter fact NULL. Its backfill is its own: Waiting stays known
 // while it runs, it fills in slices, and what it writes marks nothing for search (search has no newsletter field).
 it("the newsletter backfill after v97: Waiting known meanwhile, filled in slices, nothing marked for search", async () => {
   const d = mkdtempSync(join(tmpdir(), "terno-news-"));

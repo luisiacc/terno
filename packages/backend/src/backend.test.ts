@@ -771,7 +771,7 @@ describe("filters on incoming mail", () => {
     expect(sqlDb(backend.store).get("SELECT count(*) c FROM ops WHERE kind = 'trash'")).toEqual({ c: 1 }); // applied once
   });
 
-  it("plan 412 (Astra's code review 1): a body that brings a sign-in code moves its conversation out of Newsletters and tells the lists that lack it", async () => {
+  it("plan 419 (Astra's code review 1): a body that brings a sign-in code moves its conversation out of Newsletters and tells the lists that lack it", async () => {
     const { backend, client, accountId, providers, events } = await setup();
     await backend.ingestSliced([incoming(accountId, { bodyText: null, bodyState: "none", subject: "Welcome" }), incoming(accountId, { bodyText: null, bodyState: "none", subject: "Tips" })]);
     const [code, tips] = (await client.call("threads.list", { view: "inbox", part: "newsletters" })).items.map((t) => t.id);

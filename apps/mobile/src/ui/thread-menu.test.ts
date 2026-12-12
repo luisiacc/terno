@@ -33,7 +33,7 @@ describe("the reader's acts say when they're done (plan 400, Astra's review, 14)
   });
 });
 
-describe("plan 412 §2: Not a newsletter, from the Newsletters pill", () => {
+describe("plan 419 §2: Not a newsletter, from the Newsletters pill", () => {
   it("only there; it names the sender the backend classified, with Undo", async () => {
     const calls: unknown[] = [];
     const client = { call: async (m: string, p: unknown) => (calls.push([m, p]), { added: [{ id: "e1", email: "news@x.example", name: "Field Notes", at: 1 }], evicted: [] }) } as unknown as RpcLike;

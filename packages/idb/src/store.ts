@@ -238,7 +238,7 @@ const BODY_CACHE_BYTES = 8 * 1024 * 1024;
 export const EXPORT_LEASES_MAX = 4;
 /** ids per exclusive slice when the feed reads bodies */
 const SLICE = 500;
-/** plan 412: thread columns no search document reads (`threadDoc`): a write of them alone marks nothing for search */
+/** plan 419: thread columns no search document reads (`threadDoc`): a write of them alone marks nothing for search */
 const SEARCH_QUIET_COLUMNS: ReadonlySet<string> = new Set(["newsletter", "newsletter_from"]);
 /** Plan 133: sent rows looked at per unit: the substring test is cheap, and what passes it is rare */
 const WRITING_SLICE_ROWS = 4000;
@@ -342,7 +342,7 @@ export class IdbMailStore implements MailStore {
     const filterOrders = Object.fromEntries(LIST_FILTERS.map((f) => [f, new ThreadOrder(db, FILTER_TEST[f])])) as Record<ListFilter, ThreadOrder>;
     const sentOrder = new ThreadOrder(db, VIEW_TEST.sent, sentKey);
     const facts = new FactsQueue(db);
-    // plan 412: the threads whose newsletter fact isn't worked out, and the Inbox's newsletters newest first
+    // plan 419: the threads whose newsletter fact isn't worked out, and the Inbox's newsletters newest first
     const newsletters = new FactsQueue(db, newsletterPendingRow);
     const newsletterOrder = new ThreadOrder(db, NEWSLETTER_ROW);
     const scopes = new ScopeIndex(db);
@@ -540,7 +540,7 @@ export class IdbMailStore implements MailStore {
       const messageIds = new Set<number>([...touched.get("messages")!, ...touched.get("message_bodies")!].map(Number));
       // a body held for an export is read again once its message is written (round 27 #3)
       if (this.exportLeases.size) for (const [k, l] of this.exportLeases) if (messageIds.has(l.id)) this.exportLeases.delete(k);
-      // plan 412: a thread whose row changed only in what search holds none of (its newsletter fact) isn't search's news
+      // plan 419: a thread whose row changed only in what search holds none of (its newsletter fact) isn't search's news
       const quiet = this.db.onlyChanged("threads", touched.get("threads")!, SEARCH_QUIET_COLUMNS);
       const threadIds = new Set<number>([...touched.get("threads")!.filter((k) => !quiet.has(k)).map(Number), ...touched.get("thread_categories")!.map((k) => (JSON.parse(k as string) as number[])[0]!)]);
       if (messageIds.size || threadIds.size) this.db.tx(() => appendOutbox(this.c, [...messageIds].sort((a, b) => a - b), [...threadIds].sort((a, b) => a - b), Date.now()));
@@ -1454,7 +1454,7 @@ export class IdbMailStore implements MailStore {
           if (expected && (!current || current.body_state === "full" || current.account_id !== expected.accountId || current.thread_id !== expected.threadId || current.provider_msg_id !== expected.providerMsgId)) return { touched: [], deltas: [], auto: new Map(), opIds: [] };
           if (accountId !== undefined) completeCapture(idbCaptureStorage(this.c), accountId, repair);
           if (T(this.c, "imap_identity_holds").has(messageId)) return { touched: [], deltas: [], auto: new Map(), opIds: [] };
-          // plan 412 (Astra's code review 1): a body can move its conversation between the Inbox's parts (a code it brings)
+          // plan 419 (Astra's code review 1): a body can move its conversation between the Inbox's parts (a code it brings)
           const newsletterOf = () => { const m = T(this.c, "messages").get(messageId); return m !== undefined && T(this.c, "threads").get(m.thread_id)?.newsletter === 1; };
           const wasNewsletter = newsletterOf();
           if (!captureUnavailable) setMessageBody(this.c, messageId, body.bodyText, body.bodyHtml, "full", body.bodyCapture);

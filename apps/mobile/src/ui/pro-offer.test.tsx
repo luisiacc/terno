@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Plan 416 (Astra's code review, 2, 4 and 10): the offer's page laid out by hand. React Native's views are DOM elements;
+ * Plan 421 (Astra's code review, 2, 4 and 10): the offer's page laid out by hand. React Native's views are DOM elements;
  * each `onLayout` and the scroll view's props are kept here, so a test gives the page its sizes and reads what it shows.
  */
 type Layout = (e: { nativeEvent: { layout: { height: number } } }) => void;
@@ -66,7 +66,7 @@ beforeEach(() => {
 });
 afterEach(() => act(() => root.unmount()));
 
-describe("plan 416: the offer never scrolls at the default size; the pains give way", () => {
+describe("plan 421: the offer never scrolls at the default size; the pains give way", () => {
   it("as many pains as the screen leaves under the title and over the buttons, counted from the screen, not from what shows", async () => {
     await render();
     await size("pro-offer-dock", 200);
@@ -93,7 +93,7 @@ describe("plan 416: the offer never scrolls at the default size; the pains give 
   });
 });
 
-describe("plan 416: the light status bar only while the page is in front (Astra's code review, 4)", () => {
+describe("plan 421: the light status bar only while the page is in front (Astra's code review, 4)", () => {
   it("a page pushed over it takes it away; back in front, it's there again", async () => {
     await render();
     expect(host.querySelector("[data-testid=status-bar]")).not.toBeNull();

@@ -201,7 +201,7 @@ function Conversation({ data, at, personTab, drafts, draftsRead, ai, remoteImage
   const boot = useBoot();
   const { ids } = useSpace();
   const { thread, messages } = data;
-  // yours, however it's spelled, and any alias the conversation shows you sending as (Reply's rule: Astra's review of plan 417, 3)
+  // yours, however it's spelled, and any alias the conversation shows you sending as (Reply's rule: Astra's review of plan 422, 3)
   const mine = useMemo(() => identitiesIn(data, (boot?.accounts ?? []).map((a) => a.email)), [data, boot]);
   const last = messages[messages.length - 1];
   const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id || m.id === at;

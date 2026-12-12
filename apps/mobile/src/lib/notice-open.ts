@@ -11,7 +11,7 @@ import { useSpace, type SpaceView } from "./space";
 
 /**
  * Plan 381 §4: where a notification's tap lands in yours. A conversation opens in the Mail tab's stack (Back: the Inbox);
- * a burst, its account's Inbox (plan 238), or all accounts' when the account is gone or none is named (plan 412);
+ * a burst, its account's Inbox (plan 238), or all accounts' when the account is gone or none is named (plan 419);
  * the morning brief and promises come due, What matters (the phone has no Follow-ups list of its own).
  */
 export function noticeHref(target: NoticeTarget): Href {
@@ -19,7 +19,7 @@ export function noticeHref(target: NoticeTarget): Href {
     case "thread":
       return readerHref("mail", String(target.threadId)) as Href;
     case "inbox":
-      // plan 412: the Mail tab's root is the Inbox; whose it shows is `noticeAccount`'s
+      // plan 419: the Mail tab's root is the Inbox; whose it shows is `noticeAccount`'s
       return "/mail";
     case "whatMatters":
     case "followups":
@@ -28,7 +28,7 @@ export function noticeHref(target: NoticeTarget): Href {
 }
 
 /**
- * Plan 412: the account a burst's tap shows the Inbox of (the Mail scope's choice): its account while it's here, else
+ * Plan 419: the account a burst's tap shows the Inbox of (the Mail scope's choice): its account while it's here, else
  * all accounts (null); undefined for a tap that opens no Inbox.
  */
 export function noticeAccount(target: NoticeTarget, accounts: readonly Account[]): number | null | undefined {

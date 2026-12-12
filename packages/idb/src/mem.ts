@@ -462,7 +462,7 @@ export class MemDb {
   }
 
   /**
-   * Plan 412: of `keys` of `table` the uncommitted unit touched, those whose row it changed only in `columns` (an update,
+   * Plan 419: of `keys` of `table` the uncommitted unit touched, those whose row it changed only in `columns` (an update,
    * the row there before and after): what an observer that reads none of those columns needn't hear about.
    */
   onlyChanged(table: string, keys: readonly Key[], columns: ReadonlySet<string>): Set<Key> {

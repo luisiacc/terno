@@ -48,7 +48,7 @@ export function oracleFacts(s: StoreSnapshot): Map<number, Pick<ThreadFacts, "pe
     };
     rows.set(m.threadId, [...(rows.get(m.threadId) ?? []), row]);
   }
-  // plan 17's two (the snapshot has no codes or subjects for plan 412's newsletter fact, which core's tests hold equal)
+  // plan 17's two (the snapshot has no codes or subjects for plan 419's newsletter fact, which core's tests hold equal)
   return new Map(s.threads.map((t) => {
     const { person, waitingSince } = threadFacts(rows.get(t.id) ?? [], ctx);
     return [t.id, { person, waitingSince }];

@@ -19,7 +19,7 @@ export interface MenuEntry {
   checked?: boolean;
   /** a submenu's line under its title (Category ▸: it can be in several at once) */
   note?: string;
-  /** plan 417: it opens a screen or the composer: done once the sheet has gone, never under it */
+  /** plan 422: it opens a screen or the composer: done once the sheet has gone, never under it */
   after?: boolean;
 }
 
@@ -27,7 +27,7 @@ export interface MenuShown {
   id: number;
   entries: MenuEntry[];
   title?: string;
-  /** plan 417: drawn above the entries, scrolling with them (a person's card); mounted only while the sheet is */
+  /** plan 422: drawn above the entries, scrolling with them (a person's card); mounted only while the sheet is */
   head?: ReactNode;
 }
 

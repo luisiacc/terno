@@ -33,7 +33,7 @@ export default function ToSort() {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
-  // plan 412: the Mail scope's suggestions (one account's, a Space's), as the menu's number
+  // plan 419: the Mail scope's suggestions (one account's, a Space's), as the menu's number
   const scope = useMailScope();
   const question = useMemo(() => (boot ? { limit: 200, ...inboxAccounts(scope.accounts, scope.ids !== null) } : null), [boot, scope.accounts, scope.ids]);
   const { data, error } = useRpc("categorize.suggestions", question, ["counts", "categorized", "categories"]);

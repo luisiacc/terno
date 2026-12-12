@@ -13,13 +13,13 @@ const UPDATES = ["INBOX", "UNREAD", "CATEGORY_UPDATES"];
 const LIST = { listId: "<weekly.shop.com>" };
 
 /**
- * Plan 412: the phone's Inbox pills. Newsletters are the plain Inbox's conversations whose newest visible inbound message
+ * Plan 419: the phone's Inbox pills. Newsletters are the plain Inbox's conversations whose newest visible inbound message
  * is bulk or a list's, from no person, not Updates, no code and no impersonating sender (the fact, `threads.newsletter`);
  * starred, answered, Social and the senders the backend names stay in Inbox (at read). Main is the plain Inbox less them,
  * All the Inbox without tab hiding, a tab across accounts the accounts the backend resolved. Counts, scopes and lists agree.
  */
 export function defineNewslettersConformance(fresh: () => Promise<MailStore>): void {
-  describe("the Inbox's parts: Inbox, Newsletters, All (plan 412)", () => {
+  describe("the Inbox's parts: Inbox, Newsletters, All (plan 419)", () => {
     async function setup() {
       const store = await fresh();
       // gmail (separates tabs), imap, a second gmail that doesn't

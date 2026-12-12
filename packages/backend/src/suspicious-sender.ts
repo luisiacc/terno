@@ -1,6 +1,6 @@
 import { addressKey, impersonates, suspiciousSender } from "@terno/core";
 
-// plan 412: the guard itself is core's (the newsletter fact applies it in both stores); here, whom the user trusts
+// plan 419: the guard itself is core's (the newsletter fact applies it in both stores); here, whom the user trusts
 export { impersonates, suspiciousSender };
 
 /** Which of these senders (`addressKey`s) the user has written to: the store's `dated.written`, one indexed lookup each. */

@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Plan 417 (Astra's review, 7): a message's header in the reader, with the real opener (`usePersonMenu`) and the real
+ * Plan 422 (Astra's review, 7): a message's header in the reader, with the real opener (`usePersonMenu`) and the real
  * menu store: the sender's card on their face, a long press and VoiceOver's action, the fold on a tap, none for your own,
  * and the sheet closed when the message goes. React Native's pressables are kept by their names, so a test can press,
  * hold or act on one.
@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 afterEach(() => act(() => root.unmount()));
 
-describe("plan 417: the sender's card from a message's header", () => {
+describe("plan 422: the sender's card from a message's header", () => {
   it("their face pressed, a long press, VoiceOver's action: each opens their card in the sheet, and pushes nothing", async () => {
     await render();
     await act(async () => h.pressables.get(FACE("Ana Ruiz"))!.onPress!());

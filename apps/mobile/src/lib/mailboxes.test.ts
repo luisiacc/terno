@@ -18,7 +18,7 @@ const scopeAll = { space: null, ids: null, accounts };
 const input = (o: Partial<Parameters<typeof menuSections>[0]> = {}) => ({ accounts, spaces: [], categories: [bills], folders: [], allCounts: counts, counts, scope: mailScopeOf(scopeAll, null), ai: { followups: null, toSort: 0 }, ...o });
 const keys = (o?: Partial<Parameters<typeof menuSections>[0]>) => menuSections(input(o)).map((s) => [s.key, s.rows.map((r) => r.key)]);
 
-describe("plan 412 §3: the Mail menu", () => {
+describe("plan 419 §3: the Mail menu", () => {
   beforeAll(() => setLocale("en", en));
 
   it("the accounts and Spaces with their Inbox's unread, the scope ticked; the mailboxes; Social; the categories", () => {
@@ -51,7 +51,7 @@ describe("plan 412 §3: the Mail menu", () => {
     expect(keys({ accounts: off, scope: mailScopeOf({ space: null, ids: null, accounts: off }, null) }).some(([k]) => k === "labels")).toBe(false);
   });
 
-  it("all accounts' labels and Promotions leave out an account kept out of that Inbox; chosen, it has them (Astra's review of plan 412, 8)", () => {
+  it("all accounts' labels and Promotions leave out an account kept out of that Inbox; chosen, it has them (Astra's review of plan 419, 8)", () => {
     const kept = [account(1), account(2, { kind: "gmail", unified: false }), account(3)];
     const all = mailScopeOf({ space: null, ids: null, accounts: kept }, null);
     expect(keys({ accounts: kept, scope: all }).some(([k]) => k === "labels")).toBe(false);
@@ -78,7 +78,7 @@ describe("plan 412 §3: the Mail menu", () => {
   });
 });
 
-describe("plan 412 §3: the Folders page", () => {
+describe("plan 419 §3: the Folders page", () => {
   it("each account's tree under its name; a folder that only groups others opens nothing", () => {
     const folders = [
       { accountId: 2, key: "Label_1", path: ["Work"], selectable: true },

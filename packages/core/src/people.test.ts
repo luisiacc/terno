@@ -371,7 +371,7 @@ describe("threadFactsNewestFirst (Codex R10)", () => {
           is_trash: r() < 0.2 ? 1 : 0,
           is_spam: r() < 0.1 ? 1 : 0,
           list_id: r() < 0.1 ? "l.x.com" : null,
-          // plan 412: the newsletter fact's inputs too
+          // plan 419: the newsletter fact's inputs too
           is_bulk: r() < 0.4 ? 1 : 0,
           gmail_labels: r() < 0.15 ? '["CATEGORY_UPDATES"]' : null,
           code: r() < 0.1 ? "123456" : null,
@@ -415,7 +415,7 @@ describe("threadFactsNewestFirst (Codex R10)", () => {
   });
 });
 
-describe("plan 412: the newsletter fact", () => {
+describe("plan 419: the newsletter fact", () => {
   const news = (o: Partial<FactRow> & { from?: string } = {}) => msg({ from: "news@shop.com", is_bulk: 1, code: null, subject: "This week", snippet: "", ...o });
 
   it("the newest visible inbound message is bulk mail or a list's: a newsletter, named by its sender's key", () => {

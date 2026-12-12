@@ -182,12 +182,12 @@ export interface ScopeParams {
   categoryId?: number;
   /** plan 68: one of the account's own folders (with accountId; never with a category) */
   folder?: string;
-  /** plan 86: a Gmail tab of the account's Inbox (with accountId, or plan 412: a set of `accounts`, each its own; view "inbox") */
+  /** plan 86: a Gmail tab of the account's Inbox (with accountId, or plan 419: a set of `accounts`, each its own; view "inbox") */
   tab?: import("@terno/core").Tab;
-  /** plan 412: a part of the plain Inbox (view "inbox", no tab, folder or category); absent, the plain Inbox */
+  /** plan 419: a part of the plain Inbox (view "inbox", no tab, folder or category); absent, the plain Inbox */
   part?: import("@terno/core").InboxPart;
   /**
-   * plan 412: the senders (addressKeys) whose newsletters stay in the Inbox's main part (plan 166's list, What matters'
+   * plan 419: the senders (addressKeys) whose newsletters stay in the Inbox's main part (plan 166's list, What matters'
    * shown senders): bounded, passed by the backend, tested at read against a thread's `newsletter_from`
    */
   notNewsletters?: readonly string[];
@@ -207,11 +207,11 @@ export interface ListParams {
   categoryId?: number;
   /** plan 68: one of the account's own folders (with accountId; never with a category) */
   folder?: string;
-  /** plan 86: a Gmail tab of the account's Inbox (with accountId, or plan 412: a set of `accounts`, each its own; view "inbox") */
+  /** plan 86: a Gmail tab of the account's Inbox (with accountId, or plan 419: a set of `accounts`, each its own; view "inbox") */
   tab?: import("@terno/core").Tab;
-  /** plan 412: a part of the plain Inbox (see ScopeParams) */
+  /** plan 419: a part of the plain Inbox (see ScopeParams) */
   part?: import("@terno/core").InboxPart;
-  /** plan 412: the senders whose newsletters stay in the main part (see ScopeParams) */
+  /** plan 419: the senders whose newsletters stay in the main part (see ScopeParams) */
   notNewsletters?: readonly string[];
   /** only threads with something unread (the list's unread filter; `filter: "unread"` since plan 15) */
   unreadOnly?: boolean;
@@ -226,7 +226,7 @@ export interface ListParams {
 }
 
 /**
- * Plan 412: what the pills' counts read: the Inbox's scope (one account, a space's, or all accounts, which leaves out plan
+ * Plan 419: what the pills' counts read: the Inbox's scope (one account, a space's, or all accounts, which leaves out plan
  * 238's), the accounts Promotions covers (resolved by the backend: in scope, with the tab, separating tabs) and the
  * senders kept in the main part.
  */

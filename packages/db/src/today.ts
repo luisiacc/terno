@@ -263,7 +263,7 @@ export function itemIdentities(db: Db, o: { refs?: readonly { source: ItemIdenti
 /** what v98's `*_decided` indexes cover (a query names it whole, so the planner can use them) */
 const DECIDED = "closed_at IS NOT NULL AND ((closed_reason = 'user' AND state IN ('done', 'dismissed')) OR (closed_reason = 'handed' AND state = 'done'))";
 
-/** Plan 413: see the store's `decided` (each table's `*_decided` index, newest closing first). */
+/** Plan 420: see the store's `decided` (each table's `*_decided` index, newest closing first). */
 export function decidedItems(db: Db, o: { source: ItemIdentity["source"]; since: number; after: ClosedAt | null; limit: number }): DecidedItem[] {
   const { after } = o;
   const page = `${DECIDED} AND closed_at >= ?${after ? " AND (closed_at, id) < (?, ?)" : ""} ORDER BY closed_at DESC, id DESC LIMIT ?`;

@@ -1,7 +1,7 @@
 import { t } from "@terno/i18n";
 import type { PillTab } from "../ui/pill-tabs";
 
-/** Plan 412 §2: the Inbox's pills: the Inbox without its newsletters, Newsletters, Gmail's Promotions, and All */
+/** Plan 419 §2: the Inbox's pills: the Inbox without its newsletters, Newsletters, Gmail's Promotions, and All */
 export type InboxPill = "main" | "newsletters" | "promotions" | "all";
 
 /** the pills' unread, as `counts.inboxParts` answers (each by its list's own rules) */
@@ -33,7 +33,7 @@ export interface PillState {
 export const pillsAt = (key: string, opens: number): PillState => ({ key, pill: "main", shown: ["main"], opens });
 
 /**
- * The state as the screen draws it now (Astra's review of plan 412, 6, 7): an Inbox opened for you (a notification's tap)
+ * The state as the screen draws it now (Astra's review of plan 419, 6, 7): an Inbox opened for you (a notification's tap)
  * starts at the Inbox pill; a new scope keeps the pill chosen, if it's there, and mounts only it; a pill gone (Promotions,
  * once no account separates it) gives way to Inbox, and is forgotten, so it never comes back by itself. The chosen pill
  * is always mounted. The same object when nothing changed.

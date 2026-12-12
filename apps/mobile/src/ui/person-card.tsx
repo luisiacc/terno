@@ -40,7 +40,7 @@ export function cardParts(page: PersonPage, except: number | null, now: number) 
 }
 
 /**
- * Plan 417: a message's sender, held (or their face pressed): their card in the menu sheet, the desktop's chip menu, never
+ * Plan 422: a message's sender, held (or their face pressed): their card in the menu sheet, the desktop's chip menu, never
  * a push; New message (from the account it came to) and, where People is offered, Open in People under it, each once the
  * sheet has gone. Without People (AI not offered: the backend has no page for anyone) the card is who they are alone and
  * reads nothing (Astra's review, 1). None for your own messages (`mine`: the conversation's identities, aliases you send
@@ -73,7 +73,7 @@ export function usePersonMenu(message: Pick<MessageDetail, "id" | "threadId" | "
 }
 
 /**
- * Plan 417: a person, in the head of the menu sheet a sender's long press opens (the desktop's chip menu card, plan 281):
+ * Plan 422: a person, in the head of the menu sheet a sender's long press opens (the desktop's chip menu card, plan 281):
  * who they are, what's open between you (each opening its conversation; more opens their page), and your last
  * conversations (each its subject and day; the newest its stored summary's first sentence, the others their newest words). Read while
  * it's shown, in People's scope (`filter`), and never the conversation open (`except`). A press closes the sheet first.

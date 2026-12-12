@@ -33,7 +33,7 @@ const longDate = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "nu
  * bought here, never a website named for one bought on terno.app (App Store 3.1.1). Devices is the desktop's (plan 320): the list with Remove, this phone's own join, the code another device
  * types, and the two switches; an act that needs a code to the Terno account first asks for it, then runs.
  *
- * Plan 385 §4, plan 416: whether Pro is offered is `appleOfferView`'s. Where it is (the sample mail too, where it isn't
+ * Plan 385 §4, plan 421: whether Pro is offered is `appleOfferView`'s. Where it is (the sample mail too, where it isn't
  * sold, plan 347), the Free row opens the offer's own page (`settings/pro`); elsewhere it says in one line why there's
  * none (an empty catalog, no in-app purchase on this device). The sample mail reads nothing from Terno's server here.
  */
@@ -72,7 +72,7 @@ export default function MyAccount() {
     if (!navigation.isFocused()) return;
     code("stepUp", then ? codeHandoff.wait(then) : undefined);
   };
-  // plan 416: the offer is its own page, the sample mail's too (StoreKit's price is read there, not here)
+  // plan 421: the offer is its own page, the sample mail's too (StoreKit's price is read there, not here)
   const view = appleOfferView(boot.plan, { demo: sample, storeKit: !!appStore }, null);
   const offered = view.kind === "sample" || view.kind === "sell";
   const free: FreeOffer = { line: view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "noStore" ? t("mobile.pro.noStore") : null, onPress: offered ? () => router.push("/settings/pro" as Href) : undefined };

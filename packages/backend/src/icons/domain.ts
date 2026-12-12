@@ -6,7 +6,7 @@
 import { registrableDomain, senderHost } from "@terno/core";
 import { isFreemail } from "./freemail";
 
-// plan 412: the host and its registrable domain live in core with the sender guard that reads them
+// plan 419: the host and its registrable domain live in core with the sender guard that reads them
 export { registrableDomain, senderHost };
 
 /** The registrable domain whose icon an address is shown with; null for freemail (a person, shown by initials) and addresses with no usable domain. */

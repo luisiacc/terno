@@ -48,7 +48,7 @@ export const allSent = (p: ScopeParams) => p.view === "sent" && p.accountId === 
 const hidingOf = (db: Db, p: ScopeParams): InboxHiding => (plainInbox(p) || allSent(p) ? inboxHiding(db) : NO_HIDING);
 
 /**
- * Plan 412: a newsletter of the plain Inbox, at read: its fact, and none starred, answered or Social, nor from a sender
+ * Plan 419: a newsletter of the plain Inbox, at read: its fact, and none starred, answered or Social, nor from a sender
  * kept in the Inbox (`keys`: plan 166's list and the shown senders, one bound parameter). Textually the newsletter
  * indexes' predicate, whose columns carry the rest.
  */
@@ -57,14 +57,14 @@ export function newsletterSql(alias: string, keys: readonly string[] | undefined
   return keys?.length ? { where: `${where} AND ${alias}.newsletter_from NOT IN (SELECT value FROM json_each(?))`, params: [JSON.stringify(keys)] } : { where, params: [] };
 }
 
-/** Plan 412: the Inbox's main part leaves out exactly what `newsletterSql` keeps (a fact not worked out, NULL, stays in). */
+/** Plan 419: the Inbox's main part leaves out exactly what `newsletterSql` keeps (a fact not worked out, NULL, stays in). */
 function notNewsletterSql(alias: string, keys: readonly string[] | undefined): { where: string; params: Param[] } {
   const where = `(${alias}.newsletter IS NOT 1 OR ${alias}.is_starred = 1 OR ${alias}.has_sent = 1 OR ${alias}.tab = 2`;
   return keys?.length ? { where: `${where} OR ${alias}.newsletter_from IN (SELECT value FROM json_each(?)))`, params: [JSON.stringify(keys)] } : { where: `${where})`, params: [] };
 }
 
 /**
- * Plan 412: what the plain Inbox's part adds to its hiding: All shows the tabs (the hiding without them), Newsletters and
+ * Plan 419: what the plain Inbox's part adds to its hiding: All shows the tabs (the hiding without them), Newsletters and
  * the main part split the plain Inbox by the newsletter test. Absent: the plain Inbox as it was.
  */
 function partSql(alias: string, p: ScopeParams, hidden: InboxHiding): { hidden: InboxHiding; where: string[]; params: Param[] } {
@@ -74,7 +74,7 @@ function partSql(alias: string, p: ScopeParams, hidden: InboxHiding): { hidden: 
   return { hidden, where: [n.where], params: n.params };
 }
 
-/** Plan 412: the plain Inbox's part, its hiding included; `all`: all accounts' Inbox, which leaves out plan 238's. */
+/** Plan 419: the plain Inbox's part, its hiding included; `all`: all accounts' Inbox, which leaves out plan 238's. */
 function inboxPartSql(alias: string, p: ScopeParams, hidden: InboxHiding, all = p.accountId === undefined): { where: string[]; params: Param[] } {
   const part = partSql(alias, p, hidden);
   const h = hidingSql(alias, part.hidden, all);
@@ -233,7 +233,7 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
   const date = bySent ? SENT_KEY : "t.last_date";
   // plan 68: a folder walks its memberships by date (outer, CROSS JOIN), filtered or not, and joins the threads
   // plan 86: a Gmail tab walks its own index (account, tab, date), filtered or not, testing the filter on its rows
-  // plan 412: Newsletters walks its own index (all accounts', or one's), testing in it what the reader leaves out
+  // plan 419: Newsletters walks its own index (all accounts', or one's), testing in it what the reader leaves out
   const news = p.part === "newsletters" && !f && only === undefined;
   const threads =
     news ? `threads t INDEXED BY ${p.accountId === undefined ? "threads_news_date" : "threads_news_acct"}`
@@ -556,7 +556,7 @@ export function getCounts(db: Db, now: number, accounts?: readonly number[]): Co
 }
 
 /**
- * Plan 412: unread threads in each of the phone's pills, with the lists' own SQL: one walk of the unread Inbox's (account,
+ * Plan 419: unread threads in each of the phone's pills, with the lists' own SQL: one walk of the unread Inbox's (account,
  * tab) index gives All and the plain Inbox; the newsletter index the newsletters (the main part is the plain Inbox less
  * them, its exact complement); the tab's index Promotions, over the accounts the backend resolved. A space names its
  * accounts, plan 238's kept-out ones too; all accounts leave those out, as the lists do.
@@ -593,7 +593,7 @@ export function inboxPartCounts(db: Db, s: InboxPartScope): InboxPartCounts {
 }
 
 /**
- * Plan 412: the sender each conversation's newsletter fact names, as their newest message in it wrote it (the fact keeps
+ * Plan 419: the sender each conversation's newsletter fact names, as their newest message in it wrote it (the fact keeps
  * the address's key, so the name comes from the message). A conversation that's no newsletter is left out.
  */
 export function newsletterSenders(db: Db, threadIds: readonly number[]): { threadId: number; email: string; name: string }[] {

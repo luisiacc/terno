@@ -6,7 +6,7 @@ import type { MailboxParams } from "../routes";
 import { accountName, type MailChoice, type MailScope } from "./mail-scope";
 
 /**
- * Plan 412 §3: the Mail menu (Mailboxes ⌄) as sections of rows, apart from their drawing so a test reads them: the
+ * Plan 419 §3: the Mail menu (Mailboxes ⌄) as sections of rows, apart from their drawing so a test reads them: the
  * accounts and Spaces to show, the mailboxes, the provider's labels (Social, Other), the categories and Folders, one row
  * to a line (the owner, 2026-12-12: two columns looked busier). An account's mark is a diamond, a category's a dot, as
  * on the desktop (plan 194). Plan 397 §2's Mailboxes screen, which listed the same places, is gone: the Mail tab opens
@@ -130,12 +130,12 @@ export function menuSections(m: MenuInput): MenuSection[] {
 /**
  * The scope's accounts a provider's tab (Promotions, Social, Other) is a list of: those with it that separate their tabs,
  * and, in all accounts', none kept out of that Inbox (plan 238), as the backend reads the list (Astra's review of plan
- * 412, 8). A Space or an account chosen names its own.
+ * 419, 8). A Space or an account chosen names its own.
  */
 export const tabbedAccounts = (scope: Pick<MailScope, "accounts" | "choice">, tab: Tab): Account[] =>
   scope.accounts.filter((a) => (scope.choice.kind !== "all" || inAllInbox(a)) && hasTab(a.kind, tab) && separatesTabs(a));
 
-/** Plan 412 §3: a row of the Folders page: an account's name over its tree (none with one account), or a folder */
+/** Plan 419 §3: a row of the Folders page: an account's name over its tree (none with one account), or a folder */
 export type FolderRow = { kind: "header"; key: string; label: string } | { kind: "folder"; key: string; label: string; count: number; open: MailboxParams | null; depth: number };
 
 /** The scope's accounts' folders, as Mailboxes drew them: the desktop's tree (Astra's step 2 review, 18) */

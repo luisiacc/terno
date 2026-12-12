@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { OWN_COUNT_FROM, offerButtons, offerTitle, painsThatFit } from "./pro-offer";
 
-describe("plan 416: the offer's title", () => {
+describe("plan 421: the offer's title", () => {
   it("names your own unread from 20 (the desktop box's threshold), else the sample's", () => {
     expect(offerTitle(OWN_COUNT_FROM)).toEqual({ kind: "own", count: 20 });
     expect(offerTitle(43)).toEqual({ kind: "own", count: 43 });
@@ -11,7 +11,7 @@ describe("plan 416: the offer's title", () => {
   });
 });
 
-describe("plan 416: the pains that fit, so the page never scrolls", () => {
+describe("plan 421: the pains that fit, so the page never scrolls", () => {
   const heights = [40, 40, 40];
   it("as many as the room holds, the gap counted between them, the last giving way first", () => {
     expect(painsThatFit(200, heights, 12)).toBe(3);
@@ -28,7 +28,7 @@ describe("plan 416: the pains that fit, so the page never scrolls", () => {
   });
 });
 
-describe("plan 416: what the offer's buttons can do", () => {
+describe("plan 421: what the offer's buttons can do", () => {
   it("Get Pro only with StoreKit's price while it's sold; one running keeps it whatever the plan says", () => {
     expect(offerButtons({ kind: "sell" }, "$17.99", null, "setup")).toEqual({ getPro: true, waiting: false, why: null });
     expect(offerButtons({ kind: "sell" }, null, null, "setup")).toEqual({ getPro: false, waiting: true, why: null });

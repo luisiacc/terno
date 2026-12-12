@@ -40,7 +40,7 @@ export async function resolveThreadScope(b: BackendCore, scope: ThreadScope, cap
   // one clock for every page: the Waiting filter's window doesn't move under the walk
   const now = b.now();
   if (scope.kind === "view") {
-    // plan 412: the list's own where (a tab across accounts, the Inbox's parts), resolved once for the walk
+    // plan 419: the list's own where (a tab across accounts, the Inbox's parts), resolved once for the walk
     const where = await inboxWhere(b, scope);
     // keyset pages sized by the time they take (an 18,000-row read in one go is a stall on a busy machine)
     const sizer = new SliceSizer({ targetMs: 15, initial: 500, floor: 100, ceiling: 20_000 });

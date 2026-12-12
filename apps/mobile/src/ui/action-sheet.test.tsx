@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Plan 417: the menu sheet's head and what waits for the sheet to go. React Native's views are DOM elements (a pressable
+ * Plan 422: the menu sheet's head and what waits for the sheet to go. React Native's views are DOM elements (a pressable
  * is a button named by its words); the modal is drawn while visible, and iOS's word that it has gone (`onDismiss`) is
  * given by the test, as the system gives it after the modal's window is down. Motion ends at once.
  */
@@ -87,7 +87,7 @@ beforeEach(async () => {
 });
 afterEach(() => act(() => root.unmount()));
 
-describe("plan 417: a menu's head", () => {
+describe("plan 422: a menu's head", () => {
   it("drawn above the entries, in the list with them; not inside a submenu", async () => {
     await act(async () => void menuSheet.open(entries, undefined, createElement(Head)));
     expect(names().slice(0, 4)).toEqual(["In the head", "Now", "After", "Sub"]);
@@ -102,7 +102,7 @@ describe("plan 417: a menu's head", () => {
   });
 });
 
-describe("plan 417: what waits for the sheet to go (Codex's critique, 3)", () => {
+describe("plan 422: what waits for the sheet to go (Codex's critique, 3)", () => {
   it("an entry that opens a screen or the composer: on iOS, once the system says the modal is gone; another runs at once", async () => {
     await act(async () => void menuSheet.open(entries));
     await press("After");

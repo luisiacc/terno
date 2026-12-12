@@ -28,7 +28,7 @@ import { type } from "../../../ui/type";
 const PAGES: Record<Page, string> = { drafts: DRAFTS_ROUTE, followups: FOLLOWUPS_ROUTE, toSort: TO_SORT_ROUTE };
 
 /**
- * Plan 412: the Mail tab opens on the Inbox, all accounts' (the Space's while one is on). The bar says which Inbox, and
+ * Plan 419: the Mail tab opens on the Inbox, all accounts' (the Space's while one is on). The bar says which Inbox, and
  * Mailboxes ⌄ opens the menu: another account or Space re-scopes it in place, any other mailbox opens over it. Under the
  * bar, soft pills split it: Inbox (without its newsletters), Newsletters, Promotions (Gmail's, where an account in scope
  * separates them) and All. A pill once shown stays mounted while the scope holds, so its pages and scroll stay.
@@ -43,7 +43,7 @@ export default function Inbox() {
   // the scope's counts (the menu's mailboxes and categories), every account's from the bootstrap
   const scoped = useRpc("counts.get", scope.ids ? { accounts: [...scope.ids] } : null, ["counts"]).data;
   const counts = scope.ids ? scoped : boot?.counts;
-  // the pills' unread, by the lists' own rules (plan 412, Codex review 3)
+  // the pills' unread, by the lists' own rules (plan 419, Codex review 3)
   const parts = useRpc("counts.inboxParts", boot ? scope.reads : null, ["counts", "changed"]).data;
   // Promotions is a pill where the backend reads it as one (Astra's review, 8); until it answers, by the same rule here
   const promotions = parts ? parts.promotionsShown : tabbedAccounts(scope, "promotions").length > 0;
@@ -109,7 +109,7 @@ function PillList({ pill, reads, arriving }: { pill: InboxPill; reads: { account
   return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={pill === "main" ? <ConnectionLine /> : null} lines={false} />;
 }
 
-/** the bar's start: the mailbox, the scope small under it (B, plan 412 §1) */
+/** the bar's start: the mailbox, the scope small under it (B, plan 419 §1) */
 function TitleOf({ title, scope }: { title: string; scope: string }) {
   const p = usePalette();
   const words = (

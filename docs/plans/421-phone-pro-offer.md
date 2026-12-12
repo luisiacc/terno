@@ -1,6 +1,8 @@
-# Plan 416: the phone's Pro offer, led by the problem
+# Plan 421: the phone's Pro offer, led by the problem
 
-- **Builds on:** plans 297 (Pro offered at setup, six pains), 334 (the sidebar box leads with the unread count), 372/385/386 (Pro through the App Store, the setup's Pro step, the sample mail's Pro), 398 (the setup's What matters reel), 412 (Inbox first).
+> Numbered 416 on the phone branch (its commits say so); renumbered 421 when the branch was rebased onto main, which has its own 416.
+
+- **Builds on:** plans 297 (Pro offered at setup, six pains), 334 (the sidebar box leads with the unread count), 372/385/386 (Pro through the App Store, the setup's Pro step, the sample mail's Pro), 398 (the setup's What matters reel), 419 (Inbox first).
 
 ## The request
 

@@ -1,5 +1,5 @@
 /**
- * The menu's close, once (Astra's review of plan 412, 12): the first press or tap outside closes it, and another while it
+ * The menu's close, once (Astra's review of plan 419, 12): the first press or tap outside closes it, and another while it
  * fades is nothing; what was chosen is done when the fade ends, only if the menu wasn't shut meanwhile (by the screen
  * leaving) and is the same opening.
  */

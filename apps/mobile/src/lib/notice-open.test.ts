@@ -15,7 +15,7 @@ describe("plan 381 §4: a tap's destination", () => {
   });
 
   it("a burst opens its account's Inbox (plan 238), or the Inbox the Mail tab opens on when it's gone or none is named", () => {
-    // plan 412: the Inbox is the Mail tab's root, scoped to the burst's account while it's here
+    // plan 419: the Inbox is the Mail tab's root, scoped to the burst's account while it's here
     expect(noticeHref({ to: "inbox", accountId: 2 })).toBe("/mail");
     expect(noticeAccount({ to: "inbox", accountId: 2 }, [account(1), account(2)])).toBe(2);
     expect(noticeAccount({ to: "inbox", accountId: 9 }, [account(1), account(2)])).toBeNull();

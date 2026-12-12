@@ -1216,7 +1216,7 @@ describe("migration v83: who is a person, corrected (plan 278)", () => {
 describe("migration v89: the records sync's local store (plan 320)", () => {
   it("adds the mirror, its anchors' index, the push queue and state, shape only; the mail stays as it was", () => {
     const { db } = legacyMail(88, { threads: 20, seed: 11 });
-    // (plan 391's v94 adds threads.sent_date and plan 412's v97 the newsletter fact, NULL on these: their own tests)
+    // (plan 391's v94 adds threads.sent_date and plan 419's v97 the newsletter fact, NULL on these: their own tests)
     const later = new Set(["sent_date", "newsletter", "newsletter_from"]);
     const mail = () => ["threads", "messages", "settings"].map((t) => db.all<Record<string, unknown>>(`SELECT * FROM ${t} ORDER BY 1`).map((r) => (t === "threads" ? Object.fromEntries(Object.entries(r).filter(([k, v]) => !(later.has(k) && v === null))) : r)));
     const before = mail();
@@ -1362,7 +1362,7 @@ describe("plan 399: a phone mailbox from before the rebase onto plan 391", () =>
   });
 });
 
-describe("migration v97: newsletters apart in the phone's Inbox (plan 412)", () => {
+describe("migration v97: newsletters apart in the phone's Inbox (plan 419)", () => {
   it("adds the fact's columns (none written) and its partial indexes; the facts backfill fills them, Waiting untouched", async () => {
     const { factsIdle, factsReady } = await import("./facts");
     const { db } = legacyMail(96, { threads: 40, seed: 31 });

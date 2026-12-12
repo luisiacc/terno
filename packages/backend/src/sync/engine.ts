@@ -69,7 +69,7 @@ const RESTAMPS_MAX = 3;
 /** room left in a push for its envelope */
 const ENVELOPE_BYTES = 16 * 1024;
 const PAGE = 500;
-/** plan 413: past decisions a page (each a record made, read again and written: ~0.1 ms, a page within a slice's 15 ms) */
+/** plan 420: past decisions a page (each a record made, read again and written: ~0.1 ms, a page within a slice's 15 ms) */
 const PAST_PAGE = 100;
 
 /** sync_state keys */
@@ -94,11 +94,11 @@ const K = {
   /** an ungated kind's first upload under way: the last key it committed (a restart resumes after it, plan 321's G7) */
   uploadAfter: (kind: string) => `uploadAfter:${kind}`,
   /**
-   * plan 413: a kind's past decisions' upload: when the last pass began (`done`), and the pass under way (`PastRun`), on the
+   * plan 420: a kind's past decisions' upload: when the last pass began (`done`), and the pass under way (`PastRun`), on the
    * server's time (Astra's re-check, 5)
    */
   past: (kind: string) => `past:${kind}`,
-  /** plan 413 (Astra's review, 5): a kind's sweep of its waiting records under way (`LandRun`) */
+  /** plan 420 (Astra's review, 5): a kind's sweep of its waiting records under way (`LandRun`) */
   landAfter: (kind: string) => `landAfter:${kind}`,
   snapshot: "snapshot",
   /** after a new epoch: "all" (a device that paired into it) or "ungated" (the device that started it, which seeded its families) */
@@ -175,7 +175,7 @@ type Opened = RemoteChange & { id: string };
 type SnapValue = { kind: string; key: string; value: string; /** the mail account (`accountKey`) */ h?: string; /** the join that kept it (G11) */ j?: string };
 type Snapshot = { until: number; values: SnapValue[]; notAdded?: Record<string, number> };
 type EpochStart = { epoch: number; seeds: Record<string, "local" | "mirror"> };
-/** plan 413: a kind's past decisions' upload: the last pass's start, and the one under way (from when, its start, its cursor) */
+/** plan 420: a kind's past decisions' upload: the last pass's start, and the one under way (from when, its start, its cursor) */
 type PastRun = { done?: number; run?: { from: number; started: number; after: string | null } };
 /** a sweep of waiting records under way: the last key handed over, and the key its walk ends at (none: the kind's last) */
 type LandRun = { after: string | null; upto: string | null };
@@ -269,9 +269,9 @@ export class RecordsEngine implements SendsLink {
   private readonly joining = new Set<string>();
   /** `holds` tokens of this epoch by `accountKey` (HMACs once per account, not per record) */
   private readonly tokens = new Map<string, string>();
-  /** plan 413: the kinds whose past decisions this engine has uploaded (once a run, on its first pull) */
+  /** plan 420: the kinds whose past decisions this engine has uploaded (once a run, on its first pull) */
   private readonly pastDone = new Set<string>();
-  /** plan 413 (Astra's review, 5): the kinds whose waiting records this engine has swept (once a run, on its first pull) */
+  /** plan 420 (Astra's review, 5): the kinds whose waiting records this engine has swept (once a run, on its first pull) */
   private readonly landDone = new Set<string>();
 
   constructor(private readonly host: EngineHost) {
@@ -789,7 +789,7 @@ export class RecordsEngine implements SendsLink {
         await this.flush(touched);
       }
       if (writes.length || stashed.length) await this.writePage(writes, [...stashed, this.clock.write()]);
-      // plan 413 (revision 6): what waits now, looked at again (a row written meanwhile missed it)
+      // plan 420 (revision 6): what waits now, looked at again (a row written meanwhile missed it)
       for (const [adapter, records] of waited) adapter.waited!(records);
     });
     if (this.halted) throw new Halted();
@@ -927,7 +927,7 @@ export class RecordsEngine implements SendsLink {
   }
 
   /**
-   * Plan 413 (Astra's review, 5): once a run, each kind that lands waiting records (`land`) gets every one still waiting
+   * Plan 420 (Astra's review, 5): once a run, each kind that lands waiting records (`land`) gets every one still waiting
    * (unbound, with anchors), in slices within the slicer's budget, from where a stopped sweep left off: a landing a reader
    * asked for while no engine ran found nothing to land then, and the mirror never sends the record again. Before the
    * past decisions go up, so a row an act lands now isn't sent as this device's own.
@@ -1414,7 +1414,7 @@ export class RecordsEngine implements SendsLink {
   }
 
   /**
-   * Plan 413: an ungated kind's past decisions go up, each at the time it was made (a historical clock, as an edit made while
+   * Plan 420: an ungated kind's past decisions go up, each at the time it was made (a historical clock, as an edit made while
    * no engine ran: so a newer act on any device wins it, whichever is pushed first, and its expiry runs from then). Once a
    * run, from where the last pass began (what was decided while no engine ran is in it), resumed after a restart. A record
    * goes where the account lacks its key, or holds it at an older clock saying something else; one whose row changed since
@@ -1500,7 +1500,7 @@ export class RecordsEngine implements SendsLink {
       const now = this.serverNow();
       for await (const r of this.mirror(kind)) {
         if (r.holds && !held.has(r.holds)) continue;
-        // plan 413 (revision 8): one past its lifetime never goes up again (its expiry runs from its clock)
+        // plan 420 (revision 8): one past its lifetime never goes up again (its expiry runs from its clock)
         if (expired(adapter, r, now)) continue;
         const server = seen?.get(recKey(r.kind, r.key));
         if (server !== undefined && !newerClock(r.hlc, server)) continue;
@@ -1646,7 +1646,7 @@ export class RecordsEngine implements SendsLink {
     return ms;
   }
 
-  /** plan 413 (Astra's review, 7): the server's time less this device's, as the last answer put it */
+  /** plan 420 (Astra's review, 7): the server's time less this device's, as the last answer put it */
   get offset(): number {
     return this.host.time.offset;
   }
@@ -1688,7 +1688,7 @@ export class RecordsEngine implements SendsLink {
         const f = res.failure;
         if (f.kind === "clock" && restamps++ < RESTAMPS_MAX) {
           // §5.2: restamped at the server's time, in order, with the mirror's copies and the clock; sent again at once. Plan
-          // 413 (Astra's review, 7): only the ones too far ahead, when the server's check names some; the others keep their
+          // 420 (Astra's review, 7): only the ones too far ahead, when the server's check names some; the others keep their
           // own clocks (a past decision's, and its expiry from then)
           const far = sent.filter((e) => hlcTooFar(e.hlc, f.time));
           const restamped = await this.clock.restamp(this.host.store, this.host.acct, far.length ? far : sent, f.time);

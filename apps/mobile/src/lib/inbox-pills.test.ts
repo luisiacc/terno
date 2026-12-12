@@ -3,7 +3,7 @@ import en from "@terno/i18n/locales/en";
 import { beforeAll, describe, expect, it } from "vitest";
 import { choosePill, inboxPills, pillsAt, settlePills, type InboxPill } from "./inbox-pills";
 
-describe("plan 412 §2: the Inbox's pills", () => {
+describe("plan 419 §2: the Inbox's pills", () => {
   beforeAll(() => setLocale("en", en));
 
   it("Inbox, Newsletters, Promotions where an account separates it, All; each with its unread", () => {
@@ -17,7 +17,7 @@ describe("plan 412 §2: the Inbox's pills", () => {
   });
 });
 
-describe("the pill chosen, as drawn (Astra's review of plan 412, 6, 7)", () => {
+describe("the pill chosen, as drawn (Astra's review of plan 419, 6, 7)", () => {
   const every: InboxPill[] = ["main", "newsletters", "promotions", "all"];
   const noPromotions: InboxPill[] = ["main", "newsletters", "all"];
 

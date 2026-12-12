@@ -17,7 +17,7 @@ const CLOSE = { duration: 80, easing: Easing.out(Easing.quad) } as const;
 const WIDTH = 330;
 
 /**
- * Plan 412 §3: the Mail menu, a card under Mailboxes ⌄ at the screen's end: the accounts and Spaces, the mailboxes,
+ * Plan 419 §3: the Mail menu, a card under Mailboxes ⌄ at the screen's end: the accounts and Spaces, the mailboxes,
  * the provider's labels, the categories, Folders, one to a line. A hairline between every two rows. A press ticks (a
  * selection haptic) and closes it, then does what the row says, once it has gone (never a push under a closing modal).
  * It opens from its corner (opacity and a 0.96 scale over 100 ms; opacity alone under Reduce Motion) and fades away; a

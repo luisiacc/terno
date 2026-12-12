@@ -189,7 +189,7 @@ describe("the facts backfill's bounds on IndexedDB (Codex review 2)", () => {
   });
 });
 
-describe("plan 412: the newsletter fact's own backfill on IndexedDB (revision 7)", () => {
+describe("plan 419: the newsletter fact's own backfill on IndexedDB (revision 7)", () => {
   it("after the logical schema's v97 (no fact yet): Waiting known meanwhile, filled in slices, nothing put in search's outbox", async () => {
     const store = await IdbMailStore.open({ name: `facts-news-${Date.now()}`, factory: indexedDB, platform, instantSearch: false });
     const { account } = await store.accounts.create({ kind: "imap", email: "me@example.com", displayName: "Me", color: "brown", now: 0 });

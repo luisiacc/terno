@@ -22,7 +22,7 @@ import { snack } from "./snack-store";
 
 /**
  * Plan 386 step 3: Terno Pro, before the account, where the App Store offers it (page 2's Continue decided that, once).
- * Plan 416's offer (`ProOfferPage`: the problem, the three that matter, the rest of what hurts) over this step's buttons:
+ * Plan 421's offer (`ProOfferPage`: the problem, the three that matter, the rest of what hurts) over this step's buttons:
  * Get Pro with StoreKit's price only once StoreKit gave one, its renewal terms under it; Continue without Pro; "Already
  * have Pro?" to Add your mail (Restore can't bring back a terno.app subscription, and a new install has no account to ask);
  * Restore Purchases, Terms and Privacy.
@@ -39,7 +39,7 @@ export function ProStep() {
   const boot = useBoot();
   const pro = usePro();
   // Welcome is never the sample mail; Show Setup Again can be over it, and there nothing is bought or restored, as in My
-  // Account (plan 400, Astra's code review 6): neither StoreKit nor Terno's plans are asked (plan 416, Astra's code review, 8)
+  // Account (plan 400, Astra's code review 6): neither StoreKit nor Terno's plans are asked (plan 421, Astra's code review, 8)
   const sample = useMailbox().which === "demo";
   const { flow, state } = useApplePurchase(!sample);
   const [said, setSaid] = useState<Extract<ProStepNext, { kind: "stay" }>["line"]>(null);

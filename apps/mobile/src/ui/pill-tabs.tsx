@@ -12,7 +12,7 @@ export interface PillTab<K extends string> {
 }
 
 /**
- * Plan 412 §2: soft pills choosing among a screen's peers (the Inbox's Inbox · Newsletters · Promotions · All): the
+ * Plan 419 §2: soft pills choosing among a screen's peers (the Inbox's Inbox · Newsletters · Promotions · All): the
  * chosen one on the accent's tint in accent ink, the others on the quiet fill in secondary ink, each with its unread
  * inside, no line under the row (owner, 2026-12-12). A press ticks (a selection haptic) only when it changes the choice; the row scrolls
  * sideways when it doesn't fit (large type, longer words). The list under it swaps without motion: peers, not a push.
@@ -26,7 +26,7 @@ export function PillTabs<K extends string>({ tabs, chosen, onChoose, label }: { 
           const on = tab.key === chosen;
           const said = tab.count > 0 ? `${tab.label}, ${formatNumber(tab.count)}` : tab.label;
           return (
-            // a 44 pt target round a 32 pt pill (Astra's review of plan 412, 13): the ScrollView would clip a hitSlop
+            // a 44 pt target round a 32 pt pill (Astra's review of plan 419, 13): the ScrollView would clip a hitSlop
             <Pressable
               key={tab.key}
               accessibilityRole="tab"

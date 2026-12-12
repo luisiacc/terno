@@ -248,7 +248,7 @@ describe("Gmail's tabs out of the Inbox (plan 86)", () => {
   });
 });
 
-describe("the phone's Inbox parts (plan 412)", () => {
+describe("the phone's Inbox parts (plan 419)", () => {
   // revision 8: the pills' lists, a later page, the unread filter, select-all and the counts, in a mailbox 40% newsletters,
   // one nearly all newsletters (Main sparse) and one with none (Newsletters empty); 500 senders named out, the list's cap
   it("Inbox, Newsletters, All and Promotions across accounts, mixed and skewed, within the navigation budgets", async () => {

@@ -1,4 +1,6 @@
-# Plan 417: the phone's person card
+# Plan 422: the phone's person card
+
+> Numbered 417 on the phone branch (its commits say so); renumbered 422 when the branch was rebased onto main, which has its own 417.
 
 ## The request
 

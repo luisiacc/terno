@@ -598,7 +598,7 @@ export class TodayService {
     // what's automated stays shown (filtered at read: never empty for a moment) and is scanned again on the next read
     if (this.automated) this.automated = { ...this.automated, at: 0 };
     this.ended(todayKey(this.b.now()));
-    // plan 412: the phone's Inbox and Newsletters read these senders out at read time, so the lists and their counts move
+    // plan 419: the phone's Inbox and Newsletters read these senders out at read time, so the lists and their counts move
     this.b.notifyChanged([]);
   }
 
@@ -1461,7 +1461,7 @@ export class TodayService {
 
   /**
    * Plan 320 §6: another device's act on an item here, alone with the matcher as an act is, in remote mode (nothing
-   * recorded); What matters and Follow-ups read again when it changed something. Plan 413: the records layer finds the item
+   * recorded); What matters and Follow-ups read again when it changed something. Plan 420: the records layer finds the item
    * and folds its acts inside the lock too (`find`), so a command committed meanwhile is in the fold. Whether it found one.
    */
   async applySyncedAct(find: () => Promise<SyncedAct | null>): Promise<boolean> {

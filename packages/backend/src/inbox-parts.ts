@@ -1,5 +1,5 @@
 /**
- * Plan 412: the phone's Inbox pills (Inbox, Newsletters, Promotions, All) as the store reads them. The backend resolves,
+ * Plan 419: the phone's Inbox pills (Inbox, Newsletters, Promotions, All) as the store reads them. The backend resolves,
  * once a read, what the store can't know: the accounts a tab without `accountId` covers (those in scope that have the tab
  * and separate tabs; all accounts' leave out plan 238's kept-out ones, a space names its own) and the senders out of
  * Newsletters at read (not a newsletter, and What matters' shown senders: revision 6, so a change moves them at once).

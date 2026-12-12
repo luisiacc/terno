@@ -817,7 +817,7 @@ export class SqlMailStore implements MailStore {
         if (accountId !== undefined) completeCapture(sqlCaptureStorage(this.db), accountId, repair);
         const flagBefore = flagEpochs(sqlFlags(this.db));
         if (this.db.get("SELECT 1 FROM imap_identity_holds WHERE message_id=?", messageId)) return { touched: [], deltas: [], auto: new Map(), opIds: [] };
-        // plan 412 (Astra's code review 1): a body can move its conversation between the Inbox's parts (a code it brings)
+        // plan 419 (Astra's code review 1): a body can move its conversation between the Inbox's parts (a code it brings)
         const wasNewsletter = sqlNewsletter(this.db, messageId);
         if (!captureUnavailable) setMessageBody(this.db, messageId, body.bodyText, body.bodyHtml, "full", body.bodyCapture);
         if (staged !== undefined && !captureUnavailable) replaceAttachments(this.db, messageId, staged);
@@ -2214,7 +2214,7 @@ export class SqlMailStore implements MailStore {
 }
 
 /** Summaries of threads already in (last_date DESC, id DESC) order, in one prepared statement whatever their number. */
-/** Plan 412: whether a message's conversation is in Newsletters by its fact (what a body can change). */
+/** Plan 419: whether a message's conversation is in Newsletters by its fact (what a body can change). */
 function sqlNewsletter(db: Db, messageId: number): boolean {
   return db.get<{ n: number | null }>("SELECT t.newsletter AS n FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ?", messageId)?.n === 1;
 }

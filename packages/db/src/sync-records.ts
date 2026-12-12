@@ -196,7 +196,7 @@ export function waitingSyncRecords(db: Db, acct: string, msgKeys: readonly strin
 export function bindSyncThread(db: Db, acct: string, kind: string, key: string, threadId: number | null, o: { hlc?: string } = {}): boolean {
   return db.tx(() => {
     if (threadId !== null && !db.get("SELECT 1 FROM threads WHERE id = ?", threadId)) return false;
-    // plan 413: a delayed bind binds only the clock it applied (a newer record that came meanwhile still waits for its own)
+    // plan 420: a delayed bind binds only the clock it applied (a newer record that came meanwhile still waits for its own)
     const at = o.hlc === undefined ? "" : " AND hlc = ?";
     return db.run(`UPDATE sync_local SET thread_id = ? WHERE acct = ? AND kind = ? AND stable_key = ?${at}`, threadId, acct, kind, key, ...(o.hlc === undefined ? [] : [o.hlc])).changes > 0;
   });
@@ -211,7 +211,7 @@ export function pruneSyncWaiting(db: Db, acct: string, o: { now: number; maxAgeM
   return db.tx(() => {
     const before = o.now - (o.maxAgeMs ?? SYNC_WAITING_MS);
     const max = o.max ?? SYNC_WAITING_MAX;
-    // plan 413: acts keep their own bound (`pruneSyncActs`)
+    // plan 420: acts keep their own bound (`pruneSyncActs`)
     const waiting = `FROM sync_local INDEXED BY sync_local_waiting WHERE acct = ? AND thread_id IS NULL AND anchors IS NOT NULL AND kind <> '${SYNC_ACT_KIND}'`;
     // the old ones, then the oldest past the cap (counted after the old ones went), oldest first
     const old = db.all<{ kind: string; stable_key: string }>(`SELECT kind, stable_key ${waiting} AND updated_at < ? ORDER BY updated_at LIMIT ?`, acct, before, o.limit + 1);
@@ -231,7 +231,7 @@ export function pruneSyncWaiting(db: Db, acct: string, o: { now: number; maxAgeM
   });
 }
 
-/** Plan 413: waiting acts by clock (`sync_local_acts_waiting`): the expired, then the oldest past the cap, oldest first. */
+/** Plan 420: waiting acts by clock (`sync_local_acts_waiting`): the expired, then the oldest past the cap, oldest first. */
 export function pruneSyncActs(db: Db, acct: string, o: { before: string; max?: number; limit: number }): { dropped: number; more: boolean } {
   return db.tx(() => {
     const max = o.max ?? SYNC_ACTS_WAITING_MAX;

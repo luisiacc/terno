@@ -1,4 +1,6 @@
-# 412 · The phone opens on the Inbox: one Mailboxes menu, and Newsletters and Promotions as pills
+# 419 · The phone opens on the Inbox: one Mailboxes menu, and Newsletters and Promotions as pills
+
+> Numbered 412 on the phone branch (its commits say so); renumbered 419 when the branch was rebased onto main, which has its own 412.
 
 ## The request (owner, 2026-12-11, verbatim)
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { closeOnce } from "./close-once";
 
-describe("the Mail menu closes once (Astra's review of plan 412, 12)", () => {
+describe("the Mail menu closes once (Astra's review of plan 419, 12)", () => {
   it("a second press while it fades is nothing: the first row chosen is the one done", () => {
     const once = closeOnce<string>();
     once.opened();

@@ -90,7 +90,7 @@ export interface MailboxParams {
   accountId?: string;
   categoryId?: string;
   folder?: string;
-  /** plan 412: a provider's label (Social, Other), of the account named or of the Mail scope's accounts that separate it */
+  /** plan 419: a provider's label (Social, Other), of the account named or of the Mail scope's accounts that separate it */
   tab?: Tab;
 }
 
@@ -136,5 +136,5 @@ export const TO_SORT_ROUTE = "/mail/to-sort";
 export const ASK_ROUTE = "/search/ask";
 export const ASK_HISTORY_ROUTE = "/search/ask-history";
 
-/** Plan 412 §3: the Mail scope's folders, each account's tree */
+/** Plan 419 §3: the Mail scope's folders, each account's tree */
 export const FOLDERS_ROUTE = "/mail/folders";

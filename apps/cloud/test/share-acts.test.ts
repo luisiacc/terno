@@ -2,7 +2,7 @@
  * Plan 320 §6 on two Macs of one Pro Terno account (one SQLite, one IndexedDB) against the real Worker: an act on a dated
  * item the AI found travels through the app's own records engine and transport and lands on the other Mac's row, worded
  * differently there; one whose row the other Mac hasn't read yet waits for its reader and lands then; nothing comes back.
- * Plan 413: what the person finished while nothing recorded it goes up with the Mac's next run, and the other Mac shows it
+ * Plan 420: what the person finished while nothing recorded it goes up with the Mac's next run, and the other Mac shows it
  * finished.
  */
 import { cleanup } from "@terno/backend/sync-testing";
@@ -74,7 +74,7 @@ describe("plan 320 §6: the person's acts on AI rows between two Macs against th
     for (const m of [O, N]) await vi.waitFor(async () => expect(await m.store.syncRecords.outbox.count(m.accountId)).toBe(0), SLOW);
   }, 60_000);
 
-  it("plan 413: what one Mac finished while nothing recorded it goes up with its next run, and the other Mac shows it finished", async () => {
+  it("plan 420: what one Mac finished while nothing recorded it goes up with its next run, and the other Mac shows it finished", async () => {
     const address = email("past");
     const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, acts: true });
     const N = await cloudMac(h, { email: address, name: "Phone", store: "idb", acts: true });

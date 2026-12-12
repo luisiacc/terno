@@ -37,7 +37,7 @@ export default function Drafts() {
   const touched = useSyncExternalStore(composer.subscribe, composer.touched);
   const { data, error, refresh } = useRpc("drafts.list", NONE, ["drafts", "changed"], touched, true);
   const scheduled = useRpc("scheduled.list", NONE, ["scheduled"]).data;
-  // plan 412: the Mail scope's drafts (one account's, a Space's) (another device's sends, plan 371, are its accounts' too)
+  // plan 419: the Mail scope's drafts (one account's, a Space's) (another device's sends, plan 371, are its accounts' too)
   const { ids, accountId } = useMailScope();
   const elsewhere = elsewhereSoonest(scheduled?.elsewhere).filter((s) => ids === null || ids.includes(s.accountId));
   const drafts = (data ?? []).filter((d) => ids === null || ids.includes(d.accountId)).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -45,7 +45,7 @@ export default function Drafts() {
   return (
     <>
       <Stack.Screen options={{ title: t("mobile.drafts") }} />
-      {/* a new message from here is from the scope's account, as the drafts shown are (Astra's review of plan 412, 3) */}
+      {/* a new message from here is from the scope's account, as the drafts shown are (Astra's review of plan 419, 3) */}
       <HeaderActions compose={{ accountId }} />
       <FlashList
         contentInsetAdjustmentBehavior="automatic"

@@ -49,7 +49,7 @@ const OUT_OF_ORDER = 1_024;
 
 /**
  * a waiting record's place in its account's order: live while the account's map still names this very entry. `at`: when it
- * was written, or (plan 413) an act's clock, which sorts as text
+ * was written, or (plan 420) an act's clock, which sorts as text
  */
 interface Wait {
   at: number | string;
@@ -133,7 +133,7 @@ class WaitOrder {
   }
 }
 
-/** plan 413: an act keeps its own bound, by its clock (`pruneSyncActs`) */
+/** plan 420: an act keeps its own bound, by its clock (`pruneSyncActs`) */
 const isAct = (r: Row): boolean => r.kind === SYNC_ACT_KIND;
 
 class SyncIndex {
@@ -451,7 +451,7 @@ export function bindSyncThread(c: Ctx, acct: string, kind: string, key: string, 
   if (threadId !== null && !T(c, "threads").has(threadId)) return false;
   const table = T(c, "sync_local");
   const r = table.get(acct, kind, key);
-  // plan 413: a delayed bind binds only the clock it applied
+  // plan 420: a delayed bind binds only the clock it applied
   if (!r || (o.hlc !== undefined && r.hlc !== o.hlc)) return false;
   if ((r.thread_id ?? null) !== threadId) table.update(r, { thread_id: threadId });
   return true;
@@ -477,7 +477,7 @@ export function pruneSyncWaiting(c: Ctx, acct: string, o: { now: number; maxAgeM
   return { dropped: gone.length, more: due.length > o.limit };
 }
 
-/** Plan 413: waiting acts by clock: the expired (before `before`), then the oldest past the cap; a walk of about what goes. */
+/** Plan 420: waiting acts by clock: the expired (before `before`), then the oldest past the cap; a walk of about what goes. */
 export function pruneSyncActs(c: Ctx, acct: string, o: { before: string; max?: number; limit: number }): { dropped: number; more: boolean } {
   const order = indexOf(c).acts.get(acct);
   if (!order) return { dropped: 0, more: false };

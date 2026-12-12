@@ -23,7 +23,7 @@ const MIDDLE_BOTTOM = 12;
 const BAR = 44;
 
 /**
- * Plan 416: Terno Pro's offer, led by the problem, on one page that never scrolls at the default text size, always dark.
+ * Plan 421: Terno Pro's offer, led by the problem, on one page that never scrolls at the default text size, always dark.
  * The count as the title (the person's own unread where it's worth naming, else the sample's "43 unread. 3 need you."),
  * the three that matter as What matters words them (the sample cast's rows, one line each), then the rest of what hurts,
  * one line each, as many as fit above the buttons (the last gives way first). Only when the title, the rows and the

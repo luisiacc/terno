@@ -25,10 +25,10 @@ import { scheduleChanges } from "../../today-schedule";
  * a hash of its words as the reader first wrote them (`today.identities`, SQL v92). The value carries a fallback: the item's
  * kind and due day as read. An act lands on the item its key names, else on the message's one item of that kind and day
  * (two devices that worded it differently) when the act's own device read only one of that kind and day there too
- * (`oneKind`), else (plan 413) on the message's one item from that source whatever its day (or kind, but a follow-up's role),
+ * (`oneKind`), else (plan 420) on the message's one item from that source whatever its day (or kind, but a follow-up's role),
  * when the act's own device read the message so too (`one`), else it waits.
  *
- * **Waiting** (plan 413). An act whose message or item isn't here waits in the mirror (anchored by its message key) and lands
+ * **Waiting** (plan 420). An act whose message or item isn't here waits in the mirror (anchored by its message key) and lands
  * when the reader writes the item (`extracted`, after the reader's commit), for as long as it lives (120 days from its
  * clock): never dropped at a week, nor by a reader's run that found no match. Its own bound, by clock (`pruneWaitingActs`),
  * keeps it apart from the other waiting records'. A reader that committed while a pull looked for its row is caught after
@@ -37,21 +37,21 @@ import { scheduleChanges } from "../../today-schedule";
  * **Newest wins across keys.** Two devices that read an item differently write under two keys; a device folds every act
  * record bound to the item's thread that lands on the item, newest clock first, whatever order they came in, inside What
  * matters' matcher; and an act older than the row's own last decision by the person (the act that put it so, else when they
- * closed it or changed its day) leaves the row as it is, and the rows it would close or reopen with it (plan 413): an act
+ * closed it or changed its day) leaves the row as it is, and the rows it would close or reopen with it (plan 420): an act
  * explains the row only when it was made at the moment the row keeps (Astra's review, 1), and a linked row keeps a newer
  * act of its own (6). A row another device's act changed along with its own (a link only here) keeps a local note of that
  * act (`ACT_LINK_KIND`): its moment is weighed by that act's clock, never as this device's own decision, and its closing
  * never goes up as this device's past (Astra's re-check, 1, 2). Only a decision nothing recorded is weighed by its moment on
  * the server's time.
  *
- * **Past acts** (plan 413). What the person finished before this device synced (or while no engine ran) goes up once a run,
+ * **Past acts** (plan 420). What the person finished before this device synced (or while no engine ran) goes up once a run,
  * from the rows: Done, Remove and Hand to…, each at its closing time (a historical clock, its expiry from then), so a newer
  * act on any device wins it whichever is pushed first. A Later, a plain Reopen and Reply ready's keep no reliable time: left.
  */
 
 export const ACT_KIND = "act";
 /**
- * Plan 413 (Astra's re-check, 1, 2): a local note, never pushed (no kind of the registry's, so no pull, upload or epoch's
+ * Plan 420 (Astra's re-check, 1, 2): a local note, never pushed (no kind of the registry's, so no pull, upload or epoch's
  * requeue reads it): another device's act changed this row along with its own (a member, a request a promise answers), at
  * this clock and moment. Keyed by the row (`refKey`), bound to its thread, anchored to its message so the shared prune takes
  * it once its thread goes.
@@ -60,7 +60,7 @@ export const ACT_LINK_KIND = "act.link";
 const DAY = 86_400_000;
 /** plan 320 §6: an act goes 120 days after its last write */
 export const ACT_TTL_MS = 120 * DAY;
-/** the sources a page of past acts walks, in order (plan 413) */
+/** the sources a page of past acts walks, in order (plan 420) */
 const PAST_SOURCES: readonly ItemSource[] = ["dated", "promise", "wanted"];
 /** acts applied in the current page, remembered at most (and for a minute: the mirror has them after the page's slice) */
 const RECENT_MAX = 10_000;
@@ -79,7 +79,7 @@ export type ItemSched = { day: string; at: number; timed: boolean; changedAt?: n
 export type ItemState = { state: "open"; until: number | null; sched: ItemSched | null } | { state: "done" | "dismissed" } | { state: "handed"; to: HandedTo };
 
 /**
- * `one`: the item was its message's only one from its source where the act was made (plan 413, Astra's review, 2): only then
+ * `one`: the item was its message's only one from its source where the act was made (plan 420, Astra's review, 2): only then
  * may another device's lone item of the source take it whatever its day. `oneKind`: its only one from its source of its kind
  * and day (Astra's re-check, 3): only then may another device's one item of that kind and day take it.
  */
@@ -207,7 +207,7 @@ export function matchItem(items: readonly ItemIdentity[], key: { src: ItemSource
   // Astra's re-check, 3: one of its kind and day on both devices (water and electricity due the same day on the act's, only
   // electricity here: never the electricity). An act recorded before `oneKind` waits: a missed match leaves an item open
   if (loose.length) return loose.length === 1 && (value.oneKind || value.one) ? loose[0]! : null;
-  // plan 413 (revision 9): the message's one item from the source, whatever its day or kind (read before v92, another
+  // plan 420 (revision 9): the message's one item from the source, whatever its day or kind (read before v92, another
   // prompt). Astra's review, 2: only when both readings were unambiguous (the act's device read one item there too), and a
   // follow-up only in its own role (a wait never takes a promise of yours): a missed match leaves an item open, a wrong one
   // closes another task
@@ -248,7 +248,7 @@ const leftAt = (v: ItemActValue, m: Moment): boolean => (m.on === "closed" ? v.s
 export type LinkedRef = ItemRef & { moment: Moment | null };
 
 /**
- * Plan 413 (revision 4): what another device's act is checked against inside What matters' matcher: its clock, and every act
+ * Plan 420 (revision 4): what another device's act is checked against inside What matters' matcher: its clock, and every act
  * on the item (the fold's, its own included). Astra's review: `offset`, this device's to the server's time (a moment this
  * device kept, as a clock: 7). Astra's re-check: `notes`, the acts that changed the item along with their own here (1);
  * `linked`, of the rows the act would change with its own, the clock of the act that put each as it is and whether one of
@@ -356,7 +356,7 @@ export async function applyItemAct(store: ApplyStore, item: ItemIdentity, v: Ite
   const answered = here === null && row.closedReason === ANSWERED_WITH_PROMISE && v.state === "open";
   if (here === null && !answered) return false;
   if (here && stateKey(here) === stateKey(v)) return false;
-  // plan 413 (revision 4): an older act never undoes a newer decision
+  // plan 420 (revision 4): an older act never undoes a newer decision
   if (guard && decidedSince(row, here, guard)) return false;
   // the other rows it would change, but those the person decided after it
   const seen = { source: item.source === "wanted" ? ("dated" as const) : item.source, id: item.id, revision: row.revision };
@@ -431,7 +431,7 @@ const clockOf = (ms: number): string => {
 async function changeDay(store: ApplyStore, item: ItemIdentity, row: Row, sched: ItemSched, changedAt: number, now: number, guard?: ActGuard): Promise<boolean> {
   const seen = { source: item.source as "dated" | "promise", id: item.id, revision: row.revision };
   const all = await store.today.members([row.sameAs ?? refKey(seen)]);
-  // plan 413 (Astra's review, 6): a member the person decided after the act keeps its own day and Later
+  // plan 420 (Astra's review, 6): a member the person decided after the act keeps its own day and Later
   const open = (r: Linked) => r.state === "open" || r.state === "due";
   const keeps = await linkedKept(guard, item, [...all.dated.filter(open).map((row) => ({ source: "dated" as const, row })), ...all.promises.filter(open).map((row) => ({ source: "promise" as const, row }))]);
   const members = { dated: all.dated.filter((r) => !open(r) || keeps("dated", r)), promises: all.promises.filter((r) => !open(r) || keeps("promise", r)) };
@@ -466,7 +466,7 @@ async function later(store: ApplyStore, item: ItemIdentity, row: Row, until: num
   // a row's Later is its members' too, as What matters' Later
   const items = await rowItems(store, [{ source: item.source as "dated" | "promise", id: item.id, revision: row.revision }], false);
   if (!items) return false;
-  // plan 413 (revision 4): a member the person decided after the act keeps its own
+  // plan 420 (revision 4): a member the person decided after the act keeps its own
   const keeps = await linkedKept(guard, item, [...items.datedNow.map((row) => ({ source: "dated" as const, row })), ...items.promisesNow.map((row) => ({ source: "promise" as const, row }))]);
   const changes: ItemChanges = {
     dated: items.datedNow.filter((r) => keeps("dated", r)).map((r) => ({ id: r.id, revision: items.at.get(refKey({ source: "dated", id: r.id })) ?? r.revision, patch: { deferredUntil: until } })),
@@ -497,7 +497,7 @@ export async function applyReplyAct(store: Pick<MailStore, "replies">, seen: Pre
 
 // ───────────────────────────── the records ─────────────────────────────
 
-/** Plan 413: another device's act as it's found inside What matters' matcher: the item here, the act that wins on it, its guard. */
+/** Plan 420: another device's act as it's found inside What matters' matcher: the item here, the act that wins on it, its guard. */
 export interface SyncedAct {
   item: ItemIdentity;
   value: ItemActValue;
@@ -522,7 +522,7 @@ export class AiActsSync {
   private readonly recent = new Map<string, { hlc: string; value: ItemActValue; at: number }>();
   private chain: Promise<void> = Promise.resolve();
   private stopped = false;
-  /** plan 413 (revision 6): the readers' landings asked so far, and how many had been when each waiting act looked for its row */
+  /** plan 420 (revision 6): the readers' landings asked so far, and how many had been when each waiting act looked for its row */
   private extractions = 0;
   private readonly lookedAt = new Map<string, number>();
 
@@ -530,7 +530,7 @@ export class AiActsSync {
     private readonly threads: SyncThreads,
     private readonly deps: AiActsDeps,
   ) {
-    // plan 413 (revision 8): acts waiting for their row keep their own bound, by clock
+    // plan 420 (revision 8): acts waiting for their row keep their own bound, by clock
     threads.pruneAlso((acct, limit) => deps.store.syncRecords.pruneWaitingActs(acct, { before: clockAt(this.now() - ACT_TTL_MS), limit }));
   }
 
@@ -633,7 +633,7 @@ export class AiActsSync {
     };
   }
 
-  // ───────────────────────────── past acts (plan 413) ─────────────────────────────
+  // ───────────────────────────── past acts (plan 420) ─────────────────────────────
 
   private past(): PastRecords {
     return {
@@ -730,7 +730,7 @@ export class AiActsSync {
   }
 
   /**
-   * Plan 413 (revision 6): records a pulled slice left waiting. One that looked for its row before a reader's landing was
+   * Plan 420 (revision 6): records a pulled slice left waiting. One that looked for its row before a reader's landing was
    * asked (the reader may have committed between that look and the slice's write, and its landing found nothing in the
    * mirror yet) is looked at again now.
    */
@@ -746,7 +746,7 @@ export class AiActsSync {
   }
 
   /**
-   * Plan 413 (Astra's review, 5): acts still waiting when an engine starts, a slice of them: a reader that wrote their row
+   * Plan 420 (Astra's review, 5): acts still waiting when an engine starts, a slice of them: a reader that wrote their row
    * while this Mac didn't sync (or before the engine started) landed nothing, and the mirror never sends them again. Landed
    * as a reader's landing is, one queue with it.
    */
@@ -769,7 +769,7 @@ export class AiActsSync {
     const waiting = (await this.deps.store.syncRecords.waiting(engine.acct, keys)).sort((a, b) => (a.hlc < b.hlc ? 1 : a.hlc > b.hlc ? -1 : 0));
     for (const r of waiting) {
       if (r.kind !== ACT_KIND || r.deleted || this.stopped || this.deps.engine() !== engine) continue;
-      // plan 413 (revision 7): it waits while it lives (120 days from its clock), never dropped at a week; then its prune takes it
+      // plan 420 (revision 7): it waits while it lives (120 days from its clock), never dropped at a week; then its prune takes it
       if (actExpired(r.hlc, this.now())) continue;
       try {
         const result = await this.apply({ key: r.key, value: r.value, deleted: r.deleted, hlc: r.hlc, holds: r.holds, anchors: r.anchors }, engine.acct);
@@ -787,7 +787,7 @@ export class AiActsSync {
     const value = change.deleted ? null : readAct(parse(change.value));
     const account = key ? accountOfKey(key.account) : null;
     if (!key || !value || !account || (change.holds && change.holds !== key.account) || (value.src === "reply") !== (key.src === "reply") || (value.src !== "reply" && value.src !== key.src)) throw new InvalidRecord();
-    // plan 413 (revision 8): past its lifetime it changes nothing (its prune takes it)
+    // plan 420 (revision 8): past its lifetime it changes nothing (its prune takes it)
     if (actExpired(change.hlc, this.now())) return this.waits(change.key);
     const looked = this.extractions;
     const hit = await this.threads.resolveMessage({ key: recordKey(account, key.msgKey), holds: change.holds });
@@ -799,7 +799,7 @@ export class AiActsSync {
       if (!(await this.deps.applyReply(row, value))) return this.waits(change.key, looked);
       return { threadId: hit.threadId };
     }
-    // found and folded inside What matters' matcher (plan 413, revision 4): a command committed meanwhile is in the fold
+    // found and folded inside What matters' matcher (plan 420, revision 4): a command committed meanwhile is in the fold
     const found = await this.deps.applyItem(async () => {
       const items = await this.deps.store.today.identities({ messageIds: [hit.messageId] });
       const item = matchItem(items, { src: value.src, item: key.item, hash: key.hash }, value);

@@ -37,7 +37,7 @@ export interface ItemIdentity {
 }
 
 /**
- * Plan 413: a row the person decided (Done, Remove, Hand to…), as its past act goes up to their other devices: its identity,
+ * Plan 420: a row the person decided (Done, Remove, Hand to…), as its past act goes up to their other devices: its identity,
  * the state and when they left it so (`closedAt`), whom it went to, and its revision (a row changed since its page was read
  * writes nothing).
  */
@@ -49,7 +49,7 @@ export interface DecidedItem extends ItemIdentity {
   revision: number;
 }
 
-/** Plan 413: a closing the person made (theirs, or a Hand to…), as opposed to one by mail, a reader or the other side */
+/** Plan 420: a closing the person made (theirs, or a Hand to…), as opposed to one by mail, a reader or the other side */
 export const decidedByPerson = (r: { state: string; closedReason: string | null }): boolean => (r.closedReason === "user" && (r.state === "done" || r.state === "dismissed")) || (r.closedReason === HANDED && r.state === "done");
 
 /** Plan 320 §6: the due day a row is born with (`born_day`): the day it names, else its moment's local day. */
@@ -237,7 +237,7 @@ export interface TodayStore {
    */
   identities(o: { refs?: readonly { source: ItemIdentity["source"]; id: number }[]; messageIds?: readonly number[] }): Promise<ItemIdentity[]>;
   /**
-   * Plan 413: one source's rows the person closed (`decidedByPerson`) at or after `since`, the newest closing first (then the
+   * Plan 420: one source's rows the person closed (`decidedByPerson`) at or after `since`, the newest closing first (then the
    * higher id), strictly after `after`, at most `limit`: a walk of their own index (SQL v98's `*_decided`, IndexedDB's closed
    * order), never a sort or a scan of the rest
    */

@@ -11,7 +11,7 @@ import { type } from "./type";
 
 /**
  * A message's header in the reader: their face, name and day, then the address (open) or its first words (folded). A tap
- * folds or unfolds it. Plan 417: the sender's card (`usePersonMenu`) on a long press, on their face pressed, and as
+ * folds or unfolds it. Plan 422: the sender's card (`usePersonMenu`) on a long press, on their face pressed, and as
  * VoiceOver's action; none for your own (`mine`: the conversation's identities, aliases you send as among them).
  */
 export function MessageHeader({ message, open, toggle, personTab, mine }: { message: MessageDetail; open: boolean; toggle: () => void; personTab: ListTab | null; mine: (email: string) => boolean }) {

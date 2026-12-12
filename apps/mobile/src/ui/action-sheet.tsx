@@ -20,12 +20,12 @@ import { type } from "./type";
  * folders: Astra's step 2 review, 14; plan 400, Astra's UI review 11). A tap outside, Back, Cancel, or a drag down closes
  * it. It comes as iOS's sheets do (plan 399 §7): the dim fades in while the panel rises from below its own height, and
  * both go back the same way on closing, the last menu drawn until it's gone; Reduce Motion: it's there and gone at once.
- * A menu with a head (plan 417: a person's card) draws it above its entries, scrolling with them.
+ * A menu with a head (plan 422: a person's card) draws it above its entries, scrolling with them.
  */
 export function MenuSheetHost() {
   const shown = useSyncExternalStore(menuSheet.subscribe, menuSheet.current);
   // the last one stays drawn while it leaves, and is let go once it's gone: what its entries hold (a message) isn't kept
-  // until the next menu (Astra's review of plan 417, 6)
+  // until the next menu (Astra's review of plan 422, 6)
   const last = useRef(shown);
   const [, letGo] = useState(0);
   if (shown) last.current = shown;
@@ -39,7 +39,7 @@ export function MenuSheetHost() {
   return <ActionSheet key={drawn?.id ?? 0} entries={drawn?.entries ?? []} title={drawn?.title} head={drawn?.head} open={shown !== null} onClose={() => shown && menuSheet.close(shown.id)} onGone={gone} />;
 }
 
-/** plan 417: a head's way to do what's pressed in it: the sheet closes, and it happens once the sheet has gone (`after`) */
+/** plan 422: a head's way to do what's pressed in it: the sheet closes, and it happens once the sheet has gone (`after`) */
 const SheetClose = createContext<((then: () => void) => void) | null>(null);
 
 /** in a menu's head: close the sheet, then do `then`; outside a sheet, `then` alone */
@@ -70,7 +70,7 @@ function ActionSheet({ entries, title, head, open, onClose, onGone }: { entries:
   const inside = path.at(-1) ?? null;
   // on screen while open, and while it leaves
   const [mounted, setMounted] = useState(open);
-  // plan 417 (Codex's critique, 3): what opens a screen or the composer waits until the sheet has gone: iOS presents one
+  // plan 422 (Codex's critique, 3): what opens a screen or the composer waits until the sheet has gone: iOS presents one
   // modal at a time, and a push under the closing sheet is never seen. iOS says when its modal is gone (`onDismiss`);
   // Android's is gone once it's no longer drawn.
   const pending = useRef<(() => void) | null>(null);

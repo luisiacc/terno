@@ -1,4 +1,6 @@
-# 413. What you finished stays finished on every device
+# 420. What you finished stays finished on every device
+
+> Numbered 413 on the phone branch (its commits say so); renumbered 420 when the branch was rebased onto main, which has its own 413.
 
 ## The request (owner, 2026-12-12)
 
@@ -222,7 +224,7 @@ Found by the tests and fixed:
 ### Tests
 
 - Conformance, both stores:
-  - `ai-acts.ts`, "plan 413: the rows the person closed…": order, ties, pages, `since`, reader and mail closings
+  - `ai-acts.ts`, "plan 420: the rows the person closed…": order, ties, pages, `since`, reader and mail closings
     left out, words as first read, a reopen leaves the list, promises (`replied` left out), wanted.
   - `sync-records.ts`: a bind that names a clock; acts' own bound by clock, apart from the shared prune.
 - Two real backends, `packages/backend/src/sync/kinds/acts.test.ts`. The week test became "…while it lives: a week on
@@ -265,7 +267,7 @@ Found by the tests and fixed:
 ## Revisions after Astra's code review
 
 Codex (Astra) reviewed the series (`0de8a5acf`…`3ca685673`) on 2026-12-12 and found eight problems. Each is fixed in
-`aac3df92a` (the perf gate in `8e95ace4f`), with a test in `packages/backend/src/sync/kinds/acts.test.ts` ("plan 413,
+`aac3df92a` (the perf gate in `8e95ace4f`), with a test in `packages/backend/src/sync/kinds/acts.test.ts` ("plan 420,
 Astra's code review"). Each test was checked to fail with its fix taken out: twelve removals, one for each part of a fix.
 
 1. **An older Reopen could undo a newer Done.**
@@ -365,7 +367,7 @@ Astra's code review"). Each test was checked to fail with its fix taken out: twe
 ## Revisions after Astra's re-check
 
 Codex (Astra) re-checked round one's fixes on 2026-12-12 and found five problems left. Each is fixed in `0b0e82ecd`, with a
-test in `packages/backend/src/sync/kinds/acts.test.ts` ("plan 413, Astra's re-check"). Each part of each fix was taken out
+test in `packages/backend/src/sync/kinds/acts.test.ts` ("plan 420, Astra's re-check"). Each part of each fix was taken out
 on its own and its test failed: ten removals.
 
 1. **A row closed through a link here went up as this device's own Done.**

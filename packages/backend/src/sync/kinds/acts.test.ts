@@ -296,7 +296,7 @@ describe("plan 320 §6: the person's acts on AI rows between a SQLite Mac and an
     await B.read("L1", [item()]);
     expect((await B.items("L1"))[0]).toMatchObject({ state: "done" });
     expect((await B.store.syncRecords.waiting(ACCOUNT, ["L1"])).length).toBe(0);
-    // plan 413 (revision 7): eight days on (a new phone reads its backlog over days), the reader writes the other: it lands
+    // plan 420 (revision 7): eight days on (a new phone reads its backlog over days), the reader writes the other: it lands
     clock = NOW + 8 * DAY;
     await B.read("L2", [item({ text: "Renew the passport", kind: "renew" })]);
     expect((await B.items("L2"))[0]).toMatchObject({ state: "open", deferredUntil: NOW + 30 * DAY });
@@ -519,7 +519,7 @@ describe("plan 320 §6, the final review", () => {
   });
 });
 
-describe("plan 413: what was decided before syncing (or while it was off) reaches the other devices", () => {
+describe("plan 420: what was decided before syncing (or while it was off) reaches the other devices", () => {
   /** the act kind's past decisions, as the engine reads them */
   const pastOf = (m: Mac) => m.backend.syncKinds.get(ACT_KIND)!.past!;
   /** a promise of yours read from a sent message, as the follow-ups reader writes it */
@@ -720,7 +720,7 @@ describe("plan 413: what was decided before syncing (or while it was off) reache
   });
 });
 
-describe("plan 413, Astra's code review", () => {
+describe("plan 420, Astra's code review", () => {
   const MIN = 60_000;
   /** the act kind's past decisions, as the engine reads them */
   const pastOf = (m: Mac) => m.backend.syncKinds.get(ACT_KIND)!.past!;
@@ -988,7 +988,7 @@ describe("plan 413, Astra's code review", () => {
   });
 });
 
-describe("plan 413, Astra's re-check", () => {
+describe("plan 420, Astra's re-check", () => {
   const MIN = 60_000;
   /** two Macs on one server clock, A's on it, B's its own */
   const skewedB = async (server: () => number, clockB: () => number) => {

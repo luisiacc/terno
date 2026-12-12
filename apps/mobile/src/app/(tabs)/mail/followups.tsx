@@ -24,7 +24,7 @@ export default function Followups() {
   const router = useRouter();
   const boot = useBoot();
   const shown = boot !== null && followupsShown(aiOffer(boot));
-  // plan 412: the Mail scope's (one account's, a Space's), as the menu's number
+  // plan 419: the Mail scope's (one account's, a Space's), as the menu's number
   const scope = useMailScope();
   const question = useMemo(() => (shown && boot ? followupsQuestion(scope.accounts, scope.ids !== null) : null), [shown, boot, scope.accounts, scope.ids]);
   const { data, error } = useRpc("followups.threads", question, ["followups", "changed"]);

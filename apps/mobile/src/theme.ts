@@ -30,7 +30,7 @@ export type Palette = {
   ink3: string;
   hair: string;
   fill: string;
-  /** plan 412: the chosen soft pill under accent ink (10:1 light, 6:1 dark) */
+  /** plan 419: the chosen soft pill under accent ink (10:1 light, 6:1 dark) */
   pill: string;
   accent: string;
   /** the selected tab: the accent, brighter in light so it stands apart from the ink beside it (over 6:1 on the bar) */
@@ -143,7 +143,7 @@ export const metrics = {
   onFill: "#ffffff",
 } as const;
 
-/** a page drawn in one scheme whatever the system's (plan 416: the Pro offer is always dark) */
+/** a page drawn in one scheme whatever the system's (plan 421: the Pro offer is always dark) */
 const LockedScheme = createContext<"light" | "dark" | null>(null);
 
 export function SchemeLock({ scheme, children }: { scheme: "light" | "dark"; children: ReactNode }) {

@@ -12,7 +12,7 @@ const work = { id: "w", name: "Work", accounts: [1, 2] } as Space;
 const all = { space: null, ids: null, accounts: [account(1), account(2), account(3)] };
 const inWork = { space: work, ids: [1, 2], accounts: [account(1), account(2)] };
 
-describe("plan 412 §1: the Mail tab's scope", () => {
+describe("plan 419 §1: the Mail tab's scope", () => {
   beforeAll(() => setLocale("en", en));
 
   it("opens on all accounts, or the Space shown; an account chosen narrows every read to it", () => {
@@ -56,7 +56,7 @@ describe("plan 412 §1: the Mail tab's scope", () => {
   });
 });
 
-describe("every Mail page's Compose writes from the scope's account (Astra's review of plan 412, 3)", () => {
+describe("every Mail page's Compose writes from the scope's account (Astra's review of plan 419, 3)", () => {
   it("none opens the composer on the default account", async () => {
     const { readdirSync, readFileSync } = await import("node:fs");
     const dir = new URL("../app/(tabs)/mail/", import.meta.url);

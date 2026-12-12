@@ -18,7 +18,7 @@ import { OfferLine, OfferLinks, OfferTerms, OfferTextButton, ProOfferPage } from
 import { snack } from "../../ui/snack-store";
 
 /**
- * Plan 416: Terno Pro's offer from Settings → My Account's Free row, the setup's page (`ProOfferPage`) with this place's
+ * Plan 421: Terno Pro's offer from Settings → My Account's Free row, the setup's page (`ProOfferPage`) with this place's
  * buttons. Its title names the person's own unread where there are enough to name. Get Pro and Restore as My Account had
  * them (plan 372): Pro confirmed is felt and said, and the page closes onto My Account, which shows it; anything else is
  * said under the buttons. While one runs the page can't be left. In the sample mail nothing is sold (plan 347): its one

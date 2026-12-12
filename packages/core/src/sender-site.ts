@@ -2,7 +2,7 @@ import { parse } from "tldts";
 
 /**
  * A sender's site (plan 22's icons read it) and the guard against senders named like a security desk (plan 204). Moved
- * here from the backend for plan 412: the newsletter fact (`people.ts`) applies the guard where both stores compute it.
+ * here from the backend for plan 419: the newsletter fact (`people.ts`) applies the guard where both stores compute it.
  */
 
 /** A sender's host: lowercased, trailing dot dropped, IDN as punycode; null for what isn't a public hostname. */
@@ -51,7 +51,7 @@ function siteOf(email: string): string | null {
 }
 
 export function suspiciousSender(email: string): boolean {
-  // exact and cheap (plan 412: it runs at ingest): the site's name is part of the host, so an ASCII host with no hyphen
+  // exact and cheap (plan 419: it runs at ingest): the site's name is part of the host, so an ASCII host with no hyphen
   // (nothing punycode could give one) has none, with no parse of the suffix list
   const domain = email.slice(email.lastIndexOf("@") + 1);
   if (!domain.includes("-") && !/[^ -~]/.test(domain)) return false;

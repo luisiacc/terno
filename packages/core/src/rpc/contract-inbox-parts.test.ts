@@ -1,5 +1,5 @@
 /**
- * Plan 412: the Inbox's parts are the inbox view's alone (with no tab, folder or category), in the list and every scope;
+ * Plan 419: the Inbox's parts are the inbox view's alone (with no tab, folder or category), in the list and every scope;
  * a tab no longer needs its account (the backend resolves the accounts that have it).
  */
 import { describe, expect, it } from "vitest";

@@ -1,5 +1,5 @@
 /**
- * Plan 412 on the backend: a tab across accounts resolved to the accounts that separate it, the senders out of Newsletters
+ * Plan 419 on the backend: a tab across accounts resolved to the accounts that separate it, the senders out of Newsletters
  * passed at read (Not a newsletter and its Undo move conversations at once, with the events the phone listens to), the
  * pills' counts, select-all in a part, and Not a newsletter by conversation naming the classified sender.
  */
@@ -55,7 +55,7 @@ async function setup() {
 
 const ids = (r: { items: { id: number }[] }) => r.items.map((x) => x.id);
 
-describe("the Inbox's parts on the backend (plan 412)", () => {
+describe("the Inbox's parts on the backend (plan 419)", () => {
   it("a tab without its account is every account's that separates it, in the list and select-all; one account's is checked as before", async () => {
     const { client, gmail, flat, imap, t } = await setup();
     expect(ids(await client.call("threads.list", { view: "inbox", tab: "promotions", limit: 10 }))).toEqual([t.promo]);

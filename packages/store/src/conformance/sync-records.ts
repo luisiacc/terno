@@ -233,7 +233,7 @@ export function defineSyncRecordsConformance(fresh: () => Promise<MailStore>, re
         expect(await store.syncRecords.pruneWaiting(A, { now: NOW + 25 * DAY, limit: 100 })).toEqual({ dropped: 3, more: false });
       });
 
-      it("plan 413: a bind that names a clock binds only that clock (a newer record that came meanwhile still waits)", async () => {
+      it("plan 420: a bind that names a clock binds only that clock (a newer record that came meanwhile still waits)", async () => {
         const { store, x } = await setup();
         await store.syncRecords.put(A, [thread("t1", 1, ["m1"], { kind: "act" })], NOW);
         await store.syncRecords.put(A, [thread("t1", 2, ["m1"], { kind: "act" })], NOW);
@@ -243,7 +243,7 @@ export function defineSyncRecordsConformance(fresh: () => Promise<MailStore>, re
         expect(await store.syncRecords.waiting(A, ["m1"])).toEqual([]);
       });
 
-      it("plan 413: acts keep their own bound, by clock: the shared prune never takes one; theirs drops the expired, then the oldest past the cap", async () => {
+      it("plan 420: acts keep their own bound, by clock: the shared prune never takes one; theirs drops the expired, then the oldest past the cap", async () => {
         const { store, x } = await setup();
         const act = (key: string, at: number, over: Partial<SyncMirrorWrite> = {}) => thread(key, at, [`a-${key}`], { kind: "act", ...over });
         // written 40 days ago, an act still waits through the shared prune, whatever the cap

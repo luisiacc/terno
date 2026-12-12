@@ -152,12 +152,12 @@ export class SyncThreads {
   private chain: Promise<void> = Promise.resolve();
   private pruneTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
-  /** plan 413: the prunes of kinds that keep their own bound (acts), run with the shared one */
+  /** plan 420: the prunes of kinds that keep their own bound (acts), run with the shared one */
   private readonly ownPrunes: ((acct: string, limit: number) => Promise<{ more: boolean }>)[] = [];
 
   constructor(private readonly host: SyncThreadsHost) {}
 
-  /** plan 413: a kind's own prune of its waiting records (a slice at a time), run whenever the shared one is */
+  /** plan 420: a kind's own prune of its waiting records (a slice at a time), run whenever the shared one is */
   pruneAlso(prune: (acct: string, limit: number) => Promise<{ more: boolean }>): void {
     this.ownPrunes.push(prune);
   }
@@ -228,7 +228,7 @@ export class SyncThreads {
     return { accountId: m.accountId, account: ref, messageId: m.id, threadId: m.threadId, key: recordKey(ref, msgKey), msgKey };
   }
 
-  /** `messageRef` for many at once (plan 413: a page of past acts): one read of the messages, one IMAP check an account */
+  /** `messageRef` for many at once (plan 420: a page of past acts): one read of the messages, one IMAP check an account */
   async messageRefs(messageIds: readonly number[]): Promise<Map<number, MessageRef>> {
     const out = new Map<number, MessageRef>();
     if (!messageIds.length) return out;
@@ -532,7 +532,7 @@ export class SyncThreads {
     (this.pruneTimer as { unref?: () => void }).unref?.();
   }
 
-  /** §5.2a: waiting records past 30 days go, then the oldest past 10,000, in slices; then the kinds' own (plan 413) */
+  /** §5.2a: waiting records past 30 days go, then the oldest past 10,000, in slices; then the kinds' own (plan 420) */
   async prune(): Promise<void> {
     const engine = () => (this.stopped ? null : this.host.engine());
     for (const prune of [(acct: string, limit: number) => this.host.store.syncRecords.pruneWaiting(acct, { now: this.host.now(), limit }), ...this.ownPrunes]) {
