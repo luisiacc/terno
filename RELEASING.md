@@ -162,10 +162,10 @@ gh secret set STORE_CLIENT_SECRET --env release --repo luisiacc/terno   # paste 
 
 The key reaches only the submit step, which prints ids, statuses and Microsoft's error codes, never a response's text (the submission's notes hold the test mailbox's sign-in).
 
-**Done 2026-12-11.** The application is **Terno Store Submit** (client ID `107a1076-f990-4678-a063-3d517de39f67`) in the tenant luisluisiacc.onmicrosoft.com (`a5255075-a663-4169-90c3-739f70da7763`), the one Partner Center's account belongs to. It was made with `az ad app create` and `az ad sp create`, then added in Partner Center with the Manager role. Its key, `github-release-store-submit`, **expires 2028-12-11**. To renew it before then, signed in to that tenant with `az login`, pipe a new key straight into GitHub so nobody sees it:
+**Done 2026-12-11.** The application is **Terno Store Submit** (client ID `32191e9d-a314-4e06-a5a1-65252a4f0f24`) in the tenant luisiaccllcterno.onmicrosoft.com (`8a6fe3d4-bf06-4f0e-b66b-7e9589de9878`). That tenant was made for this in Partner Center (Account settings → Tenants → Create, then Associate) and is linked to the Windows developer account that owns Terno Mail, which the personal Microsoft account owns. Don't use luisluisiacc.onmicrosoft.com: its Entra sign-in opens a different Partner Center account (the AI Cloud Partner Program one behind the Outlook app's publisher verification, where Windows isn't registered), and Microsoft doesn't let a tenant with a program enrollment join another account. The app was made with `az ad app create` and `az ad sp create`, then added in Partner Center (User management → Microsoft Entra applications) with the Manager role. Its key, `github-release-store-submit`, **expires 2028-12-12**. To renew it before then, signed in to that tenant (`az login --tenant luisiaccllcterno.onmicrosoft.com --allow-no-subscriptions`, as its admin), pipe a new key straight into GitHub so nobody sees it:
 
 ```bash
-az ad app credential reset --id 107a1076-f990-4678-a063-3d517de39f67 --append \
+az ad app credential reset --id 32191e9d-a314-4e06-a5a1-65252a4f0f24 --append \
   --display-name github-release-store-submit --years 2 --query password -o tsv \
   | tr -d '\r\n' | gh secret set STORE_CLIENT_SECRET --env release --repo luisiacc/terno
 ```
