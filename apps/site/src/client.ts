@@ -331,7 +331,8 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   const replay = demo.querySelector<HTMLButtonElement>("figcaption button")!;
   let visible = false;
   const hero = demo.dataset.recording === "flow";
-  let rendition = hero ? undefined : "";
+  const phone = hero ? matchMedia("(max-width: 639px)") : null;
+  let phoneCut = false;
   let started = false;
   const stop = () => {
     video.pause();
@@ -340,10 +341,9 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   const play = () => {
     if (still.matches) return;
     started = true;
-    // Choose once by actual display pixels. Zoom and replay keep the same stream.
-    rendition ??= matchMedia("(max-width: 639px)").matches
-      ? "-phone"
-      : demo.getBoundingClientRect().width * devicePixelRatio > 1920 ? "-uhd" : "";
+    phoneCut = !!phone?.matches;
+    const rendition = phoneCut ? "-phone" :
+      hero && demo.getBoundingClientRect().width * devicePixelRatio > 1920 ? "-uhd" : "";
     const src = `/shots/${demo.dataset.recording}-${shownMode(shot)}${rendition}.mp4?v=2`;
     if (video.getAttribute("src") !== src) video.src = src;
     else video.currentTime = 0;
@@ -381,7 +381,13 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
     };
     shot.addEventListener("modechange", changeMode);
     if (!pinned) systemDark.addEventListener("change", changeMode);
-    lightbox?.addEventListener("close", update);
+    // Keep the native player intact during zoom. Reframe it once back in the page.
+    const reframe = () => {
+      if (started && !lightbox?.contains(video) && phone?.matches !== phoneCut) changeMode();
+      else update();
+    };
+    phone?.addEventListener("change", reframe);
+    lightbox?.addEventListener("close", reframe);
   } else {
     shot.addEventListener("click", stop);
     systemDark.addEventListener("change", stop);

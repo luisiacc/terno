@@ -88,7 +88,7 @@ export async function renderFilm(raw: string) {
         // measured message rows under the unread count. Keep the action text at reading size.
         const drawPhone = (time: number) => {
           const zoom = ease(time, .65, .82);
-          const focus = ease(time, 1.38, .42);
+          const focus = ease(time, 1.28, .32);
           const sheet = ease(time, 2.98, .58);
           const first = g.inbox.three[0]!;
           const x = (480 - first.width) / 2;
@@ -104,17 +104,17 @@ export async function renderFilm(raw: string) {
           ctx.globalAlpha = sheet;
           slice(feed, { ...area, width: 440, height: 86 }, 19, 22, 1);
           g.inbox.three.forEach((row, i) => {
-            const lift = ease(time, 1.38 + i * .36, .48);
+            const lift = ease(time, 1.6 + i * .31, .4);
             const resolve = ease(time, 2.91 + i * .24, .59);
             const y = mix(80 + i * 67 + 32 * (1 - lift), 22 + g.wm.three[i]!.y - area.y, resolve);
             ctx.save();
-            ctx.globalAlpha = lift * (1 - resolve);
+            ctx.globalAlpha = lift * (1 - ease(resolve, 0, .43));
             card(x, y, row.width, row.height, 10, .25);
             slice(mail, row, x, y, 1);
             ctx.fillStyle = mode === "light" ? "#3189ff24" : "#67abff38";
             ctx.fillRect(x, y, row.width * lift, row.height);
             ctx.restore();
-            ctx.globalAlpha = ease(resolve, .42, .58);
+            ctx.globalAlpha = ease(resolve, .56, .44);
             slice(feed, { ...g.wm.three[i]!, width: 440 }, 19, y, 1);
           });
           ctx.restore();

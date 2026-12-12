@@ -29,9 +29,9 @@ export const es: SiteCopy = {
     personalize: "A tu manera.",
     everyday: "Todo para el correo de cada día.",
     tools: {
-      search: { title: "Busca en todo al instante.", body: "Encuentra correos en todas tus cuentas, incluso sin conexión." },
+      search: { title: "Busca en todo al instante.", body: "Busca en el correo sincronizado de todas tus cuentas, incluso sin conexión." },
       accounts: { title: "Cuentas ilimitadas", body: "Lee el correo personal y el del trabajo juntos o por separado." },
-      archive: { title: "Archivo inteligente", body: "Archiva correos similares de una vez y los próximos de forma automática." },
+      archive: { title: "Archivo inteligente", body: "Archiva correos similares a la vez y decide si quieres incluir los próximos." },
       rules: { title: "Categorías y reglas", body: "Organiza el correo que llega por remitente o asunto." },
       snippets: { title: "Fragmentos reutilizables", body: "Guarda las frases que más usas e insértalas en tus respuestas." },
       shortcuts: { title: "Atajos de teclado", body: "Recorre la bandeja de entrada, responde y archiva sin usar el ratón." },

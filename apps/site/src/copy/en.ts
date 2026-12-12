@@ -22,7 +22,7 @@ export const en = {
     },
     privacy: {
       title: "Your email stays yours.",
-      local: { title: "Stored on your computer", body: "Terno syncs directly with your email provider. Your mailbox stays on your computer." },
+      local: { title: "Stored on your computer", body: "Terno syncs directly with your email provider and keeps a searchable copy on your computer." },
       optional: { title: "AI is optional", body: "Use Terno without AI, or choose which accounts AI can access." },
       choice: { title: "Your choice of AI", body: "Use Terno Pro, your own API key, or a compatible local model. Cloud AI receives the text it needs for each task." },
       source: "Read the source code",
@@ -30,9 +30,9 @@ export const en = {
     personalize: "Make it yours.",
     everyday: "Everyday email, built in.",
     tools: {
-      search: { title: "Search everything. Instantly.", body: "Find mail across all your accounts, even offline." },
+      search: { title: "Search everything. Instantly.", body: "Search synced mail across all your accounts, even offline." },
       accounts: { title: "Unlimited accounts", body: "Read work and personal mail in one inbox or separately." },
-      archive: { title: "Smart archiving", body: "Clear similar mail in one go and archive future matches automatically." },
+      archive: { title: "Smart archiving", body: "Archive similar mail together. Choose whether to include future messages." },
       rules: { title: "Categories and rules", body: "Sort incoming mail by sender or subject." },
       snippets: { title: "Reusable snippets", body: "Save the phrases you type most and insert them into replies." },
       shortcuts: { title: "Keyboard shortcuts", body: "Move through your inbox, reply and archive without the mouse." },

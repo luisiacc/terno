@@ -1626,6 +1626,45 @@ test("Horizon requests one film at the resolution of the displayed Inbox", async
   }
 });
 
+test("the phone film clears the subject before the action appears", async ({ page, request }) => {
+  // Seek the delivered file in isolation. The Worker can return a full file for range requests.
+  const file = await request.get("/shots/flow-light-phone.mp4?v=2");
+  expect(file.ok()).toBe(true);
+  // At the handoff, Marta's row has cleared the old subject but hasn't drawn the new action.
+  const contrast = await page.evaluate(async data => {
+    const v = document.createElement("video");
+    v.src = "data:video/mp4;base64," + data;
+    await new Promise<void>((resolve, reject) => {
+      v.onerror = () => reject(v.error?.message);
+      v.addEventListener("seeked", () => resolve(), { once: true });
+      v.currentTime = 3.444;
+    });
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(v, 300, 498, 300, 90, 0, 0, 300, 90);
+    const pixels = ctx.getImageData(0, 0, 300, 90).data;
+    let darkest = 255;
+    for (let i = 0; i < pixels.length; i += 4) darkest = Math.min(darkest, pixels[i]!);
+    return 255 - darkest;
+  }, (await file.body()).toString("base64"));
+  expect(contrast).toBeLessThan(16);
+});
+
+test("the hero reframes on rotation and keeps that framing on replay", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const hero = page.getByTestId("hero-shot");
+  const video = hero.locator("video");
+  await expect(video).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await hero.scrollIntoViewIfNeeded();
+  await hero.locator("figcaption button").click();
+  await expect(video).toHaveAttribute("src", "/shots/flow-light.mp4?v=2");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(video).toHaveAttribute("src", "/shots/flow-light-phone.mp4?v=2");
+});
+
 test("reduced motion keeps Horizon’s Inbox still and zoomable with no video request", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const requests: string[] = [];

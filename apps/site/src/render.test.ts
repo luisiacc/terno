@@ -720,6 +720,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
           const tools = [...doc.querySelectorAll(".horizon-everyday li")];
           expect(tools.map(li => li.querySelector("h3")?.textContent)).toEqual(Object.values(COPY[lang].horizon.tools).map(item => item.title));
           expect(tools).toHaveLength(6);
+          expect(doc.getElementById("search-title")?.nextElementSibling?.textContent).toMatch(lang === "en" ? /synced mail/ : /correo sincronizado/);
           for (const section of doc.querySelectorAll("#features section")) {
             const body = section.querySelector(".horizon-copy");
             if (body) expect(body.textContent!.split(/\s+/).length).toBeLessThanOrEqual(MAX_WORDS);
