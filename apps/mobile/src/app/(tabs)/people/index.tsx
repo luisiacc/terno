@@ -10,6 +10,7 @@ import { personHref } from "../../../routes";
 import { metrics, usePalette } from "../../../theme";
 import { Avatar, colorOf } from "../../../ui/avatar";
 import { Empty } from "../../../ui/empty";
+import { barTitled, LargeBarTitle } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
 import { Loading, Pill } from "../../../ui/kit";
 import { RowSurface } from "../../../ui/row-surface";
@@ -33,7 +34,9 @@ export default function People() {
   const notice = failed ? t("people.listFailed") : list?.index === "off" ? t("people.off") : null;
   return (
     <>
-      <Stack.Screen options={{ title: t("people.title") }} />
+      {/* the title beside you in the bar, no large title's band under it (owner, 2026-12-12) */}
+      <Stack.Screen options={barTitled(t("people.title"), p)} />
+      <LargeBarTitle title={t("people.title")} />
       <HeaderActions compose={{}} settings />
       {!list && !failed ? (
         <Loading label={t("people.title")} />

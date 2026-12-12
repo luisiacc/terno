@@ -17,6 +17,7 @@ import { useRpc } from "../../../lib/use-rpc";
 import { DRAFTS_ROUTE, FOLDERS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, TO_SORT_ROUTE } from "../../../routes";
 import { usePalette } from "../../../theme";
 import { ConnectionLine } from "../../../ui/connection-line";
+import { BarTitle, barTitled } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
 import { Icon } from "../../../ui/icon";
 import { MailboxMenu } from "../../../ui/mailbox-menu";
@@ -84,7 +85,7 @@ export default function Inbox() {
   const title = t("view.inbox");
   return (
     <>
-      <Stack.Screen options={{ title, headerLargeTitleEnabled: false, headerTransparent: false, headerTitle: "", headerShadowVisible: false, headerStyle: { backgroundColor: p.bg } }} />
+      <Stack.Screen options={barTitled(title, p)} />
       <TitleOf title={title} scope={scope.label} />
       <HeaderActions compose={{ accountId: scope.accountId }} settings lead={<MenuButton open={menu} onPress={() => setMenu(true)} />} />
       <View style={[styles.page, { backgroundColor: p.bg }]}>
@@ -121,13 +122,7 @@ function TitleOf({ title, scope }: { title: string; scope: string }) {
       </Text>
     </View>
   );
-  if (Platform.OS === "ios")
-    return (
-      <Stack.Toolbar placement="left">
-        <Stack.Toolbar.View hidesSharedBackground>{words}</Stack.Toolbar.View>
-      </Stack.Toolbar>
-    );
-  return <Stack.Screen options={{ headerLeft: () => words }} />;
+  return <BarTitle>{words}</BarTitle>;
 }
 
 /** Mailboxes ⌄, in words, so it says what's inside */

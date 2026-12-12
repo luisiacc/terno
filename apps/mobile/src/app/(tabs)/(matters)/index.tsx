@@ -14,6 +14,7 @@ import { Loading, Pill } from "../../../ui/kit";
 import { ConnectionLine } from "../../../ui/connection-line";
 import { FailedLine } from "../../../ui/failed-line";
 import { DigestItem, FeedItem } from "../../../ui/feed-row";
+import { barTitled, LargeBarTitle } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
 import { LeaveProvider, ROW_MOVE, ROW_OUT, useLeaving } from "../../../ui/leaving";
 import { useReduceMotion } from "../../../ui/reduce-motion";
@@ -54,7 +55,9 @@ export default function WhatMatters() {
   }, [list, comingOpen, earlierOpen, now, gone]);
   const title = (
     <>
-      <Stack.Screen options={{ title: t("today.title") }} />
+      {/* the title beside you in the bar, no large title's band under it (owner, 2026-12-12) */}
+      <Stack.Screen options={barTitled(t("today.title"), p)} />
+      <LargeBarTitle title={t("today.title")} />
       <HeaderActions settings />
     </>
   );
