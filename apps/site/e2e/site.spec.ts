@@ -750,7 +750,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       // AI tools' connector is drawn, below)
       const gallery = page.locator(".theme-gallery");
       await expect(gallery).toHaveCount(path.includes("lumen") ? 0 : 1);
-      expect(count, path).toBeGreaterThanOrEqual(path.includes("lumen") ? 12 : 10);
+      expect(count, path).toBeGreaterThanOrEqual(path.includes("lumen") ? 12 : 7);
       if (!path.includes("lumen")) {
         await gallery.scrollIntoViewIfNeeded();
         await gallery.locator("img").evaluateAll((imgs) => Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())));
@@ -1603,7 +1603,7 @@ test("Horizon takes the full Inbox to three actions and holds the result until r
 });
 
 test("Horizon requests one film at the resolution of the displayed Inbox", async ({ browser }) => {
-  for (const [width, height, dpr, videoWidth] of [[1440, 900, 2, 3456], [1280, 900, 3, 3456], [390, 844, 3, 1920], [844, 390, 3, 3456]] as const) {
+  for (const [width, height, dpr, videoWidth] of [[1440, 900, 2, 3456], [1280, 720, 3, 3456], [1366, 768, 1, 1920], [390, 844, 3, 1440], [844, 390, 3, 3456]] as const) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr, reducedMotion: "no-preference" });
     const films = new Set<string>();
     page.on("request", request => {
@@ -1612,7 +1612,11 @@ test("Horizon requests one film at the resolution of the displayed Inbox", async
     });
     await page.goto("/");
     const hero = page.getByTestId("hero-shot");
-    await hero.scrollIntoViewIfNeeded();
+    if (height < 600) await hero.scrollIntoViewIfNeeded();
+    if (width === 390) {
+      await expect(page.locator(".horizon-actions a").first()).toHaveAccessibleName(COPY.en.horizon.desktop);
+      await expect(hero.locator("video")).toHaveAttribute("src", "/shots/flow-light-phone.mp4?v=2");
+    }
     const video = hero.locator("video");
     await expect(video).toBeVisible();
     await expect(video).toHaveJSProperty("videoWidth", videoWidth);

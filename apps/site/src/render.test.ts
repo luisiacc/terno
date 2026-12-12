@@ -41,7 +41,12 @@ describe("prerendered pages", () => {
       expect(doc.querySelectorAll("h1")).toHaveLength(1);
       expect(doc.title.length).toBeGreaterThan(10);
       expect(doc.querySelector('meta[name="description"]')?.getAttribute("content")?.length).toBeGreaterThan(50);
-      for (const img of doc.querySelectorAll("img:not([data-lightbox-img])")) expect(img.getAttribute("alt"), img.outerHTML).toBeTruthy();
+      for (const img of doc.querySelectorAll("img:not([data-lightbox-img])")) {
+        if (img.closest(".horizon-providers")) {
+          expect(img.getAttribute("alt")).toBe("");
+          expect(img.closest("li")?.textContent).toBeTruthy();
+        } else expect(img.getAttribute("alt"), img.outerHTML).toBeTruthy();
+      }
       expect(doc.querySelector("main#main")).not.toBeNull();
       // no inline style or script: the CSP (style-src/script-src 'self') would refuse them
       expect(doc.querySelectorAll("[style]")).toHaveLength(0);
@@ -271,7 +276,7 @@ describe("screenshots", () => {
     const parts: Record<string, string[]> = {
       "/designs/lumen/": ["archive", "find"],
       "/designs/midnight/": ["unified", "search", "filed", "palette", "snippets", "code", "shortcuts"],
-      "/designs/letter/": ["archive", "find"],
+      "/designs/letter/": [],
     };
     for (const [path, names] of Object.entries(parts)) {
       const page = new JSDOM(render(routes().find((r) => r.path === path)!).body).window.document;
@@ -622,7 +627,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
   const heading = (doc: Document, text: string, tag = "h2, h3") => [...doc.querySelectorAll(tag)].find((h) => h.textContent === text);
   const waitlist = (lang: string) => (lang === "es" ? "/es/waitlist/" : "/waitlist/");
 
-  it("tells the story in the owner's order (the thirteenth round): the app, two free wins (search, the AI tools' connector), “What matters”, who can read your mail, the rest of the AI (promises first), the free app, pricing, the closing", () => {
+  it("keeps the tour in each design’s reading order and offers downloads in both languages", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const c = COPY[lang].calm;
@@ -631,7 +636,10 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const h1 = doc.querySelector("h1")!;
         const lead = COPY[lang].horizon;
         expect(h1.textContent, where).toBe(design === "letter" ? `${lead.title} ${lead.emphasis}` : c.hero.title);
-        const order = [
+        const order = design === "letter" ? [
+          h1, doc.querySelector("[data-testid=hero-shot]")!, doc.getElementById("providers-title")!,
+          ...["wm", "replies", "promises", "ask", "people", "trust", "free", "everyday", "agents", "pricing", "faq", "closing"].map(id => doc.getElementById(id + "-title")!),
+        ] : [
           h1,
           doc.querySelector("[data-testid=hero-shot]")!,
           ...CALM_EARLY.map((r) => heading(doc, c.reasons[r.id].title, "h2")!),
@@ -669,12 +677,17 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(doc.querySelectorAll("[data-downloads]"), where).toHaveLength(2);
         const tryIt = doc.querySelector("[data-testid=hero-try]")!;
         const pro = doc.querySelector("[data-testid=hero-pro]")!;
-        expect(tryIt.textContent, where).toBe(c.hero.tryIt);
+        expect(tryIt.textContent, where).toBe(design === "letter" ? lead.keep : c.hero.tryIt);
+        if (design === "letter") {
+          expect([...doc.querySelectorAll(".horizon-providers li")].map(li => li.textContent)).toEqual(["Gmail", "Outlook", "iCloud", "IMAP"]);
+          expect(doc.querySelector("#closing-title")?.textContent).toBe(lead.closing + " " + lead.emphasis);
+          expect(doc.querySelector(".horizon-closing p")?.textContent).toBe(lead.platformsWithoutWindows);
+        }
         expect(pro.textContent, where).toBe(`${c.hero.note} ${COPY[lang].pro.seePricing} · ${c.hero.windows}`);
         expect([...pro.querySelectorAll("a")].map((a) => a.getAttribute("href")), where).toEqual(["#pricing", waitlist(lang)]);
         // two lines under the buttons, no more
         const under = [...doc.getElementById("download")!.parentElement!.querySelectorAll(":scope > p")].filter((p) => after(doc.getElementById("download")!, p) && after(p, doc.querySelector(design === "letter" ? "#features" : "[data-testid=hero-shot]")!));
-        expect(under, where).toEqual([tryIt, pro]);
+        expect(under, where).toEqual(design === "letter" ? [pro] : [tryIt, pro]);
         expect(doc.body.textContent, where).toContain(c.hero.note);
         // Windows' waitlist is its own page: the hero and the closing link there, and the home page has no waitlist section
         expect(doc.getElementById("waitlist"), where).toBeNull();
@@ -703,6 +716,16 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     for (const lang of LANGS)
       for (const design of CALM_DESIGNS) {
         const doc = page(lang, design);
+        if (design === "letter") {
+          const tools = [...doc.querySelectorAll(".horizon-everyday li")];
+          expect(tools.map(li => li.querySelector("h3")?.textContent)).toEqual(Object.values(COPY[lang].horizon.tools).map(item => item.title));
+          expect(tools).toHaveLength(6);
+          for (const section of doc.querySelectorAll("#features section")) {
+            const body = section.querySelector(".horizon-copy");
+            if (body) expect(body.textContent!.split(/\s+/).length).toBeLessThanOrEqual(MAX_WORDS);
+          }
+          continue;
+        }
         const main = doc.querySelector("main")!;
         const stop = doc.getElementById("pricing")!;
         // a picture is a shot's light image; the free app's looks are one picture
@@ -747,8 +770,11 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
           const recording = design === "letter" && (id === "replies" || id === "ask");
           return { id, shots: recording ? [id === "replies" ? "demo-draft" : "demo-ask"] : shots, art: undefined, ai: true };
         });
-        const parts = [...CALM_EARLY.map(freePart), ...aiParts, ...CALM_FREE.map(freePart)];
-        const titles = parts.map((r) => heading(doc, c.reasons[r.id].title, "h2")!);
+        const parts = design === "letter"
+          ? [...(["replies", "promises", "ask", "people"] as const).map(id => aiParts.find(part => part.id === id)!), freePart(CALM_EARLY[1])]
+          : [...CALM_EARLY.map(freePart), ...aiParts, ...CALM_FREE.map(freePart)];
+        const titles = parts.map(r => heading(doc, design === "letter" && r.ai
+          ? COPY[lang].horizon.headings[r.id as keyof typeof COPY.en.horizon.headings] : c.reasons[r.id].title, "h2")!);
         for (const [i, r] of parts.entries()) {
           const where = `${lang} ${design} ${r.id}`;
           const title = titles[i]!;
@@ -781,10 +807,11 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         // “What matters”' own picture is in its section, after the free wins and before the AI's parts, and once
         const shot = wm.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`);
         expect([...shot].map((i) => i.getAttribute("data-mode")), `${lang} ${design}`).toEqual(["light", "dark"]);
-        expect([after(titles[CALM_EARLY.length - 1]!, shot[0]!), after(shot[0]!, titles[CALM_EARLY.length]!)], `${lang} ${design}`).toEqual([true, true]);
+        if (design === "letter") expect(after(shot[0]!, titles[0]!)).toBe(true);
+        else expect([after(titles[CALM_EARLY.length - 1]!, shot[0]!), after(shot[0]!, titles[CALM_EARLY.length]!)], `${lang} ${design}`).toEqual([true, true]);
         expect(doc.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`), `${lang} ${design}`).toHaveLength(2);
         // the free app's break: its looks, large (two to a row on a desk), each named and started in its own mode
-        const free = heading(doc, c.free.title, "h2")!.closest("section")!;
+        const free = heading(doc, design === "letter" ? COPY[lang].horizon.personalize : c.free.title, "h2")!.closest("section")!;
         const looks = free.querySelector("[data-testid=looks]")!;
         if (design === "letter") {
           const links = [...looks.querySelectorAll<HTMLAnchorElement>("[data-theme-id]")];
@@ -812,8 +839,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
           }
         }
         // search's picture, a list pane, near its own size (the twelfth round: calmer, never blown up to the column)
-        const find = doc.querySelector('img[src^="/shots/find-detail-"]')!.closest(design === "letter" ? ".letter-detail" : ".lumen-card")!;
-        expect(find.className, `${lang} ${design}`).toMatch(/max-w-\[4[04]0px\]/);
+        if (design === "lumen") expect(doc.querySelector('img[src^="/shots/find-detail-"]')!.closest(".lumen-card")!.className).toMatch(/max-w-\[4[04]0px\]/);
         // two designs in two themes, light and dark, beside the hero's Atelier
         expect(new Set(CALM_LOOKS.map((l) => l.mode))).toEqual(new Set(["light", "dark"]));
       }
@@ -831,8 +857,8 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(note.querySelector("a")?.getAttribute("href"), `${lang} ${design}`).toBe(`${lang === "es" ? "/es" : ""}/privacy/#ai`);
         const picture = wm.querySelector(`img[src^="/shots/${CALM_WM.shot}-"]`)!;
         expect([after(wm.querySelector("h2")!, note), after(note, picture)], `${lang} ${design}`).toEqual([true, true]);
-        const trust = heading(doc, c.trust.title, "h2")!.closest("section")!;
-        const ai = CALM_AI.map((r) => heading(doc, c.reasons[r.id].title, "h2")!.closest("section")!);
+        const trust = heading(doc, design === "letter" ? COPY[lang].horizon.privacy.title : c.trust.title, "h2")!.closest("section")!;
+        const ai = CALM_AI.map((r) => heading(doc, design === "letter" ? COPY[lang].horizon.headings[r.id] : c.reasons[r.id].title, "h2")!.closest("section")!);
         for (const img of doc.querySelectorAll('main img[src^="/shots/ai-"]')) expect([wm, trust, ...ai].some((s) => s.contains(img)), `${lang} ${design} ${img.getAttribute("src")}`).toBe(true);
       }
   });
@@ -921,8 +947,11 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const doc = page(lang, design);
         const where = `${lang} ${design}`;
         const privacy = lang === "es" ? "/es/privacy/" : "/privacy/";
-        const trust = heading(doc, c.trust.title, "h2")!.closest("section")!;
-        expect([...trust.querySelectorAll("[data-testid=trust-rows] li")].map((li) => li.textContent), where).toEqual((["sync", "pro", "agents"] as const).map((k) => `${c.trust.rows[k].label} ${c.trust.rows[k].text}`));
+        const trust = heading(doc, design === "letter" ? COPY[lang].horizon.privacy.title : c.trust.title, "h2")!.closest("section")!;
+        if (design === "letter") {
+          const { local, optional, choice } = COPY[lang].horizon.privacy;
+          expect([...trust.querySelectorAll("li")].map(li => li.querySelector("p")?.textContent)).toEqual([local.body, optional.body, choice.body]);
+        } else expect([...trust.querySelectorAll("[data-testid=trust-rows] li")].map((li) => li.textContent), where).toEqual((["sync", "pro", "agents"] as const).map((k) => `${c.trust.rows[k].label} ${c.trust.rows[k].text}`));
         expect([...trust.querySelectorAll("a")].map((a) => a.getAttribute("href")), where).toEqual([privacy, "https://github.com/luisiacc/terno"]);
         expect(c.trust.code, where).toContain("Business Source License");
         // the twelfth round: Pro's providers named, their terms that don't train on your mail; local AI tools only while
@@ -932,7 +961,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(c.trust.rows.pro.text, where).toMatch(lang === "es" ? /Anthropic y OpenAI no entrenan con él/ : /Anthropic and OpenAI don’t train on it/);
         expect(c.trust.rows.agents.text, where).toMatch(lang === "es" ? /solo con Terno en marcha/ : /only while Terno is running/);
         expect(c.trust.rows.agents.label, where).toBe(lang === "es" ? "Herramientas de IA locales" : "Local AI tools");
-        expect([...trust.querySelectorAll(`img[src^="/shots/${CALM_TRUST.shot}-"]`)].map((i) => i.getAttribute("data-mode")), where).toEqual(["light", "dark"]);
+        if (design === "lumen") expect([...trust.querySelectorAll(`img[src^="/shots/${CALM_TRUST.shot}-"]`)].map((i) => i.getAttribute("data-mode")), where).toEqual(["light", "dark"]);
         // no jargon: the owner's "Pro's relay" is gone from the page's words
         expect(trust.textContent, where).not.toMatch(/relay|relé/i);
         // agents link what they can reach, with no command to copy

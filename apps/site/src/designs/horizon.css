@@ -12,7 +12,7 @@
   color: var(--l-ink);
   background: var(--l-bg);
 }
-.horizon :is(header, footer, #features, .horizon-setup, main > section:not(.horizon-hero)) {
+.horizon :is(header, footer, #features, .horizon-setup, main > section:not(.horizon-hero, .horizon-closing)) {
   width: var(--width);
   margin-inline: auto;
 }
@@ -68,9 +68,9 @@
   cursor: pointer;
 }
 .horizon-hero figcaption button:hover { background: #09172d; }
-.horizon-setup { padding-block: 60px; border-bottom: 1px solid var(--l-line); text-align: center; }
+.horizon-setup { padding-block: 42px; border-bottom: 1px solid var(--l-line); text-align: center; }
 .horizon h2 { font-size: clamp(38px, 4.2vw, 64px); }
-.horizon-story, .horizon-wide, .horizon #faq { padding-top: clamp(80px, 10vw, 150px); }
+.horizon-story, .horizon-wide, .horizon #faq { padding-top: clamp(64px, 7vw, 104px); }
 .horizon-story { display: grid; grid-template-columns: 41fr 52fr; align-items: center; gap: 7%; }
 .horizon-story > * { min-width: 0; }
 .horizon-story h2 { font-size: clamp(34px, 3.4vw, 50px); }
@@ -79,7 +79,7 @@
 .horizon-wide { text-align: center; }
 .horizon-wide h2 { max-width: 25ch; margin-inline: auto; }
 .horizon-wide .horizon-copy { max-width: 62ch; margin-inline: auto; }
-.horizon-wide > :is(figure, .horizon-art, ul) { max-width: 1088px; margin: 44px auto 0; }
+.horizon-wide > :is(figure, .horizon-art, ul) { max-width: 940px; margin: 36px auto 0; }
 .horizon [data-testid="trust-rows"] { font-size: 16px; }
 .horizon #faq { max-width: 740px; }
 .horizon [data-downloads] { text-align: center; }
@@ -269,4 +269,73 @@ html[data-design="letter"] .followup-example .letter-detail { overflow: visible;
   }
   .followup-example { width: min(100%, 534px); margin-inline: auto; }
   .followup-example blockquote { font-size: clamp(24px, 6.5vw, 32px); }
+}
+
+/* A quiet compatibility strip between the landscape and the product tour. */
+.horizon-providers { margin-top: 48px; }
+.horizon-providers h2 { font-size: clamp(23px, 2vw, 30px); letter-spacing: -.04em; }
+.horizon-providers ul, .horizon-providers li { display: flex; align-items: center; justify-content: center; }
+.horizon-providers ul { margin: 24px auto 16px; gap: clamp(24px, 4vw, 60px); }
+.horizon-providers li { gap: 9px; font-size: 19px; font-weight: 540; letter-spacing: -.035em; }
+.horizon-providers img { border-radius: 7px; }
+.horizon-providers svg { color: var(--l-soft); }
+.horizon-providers p { font-size: 16px; text-wrap: balance; color: var(--l-soft); }
+
+.horizon-privacy, .horizon-everyday, .horizon main > .horizon-closing {
+  margin-top: clamp(68px, 7vw, 104px);
+  text-align: center;
+}
+.horizon-privacy, .horizon-closing {
+  --l-ink: #f8fbff;
+  --l-soft: #e0edff;
+  --l-link: #fff;
+  --l-line: #ffffff73;
+  --l-muted: #e0edff;
+  --l-bg: #102646;
+  color: var(--l-ink);
+  background: linear-gradient(#102c4ef5, #132f53f2 47%, #0a2247a8), url("./ridges.webp") center bottom / 100% 100% no-repeat;
+}
+.horizon-privacy { border-radius: 24px; padding: clamp(40px, 5vw, 72px) 6%; }
+.horizon-privacy ul, .horizon-everyday ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 34px 5%;
+  margin: 40px auto;
+  text-align: left;
+}
+.horizon-privacy h3, .horizon-everyday h3 { font-size: 20px; font-weight: 570; line-height: 1.25; letter-spacing: -.03em; }
+.horizon-privacy p, .horizon-everyday p { font-size: 16px; line-height: 1.55; color: var(--l-soft); margin-top: 9px; text-wrap: pretty; }
+.horizon-privacy > div { display: flex; justify-content: center; gap: 12px 28px; flex-wrap: wrap; font-size: 15px; }
+.horizon-everyday ul { margin-bottom: 0; gap: 0 4%; }
+.horizon-everyday li { padding: 24px 0; border-top: 1px solid var(--l-line); }
+.horizon-everyday h3 { display: flex; align-items: center; gap: 10px; }
+.horizon-everyday svg { color: var(--l-link); flex-shrink: 0; }
+.horizon-everyday p { margin-left: 31px; }
+.horizon main > section.horizon-closing {
+  width: 100%;
+  padding: clamp(70px, 8vw, 120px) 20px clamp(90px, 12vw, 180px);
+  background-image: linear-gradient(#122f57f5, #193e70d9 48%, #10295130), url("./ridges.webp");
+}
+.horizon-closing h2 { font-size: clamp(42px, 5.3vw, 80px); }
+.horizon-closing em { font: italic 1.14em/.95 "Instrument Serif", Georgia, serif; letter-spacing: -.038em; }
+
+@media (max-width: 900px) {
+  .horizon-privacy ul { grid-template-columns: 1fr; margin: 28px auto; gap: 22px; }
+  .horizon-everyday ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .horizon-closing em { display: block; }
+}
+@media (max-width: 639px) {
+  .horizon-actions { gap: 12px 16px; }
+  .horizon-providers ul { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 24px; max-width: 290px; }
+  .horizon-providers li { justify-content: flex-start; font-size: 17px; }
+  .horizon-providers svg, .horizon-providers img { width: 26px; height: 26px; }
+  .horizon-everyday ul { margin-top: 26px; }
+  .horizon-everyday h3 { display: block; text-wrap: balance; }
+  .horizon-everyday svg { margin-bottom: 10px; }
+  .horizon-everyday p { margin-left: 0; font-size: 15px; }
+  .horizon-everyday li { padding: 16px 0; }
+  .horizon-everyday h3, .horizon-privacy h3 { font-size: 18px; }
+  .horizon-privacy { background-size: 100% 100%, auto 100%; }
+  .horizon-closing .horizon-copy { display: none; }
+  .horizon-hero .site-window:has(video:not([hidden])) .site-window-bar { visibility: hidden; }
 }

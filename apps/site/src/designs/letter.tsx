@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
+import { CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { ThemeGallery } from "../parts/theme-gallery";
 import { AgentsAsk } from "../parts/agents-ask";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
 import { DOWNLOAD_ANCHOR, PhoneGet, PlatformDownloads, WaitlistLink } from "../parts/download";
 import { WINDOWS_STORE } from "../windows";
-import { ArrowDown, Github } from "../parts/icons";
+import { Archive, ArrowDown, Github, Inbox, Keyboard, Mails, NotepadText, Search, Tags } from "../parts/icons";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
 import { Shot, type ShotName } from "../parts/shot";
@@ -74,10 +74,10 @@ function Playback() {
 }
 
 /** One part of the app from its own section picture (`<part>-detail`), set in the column like a quotation; `narrow` near its own size. */
-function Detail({ copy, name, narrow }: { copy: SiteCopy; name: ShotName; narrow?: boolean }) {
+function Detail({ copy, name }: { copy: SiteCopy; name: ShotName }) {
   return (
-    <div className={`letter-detail site-tools-none ${narrow ? "max-w-[440px]" : ""}`}>
-      <Shot name={name} copy={copy} sizes={narrow ? "(min-width: 480px) 440px, calc(100vw - 2.5rem)" : "(min-width: 700px) 640px, calc(100vw - 2.5rem)"} className="block h-auto w-full" />
+    <div className="letter-detail site-tools-none">
+      <Shot name={name} copy={copy} sizes="(min-width: 700px) 640px, calc(100vw - 2.5rem)" className="block h-auto w-full" />
     </div>
   );
 }
@@ -127,6 +127,61 @@ function Downloads({ copy, id, className }: { copy: SiteCopy; id: string; classN
   );
 }
 
+function Providers({ copy }: { copy: SiteCopy }) {
+  return (
+    <section className="horizon-providers" aria-labelledby="providers-title">
+      <h2 id="providers-title">{copy.horizon.providers}</h2>
+      <ul>
+        <li><img src="/providers/gmail.svg" alt="" width="32" height="32" />Gmail</li>
+        <li><img src="/providers/outlook.png" alt="" width="32" height="32" />Outlook</li>
+        <li><img src="/providers/icloud.png" alt="" width="32" height="32" />iCloud</li>
+        <li><Mails size={26} aria-hidden />IMAP</li>
+      </ul>
+      <p data-testid="hero-try">{copy.horizon.keep}</p>
+    </section>
+  );
+}
+
+function Privacy({ copy }: { copy: SiteCopy }) {
+  const privacy = copy.horizon.privacy;
+  return (
+    <section aria-labelledby="trust-title" className="horizon-privacy">
+      <h2 id="trust-title">{privacy.title}</h2>
+      <ul data-testid="trust-rows">
+        {[privacy.local, privacy.optional, privacy.choice].map(item => (
+          <li key={item.title}><h3>{item.title}</h3><p>{item.body}</p></li>
+        ))}
+      </ul>
+      <div>
+        <a href={privacyPath(copy)} className={link}>{copy.calm.trust.privacy}</a>
+        <a href={GITHUB} className={link}>{privacy.source}</a>
+      </div>
+    </section>
+  );
+}
+
+const everydayIcons = { search: Search, accounts: Inbox, archive: Archive, rules: Tags, snippets: NotepadText, shortcuts: Keyboard };
+
+function Everyday({ copy }: { copy: SiteCopy }) {
+  return (
+    <section aria-labelledby="everyday-title" className="horizon-everyday">
+      <h2 id="everyday-title">{copy.horizon.everyday}</h2>
+      <ul>
+        {(Object.keys(everydayIcons) as (keyof typeof everydayIcons)[]).map(key => {
+          const Icon = everydayIcons[key];
+          const item = copy.horizon.tools[key];
+          return (
+            <li key={key}>
+              <h3 id={`${key}-title`}><Icon size={21} aria-hidden />{item.title}</h3>
+              <p>{item.body}</p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export const Letter: HomeDesign = ({ copy }) => {
   const c = copy.calm;
   const countEnd = c.problem.title.indexOf(". ") + 2;
@@ -154,17 +209,14 @@ export const Letter: HomeDesign = ({ copy }) => {
           <h1 id="hero-title">{hero.title} <em>{hero.emphasis}</em></h1>
           <p>{hero.subtitle}</p>
           <div className="horizon-actions">
-            <a href={`#${DOWNLOAD_ANCHOR}`} className={button}><ArrowDown size="1.15em" />{hero.get}</a>
+            <a href={`#${DOWNLOAD_ANCHOR}`} className={button}><ArrowDown size="1.15em" /><span className="hidden sm:inline">{hero.get}</span><span className="sm:hidden">{hero.desktop}</span></a>
             <a href={`#${WM_ANCHOR}`} className="underline decoration-current/40 underline-offset-4">{hero.tour}</a>
           </div>
           <HeroPicture copy={copy} />
         </section>
         <div className="horizon-setup">
           <Downloads copy={copy} id={DOWNLOAD_ANCHOR} className="mt-0" />
-          <p className="mt-5 text-[15px] leading-relaxed text-(--l-soft)" data-testid="hero-try">
-            {c.hero.tryIt}
-          </p>
-          <p className="mt-1 text-[14px] text-(--l-muted)" data-testid="hero-pro">
+          <p className="mt-4 text-[14px] text-(--l-muted)" data-testid="hero-pro">
             {c.hero.note}{" "}
             <a href="#pricing" className={`whitespace-nowrap ${link}`}>
               {copy.pro.seePricing}
@@ -179,26 +231,9 @@ export const Letter: HomeDesign = ({ copy }) => {
               </>
             )}
           </p>
+          <Providers copy={copy} />
         </div>
         <div id="features">
-          {/* two free wins first (the thirteenth round): search across every account, the AI tools' connector for developers */}
-          {CALM_EARLY.map((part) => (
-            <Part
-              key={part.id}
-              id={part.id}
-              f={c.reasons[part.id]}
-              links={
-                part.id === "agents" && (
-                  <a href={`${privacyPath(copy)}#agents`} className={link}>
-                    {c.links.agents}
-                  </a>
-                )
-              }
-            >
-              {"art" in part ? <AgentsAsk copy={copy} /> : <Detail copy={copy} name={part.shot} narrow={part.narrow} />}
-            </Part>
-          ))}
-
           {/* “What matters”, the whole story: what needs you listed, opened, marked Done */}
           <section id={WM_ANCHOR} aria-labelledby="wm-title" className="horizon-wide">
             <h2 id="wm-title">
@@ -214,52 +249,30 @@ export const Letter: HomeDesign = ({ copy }) => {
             <AppWindow copy={copy} name={CALM_WM.shot} />
           </section>
 
-          {/* who can read your mail, beside the doubt (the twelfth round): each in plain words, an account kept from the AI */}
-          <section aria-labelledby="trust-title" className="horizon-story">
-            <div>
-              <h2 id="trust-title">{c.trust.title}</h2>
-              <ul className="horizon-copy grid gap-3" data-testid="trust-rows">
-                {(["sync", "pro", "agents"] as const).map((k) => (
-                  <li key={k}>
-                    <strong className="font-semibold text-(--l-ink)">{c.trust.rows[k].label}</strong> {c.trust.rows[k].text}
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-[16px]">
-                <a href={privacyPath(copy)} className={link}>
-                  {c.trust.privacy}
-                </a>
-                <a href={GITHUB} className={link}>
-                  {c.trust.code}
-                </a>
-              </p>
-            </div>
-            <Detail copy={copy} name={CALM_TRUST.shot} />
-          </section>
-
-          {/* the rest of the AI, each part saying it's Terno Pro's */}
-          {CALM_AI.map(({ id, shots }) => (
-            <Part key={id} id={id} f={c.reasons[id]} note={c.pro}>
+          {(["replies", "promises", "ask", "people"] as const).map(id => (
+            <Part key={id} id={id} f={{ title: hero.headings[id], body: c.reasons[id].body }} note={c.pro}>
               {id === "promises" ? (
-                shots.map((name) => <FollowupExample key={name} name={name} copy={copy} />)
-              ) : id === "replies" || id === "ask" ? (
-                <Recording name={id === "replies" ? "demo-draft" : "demo-ask"} copy={copy} />
+                <>
+                  <FollowupExample name="ai-promise" copy={copy} />
+                  <FollowupExample name="ai-followups" copy={copy} />
+                </>
+              ) : id === "people" ? (
+                <AppWindow copy={copy} name="ai-people" />
               ) : (
-                shots.map((shot) => <AppWindow key={shot} copy={copy} name={shot} />)
+                <Recording name={id === "replies" ? "demo-draft" : "demo-ask"} copy={copy} />
               )}
             </Part>
           ))}
-
+          <Privacy copy={copy} />
           <section aria-labelledby="free-title" className="horizon-wide">
-            <h2 id="free-title">{c.free.title}</h2>
+            <h2 id="free-title">{hero.personalize}</h2>
             <p className="horizon-copy">{c.free.body}</p>
             <ThemeGallery copy={copy} />
           </section>
-          {CALM_FREE.map(({ id, shot, narrow }) => (
-            <Part key={id} id={id} f={c.reasons[id]}>
-              <Detail copy={copy} name={shot} narrow={narrow} />
-            </Part>
-          ))}
+          <Everyday copy={copy} />
+          <Part id="agents" f={c.reasons.agents} links={<a href={`${privacyPath(copy)}#agents`} className={link}>{c.links.agents}</a>}>
+            <AgentsAsk copy={copy} />
+          </Part>
         </div>
 
         <section id="pricing" aria-labelledby="pricing-title" className="horizon-wide">
@@ -284,9 +297,9 @@ export const Letter: HomeDesign = ({ copy }) => {
           />
         </section>
 
-        <section aria-labelledby="closing-title" className="horizon-wide">
-          <h2 id="closing-title">{c.closing.title}</h2>
-          <p className="horizon-copy">{c.closing.body}</p>
+        <section aria-labelledby="closing-title" className="horizon-closing">
+          <h2 id="closing-title">{hero.closing} <em>{hero.emphasis}</em></h2>
+          <p className="horizon-copy">{WINDOWS_STORE ? hero.platforms : hero.platformsWithoutWindows}</p>
           <Downloads copy={copy} id={CLOSING_DOWNLOAD} className="mt-8" />
           {!WINDOWS_STORE && (
             <p className="mt-5 text-[14px] text-(--l-muted)">
@@ -296,7 +309,7 @@ export const Letter: HomeDesign = ({ copy }) => {
         </section>
       </main>
 
-      <footer className="mt-24 pb-20 sm:mt-28">
+      <footer className="pb-12">
         <div className="flex flex-col gap-6 border-t border-(--l-line) pt-8 text-[14px] sm:flex-row sm:items-baseline sm:justify-between">
           <p className="flex items-center gap-2 text-(--l-soft)">
             <Logo size={16} />
