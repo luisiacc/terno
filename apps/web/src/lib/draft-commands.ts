@@ -26,6 +26,7 @@ export interface DraftCommands {
 }
 
 export interface DraftCommandState {
+  close?: boolean;
   send: boolean;
   discard: boolean;
   attach: boolean;
@@ -87,7 +88,7 @@ export function DraftCommandsHost({ draftKey: key, root, ...own }: { draftKey: s
           const el = control(testId);
           return el !== null && !(el as HTMLButtonElement).disabled;
         };
-        return { send: enabled("compose-send"), discard: enabled("compose-discard"), attach: enabled("attachment-input"), addCc: enabled("compose-show-cc"), addBcc: enabled("compose-show-bcc"), link: !latest.current.sending, pin: !latest.current.sending && pinnedKey() !== key, unpin: pinnedKey() === key };
+        return { close: !!latest.current.close && !latest.current.sending, send: enabled("compose-send"), discard: enabled("compose-discard"), attach: enabled("attachment-input"), addCc: enabled("compose-show-cc"), addBcc: enabled("compose-show-bcc"), link: !latest.current.sending, pin: !latest.current.sending && pinnedKey() !== key, unpin: pinnedKey() === key };
       },
     });
   }, [key, root]);

@@ -9,7 +9,7 @@ import { CloseButton } from "@terno/ui/components/close-button";
 import { Shortcut, shortcutText } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { Spinner } from "@terno/ui/components/spinner";
-import { ArrowUp, Ellipsis, PenLine, RefreshCw, Sparkles, TriangleAlert, Undo2 } from "@terno/ui/icons";
+import { ArrowUp, Ellipsis, PenLine, RefreshCw, TriangleAlert, Undo2 } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { modelName, providerLabel, writingTarget } from "~/lib/ai";
@@ -182,7 +182,8 @@ function StatusPopover({ s, strip }: { s: AiSession; strip: AiStrip }) {
       testId="ai-strip-voice"
       labelTestId="ai-strip-written"
       popoverTestId="ai-voice-popover"
-      className="ms-auto me-2 mb-1 h-6 text-ai"
+      compact
+      className="size-7 p-0 text-ai"
     >
       {strip.instruction && !strip.fill && <Asked s={s} text={strip.instruction} />}
       {strip.fill && <Fills fill={strip.fill} />}
@@ -284,7 +285,6 @@ function ChangeField({ s }: { s: AiSession }) {
   const send = () => change(s.key);
   return (
     <InputGroup className="min-h-7 flex-1 items-start border-0 bg-transparent shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-0" data-testid="ai-change">
-      <Sparkles aria-hidden className="mt-1.5 size-4 shrink-0 text-ai" />
       <InputGroupTextarea
         data-ai-default
         data-testid="ai-change-input"
@@ -351,25 +351,23 @@ function Strip({ s }: { s: AiSession & { strip: AiStrip } }) {
       }}>
       {s.confirm && <div className="mb-2"><Confirm s={s} /></div>}
       {!s.confirm && expanded && !filled && <RewriteOptions s={s} id={options} />}
-      <div className={cn(line, "flex-nowrap gap-x-1")} data-testid="ai-actions" inert={!!s.confirm}>
-        {!filled && <ChangeField s={s} />}
-        <div role="group" className="flex shrink-0 items-center gap-0.5" aria-label={t("aiDraft.commands")} data-testid="ai-strip-commands">
-          <UndoButton s={s} />
-          {filled ? (
-            <Button type="button" variant="ghost" size="sm" className="px-2 text-foreground" data-testid="ai-strip-regenerate" onClick={() => refine(s.key, "regenerate")}>
-              <RefreshCw aria-hidden className="text-muted-foreground" />
-              {t("aiDraft.fillAgain")}
-            </Button>
-          ) : (
-            <>
-              <IconButton tooltipSide="bottom" label={t("aiDraft.regenerate")} data-testid="ai-strip-regenerate" onMouseDown={(e) => e.preventDefault()} onClick={() => refine(s.key, "regenerate")}>
-                <RefreshCw />
-              </IconButton>
+      <div className={cn(line, "flex-nowrap gap-x-0.5")} data-testid="ai-actions">
+        <StatusPopover s={s} strip={strip} />
+        <div className="flex min-w-0 flex-1 items-center gap-1" inert={!!s.confirm}>
+          {!filled && <ChangeField s={s} />}
+          <div role="group" className="flex shrink-0 items-center gap-0.5" aria-label={t("aiDraft.commands")} data-testid="ai-strip-commands">
+            <UndoButton s={s} />
+            {filled ? (
+              <Button type="button" variant="ghost" size="sm" className="px-2 text-foreground" data-testid="ai-strip-regenerate" onClick={() => refine(s.key, "regenerate")}>
+                <RefreshCw aria-hidden className="text-muted-foreground" />
+                {t("aiDraft.fillAgain")}
+              </Button>
+            ) : (
               <IconButton tooltipSide="bottom" ref={toggle} label={t("aiDraft.moreChanges")} aria-expanded={expanded} aria-controls={expanded ? options : undefined} data-testid="ai-strip-rewrite" onClick={() => setExpanded(!expanded)}>
                 <Ellipsis />
               </IconButton>
-            </>
-          )}
+            )}
+          </div>
         </div>
       </div>
       {s.sameNote && <p className="w-full pb-1.5 text-xs text-muted-foreground" role="status" data-testid="ai-same">{t("aiDraft.choice.same")}</p>}
@@ -720,7 +718,6 @@ export function AiRow({ draftKey }: { draftKey: string }) {
   })();
   return (
     <div ref={rootRef} className="contents" data-ai-row={draftKey}>
-      {!s.guard && s.strip && (s.confirm || s.phase === "strip" || s.phase === "input") && <StatusPopover s={s} strip={s.strip} />}
       {content && (
         <div className="mt-1 min-w-0 basis-full px-2.5 [scroll-margin-block:6rem]" data-draft-actions role="group" aria-label={t("aiDraft.label")} data-testid="ai-row">
           {content}

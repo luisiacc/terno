@@ -295,8 +295,8 @@ test.describe("drafts are kept", () => {
       await page.keyboard.type("Escribiendo.");
       const offer = page.getByTestId("compose-cc-others");
       await expect(offer).toHaveText(/^Add .+ to Cc$/);
-      // on the quote's line, at its far end: the right edge of "Save and close"
-      const [toggle, button, close] = [await page.getByTestId("compose-quote").boundingBox(), await offer.boundingBox(), await composer(page).getByTestId("compose-collapse").boundingBox()];
+      // on the quote's line, at its far end: the right edge of Discard
+      const [toggle, button, close] = [await page.getByTestId("compose-quote").boundingBox(), await offer.boundingBox(), await composer(page).getByTestId("compose-discard").boundingBox()];
       expect(Math.abs(toggle!.y + toggle!.height / 2 - (button!.y + button!.height / 2))).toBeLessThan(1);
       expect(Math.abs(button!.x + button!.width - (close!.x + close!.width - 8))).toBeLessThan(3);
       // a removed quote stays removed, and the offer moves onto its line
@@ -605,12 +605,11 @@ test.describe("the composer at rest and at its limits (plan 158)", () => {
       await page.setViewportSize({ width: 1100, height: 700 });
       await reply(page);
       const row = page.locator("[data-recipient-row]").first();
-      expect((await row.boundingBox())!.height).toBe(38);
+      expect((await row.boundingBox())!.height).toBe(42);
       await page.getByTestId("compose-show-subject").click();
       const subject = await page.getByTestId("compose-subject").evaluate((el: HTMLElement) => el.getBoundingClientRect().x + parseFloat(getComputedStyle(el).paddingLeft));
-      expect(await page.getByTestId("recipient-chips").locator("[role=option]").first().evaluate((el) => {
-        const range = document.createRange(); range.selectNodeContents(el.querySelector("span")!); return range.getBoundingClientRect().x;
-      })).toBeCloseTo(subject, 0);
+      await expect(page.getByTestId("compose-subject")).toHaveAccessibleName("Subject");
+      expect((await row.locator("label").first().boundingBox())!.x).toBeCloseTo(subject, 0);
       await page.setViewportSize({ width: 1280, height: 800 });
     });
   });
@@ -1038,7 +1037,7 @@ test("the To row: Tab goes To, Subject, text; Cc and Bcc by key or button; the s
     await expect(label).toHaveText(/^from \S/);
     await expect(page.getByTestId("compose-from")).toHaveCount(0);
     const to = await page.locator("[data-recipient-row]").first().boundingBox();
-    expect(to!.height).toBe(38);
+    expect(to!.height).toBe(42);
     await page.getByTestId("compose-quote").waitFor();
     expect((await page.getByTestId("compose-quote").boundingBox())!.height).toBeGreaterThanOrEqual(24);
     await page.getByTestId("compose-show-from").click();
@@ -1147,9 +1146,8 @@ test("the composer's states: unavailable Send, Saving and Saved, an invalid addr
   await expect(page.getByTestId("draft-status-said")).toHaveText("");
 
   // what the draft's lifecycle controls do can be read
-  // it says it keeps the draft, in the words it's named by (plan 158)
-  await expect(page.getByTestId("compose-collapse")).toHaveText("Save and close");
-  await expect(page.getByTestId("compose-collapse")).toHaveAccessibleName("Save and close");
+  await expect(page.getByTestId("compose-collapse")).toHaveCount(0);
+  await expect(page.getByTestId("compose-discard")).toBeVisible();
   await expect(page.getByTestId("compose-pin")).toHaveAccessibleName(/stays open/);
   await expect(page.getByTestId("compose-pin")).toHaveAttribute("aria-pressed", "false");
   await page.getByTestId("compose-pin").hover();
@@ -1231,7 +1229,7 @@ test("the composer reads like the message above it, and a short window gives it 
     expect(pane.y + pane.height - (card.y + card.height), "the card's foot isn't against the window").toBeGreaterThanOrEqual(8);
     if (!whole) expect(subject.y + subject.height, "a subject not whole is wholly gone").toBeLessThanOrEqual(pane.y);
     // a chip and the row's own controls fit on the row: it doesn't double for them
-    expect((await page.locator("[data-recipient-row]").first().boundingBox())!.height).toBe(38);
+    expect((await page.locator("[data-recipient-row]").first().boundingBox())!.height).toBe(42);
     await page.keyboard.press("Escape");
     await page.getByTestId("reader-subject").evaluate((el) => el.closest("[data-reader-scroller]")!.scrollTo(0, 0));
   }

@@ -53,14 +53,14 @@ const shortcutAria = (keys: string) => keys.split("+").map((k) => (k === "mod" ?
 type RowRemove = { label: string; testId: string; disabled?: boolean; onRemove: () => void };
 
 /** A borderless field row: a real label, the control, hairline below. */
-function Row({ label, htmlFor, children, hidden, note, remove }: { label: string; htmlFor?: string; children: React.ReactNode; hidden?: boolean; note?: React.ReactNode; remove?: RowRemove }) {
+function Row({ label, htmlFor, children, hidden, note, remove, subject }: { label: string; subject?: boolean; htmlFor?: string; children: React.ReactNode; hidden?: boolean; note?: React.ReactNode; remove?: RowRemove }) {
   if (hidden) return null;
   // no focus line under the row (the owner: "remove it"): the caret says where you are
   return (
     <div className="hairline-b group/row relative">
-      <div className="flex min-h-[38px] items-center gap-2.5 px-3.5" data-recipient-row>
+      <div className="flex min-h-[38px] items-center gap-2.5 px-3.5 py-0.5" data-recipient-row>
         {/* on the first line when the chips wrap */}
-        <label htmlFor={htmlFor} className="w-14 shrink-0 self-start text-xs leading-[38px] text-muted-foreground">
+        <label htmlFor={htmlFor} className={subject ? "sr-only" : "shrink-0 self-start text-xs leading-[38px] text-muted-foreground"}>
           {label}
         </label>
         {children}
@@ -81,10 +81,10 @@ function Row({ label, htmlFor, children, hidden, note, remove }: { label: string
   );
 }
 
-/** Send's message about a field, under it on the values' line (px-3.5 + the label's w-14 + the gap); it goes with the form. Keyed by each refusal, so a second Send says it again. */
+/** Send's message about a field, under it on the values' line (px-3.5 + the label's label + the gap); it goes with the form. Keyed by each refusal, so a second Send says it again. */
 function FieldProblem({ id, message }: { id: string; message: string }) {
   return (
-    <p id={id} role="alert" data-testid="compose-field-problem" className="-mt-1.5 pr-3.5 pb-2 pl-20 text-xs text-destructive-ink animate-in fade-in-0 duration-fast">
+    <p id={id} role="alert" data-testid="compose-field-problem" className="-mt-1.5 px-3.5 pb-2 text-xs text-destructive-ink animate-in fade-in-0 duration-fast">
       {message}
     </p>
   );
@@ -245,9 +245,13 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
       {fromRow && (
         <Row label={t("compose.from")} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
           <Select disabled={d.sending || draftSenderLocked(d)} value={String(d.accountId)} onValueChange={(v) => update({ accountId: Number(v) })} items={accounts.map((a) => ({ value: String(a.id), label: `${a.displayName} · ${a.email}` }))}>
-            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={draftSenderLocked(d) ? t("attachments.senderLocked") : undefined}>
+            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={draftSenderLocked(d) ? t("attachments.senderLocked") : sender?.email}>
               {/* a long address truncates in a narrow pane: the corner's Pin stays in the row */}
-              <SelectValue className="block! min-w-0 truncate" />
+              <SelectValue className="block! min-w-0 truncate">
+                {sender && sender.displayName && !accounts.some((a) => a.id !== sender.id && a.displayName === sender.displayName) ? (
+                  <>{sender.displayName}<span className="sr-only"> · {sender.email}</span></>
+                ) : sender?.email}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {accounts.map((a) => (
@@ -277,8 +281,8 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
       <Row label={t("compose.bcc")} htmlFor={`${id}-bcc`} hidden={!bcc} note={problemNote("bcc")} remove={{ label: t("compose.removeBcc"), testId: "compose-remove-bcc", disabled: d.sending, onRemove: removeRecipients("bcc", setBcc) }}>
         <RecipientInput id={`${id}-bcc`} testId="compose-bcc" label={t("compose.bcc")} readOnly={d.sending} canEdit={canEditRecipients} className={input} value={d.bccText} onChange={(v, a) => (setBcc(true), recipients("bcc", v, a))} accountId={d.accountId} others={[d.toText, d.ccText]} describedBy={problemId("bcc")} onInvalid={noteBadChip("bcc")} />
       </Row>
-      <Row label={t("compose.subject")} htmlFor={`${id}-subject`} hidden={!subject} remove={subjectRemovable ? { label: t("compose.hideSubject"), testId: "compose-hide-subject", disabled: d.sending, onRemove: () => (setSubject(false), backToText()) } : undefined}>
-        <input id={`${id}-subject`} data-testid="compose-subject" className={input} value={d.subject} onChange={(e) => update({ subject: e.target.value, subjectEdited: true })} />
+      <Row subject label={t("compose.subject")} htmlFor={`${id}-subject`} hidden={!subject} remove={subjectRemovable ? { label: t("compose.hideSubject"), testId: "compose-hide-subject", disabled: d.sending, onRemove: () => (setSubject(false), backToText()) } : undefined}>
+        <input id={`${id}-subject`} data-testid="compose-subject" placeholder={t("compose.subject")} className={cn(input, "text-base")} value={d.subject} onChange={(e) => update({ subject: e.target.value, subjectEdited: true })} />
       </Row>
     </div>
   );
@@ -416,25 +420,6 @@ function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
         )}
       </div>
     </div>
-  );
-}
-
-/** Puts the draft away, and says so in its words (plan 158: "Close" beside the bin didn't say the words are kept). */
-export function DraftClose({ onClick }: { onClick: () => void }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button type="button" variant="ghost" size="sm" onClick={onClick} data-testid="compose-collapse" className="px-2 text-muted-foreground hover:text-foreground">
-            {t("compose.collapse")}
-          </Button>
-        }
-      />
-      <TooltipContent className="flex items-center gap-2">
-        {t("compose.collapseTip")}
-        <Shortcut keys="escape" />
-      </TooltipContent>
-    </Tooltip>
   );
 }
 
@@ -729,8 +714,8 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
                 <FormatToggle controls={formatId} />
                 <AttachButton d={d} />
                 <LinkButton draftKey={d.key} disabled={d.sending} />
-                <SignatureMenu d={d} className="@max-[34rem]/foot:hidden" />
-                {/* plan 162 (after ai162-r05): a narrow foot keeps one line (Save and close and the bin wrapped under Send at
+                <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
+                {/* plan 162 (after ai162-r05): a narrow foot keeps one line (the bin wrapped under Send at
                     1100): the plain "Saved" is said to assistive tech only; a problem saving always shows */}
                 <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[32rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
                   <SaveState d={d} />
@@ -741,7 +726,6 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
                   <IconButton label={t("compose.discard")} onClick={() => void discard()} data-testid="compose-discard" disabled={d.sending}>
                     <Trash2 />
                   </IconButton>
-                  <DraftClose onClick={collapse} />
                 </span>
               </SendOrAsk>
             </div>

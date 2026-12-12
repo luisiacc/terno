@@ -52,7 +52,7 @@ export function CcOthers({ draftKey, adds }: { draftKey: string; adds: readonly 
       everyone: adds.length <= 2 ? "" : formatList(adds.map(full)),
     };
   }, [adds]);
-  // mr-1.5: its right edge on the fields' and the foot's ("from …", "Save and close"), not the body's padding
+  // mr-1.5: its right edge on the fields’ and the foot’s controls, not the body's padding
   const button = (
     <Button type="button" variant="link-secondary" size="xs" onClick={() => ccOthers(draftKey, adds)} data-testid="compose-cc-others" className="mr-1.5 ml-auto h-6 max-w-full min-w-0 shrink font-normal text-foreground-soft hover:text-foreground hover:no-underline">
       <span className="truncate">{label}</span>

@@ -80,14 +80,17 @@ header button{padding-inline:7px}nav{gap:5px}nav button,.choice{padding-inline:7
 .v0 article{margin-inline:4px;min-height:218px;line-height:1.6}
 .v0 article p{margin-block:0 1.6em}
 .v0 .split button{min-height:31px;padding-inline:8px}
-.v0 .tools{gap:2px;margin-top:8px}
+.v0 .tools,.v2 .tools{gap:2px;margin-top:8px}
 .v0 .meta{padding-inline:4px;font-size:13px}
 .v0 .prompt input{background:var(--wash);border-radius:8px;padding:7px;min-width:65px}
 .v0 .prompt{gap:1px;padding:4px 6px;flex-wrap:nowrap}
 .v0 .prompt button{padding-inline:5px}
 .v0 .tools small{color:var(--dim);margin-inline:5px}
 .v0 .tools .ai{color:var(--ai)}
-@container(max-width:560px){.v0 .tools .wide,.v0 .address{display:none}.v0 .tools button{min-width:0;padding-inline:5px}.v0 .field>label:first-child{width:48px}.v0 .tools{gap:1px}}
+@container(max-width:560px){.v0 .tools .wide,.v0 .address{display:none}.v0 .tools button,.v2 .tools button{min-width:0;padding-inline:5px}.v0 .field>label:first-child{width:48px}.v0 .tools{gap:1px}}
+.people .chosen{background:var(--send);color:var(--on);padding-right:3px;border-radius:8px;display:flex;align-items:center}
+.people .chosen button{background:transparent;color:inherit;min-height:25px;padding:0 5px}
+.chosen svg{width:14px}
 </style>
 <main>
 <nav id="controls"></nav>
@@ -110,7 +113,7 @@ const accounts=['Northwind','Personal','Studio']
 const initial='<p>Hey team,</p><p>I tried the new keyboard shortcuts. Moving between threads feels much faster now.</p><p>Could you send me the search preview? I’d love to try it with a larger inbox.</p>'
 const shorter='<p>Hey team,</p><p>The new shortcuts feel great. Could you send me the search preview to try with a larger inbox?</p>'
 const warmer='<p>Hey team,</p><p>Thanks for the new shortcuts! I’m already flying through my inbox.</p><p>When you have a moment, could you send me the search preview? I’d love to give it a try.</p>'
-let d=2,all=false,compare=true,theme='atelier-dark',m
+let d=2,all=false,compare=false,theme='atelier-dark',m
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const b=(key,label,title=key,cls='',pressed)=>'<button type="button" data-key="'+key+'" class="'+cls+'" title="'+title+'" aria-label="'+title+'" '+(pressed===undefined?'':'aria-pressed="'+!!pressed+'"')+'>'+label+'</button>'
 const select=(key,title,obj,value,cls='choice')=>'<label class="'+cls+'">'+obj[value]+D+'<select aria-label="'+title+'" data-select="'+key+'">'+Object.entries(obj).map(([k,v])=>'<option value="'+k+'" '+(k==value?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'
@@ -124,7 +127,11 @@ function reset(name){
  render()
 }
 function recipient(k,end='',design){
- return row((k==='To'&&m.reply&&design===2?Reply:k)+'<div class="people">'+m[k].map((name,j)=>'<button class="pill" data-key="remove-'+k+'-'+j+'" title="Remove '+esc(name)+'">'+esc(name)+'</button>').join('')+field(k+' input',m[k].length?'':'Add recipients')+'</div>'+end)
+ return row((k==='To'&&m.reply&&design===2?Reply:k)+'<div class="people">'+m[k].map((name,j)=>{
+  const id=k+'-'+j
+  const pill=b('select-'+id,esc(name),esc(name),'pill')
+  return m.selected===id?'<span class="chosen">'+pill+b('remove-'+id,X,'Remove '+esc(name))+'</span>':pill
+ }).join('')+field(k+' input',m[k].length?'':'Add recipients')+'</div>'+end)
 }
 function currentHeader(){
  const copies=(!m.cc?b('cc','Cc'):'')+(!m.bcc?b('bcc','Bcc'):'')
@@ -150,12 +157,13 @@ function draft(n){
  const quick=strip(b('rewrite',Re+' Rewrite')+b('short','Shorter')+b('warm','Warmer')+gap+b('quick',X,'Close suggestions'))
  const confirm=strip('<span>Replace your changes with the AI draft?</span>'+b('cancel','Keep mine')+b('replace','Replace'))
  const ai=!m.ai?'':m.busy?strip(Loader2+' Rewriting…'+gap+b('stop','Stop')):(m.confirm?confirm:m.quick?quick:'')+prompt
- const send='<div class="split"><button data-key="send" '+(!m.To.length?'disabled':'')+'>'+(n===3||n===0?Send:'')+'Send'+([1,2,4].includes(n)?'<kbd>↵</kbd>':'')+'</button>'+sep+b('schedule',n===0?Clock:D,'Schedule send')+'</div>'
+ const send='<div class="split"><button data-key="send" '+(!m.To.length?'disabled':'')+'>'+(n===3||n===0||n===2?Send:'')+'Send'+([1,4].includes(n)?'<kbd>↵</kbd>':'')+'</button>'+sep+b('schedule',n===0||n===2?Clock:D,'Schedule send')+'</div>'
  const tools=b('file',Paperclip,'Attachment','',m.file)+b('format','Aa','Formatting','',m.format)+b('ai',Sparkles,'AI bar','ai',m.ai)
  const add=b('add','＋ Add','Add to draft','add',m.add)
  const undo=b('undo',U+' Undo','Undo rewrite')
- const current=send+(!m.ai?b('ai',Sparkles,'AI bar','ai'):'')+b('format','Aa','Formatting','',m.format)+b('file',Paperclip,'Attachment')+b('link',Link,'Link')+b('signature',Signature,'Signature','wide')+gap+'<small class="wide">Saved</small>'+b('pin',Pin,'Pin draft','',m.pin)+b('trash',Trash2,'Discard draft')+b('close','Save and close','Save and close','wide')
- const actions=[current,send+add+gap+b('more',M,'More actions'),send+tools+gap+b('more',M,'More actions'),send+tools+gap+'<span class="wide">Saved</span>',send+add+gap+(m.ai?undo:b('ai',Sparkles,'AI bar','ai')),tools+gap+send]
+ const direct=send+(!m.ai?b('ai',Sparkles,'AI bar','ai'):'')+b('format','Aa','Formatting','',m.format)+b('file',Paperclip,'Attachment')+b('link',Link,'Link')+b('signature',Signature,'Signature','wide')+gap+b('pin',Pin,'Pin draft','',m.pin)+b('trash',Trash2,'Discard draft')
+ const current=direct+b('close','Save and close','Save and close','wide')
+ const actions=[current,send+add+gap+b('more',M,'More actions'),direct,send+tools+gap+'<span class="wide">Saved</span>',send+add+gap+(m.ai?undo:b('ai',Sparkles,'AI bar','ai')),tools+gap+send]
  const menu=m.add?strip(tools+gap+b('add',X,'Close tools')):m.more?strip(b('schedule',Clock+' Schedule')+b('pin',Pin+(m.pin?' Unpin':' Pin'))+gap+b('more',X,'Close actions')):''
  const status=m.signature?strip('Sam · Northwind'+gap+b('signature',X,'Close signature')):m.schedule?strip(Clock+' Send later'+gap+b('tomorrow','Tomorrow, 9 AM')+b('schedule',X,'Cancel schedule')):m.notice?strip(m.notice+gap+b('dismiss',X,'Dismiss')):''
  const foot=n===1?'<footer><kbd>↓</kbd><kbd>↑</kbd> Navigate'+gap+'<kbd>⌘ Z</kbd> Undo rewrite</footer>':n===5?'<footer>'+Check+' Draft saved'+gap+b('pin',Pin,'Pin draft','',m.pin)+b('trash',Trash2,'Discard draft')+'</footer>':''
@@ -198,11 +206,14 @@ document.onpaste=e=>{
 document.ondragover=document.ondrop=e=>e.preventDefault()
 document.onkeydown=e=>{
  if(e.isComposing)return
+ if(m.selected&&['Backspace','Delete'].includes(e.key)&&e.target.closest('.chosen')){
+  e.preventDefault();act('remove-'+m.selected);return
+ }
  const key=e.target.dataset.input
  if(e.key==='Enter'&&key?.endsWith(' input')&&e.target.value.trim()){
   m[key.split(' ')[0]].push(e.target.value.trim());m[key]='';render()
  }else if(key==='Prompt'&&e.key==='Enter')act('rewrite')
- else if(e.key==='Escape'){m.quick=m.confirm=m.add=m.more=m.schedule=false;render()}
+ else if(e.key==='Escape'){m.selected=null;m.quick=m.confirm=m.add=m.more=m.schedule=false;render()}
 }
 document.onmousedown=e=>{if(e.target.closest('.format button'))e.preventDefault()}
 document.onclick=e=>{
@@ -220,6 +231,8 @@ document.onclick=e=>{
 }
 function act(k){
  const names=Object.keys(presets)
+ m.selected=k.startsWith('select-')?k.slice(7):null
+ if(m.selected){render();gallery.querySelector('[data-key="'+k+'"]').focus({preventScroll:true});return}
  if(k==='reset')return reset(m.name)
  if(k==='prev'||k==='next')return reset(names[(names.indexOf(m.name)+(k==='next'?1:-1)+names.length)%names.length])
  if(k.startsWith('design')){d=+k.slice(-1);all=false}

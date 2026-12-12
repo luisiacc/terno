@@ -635,7 +635,7 @@ test.describe("the new message", () => {
     await scenario("plan 130: Collapse steps away: what's written is kept in the strip, with focus; an untouched one goes, and the list reads on", async () => {
       await freshNoDrafts(page, server);
       await compose(page);
-      await page.getByTestId("compose-collapse").click();
+      await page.keyboard.press("Escape");
       await expect(page.getByTestId("composer")).toHaveCount(0);
       await expect(page.getByTestId("strip-item")).toHaveCount(0);
       await page.keyboard.press("j");
@@ -645,7 +645,7 @@ test.describe("the new message", () => {
       await body(page).click();
       await page.keyboard.type("Lo sigo luego");
       const key = await page.getByTestId("composer").getAttribute("data-draft-key");
-      await page.getByTestId("compose-collapse").click();
+      await page.keyboard.press("Escape");
       await expect(page.getByTestId("composer")).toHaveCount(0);
       await expect(page.locator(`[data-testid=strip-item][data-key="${key}"]`)).toBeFocused();
       await page.keyboard.press("Enter");
@@ -658,7 +658,7 @@ test.describe("the new message", () => {
       await page.getByTestId("compose-subject").fill("Una propuesta larguísima de colaboración ".repeat(12).trim());
       await expect(page.getByTestId("compose-title")).toHaveText("New message");
       await expect(page.getByTestId("compose-send")).toBeInViewport({ ratio: 1 });
-      await expect(page.getByTestId("compose-collapse")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId("compose-discard")).toBeInViewport({ ratio: 1 });
     });
   });
 
@@ -682,7 +682,7 @@ test.describe("the new message", () => {
     await expect(body(page)).toHaveText("Hola mundo");
     // the card has no room of its own under the text now (it holds its text): the body's own space is where a click lands
     expect((await box(page.getByTestId("compose-send"))).y - (text.y + text.height)).toBeLessThan(24);
-    for (const id of ["compose-send", "compose-send-later", "compose-pin", "compose-discard", "compose-collapse", "format-toggle", "compose-link"]) await expect(card(page).getByTestId(id)).toBeVisible();
+    for (const id of ["compose-send", "compose-send-later", "compose-pin", "compose-discard", "format-toggle", "compose-link"]) await expect(card(page).getByTestId(id)).toBeVisible();
     // nothing left in the strip above it: the only controls are the card's
     expect(await page.getByTestId("composer").locator("button").count()).toBe(await card(page).locator("button").count());
     // the title once: no label repeating it
@@ -741,7 +741,7 @@ test("plan 130: at the narrowest window, in Spanish, with a long status, every c
   const c = (await page.getByTestId("composer-card").boundingBox())!;
   // nothing runs off the side (a long From address truncates, the Pin beside it stays)
   expect(await page.getByTestId("composer-card").locator("[data-draft-scroll]").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-  for (const id of ["compose-pin", "compose-send", "format-toggle", "compose-link", "compose-discard", "compose-collapse"]) {
+  for (const id of ["compose-pin", "compose-send", "format-toggle", "compose-link", "compose-discard"]) {
     const b = (await page.getByTestId(id).boundingBox())!;
     expect(b.x).toBeGreaterThanOrEqual(c.x);
     expect(b.x + b.width).toBeLessThanOrEqual(c.x + c.width);

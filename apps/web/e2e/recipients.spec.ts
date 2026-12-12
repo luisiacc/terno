@@ -129,6 +129,15 @@ test.describe("recipient chips", () => {
       await chips(page).nth(1).locator("[data-chip-remove]").click();
       expect(await emails(page)).toEqual(["a@x.io"]);
       await expect(to(page)).toBeFocused();
+      await page.getByTestId("compose-show-cc").click();
+      await addRecipients(page, "compose-cc", "one@x.io, two@x.io");
+      const copies = page.getByTestId("compose-cc-field").getByTestId("recipient-chip");
+      await copies.first().click();
+      await expect(copies).toHaveText(["one@x.io", "two@x.io"]);
+      await expect(copies.first()).toHaveAttribute("aria-selected", "true");
+      await copies.first().locator("[data-chip-remove]").click();
+      await expect(copies).toHaveText(["two@x.io"]);
+      await expect(page.getByTestId("compose-cc")).toBeFocused();
     });
     await scenario("⌘C and ⌘X copy the selected chips as an address list; ⌘V of a list makes chips, what isn't an address kept", async () => {
       await fresh(page);

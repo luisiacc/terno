@@ -397,7 +397,8 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
     await page.keyboard.press("Escape");
     await page.getByTestId("compose-body").first().click();
     await page.keyboard.type(" Mine.");
-    await page.getByTestId("ai-strip-regenerate").click();
+    await page.getByTestId("ai-strip-rewrite").click();
+    await page.getByTestId("ai-rewrite-regenerate").click();
     await expect(page.getByTestId("ai-confirm")).toBeVisible();
     await clean(page, "the strip asking before it replaces an edit", "[data-testid=composer]");
     await page.getByTestId("ai-confirm-keep").click();

@@ -11,7 +11,7 @@ import { registerUndo, snack } from "~/lib/snack";
 import { composeFocusPending, finishComposeFocus, leaveNewDraft, leaveNewDraftWithFocus, resumeTarget, sendDraft, showNewDraft } from "~/lib/compose";
 import { discardDraft, restoreDiscarded, useDrafts } from "~/lib/drafts";
 import { setApp, useApp } from "~/state/app";
-import { DRAFT_SURFACE, DraftClose, DraftFieldsForm, DraftPin, focusSoon, DraftTail, SaveState } from "./inline-draft";
+import { DRAFT_SURFACE, DraftFieldsForm, DraftPin, focusSoon, DraftTail, SaveState } from "./inline-draft";
 import { DraftSignature, SignatureMenu } from "./composer/draft-signature";
 import { popupOpen } from "./composer/controller";
 import { ComposerFormatBar, FormatToggle, LinkButton } from "./composer/controls";
@@ -160,7 +160,7 @@ export function NewMessage() {
                   <FormatToggle controls={formatId} />
                   <AttachButton d={d} />
                   <LinkButton draftKey={key} disabled={d.sending} />
-                  <SignatureMenu d={d} className="@max-[34rem]/foot:hidden" />
+                  <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
                   <span className="ml-auto flex min-w-0">
                     <SaveState d={d} />
                   </span>
@@ -170,7 +170,6 @@ export function NewMessage() {
                     <IconButton label={t("compose.discard")} onClick={() => void discard()} data-testid="compose-discard" disabled={d.sending}>
                       <Trash2 />
                     </IconButton>
-                    <DraftClose onClick={() => leave(key)} />
                   </span>
                 </SendOrAsk>
               </div>
