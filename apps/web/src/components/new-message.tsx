@@ -1,3 +1,4 @@
+import { AiProgress } from "./composer/ai-draft";
 import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
 import { t } from "@terno/i18n";
@@ -148,6 +149,7 @@ export function NewMessage() {
               <DraftTail d={d} />
             </div>
             <div className="mt-auto shrink-0">
+              <AiProgress draftKey={key} />
               {/* plan 333: a line about snippets, when it's time (nothing otherwise) */}
               <SnippetsTip key={key} d={d} />
               {/* wraps: the status can hold a recovery action, and a narrow pane still reaches Discard */}

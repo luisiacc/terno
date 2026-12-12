@@ -1,3 +1,4 @@
+import { AiProgress } from "./composer/ai-draft";
 import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
 import { t } from "@terno/i18n";
@@ -185,6 +186,7 @@ export function PinnedDraft({ overList, beside }: {
           <DraftTail d={d} aside={ccAdds.length ? <CcOthers draftKey={key} adds={ccAdds} /> : undefined} />
         </div>
         <div className="shrink-0">
+          <AiProgress draftKey={key} />
           <div className="@container/foot flex items-center gap-1 px-2.5 pt-2 pb-2.5">
             <SendOrAsk d={d} onSend={(at) => void send(at)}>
               <SendButton d={d} onSend={(at) => void send(at)} className="mr-1.5 @max-[31rem]/foot:mr-0" />

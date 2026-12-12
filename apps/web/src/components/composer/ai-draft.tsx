@@ -342,7 +342,7 @@ function Strip({ s }: { s: AiSession & { strip: AiStrip } }) {
   return (
     <div className="@container/strip min-w-0" data-testid="ai-strip" data-edited={strip.edited || undefined} data-stopped={strip.stopped || undefined} data-fill={filled || undefined}
       onKeyDown={(e) => {
-        if (expanded && e.key === "Escape" && !e.defaultPrevented) {
+        if (expanded && e.key === "Escape" && !e.nativeEvent.isComposing && !e.defaultPrevented) {
           e.preventDefault();
           e.stopPropagation();
           setExpanded(false);
@@ -396,6 +396,18 @@ function stripChecks(strip: AiStrip): string[] {
     ...(strip.decision ? [t("aiDraft.check.answer", { answer: strip.decision.label })] : []),
     ...(strip.readFailed ? [t("aiDraft.check.readFailed")] : []),
   ];
+}
+
+/** Progress and Stop stay with Send even when the editor is taller than its pane. */
+export function AiProgress({ draftKey }: { draftKey: string }) {
+  const s = useAiDraft((state) => state.sessions[draftKey]);
+  if (!s || s.guard || s.confirm) return null;
+  if (s.phase !== "writing" && s.phase !== "waitingBody" && s.phase !== "reading" && !(s.phase === "resolving" && !s.lookingUp)) return null;
+  return (
+    <div data-ai-row={draftKey} className="px-2.5 pt-1 pb-3" role="group" aria-label={t("aiDraft.label")} data-testid="ai-row">
+      <Status s={s} />
+    </div>
+  );
 }
 
 function Status({ s }: { s: AiSession }) {
@@ -687,14 +699,13 @@ export function AiRow({ draftKey }: { draftKey: string }) {
         if (s.strip) return <Strip s={s as AiSession & { strip: AiStrip }} />;
         return s.who || s.lookingUp ? <Who s={s} /> : null;
       case "resolving":
-        return s.lookingUp ? <Who s={s} /> : <Status s={s} />;
-      case "reading":
-        return <Status s={s} />;
+        return s.lookingUp ? <Who s={s} /> : null;
       case "question":
         return <Question s={s} />;
+      case "reading":
       case "writing":
       case "waitingBody":
-        return <Status s={s} />;
+        return null;
       case "choice":
         return <Choice s={s} />;
       case "strip":

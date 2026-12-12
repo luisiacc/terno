@@ -573,7 +573,7 @@ function imageHooks(draftKey: string): ImageHooks {
 /** Where a link's bubble has room: its draft's own scroller, or the reader down to the composer's foot. */
 function bubbleBounds(wrap: HTMLElement): { top: number; bottom: number } | null {
   const own = wrap.closest("[data-draft-scroll]");
-  const bar = wrap.closest("form")?.querySelector("[data-draft-format]")?.getBoundingClientRect();
+  const bar = wrap.previousElementSibling?.matches("[data-draft-format]") ? wrap.previousElementSibling.getBoundingClientRect() : null;
   if (own) {
     const view = own.getBoundingClientRect();
     return { top: Math.max(view.top, bar?.bottom ?? 0), bottom: view.bottom };

@@ -29,7 +29,7 @@ it("metadata-only updates do not repeat huge-draft toolbar scans or dirty the bo
     const result = create(...args); view = result.view; return result;
   });
   const format = vi.spyOn(editor, "formatState");
-  const host = document.body.appendChild(document.createElement("div"));
+  const host = document.body.appendChild(document.createElement("form"));
   const root = createRoot(host);
   const key = createDraft({ ...newFields(1), bodyText: Array.from({ length: 3000 }, (_, i) => `${i} authored line`).join("\n") });
   setDraftTransport(async () => null);
@@ -37,6 +37,17 @@ it("metadata-only updates do not repeat huge-draft toolbar scans or dirty the bo
   try {
     await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
     await frame();
+    const scan = vi.spyOn(host, "querySelector");
+    const threshold = view!.props.scrollThreshold as { top: number };
+    expect(threshold.top).toBe(0);
+    const bar = document.createElement("div");
+    bar.dataset.draftFormat = "";
+    Object.defineProperty(bar, "offsetHeight", { value: 48 });
+    host.prepend(bar);
+    expect(threshold.top).toBe(48);
+    expect(scan).not.toHaveBeenCalled();
+    scan.mockRestore();
+    bar.remove();
     const before = useDrafts.getState().drafts[key]!;
     const doc = view!.state.doc;
     format.mockClear();

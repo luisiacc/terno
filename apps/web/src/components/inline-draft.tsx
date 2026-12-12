@@ -1,3 +1,4 @@
+import { AiProgress } from "./composer/ai-draft";
 import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
 import { windowAccountList } from "~/state/space-scope";
@@ -718,6 +719,7 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
             <DraftTail d={d} aside={ccAdds.length && !recovering ? <CcOthers draftKey={d.key} adds={ccAdds} /> : undefined} />
             {/* Send stays on screen however long the draft or the conversation is (plan 158); what's written fades under it. Sticky stops at the scroller's padding: that's what clears a pinned card */}
             <div data-draft-foot className="sticky bottom-0 z-[1] rounded-b-xl bg-(--draft-bg) before:pointer-events-none before:absolute before:inset-x-0 before:-top-3 before:h-3 before:bg-linear-to-t before:from-(--draft-bg) before:to-transparent">
+            <AiProgress draftKey={d.key} />
             {/* plan 333: a line about snippets, when it's time (nothing otherwise) */}
             <SnippetsTip key={d.key} d={d} />
             <div className="@container/foot flex flex-wrap items-center gap-1 px-2.5 pt-2 pb-2.5">

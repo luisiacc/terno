@@ -9,7 +9,7 @@ import { glanceNow, setGlance, useAiDraftUi, useCanDraft, useNote } from "~/lib/
 import { openAiDraft } from "~/lib/ai-draft";
 import { useDrafts } from "~/lib/drafts";
 import { AiPreview, AiRow } from "./ai-draft";
-import { useController } from "./controller";
+import { controllerFor, useController } from "./controller";
 
 /**
  * Plan 133: the doors to the AI row and preview: each renders nothing until the draft has the row up. The Sparkles
@@ -80,7 +80,11 @@ export function AiDraftButton({ draftKey, threadId, disabled, testId }: { draftK
   if (!offered || strip) return null;
   const fill = /^fill:(\d+)$/.exec(glance);
   const gaps = !note && fill ? Number(fill[1]) : 0;
-  const open = () => openAiDraft({ ...(draftKey ? { key: draftKey } : {}), ...(threadId !== undefined ? { threadId } : {}) });
+  const open = (event: React.MouseEvent) => {
+    // The footer button leaves as soon as work starts. Give its keys back to the editor first.
+    if (draftKey && event.currentTarget === document.activeElement) controllerFor(draftKey)?.focus("keep");
+    openAiDraft({ ...(draftKey ? { key: draftKey } : {}), ...(threadId !== undefined ? { threadId } : {}) });
+  };
   if (note || gaps) {
     const label = gaps ? t("aiDraft.button.fill") : t("aiDraft.button.write");
     return (

@@ -816,7 +816,8 @@ test.describe("drafting with AI (plan 133)", () => {
       await openThread(page, /Contract review/);
       await openField(page);
       await body(page).fill("say that this is just fine");
-      await page.keyboard.press(CMD_J);
+      await expect(page.getByTestId("compose-ai")).toHaveAttribute("data-ready", "true");
+      await page.getByTestId("compose-ai").press("Enter");
       // while it writes, the instruction stays where it was typed, dimmed, until the stream takes its place
       await expect(body(page)).toHaveText("say that this is just fine");
       await streaming(page);
@@ -952,6 +953,19 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(card.getByTestId("compose-body")).toContainText("That works for me");
       await card.getByTestId("ai-strip-undo").click();
       await expect(card.getByTestId("compose-body")).toHaveText("say that this is just fine");
+
+      // A running fill has to be stoppable from the first line even with the end far below it.
+      const editor = card.getByTestId("compose-body");
+      await editor.fill("Hello [name],\n" + "A line of the long reply.\n".repeat(80));
+      await editor.press(process.platform === "darwin" ? "Meta+ArrowUp" : "Control+Home");
+      await expect(card.getByTestId("compose-ai")).toHaveAccessibleName("Fill in with AI");
+      fakeDraft.firstTokenMs = 3000;
+      await editor.press(CMD_J);
+      await expect(card.getByTestId("ai-row-stop")).toBeInViewport({ ratio: 1 });
+      await expect(editor).toBeFocused();
+      expect(await card.locator("[data-draft-scroll]").evaluate((el) => el.scrollTop < el.clientHeight && el.scrollHeight > 2 * el.clientHeight)).toBe(true);
+      await card.getByTestId("ai-row-stop").click();
+      fakeDraft.firstTokenMs = 0;
     });
     await scenario("send blocked: ⌘↵, Send and Send Later all stop at the row, which offers the choice", async () => {
       await fresh(page, server);
@@ -1608,6 +1622,11 @@ test.describe("drafting with AI (plan 133)", () => {
         const actions = await box("ai-actions"), changes = await box("ai-rewrite-options");
         expect(changes.x).toBe(actions.x);
         expect(changes.width).toBe(actions.width);
+        const input = page.getByTestId("ai-change-input");
+        await input.focus();
+        await input.dispatchEvent("keydown", { key: "Escape", isComposing: true });
+        await expect(input).toBeFocused();
+        await expect(options).toBeVisible();
         await page.keyboard.press("Escape");
         await expect(options).toHaveCount(0);
         await page.getByTestId("ai-strip-voice").click();
