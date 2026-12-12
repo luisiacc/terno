@@ -147,7 +147,8 @@ test.describe("formatting the selection", () => {
     await pressed(popup.getByTestId("format-quote"));
     await popup.getByTestId("format-quote").click();
     await expect(body(page).locator("p")).toHaveText(["Agenda", "Review", "Next steps"]);
-    // A narrow pinned pane needs two rows. The last control stays inside the editor.
+    // Give the wrapped toolbar enough height, then leave room for only one row.
+    await select(page, "Agenda");
     await popup.evaluate((el) => { el.parentElement!.style.width = "248px"; });
     await expect.poll(() => popup.evaluate((el) => {
       const bounds = el.parentElement!.getBoundingClientRect();
@@ -155,6 +156,18 @@ test.describe("formatting the selection", () => {
       return box.left >= bounds.left && box.right <= bounds.right && el.scrollWidth <= el.clientWidth;
     })).toBe(true);
     await expect(popup.getByTestId("selection-link")).toBeInViewport();
+    await expect(popup.locator("[data-slot=toolbar-separator]")).toHaveCount(0);
+    await select(page, "Review");
+    await popup.evaluate((el) => {
+      const wrap = el.parentElement!;
+      wrap.setAttribute("data-draft-scroll", "");
+      wrap.style.height = "120px";
+    });
+    await expect(popup).toHaveCSS("flex-wrap", "nowrap");
+    expect(await popup.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(popup).toBeVisible();
+    await page.keyboard.press("Alt+F10");
+    await expect(popup.getByTestId("format-bold")).toBeFocused();
   });
 
   test("selection toolbar waits for the drag, follows the selected text and leaves on blur", async ({ app: page }) => {

@@ -39,7 +39,7 @@ import { TextSelection, type EditorState } from "prosemirror-state";
 import { closeHistory, undo, undoDepth, redoDepth } from "prosemirror-history";
 import { Fragment, Node as PMNode } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment as ReactFragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { attachBody, bodyCheckpoint, draftEditsHeld, editDraft, enterEditorBodyConstruction, keptEditorBody, materialize, retainedBodyState, useDrafts, validBodyCheckpoint, type BodyCheckpoint } from "~/lib/drafts";
 import { useDraftRecovery } from "~/lib/draft-recovery-ui";
@@ -1084,7 +1084,9 @@ const GROUPS: Group[] = [
   },
 ];
 
-const selectionGroups = ["style", "strike", "size", "lists", "quote"].map((id) => GROUPS.find((group) => group.id === id)!);
+const selectionGroups = [["style", "strike"], ["size"], ["lists", "quote"]].map((ids) =>
+  ids.map((id) => GROUPS.find((group) => group.id === id)!),
+);
 
 function SelectionToolbar({ draftKey, tools, view }: { draftKey: string; tools: ReturnType<typeof useSelectionTools>; view: EditorView }) {
   const c = useController(draftKey);
@@ -1094,10 +1096,14 @@ function SelectionToolbar({ draftKey, tools, view }: { draftKey: string; tools: 
   return (
     <Toolbar
       ref={tools.bar} aria-label={t("compose.format.toolbar")} aria-keyshortcuts="Alt+F10" data-testid="selection-toolbar" data-own-keys
-      className="absolute z-20 flex w-max max-w-[calc(100%-0.5rem)] flex-wrap items-center justify-center-safe gap-px overflow-x-auto rounded-lg surface-glass p-1 shadow-popover"
+      className="absolute z-20 flex w-max max-w-[calc(100%-0.5rem)] flex-wrap items-center justify-center-safe gap-x-1.5 gap-y-px overflow-x-auto rounded-lg surface-glass p-1 shadow-popover data-[compact]:flex-nowrap data-[compact]:gap-x-0.5 data-[compact]:[&_button]:min-w-6 data-[compact]:[&_button_svg+svg]:hidden"
       onMouseDown={keepFocus}
     >
-      {selectionGroups.map((group) => <FormatGroup key={group.id} group={group} c={c} s={s} last={false} />)}
+      {selectionGroups.map((groups) => (
+        <ToolbarGroup key={groups[0]!.id} className="shrink-0 gap-px">
+          {groups.map((group) => <ReactFragment key={group.id}>{group.render(c, s)}</ReactFragment>)}
+        </ToolbarGroup>
+      ))}
       <ToolbarGroup className="shrink-0 gap-px">
         <Tool label={t(link ? "compose.link.edit" : "compose.link.button")} keys="mod+l" onRun={c.openLink} testId="selection-link">
           {link ? <Pencil /> : <Link2 />}

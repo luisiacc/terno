@@ -20,16 +20,24 @@ function place(view: EditorView, bar: HTMLElement) {
   const end = view.coordsAtPos(to, -1);
   const visible = (r: typeof start) => r.bottom > top && r.top < bottom;
   const first = visible(start), last = visible(end);
-  bar.style.flexWrap = bottom - top < 112 ? "nowrap" : "";
-  const height = bar.offsetHeight, width = bar.offsetWidth;
   const gap = 8;
-  const above = start.top - height - gap;
-  const below = end.bottom + gap;
-  const y = first && above >= top ? above : last && below + height <= bottom ? below : null;
-  // For a selection taller than the pane, stay at its visible end. Never obscure the active line.
   const edge = !last || (first && head === from) ? start : end;
-  const fallback = edge.top - height - gap >= top ? edge.top - height - gap : edge.bottom + gap;
-  const anchorY = y ?? fallback;
+  function position(height: number) {
+    if (first && start.top - height - gap >= top) return start.top - height - gap;
+    if (last && end.bottom + gap + height <= bottom) return end.bottom + gap;
+    // A long selection can fill the pane. Stay beside the visible end.
+    return edge.top - height - gap >= top ? edge.top - height - gap : edge.bottom + gap;
+  }
+  // A short pane may fit a single scrollable row on one side but not two wrapped rows.
+  bar.removeAttribute("data-compact");
+  let height = bar.offsetHeight;
+  let anchorY = position(height);
+  if (anchorY + height > bottom) {
+    bar.setAttribute("data-compact", "");
+    height = bar.offsetHeight;
+    anchorY = position(height);
+  }
+  const width = bar.offsetWidth;
   if ((!first && !last) || anchorY < top || anchorY + height > bottom) {
     bar.style.visibility = "hidden";
     return;
