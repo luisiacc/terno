@@ -57,3 +57,16 @@ Nothing is read until the long press; one `people.person` with four conversation
 ## Out of scope
 
 Copy address (a native clipboard module), Reply to them only, Conversations with them, Done/Later in the card (the page has them), People's list rows (a tap there still opens the page: it's People's own navigation).
+
+## Astra's code review
+
+Eight findings; what each became:
+
+1. *Open in People led to a dead end where People isn't offered* (no AI: the backend has no page for anyone). Fixed: the entry shows only where AI features are offered (`aiFeaturesOffered`, the backend's own gate); otherwise the card is who they are alone and reads nothing. Test: `message-header.test.tsx`, "without People".
+2. *A pending action is lost if another menu replaces a closing one before it's dismissed.* Not taken: the sheet is modal, and opening another menu takes a long press or a swipe's More, longer than the sheet takes to go (220 ms, then the system's dismissal).
+3. *Own-address detection disagreed with People (+tags, aliases).* Fixed: the conversation's identities, as Reply's (`identitiesIn`: your accounts by `personKey`, and every address a sent message here came from), plus a message sent from here. Test: "none for your own".
+4. *An address-only sender had no selectable address.* Fixed: the heading is selectable when it is the address. Test: "an address alone".
+5. *A failed refresh left stale items without a word.* Fixed: the failure line shows over what's kept, as the page does. Test: "a refresh that fails".
+6. *The dismissed menu kept the message (its bodies) until the next one.* Fixed: the host lets the last menu go once it's gone, and the opener keeps only the address, name, account and conversation id. (No unit test: what's retained isn't observable from the tree.)
+7. *The reader's tests never drove the reader.* Fixed: the header is its own component (`ui/message-header.tsx`), tested with the real opener and menu store: face, long press, VoiceOver's action, the fold, your own, a preview, and the sheet closing with the message.
+8. *The Android test couldn't catch an early run.* Fixed: the sheet's way out is held; nothing runs while it's still drawn, then exactly once.
