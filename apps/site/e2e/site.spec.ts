@@ -1,4 +1,5 @@
 /** Plan 97: terno.app as deployed (the built pages behind the Worker). */
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { contrast } from "@terno/ui/themes/color";
 import { expect, test } from "@playwright/test";
@@ -1781,6 +1782,8 @@ test("the social preview loads at its advertised dimensions", async ({ page }) =
   const response = await page.goto(url.pathname);
   expect(response?.status()).toBe(200);
   expect(response?.headers()["content-type"]).toContain("image/jpeg");
-  expect((await response!.body()).length).toBeLessThan(200_000);
+  const jpeg = await response!.body();
+  expect(jpeg.length).toBeLessThan(200_000);
+  expect(jpeg.equals(readFileSync(new URL("../public/shots/terno-inbox.jpg", import.meta.url)))).toBe(true);
   expect(await page.locator("img").evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([1200, 630]);
 });
