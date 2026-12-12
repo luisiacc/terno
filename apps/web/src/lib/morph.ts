@@ -2,6 +2,8 @@ import { flushSync } from "react-dom";
 import { motionMs, useAppearance } from "~/lib/appearance";
 
 interface Transition {
+  /** rejects when the browser skips the transition (a newer one, a duplicate name, a hidden window): the update runs anyway */
+  ready?: Promise<void>;
   finished: Promise<void>;
   skipTransition: () => void;
 }
@@ -46,6 +48,8 @@ export function morph(update: () => void, pairs: readonly MorphPair[] = []): voi
     throw error;
   }
   running = transition;
+  // a skip is expected (a second change cuts this one short), never an error to report: the change lands without the glide
+  transition.ready?.catch(() => {});
   void transition.finished
     .catch(() => {})
     .finally(() => {

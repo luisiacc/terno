@@ -176,3 +176,25 @@ test("plan 271: a pair drawn otherwise after (another size), or not wholly in vi
     expect(still()).toBe(false);
   }
 });
+
+test("a transition the browser skips (another change, a duplicate name, a hidden window) rejects its ready: handled, the change still lands", async () => {
+  rows([10]);
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    setApi((update: () => void) => {
+      pending = update;
+      return { ready: Promise.reject(new DOMException("Transition was aborted because of invalid state", "InvalidStateError")), finished: Promise.resolve(), skipTransition: () => {} };
+    });
+    const update = vi.fn();
+    morph(update);
+    // the browser runs the update of a skipped transition all the same
+    pending!();
+    expect(update).toHaveBeenCalledOnce();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
