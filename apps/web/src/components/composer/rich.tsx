@@ -212,7 +212,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
             for (const l of listeners) l();
           }
         }
-        updateBubble(view);
+        updateBubble(view, format);
       };
       const schedule = () => {
         if (!frame) frame = requestAnimationFrame(publish);
@@ -468,10 +468,10 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
   }, [sending]);
 
   const selectionTools = useSelectionTools(viewRef, wrapRef, refreshRef, draftKey);
-  function updateBubble(view: EditorView) {
+  function updateBubble(view: EditorView, format: FormatState) {
     const wrap = wrapRef.current;
-    const at = view.hasFocus() || selectionTools.bar.current?.contains(document.activeElement) ? linkAt(view.state) : null;
-    if (selectionTools.update(view, at) || !at || !wrap) return setBubble((b) => (b ? null : b));
+    const at = format.link && wrap?.contains(document.activeElement) ? linkAt(view.state) : null;
+    if (selectionTools.update(view, at, format.selectedText) || !at || !wrap) return setBubble((b) => (b ? null : b));
     const start = view.coordsAtPos(at.from);
     const box = wrap.getBoundingClientRect();
     // a bubble below the last visible line would be cut off under a draft's own scroller (plan 130), or sit on the foot
@@ -498,7 +498,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
   useEffect(() => {
     const scroller = bubbleOpen ? wrapRef.current?.closest("[data-draft-scroll], [data-reader-scroller]") : null;
     if (!scroller) return;
-    const place = () => { if (viewRef.current) updateBubble(viewRef.current); };
+    const place = () => refreshRef.current();
     scroller.addEventListener("scroll", place, { passive: true });
     const resized = new ResizeObserver(place);
     resized.observe(scroller);
@@ -1103,7 +1103,7 @@ function SelectionToolbar({ draftKey, tools, view }: { draftKey: string; tools: 
       </Tool>
       {link && (
         <>
-          <Tool label={t("compose.link.open")} onRun={() => openLink(link.href)} testId="selection-link-open"><ExternalLink /></Tool>
+          <Tool label={`${t("compose.link.open")} · ${link.href}`} onRun={() => openLink(link.href)} testId="selection-link-open"><ExternalLink /></Tool>
           <Tool label={t("compose.link.remove")} onRun={() => { if (view.editable) removeLink(view, link); c.focus(); }} testId="selection-link-remove"><Unlink /></Tool>
         </>
       )}

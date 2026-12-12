@@ -1,4 +1,4 @@
-import { NodeSelection, type Selection } from "prosemirror-state";
+import type { Selection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useFormatBar } from "./controller";
@@ -21,14 +21,15 @@ function place(view: EditorView, bar: HTMLElement) {
   const visible = (r: typeof start) => r.bottom > top && r.top < bottom;
   const first = visible(start), last = visible(end);
   const height = bar.offsetHeight, width = bar.offsetWidth;
-  const above = start.top - height - 6;
-  const below = end.bottom + 6;
+  const gap = 8;
+  const above = start.top - height - gap;
+  const below = end.bottom + gap;
   const y = first && above >= top ? above : last && below + height <= bottom ? below : null;
   // For a selection taller than the pane, stay at its visible end. Never obscure the active line.
   const edge = !last || (first && head === from) ? start : end;
-  const fallback = edge.top - height - 6 >= top ? edge.top - height - 6 : edge.bottom + 6;
+  const fallback = edge.top - height - gap >= top ? edge.top - height - gap : edge.bottom + gap;
   const anchorY = y ?? fallback;
-  if ((!first && !last) || (y === null && !visible(edge)) || anchorY < top || anchorY + height > bottom) {
+  if ((!first && !last) || anchorY < top || anchorY + height > bottom) {
     bar.style.visibility = "hidden";
     return;
   }
@@ -45,11 +46,10 @@ export function useSelectionTools(viewRef: RefObject<EditorView | null>, wrapRef
   const dragging = useRef(false);
   const [target, setTarget] = useState<Target | null>(null);
 
-  function update(view: EditorView, link: Target["link"]) {
+  function update(view: EditorView, link: Target["link"], selectedText: boolean) {
     const selection = view.state.selection;
     if (dismissed.current && !dismissed.current.eq(selection)) dismissed.current = null;
-    const selected = !selection.empty && !(selection instanceof NodeSelection) && !useFormatBar.getState().shown;
-    if (!selected && !bar.current) return false;
+    const selected = selectedText && !useFormatBar.getState().shown;
     const show = selected && !dismissed.current && !dragging.current && view.editable && !view.composing &&
       (view.hasFocus() || bar.current?.contains(document.activeElement));
     setTarget((prev) => !show ? null : prev?.selection === selection && prev.link?.href === link?.href ? prev : { selection, link });
@@ -75,6 +75,13 @@ export function useSelectionTools(viewRef: RefObject<EditorView | null>, wrapRef
       document.addEventListener("pointercancel", release, true);
       if (bar.current) setTarget(null);
     };
+    // Native text drag cancels the pointer before the user has dropped the selection.
+    const drag = () => {
+      document.removeEventListener("pointercancel", release, true);
+      document.removeEventListener("pointerup", release, true);
+      dragging.current = true;
+      setTarget(null);
+    };
     const key = (event: KeyboardEvent) => {
       if (!bar.current || bar.current.style.visibility === "hidden" || event.isComposing) return;
       if (event.key === "Escape") {
@@ -88,10 +95,14 @@ export function useSelectionTools(viewRef: RefObject<EditorView | null>, wrapRef
       event.stopPropagation();
     };
     view.dom.addEventListener("pointerdown", start);
+    view.dom.addEventListener("dragstart", drag);
+    view.dom.addEventListener("dragend", release);
     wrap.addEventListener("keydown", key, true);
     for (const name of ["focusin", "focusout", "compositionstart", "compositionend"]) wrap.addEventListener(name, sync);
     return () => {
       view.dom.removeEventListener("pointerdown", start);
+      view.dom.removeEventListener("dragstart", drag);
+      view.dom.removeEventListener("dragend", release);
       wrap.removeEventListener("keydown", key, true);
       for (const name of ["focusin", "focusout", "compositionstart", "compositionend"]) wrap.removeEventListener(name, sync);
       document.removeEventListener("pointerup", release, true);
@@ -113,8 +124,14 @@ export function useSelectionTools(viewRef: RefObject<EditorView | null>, wrapRef
     if (pane) observer.observe(pane);
     const foot = el.closest("form")?.querySelector("[data-draft-foot]");
     if (foot) observer.observe(foot);
+    const unsubscribe = useFormatBar.subscribe(({ shown }) => {
+      if (!shown) return;
+      if (el.contains(document.activeElement)) view.focus();
+      setTarget(null);
+    });
     document.addEventListener("scroll", sync, true);
     return () => {
+      unsubscribe();
       document.removeEventListener("scroll", sync, true);
       observer.disconnect();
     };

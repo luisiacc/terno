@@ -96,3 +96,39 @@ it("metadata-only updates do not repeat huge-draft toolbar scans or dirty the bo
     await act(async () => root.unmount()); forgetDraft(key); host.remove(); capture.mockRestore(); format.mockRestore();
   }
 });
+
+it("the selection toolbar stops following scroll when Aa opens, even with the text still selected", async () => {
+  const { useFormatBar } = await import("./controller");
+  const shown = useFormatBar.getState().shown;
+  useFormatBar.setState({ shown: false });
+  const host = document.body.appendChild(document.createElement("form"));
+  const root = createRoot(host);
+  const key = createDraft({ ...newFields(1), bodyText: "Selected words" });
+  setDraftTransport(async () => null);
+  const add = vi.spyOn(document, "addEventListener");
+  const remove = vi.spyOn(document, "removeEventListener");
+  const frame = () => act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+  try {
+    await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
+    const body = host.querySelector<HTMLElement>("[data-testid=compose-body]")!;
+    await act(async () => {
+      body.focus();
+      document.getSelection()!.selectAllChildren(body.querySelector("p")!);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    await frame();
+    expect(host.querySelector("[data-testid=selection-toolbar]")).toBeTruthy();
+    const scroll = add.mock.calls.find(([type, , capture]) => type === "scroll" && capture === true);
+    expect(scroll).toBeDefined();
+    await act(async () => useFormatBar.setState({ shown: true }));
+    await frame();
+    expect(remove).toHaveBeenCalledWith(...scroll!);
+  } finally {
+    await act(async () => root.unmount());
+    useFormatBar.setState({ shown });
+    forgetDraft(key);
+    host.remove();
+    add.mockRestore();
+    remove.mockRestore();
+  }
+});

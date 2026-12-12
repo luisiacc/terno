@@ -9,3 +9,10 @@ Use existing scheduled editor updates, bounded endpoint geometry and local posit
 ## Revisions after the Codex review
 
 Use the editor frame scheduler for pointer release, focus, composition and selection changes. Keep dismissal until the range changes. Support Alt+F10 in lists as well as normal Tab where it moves focus. Applying a mark returns focus to the selected text. Put existing link actions in the selection toolbar, keeping the caret bubble. Bound placement to visible endpoints, clear of the sticky header and footer.
+
+## Code review and tests
+
+- Keep the recipient row clear when selecting the first line. Show the destination of selected links on Open link, and keep the caret bubble reachable by keyboard.
+- Opening Aa from a keyboard-focused popup returns focus to the editor. The popup releases its scroll listener and resize observer on that transition, verified by a mounted editor test.
+- Native dragging cancels its pointer before the drop. Wait for drag end. Select All in a blank draft or over images alone has no text to format. Reuse the existing shared-mark scan to detect that case.
+- Added regression checks for all five review findings. Verified new, inline and pinned drafts, real pointer selection, keyboard entry, Escape, scrolling, link actions and both themes. All 35 targeted browser cases passed including two optional captures and a rerun after scoping the app-ready selector in the autolink reload test. All 27 unit cases passed including the probe-only test. Lint and typecheck passed.

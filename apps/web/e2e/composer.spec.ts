@@ -98,13 +98,17 @@ test.describe("formatting the selection", () => {
     await page.keyboard.press("Enter");
     await select(page, "gracias");
     await expect(page.getByTestId("link-bubble")).toHaveCount(0);
+    await expect(popup.getByTestId("selection-link-open")).toHaveAccessibleName(/example.org/);
     await popup.getByTestId("selection-link-remove").click();
     await expect(body(page).locator("a")).toHaveCount(0);
     await page.keyboard.press("ArrowRight");
     await expect(popup).toHaveCount(0);
     await page.keyboard.press("Shift+ArrowLeft");
     await expect(popup).toBeVisible();
+    await page.keyboard.press("Alt+F10");
+    await expect(popup.getByTestId("format-bold")).toBeFocused();
     await toggle.click();
+    await expect(body(page)).toBeFocused();
     await expect(popup).toHaveCount(0);
     await expect(page.getByTestId("format-bar")).toBeVisible();
   });
@@ -115,6 +119,10 @@ test.describe("formatting the selection", () => {
     await page.getByTestId("format-toggle").click();
     const editor = body(page);
     const popup = page.getByTestId("selection-toolbar");
+    await editor.focus();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(popup).toHaveCount(0);
     await editor.fill("Can we move the review to Friday?");
     const line = await editor.evaluate((el) => {
       const range = document.createRange();
@@ -130,6 +138,13 @@ test.describe("formatting the selection", () => {
     await expect(popup).toBeInViewport();
     const box = (await popup.boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(line.bottom);
+    await editor.dispatchEvent("pointerdown", { button: 0 });
+    await editor.dispatchEvent("dragstart");
+    await editor.dispatchEvent("pointercancel");
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(popup).toHaveCount(0);
+    await editor.dispatchEvent("dragend");
+    await expect(popup).toBeVisible();
     await page.getByTestId("compose-subject").focus();
     await expect(popup).toHaveCount(0);
     await editor.fill("The first paragraph.\n" + "Another line.\n".repeat(48));
