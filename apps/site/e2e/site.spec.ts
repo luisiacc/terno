@@ -1252,6 +1252,31 @@ test("Horizon loads its landscape and links to the example and downloads in both
   }
 });
 
+test("Horizon keeps the English count together and balances the longer Spanish heading", async ({ page }) => {
+  for (const [path, width] of [["/", 390], ["/es/", 430]] as const) {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto(path);
+    const lines = await page.locator("#wm-title").evaluate(async heading => {
+      await document.fonts.ready;
+      const range = document.createRange();
+      const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+      const rows = new Map<number, string>();
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent!;
+        for (const word of text.matchAll(/\S+/g)) {
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          const y = Math.round(range.getBoundingClientRect().top);
+          rows.set(y, [rows.get(y), word[0]].filter(Boolean).join(" "));
+        }
+      }
+      return [...rows.values()];
+    });
+    expect(lines).toHaveLength(2);
+    if (path === "/") expect(lines).toEqual(["43 unread.", "Only 3 need you."]);
+  }
+});
+
 test("Lumen keeps the transparent two-window hero", async ({ page }) => {
   await page.clock.install();
   await page.goto("/designs/lumen/");

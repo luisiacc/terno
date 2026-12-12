@@ -202,7 +202,7 @@ export const Letter: HomeDesign = ({ copy }) => {
           {/* “What matters”, the whole story: what needs you listed, opened, marked Done */}
           <section id={WM_ANCHOR} aria-labelledby="wm-title" className="horizon-wide">
             <h2 id="wm-title">
-              {c.problem.title.slice(0, countEnd)}<span className="inline-block">{c.problem.title.slice(countEnd)}</span>
+              {c.problem.title.slice(0, countEnd)}<span className={copy.lang === "en" ? "inline-block" : undefined}>{c.problem.title.slice(countEnd)}</span>
             </h2>
             <p className="horizon-copy">{c.problem.body}</p>
             <p className="mt-3 text-[15px] leading-relaxed text-(--l-muted)" data-testid="part-pro">
