@@ -1101,7 +1101,9 @@ export function FormatBar({ draftKey, className }: { draftKey: string; className
       if (!widths.current) {
         const groups = [...el.querySelectorAll<HTMLElement>("[data-format-group]")];
         if (groups.length < GROUPS.length) return;
-        widths.current = groups.map((g) => g.getBoundingClientRect().width + (g.nextElementSibling?.getAttribute("data-slot") === "toolbar-separator" ? 9 : 0));
+        // Count the gaps and separator margins between consecutive groups, including fractional pixels.
+        const boxes = groups.map((group) => group.getBoundingClientRect());
+        widths.current = boxes.map((box, i) => (boxes[i + 1]?.left ?? box.right) - box.left);
       }
       const w = widths.current;
       const room = el.clientWidth - 8;
@@ -1154,10 +1156,10 @@ export function FormatBar({ draftKey, className }: { draftKey: string; className
 function FormatGroup({ group, c, s, last }: { group: Group; c: ComposerController; s: FormatState; last: boolean }) {
   return (
     <>
-      <ToolbarGroup data-format-group={group.id} className="gap-px">
+      <ToolbarGroup data-format-group={group.id} className="shrink-0 gap-px">
         {group.render(c, s)}
       </ToolbarGroup>
-      {group.sep && !last && <ToolbarSeparator />}
+      {group.sep && !last && <ToolbarSeparator className="mx-0.5" />}
     </>
   );
 }

@@ -665,6 +665,7 @@ test.describe("the new message", () => {
   test("the new message's card holds its text, Send at its foot; a click below the words writes at their end", { tag: "@variant" }, async ({ app: page }) => {
     await compose(page);
     await body(page).click();
+    await expect.poll(() => page.getByTestId("format-bar").evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBe(0);
     await page.keyboard.type("Hola");
     const bar = await box(page.getByTestId("format-bar")), c = await box(card(page)), pane = await box(page.getByTestId("composer")), text = await box(body(page));
     // room to write; the owner (after plan 160): the card is as tall as it holds, not the pane's foot ("too tall")
