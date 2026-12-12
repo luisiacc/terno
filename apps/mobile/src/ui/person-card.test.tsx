@@ -150,6 +150,12 @@ describe("plan 422: what the card shows", () => {
     expect(cardParts(page({ conversations: [thread(9, "Open now"), ...two], lastSummary: "x", lastSummaryOf: 9 }) as never, 9, 0).summaryOf).toBeNull();
   });
 
+  it("a conversation's words on one run: a letter's line breaks folded (Dear Luis,⏎…)", async () => {
+    h.answer = { data: page({ conversations: [thread(8, "Lunch", "Dear Luis,\n\n19 November  is it")] }), error: null };
+    await render();
+    expect(buttons()).toEqual([expect.stringMatching(/, Dear Luis, 19 November is it$/)]);
+  });
+
   it("nothing open and no other conversation: no empty sections", async () => {
     h.answer = { data: page({ conversations: [thread(9, "Open now")] }), error: null };
     await render();

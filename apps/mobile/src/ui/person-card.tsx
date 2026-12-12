@@ -156,7 +156,8 @@ function Conversation({ thread, summary, onPress }: { thread: ThreadSummary; sum
   const p = usePalette();
   const subject = thread.subject || t("common.noSubject");
   const date = listDate(thread.lastDate);
-  const line = summary ?? thread.snippet;
+  // one run of words: a summary or a snippet may hold line breaks (a letter's "Dear Luis,")
+  const line = (summary ?? thread.snippet).replace(/\s+/g, " ").trim();
   return (
     <Row label={[subject, date, line].filter(Boolean).join(", ")} onPress={onPress}>
       <View style={styles.l1}>
