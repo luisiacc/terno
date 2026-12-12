@@ -24,8 +24,9 @@ import { scheduleChanges } from "../../today-schedule";
  * Message-ID only when it's the account's one message with it) and the item's own: its source, its place in the message and
  * a hash of its words as the reader first wrote them (`today.identities`, SQL v92). The value carries a fallback: the item's
  * kind and due day as read. An act lands on the item its key names, else on the message's one item of that kind and day
- * (two devices that worded it differently), else (plan 413) on the message's one item from that source whatever its day (or
- * kind, but a follow-up's role), when the act's own device read the message so too (`one`), else it waits.
+ * (two devices that worded it differently) when the act's own device read only one of that kind and day there too
+ * (`oneKind`), else (plan 413) on the message's one item from that source whatever its day (or kind, but a follow-up's role),
+ * when the act's own device read the message so too (`one`), else it waits.
  *
  * **Waiting** (plan 413). An act whose message or item isn't here waits in the mirror (anchored by its message key) and lands
  * when the reader writes the item (`extracted`, after the reader's commit), for as long as it lives (120 days from its
@@ -38,7 +39,10 @@ import { scheduleChanges } from "../../today-schedule";
  * matters' matcher; and an act older than the row's own last decision by the person (the act that put it so, else when they
  * closed it or changed its day) leaves the row as it is, and the rows it would close or reopen with it (plan 413): an act
  * explains the row only when it was made at the moment the row keeps (Astra's review, 1), and a linked row keeps a newer
- * act of its own (6).
+ * act of its own (6). A row another device's act changed along with its own (a link only here) keeps a local note of that
+ * act (`ACT_LINK_KIND`): its moment is weighed by that act's clock, never as this device's own decision, and its closing
+ * never goes up as this device's past (Astra's re-check, 1, 2). Only a decision nothing recorded is weighed by its moment on
+ * the server's time.
  *
  * **Past acts** (plan 413). What the person finished before this device synced (or while no engine ran) goes up once a run,
  * from the rows: Done, Remove and Hand to…, each at its closing time (a historical clock, its expiry from then), so a newer
@@ -46,6 +50,13 @@ import { scheduleChanges } from "../../today-schedule";
  */
 
 export const ACT_KIND = "act";
+/**
+ * Plan 413 (Astra's re-check, 1, 2): a local note, never pushed (no kind of the registry's, so no pull, upload or epoch's
+ * requeue reads it): another device's act changed this row along with its own (a member, a request a promise answers), at
+ * this clock and moment. Keyed by the row (`refKey`), bound to its thread, anchored to its message so the shared prune takes
+ * it once its thread goes.
+ */
+export const ACT_LINK_KIND = "act.link";
 const DAY = 86_400_000;
 /** plan 320 §6: an act goes 120 days after its last write */
 export const ACT_TTL_MS = 120 * DAY;
@@ -69,9 +80,10 @@ export type ItemState = { state: "open"; until: number | null; sched: ItemSched 
 
 /**
  * `one`: the item was its message's only one from its source where the act was made (plan 413, Astra's review, 2): only then
- * may another device's lone item of the source take it whatever its day.
+ * may another device's lone item of the source take it whatever its day. `oneKind`: its only one from its source of its kind
+ * and day (Astra's re-check, 3): only then may another device's one item of that kind and day take it.
  */
-export type ItemActValue = { src: ItemSource; kind: string; day: string; at: number; one?: true } & ItemState;
+export type ItemActValue = { src: ItemSource; kind: string; day: string; at: number; one?: true; oneKind?: true } & ItemState;
 export type ReplyActValue = { src: "reply"; state: Extract<ReplyState, "used" | "dismissed" | "ready">; at: number };
 export type ActValue = ItemActValue | ReplyActValue;
 
@@ -148,7 +160,7 @@ export function readAct(raw: unknown): ActValue | null {
   if (!isObject(raw) || !time(raw.at)) return null;
   if (raw.src === "reply") return raw.state === "used" || raw.state === "dismissed" || raw.state === "ready" ? { src: "reply", state: raw.state, at: raw.at } : null;
   if ((raw.src !== "dated" && raw.src !== "promise" && raw.src !== "wanted") || !text(raw.kind, 40) || !text(raw.day, 10)) return null;
-  const base: Pick<ItemActValue, "src" | "kind" | "day" | "at" | "one"> = { src: raw.src, kind: raw.kind, day: raw.day, at: raw.at, ...(raw.one === true && { one: true as const }) };
+  const base: Pick<ItemActValue, "src" | "kind" | "day" | "at" | "one" | "oneKind"> = { src: raw.src, kind: raw.kind, day: raw.day, at: raw.at, ...(raw.one === true && { one: true as const }), ...(raw.oneKind === true && { oneKind: true as const }) };
   if (raw.state === "done" || raw.state === "dismissed") return { ...base, state: raw.state };
   if (raw.state === "handed") {
     const to = raw.to;
@@ -183,15 +195,18 @@ const schedKey = (s: ItemSched | null): string => (!s ? "" : s.timed ? `t|${s.at
 const stateKey = (s: ItemState): string => (s.state === "open" ? `open|${s.until ?? ""}|${schedKey(s.sched)}` : s.state === "handed" ? `handed|${s.to.email.toLowerCase()}` : s.state);
 
 /**
- * The local item an act names: its own (place and words), else the message's one item of its kind and day, else its one item
- * from the source when the act's device read only one there too. A key two items here share names neither (it waits).
+ * The local item an act names: its own (place and words), else the message's one item of its kind and day when the act's
+ * device read only one of them there too, else its one item from the source when the act's device read only one there too.
+ * A key two items here share names neither (it waits).
  */
-export function matchItem(items: readonly ItemIdentity[], key: { src: ItemSource; item: number; hash: string }, value: Pick<ItemActValue, "kind" | "day" | "one">): ItemIdentity | null {
+export function matchItem(items: readonly ItemIdentity[], key: { src: ItemSource; item: number; hash: string }, value: Pick<ItemActValue, "kind" | "day" | "one" | "oneKind">): ItemIdentity | null {
   const mine = items.filter((i) => i.source === key.src);
   const exact = mine.filter((i) => i.item === key.item && itemHash(i) === key.hash);
   if (exact.length) return exact.length === 1 ? exact[0]! : null;
   const loose = mine.filter((i) => i.kind === value.kind && i.day === value.day);
-  if (loose.length) return loose.length === 1 ? loose[0]! : null;
+  // Astra's re-check, 3: one of its kind and day on both devices (water and electricity due the same day on the act's, only
+  // electricity here: never the electricity). An act recorded before `oneKind` waits: a missed match leaves an item open
+  if (loose.length) return loose.length === 1 && (value.oneKind || value.one) ? loose[0]! : null;
   // plan 413 (revision 9): the message's one item from the source, whatever its day or kind (read before v92, another
   // prompt). Astra's review, 2: only when both readings were unambiguous (the act's device read one item there too), and a
   // follow-up only in its own role (a wait never takes a promise of yours): a missed match leaves an item open, a wrong one
@@ -200,12 +215,21 @@ export function matchItem(items: readonly ItemIdentity[], key: { src: ItemSource
   return key.src !== "promise" || mine[0]!.kind === value.kind ? mine[0]! : null;
 }
 
-/** of these items, a predicate: is it its message's only one from its source (`ItemActValue.one`) */
-async function lonely(store: Pick<MailStore, "today">, ids: readonly Pick<ItemIdentity, "messageId">[]): Promise<(i: Pick<ItemIdentity, "messageId" | "source">) => boolean> {
+type Alone = Pick<ItemIdentity, "messageId" | "source" | "kind" | "day">;
+
+/**
+ * Of these items, what an act on one says of its reading: whether it's its message's only one from its source (`one`), and
+ * its only one from its source of its kind and day (`oneKind`), as fields of the act's value.
+ */
+async function lonely(store: Pick<MailStore, "today">, ids: readonly Pick<ItemIdentity, "messageId">[]): Promise<(i: Alone) => Pick<ItemActValue, "one" | "oneKind">> {
   const count = new Map<string, number>();
+  const add = (k: string) => count.set(k, (count.get(k) ?? 0) + 1);
   const messageIds = [...new Set(ids.map((i) => i.messageId))];
-  for (const i of messageIds.length ? await store.today.identities({ messageIds }) : []) count.set(`${i.messageId}:${i.source}`, (count.get(`${i.messageId}:${i.source}`) ?? 0) + 1);
-  return (i) => count.get(`${i.messageId}:${i.source}`) === 1;
+  for (const i of messageIds.length ? await store.today.identities({ messageIds }) : []) {
+    add(`${i.messageId}:${i.source}`);
+    add(`${i.messageId}:${i.source}${PART}${i.kind}${PART}${i.day}`);
+  }
+  return (i) => ({ ...(count.get(`${i.messageId}:${i.source}`) === 1 && { one: true as const }), ...(count.get(`${i.messageId}:${i.source}${PART}${i.kind}${PART}${i.day}`) === 1 && { oneKind: true as const }) });
 }
 
 /** an act past its lifetime (120 days from its clock), at `now` */
@@ -214,20 +238,32 @@ export const actExpired = (hlc: string, now: number): boolean => (parseHlc(hlc)?
 /** a moment as a clock (no device's: an equal wall time loses to any act's) */
 const clockAt = (at: number): string => formatHlc({ wall: Math.max(0, Math.floor(at)), counter: 0, installId: "" });
 
+/** A moment a row keeps of the person's last decision on it: its closing, or (open) when its own day was changed. */
+export type Moment = { at: number; on: "closed" | "changed" };
+
+/** an act that left a row at this moment (a closing's own, a Change…'s) */
+const leftAt = (v: ItemActValue, m: Moment): boolean => (m.on === "closed" ? v.state !== "open" && v.at === m.at : v.state === "open" && v.sched?.changedAt === m.at);
+
+/** A row an act would change with its own, as the guard asks about it: its moment, if it keeps one. */
+export type LinkedRef = ItemRef & { moment: Moment | null };
+
 /**
  * Plan 413 (revision 4): what another device's act is checked against inside What matters' matcher: its clock, and every act
  * on the item (the fold's, its own included). Astra's review: `offset`, this device's to the server's time (a moment this
- * device kept, as a clock: 7); `newer`, the linked rows (members, the requests a promise answers) an act of their own
- * decided after this one (6).
+ * device kept, as a clock: 7). Astra's re-check: `notes`, the acts that changed the item along with their own here (1);
+ * `linked`, of the rows the act would change with its own, the clock of the act that put each as it is and whether one of
+ * its own decided after this one (2, and the review's 6); `note`, those rows noted with this act before it changes them (1).
  */
 export interface ActGuard {
   hlc: string;
   records: readonly { hlc: string; value: ItemActValue }[];
+  notes?: readonly ({ hlc: string } & Moment)[];
   offset?: number;
-  newer?(refs: readonly ItemRef[]): Promise<Set<string>>;
+  linked?(rows: readonly LinkedRef[]): Promise<Map<string, { put: string | null; newer: boolean }>>;
+  note?(rows: readonly { source: "dated" | "promise"; row: Linked; moment: Moment }[]): Promise<void>;
 }
 
-/** a moment this device kept (a closing, a Change…), as a clock on the server's time */
+/** a moment this device kept (a closing, a Change…), as a clock on the server's time: only for a decision nothing recorded */
 const keptAt = (at: number, guard: ActGuard): string => clockAt(at + (guard.offset ?? 0));
 
 /** when the person left the row so, as this device keeps it (a closing; an open row's Change…), else null */
@@ -241,39 +277,54 @@ const decidedAt = (row: ItemNow, here: ItemState | null): number | null => (here
 const putSo = (r: { value: ItemActValue }, here: ItemState, at: number | null): boolean => stateKey(r.value) === stateKey(here) && (at === null || (here.state === "open" ? r.value.state === "open" && r.value.sched?.changedAt === at : r.value.at === at));
 
 /**
- * The row's own last decision by the person is newer than the act, so the act leaves it: the clock of the newest act on the
- * item that put it so, else (made while nothing recorded it) when they closed it, or changed its day. A row with neither (a
- * Later, a Reopen made before syncing) proves nothing: the act lands.
+ * The row's own last decision by the person is newer than the act, so the act leaves it: the clock of the newest act that put
+ * it so (on the item, or one that changed it with its own row: Astra's re-check, 1), else (made here while nothing recorded
+ * it) when they closed it, or changed its day, on the server's time. A row with neither (a Later, a Reopen made before
+ * syncing) proves nothing: the act lands.
  */
 function decidedSince(row: ItemNow, here: ItemState | null, guard: ActGuard): boolean {
   const at = decidedAt(row, here);
-  if (here) {
-    let recorded: string | null = null;
-    for (const r of guard.records) if (putSo(r, here, at) && (recorded === null || r.hlc > recorded)) recorded = r.hlc;
-    if (recorded !== null) return recorded > guard.hlc;
-  }
+  let recorded: string | null = null;
+  if (here) for (const r of guard.records) if (putSo(r, here, at) && (recorded === null || r.hlc > recorded)) recorded = r.hlc;
+  const on = here?.state === "open" ? "changed" : "closed";
+  if (at !== null) for (const n of guard.notes ?? []) if (n.at === at && n.on === on && (recorded === null || n.hlc > recorded)) recorded = n.hlc;
+  if (recorded !== null) return recorded > guard.hlc;
   return at !== null && keptAt(at, guard) > guard.hlc;
 }
 
-type Linked = { id: number; state: string; closedReason?: string | null; closedAt?: number | null; changedAt?: number | null };
+type Linked = { id: number; state: string; closedReason?: string | null; closedAt?: number | null; changedAt?: number | null; threadId?: number; messageId?: number };
 
-/** another row an act would change with its own (a member, a request a promise answers), closed or moved by the person after it */
-const decidedAfter = (r: Linked, guard: ActGuard): boolean => {
-  const t = r.state === "open" || r.state === "due" ? r.changedAt : r.closedReason === "user" || r.closedReason === HANDED || r.closedReason === ANSWERED_WITH_PROMISE ? r.closedAt : null;
-  return t != null && keptAt(t, guard) > guard.hlc;
+/** the moment a linked row (a member, a request a promise answers) keeps of the person's last decision on it, if any */
+const linkMoment = (r: Linked): Moment | null => {
+  if (r.state === "open" || r.state === "due") return r.changedAt != null ? { at: r.changedAt, on: "changed" } : null;
+  return (r.closedReason === "user" || r.closedReason === HANDED || r.closedReason === ANSWERED_WITH_PROMISE) && r.closedAt != null ? { at: r.closedAt, on: "closed" } : null;
 };
 
 /**
  * Of the linked rows an act would change with its own, a predicate for those it may: all without a guard; else neither one
- * the person closed or moved after it, nor one an act of its own decided after it (a newer Later or Reopen keeps no moment
+ * decided after it (by the clock of the act that put it so, else, made here while nothing recorded it, by its moment on the
+ * server's time: Astra's re-check, 2), nor one an act of its own decided after it (a newer Later or Reopen keeps no moment
  * on the row: Astra's review, 6). Read once for every list the act touches.
  */
 async function linkedKept(guard: ActGuard | undefined, item: ItemIdentity, rows: readonly { source: "dated" | "promise"; row: Linked }[]): Promise<(source: "dated" | "promise", r: Linked) => boolean> {
   if (!guard) return () => true;
   const own = (source: "dated" | "promise", id: number) => source === item.source && id === item.id;
-  const asked = rows.filter((x) => !own(x.source, x.row.id) && !decidedAfter(x.row, guard));
-  const newer = asked.length && guard.newer ? await guard.newer(asked.map((x) => ({ source: x.source, id: x.row.id }))) : new Set<string>();
-  return (source, r) => own(source, r.id) || (!decidedAfter(r, guard) && !newer.has(refKey({ source, id: r.id })));
+  const others = rows.filter((x) => !own(x.source, x.row.id));
+  const found = others.length && guard.linked ? await guard.linked(others.map((x) => ({ source: x.source, id: x.row.id, moment: linkMoment(x.row) }))) : new Map<string, { put: string | null; newer: boolean }>();
+  const after = (source: "dated" | "promise", r: Linked): boolean => {
+    const f = found.get(refKey({ source, id: r.id }));
+    if (f?.newer) return true;
+    if (f?.put != null) return f.put > guard.hlc;
+    const m = linkMoment(r);
+    return m !== null && keptAt(m.at, guard) > guard.hlc;
+  };
+  return (source, r) => own(source, r.id) || !after(source, r);
+}
+
+/** the linked rows an act changes with its own, noted with it first (Astra's re-check, 1): their moment as it leaves them */
+async function noteLinked(guard: ActGuard | undefined, item: ItemIdentity, rows: readonly { source: "dated" | "promise"; row: Linked }[], moment: Moment): Promise<void> {
+  const others = rows.filter((x) => !(x.source === item.source && x.row.id === item.id));
+  if (guard?.note && others.length) await guard.note(others.map((x) => ({ ...x, moment })));
 }
 
 // ───────────────────────────── applying (the UI's commands, remote mode) ─────────────────────────────
@@ -315,6 +366,7 @@ export async function applyItemAct(store: ApplyStore, item: ItemIdentity, v: Ite
       if (!all) return false;
       const keeps = await linkedKept(guard, item, [...[...all.datedNow, ...all.answered].map((row) => ({ source: "dated" as const, row })), ...all.promisesNow.map((row) => ({ source: "promise" as const, row }))]);
       const items = { ...all, datedNow: all.datedNow.filter((r) => keeps("dated", r)), promisesNow: all.promisesNow.filter((r) => keeps("promise", r)), answered: all.answered.filter((r) => keeps("dated", r)) };
+      await noteLinked(guard, item, [...[...items.datedNow, ...items.answered].map((row) => ({ source: "dated" as const, row })), ...items.promisesNow.map((row) => ({ source: "promise" as const, row }))], { at: v.at, on: "closed" });
       const p = v.state === "handed" ? { dated: { state: "done" as const, closedReason: HANDED, closedAt: v.at, handedTo: v.to }, promise: { state: "done" as const, inboxState: "none" as const, closedReason: HANDED, closedAt: v.at, handedTo: v.to } } : patchesFor(v.state === "done" ? "done" : "dismiss", v.at, undefined);
       return (
         (await store.today.act({
@@ -383,6 +435,7 @@ async function changeDay(store: ApplyStore, item: ItemIdentity, row: Row, sched:
   const open = (r: Linked) => r.state === "open" || r.state === "due";
   const keeps = await linkedKept(guard, item, [...all.dated.filter(open).map((row) => ({ source: "dated" as const, row })), ...all.promises.filter(open).map((row) => ({ source: "promise" as const, row }))]);
   const members = { dated: all.dated.filter((r) => !open(r) || keeps("dated", r)), promises: all.promises.filter((r) => !open(r) || keeps("promise", r)) };
+  await noteLinked(guard, item, [...members.dated.filter(open).map((row) => ({ source: "dated" as const, row })), ...members.promises.filter(open).map((row) => ({ source: "promise" as const, row }))], { at: changedAt, on: "changed" });
   const ask = sched.timed ? { day: dayKeyOf(sched.at), time: clockOf(sched.at) } : { day: sched.day, time: null };
   try {
     return (await store.today.schedule(scheduleChanges(seen, row as DatedRow | FollowupRow, members, ask, changedAt, { synced: { now } }))) !== null;
@@ -515,7 +568,7 @@ export class AiActsSync {
       if (!ref) continue;
       // a closing's own moment (Astra's review, 1: the act that put the row so is the one made when the row says)
       const at = state.state !== "open" && row.closedAt != null ? row.closedAt : now;
-      const value: ItemActValue = { src: source, kind: id.kind, day: id.day, at, ...(lone(id) && { one: true as const }), ...state };
+      const value: ItemActValue = { src: source, kind: id.kind, day: id.day, at, ...lone(id), ...state };
       const change = await engine.change(ACT_KIND, recordKey(ref.account, `${ref.msgKey}${PART}${itemPart(id)}`), { value: whole(value) }, { holds: ref.account, anchors: [ref.msgKey] });
       parts.push(change ? { ...change, mirror: (change.mirror ?? []).map((m) => ({ ...m, threadId: id.threadId })) } : null);
     }
@@ -555,7 +608,7 @@ export class AiActsSync {
       make(
         closed.flatMap((i) => {
           const p = prepared.get(`${i.source}:${i.id}`);
-          return p ? [{ key: p.key, holds: p.holds, anchors: p.anchors, threadId: p.threadId, value: whole({ src: p.id.source, kind: p.id.kind, day: p.id.day, at, ...(lone(p.id) && { one: true as const }), state: "handed", to }) }] : [];
+          return p ? [{ key: p.key, holds: p.holds, anchors: p.anchors, threadId: p.threadId, value: whole({ src: p.id.source, kind: p.id.kind, day: p.id.day, at, ...lone(p.id), state: "handed", to }) }] : [];
         }),
       );
   }
@@ -614,7 +667,7 @@ export class AiActsSync {
       const state = stateOf(r.source, { id: r.id, kind: r.kind, state: r.state, closedReason: r.closedReason, deferredUntil: null, dueAt: 0, handedTo: r.handedTo });
       const ref = refs.get(r.messageId);
       if (!state || state.state === "open" || !ref || explained.has(rowRef(r))) continue;
-      const value: ItemActValue = { src: r.source, kind: r.kind, day: r.day, at: r.closedAt, ...(lone(r) && { one: true as const }), ...state };
+      const value: ItemActValue = { src: r.source, kind: r.kind, day: r.day, at: r.closedAt, ...lone(r), ...state };
       values.push({ key: recordKey(ref.account, `${ref.msgKey}${PART}${itemPart(r)}`), value: JSON.stringify(whole(value)), holds: ref.account, anchors: [ref.msgKey], threadId: r.threadId, at: r.closedAt, state: pastState(value), ref: rowRef(r) });
     }
     const last = rows.at(-1);
@@ -624,7 +677,8 @@ export class AiActsSync {
 
   /**
    * Of a page's rows, those an act bound to their thread put so (`rowRef`): one on their message saying the same, made at the
-   * row's closing (an applied act's moment is the row's), under any key. One read of the mirror per thread.
+   * row's closing (an applied act's moment is the row's), under any key; or one that closed them with its own row, by its note
+   * (Astra's re-check, 1). One read of the mirror per thread.
    */
   private async explained(rows: readonly DecidedItem[], refs: ReadonlyMap<number, { msgKey: string }>): Promise<Set<string>> {
     const out = new Set<string>();
@@ -634,6 +688,12 @@ export class AiActsSync {
     for (const r of rows) byThread.set(r.threadId, [...(byThread.get(r.threadId) ?? []), r]);
     for (const [threadId, here] of byThread) {
       for (const rec of await this.deps.store.syncRecords.byThread(acct, threadId)) {
+        // Astra's re-check, 1: closed here with another row by another device's act (a link here only): never this device's
+        if (rec.kind === ACT_LINK_KIND) {
+          const n = readNote(rec.value);
+          for (const r of here) if (n && n.on === "closed" && n.at === r.closedAt && rec.key === `${r.source}:${r.id}`) out.add(rowRef(r));
+          continue;
+        }
         if (rec.kind !== ACT_KIND || rec.deleted) continue;
         const k = parseActKey(rec.key);
         const v = k && k.src !== "reply" ? readAct(parse(rec.value)) : null;
@@ -747,31 +807,50 @@ export class AiActsSync {
       // every act on the item: the mirror's bound to its thread, and those applied this page
       const now = this.now();
       const records: { hlc: string; value: ItemActValue }[] = [{ hlc: change.hlc, value }];
+      const notes: ({ hlc: string } & Moment)[] = [];
+      const slot = `${item.source}:${item.id}`;
       for (const r of await this.deps.store.syncRecords.byThread(acct, hit.threadId)) {
+        const n = r.kind === ACT_LINK_KIND && r.key === slot ? readNote(r.value) : null;
+        if (n) notes.push({ hlc: r.hlc, ...n });
         if (r.kind !== ACT_KIND || r.deleted || (r.key === change.key && r.hlc === change.hlc) || actExpired(r.hlc, now)) continue;
         const k = parseActKey(r.key);
         const v = k && k.msgKey === key.msgKey && k.src !== "reply" ? readAct(parse(r.value)) : null;
         if (v && v.src !== "reply" && matchItem(items, { src: v.src, item: k!.item, hash: k!.hash }, v) === item) records.push({ hlc: r.hlc, value: v });
       }
-      const slot = `${item.source}:${item.id}`;
       const recent = this.fresh(slot);
       if (recent) records.push(recent);
       // newest first
       const best = records.reduce((a, b) => (b.hlc > a.hlc ? b : a));
-      this.note(slot, best);
-      return { item, value: best.value, guard: { hlc: best.hlc, records, offset: this.deps.engine()?.offset ?? 0, newer: (refs) => this.newer(acct, { hlc: best.hlc, at: best.value.at }, refs) } };
+      this.remember(slot, best);
+      const guard: ActGuard = {
+        hlc: best.hlc,
+        records,
+        notes,
+        offset: this.deps.engine()?.offset ?? 0,
+        linked: (rows) => this.linked(acct, { hlc: best.hlc, at: best.value.at }, rows),
+        note: (rows) => this.noteLinked(acct, best.hlc, rows),
+      };
+      return { item, value: best.value, guard };
     });
     return found ? { threadId: hit.threadId } : this.waits(change.key, looked);
   }
 
   /**
-   * Plan 413 (Astra's review, 6): of these linked rows, those an act of their own (bound to their thread, or applied in this
-   * page) decided after `act`: a newer clock, made at another moment (an act's own rows share its moment, one command).
+   * Of these linked rows (Astra's re-check, 2; the review's 6), each one's clock of the act that put it as it is (an act of its
+   * own bound to its thread and landing on it, made at the moment it keeps; or a note of one that changed it with its own row:
+   * the re-check's 1; or one applied in this page), and whether an act of its own decided after `act`: a newer clock, made at
+   * another moment (an act's own rows share its moment, one command).
    */
-  private async newer(acct: string, act: { hlc: string; at: number }, refs: readonly ItemRef[]): Promise<Set<string>> {
-    const out = new Set<string>();
-    const ids = await this.deps.store.today.identities({ refs });
+  private async linked(acct: string, act: { hlc: string; at: number }, rows: readonly LinkedRef[]): Promise<Map<string, { put: string | null; newer: boolean }>> {
+    const out = new Map<string, { put: string | null; newer: boolean }>();
+    const moments = new Map(rows.map((r) => [refKey(r), r.moment]));
+    const ids = await this.deps.store.today.identities({ refs: rows.map((r) => ({ source: r.source, id: r.id })) });
     if (!ids.length) return out;
+    const entry = (ref: string) => out.get(ref) ?? out.set(ref, { put: null, newer: false }).get(ref)!;
+    const put = (ref: string, hlc: string) => {
+      const e = entry(ref);
+      if (e.put === null || hlc > e.put) e.put = hlc;
+    };
     const messageIds = [...new Set(ids.map((i) => i.messageId))];
     const keys = await this.threads.messageRefs(messageIds);
     const ofMessage = new Map<number, ItemIdentity[]>();
@@ -780,22 +859,50 @@ export class AiActsSync {
     const now = this.now();
     for (const threadId of new Set(ids.map((i) => i.threadId))) {
       for (const rec of await this.deps.store.syncRecords.byThread(acct, threadId)) {
+        if (rec.kind === ACT_LINK_KIND) {
+          const n = readNote(rec.value);
+          const m = moments.get(rec.key);
+          if (n && m && n.at === m.at && n.on === m.on) put(rec.key, rec.hlc);
+          continue;
+        }
         if (rec.kind !== ACT_KIND || rec.deleted || actExpired(rec.hlc, now)) continue;
         const k = parseActKey(rec.key);
         const v = k && k.src !== "reply" ? readAct(parse(rec.value)) : null;
-        if (!k || !v || v.src === "reply" || !decided({ hlc: rec.hlc, value: v })) continue;
+        if (!k || !v || v.src === "reply") continue;
         for (const i of ids) {
           if (i.threadId !== threadId || keys.get(i.messageId)?.msgKey !== k.msgKey) continue;
           const hit = matchItem(ofMessage.get(i.messageId) ?? [], { src: v.src, item: k.item, hash: k.hash }, v);
-          if (hit && hit.source === i.source && hit.id === i.id) out.add(refKey({ source: i.source as ItemRef["source"], id: i.id }));
+          if (!hit || hit.source !== i.source || hit.id !== i.id) continue;
+          const ref = refKey({ source: i.source as ItemRef["source"], id: i.id });
+          if (decided({ hlc: rec.hlc, value: v })) entry(ref).newer = true;
+          const m = moments.get(ref);
+          if (m && leftAt(v, m)) put(ref, rec.hlc);
         }
       }
     }
     for (const i of ids) {
+      const ref = refKey({ source: i.source as ItemRef["source"], id: i.id });
       const recent = this.fresh(`${i.source}:${i.id}`);
-      if (recent && decided(recent)) out.add(refKey({ source: i.source as ItemRef["source"], id: i.id }));
+      if (!recent) continue;
+      if (decided(recent)) entry(ref).newer = true;
+      const m = moments.get(ref);
+      if (m && leftAt(recent.value, m)) put(ref, recent.hlc);
     }
     return out;
+  }
+
+  /**
+   * Astra's re-check, 1: the rows another device's act is about to change with its own, noted with its clock and the moment it
+   * leaves them (before the change: a note without it explains nothing, as its moment isn't the row's). Never pushed. A row
+   * whose message has no stable key here gets none (its past isn't uploaded either).
+   */
+  private async noteLinked(acct: string, hlc: string, rows: readonly { source: "dated" | "promise"; row: Linked; moment: Moment }[]): Promise<void> {
+    const refs = await this.threads.messageRefs([...new Set(rows.flatMap((r) => (r.row.messageId === undefined ? [] : [r.row.messageId])))]);
+    const writes = rows.flatMap((r) => {
+      const msgKey = r.row.messageId === undefined ? undefined : refs.get(r.row.messageId)?.msgKey;
+      return msgKey && r.row.threadId !== undefined ? [{ kind: ACT_LINK_KIND, key: refKey({ source: r.source, id: r.row.id }), hlc, deleted: false, value: JSON.stringify(r.moment), holds: "", threadId: r.row.threadId, anchors: [msgKey], replace: true }] : [];
+    });
+    if (writes.length) await this.deps.store.syncRecords.put(acct, writes, this.deps.now());
   }
 
   /** it waits; `looked`: the readers' landings asked when it looked for its row (a later one makes it look again, `waited`) */
@@ -808,7 +915,7 @@ export class AiActsSync {
     return { threadId: null };
   }
 
-  private note(slot: string, r: { hlc: string; value: ItemActValue }): void {
+  private remember(slot: string, r: { hlc: string; value: ItemActValue }): void {
     if (this.recent.size >= RECENT_MAX) this.recent.clear();
     this.recent.set(slot, { ...r, at: performance.now() });
   }
@@ -820,6 +927,12 @@ export class AiActsSync {
     this.recent.delete(slot);
     return null;
   }
+}
+
+/** a link note's moment (`ACT_LINK_KIND`), or null */
+function readNote(raw: string): Moment | null {
+  const n = parse(raw);
+  return isObject(n) && time(n.at) && (n.on === "closed" || n.on === "changed") ? { at: n.at, on: n.on } : null;
 }
 
 /** a past act's page cursor: the source's place in `PAST_SOURCES`, and its last row's closing (none: the source's start) */
@@ -838,6 +951,6 @@ const rowRef = (r: DecidedItem): string => `${r.source}:${r.id}:${r.revision}`;
 
 /** every field present (a missing one would keep the mirror's older value when the engine writes onto it) */
 function whole(v: ItemActValue): Record<string, unknown> {
-  const all = { ...v, one: v.one === true };
+  const all = { ...v, one: v.one === true, oneKind: v.oneKind === true };
   return v.state === "open" ? { ...all, to: null } : v.state === "handed" ? { ...all, until: null, sched: null } : { ...all, until: null, sched: null, to: null };
 }

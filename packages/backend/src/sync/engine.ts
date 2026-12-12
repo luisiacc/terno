@@ -93,9 +93,12 @@ const K = {
   uploaded: (kind: string) => `uploaded:${kind}`,
   /** an ungated kind's first upload under way: the last key it committed (a restart resumes after it, plan 321's G7) */
   uploadAfter: (kind: string) => `uploadAfter:${kind}`,
-  /** plan 413: a kind's past decisions' upload: when the last pass began (`done`), and the pass under way (`PastRun`) */
+  /**
+   * plan 413: a kind's past decisions' upload: when the last pass began (`done`), and the pass under way (`PastRun`), on the
+   * server's time (Astra's re-check, 5)
+   */
   past: (kind: string) => `past:${kind}`,
-  /** plan 413 (Astra's review, 5): a kind's sweep of its waiting records under way: the last key it handed over */
+  /** plan 413 (Astra's review, 5): a kind's sweep of its waiting records under way (`LandRun`) */
   landAfter: (kind: string) => `landAfter:${kind}`,
   snapshot: "snapshot",
   /** after a new epoch: "all" (a device that paired into it) or "ungated" (the device that started it, which seeded its families) */
@@ -174,6 +177,15 @@ type Snapshot = { until: number; values: SnapValue[]; notAdded?: Record<string, 
 type EpochStart = { epoch: number; seeds: Record<string, "local" | "mirror"> };
 /** plan 413: a kind's past decisions' upload: the last pass's start, and the one under way (from when, its start, its cursor) */
 type PastRun = { done?: number; run?: { from: number; started: number; after: string | null } };
+/** a sweep of waiting records under way: the last key handed over, and the key its walk ends at (none: the kind's last) */
+type LandRun = { after: string | null; upto: string | null };
+function readLandRun(text: string | undefined): LandRun | null {
+  if (text === undefined) return null;
+  const v = parseJson(text) as Partial<LandRun> | null;
+  if (v && typeof v === "object" && (typeof v.after === "string" || v.after === null) && (typeof v.upto === "string" || v.upto == null)) return { after: v.after, upto: v.upto ?? null };
+  // an earlier build's: the last key alone
+  return { after: text, upto: null };
+}
 export type SeedResult = "seeded" | "taken" | "failed" | "tooLarge";
 
 export interface EngineHost {
@@ -919,17 +931,26 @@ export class RecordsEngine implements SendsLink {
    * (unbound, with anchors), in slices within the slicer's budget, from where a stopped sweep left off: a landing a reader
    * asked for while no engine ran found nothing to land then, and the mirror never sends the record again. Before the
    * past decisions go up, so a row an act lands now isn't sent as this device's own.
+   *
+   * Astra's re-check, 4: a sweep resumed here walks the keys before its cursor too once it reaches the end (a reader may
+   * have written their rows while it was stopped), and only then is done. That walk ends at the key it resumed from, found
+   * by equality (the stores' key order isn't assumed to be the engine's): one gone meanwhile walks on to the end.
    */
   private async landWaiting(): Promise<void> {
     for (const adapter of this.host.registry.ungated()) {
       if (!adapter.land || this.landDone.has(adapter.kind)) continue;
-      let after: string | null = this.state.get(K.landAfter(adapter.kind)) ?? null;
+      const k = K.landAfter(adapter.kind);
+      let run: LandRun = readLandRun(this.state.get(k)) ?? { after: null, upto: null };
+      // what a resumed sweep skipped: the keys up to its cursor
+      let skipped = run.after;
       // one sizer for the whole sweep (a page's first slices aren't sized from scratch again)
       const sizer = new SliceSizer(this.host.budget ?? BULK_SLICE);
       for (;;) {
         if (this.halted) return;
-        const page = await this.host.store.listByKind(this.host.acct, adapter.kind, after, PAGE);
-        const waiting = page.filter((r) => r.threadId === null && !r.deleted && r.anchors?.length);
+        const page = await this.host.store.listByKind(this.host.acct, adapter.kind, run.after, PAGE);
+        const stop = run.upto === null ? -1 : page.findIndex((r) => r.key === run.upto);
+        const walked = stop < 0 ? page : page.slice(0, stop + 1);
+        const waiting = walked.filter((r) => r.threadId === null && !r.deleted && r.anchors?.length);
         for (let i = 0; i < waiting.length; ) {
           if (this.halted) return;
           const chunk = waiting.slice(i, i + sizer.size);
@@ -939,13 +960,16 @@ export class RecordsEngine implements SendsLink {
           i += chunk.length;
           await this.host.yieldTurn();
         }
-        if (page.length < PAGE) break;
-        after = page.at(-1)!.key;
-        await this.writeState([{ k: K.landAfter(adapter.kind), v: after }]);
+        if (this.halted) return;
+        if (page.length < PAGE || stop >= 0) {
+          if (skipped === null) break;
+          run = { after: null, upto: skipped };
+          skipped = null;
+        } else run = { ...run, after: page.at(-1)!.key };
+        await this.writeState([{ k, v: JSON.stringify(run) }]);
         await this.host.yieldTurn();
       }
-      if (this.halted) return;
-      if (this.state.has(K.landAfter(adapter.kind))) await this.writeState([{ k: K.landAfter(adapter.kind), v: null }]);
+      if (this.state.has(k)) await this.writeState([{ k, v: null }]);
       this.landDone.add(adapter.kind);
     }
   }
@@ -1399,7 +1423,9 @@ export class RecordsEngine implements SendsLink {
    *
    * Astra's review: a pass resumed after a stop reads again from where it began once it ends (4: what was decided meanwhile
    * sorts before its cursor), and a decision's moment, kept on this device's clock, goes up on the server's time (7: as a
-   * live change's clock is), by the offset learned from the pull just made.
+   * live change's clock is), by the offset learned from the pull just made. Astra's re-check, 5: when a pass began is kept on
+   * the server's time too, and read on this device's clock as it is now, so a clock corrected since never hides what was
+   * decided after it.
    */
   private async uploadPast(adapter: KindAdapter, past: PastRecords): Promise<void> {
     const key = K.past(adapter.kind);
@@ -1407,12 +1433,13 @@ export class RecordsEngine implements SendsLink {
     let run = had?.run;
     let resumed = !!run;
     if (!run) {
-      run = { from: typeof had?.done === "number" ? had.done : 0, started: this.host.now(), after: null };
+      run = { from: typeof had?.done === "number" ? had.done : 0, started: this.serverNow(), after: null };
       await this.writeState([{ k: key, v: JSON.stringify({ ...had, run } satisfies PastRun) }]);
     }
     for (;;) {
       if (this.halted) return;
-      const { values, next } = await past.page(run.after, PAST_PAGE, run.from);
+      // a decision's moment is on this device's clock: the pass's start read on it as it is now
+      const { values, next } = await past.page(run.after, PAST_PAGE, run.from ? Math.max(0, run.from - this.host.time.offset) : 0);
       const have = new Map((values.length ? await this.host.store.getMany(this.host.acct, values.map((v) => ({ kind: adapter.kind, key: v.key }))) : []).map((r) => [r.key, r]));
       const now = this.serverNow();
       const sending: { v: (typeof values)[number]; hlc: string }[] = [];
@@ -1437,7 +1464,7 @@ export class RecordsEngine implements SendsLink {
       const started: number = run.started;
       // a resumed pass that ended: once more from where it began, so what was decided while it was stopped goes too
       const again = next === null && resumed;
-      run = again ? { from: started, started: this.host.now(), after: null } : { ...run, after: next };
+      run = again ? { from: started, started: this.serverNow(), after: null } : { ...run, after: next };
       const mark = { k: key, v: JSON.stringify((next === null && !again ? { done: started } : { ...had, run }) satisfies PastRun) };
       if (changes.length) {
         await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [this.clock.write(), mark], now: this.host.now() });

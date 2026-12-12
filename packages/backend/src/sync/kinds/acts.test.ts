@@ -987,3 +987,145 @@ describe("plan 413, Astra's code review", () => {
     expect(share.ofKind(ACT_KIND).every((r) => ttl(r) === 120 * DAY)).toBe(true);
   });
 });
+
+describe("plan 413, Astra's re-check", () => {
+  const MIN = 60_000;
+  /** two Macs on one server clock, A's on it, B's its own */
+  const skewedB = async (server: () => number, clockB: () => number) => {
+    const share = new FakeShare();
+    share.now = server;
+    const keys = await shareKeys();
+    return { share, A: await mac(share, keys, "inst_aaaaaaaa", "SQL", server), B: await mac(share, keys, "inst_bbbbbbbb", "IndexedDB", clockB) };
+  };
+  /** on B only, the item of `z`'s message is the same thing as `x`'s */
+  const link = async (B: Mac, x: string, z: string) => {
+    const [bx] = await B.items(x);
+    const [bz] = await B.items(z);
+    await B.store.today.link({ same: [{ item: { source: "dated", id: bz!.id }, sameAs: `dated:${bx!.id}` }], details: [] });
+  };
+
+  it("1: a row closed here along with another by another device's act never goes up as this Mac's; the other's newer Later on it wins on both", async () => {
+    let server = NOW;
+    // B two minutes slow, and alone in taking AJ2's item for AJ1's
+    const { A, B } = await skewedB(() => server, () => server - 2 * MIN);
+    await A.pull();
+    await B.pull();
+    await both(A, B, (a) => ["AJ1", "AJ2"].map((id) => mail(a.id, { providerMsgId: id, providerThreadId: `T${id}` })));
+    for (const m of [A, B]) for (const id of ["AJ1", "AJ2"]) await m.read(id, [item()]);
+    await link(B, "AJ1", "AJ2");
+    // A finishes AJ1; B's next start lands it (closing AJ2 with it), then reads its past
+    server = NOW + 10 * MIN;
+    await A.backend.today.act([seen((await A.items("AJ1"))[0]!)], "done");
+    await A.flush();
+    B.syncing(true);
+    server += 30_000;
+    await B.pull();
+    await B.flush();
+    expect((await B.items("AJ2"))[0]).toMatchObject({ state: "done", closedAt: NOW + 10 * MIN });
+    // A puts AJ2 off a minute after its Done
+    server = NOW + 11 * MIN;
+    await A.backend.today.act([seen((await A.items("AJ2"))[0]!)], "later", NOW + 4 * DAY);
+    await A.flush();
+    await A.pull();
+    await B.pull();
+    for (const m of [A, B]) {
+      expect((await m.items("AJ1"))[0]).toMatchObject({ state: "done" });
+      expect((await m.items("AJ2"))[0]).toMatchObject({ state: "open", deferredUntil: NOW + 4 * DAY });
+    }
+  });
+
+  it("2: a linked row's day changed by another device's act is weighed by that act's clock, so a newer Done on the row it's linked to closes it", async () => {
+    let server = NOW;
+    const { A, B } = await skewedB(() => server, () => server - 2 * MIN);
+    await A.pull();
+    await B.pull();
+    await both(A, B, (a) => ["AK1", "AK2"].map((id) => mail(a.id, { providerMsgId: id, providerThreadId: `T${id}` })));
+    for (const m of [A, B]) for (const id of ["AK1", "AK2"]) await m.read(id, [item()]);
+    await link(B, "AK1", "AK2");
+    // A changes AK2's day, then finishes AK1 a minute later
+    server = NOW + 10 * MIN;
+    await A.backend.today.schedule(seen((await A.items("AK2"))[0]!), { day: "2026-12-20", time: null });
+    await A.flush();
+    await B.pull();
+    expect((await B.items("AK2"))[0]).toMatchObject({ state: "open", dueDay: "2026-12-20" });
+    server = NOW + 11 * MIN;
+    await A.backend.today.act([seen((await A.items("AK1"))[0]!)], "done");
+    await A.flush();
+    await B.pull();
+    expect((await B.items("AK1"))[0]).toMatchObject({ state: "done" });
+    expect((await B.items("AK2"))[0]).toMatchObject({ state: "done", closedReason: "user" });
+  });
+
+  it("3: an item's kind and day find it only when the act's device read one of that kind and day too", async () => {
+    const { A, B } = await pair();
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "AL1", providerThreadId: "TAL1" })]);
+    // A: the water and the electricity bills, due the same day; B: only the electricity, in its own words
+    const electricity = item({ item: 1, text: "Pay the electricity bill", quote: "electricity due on the 15th" });
+    await A.read("AL1", [item(), electricity]);
+    await B.read("AL1", [{ ...electricity, item: 0, text: "Pay electricity by the 15th" }]);
+    await A.backend.today.act([seen((await A.items("AL1"))[0]!)], "done");
+    await A.flush();
+    await B.pull();
+    expect((await B.items("AL1"))[0]).toMatchObject({ state: "open" });
+    expect((await B.store.syncRecords.waiting(ACCOUNT, ["AL1"])).length).toBe(1);
+  });
+
+  it("4: a sweep stopped after saving its cursor walks the keys before it too, so a row read meanwhile for one of them gets its act", async () => {
+    const { A, B } = await pair();
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "AM1", providerThreadId: "TAM1" })]);
+    await A.read("AM1", [item()]);
+    await A.backend.today.act([seen((await A.items("AM1"))[0]!)], "done");
+    await A.flush();
+    await B.pull();
+    const [act] = await B.store.syncRecords.waiting(ACCOUNT, ["AM1"]);
+    // a page's worth of other acts waiting after it, for mail that never comes
+    await B.store.syncRecords.put(ACCOUNT, Array.from({ length: 500 }, (_, i) => ({ kind: ACT_KIND, key: `${act!.key}~${String(i).padStart(3, "0")}`, hlc: act!.hlc, deleted: false, value: "null", holds: act!.holds, threadId: null, anchors: [`gone${i}`] })), NOW);
+    // the next start's sweep stops as it reads its second page, its cursor saved past the first
+    B.syncing(true);
+    const list = B.store.syncRecords.listByKind.bind(B.store.syncRecords);
+    let stopped = false;
+    vi.spyOn(B.store.syncRecords, "listByKind").mockImplementation(async (acct, kind, after, limit) => {
+      if (kind === ACT_KIND && after !== null && !stopped) {
+        stopped = true;
+        B.syncing(false);
+      }
+      return list(acct, kind, after, limit);
+    });
+    await B.pull();
+    expect(stopped).toBe(true);
+    // syncing off, the reader writes the row; then the next start
+    await B.read("AM1", [item()]);
+    expect((await B.items("AM1"))[0]).toMatchObject({ state: "open" });
+    B.syncing(true);
+    await B.pull();
+    expect((await B.items("AM1"))[0]).toMatchObject({ state: "done", closedReason: "user" });
+  });
+
+  for (const [before, after] of [[2 * MIN, 0], [0, -2 * MIN]] as const)
+    it(`5: a pass's start is kept on the server's time: a pass ${before ? "two minutes fast, the clock corrected" : "on time, the clock two minutes slow"} after it, a Done a minute later still goes up`, async () => {
+      let server = NOW;
+      let skew: number = before;
+      const share = new FakeShare();
+      share.now = () => server;
+      const keys = await shareKeys();
+      const A = await mac(share, keys, "inst_aaaaaaaa", "SQL", () => server + skew);
+      const B = await mac(share, keys, "inst_bbbbbbbb", "IndexedDB", () => server);
+      await both(A, B, (a) => [mail(a.id, { providerMsgId: "AN1", providerThreadId: "TAN1" })]);
+      await A.read("AN1", [item()]);
+      await B.read("AN1", [item()]);
+      // A's pass completes
+      await A.pull();
+      await B.pull();
+      // its clock changed, it finishes the item a minute later while syncing is off
+      skew = after;
+      A.syncing(false);
+      server = NOW + MIN;
+      await A.backend.today.act([seen((await A.items("AN1"))[0]!)], "done");
+      server = NOW + 2 * MIN;
+      A.syncing(true);
+      await A.pull();
+      await A.flush();
+      await B.pull();
+      expect((await B.items("AN1"))[0]).toMatchObject({ state: "done", closedReason: "user" });
+    });
+});
