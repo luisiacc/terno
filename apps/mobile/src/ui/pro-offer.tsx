@@ -1,0 +1,219 @@
+import { proSampleCast } from "@terno/client/first-run-pro-sample";
+import type { FeedRow } from "@terno/client/feed";
+import { t } from "@terno/i18n";
+import { StatusBar } from "expo-status-bar";
+import { useMemo, useState, type ReactNode } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { OFFER_PAINS, offerTitle, painsThatFit } from "../lib/pro-offer";
+import { metrics, SchemeLock, usePalette, type Palette } from "../theme";
+import { Avatar, colorOf } from "./avatar";
+import { ripple, showsPressed } from "./kit";
+import { feedRowText, type FeedOpenText } from "./row-text";
+import { type } from "./type";
+
+/** the space between one pain and the next */
+const PAIN_GAP = 12;
+/** the room above the pains, under the rows */
+const PAINS_TOP = 18;
+/** the least room between the pains and the buttons */
+const MIDDLE_BOTTOM = 12;
+/** the bar's height over the safe area's top: the page starts under the system's Back */
+const BAR = 44;
+
+/**
+ * Plan 416: Terno Pro's offer, led by the problem, on one page that never scrolls at the default text size, always dark.
+ * The count as the title (the person's own unread where it's worth naming, else the sample's "43 unread. 3 need you."),
+ * the three that matter as What matters words them (the sample cast's rows, one line each), then the rest of what hurts,
+ * one line each, as many as fit above the buttons (the last gives way first). Only when the title, the rows and the
+ * buttons alone don't fit (a large text size) does the page scroll. The buttons are the caller's: setup and Settings do
+ * different things once Pro is bought.
+ */
+export function ProOfferPage({ unread, sample, dock }: { unread: number | null; sample: boolean; dock: ReactNode }) {
+  return (
+    <SchemeLock scheme="dark">
+      <StatusBar style="light" />
+      <Page unread={sample ? null : unread} dock={dock} />
+    </SchemeLock>
+  );
+}
+
+function Page({ unread, dock }: { unread: number | null; dock: ReactNode }) {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const title = offerTitle(unread);
+  const [box, setBox] = useState(0);
+  const [content, setContent] = useState(0);
+  const [middle, setMiddle] = useState(0);
+  const [top, setTop] = useState(0);
+  // what's left for the pains once the title, the lede and the rows have theirs
+  const room = middle - top - PAINS_TOP - MIDDLE_BOTTOM;
+  const [heights, setHeights] = useState<(number | undefined)[]>([]);
+  const shown = painsThatFit(room, heights, PAIN_GAP);
+  const measure = (i: number) => (e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    setHeights((was) => (was[i] === h ? was : Object.assign([...was], { [i]: h })));
+  };
+  return (
+    <ScrollView
+      style={{ backgroundColor: p.bg }}
+      scrollEnabled={content > box + 1}
+      onLayout={(e) => setBox(e.nativeEvent.layout.height)}
+      onContentSizeChange={(_, h) => setContent(h)}
+      contentContainerStyle={[styles.page, { paddingTop: insets.top + BAR, paddingBottom: insets.bottom + 8 }]}
+    >
+      {/* the problem and its answer, centred in what the buttons leave */}
+      <View style={styles.middle} onLayout={(e) => setMiddle(e.nativeEvent.layout.height)}>
+        <View style={styles.top} onLayout={(e) => setTop(e.nativeEvent.layout.height)}>
+          <Text accessibilityRole="header" style={[type.largeTitle, styles.title, { color: p.ink }]}>
+            {title.kind === "own" ? t("mobile.pro.offer.own", { count: title.count }) : t("mobile.pro.offer.sample")}
+            {"\n"}
+            <Text style={{ color: p.ink2 }}>{title.kind === "own" ? t("mobile.pro.offer.own.few") : t("mobile.pro.offer.sample.few")}</Text>
+          </Text>
+          <Text style={[type.subhead, { color: p.ink2 }]}>{t("mobile.pro.offer.lede")}</Text>
+          <Matters />
+        </View>
+        <View style={styles.pains}>
+          {OFFER_PAINS.slice(0, shown).map((line) => (
+            <Pain key={line.pain} line={line} p={p} />
+          ))}
+          {/* each pain measured at the page's width, unseen, so the room decides how many show */}
+          <View style={styles.measure} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            {OFFER_PAINS.map((line, i) => (
+              <View key={line.pain} onLayout={measure(i)}>
+                <Pain line={line} p={p} />
+              </View>
+            ))}
+          </View>
+        </View>
+      </View>
+      <View style={styles.dock}>{dock}</View>
+    </ScrollView>
+  );
+}
+
+function Pain({ line, p }: { line: (typeof OFFER_PAINS)[number]; p: Palette }) {
+  return (
+    <Text style={[type.subhead, { color: p.ink2 }]}>
+      <Text style={{ color: p.ink, fontWeight: "600" }}>{t(line.pain)}</Text>
+      {"\n"}
+      {t(line.fix)}
+    </Text>
+  );
+}
+
+/**
+ * the three that matter, as What matters says them (a missed bill, a promise of yours, someone waiting), one line each;
+ * always the sample's and always said so, even under the person's own count (Codex's critique, 5). VoiceOver hears them
+ * as one element, in full.
+ */
+function Matters() {
+  const p = usePalette();
+  const rows = useMemo(() => {
+    const now = Date.now();
+    const cast = proSampleCast(now);
+    const ids = new Set([cast.items.lumio.id, cast.items.priya.id, cast.items.sara.id]);
+    return cast.feed.rows
+      .filter((r: FeedRow) => ids.has(r.id))
+      .map((r) => feedRowText(r, now))
+      .filter((r): r is FeedOpenText => r?.kind === "open");
+  }, []);
+  return (
+    <View style={[styles.card, { backgroundColor: p.aiCard }]} accessible accessibilityLabel={[t("mobile.pro.offer.sampleMail"), ...rows.map((r) => r.label)].join(". ")}>
+      {rows.map((row, i) => (
+        <View key={row.label} style={[styles.row, i > 0 && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
+          <Avatar initials={row.face.initials} color={colorOf(row.face.seed)} size={26} />
+          <Text numberOfLines={1} style={[type.subhead, styles.sentence, { color: p.sentence }]}>
+            {row.sentence}
+          </Text>
+          {row.when.text ? <Text style={[type.footnote, { color: row.when.tone === "missed" ? p.danger : p.ink2 }]}>{row.when.text}</Text> : null}
+        </View>
+      ))}
+      <Text style={[type.caption, styles.sampleNote, { color: p.ink3 }]}>{t("mobile.pro.offer.sampleMail")}</Text>
+    </View>
+  );
+}
+
+/**
+ * Get Pro's terms under it (App Store 3.1.2: the subscription's name, price and length, that it renews, how it ends), and
+ * what Terno AI sends: buying Pro turns it on (plan 344), so this is where the person learns it (Codex's critique, 3)
+ */
+export function OfferTerms({ price }: { price: string }) {
+  const p = usePalette();
+  return (
+    <Text style={[type.caption, styles.center, { color: p.ink2 }]}>
+      {t("mobile.pro.offer.terms", { price })} {t("pro.buy.ai")}
+    </Text>
+  );
+}
+
+/** a quiet action in the accent: the page's ways on, and its small links (44 pt tall to the touch) */
+export function OfferTextButton({ label, a11y, onPress, disabled = false, strong = false, small = false }: { label: string; a11y?: string; onPress: () => void; disabled?: boolean; strong?: boolean; small?: boolean }) {
+  const p = usePalette();
+  return (
+    <Pressable
+      {...ripple(p)}
+      accessibilityRole="button"
+      accessibilityLabel={a11y ?? label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={small ? 6 : 0}
+      style={({ pressed }) => [small ? styles.small : styles.text, showsPressed(pressed) && styles.pressed, disabled && styles.dim]}
+    >
+      <Text style={[small ? type.footnote : type.body, styles.center, { color: p.accent }, strong && styles.strong]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** small links in one row, a quiet dot between each */
+export function OfferLinks({ children }: { children: ReactNode[] }) {
+  const p = usePalette();
+  const items = children.filter(Boolean);
+  return (
+    <View style={styles.links}>
+      {items.map((child, i) => (
+        <View key={i} style={styles.link}>
+          {i > 0 ? (
+            <Text importantForAccessibility="no" accessibilityElementsHidden style={[type.footnote, { color: p.ink3 }]}>
+              ·
+            </Text>
+          ) : null}
+          {child}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** a line under the buttons: what an action came to, or why there's nothing to buy */
+export function OfferLine({ text, alarm = false, alert = false }: { text: string; alarm?: boolean; alert?: boolean }) {
+  const p = usePalette();
+  return (
+    <Text {...(alert ? { accessibilityRole: "alert" as const, accessibilityLiveRegion: "polite" as const } : {})} style={[type.footnote, styles.center, { color: alarm ? p.danger : p.ink2 }]}>
+      {text}
+    </Text>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flexGrow: 1, paddingHorizontal: metrics.gutter },
+  top: { gap: 10 },
+  title: { marginBottom: 2 },
+  card: { borderRadius: 14, paddingHorizontal: 12, paddingVertical: 2, marginTop: 6 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 42 },
+  sentence: { flex: 1 },
+  sampleNote: { textAlign: "right", paddingBottom: 8 },
+  middle: { flex: 1, justifyContent: "center", paddingBottom: MIDDLE_BOTTOM },
+  pains: { gap: PAIN_GAP, paddingTop: PAINS_TOP },
+  measure: { position: "absolute", left: 0, right: 0, top: 0, opacity: 0, gap: PAIN_GAP },
+  dock: { gap: 6, paddingTop: 8 },
+  center: { textAlign: "center" },
+  text: { minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
+  strong: { fontWeight: "600" },
+  small: { minHeight: 32, justifyContent: "center", paddingHorizontal: 4 },
+  links: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center" },
+  link: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 2 },
+  pressed: { opacity: 0.6 },
+  dim: { opacity: 0.5 },
+});

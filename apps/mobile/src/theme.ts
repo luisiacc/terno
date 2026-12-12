@@ -3,6 +3,7 @@
  * docs/design/mobile/kit.css (oklch converted to sRGB hex; React Native takes hex).
  */
 import { CATEGORY_COLORS, categoryColor } from "@terno/core";
+import { createContext, createElement, useContext, type ReactNode } from "react";
 import { Platform, useColorScheme } from "react-native";
 
 export interface SwipeFills {
@@ -142,8 +143,21 @@ export const metrics = {
   onFill: "#ffffff",
 } as const;
 
+/** a page drawn in one scheme whatever the system's (plan 416: the Pro offer is always dark) */
+const LockedScheme = createContext<"light" | "dark" | null>(null);
+
+export function SchemeLock({ scheme, children }: { scheme: "light" | "dark"; children: ReactNode }) {
+  return createElement(LockedScheme.Provider, { value: scheme }, children);
+}
+
+/** the scheme this view is drawn in: a `SchemeLock`'s, else the system's */
+export function useScheme(): "light" | "dark" {
+  const system = useColorScheme();
+  return useContext(LockedScheme) ?? (system === "dark" ? "dark" : "light");
+}
+
 export function usePalette(): Palette {
-  return useColorScheme() === "dark" ? dark : light;
+  return useScheme() === "dark" ? dark : light;
 }
 
 /** A category's or account's mark in this palette (CATEGORY_COLORS' order is the marks' c1…c8) */

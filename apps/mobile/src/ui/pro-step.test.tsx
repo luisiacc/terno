@@ -71,6 +71,8 @@ vi.mock("react-native", () => {
     Linking: { openURL: vi.fn(async () => {}) },
   };
 });
+vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+vi.mock("./onboarding-stack", () => ({ CloseButton: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
 vi.mock("expo-router", () => {
   const router = { push: (to: unknown) => h.pushed.push(to), replace: (to: unknown) => h.replaced.push(to) };
@@ -118,7 +120,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   root = createRoot(host);
-  h.boot = { plan: free };
+  h.boot = { plan: free, counts: { inboxUnread: 0 } };
   h.product = null;
   h.prepare = null;
   h.purchase = async () => ({ kind: "purchased", transaction: { id: "1", jws: "h.1.s" } });
@@ -132,14 +134,12 @@ beforeEach(() => {
 afterEach(() => act(() => root.unmount()));
 
 describe("plan 386 step 3: what Terno Pro shows", () => {
-  it("what Pro adds, what leaves the device, that the client is whole without it; Already have Pro? before Get Pro and its terms", async () => {
+  it("plan 416: the problem first (the sample's count before there's mail), what Pro is and what Terno AI sends; Get Pro, its terms, then the ways on", async () => {
     await render();
-    expect(host.querySelector("[role=heading]")?.textContent).toBe("Terno Pro");
-    for (const line of [t("mobile.onboarding.pro.lede"), t("pro.buy.ai"), t("mobile.onboarding.pro.without"), t("mobile.pro.apple.terms", { price: "$17.99" })]) expect(text()).toContain(line);
-    for (const name of ["What matters", "Summaries", "Follow-ups", "Ask your mail"]) expect(text()).toContain(name);
-    expect(text()).not.toContain("Reply ready");
+    expect(host.querySelector("[role=heading]")?.textContent).toBe(`${t("mobile.pro.offer.sample")}\n${t("mobile.pro.offer.sample.few")}`);
+    for (const line of [t("mobile.pro.offer.lede"), t("mobile.pro.offer.sampleMail"), t("mobile.pro.offer.promise"), t("pro.buy.ai"), t("mobile.pro.offer.terms", { price: "$17.99" })]) expect(text()).toContain(line);
     const names = [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-    expect(names).toEqual([t("mobile.onboarding.pro.already"), GET, t("mobile.onboarding.pro.skip"), t("mobile.pro.apple.restore"), t("mobile.settings.terms"), t("mobile.settings.privacy")]);
+    expect(names).toEqual([GET, t("mobile.onboarding.pro.skip"), t("mobile.onboarding.pro.already"), t("mobile.pro.apple.restore"), t("mobile.settings.terms"), t("mobile.settings.privacy")]);
     // Terno's plans read as a Pro screen opens
     expect(h.readPlans).toHaveBeenCalledTimes(1);
   });
@@ -254,7 +254,7 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     await render();
     await press(GET);
     // what the purchase does to the plan before its answer: a paid purchase waiting, so no longer offered
-    h.boot = { plan: { ...free, purchase: { ...free.purchase, claim: "paid" } } };
+    h.boot = { plan: { ...free, purchase: { ...free.purchase, claim: "paid" } }, counts: { inboxUnread: 0 } };
     await render();
     expect(button(t("mobile.pro.apple.buying"))).toBeDefined();
     expect(h.prevent.at(-1)).toBe(true);

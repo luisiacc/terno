@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
   store: null as object | null,
   success: vi.fn(),
   outcome: null as { outcome: string | null; error: string | null } | null,
+  back: vi.fn(),
 }));
 h.pro = { readPlans: h.readPlans };
 h.devices = { read: h.readDevices };
@@ -58,9 +59,11 @@ vi.mock("react-native", () => {
 });
 vi.mock("expo-router", () => {
   const Stack = { Screen: () => null, Toolbar: Object.assign(() => null, { Button: () => null }) };
-  const router = { push: (to: unknown) => h.pushed.push(to), back() {}, canDismiss: () => false, dismissAll() {} };
-  return { Stack, useRouter: () => router, useNavigation: () => ({ isFocused: () => true }) };
+  const router = { push: (to: unknown) => h.pushed.push(to), back: h.back, canDismiss: () => false, dismissAll() {} };
+  return { Stack, useRouter: () => router, useNavigation: () => ({ isFocused: () => true }), usePreventRemove: () => {} };
 });
+vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("../ui/icon", () => ({ Icon: () => null }));
 vi.mock("../../modules/terno-iap", () => ({
   get appStore() {
@@ -84,10 +87,11 @@ vi.mock("../lib/apple-purchase", async (actual) => ({ ...(await actual<typeof im
 
 const { default: Settings } = await import("../app/settings/index");
 const { default: MyAccount } = await import("../app/settings/my-account");
+const { default: ProOffer } = await import("../app/settings/pro");
 
 // Free with a server whose catalog sells, as the phone's sample mail can boot with (its `demo` is false: plan 385, Astra's review)
 const free = { plan: { tier: "free" }, offer: { available: true, tiers: [{ id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: null, yearly: null }], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } };
-const boot = { demo: false, plan: free, owner: null, accounts: [], settings: { ai: { managed: null }, useSpaces: false } };
+const boot = { demo: false, plan: free, owner: null, accounts: [], settings: { ai: { managed: null }, useSpaces: false }, counts: { inboxUnread: 57 } };
 
 let root: Root;
 let host: HTMLElement;
@@ -111,87 +115,98 @@ beforeEach(() => {
 });
 afterEach(() => act(() => root.unmount()));
 
-describe("My Account in the sample mail (plan 385 §4; a demo never sells, plan 347)", () => {
-  it("opened from the sample Settings, shows Pro's card with its price, its way to your own mail, and neither Get Pro nor Restore", async () => {
+describe("Pro's offer from the sample mail (plan 385 §4, plan 416; a demo never sells, plan 347)", () => {
+  it("Settings → My Account → the Free row opens the offer's page: its way to your own mail, neither Get Pro nor Restore, nothing read", async () => {
     await render(Settings);
     await act(async () => button(t("mobile.pro.title"))!.click());
-    expect(h.pushed).toEqual(["/settings/my-account"]);
-
     await render(MyAccount);
-    expect(text()).toContain(t("pro.plan.adds"));
+    await act(async () => button(t("pro.plan.free"))!.click());
+    expect(h.pushed).toEqual(["/settings/my-account", "/settings/pro"]);
+
+    await render(ProOffer);
+    // the sample's count, never the mailbox's (it isn't theirs), and the sample said as such
+    expect(text()).toContain(t("mobile.pro.offer.sample"));
+    expect(text()).not.toContain(t("mobile.pro.offer.own", { count: 57 }));
+    expect(text()).toContain(t("mobile.pro.offer.sampleMail"));
     expect(text()).toContain(t("mobile.pro.sample.note"));
-    expect(text()).toContain("$14.99");
     expect(button(t("mobile.pro.sample.add"))).toBeDefined();
     expect(button(t("pro.get", { price: "$14.99" }))).toBeUndefined();
     expect(button(t("mobile.pro.apple.restore"))).toBeUndefined();
-    // nothing read from Terno's server for the sample mail
+    // nothing read from Terno's server or StoreKit for the sample mail
     expect(h.readPlans).not.toHaveBeenCalled();
     expect(h.readDevices).not.toHaveBeenCalled();
+    expect(h.product).not.toHaveBeenCalled();
   });
 
-  it("with your own mail, the same plan sells, and Terno's plans and devices are read", async () => {
-    h.which = "mail";
-    await render(MyAccount);
-    expect(button(t("pro.get", { price: "$14.99" }))).toBeDefined();
-    expect(button(t("mobile.pro.apple.restore"))).toBeDefined();
-    expect(h.readPlans).toHaveBeenCalled();
-    expect(h.readDevices).toHaveBeenCalled();
-  });
-});
-
-describe("the Free row leads to the offer (Astra's review of §1–4, 4)", () => {
-  it.each(["demo", "mail"] as const)("in the %s mailbox, it scrolls to the card and moves VoiceOver's focus to its heading", async (which) => {
-    h.which = which;
-    await render(MyAccount);
-    await act(async () => button(t("pro.plan.free"))!.click());
-    expect(h.scrollTo).toHaveBeenCalledWith({ y: 400, animated: false });
-    expect(h.focus).toHaveBeenCalledTimes(1);
-    const [heading, event] = h.focus.mock.calls[0] as unknown as [HTMLElement, string];
-    expect(event).toBe("focus");
-    expect(heading.getAttribute("role")).toBe("heading");
-    expect(heading.textContent).toBe(t("pro.plan.adds"));
-  });
-});
-
-describe("My Account without StoreKit (Android; Astra's review of §1–4, 2)", () => {
-  it("the sample mail shows Pro's card without a price, and nothing to buy", async () => {
+  it("without StoreKit too: the page opens, with nothing to buy and no price", async () => {
     h.storeKit = false;
     await render(MyAccount);
-    expect(text()).toContain(t("pro.plan.adds"));
+    await act(async () => button(t("pro.plan.free"))!.click());
+    expect(h.pushed).toEqual(["/settings/pro"]);
+    await render(ProOffer);
     expect(button(t("mobile.pro.sample.add"))).toBeDefined();
     expect(text()).not.toContain("$14.99");
-    expect(h.product).not.toHaveBeenCalled();
-    expect(button(t("mobile.pro.apple.restore"))).toBeUndefined();
+  });
+});
+
+describe("Pro's offer with your own mail (plan 416)", () => {
+  it("sells: Get Pro with StoreKit's price, its terms and what Terno AI sends, Restore; Terno's plans read; My Account reads devices", async () => {
+    h.which = "mail";
+    await render(MyAccount);
+    expect(h.readDevices).toHaveBeenCalled();
+    await act(async () => button(t("pro.plan.free"))!.click());
+    expect(h.pushed).toEqual(["/settings/pro"]);
+    await render(ProOffer);
+    expect(button(t("pro.get", { price: "$14.99" }))).toBeDefined();
+    expect(text()).toContain(t("mobile.pro.offer.terms", { price: "$14.99" }));
+    expect(text()).toContain(t("pro.buy.ai"));
+    expect(button(t("mobile.pro.apple.restore"))).toBeDefined();
+    expect(h.readPlans).toHaveBeenCalled();
   });
 
-  it("with your own mail, the Free row says in one line that Pro can't be bought here", async () => {
+  it("leads with your own unread from 20 (the desktop box's count), the sample's below it; the rows are always the sample's", async () => {
+    h.which = "mail";
+    await render(ProOffer);
+    expect(text()).toContain(t("mobile.pro.offer.own", { count: 57 }));
+    expect(text()).toContain(t("mobile.pro.offer.own.few"));
+    expect(text()).toContain(t("mobile.pro.offer.sampleMail"));
+    await act(() => root.unmount());
+    root = createRoot(host);
+    h.boot = { ...boot, counts: { inboxUnread: 19 } };
+    await render(ProOffer);
+    expect(text()).toContain(t("mobile.pro.offer.sample"));
+    expect(text()).toContain(t("mobile.pro.offer.sample.few"));
+  });
+
+  it("without StoreKit the Free row says in one line that Pro can't be bought here, and opens nothing", async () => {
     h.storeKit = false;
     h.which = "mail";
     await render(MyAccount);
     expect(text()).toContain(t("mobile.pro.noStore"));
-    expect(text()).not.toContain(t("pro.plan.adds"));
-    expect(button(t("mobile.pro.apple.restore"))).toBeUndefined();
+    expect(button(t("pro.plan.free"))).toBeUndefined();
   });
 });
 
-describe("Get Pro in My Account (plan 400, Astra's review 23)", () => {
+describe("Get Pro on the offer's page (plan 400, Astra's review 23)", () => {
   it.each([
     ["pro", 1],
     ["pending", 0],
     ["later", 0],
-  ] as const)("a purchase that comes to %s plays success %i times", async (outcome, times) => {
+  ] as const)("a purchase that comes to %s plays success %i times, and only Pro closes the page", async (outcome, times) => {
     h.which = "mail";
     h.outcome = { outcome, error: null };
-    await render(MyAccount);
+    await render(ProOffer);
     await act(async () => button(t("pro.get", { price: "$14.99" }))!.click());
     expect(h.success).toHaveBeenCalledTimes(times);
+    expect(h.back).toHaveBeenCalledTimes(times);
   });
 
   it("a closed sheet is silent", async () => {
     h.which = "mail";
     h.outcome = null;
-    await render(MyAccount);
+    await render(ProOffer);
     await act(async () => button(t("pro.get", { price: "$14.99" }))!.click());
     expect(h.success).not.toHaveBeenCalled();
+    expect(h.back).not.toHaveBeenCalled();
   });
 });

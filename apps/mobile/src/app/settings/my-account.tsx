@@ -1,25 +1,21 @@
-import { appleOffered, appleOfferView, type ApplePurchaseFlow, type ApplePurchaseState } from "@terno/client/apple-purchase";
+import { appleOfferView } from "@terno/client/apple-purchase";
 import { deviceName, deviceWhen, devicesShown, groupedCode, notAddedLines, orderedDevices, pairingFailureLine, seenLine } from "@terno/client/devices";
 import { dayDate } from "@terno/client/format";
-import { PRO_BENEFITS, proLine, proStanding, type DevicesAccount, type DevicesOutcome } from "@terno/client/pro";
-import { legalPage } from "@terno/client/terno-links";
+import { proLine, proStanding, type DevicesAccount, type DevicesOutcome } from "@terno/client/pro";
 import { PROVIDER, proRouting } from "@terno/client/pro-routing";
 import type { DevicesState, DeviceView } from "@terno/core";
 import type { ManagedAi } from "@terno/core/rpc";
 import { PAIR_CODE_DIGITS } from "@terno/core";
-import { getLocale, localeTag, rich, t } from "@terno/i18n";
+import { localeTag, t } from "@terno/i18n";
 import { Stack, useNavigation, useRouter, type Href } from "expo-router";
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
-import { AccessibilityInfo, ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View, type HostInstance } from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { appStore } from "../../../modules/terno-iap";
-import { appleAct, APPLE_OUTCOME_LINE } from "../../lib/apple-purchase";
 import { useBoot } from "../../lib/boot";
-import { haptic } from "../../lib/haptics";
-import { useMailbox, useSwitchMailbox } from "../../lib/mailbox-context";
+import { useMailbox } from "../../lib/mailbox-context";
 import { codeHandoff } from "../../lib/code-handoff";
 import { devicesStore } from "../../lib/devices-store";
 import { useDevicesCommands, useDevicesState, usePro } from "../../lib/pro";
-import { useApplePurchase } from "../../lib/use-apple-purchase";
 import { useClient } from "../../client-context";
 import { usePalette } from "../../theme";
 import { FieldRow } from "../../ui/field-row";
@@ -37,10 +33,9 @@ const longDate = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "nu
  * bought here, never a website named for one bought on terno.app (App Store 3.1.1). Devices is the desktop's (plan 320): the list with Remove, this phone's own join, the code another device
  * types, and the two switches; an act that needs a code to the Terno account first asks for it, then runs.
  *
- * Plan 385 §4: what the App Store offer shows is `appleOfferView`'s. In the sample mail Pro's card is shown and not sold
- * (plan 347), its button the way to your own mail (without StoreKit, no price); with yours, the Free row leads to the
- * offer, or says in one line why there's none (an empty catalog, no in-app purchase on this device). The sample mail reads
- * nothing from Terno's server here.
+ * Plan 385 §4, plan 416: whether Pro is offered is `appleOfferView`'s. Where it is (the sample mail too, where it isn't
+ * sold, plan 347), the Free row opens the offer's own page (`settings/pro`); elsewhere it says in one line why there's
+ * none (an empty catalog, no in-app purchase on this device). The sample mail reads nothing from Terno's server here.
  */
 export default function MyAccount() {
   const boot = useBoot();
@@ -59,12 +54,6 @@ export default function MyAccount() {
   useEffect(() => {
     if (reads) void devices.read();
   }, [devices, reads]);
-  // StoreKit's price, read only where a card shows it: the sample mail's, or one that sells
-  const apple = useApplePurchase(!!boot && !!appStore && (sample || appleOffered(boot.plan, { demo: false, storeKit: true })));
-  const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null);
-  const [offerAt, setOfferAt] = useState<number | null>(null);
-  // the offer's heading, where the Free row moves VoiceOver's focus as it scrolls there (Astra's review of §1–4, 4)
-  const offerHeading = useRef<HostInstance>(null);
   if (!boot) {
     return (
       <>
@@ -83,24 +72,15 @@ export default function MyAccount() {
     if (!navigation.isFocused()) return;
     code("stepUp", then ? codeHandoff.wait(then) : undefined);
   };
-  const view = appleOfferView(boot.plan, { demo: sample, storeKit: !!appStore }, apple.state);
-  const card = view.kind === "sample" || view.kind === "sell";
-  const showOffer = (y: number) => {
-    scroll.current?.scrollTo({ y, animated: false });
-    if (offerHeading.current) AccessibilityInfo.sendAccessibilityEvent(offerHeading.current, "focus");
-  };
-  const free: FreeOffer = { line: view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "noStore" ? t("mobile.pro.noStore") : null, onPress: card && offerAt !== null ? () => showOffer(offerAt) : undefined };
+  // plan 416: the offer is its own page, the sample mail's too (StoreKit's price is read there, not here)
+  const view = appleOfferView(boot.plan, { demo: sample, storeKit: !!appStore }, null);
+  const offered = view.kind === "sample" || view.kind === "sell";
+  const free: FreeOffer = { line: view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "noStore" ? t("mobile.pro.noStore") : null, onPress: offered ? () => router.push("/settings/pro" as Href) : undefined };
   return (
     <>
       <Stack.Screen options={{ title: t("settings.tab.account") }} />
-      <ScrollView ref={scroll} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
         <ProSection standing={standing} owner={boot.owner?.email ?? null} managed={boot.settings.ai.managed ?? null} onCode={code} free={free} />
-        {/* plan 372: Pro through the App Store, where the desktop would offer it; plan 385: shown, not sold, in the sample mail */}
-        {card && (
-          <View onLayout={(e) => setOfferAt(e.nativeEvent.layout.y)}>
-            {view.kind === "sell" && apple.flow ? <AppleOffer flow={apple.flow} state={apple.state} missing={view.missing} heading={offerHeading} /> : view.kind === "sample" ? <SampleOffer price={view.price} heading={offerHeading} /> : null}
-          </View>
-        )}
         {standing.kind !== "unavailable" && <DevicesSection onStepUp={stepUp} />}
       </ScrollView>
     </>
@@ -113,7 +93,7 @@ function aiLine(managed: ManagedAi | null, consent: boolean): string {
   return consent && managed?.state !== "needsConsent" ? t("pro.plan.pro.hint") : t("pro.plan.pro.waiting");
 }
 
-/** Plan 385 §4: the Free row, leading to the offer below where one shows, or saying why there's none */
+/** Plan 385 §4: the Free row, opening the offer where there's one, or saying why there's none */
 interface FreeOffer {
   line: string | null;
   onPress?: () => void;
@@ -209,86 +189,6 @@ function ProSection({ standing, owner, managed, onCode, free }: { standing: Retu
       );
     }
   }
-}
-
-/** What Pro adds (the desktop's six lines and what Terno AI sends), then StoreKit's price where it's known */
-function ProCard({ price, note, heading, children }: { price: string | null; note?: string; heading: Ref<HostInstance>; children: ReactNode }) {
-  const p = usePalette();
-  return (
-    <Section title={t("pro.plan.adds")} note={note} titleRef={heading}>
-      <View style={styles.block}>
-        {PRO_BENEFITS.map((key) => (
-          <Text key={key} style={[type.subhead, { color: p.ink2 }]}>
-            {rich(key, { b: (chunk: string) => <Text key={chunk} style={{ color: p.ink, fontWeight: "600" }}>{chunk}</Text> })}
-          </Text>
-        ))}
-        <Text style={[type.footnote, styles.aside, { color: p.ink2 }]}>{t("pro.buy.ai")}</Text>
-      </View>
-      {price ? (
-        <View accessible accessibilityLabel={`${t("mobile.pro.apple.name")}, ${t("mobile.pro.apple.length")}, ${price}`} style={[styles.block, styles.priced, { borderTopColor: p.hair }]}>
-          <Text style={[type.subhead, { color: p.ink }]}>{t("mobile.pro.apple.name")}</Text>
-          <Text style={[styles.price, { color: p.ink }]}>{price}</Text>
-          <Text style={[type.footnote, { color: p.ink2 }]}>{t("mobile.pro.apple.length")}</Text>
-        </View>
-      ) : null}
-      {children}
-    </Section>
-  );
-}
-
-/**
- * Plan 385 §4 (Astra's review, 6): the sample mail's Pro, information only. A demo never sells (plan 347), so there's no
- * Get Pro or Restore: its one button switches to your own mail, where the same card sells.
- */
-function SampleOffer({ price, heading }: { price: string | null; heading: Ref<HostInstance> }) {
-  const switchMailbox = useSwitchMailbox();
-  return (
-    <ProCard price={price} note={t("mobile.pro.sample.note")} heading={heading}>
-      <Row first={false} tone="accent" label={t("mobile.pro.sample.add")} onPress={() => void switchMailbox("mail")} />
-    </ProCard>
-  );
-}
-
-/**
- * Plan 372: Pro's offer through the App Store, as the desktop's plan group words it (the six things it adds, what Terno
- * AI sends), with what App Store guideline 3.1.2(c) asks before the purchase: the subscription's title and length, its
- * price (StoreKit's, in the person's currency) largest, how it renews and is cancelled, and the Terms and Privacy. Then
- * Get Pro and Restore Purchases; what came of either stays said under them.
- */
-function AppleOffer({ flow, state, missing, heading }: { flow: ApplePurchaseFlow; state: ApplePurchaseState | null; missing: boolean; heading: Ref<HostInstance> }) {
-  const p = usePalette();
-  // what Get Pro or Restore came to, said once as it ends (the plan turning to Pro takes this offer away meanwhile)
-  const act = async (action: "buy" | "restore") => {
-    const result = await appleAct(flow, action);
-    // only Pro confirmed, bought or restored here, is felt, as onboarding's (plan 400, Astra's review, 23): pending, later
-    // and a closed sheet are silent, and the transaction watcher's own updates never come through here
-    if (result?.outcome === "pro") {
-      haptic.success();
-      snack.show(t("mobile.pro.apple.bought"));
-    } else if (result?.error) snack.error(result.error);
-  };
-  const price = state?.product?.displayPrice ?? null;
-  const busy = state?.busy ?? null;
-  const said = state?.outcome && state.outcome !== "pro" ? t(APPLE_OUTCOME_LINE[state.outcome]) : null;
-  const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
-  return (
-    <>
-      <ProCard price={price} note={price ? t("mobile.pro.apple.terms", { price }) : undefined} heading={heading}>
-        {price ? null : missing ? <Row first={false} label={t("mobile.pro.apple.missing")} /> : <Row first={false} lead={<ActivityIndicator />} label={t("mobile.loading")} />}
-        {price && <Row first={false} tone="accent" lead={busy === "buy" ? <ActivityIndicator /> : undefined} label={busy === "buy" ? t("mobile.pro.apple.buying") : t("pro.get", { price })} onPress={busy ? undefined : () => void act("buy")} />}
-        <Row first={false} tone="accent" lead={busy === "restore" ? <ActivityIndicator /> : undefined} label={busy === "restore" ? t("mobile.pro.apple.restoring") : t("mobile.pro.apple.restore")} onPress={busy ? undefined : () => void act("restore")} />
-      </ProCard>
-      {said ? (
-        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[type.footnote, styles.lead, { color: state?.outcome === "linked" || state?.outcome === "refused" ? p.danger : p.ink2 }]}>
-          {said}
-        </Text>
-      ) : null}
-      <Section>
-        <Row first label={t("mobile.settings.terms")} accessory={{ kind: "open" }} onPress={() => open(legalPage("terms", getLocale()))} />
-        <Row first={false} label={t("mobile.settings.privacy")} accessory={{ kind: "open" }} onPress={() => open(legalPage("privacy", getLocale()))} />
-      </Section>
-    </>
-  );
 }
 
 /** Plan 320 on the phone: what the desktop's Devices group shows, in grouped rows */
@@ -587,8 +487,5 @@ const styles = StyleSheet.create({
   page: { paddingBottom: 40 },
   block: { paddingHorizontal: 16, paddingVertical: 12, gap: 4 },
   lead: { marginHorizontal: 32, marginTop: 12 },
-  aside: { marginTop: 6 },
-  priced: { borderTopWidth: StyleSheet.hairlineWidth, marginLeft: 16, paddingLeft: 0 },
-  price: { fontSize: 34, lineHeight: 41, fontWeight: "700", fontVariant: ["tabular-nums"] },
   code: { fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: 2, fontVariant: ["tabular-nums"], marginTop: 6 },
 });
