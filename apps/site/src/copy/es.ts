@@ -41,7 +41,7 @@ export const es: SiteCopy = {
       copied: "Enlace copiado",
     },
     problem: {
-      title: "Alguien te espera. En algún lugar ahí dentro.",
+      title: "43 correos sin leer. Solo 3 necesitan tu atención.",
       body: "Lo que te piden se pierde entre recibos. «Lo importante» muestra lo que te necesita, en una línea; ábrelo y, ya resuelto, márcalo como Hecho.",
       ai: "Funciona con IA, con Terno Pro.",
       aiLink: "Qué envía la IA",

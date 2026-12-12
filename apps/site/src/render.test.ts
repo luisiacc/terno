@@ -997,6 +997,8 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
     expect(en.trust.code).toContain("free for personal and work email");
     expect(es.trust.code).toContain("gratis para correo personal y de trabajo");
     // “What matters” told whole: it lists what needs you, you open it, you mark it Done (the app's word); where it goes after isn't said (the owner, 2026-12-07)
+    expect(en.problem.title).toBe("43 unread. Only 3 need you.");
+    expect(es.problem.title).toBe("43 correos sin leer. Solo 3 necesitan tu atención.");
     expect(en.problem.body).toMatch(/lists what needs you.*open one.*mark it Done\.$/);
     expect(es.problem.body).toMatch(/muestra lo que te necesita.*ábrelo.*márcalo como Hecho\.$/);
     for (const lang of LANGS) expect(COPY[lang].meta.description, lang).not.toMatch(/the few|los pocos/);

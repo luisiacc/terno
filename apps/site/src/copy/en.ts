@@ -59,7 +59,7 @@ export const en = {
      * your mail right after it, then the rest of the AI, fewer and stronger, then the free app.
      */
     problem: {
-      title: "Someone is waiting on you. Somewhere in there.",
+      title: "43 unread. Only 3 need you.",
       body: "Real requests get buried under receipts and newsletters. “What matters” lists what needs you, one line each; open one, and when it’s handled, mark it Done.",
       ai: "Runs on AI, with Terno Pro.",
       aiLink: "What AI sends",
