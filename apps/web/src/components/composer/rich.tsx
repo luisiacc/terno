@@ -573,11 +573,15 @@ function imageHooks(draftKey: string): ImageHooks {
 /** Where a link's bubble has room: its draft's own scroller, or the reader down to the composer's foot. */
 function bubbleBounds(wrap: HTMLElement): { top: number; bottom: number } | null {
   const own = wrap.closest("[data-draft-scroll]");
-  if (own) return own.getBoundingClientRect();
+  const bar = wrap.closest("form")?.querySelector("[data-draft-format]")?.getBoundingClientRect();
+  if (own) {
+    const view = own.getBoundingClientRect();
+    return { top: Math.max(view.top, bar?.bottom ?? 0), bottom: view.bottom };
+  }
   const reader = wrap.closest("[data-reader-scroller]")?.getBoundingClientRect();
   if (!reader) return null;
   const foot = wrap.closest("form")?.querySelector("[data-draft-foot]")?.getBoundingClientRect();
-  return { top: reader.top, bottom: foot ? Math.min(reader.bottom, foot.top) : reader.bottom };
+  return { top: Math.max(reader.top, bar?.bottom ?? 0), bottom: foot ? Math.min(reader.bottom, foot.top) : reader.bottom };
 }
 
 async function placeFiles(draftKey: string, view: EditorView, files: File[], coords: { x: number; y: number } | null, canMutate: () => boolean): Promise<void> {

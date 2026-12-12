@@ -1056,6 +1056,7 @@ test("the To row: Tab goes To, Subject, text; Cc and Bcc by key or button; the s
 
     await page.getByTestId("compose-show-cc").click();
     await expect(page.getByTestId("compose-cc")).toBeFocused();
+    await expect(page.getByTestId("compose-cc")).toHaveCSS("outline-style", "none");
     await page.keyboard.type("bea@example.com,");
     const remove = page.getByTestId("compose-remove-cc");
     await expect(remove).toHaveAccessibleName("Remove Cc");

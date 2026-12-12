@@ -219,13 +219,14 @@ test.describe("drafting with AI (plan 133)", () => {
       const commit = await recordCommit(page);
       fakeDraft.paceMs = 60;
       await ask(page, "say that this is just fine");
-      // focus stays in the text, which stays editable; the row says what's happening, lined up with To
+      // focus stays in the text, which stays editable; the status sits below the editor, aligned with Send
       await expect(body(page)).toBeFocused();
       await expect(page.getByTestId("ai-row-status-text")).toHaveText("Writing…");
       await expect(page.getByTestId("ai-live")).toHaveText("Writing draft");
-      const labels = page.locator("[data-testid=composer] label");
-      expect((await row(page).locator("label").boundingBox())!.x).toBe((await labels.first().boundingBox())!.x);
-      await expect(row(page)).toHaveCSS("min-height", "38px");
+      await expect(row(page)).toHaveAccessibleName("AI");
+      const status = (await page.getByTestId("ai-row-status").boundingBox())!;
+      expect(status.x).toBe((await page.getByTestId("compose-send-group").boundingBox())!.x);
+      expect(status.y).toBeGreaterThan((await body(page).boundingBox())!.y);
       await streaming(page);
       await expect(preview(page).locator(".stream-piece").last()).toHaveCSS("animation-name", "stream-reveal");
 
@@ -251,7 +252,7 @@ test.describe("drafting with AI (plan 133)", () => {
       // caret on the first placeholder, selected, ready to type over; the strip tells what was used
       await expect(page.getByTestId("ai-live")).toHaveText(/Draft ready, \d+ words/);
       expect(await page.evaluate(() => getSelection()?.toString())).toBe("[date]");
-      await expect(strip(page)).toContainText("Written with AI");
+      await expect(page.getByTestId("ai-strip-written")).toHaveText("Written with AI");
       await expect(page.getByTestId("ai-strip-regenerate")).toHaveAccessibleName("Regenerate");
 
       // one undo step, autosaved like typing; plan 162 (after ai162-r02): its name says what it takes back
@@ -357,7 +358,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(card.getByTestId("ai-strip")).toBeVisible();
       await expect(card.getByTestId("ai-strip-written")).toBeVisible();
       await expect(card.getByTestId("ai-strip-written")).toHaveText("Written with AI");
-      // plan 163: one line, the commands and the status (what was asked is in the popover)
+      // The pinned action row stays compact below attribution.
       expect((await card.getByTestId("ai-row").boundingBox())!.height).toBeLessThanOrEqual(40);
     });
     await scenario("plan 163: ⌘J with nothing typed is the one-tap draft; with an instruction, its draft; Undo gives back what was there; Esc on an empty one is the composer's", async () => {
@@ -1206,7 +1207,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(body(page)).toHaveText("Hi Tom,We can sign on filled date we agreed at filled place, as Ana said.Luis");
       await expect(page.getByTestId("compose-fill")).toHaveText(["filled date we agreed", "filled place"]);
       // a fill's rewrites: Fill again, never Shorter or Warmer (they'd rewrite the user's words)
-      await expect(page.getByTestId("ai-strip-shorter")).toHaveCount(0);
+      await expect(page.getByTestId("ai-strip-rewrite")).toHaveCount(0);
       await expect(page.getByTestId("ai-strip-regenerate")).toHaveText("Fill again");
       await expect(page.getByTestId("ai-live")).toHaveText("Filled 2 gaps");
       await page.getByTestId("ai-strip-voice").click();
@@ -1509,7 +1510,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(page.getByTestId("ai-change")).toHaveAttribute("data-slot", "input-group");
       await expect(page.getByTestId("ai-change-input")).toHaveAttribute("data-slot", "input-group-control");
       await expect(page.getByTestId("ai-change-submit")).toHaveAttribute("aria-disabled", "true");
-      for (const id of ["ai-strip-regenerate", "ai-strip-shorter", "ai-strip-warmer", "ai-strip-undo"]) {
+      for (const id of ["ai-strip-regenerate", "ai-strip-rewrite", "ai-strip-undo"]) {
         const button = (await page.getByTestId(id).boundingBox())!;
         expect(button.height, id).toBe(28);
         // none has an edge at rest: quiet, the field the one thing that reads as a place to act
@@ -1573,7 +1574,7 @@ test.describe("drafting with AI (plan 133)", () => {
     });
   });
 
-  test("plan 164: the strip on one line at every width: the change field, Undo, the quick changes icon-only, folded when narrow; nothing in its menus clipped", { tag: "@design" }, async ({ app: page, server }) => {
+  test("plan 411: aligned revision controls below the message at every width, with inline quick changes", { tag: "@design" }, async ({ app: page, server }) => {
     await ready(page, server);
     instant();
     await openThread(page, /Contract review/);
@@ -1589,27 +1590,25 @@ test.describe("drafting with AI (plan 133)", () => {
       for (const size of [{ width: 1440, height: 900 }, { width: 1100, height: 700 }]) {
         await page.setViewportSize(size);
         const where = `${scheme} ${size.width}`;
-        // plan 163: no instruction line: what was asked is in the provenance's popover, the strip one line at every width
-        await expect(page.getByTestId("ai-strip-instruction"), where).toHaveCount(0);
-        // plan 164: the field leads the line, and its text starts where To's name does; Undo keeps its word where it fits
         await expect(page.getByTestId("ai-strip-commands"), where).toHaveAttribute("role", "group");
-        await expect.poll(async () => Math.abs((await middle("ai-change")) - (await middle("ai-strip-voice"))), where).toBeLessThanOrEqual(1);
-        expect((await box("ai-change")).width, where).toBeGreaterThanOrEqual(110);
-        await expect(page.getByTestId("ai-strip-undo"), where).toHaveText("Undo");
         await expect(page.getByTestId("ai-strip-undo"), where).toHaveAccessibleName("Undo: remove the AI’s draft");
-        await expect.poll(async () => Math.abs((await middle("ai-strip-undo")) - (await middle("ai-strip-voice"))), where).toBeLessThanOrEqual(1);
-        expect((await box("ai-row")).height, where).toBeLessThanOrEqual(40);
-        const wide = size.width === 1440;
-        // plan 162 (after ai162-r01): Regenerate stays direct at every width; narrow, Shorter and Warmer fold into Rewrite ▾
-        await expect(page.getByTestId("ai-strip-regenerate"), where).toBeVisible();
-        await expect(page.getByTestId("ai-strip-shorter"), where).toBeVisible({ visible: wide });
-        await expect(page.getByTestId("ai-strip-rewrite"), where).toBeVisible({ visible: !wide });
-        if (!wide) {
-          await page.getByTestId("ai-strip-rewrite").click();
-          await expect(page.getByTestId("ai-strip-rewrite-menu").getByRole("menuitem")).toHaveText(["Shorter", "Warmer"]);
-          expect(await unclipped(page.getByTestId("ai-strip-rewrite-menu")), where).toEqual([]);
-          await page.keyboard.press("Escape");
-        }
+        await expect.poll(async () => Math.abs((await middle("ai-change")) - (await middle("ai-strip-undo"))), where).toBeLessThanOrEqual(1);
+        const message = (await body(page).boundingBox())!;
+        expect((await box("ai-strip-voice")).y, where).toBeGreaterThanOrEqual(message.y + message.height - 1);
+        expect((await box("ai-actions")).y, where).toBeGreaterThan(await middle("ai-strip-voice"));
+        expect((await box("ai-change")).width, where).toBeGreaterThanOrEqual(110);
+        await page.getByTestId("ai-change-input").focus();
+        await expect(page.getByTestId("ai-change")).toHaveCSS("border-top-width", "0px");
+        await expect(page.getByTestId("ai-change-input")).toHaveCSS("outline-style", "none");
+        await page.getByTestId("ai-strip-rewrite").click();
+        const options = page.getByTestId("ai-rewrite-options");
+        await expect(options.getByRole("button")).toHaveText(["Shorter", "Warmer", "Regenerate"]);
+        expect(await unclipped(options), where).toEqual([]);
+        const actions = await box("ai-actions"), changes = await box("ai-rewrite-options");
+        expect(changes.x).toBe(actions.x);
+        expect(changes.width).toBe(actions.width);
+        await page.keyboard.press("Escape");
+        await expect(options).toHaveCount(0);
         await page.getByTestId("ai-strip-voice").click();
         expect(await unclipped(page.getByTestId("ai-voice-popover")), where).toEqual([]);
         // Esc once focus is in it (a hand doesn't press it in the popup's first frame): it closes from there, and only it. A
@@ -1622,11 +1621,11 @@ test.describe("drafting with AI (plan 133)", () => {
         await expect(strip(page), where).toBeVisible();
       }
     }
-    // plan 162 (after ai162-r02): a rewrite picked from the narrow menu gives the keys to the draft, and Undo says what it
+    // A rewrite picked from the inline options gives the keys to the draft, and Undo says what it
     // takes back; its Undo gives them to the draft too (they were left on the menu's trigger, then on <body>)
     await page.setViewportSize({ width: 1100, height: 700 });
     await page.getByTestId("ai-strip-rewrite").click();
-    await page.getByTestId("ai-strip-rewrite-shorter").click();
+    await page.getByTestId("ai-rewrite-shorter").click();
     await expect(page.getByTestId("ai-strip-undo")).toHaveAccessibleName("Undo Shorter");
     await expect(body(page)).toBeFocused();
     await page.getByTestId("ai-strip-undo").click();
@@ -1634,15 +1633,8 @@ test.describe("drafting with AI (plan 133)", () => {
     await expect(body(page)).toBeFocused();
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 1440, height: 900 });
-    // plan 164: the quick changes are icon-only and quiet (muted at rest), each named, its tooltip saying what it does
-    for (const [id, name] of [["ai-strip-regenerate", "Regenerate"], ["ai-strip-shorter", "Shorter"], ["ai-strip-warmer", "Warmer"]] as const) {
-      await expect(page.getByTestId(id)).toHaveText("");
-      await expect(page.getByTestId(id)).toHaveAccessibleName(name);
-      expect((await box(id)).width, id).toBe(28);
-    }
-    await page.getByTestId("ai-strip-shorter").hover();
-    await expect(page.locator("[data-slot=tooltip-content]")).toHaveText("Shorter");
-    await page.mouse.move(0, 0);
+    await expect(page.getByTestId("ai-strip-regenerate")).toHaveAccessibleName("Regenerate");
+    await expect(page.getByTestId("ai-strip-rewrite")).toHaveAccessibleName("More changes");
     // plan 163: what was asked, in the popover, with an icon-only pencil (the owner, 2026-11-08: the worded button was
     // "way too big"), which turns it into a field named for what it holds
     await page.getByTestId("ai-strip-voice").click();
@@ -1694,12 +1686,15 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(page.getByTestId("ai-strip-written")).toHaveText("Edited after AI");
       await page.getByTestId("ai-strip-regenerate").click();
       await expect(page.getByTestId("ai-confirm-text")).toHaveText("Replace your edits?");
+      const actions = (await page.getByTestId("ai-actions").boundingBox())!;
+      expect(await page.getByTestId("ai-confirm").boundingBox()).toMatchObject({ x: actions.x, width: actions.width });
       await expect(page.getByTestId("ai-confirm-replace")).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("ai-confirm")).toHaveCount(0);
       await expect(body(page)).toHaveText("Friday works for me, tell him that Mine.");
       await expect(page.getByTestId("composer")).toBeVisible();
-      await page.getByTestId("ai-strip-shorter").click();
+      await page.getByTestId("ai-strip-rewrite").click();
+      await page.getByTestId("ai-rewrite-shorter").click();
       await page.getByTestId("ai-confirm-keep").click();
       await expect(body(page)).toHaveText("Friday works for me, tell him that Mine.");
       await page.getByTestId("ai-strip-regenerate").click();
@@ -1718,7 +1713,8 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(strip(page)).toBeVisible();
       fakeDraft.firstTokenMs = 1500;
       fakeDraft.paceMs = 60;
-      await page.getByTestId("ai-strip-shorter").click();
+      await page.getByTestId("ai-strip-rewrite").click();
+      await page.getByTestId("ai-rewrite-shorter").click();
       await expect(page.getByTestId("ai-row-status-text")).toHaveText("Rewriting…");
       await expect(body(page)).toHaveText("Friday works for me.");
       await expect(body(page)).toBeVisible();
@@ -1743,9 +1739,9 @@ test.describe("drafting with AI (plan 133)", () => {
     await openField(page);
     expect(await body(page).evaluate((el) => getComputedStyle(el, "::before").content)).toMatch(/Escribe la respuesta, o lo que debe decir, y pulsa/);
     await page.keyboard.press(CMD_J);
-    await expect(row(page).locator("label")).toHaveText("IA");
+    await expect(row(page)).toHaveAccessibleName("IA");
     await expect(page.getByTestId("ai-row-status-text")).toHaveText("Escribiendo…");
-    await expect(strip(page)).toContainText("Escrito con IA");
+    await expect(page.getByTestId("ai-strip-written")).toHaveText("Escrito con IA");
     // plan 164: the quick changes are icons, named in Spanish; the field asks in Spanish
     await expect(page.getByTestId("ai-strip-regenerate")).toHaveAccessibleName("Regenerar");
     await expect(page.getByTestId("ai-change-input")).toHaveAttribute("placeholder", "Pide un cambio…");

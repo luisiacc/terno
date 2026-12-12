@@ -212,7 +212,7 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
       </Tooltip>
     );
   const severalFrom = accounts.length > 1 || !accounts.some((a) => a.id === d.accountId);
-  const fromRow = severalFrom && (fromOpen || threadAccountId === undefined || d.accountId !== threadAccountId);
+  const fromRow = !d.followup && severalFrom && (fromOpen || threadAccountId === undefined || d.accountId !== threadAccountId);
   // with several accounts the one sending always shows, in a word, in the To row: a reply from the wrong address is a costly, invisible error
   const sender = accounts.find((a) => a.id === d.accountId);
   const senderName = sender?.displayName || sender?.email || "";
@@ -244,7 +244,7 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
       {fromRow && (
         <Row label={t("compose.from")} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
           <Select disabled={d.sending || draftSenderLocked(d)} value={String(d.accountId)} onValueChange={(v) => update({ accountId: Number(v) })} items={accounts.map((a) => ({ value: String(a.id), label: `${a.displayName} · ${a.email}` }))}>
-            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={draftSenderLocked(d) ? t("attachments.senderLocked") : undefined}>
+            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={draftSenderLocked(d) ? t("attachments.senderLocked") : undefined}>
               {/* a long address truncates in a narrow pane: the corner's Pin stays in the row */}
               <SelectValue className="block! min-w-0 truncate" />
             </SelectTrigger>
@@ -265,7 +265,9 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
           {toggle(subject, setSubject, t("compose.subject"), "subject", "compose-show-subject", { tip: t("compose.addSubject"), className: "absolute right-full mr-0.5 bg-(--draft-bg) opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-reveal:opacity-100" })}
           {toggle(cc, setCc, t("compose.cc"), "cc", "compose-show-cc", { tip: t("compose.addCc"), name: t("compose.addCc"), keys: "mod+shift+c" })}
           {toggle(bcc, setBcc, t("compose.bcc"), "bcc", "compose-show-bcc", { tip: t("compose.addBcc"), name: t("compose.addBcc"), keys: "mod+shift+b" })}
-          {severalFrom && toggle(fromRow, setFromOpen, <span className="block truncate" data-testid="compose-from-label">{t("compose.fromLabel", { name: senderName })}</span>, "from", "compose-show-from", { tip: t("compose.fromTip", { email: sender?.email ?? "" }), name: t("compose.fromName", { name: senderName, email: sender?.email ?? "" }), className: "ml-1 max-w-40 min-w-0" })}
+          {d.followup && sender ? (
+            <span className="ml-1 max-w-40 truncate text-xs text-muted-foreground" title={sender.email} data-testid="compose-from-label">{t("compose.fromLabel", { name: senderName })}</span>
+          ) : severalFrom && toggle(fromRow, setFromOpen, <span className="block truncate" data-testid="compose-from-label">{t("compose.fromLabel", { name: senderName })}</span>, "from", "compose-show-from", { tip: t("compose.fromTip", { email: sender?.email ?? "" }), name: t("compose.fromName", { name: senderName, email: sender?.email ?? "" }), className: "ml-1 max-w-40 min-w-0" })}
         </span>
       </Row>
       <Row label={t("compose.cc")} htmlFor={`${id}-cc`} hidden={!cc} note={problemNote("cc")} remove={{ label: t("compose.removeCc"), testId: "compose-remove-cc", disabled: d.sending, onRemove: removeRecipients("cc", setCc) }}>
@@ -277,7 +279,6 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
       <Row label={t("compose.subject")} htmlFor={`${id}-subject`} hidden={!subject} remove={subjectRemovable ? { label: t("compose.hideSubject"), testId: "compose-hide-subject", disabled: d.sending, onRemove: () => (setSubject(false), backToText()) } : undefined}>
         <input id={`${id}-subject`} data-testid="compose-subject" className={input} value={d.subject} onChange={(e) => update({ subject: e.target.value, subjectEdited: true })} />
       </Row>
-      <AiRowSlot draftKey={d.key} />
     </div>
   );
 }
@@ -367,13 +368,22 @@ export function SaveState({ d }: { d: LocalDraft }) {
  * The quoted original: kept apart from the text, shown on demand, removable. `aside` (plan 353, the reply's "Add … to Cc")
  * sits at the far end of the same line, and wraps under it, still at the far end, when the line is too narrow for both.
  */
-export function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
+export function DraftTail({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center">
+      <Quote d={d} aside={aside} />
+      <AiRowSlot draftKey={d.key} />
+    </div>
+  );
+}
+
+function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
   const [show, setShow] = useState(false);
   const id = useId();
-  if (!d.quotedText) return aside ? <div className="flex px-3.5 pb-1">{aside}</div> : null;
+  if (!d.quotedText) return aside ? <div className="flex grow px-3.5 pb-1">{aside}</div> : null;
   if (!d.includeQuote) {
     return (
-      <div className="flex flex-wrap items-center gap-x-3 px-3.5 pb-1 text-xs text-muted-foreground">
+      <div className="flex grow flex-wrap items-center gap-x-3 px-3.5 pb-1 text-xs text-muted-foreground">
         <span>
           {richT("compose.quote.removed", {
             include: (text) => (
@@ -388,7 +398,7 @@ export function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
     );
   }
   return (
-    <div className="px-3.5 pb-1">
+    <div className={cn("min-w-0 grow px-3.5 pb-1", show && "w-full")}>
       <div className="flex flex-wrap items-center gap-x-3">
         <QuoteToggle open={show} onToggle={() => setShow((v) => !v)} controls={id} testId="compose-quote" className="mt-0" />
         {aside}
@@ -701,15 +711,15 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
               showSubject={d.mode === "forward" || d.mode === "new"}
               threadAccountId={account?.id}
             />
+            <ComposerFormatBar draftKey={d.key} id={formatId} />
             <RichBody draftKey={d.key} checkpoint={checkpoint} placeholder={d.mode === "new" ? t("compose.bodyPlaceholder.new") : d.mode === "forward" ? t("compose.bodyPlaceholder.forward") : t("compose.bodyPlaceholder.reply")} className="rt-measure block min-h-24 w-full px-3.5 pt-3 pb-3" />
             <DraftAttachments d={d} />
             <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
-            <Quote d={d} aside={ccAdds.length && !recovering ? <CcOthers draftKey={d.key} adds={ccAdds} /> : undefined} />
+            <DraftTail d={d} aside={ccAdds.length && !recovering ? <CcOthers draftKey={d.key} adds={ccAdds} /> : undefined} />
             {/* Send stays on screen however long the draft or the conversation is (plan 158); what's written fades under it. Sticky stops at the scroller's padding: that's what clears a pinned card */}
             <div data-draft-foot className="sticky bottom-0 z-[1] rounded-b-xl bg-(--draft-bg) before:pointer-events-none before:absolute before:inset-x-0 before:-top-3 before:h-3 before:bg-linear-to-t before:from-(--draft-bg) before:to-transparent">
             {/* plan 333: a line about snippets, when it's time (nothing otherwise) */}
             <SnippetsTip key={d.key} d={d} />
-            <ComposerFormatBar draftKey={d.key} id={formatId} className="px-2 pt-1.5" />
             <div className="@container/foot flex flex-wrap items-center gap-1 px-2.5 pt-2 pb-2.5">
               <SendOrAsk d={d} onSend={(at) => void send(at)}>
                 <SendButton d={d} onSend={(at) => void send(at)} className="mr-1.5 @max-[31rem]/foot:mr-0" />
@@ -720,10 +730,10 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
                 <SignatureMenu d={d} className="@max-[34rem]/foot:hidden" />
                 {/* plan 162 (after ai162-r05): a narrow foot keeps one line (Save and close and the bin wrapped under Send at
                     1100): the plain "Saved" is said to assistive tech only; a problem saving always shows */}
-                <span className={cn("ml-1.5 flex min-w-0", !d.recovery && d.status !== "error" && "@max-[32rem]/foot:sr-only")} data-testid="draft-status-slot">
+                <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[32rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
                   <SaveState d={d} />
                 </span>
-                <span className="ml-auto flex gap-0.5">
+                <span className="flex gap-0.5">
                   {/* plan 115: not from Review drafts, which owns the draft while it's open */}
                   {!recovering && <DraftPin pinned={false} onClick={() => pinDraft(d.key)} disabled={d.sending} />}
                   <IconButton label={t("compose.discard")} onClick={() => void discard()} data-testid="compose-discard" disabled={d.sending}>

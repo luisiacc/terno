@@ -7,11 +7,11 @@ import { controllerFor, formatTarget, toggleFormatBar, useFormatBar } from "./co
 import { FormatBar } from "./rich";
 
 /** The format bar, when shown (Aa). */
-export function ComposerFormatBar({ draftKey, id, className }: { draftKey: string; id: string; className?: string }) {
+export function ComposerFormatBar({ draftKey, id }: { draftKey: string; id: string }) {
   const shown = useFormatBar((s) => s.shown);
   if (!shown) return null;
   return (
-    <div id={id} className={className}>
+    <div id={id} data-draft-format className="sticky top-(--draft-top,0px) z-[1] bg-(--draft-bg) px-2.5 pt-3">
       <FormatBar draftKey={draftKey} />
     </div>
   );

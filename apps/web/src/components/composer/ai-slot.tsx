@@ -77,9 +77,9 @@ export function AiDraftButton({ draftKey, threadId, disabled, testId }: { draftK
   // working, asking, or over a strip (where ⌘J goes to its change field): nothing here to light up
   const strip = useAiDraftUi((s) => (draftKey ? s.rows[draftKey] !== undefined && s.rows[draftKey] !== "primed" && s.rows[draftKey] !== "failed" : false));
   const note = useNote(draftKey);
-  if (!offered) return null;
+  if (!offered || strip) return null;
   const fill = /^fill:(\d+)$/.exec(glance);
-  const gaps = !note && !strip && fill ? Number(fill[1]) : 0;
+  const gaps = !note && fill ? Number(fill[1]) : 0;
   const open = () => openAiDraft({ ...(draftKey ? { key: draftKey } : {}), ...(threadId !== undefined ? { threadId } : {}) });
   if (note || gaps) {
     const label = gaps ? t("aiDraft.button.fill") : t("aiDraft.button.write");

@@ -16,7 +16,7 @@ import { draftMaxHeight, usePinned } from "~/lib/pinned-draft-state";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
 import { registerUndo, snack, useSnack } from "~/lib/snack";
 import { setApp, useApp } from "~/state/app";
-import { DraftFieldsForm, DraftPin, focusSoon, Quote, SaveState } from "./inline-draft";
+import { DraftFieldsForm, DraftPin, focusSoon, DraftTail, SaveState } from "./inline-draft";
 import { DraftSignature, SignatureMenu } from "./composer/draft-signature";
 import { CcOthers, useReplyAllAdds } from "./composer/cc-others";
 import { isSendLaterKey, openSendLater, SendButton, SendOrAsk } from "./send-button";
@@ -178,13 +178,13 @@ export function PinnedDraft({ overList, beside }: {
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto" data-draft-scroll>
           <DraftFieldsForm d={d} accounts={accounts} showSubject={d.mode === "forward" || d.mode === "new"} />
+          <ComposerFormatBar draftKey={key} id={formatId} />
           <RichBody draftKey={key} placeholder={d.mode === "new" ? t("compose.bodyPlaceholder.new") : d.mode === "forward" ? t("compose.bodyPlaceholder.forward") : t("compose.bodyPlaceholder.reply")} className="rt-measure block min-h-[132px] w-full px-3.5 pt-3 pb-3" />
           <DraftAttachments d={d} />
           <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
-          <Quote d={d} aside={ccAdds.length ? <CcOthers draftKey={key} adds={ccAdds} /> : undefined} />
+          <DraftTail d={d} aside={ccAdds.length ? <CcOthers draftKey={key} adds={ccAdds} /> : undefined} />
         </div>
         <div className="shrink-0">
-          <ComposerFormatBar draftKey={key} id={formatId} className="px-2 pt-1.5" />
           <div className="@container/foot flex items-center gap-1 px-2.5 pt-2 pb-2.5">
             <SendOrAsk d={d} onSend={(at) => void send(at)}>
               <SendButton d={d} onSend={(at) => void send(at)} className="mr-1.5 @max-[31rem]/foot:mr-0" />
@@ -193,10 +193,10 @@ export function PinnedDraft({ overList, beside }: {
               <AttachButton d={d} />
               <LinkButton draftKey={key} disabled={d.sending} />
               <SignatureMenu d={d} className="@max-[34rem]/foot:hidden" />
-              <span className="ml-1.5 flex min-w-0">
+              <span className="ml-auto flex min-w-0">
                 <SaveState d={d} />
               </span>
-              <span className="ml-auto flex gap-0.5">
+              <span className="flex gap-0.5">
                 <Tooltip>
                   <TooltipTrigger
                     render={

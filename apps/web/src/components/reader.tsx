@@ -1598,7 +1598,7 @@ function ReaderContent() {
         {/* a search's matches on a slim line of their own, so the toolbar is the same with and without one; plan 317: the find bar there too */}
         {bodyMarks || finding ? <ReaderMatches key={selectedId} scroller={scrollerRef} bottomInset={dock} find={finding} matchKey={bodyMarks?.key ?? null} /> : null}
       </div>
-      <div ref={scrollerRef} data-reader-scroller data-keep-scroll="reader" className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" style={{ scrollPaddingTop: CONTEXT_H, ...(dock ? { paddingBottom: dock, scrollPaddingBottom: dock } : {}) }} onContextMenu={backgroundMenu}>
+      <div ref={scrollerRef} data-reader-scroller data-keep-scroll="reader" className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" style={{ "--draft-top": `${CONTEXT_H}px`, scrollPaddingTop: CONTEXT_H, ...(dock ? { paddingBottom: dock, scrollPaddingBottom: dock } : {}) } as React.CSSProperties} onContextMenu={backgroundMenu}>
         <div ref={sentinelRef} aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px" />
         {detail && <ReaderContext key={`c${detail.thread.id}:${design.variants.readerHeader}`} scroller={scrollerRef} toolbar={toolbarRef} subject={detail.thread.subject || t("common.noSubject")} draftKey={draftKey} />}
         <div data-reader-column className={cn(COLUMN, PANE_TITLE_GAP, "pb-16")}>

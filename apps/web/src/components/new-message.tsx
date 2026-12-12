@@ -10,7 +10,7 @@ import { registerUndo, snack } from "~/lib/snack";
 import { composeFocusPending, finishComposeFocus, leaveNewDraft, leaveNewDraftWithFocus, resumeTarget, sendDraft, showNewDraft } from "~/lib/compose";
 import { discardDraft, restoreDiscarded, useDrafts } from "~/lib/drafts";
 import { setApp, useApp } from "~/state/app";
-import { DRAFT_SURFACE, DraftClose, DraftFieldsForm, DraftPin, focusSoon, Quote, SaveState } from "./inline-draft";
+import { DRAFT_SURFACE, DraftClose, DraftFieldsForm, DraftPin, focusSoon, DraftTail, SaveState } from "./inline-draft";
 import { DraftSignature, SignatureMenu } from "./composer/draft-signature";
 import { popupOpen } from "./composer/controller";
 import { ComposerFormatBar, FormatToggle, LinkButton } from "./composer/controls";
@@ -139,18 +139,17 @@ export function NewMessage() {
               pane's foot: "too tall, it looks bad"): it's as tall as what it holds, from a comfortable empty body, and
               grows as you write up to the pane; past that a long message scrolls inside it, the bar and Send in view */}
           <div className={cn("relative flex min-h-60 cursor-text flex-col", DRAFT_SURFACE)} data-testid="composer-card">
-            {/* pt-0.5: the first row's text field keeps its whole focus ring */}
-            <div className="min-h-0 overflow-y-auto pt-0.5" data-draft-scroll>
+            <div className="min-h-0 overflow-y-auto" data-draft-scroll>
               <DraftFieldsForm d={d} accounts={accounts} showSubject />
+              <ComposerFormatBar draftKey={key} id={formatId} />
               <RichBody draftKey={key} placeholder={t("compose.bodyPlaceholder.new")} className="rt-measure block min-h-[max(180px,28vh)] w-full px-3.5 pt-3 pb-3" />
               <DraftAttachments d={d} />
               <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
-              <Quote d={d} />
+              <DraftTail d={d} />
             </div>
             <div className="mt-auto shrink-0">
               {/* plan 333: a line about snippets, when it's time (nothing otherwise) */}
               <SnippetsTip key={key} d={d} />
-              <ComposerFormatBar draftKey={key} id={formatId} className="px-2 pt-1.5" />
               {/* wraps: the status can hold a recovery action, and a narrow pane still reaches Discard */}
               <div className="@container/foot flex flex-wrap items-center gap-1 px-2.5 pt-2 pb-2.5">
                 <SendOrAsk d={d} onSend={(at) => void send(at)}>
@@ -160,10 +159,10 @@ export function NewMessage() {
                   <AttachButton d={d} />
                   <LinkButton draftKey={key} disabled={d.sending} />
                   <SignatureMenu d={d} className="@max-[34rem]/foot:hidden" />
-                  <span className="ml-1.5 flex min-w-0">
+                  <span className="ml-auto flex min-w-0">
                     <SaveState d={d} />
                   </span>
-                  <span className="ml-auto flex gap-0.5">
+                  <span className="flex gap-0.5">
                     {/* plan 115: kept at the bottom right while conversations are read */}
                     <DraftPin pinned={false} onClick={() => pinDraft(key)} disabled={d.sending} />
                     <IconButton label={t("compose.discard")} onClick={() => void discard()} data-testid="compose-discard" disabled={d.sending}>

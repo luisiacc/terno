@@ -557,7 +557,7 @@ test.describe("the new message", () => {
       for (let i = 0; i < 14; i++) { await page.keyboard.type(`línea ${i}`); await page.keyboard.press("Enter"); }
       expect((await box(card(page))).height).toBeGreaterThan(empty.height);
     });
-    await scenario("plan 130: a message longer than the pane scrolls inside the card; the bar and Send stay, the line being typed shows above them", async () => {
+    await scenario("plan 130: a message longer than the pane scrolls inside the card; the bar and Send stay, the line being typed stays between them", async () => {
       await freshNoDrafts(page, server);
       await compose(page);
       await body(page).click();
@@ -569,7 +569,9 @@ test.describe("the new message", () => {
       const scroller = card(page).locator("[data-draft-scroll]");
       expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollTop > 0)).toBe(true);
       const caret = await page.evaluate(() => window.getSelection()!.getRangeAt(0).getBoundingClientRect().bottom);
-      expect(caret).toBeLessThanOrEqual(bar.y);
+      expect(caret).toBeGreaterThan(bar.y + bar.height);
+      expect(bar.y).toBeGreaterThanOrEqual(c.y);
+      expect(caret).toBeLessThanOrEqual(send.y);
       // the area around the card has nothing to scroll: one scrollbar, the card's
       expect(await scroller.evaluate((el) => { const outer = el.closest("[data-testid=composer-card]")!.parentElement!.parentElement!; return outer.scrollHeight - outer.clientHeight; })).toBeLessThanOrEqual(0);
     });
@@ -668,7 +670,10 @@ test.describe("the new message", () => {
     // room to write; the owner (after plan 160): the card is as tall as it holds, not the pane's foot ("too tall")
     expect(text.height).toBeGreaterThanOrEqual(180);
     expect(pane.y + pane.height - (c.y + c.height), "the card ends above the pane's foot").toBeGreaterThan(150);
-    expect(c.y + c.height - (bar.y + bar.height)).toBeLessThan(60);
+    expect(bar.y + bar.height).toBeLessThanOrEqual(text.y);
+    expect(bar.x).toBe((await box(page.getByTestId("compose-send-group"))).x);
+    const subject = await box(page.getByTestId("compose-subject"));
+    expect(bar.y - (subject.y + subject.height)).toBeGreaterThanOrEqual(12);
     // a click in the empty text below the words goes on writing where they end
     await page.getByTestId("compose-to").click();
     await body(page).click({ position: { x: 40, y: text.height - 12 } });
@@ -676,7 +681,7 @@ test.describe("the new message", () => {
     await page.keyboard.type(" mundo");
     await expect(body(page)).toHaveText("Hola mundo");
     // the card has no room of its own under the text now (it holds its text): the body's own space is where a click lands
-    expect(bar.y - (text.y + text.height)).toBeLessThan(24);
+    expect((await box(page.getByTestId("compose-send"))).y - (text.y + text.height)).toBeLessThan(24);
     for (const id of ["compose-send", "compose-send-later", "compose-pin", "compose-discard", "compose-collapse", "format-toggle", "compose-link"]) await expect(card(page).getByTestId(id)).toBeVisible();
     // nothing left in the strip above it: the only controls are the card's
     expect(await page.getByTestId("composer").locator("button").count()).toBe(await card(page).locator("button").count());

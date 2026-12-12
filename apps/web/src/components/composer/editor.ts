@@ -533,7 +533,8 @@ export interface RichEditor {
 /** What covers the reader's head (its scroll-padding-top): a caret moving up stays below it. */
 const headClearance = (mount: HTMLElement): number => {
   const scroller = mount.closest<HTMLElement>("[data-reader-scroller]");
-  return scroller ? parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0 : 0;
+  const context = scroller ? parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0 : 0;
+  return context + (mount.closest("form")?.querySelector<HTMLElement>("[data-draft-format]")?.offsetHeight ?? 0);
 };
 
 const footClearance = (mount: HTMLElement): number => {
