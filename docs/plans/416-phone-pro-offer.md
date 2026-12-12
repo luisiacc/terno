@@ -81,3 +81,21 @@ Android's Play billing (Android isn't sold yet), the desktop's setup step (alrea
 - `ui/pro-step.tsx` draws the page with setup's buttons; `app/settings/pro.tsx` with Settings'. My Account's inline card (`ProCard`, `AppleOffer`, `SampleOffer`) is gone; its Free row pushes `/settings/pro`.
 - Unused keys removed: `mobile.onboarding.pro.lede`, `.without`, `mobile.pro.apple.name`, `.length`, `.terms`.
 - Tests: `pro-offer.test.ts` (title, fit, buttons), `pro-step.test.tsx` (the page's words and button order; purchase cases unchanged), `my-account.test.tsx` (the Free row opens the page; sample, own mail, no StoreKit; the own count from 20; Get Pro's outcomes on the page). Mobile units 118 files pass; typecheck and lint clean. `packages/i18n`'s hard-coded-strings scan fails on files this plan doesn't touch (apps/site blog, apps/cloud copy, a dev screen, contract.ts).
+
+## Astra's code review
+
+Each fix has a test that fails without it (checked by reverting each fix alone), except 3 and 11, which are visual.
+
+1. **Plans read in a loop (high):** Settings' page read Terno's plans on every new boot, and the answer publishes one. It reads once, on `reads` (a boolean), as My Account does. Test: two republished boots, one read.
+2. **Room counted from what shows (high):** the room came from the middle's height, which held the pains already shown, so a price, terms or a line arriving under the buttons made the page scroll instead of dropping pains. The room is now the screen less the bar, the title block, the measured buttons and the spacing; never the pains. Tests (`pro-offer.test.tsx`, the page laid out by hand): 3 pains, buttons grow → 1 → 0 → back to 3; scrolling only when the content is taller than the screen.
+3. **Room kept for no pains:** the 18 pt above the pains only when one shows.
+4. **Light status bar under a pushed page:** the bar's style is set only while the page is in front (`useFocusEffect`). Test.
+5. **Close spent while busy:** the preview's Close is gone while Get Pro or Restore runs, as Back is. Test.
+6. **Pro arriving while open:** Settings' page closes onto My Account once when the plan turns Pro with nothing running; a purchase being confirmed reads "Your purchase went through…" there, never setup's "Add your mail to start Pro" (`offerButtons`' `place`). Tests.
+7. **VoiceOver in Settings:** what Get Pro or Restore came to is announced on iOS each time, the same words twice too. Test.
+8. **Sample preview read StoreKit and plans:** setup's step asks neither over the sample mail. Test.
+9. **"A few need you" claimed what wasn't known:** "Pro finds the few that need you." / "Pro encuentra los que te necesitan."
+10. **Tests read the measuring copies:** visible-text checks leave the page's unseen measuring layer out; the layout itself is tested (2).
+11. **"Sample mail" contrast:** secondary ink, not the translucent third.
+
+Checks: mobile units 119 files, 612 tests; typecheck and lint clean; worker bundles regenerated. Not run: an iPhone SE simulator (none installed), and the page with a real StoreKit price.
