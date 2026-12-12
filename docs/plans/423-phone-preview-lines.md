@@ -23,7 +23,7 @@ The owner chose, 2026-12-12: the phone keeps its own setting, starting at 2 line
 
 - Backend (`settings.test.ts`): the default is 2; 0, 1, 2 are taken and anything else refused; `previewLines` and it are apart.
 - Sync (`personal.test.ts`): it's device-only (not in `SYNCED_SETTINGS`).
-- Row (`thread-row.test.tsx`): 0 draws no snippet, 1 and 2 give the snippet that many lines; Search's results at 0 draw one line; the setting from the bootstrap reaches the row.
+- Row (`thread-row.test.tsx`): 0 draws no snippet and says none to VoiceOver, 1 and 2 give the snippet that many lines; the setting from the bootstrap reaches the row (two before it's read).
 - Settings page: the three rows show the current choice and a press saves it.
 
 ## Perf
@@ -49,3 +49,12 @@ Codex's critique (10 points) and what each became:
 8. The phone's sample mailbox and its real one are separate databases, so each keeps its own choice, as with every setting the phone saves today. Left as is.
 9. Seen on the simulator (light and dark): None, 1 line and 2 lines on the Inbox, rows and the unread dot aligned.
 10. The page's test checks the ticked row, the saved patch and a failed save's message; the bootstrap's own rollback is `packages/client`'s, tested there.
+
+## Codex's code review
+
+Four findings, all low:
+
+1. An iPhone backup restored on a new phone brings the choice with it (the mailbox database is backed up): kept. That's how a restore brings back a phone's settings, and what a person restoring expects.
+2. The page's test gave the desktop's setting and the phone's the same value, so a page ticking by the desktop's would pass: the desktop's now always differs, and None is checked too.
+3. The import and sync tests' receivers started at the default, so a reset to 2 would pass: each receiver now holds its own choice first (1 and 0) and keeps it.
+4. A save that outlasts the request's deadline is rolled back on screen but may still land: the shared settings path's, every phone setting alike; out of scope here.

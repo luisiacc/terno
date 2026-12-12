@@ -106,6 +106,8 @@ describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one
 
   it("a setting changed on one applies on the other through Settings' own command; a device-only one doesn't; both ways, the windows hear it", async () => {
     const { A, B } = await pair();
+    // plan 423: B's own choice, not the default, so a reset would show (Codex's code review, 3)
+    await B.client.call("settings.update", { phonePreviewLines: 0 });
     await A.client.call("settings.update", { theme: "dark", density: "compact", remoteImages: "always", language: "es", previewLines: 0, phonePreviewLines: 1 });
     await A.flush();
     await B.engine.pull();
@@ -113,7 +115,7 @@ describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one
     expect([b.theme, b.density, b.language, b.previewLines]).toEqual(["dark", "compact", "es", 0]);
     // remote images is this Mac's own (a network use with its own setting); plan 423: so are the phone's preview lines
     expect(b.remoteImages).toBe("ask");
-    expect(b.phonePreviewLines).toBe(2);
+    expect(b.phonePreviewLines).toBe(0);
     await vi.waitFor(() => expect(B.events).toContain("settings"));
     await B.client.call("settings.update", { layout: "list" });
     await B.flush();

@@ -63,10 +63,12 @@ it("plan 123: an older export's Google client ID is ignored on import", async ()
   const [c, s] = createMemoryTransportPair();
   backend.connect(s, { clientId: "r", origin: "renderer" });
   const client = new RpcClient(c);
+  // plan 423: this install's own choice, not the default, so a reset would show (Codex's code review, 3)
+  await client.call("settings.update", { phonePreviewLines: 1 });
   await client.call("app.import", { data: { format: "terno-export", version: 1, settings: { gmailClientId: "client-1.apps.googleusercontent.com", density: "compact", previewLines: 2, phonePreviewLines: 0 } } as never });
   const { settings } = await client.call("app.bootstrap", {});
-  // plan 423: a file carrying the phone's preview lines doesn't set them here
-  expect(settings.phonePreviewLines).toBe(2);
+  // plan 423: a file carrying the phone's preview lines neither sets nor resets them here
+  expect(settings.phonePreviewLines).toBe(1);
   expect(settings.density).toBe("compact");
   // plan 187: an export carries the preview's lines
   expect(settings.previewLines).toBe(2);

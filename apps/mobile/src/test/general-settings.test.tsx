@@ -41,7 +41,8 @@ const WORDS = [t("settings.appearance.preview.none"), t("settings.appearance.pre
 
 /** Preview's rows as the page draws them with the phone's setting at `lines` */
 function previewRows(lines: 0 | 1 | 2) {
-  h.boot = { settings: { phonePreviewLines: lines, previewLines: 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: "auto", firstScreen: null, notifications: true, notificationPreview: true, dockBadge: true }, accounts: [], devAi: null };
+  // the desktop's own is never the phone's here, so a page reading it would tick the wrong row (Codex's code review, 2)
+  h.boot = { settings: { phonePreviewLines: lines, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: "auto", firstScreen: null, notifications: true, notificationPreview: true, dockBadge: true }, accounts: [], devAi: null };
   const section = [...elements(General())].find((e) => e.type === "Section" && e.props.title === t("settings.appearance.preview"))!;
   return [...elements(section.props.children as ReactNode)].filter((e) => e.type === "Row") as ReactElement<{ label: string; first: boolean; accessory: { kind: string; on: boolean }; onPress: () => void }>[];
 }
@@ -57,6 +58,7 @@ describe("Settings → General → Preview (plan 423)", () => {
     const rows = previewRows(1);
     expect(rows.map((r) => r.props.label)).toEqual(WORDS);
     expect(rows.map((r) => r.props.accessory.on)).toEqual([false, true, false]);
+    expect(previewRows(0).map((r) => r.props.accessory.on)).toEqual([true, false, false]);
     expect(rows.map((r) => r.props.first)).toEqual([true, false, false]);
   });
 
