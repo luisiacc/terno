@@ -35,7 +35,7 @@ import { snack } from "../ui/snack-store";
 import { ThreadFollowups } from "../ui/thread-followups";
 import { useHidesTabBar } from "../ui/tab-bar";
 import type { MenuEntry } from "../ui/menu-store";
-import { categoryEntry, moveEntry, threadMenu, type ThreadActs } from "../ui/thread-menu";
+import { moveEntry, readerMore, threadMenu, type ThreadActs } from "../ui/thread-menu";
 import type { ReaderLink } from "../lib/reader-protocol";
 import { notices } from "../host/phone-notices";
 import { type } from "../ui/type";
@@ -166,8 +166,6 @@ function Toolbar({ data, draft, ai, within, acts: given }: { data: ThreadDetail;
   const acts: ThreadActs = { ...given, running: hold.run };
   const place = threadMenu(thread, acts, "place");
   const move = moveEntry(thread, acts);
-  const category = categoryEntry(thread, acts);
-  const state = threadMenu(thread, acts, "state");
   const accounts = acts.boot?.accounts ?? [];
   // a reply already begun here goes on where it was left (review, 15)
   const write = (kind: "reply" | "replyAll" | "forward") => () => {
@@ -186,7 +184,7 @@ function Toolbar({ data, draft, ai, within, acts: given }: { data: ThreadDetail;
     ],
   };
   // the place's first two acts as buttons (Archive, Delete; Not spam …), Move to, Reply, then More: read, star, the rest
-  const buttons = [...place.slice(0, 2).map((e) => felt(e, hold)), ...(move ? [move] : []), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: [...state, ...place.slice(2), ...(category ? [category] : [])] }];
+  const buttons = [...place.slice(0, 2).map((e) => felt(e, hold)), ...(move ? [move] : []), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: readerMore(thread, acts, place) }];
   return <ReaderToolbar id={thread.id} buttons={buttons} disabled={busy} />;
 }
 

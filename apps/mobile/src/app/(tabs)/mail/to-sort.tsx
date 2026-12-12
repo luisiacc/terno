@@ -9,7 +9,7 @@ import { useClient } from "../../../client-context";
 import { useBoot } from "../../../lib/boot";
 import { haptic } from "../../../lib/haptics";
 import { inboxAccounts } from "../../../lib/followups";
-import { useSpace } from "../../../lib/space";
+import { useMailScope } from "../../../lib/mail-scope";
 import { addAll, addRow, emailsIn, rejectRow, rowsLeft, sortRows, type SortRow } from "../../../lib/to-sort";
 import { useRpc } from "../../../lib/use-rpc";
 import { readerHref } from "../../../routes";
@@ -33,9 +33,9 @@ export default function ToSort() {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
-  // plan 382 §6: a space's suggestions, as Mailboxes' number
-  const space = useSpace();
-  const question = useMemo(() => (boot ? { limit: 200, ...inboxAccounts(space.accounts, space.ids !== null) } : null), [boot, space.accounts, space.ids]);
+  // plan 412: the Mail scope's suggestions (one account's, a Space's), as the menu's number
+  const scope = useMailScope();
+  const question = useMemo(() => (boot ? { limit: 200, ...inboxAccounts(scope.accounts, scope.ids !== null) } : null), [boot, scope.accounts, scope.ids]);
   const { data, error } = useRpc("categorize.suggestions", question, ["counts", "categorized", "categories"]);
   const categories = useMemo(() => [...(boot?.categories ?? [])].sort((a, b) => a.position - b.position), [boot]);
   const all = useMemo(() => sortRows(data?.items ?? [], categories), [data, categories]);

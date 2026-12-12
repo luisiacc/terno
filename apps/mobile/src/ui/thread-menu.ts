@@ -3,6 +3,7 @@ import { folderRows } from "@terno/client/folder-tree";
 import type { PagedThreads } from "@terno/client/paged";
 import { actLeaves, actOnThreads, categoryTargets, folderTargetOk, movable, moveToCategory, moveToFolder, placeActionsOf, type ActSaid, type Acted, type ListPlace } from "@terno/client/thread-actions";
 import type { RpcLike } from "@terno/client/rpc";
+import { notNewsletterThreads } from "@terno/client/today-actions";
 import type { Category, Folder, ThreadAction, ThreadSummary } from "@terno/core";
 import type { Bootstrap } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -85,7 +86,42 @@ export function threadMenu(thread: ThreadSummary, o: ThreadActs, only?: "state" 
   if (move) menu.push(move);
   const category = only ? null : categoryEntry(thread, o);
   if (category) menu.push(category);
+  const newsletter = only ? null : newsletterEntry(thread, o);
+  if (newsletter) menu.push(newsletter);
   return menu;
+}
+
+/**
+ * The reader's More (its toolbar shows the place's first two acts, Move to and Reply): read and star, the place's other
+ * acts, Category ▸, and Not a newsletter when opened from the Newsletters pill (Astra's review of plan 412, 4)
+ */
+export function readerMore(thread: ThreadSummary, o: ThreadActs, place: readonly MenuEntry[]): MenuEntry[] {
+  const category = categoryEntry(thread, o);
+  const newsletter = newsletterEntry(thread, o);
+  return [...threadMenu(thread, o, "state"), ...place.slice(2), ...(category ? [category] : []), ...(newsletter ? [newsletter] : [])];
+}
+
+/**
+ * Plan 412 §2: Not a newsletter, from the Newsletters pill (its row, or the reader opened from it): the sender goes on
+ * plan 166's list (the digest follows), its conversations back to the Inbox
+ */
+export function newsletterEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry | null {
+  if (o.place.inboxPart !== "newsletters") return null;
+  return {
+    key: "notNewsletter",
+    label: t("today.digest.notNewsletter"),
+    icon: "remove",
+    onPress: () => {
+      if (o.list) animateNextListChange();
+      const work = notNewsletterThreads(o.client, [thread.id]).then(
+        (done) => {
+          if (done) SAY.done(t("mobile.mail.notNewsletterDone", { sender: done.sender }), done.undo);
+        },
+        () => snack.error(t("mobile.mail.notNewsletterFailed")),
+      );
+      o.running?.(work);
+    },
+  };
 }
 
 /**

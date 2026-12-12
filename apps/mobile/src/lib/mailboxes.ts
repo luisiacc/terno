@@ -1,23 +1,29 @@
 import { folderRows } from "@terno/client/folder-tree";
-import { folderRef, inAllInbox, viewRef, type Account, type Category, type CountedView, type Counts, type Folder } from "@terno/core";
+import { folderRef, hasTab, inAllInbox, separatesTabs, tabRef, viewRef, type Account, type Category, type CountedView, type Counts, type Folder, type Space, type Tab } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { IconName } from "../ui/icon";
 import type { MailboxParams } from "../routes";
+import { accountName, type MailChoice, type MailScope } from "./mail-scope";
 
 /**
- * Plan 397 §2: Mailboxes (design 03) as rows, apart from their drawing so a test reads them: the Inbox (all accounts' when
- * there are several, then each one's), the standard places, Drafts, the categories, then each account's own folders. An
- * account's mark is a diamond, a category's a dot, as on the desktop (plan 194). A box that `open`s nothing (null) is a
- * folder that only groups others.
- *
- * Plan 385 §1: the places used less (Sent, Drafts, Archive, Spam, Trash) are one group after Starred and the AI's rows,
- * `folded` under a "Show more" row (`more`); the screen shows them as the choice it remembers says (`shownRows`). Unread
- * mail in one never unfolds it (Spam's count least of all: spam triggers nothing).
+ * Plan 412 §3: the Mail menu (Mailboxes ⌄) as sections of rows, apart from their drawing so a test reads them: the
+ * accounts and Spaces to show, the mailboxes in two columns, the provider's labels (Social, Other), the categories in two
+ * columns, and Folders. An account's mark is a diamond, a category's a dot, as on the desktop (plan 194). Plan 397 §2's
+ * Mailboxes screen, which listed the same places, is gone: the Mail tab opens on the Inbox.
  */
-export type MailboxRow =
-  | { kind: "header"; key: string; label: string }
-  | { kind: "more"; key: "more" }
-  | { kind: "box"; key: string; label: string; icon: IconName | null; mark: { color: string; shape: "diamond" | "dot" } | null; count: number; open: MailboxParams | Page | null; depth: number; folded?: true };
+export type MenuRow =
+  | { kind: "scope"; key: string; label: string; icon: IconName | null; mark: string | null; count: number; chosen: boolean; choice: MailChoice }
+  | { kind: "box"; key: string; label: string; icon: IconName | null; mark: string | null; count: number; unread: boolean; open: MailboxParams | Page }
+  | { kind: "folders"; key: "folders"; label: string };
+
+export interface MenuSection {
+  key: string;
+  /** a heading over the section; none for the last row on its own (Folders) */
+  title: string | null;
+  /** two columns (the mailboxes, the categories) or one */
+  columns: 1 | 2;
+  rows: MenuRow[];
+}
 
 /** a Mail tab page that isn't a mailbox's list: Drafts, and (plan 380 §7) Follow-ups and To sort */
 export type Page = "drafts" | "followups" | "toSort";
@@ -25,21 +31,12 @@ export type Page = "drafts" | "followups" | "toSort";
 /**
  * Plan 380 §7: the AI's two places, each shown only where it's offered: Follow-ups with the conversations late (null: not
  * offered), To sort with the suggestions waiting (shown only when there are some). Plan 385 §1 (Astra's review, 8):
- * Follow-ups shows only while its list has conversations (`listed`, the current space's), and returns when one arrives.
+ * Follow-ups shows only while its list has conversations (`listed`), and returns when one arrives.
  */
 export interface AiPlaces {
   followups: { late: number; listed: number } | null;
   toSort: number;
 }
-
-/** the places folded under Show more, in their order; Starred stays out */
-const FOLDED = [
-  ["sent", "view.sent", "sent"],
-  ["drafts", "mobile.drafts", "drafts"],
-  ["archive", "view.archive", "archive"],
-  ["spam", "view.spam", "spam"],
-  ["trash", "view.trash", "trash"],
-] as const;
 
 /** The Inbox the Mail tab opens on: all accounts' when any is in it, else the one account's own (Astra's step 2 review, 11) */
 export function firstInbox(accounts: readonly Account[]): MailboxParams {
@@ -47,52 +44,114 @@ export function firstInbox(accounts: readonly Account[]): MailboxParams {
   return lone ? { view: "inbox", title: t("view.inbox"), accountId: String(lone.id) } : { view: "inbox", title: t("view.inbox") };
 }
 
-export function mailboxRows(boot: { accounts: readonly Account[]; categories: readonly Category[]; folders: readonly Folder[]; counts: Counts }, ai: AiPlaces = { followups: null, toSort: 0 }): MailboxRow[] {
-  const rows: MailboxRow[] = [];
-  const { accounts, counts } = boot;
-  const several = accounts.length > 1;
-  // all accounts' Inbox leaves out those kept out of it (plan 356): with one account, kept out, its own is the Inbox
-  const first = firstInbox(accounts);
-  const own = first.accountId !== undefined ? Number(first.accountId) : null;
-  rows.push({ kind: "box", key: "inbox", label: t(several ? "mobile.allInboxes" : "view.inbox"), icon: several ? "inboxes" : "inbox", mark: null, count: own === null ? counts.inboxUnread : (counts.inboxUnreadByAccount[own] ?? 0), open: first, depth: 0 });
-  if (several) {
-    for (const a of accounts) {
-      rows.push({ kind: "box", key: `inbox:${a.id}`, label: a.displayName || a.email, icon: null, mark: { color: a.color, shape: "diamond" }, count: counts.inboxUnreadByAccount[a.id] ?? 0, open: { view: "inbox", title: a.displayName || a.email, accountId: String(a.id) }, depth: 1 });
+export interface MenuInput {
+  /** every account (an account outside the Space shown is still a choice: it leaves the Space) */
+  accounts: readonly Account[];
+  /** the Spaces a switch may go to (none while Spaces are off) */
+  spaces: readonly Space[];
+  categories: readonly Category[];
+  folders: readonly Folder[];
+  /** every account's counts (the accounts' and Spaces' rows) */
+  allCounts: Counts;
+  /** the scope's (the mailboxes' and categories' numbers) */
+  counts: Counts;
+  scope: MailScope;
+  ai: AiPlaces;
+}
+
+/** the mailboxes, in their two columns' reading order */
+const PLACES = [
+  ["inbox", "view.inbox", "inbox"],
+  ["sent", "view.sent", "sent"],
+  ["drafts", "mobile.drafts", "drafts"],
+  ["followups", "followups.title", "later"],
+  ["starred", "view.starred", "starred"],
+  ["archive", "view.archive", "archive"],
+  ["toSort", "sidebar.toSort", "tag"],
+  ["spam", "view.spam", "spam"],
+  ["trash", "view.trash", "trash"],
+] as const;
+
+/** the provider's labels outside the pills (plan 86, 275): Social and Outlook's Other; Promotions is a pill */
+const LABELS = [
+  ["social", "view.tab.social"],
+  ["other", "view.tab.other"],
+] as const satisfies readonly (readonly [Tab, string])[];
+
+export function menuSections(m: MenuInput): MenuSection[] {
+  const { scope, counts } = m;
+  const sections: MenuSection[] = [];
+  // the accounts and Spaces: All accounts, each Space, each account, with its Inbox's unread
+  const byAccount = m.allCounts.inboxUnreadByAccount;
+  const chosen = scope.choice;
+  const scopes: MenuRow[] = [];
+  if (m.accounts.length > 1 || m.spaces.length) {
+    scopes.push({ kind: "scope", key: "all", label: t("space.all"), icon: "inboxes", mark: null, count: m.allCounts.inboxUnread, chosen: chosen.kind === "all", choice: { kind: "all" } });
+    for (const s of m.spaces) {
+      const count = s.accounts.reduce((n, id) => n + (byAccount[id] ?? 0), 0);
+      scopes.push({ kind: "scope", key: `s:${s.id}`, label: s.name, icon: "spaces", mark: null, count, chosen: chosen.kind === "space" && chosen.id === s.id, choice: { kind: "space", id: s.id } });
     }
+    for (const a of m.accounts) scopes.push({ kind: "scope", key: `a:${a.id}`, label: accountName(a), icon: null, mark: a.color, count: byAccount[a.id] ?? 0, chosen: chosen.kind === "account" && chosen.id === a.id, choice: { kind: "account", id: a.id } });
+    sections.push({ key: "scopes", title: t("mobile.mail.menu.accounts"), columns: 1, rows: scopes });
   }
-  rows.push({ kind: "box", key: "starred", label: t("view.starred"), icon: "starred", mark: null, count: 0, open: { view: "starred", title: t("view.starred") }, depth: 0 });
-  if (ai.followups && ai.followups.listed > 0) rows.push({ kind: "box", key: "followups", label: t("followups.title"), icon: "later", mark: null, count: ai.followups.late, open: "followups", depth: 0 });
-  if (ai.toSort > 0) rows.push({ kind: "box", key: "toSort", label: t("sidebar.toSort"), icon: "tag", mark: null, count: ai.toSort, open: "toSort", depth: 0 });
-  rows.push({ kind: "more", key: "more" });
-  // Archive's and Spam's unread, every account's (Astra's step 2 review, 17)
-  const unreadIn = (view: CountedView) => accounts.reduce((n, a) => n + (counts.viewUnread?.[viewRef(a.id, view)] ?? 0), 0);
-  for (const [view, key, icon] of FOLDED) {
-    const open = view === "drafts" ? "drafts" : { view, title: t(key) };
-    rows.push({ kind: "box", key: view, label: t(key), icon, mark: null, count: view === "archive" || view === "spam" ? unreadIn(view) : 0, open, depth: 0, folded: true });
+  // the mailboxes, for the scope: Follow-ups only while it lists something, To sort only with suggestions waiting
+  const unreadIn = (view: CountedView) => scope.accounts.reduce((n, a) => n + (counts.viewUnread?.[viewRef(a.id, view)] ?? 0), 0);
+  const inboxCount = scope.accountId !== null ? (byAccount[scope.accountId] ?? 0) : counts.inboxUnread;
+  const boxes: MenuRow[] = [];
+  for (const [key, label, icon] of PLACES) {
+    if (key === "followups" && !(m.ai.followups && m.ai.followups.listed > 0)) continue;
+    if (key === "toSort" && !(m.ai.toSort > 0)) continue;
+    const open: MailboxParams | Page = key === "drafts" || key === "followups" || key === "toSort" ? key : { view: key, title: t(label) };
+    const count = key === "inbox" ? inboxCount : key === "archive" || key === "spam" ? unreadIn(key) : key === "followups" ? m.ai.followups!.late : key === "toSort" ? m.ai.toSort : 0;
+    // Follow-ups' and To sort's numbers aren't unread mail
+    boxes.push({ kind: "box", key, label: t(label), icon, mark: null, count, unread: key !== "followups" && key !== "toSort", open });
   }
-  const categories = [...boot.categories].sort((a, b) => a.position - b.position);
-  if (categories.length) {
-    rows.push({ kind: "header", key: "h:categories", label: t("sidebar.categories") });
-    // a category's list is all its mail, archived too, as the desktop's (Astra's step 2 review, 1)
-    for (const c of categories) rows.push({ kind: "box", key: `c:${c.id}`, label: c.name, icon: null, mark: { color: c.color, shape: "dot" }, count: counts.categoryUnread[c.id] ?? 0, open: { view: "all", title: c.name, categoryId: String(c.id) }, depth: 0 });
+  sections.push({ key: "boxes", title: t("mobile.mail.menu.mailboxes"), columns: 2, rows: boxes });
+  // Social and Other, where an account in scope has it and separates its tabs (else its mail is in the Inbox)
+  const labels: MenuRow[] = [];
+  for (const [tab, label] of LABELS) {
+    const own = tabbedAccounts(scope, tab);
+    if (!own.length) continue;
+    const count = own.reduce((n, a) => n + (counts.tabUnread?.[tabRef(a.id, tab)] ?? 0), 0);
+    labels.push({ kind: "box", key: `tab:${tab}`, label: t(label), icon: tab === "social" ? "social" : "otherMail", mark: null, count, unread: true, open: { view: "inbox", title: t(label), tab } });
   }
+  if (labels.length) sections.push({ key: "labels", title: t("mobile.mail.menu.labels"), columns: 2, rows: labels });
+  // the categories: a category's list is all its mail, archived too, as the desktop's (Astra's step 2 review, 1)
+  const categories = [...m.categories].sort((a, b) => a.position - b.position);
+  if (categories.length)
+    sections.push({
+      key: "categories",
+      title: t("sidebar.categories"),
+      columns: 2,
+      rows: categories.map((c) => ({ kind: "box", key: `c:${c.id}`, label: c.name, icon: null, mark: c.color, count: counts.categoryUnread[c.id] ?? 0, unread: true, open: { view: "all", title: c.name, categoryId: String(c.id) } })),
+    });
+  if (scope.accounts.some((a) => m.folders.some((f) => f.accountId === a.id))) sections.push({ key: "folders", title: null, columns: 1, rows: [{ kind: "folders", key: "folders", label: t("mobile.folders") }] });
+  return sections;
+}
+
+/**
+ * The scope's accounts a provider's tab (Promotions, Social, Other) is a list of: those with it that separate their tabs,
+ * and, in all accounts', none kept out of that Inbox (plan 238), as the backend reads the list (Astra's review of plan
+ * 412, 8). A Space or an account chosen names its own.
+ */
+export const tabbedAccounts = (scope: Pick<MailScope, "accounts" | "choice">, tab: Tab): Account[] =>
+  scope.accounts.filter((a) => (scope.choice.kind !== "all" || inAllInbox(a)) && hasTab(a.kind, tab) && separatesTabs(a));
+
+/** Plan 412 §3: a row of the Folders page: an account's name over its tree (none with one account), or a folder */
+export type FolderRow = { kind: "header"; key: string; label: string } | { kind: "folder"; key: string; label: string; count: number; open: MailboxParams | null; depth: number };
+
+/** The scope's accounts' folders, as Mailboxes drew them: the desktop's tree (Astra's step 2 review, 18) */
+export function folderPageRows(accounts: readonly Account[], folders: readonly Folder[], counts: Counts): FolderRow[] {
+  const rows: FolderRow[] = [];
   for (const a of accounts) {
-    // the desktop's tree (Astra's step 2 review, 18): a parent that isn't a folder is drawn once, as a heading over its own
-    const tree = folderRows(boot.folders, a.id);
+    const tree = folderRows(folders, a.id);
     if (!tree.length) continue;
-    rows.push({ kind: "header", key: `h:${a.id}`, label: several ? a.displayName || a.email : t("mobile.folders") });
+    if (accounts.length > 1) rows.push({ kind: "header", key: `h:${a.id}`, label: accountName(a) });
     for (const f of tree) {
-      const key = `f:${a.id}:${f.id}`;
       // a folder that only groups others (IMAP's \Noselect, a Gmail parent with no label of its own) is a row you can't open
-      if (!f.selectable || f.key === null) {
-        rows.push({ kind: "box", key, label: f.name, icon: "folder", mark: null, count: 0, open: null, depth: f.depth });
-        continue;
-      }
-      rows.push({ kind: "box", key, label: f.name, icon: "folder", mark: null, count: counts.folderUnread?.[folderRef(a.id, f.key)] ?? 0, open: { view: "all", title: f.name, accountId: String(a.id), folder: f.key }, depth: f.depth });
+      const open = !f.selectable || f.key === null ? null : { view: "all" as const, title: f.name, accountId: String(a.id), folder: f.key };
+      rows.push({ kind: "folder", key: `f:${a.id}:${f.id}`, label: f.name, count: f.key !== null && f.selectable ? (counts.folderUnread?.[folderRef(a.id, f.key)] ?? 0) : 0, open, depth: f.depth });
     }
   }
   return rows;
 }
-
-/** the rows the screen draws: the folded places only while Show more is open */
-export const shownRows = (rows: readonly MailboxRow[], more: boolean): MailboxRow[] => (more ? [...rows] : rows.filter((r) => !(r.kind === "box" && r.folded)));

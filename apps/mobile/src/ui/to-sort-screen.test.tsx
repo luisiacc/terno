@@ -31,7 +31,7 @@ const categories = [
 ];
 vi.mock("../lib/boot", () => ({ useBoot: () => ({ categories }) }));
 vi.mock("../lib/followups", () => ({ inboxAccounts: () => ({}) }));
-vi.mock("../lib/space", () => ({ useSpace: () => ({ accounts: [], ids: null }) }));
+vi.mock("../lib/mail-scope", () => ({ useMailScope: () => ({ accounts: [], ids: null, accountId: null }) }));
 vi.mock("../lib/use-rpc", () => ({ useRpc: () => ({ data: { items: [] }, error: null }) }));
 vi.mock("../lib/haptics", () => ({ haptic: { act: () => void felt.push("act"), selection: () => void felt.push("selection") } }));
 const row = (key: string, suggested: number) => ({ key, thread: { id: Number(key), subject: key }, threadIds: [Number(key)], suggested });

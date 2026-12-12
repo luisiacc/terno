@@ -29,6 +29,8 @@ export type Palette = {
   ink3: string;
   hair: string;
   fill: string;
+  /** plan 412: the chosen soft pill under accent ink (10:1 light, 6:1 dark) */
+  pill: string;
   accent: string;
   /** the selected tab: the accent, brighter in light so it stands apart from the ink beside it (over 6:1 on the bar) */
   tab: string;
@@ -71,6 +73,7 @@ const light: Palette = {
   ink3: "#5e5b5399",
   hair: "#1d1c1a1f",
   fill: "#f3f2ef",
+  pill: "#e4ebf3",
   accent: "#1e3553",
   tab: "#245da5",
   onAccent: "#ffffff",
@@ -100,6 +103,7 @@ const dark: Palette = {
   ink3: "#aaaaaa99",
   hair: "#ffffff1c",
   fill: "#2b2b2b",
+  pill: "#1f303a",
   accent: "#4bb6f2",
   tab: "#4bb6f2",
   onAccent: "#161616",

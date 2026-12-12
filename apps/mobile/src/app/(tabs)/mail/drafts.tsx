@@ -11,7 +11,7 @@ import { dontSendElsewhere, elsewhereLabel, elsewhereSoonest } from "../../../li
 import { HeaderActions } from "../../../ui/header-actions";
 import { useSyncExternalStore } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { useSpace } from "../../../lib/space";
+import { useMailScope } from "../../../lib/mail-scope";
 import { useRpc } from "../../../lib/use-rpc";
 import { metrics, usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
@@ -37,15 +37,16 @@ export default function Drafts() {
   const touched = useSyncExternalStore(composer.subscribe, composer.touched);
   const { data, error, refresh } = useRpc("drafts.list", NONE, ["drafts", "changed"], touched, true);
   const scheduled = useRpc("scheduled.list", NONE, ["scheduled"]).data;
-  // plan 382 §6: a space's drafts are its accounts' (another device's sends, plan 371, are its accounts' too)
-  const { ids } = useSpace();
+  // plan 412: the Mail scope's drafts (one account's, a Space's) (another device's sends, plan 371, are its accounts' too)
+  const { ids, accountId } = useMailScope();
   const elsewhere = elsewhereSoonest(scheduled?.elsewhere).filter((s) => ids === null || ids.includes(s.accountId));
   const drafts = (data ?? []).filter((d) => ids === null || ids.includes(d.accountId)).sort((a, b) => b.updatedAt - a.updatedAt);
   const rows: Row[] = [...(elsewhere.length ? [{ kind: "heading" } as const] : []), ...elsewhere.map((send) => ({ kind: "elsewhere", send }) as const), ...drafts.map((draft) => ({ kind: "draft", draft }) as const)];
   return (
     <>
       <Stack.Screen options={{ title: t("mobile.drafts") }} />
-      <HeaderActions compose={{}} />
+      {/* a new message from here is from the scope's account, as the drafts shown are (Astra's review of plan 412, 3) */}
+      <HeaderActions compose={{ accountId }} />
       <FlashList
         contentInsetAdjustmentBehavior="automatic"
         style={{ backgroundColor: p.bg }}
@@ -126,7 +127,7 @@ function DraftRow({ draft, first }: { draft: Draft; first: boolean }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
-  const { ids } = useSpace();
+  const { ids } = useMailScope();
   // as stored now: the row may be older than a save made since, or one kept while the list read again (draft-open)
   const open = async () => {
     const next = draftToOpen(await client.call("drafts.list", {}).catch(() => null), draft.id);

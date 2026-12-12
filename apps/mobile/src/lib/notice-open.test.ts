@@ -4,20 +4,23 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
 vi.mock("./mailbox-context", () => ({ useSwitchMailbox: () => async () => true }));
 vi.mock("./space", () => ({ useSpace: () => ({}) }));
-const { noticeHref, noticeSpace } = await import("./notice-open");
+const { noticeAccount, noticeHref, noticeSpace } = await import("./notice-open");
 
 /** Plan 381 §4: where a notification's tap lands in yours */
 const account = (id: number, o: Partial<Account> = {}) => ({ id, email: `a${id}@x.com`, displayName: `Account ${id}`, ...o }) as Account;
 
 describe("plan 381 §4: a tap's destination", () => {
   it("a conversation opens in the Mail tab's stack", () => {
-    expect(noticeHref({ to: "thread", threadId: 7, accountId: 2 }, [account(2)])).toEqual({ pathname: "/mail/[id]", params: { id: "7" } });
+    expect(noticeHref({ to: "thread", threadId: 7, accountId: 2 })).toEqual({ pathname: "/mail/[id]", params: { id: "7" } });
   });
 
   it("a burst opens its account's Inbox (plan 238), or the Inbox the Mail tab opens on when it's gone or none is named", () => {
-    expect(noticeHref({ to: "inbox", accountId: 2 }, [account(1), account(2)])).toMatchObject({ pathname: "/mail/list", params: { view: "inbox", title: "Account 2", accountId: "2" } });
-    expect(noticeHref({ to: "inbox", accountId: 9 }, [account(1), account(2)])).toMatchObject({ pathname: "/mail/list", params: { view: "inbox", title: "Inbox" } });
-    expect(noticeHref({ to: "inbox", accountId: null }, [account(1), account(2)])).not.toHaveProperty("params.accountId");
+    // plan 412: the Inbox is the Mail tab's root, scoped to the burst's account while it's here
+    expect(noticeHref({ to: "inbox", accountId: 2 })).toBe("/mail");
+    expect(noticeAccount({ to: "inbox", accountId: 2 }, [account(1), account(2)])).toBe(2);
+    expect(noticeAccount({ to: "inbox", accountId: 9 }, [account(1), account(2)])).toBeNull();
+    expect(noticeAccount({ to: "inbox", accountId: null }, [account(1), account(2)])).toBeNull();
+    expect(noticeAccount({ to: "thread", threadId: 7, accountId: 2 }, [account(2)])).toBeUndefined();
   });
 
   it("lands in its account's space: the open one if it holds it, else the first that does, else All accounts (plan 382, Astra's review, 8)", () => {
@@ -36,7 +39,7 @@ describe("plan 381 §4: a tap's destination", () => {
   });
 
   it("the brief and promises come due open What matters", () => {
-    expect(noticeHref({ to: "whatMatters" }, [])).toBe("/");
-    expect(noticeHref({ to: "followups" }, [])).toBe("/");
+    expect(noticeHref({ to: "whatMatters" })).toBe("/");
+    expect(noticeHref({ to: "followups" })).toBe("/");
   });
 });

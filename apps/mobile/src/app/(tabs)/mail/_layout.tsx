@@ -1,15 +1,8 @@
-import { Stack } from "expo-router";
-import { useReduceMotion } from "../../../ui/reduce-motion";
 import { ROOT_FIRST, TabStack } from "../../../ui/stack";
 
 export const unstable_settings = ROOT_FIRST;
 
-/** Mailboxes at the root; the Inbox goes over it as the tab first opens, without the push's motion (Apple Mail's way) */
+/** The Mail tab's stack: the Inbox at its root (plan 412 §1), what the Mail menu opens pushed over it */
 export default function MailStack() {
-  const reduced = useReduceMotion();
-  return (
-    <TabStack>
-      <Stack.Screen name="list" options={({ route }) => ({ animation: reduced || (route.params as { instant?: string } | undefined)?.instant ? "none" : "default" })} />
-    </TabStack>
-  );
+  return <TabStack />;
 }

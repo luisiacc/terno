@@ -1,6 +1,7 @@
 import { initials } from "@terno/client/format";
 import { t } from "@terno/i18n";
 import { Stack, useRouter, type Href } from "expo-router";
+import type { ReactElement } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
@@ -17,9 +18,10 @@ import { ripple } from "./kit";
  * Plan 397 (designs 02, 03, 08): a screen's bar buttons at its end, drawn together (a screen has one toolbar a side).
  * `compose`: New message, from the list's account when it's one account's (§4). `settings`: you, as your initials, opening
  * Settings (§6), on the tabs' root screens. `more`: the screen's ⋯, its entries in the menu sheet (Search's Ask history,
- * plan 380). iOS's own glass buttons; plain ones in Android's bar.
+ * plan 380). `lead`: a control of the screen's own, after Compose (the Inbox's Mailboxes ⌄, plan 412). iOS's own glass
+ * buttons; plain ones in Android's bar.
  */
-export function HeaderActions({ compose, settings = false, more }: { compose?: { accountId?: number | null }; settings?: boolean; more?: MenuEntry[] | null }) {
+export function HeaderActions({ compose, settings = false, more, lead }: { compose?: { accountId?: number | null }; settings?: boolean; more?: MenuEntry[] | null; lead?: ReactElement }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -41,6 +43,7 @@ export function HeaderActions({ compose, settings = false, more }: { compose?: {
       <Stack.Toolbar placement="right">
         {showMore && <Stack.Toolbar.Button icon={sfSymbol("more")} accessibilityLabel={t("threadMenu.more")} onPress={showMore} />}
         {compose && <Stack.Toolbar.Button icon={sfSymbol("compose")} accessibilityLabel={t("compose.newMessage")} onPress={write} />}
+        {lead && <Stack.Toolbar.View hidesSharedBackground>{lead}</Stack.Toolbar.View>}
         {settings && <Stack.Toolbar.View hidesSharedBackground>{you}</Stack.Toolbar.View>}
       </Stack.Toolbar>
     );
@@ -60,6 +63,7 @@ export function HeaderActions({ compose, settings = false, more }: { compose?: {
                 <Icon name="compose" size={22} color={p.accent} />
               </Pressable>
             )}
+            {lead}
             {settings && you}
           </View>
         ),

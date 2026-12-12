@@ -1,5 +1,5 @@
 import type { ListPlace } from "@terno/client/thread-actions";
-import { TABS, VIEWS } from "@terno/core";
+import { TABS, VIEWS, type Tab } from "@terno/core";
 /**
  * Where a conversation opens: in the stack of the tab whose list it was tapped in, so Back returns to that list (the
  * Search tab's results, not the Inbox; What matters' feed, plan 375).
@@ -74,6 +74,7 @@ export function placeOfParam(param: string | undefined): ListPlace | null {
     ...(o.gmailTab != null ? { gmailTab: o.gmailTab as ListPlace["gmailTab"] } : {}),
     ...(o.followups === true ? { followups: true } : {}),
     ...(o.putAway === true ? { putAway: true } : {}),
+    ...(o.inboxPart === "main" || o.inboxPart === "newsletters" || o.inboxPart === "all" ? { inboxPart: o.inboxPart } : {}),
   };
 }
 
@@ -86,8 +87,8 @@ export interface MailboxParams {
   accountId?: string;
   categoryId?: string;
   folder?: string;
-  /** shown without the push's motion: the Inbox put over Mailboxes as the tab opens */
-  instant?: "1";
+  /** plan 412: a provider's label (Social, Other), of the account named or of the Mail scope's accounts that separate it */
+  tab?: Tab;
 }
 
 export function mailboxHref(params: MailboxParams) {
@@ -131,3 +132,6 @@ export const TO_SORT_ROUTE = "/mail/to-sort";
 /** Plan 380 §6: Ask's answer, and its past questions, in the Search tab's stack */
 export const ASK_ROUTE = "/search/ask";
 export const ASK_HISTORY_ROUTE = "/search/ask-history";
+
+/** Plan 412 §3: the Mail scope's folders, each account's tree */
+export const FOLDERS_ROUTE = "/mail/folders";

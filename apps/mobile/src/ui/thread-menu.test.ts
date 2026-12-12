@@ -6,7 +6,7 @@ const h = vi.hoisted(() => ({ errors: [] as string[], shown: [] as string[] }));
 vi.mock("./list-motion", () => ({ animateNextListChange: () => {} }));
 vi.mock("./snack-store", () => ({ snack: { show: (text: string) => h.shown.push(text), error: (text: string) => h.errors.push(text), failedWithUndo: (text: string) => h.errors.push(text) } }));
 
-const { actOn } = await import("./thread-menu");
+const { actOn, readerMore, threadMenu } = await import("./thread-menu");
 
 const thread = { id: 7, accountId: 1, unread: false, starred: false, inInbox: true, inTrash: false, inSpam: false } as unknown as ThreadSummary;
 const inbox = { view: "inbox", categoryId: null, reviewCategoryId: null, folder: null, query: "" } as const;
@@ -30,5 +30,29 @@ describe("the reader's acts say when they're done (plan 400, Astra's review, 14)
     await work;
     expect(left).not.toHaveBeenCalled();
     expect(h.errors.at(-1)).toContain("offline");
+  });
+});
+
+describe("plan 412 §2: Not a newsletter, from the Newsletters pill", () => {
+  it("only there; it names the sender the backend classified, with Undo", async () => {
+    const calls: unknown[] = [];
+    const client = { call: async (m: string, p: unknown) => (calls.push([m, p]), { added: [{ id: "e1", email: "news@x.example", name: "Field Notes", at: 1 }], evicted: [] }) } as unknown as RpcLike;
+    expect(threadMenu(thread, { client, boot: null, place: inbox, list: null }).some((e) => e.key === "notNewsletter")).toBe(false);
+    let work: Promise<unknown> | null = null;
+    const entry = threadMenu(thread, { client, boot: null, place: { ...inbox, inboxPart: "newsletters" }, list: null, running: (w) => (work = w) }).find((e) => e.key === "notNewsletter")!;
+    entry.onPress!();
+    await work;
+    expect(calls).toEqual([["today.notNewsletterThreads", { threadIds: [7] }]]);
+    expect(h.shown.at(-1)).toBe("Field Notes is back in your Inbox");
+  });
+
+  it("the reader opened from Newsletters offers it under More (Astra's review, 4)", () => {
+    const client = rpcAnswering(async () => ({}));
+    const keys = (inboxPart?: "newsletters") => {
+      const o = { client, boot: null, place: { ...inbox, ...(inboxPart ? { inboxPart } : {}) }, list: null };
+      return readerMore(thread, o, threadMenu(thread, o, "place")).map((e) => e.key);
+    };
+    expect(keys("newsletters")).toContain("notNewsletter");
+    expect(keys()).not.toContain("notNewsletter");
   });
 });

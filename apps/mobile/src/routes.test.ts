@@ -49,6 +49,9 @@ describe("the list a reader was opened from", () => {
     expect(placeOfParam(href.params.from)).toEqual(place);
     const starred = { view: "starred" as const, categoryId: 3, reviewCategoryId: null, folder: null, query: "", followups: true };
     expect(placeOfParam(readerHref("mail", "7", starred).params.from)).toEqual(starred);
+    // plan 412: the Inbox's pill it was opened from (Not a newsletter, from Newsletters)
+    const news = { view: "inbox" as const, categoryId: null, reviewCategoryId: null, folder: null, query: "", inboxPart: "newsletters" as const };
+    expect(placeOfParam(readerHref("mail", "7", news).params.from)).toEqual(news);
   });
 
   it("refuses a param that isn't one", () => {

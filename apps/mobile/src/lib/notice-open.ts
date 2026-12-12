@@ -4,28 +4,36 @@ import { useRouter, type Href } from "expo-router";
 import { useEffect, useSyncExternalStore } from "react";
 import type { Which } from "../host/mailbox";
 import type { pendingOpen } from "../host/notices";
-import { mailboxHref, readerHref } from "../routes";
-import { firstInbox } from "./mailboxes";
+import { readerHref } from "../routes";
+import { mailAccount } from "./mail-scope";
 import { useSwitchMailbox } from "./mailbox-context";
 import { useSpace, type SpaceView } from "./space";
 
 /**
- * Plan 381 §4: where a notification's tap lands in yours. A conversation opens in the Mail tab's stack (Back: Mailboxes);
- * a burst, its account's Inbox (plan 238), or the Inbox the Mail tab opens on when the account is gone or none is named;
+ * Plan 381 §4: where a notification's tap lands in yours. A conversation opens in the Mail tab's stack (Back: the Inbox);
+ * a burst, its account's Inbox (plan 238), or all accounts' when the account is gone or none is named (plan 412);
  * the morning brief and promises come due, What matters (the phone has no Follow-ups list of its own).
  */
-export function noticeHref(target: NoticeTarget, accounts: readonly Account[]): Href {
+export function noticeHref(target: NoticeTarget): Href {
   switch (target.to) {
     case "thread":
       return readerHref("mail", String(target.threadId)) as Href;
-    case "inbox": {
-      const account = target.accountId === null ? undefined : accounts.find((a) => a.id === target.accountId);
-      return mailboxHref(account ? { view: "inbox", title: account.displayName || account.email, accountId: String(account.id) } : firstInbox(accounts)) as Href;
-    }
+    case "inbox":
+      // plan 412: the Mail tab's root is the Inbox; whose it shows is `noticeAccount`'s
+      return "/mail";
     case "whatMatters":
     case "followups":
       return "/";
   }
+}
+
+/**
+ * Plan 412: the account a burst's tap shows the Inbox of (the Mail scope's choice): its account while it's here, else
+ * all accounts (null); undefined for a tap that opens no Inbox.
+ */
+export function noticeAccount(target: NoticeTarget, accounts: readonly Account[]): number | null | undefined {
+  if (target.to !== "inbox") return undefined;
+  return target.accountId !== null && accounts.some((a) => a.id === target.accountId) ? target.accountId : null;
 }
 
 /**
@@ -69,7 +77,9 @@ export function useNoticeOpen(pending: ReturnType<typeof pendingOpen>, which: Wh
       // its account's space first, so what it opens is shown (plan 382, Astra's review, 8)
       const to = noticeSpace(target, space);
       if (to !== undefined) space.switchTo(to);
-      router.navigate(noticeHref(target, accounts));
+      const account = noticeAccount(target, accounts);
+      if (account !== undefined) mailAccount.open(which, account);
+      router.navigate(noticeHref(target));
     }, () => {});
   }, [tap, which, accounts, welcome, pending, router, switchMailbox, space]);
 }
