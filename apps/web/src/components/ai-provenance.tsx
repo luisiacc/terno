@@ -2,7 +2,7 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { Check, ChevronDown, Copy } from "@terno/ui/icons";
+import { Check, ChevronDown, Copy, Sparkles } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 import { snack } from "~/lib/snack";
@@ -17,6 +17,7 @@ export function AiProvenance({
   model,
   at,
   label = provenanceLabel(),
+  compact = false,
   detail,
   lines = [],
   children,
@@ -31,6 +32,7 @@ export function AiProvenance({
   at: number;
   /** the surface's own words from the same set (Edited after AI, Stopped part-way, Found with AI) */
   label?: string;
+  compact?: boolean;
   /** the last line, if not "Written by {model}, {date}. It can make mistakes." */
   detail?: string;
   /** what the AI used, said first: the voice, what it read */
@@ -50,10 +52,10 @@ export function AiProvenance({
     <Popover open={open} onOpenChange={setOpen}>
       {/* quiet at rest, a chevron since it opens: the label reads as a status, the row's buttons as commands */}
       <PopoverTrigger
-        render={<Button type="button" variant="ghost" size="sm" className={cn("shrink-0 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground data-popup-open:text-foreground", className)} data-testid={testId} onKeyDown={onKeyDown} />}
+        render={<Button type="button" variant="ghost" size="sm" className={cn("shrink-0 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground data-popup-open:text-foreground", className)} title={compact ? label : undefined} data-testid={testId} onKeyDown={onKeyDown} />}
       >
-        <span data-testid={labelTestId}>{label}</span>
-        <ChevronDown aria-hidden />
+        <span className={compact ? "sr-only" : undefined} data-testid={labelTestId}>{label}</span>
+        {compact ? <Sparkles aria-hidden /> : <ChevronDown aria-hidden />}
       </PopoverTrigger>
       {/* its keys are its own: the popup is portalled, but its keys still bubble through React to whatever holds it (Enter and
           the arrows chose Ask's sources behind it; a reply's composer would close on its Esc). Esc closes it here, then: stopped
@@ -71,6 +73,7 @@ export function AiProvenance({
           }
         }}
       >
+        {compact && <p className="font-medium">{label}</p>}
         {lines.length > 0 && (
           <ul className="flex flex-col gap-1">
             {lines.map((text) => (

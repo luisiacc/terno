@@ -52,14 +52,14 @@ async function newMessageUnderTallPin(page: Page, opener: () => Promise<unknown>
   await page.keyboard.press("c");
   const composer = page.locator("[data-testid=composer][data-mode=new]");
   await expect(composer.getByTestId("compose-to")).toBeFocused();
-  const send = composer.getByTestId("compose-send"), collapse = composer.getByTestId("compose-collapse");
-  await collapse.scrollIntoViewIfNeeded();
+  const send = composer.getByTestId("compose-send"), discard = composer.getByTestId("compose-discard");
+  await discard.scrollIntoViewIfNeeded();
   const pinned = (await card(page).boundingBox())!;
-  for (const control of [send, collapse]) {
+  for (const control of [send, discard]) {
     const b = (await control.boundingBox())!;
     expect(b.y + b.height).toBeLessThanOrEqual(pinned.y);
   }
-  await collapse.click();
+  await page.keyboard.press("Escape");
   await expect(composer).toHaveCount(0);
   await expect(card(page)).toBeVisible();
 }

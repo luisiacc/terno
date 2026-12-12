@@ -288,7 +288,7 @@ export function removeLink(view: EditorView, range: { from: number; to: number }
 // ── the toolbar's state
 
 /** The marks shared by everything in the selection (or what's typed next at a caret); stops as soon as nothing is shared. */
-function sharedMarks(state: EditorState): readonly Mark[] {
+function sharedMarks(state: EditorState): readonly Mark[] | null {
   const { empty, $from, from, to } = state.selection;
   if (empty) return state.storedMarks ?? $from.marks();
   let shared: readonly Mark[] | null = null;
@@ -298,11 +298,13 @@ function sharedMarks(state: EditorState): readonly Mark[] {
     shared = shared === null ? node.marks : shared.filter((m) => m.isInSet(node.marks));
     return false;
   });
-  return shared ?? $from.marks();
+  // Select All can cover only an empty paragraph or images. No text was visited in that case.
+  return shared;
 }
 
 export function formatState(state: EditorState, editable: boolean): FormatState {
-  const shared = sharedMarks(state);
+  const marksInRange = sharedMarks(state);
+  const shared = marksInRange ?? state.selection.$from.marks();
   const value = (type: MarkType) => (shared.find((m) => m.type === type)?.attrs.value as string | undefined) ?? null;
   const $from = state.selection.$from;
   const list = listAt($from);
@@ -319,6 +321,7 @@ export function formatState(state: EditorState, editable: boolean): FormatState 
     list: list ? (list.node.type === nodes.ordered_list ? "ordered" : "bullet") : null,
     quote: inQuote($from),
     link: linkAt(state) !== null,
+    selectedText: !state.selection.empty && marksInRange !== null,
     canUndo: undoDepth(state) > 0,
     canRedo: redoDepth(state) > 0,
     canIndent: indent(state),

@@ -3,13 +3,14 @@ import { motionMs } from "~/lib/appearance";
 import { parseAddressList } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@terno/ui/components/input-group";
 import { CloseButton } from "@terno/ui/components/close-button";
 import { Shortcut, shortcutText } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { Spinner } from "@terno/ui/components/spinner";
-import { ArrowUp, Ellipsis, PenLine, RefreshCw, Sparkles, TriangleAlert, Undo2 } from "@terno/ui/icons";
+import { ArrowUp, Ellipsis, PenLine, RefreshCw, TriangleAlert, Undo2 } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { modelName, providerLabel, writingTarget } from "~/lib/ai";
@@ -18,7 +19,7 @@ import { keepInView } from "~/lib/reader-scroll";
 import { AiErrorNotice, AiProvenance, aiErrorCopy, aiWritten, errorTarget } from "../ai-card";
 import { useAiDraftUi } from "~/lib/ai-draft-state";
 import { useDrafts } from "~/lib/drafts";
-import { useApp } from "~/state/app";
+import { setApp, useApp } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
 import { useController } from "./controller";
 
@@ -164,7 +165,7 @@ function Fills({ fill }: { fill: NonNullable<AiStrip["fill"]> }) {
 
 /**
  * Plan 161, pass 2: the strip's status is the one way into what the AI used. Pass 3: it is the one provenance control every AI
- * surface has (`AiProvenance`), at the command line's end: "Written with AI ▾" opens the voice ("In your voice with Arjun"),
+ * surface has (`AiProvenance`): the sparkle by the change field opens the voice ("In your voice with Arjun"),
  * what it read, and the model. Plan 163: and what was asked, with its pencil; for a fill, what went in each gap.
  */
 function StatusPopover({ s, strip }: { s: AiSession; strip: AiStrip }) {
@@ -182,7 +183,8 @@ function StatusPopover({ s, strip }: { s: AiSession; strip: AiStrip }) {
       testId="ai-strip-voice"
       labelTestId="ai-strip-written"
       popoverTestId="ai-voice-popover"
-      className="ms-auto me-2 mb-1 h-6 text-ai"
+      compact
+      className="size-7 p-0 text-ai"
     >
       {strip.instruction && !strip.fill && <Asked s={s} text={strip.instruction} />}
       {strip.fill && <Fills fill={strip.fill} />}
@@ -253,21 +255,32 @@ function UndoButton({ s }: { s: AiSession }) {
   );
 }
 
-function RewriteOptions({ s, id }: { s: AiSession; id: string }) {
-  const panel = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    panel.current?.querySelector("button")?.focus({ preventScroll: true });
-    panel.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+function RewriteMenu({ draftKey }: { draftKey: string }) {
+  const open = useRef(false);
+  useEffect(() => () => {
+    if (open.current) setApp({ menuOpen: false });
   }, []);
+  const onOpenChange = (shown: boolean) => {
+    open.current = shown;
+    setApp({ menuOpen: shown });
+  };
   return (
-    <div ref={panel} id={id} className={cn(line, "mb-2 scroll-mt-24 gap-x-0.5 text-xs")} data-testid="ai-rewrite-options">
-      <span className="me-auto">{t("aiDraft.rewrite")}</span>
-      {(["shorter", "warmer", "regenerate"] as const).map((how) => (
-        <Button key={how} type="button" variant="ghost" size="sm" className="px-1.5 text-xs text-foreground" data-testid={`ai-rewrite-${how}`} onMouseDown={(e) => e.preventDefault()} onClick={() => refine(s.key, how)}>
-          {t(`aiDraft.${how}`)}
-        </Button>
-      ))}
-    </div>
+    <DropdownMenu onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger render={<IconButton type="button" tooltipSide="bottom" label={t("aiDraft.moreChanges")} data-testid="ai-strip-rewrite" />}>
+        <Ellipsis />
+      </DropdownMenuTrigger>
+      {/* Let the menu finish its click before refine hands focus to the editor. */}
+      <DropdownMenuContent
+        side="top" sideOffset={10} align="end" alignOffset={-10} className="w-max"
+        aria-label={t("aiDraft.rewrite")} data-testid="ai-rewrite-options" data-ai-row={draftKey}
+      >
+        {(["shorter", "warmer", "regenerate"] as const).map((how) => (
+          <DropdownMenuItem key={how} data-testid={`ai-rewrite-${how}`} onClick={() => queueMicrotask(() => refine(draftKey, how))}>
+            {t(`aiDraft.${how}`)}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -284,7 +297,6 @@ function ChangeField({ s }: { s: AiSession }) {
   const send = () => change(s.key);
   return (
     <InputGroup className="min-h-7 flex-1 items-start border-0 bg-transparent shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-0" data-testid="ai-change">
-      <Sparkles aria-hidden className="mt-1.5 size-4 shrink-0 text-ai" />
       <InputGroupTextarea
         data-ai-default
         data-testid="ai-change-input"
@@ -333,43 +345,27 @@ function ChangeField({ s }: { s: AiSession }) {
 }
 
 function Strip({ s }: { s: AiSession & { strip: AiStrip } }) {
-  const [expanded, setExpanded] = useState(false);
-  const options = useId();
-  const toggle = useRef<HTMLButtonElement>(null);
   const { strip } = s;
   // plan 163: a fill's only rewrite is Fill again (Shorter, Warmer or a change would rewrite the user's own words)
   const filled = strip.fill !== undefined;
   return (
-    <div className="@container/strip min-w-0" data-testid="ai-strip" data-edited={strip.edited || undefined} data-stopped={strip.stopped || undefined} data-fill={filled || undefined}
-      onKeyDown={(e) => {
-        if (expanded && e.key === "Escape" && !e.nativeEvent.isComposing && !e.defaultPrevented) {
-          e.preventDefault();
-          e.stopPropagation();
-          setExpanded(false);
-          toggle.current?.focus({ preventScroll: true });
-        }
-      }}>
+    <div className="@container/strip min-w-0" data-testid="ai-strip" data-edited={strip.edited || undefined} data-stopped={strip.stopped || undefined} data-fill={filled || undefined}>
       {s.confirm && <div className="mb-2"><Confirm s={s} /></div>}
-      {!s.confirm && expanded && !filled && <RewriteOptions s={s} id={options} />}
-      <div className={cn(line, "flex-nowrap gap-x-1")} data-testid="ai-actions" inert={!!s.confirm}>
-        {!filled && <ChangeField s={s} />}
-        <div role="group" className="flex shrink-0 items-center gap-0.5" aria-label={t("aiDraft.commands")} data-testid="ai-strip-commands">
-          <UndoButton s={s} />
-          {filled ? (
-            <Button type="button" variant="ghost" size="sm" className="px-2 text-foreground" data-testid="ai-strip-regenerate" onClick={() => refine(s.key, "regenerate")}>
-              <RefreshCw aria-hidden className="text-muted-foreground" />
-              {t("aiDraft.fillAgain")}
-            </Button>
-          ) : (
-            <>
-              <IconButton tooltipSide="bottom" label={t("aiDraft.regenerate")} data-testid="ai-strip-regenerate" onMouseDown={(e) => e.preventDefault()} onClick={() => refine(s.key, "regenerate")}>
-                <RefreshCw />
-              </IconButton>
-              <IconButton tooltipSide="bottom" ref={toggle} label={t("aiDraft.moreChanges")} aria-expanded={expanded} aria-controls={expanded ? options : undefined} data-testid="ai-strip-rewrite" onClick={() => setExpanded(!expanded)}>
-                <Ellipsis />
-              </IconButton>
-            </>
-          )}
+      <div className={cn(line, "flex-nowrap gap-x-0.5")} data-testid="ai-actions">
+        <StatusPopover s={s} strip={strip} />
+        <div className="flex min-w-0 flex-1 items-center gap-1" inert={!!s.confirm}>
+          {!filled && <ChangeField s={s} />}
+          <div role="group" className="flex shrink-0 items-center gap-0.5" aria-label={t("aiDraft.commands")} data-testid="ai-strip-commands">
+            <UndoButton s={s} />
+            {filled ? (
+              <Button type="button" variant="ghost" size="sm" className="px-2 text-foreground" data-testid="ai-strip-regenerate" onClick={() => refine(s.key, "regenerate")}>
+                <RefreshCw aria-hidden className="text-muted-foreground" />
+                {t("aiDraft.fillAgain")}
+              </Button>
+            ) : (
+              <RewriteMenu draftKey={s.key} />
+            )}
+          </div>
         </div>
       </div>
       {s.sameNote && <p className="w-full pb-1.5 text-xs text-muted-foreground" role="status" data-testid="ai-same">{t("aiDraft.choice.same")}</p>}
@@ -720,7 +716,6 @@ export function AiRow({ draftKey }: { draftKey: string }) {
   })();
   return (
     <div ref={rootRef} className="contents" data-ai-row={draftKey}>
-      {!s.guard && s.strip && (s.confirm || s.phase === "strip" || s.phase === "input") && <StatusPopover s={s} strip={s.strip} />}
       {content && (
         <div className="mt-1 min-w-0 basis-full px-2.5 [scroll-margin-block:6rem]" data-draft-actions role="group" aria-label={t("aiDraft.label")} data-testid="ai-row">
           {content}
@@ -787,12 +782,14 @@ export function AiPreview({ draftKey, className }: { draftKey: string; className
     return () => host.removeAttribute("data-ai-overlay");
   }, [mode]);
   // under the text, not in the row: a line added above the body at commit would move every word it just wrote
+  const stopped = s?.strip?.stopped && !s.strip.edited;
   const checks = s?.phase === "strip" && s.strip ? stripChecks(s.strip) : [];
   if (hint) return <span ref={hintRef} hidden data-testid="ai-body-hint" />;
   if (!mode) {
-    if (!checks.length) return null;
+    if (!stopped && !checks.length) return null;
     return (
       <p className="px-3.5 pb-1 text-xs text-muted-foreground [grid-area:2/1]" data-testid="ai-strip-check">
+        {stopped && <span className="block font-medium text-foreground" data-testid="ai-stopped">{t("aiDraft.stopped")}</span>}
         {checks.join(" ")}
       </p>
     );

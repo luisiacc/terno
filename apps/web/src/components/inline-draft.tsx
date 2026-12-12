@@ -1,6 +1,7 @@
 import { AiProgress } from "./composer/ai-draft";
 import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
+import { accountLabels } from "~/lib/account-labels";
 import { windowAccountList } from "~/state/space-scope";
 import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -53,14 +54,14 @@ const shortcutAria = (keys: string) => keys.split("+").map((k) => (k === "mod" ?
 type RowRemove = { label: string; testId: string; disabled?: boolean; onRemove: () => void };
 
 /** A borderless field row: a real label, the control, hairline below. */
-function Row({ label, htmlFor, children, hidden, note, remove }: { label: string; htmlFor?: string; children: React.ReactNode; hidden?: boolean; note?: React.ReactNode; remove?: RowRemove }) {
+function Row({ label, htmlFor, children, hidden, note, remove, subject }: { label: string; subject?: boolean; htmlFor?: string; children: React.ReactNode; hidden?: boolean; note?: React.ReactNode; remove?: RowRemove }) {
   if (hidden) return null;
   // no focus line under the row (the owner: "remove it"): the caret says where you are
   return (
     <div className="hairline-b group/row relative">
-      <div className="flex min-h-[38px] items-center gap-2.5 px-3.5" data-recipient-row>
+      <div className="flex min-h-[38px] items-center gap-2.5 px-3.5 py-0.5" data-recipient-row>
         {/* on the first line when the chips wrap */}
-        <label htmlFor={htmlFor} className="w-14 shrink-0 self-start text-xs leading-[38px] text-muted-foreground">
+        <label htmlFor={htmlFor} className={subject ? "sr-only" : "w-9 shrink-0 self-start text-xs leading-[38px] text-muted-foreground"}>
           {label}
         </label>
         {children}
@@ -81,10 +82,10 @@ function Row({ label, htmlFor, children, hidden, note, remove }: { label: string
   );
 }
 
-/** Send's message about a field, under it on the values' line (px-3.5 + the label's w-14 + the gap); it goes with the form. Keyed by each refusal, so a second Send says it again. */
+/** Send's message under the field value (px-3.5 + w-9 + gap-2.5); it goes with the form. Keyed by each refusal, so a second Send says it again. */
 function FieldProblem({ id, message }: { id: string; message: string }) {
   return (
-    <p id={id} role="alert" data-testid="compose-field-problem" className="-mt-1.5 pr-3.5 pb-2 pl-20 text-xs text-destructive-ink animate-in fade-in-0 duration-fast">
+    <p id={id} role="alert" data-testid="compose-field-problem" className="-mt-1.5 pr-3.5 pb-2 pl-15 text-xs text-destructive-ink animate-in fade-in-0 duration-fast">
       {message}
     </p>
   );
@@ -216,7 +217,11 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
   const fromRow = !d.followup && severalFrom && (fromOpen || threadAccountId === undefined || d.accountId !== threadAccountId);
   // with several accounts the one sending always shows, in a word, in the To row: a reply from the wrong address is a costly, invisible error
   const sender = accounts.find((a) => a.id === d.accountId);
-  const senderName = sender?.displayName || sender?.email || "";
+  const locked = draftSenderLocked(d);
+  // An address used as a display name must never suggest a different sending mailbox.
+  const name = sender && accountLabels(accounts).get(sender.id)?.text;
+  const senderName = name && !name.includes("@") ? name : sender?.email ?? "";
+  const senderTip = t("compose.fromTip", { email: sender?.email ?? "" });
   /** The × took its row and itself away: the caret goes back to the text, where it was */
   const backToText = () => controllerFor(d.key)?.focus("keep");
   /** Cc's or Bcc's ×: the field empties and goes; what was in it comes back with Undo, before anything typed there since */
@@ -244,10 +249,13 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
     <div data-draft-key={d.key}>
       {fromRow && (
         <Row label={t("compose.from")} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
-          <Select disabled={d.sending || draftSenderLocked(d)} value={String(d.accountId)} onValueChange={(v) => update({ accountId: Number(v) })} items={accounts.map((a) => ({ value: String(a.id), label: `${a.displayName} · ${a.email}` }))}>
-            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={draftSenderLocked(d) ? t("attachments.senderLocked") : undefined}>
+          <Select disabled={d.sending || locked} value={String(d.accountId)} onValueChange={(v) => update({ accountId: Number(v) })} items={accounts.map((a) => ({ value: String(a.id), label: `${a.displayName} · ${a.email}` }))}>
+            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={locked && sender ? `${sender.email} · ${t("attachments.senderLocked")}` : sender?.email}>
               {/* a long address truncates in a narrow pane: the corner's Pin stays in the row */}
-              <SelectValue className="block! min-w-0 truncate" />
+              <SelectValue className="block! min-w-0 truncate">
+                {senderName}
+                {sender && senderName !== sender.email && <span className={locked ? undefined : "sr-only"}> · <span>{sender.email}</span></span>}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {accounts.map((a) => (
@@ -268,7 +276,7 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
           {toggle(bcc, setBcc, t("compose.bcc"), "bcc", "compose-show-bcc", { tip: t("compose.addBcc"), name: t("compose.addBcc"), keys: "mod+shift+b" })}
           {d.followup && sender ? (
             <span className="ml-1 max-w-40 truncate text-xs text-muted-foreground" title={sender.email} data-testid="compose-from-label">{t("compose.fromLabel", { name: senderName })}</span>
-          ) : severalFrom && toggle(fromRow, setFromOpen, <span className="block truncate" data-testid="compose-from-label">{t("compose.fromLabel", { name: senderName })}</span>, "from", "compose-show-from", { tip: t("compose.fromTip", { email: sender?.email ?? "" }), name: t("compose.fromName", { name: senderName, email: sender?.email ?? "" }), className: "ml-1 max-w-40 min-w-0" })}
+          ) : severalFrom && toggle(fromRow, setFromOpen, <span className="block truncate" data-testid="compose-from-label">{t("compose.fromLabel", { name: senderName })}</span>, "from", "compose-show-from", { tip: senderTip, name: senderName === sender?.email ? senderTip : t("compose.fromName", { name: senderName, email: sender?.email ?? "" }), className: "ml-1 max-w-40 min-w-0" })}
         </span>
       </Row>
       <Row label={t("compose.cc")} htmlFor={`${id}-cc`} hidden={!cc} note={problemNote("cc")} remove={{ label: t("compose.removeCc"), testId: "compose-remove-cc", disabled: d.sending, onRemove: removeRecipients("cc", setCc) }}>
@@ -277,8 +285,8 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
       <Row label={t("compose.bcc")} htmlFor={`${id}-bcc`} hidden={!bcc} note={problemNote("bcc")} remove={{ label: t("compose.removeBcc"), testId: "compose-remove-bcc", disabled: d.sending, onRemove: removeRecipients("bcc", setBcc) }}>
         <RecipientInput id={`${id}-bcc`} testId="compose-bcc" label={t("compose.bcc")} readOnly={d.sending} canEdit={canEditRecipients} className={input} value={d.bccText} onChange={(v, a) => (setBcc(true), recipients("bcc", v, a))} accountId={d.accountId} others={[d.toText, d.ccText]} describedBy={problemId("bcc")} onInvalid={noteBadChip("bcc")} />
       </Row>
-      <Row label={t("compose.subject")} htmlFor={`${id}-subject`} hidden={!subject} remove={subjectRemovable ? { label: t("compose.hideSubject"), testId: "compose-hide-subject", disabled: d.sending, onRemove: () => (setSubject(false), backToText()) } : undefined}>
-        <input id={`${id}-subject`} data-testid="compose-subject" className={input} value={d.subject} onChange={(e) => update({ subject: e.target.value, subjectEdited: true })} />
+      <Row subject label={t("compose.subject")} htmlFor={`${id}-subject`} hidden={!subject} remove={subjectRemovable ? { label: t("compose.hideSubject"), testId: "compose-hide-subject", disabled: d.sending, onRemove: () => (setSubject(false), backToText()) } : undefined}>
+        <input id={`${id}-subject`} data-testid="compose-subject" placeholder={t("compose.subject")} className={cn(input, "text-base")} value={d.subject} onChange={(e) => update({ subject: e.target.value, subjectEdited: true })} />
       </Row>
     </div>
   );
@@ -416,25 +424,6 @@ function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
         )}
       </div>
     </div>
-  );
-}
-
-/** Puts the draft away, and says so in its words (plan 158: "Close" beside the bin didn't say the words are kept). */
-export function DraftClose({ onClick }: { onClick: () => void }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button type="button" variant="ghost" size="sm" onClick={onClick} data-testid="compose-collapse" className="px-2 text-muted-foreground hover:text-foreground">
-            {t("compose.collapse")}
-          </Button>
-        }
-      />
-      <TooltipContent className="flex items-center gap-2">
-        {t("compose.collapseTip")}
-        <Shortcut keys="escape" />
-      </TooltipContent>
-    </Tooltip>
   );
 }
 
@@ -729,8 +718,8 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
                 <FormatToggle controls={formatId} />
                 <AttachButton d={d} />
                 <LinkButton draftKey={d.key} disabled={d.sending} />
-                <SignatureMenu d={d} className="@max-[34rem]/foot:hidden" />
-                {/* plan 162 (after ai162-r05): a narrow foot keeps one line (Save and close and the bin wrapped under Send at
+                <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
+                {/* plan 162 (after ai162-r05): a narrow foot keeps one line (the bin wrapped under Send at
                     1100): the plain "Saved" is said to assistive tech only; a problem saving always shows */}
                 <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[32rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
                   <SaveState d={d} />
@@ -741,7 +730,6 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
                   <IconButton label={t("compose.discard")} onClick={() => void discard()} data-testid="compose-discard" disabled={d.sending}>
                     <Trash2 />
                   </IconButton>
-                  <DraftClose onClick={collapse} />
                 </span>
               </SendOrAsk>
             </div>

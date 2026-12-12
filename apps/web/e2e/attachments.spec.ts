@@ -20,6 +20,10 @@ test("last attachment removal keeps From locked until acknowledgement, then edit
   const saved = (await server.backend.store.drafts.list())[0]!;
   const accounts = await server.backend.store.accounts.list();
   const other = accounts.find((a) => a.id !== saved.account_id)!;
+  const original = accounts.find((a) => a.id === saved.account_id)!;
+  await expect(from.getByText(original.email, { exact: true })).toBeVisible();
+  await expect(from).toContainText(original.displayName);
+  expect(await from.getAttribute("title")).toContain(original.email);
   const save = server.backend.store.drafts.save;
   let release!: () => void; let reached!: () => void;
   const gate = new Promise<void>((r) => { release = r; });

@@ -38,6 +38,7 @@ export interface FormatState {
   list: "bullet" | "ordered" | null;
   quote: boolean;
   link: boolean;
+  selectedText: boolean;
   canUndo: boolean;
   canRedo: boolean;
   canIndent: boolean;
@@ -58,6 +59,7 @@ export const EMPTY_FORMAT: FormatState = {
   list: null,
   quote: false,
   link: false,
+  selectedText: false,
   canUndo: false,
   canRedo: false,
   canIndent: false,

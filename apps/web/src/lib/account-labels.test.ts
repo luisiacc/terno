@@ -34,6 +34,18 @@ describe("accountLabels (plan 23)", () => {
     expect(labels.get(4)).toMatchObject({ local: "l", domain: "@icloud.com" });
   });
 
+  it("shows both addresses when names differ only by case and collapsed whitespace", () => {
+    const labels = accountLabels([account(1, "a@x.com", "Sam Lee"), account(2, "b@y.com", " SAM  Lee ")]);
+    expect(labels.get(1)?.text).toBe("a@x.com");
+    expect(labels.get(2)?.text).toBe("b@y.com");
+  });
+
+  it("keeps names distinct when the browser preserves their spacing", () => {
+    const labels = accountLabels([account(1, "a@x.com", "Sam Lee"), account(2, "b@y.com", "Sam\u2003Lee")]);
+    expect(labels.get(1)?.text).toBe("Sam Lee");
+    expect(labels.get(2)?.text).toBe("Sam\u2003Lee");
+  });
+
   it("is computed once per accounts array, and keeps each unchanged label's object across new arrays (no row re-renders on sync events)", () => {
     const a = [account(1, "a@x.com", "Work", "rose"), account(2, "b@y.com", "Home", "cyan")];
     const first = accountLabels(a);

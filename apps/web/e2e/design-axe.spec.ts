@@ -345,6 +345,13 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
     await page.keyboard.type("Thanks for the update.");
     await clean(page, "a reply");
     await page.keyboard.press("ControlOrMeta+a");
+    await page.getByTestId("format-toggle").click();
+    await clean(page, "selected text formatting", "[data-testid=selection-toolbar]");
+    await page.getByTestId("format-size").click();
+    await clean(page, "selected text sizes", "[data-testid=format-size-menu]");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("format-size-menu")).toHaveCount(0);
+    await page.getByTestId("format-toggle").click();
     await page.getByTestId("format-bold").click();
     await page.getByTestId("format-color").click();
     await expect(page.getByTestId("format-color-popover")).toBeVisible();
@@ -397,7 +404,9 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
     await page.keyboard.press("Escape");
     await page.getByTestId("compose-body").first().click();
     await page.keyboard.type(" Mine.");
-    await page.getByTestId("ai-strip-regenerate").click();
+    await page.getByTestId("ai-strip-rewrite").click();
+    await clean(page, "draft rewrite menu", "[data-testid=ai-rewrite-options]");
+    await page.getByTestId("ai-rewrite-regenerate").click();
     await expect(page.getByTestId("ai-confirm")).toBeVisible();
     await clean(page, "the strip asking before it replaces an edit", "[data-testid=composer]");
     await page.getByTestId("ai-confirm-keep").click();

@@ -13,6 +13,8 @@ export interface AccountLabel {
 
 let last: { accounts: readonly Account[]; labels: Map<number, AccountLabel> } | null = null;
 
+const nameKey = (name: string) => name.trim().replace(/[ \t\r\n\f]+/g, " ").toLowerCase();
+
 const same = (a: AccountLabel, b: AccountLabel) => a.text === b.text && a.email === b.email && a.color === b.color && a.local === b.local && a.domain === b.domain;
 
 /**
@@ -24,13 +26,13 @@ export function accountLabels(accounts: readonly Account[]): Map<number, Account
   if (last?.accounts === accounts) return last.labels;
   const names = new Map<string, number>();
   for (const a of accounts) {
-    const n = a.displayName.trim().toLowerCase();
+    const n = nameKey(a.displayName);
     if (n) names.set(n, (names.get(n) ?? 0) + 1);
   }
   const labels = new Map<number, AccountLabel>();
   for (const a of accounts) {
     const name = a.displayName.trim();
-    const unique = name !== "" && names.get(name.toLowerCase()) === 1 && name.toLowerCase() !== a.email.toLowerCase();
+    const unique = name !== "" && names.get(nameKey(name)) === 1 && name.toLowerCase() !== a.email.toLowerCase();
     const at = a.email.lastIndexOf("@");
     const next: AccountLabel = unique || at <= 0 ? { text: unique ? name : a.email, email: a.email, color: a.color as CategoryColor } : { text: a.email, local: a.email.slice(0, at), domain: a.email.slice(at), email: a.email, color: a.color as CategoryColor };
     const prev = last?.labels.get(a.id);

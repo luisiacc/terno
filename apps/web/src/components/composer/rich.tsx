@@ -20,6 +20,7 @@ import {
   IndentDecrease,
   IndentIncrease,
   Italic,
+  Link2,
   List,
   ListOrdered,
   Pencil,
@@ -38,7 +39,7 @@ import { TextSelection, type EditorState } from "prosemirror-state";
 import { closeHistory, undo, undoDepth, redoDepth } from "prosemirror-history";
 import { Fragment, Node as PMNode } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment as ReactFragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { attachBody, bodyCheckpoint, draftEditsHeld, editDraft, enterEditorBodyConstruction, keptEditorBody, materialize, retainedBodyState, useDrafts, validBodyCheckpoint, type BodyCheckpoint } from "~/lib/drafts";
 import { useDraftRecovery } from "~/lib/draft-recovery-ui";
@@ -47,7 +48,7 @@ import { exposeForTests } from "~/lib/render-probe";
 import { openLink } from "../mail-body";
 import { togglePalette } from "~/lib/palette-open";
 import { isMac } from "~/lib/select";
-import { EMPTY_FORMAT, focusSignature, registerController, useFormatBar, useFormatController, useFormatState, type Align, type ComposerController, type FormatCommand, type FormatState } from "./controller";
+import { EMPTY_FORMAT, focusSignature, registerController, useController, useFormatBar, useFormatController, useFormatState, type Align, type ComposerController, type FormatCommand, type FormatState } from "./controller";
 import { addPlaceholders, dropPlaceholders, dropPos, inlineFile, placeImages, type ImageHooks } from "./images";
 import { attachFilesInTurn } from "~/lib/attachments";
 import { imageUrl, isInlineImage, newImageCid, seedImageUrl } from "~/lib/inline-images";
@@ -59,6 +60,7 @@ import { bodyText } from "./body-text";
 import { fillInto, fillsOf, withFillMeta } from "./fills";
 import { Transform } from "prosemirror-transform";
 import { AiNoteSlot, AiPreviewSlot } from "./ai-slot";
+import { useSelectionTools } from "./selection-tools";
 import { applyLink, COMMANDS, createEditor, docOf, formatState, isEmpty, keepState, linkAt, newState, removeLink, sameFormat, serialize, setAlign, setMark } from "./editor";
 
 /**
@@ -210,7 +212,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
             for (const l of listeners) l();
           }
         }
-        updateBubble(view);
+        updateBubble(view, format);
       };
       const schedule = () => {
         if (!frame) frame = requestAnimationFrame(publish);
@@ -227,6 +229,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           role: "textbox",
           tabindex: "0",
           "aria-multiline": "true",
+          "aria-keyshortcuts": "Alt+F10",
           "aria-label": t("compose.body"),
           "aria-placeholder": placeholder,
           "data-placeholder": placeholder,
@@ -464,10 +467,11 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
     refreshRef.current();
   }, [sending]);
 
-  function updateBubble(view: EditorView) {
+  const selectionTools = useSelectionTools(viewRef, wrapRef, refreshRef, draftKey);
+  function updateBubble(view: EditorView, format: FormatState) {
     const wrap = wrapRef.current;
-    const at = view.hasFocus() ? linkAt(view.state) : null;
-    if (!at || !wrap) return setBubble((b) => (b ? null : b));
+    const at = format.link ? linkAt(view.state) : null;
+    if (selectionTools.update(view, at, format.selectedText) || !at || !wrap?.contains(document.activeElement)) return setBubble((b) => (b ? null : b));
     const start = view.coordsAtPos(at.from);
     const box = wrap.getBoundingClientRect();
     // a bubble below the last visible line would be cut off under a draft's own scroller (plan 130), or sit on the foot
@@ -483,6 +487,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
   const formatBarShown = useFormatBar((s) => s.shown);
   useEffect(() => {
     const view = viewRef.current;
+    refreshRef.current();
     if (!view?.hasFocus()) return;
     const frame = requestAnimationFrame(() => view.dispatch(view.state.tr.scrollIntoView()));
     return () => cancelAnimationFrame(frame);
@@ -493,7 +498,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
   useEffect(() => {
     const scroller = bubbleOpen ? wrapRef.current?.closest("[data-draft-scroll], [data-reader-scroller]") : null;
     if (!scroller) return;
-    const place = () => { if (viewRef.current) updateBubble(viewRef.current); };
+    const place = () => refreshRef.current();
     scroller.addEventListener("scroll", place, { passive: true });
     const resized = new ResizeObserver(place);
     resized.observe(scroller);
@@ -529,6 +534,9 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
       <AiNoteSlot draftKey={draftKey} />
       <div ref={caretRef} className="rt-drop-caret" aria-hidden="true" data-testid="compose-drop-caret" hidden />
       {link && viewRef.current && <LinkPopover view={viewRef.current} draft={link} onClose={closeLink} canEdit={canMutate} />}
+      {selectionTools.target && !formatBarShown && !sending && !link && viewRef.current && (
+        <SelectionToolbar draftKey={draftKey} tools={selectionTools} view={viewRef.current} />
+      )}
       {bubble && !link && viewRef.current && (
         <LinkBubble
           href={bubble.href}
@@ -849,7 +857,7 @@ function ValueMenu<V extends string>({ label, name, value, items, onPick, trigge
           <ChevronDown className="size-3! text-muted-foreground" />
         </ToolbarButton>
       </Tip>
-      <DropdownMenuContent align="start" className="w-auto min-w-40" finalFocus={() => c.dom} data-testid={`${testId}-menu`}>
+      <DropdownMenuContent align="start" className="w-auto min-w-40" data-own-keys finalFocus={() => c.dom} data-testid={`${testId}-menu`}>
         <DropdownMenuRadioGroup value={value} onValueChange={(v) => onPick(v as V)}>
           {items.map((i) => (
             <DropdownMenuRadioItem key={i.value} value={i.value} closeOnClick className={i.className} style={i.style} data-testid={`${testId}-${i.value}`}>
@@ -1076,7 +1084,42 @@ const GROUPS: Group[] = [
   },
 ];
 
-const MORE_W = 36;
+const selectionGroups = [["style", "strike"], ["size"], ["lists", "quote"]].map((ids) =>
+  ids.map((id) => GROUPS.find((group) => group.id === id)!),
+);
+
+function SelectionToolbar({ draftKey, tools, view }: { draftKey: string; tools: ReturnType<typeof useSelectionTools>; view: EditorView }) {
+  const c = useController(draftKey);
+  const s = useFormatState(c);
+  if (!c || !s.editable) return null;
+  const link = tools.target?.link;
+  return (
+    <Toolbar
+      ref={tools.bar} aria-label={t("compose.format.toolbar")} aria-keyshortcuts="Alt+F10" data-testid="selection-toolbar" data-own-keys
+      className="absolute z-20 flex w-max max-w-[calc(100%-0.5rem)] flex-wrap items-center justify-center-safe gap-x-1.5 gap-y-px overflow-x-auto rounded-lg surface-glass p-1 shadow-popover data-[compact]:flex-nowrap data-[compact]:gap-x-0.5 data-[compact]:[&_button]:min-w-6 data-[compact]:[&_button_svg+svg]:hidden"
+      onMouseDown={keepFocus}
+    >
+      {selectionGroups.map((groups) => (
+        <ToolbarGroup key={groups[0]!.id} className="shrink-0 gap-px">
+          {groups.map((group) => <ReactFragment key={group.id}>{group.render(c, s)}</ReactFragment>)}
+        </ToolbarGroup>
+      ))}
+      <ToolbarGroup className="shrink-0 gap-px">
+        <Tool label={t(link ? "compose.link.edit" : "compose.link.button")} keys="mod+l" onRun={c.openLink} testId="selection-link">
+          {link ? <Pencil /> : <Link2 />}
+        </Tool>
+        {link && (
+          <>
+            <Tool label={`${t("compose.link.open")} · ${link.href}`} onRun={() => openLink(link.href)} testId="selection-link-open"><ExternalLink /></Tool>
+            <Tool label={t("compose.link.remove")} onRun={() => { if (view.editable) removeLink(view, link); c.focus(); }} testId="selection-link-remove"><Unlink /></Tool>
+          </>
+        )}
+      </ToolbarGroup>
+    </Toolbar>
+  );
+}
+
+const MORE_W = 28;
 /** what folds first when the composer is narrow (the least used); bold, italic, underline and lists stay longest */
 const FOLD_ORDER = ["clear", "strike", "font", "quote", "indent", "size", "align", "history", "color", "lists", "style"];
 
@@ -1101,7 +1144,9 @@ export function FormatBar({ draftKey, className }: { draftKey: string; className
       if (!widths.current) {
         const groups = [...el.querySelectorAll<HTMLElement>("[data-format-group]")];
         if (groups.length < GROUPS.length) return;
-        widths.current = groups.map((g) => g.getBoundingClientRect().width + (g.nextElementSibling?.getAttribute("data-slot") === "toolbar-separator" ? 9 : 0));
+        // Count the gaps and separator margins between consecutive groups, including fractional pixels.
+        const boxes = groups.map((group) => group.getBoundingClientRect());
+        widths.current = boxes.map((box, i) => (boxes[i + 1]?.left ?? box.right) - box.left);
       }
       const w = widths.current;
       const room = el.clientWidth - 8;
@@ -1154,10 +1199,10 @@ export function FormatBar({ draftKey, className }: { draftKey: string; className
 function FormatGroup({ group, c, s, last }: { group: Group; c: ComposerController; s: FormatState; last: boolean }) {
   return (
     <>
-      <ToolbarGroup data-format-group={group.id} className="gap-px">
+      <ToolbarGroup data-format-group={group.id} className="shrink-0 gap-px">
         {group.render(c, s)}
       </ToolbarGroup>
-      {group.sep && !last && <ToolbarSeparator />}
+      {group.sep && !last && <ToolbarSeparator className="mx-0.5 w-px" />}
     </>
   );
 }

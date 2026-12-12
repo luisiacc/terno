@@ -69,6 +69,157 @@ const pressed = (l: Locator) => expect(l).toHaveAttribute("aria-pressed", "true"
 const notPressed = (l: Locator) => expect(l).toHaveAttribute("aria-pressed", "false");
 
 test.describe("formatting the selection", () => {
+  test("selection toolbar: a hidden bar, keyboard and pointer formatting, links and dismissal", { tag: "@design" }, async ({ app: page }) => {
+    await reply(page);
+    const popup = page.getByTestId("selection-toolbar");
+    const toggle = page.getByTestId("format-toggle");
+    await select(page, "propuesta");
+    await expect(popup).toHaveCount(0);
+    await toggle.click();
+    await expect(popup).toBeInViewport();
+    await expect(popup.getByRole("button")).toHaveCount(9);
+    await popup.getByTestId("format-bold").click();
+    await expect(body(page).locator("b")).toHaveText("propuesta");
+    await expect(body(page)).toBeFocused();
+    await pressed(popup.getByTestId("format-bold"));
+    await page.keyboard.press("Alt+F10");
+    await expect(popup.getByTestId("format-bold")).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await expect(body(page).locator("i")).toHaveText("propuesta");
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
+    await expect(body(page)).toBeFocused();
+    await select(page, "gracias");
+    await popup.getByTestId("selection-link").click();
+    await expect(page.getByTestId("link-text")).toHaveValue("gracias");
+    await expect(popup).toHaveCount(0);
+    await page.getByTestId("link-url").fill("https://example.org/");
+    await page.keyboard.press("Enter");
+    await select(page, "gracias");
+    await expect(page.getByTestId("link-bubble")).toHaveCount(0);
+    await expect(popup.getByTestId("selection-link-open")).toHaveAccessibleName(/example.org/);
+    await popup.getByTestId("selection-link-remove").click();
+    await expect(body(page).locator("a")).toHaveCount(0);
+    await page.keyboard.press("ArrowRight");
+    await expect(popup).toHaveCount(0);
+    await page.keyboard.press("Shift+ArrowLeft");
+    await expect(popup).toBeVisible();
+    await page.keyboard.press("Alt+F10");
+    await expect(popup.getByTestId("format-bold")).toBeFocused();
+    await toggle.click();
+    await expect(body(page)).toBeFocused();
+    await expect(popup).toHaveCount(0);
+    await expect(page.getByTestId("format-bar")).toBeVisible();
+  });
+
+  test("selection toolbar sizes text and switches lists and quotes without losing the range", { tag: "@design" }, async ({ app: page }) => {
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await reply(page, "Agenda");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Review");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Next steps");
+    await page.getByTestId("format-toggle").click();
+    await select(page, "Agenda");
+    const popup = page.getByTestId("selection-toolbar");
+    const size = popup.getByTestId("format-size");
+    await size.click();
+    await expect(page.getByTestId("format-size-menu")).toBeInViewport();
+    await page.getByTestId("format-size-large").click();
+    await expect(body(page).locator("[data-rt-size=large]")).toHaveText("Agenda");
+    await expect(body(page)).toBeFocused();
+    await expect(page.getByTestId("format-size-menu")).toHaveCount(0);
+    await size.press("ArrowDown");
+    await expect(page.getByTestId("format-size-large")).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("format-size-menu")).toHaveCount(0);
+    await expect(popup).toBeInViewport();
+    await expect(body(page)).toBeFocused();
+    await select(page, "Review");
+    await popup.getByTestId("format-bulleted").click();
+    await expect(body(page).locator("ul li")).toHaveText(["Review"]);
+    await popup.getByTestId("format-numbered").click();
+    await expect(body(page).locator("ol li")).toHaveText(["Review"]);
+    await popup.getByTestId("format-numbered").click();
+    await popup.getByTestId("format-quote").click();
+    await expect(body(page).locator("blockquote")).toHaveText("Review");
+    await pressed(popup.getByTestId("format-quote"));
+    await popup.getByTestId("format-quote").click();
+    await expect(body(page).locator("p")).toHaveText(["Agenda", "Review", "Next steps"]);
+    // Give the wrapped toolbar enough height, then leave room for only one row.
+    await select(page, "Agenda");
+    await popup.evaluate((el) => { el.parentElement!.style.width = "248px"; });
+    await expect.poll(() => popup.evaluate((el) => {
+      const bounds = el.parentElement!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return box.left >= bounds.left && box.right <= bounds.right && el.scrollWidth <= el.clientWidth;
+    })).toBe(true);
+    await expect(popup.getByTestId("selection-link")).toBeInViewport();
+    await expect(popup.locator("[data-slot=toolbar-separator]")).toHaveCount(0);
+    await select(page, "Review");
+    await popup.evaluate((el) => {
+      const wrap = el.parentElement!;
+      wrap.setAttribute("data-draft-scroll", "");
+      wrap.style.height = "120px";
+    });
+    await expect(popup).toHaveCSS("flex-wrap", "nowrap");
+    expect(await popup.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(popup).toBeVisible();
+    await page.keyboard.press("Alt+F10");
+    await expect(popup.getByTestId("format-bold")).toBeFocused();
+  });
+
+  test("selection toolbar waits for the drag, follows the selected text and leaves on blur", async ({ app: page }) => {
+    await focusList(page);
+    await page.keyboard.press("c");
+    await page.getByTestId("format-toggle").click();
+    const editor = body(page);
+    const popup = page.getByTestId("selection-toolbar");
+    await editor.focus();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(popup).toHaveCount(0);
+    await editor.fill("Can we move the review to Friday?");
+    const line = await editor.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el.querySelector("p")!);
+      return range.getBoundingClientRect().toJSON();
+    });
+    const y = line.top + line.height / 2;
+    await page.mouse.move(line.left, y);
+    await page.mouse.down();
+    await page.mouse.move(line.right, y, { steps: 8 });
+    await expect(popup).toHaveCount(0);
+    await page.mouse.up();
+    await expect(popup).toBeInViewport();
+    const box = (await popup.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(line.bottom);
+    await editor.dispatchEvent("pointerdown", { button: 0 });
+    await editor.dispatchEvent("dragstart");
+    await editor.dispatchEvent("pointercancel");
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(popup).toHaveCount(0);
+    await editor.dispatchEvent("dragend");
+    await expect(popup).toBeVisible();
+    await page.getByTestId("compose-subject").focus();
+    await expect(popup).toHaveCount(0);
+    await editor.fill("The first paragraph.\n" + "Another line.\n".repeat(48));
+    const scroller = page.getByTestId("composer-card").locator("[data-draft-scroll]");
+    await scroller.evaluate((el) => { el.scrollTop = 0; });
+    await select(page, "first paragraph");
+    await expect(popup).toBeInViewport();
+    await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await expect(popup).toBeHidden();
+    await scroller.evaluate((el) => { el.scrollTop = 0; });
+    await expect(popup).toBeInViewport();
+    await page.getByTestId("compose-pin").click();
+    await select(page, "first paragraph");
+    await expect(popup).toBeInViewport();
+    await popup.getByTestId("format-strike").click();
+    await expect(editor.locator("s")).toHaveText("first paragraph");
+  });
+
   test("formatting: on a selection, at a caret, by shortcut, as it's typed", async ({ app: page, server }) => {
     await scenario("bold, italic, underline and strikethrough apply to exactly the selected words, and the bar shows them", async () => {
       await reply(page);
@@ -635,7 +786,7 @@ test.describe("the new message", () => {
     await scenario("plan 130: Collapse steps away: what's written is kept in the strip, with focus; an untouched one goes, and the list reads on", async () => {
       await freshNoDrafts(page, server);
       await compose(page);
-      await page.getByTestId("compose-collapse").click();
+      await page.keyboard.press("Escape");
       await expect(page.getByTestId("composer")).toHaveCount(0);
       await expect(page.getByTestId("strip-item")).toHaveCount(0);
       await page.keyboard.press("j");
@@ -645,7 +796,7 @@ test.describe("the new message", () => {
       await body(page).click();
       await page.keyboard.type("Lo sigo luego");
       const key = await page.getByTestId("composer").getAttribute("data-draft-key");
-      await page.getByTestId("compose-collapse").click();
+      await page.keyboard.press("Escape");
       await expect(page.getByTestId("composer")).toHaveCount(0);
       await expect(page.locator(`[data-testid=strip-item][data-key="${key}"]`)).toBeFocused();
       await page.keyboard.press("Enter");
@@ -658,13 +809,20 @@ test.describe("the new message", () => {
       await page.getByTestId("compose-subject").fill("Una propuesta larguísima de colaboración ".repeat(12).trim());
       await expect(page.getByTestId("compose-title")).toHaveText("New message");
       await expect(page.getByTestId("compose-send")).toBeInViewport({ ratio: 1 });
-      await expect(page.getByTestId("compose-collapse")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId("compose-discard")).toBeInViewport({ ratio: 1 });
     });
   });
 
   test("the new message's card holds its text, Send at its foot; a click below the words writes at their end", { tag: "@variant" }, async ({ app: page }) => {
     await compose(page);
     await body(page).click();
+    const toolbar = page.getByTestId("format-bar");
+    await expect.poll(() => toolbar.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBe(0);
+    await toolbar.evaluate((bar) => { bar.parentElement!.style.width = "574px"; });
+    await expect(page.getByTestId("format-more")).toBeVisible();
+    await expect(page.getByTestId("format-font")).toBeVisible();
+    expect(await toolbar.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBe(0);
+    await toolbar.evaluate((bar) => { bar.parentElement!.style.removeProperty("width"); });
     await page.keyboard.type("Hola");
     const bar = await box(page.getByTestId("format-bar")), c = await box(card(page)), pane = await box(page.getByTestId("composer")), text = await box(body(page));
     // room to write; the owner (after plan 160): the card is as tall as it holds, not the pane's foot ("too tall")
@@ -682,7 +840,7 @@ test.describe("the new message", () => {
     await expect(body(page)).toHaveText("Hola mundo");
     // the card has no room of its own under the text now (it holds its text): the body's own space is where a click lands
     expect((await box(page.getByTestId("compose-send"))).y - (text.y + text.height)).toBeLessThan(24);
-    for (const id of ["compose-send", "compose-send-later", "compose-pin", "compose-discard", "compose-collapse", "format-toggle", "compose-link"]) await expect(card(page).getByTestId(id)).toBeVisible();
+    for (const id of ["compose-send", "compose-send-later", "compose-pin", "compose-discard", "format-toggle", "compose-link"]) await expect(card(page).getByTestId(id)).toBeVisible();
     // nothing left in the strip above it: the only controls are the card's
     expect(await page.getByTestId("composer").locator("button").count()).toBe(await card(page).locator("button").count());
     // the title once: no label repeating it
@@ -741,7 +899,7 @@ test("plan 130: at the narrowest window, in Spanish, with a long status, every c
   const c = (await page.getByTestId("composer-card").boundingBox())!;
   // nothing runs off the side (a long From address truncates, the Pin beside it stays)
   expect(await page.getByTestId("composer-card").locator("[data-draft-scroll]").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-  for (const id of ["compose-pin", "compose-send", "format-toggle", "compose-link", "compose-discard", "compose-collapse"]) {
+  for (const id of ["compose-pin", "compose-send", "format-toggle", "compose-link", "compose-discard"]) {
     const b = (await page.getByTestId(id).boundingBox())!;
     expect(b.x).toBeGreaterThanOrEqual(c.x);
     expect(b.x + b.width).toBeLessThanOrEqual(c.x + c.width);
@@ -787,7 +945,7 @@ test("a huge draft skips its lines off screen from the start: nothing reads styl
   const lines = Array.from({ length: 2500 }, (_, i) => `${i} Hola, te paso las notas de la reunión.`);
   await server.backend.store.drafts.save({ accountId: m.account_id, threadId: m.thread_id, mode: "reply", to: [{ name: "", email: "ana@example.com" }], cc: [], subject: "Re: x", bodyText: lines.join("\n"), inReplyToMessageId: m.id }, Date.now());
   await page.reload();
-  await page.locator("[data-ready]").waitFor();
+  await page.locator(".app-panes-carded[data-ready]").waitFor();
   await openRow(page, 0);
   await focusList(page);
   await page.keyboard.press("r");

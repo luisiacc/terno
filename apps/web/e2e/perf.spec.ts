@@ -1194,7 +1194,7 @@ async function hugeDraft(page: import("@playwright/test").Page, server: import("
   const m = db.get<{ id: number; thread_id: number; account_id: number }>("SELECT m.id, m.thread_id, m.account_id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE t.in_inbox = 1 ORDER BY t.last_date DESC, m.date DESC LIMIT 1")!;
   await server.backend.store.drafts.save({ accountId: m.account_id, threadId: m.thread_id, mode: "reply", to: [{ name: "", email: "ana@example.com" }], cc: [], subject: "Re: x", inReplyToMessageId: m.id, ...body }, Date.now());
   await page.reload();
-  await page.locator("[data-ready]").waitFor();
+  await page.locator(".app-panes-carded[data-ready]").waitFor();
   await rows(page).first().waitFor();
   const t0 = Date.now();
   await rows(page).first().dispatchEvent("mousedown");

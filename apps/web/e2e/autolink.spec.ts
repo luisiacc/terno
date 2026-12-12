@@ -297,7 +297,7 @@ test.describe("live autolinks", () => {
       timeout: 15_000,
     });
     await page.reload();
-    await page.locator("[data-ready]").waitFor();
+    await page.locator(".app-panes-carded[data-ready]").waitFor();
     await openRow(page, 0);
     await body(page).click();
     await expect

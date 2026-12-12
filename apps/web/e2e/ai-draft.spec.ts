@@ -141,7 +141,7 @@ async function recordCommit(page: Page) {
     });
     const out = { preview: [] as ReturnType<typeof lines>, body: [] as ReturnType<typeof lines>, both: false, previewForm: 0, bodyForm: 0 };
     (window as unknown as { __commit: typeof out }).__commit = out;
-    const form = () => document.querySelector("[data-testid=compose-collapse]")?.getBoundingClientRect().top ?? 0;
+    const form = () => document.querySelector("[data-testid=compose-discard]")!.getBoundingClientRect().top;
     let previewed = false;
     const frame = () => {
       const preview = lines(document.querySelector("[data-testid=ai-preview-text]"));
@@ -253,7 +253,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(page.getByTestId("ai-live")).toHaveText(/Draft ready, \d+ words/);
       expect(await page.evaluate(() => getSelection()?.toString())).toBe("[date]");
       await expect(page.getByTestId("ai-strip-written")).toHaveText("Written with AI");
-      await expect(page.getByTestId("ai-strip-regenerate")).toHaveAccessibleName("Regenerate");
+      await expect(page.getByTestId("ai-strip-rewrite")).toHaveAccessibleName("More changes");
 
       // one undo step, autosaved like typing; plan 162 (after ai162-r02): its name says what it takes back
       await expect(page.getByTestId("ai-strip-undo")).toHaveAccessibleName("Undo: remove the AI’s draft");
@@ -613,7 +613,7 @@ test.describe("drafting with AI (plan 133)", () => {
         await page.keyboard.press("r");
         await expect(body(page)).toBeFocused();
         await page.keyboard.type("Hi Ana, my own words");
-        await page.getByTestId("compose-collapse").click();
+        await page.keyboard.press("Escape");
         await page.getByTestId("thread-list").locator("[data-keep-scroll=list]").focus();
         await page.keyboard.press("c");
         await openField(page);
@@ -721,7 +721,7 @@ test.describe("drafting with AI (plan 133)", () => {
         expect((await page.getByTestId("compose-send").boundingBox())!.x).toBeLessThan((await generate.boundingBox())!.x);
         // the foot is one line at 1100 too
         const mid = async (id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return b.y + b.height / 2; };
-        expect(Math.abs((await mid("compose-collapse")) - (await mid("compose-ai")))).toBeLessThanOrEqual(4);
+        expect(Math.abs((await mid("compose-discard")) - (await mid("compose-ai")))).toBeLessThanOrEqual(4);
         // a click on Send asks, at the action row; the keys go to Generate with AI, the safe answer; Esc puts it away
         await page.getByTestId("compose-send").click();
         const ask = page.getByTestId("compose-empty-ask");
@@ -825,6 +825,10 @@ test.describe("drafting with AI (plan 133)", () => {
       // ai-r02: Esc took the instruction and the words that had come, without a word
       await expect(strip(page)).toHaveAttribute("data-stopped", "true");
       await expect(page.getByTestId("ai-strip-written")).toHaveText("Stopped part-way");
+      const warning = page.getByTestId("ai-stopped");
+      await expect(warning).toContainText("Stopped part-way");
+      await expect(warning).toBeInViewport();
+      expect((await warning.boundingBox())!.height).toBeGreaterThan(1);
       await expect(body(page)).toContainText("Hi To");
       await expect(body(page)).not.toContainText("say that this is just fine");
       await expect(page.getByTestId("ai-live")).toHaveText("Stopped. What it wrote so far is in the draft.");
@@ -834,6 +838,13 @@ test.describe("drafting with AI (plan 133)", () => {
       await page.getByTestId("ai-strip-voice").click();
       await expect(page.getByTestId("ai-voice-label")).toHaveText(/stopped it before it finished/);
       await page.keyboard.press("Escape");
+      // A rewrite that fails before its first word leaves the unfinished draft in place.
+      const change = page.getByTestId("ai-change-input");
+      await change.fill("make it warmer [fake:fail:0]");
+      await change.press("Enter");
+      await expect(page.getByTestId("ai-error-text")).toBeVisible();
+      await expect(warning).toBeInViewport();
+      await page.getByTestId("ai-error-close").click();
       // Undo: the words go, and the instruction is the body's again, the keys there, no row
       await page.getByTestId("ai-strip-undo").click();
       await expect(body(page)).toHaveText("say that this is just fine");
@@ -908,7 +919,9 @@ test.describe("drafting with AI (plan 133)", () => {
       await body(page).fill("say that this is just fine");
       await page.keyboard.press(CMD_J);
       await streaming(page);
-      await page.getByTestId("compose-collapse").click();
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.getByTestId("palette-input").fill("Save and close");
+      await page.getByTestId("palette-draft-close").click();
       await expect(page.getByTestId("draft-collapsed")).toContainText("Writing…");
       await expect(page.getByTestId("draft-collapsed")).toContainText("Suggestion ready");
       await page.getByTestId("draft-collapsed").click();
@@ -957,8 +970,11 @@ test.describe("drafting with AI (plan 133)", () => {
       // A running fill has to be stoppable from the first line even with the end far below it.
       const editor = card.getByTestId("compose-body");
       await editor.fill("Hello [name],\n" + "A line of the long reply.\n".repeat(80));
-      await editor.press(process.platform === "darwin" ? "Meta+ArrowUp" : "Control+Home");
       await expect(card.getByTestId("compose-ai")).toHaveAccessibleName("Fill in with AI");
+      // Wait for the pasted text to be parsed before placing the caret in the greeting.
+      const greeting = editor.locator("p").first();
+      await greeting.click({ position: { x: 2, y: 4 } });
+      await expect(greeting).toBeInViewport();
       fakeDraft.firstTokenMs = 3000;
       await editor.press(CMD_J);
       await expect(card.getByTestId("ai-row-stop")).toBeInViewport({ ratio: 1 });
@@ -1265,6 +1281,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(page.getByTestId("compose-fill-stream").nth(1)).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(strip(page)).toHaveAttribute("data-stopped", "true");
+      await expect(page.getByTestId("ai-stopped")).toBeInViewport();
       await expect(body(page)).toHaveText("Hi Tom,See you filled day at [a rather long place to fill in].");
     });
   });
@@ -1524,7 +1541,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(page.getByTestId("ai-change")).toHaveAttribute("data-slot", "input-group");
       await expect(page.getByTestId("ai-change-input")).toHaveAttribute("data-slot", "input-group-control");
       await expect(page.getByTestId("ai-change-submit")).toHaveAttribute("aria-disabled", "true");
-      for (const id of ["ai-strip-regenerate", "ai-strip-rewrite", "ai-strip-undo"]) {
+      for (const id of ["ai-strip-voice", "ai-strip-rewrite", "ai-strip-undo"]) {
         const button = (await page.getByTestId(id).boundingBox())!;
         expect(button.height, id).toBe(28);
         // none has an edge at rest: quiet, the field the one thing that reads as a place to act
@@ -1559,7 +1576,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await ask(page, "friday works, ask him to send the address of the flat and say whether parking is near");
       await expect(strip(page)).toBeVisible();
       await expect(page.getByTestId("ai-strip-written")).toBeVisible();
-      expect(await page.getByTestId("ai-strip-written").evaluate((s) => s.scrollWidth <= s.clientWidth)).toBe(true);
+      await expect(page.getByTestId("ai-strip-voice")).toHaveAccessibleName("Written with AI");
       // the draft's last line clears the composer's sticky foot: written, it's all there to read without a scroll
       await expect.poll(async () => { const r = await lastLineClear(); return r.last <= r.foot ? true : JSON.stringify(r); }).toBe(true);
       await expect(page.getByTestId("compose-send")).toBeInViewport();
@@ -1588,7 +1605,7 @@ test.describe("drafting with AI (plan 133)", () => {
     });
   });
 
-  test("plan 411: aligned revision controls below the message at every width, with inline quick changes", { tag: "@design" }, async ({ app: page, server }) => {
+  test("plan 411: aligned revision controls below the message at every width, with a quick changes menu", { tag: "@design" }, async ({ app: page, server }) => {
     await ready(page, server);
     instant();
     await openThread(page, /Contract review/);
@@ -1609,26 +1626,25 @@ test.describe("drafting with AI (plan 133)", () => {
         await expect.poll(async () => Math.abs((await middle("ai-change")) - (await middle("ai-strip-undo"))), where).toBeLessThanOrEqual(1);
         const message = (await body(page).boundingBox())!;
         expect((await box("ai-strip-voice")).y, where).toBeGreaterThanOrEqual(message.y + message.height - 1);
-        expect((await box("ai-actions")).y, where).toBeGreaterThan(await middle("ai-strip-voice"));
+        expect(Math.abs(await middle("ai-actions") - await middle("ai-strip-voice")), where).toBeLessThanOrEqual(1);
         expect((await box("ai-change")).width, where).toBeGreaterThanOrEqual(110);
         await page.getByTestId("ai-change-input").focus();
         await expect(page.getByTestId("ai-change")).toHaveCSS("border-top-width", "0px");
         await expect(page.getByTestId("ai-change-input")).toHaveCSS("outline-style", "none");
-        await page.getByTestId("ai-strip-rewrite").click();
+        const trigger = page.getByTestId("ai-strip-rewrite");
+        const actions = await box("ai-actions");
+        await trigger.press("ArrowDown");
         const options = page.getByTestId("ai-rewrite-options");
+        await expect(options).toHaveRole("menu");
+        await expect(options.getByRole("menuitem")).toHaveText(["Shorter", "Warmer", "Regenerate"]);
         await expect(page.getByTestId("ai-rewrite-shorter")).toBeFocused();
-        await expect(options.getByRole("button")).toHaveText(["Shorter", "Warmer", "Regenerate"]);
+        await page.keyboard.press("ArrowDown");
+        await expect(page.getByTestId("ai-rewrite-warmer")).toBeFocused();
         expect(await unclipped(options), where).toEqual([]);
-        const actions = await box("ai-actions"), changes = await box("ai-rewrite-options");
-        expect(changes.x).toBe(actions.x);
-        expect(changes.width).toBe(actions.width);
-        const input = page.getByTestId("ai-change-input");
-        await input.focus();
-        await input.dispatchEvent("keydown", { key: "Escape", isComposing: true });
-        await expect(input).toBeFocused();
-        await expect(options).toBeVisible();
+        expect(await box("ai-actions"), where).toEqual(actions);
         await page.keyboard.press("Escape");
         await expect(options).toHaveCount(0);
+        await expect(trigger).toBeFocused();
         await page.getByTestId("ai-strip-voice").click();
         expect(await unclipped(page.getByTestId("ai-voice-popover")), where).toEqual([]);
         // Esc once focus is in it (a hand doesn't press it in the popup's first frame): it closes from there, and only it. A
@@ -1641,7 +1657,7 @@ test.describe("drafting with AI (plan 133)", () => {
         await expect(strip(page), where).toBeVisible();
       }
     }
-    // A rewrite picked from the inline options gives the keys to the draft, and Undo says what it
+    // A rewrite picked from the menu gives the keys to the draft, and Undo says what it
     // takes back; its Undo gives them to the draft too (they were left on the menu's trigger, then on <body>)
     await page.setViewportSize({ width: 1100, height: 700 });
     await page.getByTestId("ai-strip-rewrite").click();
@@ -1653,7 +1669,11 @@ test.describe("drafting with AI (plan 133)", () => {
     await expect(body(page)).toBeFocused();
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(page.getByTestId("ai-strip-regenerate")).toHaveAccessibleName("Regenerate");
+    await page.getByTestId("ai-strip-rewrite").click();
+    await expect(page.getByTestId("ai-rewrite-regenerate")).toHaveAccessibleName("Regenerate");
+    await page.keyboard.press("Backspace");
+    await expect(page.getByTestId("ai-rewrite-options")).toBeVisible();
+    await page.getByTestId("ai-strip-rewrite").click();
     await expect(page.getByTestId("ai-strip-rewrite")).toHaveAccessibleName("More changes");
     // plan 163: what was asked, in the popover, with an icon-only pencil (the owner, 2026-11-08: the worded button was
     // "way too big"), which turns it into a field named for what it holds
@@ -1704,7 +1724,8 @@ test.describe("drafting with AI (plan 133)", () => {
       await page.keyboard.press("ControlOrMeta+ArrowDown");
       await page.keyboard.type(" Mine.");
       await expect(page.getByTestId("ai-strip-written")).toHaveText("Edited after AI");
-      await page.getByTestId("ai-strip-regenerate").click();
+      await page.getByTestId("ai-strip-rewrite").click();
+      await page.getByTestId("ai-rewrite-regenerate").click();
       await expect(page.getByTestId("ai-confirm-text")).toHaveText("Replace your edits?");
       const actions = (await page.getByTestId("ai-actions").boundingBox())!;
       expect(await page.getByTestId("ai-confirm").boundingBox()).toMatchObject({ x: actions.x, width: actions.width });
@@ -1717,7 +1738,8 @@ test.describe("drafting with AI (plan 133)", () => {
       await page.getByTestId("ai-rewrite-shorter").click();
       await page.getByTestId("ai-confirm-keep").click();
       await expect(body(page)).toHaveText("Friday works for me, tell him that Mine.");
-      await page.getByTestId("ai-strip-regenerate").click();
+      await page.getByTestId("ai-strip-rewrite").click();
+      await page.getByTestId("ai-rewrite-regenerate").click();
       await page.getByTestId("ai-confirm-replace").click();
       await expect(page.getByTestId("ai-strip-written")).toHaveText("Written with AI");
       await expect(body(page)).toHaveText("Friday works for me, tell him that");
@@ -1736,6 +1758,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await page.getByTestId("ai-strip-rewrite").click();
       await page.getByTestId("ai-rewrite-shorter").click();
       await expect(page.getByTestId("ai-row-status-text")).toHaveText("Rewriting…");
+      await expect(body(page)).toBeFocused({ timeout: 1000 });
       await expect(body(page)).toHaveText("Friday works for me.");
       await expect(body(page)).toBeVisible();
       const opacity = await page.locator("[data-ai-overlay=rewriting] > [data-editor-mount]").evaluate((el) => getComputedStyle(el).opacity);
@@ -1763,7 +1786,9 @@ test.describe("drafting with AI (plan 133)", () => {
     await expect(page.getByTestId("ai-row-status-text")).toHaveText("Escribiendo…");
     await expect(page.getByTestId("ai-strip-written")).toHaveText("Escrito con IA");
     // plan 164: the quick changes are icons, named in Spanish; the field asks in Spanish
-    await expect(page.getByTestId("ai-strip-regenerate")).toHaveAccessibleName("Regenerar");
+    await page.getByTestId("ai-strip-rewrite").click();
+    await expect(page.getByTestId("ai-rewrite-regenerate")).toHaveAccessibleName("Regenerar");
+    await page.getByTestId("ai-strip-rewrite").click();
     await expect(page.getByTestId("ai-change-input")).toHaveAttribute("placeholder", "Pide un cambio…");
     await expect(page.getByTestId("ai-change-input")).toHaveAccessibleName("Un cambio al borrador");
     await expect(page.getByTestId("ai-change-submit")).toHaveAccessibleName("Hacer este cambio");
@@ -1905,7 +1930,8 @@ test.describe("drafting with AI (plan 133)", () => {
     // A rewrite keeps the old text visible until the new draft is ready.
     fakeDraft.text = () => DRAFT;
     fakeDraft.paceMs = 100;
-    await page.getByTestId("ai-strip-regenerate").click();
+    await page.getByTestId("ai-strip-rewrite").click();
+    await page.getByTestId("ai-rewrite-regenerate").click();
     await expect(page.getByTestId("ai-row-status-text")).toHaveText("Rewriting…");
     await tag("refining");
     await page.keyboard.press("Escape");

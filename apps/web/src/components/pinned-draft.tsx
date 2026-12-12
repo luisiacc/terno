@@ -194,7 +194,7 @@ export function PinnedDraft({ overList, beside }: {
               <FormatToggle controls={formatId} />
               <AttachButton d={d} />
               <LinkButton draftKey={key} disabled={d.sending} />
-              <SignatureMenu d={d} className="@max-[34rem]/foot:hidden" />
+              <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
               <span className="ml-auto flex min-w-0">
                 <SaveState d={d} />
               </span>
