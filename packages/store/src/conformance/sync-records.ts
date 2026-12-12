@@ -232,6 +232,41 @@ export function defineSyncRecordsConformance(fresh: () => Promise<MailStore>, re
         // the defaults: 30 days and 10,000
         expect(await store.syncRecords.pruneWaiting(A, { now: NOW + 25 * DAY, limit: 100 })).toEqual({ dropped: 3, more: false });
       });
+
+      it("plan 413: a bind that names a clock binds only that clock (a newer record that came meanwhile still waits)", async () => {
+        const { store, x } = await setup();
+        await store.syncRecords.put(A, [thread("t1", 1, ["m1"], { kind: "act" })], NOW);
+        await store.syncRecords.put(A, [thread("t1", 2, ["m1"], { kind: "act" })], NOW);
+        expect(await store.syncRecords.bindThread(A, "act", "t1", x, { hlc: hlc(1) })).toBe(false);
+        expect(await keys(store.syncRecords.waiting(A, ["m1"]))).toEqual(["t1"]);
+        expect(await store.syncRecords.bindThread(A, "act", "t1", x, { hlc: hlc(2) })).toBe(true);
+        expect(await store.syncRecords.waiting(A, ["m1"])).toEqual([]);
+      });
+
+      it("plan 413: acts keep their own bound, by clock: the shared prune never takes one; theirs drops the expired, then the oldest past the cap", async () => {
+        const { store, x } = await setup();
+        const act = (key: string, at: number, over: Partial<SyncMirrorWrite> = {}) => thread(key, at, [`a-${key}`], { kind: "act", ...over });
+        // written 40 days ago, an act still waits through the shared prune, whatever the cap
+        await store.syncRecords.put(A, [act("kept", 1_000)], NOW - 40 * DAY);
+        for (let i = 0; i < 3; i++) await store.syncRecords.put(A, [thread(`w${i}`, 1, [`m${i}`])], NOW - DAY);
+        expect(await store.syncRecords.pruneWaiting(A, { now: NOW, max: 1, limit: 100 })).toEqual({ dropped: 2, more: false });
+        expect(await keys(store.syncRecords.waiting(A, ["a-kept", "m0", "m1", "m2"]))).toEqual(["kept", "w2"]);
+        // theirs goes by the clock, never by when it was written: one made long ago and written just now is the first to go
+        await store.syncRecords.put(A, [act("ancient", 10), act("b", 2_000), act("c", 3_000), act("d", 4_000), act("bound", 5, { threadId: x })], NOW);
+        await store.syncRecords.put(B, [act("ancient", 10)], NOW);
+        expect(await store.syncRecords.pruneWaitingActs(A, { before: hlc(500), max: 2, limit: 1 })).toEqual({ dropped: 1, more: true });
+        expect(await store.syncRecords.get(A, "act", "ancient")).toBeNull();
+        expect(await store.syncRecords.pruneWaitingActs(A, { before: hlc(500), max: 2, limit: 5 })).toEqual({ dropped: 2, more: false });
+        expect(await keys(store.syncRecords.waiting(A, ["a-kept", "a-b", "a-c", "a-d"]))).toEqual(["c", "d"]);
+        expect(await store.syncRecords.get(A, "act", "bound")).not.toBeNull();
+        expect(await keys(store.syncRecords.waiting(B, ["a-ancient"]))).toEqual(["ancient"]);
+        // a newer clock for a waiting act takes its new place
+        await store.syncRecords.put(A, [act("c", 9_000)], NOW);
+        expect(await store.syncRecords.pruneWaitingActs(A, { before: hlc(0), max: 1, limit: 5 })).toEqual({ dropped: 1, more: false });
+        expect(await keys(store.syncRecords.waiting(A, ["a-c", "a-d"]))).toEqual(["c"]);
+        // the default cap: 10,000
+        expect(await store.syncRecords.pruneWaitingActs(A, { before: hlc(0), limit: 5 })).toEqual({ dropped: 0, more: false });
+      });
     });
 
     it("signing out of one Terno account clears its rows a slice at a time, and never the other's", async () => {

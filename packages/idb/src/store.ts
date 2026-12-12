@@ -1,8 +1,8 @@
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
-import { mergedOutcome, ruleCanPlace, ruleNote, withoutJoinMessages, type SyncChange } from "@terno/store";
+import { decidedByPerson, mergedOutcome, ruleCanPlace, ruleNote, withoutJoinMessages, type SyncChange } from "@terno/store";
 import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentRefs, readPassages, readThreadContext, type SentRef } from "@terno/store";
 import { ClosedOrder } from "./closed-order";
-import { actOnItems, fromOf, itemIdentities, itemMembers, linkItems, liveAmong, restoreItems, needsCount, needsWalk, type NeedsWalk, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
+import { actOnItems, decidedItems, fromOf, itemIdentities, itemMembers, linkItems, liveAmong, restoreItems, needsCount, needsWalk, type NeedsWalk, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
 import { actOnWaiting, applySyncedWaiting, recentWaiting, restoreWaiting, waitingDonePage, waitingMoments, waitingRows } from "./waiting-acts";
 import { scheduleItems, unscheduleItems } from "./schedule";
 import { clearReplies, finishReply, getReply, transitionReply } from "./replies";
@@ -221,7 +221,7 @@ import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
 import type { SyncRecord } from "@terno/store";
 import { batchSlicePreview, fillSyncIds, personFiledThreads, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
-import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, withThreadSync, writeSyncChange } from "./sync-records";
+import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncActs, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, withThreadSync, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsIdle, latestCode, newsletterPendingRow, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { sameRevision, SearchCancelledError, type AutocompleteSource, type ContactBatch, type ContactMessage, type SentText } from "@terno/store";
@@ -346,7 +346,13 @@ export class IdbMailStore implements MailStore {
     const newsletters = new FactsQueue(db, newsletterPendingRow);
     const newsletterOrder = new ThreadOrder(db, NEWSLETTER_ROW);
     const scopes = new ScopeIndex(db);
-    const closedOrders = { dated: new ClosedOrder(db, "dated_items", (r) => r.state !== "open"), followups: new ClosedOrder(db, "followups", (r) => r.kind === "promise" && (r.state === "done" || r.state === "dismissed")), waiting: new ClosedOrder(db, "waiting_acts", (r) => r.state === "done", { key: "message_id", at: "at" }) };
+    const decided = (r: R) => decidedByPerson({ state: r.state, closedReason: r.closed_reason ?? null });
+    const closedOrders = {
+      dated: new ClosedOrder(db, "dated_items", (r) => r.state !== "open"),
+      followups: new ClosedOrder(db, "followups", (r) => r.kind === "promise" && (r.state === "done" || r.state === "dismissed")),
+      waiting: new ClosedOrder(db, "waiting_acts", (r) => r.state === "done", { key: "message_id", at: "at" }),
+      decided: { dated: new ClosedOrder(db, "dated_items", decided), promise: new ClosedOrder(db, "followups", decided), wanted: new ClosedOrder(db, "wanted_items", decided) },
+    };
     const bodies = db.table<R>("message_bodies");
     this.c = {
       db,
@@ -2210,8 +2216,9 @@ export class IdbMailStore implements MailStore {
     writeLocal: (change) => this.command(() => writeSyncChange(this.c, change)),
     // off IndexedDB's index of anchors only while the account has a record waiting (most reads ask nothing)
     waiting: (acct, msgKeys) => this.syncRead(async () => (hasWaitingSync(this.c, acct) && msgKeys.length ? waitingSyncRows(this.c, await anchorRecordKeys(this.idb, acct, msgKeys)) : [])),
-    bindThread: (acct, kind, key, threadId) => this.command(() => bindSyncThread(this.c, acct, kind, key, threadId)),
+    bindThread: (acct, kind, key, threadId, o) => this.command(() => bindSyncThread(this.c, acct, kind, key, threadId, o)),
     pruneWaiting: (acct, o) => this.command(() => pruneSyncWaiting(this.c, acct, o)),
+    pruneWaitingActs: (acct, o) => this.command(() => pruneSyncActs(this.c, acct, o)),
     outbox: {
       enqueue: (acct, items, now) => this.command(() => enqueueSyncOutbox(this.c, acct, items, now)),
       next: (acct, limit) => this.read(() => nextSyncOutbox(this.c, acct, limit)),
@@ -2279,6 +2286,7 @@ export class IdbMailStore implements MailStore {
     schedule: (changes, sync) => this.command(() => withSync(this.c, scheduleItems(this.c, changes), (r) => r !== null, sync)),
     unschedule: (snapshots, sync) => this.command(() => withSync(this.c, unscheduleItems(this.c, snapshots), (r) => r, sync)),
     identities: (o) => this.read(() => itemIdentities(this.c, o)),
+    decided: (o) => this.read(() => decidedItems(this.c, o)),
     needsCount: (now) => this.needs(now, (walk) => needsCount(this.c, walk)),
     digestFacts: (ids) => this.read(() => digestFacts(this.c, ids)),
     digestLive: (ids) => this.read(() => digestLive(this.c, ids)),

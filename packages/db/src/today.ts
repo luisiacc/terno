@@ -1,5 +1,5 @@
-import { accountScope, addressKey, dayKeyOf, isAcknowledgment, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
-import { DATED_NOTHING_ASKED_SINCE, NEEDS_WALK, needsYou, summaryAsksNothing, type DigestFact, type DigestStored, type ItemChanges, type ItemIdentity, type ItemSnapshots, type WaitingRow } from "@terno/store";
+import { accountScope, addressKey, dayKeyOf, isAcknowledgment, parseHandedTo, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
+import { DATED_NOTHING_ASKED_SINCE, NEEDS_WALK, needsYou, summaryAsksNothing, type ClosedAt, type DecidedItem, type DigestFact, type DigestStored, type ItemChanges, type ItemIdentity, type ItemSnapshots, type WaitingRow } from "@terno/store";
 import { datedRow, mutedSenders, restoreDated, updateDated, type DatedRaw } from "./dated";
 import { followupRow, restoreFollowups, updateFollowup, type FollowupRaw } from "./followups";
 import { ownAddresses } from "./facts";
@@ -258,6 +258,31 @@ export function itemIdentities(db: Db, o: { refs?: readonly { source: ItemIdenti
     ...promises.map((r): ItemIdentity => ({ source: "promise", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: r.item, kind: r.kind, text: r.text, day: r.born_day ?? r.due_day ?? dayKeyOf(r.due_at) })),
     ...wanted.map((r): ItemIdentity => ({ source: "wanted", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: -1, kind: r.kind, text: r.text, day: r.due_day, quote: r.quote })),
   ];
+}
+
+/** what v98's `*_decided` indexes cover (a query names it whole, so the planner can use them) */
+const DECIDED = "closed_at IS NOT NULL AND ((closed_reason = 'user' AND state IN ('done', 'dismissed')) OR (closed_reason = 'handed' AND state = 'done'))";
+
+/** Plan 413: see the store's `decided` (each table's `*_decided` index, newest closing first). */
+export function decidedItems(db: Db, o: { source: ItemIdentity["source"]; since: number; after: ClosedAt | null; limit: number }): DecidedItem[] {
+  const { after } = o;
+  const page = `${DECIDED} AND closed_at >= ?${after ? " AND (closed_at, id) < (?, ?)" : ""} ORDER BY closed_at DESC, id DESC LIMIT ?`;
+  const args = [o.since, ...(after ? [after.at, after.id] : []), o.limit];
+  type Base = { id: number; thread_id: number; message_id: number; kind: string; text: string; state: "done" | "dismissed"; closed_reason: string; closed_at: number; revision: number };
+  const decided = (r: Base, handedTo: string | null) => ({ state: r.state, closedReason: r.closed_reason, closedAt: r.closed_at, handedTo: parseHandedTo(handedTo), revision: r.revision });
+  if (o.source === "dated") {
+    return db
+      .all<Base & { item: number; day: string; handed_to: string | null }>(`SELECT id, thread_id, message_id, item, kind, coalesce(born_text, text) AS text, coalesce(born_day, due_day) AS day, state, closed_reason, closed_at, handed_to, revision FROM dated_items INDEXED BY dated_decided WHERE ${page}`, ...args)
+      .map((r) => ({ source: "dated", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: r.item, kind: r.kind, text: r.text, day: r.day, ...decided(r, r.handed_to) }));
+  }
+  if (o.source === "promise") {
+    return db
+      .all<Base & { item: number; born_day: string | null; due_day: string | null; due_at: number; handed_to: string | null }>(`SELECT id, thread_id, message_id, item, kind, text, born_day, due_day, due_at, state, closed_reason, closed_at, handed_to, revision FROM followups INDEXED BY followups_decided WHERE ${page}`, ...args)
+      .map((r) => ({ source: "promise", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: r.item, kind: r.kind, text: r.text, day: r.born_day ?? r.due_day ?? dayKeyOf(r.due_at), ...decided(r, r.handed_to) }));
+  }
+  return db
+    .all<Base & { due_day: string; quote: string }>(`SELECT id, thread_id, message_id, kind, text, due_day, quote, state, closed_reason, closed_at, revision FROM wanted_items INDEXED BY wanted_decided WHERE ${page}`, ...args)
+    .map((r) => ({ source: "wanted", id: r.id, threadId: r.thread_id, messageId: r.message_id, item: -1, kind: r.kind, text: r.text, day: r.due_day, quote: r.quote, ...decided(r, null) }));
 }
 
 /** Its Undo: every row still at the revision the act left, or none restored. */

@@ -1,4 +1,4 @@
-import { checkMirrorWrite, checkOutboxWrite, newerClock, SYNC_WAITING_MAX, SYNC_WAITING_MS, syncForThreads, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite, wonPushes } from "@terno/store";
+import { checkMirrorWrite, checkOutboxWrite, newerClock, SYNC_ACT_KIND, SYNC_ACTS_WAITING_MAX, SYNC_WAITING_MAX, SYNC_WAITING_MS, syncForThreads, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite, wonPushes } from "@terno/store";
 import type { Db } from "./sqlite";
 
 /**
@@ -193,10 +193,12 @@ export function waitingSyncRecords(db: Db, acct: string, msgKeys: readonly strin
     .map(toRecord);
 }
 
-export function bindSyncThread(db: Db, acct: string, kind: string, key: string, threadId: number | null): boolean {
+export function bindSyncThread(db: Db, acct: string, kind: string, key: string, threadId: number | null, o: { hlc?: string } = {}): boolean {
   return db.tx(() => {
     if (threadId !== null && !db.get("SELECT 1 FROM threads WHERE id = ?", threadId)) return false;
-    return db.run("UPDATE sync_local SET thread_id = ? WHERE acct = ? AND kind = ? AND stable_key = ?", threadId, acct, kind, key).changes > 0;
+    // plan 413: a delayed bind binds only the clock it applied (a newer record that came meanwhile still waits for its own)
+    const at = o.hlc === undefined ? "" : " AND hlc = ?";
+    return db.run(`UPDATE sync_local SET thread_id = ? WHERE acct = ? AND kind = ? AND stable_key = ?${at}`, threadId, acct, kind, key, ...(o.hlc === undefined ? [] : [o.hlc])).changes > 0;
   });
 }
 
@@ -209,7 +211,8 @@ export function pruneSyncWaiting(db: Db, acct: string, o: { now: number; maxAgeM
   return db.tx(() => {
     const before = o.now - (o.maxAgeMs ?? SYNC_WAITING_MS);
     const max = o.max ?? SYNC_WAITING_MAX;
-    const waiting = "FROM sync_local INDEXED BY sync_local_waiting WHERE acct = ? AND thread_id IS NULL AND anchors IS NOT NULL";
+    // plan 413: acts keep their own bound (`pruneSyncActs`)
+    const waiting = `FROM sync_local INDEXED BY sync_local_waiting WHERE acct = ? AND thread_id IS NULL AND anchors IS NOT NULL AND kind <> '${SYNC_ACT_KIND}'`;
     // the old ones, then the oldest past the cap (counted after the old ones went), oldest first
     const old = db.all<{ kind: string; stable_key: string }>(`SELECT kind, stable_key ${waiting} AND updated_at < ? ORDER BY updated_at LIMIT ?`, acct, before, o.limit + 1);
     let gone = old.slice(0, o.limit);
@@ -220,6 +223,27 @@ export function pruneSyncWaiting(db: Db, acct: string, o: { now: number; maxAgeM
         const room = o.limit - gone.length;
         const oldest = db.all<{ kind: string; stable_key: string }>(`SELECT kind, stable_key ${waiting} AND updated_at >= ? ORDER BY updated_at LIMIT ?`, acct, before, Math.min(over, room));
         gone = gone.concat(oldest);
+        more = over > room;
+      }
+    }
+    for (const r of gone) db.run("DELETE FROM sync_local WHERE acct = ? AND kind = ? AND stable_key = ?", acct, r.kind, r.stable_key);
+    return { dropped: gone.length, more };
+  });
+}
+
+/** Plan 413: waiting acts by clock (`sync_local_acts_waiting`): the expired, then the oldest past the cap, oldest first. */
+export function pruneSyncActs(db: Db, acct: string, o: { before: string; max?: number; limit: number }): { dropped: number; more: boolean } {
+  return db.tx(() => {
+    const max = o.max ?? SYNC_ACTS_WAITING_MAX;
+    const waiting = `FROM sync_local INDEXED BY sync_local_acts_waiting WHERE acct = ? AND kind = '${SYNC_ACT_KIND}' AND thread_id IS NULL AND anchors IS NOT NULL`;
+    const old = db.all<{ kind: string; stable_key: string }>(`SELECT kind, stable_key ${waiting} AND hlc < ? ORDER BY hlc LIMIT ?`, acct, o.before, o.limit + 1);
+    let gone = old.slice(0, o.limit);
+    let more = old.length > o.limit;
+    if (!more) {
+      const over = db.get<{ n: number }>(`SELECT COUNT(*) AS n ${waiting}`, acct)!.n - gone.length - max;
+      if (over > 0) {
+        const room = o.limit - gone.length;
+        gone = gone.concat(db.all<{ kind: string; stable_key: string }>(`SELECT kind, stable_key ${waiting} AND hlc >= ? ORDER BY hlc LIMIT ?`, acct, o.before, Math.min(over, room)));
         more = over > room;
       }
     }

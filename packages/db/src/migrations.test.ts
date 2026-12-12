@@ -690,7 +690,7 @@ describe("migration v57: an ask (plan 204, after the third panel round)", () => 
     expect(migrate(db)).toEqual({ from: 56, to: SCHEMA_VERSION });
     // v61's columns at their defaults (plan 210, iteration 2)
     expect(db.all<Record<string, unknown>>("SELECT * FROM dated_items ORDER BY id")).toEqual(before.map((r) => ({ ...r, early: 0, same_as: null, detail_of: null, lapses: 0, ...DATED_IT4 })));
-    expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'dated_items' AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(["dated_closed", "dated_open", "dated_same", "dated_sender", "dated_thread"]);
+    expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'dated_items' AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(["dated_closed", "dated_decided", "dated_open", "dated_same", "dated_sender", "dated_thread"]);
     expect(db.get("SELECT name FROM sqlite_master WHERE name = 'dated_items_v57'")).toBeUndefined();
     // an ask now; the next id is past the pruned one, as before the upgrade
     insert(null, "ask");
@@ -712,7 +712,7 @@ describe("migration v58: a promise's Later (plan 204, the fifth panel round)", (
     expect(before).toHaveLength(1);
     expect(migrate(db)).toEqual({ from: 57, to: SCHEMA_VERSION });
     expect(db.all<Record<string, unknown>>("SELECT * FROM followups ORDER BY id")).toEqual(before.map((r) => ({ ...r, deferred_until: null, same_as: null, broken_due_at: null, timed: 0, answers: null, ...FOLLOWUPS_IT4 })));
-    expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'followups' AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(["followups_active", "followups_answers", "followups_closed", "followups_owed", "followups_same", "followups_thread", "followups_top"]);
+    expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'followups' AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(["followups_active", "followups_answers", "followups_closed", "followups_decided", "followups_owed", "followups_same", "followups_thread", "followups_top"]);
   });
 });
 
@@ -893,7 +893,7 @@ describe("migration v85: their promises to you (plan 280)", () => {
     expect(migrate(db)).toEqual({ from: 84, to: SCHEMA_VERSION });
     expect(db.all<Record<string, unknown>>("SELECT * FROM followups ORDER BY id")).toEqual(before.map((r) => ({ ...r, ...addedSince(84, "followups") })));
     expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'followups' AND sql IS NOT NULL ORDER BY name").map((r) => r.name))
-      .toEqual(["followups_active", "followups_answers", "followups_closed", "followups_owed", "followups_same", "followups_thread", "followups_top"]);
+      .toEqual(["followups_active", "followups_answers", "followups_closed", "followups_decided", "followups_owed", "followups_same", "followups_thread", "followups_top"]);
     expect(db.get("SELECT name FROM sqlite_master WHERE name = 'followups_v85'")).toBeUndefined();
     // a promise of theirs now; the next id is past the pruned one, as before the upgrade
     insert(null, "theirs");
@@ -1025,7 +1025,7 @@ describe("migration v77: What matters in your words (plan 249)", () => {
     const stamped = [...settings!, { key: "facts_rules", value_json: "1" }].sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1));
     expect(kept()).toEqual([threads!.map((t) => ({ ...t, only_yours: 0, code: null, sent_date: null, newsletter: null, newsletter_from: null })), messages!.map((m) => ({ ...m, code: null })), items!.map((r) => ({ ...r, ...addedSince(76, "dated") })), stamped]);
     for (const t of ["preference_verdicts", "wanted_items", "wanted_marks"]) expect(db.all(`SELECT * FROM ${t}`)).toEqual([]);
-    expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('preference_verdicts', 'wanted_items', 'wanted_marks') AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(["preference_verdicts_at", "wanted_marks_order", "wanted_message", "wanted_open", "wanted_thread"]);
+    expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('preference_verdicts', 'wanted_items', 'wanted_marks') AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(["preference_verdicts_at", "wanted_decided", "wanted_marks_order", "wanted_message", "wanted_open", "wanted_thread"]);
     const item = (thread: number, message: number, state: string) =>
       db.run("INSERT INTO wanted_items (thread_id, message_id, kind, text, quote, sender_key, due_day, due_at, act_at, arrived_at, state, rules, created_at) VALUES (?, ?, 'renew', 'Renew', 'renews', 'a@x.mx', '2026-11-30', 9, 8, 7, ?, '[\"s1\"]', 6)", thread, message, state);
     item(first!.thread_id, first!.id, "open");
@@ -1224,7 +1224,7 @@ describe("migration v89: the records sync's local store (plan 320)", () => {
     expect(mail()).toEqual(before);
     for (const t of ["sync_local", "sync_anchor", "sync_outbox", "sync_state"]) expect(db.all(`SELECT * FROM ${t}`)).toEqual([]);
     expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name LIKE 'sync\\_%' ESCAPE '\\' AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual([
-      "sync_anchor_record", "sync_local_anchor_ad", "sync_local_anchor_ai", "sync_local_anchor_au", "sync_local_thread", "sync_local_waiting", "sync_outbox_order",
+      "sync_anchor_record", "sync_local_acts_waiting", "sync_local_anchor_ad", "sync_local_anchor_ai", "sync_local_anchor_au", "sync_local_thread", "sync_local_waiting", "sync_outbox_order",
     ]);
     // the anchors follow the mirror: a waiting record's are indexed, a bound one's aren't, and a thread that goes makes it wait again
     const thread = db.get<{ id: number }>("SELECT id FROM threads ORDER BY id LIMIT 1")!.id;

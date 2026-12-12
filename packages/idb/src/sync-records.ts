@@ -1,4 +1,4 @@
-import { checkMirrorWrite, checkOutboxWrite, indexedAnchors, newerClock, SYNC_WAITING_MAX, SYNC_WAITING_MS, syncForThreads, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite, wonPushes } from "@terno/store";
+import { checkMirrorWrite, checkOutboxWrite, indexedAnchors, newerClock, SYNC_ACT_KIND, SYNC_ACTS_WAITING_MAX, SYNC_WAITING_MAX, SYNC_WAITING_MS, syncForThreads, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxRef, type SyncOutboxWrite, type SyncPage, type SyncRecord, type SyncStateWrite, wonPushes } from "@terno/store";
 import { T, type Ctx, type R } from "./mail";
 import type { Key, MemDb, Row } from "./mem";
 
@@ -47,11 +47,15 @@ interface Queue {
 /** past this far from the end, a waiting record isn't put in its place at once: the next walk sorts (loading) */
 const OUT_OF_ORDER = 1_024;
 
-/** a waiting record's place in its account's order: live while the account's map still names this very entry */
+/**
+ * a waiting record's place in its account's order: live while the account's map still names this very entry. `at`: when it
+ * was written, or (plan 413) an act's clock, which sorts as text
+ */
 interface Wait {
-  at: number;
+  at: number | string;
   key: Key;
 }
+const byAt = (a: Wait, b: Wait): number => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 
 /**
  * An account's waiting records by when they were written (SQL's `sync_local_waiting`), oldest first. A record that starts
@@ -68,7 +72,7 @@ class WaitOrder {
   sorted = true;
   readonly live = new Map<Key, Wait>();
 
-  add(key: Key, at: number): void {
+  add(key: Key, at: number | string): void {
     const had = this.live.get(key);
     if (had) {
       if (had.at === at) return;
@@ -109,7 +113,7 @@ class WaitOrder {
   /** the first `n` live ones, oldest first (a gone prefix walked over is dropped) */
   oldest(n: number, until: (e: Wait, i: number) => boolean): Wait[] {
     if (!this.sorted) {
-      this.entries = this.entries.slice(this.head).filter((e) => this.live.get(e.key) === e).sort((a, b) => a.at - b.at);
+      this.entries = this.entries.slice(this.head).filter((e) => this.live.get(e.key) === e).sort(byAt);
       this.head = 0;
       this.gone = 0;
       this.sorted = true;
@@ -129,9 +133,14 @@ class WaitOrder {
   }
 }
 
+/** plan 413: an act keeps its own bound, by its clock (`pruneSyncActs`) */
+const isAct = (r: Row): boolean => r.kind === SYNC_ACT_KIND;
+
 class SyncIndex {
-  /** acct → its waiting records by when they were written */
+  /** acct → its waiting records by when they were written (every kind but acts) */
   readonly waiting = new Map<string, WaitOrder>();
+  /** acct → its waiting acts by clock (SQL's `sync_local_acts_waiting`) */
+  readonly acts = new Map<string, WaitOrder>();
   /** acct + kind → its stable keys sorted, built on the first read after a key came or went */
   private readonly orders = new Map<string, string[]>();
   /** acct → its queued pushes, oldest first */
@@ -149,10 +158,11 @@ class SyncIndex {
       const table = db.table("sync_local");
       const acct = (row ?? prev)!.acct as string;
       if (waits(row)) {
-        let order = this.waiting.get(acct);
-        if (!order) this.waiting.set(acct, (order = new WaitOrder()));
-        order.add(table.keyOfRow(row), row.updated_at as number);
-      } else if (waits(prev)) this.waiting.get(acct)?.remove(table.keyOfRow(prev));
+        const orders = isAct(row) ? this.acts : this.waiting;
+        let order = orders.get(acct);
+        if (!order) orders.set(acct, (order = new WaitOrder()));
+        order.add(table.keyOfRow(row), isAct(row) ? (row.hlc as string) : (row.updated_at as number));
+      } else if (waits(prev)) (isAct(prev) ? this.acts : this.waiting).get(acct)?.remove(table.keyOfRow(prev));
       // a value's change keeps the order; a key that comes or goes doesn't
       if (!row || !prev) this.orders.delete(bucketOf((row ?? prev)!));
     });
@@ -278,7 +288,7 @@ export function syncKindRows(c: Ctx, acct: string, kind: string, after: string |
 export const syncThreadRows = (c: Ctx, acct: string, threadId: number): R[] => T(c, "sync_local").by("fk_thread_id", threadId).filter((r) => r.acct === acct).sort(byKey);
 
 /** whether the account has any record waiting (most reads of `waiting` then ask IndexedDB nothing) */
-export const hasWaitingSync = (c: Ctx, acct: string): boolean => (indexOf(c).waiting.get(acct)?.live.size ?? 0) > 0;
+export const hasWaitingSync = (c: Ctx, acct: string): boolean => (indexOf(c).waiting.get(acct)?.live.size ?? 0) + (indexOf(c).acts.get(acct)?.live.size ?? 0) > 0;
 
 /** Of the records these keys (`anchorRecordKeys`' answer) name, the ones still waiting, each once, in key order. */
 export function waitingSyncRows(c: Ctx, keys: Iterable<Key>): R[] {
@@ -437,11 +447,12 @@ export function restampSyncOutbox(c: Ctx, acct: string, items: readonly (SyncOut
 
 export const countSyncOutbox = (c: Ctx, acct: string): number => T(c, "sync_outbox").count("acct", acct);
 
-export function bindSyncThread(c: Ctx, acct: string, kind: string, key: string, threadId: number | null): boolean {
+export function bindSyncThread(c: Ctx, acct: string, kind: string, key: string, threadId: number | null, o: { hlc?: string } = {}): boolean {
   if (threadId !== null && !T(c, "threads").has(threadId)) return false;
   const table = T(c, "sync_local");
   const r = table.get(acct, kind, key);
-  if (!r) return false;
+  // plan 413: a delayed bind binds only the clock it applied
+  if (!r || (o.hlc !== undefined && r.hlc !== o.hlc)) return false;
   if ((r.thread_id ?? null) !== threadId) table.update(r, { thread_id: threadId });
   return true;
 }
@@ -459,7 +470,19 @@ export function pruneSyncWaiting(c: Ctx, acct: string, o: { now: number; maxAgeM
   const before = o.now - (o.maxAgeMs ?? SYNC_WAITING_MS);
   const over = order.live.size - (o.max ?? SYNC_WAITING_MAX);
   // the walk goes one past the limit, to say whether more are due
-  const due = order.oldest(o.limit + 1, (e, i) => e.at < before || i < over);
+  const due = order.oldest(o.limit + 1, (e, i) => (e.at as number) < before || i < over);
+  const gone = due.slice(0, o.limit);
+  const table = T(c, "sync_local");
+  for (const e of gone) deleteRecord(c, table.rows.get(e.key)!);
+  return { dropped: gone.length, more: due.length > o.limit };
+}
+
+/** Plan 413: waiting acts by clock: the expired (before `before`), then the oldest past the cap; a walk of about what goes. */
+export function pruneSyncActs(c: Ctx, acct: string, o: { before: string; max?: number; limit: number }): { dropped: number; more: boolean } {
+  const order = indexOf(c).acts.get(acct);
+  if (!order) return { dropped: 0, more: false };
+  const over = order.live.size - (o.max ?? SYNC_ACTS_WAITING_MAX);
+  const due = order.oldest(o.limit + 1, (e, i) => e.at < o.before || i < over);
   const gone = due.slice(0, o.limit);
   const table = T(c, "sync_local");
   for (const e of gone) deleteRecord(c, table.rows.get(e.key)!);

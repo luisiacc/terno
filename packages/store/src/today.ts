@@ -1,5 +1,5 @@
-import { addressKey, CALENDAR_ANSWER_PREFIXES, dayKeyOf, SUMMARY_WHO_ACTS_SINCE, type DatedMute, type DatedRow, type DigestItem, type DigestState, type FollowupRow, type HandedTo, type ItemRef, type ShownSender } from "@terno/core";
-import type { DatedSnapshot } from "./dated";
+import { addressKey, CALENDAR_ANSWER_PREFIXES, dayKeyOf, HANDED, SUMMARY_WHO_ACTS_SINCE, type DatedMute, type DatedRow, type DigestItem, type DigestState, type FollowupRow, type HandedTo, type ItemRef, type ShownSender } from "@terno/core";
+import type { ClosedAt, DatedSnapshot } from "./dated";
 import type { SyncChange } from "./sync-records";
 import type { FollowupSnapshot } from "./followups";
 import type { ScheduleChanges, ScheduleSnapshots } from "./schedule";
@@ -35,6 +35,22 @@ export interface ItemIdentity {
   /** a wanted item's quote from its message (its words, kind and day can repeat there: "Spin class" twice); absent otherwise */
   quote?: string;
 }
+
+/**
+ * Plan 413: a row the person decided (Done, Remove, Hand to…), as its past act goes up to their other devices: its identity,
+ * the state and when they left it so (`closedAt`), whom it went to, and its revision (a row changed since its page was read
+ * writes nothing).
+ */
+export interface DecidedItem extends ItemIdentity {
+  state: "done" | "dismissed";
+  closedReason: string;
+  closedAt: number;
+  handedTo: HandedTo | null;
+  revision: number;
+}
+
+/** Plan 413: a closing the person made (theirs, or a Hand to…), as opposed to one by mail, a reader or the other side */
+export const decidedByPerson = (r: { state: string; closedReason: string | null }): boolean => (r.closedReason === "user" && (r.state === "done" || r.state === "dismissed")) || (r.closedReason === HANDED && r.state === "done");
 
 /** Plan 320 §6: the due day a row is born with (`born_day`): the day it names, else its moment's local day. */
 export const bornDayOf = (r: { dueAt: number; dueDay?: string | null }): string => r.dueDay || dayKeyOf(r.dueAt);
@@ -220,6 +236,12 @@ export interface TodayStore {
    * messages gave: one indexed read a message (each table's message index)
    */
   identities(o: { refs?: readonly { source: ItemIdentity["source"]; id: number }[]; messageIds?: readonly number[] }): Promise<ItemIdentity[]>;
+  /**
+   * Plan 413: one source's rows the person closed (`decidedByPerson`) at or after `since`, the newest closing first (then the
+   * higher id), strictly after `after`, at most `limit`: a walk of their own index (SQL v98's `*_decided`, IndexedDB's closed
+   * order), never a sort or a scan of the rest
+   */
+  decided(o: { source: ItemIdentity["source"]; since: number; after: ClosedAt | null; limit: number }): Promise<DecidedItem[]>;
   /** of these messages, those that qualify; `arrivedAt` also for those that don't is what a walk stops on */
   digestFacts(messageIds: readonly number[]): Promise<{ facts: DigestFact[]; oldest: number | null }>;
   /** of these listed threads, how many are still as a digest would act on them: in the Inbox and unread */

@@ -5,7 +5,7 @@ import { resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
 import { oauthAdmits, oauthAdmittedConfig } from "@terno/store";
 import { bodyUpgradePending, BodyUpgradeRequired, BODY_UPGRADE_APPLICATION_ID, BODY_READY_APPLICATION_ID } from "./body-upgrade";
 import { unsubscribeBodyParts, decodeBodyPart } from "@terno/store";
-import { actOnItems, fromOf, itemIdentities, itemMembers, linkItems, liveAmong, needsCount, restoreItems, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
+import { actOnItems, decidedItems, fromOf, itemIdentities, itemMembers, linkItems, liveAmong, needsCount, restoreItems, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
 import { actOnWaiting, applySyncedWaiting, recentWaiting, restoreWaiting, waitingDonePage, waitingMoments, waitingRows } from "./waiting-acts";
 import { clearReplies, finishReply, getReply, transitionReply } from "./replies";
 import { scheduleItems, unscheduleItems } from "./schedule";
@@ -120,7 +120,7 @@ import { answeredReminders, deleteExactReminders, deleteReminders, listReminders
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
 import { batchSlicePreview, fillSyncIds, personFiledThreads, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
-import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, withSync, withThreadSync, writeSyncChange } from "./sync-records";
+import { ackSyncOutbox, allSyncState, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncRecord, getSyncRecords, getSyncState, listSyncKind, nextSyncOutbox, pruneSyncActs, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, syncRecordsOfThread, waitingSyncRecords, withSync, withThreadSync, writeSyncChange } from "./sync-records";
 import { COMPACT_KEY, compactPages, footprint, incrementalVacuum, removeStorage, storageThreads } from "./storage";
 import { autoReasons, categoryStats, countScope, pendingSuggestions, predictThread, quickActions, resolveScope } from "./categorize-bulk";
 import { startCheckpointWorker, type CheckpointWorker } from "./checkpoint";
@@ -1317,6 +1317,7 @@ export class SqlMailStore implements MailStore {
     schedule: async (changes, sync) => withSync(this.db, () => scheduleItems(this.db, changes), (r) => r !== null, sync),
     unschedule: async (snapshots, sync) => withSync(this.db, () => unscheduleItems(this.db, snapshots), (r) => r, sync),
     identities: async (o) => itemIdentities(this.db, o),
+    decided: async (o) => decidedItems(this.db, o),
     digestFacts: async (ids) => digestFacts(this.db, ids),
     digestLive: async (ids) => digestLive(this.db, ids),
     digestRead: async (ids) => digestRead(this.db, ids),
@@ -1816,8 +1817,9 @@ export class SqlMailStore implements MailStore {
     applyPage: async (acct, page, now) => applySyncPage(this.db, acct, page, now),
     writeLocal: async (change) => writeSyncChange(this.db, change),
     waiting: async (acct, msgKeys) => waitingSyncRecords(this.db, acct, msgKeys),
-    bindThread: async (acct, kind, key, threadId) => bindSyncThread(this.db, acct, kind, key, threadId),
+    bindThread: async (acct, kind, key, threadId, o) => bindSyncThread(this.db, acct, kind, key, threadId, o),
     pruneWaiting: async (acct, o) => pruneSyncWaiting(this.db, acct, o),
+    pruneWaitingActs: async (acct, o) => pruneSyncActs(this.db, acct, o),
     outbox: {
       enqueue: async (acct, items, now) => this.db.tx(() => enqueueSyncOutbox(this.db, acct, items, now)),
       next: async (acct, limit) => nextSyncOutbox(this.db, acct, limit),

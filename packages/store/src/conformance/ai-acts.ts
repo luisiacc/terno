@@ -120,6 +120,55 @@ export function defineAiActsConformance(fresh: () => Promise<MailStore>): void {
       expect(await queued(store)).toEqual(["change", "done", "f", "f-undo", "g", "g-undo", "h", "reopen", "unchange"]);
     });
 
+    it("plan 413: the rows the person closed (Done, Remove, Hand to…), one source at a time, newest closing first, paged without a skip; nothing a reader or mail closed", async () => {
+      const { store, got, item, finish, promise } = await setup();
+      const slip = await got({ providerMsgId: "slip", rfcMessageId: "slip@x" });
+      await finish(slip.id, slip.thread, { rows: [0, 1, 2, 3, 4, 5].map((i) => item({ item: i, kind: i === 5 ? "pay" : "respond", text: `Item ${i}` })) });
+      const rows = await store.dated.ofThread(slip.thread);
+      const byItem = new Map(rows.map((r) => [r.item, r]));
+      const close = (i: number, patch: Record<string, unknown>) => store.today.act({ dated: [{ id: byItem.get(i)!.id, revision: byItem.get(i)!.revision, patch }], promises: [] });
+      // two at the same moment (a tie the cursor walks past by id), one removed, one handed, one the reader settled
+      await close(0, { state: "done", closedReason: "user", closedAt: NOW - DAY });
+      await close(1, { state: "done", closedReason: "user", closedAt: NOW - DAY });
+      await close(2, { state: "dismissed", closedReason: "user", closedAt: NOW - 2 * DAY });
+      await close(3, { state: "done", closedReason: HANDED, closedAt: NOW - 3 * DAY, handedTo: jess });
+      await close(4, { state: "settled", closedReason: "answered", closedAt: NOW - 1000 });
+      // and one long before the window
+      await close(5, { state: "done", closedReason: "user", closedAt: NOW - 200 * DAY });
+      const page = (after: { at: number; id: number } | null, limit: number, since = NOW - 120 * DAY) => store.today.decided({ source: "dated", since, after, limit });
+      const [i0, i1] = [byItem.get(0)!.id, byItem.get(1)!.id].sort((a, b) => b - a);
+      const first = await page(null, 2);
+      expect(first.map((r) => r.id)).toEqual([i0, i1]);
+      expect(first[0]).toMatchObject({ source: "dated", threadId: slip.thread, messageId: slip.id, kind: "respond", day: "2026-11-20", state: "done", closedReason: "user", closedAt: NOW - DAY, handedTo: null });
+      const rest = await page({ at: first[1]!.closedAt, id: first[1]!.id }, 5);
+      expect(rest.map((r) => [r.item, r.state, r.closedReason])).toEqual([[2, "dismissed", "user"], [3, "done", HANDED]]);
+      expect(rest[1]).toMatchObject({ handedTo: jess, text: "Item 3" });
+      expect(await page({ at: rest[1]!.closedAt, id: rest[1]!.id }, 5)).toEqual([]);
+      // `since`: only what was closed from then on
+      expect((await page(null, 10, NOW - DAY)).map((r) => r.item).sort()).toEqual([0, 1]);
+      // the words and day as read, whatever a later move did
+      await finish(slip.id, slip.thread, { moved: [{ id: byItem.get(2)!.id, dueDay: "2026-11-28", dueAt: NOW + 15 * DAY, timed: false, actAt: NOW + 12 * DAY, text: "Moved words" }] });
+      expect((await page(null, 10)).find((r) => r.item === 2)).toMatchObject({ text: "Item 2", day: "2026-11-20" });
+      // a reopened row leaves the list
+      const reopened = (await store.dated.get(byItem.get(0)!.id))!;
+      await store.today.act({ dated: [{ id: reopened.id, revision: reopened.revision, patch: { state: "open", closedReason: null, closedAt: null } }], promises: [] });
+      expect((await page(null, 10)).map((r) => r.item).sort()).toEqual([1, 2, 3]);
+      // a promise of yours and a wait the person closed; one closed by their reply isn't theirs
+      const p = await promise("script");
+      await store.followups.update(p.row.id, p.row.revision, { state: "done", inboxState: "none", closedReason: "user", closedAt: NOW - 5000 });
+      const q = await promise("brochure");
+      await store.followups.update(q.row.id, q.row.revision, { state: "done", inboxState: "none", closedReason: "replied", closedAt: NOW - 4000 });
+      expect(await store.today.decided({ source: "promise", since: 0, after: null, limit: 10 })).toEqual([expect.objectContaining({ source: "promise", id: p.row.id, messageId: p.messageId, kind: "promise", day: "2026-11-14", state: "done", closedAt: NOW - 5000, revision: p.row.revision + 1 })]);
+      // an item the words brought
+      const m = await got({ providerMsgId: "gym", rfcMessageId: "gym@x" });
+      await store.whatMatters.wanted.marks.add({ messageId: m.id, threadId: m.thread, arrivedAt: NOW - 60_000, source: "live" }, NOW);
+      await store.whatMatters.wanted.finish({ messageId: m.id, threadId: m.thread, senderKey: "elena@school.test", arrivedAt: NOW - 60_000, rows: [{ kind: "event", text: "Spin class", quote: "Spin at 6", dueDay: "2026-11-15", dueAt: NOW + 2 * DAY, timed: true, dated: true, actAt: NOW + DAY, rules: ["r1"] }], now: NOW, model: "m", provider: "p", promptVersion: 1, fromLook: false, revision: 0 });
+      const [w] = await store.whatMatters.wanted.ofThread(m.thread);
+      expect(await store.today.decided({ source: "wanted", since: 0, after: null, limit: 10 })).toEqual([]);
+      await store.whatMatters.wanted.act([{ id: w!.id, revision: w!.revision, patch: { state: "dismissed", closedReason: "user", closedAt: NOW - 100 } }]);
+      expect(await store.today.decided({ source: "wanted", since: 0, after: null, limit: 10 })).toEqual([{ source: "wanted", id: w!.id, threadId: m.thread, messageId: m.id, item: -1, kind: "event", text: "Spin class", day: "2026-11-15", quote: "Spin at 6", state: "dismissed", closedReason: "user", closedAt: NOW - 100, handedTo: null, revision: w!.revision + 1 }]);
+    });
+
     it("another device's Hand to… closes an item as handed to whom it went; its Reopen takes the name away", async () => {
       const { store, got, item, finish } = await setup();
       const slip = await got({ providerMsgId: "slip", rfcMessageId: "slip@x" });

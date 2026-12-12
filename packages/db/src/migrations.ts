@@ -2192,6 +2192,16 @@ CREATE INDEX threads_news_acct ON threads(account_id, last_date DESC, id DESC, u
 CREATE INDEX threads_news_id ON threads(id, account_id, unread_count, is_starred, has_sent, tab, newsletter_from) WHERE in_inbox = 1 AND newsletter = 1;
 CREATE INDEX threads_news_pending ON threads(last_date DESC, id DESC) WHERE newsletter IS NULL;
 ` },
+  // plan 413: what the person finished before a device synced goes up to their other devices. Each table's rows the person
+  // closed (theirs, or a Hand to…), the newest closing first, so a page walks only those (`today.decided`); and the acts
+  // waiting for their row by clock, for their own expiry and bound (`pruneWaitingActs`), apart from the other waiting
+  // records'. Indexes only (shape), each partial: what they cover is a few thousand rows at 50k.
+  { version: 98, name: "What you finished goes to your other devices (plan 413)", sql: `
+CREATE INDEX dated_decided ON dated_items(closed_at DESC, id DESC) WHERE closed_at IS NOT NULL AND ((closed_reason = 'user' AND state IN ('done', 'dismissed')) OR (closed_reason = 'handed' AND state = 'done'));
+CREATE INDEX followups_decided ON followups(closed_at DESC, id DESC) WHERE closed_at IS NOT NULL AND ((closed_reason = 'user' AND state IN ('done', 'dismissed')) OR (closed_reason = 'handed' AND state = 'done'));
+CREATE INDEX wanted_decided ON wanted_items(closed_at DESC, id DESC) WHERE closed_at IS NOT NULL AND ((closed_reason = 'user' AND state IN ('done', 'dismissed')) OR (closed_reason = 'handed' AND state = 'done'));
+CREATE INDEX sync_local_acts_waiting ON sync_local(acct, hlc) WHERE kind = 'act' AND thread_id IS NULL AND anchors IS NOT NULL;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

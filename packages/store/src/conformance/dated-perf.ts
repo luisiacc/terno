@@ -126,4 +126,22 @@ export async function measureDated(o: WorkloadMailbox): Promise<void> {
   expect(first).toBeLessThanOrEqual(5 * o.budget);
   expect(deep).toBeLessThanOrEqual(5 * o.budget);
   expect(promises).toBeLessThanOrEqual(5 * o.budget);
+
+  // plan 413: the past acts' upload reads the rows the person closed in pages of the engine's 500, newest closing first; the
+  // cold read (IndexedDB builds its order of decided rows here, SQLite has its partial index), a first page and a deep one
+  const decidedCold = performance.now();
+  await store.today.decided({ source: "dated", since, after: null, limit: 500 });
+  const decidedFirstRead = performance.now() - decidedCold;
+  const decided = await store.today.decided({ source: "dated", since, after: null, limit: CLOSED_ROUNDS * DATED_ACTIVE_MAX });
+  expect(decided).toHaveLength(CLOSED_ROUNDS * DATED_ACTIVE_MAX);
+  const decidedDeep = { at: decided[19_000]!.closedAt, id: decided[19_000]!.id };
+  const decidedFirst = await timed(20, () => store.today.decided({ source: "dated", since, after: null, limit: 500 }));
+  const decidedPage = await timed(20, () => store.today.decided({ source: "dated", since, after: decidedDeep, limit: 500 }));
+  o.log(`Past acts: cold ${decidedFirstRead.toFixed(1)} ms, a first page of 500 decided rows ${decidedFirst.toFixed(2)} ms, a deep one ${decidedPage.toFixed(2)} ms`);
+  expect(decidedFirstRead).toBeLessThanOrEqual(DECIDED_PAGE_MS * 2 * o.budget);
+  expect(decidedFirst).toBeLessThanOrEqual(DECIDED_PAGE_MS * o.budget);
+  expect(decidedPage).toBeLessThanOrEqual(DECIDED_PAGE_MS * o.budget);
 }
+
+/** plan 413: a page of 500 decided rows, one slice of the past acts' upload (the slicer's 15 ms target, with its reads after) */
+const DECIDED_PAGE_MS = 10;

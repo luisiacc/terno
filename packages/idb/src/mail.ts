@@ -114,7 +114,14 @@ export interface Ctx {
   /** plan 391: Sent's threads by the last you sent (`sentKey`) */
   sentOrder: ThreadOrder;
   /** plan 210: closed items and closed promises of yours by closing time (SQLite's `dated_closed` and `followups_closed`) */
-  closedOrders: { dated: ClosedOrder; followups: ClosedOrder; /** plan 215: a waiting conversation's Done by `(at, message_id)` */ waiting: ClosedOrder };
+  closedOrders: {
+    dated: ClosedOrder;
+    followups: ClosedOrder;
+    /** plan 215: a waiting conversation's Done by `(at, message_id)` */
+    waiting: ClosedOrder;
+    /** plan 413: each table's rows the person closed (SQLite v98's `*_decided`), for their past acts' upload */
+    decided: { dated: ClosedOrder; promise: ClosedOrder; wanted: ClosedOrder };
+  };
   scopes: ScopeIndex;
   /** plan 17: the threads whose facts the backfill hasn't computed yet */
   facts: FactsQueue;

@@ -1,5 +1,5 @@
-import { accountScope, inAccountScope, addressKey, dayKeyOf, isAcknowledgment, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
-import { DATED_NOTHING_ASKED_SINCE, NEEDS_WALK, needsYou, summaryAsksNothing, type DigestFact, type DigestStored, type ItemChanges, type ItemIdentity, type ItemSnapshots, type WaitingRow } from "@terno/store";
+import { accountScope, inAccountScope, addressKey, dayKeyOf, isAcknowledgment, parseHandedTo, looksLikeAcknowledgment, parseRef, refKey, saysNoReplyNeeded, waitingCutoff, type DatedRow, type DigestItem, type FollowupRow, type ItemRef } from "@terno/core";
+import { DATED_NOTHING_ASKED_SINCE, NEEDS_WALK, needsYou, summaryAsksNothing, type ClosedAt, type DecidedItem, type DigestFact, type DigestStored, type ItemChanges, type ItemIdentity, type ItemSnapshots, type WaitingRow } from "@terno/store";
 import { datedRow, mutedSenders, restoreDated, updateDated } from "./dated";
 import { followupRow, restoreFollowups, updateFollowup } from "./followups";
 import { inboxHiddenTest, T, type Ctx, type R } from "./mail";
@@ -215,6 +215,18 @@ export function itemIdentities(c: Ctx, o: { refs?: readonly { source: ItemIdenti
     for (const r of T(c, "wanted_items").by("message", m)) add("wanted", r);
   }
   return out;
+}
+
+/** Plan 413: see the store's `decided` (each table's closed order of the person's closings, newest first). */
+export function decidedItems(c: Ctx, o: { source: ItemIdentity["source"]; since: number; after: ClosedAt | null; limit: number }): DecidedItem[] {
+  const table = { dated: "dated_items", promise: "followups", wanted: "wanted_items" } as const;
+  return c.closedOrders.decided[o.source].page(T(c, table[o.source]), o).map((r): DecidedItem => {
+    const decided = { state: r.state, closedReason: r.closed_reason, closedAt: r.closed_at, handedTo: parseHandedTo(r.handed_to), revision: r.revision };
+    const base = { id: r.id as number, threadId: r.thread_id as number, messageId: r.message_id as number, kind: r.kind as string };
+    if (o.source === "dated") return { source: "dated", ...base, item: r.item, text: r.born_text ?? r.text, day: r.born_day ?? r.due_day, ...decided };
+    if (o.source === "promise") return { source: "promise", ...base, item: r.item, text: r.text, day: r.born_day ?? r.due_day ?? dayKeyOf(r.due_at), ...decided };
+    return { source: "wanted", ...base, item: -1, text: r.text, day: r.due_day, quote: r.quote ?? "", ...decided, handedTo: null };
+  });
 }
 
 /** Its Undo: every row still at the revision the act left, or none restored. */
