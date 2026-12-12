@@ -173,18 +173,19 @@ function Toolbar({ data, draft, ai, within, acts: given }: { data: ThreadDetail;
     ai.current?.composing();
     void composer.open(acts.client, draft ? { kind: "draft", draft } : { kind, detail: data }, accounts, within);
   };
-  const reply: MenuEntry = {
-    key: "reply",
-    label: t("compose.form.replyEmpty"),
-    icon: "reply",
-    choices: [
-      { key: "reply", label: t("compose.form.replyEmpty"), icon: "reply", onPress: write("reply") },
-      ...(offersReplyAll(data, accounts) ? [{ key: "replyAll", label: t("compose.bar.replyAll"), icon: "replyAll" as const, onPress: write("replyAll") }] : []),
-      { key: "forward", label: t("compose.form.forwardEmpty"), icon: "forward", onPress: write("forward") },
-    ],
-  };
-  // the place's first two acts as buttons (Archive, Delete; Not spam …), Move to, Reply, then More: read, star, the rest
-  const buttons = [...place.slice(0, 2).map((e) => felt(e, hold)), ...(move ? [move] : []), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: readerMore(thread, acts, place) }];
+  // one Reply button (the owner, 2026-12-12): to everyone on the conversation when there's more than the sender, else to
+  // the sender; Move to and Forward lead More, with Reply to the sender alone when the button replies to all
+  const all = offersReplyAll(data, accounts);
+  const reply: MenuEntry = all
+    ? { key: "replyAll", label: t("compose.bar.replyAll"), icon: "replyAll", onPress: write("replyAll") }
+    : { key: "reply", label: t("compose.form.replyEmpty"), icon: "reply", onPress: write("reply") };
+  const lead: MenuEntry[] = [
+    ...(move ? [move] : []),
+    { key: "forward", label: t("compose.form.forwardEmpty"), icon: "forward", onPress: write("forward") },
+    ...(all ? [{ key: "reply", label: t("compose.form.replyEmpty"), icon: "reply" as const, onPress: write("reply") }] : []),
+  ];
+  // the place's first two acts as buttons (Archive, Delete; Not spam …), Reply, then More
+  const buttons = [...place.slice(0, 2).map((e) => felt(e, hold)), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: readerMore(thread, acts, place, lead) }];
   return <ReaderToolbar id={thread.id} buttons={buttons} disabled={busy} />;
 }
 

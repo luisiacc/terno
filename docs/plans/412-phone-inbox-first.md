@@ -272,3 +272,11 @@ Codex (`codex exec`, read-only) made 12 points against the code; each changes th
     search-quiet column. SQLite's side was already bounded: `factsOf` is an indexed newest-first walk that stops at the
     200-message window. Test: `idb/src/facts.test.ts`, a 12,289-message list conversation that takes at least four slices
     and leaves search's sequence unchanged.
+
+## After the owner's look (2026-12-12)
+
+- No hairline under the pills, and none between the Inbox's rows (`ThreadList`'s `lines={false}`; other lists keep theirs).
+- The menu is one row to a line: no two columns for the mailboxes, labels or categories ("looks cleaner").
+- The reader's toolbar is Archive, Delete, Reply and More. Reply goes straight to Reply all when the conversation reaches
+  others, else to Reply. More starts with Move to… and Forward, then Reply to the sender alone when the button replies to
+  all, then the rest.

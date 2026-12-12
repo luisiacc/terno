@@ -17,8 +17,8 @@ const CLOSE = { duration: 80, easing: Easing.out(Easing.quad) } as const;
 const WIDTH = 330;
 
 /**
- * Plan 412 §3: the Mail menu, a card under Mailboxes ⌄ at the screen's end: the accounts and Spaces, the mailboxes and
- * the categories in two columns, the provider's labels, Folders. A hairline between every two rows. A press ticks (a
+ * Plan 412 §3: the Mail menu, a card under Mailboxes ⌄ at the screen's end: the accounts and Spaces, the mailboxes,
+ * the provider's labels, the categories, Folders, one to a line. A hairline between every two rows. A press ticks (a
  * selection haptic) and closes it, then does what the row says, once it has gone (never a push under a closing modal).
  * It opens from its corner (opacity and a 0.96 scale over 100 ms; opacity alone under Reduce Motion) and fades away; a
  * tap outside, Android's Back or VoiceOver's escape closes it.
@@ -87,18 +87,13 @@ export function MailboxMenu({ open, top, sections, onClose, onRow }: { open: boo
   );
 }
 
-/** a section's rows, one or two to a line, a hairline between every two lines (the owner asked for them) */
+/** a section's rows, one to a line, a hairline between every two (the owner asked for them) */
 function Rows({ section, onPress }: { section: MenuSection; onPress: (row: MenuRow) => void }) {
   const p = usePalette();
-  const lines: MenuRow[][] = [];
-  for (let i = 0; i < section.rows.length; i += section.columns) lines.push(section.rows.slice(i, i + section.columns));
-  return lines.map((line, i) => (
-    <View key={line[0]!.key} style={styles.line}>
+  return section.rows.map((row, i) => (
+    <View key={row.key} style={styles.line}>
       {i > 0 && <View style={[styles.hair, { backgroundColor: p.hair }]} />}
-      {line.map((row) => (
-        <Item key={row.key} row={row} onPress={() => onPress(row)} />
-      ))}
-      {line.length < section.columns && <View style={styles.cell} />}
+      <Item row={row} onPress={() => onPress(row)} />
     </View>
   ));
 }

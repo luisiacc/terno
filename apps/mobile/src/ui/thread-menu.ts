@@ -92,13 +92,14 @@ export function threadMenu(thread: ThreadSummary, o: ThreadActs, only?: "state" 
 }
 
 /**
- * The reader's More (its toolbar shows the place's first two acts, Move to and Reply): read and star, the place's other
- * acts, Category ▸, and Not a newsletter when opened from the Newsletters pill (Astra's review of plan 412, 4)
+ * The reader's More (its toolbar shows the place's first two acts and Reply): `lead` first (Move to, Forward: the owner,
+ * 2026-12-12), then read and star, the place's other acts, Category ▸, and Not a newsletter when opened from the
+ * Newsletters pill (Astra's review of plan 412, 4)
  */
-export function readerMore(thread: ThreadSummary, o: ThreadActs, place: readonly MenuEntry[]): MenuEntry[] {
+export function readerMore(thread: ThreadSummary, o: ThreadActs, place: readonly MenuEntry[], lead: readonly MenuEntry[] = []): MenuEntry[] {
   const category = categoryEntry(thread, o);
   const newsletter = newsletterEntry(thread, o);
-  return [...threadMenu(thread, o, "state"), ...place.slice(2), ...(category ? [category] : []), ...(newsletter ? [newsletter] : [])];
+  return [...lead, ...threadMenu(thread, o, "state"), ...place.slice(2), ...(category ? [category] : []), ...(newsletter ? [newsletter] : [])];
 }
 
 /**

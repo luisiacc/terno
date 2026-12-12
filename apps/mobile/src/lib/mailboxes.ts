@@ -7,9 +7,10 @@ import { accountName, type MailChoice, type MailScope } from "./mail-scope";
 
 /**
  * Plan 412 §3: the Mail menu (Mailboxes ⌄) as sections of rows, apart from their drawing so a test reads them: the
- * accounts and Spaces to show, the mailboxes in two columns, the provider's labels (Social, Other), the categories in two
- * columns, and Folders. An account's mark is a diamond, a category's a dot, as on the desktop (plan 194). Plan 397 §2's
- * Mailboxes screen, which listed the same places, is gone: the Mail tab opens on the Inbox.
+ * accounts and Spaces to show, the mailboxes, the provider's labels (Social, Other), the categories and Folders, one row
+ * to a line (the owner, 2026-12-12: two columns looked busier). An account's mark is a diamond, a category's a dot, as
+ * on the desktop (plan 194). Plan 397 §2's Mailboxes screen, which listed the same places, is gone: the Mail tab opens
+ * on the Inbox.
  */
 export type MenuRow =
   | { kind: "scope"; key: string; label: string; icon: IconName | null; mark: string | null; count: number; chosen: boolean; choice: MailChoice }
@@ -20,8 +21,6 @@ export interface MenuSection {
   key: string;
   /** a heading over the section; none for the last row on its own (Folders) */
   title: string | null;
-  /** two columns (the mailboxes, the categories) or one */
-  columns: 1 | 2;
   rows: MenuRow[];
 }
 
@@ -59,7 +58,7 @@ export interface MenuInput {
   ai: AiPlaces;
 }
 
-/** the mailboxes, in their two columns' reading order */
+/** the mailboxes, in order */
 const PLACES = [
   ["inbox", "view.inbox", "inbox"],
   ["sent", "view.sent", "sent"],
@@ -92,7 +91,7 @@ export function menuSections(m: MenuInput): MenuSection[] {
       scopes.push({ kind: "scope", key: `s:${s.id}`, label: s.name, icon: "spaces", mark: null, count, chosen: chosen.kind === "space" && chosen.id === s.id, choice: { kind: "space", id: s.id } });
     }
     for (const a of m.accounts) scopes.push({ kind: "scope", key: `a:${a.id}`, label: accountName(a), icon: null, mark: a.color, count: byAccount[a.id] ?? 0, chosen: chosen.kind === "account" && chosen.id === a.id, choice: { kind: "account", id: a.id } });
-    sections.push({ key: "scopes", title: t("mobile.mail.menu.accounts"), columns: 1, rows: scopes });
+    sections.push({ key: "scopes", title: t("mobile.mail.menu.accounts"), rows: scopes });
   }
   // the mailboxes, for the scope: Follow-ups only while it lists something, To sort only with suggestions waiting
   const unreadIn = (view: CountedView) => scope.accounts.reduce((n, a) => n + (counts.viewUnread?.[viewRef(a.id, view)] ?? 0), 0);
@@ -106,7 +105,7 @@ export function menuSections(m: MenuInput): MenuSection[] {
     // Follow-ups' and To sort's numbers aren't unread mail
     boxes.push({ kind: "box", key, label: t(label), icon, mark: null, count, unread: key !== "followups" && key !== "toSort", open });
   }
-  sections.push({ key: "boxes", title: t("mobile.mail.menu.mailboxes"), columns: 2, rows: boxes });
+  sections.push({ key: "boxes", title: t("mobile.mail.menu.mailboxes"), rows: boxes });
   // Social and Other, where an account in scope has it and separates its tabs (else its mail is in the Inbox)
   const labels: MenuRow[] = [];
   for (const [tab, label] of LABELS) {
@@ -115,17 +114,16 @@ export function menuSections(m: MenuInput): MenuSection[] {
     const count = own.reduce((n, a) => n + (counts.tabUnread?.[tabRef(a.id, tab)] ?? 0), 0);
     labels.push({ kind: "box", key: `tab:${tab}`, label: t(label), icon: tab === "social" ? "social" : "otherMail", mark: null, count, unread: true, open: { view: "inbox", title: t(label), tab } });
   }
-  if (labels.length) sections.push({ key: "labels", title: t("mobile.mail.menu.labels"), columns: 2, rows: labels });
+  if (labels.length) sections.push({ key: "labels", title: t("mobile.mail.menu.labels"), rows: labels });
   // the categories: a category's list is all its mail, archived too, as the desktop's (Astra's step 2 review, 1)
   const categories = [...m.categories].sort((a, b) => a.position - b.position);
   if (categories.length)
     sections.push({
       key: "categories",
       title: t("sidebar.categories"),
-      columns: 2,
       rows: categories.map((c) => ({ kind: "box", key: `c:${c.id}`, label: c.name, icon: null, mark: c.color, count: counts.categoryUnread[c.id] ?? 0, unread: true, open: { view: "all", title: c.name, categoryId: String(c.id) } })),
     });
-  if (scope.accounts.some((a) => m.folders.some((f) => f.accountId === a.id))) sections.push({ key: "folders", title: null, columns: 1, rows: [{ kind: "folders", key: "folders", label: t("mobile.folders") }] });
+  if (scope.accounts.some((a) => m.folders.some((f) => f.accountId === a.id))) sections.push({ key: "folders", title: null, rows: [{ kind: "folders", key: "folders", label: t("mobile.folders") }] });
   return sections;
 }
 

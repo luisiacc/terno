@@ -23,7 +23,7 @@ describe("plan 412 §3: the Mail menu", () => {
 
   it("the accounts and Spaces with their Inbox's unread, the scope ticked; the mailboxes; Social; the categories", () => {
     const sections = menuSections(input({ spaces: [work] }));
-    expect(sections.map((s) => [s.key, s.columns])).toEqual([["scopes", 1], ["boxes", 2], ["labels", 2], ["categories", 2]]);
+    expect(sections.map((s) => s.key)).toEqual(["scopes", "boxes", "labels", "categories"]);
     expect(sections[0]!.rows).toMatchObject([
       { key: "all", label: "All accounts", count: 5, chosen: true },
       { key: "s:w", label: "Work", icon: "spaces", count: 5, chosen: false, choice: { kind: "space", id: "w" } },

@@ -14,7 +14,7 @@ export interface PillTab<K extends string> {
 /**
  * Plan 412 §2: soft pills choosing among a screen's peers (the Inbox's Inbox · Newsletters · Promotions · All): the
  * chosen one on the accent's tint in accent ink, the others on the quiet fill in secondary ink, each with its unread
- * inside, a hairline under the row. A press ticks (a selection haptic) only when it changes the choice; the row scrolls
+ * inside, no line under the row (owner, 2026-12-12). A press ticks (a selection haptic) only when it changes the choice; the row scrolls
  * sideways when it doesn't fit (large type, longer words). The list under it swaps without motion: peers, not a push.
  */
 export function PillTabs<K extends string>({ tabs, chosen, onChoose, label }: { tabs: readonly PillTab<K>[]; chosen: K; onChoose: (key: K) => void; label: string }) {
@@ -51,7 +51,6 @@ export function PillTabs<K extends string>({ tabs, chosen, onChoose, label }: { 
           );
         })}
       </ScrollView>
-      <View style={[styles.hair, { backgroundColor: p.hair }]} />
     </View>
   );
 }
@@ -65,5 +64,4 @@ const styles = StyleSheet.create({
   text: { fontWeight: "500" },
   on: { fontWeight: "600" },
   count: { fontWeight: "400" },
-  hair: { position: "absolute", left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
 });

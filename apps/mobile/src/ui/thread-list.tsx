@@ -24,9 +24,9 @@ import { ThreadRow, type RowActs } from "./thread-row";
  * With `place` its rows act (swipes, menu) through the list. A failure says so in words with Retry, below the rows shown
  * (a later page that couldn't be had: Astra's step 2 review, 16) or in their place. The pull's indicator stays until the
  * list's answer has come, and a check or an ask that failed is said the same way (plan 400, Astra's review 12). `header`
- * sits over the rows (Search's Ask row, plan 380).
+ * sits over the rows (Search's Ask row, plan 380). `lines: false`: no hairline between rows (the Inbox, owner 2026-12-12).
  */
-export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null }) {
+export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header, lines = true }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null; lines?: boolean }) {
   const p = usePalette();
   const client = useClient();
   const { items, loading, error, list, stale } = usePaged(source, keep);
@@ -72,7 +72,7 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
         )
       }
       ListFooterComponent={items.length > 0 && failure ? <FailedLine text={failure} onRetry={pull.retry} /> : null}
-      renderItem={({ item, index }) => <ThreadRow thread={item} tab={tab} first={index === 0} {...(acts ? { acts } : {})} inert={stale} />}
+      renderItem={({ item, index }) => <ThreadRow thread={item} tab={tab} first={!lines || index === 0} {...(acts ? { acts } : {})} inert={stale} />}
     />
   );
 }

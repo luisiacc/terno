@@ -55,4 +55,10 @@ describe("plan 412 §2: Not a newsletter, from the Newsletters pill", () => {
     expect(keys("newsletters")).toContain("notNewsletter");
     expect(keys()).not.toContain("notNewsletter");
   });
+
+  it("More opens with what the toolbar handed it (Move to, Forward: the owner, 2026-12-12)", () => {
+    const o = { client: rpcAnswering(async () => ({})), boot: null, place: inbox, list: null };
+    const lead = [{ key: "move", label: "Move to…" }, { key: "forward", label: "Forward" }];
+    expect(readerMore(thread, o, threadMenu(thread, o, "place"), lead).map((e) => e.key).slice(0, 3)).toEqual(["move", "forward", "markUnread"]);
+  });
 });
