@@ -182,7 +182,7 @@ function StatusPopover({ s, strip }: { s: AiSession; strip: AiStrip }) {
       testId="ai-strip-voice"
       labelTestId="ai-strip-written"
       popoverTestId="ai-voice-popover"
-      className="ms-auto me-2 mb-1 text-ai"
+      className="ms-auto me-2 mb-1 h-6 text-ai"
     >
       {strip.instruction && !strip.fill && <Asked s={s} text={strip.instruction} />}
       {strip.fill && <Fills fill={strip.fill} />}
@@ -254,8 +254,13 @@ function UndoButton({ s }: { s: AiSession }) {
 }
 
 function RewriteOptions({ s, id }: { s: AiSession; id: string }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    panel.current?.querySelector("button")?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, []);
   return (
-    <div id={id} className={cn(line, "mb-2 gap-x-0.5 text-xs")} data-testid="ai-rewrite-options">
+    <div ref={panel} id={id} className={cn(line, "mb-2 scroll-mt-24 gap-x-0.5 text-xs")} data-testid="ai-rewrite-options">
       <span className="me-auto">{t("aiDraft.rewrite")}</span>
       {(["shorter", "warmer", "regenerate"] as const).map((how) => (
         <Button key={how} type="button" variant="ghost" size="sm" className="px-1.5 text-xs text-foreground" data-testid={`ai-rewrite-${how}`} onMouseDown={(e) => e.preventDefault()} onClick={() => refine(s.key, how)}>
@@ -670,7 +675,7 @@ export function AiRow({ draftKey }: { draftKey: string }) {
     if (!takeFocusRequest(draftKey, focus)) return;
     const target = rootRef.current?.querySelector<HTMLElement>("[data-ai-default]");
     target?.focus({ preventScroll: true });
-    target?.closest("[data-testid=ai-row]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    target?.closest("[data-draft-actions]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [draftKey, focus]);
   if (!s) return null;
   const content = (() => {
@@ -706,7 +711,7 @@ export function AiRow({ draftKey }: { draftKey: string }) {
     <div ref={rootRef} className="contents" data-ai-row={draftKey}>
       {!s.guard && s.strip && (s.confirm || s.phase === "strip" || s.phase === "input") && <StatusPopover s={s} strip={s.strip} />}
       {content && (
-        <div className="mt-1 min-w-0 basis-full px-2.5 [scroll-margin-block:6rem]" role="group" aria-label={t("aiDraft.label")} data-testid="ai-row">
+        <div className="mt-1 min-w-0 basis-full px-2.5 [scroll-margin-block:6rem]" data-draft-actions role="group" aria-label={t("aiDraft.label")} data-testid="ai-row">
           {content}
         </div>
       )}

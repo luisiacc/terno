@@ -754,7 +754,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(strip(page)).toBeVisible();
       await expect(body(page)).toContainText("That's fine by me.");
       await expect(page.getByTestId("ai-note-label")).toHaveCount(0);
-      await expect(page.getByTestId("compose-ai")).not.toHaveAttribute("data-ready");
+      await expect(page.getByTestId("compose-ai")).toHaveCount(0);
       // what was asked is whole in the provenance, with its pencil
       await page.getByTestId("ai-strip-voice").click();
       await expect(page.getByTestId("ai-voice-popover")).toContainText("fine by me, tell him that");
@@ -1602,6 +1602,7 @@ test.describe("drafting with AI (plan 133)", () => {
         await expect(page.getByTestId("ai-change-input")).toHaveCSS("outline-style", "none");
         await page.getByTestId("ai-strip-rewrite").click();
         const options = page.getByTestId("ai-rewrite-options");
+        await expect(page.getByTestId("ai-rewrite-shorter")).toBeFocused();
         await expect(options.getByRole("button")).toHaveText(["Shorter", "Warmer", "Regenerate"]);
         expect(await unclipped(options), where).toEqual([]);
         const actions = await box("ai-actions"), changes = await box("ai-rewrite-options");
@@ -1882,11 +1883,11 @@ test.describe("drafting with AI (plan 133)", () => {
     await page.keyboard.press(CMD_J);
     await strip(page).waitFor();
     await tag("strip-check");
-    // refining: the old text gives way as the new comes
+    // A rewrite keeps the old text visible until the new draft is ready.
     fakeDraft.text = () => DRAFT;
     fakeDraft.paceMs = 100;
     await page.getByTestId("ai-strip-regenerate").click();
-    await streaming(page);
+    await expect(page.getByTestId("ai-row-status-text")).toHaveText("Rewriting…");
     await tag("refining");
     await page.keyboard.press("Escape");
     // pinned

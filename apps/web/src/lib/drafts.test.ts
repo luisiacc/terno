@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~/rpc/connection", () => ({ client: { call: () => Promise.reject(new Error("not in tests")) } }));
 
-const { attachBody, bodyCheckpoint, copyDraft, createDraft, draftsSaved, discardDraft, dropRemovedDrafts, draftForSend, draftSenderLocked, editDraft, fieldsOf, flushDraft, forgetDraft, fromServer, loadDrafts, markDraftMissing, materialize, recipients, restoreDiscarded, retainedBodyState, resumeDraft, retryDraft, setDraftUi, sendBody, sendHtml, setDraftTransport, threadDraftKey, useDrafts, validBodyCheckpoint, validRecipients } = await import("./drafts");
+const { attachBody, bodyCheckpoint, copyDraft, createDraft, draftsSaved, discardDraft, dropRemovedDrafts, draftForSend, draftSenderLocked, editDraft, fieldsOf, flushDraft, forgetDraft, fromServer, loadDrafts, markDraftMissing, markFollowupDraft, materialize, recipients, restoreDiscarded, retainedBodyState, resumeDraft, retryDraft, setDraftUi, sendBody, sendHtml, setDraftTransport, threadDraftKey, useDrafts, validBodyCheckpoint, validRecipients } = await import("./drafts");
 const { convertFields, newFields, replyFields } = await import("./compose-fields");
 
 interface Pending {
@@ -71,6 +71,15 @@ describe("the draft writer", () => {
     await copying;
     expect(state(k)).toMatchObject({ key: k, bodyText: "latest", bodyVersion: version, toText: "exact unfinished@", threadId: changedContext ? 77 : 1, inReplyToMessageId: changedContext ? 3 : 2 });
     await answer();
+  });
+  it("keeps the sender fixed while editing a follow-up without locking ordinary drafts", () => {
+    const key = draft();
+    markFollowupDraft(key);
+    expect(editDraft(key, { accountId: 2 })).toBe(false);
+    expect(editDraft(key, { subject: "Checking in" })).toBe(true);
+    expect(state(key).accountId).toBe(1);
+    expect(fieldsOf(state(key))).not.toHaveProperty("followup");
+    expect(editDraft(draft(), { accountId: 2 })).toBe(true);
   });
   it.each(["account", "assets", "unknown", "earlier unknown"] as const)("removal during copy releases only confirmed obsolete ownership: %s", async (outcome) => {
     const k = draft();

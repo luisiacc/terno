@@ -370,7 +370,7 @@ export function SaveState({ d }: { d: LocalDraft }) {
  */
 export function DraftTail({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center">
+    <div className="flex flex-wrap items-center has-[[data-draft-actions]]:pb-3">
       <Quote d={d} aside={aside} />
       <AiRowSlot draftKey={d.key} />
     </div>
