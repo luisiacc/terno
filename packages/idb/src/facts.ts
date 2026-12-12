@@ -11,6 +11,10 @@ import { requestTabRefresh } from "./tabs";
  * Rows are in memory, so a thread's facts are one linear pass over its
  * messages (no walk needed); the search outbox sees every thread row a
  * command writes, so nothing is marked by hand.
+ *
+ * Plan 412: the newsletter fact (`newsletter`, `newsletter_from`) is written beside them; a thread from before has none
+ * (absent reads as not worked out, in the Inbox's main part) and the backfill's last step fills it from its own queue,
+ * apart from what Waiting's count waits for. The outbox leaves out a row changed only there (store.ts).
  */
 
 type R = Row & Record<string, any>;
@@ -24,6 +28,8 @@ export const INLINE_REQUEUE = 200;
 const t = (db: MemDb, name: string): Table<R> => db.table<R>(name);
 
 export const pendingRow = (row: Record<string, unknown> | null | undefined): boolean => !!row && row.person == null;
+/** plan 412: a thread whose newsletter fact isn't worked out (absent on a thread from before) */
+export const newsletterPendingRow = (row: Record<string, unknown> | null | undefined): boolean => !!row && row.newsletter == null;
 
 /**
  * The threads whose facts aren't computed (the queue), kept from row
@@ -40,7 +46,11 @@ export class FactsQueue {
   /** a conversation too long for one slice, read a chunk of messages a slice (memory only: a restart reads it again) */
   big: { thread: number; keys: IterableIterator<unknown>; rows: FactRow[]; changed: boolean } | null = null;
 
-  constructor(private readonly db: MemDb) {
+  /** `pending`: which threads it holds (plan 412: the newsletter fact's queue is another) */
+  constructor(
+    private readonly db: MemDb,
+    private readonly pendingOf: (row: Record<string, unknown> | null | undefined) => boolean = pendingRow,
+  ) {
     db.onRow((table, row, prev) => {
       if (table === "messages") {
         // a message of the long conversation being read came, went or changed: read it again
@@ -49,7 +59,7 @@ export class FactsQueue {
       }
       if (table !== "threads" || !this.pending) return;
       const id = (row ?? prev)!.id as number;
-      if (pendingRow(row)) this.pending.add(id);
+      if (this.pendingOf(row)) this.pending.add(id);
       else this.pending.delete(id);
     });
   }
@@ -62,7 +72,7 @@ export class FactsQueue {
   private set(): Set<number> {
     if (!this.pending) {
       this.pending = new Set();
-      for (const r of t(this.db, "threads").all()) if (pendingRow(r)) this.pending.add(r.id as number);
+      for (const r of t(this.db, "threads").all()) if (this.pendingOf(r)) this.pending.add(r.id as number);
     }
     return this.pending;
   }
@@ -116,11 +126,12 @@ function computeOrDefer(db: MemDb, id: number, ctx: FactContext): void {
 /**
  * One chunk of the long conversation being read: its messages' newest
  * FACTS_WINDOW kept so far; at the end, the facts from them (the newest
- * window of the thread: what threadFacts reads). A change to the thread
+ * window of the thread: what threadFacts reads), written by `write` (plan
+ * 412's queue writes the newsletter fact alone). A change to the thread
  * meanwhile reads it again; a thread no longer pending (ingest computed it)
  * is let go. Returns the messages read.
  */
-function bigSlice(db: MemDb, queue: FactsQueue, ctx: FactContext): number {
+function bigSlice(db: MemDb, queue: FactsQueue, ctx: FactContext, write: (db: MemDb, threadId: number, f: ThreadFacts) => void = writeFacts): number {
   const big = queue.big!;
   if (!queue.has(big.thread)) {
     queue.big = null;
@@ -142,7 +153,7 @@ function bigSlice(db: MemDb, queue: FactsQueue, ctx: FactContext): number {
   }
   scan.rows = newestMessages([...scan.rows, ...chunk], FACTS_WINDOW);
   if (done) {
-    writeFacts(db, scan.thread, threadFacts(scan.rows, ctx));
+    write(db, scan.thread, threadFacts(scan.rows, ctx));
     queue.big = null;
   }
   return Math.max(1, chunk.length);
@@ -261,14 +272,25 @@ export function refreshFacts(db: MemDb, threadId: number): WaitingFacts | null {
   return f;
 }
 
+/** Plan 412: the newsletter fact alone, when it changed (the other facts are current; search holds none of it). */
+function writeNewsletter(db: MemDb, threadId: number, f: ThreadFacts): void {
+  const threads = t(db, "threads");
+  const row = threads.get(threadId);
+  if (!row || ((row.newsletter ?? null) === f.newsletter && (row.newsletter_from ?? null) === f.newsletterFrom)) return;
+  threads.update(row, { newsletter: f.newsletter, newsletter_from: f.newsletterFrom });
+}
+
 export function writeFacts(db: MemDb, threadId: number, f: ThreadFacts | null): void {
   const threads = t(db, "threads");
   const row = threads.get(threadId);
   if (!row) return;
   const person = f?.person ?? null;
   const waiting = f?.waitingSince ?? null;
-  if ((row.person ?? null) === person && (row.waiting_since ?? null) === waiting) return;
-  threads.update(row, { person, waiting_since: waiting });
+  // plan 412: the newsletter fact beside them
+  const newsletter = f?.newsletter ?? null;
+  const from = f?.newsletterFrom ?? null;
+  if ((row.person ?? null) === person && (row.waiting_since ?? null) === waiting && (row.newsletter ?? null) === newsletter && (row.newsletter_from ?? null) === from) return;
+  threads.update(row, { person, waiting_since: waiting, newsletter, newsletter_from: from });
 }
 
 /**
@@ -489,8 +511,8 @@ export interface SliceResult {
   next?: "senders" | "threads";
 }
 
-/** One slice of the backfill, inside the caller's transaction (SQLite's backfillSlice). */
-export function backfillSlice(db: MemDb, queue: FactsQueue, recency: RecencyOrder, limit: number): SliceResult {
+/** One slice of the backfill, inside the caller's transaction (SQLite's backfillSlice); `news`: plan 412's queue. */
+export function backfillSlice(db: MemDb, queue: FactsQueue, recency: RecencyOrder, limit: number, news?: FactsQueue): SliceResult {
   const n = Math.max(1, Math.floor(limit));
   // plan 278, as SQL's: other rules computed these facts: every thread again, the version written in the same command
   if (rulesStale(db)) {
@@ -559,7 +581,30 @@ export function backfillSlice(db: MemDb, queue: FactsQueue, recency: RecencyOrde
     setPhase(db, done ? { phase: "done" } : { phase: "rescan", after: id });
     return { phase: "rescan", processed: Math.max(1, ids.length), more: !done };
   }
+  // plan 412: last, the threads from before get their newsletter fact, newest first: the other facts are current, so it
+  // alone is written; a conversation too long for a slice is read in chunks, as the facts' queue reads one (Astra's code
+  // review 11: never every message of it in one slice)
+  if (news?.big) return { phase: "done", processed: Math.ceil(bigSlice(db, news, factContext(db, ownAddresses(db)), writeNewsletter) / 16), more: true };
+  const ids = news?.next(n, recency) ?? [];
+  if (ids.length) {
+    const ctx = factContext(db, ownAddresses(db));
+    const messages = t(db, "messages");
+    for (const id of ids) {
+      if (messages.count("fk_thread_id", id) > BIG_THREAD) {
+        news!.big = { thread: id, keys: messages.keysBy("fk_thread_id", id), rows: [], changed: false };
+        break;
+      }
+      writeNewsletter(db, id, factsOf(db, id, ctx));
+    }
+    return { phase: "done", processed: ids.length, more: true };
+  }
+  if (news && news.size > 0) return { phase: "done", processed: n, more: true };
   return { phase: "done", processed: 0, more: false };
+}
+
+/** Nothing to do: the facts are ready and plan 412's queue is empty. */
+export function factsIdle(db: MemDb, queue: FactsQueue, news: FactsQueue): boolean {
+  return factsReady(db, queue) && news.size === 0;
 }
 
 /** Test-only (plan 278): the facts as if computed with this version of the rules. */
@@ -570,7 +615,7 @@ export function stampRules(db: MemDb, version: number): void {
 /** Test-only: the state right after the upgrade. */
 export function resetFacts(db: MemDb): void {
   // a Map visits a replaced entry once and skips deleted ones: changing rows while walking is safe
-  for (const r of t(db, "threads").all()) if (r.person != null || r.waiting_since != null) t(db, "threads").update(r, { person: null, waiting_since: null });
+  for (const r of t(db, "threads").all()) if (r.person != null || r.waiting_since != null || r.newsletter != null) t(db, "threads").update(r, { person: null, waiting_since: null, newsletter: null, newsletter_from: null });
   for (const r of t(db, "correspondents").all()) t(db, "correspondents").delete(r.email);
   setSenderJobs(db, []);
   setPhase(db, t(db, "threads").size > 0 ? { phase: "senders", after: 0 } : { phase: "done" });

@@ -8,6 +8,7 @@ import { LANGUAGE_SETTINGS, LOCALE_IDS, t, type LanguageSetting } from "@terno/i
 import { z } from "zod";
 import { hasRecipient, isValidEmail, MAX_RECIPIENTS } from "../address";
 import { TABS } from "../tabs";
+import { INBOX_PARTS, type InboxPartsResult } from "../inbox-parts";
 import { FORWARD_ADDRESSES_MAX_CHARS } from "../forwarding";
 import { MESSAGE_ID_MAX } from "../mail-link";
 import { SPACE_ACCOUNTS_MAX, SPACE_NAME_MAX, SPACES_MAX, type Space, type SpaceMoved, type SpacesSnapshot } from "../spaces";
@@ -740,11 +741,14 @@ const folderScope = <T extends { view?: string; accountId?: number; categoryId?:
   if (p.categoryId !== undefined) ctx.addIssue({ code: "custom", path: ["folder"], message: t("errors.folder.noCategory") });
   if (p.view !== undefined && p.view !== "all") ctx.addIssue({ code: "custom", path: ["view"], message: t("errors.folder.allView") });
 };
-/** plan 86: a Gmail tab is an account's Inbox, alone (no folder or category with it) */
-const tabScope = <T extends { view?: string; accountId?: number; categoryId?: number; folder?: string; tab?: string }>(p: T, ctx: z.RefinementCtx) => {
+/**
+ * plan 86: a Gmail tab is an Inbox's, alone (no folder or category with it); plan 412: without an account it's every
+ * account's in scope that has it and separates tabs. Plan 412: a part is the plain Inbox's alone (no tab, folder or category).
+ */
+const tabScope = <T extends { view?: string; accountId?: number; categoryId?: number; folder?: string; tab?: string; part?: string }>(p: T, ctx: z.RefinementCtx) => {
   folderScope(p, ctx);
+  if (p.part !== undefined && (p.view !== "inbox" || p.tab !== undefined || p.folder !== undefined || p.categoryId !== undefined)) ctx.addIssue({ code: "custom", path: ["part"], message: t("errors.part.alone") });
   if (p.tab === undefined) return;
-  if (p.accountId === undefined) ctx.addIssue({ code: "custom", path: ["tab"], message: t("errors.tab.needsAccount") });
   if (p.categoryId !== undefined || p.folder !== undefined) ctx.addIssue({ code: "custom", path: ["tab"], message: t("errors.tab.alone") });
   if (p.view !== undefined && p.view !== "inbox") ctx.addIssue({ code: "custom", path: ["view"], message: t("errors.tab.inboxView") });
 };
@@ -753,9 +757,13 @@ const tabScope = <T extends { view?: string; accountId?: number; categoryId?: nu
 /** plan 326: a space's accounts (`accountScope`: with accountId, its intersection; empty, none) */
 const spaceAccounts = z.array(id).max(SPACE_ACCOUNTS_MAX);
 const spaceId = z.string().min(1).max(64);
+/**
+ * Strict (plan 412, Astra's code review 10): a key a scope doesn't know (a search's `part`, `tab` or `folder`) narrows
+ * nothing, so it's refused rather than dropped: a dropped narrowing would act on everything the rest names.
+ */
 const threadScope = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("view"), view: z.enum(VIEWS), accountId: id.optional(), accounts: spaceAccounts.optional(), categoryId: id.optional(), folder: folderKey.optional(), tab: z.enum(TABS).optional(), unreadOnly: z.boolean().optional(), filter: z.enum(LIST_FILTERS).optional() }).superRefine(tabScope),
-  z.object({ kind: z.literal("search"), query: z.string().trim().min(1).max(2000), accountId: id.optional(), accounts: spaceAccounts.optional(), categoryId: id.optional(), unreadOnly: z.boolean().optional(), filter: z.enum(LIST_FILTERS).optional() }),
+  z.object({ kind: z.literal("view"), view: z.enum(VIEWS), accountId: id.optional(), accounts: spaceAccounts.optional(), categoryId: id.optional(), folder: folderKey.optional(), tab: z.enum(TABS).optional(), /** plan 412: a part of the plain Inbox, as its list */ part: z.enum(INBOX_PARTS).optional(), unreadOnly: z.boolean().optional(), filter: z.enum(LIST_FILTERS).optional() }).strict().superRefine(tabScope),
+  z.object({ kind: z.literal("search"), query: z.string().trim().min(1).max(2000), accountId: id.optional(), accounts: spaceAccounts.optional(), categoryId: id.optional(), unreadOnly: z.boolean().optional(), filter: z.enum(LIST_FILTERS).optional() }).strict(),
 ]);
 export type ThreadScope = z.output<typeof threadScope>;
 
@@ -1013,8 +1021,10 @@ export const contract = {
       categoryId: id.optional(),
       /** plan 68: one of the account's own folders (with accountId, view "all") */
       folder: folderKey.optional(),
-      /** plan 86: a Gmail tab of the account's Inbox (with accountId, view "inbox") */
+      /** plan 86: a Gmail tab of the account's Inbox (view "inbox"); plan 412: without accountId, every account's in scope that separates tabs */
       tab: z.enum(TABS).optional(),
+      /** plan 412: a part of the plain Inbox (view "inbox", no tab, folder or category): the phone's pills; absent, the plain Inbox */
+      part: z.enum(INBOX_PARTS).optional(),
       /** the unread filter: threads with something unread only (plan 12; `filter: "unread"` since plan 15) */
       unreadOnly: z.boolean().optional(),
       /** the quick filter: unread, with attachments or starred threads only */
@@ -1077,7 +1087,7 @@ export const contract = {
    * changed) puts back exactly the messages it changed (threads.undo).
    */
   "threads.actScope": m<{ undoId: number | null; affected: number; total: number }>()(
-    z.object({ scope: threadScope, action: z.enum(THREAD_ACTIONS), jobId: jobId.optional() }),
+    z.object({ scope: threadScope, action: z.enum(THREAD_ACTIONS), jobId: jobId.optional() }).strict(),
     { timeoutMs: 300_000 },
   ),
   /**
@@ -1212,7 +1222,7 @@ export const contract = {
   ),
   /** Files every thread of a scope ("select all N" → Categorías), sliced like the picker's large adds; undo with categorize.undo. */
   "categories.addScope": m<{ added: number; batchId: number | null }>()(
-    z.object({ categoryId: id, scope: threadScope, jobId: jobId.optional() }),
+    z.object({ categoryId: id, scope: threadScope, jobId: jobId.optional() }).strict(),
     { timeoutMs: 300_000 },
   ),
   /** "user" removals teach the model (a strong negative); "undo" takes back the user's own add without learning anything. */
@@ -1265,6 +1275,8 @@ export const contract = {
 
   /** plan 326: `accounts`, a space's counts (What matters' number included); the Dock's stay whole */
   "counts.get": m<Counts>()(z.object({ accounts: spaceAccounts.optional() }).default({})),
+  /** plan 412: the phone's pills' unread counts for one account, a space or all accounts, with the lists' own predicates */
+  "counts.inboxParts": m<InboxPartsResult>()(z.object({ accountId: id.optional(), accounts: spaceAccounts.optional() }).default({})),
 
   "filters.list": m<Filter[]>()(empty),
   /** plan 321 §3–§4: the synced filters that aren't active on this Mac, and why (an i18n key) */
@@ -1711,6 +1723,11 @@ export const contract = {
    * no check. `at` puts back an entry an Undo took off, where it was. `evicted`: the oldest, dropped at the cap.
    */
   "today.notNewsletter": m<{ added: NotNewsletter[]; evicted: NotNewsletter[] }>()(z.object({ /** plan 235: one or several (a page's ticked rows); one listed already adds nothing */ senders: z.array(z.object({ email: z.string().trim().min(3).max(320), /** kept to its first 200 characters */ name: z.string().max(2000) })).min(1).max(DIGEST_CANDIDATES_MAX) })),
+  /**
+   * Plan 412: Not a newsletter, named by the conversations: each one's classified sender (its `newsletter_from`, with that
+   * message's name) goes on plan 166's list. The same answer as `today.notNewsletter`, so its Undo is `today.notNewslettersUndo`
+   */
+  "today.notNewsletterThreads": m<{ added: NotNewsletter[]; evicted: NotNewsletter[] }>()(z.object({ threadIds: z.array(id).min(1).max(DIGEST_CANDIDATES_MAX) })),
   /** Plan 166: let a sender back in. `id`: only that entry */
   "today.newsletterAgain": m<{ removed: NotNewsletter | null }>()(z.object({ email: z.string().trim().min(3).max(320), id: z.string().min(1).max(400).optional() })),
   /**

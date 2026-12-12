@@ -892,6 +892,9 @@ importers:
       '@terno/i18n':
         specifier: workspace:*
         version: link:../i18n
+      tldts:
+        specifier: 7.4.19
+        version: 7.4.19
       zod:
         specifier: 'catalog:'
         version: 4.6.7

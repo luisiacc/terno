@@ -69,7 +69,7 @@ export function actOnWaiting(c: Ctx, o: { threadId: number; since: number; messa
   write(c, next);
   const items = applyItems(c, next.messageId, before, next, o.now);
   // its newest message cleared is answered: the walk would say no more than that (one walk an act: Codex code review 1, #8)
-  if (o.state === "done") writeFacts(c.db, o.threadId, { person: f.person, waitingSince: null });
+  if (o.state === "done") writeFacts(c.db, o.threadId, { person: f.person, waitingSince: null, newsletter: f.newsletter, newsletterFrom: f.newsletterFrom });
   return { messageId: next.messageId, threadId: o.threadId, rev: next.rev, before, items };
 }
 

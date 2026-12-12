@@ -1,3 +1,6 @@
+import { findCode } from "./codes";
+import { suspiciousSender } from "./sender-site";
+
 /**
  * Plan 17: who is a person, and which conversations wait for your reply.
  * Local and deterministic: headers seen at ingest, Gmail's own categories,
@@ -126,6 +129,25 @@ export interface FactRow {
   rfc_message_id?: string | null;
   /** `local:…` until the server has the sent copy */
   provider_msg_id: string | null;
+  /**
+   * plan 412: what says a message carries a sign-in code (its stored code, absent as none; else its subject and snippet, as
+   * the digest reads mail stored before plan 261). Read for one message a thread: a store may leave the subject out (and so
+   * all three) and answer `details`
+   */
+  code?: string | null;
+  subject?: string;
+  snippet?: string;
+}
+
+/** What `details` answers for one message: the parts a store may leave out of its rows. */
+export interface FactDetails {
+  to_json: string;
+  cc_json: string;
+  rfc_message_id: string | null;
+  /** plan 412 (absent from a store that reads no newsletter: no code known) */
+  code?: string | null;
+  subject?: string;
+  snippet?: string;
 }
 
 /**
@@ -172,8 +194,8 @@ export interface FactContext {
   answered(rfcMessageId: string): boolean;
   /** a local copy (`local:…`) whose send failed: it reached nobody, so it counts for nothing */
   failedSend(messageId: number): boolean;
-  /** a row's To, Cc and Message-ID when the store left them out of its rows (read for one message per thread) */
-  details?(messageId: number): { to_json: string; cc_json: string; rfc_message_id: string | null };
+  /** a row's To, Cc and Message-ID (plan 412: and its code's signs) when the store left them out of its rows (read for one message per thread) */
+  details?(messageId: number): FactDetails;
   /**
    * plan 215: you marked this message as needing no reply (Done on What matters' waiting row): it counts as answered. Asked
    * only of a newest message that would otherwise wait (one primary-key lookup); a newer one from them isn't, so it waits again
@@ -205,6 +227,15 @@ export interface ThreadFacts {
   person: 0 | 1;
   /** the newest visible message waits for your reply: its date */
   waitingSince: number | null;
+  /**
+   * plan 412: the conversation is a newsletter: its newest visible inbound message is bulk mail (List-Id or bulk headers),
+   * not Gmail's Updates, carries no sign-in code, isn't from a person, nor from a sender named like a security desk you've
+   * never written to. What the reader leaves out besides (starred, answered, Social, the senders kept out of the digest) is
+   * tested at read, so a change there moves the conversation at once
+   */
+  newsletter: 0 | 1;
+  /** plan 412: that message's sender (an addressKey), what Not a newsletter names; null when it's no newsletter */
+  newsletterFrom: string | null;
 }
 
 /** Plan 215: the facts with the message they judged waiting (computed, never stored): what Done and Later on its row act on. */
@@ -228,34 +259,54 @@ const ignored = (m: FactRow, ctx: FactContext) => m.is_draft === 1 || (m.provide
 const mineOf = (m: FactRow, ctx: FactContext) => m.is_sent === 1 || ctx.own(addressKey(m.from_email));
 const visibleOf = (m: FactRow) => !m.is_trash && !m.is_spam;
 
-/** The facts from the newest visible message and the newest inbound one of the right pool. */
-function decide(newest: FactRow | null, inbound: FactRow | null, ctx: FactContext): WaitingFacts {
+/**
+ * Plan 412: is the newest visible inbound message a newsletter's? Bulk mail (List-Id, bulk headers), not Gmail's Updates
+ * (the digest's own line), from no person, with no sign-in code (the stored one, else the digest's reading of its subject
+ * and snippet), and not from a sender named like a security desk you've never written to (plan 204's guard).
+ */
+function newsletterOf(m: FactRow, person: boolean, ctx: FactContext, text: () => { code?: string | null; subject?: string; snippet?: string }): boolean {
+  if (person || !(m.list_id || m.is_bulk) || m.gmail_labels?.includes(GMAIL_WEAK)) return false;
+  const t = text();
+  if (t.code || (t.subject !== undefined && findCode(t.subject, t.snippet ?? null))) return false;
+  return !(suspiciousSender(m.from_email) && !ctx.written(addressKey(m.from_email)));
+}
+
+/**
+ * The facts from the newest visible message and the newest inbound one of the right pool; `visible`: that inbound one is
+ * of the visible messages (plan 412: never the trashed fallback, which is no newsletter).
+ */
+function decide(newest: FactRow | null, inbound: FactRow | null, ctx: FactContext, visible: boolean): WaitingFacts {
   // a row's To, Cc and Message-ID: its own, else the store's, read once a message (the inbound one is often the newest)
-  let held: { id: number; d: NonNullable<ReturnType<NonNullable<FactContext["details"]>>> } | null = null;
-  const detailsOf = (m: FactRow) => {
-    if ((m.to_json === undefined || m.rfc_message_id === undefined) && ctx.details) {
-      if (held?.id !== m.id) held = { id: m.id, d: ctx.details(m.id) };
-      return held.d;
-    }
+  let held: { id: number; d: FactDetails } | null = null;
+  const stored = (m: FactRow) => {
+    if (held?.id !== m.id) held = { id: m.id, d: ctx.details!(m.id) };
+    return held.d;
+  };
+  const detailsOf = (m: FactRow): FactDetails => {
+    if ((m.to_json === undefined || m.rfc_message_id === undefined) && ctx.details) return stored(m);
     return { to_json: m.to_json ?? "[]", cc_json: m.cc_json ?? "[]", rfc_message_id: m.rfc_message_id ?? null };
   };
+  // plan 412: the code's signs, the row's own when it has them (the same one read the store's details read)
+  const textOf = (m: FactRow) => (m.subject !== undefined ? { code: m.code ?? null, subject: m.subject, snippet: m.snippet } : ctx.details ? stored(m) : {});
   // plan 278: the Message-ID says whether a sending service sent it
   const person = inbound !== null && senderIsPerson({ ...inbound, rfc_message_id: inbound.rfc_message_id !== undefined ? inbound.rfc_message_id : detailsOf(inbound).rfc_message_id }, ctx);
+  const news = visible && inbound !== null && newsletterOf(inbound, person, ctx, () => textOf(inbound));
+  const n = { newsletter: news ? (1 as const) : (0 as const), newsletterFrom: news ? addressKey(inbound!.from_email) : null };
   // plan 240: a shown sender's message may wait too (never Spam's: the inbound pool leaves it out)
   const waits = person || (inbound !== null && !inbound.is_spam && ctx.shown?.(addressKey(inbound.from_email)) === true);
   // the newest visible message is inbound only if it is also the newest inbound one
-  if (!newest || newest !== inbound || !waits) return { person: person ? 1 : 0, waitingSince: null, waitingMessageId: null };
+  if (!newest || newest !== inbound || !waits) return { person: person ? 1 : 0, waitingSince: null, waitingMessageId: null, ...n };
   const d = detailsOf(newest);
   const to = addressesOf(d.to_json);
   const ccOnly = !to.some(ctx.own) && addressesOf(d.cc_json).some(ctx.own);
   // plan 215: "no reply needed", said by hand, is answered (asked last: only of a message that would wait)
   const waiting = !ccOnly && !(d.rfc_message_id && ctx.answered(d.rfc_message_id)) && !ctx.cleared?.(newest.id);
   const p = person ? 1 : 0;
-  return waiting ? { person: p, waitingSince: newest.date, waitingMessageId: newest.id } : { person: p, waitingSince: null, waitingMessageId: null };
+  return waiting ? { person: p, waitingSince: newest.date, waitingMessageId: newest.id, ...n } : { person: p, waitingSince: null, waitingMessageId: null, ...n };
 }
 
 /** The stored facts alone: what's computed beside them never reaches a thread's row. */
-const factsOnly = (f: WaitingFacts): ThreadFacts => ({ person: f.person, waitingSince: f.waitingSince });
+const factsOnly = (f: WaitingFacts): ThreadFacts => ({ person: f.person, waitingSince: f.waitingSince, newsletter: f.newsletter, newsletterFrom: f.newsletterFrom });
 
 /**
  * The facts read a conversation's newest messages, this many at most (drafts
@@ -320,7 +371,7 @@ export function threadFacts(rows: readonly FactRow[], ctx: FactContext, window: 
       if (!inbound || later(m, inbound)) inbound = m;
     } else if (!hiddenInbound || later(m, hiddenInbound)) hiddenInbound = m;
   }
-  return factsOnly(decide(newest, newest ? inbound : hiddenInbound, ctx));
+  return factsOnly(decide(newest, newest ? inbound : hiddenInbound, ctx, newest !== null));
 }
 
 /**
@@ -349,7 +400,7 @@ export function waitingFactsNewestFirst(next: () => FactRow | undefined, ctx: Fa
       }
     } else if (!newest && !hiddenInbound && !m.is_spam && !mineOf(m, ctx)) hiddenInbound = m;
   }
-  return decide(newest, newest ? inbound : hiddenInbound, ctx);
+  return decide(newest, newest ? inbound : hiddenInbound, ctx, newest !== null);
 }
 
 /** Plan 278: your word on a sender: a person or not, whatever their mail looks like. */

@@ -490,6 +490,8 @@ export function setMessageBody(
     messageId,
   );
   if (updated.changes === 0) return;
+  // plan 412: a code the body brought makes no newsletter: its thread's fact is worked out again (in the Inbox meanwhile)
+  if (code) db.run("UPDATE threads SET newsletter = NULL, newsletter_from = NULL WHERE id = (SELECT thread_id FROM messages WHERE id = ?) AND newsletter = 1", messageId);
   if (capture) db.run("INSERT INTO body_heads(message_id,capture_id) VALUES(?,?) ON CONFLICT(message_id) DO UPDATE SET capture_id=excluded.capture_id", messageId, capture.id);
   else db.run("DELETE FROM body_heads WHERE message_id=?", messageId);
   if (!capture && bodyText === null && bodyHtml === null) db.run("DELETE FROM message_bodies WHERE message_id = ?", messageId);
@@ -606,7 +608,7 @@ export function recomputeThreads(db: Db, threadIds: Iterable<number>): void {
     db.run(
       `UPDATE threads SET subject = ?, snippet = ?, code = ?, last_date = ?, last_from_name = ?, last_from_email = ?,
          message_count = ?, unread_count = ?, has_attachments = ?, is_starred = ?, in_inbox = ?,
-         has_sent = ?, sent_date = ?, in_trash = ?, in_spam = ?, person = ?, waiting_since = ?, tab = ?, only_yours = ?
+         has_sent = ?, sent_date = ?, in_trash = ?, in_spam = ?, person = ?, waiting_since = ?, newsletter = ?, newsletter_from = ?, tab = ?, only_yours = ?
        WHERE id = ?`,
       baseSubject(first.subject) || first.subject,
       latest.snippet,
@@ -626,6 +628,9 @@ export function recomputeThreads(db: Db, threadIds: Iterable<number>): void {
       inSpam,
       f ? f.person : null,
       f ? f.waitingSince : null,
+      // plan 412
+      f ? f.newsletter : null,
+      f ? f.newsletterFrom : null,
       tabs.tab,
       tabs.onlyYours ? 1 : 0,
       threadId,

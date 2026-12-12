@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@terno/i18n": "workspace:*",
+    "tldts": "7.4.19",
     "zod": "catalog:"
   }
 }

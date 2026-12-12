@@ -13,6 +13,7 @@ import { L } from "@terno/i18n";
 import type { ThreadScope } from "@terno/core/rpc";
 import { StaleCursorError, type MessageState } from "@terno/store";
 import { SliceSizer } from "./slicer";
+import { inboxWhere } from "./inbox-parts";
 import type { BackendCore } from "./core";
 
 /** More than this and a scope is refused as capped (a count says "100 000+"). */
@@ -31,7 +32,7 @@ export async function checkTab(b: BackendCore, p: { accountId?: number; tab?: Ta
 
 export async function resolveThreadScope(b: BackendCore, scope: ThreadScope, cap = SCOPE_CAP): Promise<{ ids: number[]; capped: boolean }> {
   const ids: number[] = [];
-  const { accountId, accounts, categoryId } = scope;
+  const { accountId, categoryId } = scope;
   // plan 326: a space's scope: the same accounts its list and search read (an empty one acts on nothing)
   const reach = accountScope(scope);
   if (reach.kind === "none") return { ids: [], capped: false };
@@ -39,14 +40,15 @@ export async function resolveThreadScope(b: BackendCore, scope: ThreadScope, cap
   // one clock for every page: the Waiting filter's window doesn't move under the walk
   const now = b.now();
   if (scope.kind === "view") {
-    await checkTab(b, scope);
+    // plan 412: the list's own where (a tab across accounts, the Inbox's parts), resolved once for the walk
+    const where = await inboxWhere(b, scope);
     // keyset pages sized by the time they take (an 18,000-row read in one go is a stall on a busy machine)
     const sizer = new SliceSizer({ targetMs: 15, initial: 500, floor: 100, ceiling: 20_000 });
     for (let after = 0; ids.length <= cap; ) {
       const limit = sizer.size;
       const started = performance.now();
       // the tab too (plan 275, Codex critique #1: without it a select all in a tab acted on the account's Inbox)
-      const page = await b.store.threads.scopeIds({ view: scope.view, accountId, accounts, categoryId, folder: scope.folder, tab: scope.tab, filter, now, after, limit });
+      const page = await b.store.threads.scopeIds({ view: scope.view, accountId, accounts: where.accounts, categoryId, folder: scope.folder, tab: scope.tab, part: scope.part, notNewsletters: where.notNewsletters, filter, now, after, limit });
       sizer.record(Math.max(1, page.length), performance.now() - started);
       for (const id of page) ids.push(id);
       if (page.length < limit) break;
@@ -83,8 +85,8 @@ export async function resolveThreadScope(b: BackendCore, scope: ThreadScope, cap
 /** How many threads a scope holds: a view is counted, a search is resolved. */
 export async function countThreadScope(b: BackendCore, scope: ThreadScope, cap = SCOPE_CAP): Promise<{ count: number; capped: boolean }> {
   if (scope.kind === "view") {
-    await checkTab(b, scope);
-    const n = await b.store.threads.scopeCount({ view: scope.view, accountId: scope.accountId, accounts: scope.accounts, categoryId: scope.categoryId, folder: scope.folder, tab: scope.tab, filter: listFilterOf(scope), now: b.now(), limit: cap + 1 });
+    const where = await inboxWhere(b, scope);
+    const n = await b.store.threads.scopeCount({ view: scope.view, accountId: scope.accountId, accounts: where.accounts, categoryId: scope.categoryId, folder: scope.folder, tab: scope.tab, part: scope.part, notNewsletters: where.notNewsletters, filter: listFilterOf(scope), now: b.now(), limit: cap + 1 });
     return { count: Math.min(n, cap), capped: n > cap };
   }
   const { ids, capped } = await resolveThreadScope(b, scope, cap);

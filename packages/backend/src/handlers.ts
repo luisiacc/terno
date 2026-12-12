@@ -15,7 +15,8 @@ import { accountLabel } from "./account-label";
 import { agentNeeds } from "./agent-needs";
 import { toRpcError } from "./ai-service";
 import { exportMailbox, importMailbox, restorePending } from "./import";
-import { checkTab, countThreadScope, progressReporter, resolveThreadScope, SCOPE_CAP, UndoJournal } from "./scope";
+import { countThreadScope, progressReporter, resolveThreadScope, SCOPE_CAP, UndoJournal } from "./scope";
+import { inboxPartCounts, inboxWhere, notNewsletterThreads } from "./inbox-parts";
 import { followFolderFilters, SimilarFilters } from "./similar";
 import { UI_LOCALE_KEY } from "./forwarding";
 import { findUnsubscribe, runUnsubscribe } from "./unsubscribe";
@@ -668,7 +669,8 @@ export function createHandlers(b: Backend): Handlers {
     "app.import": ({ data }) => importMailbox(b, data),
 
     // the Waiting filter reads its window from the backend's clock
-    "threads.list": async (p) => { await checkTab(b, p); return store.threads.list({ ...p, now: b.now() }); },
+    // plan 412: a tab across accounts and the Inbox's parts are resolved here, as select-all's are
+    "threads.list": async (p) => store.threads.list({ ...(await inboxWhere(b, p)), now: b.now() }),
 
     "threads.search": async (params, ctx) => {
       // plan 299: an agent's searches run side by side (each answered), at most a few at once per session
@@ -1221,6 +1223,7 @@ export function createHandlers(b: Backend): Handlers {
       }),
 
     "counts.get": async ({ accounts }) => b.today.withCount(await store.threads.counts(b.now(), accounts), accounts),
+    "counts.inboxParts": (p) => inboxPartCounts(b, p),
 
     "signatures.list": () => b.signatures.list(),
     "signatures.save": ({ id, base, force, name, html, text, restore, forAccount }) => b.signatures.save({ id, base, force, name, html, text }, b.now(), { restore, forAccount }),
@@ -2114,6 +2117,7 @@ export function createHandlers(b: Backend): Handlers {
     },
     "today.digestArchive": (p) => b.today.archive(p),
     "today.notNewsletter": (p) => b.today.notNewsletter(p),
+    "today.notNewsletterThreads": ({ threadIds }) => notNewsletterThreads(b, threadIds),
     "today.newsletterAgain": (p) => b.today.newsletterAgain(p),
     "today.notNewslettersUndo": (p) => b.today.notNewslettersUndo(p),
     "today.notNewsletters": async () => ({ senders: await b.today.notNewsletters() }),

@@ -148,6 +148,9 @@ import {
   getAccount,
   getAccountConfig,
   getCounts,
+  inboxPartCounts,
+  newsletterSenders,
+  NEWSLETTER_ROW,
   getFilter,
   getOp,
   getOwner,
@@ -220,7 +223,7 @@ import type { SyncRecord } from "@terno/store";
 import { batchSlicePreview, fillSyncIds, personFiledThreads, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
 import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, withThreadSync, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
-import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsReady, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
+import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsIdle, latestCode, newsletterPendingRow, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { sameRevision, SearchCancelledError, type AutocompleteSource, type ContactBatch, type ContactMessage, type SentText } from "@terno/store";
 import { contactOf, isLearnable, sentOf } from "./autocomplete";
 import { appendOutbox, checkCursor, columnsOf, materializeChanges, pageOf, planScan, scanPage, searchChangeIds, searchHead } from "./search";
@@ -235,6 +238,8 @@ const BODY_CACHE_BYTES = 8 * 1024 * 1024;
 export const EXPORT_LEASES_MAX = 4;
 /** ids per exclusive slice when the feed reads bodies */
 const SLICE = 500;
+/** plan 412: thread columns no search document reads (`threadDoc`): a write of them alone marks nothing for search */
+const SEARCH_QUIET_COLUMNS: ReadonlySet<string> = new Set(["newsletter", "newsletter_from"]);
 /** Plan 133: sent rows looked at per unit: the substring test is cheap, and what passes it is rare */
 const WRITING_SLICE_ROWS = 4000;
 /** a scan's slice: this long at most, in chunks of this many messages, before yielding */
@@ -337,6 +342,9 @@ export class IdbMailStore implements MailStore {
     const filterOrders = Object.fromEntries(LIST_FILTERS.map((f) => [f, new ThreadOrder(db, FILTER_TEST[f])])) as Record<ListFilter, ThreadOrder>;
     const sentOrder = new ThreadOrder(db, VIEW_TEST.sent, sentKey);
     const facts = new FactsQueue(db);
+    // plan 412: the threads whose newsletter fact isn't worked out, and the Inbox's newsletters newest first
+    const newsletters = new FactsQueue(db, newsletterPendingRow);
+    const newsletterOrder = new ThreadOrder(db, NEWSLETTER_ROW);
     const scopes = new ScopeIndex(db);
     const closedOrders = { dated: new ClosedOrder(db, "dated_items", (r) => r.state !== "open"), followups: new ClosedOrder(db, "followups", (r) => r.kind === "promise" && (r.state === "done" || r.state === "dismissed")), waiting: new ClosedOrder(db, "waiting_acts", (r) => r.state === "done", { key: "message_id", at: "at" }) };
     const bodies = db.table<R>("message_bodies");
@@ -347,6 +355,8 @@ export class IdbMailStore implements MailStore {
       sentOrder,
       closedOrders,
       facts,
+      newsletters,
+      newsletterOrder,
       scopes,
       uuid: () => o.platform.uuid(),
       bodyProjection: (capture) => projectBodyTokens(this.bodyProtocol.retain(capture), () => this.bodyPartSource(capture, 2)),
@@ -524,7 +534,9 @@ export class IdbMailStore implements MailStore {
       const messageIds = new Set<number>([...touched.get("messages")!, ...touched.get("message_bodies")!].map(Number));
       // a body held for an export is read again once its message is written (round 27 #3)
       if (this.exportLeases.size) for (const [k, l] of this.exportLeases) if (messageIds.has(l.id)) this.exportLeases.delete(k);
-      const threadIds = new Set<number>([...touched.get("threads")!.map(Number), ...touched.get("thread_categories")!.map((k) => (JSON.parse(k as string) as number[])[0]!)]);
+      // plan 412: a thread whose row changed only in what search holds none of (its newsletter fact) isn't search's news
+      const quiet = this.db.onlyChanged("threads", touched.get("threads")!, SEARCH_QUIET_COLUMNS);
+      const threadIds = new Set<number>([...touched.get("threads")!.filter((k) => !quiet.has(k)).map(Number), ...touched.get("thread_categories")!.map((k) => (JSON.parse(k as string) as number[])[0]!)]);
       if (messageIds.size || threadIds.size) this.db.tx(() => appendOutbox(this.c, [...messageIds].sort((a, b) => a - b), [...threadIds].sort((a, b) => a - b), Date.now()));
       const commit = this.db.takeCommit();
       if (commit) {
@@ -1118,6 +1130,8 @@ export class IdbMailStore implements MailStore {
       } finally { source.close?.(); }
     })),
     counts: (now, accounts) => this.early(() => getCounts(this.c, now, accounts)),
+    inboxPartCounts: (s) => this.early(() => inboxPartCounts(this.c, s)),
+    newsletterSenders: (ids) => this.read(() => newsletterSenders(this.c, ids)),
     search: (req) => this.bodyCommand(() => this.searchPage(req)),
     searchText: async (p) => this.bodyCommand(async () => {
       // resolving account:/category: reads early tables only
@@ -1434,12 +1448,16 @@ export class IdbMailStore implements MailStore {
           if (expected && (!current || current.body_state === "full" || current.account_id !== expected.accountId || current.thread_id !== expected.threadId || current.provider_msg_id !== expected.providerMsgId)) return { touched: [], deltas: [], auto: new Map(), opIds: [] };
           if (accountId !== undefined) completeCapture(idbCaptureStorage(this.c), accountId, repair);
           if (T(this.c, "imap_identity_holds").has(messageId)) return { touched: [], deltas: [], auto: new Map(), opIds: [] };
+          // plan 412 (Astra's code review 1): a body can move its conversation between the Inbox's parts (a code it brings)
+          const newsletterOf = () => { const m = T(this.c, "messages").get(messageId); return m !== undefined && T(this.c, "threads").get(m.thread_id)?.newsletter === 1; };
+          const wasNewsletter = newsletterOf();
           if (!captureUnavailable) setMessageBody(this.c, messageId, body.bodyText, body.bodyHtml, "full", body.bodyCapture);
           if (staged !== undefined && !captureUnavailable) replaceAttachments(this.db, messageId, staged);
           const owner = T(this.c, "messages").get(messageId);
           if (captureUnavailable && owner) T(this.c, "messages").update(owner, { attachments_captured: 2, attachment_pending: 0 });
           if (owner) recomputeThreads(this.c, [owner.thread_id]);
-          if (captureUnavailable) return { touched: owner ? [owner.thread_id] : [], deltas: [], auto: new Map(), opIds: [] };
+          const newsletterChanged = newsletterOf() !== wasNewsletter;
+          if (captureUnavailable) return { touched: owner ? [owner.thread_id] : [], deltas: [], auto: new Map(), opIds: [], newsletterChanged };
           const opIds: string[] = [];
           const folderMoves: FolderFilterMove[] = [];
           const watch = this.placementWatch(true, classifier, () => (owner ? [owner.thread_id as number] : []));
@@ -1454,7 +1472,7 @@ export class IdbMailStore implements MailStore {
           this.writeDone(run);
           const placed = watch?.commit(now) ?? [];
           if (owner) touched.add(owner.thread_id);
-          return { touched: [...touched], deltas: c.deltas, auto: c.auto, opIds, placed, ...flagReconciliation(idbFlags(this.c), flagBefore) };
+          return { touched: [...touched], deltas: c.deltas, auto: c.auto, opIds, placed, newsletterChanged, ...flagReconciliation(idbFlags(this.c), flagBefore) };
         }),
         { durability: "relaxed", check, bodyTicket: this.preparedTickets.get(prepared) },
       );
@@ -3224,8 +3242,8 @@ export class IdbMailStore implements MailStore {
 
   /** Backfill slices are commands on the late tables: they wait for messages to load (R10), like every unit that reads them. */
   readonly facts: MailStore["facts"] = {
-    backfill: ({ limit }) => this.command(() => backfillSlice(this.db, this.c.facts, this.c.order, limit), { durability: "relaxed" }),
-    idle: () => this.early(() => factsReady(this.db, this.c.facts)),
+    backfill: ({ limit }) => this.command(() => backfillSlice(this.db, this.c.facts, this.c.order, limit, this.c.newsletters), { durability: "relaxed" }),
+    idle: () => this.early(() => factsIdle(this.db, this.c.facts, this.c.newsletters)),
     // plan 278: the facts it recomputes read messages, so the changes wait for them as any command does
     rules: {
       list: () => this.early(() => listRules(this.c)),

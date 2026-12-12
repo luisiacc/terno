@@ -771,6 +771,28 @@ describe("filters on incoming mail", () => {
     expect(sqlDb(backend.store).get("SELECT count(*) c FROM ops WHERE kind = 'trash'")).toEqual({ c: 1 }); // applied once
   });
 
+  it("plan 412 (Astra's code review 1): a body that brings a sign-in code moves its conversation out of Newsletters and tells the lists that lack it", async () => {
+    const { backend, client, accountId, providers, events } = await setup();
+    await backend.ingestSliced([incoming(accountId, { bodyText: null, bodyState: "none", subject: "Welcome" }), incoming(accountId, { bodyText: null, bodyState: "none", subject: "Tips" })]);
+    const [code, tips] = (await client.call("threads.list", { view: "inbox", part: "newsletters" })).items.map((t) => t.id);
+    expect(tips).toBeDefined();
+    expect((await client.call("threads.list", { view: "inbox", part: "main" })).items).toEqual([]);
+    await backend.syncAccount(accountId);
+    const message = (threadId: number) => sqlDb(backend.store).get<{ id: number }>("SELECT id FROM messages WHERE thread_id = ?", threadId)!.id;
+    const views = async (write: () => Promise<void>) => {
+      await tick();
+      events.length = 0;
+      await write();
+      await tick();
+      return events.filter((e) => e.name === "changed").map((e) => (e.payload as Events["changed"]).views);
+    };
+    // Inbox, mounted without the conversation, must look again: the change names it, so it says the views changed
+    expect(await views(() => providers.get(accountId)!.sink!.setBody(message(code!), "Please verify your email address by entering this code: 391372", null))).toContain(true);
+    expect((await client.call("threads.list", { view: "inbox", part: "main" })).items.map((t) => t.id)).toEqual([code]);
+    // a body that leaves its conversation where it was changes that conversation alone
+    expect(await views(() => providers.get(accountId)!.sink!.setBody(message(tips!), "Five tips for your week", null))).toEqual([false]);
+  });
+
   it("re-evaluates body filters when the body arrives through an upsert of the same message", async () => {
     const { backend, client, accountId } = await setup();
     await client.call("filters.save", {

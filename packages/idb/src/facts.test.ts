@@ -188,3 +188,88 @@ describe("the facts backfill's bounds on IndexedDB (Codex review 2)", () => {
     await store.close();
   });
 });
+
+describe("plan 412: the newsletter fact's own backfill on IndexedDB (revision 7)", () => {
+  it("after the logical schema's v97 (no fact yet): Waiting known meanwhile, filled in slices, nothing put in search's outbox", async () => {
+    const store = await IdbMailStore.open({ name: `facts-news-${Date.now()}`, factory: indexedDB, platform, instantSearch: false });
+    const { account } = await store.accounts.create({ kind: "imap", email: "me@example.com", displayName: "Me", color: "brown", now: 0 });
+    await store.sync.ingest(
+      Array.from({ length: 9 }, (_, i) => message(account.id, i, i % 3 ? { from: { name: "", email: `news${i}@shop.com` }, listId: "<weekly.shop.com>" } : {})),
+      { applyFilters: false, now: NOW, classifier: null },
+    );
+    for (;;) if (!(await store.facts.backfill({ limit: 50 })).more) break;
+    const { db } = store as unknown as { db: MemDb };
+    const threads = db.table("threads");
+    const facts = () => [...threads.rows.values()].map((t) => [t.id, t.newsletter ?? null, t.newsletter_from ?? null]).sort((a, b) => (a[0] as number) - (b[0] as number));
+    const computed = facts();
+    expect(computed.filter((t) => t[1] === 1)).toHaveLength(6);
+    const waiting = (await store.threads.counts(NOW)).inboxWaiting;
+    expect(waiting).not.toBeNull();
+    // a mailbox from before: the fields absent
+    // a copy: the loop writes the rows it walks
+    const rows = [...threads.rows.values()];
+    db.tx(() => {
+      for (const t of rows) {
+        const { newsletter: _n, newsletter_from: _f, ...rest } = t;
+        threads.put(rest);
+      }
+    });
+    db.takeCommit();
+    db.confirm();
+    const seq = () => db.table("search_state").get(1)!.seq as number;
+    const before = seq();
+    expect(await store.facts.idle()).toBe(false);
+    expect((await store.threads.counts(NOW)).inboxWaiting).toBe(waiting);
+    let slices = 0;
+    for (;;) {
+      const r = await store.facts.backfill({ limit: 2 });
+      slices++;
+      expect((await store.threads.counts(NOW)).inboxWaiting).toBe(waiting);
+      if (!r.more) break;
+    }
+    expect(slices).toBeGreaterThanOrEqual(5);
+    expect(await store.facts.idle()).toBe(true);
+    expect(facts()).toEqual(computed);
+    expect(seq()).toBe(before);
+    await store.close();
+  });
+
+  it(`Astra's code review 11: a conversation longer than ${BIG_THREAD} messages is read in chunks, one a slice, its newsletter fact alone written`, async () => {
+    const store = await IdbMailStore.open({ name: `facts-news-big-${Date.now()}`, factory: indexedDB, platform, instantSearch: false });
+    const { account } = await store.accounts.create({ kind: "imap", email: "me@example.com", displayName: "Me", color: "brown", now: 0 });
+    const n = 3 * BIG_THREAD;
+    // one list's issues, n + 1 of them in one conversation: a newsletter
+    const thread = Array.from({ length: n + 1 }, (_, i) =>
+      message(account.id, i, { rfcMessageId: `issue${i}@x`, inReplyTo: i ? `issue${i - 1}@x` : null, references: i ? [`issue${i - 1}@x`] : [], date: NOW - (n + 1 - i) * 1000, from: { name: "", email: "news@shop.com" }, listId: "<weekly.shop.com>", isRead: true }),
+    );
+    for (let i = 0; i < thread.length; i += 2000) await store.sync.ingest(thread.slice(i, i + 2000), { applyFilters: false, now: NOW, classifier: null });
+    for (;;) if (!(await store.facts.backfill({ limit: 50 })).more) break;
+    const { db } = store as unknown as { db: MemDb };
+    const threads = db.table("threads");
+    const fact = () => [...threads.rows.values()].map((t) => [t.person, t.newsletter ?? null, t.newsletter_from ?? null]);
+    expect(fact()).toEqual([[0, 1, "news@shop.com"]]);
+    // a mailbox from before: the fact absent, the other facts current
+    const rows = [...threads.rows.values()];
+    db.tx(() => {
+      for (const t of rows) {
+        const { newsletter: _n, newsletter_from: _f, ...rest } = t;
+        threads.put(rest);
+      }
+    });
+    db.takeCommit();
+    db.confirm();
+    const seq = () => db.table("search_state").get(1)!.seq as number;
+    const before = seq();
+    let slices = 0;
+    for (;;) {
+      const r = await store.facts.backfill({ limit: 100_000 });
+      slices++;
+      if (!r.more) break;
+    }
+    // at least three chunks of it (never read whole in one slice), and the end
+    expect(slices).toBeGreaterThanOrEqual(4);
+    expect(fact()).toEqual([[0, 1, "news@shop.com"]]);
+    expect(seq()).toBe(before);
+    await store.close();
+  });
+});

@@ -1,4 +1,4 @@
-import type { DigestItem, FollowupRow, RemindPreset } from "@terno/core";
+import type { DigestItem, FollowupRow, NotNewsletter, RemindPreset } from "@terno/core";
 import { t } from "@terno/i18n";
 import { laterChoices, taskSaid, type DatedRef, type TodayTask } from "./dated";
 import type { RpcLike } from "./rpc";
@@ -75,11 +75,26 @@ export async function archiveNewsletters(rpc: RpcLike, items: readonly DigestIte
   return { archived: r.archived, undo: undoId === null ? null : () => rpc.call("threads.undo", { undoId }).then(() => undefined) };
 }
 
+/**
+ * Plan 412: "Not a newsletter" for conversations (the phone's Newsletters pill): the backend names the sender it classified
+ * each by, never the row's last sender, and the Undo is plan 166's. Null when every sender was listed already.
+ */
+export async function notNewsletterThreads(rpc: RpcLike, threadIds: number[]): Promise<{ sender: string; undo: UndoRun } | null> {
+  const r = await rpc.call("today.notNewsletterThreads", { threadIds });
+  if (!r.added.length) return null;
+  return { sender: r.added[0]!.name || r.added[0]!.email, undo: listUndo(rpc, r) };
+}
+
+/**
+ * Plan 166's Undo in one unit: off come only the entries this added (by their ids), and back what the cap dropped to make
+ * room for them (Astra's review of plan 412, 5), as the desktop's digest does.
+ */
+const listUndo = (rpc: RpcLike, r: { added: NotNewsletter[]; evicted: NotNewsletter[] }): UndoRun => async () => {
+  await rpc.call("today.notNewslettersUndo", { remove: r.added.map((e) => ({ email: e.email, id: e.id })), restore: r.evicted });
+};
+
 /** Plan 166: "Not a newsletter", with an Undo that lets back in only the entries this added (by their ids). */
 export async function notNewsletter(rpc: RpcLike, senders: { email: string; name: string }[]): Promise<UndoRun | null> {
-  const { added } = await rpc.call("today.notNewsletter", { senders });
-  if (!added.length) return null;
-  return async () => {
-    for (const e of added) await rpc.call("today.newsletterAgain", { email: e.email, id: e.id });
-  };
+  const r = await rpc.call("today.notNewsletter", { senders });
+  return r.added.length ? listUndo(rpc, r) : null;
 }

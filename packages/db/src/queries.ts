@@ -1,6 +1,7 @@
-import { accountScope, cleanFromName, inAccountScope, COUNTED_VIEWS, folderRef, listFilterOf, scopeParams, storedAddresses, TAB_CODE, tabOfCode, tabRef, viewRef, waitingCutoff } from "@terno/core";
+import { accountScope, addressKey, cleanFromName, inAccountScope, COUNTED_VIEWS, folderRef, listFilterOf, scopeParams, storedAddresses, TAB_CODE, tabOfCode, tabRef, viewRef, waitingCutoff } from "@terno/core";
 import type {
   AccountScope,
+  InboxPartCounts,
   AttachmentInfo,
   Counts,
   ListFilter,
@@ -10,7 +11,7 @@ import type {
   View,
   SearchView,
 } from "@terno/core";
-import { keepInPage, mergeAccountIds, mergeAccountPages, sentOrdered, type ListParams, type Page, type ScopeParams } from "@terno/store";
+import { keepInPage, mergeAccountIds, mergeAccountPages, sentOrdered, type InboxPartScope, type ListParams, type Page, type ScopeParams } from "@terno/store";
 import { placeholders, type Db, type Param } from "./sqlite";
 import { factsReady } from "./facts";
 import { accountsOffSql, hidingSql, inboxHiding, NO_HIDING, type InboxHiding } from "./inbox-hiding";
@@ -45,6 +46,40 @@ export const allSent = (p: ScopeParams) => p.view === "sent" && p.accountId === 
 
 /** What a view reads of the hiding: the plain Inbox's and all-accounts Sent's; nothing for any other (its SQL is what it was). */
 const hidingOf = (db: Db, p: ScopeParams): InboxHiding => (plainInbox(p) || allSent(p) ? inboxHiding(db) : NO_HIDING);
+
+/**
+ * Plan 412: a newsletter of the plain Inbox, at read: its fact, and none starred, answered or Social, nor from a sender
+ * kept in the Inbox (`keys`: plan 166's list and the shown senders, one bound parameter). Textually the newsletter
+ * indexes' predicate, whose columns carry the rest.
+ */
+export function newsletterSql(alias: string, keys: readonly string[] | undefined): { where: string; params: Param[] } {
+  const where = `${alias}.in_inbox = 1 AND ${alias}.newsletter = 1 AND ${alias}.is_starred = 0 AND ${alias}.has_sent = 0 AND ${alias}.tab != 2`;
+  return keys?.length ? { where: `${where} AND ${alias}.newsletter_from NOT IN (SELECT value FROM json_each(?))`, params: [JSON.stringify(keys)] } : { where, params: [] };
+}
+
+/** Plan 412: the Inbox's main part leaves out exactly what `newsletterSql` keeps (a fact not worked out, NULL, stays in). */
+function notNewsletterSql(alias: string, keys: readonly string[] | undefined): { where: string; params: Param[] } {
+  const where = `(${alias}.newsletter IS NOT 1 OR ${alias}.is_starred = 1 OR ${alias}.has_sent = 1 OR ${alias}.tab = 2`;
+  return keys?.length ? { where: `${where} OR ${alias}.newsletter_from IN (SELECT value FROM json_each(?)))`, params: [JSON.stringify(keys)] } : { where: `${where})`, params: [] };
+}
+
+/**
+ * Plan 412: what the plain Inbox's part adds to its hiding: All shows the tabs (the hiding without them), Newsletters and
+ * the main part split the plain Inbox by the newsletter test. Absent: the plain Inbox as it was.
+ */
+function partSql(alias: string, p: ScopeParams, hidden: InboxHiding): { hidden: InboxHiding; where: string[]; params: Param[] } {
+  if (p.part === "all") return { hidden: { ...hidden, tabsOff: null }, where: [], params: [] };
+  if (p.part === undefined) return { hidden, where: [], params: [] };
+  const n = p.part === "newsletters" ? newsletterSql(alias, p.notNewsletters) : notNewsletterSql(alias, p.notNewsletters);
+  return { hidden, where: [n.where], params: n.params };
+}
+
+/** Plan 412: the plain Inbox's part, its hiding included; `all`: all accounts' Inbox, which leaves out plan 238's. */
+function inboxPartSql(alias: string, p: ScopeParams, hidden: InboxHiding, all = p.accountId === undefined): { where: string[]; params: Param[] } {
+  const part = partSql(alias, p, hidden);
+  const h = hidingSql(alias, part.hidden, all);
+  return { where: [...h.where, ...part.where], params: [...h.params, ...part.params] };
+}
 
 /** Plan 391: what Sent is ordered by, textually `threads_sent_on`'s expression so the planner can use it. */
 export const SENT_KEY = "coalesce(t.sent_date, t.last_date)";
@@ -198,8 +233,11 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
   const date = bySent ? SENT_KEY : "t.last_date";
   // plan 68: a folder walks its memberships by date (outer, CROSS JOIN), filtered or not, and joins the threads
   // plan 86: a Gmail tab walks its own index (account, tab, date), filtered or not, testing the filter on its rows
+  // plan 412: Newsletters walks its own index (all accounts', or one's), testing in it what the reader leaves out
+  const news = p.part === "newsletters" && !f && only === undefined;
   const threads =
-    p.tab !== undefined ? "threads t INDEXED BY threads_tab_date"
+    news ? `threads t INDEXED BY ${p.accountId === undefined ? "threads_news_date" : "threads_news_acct"}`
+    : p.tab !== undefined ? "threads t INDEXED BY threads_tab_date"
     // (the kept rows by key: never a walk of Sent's index to avoid sorting a handful)
     : bySent ? (only !== undefined ? "threads t NOT INDEXED" : p.categoryId !== undefined ? "threads t" : `threads t INDEXED BY ${p.accountId === undefined ? "threads_sent_on" : "threads_acct_sent_on"}`)
     : f && p.folder === undefined ? `threads t INDEXED BY ${f.byDate}`
@@ -213,7 +251,7 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
     params.push(TAB_CODE[p.tab]);
   }
   if (plainInbox(p) || allSent(p)) {
-    const h = plainInbox(p) ? hidingSql("t", hidden, p.accountId === undefined) : accountsOffSql("t", hidden);
+    const h = plainInbox(p) ? inboxPartSql("t", p, hidden) : accountsOffSql("t", hidden);
     where.push(...h.where);
     params.push(...h.params);
   }
@@ -280,7 +318,7 @@ function scopeFrom(p: ScopeParams, paged = false, hidden: InboxHiding = NO_HIDIN
   // (waiting: the window's range of its date index, ordered by id after; a sort of the threads that wait, never the mailbox)
   const filter = listFilterOf(p);
   const f = filter ? filterSql(filter, p.now) : null;
-  let from = f ? `threads t INDEXED BY ${f.byId ?? f.byDate}` : !paged ? "threads t" : p.accountId !== undefined ? "threads t INDEXED BY threads_account_id" : "threads t NOT INDEXED";
+  let from = f ? `threads t INDEXED BY ${f.byId ?? f.byDate}` : p.part === "newsletters" ? "threads t INDEXED BY threads_news_id" : !paged ? "threads t" : p.accountId !== undefined ? "threads t INDEXED BY threads_account_id" : "threads t NOT INDEXED";
   if (p.tab !== undefined) {
     // plan 86: a Gmail tab's threads by (account, tab, id), in key order for pages
     from = "threads t INDEXED BY threads_tab_id";
@@ -308,7 +346,7 @@ function scopeFrom(p: ScopeParams, paged = false, hidden: InboxHiding = NO_HIDIN
     params.push(...f.params);
   }
   if (plainInbox(p) || allSent(p)) {
-    const h = plainInbox(p) ? hidingSql("t", hidden, p.accountId === undefined) : accountsOffSql("t", hidden);
+    const h = plainInbox(p) ? inboxPartSql("t", p, hidden) : accountsOffSql("t", hidden);
     where.push(...h.where);
     params.push(...h.params);
   }
@@ -515,6 +553,57 @@ export function getCounts(db: Db, now: number, accounts?: readonly number[]): Co
     categoryUnread[r.category_id] = r.unread;
   }
   return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(db, hiding.accountsOff, scope ?? undefined), ...waitingCounts(db, now, hiding, scope ?? undefined), folderUnread: folderUnreadCounts(db), tabUnread, viewUnread: viewUnreadCounts(db) };
+}
+
+/**
+ * Plan 412: unread threads in each of the phone's pills, with the lists' own SQL: one walk of the unread Inbox's (account,
+ * tab) index gives All and the plain Inbox; the newsletter index the newsletters (the main part is the plain Inbox less
+ * them, its exact complement); the tab's index Promotions, over the accounts the backend resolved. A space names its
+ * accounts, plan 238's kept-out ones too; all accounts leave those out, as the lists do.
+ */
+export function inboxPartCounts(db: Db, s: InboxPartScope): InboxPartCounts {
+  const out: InboxPartCounts = { main: 0, newsletters: 0, promotions: 0, all: 0 };
+  // an empty scope reaches nothing, Promotions included (Astra's code review 9)
+  const scope = accountScope(s);
+  if (scope.kind === "none") return out;
+  const promotions = accountScope({ accounts: s.tabAccounts });
+  if (promotions.kind !== "none") {
+    const a = accountsSql("t", promotions);
+    out.promotions = db.get<{ c: number }>(`SELECT count(*) AS c FROM threads t INDEXED BY threads_unread_tab WHERE t.in_inbox = 1 AND t.unread_count > 0 AND t.tab = ? AND ${a.where}`, TAB_CODE.promotions, ...a.params)!.c;
+  }
+  const hidden = inboxHiding(db);
+  const every = scope.kind === "all";
+  const within = accountsSql("t", scope);
+  const and = (where: readonly string[]) => [...where, within.where].map((w) => ` AND ${w}`).join("");
+  const all = inboxPartSql("t", { view: "inbox", part: "all" }, hidden, every);
+  // the plain Inbox's tests beyond All's are the tabs' alone, a column of the index walked
+  const tabs = hidingSql("t", { ...NO_HIDING, tabsOff: hidden.tabsOff });
+  const r = db.get<{ a: number; p: number | null }>(
+    `SELECT count(*) AS a, sum(${tabs.where.length ? tabs.where.join(" AND ") : "1"}) AS p FROM threads t INDEXED BY threads_unread_tab
+     WHERE t.in_inbox = 1 AND t.unread_count > 0${and(all.where)}`,
+    ...tabs.params,
+    ...all.params,
+    ...within.params,
+  )!;
+  const news = inboxPartSql("t", { view: "inbox", part: "newsletters", notNewsletters: s.notNewsletters }, hidden, every);
+  out.newsletters = db.get<{ c: number }>(`SELECT count(*) AS c FROM threads t INDEXED BY ${every ? "threads_news_date" : "threads_news_acct"} WHERE t.unread_count > 0${and(news.where)}`, ...news.params, ...within.params)!.c;
+  out.all = r.a;
+  out.main = (r.p ?? 0) - out.newsletters;
+  return out;
+}
+
+/**
+ * Plan 412: the sender each conversation's newsletter fact names, as their newest message in it wrote it (the fact keeps
+ * the address's key, so the name comes from the message). A conversation that's no newsletter is left out.
+ */
+export function newsletterSenders(db: Db, threadIds: readonly number[]): { threadId: number; email: string; name: string }[] {
+  const out: { threadId: number; email: string; name: string }[] = [];
+  for (const t of db.all<{ id: number; key: string }>("SELECT id, newsletter_from AS key FROM threads WHERE id IN (SELECT value FROM json_each(?)) AND newsletter = 1 AND newsletter_from IS NOT NULL", JSON.stringify(threadIds))) {
+    const rows = db.all<{ from_email: string; from_name: string }>("SELECT from_email, from_name FROM messages INDEXED BY messages_thread WHERE thread_id = ? ORDER BY date DESC, id DESC", t.id);
+    const m = rows.find((r) => addressKey(r.from_email) === t.key);
+    out.push({ threadId: t.id, email: m?.from_email ?? t.key, name: m ? cleanFromName(m.from_name) : "" });
+  }
+  return out;
 }
 
 /** Plan 326: `alias.account_id` inside a scope that names accounts (one, a set, none). */

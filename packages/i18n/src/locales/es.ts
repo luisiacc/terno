@@ -3454,7 +3454,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "errors.folder.partialDelete": "Se eliminaron {done} de {total} carpetas. «{name}» no se pudo: {reason}",
   "errors.folder.favoritesMax": "Hasta {max} favoritas. Quita una primero.",
   "errors.folder.favoriteUnknown": "Esa carpeta ya no está en esta cuenta.",
-  "errors.tab.needsAccount": "Promociones y Social son de una cuenta; indica cuál",
+  "errors.part.alone": "Entrada, Boletines y Todo son partes de Entrada, así que no se pueden combinar con una pestaña, una carpeta o una categoría",
   "errors.tab.alone": "Promociones y Social no se pueden combinar con una carpeta o una categoría",
   "errors.tab.inboxView": "Promociones y Social son parte de Entrada, así que su vista es Entrada",
   "errors.tab.notThisAccount": "Esta cuenta no tiene esa pestaña",

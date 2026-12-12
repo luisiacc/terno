@@ -1,4 +1,4 @@
-import { addressKey, addressOnly, automatedLevel, PEOPLE_RULES_BASE, PEOPLE_RULES_V, threadFactsNewestFirst, waitingFactsNewestFirst, type Address, type ArrivalRow, type FactContext, type FactRow, type ThreadFacts, type WaitingFacts } from "@terno/core";
+import { addressKey, addressOnly, automatedLevel, PEOPLE_RULES_BASE, PEOPLE_RULES_V, threadFactsNewestFirst, waitingFactsNewestFirst, type Address, type ArrivalRow, type FactContext, type FactDetails, type FactRow, type ThreadFacts, type WaitingFacts } from "@terno/core";
 import type { Db } from "./sqlite";
 import { hidingSql, inboxHiding } from "./inbox-hiding";
 import { requestTabRefresh } from "./tabs";
@@ -18,6 +18,10 @@ import { requestTabRefresh } from "./tabs";
  *
  * Every write of the facts outside recomputeThreads marks the thread dirty
  * for the search outbox in the same transaction (v7 has no thread trigger).
+ *
+ * Plan 412: the newsletter fact (`newsletter`, `newsletter_from`) rides the same walk and is written beside them; search
+ * holds none of it, so a write of it alone marks nothing. A thread from before v97 has it NULL (in the Inbox's main
+ * part): the backfill's last step fills those in its own slices, apart from what Waiting's count waits for.
  */
 
 export type FactsPhase =
@@ -43,6 +47,10 @@ function setPhase(db: Db, p: FactsPhase): void {
 }
 
 const hasPending = (db: Db) => db.get("SELECT 1 FROM threads INDEXED BY threads_facts_pending WHERE person IS NULL LIMIT 1") !== undefined;
+/** plan 412: a thread whose newsletter fact isn't worked out (before v97 the column isn't there: nothing to do) */
+const newsletterPending = (db: Db) => hasNewsletter(db) && db.get("SELECT 1 FROM threads INDEXED BY threads_news_pending WHERE newsletter IS NULL LIMIT 1") !== undefined;
+/** plan 412: legacy fixtures write mail at the version they stand for; a mailbox is migrated before any other write */
+const hasNewsletter = (db: Db) => db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'index' AND name = 'threads_news_pending'") !== undefined;
 
 const RULES_KEY = "facts_rules";
 
@@ -95,7 +103,8 @@ export function factContext(db: Db, own: ReadonlySet<string>): FactContext {
       (shownAny ??= db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shown_senders'") !== undefined && db.get("SELECT 1 FROM shown_senders LIMIT 1") !== undefined) &&
       db.get("SELECT 1 FROM shown_senders WHERE key = ?", key) !== undefined,
     failedSend: (id) => failedSend(db, id),
-    details: (id) => db.get<{ to_json: string; cc_json: string; rfc_message_id: string | null }>("SELECT to_json, cc_json, rfc_message_id FROM messages WHERE id = ?", id) ?? { to_json: "[]", cc_json: "[]", rfc_message_id: null },
+    // plan 412: with the code's signs (the newsletter fact's), in the same primary-key read
+    details: (id) => db.get<FactDetails>("SELECT to_json, cc_json, rfc_message_id, code, subject, snippet FROM messages WHERE id = ?", id) ?? { to_json: "[]", cc_json: "[]", rfc_message_id: null },
     // plan 215: Done on its waiting row, one primary-key lookup for a newest message that would otherwise wait
     cleared: (id) =>
       (acts ??= db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'waiting_acts'") !== undefined && db.get("SELECT 1 FROM waiting_acts INDEXED BY waiting_acts_done WHERE state = 'done' LIMIT 1") !== undefined) &&
@@ -171,11 +180,18 @@ export function refreshFacts(db: Db, threadId: number): WaitingFacts | null {
   return f;
 }
 
-/** Writes facts that changed, marking the thread for the search outbox; true when it wrote. */
+/** Writes facts that changed, marking the thread for the search outbox (plan 412: not for the newsletter's alone); true when it wrote. */
 function writeFacts(db: Db, threadId: number, f: ThreadFacts | null): boolean {
   const changed = db.run("UPDATE threads SET person = ?, waiting_since = ? WHERE id = ? AND (person IS NOT ? OR waiting_since IS NOT ?)", f?.person ?? null, f?.waitingSince ?? null, threadId, f?.person ?? null, f?.waitingSince ?? null).changes > 0;
   if (changed) db.run("INSERT OR IGNORE INTO search_dirty (kind, id) VALUES (1, ?)", threadId);
-  return changed;
+  return writeNewsletter(db, threadId, f) || changed;
+}
+
+/** Plan 412: the newsletter fact alone, when it changed (search holds none of it); true when it wrote. */
+function writeNewsletter(db: Db, threadId: number, f: ThreadFacts | null): boolean {
+  const n = f?.newsletter ?? null;
+  const from = f?.newsletterFrom ?? null;
+  return db.run("UPDATE threads SET newsletter = ?, newsletter_from = ? WHERE id = ? AND (newsletter IS NOT ? OR newsletter_from IS NOT ?)", n, from, threadId, n, from).changes > 0;
 }
 
 /** Threads holding inbound mail from this address or its +tagged forms (messages_from: one seek and one range). */
@@ -449,12 +465,22 @@ export function backfillSlice(db: Db, limit: number): SliceResult {
     setPhase(db, done ? { phase: "done" } : { phase: "rescan", after: ids[ids.length - 1]! });
     return { phase: "rescan", processed: Math.max(1, ids.length), more: !done };
   }
+  // plan 412: last, the threads from before v97 get their newsletter fact, newest first: the walk the other facts
+  // take, its newsletter written alone (they're current), so Waiting's count never waited for it and search sees none of it
+  if (hasNewsletter(db)) {
+    const ids = db.all<{ id: number }>("SELECT id FROM threads INDEXED BY threads_news_pending WHERE newsletter IS NULL ORDER BY last_date DESC, id DESC LIMIT ?", n).map((r) => r.id);
+    if (ids.length) {
+      const ctx = factContext(db, ownAddresses(db));
+      for (const id of ids) writeNewsletter(db, id, factsOf(db, id, ctx));
+      return { phase: "done", processed: ids.length, more: ids.length === n };
+    }
+  }
   return { phase: "done", processed: 0, more: false };
 }
 
-/** Nothing to do: the phase is done and the queue is empty (two index probes). */
+/** Nothing to do: the phase is done and the queues are empty (index probes); plan 412: the newsletter fact's too. */
 export function factsIdle(db: Db): boolean {
-  return factsReady(db);
+  return factsReady(db) && !newsletterPending(db);
 }
 
 /** Test-only (plan 278): the facts as if computed with this version of the rules. */
@@ -467,6 +493,8 @@ export function resetFacts(db: Db): void {
   db.tx(() => {
     db.run("INSERT OR IGNORE INTO search_dirty (kind, id) SELECT 1, id FROM threads WHERE person IS NOT NULL OR waiting_since IS NOT NULL");
     db.run("UPDATE threads SET person = NULL, waiting_since = NULL");
+    // plan 412: and the newsletter fact (a schema before v97 has none)
+    if (hasNewsletter(db)) db.run("UPDATE threads SET newsletter = NULL, newsletter_from = NULL");
     db.run("DELETE FROM correspondents");
     setSenderJobs(db, []);
     setPhase(db, db.get("SELECT 1 FROM threads LIMIT 1") ? { phase: "senders", after: 0 } : { phase: "done" });

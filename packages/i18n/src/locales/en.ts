@@ -3488,7 +3488,7 @@ It contains none of your mail, contacts, settings or keys.
   "errors.folder.partialDelete": "{done} of {total} folders deleted. “{name}” couldn’t be: {reason}",
   "errors.folder.favoritesMax": "Up to {max} favorites. Remove one first.",
   "errors.folder.favoriteUnknown": "That folder isn’t in this account any more.",
-  "errors.tab.needsAccount": "Promotions and Social belong to an account; say which one",
+  "errors.part.alone": "Inbox, Newsletters and All are parts of the Inbox, so they can’t be combined with a tab, a folder or a category",
   "errors.tab.alone": "Promotions and Social can’t be combined with a folder or a category",
   "errors.tab.inboxView": "Promotions and Social are part of the Inbox, so their view is the Inbox",
   "errors.tab.notThisAccount": "This account doesn't have that tab",

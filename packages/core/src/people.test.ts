@@ -175,81 +175,81 @@ const ctx = (o: Partial<FactContext> = {}): FactContext => ({ own: (k) => k === 
 
 describe("a thread's facts (plan 17 §2.3)", () => {
   it("a person's message to you, unanswered: from a person and waiting since its date", () => {
-    expect(threadFacts([msg({ date: 5 })], ctx())).toEqual({ person: 1, waitingSince: 5 });
+    expect(threadFacts([msg({ date: 5 })], ctx())).toMatchObject({ person: 1, waitingSince: 5 });
   });
 
   it("your reply after it: still from a person, not waiting", () => {
-    expect(threadFacts([msg({ date: 5 }), msg({ date: 6, from: ME, is_sent: 1, to: ["ana@friends.com"] })], ctx())).toEqual({ person: 1, waitingSince: null });
+    expect(threadFacts([msg({ date: 5 }), msg({ date: 6, from: ME, is_sent: 1, to: ["ana@friends.com"] })], ctx())).toMatchObject({ person: 1, waitingSince: null });
   });
 
   it("your reply from another account, copied here as inbound mail from your address: yours", () => {
-    expect(threadFacts([msg({ date: 5 }), msg({ date: 6, from: "Me+x@Alias.com", to: ["ana@friends.com"] })], ctx())).toEqual({ person: 1, waitingSince: null });
+    expect(threadFacts([msg({ date: 5 }), msg({ date: 6, from: "Me+x@Alias.com", to: ["ana@friends.com"] })], ctx())).toMatchObject({ person: 1, waitingSince: null });
   });
 
   it("a reply from another account that didn't copy this one: answered", () => {
     const m = msg({ date: 5, rfc_message_id: "q@x" });
-    expect(threadFacts([m], ctx({ answered: (id) => id === "q@x" }))).toEqual({ person: 1, waitingSince: null });
+    expect(threadFacts([m], ctx({ answered: (id) => id === "q@x" }))).toMatchObject({ person: 1, waitingSince: null });
   });
 
   it("plan 215: a newest message marked as needing no reply is answered; a newer one from them waits again; with answered too, none", () => {
     const asked = msg({ date: 5 });
     const cleared = (id: number) => id === asked.id;
-    expect(threadFacts([asked], ctx({ cleared }))).toEqual({ person: 1, waitingSince: null });
+    expect(threadFacts([asked], ctx({ cleared }))).toMatchObject({ person: 1, waitingSince: null });
     // the walk names the message it judged waiting, or none once it's cleared
     const walk = (rows: FactRow[], c: FactContext) => {
       const sorted = [...rows].sort((a, b) => b.date - a.date || b.id - a.id);
       let i = 0;
       return waitingFactsNewestFirst(() => sorted[i++], c);
     };
-    expect(walk([asked], ctx())).toEqual({ person: 1, waitingSince: 5, waitingMessageId: asked.id });
-    expect(walk([asked], ctx({ cleared }))).toEqual({ person: 1, waitingSince: null, waitingMessageId: null });
+    expect(walk([asked], ctx())).toMatchObject({ person: 1, waitingSince: 5, waitingMessageId: asked.id });
+    expect(walk([asked], ctx({ cleared }))).toMatchObject({ person: 1, waitingSince: null, waitingMessageId: null });
     const again = msg({ date: 7 });
-    expect(threadFacts([asked, again], ctx({ cleared }))).toEqual({ person: 1, waitingSince: 7 });
-    expect(walk([asked, again], ctx({ cleared }))).toEqual({ person: 1, waitingSince: 7, waitingMessageId: again.id });
+    expect(threadFacts([asked, again], ctx({ cleared }))).toMatchObject({ person: 1, waitingSince: 7 });
+    expect(walk([asked, again], ctx({ cleared }))).toMatchObject({ person: 1, waitingSince: 7, waitingMessageId: again.id });
     // asked only of a message that would wait: an answered one never reaches it
     let asks = 0;
     const answered = msg({ date: 9, rfc_message_id: "z@x" });
-    expect(threadFacts([answered], ctx({ answered: (id) => id === "z@x", cleared: () => (asks++, true) }))).toEqual({ person: 1, waitingSince: null });
+    expect(threadFacts([answered], ctx({ answered: (id) => id === "z@x", cleared: () => (asks++, true) }))).toMatchObject({ person: 1, waitingSince: null });
     expect(asks).toBe(0);
   });
 
   it("a newsletter is neither", () => {
-    expect(threadFacts([msg({ from: "boletin@xataka.com", list_id: "boletin.xataka.com" })], ctx())).toEqual({ person: 0, waitingSince: null });
+    expect(threadFacts([msg({ from: "boletin@xataka.com", list_id: "boletin.xataka.com" })], ctx())).toMatchObject({ person: 0, waitingSince: null });
   });
 
   it("only your own mail: no inbound message, neither", () => {
-    expect(threadFacts([msg({ from: ME, is_sent: 1, to: ["ana@friends.com"] })], ctx())).toEqual({ person: 0, waitingSince: null });
+    expect(threadFacts([msg({ from: ME, is_sent: 1, to: ["ana@friends.com"] })], ctx())).toMatchObject({ person: 0, waitingSince: null });
   });
 
   it("the newest inbound decides who it's from: a person's reply after a notification", () => {
     const rows = [msg({ date: 1, from: "notifications@github.com" }), msg({ date: 2, from: "carlos@acme.com" })];
-    expect(threadFacts(rows, ctx())).toEqual({ person: 1, waitingSince: 2 });
+    expect(threadFacts(rows, ctx())).toMatchObject({ person: 1, waitingSince: 2 });
     const reversed = [msg({ date: 2, from: "notifications@github.com" }), msg({ date: 1, from: "carlos@acme.com" })];
-    expect(threadFacts(reversed, ctx())).toEqual({ person: 0, waitingSince: null });
+    expect(threadFacts(reversed, ctx())).toMatchObject({ person: 0, waitingSince: null });
   });
 
   it("ties on date break by id, as the list orders them", () => {
     const a = msg({ date: 7, from: "carlos@acme.com" });
     const b = msg({ date: 7, from: "noreply@acme.com" });
-    expect(threadFacts([b, a], ctx())).toEqual({ person: 0, waitingSince: null });
+    expect(threadFacts([b, a], ctx())).toMatchObject({ person: 0, waitingSince: null });
   });
 
   it("drafts never count, neither as the newest message nor as a reply", () => {
-    expect(threadFacts([msg({ date: 5 }), msg({ date: 6, from: ME, is_draft: 1, is_sent: 0 })], ctx())).toEqual({ person: 1, waitingSince: 5 });
-    expect(threadFacts([msg({ date: 5, is_draft: 1 })], ctx())).toEqual({ person: 0, waitingSince: null });
+    expect(threadFacts([msg({ date: 5 }), msg({ date: 6, from: ME, is_draft: 1, is_sent: 0 })], ctx())).toMatchObject({ person: 1, waitingSince: 5 });
+    expect(threadFacts([msg({ date: 5, is_draft: 1 })], ctx())).toMatchObject({ person: 0, waitingSince: null });
   });
 
   it("trashed and spam messages are ignored while anything is visible", () => {
     const rows = [msg({ date: 5 }), msg({ date: 9, from: "spammer@x.top", is_spam: 1 }), msg({ date: 8, from: ME, is_sent: 1, is_trash: 1 })];
-    expect(threadFacts(rows, ctx())).toEqual({ person: 1, waitingSince: 5 });
+    expect(threadFacts(rows, ctx())).toMatchObject({ person: 1, waitingSince: 5 });
   });
 
   it("a thread entirely in the Trash keeps who it's from but never waits", () => {
-    expect(threadFacts([msg({ date: 5, is_trash: 1 })], ctx())).toEqual({ person: 1, waitingSince: null });
+    expect(threadFacts([msg({ date: 5, is_trash: 1 })], ctx())).toMatchObject({ person: 1, waitingSince: null });
   });
 
   it("a thread entirely in Spam is neither", () => {
-    expect(threadFacts([msg({ date: 5, is_spam: 1 })], ctx())).toEqual({ person: 0, waitingSince: null });
+    expect(threadFacts([msg({ date: 5, is_spam: 1 })], ctx())).toMatchObject({ person: 0, waitingSince: null });
   });
 
   it("only on Cc: not waiting; on To, or none of your addresses at all (a forward, Bcc): waiting", () => {
@@ -261,8 +261,8 @@ describe("a thread's facts (plan 17 §2.3)", () => {
 
   it("a weak sender you wrote to is a person, and waits", () => {
     const rows = [msg({ from: "support@small-shop.com" })];
-    expect(threadFacts(rows, ctx())).toEqual({ person: 0, waitingSince: null });
-    expect(threadFacts(rows, ctx({ written: (k) => k === "support@small-shop.com" }))).toEqual({ person: 1, waitingSince: 1000 });
+    expect(threadFacts(rows, ctx())).toMatchObject({ person: 0, waitingSince: null });
+    expect(threadFacts(rows, ctx({ written: (k) => k === "support@small-shop.com" }))).toMatchObject({ person: 1, waitingSince: 1000 });
   });
 
   it("the window: 30 days back from now", () => {
@@ -273,10 +273,10 @@ describe("a thread's facts (plan 17 §2.3)", () => {
   it("a queued send answers at once; one that failed counts for nothing (Codex R8)", () => {
     const reply = msg({ date: 6, from: ME, is_sent: 1, to: ["ana@friends.com"], provider_msg_id: "local:abc@mine.com" });
     const rows = [msg({ date: 5 }), reply];
-    expect(threadFacts(rows, ctx())).toEqual({ person: 1, waitingSince: null });
-    expect(threadFacts(rows, ctx({ failedSend: (id) => id === reply.id }))).toEqual({ person: 1, waitingSince: 5 });
+    expect(threadFacts(rows, ctx())).toMatchObject({ person: 1, waitingSince: null });
+    expect(threadFacts(rows, ctx({ failedSend: (id) => id === reply.id }))).toMatchObject({ person: 1, waitingSince: 5 });
     // a server copy is never asked about
-    expect(threadFacts([msg({ date: 5 }), { ...reply, provider_msg_id: "gm-1" }], ctx({ failedSend: () => true }))).toEqual({ person: 1, waitingSince: null });
+    expect(threadFacts([msg({ date: 5 }), { ...reply, provider_msg_id: "gm-1" }], ctx({ failedSend: () => true }))).toMatchObject({ person: 1, waitingSince: null });
   });
 });
 
@@ -286,19 +286,19 @@ describe("plan 240: a sender always shown in What matters", () => {
     // a list's mail (never a person), Promotions', a no-reply's: each waits once shown
     for (const over of [{ list_id: "l.shop.com" }, { is_bulk: 1 }, { gmail_labels: JSON.stringify(["CATEGORY_PROMOTIONS"]) }]) {
       const m = msg({ date: 5, from: "News+deals@List.Shop.com", ...over });
-      expect(threadFacts([m], ctx())).toEqual({ person: 0, waitingSince: null });
-      expect(threadFacts([m], ctx({ shown }))).toEqual({ person: 0, waitingSince: 5 });
+      expect(threadFacts([m], ctx())).toMatchObject({ person: 0, waitingSince: null });
+      expect(threadFacts([m], ctx({ shown }))).toMatchObject({ person: 0, waitingSince: 5 });
     }
   });
 
   it("never Spam's, nor one answered, cleared, or that only copied you", () => {
     const from = "news@list.shop.com";
-    expect(threadFacts([msg({ date: 5, from, is_spam: 1 })], ctx({ shown }))).toEqual({ person: 0, waitingSince: null });
-    expect(threadFacts([msg({ date: 5, from, list_id: "l" }), msg({ date: 6, from: ME, is_sent: 1, to: [from] })], ctx({ shown }))).toEqual({ person: 0, waitingSince: null });
+    expect(threadFacts([msg({ date: 5, from, is_spam: 1 })], ctx({ shown }))).toMatchObject({ person: 0, waitingSince: null });
+    expect(threadFacts([msg({ date: 5, from, list_id: "l" }), msg({ date: 6, from: ME, is_sent: 1, to: [from] })], ctx({ shown }))).toMatchObject({ person: 0, waitingSince: null });
     const asked = msg({ date: 5, from, list_id: "l", rfc_message_id: "q@x" });
-    expect(threadFacts([asked], ctx({ shown, answered: (id) => id === "q@x" }))).toEqual({ person: 0, waitingSince: null });
-    expect(threadFacts([asked], ctx({ shown, cleared: (id) => id === asked.id }))).toEqual({ person: 0, waitingSince: null });
-    expect(threadFacts([msg({ date: 5, from, to: ["boss@acme.com"], cc: [ME] })], ctx({ shown }))).toEqual({ person: 0, waitingSince: null });
+    expect(threadFacts([asked], ctx({ shown, answered: (id) => id === "q@x" }))).toMatchObject({ person: 0, waitingSince: null });
+    expect(threadFacts([asked], ctx({ shown, cleared: (id) => id === asked.id }))).toMatchObject({ person: 0, waitingSince: null });
+    expect(threadFacts([msg({ date: 5, from, to: ["boss@acme.com"], cc: [ME] })], ctx({ shown }))).toMatchObject({ person: 0, waitingSince: null });
   });
 
   it("the newest-first walk agrees", () => {
@@ -306,7 +306,7 @@ describe("plan 240: a sender always shown in What matters", () => {
     const ordered = [...rows].sort((a, b) => b.date - a.date || b.id - a.id);
     let i = 0;
     expect(threadFactsNewestFirst(() => ordered[i++], ctx({ shown }))).toEqual(threadFacts(rows, ctx({ shown })));
-    expect(threadFacts(rows, ctx({ shown }))).toEqual({ person: 0, waitingSince: 5 });
+    expect(threadFacts(rows, ctx({ shown }))).toMatchObject({ person: 0, waitingSince: 5 });
   });
 });
 
@@ -314,32 +314,32 @@ describe("plan 278: a thread's facts with sending services and your word", () =>
   it("an app's receipt from an address you wrote to is neither from a person nor waiting; Always makes it both", () => {
     const m = msg({ date: 5, from: "sac@tilopay.com", rfc_message_id: "abc@geopod-ismtpd-54" });
     const wrote = ctx({ written: (k) => k === "sac@tilopay.com" });
-    expect(threadFacts([m], wrote)).toEqual({ person: 0, waitingSince: null });
-    expect(threadFacts([m], ctx({ rule: (k) => (k === "sac@tilopay.com" ? true : undefined) }))).toEqual({ person: 1, waitingSince: 5 });
+    expect(threadFacts([m], wrote)).toMatchObject({ person: 0, waitingSince: null });
+    expect(threadFacts([m], ctx({ rule: (k) => (k === "sac@tilopay.com" ? true : undefined) }))).toMatchObject({ person: 1, waitingSince: 5 });
   });
 
   it("Never takes a person out of People and waiting, but an always shown sender still waits (plan 240)", () => {
     const m = msg({ date: 5, from: "ana@friends.com" });
     const never = (k: string) => (k === "ana@friends.com" ? false : undefined);
-    expect(threadFacts([m], ctx({ rule: never }))).toEqual({ person: 0, waitingSince: null });
-    expect(threadFacts([m], ctx({ rule: never, shown: (k) => k === "ana@friends.com" }))).toEqual({ person: 0, waitingSince: 5 });
+    expect(threadFacts([m], ctx({ rule: never }))).toMatchObject({ person: 0, waitingSince: null });
+    expect(threadFacts([m], ctx({ rule: never, shown: (k) => k === "ana@friends.com" }))).toMatchObject({ person: 0, waitingSince: 5 });
   });
 
   it("Always keeps the usual reply checks: answered, or only on Cc, doesn't wait", () => {
     const always = () => true;
     const asked = msg({ date: 5, from: "news@list.shop.com", list_id: "l", rfc_message_id: "q@x" });
-    expect(threadFacts([asked], ctx({ rule: always, answered: (id) => id === "q@x" }))).toEqual({ person: 1, waitingSince: null });
-    expect(threadFacts([msg({ date: 5, from: "news@list.shop.com", to: ["boss@acme.com"], cc: [ME] })], ctx({ rule: always }))).toEqual({ person: 1, waitingSince: null });
+    expect(threadFacts([asked], ctx({ rule: always, answered: (id) => id === "q@x" }))).toMatchObject({ person: 1, waitingSince: null });
+    expect(threadFacts([msg({ date: 5, from: "news@list.shop.com", to: ["boss@acme.com"], cc: [ME] })], ctx({ rule: always }))).toMatchObject({ person: 1, waitingSince: null });
   });
 
   it("a store that left out the Message-ID is asked for it once, for the inbound message, and it's reused when that's the newest", () => {
     const m = msg({ date: 5, from: "carlos@acme.com" });
     const { to_json, cc_json, rfc_message_id, ...bare } = m;
     const asked: number[] = [];
-    expect(threadFacts([bare], ctx({ details: (id) => (asked.push(id), { to_json: to_json!, cc_json: cc_json!, rfc_message_id: "1@email.amazonses.com" }) }))).toEqual({ person: 0, waitingSince: null });
+    expect(threadFacts([bare], ctx({ details: (id) => (asked.push(id), { to_json: to_json!, cc_json: cc_json!, rfc_message_id: "1@email.amazonses.com" }) }))).toMatchObject({ person: 0, waitingSince: null });
     expect(asked).toEqual([m.id]);
     asked.length = 0;
-    expect(threadFacts([bare], ctx({ details: (id) => (asked.push(id), { to_json: to_json!, cc_json: cc_json!, rfc_message_id: rfc_message_id ?? null }) }))).toEqual({ person: 1, waitingSince: 5 });
+    expect(threadFacts([bare], ctx({ details: (id) => (asked.push(id), { to_json: to_json!, cc_json: cc_json!, rfc_message_id: rfc_message_id ?? null }) }))).toMatchObject({ person: 1, waitingSince: 5 });
     expect(asked).toEqual([m.id]);
   });
 });
@@ -358,7 +358,7 @@ describe("threadFactsNewestFirst (Codex R10)", () => {
   it("equals threadFacts on 5,000 random threads", () => {
     const r = prng(17);
     const pick = <T,>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)]!;
-    const senders = [ME, ALIAS, "me+x@mine.com", "ana@friends.com", "support@shop.com", "noreply@x.com", "carlos@acme.com"];
+    const senders = [ME, ALIAS, "me+x@mine.com", "ana@friends.com", "support@shop.com", "noreply@x.com", "carlos@acme.com", "news@shop.com", "alerts@bank-security.com"];
     for (let k = 0; k < 5000; k++) {
       const rows = Array.from({ length: 1 + Math.floor(r() * 7) }, () =>
         msg({
@@ -371,6 +371,12 @@ describe("threadFactsNewestFirst (Codex R10)", () => {
           is_trash: r() < 0.2 ? 1 : 0,
           is_spam: r() < 0.1 ? 1 : 0,
           list_id: r() < 0.1 ? "l.x.com" : null,
+          // plan 412: the newsletter fact's inputs too
+          is_bulk: r() < 0.4 ? 1 : 0,
+          gmail_labels: r() < 0.15 ? '["CATEGORY_UPDATES"]' : null,
+          code: r() < 0.1 ? "123456" : null,
+          subject: r() < 0.1 ? "Your sign-in code 654321" : "Weekly news",
+          snippet: "",
           provider_msg_id: r() < 0.2 ? "local:1" : "p",
           ...(r() < 0.2 ? { rfc_message_id: `s${k}@email.amazonses.com` } : {}),
         }),
@@ -388,7 +394,7 @@ describe("threadFactsNewestFirst (Codex R10)", () => {
   it("reads only as far as it must: the newest message of a long conversation, when it is a person's", () => {
     const rows = newestFirst(Array.from({ length: 1000 }, (_, i) => msg({ date: i, from: i % 2 ? ME : "carlos@acme.com", is_sent: i % 2 })));
     let read = 0;
-    expect(threadFactsNewestFirst(() => (read++, rows[read - 1]), ctx())).toEqual({ person: 1, waitingSince: null });
+    expect(threadFactsNewestFirst(() => (read++, rows[read - 1]), ctx())).toMatchObject({ person: 1, waitingSince: null });
     // the newest is yours (999 is odd), the next one is Carlos's
     expect(read).toBe(2);
   });
@@ -396,16 +402,66 @@ describe("threadFactsNewestFirst (Codex R10)", () => {
   it("never reads past the window: a 50,000-message conversation of yours, or one entirely in the Trash, costs 200 messages (Codex review 1, #1)", () => {
     const yours = newestFirst([msg({ date: 0, from: "carlos@acme.com" }), ...Array.from({ length: 50_000 }, (_, i) => msg({ date: i + 1, from: ME, is_sent: 1, to: ["carlos@acme.com"] }))]);
     let read = 0;
-    expect(threadFactsNewestFirst(() => (read++, yours[read - 1]), ctx())).toEqual({ person: 0, waitingSince: null });
+    expect(threadFactsNewestFirst(() => (read++, yours[read - 1]), ctx())).toMatchObject({ person: 0, waitingSince: null });
     expect(read).toBe(FACTS_WINDOW);
-    expect(threadFacts(yours, ctx())).toEqual({ person: 0, waitingSince: null });
+    expect(threadFacts(yours, ctx())).toMatchObject({ person: 0, waitingSince: null });
     // Carlos's message is inside a wider window: from a person again
-    expect(threadFacts(yours, ctx(), 50_001)).toEqual({ person: 1, waitingSince: null });
+    expect(threadFacts(yours, ctx(), 50_001)).toMatchObject({ person: 1, waitingSince: null });
     const trashed = newestFirst(Array.from({ length: 50_000 }, (_, i) => msg({ date: i, from: i === 49_999 - 150 ? "carlos@acme.com" : ME, is_sent: i === 49_999 - 150 ? 0 : 1, is_trash: 1 })));
     read = 0;
-    expect(threadFactsNewestFirst(() => (read++, trashed[read - 1]), ctx())).toEqual({ person: 1, waitingSince: null });
+    expect(threadFactsNewestFirst(() => (read++, trashed[read - 1]), ctx())).toMatchObject({ person: 1, waitingSince: null });
     expect(read).toBeLessThanOrEqual(FACTS_WINDOW);
-    expect(threadFacts(trashed, ctx())).toEqual({ person: 1, waitingSince: null });
+    expect(threadFacts(trashed, ctx())).toMatchObject({ person: 1, waitingSince: null });
+  });
+});
+
+describe("plan 412: the newsletter fact", () => {
+  const news = (o: Partial<FactRow> & { from?: string } = {}) => msg({ from: "news@shop.com", is_bulk: 1, code: null, subject: "This week", snippet: "", ...o });
+
+  it("the newest visible inbound message is bulk mail or a list's: a newsletter, named by its sender's key", () => {
+    expect(threadFacts([news({ from: "News+week@Shop.com" })], ctx())).toEqual({ person: 0, waitingSince: null, newsletter: 1, newsletterFrom: "news@shop.com" });
+    expect(threadFacts([news({ is_bulk: 0, list_id: "weekly.shop.com" })], ctx())).toMatchObject({ newsletter: 1 });
+    // a reply of yours after it changes nothing here (answered is tested at read)
+    expect(threadFacts([news({ date: 1 }), msg({ date: 2, from: ME, is_sent: 1 })], ctx())).toMatchObject({ newsletter: 1 });
+    // plain mail, or a person's message after the bulk one, is none
+    expect(threadFacts([msg({ from: "shop@shop.com", code: null, subject: "x" })], ctx())).toMatchObject({ newsletter: 0, newsletterFrom: null });
+    expect(threadFacts([news({ date: 1 }), msg({ date: 2, from: "carlos@acme.com" })], ctx())).toMatchObject({ person: 1, newsletter: 0 });
+  });
+
+  it("never a person's, Gmail's Updates, a sign-in code, nor a sender named like a security desk you never wrote to", () => {
+    expect(threadFacts([news()], ctx({ rule: () => true }))).toMatchObject({ person: 1, newsletter: 0 });
+    expect(threadFacts([news({ gmail_labels: '["INBOX","CATEGORY_UPDATES"]' })], ctx())).toMatchObject({ newsletter: 0 });
+    // SQLite's rows carry the category alone
+    expect(threadFacts([news({ gmail_labels: "CATEGORY_UPDATES" })], ctx())).toMatchObject({ newsletter: 0 });
+    expect(threadFacts([news({ gmail_labels: '["CATEGORY_PROMOTIONS"]' })], ctx())).toMatchObject({ newsletter: 1 });
+    expect(threadFacts([news({ code: "123456" })], ctx())).toMatchObject({ newsletter: 0 });
+    // mail stored before plan 261: the subject says it, as the digest reads it
+    expect(threadFacts([news({ subject: "Your sign-in code is 482910" })], ctx())).toMatchObject({ newsletter: 0 });
+    const desk = news({ from: "alerts@bank-security.com" });
+    expect(threadFacts([desk], ctx())).toMatchObject({ newsletter: 0 });
+    expect(threadFacts([desk], ctx({ written: (k) => k === "alerts@bank-security.com" }))).toMatchObject({ newsletter: 1 });
+  });
+
+  it("only of the visible mail: a conversation all in the Trash, or whose bulk message is in Spam, is none", () => {
+    expect(threadFacts([news({ is_trash: 1 })], ctx())).toMatchObject({ newsletter: 0 });
+    expect(threadFacts([news({ is_spam: 1 })], ctx())).toMatchObject({ newsletter: 0 });
+    const trashed = [news({ is_trash: 1 })];
+    let i = 0;
+    expect(threadFactsNewestFirst(() => trashed[i++], ctx())).toMatchObject({ newsletter: 0 });
+    // past the window, nothing inbound is seen: none
+    const long = [news({ date: 0 }), ...Array.from({ length: FACTS_WINDOW }, (_, k) => msg({ date: k + 1, from: ME, is_sent: 1 }))];
+    expect(threadFacts(long, ctx())).toMatchObject({ newsletter: 0 });
+  });
+
+  it("a store that left the code's signs out is asked once, with the Message-ID's read", () => {
+    const { code, subject, snippet, rfc_message_id, to_json, cc_json, ...bare } = news();
+    const asked: number[] = [];
+    const details = (id: number) => (asked.push(id), { to_json: to_json!, cc_json: cc_json!, rfc_message_id: rfc_message_id ?? null, code: "777777", subject: subject!, snippet: snippet! });
+    expect(threadFacts([bare], ctx({ details }))).toMatchObject({ newsletter: 0 });
+    expect(asked).toEqual([bare.id]);
+    // and a store that answers no code (none known) keeps it
+    expect(threadFacts([bare], ctx({ details: () => ({ to_json: to_json!, cc_json: cc_json!, rfc_message_id: null }) }))).toMatchObject({ newsletter: 1 });
+    void code;
   });
 });
 

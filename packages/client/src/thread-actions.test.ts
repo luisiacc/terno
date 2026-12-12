@@ -80,6 +80,13 @@ describe("actOnThreads (plan 397)", () => {
     expect(swipeActs(row(1, { inSpam: true, inInbox: false })).trailing).toBe("notSpam");
     expect(staysInView({ ...INBOX, view: "trash" }, "moveToInbox")).toBe(false);
   });
+
+  it("plan 412: All keeps a conversation moved to a tab; Newsletters loses one starred", () => {
+    expect(staysInView({ ...INBOX, inboxPart: "all" }, "toPromotions")).toBe(true);
+    expect(staysInView({ ...INBOX, inboxPart: "main" }, "toPromotions")).toBe(false);
+    expect(staysInView({ ...INBOX, inboxPart: "newsletters" }, "star")).toBe(false);
+    expect(staysInView({ ...INBOX, inboxPart: "main" }, "star")).toBe(true);
+  });
 });
 
 describe("moves (plan 397)", () => {

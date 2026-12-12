@@ -15,7 +15,7 @@ const addr = (email: string, name = ""): Address => ({ name, email });
  * replies of yours anywhere, then core's threadFacts over each thread's
  * messages. What both stores must agree with.
  */
-export function oracleFacts(s: StoreSnapshot): Map<number, ThreadFacts> {
+export function oracleFacts(s: StoreSnapshot): Map<number, Pick<ThreadFacts, "person" | "waitingSince">> {
   const own = new Set(s.accounts.map((a) => addressKey(a.email)));
   const written = new Set<string>();
   for (const m of s.messages) {
@@ -48,7 +48,11 @@ export function oracleFacts(s: StoreSnapshot): Map<number, ThreadFacts> {
     };
     rows.set(m.threadId, [...(rows.get(m.threadId) ?? []), row]);
   }
-  return new Map(s.threads.map((t) => [t.id, threadFacts(rows.get(t.id) ?? [], ctx)]));
+  // plan 17's two (the snapshot has no codes or subjects for plan 412's newsletter fact, which core's tests hold equal)
+  return new Map(s.threads.map((t) => {
+    const { person, waitingSince } = threadFacts(rows.get(t.id) ?? [], ctx);
+    return [t.id, { person, waitingSince }];
+  }));
 }
 
 /** A thread's facts as the snapshot has them. */

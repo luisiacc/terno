@@ -248,6 +248,47 @@ describe("Gmail's tabs out of the Inbox (plan 86)", () => {
   });
 });
 
+describe("the phone's Inbox parts (plan 412)", () => {
+  // revision 8: the pills' lists, a later page, the unread filter, select-all and the counts, in a mailbox 40% newsletters,
+  // one nearly all newsletters (Main sparse) and one with none (Newsletters empty); 500 senders named out, the list's cap
+  it("Inbox, Newsletters, All and Promotions across accounts, mixed and skewed, within the navigation budgets", async () => {
+    const gmail = store.db.get<{ id: number }>("SELECT id FROM accounts WHERE kind = 'gmail' ORDER BY id LIMIT 1")!.id;
+    const inbox = store.db.all<{ id: number; from: string }>("SELECT id, last_from_email AS \"from\" FROM threads WHERE in_inbox = 1 ORDER BY id");
+    const keys = Array.from({ length: 500 }, (_, i) => `sender${i}@nowhere.test`);
+    const tabbed = inbox.filter((_, i) => i % 5 === 4).map((t) => t.id);
+    const shape = (news: (i: number) => boolean) =>
+      store.db.tx(() => {
+        store.db.run("UPDATE threads SET newsletter = 0, newsletter_from = NULL");
+        inbox.forEach((t, i) => news(i) && store.db.run("UPDATE threads SET newsletter = 1, newsletter_from = ? WHERE id = ?", t.from, t.id));
+        for (const id of tabbed) store.db.run("UPDATE threads SET tab = 1 WHERE id = ?", id);
+      });
+    try {
+      for (const [label, news] of [
+        ["40%", (i: number) => i % 5 < 2],
+        ["98%", (i: number) => i % 50 !== 0],
+        ["none", () => false],
+      ] as const) {
+        shape(news);
+        meta[`newsletters ${label}`] = store.db.get<{ c: number }>("SELECT count(*) AS c FROM threads WHERE in_inbox = 1 AND newsletter = 1")!.c;
+        for (const part of ["main", "newsletters", "all"] as const) {
+          const p = { view: "inbox" as const, part, notNewsletters: keys, now: NOW };
+          const first = await store.threads.list({ ...p, limit: 100 });
+          await gate(`parts ${label}: ${part}, first page (100)`, 5, () => store.threads.list({ ...p, limit: 100 }));
+          if (first.nextCursor) await gate(`parts ${label}: ${part}, next page`, 5, () => store.threads.list({ ...p, limit: 100, cursor: first.nextCursor! }));
+          await gate(`parts ${label}: ${part}, unread filter`, 5, () => store.threads.list({ ...p, filter: "unread", limit: 100 }));
+          await gate(`parts ${label}: ${part}, one account`, 5, () => store.threads.list({ ...p, accountId: gmail, limit: 100 }));
+          await gate(`parts ${label}: select all in ${part} (count)`, 10, () => store.threads.scopeCount({ ...p, limit: 100_000 }));
+        }
+        await gate(`parts ${label}: Promotions across accounts, first page`, 5, () => store.threads.list({ view: "inbox", tab: "promotions", accounts: accountIds, limit: 100 }));
+        await gate(`parts ${label}: the pills' counts, all accounts`, 5, () => store.threads.inboxPartCounts({ tabAccounts: accountIds, notNewsletters: keys }));
+        await gate(`parts ${label}: the pills' counts, one account`, 5, () => store.threads.inboxPartCounts({ accountId: gmail, tabAccounts: [gmail], notNewsletters: keys }));
+      }
+    } finally {
+      store.db.tx(() => store.db.run("UPDATE threads SET tab = 0, newsletter = NULL, newsletter_from = NULL"));
+    }
+  });
+});
+
 describe("Outlook's Other out of the Inbox (plan 275)", () => {
   it("60% of an Outlook account's Inbox in Other, and a sparse Other: Inbox pages, counts and Other's pages within the navigation budgets", async () => {
     const [dense, sparse] = store.db.all<{ id: number; kind: string }>("SELECT id, kind FROM accounts WHERE kind != 'gmail' ORDER BY id LIMIT 2");

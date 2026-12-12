@@ -598,6 +598,8 @@ export class TodayService {
     // what's automated stays shown (filtered at read: never empty for a moment) and is scanned again on the next read
     if (this.automated) this.automated = { ...this.automated, at: 0 };
     this.ended(todayKey(this.b.now()));
+    // plan 412: the phone's Inbox and Newsletters read these senders out at read time, so the lists and their counts move
+    this.b.notifyChanged([]);
   }
 
   /** What's gone from the mail goes from every stored digest too: nothing shown outlives what it quotes. */

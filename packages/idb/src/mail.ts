@@ -80,11 +80,11 @@ import {
   parseHandoff,
   draftSignatureSchema,
 } from "@terno/core";
-import { accountScope, inAccountScope, isAccountKind, type AccountScope } from "@terno/core";
+import { accountScope, inAccountScope, isAccountKind, type AccountScope, type InboxPartCounts } from "@terno/core";
 import type { OwnerIdentity } from "@terno/core/rpc";
 import { acceptFlagObservation, bindFlagTarget, flagObservationValid, localFlagIntent, settleFlagEffects, type FlagObservation } from "@terno/store";
 import { bindIdbPromotedFlags, idbFlags } from "./flag-intents";
-import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, keepInPage, REF_PROBE_ROWS, referenceProbe, sentOrdered, sharesReferences, operationFlagFields, type LocalFlagField, type OpPark, type DraftInput, type DraftRow, type IncomingMessage, type ListParams, type ModelDelta, type OpRow, type OwnerClaim, type MessageState, type Page, type ScopeParams, type SearchMessageDoc, type SearchThreadDoc } from "@terno/store";
+import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, keepInPage, mergeAccountIds, mergeAccountPages, REF_PROBE_ROWS, referenceProbe, sentOrdered, sharesReferences, operationFlagFields, type LocalFlagField, type OpPark, type DraftInput, type DraftRow, type IncomingMessage, type InboxPartScope, type ListParams, type ModelDelta, type OpRow, type OwnerClaim, type MessageState, type Page, type ScopeParams, type SearchMessageDoc, type SearchThreadDoc } from "@terno/store";
 import type { MemDb, Row, Table } from "./mem";
 import { accountsOutOfInbox, hiddenCategories, tabHiddenTest } from "./inbox-hidden";
 import { answeredThreads, factsReady, noteSentMail, ownAddresses, ownMailChanged, recomputeContext, referencesOfOwn, type FactsQueue } from "./facts";
@@ -118,6 +118,10 @@ export interface Ctx {
   scopes: ScopeIndex;
   /** plan 17: the threads whose facts the backfill hasn't computed yet */
   facts: FactsQueue;
+  /** plan 412: the threads whose newsletter fact it hasn't worked out yet */
+  newsletters: FactsQueue;
+  /** plan 412: the Inbox's newsletters by recency (SQLite's `threads_news_date`): Newsletters never walks the rest */
+  newsletterOrder: ThreadOrder;
   /** the late tables (messages…) are in: until then a thread's messages read as none (plan 64: spam mail isn't known yet) */
   late?: { loaded: boolean };
   /** a message's stored body: written by this command, read ahead of it, or absent; throws if it wasn't read ahead */
@@ -945,6 +949,9 @@ export function setMessageBody(c: Ctx, messageId: number, bodyText: string | nul
   else T(c, "message_bodies").put({ message_id: messageId, body_text: bodyText, body_html: bodyHtml, capture_id: capture?.id ?? null, body_preview: capture?.preview ?? null });
   if (capture) { T(c, "body_heads").put({ message_id: messageId, capture_id: capture.id }); T(c, "body_captures").update(T(c, "body_captures").get(capture.id)!, { message_id: messageId }); }
   else T(c, "body_heads").delete(messageId);
+  // plan 412: a code the body brought makes no newsletter: its thread's fact is worked out again (in the Inbox meanwhile)
+  const thread = code ? T(c, "threads").get(row.thread_id) : undefined;
+  if (thread?.newsletter === 1) T(c, "threads").update(thread, { newsletter: null, newsletter_from: null });
 }
 
 function newer(x: R, y: R): boolean {
@@ -1033,6 +1040,9 @@ export function recomputeThreads(c: Ctx, threadIds: Iterable<number>): void {
       in_spam: visible > 0 && visibleNonspam === 0 ? 1 : 0,
       person: f ? f.person : null,
       waiting_since: f ? f.waitingSince : null,
+      // plan 412
+      newsletter: f ? f.newsletter : null,
+      newsletter_from: f ? f.newsletterFrom : null,
     });
     written.push(threadId);
   }
@@ -1263,10 +1273,10 @@ export const SEARCH_VIEW_TEST: Record<SearchView, (t: R) => boolean> = { ...VIEW
  * one index lookup): never the hidden categories' member lists, which a
  * membership change would make the next read rebuild and sort whole (Codex review).
  */
-export function inboxHiddenTest(c: Ctx): ((threadId: number) => boolean) | null {
+export function inboxHiddenTest(c: Ctx, tabs = true): ((threadId: number) => boolean) | null {
   const hidden = hiddenCategories(c.db);
-  // plan 86: a Gmail tab its account keeps apart (a column of the thread row)
-  const tabbed = tabHiddenTest(c.db);
+  // plan 86: a Gmail tab its account keeps apart (a column of the thread row); plan 412: All shows them (`tabs` false)
+  const tabbed = tabs ? tabHiddenTest(c.db) : null;
   if (!hidden && !tabbed) return null;
   const memberships = T(c, "thread_categories");
   const threads = T(c, "threads");
@@ -1290,12 +1300,31 @@ export function inboxHiddenTest(c: Ctx): ((threadId: number) => boolean) | null 
  */
 function hiddenFor(c: Ctx, p: ScopeParams): ((threadId: number) => boolean) | null {
   if ((p.view !== "inbox" && p.view !== "sent") || p.categoryId !== undefined || p.folder !== undefined || p.tab !== undefined) return null;
-  const hidden = p.view === "inbox" ? inboxHiddenTest(c) : null;
+  const hidden = p.view === "inbox" ? inboxHiddenTest(c, p.part !== "all") : null;
   // plan 326: a space's Inbox and Sent hold an account out of the all-accounts ones (the space names it)
   const out = p.accountId === undefined && p.accounts === undefined ? accountsOutOfInbox(c.db) : null;
   if (!out) return hidden;
   const threads = T(c, "threads");
   return (id) => out.has(threads.get(id)?.account_id as number) || !!hidden?.(id);
+}
+
+/** Plan 412: the Inbox's newsletters as the fact says (`newsletterOrder` keeps these): what the reader tests comes after. */
+export const NEWSLETTER_ROW = (t: R): boolean => t.in_inbox === 1 && t.newsletter === 1;
+
+/**
+ * Plan 412 (SQLite's newsletterSql): a newsletter of the plain Inbox at read: its fact, and none starred, answered or
+ * Social, nor from a sender kept in the Inbox (plan 166's list, the shown senders).
+ */
+export function newsletterTest(keys: readonly string[] | undefined): (t: R) => boolean {
+  const kept = keys?.length ? new Set(keys) : null;
+  return (t) => NEWSLETTER_ROW(t) && t.is_starred === 0 && t.has_sent === 0 && t.tab !== 2 && !kept?.has(t.newsletter_from as string);
+}
+
+/** Plan 412: the plain Inbox's part's own test beyond its hiding (All's is the hiding without the tabs): null for none. */
+function partTest(p: ScopeParams): ((t: R) => boolean) | null {
+  if (p.view !== "inbox" || p.part === undefined || p.part === "all") return null;
+  const news = newsletterTest(p.notNewsletters);
+  return p.part === "newsletters" ? news : (t) => !news(t);
 }
 
 /** Does a thread pass a tab list's view, account and filter (Waiting: inside its window)? */
@@ -1310,7 +1339,19 @@ function tabKeeps(p: ScopeParams): (t: R | undefined) => t is R {
  * Plan 86: a page of a Gmail tab, from the tab's own index (account, tab): one walk of its members keeping the
  * newest `limit + 1` that pass, so a sparse or empty tab never walks the mailbox.
  */
-function tabPage(c: Ctx, p: ListParams): Page {
+function tabPage(c: Ctx, p: ListParams, scope: AccountScope): Page {
+  // plan 412: a tab across accounts is each account's own walk, merged (as SQLite's space reads it)
+  if (scope.kind === "set") {
+    const page = mergeAccountPages(scope.ids.map((accountId) => tabPage(c, { ...p, accountId, accounts: undefined, keepIds: undefined }, { kind: "one", id: accountId })), p.limit);
+    if (!listFilterOf(p) || !p.keepIds?.length) return page;
+    const threads = T(c, "threads");
+    const before = (t: R) => !p.cursor || t.last_date < p.cursor.lastDate || (t.last_date === p.cursor.lastDate && t.id < p.cursor.id);
+    const kept = scope.ids.flatMap((accountId) => {
+      const inView = tabKeeps({ ...p, accountId, filter: undefined, unreadOnly: false });
+      return [...new Set(p.keepIds)].map((id) => threads.get(id)).filter((t): t is R => inView(t) && before(t));
+    });
+    return keepInPage(page, kept.map((t) => toSummary(c, t)));
+  }
   const threads = T(c, "threads");
   const pass = tabKeeps(p);
   const before = (t: R) => !p.cursor || t.last_date < p.cursor.lastDate || (t.last_date === p.cursor.lastDate && t.id < p.cursor.id);
@@ -1341,7 +1382,9 @@ function tabPage(c: Ctx, p: ListParams): Page {
 }
 
 /** A tab's thread ids above `after`, ascending: its members that pass, sorted (a tab is a part of one Inbox). */
-function tabScopeIds(c: Ctx, p: ScopeParams & { after?: number; limit: number }): number[] {
+function tabScopeIds(c: Ctx, p: ScopeParams & { after?: number; limit: number }, scope: AccountScope): number[] {
+  // plan 412: across accounts, each account's, merged
+  if (scope.kind === "set") return mergeAccountIds(scope.ids.map((accountId) => tabScopeIds(c, { ...p, accountId, accounts: undefined }, { kind: "one", id: accountId })), p.limit);
   const threads = T(c, "threads");
   const pass = tabKeeps(p);
   const after = p.after ?? 0;
@@ -1411,18 +1454,20 @@ export function listThreads(c: Ctx, asked: ListParams): Page {
   if (!s) return { items: [], nextCursor: null };
   const { p, reaches } = s;
   if (p.folder !== undefined) return folderPage(c, p);
-  if (p.tab !== undefined) return tabPage(c, p);
+  if (p.tab !== undefined) return tabPage(c, p, s.scope);
   const threads = T(c, "threads");
   const filter = listFilterOf(p);
   // plan 391: Sent walks its own order (the last you sent), filtered or not, testing the filter on its rows
   const bySent = sentOrdered(p);
-  const order = bySent ? c.sentOrder : filter ? c.filterOrders[filter] : c.order;
+  // plan 412: Newsletters walks the Inbox's newsletters alone (a filter's order still wins: it's the sparser)
+  const order = bySent ? c.sentOrder : filter ? c.filterOrders[filter] : p.part === "newsletters" ? c.newsletterOrder : c.order;
   const date = bySent ? sentKey : (t: R) => t.last_date as number;
   const summary = bySent ? (t: R) => sentSummary(c, t) : (t: R) => toSummary(c, t);
   const ids = order.current(threads);
   const test = VIEW_TEST[p.view];
   const inCategory = p.categoryId === undefined ? null : T(c, "thread_categories");
   const hidden = hiddenFor(c, p);
+  const inPart = partTest(p);
   // waiting: the window at the caller's clock; its order is by date and waiting_since <= last_date, so the walk stops at the cutoff
   // (Sent's order is by another date: there a thread outside the window is skipped)
   const cutoff = filter === "waiting" ? waitingFrom(p.now) : null;
@@ -1441,6 +1486,7 @@ export function listThreads(c: Ctx, asked: ListParams): Page {
     if (!reaches(t.account_id)) continue;
     if (inCategory && !inCategory.has(t.id, p.categoryId)) continue;
     if (hidden?.(t.id)) continue;
+    if (inPart && !inPart(t)) continue;
     rows.push(t);
   }
   const hasMore = rows.length > p.limit;
@@ -1452,7 +1498,7 @@ export function listThreads(c: Ctx, asked: ListParams): Page {
   const after = (t: R) => !p.cursor || date(t) < p.cursor.lastDate || (date(t) === p.cursor.lastDate && t.id < p.cursor.id);
   const kept = [...new Set(p.keepIds)]
     .map((id) => threads.get(id))
-    .filter((k): k is R => !!k && test(k) && reaches(k.account_id) && (!inCategory || inCategory.has(k.id, p.categoryId)) && !hidden?.(k.id) && after(k));
+    .filter((k): k is R => !!k && test(k) && reaches(k.account_id) && (!inCategory || inCategory.has(k.id, p.categoryId)) && !hidden?.(k.id) && (!inPart || inPart(k)) && after(k));
   return keepInPage(page, kept.map(summary));
 }
 
@@ -1462,7 +1508,7 @@ export function scopeThreadIds(c: Ctx, asked: ScopeParams & { after?: number; li
   if (!s) return [];
   const { p, reaches } = s;
   if (p.folder !== undefined) return folderScopeIds(c, p);
-  if (p.tab !== undefined) return tabScopeIds(c, p);
+  if (p.tab !== undefined) return tabScopeIds(c, p, s.scope);
   const threads = T(c, "threads");
   const test = VIEW_TEST[p.view];
   // ascending ids, seeked past the last page and walked until this one is full
@@ -1472,10 +1518,11 @@ export function scopeThreadIds(c: Ctx, asked: ScopeParams & { after?: number; li
   const cutoff = filter === "waiting" ? waitingFrom(p.now) : null;
   const ids = p.categoryId !== undefined ? c.scopes.category(c, p.categoryId) : filter ? c.scopes.matching(c, filter) : c.scopes.threads(c);
   const hidden = hiddenFor(c, p);
+  const inPart = partTest(p);
   const out: number[] = [];
   for (let i = seekAfter(ids, p.after ?? 0); i < ids.length && out.length < p.limit; i++) {
     const t = threads.get(ids[i]!);
-    if (t && test(t) && reaches(t.account_id) && (!filter || FILTER_TEST[filter](t)) && (cutoff === null || t.waiting_since >= cutoff) && !hidden?.(t.id)) out.push(t.id as number);
+    if (t && test(t) && reaches(t.account_id) && (!filter || FILTER_TEST[filter](t)) && (cutoff === null || t.waiting_since >= cutoff) && !hidden?.(t.id) && (!inPart || inPart(t))) out.push(t.id as number);
   }
   return out;
 }
@@ -1491,11 +1538,12 @@ function waitingScope(c: Ctx, p: ScopeParams & { after?: number; limit: number }
   const cutoff = waitingFrom(p.now);
   const after = p.after ?? 0;
   const hidden = hiddenFor(c, p);
+  const inPart = partTest(p);
   const ids: number[] = [];
   for (const id of c.filterOrders.waiting.current(threads)) {
     const t = threads.get(id)!;
     if (t.last_date < cutoff) break;
-    if (t.waiting_since >= cutoff && id > after && test(t) && reaches(t.account_id) && !hidden?.(id)) ids.push(id);
+    if (t.waiting_since >= cutoff && id > after && test(t) && reaches(t.account_id) && !hidden?.(id) && (!inPart || inPart(t))) ids.push(id);
   }
   return ids.sort((x, y) => x - y).slice(0, p.limit);
 }
@@ -1608,6 +1656,49 @@ export function getCounts(c: Ctx, now: number, accounts?: readonly number[]): Co
     categoryUnread[tc.category_id] = (categoryUnread[tc.category_id] ?? 0) + (t.unread_count > 0 ? 1 : 0);
   }
   return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(c, out, scope), ...waitingCounts(c, now, scope), folderUnread: folderUnreadCounts(c), tabUnread, viewUnread };
+}
+
+/** Plan 412: see the store's `newsletterSenders`. */
+export function newsletterSenders(c: Ctx, threadIds: readonly number[]): { threadId: number; email: string; name: string }[] {
+  const threads = T(c, "threads");
+  const messages = T(c, "messages");
+  const out: { threadId: number; email: string; name: string }[] = [];
+  for (const id of threadIds) {
+    const t = threads.get(id);
+    if (!t || t.newsletter !== 1 || t.newsletter_from == null) continue;
+    const key = String(t.newsletter_from);
+    let m: Row | undefined;
+    for (const r of messages.by("fk_thread_id", id)) if (addressKey(String(r.from_email ?? "")) === key && (!m || r.date > (m.date as number) || (r.date === m.date && r.id > (m.id as number)))) m = r;
+    out.push({ threadId: id, email: m ? String(m.from_email) : key, name: m ? cleanFromName(String(m.from_name ?? "")) : "" });
+  }
+  return out;
+}
+
+/**
+ * Plan 412 (SQLite's inboxPartCounts): unread threads in each of the phone's pills, with the lists' own tests, from the
+ * unread order (never the read mailbox); Promotions from the tab's unread index over the accounts the backend resolved.
+ */
+export function inboxPartCounts(c: Ctx, s: InboxPartScope): InboxPartCounts {
+  const out: InboxPartCounts = { main: 0, newsletters: 0, promotions: 0, all: 0 };
+  const threads = T(c, "threads");
+  // an empty scope reaches nothing, Promotions included (Astra's code review 9)
+  const scope = accountScope(s);
+  if (scope.kind === "none") return out;
+  for (const id of new Set(s.tabAccounts)) out.promotions += threads.bucket("tab_unread", id, TAB_CODE.promotions)?.size ?? 0;
+  // all accounts leave plan 238's out; a space names its own
+  const kept = scope.kind === "all" ? accountsOutOfInbox(c.db) : null;
+  const hidden = inboxHiddenTest(c, false);
+  const tabbed = tabHiddenTest(c.db);
+  const news = newsletterTest(s.notNewsletters);
+  for (const id of c.filterOrders.unread.current(threads)) {
+    const t = threads.get(id)!;
+    if (t.in_inbox !== 1 || !inAccountScope(scope, t.account_id) || kept?.has(t.account_id) || hidden?.(id)) continue;
+    out.all++;
+    if (tabbed?.(t)) continue;
+    if (news(t)) out.newsletters++;
+    else out.main++;
+  }
+  return out;
 }
 
 /** Inbox threads waiting for your reply (plan 17): the waiting order from the top to the cutoff; unknown while facts are pending. */

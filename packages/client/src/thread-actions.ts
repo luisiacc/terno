@@ -23,7 +23,12 @@ export interface ListPlace {
   query: string;
   followups?: boolean;
   putAway?: boolean;
+  /** plan 412: one of the phone's Inbox pills (absent: the plain Inbox, the desktop's) */
+  inboxPart?: InboxPart;
 }
+
+/** plan 412: the Inbox without its newsletters, its newsletters, or all of it (Gmail's tabs included) */
+export type InboxPart = "main" | "newsletters" | "all";
 
 /** The plain Inbox: no category, folder, tab or search (plan 86) */
 export function inPlainInbox(s: ListPlace): boolean {
@@ -40,6 +45,9 @@ export function staysInView(s: ListPlace, action: ThreadAction): boolean {
   // plan 282: back in the Inbox, or somewhere its placement no longer holds (Trash, Spam), it leaves Put away; archived
   // again it's where it was (nothing changed, it stays)
   if (s.putAway) return !(action === "trash" || action === "spam" || action === "moveToInbox" || action === "notSpam" || isCategoryAction(action));
+  // plan 412: All holds every tab; a starred conversation is no newsletter
+  if (s.inboxPart === "all" && isCategoryAction(action)) return true;
+  if (s.inboxPart === "newsletters" && action === "star") return false;
   // plan 86: a Gmail tab holds its own category only; the Inbox none of the tabs (Move to Inbox takes a thread out of them)
   if (isCategoryAction(action)) return s.gmailTab ? action === TAB_ACTION[s.gmailTab] : !(inPlainInbox(s) && (action === "toPromotions" || action === "toSocial" || action === "toOther"));
   if (action === "moveToInbox" && s.gmailTab) return false;

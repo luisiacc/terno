@@ -59,6 +59,7 @@ import type {
   FlagSnapshotRequest,
   FlagSnapshotPage,
   IncomingMessage,
+  InboxPartScope,
   ListParams,
   ModelDelta,
   MovePhase,
@@ -485,6 +486,13 @@ export interface MailStore {
     /** `now`: the clock the waiting count reads its window from (plan 17) */
     /** `accounts` (plan 326): a space's counts (see the engines' getCounts) */
     counts(now: number, accounts?: readonly number[]): Promise<Counts>;
+    /** plan 412: unread threads in each of the phone's pills, with exactly the lists' predicates (`part`, a tab over `tabAccounts`) */
+    inboxPartCounts(scope: InboxPartScope): Promise<import("@terno/core").InboxPartCounts>;
+    /**
+     * plan 412: the sender each conversation's newsletter fact names (`newsletter_from`), as its newest message from them
+     * wrote it (address and name); a conversation that's no newsletter is left out
+     */
+    newsletterSenders(threadIds: readonly number[]): Promise<{ threadId: number; email: string; name: string }[]>;
     /** resolves account:/category: and searches within one unit of work */
     /** an RPC cursor without revision/key (older renderers) continues this query */
     /** `signal`: the caller no longer wants the answer (a newer search); a slow path may stop and reject with SearchCancelledError */
@@ -517,7 +525,7 @@ export interface MailStore {
     /** `newMail` (plan 131 revision 5): live mail it inserts is new mail the named features want (ai_new_mail), in the same commit */
     /** a message marked `ternoJoin` (plan 320 §4.7 item 6) is dropped: no row is written for it */
     ingest(batch: readonly IncomingMessage[], o: { applyFilters: boolean; now: number; classifier: ClassifierInput | null; observation?: FlagObservation; check?: () => void; forwardEligible?: boolean; newMail?: import("./ai-summaries").NewMailWants; liveSent?: { wanted: boolean; since?: number | null }; /** plan 204: live received mail the dated reader wants (on: mail since `since`) */ datedMail?: { since: number | null }; /** plan 280: live received mail the follow-ups reader wants for promises owed to you */ owedMail?: { since: number | null }; /** plan 321 §5: on a syncing device, how filters' mailbox actions run (absent: as today) */ filterSync?: import("./category-sync").IngestFilterSync }): Promise<IngestOutcome>;
-    setBody(messageId: number, text: string | null, html: string | null, o: { bodyParts?: import("@terno/core").ExactBodyParts; preparedBodyTokens?: Uint16Array[]; now: number; classifier: ClassifierInput | null; attachments?: import("./types").IncomingAttachment[]; captureUnavailable?: "size"; repair?: import("@terno/core").CaptureTicket; check?: () => void; expected?: { accountId: number; threadId: number; providerMsgId: string }; /** plan 321 §5: on a syncing device, a body filter's mailbox actions run only for mail that came in live */ filterSync?: import("./category-sync").FilterSync }): Promise<{ touched: number[]; deltas: ModelDelta[]; auto: ClassifyResult["auto"]; opIds: string[]; /** plan 282 */ placed?: number[] } & FlagReconciliation>;
+    setBody(messageId: number, text: string | null, html: string | null, o: { bodyParts?: import("@terno/core").ExactBodyParts; preparedBodyTokens?: Uint16Array[]; now: number; classifier: ClassifierInput | null; attachments?: import("./types").IncomingAttachment[]; captureUnavailable?: "size"; repair?: import("@terno/core").CaptureTicket; check?: () => void; expected?: { accountId: number; threadId: number; providerMsgId: string }; /** plan 321 §5: on a syncing device, a body filter's mailbox actions run only for mail that came in live */ filterSync?: import("./category-sync").FilterSync }): Promise<{ touched: number[]; deltas: ModelDelta[]; auto: ClassifyResult["auto"]; opIds: string[]; /** plan 282 */ placed?: number[]; /** plan 412: the body moved its conversation into or out of Newsletters (lists that don't show it must look again) */ newsletterChanged?: boolean } & FlagReconciliation>;
     /** provider state for existing messages; preserves fields affected by queued/running ops inside the same unit */
     updateFlags(accountId: number, updates: readonly FlagUpdate[], observation?: FlagObservation, check?: () => void): Promise<{ touched: number[] } & FlagReconciliation>;
     remove(messageIds: readonly number[], check?: () => void): Promise<{ touched: number[] }>;

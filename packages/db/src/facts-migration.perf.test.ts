@@ -62,3 +62,30 @@ it(`migrates a v13 mailbox of 57,000 conversations to today in ≤ ${MIGRATION_M
     await s.close();
   }
 });
+
+// plan 412 (revision 7): v97 leaves the newsletter fact NULL on a mailbox whose other facts are done; its own backfill's
+// first slices, cold, within the same budget
+it(`after v97 at 57,000 conversations the newsletter backfill's first slices stay within ${SLICE_MS} ms`, { timeout: 300_000 }, async () => {
+  const path = scratch.path("newsletters.db");
+  copyMailbox(LARGE_MAILBOX, path);
+  const reset = openDatabase(path);
+  reset.run("UPDATE threads SET newsletter = NULL, newsletter_from = NULL");
+  const ready = reset.get<{ c: number }>("SELECT count(*) AS c FROM threads WHERE person IS NULL")!.c;
+  reset.close();
+  const s = new SqlMailStore(openDatabase(path), { checkpointWorker: true });
+  try {
+    expect(await s.facts.idle()).toBe(false);
+    const slices: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const t = performance.now();
+      await s.facts.backfill({ limit: 64 });
+      slices.push(performance.now() - t);
+      await s.settle?.();
+    }
+    const worst = Math.max(...slices);
+    stats.push({ name: `v97: first 40 newsletter slices of 64, cold (${ready} person facts pending): slowest ${worst.toFixed(1)} ms`, budgetMs: SLICE_MS, p50: worst, p95: worst, max: worst, iterations: slices.length });
+    expect(worst).toBeLessThanOrEqual(SLICE_MS * MULT);
+  } finally {
+    await s.close();
+  }
+});

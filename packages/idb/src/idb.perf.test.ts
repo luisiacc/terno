@@ -614,6 +614,63 @@ it("plan 326: a space of the two smallest accounts pages, filters, scopes and co
   expect(counts.ms, "space: counts").toBeLessThanOrEqual(5 * MULT);
 }, 900_000);
 
+// plan 412, revisions 8 and 9: the phone's pills in a mailbox 40% newsletters, one nearly all (Main sparse) and one with none;
+// Newsletters walks its own order (cold, then pages), the tab across accounts merges the accounts' walks; 500 senders named out
+it("plan 412: Inbox, Newsletters, All and Promotions across accounts, mixed and skewed: cold, pages, scopes and counts within a frame", async () => {
+  const inbox = seeded.threads.filter((t) => t.inInbox);
+  const accounts = [...new Set(seeded.threads.map((t) => t.accountId))];
+  const keys = Array.from({ length: 500 }, (_, i) => `sender${i}@nowhere.test`);
+  const tabbed = new Set(inbox.filter((_, i) => i % 5 === 4).map((t) => t.id));
+  const at = new Map(inbox.map((t, i) => [t.id, i]));
+  try {
+    for (const [label, news] of [
+      ["40%", (i: number) => i % 5 < 2],
+      ["98%", (i: number) => i % 50 !== 0],
+      ["none", () => false],
+    ] as const) {
+      threadRewrite((t) => {
+        const i = at.get(t.id as number);
+        const on = i !== undefined && news(i);
+        return { newsletter: on ? 1 : 0, newsletter_from: on ? t.last_from_email : null, tab: tabbed.has(t.id as number) ? 1 : 0 };
+      });
+      const cold = await timed(() => store.threads.list({ view: "inbox", part: "newsletters", notNewsletters: keys, now: NOW, limit: 100 }));
+      console.log(`parts ${label}: Newsletters, cold first page ${cold.ms.toFixed(2)} ms`);
+      expect(cold.ms, `parts ${label}: Newsletters, cold`).toBeLessThanOrEqual(FRAME * MULT);
+      for (const part of ["main", "newsletters", "all"] as const) {
+        for (const [what, over] of [
+          ["pages", {}],
+          ["unread", { filter: "unread" as const }],
+          ["one account", { accountId: accounts[0]! }],
+        ] as const) {
+          const samples: Sample[] = [];
+          let cursor: { lastDate: number; id: number } | undefined;
+          for (let i = 0; i < 5; i++) {
+            const r = await sampleAsync(() => store.threads.list({ view: "inbox", part, notNewsletters: keys, now: NOW, limit: 100, cursor, ...over }));
+            samples.push(r);
+            if (!r.result.nextCursor) break;
+            cursor = r.result.nextCursor;
+          }
+          const worst = Math.max(...settle(samples).ms);
+          console.log(`parts ${label}: ${part} ${what}, worst page ${worst.toFixed(2)} ms`);
+          expect(worst, `parts ${label}: ${part} ${what}`).toBeLessThanOrEqual(FRAME * MULT);
+        }
+        const scope = await warm(() => store.threads.scopeCount({ view: "inbox", part, notNewsletters: keys, now: NOW, limit: 100_000 }));
+        console.log(`parts ${label}: select all in ${part} (count) ${scope.ms.toFixed(2)} ms`);
+        expect(scope.ms, `parts ${label}: select all in ${part}`).toBeLessThanOrEqual(FRAME * MULT);
+      }
+      const promo = await warm(() => store.threads.list({ view: "inbox", tab: "promotions", accounts, limit: 100 }));
+      const counts = await warm(() => store.threads.inboxPartCounts({ tabAccounts: accounts, notNewsletters: keys }));
+      const one = await warm(() => store.threads.inboxPartCounts({ accountId: accounts[0]!, tabAccounts: [accounts[0]!], notNewsletters: keys }));
+      console.log(`parts ${label}: Promotions across accounts ${promo.ms.toFixed(2)} ms, counts ${counts.ms.toFixed(2)} ms, one account's ${one.ms.toFixed(2)} ms`);
+      expect(promo.ms, `parts ${label}: Promotions across accounts`).toBeLessThanOrEqual(FRAME * MULT);
+      expect(counts.ms, `parts ${label}: counts`).toBeLessThanOrEqual(FRAME * MULT);
+      expect(one.ms, `parts ${label}: one account's counts`).toBeLessThanOrEqual(FRAME * MULT);
+    }
+  } finally {
+    threadRewrite(() => ({ newsletter: null, newsletter_from: null, tab: 0 }));
+  }
+}, 900_000);
+
 it("the unread filter pages from its own order: a cold build, every page, and 5,000 reads at once each within a frame", async () => {
   const all = seeded.threads;
   const unread = all.filter((t) => t.unreadCount > 0);

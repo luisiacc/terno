@@ -129,7 +129,7 @@ import { oneFolderAccounts, placeReadFolder } from "./message-folders";
 import { tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, factsIdle, latestCode, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { changeOwner, claimOwner, getOwner } from "./owner";
-import { countScopeThreads, getCounts, getSummaries, getThread, isCurrentStamp, readThreadForSelection, listThreads, scopeThreadIds, SUMMARY_COLUMNS, toSummary, type SummaryRow } from "./queries";
+import { countScopeThreads, getCounts, inboxPartCounts, newsletterSenders, getSummaries, getThread, isCurrentStamp, readThreadForSelection, listThreads, scopeThreadIds, SUMMARY_COLUMNS, toSummary, type SummaryRow } from "./queries";
 import {
   accountStamp,
   awaitAuthOp,
@@ -501,6 +501,8 @@ export class SqlMailStore implements MailStore {
       } finally { source.close?.(); }
     }),
     counts: async (now, accounts) => getCounts(this.db, now, accounts),
+    inboxPartCounts: async (s) => inboxPartCounts(this.db, s),
+    newsletterSenders: async (ids) => newsletterSenders(this.db, ids),
     search: async (req) => this.bodyCommand(() => this.searchPage(req)),
     searchText: async (p) => this.bodyCommand(async () => {
       const search = resolveQuery(this.db, p);
@@ -815,12 +817,15 @@ export class SqlMailStore implements MailStore {
         if (accountId !== undefined) completeCapture(sqlCaptureStorage(this.db), accountId, repair);
         const flagBefore = flagEpochs(sqlFlags(this.db));
         if (this.db.get("SELECT 1 FROM imap_identity_holds WHERE message_id=?", messageId)) return { touched: [], deltas: [], auto: new Map(), opIds: [] };
+        // plan 412 (Astra's code review 1): a body can move its conversation between the Inbox's parts (a code it brings)
+        const wasNewsletter = sqlNewsletter(this.db, messageId);
         if (!captureUnavailable) setMessageBody(this.db, messageId, body.bodyText, body.bodyHtml, "full", body.bodyCapture);
         if (staged !== undefined && !captureUnavailable) replaceAttachments(this.db, messageId, staged);
         const owner = this.db.get<{ thread_id: number }>("SELECT thread_id FROM messages WHERE id = ?", messageId);
         if (captureUnavailable) this.db.run("UPDATE messages SET attachments_captured = 2 WHERE id = ?", messageId);
         if (owner) recomputeThreads(this.db, [owner.thread_id]);
-        if (captureUnavailable) return { touched: owner ? [owner.thread_id] : [], deltas: [], auto: new Map(), opIds: [] };
+        const newsletterChanged = sqlNewsletter(this.db, messageId) !== wasNewsletter;
+        if (captureUnavailable) return { touched: owner ? [owner.thread_id] : [], deltas: [], auto: new Map(), opIds: [], newsletterChanged };
         const opIds: string[] = [];
         const folderMoves: FolderFilterMove[] = [];
         const watch = this.placementWatch(true, classifier, () => (owner ? [owner.thread_id] : []));
@@ -836,7 +841,7 @@ export class SqlMailStore implements MailStore {
         this.writeDone(run);
         const placed = watch?.commit(now) ?? [];
         if (owner) touched.add(owner.thread_id);
-        return { touched: [...touched], deltas: c.deltas, auto: c.auto, opIds, placed, ...flagReconciliation(sqlFlags(this.db), flagBefore) };
+        return { touched: [...touched], deltas: c.deltas, auto: c.auto, opIds, placed, newsletterChanged, ...flagReconciliation(sqlFlags(this.db), flagBefore) };
       }));
       }, check); } finally { if (body.bodyCapture) await finishBodyStage(this.db, body.bodyCapture.id, this.yieldTo); }
     }),
@@ -2207,6 +2212,11 @@ export class SqlMailStore implements MailStore {
 }
 
 /** Summaries of threads already in (last_date DESC, id DESC) order, in one prepared statement whatever their number. */
+/** Plan 412: whether a message's conversation is in Newsletters by its fact (what a body can change). */
+function sqlNewsletter(db: Db, messageId: number): boolean {
+  return db.get<{ n: number | null }>("SELECT t.newsletter AS n FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ?", messageId)?.n === 1;
+}
+
 function summariesInOrder(db: Db, ids: readonly number[]): ThreadSummary[] {
   if (ids.length === 0) return [];
   return db

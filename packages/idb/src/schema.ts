@@ -78,10 +78,12 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * `sync_rev` and `message_id` read as none when absent (a send from here alone).
  * Version 49 adds the cancels kept for the server (SQL v96, plan 371's Astra review); v96's `scheduled_sends.sync_acct`,
  * `minted_at`, `pub_rev` and `cancel_at` read as none when absent, and `shared_sends.acct` and `send_reports.acct` as "".
+ * SQL v97 (plan 412) adds `threads.newsletter` and `newsletter_from`: absent ones read as not yet worked out (in Inbox) and
+ * the facts backfill fills them, so no version change; SQL's `threads_news_*` indexes are in-memory orders here.
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
-export const LOGICAL_SCHEMA = 96;
+export const LOGICAL_SCHEMA = 97;
 /** the last logical schema that changed what the instant search index holds (its snapshots carry it) */
 export const SEARCH_SCHEMA = 7;
 

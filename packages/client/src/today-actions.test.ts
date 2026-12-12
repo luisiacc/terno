@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RpcLike } from "./rpc";
-import { archiveNewsletters, notNewsletter, taskAct, taskMenu } from "./today-actions";
+import { archiveNewsletters, notNewsletter, notNewsletterThreads, taskAct, taskMenu } from "./today-actions";
 
 function fake(undoId: string | null = "u1") {
   const calls: [string, unknown][] = [];
@@ -57,7 +57,21 @@ describe("What matters' acts, on every host (plan 375)", () => {
       ["today.digestArchive", { items: [{ threadId: 5, lastDate: 1, messageCount: 2, fromEmail: "a@x.example" }] }],
       ["threads.undo", { undoId: 9 }],
       ["today.notNewsletter", { senders: [{ email: "a@x.example", name: "A" }] }],
-      ["today.newsletterAgain", { email: "a@x.example", id: "a@1" }],
+      ["today.notNewslettersUndo", { remove: [{ email: "a@x.example", id: "a@1" }], restore: [] }],
+    ]);
+  });
+
+  it("Not a newsletter's Undo puts back the sender the cap dropped (Astra's review of plan 412, 5)", async () => {
+    const calls: [string, unknown][] = [];
+    const added = [{ id: "n@2", email: "n@x.example", name: "", at: 2 }];
+    const evicted = [{ id: "o@1", email: "old@x.example", name: "Old", at: 1 }];
+    const rpc = { call: (m: string, p: unknown) => (calls.push([m, p]), Promise.resolve(m === "today.notNewsletterThreads" ? { added, evicted } : { restored: 1 })), on: () => () => {} } as unknown as RpcLike;
+    const r = await notNewsletterThreads(rpc, [7]);
+    await r!.undo();
+    expect(r!.sender).toBe("n@x.example");
+    expect(calls).toEqual([
+      ["today.notNewsletterThreads", { threadIds: [7] }],
+      ["today.notNewslettersUndo", { remove: [{ email: "n@x.example", id: "n@2" }], restore: evicted }],
     ]);
   });
 });

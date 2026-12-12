@@ -461,6 +461,26 @@ export class MemDb {
     return { writes, ...(opPreimages ? { opPreimages } : {}) };
   }
 
+  /**
+   * Plan 412: of `keys` of `table` the uncommitted unit touched, those whose row it changed only in `columns` (an update,
+   * the row there before and after): what an observer that reads none of those columns needn't hear about.
+   */
+  onlyChanged(table: string, keys: readonly Key[], columns: ReadonlySet<string>): Set<Key> {
+    const first = new Map<Key, Row | undefined>();
+    for (const e of [...(this.pending ?? []), ...(this.undo ?? [])]) if (e.wasAbsent === undefined && e.table.spec.name === table && !first.has(e.key)) first.set(e.key, e.prev);
+    const rows = this.table(table).rows;
+    const out = new Set<Key>();
+    for (const k of keys) {
+      const was = first.get(k);
+      const is = rows.get(k);
+      if (!was || was === BLIND || !is) continue;
+      let quiet = true;
+      for (const c of new Set([...Object.keys(was), ...Object.keys(is)])) if (!columns.has(c) && was[c] !== is[c]) { quiet = false; break; }
+      if (quiet) out.add(k);
+    }
+    return out;
+  }
+
   /** keys of the given tables the uncommitted unit touched (deletes included) */
   touched(tables: readonly string[]): Map<string, Key[]> {
     const out = new Map<string, Key[]>(tables.map((t) => [t, []]));

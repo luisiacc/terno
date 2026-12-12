@@ -446,7 +446,7 @@ describe("migration v14: people and waiting for your reply (plan 17)", () => {
     const before = db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id");
     expect(migrate(db)).toEqual({ from: 13, to: SCHEMA_VERSION });
     const after = db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id");
-    expect(after).toEqual(before.map((t) => ({ ...t, person: null, waiting_since: null, tab: 0, only_yours: 0, code: null, sent_date: null })));
+    expect(after).toEqual(before.map((t) => ({ ...t, person: null, waiting_since: null, tab: 0, only_yours: 0, code: null, sent_date: null, newsletter: null, newsletter_from: null })));
     expect(db.get<{ c: number }>("SELECT count(*) AS c FROM messages WHERE is_bulk != 0")!.c).toBe(0);
     expect(db.get<{ c: number }>("SELECT count(*) AS c FROM correspondents")!.c).toBe(0);
     expect(JSON.parse(db.get<{ value_json: string }>("SELECT value_json FROM settings WHERE key = 'facts_backfill'")!.value_json)).toEqual({ phase: "senders", after: 0 });
@@ -661,7 +661,7 @@ describe("migration v37: Gmail tabs (plan 86)", () => {
     const { db } = legacyMail(36, { threads: 10, seed: 6 });
     const before = db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id");
     expect(migrate(db)).toEqual({ from: 36, to: SCHEMA_VERSION });
-    expect(db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id")).toEqual(before.map((t) => ({ ...t, tab: 0, only_yours: 0, code: null, sent_date: null })));
+    expect(db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id")).toEqual(before.map((t) => ({ ...t, tab: 0, only_yours: 0, code: null, sent_date: null, newsletter: null, newsletter_from: null })));
     expect(db.get<{ c: number }>("SELECT count(*) AS c FROM messages WHERE category IS NOT NULL")!.c).toBe(0);
     expect(db.get("SELECT 1 FROM settings WHERE key = 'tabs_backfill'")).toBeUndefined();
     const gmail = legacyMail(36, { threads: 2, seed: 7 }).db;
@@ -864,7 +864,7 @@ describe("migration v75: Remove on a conversation waiting on you (plan 216)", ()
     const threads = db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id");
     expect(migrate(db)).toEqual({ from: 74, to: SCHEMA_VERSION });
     expect(db.all<Record<string, unknown>>("SELECT * FROM waiting_acts ORDER BY message_id")).toEqual(before);
-    expect(db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id")).toEqual(threads.map((t) => ({ ...t, only_yours: 0, code: null, sent_date: null })));
+    expect(db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id")).toEqual(threads.map((t) => ({ ...t, only_yours: 0, code: null, sent_date: null, newsletter: null, newsletter_from: null })));
     expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'waiting_acts' AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(["waiting_acts_done", "waiting_acts_later", "waiting_acts_removed"]);
     db.run("INSERT INTO waiting_acts (message_id, state, at, rev) VALUES (?, 'removed', 1, 1)", c);
     expect(() => db.run("UPDATE waiting_acts SET state = 'gone' WHERE message_id = ?", c)).toThrow();
@@ -1023,7 +1023,7 @@ describe("migration v77: What matters in your words (plan 249)", () => {
     // of the rules a mailbox with threads was computed with (plan 278)
     const [threads, messages, items, settings] = before;
     const stamped = [...settings!, { key: "facts_rules", value_json: "1" }].sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1));
-    expect(kept()).toEqual([threads!.map((t) => ({ ...t, only_yours: 0, code: null, sent_date: null })), messages!.map((m) => ({ ...m, code: null })), items!.map((r) => ({ ...r, ...addedSince(76, "dated") })), stamped]);
+    expect(kept()).toEqual([threads!.map((t) => ({ ...t, only_yours: 0, code: null, sent_date: null, newsletter: null, newsletter_from: null })), messages!.map((m) => ({ ...m, code: null })), items!.map((r) => ({ ...r, ...addedSince(76, "dated") })), stamped]);
     for (const t of ["preference_verdicts", "wanted_items", "wanted_marks"]) expect(db.all(`SELECT * FROM ${t}`)).toEqual([]);
     expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('preference_verdicts', 'wanted_items', 'wanted_marks') AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(["preference_verdicts_at", "wanted_marks_order", "wanted_message", "wanted_open", "wanted_thread"]);
     const item = (thread: number, message: number, state: string) =>
@@ -1052,7 +1052,7 @@ describe("migration v74: Done and Later on a conversation waiting on you (plan 2
     const threads = db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id");
     const messages = db.all<Record<string, unknown>>("SELECT * FROM messages ORDER BY id");
     expect(migrate(db)).toEqual({ from: 73, to: SCHEMA_VERSION });
-    expect(db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id")).toEqual(threads.map((t) => ({ ...t, only_yours: 0, code: null, sent_date: null })));
+    expect(db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id")).toEqual(threads.map((t) => ({ ...t, only_yours: 0, code: null, sent_date: null, newsletter: null, newsletter_from: null })));
     expect(db.all<Record<string, unknown>>("SELECT * FROM messages ORDER BY id")).toEqual(messages.map((m) => ({ ...m, code: null })));
     expect(db.all("SELECT * FROM waiting_acts")).toEqual([]);
     expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'waiting_acts' AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(expect.arrayContaining(["waiting_acts_done", "waiting_acts_later"]));
@@ -1216,8 +1216,9 @@ describe("migration v83: who is a person, corrected (plan 278)", () => {
 describe("migration v89: the records sync's local store (plan 320)", () => {
   it("adds the mirror, its anchors' index, the push queue and state, shape only; the mail stays as it was", () => {
     const { db } = legacyMail(88, { threads: 20, seed: 11 });
-    // (plan 391's v94 adds threads.sent_date, NULL on these: its own test)
-    const mail = () => ["threads", "messages", "settings"].map((t) => db.all<Record<string, unknown>>(`SELECT * FROM ${t} ORDER BY 1`).map((r) => (t === "threads" && r.sent_date === null ? Object.fromEntries(Object.entries(r).filter(([k]) => k !== "sent_date")) : r)));
+    // (plan 391's v94 adds threads.sent_date and plan 412's v97 the newsletter fact, NULL on these: their own tests)
+    const later = new Set(["sent_date", "newsletter", "newsletter_from"]);
+    const mail = () => ["threads", "messages", "settings"].map((t) => db.all<Record<string, unknown>>(`SELECT * FROM ${t} ORDER BY 1`).map((r) => (t === "threads" ? Object.fromEntries(Object.entries(r).filter(([k, v]) => !(later.has(k) && v === null))) : r)));
     const before = mail();
     expect(migrate(db)).toEqual({ from: 88, to: SCHEMA_VERSION });
     expect(mail()).toEqual(before);
@@ -1270,7 +1271,7 @@ describe("migration v94: Sent ordered by your last sent message (plan 391)", () 
     const { db } = legacyMail(93, { threads: 60, seed: 21 });
     const before = db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id");
     expect(migrate(db)).toEqual({ from: 93, to: SCHEMA_VERSION });
-    expect(db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id")).toEqual(before.map((t) => ({ ...t, sent_date: null })));
+    expect(db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id")).toEqual(before.map((t) => ({ ...t, sent_date: null, newsletter: null, newsletter_from: null })));
     expect(db.get<{ sql: string }>("SELECT sql FROM sqlite_schema WHERE name = 'threads_sent_on'")!.sql).toMatch(/coalesce\(sent_date, last_date\) DESC, id DESC/);
     expect(truth(db).size).toBeGreaterThan(0);
     expect(db.all("SELECT after_id FROM sent_dates_backfill")).toEqual([{ after_id: 0 }]);
@@ -1358,5 +1359,20 @@ describe("plan 399: a phone mailbox from before the rebase onto plan 391", () =>
     for (const m of MIGRATIONS.filter((m) => m.version <= 94)) db.exec(m.sql);
     db.exec("PRAGMA user_version = 94");
     expect(migrate(db)).toEqual({ from: 94, to: SCHEMA_VERSION });
+  });
+});
+
+describe("migration v97: newsletters apart in the phone's Inbox (plan 412)", () => {
+  it("adds the fact's columns (none written) and its partial indexes; the facts backfill fills them, Waiting untouched", async () => {
+    const { factsIdle, factsReady } = await import("./facts");
+    const { db } = legacyMail(96, { threads: 40, seed: 31 });
+    const before = db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id");
+    const ready = factsReady(db);
+    expect(migrate(db)).toEqual({ from: 96, to: SCHEMA_VERSION });
+    expect(db.all<Record<string, unknown>>("SELECT * FROM threads ORDER BY id")).toEqual(before.map((t) => ({ ...t, newsletter: null, newsletter_from: null })));
+    expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'threads\\_news\\_%' ESCAPE '\\' ORDER BY name").map((r) => r.name)).toEqual(["threads_news_acct", "threads_news_date", "threads_news_id", "threads_news_pending"]);
+    // the person facts' readiness is what it was; only the newsletter's is pending
+    expect(factsReady(db)).toBe(ready);
+    expect(factsIdle(db)).toBe(false);
   });
 });
