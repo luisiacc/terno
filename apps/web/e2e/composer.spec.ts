@@ -794,7 +794,7 @@ test("a huge draft skips its lines off screen from the start: nothing reads styl
   const lines = Array.from({ length: 2500 }, (_, i) => `${i} Hola, te paso las notas de la reunión.`);
   await server.backend.store.drafts.save({ accountId: m.account_id, threadId: m.thread_id, mode: "reply", to: [{ name: "", email: "ana@example.com" }], cc: [], subject: "Re: x", bodyText: lines.join("\n"), inReplyToMessageId: m.id }, Date.now());
   await page.reload();
-  await page.locator("[data-ready]").waitFor();
+  await page.locator(".app-panes-carded[data-ready]").waitFor();
   await openRow(page, 0);
   await focusList(page);
   await page.keyboard.press("r");
