@@ -600,7 +600,7 @@ test.describe("the composer at rest and at its limits (plan 158)", () => {
       await expect.poll(async () => { const b = (await bubble.boundingBox())!, foot = (await page.locator("[data-draft-foot]").boundingBox())!; return b.y + b.height <= foot.y; }).toBe(true);
       await page.getByTestId("format-toggle").click();
     });
-    await scenario("a chip doesn't take the To row to a second line until it has to, and values share one line", async () => {
+    await scenario("a chip fits one line and the subject starts on the header margin", async () => {
       await freshNoDrafts(page, server);
       await page.setViewportSize({ width: 1100, height: 700 });
       await reply(page);
@@ -996,7 +996,7 @@ test("Undo send of a new message (plan 182): it shows in its pane at once, under
   await expect(page.getByTestId("message").last().frameLocator("iframe").locator("body")).toContainText("Here is the plan.");
 });
 
-test("the To row: Tab goes To, Subject, text; Cc and Bcc by key or button; the sending account shows (plan 158)", async ({ app: page }) => {
+test("the To row: Tab goes To, Subject, text; Cc and Bcc by key or button; the sending account shows (plan 158)", async ({ app: page, server }) => {
   const focused = () => page.evaluate(() => document.activeElement?.getAttribute("data-testid"));
   await scenario("a new message: To, Subject, the text, with Cc and Bcc off the path and two keys away", async () => {
     await focusList(page);
@@ -1023,6 +1023,10 @@ test("the To row: Tab goes To, Subject, text; Cc and Bcc by key or button; the s
     await page.getByTestId("compose-body").focus();
     await page.keyboard.press("ControlOrMeta+Shift+B");
     await expect(page.getByTestId("compose-bcc")).toBeFocused();
+    await addRecipients(page, "compose-bcc", "blind@example.com");
+    await addRecipients(page, "compose-cc", "copy@example.com");
+    const starts = await Promise.all(["to", "cc", "bcc"].map(async (field) => (await chipsOf(page, "compose-" + field).first().boundingBox())!.x));
+    expect(new Set(starts).size).toBe(1);
     // again, with the field showing: it goes there
     await page.getByTestId("compose-body").focus();
     await page.keyboard.press("ControlOrMeta+Shift+C");
@@ -1030,11 +1034,17 @@ test("the To row: Tab goes To, Subject, text; Cc and Bcc by key or button; the s
     await page.getByTestId("compose-discard").click();
   });
   await scenario("a reply says who it's from in the To row, on one line, and the whole row is one click away", async () => {
+    const accounts = await server.backend.store.accounts.list();
+    for (const [i, account] of accounts.entries()) {
+      await server.backend.server.invoke("accounts.update", { id: account.id, displayName: i ? "Shared" : "SHARED" }, { clientId: "setup", origin: "dev" });
+    }
+    await page.reload();
     await openRow(page, 0);
     await page.keyboard.press("r");
     await expect(page.getByTestId("compose-body")).toBeFocused();
     const label = page.getByTestId("compose-from-label");
-    await expect(label).toHaveText(/^from \S/);
+    await expect(label).toHaveText(/^from .+@/);
+    const email = (await label.innerText()).slice("from ".length);
     await expect(page.getByTestId("compose-from")).toHaveCount(0);
     const to = await page.locator("[data-recipient-row]").first().boundingBox();
     expect(to!.height).toBe(42);
@@ -1042,6 +1052,7 @@ test("the To row: Tab goes To, Subject, text; Cc and Bcc by key or button; the s
     expect((await page.getByTestId("compose-quote").boundingBox())!.height).toBeGreaterThanOrEqual(24);
     await page.getByTestId("compose-show-from").click();
     await expect(page.getByTestId("compose-from")).toBeFocused();
+    await expect(page.getByTestId("compose-from").getByText(email, { exact: true })).toBeVisible();
     await expect(label).toHaveCount(0);
   });
   await scenario("a row opened by its button has a light × on hover that takes it away again; Cc's addresses come back with Undo (plan 186)", async () => {
@@ -1111,6 +1122,7 @@ test("the composer's states: unavailable Send, Saving and Saved, an invalid addr
   await page.keyboard.press("Tab");
   const note = page.getByTestId("compose-field-problem");
   await expect(note).toHaveText("“bad-addr” isn’t an email address. Fix or remove it, then send.");
+  expect((await note.boundingBox())!.x + await note.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft))).toBeCloseTo((await page.getByTestId("recipient-chip").boundingBox())!.x + 6, 0);
   await expect(to).toHaveAttribute("aria-describedby", /problem/);
   await page.getByTestId("compose-send").hover();
   await expect(page.locator("[data-slot=tooltip-content]")).toContainText("“bad-addr” isn’t an email address.");

@@ -52,7 +52,7 @@ export function AiProvenance({
     <Popover open={open} onOpenChange={setOpen}>
       {/* quiet at rest, a chevron since it opens: the label reads as a status, the row's buttons as commands */}
       <PopoverTrigger
-        render={<Button type="button" variant="ghost" size="sm" className={cn("shrink-0 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground data-popup-open:text-foreground", className)} data-testid={testId} onKeyDown={onKeyDown} />}
+        render={<Button type="button" variant="ghost" size="sm" className={cn("shrink-0 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground data-popup-open:text-foreground", className)} title={compact ? label : undefined} data-testid={testId} onKeyDown={onKeyDown} />}
       >
         <span className={compact ? "sr-only" : undefined} data-testid={labelTestId}>{label}</span>
         {compact ? <Sparkles aria-hidden /> : <ChevronDown aria-hidden />}

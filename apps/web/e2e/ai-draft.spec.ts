@@ -959,8 +959,11 @@ test.describe("drafting with AI (plan 133)", () => {
       // A running fill has to be stoppable from the first line even with the end far below it.
       const editor = card.getByTestId("compose-body");
       await editor.fill("Hello [name],\n" + "A line of the long reply.\n".repeat(80));
-      await editor.press(process.platform === "darwin" ? "Meta+ArrowUp" : "Control+Home");
       await expect(card.getByTestId("compose-ai")).toHaveAccessibleName("Fill in with AI");
+      // Wait for the pasted text to be parsed before placing the caret in the greeting.
+      const greeting = editor.locator("p").first();
+      await greeting.click({ position: { x: 2, y: 4 } });
+      await expect(greeting).toBeInViewport();
       fakeDraft.firstTokenMs = 3000;
       await editor.press(CMD_J);
       await expect(card.getByTestId("ai-row-stop")).toBeInViewport({ ratio: 1 });

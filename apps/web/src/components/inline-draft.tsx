@@ -1,6 +1,7 @@
 import { AiProgress } from "./composer/ai-draft";
 import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
+import { accountLabels } from "~/lib/account-labels";
 import { windowAccountList } from "~/state/space-scope";
 import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -60,7 +61,7 @@ function Row({ label, htmlFor, children, hidden, note, remove, subject }: { labe
     <div className="hairline-b group/row relative">
       <div className="flex min-h-[38px] items-center gap-2.5 px-3.5 py-0.5" data-recipient-row>
         {/* on the first line when the chips wrap */}
-        <label htmlFor={htmlFor} className={subject ? "sr-only" : "shrink-0 self-start text-xs leading-[38px] text-muted-foreground"}>
+        <label htmlFor={htmlFor} className={subject ? "sr-only" : "w-9 shrink-0 self-start text-xs leading-[38px] text-muted-foreground"}>
           {label}
         </label>
         {children}
@@ -81,10 +82,10 @@ function Row({ label, htmlFor, children, hidden, note, remove, subject }: { labe
   );
 }
 
-/** Send's message about a field, under it on the values' line (px-3.5 + the label's label + the gap); it goes with the form. Keyed by each refusal, so a second Send says it again. */
+/** Send's message under the field value (px-3.5 + w-9 + gap-2.5); it goes with the form. Keyed by each refusal, so a second Send says it again. */
 function FieldProblem({ id, message }: { id: string; message: string }) {
   return (
-    <p id={id} role="alert" data-testid="compose-field-problem" className="-mt-1.5 px-3.5 pb-2 text-xs text-destructive-ink animate-in fade-in-0 duration-fast">
+    <p id={id} role="alert" data-testid="compose-field-problem" className="-mt-1.5 pr-3.5 pb-2 pl-15 text-xs text-destructive-ink animate-in fade-in-0 duration-fast">
       {message}
     </p>
   );
@@ -216,7 +217,8 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
   const fromRow = !d.followup && severalFrom && (fromOpen || threadAccountId === undefined || d.accountId !== threadAccountId);
   // with several accounts the one sending always shows, in a word, in the To row: a reply from the wrong address is a costly, invisible error
   const sender = accounts.find((a) => a.id === d.accountId);
-  const senderName = sender?.displayName || sender?.email || "";
+  const locked = draftSenderLocked(d);
+  const senderName = sender ? (locked ? sender.email : accountLabels(accounts).get(sender.id)!.text) : "";
   /** The × took its row and itself away: the caret goes back to the text, where it was */
   const backToText = () => controllerFor(d.key)?.focus("keep");
   /** Cc's or Bcc's ×: the field empties and goes; what was in it comes back with Undo, before anything typed there since */
@@ -244,13 +246,12 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
     <div data-draft-key={d.key}>
       {fromRow && (
         <Row label={t("compose.from")} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
-          <Select disabled={d.sending || draftSenderLocked(d)} value={String(d.accountId)} onValueChange={(v) => update({ accountId: Number(v) })} items={accounts.map((a) => ({ value: String(a.id), label: `${a.displayName} · ${a.email}` }))}>
-            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={draftSenderLocked(d) ? t("attachments.senderLocked") : sender?.email}>
+          <Select disabled={d.sending || locked} value={String(d.accountId)} onValueChange={(v) => update({ accountId: Number(v) })} items={accounts.map((a) => ({ value: String(a.id), label: `${a.displayName} · ${a.email}` }))}>
+            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={locked ? t("attachments.senderLocked") : sender?.email}>
               {/* a long address truncates in a narrow pane: the corner's Pin stays in the row */}
               <SelectValue className="block! min-w-0 truncate">
-                {sender && sender.displayName && !accounts.some((a) => a.id !== sender.id && a.displayName === sender.displayName) ? (
-                  <>{sender.displayName}<span className="sr-only"> · {sender.email}</span></>
-                ) : sender?.email}
+                {senderName}
+                {sender && senderName !== sender.email && <span className="sr-only"> · {sender.email}</span>}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
