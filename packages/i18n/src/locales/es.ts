@@ -4769,7 +4769,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.people.email": "Correo",
   "mobile.reader.missing": "Esta conversación ya no está aquí. Puede que se haya eliminado en otro dispositivo.",
   "mobile.reader.otherSpace": "Esta conversación es de una cuenta que no está en este espacio.",
-  "mobile.reader.person": "Abrir la página de {name}",
+  "mobile.reader.person": "Más sobre {name}",
   "mobile.tab.mail": "Correo",
   "mobile.mailboxes": "Buzones",
   "mobile.drafts": "Borradores",

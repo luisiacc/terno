@@ -18,7 +18,7 @@ import { composer } from "../lib/composer";
 import { outsideSpace, readOnOpen } from "../lib/read-on-open";
 import { readerAnchor } from "../lib/reader-anchor";
 import { useSpace } from "../lib/space";
-import { messageOfParam, newCategoryHref, personHref, placeOfParam, type ListTab } from "../routes";
+import { messageOfParam, newCategoryHref, placeOfParam, type ListTab } from "../routes";
 import { useBoot } from "../lib/boot";
 import { useRpc } from "../lib/use-rpc";
 import { useClient } from "../client-context";
@@ -35,6 +35,7 @@ import { snack } from "../ui/snack-store";
 import { ThreadFollowups } from "../ui/thread-followups";
 import { useHidesTabBar } from "../ui/tab-bar";
 import type { MenuEntry } from "../ui/menu-store";
+import { usePersonMenu } from "../ui/person-card";
 import { moveEntry, readerMore, threadMenu, type ThreadActs } from "../ui/thread-menu";
 import type { ReaderLink } from "../lib/reader-protocol";
 import { notices } from "../host/phone-notices";
@@ -128,7 +129,7 @@ export function Reader({ tab }: { tab: ListTab }) {
         </View>
       ) : (
         <>
-          <Conversation data={data} at={messageOfParam(message)} onPerson={preview ? undefined : (who) => router.push(personHref(who.email, who.name, tab))} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          <Conversation data={data} at={messageOfParam(message)} personTab={preview ? null : tab} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
           {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} within={ids} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back(), newCategory: (id) => router.push(newCategoryHref(id)) }} />}
         </>
@@ -194,7 +195,7 @@ function Toolbar({ data, draft, ai, within, acts: given }: { data: ThreadDetail;
  * `at`: a message asked for (an Ask source's), open and scrolled to once it's laid out, and kept there while what's above
  * it grows, until the user takes the scroll view (plan 400, Astra's review, 13: `readerAnchor`).
  */
-function Conversation({ data, at, onPerson, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; onPerson: ((who: { email: string; name: string }) => void) | undefined; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+function Conversation({ data, at, personTab, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; personTab: ListTab | null; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -242,7 +243,7 @@ function Conversation({ data, at, onPerson, drafts, draftsRead, ai, remoteImages
       {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
       <ThreadFollowups thread={thread} messages={messages} />
       {messages.map((m, i) => (
-        <Message key={m.id} message={m} first={i === 0} onPlaced={m.id === at ? reached : undefined} open={isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} onPerson={onPerson} />
+        <Message key={m.id} message={m} first={i === 0} onPlaced={m.id === at ? reached : undefined} open={isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} personTab={personTab} />
       ))}
       {drafts.map((d) => (
         <Pressable
@@ -269,7 +270,7 @@ function Conversation({ data, at, onPerson, drafts, draftsRead, ai, remoteImages
  * A long press on who sent it opens their page (what's open between you, your conversations), as the desktop's card does;
  * never for one of your own addresses (there's no page of you).
  */
-function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteImages, appearance, onPerson }: { message: MessageDetail; first: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; onPerson: ((who: { email: string; name: string }) => void) | undefined }) {
+function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteImages, appearance, personTab }: { message: MessageDetail; first: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; personTab: ListTab | null }) {
   const p = usePalette();
   const name = message.from.name || message.from.email;
   // the address under the name, unless the name is the address
@@ -278,11 +279,7 @@ function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteIm
   const client = useClient();
   const boot = useBoot();
   const { ids } = useSpace();
-  const own = !message.from.email || (boot?.accounts ?? []).some((a) => a.email.toLowerCase() === message.from.email.toLowerCase());
-  const person = onPerson && !own ? () => {
-    haptic.held();
-    onPerson({ email: message.from.email, name: message.from.name });
-  } : undefined;
+  const person = usePersonMenu(message, personTab);
   const onLink = useCallback(
     (link: ReaderLink) => {
       // an address starts a message to it, from the account it came to (plan 284); a page opens in the browser
@@ -303,7 +300,14 @@ function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteIm
         onLongPress={person}
         style={styles.from}
       >
-        <Avatar initials={initials(name)} color={colorOf(message.from.email || name)} />
+        {/* plan 417: their face, pressed, opens their card too (the row folds the message) */}
+        {person ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.reader.person", { name })} hitSlop={4} onPress={person}>
+            <Avatar initials={initials(name)} color={colorOf(message.from.email || name)} />
+          </Pressable>
+        ) : (
+          <Avatar initials={initials(name)} color={colorOf(message.from.email || name)} />
+        )}
         <View style={styles.who}>
           <View style={styles.l1}>
             <Text numberOfLines={1} style={[styles.name, { color: p.ink }]}>

@@ -1,6 +1,6 @@
 import { t } from "@terno/i18n";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
+import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import { FlatList, GestureDetector, GestureHandlerRootView, usePanGesture } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, Easing, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -20,6 +20,7 @@ import { type } from "./type";
  * folders: Astra's step 2 review, 14; plan 400, Astra's UI review 11). A tap outside, Back, Cancel, or a drag down closes
  * it. It comes as iOS's sheets do (plan 399 §7): the dim fades in while the panel rises from below its own height, and
  * both go back the same way on closing, the last menu drawn until it's gone; Reduce Motion: it's there and gone at once.
+ * A menu with a head (plan 417: a person's card) draws it above its entries, scrolling with them.
  */
 export function MenuSheetHost() {
   const shown = useSyncExternalStore(menuSheet.subscribe, menuSheet.current);
@@ -28,7 +29,15 @@ export function MenuSheetHost() {
   if (shown) last.current = shown;
   const drawn = shown ?? last.current;
   // a new menu is a new sheet: its submenu state starts closed
-  return <ActionSheet key={drawn?.id ?? 0} entries={drawn?.entries ?? []} title={drawn?.title} open={shown !== null} onClose={() => shown && menuSheet.close(shown.id)} />;
+  return <ActionSheet key={drawn?.id ?? 0} entries={drawn?.entries ?? []} title={drawn?.title} head={drawn?.head} open={shown !== null} onClose={() => shown && menuSheet.close(shown.id)} />;
+}
+
+/** plan 417: a head's way to do what's pressed in it: the sheet closes, and it happens once the sheet has gone (`after`) */
+const SheetClose = createContext<((then: () => void) => void) | null>(null);
+
+/** in a menu's head: close the sheet, then do `then`; outside a sheet, `then` alone */
+export function useMenuSheetClose(): (then: () => void) => void {
+  return use(SheetClose) ?? ((then) => then());
 }
 
 /** the iOS sheet's curve: a quick start that settles long */
@@ -39,12 +48,14 @@ const FALL = { duration: 220, easing: SHEET } as const;
 const BACK = { duration: 300, dampingRatio: 1, overshootClamping: true } as const;
 /** an entry's least height, for how many to draw at first */
 const ROW = 56;
+/** the panel's own: its top padding and grabber, and Cancel */
+const CHROME = 6 + 5 + 7 + ROW;
 /** the list, its offset read on the UI thread (the drag asks it every frame) */
 const List = Animated.createAnimatedComponent(FlatList<MenuEntry>);
 
-function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; title?: string | undefined; open: boolean; onClose: () => void }) {
+function ActionSheet({ entries, title, head, open, onClose }: { entries: MenuEntry[]; title?: string | undefined; head?: ReactNode; open: boolean; onClose: () => void }) {
   const p = usePalette();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const reduced = useReduceMotion();
   // the submenus opened, the deepest last: Back returns to the one before (plan 400, Astra's UI review 11)
@@ -52,6 +63,18 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
   const inside = path.at(-1) ?? null;
   // on screen while open, and while it leaves
   const [mounted, setMounted] = useState(open);
+  // plan 417 (Codex's critique, 3): what opens a screen or the composer waits until the sheet has gone: iOS presents one
+  // modal at a time, and a push under the closing sheet is never seen. iOS says when its modal is gone (`onDismiss`);
+  // Android's is gone once it's no longer drawn.
+  const pending = useRef<(() => void) | null>(null);
+  const runPending = () => {
+    const then = pending.current;
+    pending.current = null;
+    then?.();
+  };
+  useEffect(() => {
+    if (!mounted && Platform.OS !== "ios") runPending();
+  }, [mounted]);
   const k = useSharedValue(0);
   useEffect(() => {
     if (open) setMounted(true);
@@ -152,7 +175,8 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
           return setPath((was) => [...was, { entry: e, choices }]);
         }
         close();
-        e.onPress?.();
+        if (e.after) pending.current = e.onPress ?? null;
+        else e.onPress?.();
       }}
     >
       {e.icon && <Icon name={e.icon} size={22} color={e.destructive ? p.danger : p.ink2} />}
@@ -163,9 +187,17 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
       {e.checked && <Icon name="check" size={18} color={p.accent} />}
     </Pressable>
   );
-  const listMax = height * 0.6;
+  // a head takes room of its own: the whole panel then stays under the status bar with room to spare, the list (the
+  // head with the entries) shrinking inside it so Cancel is always there (Codex's critique, 11); the entries alone keep theirs
+  const listMax = head ? Math.min(height * 0.85, height - top - 24) - CHROME - bottom - 8 : height * 0.6;
+  // what a press in the head does: only while open, the sheet closing first, it once the sheet has gone
+  const closeThen = (then: () => void) => {
+    if (!open) return;
+    close();
+    pending.current = then;
+  };
   return (
-    <Modal visible={mounted} transparent animationType="none" onShow={shownUp} onRequestClose={inside ? back : close} statusBarTranslucent navigationBarTranslucent>
+    <Modal visible={mounted} transparent animationType="none" onShow={shownUp} onDismiss={Platform.OS === "ios" ? runPending : undefined} onRequestClose={inside ? back : close} statusBarTranslucent navigationBarTranslucent>
       {/* a modal is a window of its own: its gestures need their own root */}
       <GestureHandlerRootView pointerEvents={open ? "auto" : "none"} accessibilityElementsHidden={!open} importantForAccessibility={open ? "auto" : "no-hide-descendants"} style={styles.fill}>
         <Animated.View style={[styles.scrim, { backgroundColor: p.scrim }, dim]}>
@@ -182,6 +214,7 @@ function ActionSheet({ entries, title, open, onClose }: { entries: MenuEntry[]; 
               data={shown}
               keyExtractor={(e) => e.key}
               renderItem={row}
+              ListHeaderComponent={head && !inside ? <SheetClose value={closeThen}>{head}</SheetClose> : undefined}
               initialNumToRender={Math.ceil(listMax / ROW) + 1}
               maxToRenderPerBatch={12}
               windowSize={5}

@@ -4837,7 +4837,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.people.email": "Email",
   "mobile.reader.missing": "This conversation isn’t here anymore. It may have been deleted on another device.",
   "mobile.reader.otherSpace": "This conversation is in an account outside this space.",
-  "mobile.reader.person": "Open {name}’s page",
+  "mobile.reader.person": "More about {name}",
   "mobile.tab.mail": "Mail",
   "mobile.mailboxes": "Mailboxes",
   "mobile.drafts": "Drafts",

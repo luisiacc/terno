@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import type { IconName } from "./icon";
 
 /**
@@ -19,12 +19,16 @@ export interface MenuEntry {
   checked?: boolean;
   /** a submenu's line under its title (Category ▸: it can be in several at once) */
   note?: string;
+  /** plan 417: it opens a screen or the composer: done once the sheet has gone, never under it */
+  after?: boolean;
 }
 
 export interface MenuShown {
   id: number;
   entries: MenuEntry[];
   title?: string;
+  /** plan 417: drawn above the entries, scrolling with them (a person's card); mounted only while the sheet is */
+  head?: ReactNode;
 }
 
 let current: MenuShown | null = null;
@@ -37,10 +41,10 @@ const publish = (m: MenuShown | null) => {
 
 export const menuSheet = {
   /** shows it; the id closes it when what opened it is gone (Astra's review, 8) */
-  open(entries: MenuEntry[], title?: string): number | null {
+  open(entries: MenuEntry[], title?: string, head?: ReactNode): number | null {
     if (!entries.length) return null;
     const id = nextId++;
-    publish({ id, entries, ...(title ? { title } : {}) });
+    publish({ id, entries, ...(title ? { title } : {}), ...(head ? { head } : {}) });
     return id;
   },
   close(id: number): void {
@@ -64,7 +68,7 @@ export const choicesOf = (m: MenuEntry): MenuEntry[] | null => (m.choices === un
  * A row's way to the menu sheet: what it opens (its long press, a swipe's More, VoiceOver's Move) is closed when the row
  * goes or becomes another (`identity`), so a sheet never acts on a conversation that left (Astra's review 8; step 2's, 15).
  */
-export function useOwnedMenu(identity: unknown): (entries: MenuEntry[], title?: string) => void {
+export function useOwnedMenu(identity: unknown): (entries: MenuEntry[], title?: string, head?: ReactNode) => void {
   const opened = useRef<number | null>(null);
   useEffect(
     () => () => {
@@ -73,8 +77,8 @@ export function useOwnedMenu(identity: unknown): (entries: MenuEntry[], title?: 
     },
     [identity],
   );
-  return useCallback((entries: MenuEntry[], title?: string) => {
+  return useCallback((entries: MenuEntry[], title?: string, head?: ReactNode) => {
     if (opened.current !== null) menuSheet.close(opened.current);
-    opened.current = menuSheet.open(entries, title);
+    opened.current = menuSheet.open(entries, title, head);
   }, []);
 }

@@ -1,0 +1,199 @@
+import { initials, listDate } from "@terno/client/format";
+import { itemParts, itemWhen } from "@terno/client/people";
+import type { ListPlace } from "@terno/client/thread-actions";
+import { personItemId, personItemThread, type MessageDetail, type PeopleFilter, type PersonPage, type ThreadSummary } from "@terno/core";
+import { t } from "@terno/i18n";
+import { useRouter, type Href } from "expo-router";
+import type { ReactNode } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { useClient } from "../client-context";
+import { useBoot } from "../lib/boot";
+import { composer } from "../lib/composer";
+import { haptic } from "../lib/haptics";
+import { useSpace } from "../lib/space";
+import { useRpc } from "../lib/use-rpc";
+import { personHref, readerHref, type ListTab } from "../routes";
+import { metrics, usePalette } from "../theme";
+import { useMenuSheetClose } from "./action-sheet";
+import { Avatar, colorOf } from "./avatar";
+import { ripple, showsPressed } from "./kit";
+import { useOwnedMenu } from "./menu-store";
+import { type } from "./type";
+
+/** what's open between you, at most (their page has the rest, as the desktop's card) */
+export const CARD_OPEN = 2;
+/** their conversations, at most, never the one open */
+export const CARD_CONVERSATIONS = 3;
+
+/** where the card's conversations open from: every place, as their page's (`screens/person.tsx`) */
+const PEOPLE_PLACE: ListPlace = { view: "all", query: "", folder: null, categoryId: null, reviewCategoryId: null };
+
+/** what the card shows of a person's page: the open items, the conversations other than `except`, the summary's one */
+export function cardParts(page: PersonPage, except: number | null, now: number) {
+  const open = page.items.filter((i) => !itemWhen(i, now).later);
+  const conversations = page.conversations.filter((c) => c.id !== except).slice(0, CARD_CONVERSATIONS);
+  // the stored summary is of the newest conversation other than the open one: said under that one alone
+  const summaryOf = page.lastSummary && page.lastSummaryOf === conversations[0]?.id ? page.lastSummaryOf : null;
+  return { open: open.slice(0, CARD_OPEN), more: Math.max(0, open.length - CARD_OPEN), conversations, summaryOf };
+}
+
+/**
+ * Plan 417: a message's sender, held (or their face pressed): their card in the menu sheet, the desktop's chip menu, never
+ * a push; New message (from the account it came to) and Open in People under it, each once the sheet has gone. None for
+ * your own messages (sent from here, an alias you send as among them: Codex's critique, 7), nor where nothing opens
+ * (`tab` null: a preview). The sheet closes if the message goes.
+ */
+export function usePersonMenu(message: MessageDetail, tab: ListTab | null): (() => void) | undefined {
+  const client = useClient();
+  const boot = useBoot();
+  const { ids, people } = useSpace();
+  const router = useRouter();
+  const openMenu = useOwnedMenu(message.id);
+  const { email, name: given } = message.from;
+  const own = !email || message.isSent || (boot?.accounts ?? []).some((a) => a.email.toLowerCase() === email.toLowerCase());
+  if (!tab || own) return undefined;
+  const name = given || email;
+  return () => {
+    haptic.held();
+    openMenu(
+      [
+        { key: "write", label: t("people.newMessage", { name }), icon: "compose", after: true, onPress: () => void composer.open(client, { kind: "new", accountId: message.accountId, to: email }, boot?.accounts ?? [], ids) },
+        { key: "page", label: t("people.openIn"), icon: "person", after: true, onPress: () => router.push(personHref(email, given, tab)) },
+      ],
+      undefined,
+      <PersonCard email={email} name={given} filter={people} except={message.threadId} tab={tab} />,
+    );
+  };
+}
+
+/**
+ * Plan 417: a person, in the head of the menu sheet a sender's long press opens (the desktop's chip menu card, plan 281):
+ * who they are, what's open between you (each opening its conversation; more opens their page), and your last
+ * conversations (each its subject and day; the newest its stored summary's first sentence, the others their newest words). Read while
+ * it's shown, in People's scope (`filter`), and never the conversation open (`except`). A press closes the sheet first.
+ */
+export function PersonCard({ email, name, filter, except, tab }: { email: string; name: string; filter: PeopleFilter; except: number | null; tab: ListTab }) {
+  const p = usePalette();
+  const router = useRouter();
+  const closeThen = useMenuSheetClose();
+  // one more than shown: the open conversation may be among them
+  const { data, error } = useRpc("people.person", { email, conversations: CARD_CONVERSATIONS + 1, ...(except !== null ? { except } : {}), filter }, ["todayChanged", "changed", "personRules"]);
+  const shown = data?.name || name || email;
+  const go = (href: Href) => closeThen(() => router.push(href));
+  // the conversation open already: the card closes onto it, never a second reader over it (Codex's critique, 10)
+  const open = (id: number) => (id === except ? closeThen(() => {}) : go(readerHref(tab, String(id), PEOPLE_PLACE) as Href));
+  const parts = data ? cardParts(data, except, Date.now()) : null;
+  return (
+    <View style={styles.card}>
+      <View style={styles.who}>
+        <Avatar initials={initials(shown)} color={colorOf(email || shown)} size={44} />
+        <View style={styles.words}>
+          <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, { color: p.ink }]}>
+            {shown}
+          </Text>
+          {shown !== email && (
+            <Text selectable numberOfLines={1} style={[type.subhead, { color: p.ink2 }]}>
+              {email}
+            </Text>
+          )}
+        </View>
+      </View>
+      {data === undefined && !error && (
+        <View style={styles.wait}>
+          <ActivityIndicator accessibilityLabel={t("mobile.loading")} />
+        </View>
+      )}
+      {error && !data && <Text style={[type.subhead, styles.line, { color: p.danger }]}>{t("people.pageFailed")}</Text>}
+      {parts && parts.open.length > 0 && (
+        <>
+          <Heading text={t("people.between")} />
+          {parts.open.map((item) => {
+            const words = itemParts(item);
+            const when = itemWhen(item, Date.now());
+            return (
+              <Row key={personItemId(item)} label={[words.label, words.text, when.text].filter(Boolean).join(", ")} onPress={() => open(personItemThread(item).id)}>
+                <Text numberOfLines={2} style={[type.callout, { color: p.sentence }]}>
+                  <Text style={[styles.kind, { color: p.ink }]}>{words.label}</Text> · {words.text}
+                </Text>
+                {when.text ? <Text style={[type.footnote, { color: when.late ? p.danger : p.ink2 }]}>{when.text}</Text> : null}
+              </Row>
+            );
+          })}
+          {parts.more > 0 && (
+            <Row label={t("people.moreInPeople", { count: parts.more })} onPress={() => go(personHref(email, shown, tab) as Href)}>
+              <Text style={[type.callout, { color: p.ink2 }]}>{t("people.moreInPeople", { count: parts.more })}</Text>
+            </Row>
+          )}
+        </>
+      )}
+      {parts && parts.conversations.length > 0 && (
+        <>
+          <Heading text={t("people.recent")} />
+          {parts.conversations.map((c) => (
+            <Conversation key={c.id} thread={c} summary={c.id === parts.summaryOf ? (data!.lastSummary ?? null) : null} onPress={() => open(c.id)} />
+          ))}
+        </>
+      )}
+      <View style={[styles.hair, { backgroundColor: p.hair }]} />
+    </View>
+  );
+}
+
+/**
+ * One conversation: its subject and day, then the stored summary's first sentence where the page has one (the newest), else
+ * its newest words. Never who wrote last: a summary's sender is the newest one received, not a reply you sent (Codex's
+ * critique, 8).
+ */
+function Conversation({ thread, summary, onPress }: { thread: ThreadSummary; summary: string | null; onPress: () => void }) {
+  const p = usePalette();
+  const subject = thread.subject || t("common.noSubject");
+  const date = listDate(thread.lastDate);
+  const line = summary ?? thread.snippet;
+  return (
+    <Row label={[subject, date, line].filter(Boolean).join(", ")} onPress={onPress}>
+      <View style={styles.l1}>
+        <Text numberOfLines={1} style={[type.callout, styles.subject, { color: p.ink }]}>
+          {subject}
+        </Text>
+        <Text style={[type.footnote, { color: p.ink2 }]}>{date}</Text>
+      </View>
+      {line ? (
+        <Text numberOfLines={summary ? 2 : 1} style={[type.footnote, { color: p.ink2 }]}>
+          {line}
+        </Text>
+      ) : null}
+    </Row>
+  );
+}
+
+function Heading({ text }: { text: string }) {
+  const p = usePalette();
+  return (
+    <Text accessibilityRole="header" style={[type.footnote, styles.heading, { color: p.ink2 }]}>
+      {text}
+    </Text>
+  );
+}
+
+function Row({ label, onPress, children }: { label: string; onPress: () => void; children: ReactNode }) {
+  const p = usePalette();
+  return (
+    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.row, showsPressed(pressed) && { backgroundColor: p.fill }]}>
+      {children}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { paddingBottom: 4 },
+  who: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: metrics.gutter, paddingTop: 4, paddingBottom: 10 },
+  words: { flex: 1, minWidth: 0 },
+  wait: { height: 56, justifyContent: "center" },
+  line: { paddingHorizontal: metrics.gutter, paddingVertical: 10 },
+  heading: { paddingHorizontal: metrics.gutter, paddingTop: 12, paddingBottom: 4, textTransform: "uppercase" },
+  row: { paddingHorizontal: metrics.gutter, paddingVertical: 9, gap: 2, minHeight: 44, justifyContent: "center" },
+  kind: { fontWeight: "500" },
+  l1: { flexDirection: "row", alignItems: "baseline", gap: 12 },
+  subject: { flex: 1, minWidth: 0, fontWeight: "500" },
+  hair: { height: StyleSheet.hairlineWidth, marginTop: 8, marginHorizontal: metrics.gutter },
+});

@@ -64,6 +64,7 @@ const ICONS = {
   photo: { ios: "photo", android: "image" },
   snippet: { ios: "text.quote", android: "short_text" },
   offline: { ios: "wifi.slash", android: "wifi_off" },
+  person: { ios: "person.crop.circle", android: "account_circle" },
 } as const;
 
 export type IconName = keyof typeof ICONS;
