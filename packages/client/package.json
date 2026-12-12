@@ -17,6 +17,7 @@
     "./boot": "./src/boot.ts",
     "./categories": "./src/categories.ts",
     "./cid": "./src/cid.ts",
+    "./clear": "./src/clear.ts",
     "./code-entry": "./src/code-entry.ts",
     "./color-labels": "./src/color-labels.ts",
     "./compose-fields": "./src/compose-fields.ts",

@@ -42,6 +42,8 @@ export type Palette = {
   sentence: string;
   /** a missed item's when (kit.css --danger), over 5:1 on the page */
   danger: string;
+  /** a warm glyph (kit.css --star, Atelier's): a clear What matters' sun (plan 424) */
+  star: string;
   /**
    * The swipe actions' fills, under white words: iOS Mail's own hues (Read blue, Archive purple, Delete red, Done green,
    * Later indigo, More grey), each deepened until white reads over 5:1. The same in light and dark, as iOS's are.
@@ -82,6 +84,7 @@ const light: Palette = {
   ai: "#4668e2",
   sentence: "#6c6a62",
   danger: "#c13e2e",
+  star: "#b56439",
   swipe: SWIPE,
   scrim: "#00000052",
   aiCard: "#f2f1eea6",
@@ -112,6 +115,7 @@ const dark: Palette = {
   ai: "#7498ff",
   sentence: "#b8b8b8",
   danger: "#f76d6e",
+  star: "#f3b94c",
   swipe: SWIPE,
   scrim: "#0000008a",
   aiCard: "#4bb6f20d",
