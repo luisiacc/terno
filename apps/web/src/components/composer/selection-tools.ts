@@ -20,6 +20,7 @@ function place(view: EditorView, bar: HTMLElement) {
   const end = view.coordsAtPos(to, -1);
   const visible = (r: typeof start) => r.bottom > top && r.top < bottom;
   const first = visible(start), last = visible(end);
+  bar.style.flexWrap = bottom - top < 112 ? "nowrap" : "";
   const height = bar.offsetHeight, width = bar.offsetWidth;
   const gap = 8;
   const above = start.top - height - gap;
@@ -46,12 +47,15 @@ export function useSelectionTools(viewRef: RefObject<EditorView | null>, wrapRef
   const dragging = useRef(false);
   const [target, setTarget] = useState<Target | null>(null);
 
+  const menuOpen = () => !!bar.current?.querySelector('[aria-expanded="true"]');
+
   function update(view: EditorView, link: Target["link"], selectedText: boolean) {
     const selection = view.state.selection;
     if (dismissed.current && !dismissed.current.eq(selection)) dismissed.current = null;
     const selected = selectedText && !useFormatBar.getState().shown;
+    // The size menu is portaled, so its trigger owns focus until the menu closes.
     const show = selected && !dismissed.current && !dragging.current && view.editable && !view.composing &&
-      (view.hasFocus() || bar.current?.contains(document.activeElement));
+      (view.hasFocus() || bar.current?.contains(document.activeElement) || menuOpen());
     setTarget((prev) => !show ? null : prev?.selection === selection && prev.link?.href === link?.href ? prev : { selection, link });
     if (show && bar.current) place(view, bar.current);
     return selected;
@@ -83,7 +87,7 @@ export function useSelectionTools(viewRef: RefObject<EditorView | null>, wrapRef
       setTarget(null);
     };
     const key = (event: KeyboardEvent) => {
-      if (!bar.current || bar.current.style.visibility === "hidden" || event.isComposing) return;
+      if (!bar.current || bar.current.style.visibility === "hidden" || event.isComposing || menuOpen()) return;
       if (event.key === "Escape") {
         dismissed.current = view.state.selection;
         setTarget(null);

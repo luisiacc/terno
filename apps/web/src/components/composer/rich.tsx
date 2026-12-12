@@ -470,8 +470,8 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
   const selectionTools = useSelectionTools(viewRef, wrapRef, refreshRef, draftKey);
   function updateBubble(view: EditorView, format: FormatState) {
     const wrap = wrapRef.current;
-    const at = format.link && wrap?.contains(document.activeElement) ? linkAt(view.state) : null;
-    if (selectionTools.update(view, at, format.selectedText) || !at || !wrap) return setBubble((b) => (b ? null : b));
+    const at = format.link ? linkAt(view.state) : null;
+    if (selectionTools.update(view, at, format.selectedText) || !at || !wrap?.contains(document.activeElement)) return setBubble((b) => (b ? null : b));
     const start = view.coordsAtPos(at.from);
     const box = wrap.getBoundingClientRect();
     // a bubble below the last visible line would be cut off under a draft's own scroller (plan 130), or sit on the foot
@@ -857,7 +857,7 @@ function ValueMenu<V extends string>({ label, name, value, items, onPick, trigge
           <ChevronDown className="size-3! text-muted-foreground" />
         </ToolbarButton>
       </Tip>
-      <DropdownMenuContent align="start" className="w-auto min-w-40" finalFocus={() => c.dom} data-testid={`${testId}-menu`}>
+      <DropdownMenuContent align="start" className="w-auto min-w-40" data-own-keys finalFocus={() => c.dom} data-testid={`${testId}-menu`}>
         <DropdownMenuRadioGroup value={value} onValueChange={(v) => onPick(v as V)}>
           {items.map((i) => (
             <DropdownMenuRadioItem key={i.value} value={i.value} closeOnClick className={i.className} style={i.style} data-testid={`${testId}-${i.value}`}>
@@ -1084,7 +1084,7 @@ const GROUPS: Group[] = [
   },
 ];
 
-const selectionGroups = GROUPS.filter(({ id }) => id === "style" || id === "strike");
+const selectionGroups = ["style", "strike", "size", "lists", "quote"].map((id) => GROUPS.find((group) => group.id === id)!);
 
 function SelectionToolbar({ draftKey, tools, view }: { draftKey: string; tools: ReturnType<typeof useSelectionTools>; view: EditorView }) {
   const c = useController(draftKey);
@@ -1094,19 +1094,21 @@ function SelectionToolbar({ draftKey, tools, view }: { draftKey: string; tools: 
   return (
     <Toolbar
       ref={tools.bar} aria-label={t("compose.format.toolbar")} aria-keyshortcuts="Alt+F10" data-testid="selection-toolbar" data-own-keys
-      className="absolute z-20 flex w-max max-w-full items-center gap-px overflow-x-auto rounded-lg surface-glass p-1 shadow-popover"
+      className="absolute z-20 flex w-max max-w-[calc(100%-0.5rem)] flex-wrap items-center justify-center-safe gap-px overflow-x-auto rounded-lg surface-glass p-1 shadow-popover"
       onMouseDown={keepFocus}
     >
       {selectionGroups.map((group) => <FormatGroup key={group.id} group={group} c={c} s={s} last={false} />)}
-      <Tool label={t(link ? "compose.link.edit" : "compose.link.button")} keys="mod+l" onRun={c.openLink} testId="selection-link">
-        {link ? <Pencil /> : <Link2 />}
-      </Tool>
-      {link && (
-        <>
-          <Tool label={`${t("compose.link.open")} · ${link.href}`} onRun={() => openLink(link.href)} testId="selection-link-open"><ExternalLink /></Tool>
-          <Tool label={t("compose.link.remove")} onRun={() => { if (view.editable) removeLink(view, link); c.focus(); }} testId="selection-link-remove"><Unlink /></Tool>
-        </>
-      )}
+      <ToolbarGroup className="shrink-0 gap-px">
+        <Tool label={t(link ? "compose.link.edit" : "compose.link.button")} keys="mod+l" onRun={c.openLink} testId="selection-link">
+          {link ? <Pencil /> : <Link2 />}
+        </Tool>
+        {link && (
+          <>
+            <Tool label={`${t("compose.link.open")} · ${link.href}`} onRun={() => openLink(link.href)} testId="selection-link-open"><ExternalLink /></Tool>
+            <Tool label={t("compose.link.remove")} onRun={() => { if (view.editable) removeLink(view, link); c.focus(); }} testId="selection-link-remove"><Unlink /></Tool>
+          </>
+        )}
+      </ToolbarGroup>
     </Toolbar>
   );
 }

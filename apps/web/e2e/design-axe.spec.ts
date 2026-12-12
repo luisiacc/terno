@@ -347,6 +347,10 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
     await page.keyboard.press("ControlOrMeta+a");
     await page.getByTestId("format-toggle").click();
     await clean(page, "selected text formatting", "[data-testid=selection-toolbar]");
+    await page.getByTestId("format-size").click();
+    await clean(page, "selected text sizes", "[data-testid=format-size-menu]");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("format-size-menu")).toHaveCount(0);
     await page.getByTestId("format-toggle").click();
     await page.getByTestId("format-bold").click();
     await page.getByTestId("format-color").click();

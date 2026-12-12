@@ -77,7 +77,7 @@ test.describe("formatting the selection", () => {
     await expect(popup).toHaveCount(0);
     await toggle.click();
     await expect(popup).toBeInViewport();
-    await expect(popup.getByRole("button")).toHaveCount(5);
+    await expect(popup.getByRole("button")).toHaveCount(9);
     await popup.getByTestId("format-bold").click();
     await expect(body(page).locator("b")).toHaveText("propuesta");
     await expect(body(page)).toBeFocused();
@@ -111,6 +111,50 @@ test.describe("formatting the selection", () => {
     await expect(body(page)).toBeFocused();
     await expect(popup).toHaveCount(0);
     await expect(page.getByTestId("format-bar")).toBeVisible();
+  });
+
+  test("selection toolbar sizes text and switches lists and quotes without losing the range", { tag: "@design" }, async ({ app: page }) => {
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await reply(page, "Agenda");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Review");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Next steps");
+    await page.getByTestId("format-toggle").click();
+    await select(page, "Agenda");
+    const popup = page.getByTestId("selection-toolbar");
+    const size = popup.getByTestId("format-size");
+    await size.click();
+    await expect(page.getByTestId("format-size-menu")).toBeInViewport();
+    await page.getByTestId("format-size-large").click();
+    await expect(body(page).locator("[data-rt-size=large]")).toHaveText("Agenda");
+    await expect(body(page)).toBeFocused();
+    await expect(page.getByTestId("format-size-menu")).toHaveCount(0);
+    await size.press("ArrowDown");
+    await expect(page.getByTestId("format-size-large")).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("format-size-menu")).toHaveCount(0);
+    await expect(popup).toBeInViewport();
+    await expect(body(page)).toBeFocused();
+    await select(page, "Review");
+    await popup.getByTestId("format-bulleted").click();
+    await expect(body(page).locator("ul li")).toHaveText(["Review"]);
+    await popup.getByTestId("format-numbered").click();
+    await expect(body(page).locator("ol li")).toHaveText(["Review"]);
+    await popup.getByTestId("format-numbered").click();
+    await popup.getByTestId("format-quote").click();
+    await expect(body(page).locator("blockquote")).toHaveText("Review");
+    await pressed(popup.getByTestId("format-quote"));
+    await popup.getByTestId("format-quote").click();
+    await expect(body(page).locator("p")).toHaveText(["Agenda", "Review", "Next steps"]);
+    // A narrow pinned pane needs two rows. The last control stays inside the editor.
+    await popup.evaluate((el) => { el.parentElement!.style.width = "248px"; });
+    await expect.poll(() => popup.evaluate((el) => {
+      const bounds = el.parentElement!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return box.left >= bounds.left && box.right <= bounds.right && el.scrollWidth <= el.clientWidth;
+    })).toBe(true);
+    await expect(popup.getByTestId("selection-link")).toBeInViewport();
   });
 
   test("selection toolbar waits for the drag, follows the selected text and leaves on blur", async ({ app: page }) => {
