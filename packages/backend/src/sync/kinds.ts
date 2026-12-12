@@ -89,6 +89,31 @@ export interface LocalValue {
   threadId?: number;
 }
 
+/**
+ * Plan 413: a value the person decided before this Mac recorded it (before it synced, or while no engine ran): it goes up
+ * at the time they decided it (`at`, its clock), so a newer act on any device still wins it.
+ */
+export interface PastValue extends LocalValue {
+  at: number;
+  /** what it says, as `PastRecords.state` reads a record: a record the account holds saying the same is never sent again */
+  state: string;
+  /** the adapter's own name for the row it read (`unchanged` reads it again) */
+  ref: string;
+}
+
+/** Plan 413: an ungated kind's past decisions, for the first upload in place of `localValues` (each at its own time). */
+export interface PastRecords {
+  /**
+   * A page in the adapter's own order (its cursor, `after`; null: the start) of what was decided at or after `since`, each
+   * read row counted against `limit` (kept or not); `next`: where the next page starts, null at the end.
+   */
+  page(after: string | null, limit: number, since: number): Promise<{ values: PastValue[]; next: string | null }>;
+  /** a record's value, as `PastValue.state` names one; null: unreadable */
+  state(value: unknown): string | null;
+  /** of these, those whose rows are still as their page read them (asked just before they're written) */
+  unchanged(values: readonly PastValue[]): Promise<PastValue[]>;
+}
+
 /** A family's first join, when a kind of it decides by more than "the account's value wins" (plan 321's names). */
 export interface FirstJoinContext {
   readonly acct: string;
@@ -156,6 +181,16 @@ export interface KindAdapter {
   applyRemote(change: RemoteChange, ctx: ApplyContext): Promise<ApplyResult | void>;
   /** this Mac's values in stable key order, after `after`, at most `limit` (seeding, a first join, a first upload) */
   localValues?(after: string | null, limit: number): Promise<LocalValue[]>;
+  /**
+   * Plan 413: an ungated kind's past decisions, uploaded in its place (`localValues` is for seeding and joins): on each
+   * engine's first pull, from where the last pass began, so what was decided while no engine ran goes up too.
+   */
+  readonly past?: PastRecords;
+  /**
+   * Plan 413 (revision 6): after a pulled slice's mirror rows are written, the records it left waiting (applied before their
+   * mail or row was here): a reader that wrote the row meanwhile may have missed them, so they're looked at again.
+   */
+  waited?(records: readonly { key: string; hlc: string }[]): void;
   /** only values that differ from the defaults are pushed at a first seed or join (§5.4); absent: every value differs */
   differsFromDefault?(key: string, value: string): boolean;
   /** the family's first join, instead of the default (one adapter of the family at most) */

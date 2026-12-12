@@ -24,7 +24,7 @@ import { newerClock, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry
 import { addressToken, holdsToken, openRecord, recordId, sealRecord, SealTooLarge, type ShareKeys } from "@terno/sync";
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "../slicer";
 import { CLOCK_KEY, readClock, SyncClock } from "./clock";
-import { accountKey, accountOfKey, DEVICE_KIND, InvalidRecord, SEED_KIND, type ApplyResult, type FirstJoinContext, type KindAdapter, type KindRegistry, type LocalValue, type MailAccountRef, type RemoteChange } from "./kinds";
+import { accountKey, accountOfKey, DEVICE_KIND, InvalidRecord, SEED_KIND, type ApplyResult, type FirstJoinContext, type KindAdapter, type KindRegistry, type LocalValue, type MailAccountRef, type PastRecords, type RemoteChange } from "./kinds";
 import { callSends, openOutcome, sealOutcome, type SendsLink, type SendsRoute } from "./sends-link";
 import type { Schema, ShareFailure, ShareResult, ShareTransport, TimeSync } from "./transport";
 
@@ -69,6 +69,8 @@ const RESTAMPS_MAX = 3;
 /** room left in a push for its envelope */
 const ENVELOPE_BYTES = 16 * 1024;
 const PAGE = 500;
+/** plan 413: past decisions a page (each a record made, read again and written: ~0.1 ms, a page within a slice's 15 ms) */
+const PAST_PAGE = 100;
 
 /** sync_state keys */
 const K = {
@@ -91,6 +93,8 @@ const K = {
   uploaded: (kind: string) => `uploaded:${kind}`,
   /** an ungated kind's first upload under way: the last key it committed (a restart resumes after it, plan 321's G7) */
   uploadAfter: (kind: string) => `uploadAfter:${kind}`,
+  /** plan 413: a kind's past decisions' upload: when the last pass began (`done`), and the pass under way (`PastRun`) */
+  past: (kind: string) => `past:${kind}`,
   snapshot: "snapshot",
   /** after a new epoch: "all" (a device that paired into it) or "ungated" (the device that started it, which seeded its families) */
   reconcile: "reconcile",
@@ -166,6 +170,8 @@ type Opened = RemoteChange & { id: string };
 type SnapValue = { kind: string; key: string; value: string; /** the mail account (`accountKey`) */ h?: string; /** the join that kept it (G11) */ j?: string };
 type Snapshot = { until: number; values: SnapValue[]; notAdded?: Record<string, number> };
 type EpochStart = { epoch: number; seeds: Record<string, "local" | "mirror"> };
+/** plan 413: a kind's past decisions' upload: the last pass's start, and the one under way (from when, its start, its cursor) */
+type PastRun = { done?: number; run?: { from: number; started: number; after: string | null } };
 export type SeedResult = "seeded" | "taken" | "failed" | "tooLarge";
 
 export interface EngineHost {
@@ -249,6 +255,8 @@ export class RecordsEngine implements SendsLink {
   private readonly joining = new Set<string>();
   /** `holds` tokens of this epoch by `accountKey` (HMACs once per account, not per record) */
   private readonly tokens = new Map<string, string>();
+  /** plan 413: the kinds whose past decisions this engine has uploaded (once a run, on its first pull) */
+  private readonly pastDone = new Set<string>();
 
   constructor(private readonly host: EngineHost) {
     this.clock = new SyncClock(host.installId, null, host.time, host.now);
@@ -737,6 +745,7 @@ export class RecordsEngine implements SendsLink {
       const stashed: SyncStateWrite[] = [];
       const applied: { o: Opened; adapter: KindAdapter; had: string | undefined }[] = [];
       const touched = new Set<KindAdapter>();
+      const waited = new Map<KindAdapter, { key: string; hlc: string }[]>();
       for (const o of chunk) {
         const row = before.get(recKey(o.kind, o.key));
         const adapter = this.host.registry.get(o.kind);
@@ -750,6 +759,7 @@ export class RecordsEngine implements SendsLink {
         const result = adapter && this.applies(adapter) ? await this.applyOne(adapter, o) : null;
         if (adapter && this.applies(adapter)) touched.add(adapter);
         if (adapter && result) applied.push({ o, adapter, had: row?.hlc });
+        if (adapter?.waited && result && "threadId" in result && result.threadId === null) waited.set(adapter, [...(waited.get(adapter) ?? []), { key: o.key, hlc: o.hlc }]);
         writes.push({ kind: o.kind, key: o.key, hlc: o.hlc, deleted: o.deleted, value: o.value, holds: o.holds, ...(o.anchors ? { anchors: o.anchors } : {}), ...(result && "threadId" in result ? { threadId: result.threadId ?? null } : {}) });
       }
       await this.flush(touched);
@@ -763,6 +773,8 @@ export class RecordsEngine implements SendsLink {
         await this.flush(touched);
       }
       if (writes.length || stashed.length) await this.writePage(writes, [...stashed, this.clock.write()]);
+      // plan 413 (revision 6): what waits now, looked at again (a row written meanwhile missed it)
+      for (const [adapter, records] of waited) adapter.waited!(records);
     });
     if (this.halted) throw new Halted();
     // the capped collections a page touched keep the same members as every other device (the code review's A5)
@@ -1305,6 +1317,10 @@ export class RecordsEngine implements SendsLink {
   /** §5.4: thread records and the other ungated kinds this Mac holds go up once, in background slices, never over a newer one */
   private async uploadUngated(): Promise<void> {
     for (const adapter of this.host.registry.ungated()) {
+      if (adapter.past) {
+        if (!this.halted && !this.pastDone.has(adapter.kind)) await this.uploadPast(adapter, adapter.past);
+        continue;
+      }
       if (this.halted || !adapter.localValues || this.state.get(K.uploaded(adapter.kind)) === "1") continue;
       // a restart midway resumes after the last page it committed (G7: 200,000 filed threads aren't walked again)
       let after: string | null = this.state.get(K.uploadAfter(adapter.kind)) ?? null;
@@ -1333,6 +1349,58 @@ export class RecordsEngine implements SendsLink {
   }
 
   /**
+   * Plan 413: an ungated kind's past decisions go up, each at the time it was made (a historical clock, as an edit made while
+   * no engine ran: so a newer act on any device wins it, whichever is pushed first, and its expiry runs from then). Once a
+   * run, from where the last pass began (what was decided while no engine ran is in it), resumed after a restart. A record
+   * goes where the account lacks its key, or holds it at an older clock saying something else; one whose row changed since
+   * its page was read goes nowhere, and the mirror's newest clock keeps a command's newer record. Pages of the adapter's own,
+   * a turn between them; one already expired never goes.
+   */
+  private async uploadPast(adapter: KindAdapter, past: PastRecords): Promise<void> {
+    const key = K.past(adapter.kind);
+    const had = parseJson(this.state.get(key) ?? "null") as PastRun | null;
+    let run = had?.run;
+    if (!run) {
+      run = { from: typeof had?.done === "number" ? had.done : 0, started: this.host.now(), after: null };
+      await this.writeState([{ k: key, v: JSON.stringify({ ...had, run } satisfies PastRun) }]);
+    }
+    for (;;) {
+      if (this.halted) return;
+      const { values, next } = await past.page(run.after, PAST_PAGE, run.from);
+      const have = new Map((values.length ? await this.host.store.getMany(this.host.acct, values.map((v) => ({ kind: adapter.kind, key: v.key }))) : []).map((r) => [r.key, r]));
+      const now = this.serverNow();
+      const sending: { v: (typeof values)[number]; hlc: string }[] = [];
+      for (const v of values) {
+        const ttl = extras(adapter, v.value).x;
+        if (ttl && v.at + ttl <= now) continue;
+        const hlc = formatHlc({ wall: Math.max(0, Math.floor(v.at)), counter: 0, installId: this.host.installId });
+        const current = have.get(v.key);
+        if (current && (!newerClock(hlc, current.hlc) || (!current.deleted && past.state(parseJson(current.value)) === v.state))) continue;
+        sending.push({ v, hlc });
+      }
+      const still = new Set(sending.length ? await past.unchanged(sending.map((x) => x.v)) : []);
+      const changes: SyncChange[] = [];
+      for (const { v, hlc } of sending) {
+        if (!still.has(v)) continue;
+        const change = await this.changeOf(adapter.kind, v.key, { value: parseJson(v.value) }, v.holds ? accountKey(v.holds) : "", v.anchors ?? null, { hlc });
+        if (change) changes.push(v.threadId === undefined ? change : { ...change, mirror: (change.mirror ?? []).map((m) => ({ ...m, threadId: v.threadId })) });
+      }
+      // stopped while the page was read: its records weren't made, so the cursor stays before it
+      if (this.halted) return;
+      run = { ...run, after: next };
+      const mark = { k: key, v: JSON.stringify((next === null ? { done: run.started } : { ...had, run }) satisfies PastRun) };
+      if (changes.length) {
+        await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [this.clock.write(), mark], now: this.host.now() });
+        this.state.set(mark.k, mark.v);
+        this.kick();
+      } else await this.writeState([mark]);
+      if (next === null) break;
+      await this.host.yieldTurn();
+    }
+    this.pastDone.add(adapter.kind);
+  }
+
+  /**
    * §4.4: after a new epoch, every record this Mac holds that the server lacks or holds older goes up again, at its own
    * clock (the server keeps the newer). What the server sent was noted during the pull; without that note (a restart in
    * between) everything goes, and the server drops what it holds newer. The device that started the epoch seeded its
@@ -1351,8 +1419,11 @@ export class RecordsEngine implements SendsLink {
     for (const kind of kinds) {
       const adapter = this.host.registry.get(kind) ?? null;
       let batch: SyncRecord[] = [];
+      const now = this.serverNow();
       for await (const r of this.mirror(kind)) {
         if (r.holds && !held.has(r.holds)) continue;
+        // plan 413 (revision 8): one past its lifetime never goes up again (its expiry runs from its clock)
+        if (expired(adapter, r, now)) continue;
         const server = seen?.get(recKey(r.kind, r.key));
         if (server !== undefined && !newerClock(r.hlc, server)) continue;
         batch.push(r);
@@ -1659,6 +1730,13 @@ function payloadOf(adapter: KindAdapter | null, r: { value: string | null; delet
 function extras(adapter: KindAdapter | null, value: string | null): Pick<Payload, "t" | "x"> {
   const ttl = (adapter?.ttlFor && value !== null ? adapter.ttlFor(parseJson(value)) : undefined) ?? adapter?.ttlMs;
   return { ...(adapter?.thread ? { t: adapter.thread } : {}), ...(ttl ? { x: ttl } : {}) };
+}
+
+/** a record past its lifetime (`ttlMs` or `ttlFor`, from its clock), at `now` (the server's) */
+function expired(adapter: KindAdapter | null, r: Pick<SyncRecord, "hlc" | "deleted" | "value">, now: number): boolean {
+  const ttl = extras(adapter, r.deleted ? null : r.value).x;
+  const wall = ttl ? parseHlc(r.hlc)?.wall : undefined;
+  return ttl !== undefined && wall !== undefined && wall + ttl <= now;
 }
 
 function parsePayload(text: string): Payload | null {
