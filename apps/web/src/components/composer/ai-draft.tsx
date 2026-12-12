@@ -19,7 +19,7 @@ import { keepInView } from "~/lib/reader-scroll";
 import { AiErrorNotice, AiProvenance, aiErrorCopy, aiWritten, errorTarget } from "../ai-card";
 import { useAiDraftUi } from "~/lib/ai-draft-state";
 import { useDrafts } from "~/lib/drafts";
-import { useApp } from "~/state/app";
+import { setApp, useApp } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
 import { useController } from "./controller";
 
@@ -256,14 +256,26 @@ function UndoButton({ s }: { s: AiSession }) {
 }
 
 function RewriteMenu({ draftKey }: { draftKey: string }) {
+  const open = useRef(false);
+  useEffect(() => () => {
+    if (open.current) setApp({ menuOpen: false });
+  }, []);
+  const onOpenChange = (shown: boolean) => {
+    open.current = shown;
+    setApp({ menuOpen: shown });
+  };
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger render={<IconButton type="button" tooltipSide="bottom" label={t("aiDraft.moreChanges")} data-testid="ai-strip-rewrite" />}>
         <Ellipsis />
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" sideOffset={10} align="end" alignOffset={-10} className="w-max" aria-label={t("aiDraft.rewrite")} data-testid="ai-rewrite-options">
+      {/* Let the menu finish its click before refine hands focus to the editor. */}
+      <DropdownMenuContent
+        side="top" sideOffset={10} align="end" alignOffset={-10} className="w-max"
+        aria-label={t("aiDraft.rewrite")} data-testid="ai-rewrite-options" data-ai-row={draftKey}
+      >
         {(["shorter", "warmer", "regenerate"] as const).map((how) => (
-          <DropdownMenuItem key={how} data-testid={`ai-rewrite-${how}`} onClick={() => refine(draftKey, how)}>
+          <DropdownMenuItem key={how} data-testid={`ai-rewrite-${how}`} onClick={() => queueMicrotask(() => refine(draftKey, how))}>
             {t(`aiDraft.${how}`)}
           </DropdownMenuItem>
         ))}

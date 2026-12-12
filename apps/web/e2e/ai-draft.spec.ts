@@ -1671,6 +1671,8 @@ test.describe("drafting with AI (plan 133)", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId("ai-strip-rewrite").click();
     await expect(page.getByTestId("ai-rewrite-regenerate")).toHaveAccessibleName("Regenerate");
+    await page.keyboard.press("Backspace");
+    await expect(page.getByTestId("ai-rewrite-options")).toBeVisible();
     await page.getByTestId("ai-strip-rewrite").click();
     await expect(page.getByTestId("ai-strip-rewrite")).toHaveAccessibleName("More changes");
     // plan 163: what was asked, in the popover, with an icon-only pencil (the owner, 2026-11-08: the worded button was
@@ -1756,6 +1758,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await page.getByTestId("ai-strip-rewrite").click();
       await page.getByTestId("ai-rewrite-shorter").click();
       await expect(page.getByTestId("ai-row-status-text")).toHaveText("Rewriting…");
+      await expect(body(page)).toBeFocused({ timeout: 1000 });
       await expect(body(page)).toHaveText("Friday works for me.");
       await expect(body(page)).toBeVisible();
       const opacity = await page.locator("[data-ai-overlay=rewriting] > [data-editor-mount]").evaluate((el) => getComputedStyle(el).opacity);
