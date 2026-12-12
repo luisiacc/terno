@@ -13,7 +13,7 @@ export interface AccountLabel {
 
 let last: { accounts: readonly Account[]; labels: Map<number, AccountLabel> } | null = null;
 
-const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+const nameKey = (name: string) => name.trim().replace(/[ \t\r\n\f]+/g, " ").toLowerCase();
 
 const same = (a: AccountLabel, b: AccountLabel) => a.text === b.text && a.email === b.email && a.color === b.color && a.local === b.local && a.domain === b.domain;
 

@@ -784,9 +784,8 @@ export function AiPreview({ draftKey, className }: { draftKey: string; className
     return () => host.removeAttribute("data-ai-overlay");
   }, [mode]);
   // under the text, not in the row: a line added above the body at commit would move every word it just wrote
-  const strip = s?.phase === "strip" ? s.strip : null;
-  const stopped = strip?.stopped && !strip.edited;
-  const checks = strip ? stripChecks(strip) : [];
+  const stopped = s?.strip?.stopped && !s.strip.edited;
+  const checks = s?.phase === "strip" && s.strip ? stripChecks(s.strip) : [];
   if (hint) return <span ref={hintRef} hidden data-testid="ai-body-hint" />;
   if (!mode) {
     if (!stopped && !checks.length) return null;

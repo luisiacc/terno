@@ -838,6 +838,13 @@ test.describe("drafting with AI (plan 133)", () => {
       await page.getByTestId("ai-strip-voice").click();
       await expect(page.getByTestId("ai-voice-label")).toHaveText(/stopped it before it finished/);
       await page.keyboard.press("Escape");
+      // A rewrite that fails before its first word leaves the unfinished draft in place.
+      const change = page.getByTestId("ai-change-input");
+      await change.fill("make it warmer [fake:fail:0]");
+      await change.press("Enter");
+      await expect(page.getByTestId("ai-error-text")).toBeVisible();
+      await expect(warning).toBeInViewport();
+      await page.getByTestId("ai-error-close").click();
       // Undo: the words go, and the instruction is the body's again, the keys there, no row
       await page.getByTestId("ai-strip-undo").click();
       await expect(body(page)).toHaveText("say that this is just fine");
