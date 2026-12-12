@@ -56,7 +56,7 @@ import {
 import { captureError } from "@terno/core/diag";
 import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { ANSWERED_WITH_PROMISE, isWantedId, NEEDS_WALK, WAITING_MOMENTS_MAX, wantedAsDated, type WantedPatch, type WantedSnapshot, type DigestStored, type ItemIdentity, type ItemSnapshots, type ScheduleSnapshots, type SyncChange, type WaitingChoice, type WaitingSnapshot } from "@terno/store";
+import { ANSWERED_WITH_PROMISE, isWantedId, NEEDS_WALK, WAITING_MOMENTS_MAX, wantedAsDated, type WantedPatch, type WantedSnapshot, type DigestStored, type ItemSnapshots, type ScheduleSnapshots, type SyncChange, type WaitingChoice, type WaitingSnapshot } from "@terno/store";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { digestOrder } from "./content-order";
 import type { BackendCore as Backend } from "./core";
@@ -74,7 +74,7 @@ import { scheduleChanges, type ScheduleAsk } from "./today-schedule";
 import { patchesFor, rowItems, type RowItems } from "./today-rows";
 import { suspiciousSender, untrustedSenders, withoutUntrusted, type WrittenTo } from "./suspicious-sender";
 import { choiceOf } from "./sync/kinds/threads";
-import { applyItemAct, type ItemActValue } from "./sync/kinds/acts";
+import { applyItemAct, type SyncedAct } from "./sync/kinds/acts";
 
 /** Plan 326: every account (no space) */
 const ALL: AccountScope = { kind: "all" };
@@ -1460,14 +1460,22 @@ export class TodayService {
   }
 
   /**
-   * Plan 320 §6: another device's act on an item here (its records layer found it), alone with the matcher as an act is, in
-   * remote mode (nothing recorded); What matters and Follow-ups read again when it changed something.
+   * Plan 320 §6: another device's act on an item here, alone with the matcher as an act is, in remote mode (nothing
+   * recorded); What matters and Follow-ups read again when it changed something. Plan 413: the records layer finds the item
+   * and folds its acts inside the lock too (`find`), so a command committed meanwhile is in the fold. Whether it found one.
    */
-  async applySyncedAct(item: ItemIdentity, value: ItemActValue): Promise<void> {
-    const changed = await this.links.exclusive(() => applyItemAct(this.b.store, item, value, this.b.now()));
-    if (!changed) return;
-    this.changed();
-    if (item.source === "promise") await this.b.followups.look();
+  async applySyncedAct(find: () => Promise<SyncedAct | null>): Promise<boolean> {
+    let found: SyncedAct | null = null;
+    const changed = await this.links.exclusive(async () => {
+      found = await find();
+      return found !== null && applyItemAct(this.b.store, found.item, found.value, this.b.now(), found.guard);
+    });
+    const act = found as SyncedAct | null;
+    if (changed) {
+      this.changed();
+      if (act?.item.source === "promise") await this.b.followups.look();
+    }
+    return act !== null;
   }
 
   // ─── plan 215: Done and Later on a conversation waiting on you ─────────

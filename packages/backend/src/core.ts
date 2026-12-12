@@ -803,7 +803,7 @@ export class BackendCore {
     this.aiActs = new AiActsSync(this.threadSync, {
       store: this.store,
       engine: () => this.devices.records(),
-      applyItem: (item, value) => this.today.applySyncedAct(item, value),
+      applyItem: (find) => this.today.applySyncedAct(find),
       applyReply: (seen, value) => this.replies.applySynced(seen, value),
       now: () => this.now(),
       log: (level, message, extra) => this.log(level, message, extra),

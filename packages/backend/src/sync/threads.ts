@@ -152,8 +152,15 @@ export class SyncThreads {
   private chain: Promise<void> = Promise.resolve();
   private pruneTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
+  /** plan 413: the prunes of kinds that keep their own bound (acts), run with the shared one */
+  private readonly ownPrunes: ((acct: string, limit: number) => Promise<{ more: boolean }>)[] = [];
 
   constructor(private readonly host: SyncThreadsHost) {}
+
+  /** plan 413: a kind's own prune of its waiting records (a slice at a time), run whenever the shared one is */
+  pruneAlso(prune: (acct: string, limit: number) => Promise<{ more: boolean }>): void {
+    this.ownPrunes.push(prune);
+  }
 
   stop(): void {
     this.stopped = true;
@@ -219,6 +226,28 @@ export class SyncThreads {
     if (account.kind === "imap" && (await this.host.store.syncIdentity.sharedRfc(m.accountId, [msgKey])).size) return null;
     const ref: MailAccountRef = { kind: account.kind, email: account.email };
     return { accountId: m.accountId, account: ref, messageId: m.id, threadId: m.threadId, key: recordKey(ref, msgKey), msgKey };
+  }
+
+  /** `messageRef` for many at once (plan 413: a page of past acts): one read of the messages, one IMAP check an account */
+  async messageRefs(messageIds: readonly number[]): Promise<Map<number, MessageRef>> {
+    const out = new Map<number, MessageRef>();
+    if (!messageIds.length) return out;
+    const accounts = new Map((await this.accounts()).map((a) => [a.id, a]));
+    const rows = (await this.host.store.syncIdentity.messages([...new Set(messageIds)])).flatMap((m) => {
+      const account = accounts.get(m.accountId);
+      const msgKey = account ? rawKey(account.kind, m) : null;
+      return account && msgKey ? [{ m, account, msgKey }] : [];
+    });
+    const imap = new Map<number, string[]>();
+    for (const r of rows) if (r.account.kind === "imap") imap.set(r.m.accountId, [...(imap.get(r.m.accountId) ?? []), r.msgKey]);
+    const shared = new Map<number, Set<string>>();
+    for (const [accountId, keys] of imap) shared.set(accountId, await this.host.store.syncIdentity.sharedRfc(accountId, keys));
+    for (const { m, account, msgKey } of rows) {
+      if (shared.get(m.accountId)?.has(msgKey)) continue;
+      const ref: MailAccountRef = { kind: account.kind, email: account.email };
+      out.set(m.id, { accountId: m.accountId, account: ref, messageId: m.id, threadId: m.threadId, key: recordKey(ref, msgKey), msgKey });
+    }
+    return out;
   }
 
   /** A pulled thread record's local thread (Gmail's thread id, else the first anchor here); null: its mail isn't here. */
@@ -503,14 +532,16 @@ export class SyncThreads {
     (this.pruneTimer as { unref?: () => void }).unref?.();
   }
 
-  /** §5.2a: waiting records past 30 days go, then the oldest past 10,000, in slices */
+  /** §5.2a: waiting records past 30 days go, then the oldest past 10,000, in slices; then the kinds' own (plan 413) */
   async prune(): Promise<void> {
-    for (;;) {
-      const engine = this.host.engine();
-      if (!engine || this.stopped) return;
-      const r = await this.host.store.syncRecords.pruneWaiting(engine.acct, { now: this.host.now(), limit: PRUNE_SLICE });
-      if (!r.more) return;
-      await this.host.yieldTurn();
+    const engine = () => (this.stopped ? null : this.host.engine());
+    for (const prune of [(acct: string, limit: number) => this.host.store.syncRecords.pruneWaiting(acct, { now: this.host.now(), limit }), ...this.ownPrunes]) {
+      for (;;) {
+        const e = engine();
+        if (!e) return;
+        if (!(await prune(e.acct, PRUNE_SLICE)).more) break;
+        await this.host.yieldTurn();
+      }
     }
   }
 }

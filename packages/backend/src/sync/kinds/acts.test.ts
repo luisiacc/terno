@@ -66,14 +66,22 @@ async function mac(share: FakeShare, keys: Awaited<ReturnType<typeof shareKeys>>
   share.devices.set(install, { addedAt: share.now(), seenAt: null });
   const time = new TimeSync();
   const acc = access(share, install);
-  const engine = new RecordsEngine({
-    acct: ACCOUNT, installId: install, epoch: share.epoch, keys, store: backend.store.syncRecords, registry: backend.syncKinds, time,
-    transport: async () => new ShareTransport(acc, time, () => {}),
-    heldAccounts: async () => (await backend.store.accounts.list()).map((a) => ({ kind: a.kind, email: a.email })),
-    stopped: () => {}, now: clock, yieldTurn, log: () => {},
-  });
+  const make = () =>
+    new RecordsEngine({
+      acct: ACCOUNT, installId: install, epoch: share.epoch, keys, store: backend.store.syncRecords, registry: backend.syncKinds, time,
+      transport: async () => new ShareTransport(acc, time, () => {}),
+      heldAccounts: async () => (await backend.store.accounts.list()).map((a) => ({ kind: a.kind, email: a.email })),
+      stopped: () => {}, now: clock, yieldTurn, log: () => {},
+    });
+  let engine = make();
   // the engine Devices would run while paired with syncing on
-  vi.spyOn(backend.devices, "records").mockReturnValue(engine);
+  const records = vi.spyOn(backend.devices, "records").mockReturnValue(engine);
+  /** syncing off (`null`: no engine, as before pairing) or on again with a new engine, as Devices starts one (a restart) */
+  const syncing = (on: boolean) => {
+    engine.stop();
+    if (on) engine = make();
+    records.mockReturnValue(on ? engine : null);
+  };
   cleanups.push(async () => {
     engine.stop();
     await backend.stop();
@@ -101,17 +109,24 @@ async function mac(share: FakeShare, keys: Awaited<ReturnType<typeof shareKeys>>
     return Promise.all(ids.map(async (i) => (await store.dated.get(i.id))!));
   };
   const acts = async () => (await store.syncRecords.listByKind(ACCOUNT, ACT_KIND, null, 100)).filter((r) => r.threadId !== null || r.anchors);
-  return { backend, engine, store, gmail, flush, pull, ingest, read, items, messageId, threadOf, acts };
+  return {
+    backend, store, gmail, flush, pull, ingest, read, items, messageId, threadOf, acts, syncing,
+    get engine() {
+      return engine;
+    },
+  };
 }
 
-async function pair(clock = () => NOW) {
+async function pair(clock = () => NOW, o: { pulled?: boolean } = {}) {
   const share = new FakeShare();
   share.now = clock;
   const keys = await shareKeys();
   const A = await mac(share, keys, "inst_aaaaaaaa", "SQL", clock);
   const B = await mac(share, keys, "inst_bbbbbbbb", "IndexedDB", clock);
-  await A.engine.pull();
-  await B.engine.pull();
+  if (o.pulled !== false) {
+    await A.engine.pull();
+    await B.engine.pull();
+  }
   return { share, keys, A, B };
 }
 
@@ -263,25 +278,35 @@ describe("plan 320 §6: the person's acts on AI rows between a SQLite Mac and an
     expect((await B.items("F2")).map((r) => r.state)).toEqual(["open", "open"]);
   });
 
-  it("an act waits for the reader to write its row there and lands then; after a week it's dropped silently", async () => {
+  it("an act waits for the reader to write its row there and lands then, while it lives: a week on still, never past 120 days", async () => {
     let clock = NOW;
     const { A, B } = await pair(() => clock);
-    await both(A, B, (a) => [mail(a.id, { providerMsgId: "L1", providerThreadId: "TL1" }), mail(a.id, { providerMsgId: "L2", providerThreadId: "TL2" })]);
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "L1", providerThreadId: "TL1" }), mail(a.id, { providerMsgId: "L2", providerThreadId: "TL2" }), mail(a.id, { providerMsgId: "L3", providerThreadId: "TL3" })]);
     await A.read("L1", [item()]);
     await A.read("L2", [item({ text: "Renew the passport", kind: "renew" })]);
+    await A.read("L3", [item({ text: "Answer the dentist", kind: "respond" })]);
     await A.backend.today.act([seen((await A.items("L1"))[0]!)], "done");
-    await A.backend.today.act([seen((await A.items("L2"))[0]!)], "later", NOW + 3 * DAY);
+    await A.backend.today.act([seen((await A.items("L2"))[0]!)], "later", NOW + 30 * DAY);
+    await A.backend.today.act([seen((await A.items("L3"))[0]!)], "done");
     await A.flush();
     await B.pull();
-    // B hasn't read either yet: both wait, by their message's key
-    expect((await B.store.syncRecords.waiting(ACCOUNT, ["L1", "L2"])).map((r) => r.kind)).toEqual([ACT_KIND, ACT_KIND]);
+    // B hasn't read any yet: they wait, by their message's key
+    expect((await B.store.syncRecords.waiting(ACCOUNT, ["L1", "L2", "L3"])).map((r) => r.kind)).toEqual([ACT_KIND, ACT_KIND, ACT_KIND]);
     await B.read("L1", [item()]);
     expect((await B.items("L1"))[0]).toMatchObject({ state: "done" });
     expect((await B.store.syncRecords.waiting(ACCOUNT, ["L1"])).length).toBe(0);
-    // eight days on, the reader writes the other: its act is long gone
+    // plan 413 (revision 7): eight days on (a new phone reads its backlog over days), the reader writes the other: it lands
     clock = NOW + 8 * DAY;
     await B.read("L2", [item({ text: "Renew the passport", kind: "renew" })]);
-    expect((await B.items("L2"))[0]).toMatchObject({ state: "open", deferredUntil: null });
+    expect((await B.items("L2"))[0]).toMatchObject({ state: "open", deferredUntil: NOW + 30 * DAY });
+    // the shared prune (30 days, 10,000) never takes a waiting act; past its 120 days it lands nowhere, and its own prune takes it
+    clock = NOW + 121 * DAY;
+    await B.store.syncRecords.pruneWaiting(ACCOUNT, { now: clock, max: 0, limit: 100 });
+    expect((await B.store.syncRecords.waiting(ACCOUNT, ["L3"])).length).toBe(1);
+    await B.read("L3", [item({ text: "Answer the dentist", kind: "respond" })]);
+    expect((await B.items("L3"))[0]).toMatchObject({ state: "open" });
+    await B.backend.threadSync.prune();
+    expect(await B.store.syncRecords.waiting(ACCOUNT, ["L3"])).toEqual([]);
   });
 
   it("the newest act wins across devices and keys: Done on one, Later on the other later, pushed in either order", async () => {
@@ -407,7 +432,7 @@ describe("plan 320 §6, the final review", () => {
     const [id] = await B.store.today.identities({ messageIds: [await B.messageId("Z1")] });
     const instant = new Date(2026, 11, 20, 0, 30).getTime();
     // made where it was still the 19th
-    await B.backend.today.applySyncedAct(id!, { src: "dated", kind: "pay", day: "2026-12-15", at: NOW, state: "open", until: null, sched: { day: "2026-12-19", at: instant, timed: true, changedAt: NOW } });
+    await B.backend.today.applySyncedAct(async () => ({ item: id!, value: { src: "dated", kind: "pay", day: "2026-12-15", at: NOW, state: "open", until: null, sched: { day: "2026-12-19", at: instant, timed: true, changedAt: NOW } } }));
     expect((await B.items("Z1"))[0]).toMatchObject({ dueAt: instant, dueDay: "2026-12-20", timed: true, changedAt: NOW });
   });
 
@@ -480,12 +505,214 @@ describe("plan 320 §6, the final review", () => {
     expect(waiting).toHaveLength(2);
     const applied: string[] = [];
     const apply = C.backend.today.applySyncedAct.bind(C.backend.today);
-    vi.spyOn(C.backend.today, "applySyncedAct").mockImplementation(async (i, v) => {
-      applied.push(v.state);
-      return apply(i, v);
-    });
+    vi.spyOn(C.backend.today, "applySyncedAct").mockImplementation(async (find) =>
+      apply(async () => {
+        const act = await find();
+        if (act) applied.push(act.value.state);
+        return act;
+      }),
+    );
     await C.read("K1", [item({ text: "Pay the bill for water" })]);
     expect(applied[0]).toBe("open");
     expect((await C.items("K1"))[0]).toMatchObject({ state: "open", deferredUntil: NOW + 4 * DAY });
+  });
+});
+
+describe("plan 413: what was decided before syncing (or while it was off) reaches the other devices", () => {
+  /** the act kind's past decisions, as the engine reads them */
+  const pastOf = (m: Mac) => m.backend.syncKinds.get(ACT_KIND)!.past!;
+  /** a promise of yours read from a sent message, as the follow-ups reader writes it */
+  const promise = async (m: Mac, providerMsgId: string) => {
+    const id = await m.messageId(providerMsgId);
+    await m.store.followups.marks.queueScan([id], NOW);
+    await m.store.followups.finish({ messageId: id, threadId: await m.threadOf(providerMsgId), fromScan: true, rows: [{ kind: "promise", item: 0, text: "send the contract", quote: "I'll send the contract", personName: bob.name, personEmail: bob.email, dueAt: NOW + DAY, dated: true }], kept: [], now: NOW, model: "m", provider: "p", promptVersion: 1, clearGeneration: m.store.followups.clearGeneration() });
+    await m.backend.aiActs.extracted([id]);
+    return (await m.store.followups.ofThread(await m.threadOf(providerMsgId)))[0]!;
+  };
+
+  it("Done, Remove and a promise's Done made before syncing reach the other Mac finished, each at the time it was made", async () => {
+    let clock = NOW;
+    const { share, A, B } = await pair(() => clock, { pulled: false });
+    A.syncing(false);
+    B.syncing(false);
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "P1", providerThreadId: "TP1" }), mail(a.id, { providerMsgId: "S1", providerThreadId: "TS1", from: me, to: [bob], isSent: true, isRead: true, inInbox: false })]);
+    const rows = [item(), item({ item: 1, kind: "respond", text: "Send Bob the form", dueDay: "2026-12-12", dueAt: NOW + 5 * DAY })];
+    await A.read("P1", rows);
+    await B.read("P1", rows);
+    const [pa, pb] = [await promise(A, "S1"), await promise(B, "S1")];
+    const [a0, a1] = await A.items("P1");
+    await A.backend.today.act([seen(a0!)], "done");
+    clock = NOW + 1000;
+    await A.backend.today.act([seen(a1!)], "dismiss");
+    await A.backend.today.act([{ source: "promise", id: pa.id, revision: pa.revision }], "done");
+    // ten days on, syncing starts (the phone added today)
+    clock = NOW + 10 * DAY;
+    A.syncing(true);
+    B.syncing(true);
+    await A.pull();
+    await A.flush();
+    await B.pull();
+    expect((await B.items("P1")).map((r) => [r.state, r.closedReason])).toEqual([["done", "user"], ["dismissed", "user"]]);
+    expect(await B.store.followups.get(pb.id)).toMatchObject({ state: "done", closedReason: "user" });
+    // at their own clocks: a newer act anywhere wins them, and they expire 120 days from when they were made
+    expect(share.ofKind(ACT_KIND).map((r) => parseHlc(r.hlc)!.wall).sort()).toEqual([NOW, NOW + 1000, NOW + 1000]);
+    expect(share.ofKind(ACT_KIND).every((r) => ttl(r) === 120 * DAY)).toBe(true);
+    // what B applied is already the account's: nothing goes back
+    expect(await B.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
+  });
+
+  it("a past act never reopens or closes over a newer decision, in either order; a recorded Later newer than a past Done wins", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock, { pulled: false });
+    A.syncing(false);
+    B.syncing(false);
+    const ids = ["O1", "O2", "O3"];
+    await both(A, B, (a) => ids.map((id) => mail(a.id, { providerMsgId: id, providerThreadId: `T${id}` })));
+    // worded differently on each Mac: each item is two keys
+    for (const id of ids) {
+      await A.read(id, [item()]);
+      await B.read(id, [item({ text: "Pay water bill by the 15th" })]);
+    }
+    const one = async (m: Mac, id: string) => seen((await m.items(id))[0]!);
+    // O1: A's Done, then B's Remove; O2: B's Done, then A's Remove; O3: A's Done, then B's Later (recorded, syncing on)
+    await A.backend.today.act([await one(A, "O1")], "done");
+    await A.backend.today.act([await one(A, "O3")], "done");
+    clock = NOW + 1000;
+    await B.backend.today.act([await one(B, "O1")], "dismiss");
+    clock = NOW + 2000;
+    await B.backend.today.act([await one(B, "O2")], "done");
+    clock = NOW + 3000;
+    await A.backend.today.act([await one(A, "O2")], "dismiss");
+    clock = NOW + 4000;
+    B.syncing(true);
+    await B.backend.today.act([await one(B, "O3")], "later", NOW + 4 * DAY);
+    clock = NOW + 5000;
+    // B's past goes first, then A's
+    await B.pull();
+    await B.flush();
+    A.syncing(true);
+    await A.pull();
+    await A.flush();
+    await B.pull();
+    for (const m of [A, B]) {
+      expect((await m.items("O1"))[0]).toMatchObject({ state: "dismissed", closedReason: "user" });
+      expect((await m.items("O2"))[0]).toMatchObject({ state: "dismissed", closedReason: "user" });
+      expect((await m.items("O3"))[0]).toMatchObject({ state: "open", deferredUntil: NOW + 4 * DAY });
+    }
+  });
+
+  it("a row changed by a command while its page was being uploaded goes up as the command left it", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock, { pulled: false });
+    A.syncing(false);
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "U1", providerThreadId: "TU1" })]);
+    await A.read("U1", [item()]);
+    await B.read("U1", [item()]);
+    const { undoId } = await A.backend.today.act([seen((await A.items("U1"))[0]!)], "done");
+    clock = NOW + DAY;
+    A.syncing(true);
+    // the person's Undo (Reopen) commits after the page was read, before it's written
+    const past = pastOf(A);
+    const unchanged = past.unchanged.bind(past);
+    vi.spyOn(past, "unchanged").mockImplementationOnce(async (values) => {
+      await A.backend.today.undoAct(undoId!);
+      return unchanged(values);
+    });
+    await A.pull();
+    await A.flush();
+    await B.pull();
+    expect((await A.items("U1"))[0]).toMatchObject({ state: "open" });
+    expect((await B.items("U1"))[0]).toMatchObject({ state: "open", closedReason: null });
+    expect((await A.acts()).map((r) => JSON.parse(r.value!).state)).toEqual(["open"]);
+  });
+
+  it("the upload resumes after a restart where its last page ended; a later pass covers what was decided while no engine ran", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock, { pulled: false });
+    A.syncing(false);
+    const ids = ["V1", "V2", "V3", "V4"];
+    await both(A, B, (a) => ids.map((id) => mail(a.id, { providerMsgId: id, providerThreadId: `T${id}` })));
+    for (const id of ids) {
+      await A.read(id, [item()]);
+      await B.read(id, [item()]);
+    }
+    for (const id of ids.slice(0, 3)) {
+      clock += 1000;
+      await A.backend.today.act([seen((await A.items(id))[0]!)], "done");
+    }
+    clock = NOW + DAY;
+    A.syncing(true);
+    // a page of one; the app quits as the second page is read
+    const past = pastOf(A);
+    const page = past.page.bind(past);
+    const calls: { after: string | null; since: number }[] = [];
+    let quit = true;
+    vi.spyOn(past, "page").mockImplementation(async (after, _limit, since) => {
+      calls.push({ after, since });
+      if (calls.length === 2 && quit) {
+        quit = false;
+        A.syncing(true);
+      }
+      return page(after, 1, since);
+    });
+    await A.pull();
+    const before = calls.length;
+    // the next run starts where it ended, never from the start
+    await A.pull();
+    expect(calls[before]!.after).not.toBeNull();
+    expect(calls.slice(before).some((c) => c.after === null)).toBe(false);
+    await A.flush();
+    await B.pull();
+    expect(await Promise.all(ids.map(async (id) => (await B.items(id))[0]!.state))).toEqual(["done", "done", "done", "open"]);
+
+    // syncing off a while: the last item finished meanwhile goes with the next run, which reads only from the last pass's start
+    const started = NOW + DAY;
+    A.syncing(false);
+    clock = NOW + 2 * DAY;
+    await A.backend.today.act([seen((await A.items("V4"))[0]!)], "done");
+    A.syncing(true);
+    calls.length = 0;
+    await A.pull();
+    expect(calls.every((c) => c.since === started)).toBe(true);
+    await A.flush();
+    await B.pull();
+    expect((await B.items("V4"))[0]).toMatchObject({ state: "done" });
+  });
+
+  it("revision 6: an act that looked for its row just before the reader wrote it, during the pull, lands once the pull's slice is written", async () => {
+    const { A, B } = await pair();
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "X1", providerThreadId: "TX1" })]);
+    await A.read("X1", [item()]);
+    await A.backend.today.act([seen((await A.items("X1"))[0]!)], "done");
+    await A.flush();
+    // B's reader commits its row while the pulled act is looking for it (and finds nothing yet); its landing finds no record yet
+    const identities = B.store.today.identities.bind(B.store.today);
+    vi.spyOn(B.store.today, "identities").mockImplementationOnce(async (o) => {
+      const id = await B.messageId("X1");
+      await B.store.dated.marks.queueScan([id], NOW);
+      await B.store.dated.finish({ messageId: id, threadId: await B.threadOf("X1"), fromScan: true, rows: [item()], settled: [], now: NOW, model: "m", provider: "p", promptVersion: 1, clearGeneration: B.store.dated.clearGeneration() });
+      void B.backend.aiActs.extracted([id]);
+      await yieldTurn();
+      return (await identities(o)).filter(() => false);
+    });
+    await B.pull();
+    await vi.waitFor(async () => expect((await B.items("X1"))[0]).toMatchObject({ state: "done", closedReason: "user" }));
+    expect(await B.store.syncRecords.waiting(ACCOUNT, ["X1"])).toEqual([]);
+  });
+
+  it("revision 9: a message's one item of the source takes the act whatever its kind or day; two there wait", async () => {
+    const { A, B } = await pair();
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "Y1", providerThreadId: "TY1" }), mail(a.id, { providerMsgId: "Y2", providerThreadId: "TY2" })]);
+    await A.read("Y1", [item()]);
+    await A.read("Y2", [item()]);
+    // read with another prompt on B: another kind, day and words
+    await B.read("Y1", [item({ kind: "renew", text: "Renew the water contract", dueDay: "2026-12-20", dueAt: NOW + 13 * DAY })]);
+    await B.read("Y2", [item({ kind: "renew", text: "Renew the water contract", dueDay: "2026-12-20", dueAt: NOW + 13 * DAY }), item({ item: 1, kind: "respond", text: "Answer the water company", dueDay: "2026-12-22", dueAt: NOW + 15 * DAY })]);
+    for (const id of ["Y1", "Y2"]) await A.backend.today.act([seen((await A.items(id))[0]!)], "done");
+    await A.flush();
+    await B.pull();
+    expect((await B.items("Y1"))[0]).toMatchObject({ state: "done" });
+    expect((await B.items("Y2")).map((r) => r.state)).toEqual(["open", "open"]);
+    expect((await B.store.syncRecords.waiting(ACCOUNT, ["Y2"])).length).toBe(1);
   });
 });

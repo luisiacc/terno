@@ -1,9 +1,10 @@
-import { ANSWERED_WITH_PROMISE, datedScheduleSnapshot, handoffOfTarget, promiseScheduleSnapshot, type HandedSync, type ItemChanges, type ItemIdentity, type MailStore, type SyncChange } from "@terno/store";
+import { formatHlc, parseHlc } from "@terno/cloud-protocol";
+import { ANSWERED_WITH_PROMISE, datedScheduleSnapshot, handoffOfTarget, promiseScheduleSnapshot, type DecidedItem, type HandedSync, type ItemChanges, type ItemIdentity, type MailStore, type SyncChange } from "@terno/store";
 import { dayKeyOf, HANDED, refKey, type DatedRow, type FollowupRow, type HandedTo, type PreparedReply, type ReplyState } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { joinChanges } from "../changes";
 import type { RecordsEngine } from "../engine";
-import { accountKey, accountOfKey, InvalidRecord, type ApplyResult, type KindAdapter, type RemoteChange } from "../kinds";
+import { accountKey, accountOfKey, InvalidRecord, type ApplyResult, type KindAdapter, type PastRecords, type PastValue, type RemoteChange } from "../kinds";
 import { recordKey, splitKey, type SyncThreads } from "../threads";
 import { patchesFor, rowItems } from "../../today-rows";
 import { scheduleChanges } from "../../today-schedule";
@@ -23,22 +24,31 @@ import { scheduleChanges } from "../../today-schedule";
  * Message-ID only when it's the account's one message with it) and the item's own: its source, its place in the message and
  * a hash of its words as the reader first wrote them (`today.identities`, SQL v92). The value carries a fallback: the item's
  * kind and due day as read. An act lands on the item its key names, else on the message's one item of that kind and day
- * (two devices that worded it differently), else it waits.
+ * (two devices that worded it differently), else (plan 413) on the message's one item from that source whatever its kind or
+ * day (a row read before v92, another prompt), else it waits.
  *
- * **Waiting.** An act whose message or item isn't here waits in the mirror (anchored by its message key) and lands when the
- * reader writes the item (`extracted`, after the reader's commit); seven days after it came, it's dropped silently (the row
- * it named doesn't exist here). The mirror's own bound (30 days, 10,000) takes it away later.
+ * **Waiting** (plan 413). An act whose message or item isn't here waits in the mirror (anchored by its message key) and lands
+ * when the reader writes the item (`extracted`, after the reader's commit), for as long as it lives (120 days from its
+ * clock): never dropped at a week, nor by a reader's run that found no match. Its own bound, by clock (`pruneWaitingActs`),
+ * keeps it apart from the other waiting records'. A reader that committed while a pull looked for its row is caught after
+ * the pull's write (`waited`), and a delayed landing binds only the clock it applied.
  *
  * **Newest wins across keys.** Two devices that read an item differently write under two keys; a device folds every act
- * record bound to the item's thread that lands on the item, newest clock first, whatever order they came in.
+ * record bound to the item's thread that lands on the item, newest clock first, whatever order they came in, inside What
+ * matters' matcher; and an act older than the row's own last decision by the person (the act that put it so, else when they
+ * closed it or changed its day) leaves the row as it is, and the rows it would close or reopen with it (plan 413).
+ *
+ * **Past acts** (plan 413). What the person finished before this device synced (or while no engine ran) goes up once a run,
+ * from the rows: Done, Remove and Hand to…, each at its closing time (a historical clock, its expiry from then), so a newer
+ * act on any device wins it whichever is pushed first. A Later, a plain Reopen and Reply ready's keep no reliable time: left.
  */
 
 export const ACT_KIND = "act";
 const DAY = 86_400_000;
 /** plan 320 §6: an act goes 120 days after its last write */
 export const ACT_TTL_MS = 120 * DAY;
-/** an act that names no row here waits this long for the reader to write one */
-export const ACT_WAIT_MS = 7 * DAY;
+/** the sources a page of past acts walks, in order (plan 413) */
+const PAST_SOURCES: readonly ItemSource[] = ["dated", "promise", "wanted"];
 /** acts applied in the current page, remembered at most (and for a minute: the mirror has them after the page's slice) */
 const RECENT_MAX = 10_000;
 const RECENT_MS = 60_000;
@@ -70,6 +80,7 @@ export interface ItemNow {
   dueDay?: string | null;
   timed?: boolean;
   changedAt?: number | null;
+  closedAt?: number | null;
   handedTo?: HandedTo | null;
 }
 
@@ -174,8 +185,47 @@ export function matchItem(items: readonly ItemIdentity[], key: { src: ItemSource
   const exact = mine.filter((i) => i.item === key.item && itemHash(i) === key.hash);
   if (exact.length) return exact.length === 1 ? exact[0]! : null;
   const loose = mine.filter((i) => i.kind === value.kind && i.day === value.day);
-  return loose.length === 1 ? loose[0]! : null;
+  if (loose.length) return loose.length === 1 ? loose[0]! : null;
+  // plan 413 (revision 9): the message's one item from the source, whatever its kind or day (read before v92, another prompt)
+  return mine.length === 1 ? mine[0]! : null;
 }
+
+/** an act past its lifetime (120 days from its clock), at `now` */
+export const actExpired = (hlc: string, now: number): boolean => (parseHlc(hlc)?.wall ?? 0) + ACT_TTL_MS <= now;
+
+/** a moment as a clock (no device's: an equal wall time loses to any act's) */
+const clockAt = (at: number): string => formatHlc({ wall: Math.max(0, Math.floor(at)), counter: 0, installId: "" });
+
+/**
+ * Plan 413 (revision 4): what another device's act is checked against inside What matters' matcher: its clock, and every act
+ * on the item (the fold's, its own included).
+ */
+export interface ActGuard {
+  hlc: string;
+  records: readonly { hlc: string; value: ItemActValue }[];
+}
+
+/**
+ * The row's own last decision by the person is newer than the act, so the act leaves it: the clock of the newest act on the
+ * item that says what the row says (what put it so), else (made while nothing recorded it) when they closed it, or changed
+ * its day. A row with neither (a Later, a Reopen made before syncing) proves nothing: the act lands.
+ */
+function decidedSince(row: ItemNow, here: ItemState | null, guard: ActGuard): boolean {
+  if (here) {
+    const key = stateKey(here);
+    let recorded: string | null = null;
+    for (const r of guard.records) if (stateKey(r.value) === key && (recorded === null || r.hlc > recorded)) recorded = r.hlc;
+    if (recorded !== null) return recorded > guard.hlc;
+  }
+  const at = here?.state === "open" ? (here.sched?.changedAt ?? null) : (row.closedAt ?? null);
+  return at !== null && clockAt(at) > guard.hlc;
+}
+
+/** another row an act would change with its own (a member, a request a promise answers), decided by the person after it */
+const decidedAfter = (r: { state: string; closedReason?: string | null; closedAt?: number | null; changedAt?: number | null }, at: number): boolean => {
+  const t = r.state === "open" || r.state === "due" ? r.changedAt : r.closedReason === "user" || r.closedReason === HANDED || r.closedReason === ANSWERED_WITH_PROMISE ? r.closedAt : null;
+  return t != null && t > at;
+};
 
 // ───────────────────────────── applying (the UI's commands, remote mode) ─────────────────────────────
 
@@ -198,7 +248,7 @@ type ApplyStore = Pick<MailStore, "dated" | "followups" | "today" | "whatMatters
  * a follow-up's own act, the wanted store's), never recording anything. A row closed by mail or the reader stays as it is.
  * True when something changed. The caller runs it alone with What matters' matcher; `now` is this Mac's.
  */
-export async function applyItemAct(store: ApplyStore, item: ItemIdentity, v: ItemActValue, now: number): Promise<boolean> {
+export async function applyItemAct(store: ApplyStore, item: ItemIdentity, v: ItemActValue, now: number, guard?: ActGuard): Promise<boolean> {
   const row = await rowOf(store, item);
   if (!row) return false;
   const here = stateOf(item.source, row);
@@ -206,11 +256,17 @@ export async function applyItemAct(store: ApplyStore, item: ItemIdentity, v: Ite
   const answered = here === null && row.closedReason === ANSWERED_WITH_PROMISE && v.state === "open";
   if (here === null && !answered) return false;
   if (here && stateKey(here) === stateKey(v)) return false;
+  // plan 413 (revision 4): an older act never undoes a newer decision
+  if (guard && decidedSince(row, here, guard)) return false;
+  // the other rows it would change, but those the person decided after it
+  const own = (source: "dated" | "promise", id: number) => source === item.source && id === item.id;
+  const keeps = (source: "dated" | "promise") => (r: { id: number; state: string; closedReason?: string | null; closedAt?: number | null; changedAt?: number | null }) => !guard || own(source, r.id) || !decidedAfter(r, v.at);
   const seen = { source: item.source === "wanted" ? ("dated" as const) : item.source, id: item.id, revision: row.revision };
   if (v.state !== "open") {
     if (actsAsRow(item)) {
-      const items = await rowItems(store, [seen as { source: "dated" | "promise"; id: number; revision: number }], v.state !== "dismissed");
-      if (!items) return false;
+      const all = await rowItems(store, [seen as { source: "dated" | "promise"; id: number; revision: number }], v.state !== "dismissed");
+      if (!all) return false;
+      const items = { ...all, datedNow: all.datedNow.filter(keeps("dated")), promisesNow: all.promisesNow.filter(keeps("promise")), answered: all.answered.filter(keeps("dated")) };
       const p = v.state === "handed" ? { dated: { state: "done" as const, closedReason: HANDED, closedAt: v.at, handedTo: v.to }, promise: { state: "done" as const, inboxState: "none" as const, closedReason: HANDED, closedAt: v.at, handedTo: v.to } } : patchesFor(v.state === "done" ? "done" : "dismiss", v.at, undefined);
       return (
         (await store.today.act({
@@ -233,7 +289,7 @@ export async function applyItemAct(store: ApplyStore, item: ItemIdentity, v: Ite
     else {
       // G7: a promise's Done settled the requests it answers; its Reopen puts them back (as its Undo does there), unless an
       // act of their own closed them since (then they're no longer settled as answered)
-      const answered = actsAsRow(item) ? await answeredBy(store, row as FollowupRow) : [];
+      const answered = actsAsRow(item) ? (await answeredBy(store, row as FollowupRow)).filter(keeps("dated")) : [];
       changed = (await store.today.act({ dated: answered.map((r) => ({ id: r.id, revision: r.revision, patch: { state: "open" as const, closedReason: null, closedAt: null } })), promises: [{ id: item.id, revision: row.revision, patch: { state: "open", inboxState: "none", closedReason: null, closedAt: null, deferredUntil: v.until, handedTo: null } }] })) !== null;
     }
     if (!changed) return false;
@@ -254,7 +310,7 @@ export async function applyItemAct(store: ApplyStore, item: ItemIdentity, v: Ite
   // its Later (a Change… clears it, so after)
   if (current) {
     const had = stateOf(item.source, current);
-    if (had?.state === "open" && had.until !== v.until) changed = (await later(store, item, current, v.until)) || changed;
+    if (had?.state === "open" && had.until !== v.until) changed = (await later(store, item, current, v.until, guard ? v.at : null)) || changed;
   }
   return changed;
 }
@@ -296,16 +352,18 @@ async function mailDay(store: ApplyStore, item: ItemIdentity, row: Row): Promise
   return store.today.unschedule({ dated: [], promises: [{ ...promiseScheduleSnapshot(r), revision: r.revision - 1, dueAt: from.dueAt, timed: from.timed, dated: from.dated, changedAt: null, changedFrom: null, proposal: null }] });
 }
 
-async function later(store: ApplyStore, item: ItemIdentity, row: Row, until: number | null): Promise<boolean> {
+async function later(store: ApplyStore, item: ItemIdentity, row: Row, until: number | null, at: number | null): Promise<boolean> {
   if (item.source === "wanted") return (await store.whatMatters.wanted.act([{ id: item.id, revision: row.revision, patch: { deferredUntil: until } }])) !== null;
   if (item.source === "promise" && item.kind === "awaiting") return until !== null && (await store.followups.update(item.id, row.revision, { state: "open", inboxState: "none", dueAt: until })) !== null;
   if (item.source === "promise" && item.kind !== "promise") return (await store.followups.update(item.id, row.revision, { state: "open", inboxState: "none", deferredUntil: until })) !== null;
   // a row's Later is its members' too, as What matters' Later
   const items = await rowItems(store, [{ source: item.source as "dated" | "promise", id: item.id, revision: row.revision }], false);
   if (!items) return false;
+  // plan 413 (revision 4): a member the person decided after the act keeps its own
+  const keeps = (source: "dated" | "promise") => (r: DatedRow | FollowupRow) => at === null || (source === item.source && r.id === item.id) || !decidedAfter(r, at);
   const changes: ItemChanges = {
-    dated: items.datedNow.map((r) => ({ id: r.id, revision: items.at.get(refKey({ source: "dated", id: r.id })) ?? r.revision, patch: { deferredUntil: until } })),
-    promises: items.promisesNow.map((r) => ({ id: r.id, revision: items.at.get(refKey({ source: "promise", id: r.id })) ?? r.revision, patch: { state: "open" as const, inboxState: "none" as const, deferredUntil: until } })),
+    dated: items.datedNow.filter(keeps("dated")).map((r) => ({ id: r.id, revision: items.at.get(refKey({ source: "dated", id: r.id })) ?? r.revision, patch: { deferredUntil: until } })),
+    promises: items.promisesNow.filter(keeps("promise")).map((r) => ({ id: r.id, revision: items.at.get(refKey({ source: "promise", id: r.id })) ?? r.revision, patch: { state: "open" as const, inboxState: "none" as const, deferredUntil: until } })),
   };
   return (await store.today.act(changes)) !== null;
 }
@@ -332,11 +390,21 @@ export async function applyReplyAct(store: Pick<MailStore, "replies">, seen: Pre
 
 // ───────────────────────────── the records ─────────────────────────────
 
+/** Plan 413: another device's act as it's found inside What matters' matcher: the item here, the act that wins on it, its guard. */
+export interface SyncedAct {
+  item: ItemIdentity;
+  value: ItemActValue;
+  guard?: ActGuard;
+}
+
 export interface AiActsDeps {
-  store: Pick<MailStore, "today" | "replies" | "syncRecords">;
+  store: Pick<MailStore, "today" | "replies" | "syncRecords" | "dated" | "followups" | "whatMatters">;
   engine(): RecordsEngine | null;
-  /** another device's act on a local item (`applyItemAct`, alone with What matters' matcher; its lists read again) */
-  applyItem(item: ItemIdentity, value: ItemActValue): Promise<void>;
+  /**
+   * Another device's act on a local item, alone with What matters' matcher: `find` names the item and the act that wins on
+   * it there (null: none here, it waits), then `applyItemAct` (its lists read again). Whether it found one.
+   */
+  applyItem(find: () => Promise<SyncedAct | null>): Promise<boolean>;
   /** another device's on the card verified here (`applyReplyAct`; the windows told); false: the card changed since (it waits) */
   applyReply(seen: PreparedReply, value: ReplyActValue): Promise<boolean>;
   now(): number;
@@ -347,11 +415,22 @@ export class AiActsSync {
   private readonly recent = new Map<string, { hlc: string; value: ItemActValue; at: number }>();
   private chain: Promise<void> = Promise.resolve();
   private stopped = false;
+  /** plan 413 (revision 6): the readers' landings asked so far, and how many had been when each waiting act looked for its row */
+  private extractions = 0;
+  private readonly lookedAt = new Map<string, number>();
 
   constructor(
     private readonly threads: SyncThreads,
     private readonly deps: AiActsDeps,
-  ) {}
+  ) {
+    // plan 413 (revision 8): acts waiting for their row keep their own bound, by clock
+    threads.pruneAlso((acct, limit) => deps.store.syncRecords.pruneWaitingActs(acct, { before: clockAt(this.now() - ACT_TTL_MS), limit }));
+  }
+
+  /** the server's time when this Mac syncs (an act's clock and expiry are on it), else this Mac's */
+  private now(): number {
+    return this.deps.engine()?.serverNow() ?? this.deps.now();
+  }
 
   stop(): void {
     this.stopped = true;
@@ -436,7 +515,56 @@ export class AiActsSync {
       // the item's state, whole: nothing of an older act stays in a newer one
       whole: true,
       applyRemote: (change, ctx) => this.apply(change, ctx.acct),
+      past: this.past(),
+      waited: (records) => this.waited(records),
     };
+  }
+
+  // ───────────────────────────── past acts (plan 413) ─────────────────────────────
+
+  private past(): PastRecords {
+    return {
+      page: (after, limit, since) => this.pastPage(after, limit, since),
+      state: (raw) => {
+        const v = readAct(raw);
+        return v && v.src !== "reply" ? stateKey(v) : null;
+      },
+      unchanged: (values) => this.unchanged(values),
+    };
+  }
+
+  /**
+   * A page of the rows the person closed (Done, Remove, Hand to…) within an act's lifetime and at or after `since`, one source
+   * at a time (dated, promise, wanted), each newest closing first: its cursor is the source and the last row's closing.
+   * Rows without a stable key here (an IMAP Message-ID two messages share) are read and left.
+   */
+  private async pastPage(after: string | null, limit: number, since: number): Promise<{ values: PastValue[]; next: string | null }> {
+    const cursor = readCursor(after);
+    const source = PAST_SOURCES[cursor.s];
+    if (!source) return { values: [], next: null };
+    const rows = await this.deps.store.today.decided({ source, since: Math.max(since, this.now() - ACT_TTL_MS), after: cursor.at === null ? null : { at: cursor.at, id: cursor.id }, limit });
+    const refs = await this.threads.messageRefs(rows.map((r) => r.messageId));
+    const values: PastValue[] = [];
+    for (const r of rows) {
+      const state = stateOf(r.source, { id: r.id, kind: r.kind, state: r.state, closedReason: r.closedReason, deferredUntil: null, dueAt: 0, handedTo: r.handedTo });
+      const ref = refs.get(r.messageId);
+      if (!state || state.state === "open" || !ref) continue;
+      values.push({ key: recordKey(ref.account, `${ref.msgKey}${PART}${itemPart(r)}`), value: JSON.stringify(whole({ src: r.source, kind: r.kind, day: r.day, at: r.closedAt, ...state })), holds: ref.account, anchors: [ref.msgKey], threadId: r.threadId, at: r.closedAt, state: stateKey(state), ref: rowRef(r) });
+    }
+    const last = rows.at(-1);
+    const next = last && rows.length >= limit ? writeCursor({ s: cursor.s, at: last.closedAt, id: last.id }) : cursor.s + 1 < PAST_SOURCES.length ? writeCursor({ s: cursor.s + 1, at: null, id: 0 }) : null;
+    return { values, next };
+  }
+
+  /** of these, those whose rows are still at the revision their page read (and still the person's) */
+  private async unchanged(values: readonly PastValue[]): Promise<PastValue[]> {
+    const out: PastValue[] = [];
+    for (const v of values) {
+      const [source, id, revision] = v.ref.split(":");
+      const row = PAST_SOURCES.includes(source as ItemSource) ? await rowOf(this.deps.store, { source: source as ItemSource, id: Number(id) }) : null;
+      if (row && String(row.revision) === revision) out.push(v);
+    }
+    return out;
   }
 
   /**
@@ -444,31 +572,46 @@ export class AiActsSync {
    * waited past seven days. Queued one at a time; nothing while this Mac doesn't sync.
    */
   extracted(messageIds: readonly number[]): Promise<void> {
+    // counted first: a pull that looked for these rows before the reader's commit looks again after its write (`waited`)
+    this.extractions++;
     if (this.stopped || !this.deps.engine() || !messageIds.length) return this.chain;
-    const run = this.chain.then(() => this.land(messageIds));
-    this.chain = run.catch((error: unknown) => this.deps.log("warn", "records sync: acts waiting for their rows couldn't be applied", error instanceof Error ? error.name : error));
+    return this.queue(async () => this.landKeys([...(await this.threads.messageRefs(messageIds)).values()].map((r) => r.msgKey)));
+  }
+
+  /**
+   * Plan 413 (revision 6): records a pulled slice left waiting. One that looked for its row before a reader's landing was
+   * asked (the reader may have committed between that look and the slice's write, and its landing found nothing in the
+   * mirror yet) is looked at again now.
+   */
+  private waited(records: readonly { key: string; hlc: string }[]): void {
+    const keys = new Set<string>();
+    for (const r of records) {
+      const at = this.lookedAt.get(r.key);
+      this.lookedAt.delete(r.key);
+      const k = at !== undefined && at < this.extractions ? parseActKey(r.key) : null;
+      if (k) keys.add(k.msgKey);
+    }
+    if (keys.size && !this.stopped) void this.queue(() => this.landKeys([...keys]));
+  }
+
+  private queue(run: () => Promise<void>): Promise<void> {
+    this.chain = this.chain.then(run).catch((error: unknown) => this.deps.log("warn", "records sync: acts waiting for their rows couldn't be applied", error instanceof Error ? error.name : error));
     return this.chain;
   }
 
-  private async land(messageIds: readonly number[]): Promise<void> {
+  private async landKeys(keys: readonly string[]): Promise<void> {
     const engine = this.deps.engine();
-    if (!engine || this.stopped) return;
-    const keys: string[] = [];
-    for (const id of messageIds) {
-      const ref = await this.threads.messageRef(id);
-      if (ref) keys.push(ref.msgKey);
-    }
-    if (!keys.length) return;
-    const now = this.deps.now();
+    if (!engine || this.stopped || !keys.length) return;
     // newest first (G7): an item's newest act lands, and its older ones then fold into it rather than over it
     const waiting = (await this.deps.store.syncRecords.waiting(engine.acct, keys)).sort((a, b) => (a.hlc < b.hlc ? 1 : a.hlc > b.hlc ? -1 : 0));
     for (const r of waiting) {
       if (r.kind !== ACT_KIND || r.deleted || this.stopped || this.deps.engine() !== engine) continue;
-      // past its week it's dropped silently: the mirror's own bound takes it away
-      if (now - r.updatedAt > ACT_WAIT_MS) continue;
+      // plan 413 (revision 7): it waits while it lives (120 days from its clock), never dropped at a week; then its prune takes it
+      if (actExpired(r.hlc, this.now())) continue;
       try {
         const result = await this.apply({ key: r.key, value: r.value, deleted: r.deleted, hlc: r.hlc, holds: r.holds, anchors: r.anchors }, engine.acct);
-        if (result.threadId != null) await this.deps.store.syncRecords.bindThread(engine.acct, r.kind, r.key, result.threadId);
+        // the clock it applied, only: a newer one that came meanwhile waits for its own landing
+        if (result.threadId != null) await this.deps.store.syncRecords.bindThread(engine.acct, r.kind, r.key, result.threadId, { hlc: r.hlc });
       } catch (error) {
         if (!(error instanceof InvalidRecord)) throw error;
       }
@@ -481,35 +624,49 @@ export class AiActsSync {
     const value = change.deleted ? null : readAct(parse(change.value));
     const account = key ? accountOfKey(key.account) : null;
     if (!key || !value || !account || (change.holds && change.holds !== key.account) || (value.src === "reply") !== (key.src === "reply") || (value.src !== "reply" && value.src !== key.src)) throw new InvalidRecord();
+    // plan 413 (revision 8): past its lifetime it changes nothing (its prune takes it)
+    if (actExpired(change.hlc, this.now())) return this.waits(change.key);
+    const looked = this.extractions;
     const hit = await this.threads.resolveMessage({ key: recordKey(account, key.msgKey), holds: change.holds });
-    if (!hit) return this.waits();
+    if (!hit) return this.waits(change.key, looked);
     if (value.src === "reply") {
       const row = await this.deps.store.replies.get(hit.threadId);
-      if (!row || row.answeringMessageId !== hit.messageId) return this.waits();
+      if (!row || row.answeringMessageId !== hit.messageId) return this.waits(change.key, looked);
       // on the card just verified, never one that replaced it meanwhile (A10)
-      if (!(await this.deps.applyReply(row, value))) return this.waits();
+      if (!(await this.deps.applyReply(row, value))) return this.waits(change.key, looked);
       return { threadId: hit.threadId };
     }
-    const items = await this.deps.store.today.identities({ messageIds: [hit.messageId] });
-    const item = matchItem(items, { src: value.src, item: key.item, hash: key.hash }, value);
-    if (!item) return this.waits();
-    // every act on the item, newest first: the mirror's bound to its thread, and those applied this page
-    let best: { hlc: string; value: ItemActValue } = { hlc: change.hlc, value };
-    for (const r of await this.deps.store.syncRecords.byThread(acct, hit.threadId)) {
-      if (r.kind !== ACT_KIND || r.deleted || r.hlc <= best.hlc) continue;
-      const k = parseActKey(r.key);
-      const v = k && k.msgKey === key.msgKey && k.src !== "reply" ? readAct(parse(r.value)) : null;
-      if (v && v.src !== "reply" && matchItem(items, { src: v.src, item: k!.item, hash: k!.hash }, v) === item) best = { hlc: r.hlc, value: v };
-    }
-    const slot = `${item.source}:${item.id}`;
-    const recent = this.fresh(slot);
-    if (recent && recent.hlc > best.hlc) best = recent;
-    this.note(slot, best);
-    await this.deps.applyItem(item, best.value);
-    return { threadId: hit.threadId };
+    // found and folded inside What matters' matcher (plan 413, revision 4): a command committed meanwhile is in the fold
+    const found = await this.deps.applyItem(async () => {
+      const items = await this.deps.store.today.identities({ messageIds: [hit.messageId] });
+      const item = matchItem(items, { src: value.src, item: key.item, hash: key.hash }, value);
+      if (!item) return null;
+      // every act on the item: the mirror's bound to its thread, and those applied this page
+      const now = this.now();
+      const records: { hlc: string; value: ItemActValue }[] = [{ hlc: change.hlc, value }];
+      for (const r of await this.deps.store.syncRecords.byThread(acct, hit.threadId)) {
+        if (r.kind !== ACT_KIND || r.deleted || (r.key === change.key && r.hlc === change.hlc) || actExpired(r.hlc, now)) continue;
+        const k = parseActKey(r.key);
+        const v = k && k.msgKey === key.msgKey && k.src !== "reply" ? readAct(parse(r.value)) : null;
+        if (v && v.src !== "reply" && matchItem(items, { src: v.src, item: k!.item, hash: k!.hash }, v) === item) records.push({ hlc: r.hlc, value: v });
+      }
+      const slot = `${item.source}:${item.id}`;
+      const recent = this.fresh(slot);
+      if (recent) records.push(recent);
+      // newest first
+      const best = records.reduce((a, b) => (b.hlc > a.hlc ? b : a));
+      this.note(slot, best);
+      return { item, value: best.value, guard: { hlc: best.hlc, records } };
+    });
+    return found ? { threadId: hit.threadId } : this.waits(change.key, looked);
   }
 
-  private waits(): ApplyResult {
+  /** it waits; `looked`: the readers' landings asked when it looked for its row (a later one makes it look again, `waited`) */
+  private waits(key: string, looked?: number): ApplyResult {
+    if (looked !== undefined) {
+      if (this.lookedAt.size >= RECENT_MAX) this.lookedAt.clear();
+      this.lookedAt.set(key, looked);
+    }
     this.threads.pruneSoon();
     return { threadId: null };
   }
@@ -527,6 +684,17 @@ export class AiActsSync {
     return null;
   }
 }
+
+/** a past act's page cursor: the source's place in `PAST_SOURCES`, and its last row's closing (none: the source's start) */
+type PastCursor = { s: number; at: number | null; id: number };
+const writeCursor = (c: PastCursor): string => JSON.stringify(c);
+function readCursor(text: string | null): PastCursor {
+  const c = text ? (parse(text) as Partial<PastCursor> | null) : null;
+  return c && Number.isSafeInteger(c.s) && c.s! >= 0 && (c.at === null || time(c.at)) && Number.isSafeInteger(c.id) ? { s: c.s!, at: c.at ?? null, id: c.id! } : { s: 0, at: null, id: 0 };
+}
+
+/** a decided row as `unchanged` reads it again: its source, id and revision */
+const rowRef = (r: DecidedItem): string => `${r.source}:${r.id}:${r.revision}`;
 
 /** every field present (a missing one would keep the mirror's older value when the engine writes onto it) */
 function whole(v: ItemActValue): Record<string, unknown> {
