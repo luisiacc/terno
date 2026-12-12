@@ -13,7 +13,7 @@ import { aiDraftHooks, canDraft, glanceNow, isNote, refreshGlance, useAiDraftUi,
 import { addressReply, composeLanding, recipientsUnchosen, composeOpening, leaveNewDraft, sendDraft } from "./compose";
 import { focusSoon } from "./compose-focus-move";
 import { draftCommands, draftKeyOf } from "./draft-commands";
-import { discardDraft, discardIfEmpty, discardListeners, authored, emptyMessage, draftPresentationThread, editDraft, editDraftRecipients, flushDraft, forgetDraft, loseDraftHome, markFollowupDraft, materialize, NO_AUTO, shownDraftKey, unsaveDraft, useDrafts, validateDraftPresentation, validRecipients, type LocalDraft } from "./drafts";
+import { discardDraft, discardIfEmpty, discardListeners, authored, emptyMessage, draftPresentationThread, editDraft, editDraftRecipients, flushDraft, forgetDraft, loseDraftHome, materialize, NO_AUTO, shownDraftKey, unsaveDraft, useDrafts, validateDraftPresentation, validRecipients, type LocalDraft } from "./drafts";
 import { signatureTextFor } from "./signatures";
 import { useEmptySend } from "./send-problem";
 import { localized } from "./i18n";
@@ -490,7 +490,6 @@ export async function openRow(o: { key?: string; threadId?: number; instruction?
   }
   const threadId = o.threadId ?? threadInFront();
   const onLanded = (landing: { kind: string; key: string }) => {
-    if (o.followup && landing.kind === "created") markFollowupDraft(landing.key);
     showRow(landing.key, landing.kind === "created");
     seed(landing.key);
     // an explicit open (a click, the palette): the keys go to its body, where what's typed is what's written
@@ -501,7 +500,7 @@ export async function openRow(o: { key?: string; threadId?: number; instruction?
     const drafts = useDrafts.getState().drafts;
     const existing = shownDraftKey(drafts, threadId, getApp().draftShown);
     // an open still on its way is what they asked for: it goes on as that, with this row
-    await composeLanding(existing ? drafts[existing]!.mode : composeOpening(threadId) ?? "reply", threadId, 0, undefined, undefined, { target: "ai", onLanded });
+    await composeLanding(existing ? drafts[existing]!.mode : composeOpening(threadId) ?? "reply", threadId, 0, undefined, undefined, { target: "ai", onLanded, followup: o.followup });
     return;
   }
   await composeLanding("new", null, 0, undefined, undefined, { target: "ai", onLanded });

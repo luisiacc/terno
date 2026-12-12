@@ -773,23 +773,15 @@ let seq = 0;
 const newKey = () => `local-${Date.now().toString(36)}-${(++seq).toString(36)}`;
 
 /** A new draft (not saved until the user writes something). Returns its key. */
-export function createDraftWithReceipt(fields: DraftFields): { key: string; created: LocalDraft } {
+export function createDraftWithReceipt(fields: DraftFields, followup = false): { key: string; created: LocalDraft } {
   if (draftEditsHeld()) throw new Error("Draft editing is held for shutdown");
   changeVersion++;
   const key = newKey();
-  const created: LocalDraft = { key, id: null, revision: 0, status: "clean", localRev: 0, savedRev: 0, updatedAt: now(), sending: false, bodyVersion: 0, canonical: false, tooLong: false, ...fields, showSourceContext: fields.showSourceContext ?? false, replyContext: fields.replyContext ?? null };
+  const created: LocalDraft = { key, id: null, revision: 0, status: "clean", localRev: 0, savedRev: 0, updatedAt: now(), sending: false, bodyVersion: 0, canonical: false, tooLong: false, ...fields, ...(followup ? { followup } : {}), showSourceContext: fields.showSourceContext ?? false, replyContext: fields.replyContext ?? null };
   put(created);
   return { key, created };
 }
 export function createDraft(fields: DraftFields): string { return createDraftWithReceipt(fields).key; }
-
-export function markFollowupDraft(key: string): void {
-  const d = get(key);
-  if (!d || d.followup) return;
-  const next = { ...d, followup: true };
-  advanceBodyAuthority(d, next);
-  put(next);
-}
 
 export const draftSenderLocked = (d: LocalDraft): boolean => Boolean(d.followup || d.attachments?.length || d.attachmentOwner);
 

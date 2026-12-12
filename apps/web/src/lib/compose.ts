@@ -596,6 +596,7 @@ const NOWHERE: ComposeLanding = { kind: "none" };
 export interface ComposeOpenOptions {
   /** where focus goes in the draft it lands on, instead of To or the body */
   target?: "ai";
+  followup?: boolean;
   /** the message it answers or forwards, chosen by the person (plan 158): a draft on another message turns to this one */
   sourceId?: number;
   /**
@@ -1052,7 +1053,7 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
     snack(t(message), { action: { label: t("common.undo"), name: t(name), undo } });
     return;
   }
-  const { key, created } = createDraftWithReceipt(converted);
+  const { key, created } = createDraftWithReceipt(converted, cell.options?.followup);
   land(cell, "created", key);
   if (forwardSource) fetchForwardFiles(key, forwardSource, converted.attachments ?? []);
   if (takeFocus && mine === intent && destinationAvailable(lease) && focusAllowed() && getApp().selectedId === selected && useDrafts.getState().drafts[key] === created && shownDraftKey(useDrafts.getState().drafts, threadId, getApp().draftShown) === key) focusDraft(key, target, mine);

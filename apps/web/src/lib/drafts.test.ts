@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~/rpc/connection", () => ({ client: { call: () => Promise.reject(new Error("not in tests")) } }));
 
-const { attachBody, bodyCheckpoint, copyDraft, createDraft, draftsSaved, discardDraft, dropRemovedDrafts, draftForSend, draftSenderLocked, editDraft, fieldsOf, flushDraft, forgetDraft, fromServer, loadDrafts, markDraftMissing, markFollowupDraft, materialize, recipients, restoreDiscarded, retainedBodyState, resumeDraft, retryDraft, setDraftUi, sendBody, sendHtml, setDraftTransport, threadDraftKey, useDrafts, validBodyCheckpoint, validRecipients } = await import("./drafts");
+const { attachBody, bodyCheckpoint, copyDraft, createDraft, createDraftWithReceipt, draftsSaved, discardDraft, dropRemovedDrafts, draftForSend, draftSenderLocked, editDraft, fieldsOf, flushDraft, forgetDraft, fromServer, loadDrafts, markDraftMissing, materialize, recipients, restoreDiscarded, retainedBodyState, resumeDraft, retryDraft, setDraftUi, sendBody, sendHtml, setDraftTransport, threadDraftKey, useDrafts, validBodyCheckpoint, validRecipients } = await import("./drafts");
 const { convertFields, newFields, replyFields } = await import("./compose-fields");
 
 interface Pending {
@@ -73,8 +73,9 @@ describe("the draft writer", () => {
     await answer();
   });
   it("keeps the sender fixed while editing a follow-up without locking ordinary drafts", () => {
-    const key = draft();
-    markFollowupDraft(key);
+    const { key, created } = createDraftWithReceipt({ ...newFields(1), mode: "reply", threadId: 7 }, true);
+    expect(state(key)).toBe(created);
+    expect(created.followup).toBe(true);
     expect(editDraft(key, { accountId: 2 })).toBe(false);
     expect(editDraft(key, { subject: "Checking in" })).toBe(true);
     expect(state(key).accountId).toBe(1);
