@@ -2,6 +2,8 @@
  * Plan 320 §6 on two Macs of one Pro Terno account (one SQLite, one IndexedDB) against the real Worker: an act on a dated
  * item the AI found travels through the app's own records engine and transport and lands on the other Mac's row, worded
  * differently there; one whose row the other Mac hasn't read yet waits for its reader and lands then; nothing comes back.
+ * Plan 413: what the person finished while nothing recorded it goes up with the Mac's next run, and the other Mac shows it
+ * finished.
  */
 import { cleanup } from "@terno/backend/sync-testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -69,6 +71,31 @@ describe("plan 320 §6: the person's acts on AI rows between two Macs against th
     const oi2 = await read(O, o2, "Pay the water bill");
     expect(await O.store.dated.get(oi2)).toMatchObject({ state: "open", deferredUntil: later });
     // what was applied from the other Mac was never pushed back
+    for (const m of [O, N]) await vi.waitFor(async () => expect(await m.store.syncRecords.outbox.count(m.accountId)).toBe(0), SLOW);
+  }, 60_000);
+
+  it("plan 413: what one Mac finished while nothing recorded it goes up with its next run, and the other Mac shows it finished", async () => {
+    const address = email("past");
+    const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, acts: true });
+    const N = await cloudMac(h, { email: address, name: "Phone", store: "idb", acts: true });
+    await O.stepUp();
+    await pair(O, N);
+    const [o1, n1] = [await bill(O, "P1"), await bill(N, "P1")];
+    const oi = await read(O, o1, "Pay the water bill");
+    // Done while nothing recorded it (syncing off): the row closed, no record made
+    const row = (await O.store.dated.get(oi))!;
+    await O.store.today.act({ dated: [{ id: oi, revision: row.revision, patch: { state: "done", closedReason: "user", closedAt: Date.now() } }], promises: [] }, null);
+    expect(await O.store.dated.get(oi)).toMatchObject({ state: "done" });
+    expect(await O.store.syncRecords.outbox.count(O.accountId)).toBe(0);
+    // the app starts again: its run sends what was decided since the last one began
+    const O2 = O.again();
+    await O2.devices.start();
+    const ni = await read(N, n1, "Pay water bill by the 15th");
+    await vi.waitFor(async () => {
+      O2.devices.wake();
+      N.devices.wake();
+      expect(await N.store.dated.get(ni)).toMatchObject({ state: "done", closedReason: "user" });
+    }, SLOW);
     for (const m of [O, N]) await vi.waitFor(async () => expect(await m.store.syncRecords.outbox.count(m.accountId)).toBe(0), SLOW);
   }, 60_000);
 });
