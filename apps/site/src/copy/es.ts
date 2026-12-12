@@ -4,6 +4,7 @@ import { isLater, POLICY_DATES, type WindowsCopy } from "./windows";
 export const es: SiteCopy = {
   lang: "es",
   meta: {
+    imageAlt: "El logotipo de Terno sobre una bandeja de entrada unificada con fondo azul",
     title: "Terno: tu correo, reducido a lo importante",
     description:
       "Terno es una app de correo para Mac y Linux que te muestra lo importante: ves lo que te necesita y lo cierras. La app de correo es gratis y guarda tu buzón en tu ordenador. Terno Pro añade la IA de «Lo importante».",

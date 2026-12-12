@@ -1774,3 +1774,13 @@ test("the served film supports byte ranges and seeking", async ({ request, page 
   await expect(player).toHaveJSProperty("seeking", false);
   await expect(player).toHaveJSProperty("currentTime", 3);
 });
+
+test("the social preview loads at its advertised dimensions", async ({ page }) => {
+  await page.goto("/");
+  const url = new URL((await page.locator('meta[property="og:image"]').getAttribute("content"))!);
+  const response = await page.goto(url.pathname);
+  expect(response?.status()).toBe(200);
+  expect(response?.headers()["content-type"]).toContain("image/jpeg");
+  expect((await response!.body()).length).toBeLessThan(200_000);
+  expect(await page.locator("img").evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([1200, 630]);
+});

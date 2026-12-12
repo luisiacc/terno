@@ -6,6 +6,7 @@ export { pathIn, type Lang } from "./paths";
 
 /** terno.app's fixed facts (plan 97). */
 export const ORIGIN = "https://terno.app";
+export const SOCIAL_IMAGE = `${ORIGIN}/shots/terno-inbox.jpg`;
 export const GITHUB = "https://github.com/luisiacc/terno";
 export const LICENSE_URL = `${GITHUB}/blob/main/LICENSE`;
 

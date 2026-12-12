@@ -39,6 +39,20 @@ describe("prerendered pages", () => {
       const { head, body, lang } = render(route);
       const doc = new JSDOM(`<!doctype html><html lang="${lang}"><head>${head}</head><body>${body}</body></html>`).window.document;
       expect(doc.querySelectorAll("h1")).toHaveLength(1);
+      const meta = (key: string) => [...doc.querySelectorAll(`meta[${key.startsWith("og:") ? "property" : "name"}="${key}"]`)].map((tag) => tag.getAttribute("content"));
+      const image = "https://terno.app/shots/terno-inbox.jpg";
+      expect(meta("og:image:type")).toEqual(["image/jpeg"]);
+      expect(meta("og:image:width")).toEqual(["1200"]);
+      expect(meta("og:image:height")).toEqual(["630"]);
+      expect(meta("twitter:card")).toEqual(["summary_large_image"]);
+      for (const key of ["og:image", "twitter:image"]) {
+        expect(meta(key)).toEqual([image]);
+        expect(meta(`${key}:alt`)).toEqual([COPY[route.lang].meta.imageAlt]);
+      }
+      for (const script of doc.querySelectorAll('script[type="application/ld+json"]')) {
+        const schema = JSON.parse(script.textContent!);
+        if (["SoftwareApplication", "BlogPosting"].includes(schema["@type"])) expect(schema.image).toBe(image);
+      }
       expect(doc.title.length).toBeGreaterThan(10);
       expect(doc.querySelector('meta[name="description"]')?.getAttribute("content")?.length).toBeGreaterThan(50);
       for (const img of doc.querySelectorAll("img:not([data-lightbox-img])")) {

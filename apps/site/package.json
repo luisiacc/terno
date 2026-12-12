@@ -11,6 +11,7 @@
     "preview": "pnpm build && wrangler d1 migrations apply DB --local && wrangler dev --port ${SITE_PORT:-8787}",
     "deploy": "node scripts/deploy.mjs",
     "deploy:preview": "node scripts/deploy.mjs --preview",
+    "shots:social": "tsx shots/social.ts",
     "shots": "tsx shots/shots.ts",
     "shots:ai": "tsx shots/ai-shots.ts",
     "shots:demo": "tsx shots/demo-shots.ts",

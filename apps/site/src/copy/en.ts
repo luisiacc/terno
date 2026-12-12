@@ -5,6 +5,7 @@ import { isLater, POLICY_DATES, type WindowsCopy } from "./windows";
 export const en = {
   lang: "en" as Lang,
   meta: {
+    imageAlt: "The Terno logo above a unified inbox on a blue background",
     title: "Terno: email down to what matters",
     description:
       "Terno is an email app for Mac and Linux that shows what matters: see what needs you, then close it. The email app is free and keeps your mailbox on your computer. Terno Pro adds the AI behind “What matters”.",

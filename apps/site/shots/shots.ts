@@ -355,7 +355,7 @@ async function main() {
     await dispose(cleanup);
   }
   if (blocked.size) console.log(`(aborted requests to: ${[...blocked].join(", ")})`);
-  encode(raw, { og: !only || only.includes("inbox") });
+  encode(raw);
   themePreviews(out, only);
 }
 

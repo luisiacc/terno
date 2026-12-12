@@ -5,7 +5,7 @@ import { plainAnswer } from "../parts/faq";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Copy } from "../parts/icons";
 import { Plain } from "../parts/pages";
 import { Rich } from "../parts/rich";
-import { ORIGIN, type Route } from "../site";
+import { ORIGIN, SOCIAL_IMAGE, type Route } from "../site";
 import { AnnotatedShot } from "./annotated-shot";
 import { BlogIndexMasthead, BlogPostHeader, formatDate } from "./banner";
 import { BLOG_POSTS, blogMarkdownPath, blogPath, postBySlug } from "./posts";
@@ -53,7 +53,7 @@ export function blogPostJsonLd(post: BlogPost): readonly Record<string, unknown>
       dateModified: post.updatedAt,
       mainEntityOfPage: { "@type": "WebPage", "@id": url },
       url,
-      image: `${ORIGIN}/og.jpg`,
+      image: SOCIAL_IMAGE,
       author: { "@type": "Organization", name: "Terno", url: ORIGIN },
       publisher: { "@type": "Organization", name: "Luisiacc LLC", url: ORIGIN },
       articleSection: clusterOf(post.cluster).name,
