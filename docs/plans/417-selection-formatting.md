@@ -16,3 +16,9 @@ Use the editor frame scheduler for pointer release, focus, composition and selec
 - Opening Aa from a keyboard-focused popup returns focus to the editor. The popup releases its scroll listener and resize observer on that transition, verified by a mounted editor test.
 - Native dragging cancels its pointer before the drop. Wait for drag end. Select All in a blank draft or over images alone has no text to format. Reuse the existing shared-mark scan to detect that case.
 - Added regression checks for all five review findings. Verified new, inline and pinned drafts, real pointer selection, keyboard entry, Escape, scrolling, link actions and both themes. All 35 targeted browser cases passed including two optional captures and a rerun after scoping the app-ready selector in the autolink reload test. All 27 unit cases passed including the probe-only test. Lint and typecheck passed.
+
+## Final verification
+
+All five targeted performance cases passed including reruns. The first final-build run had a 1585 ms whole-draft indent with high machine load and an ambiguous readiness locator in the huge-draft fixture. Scoped that locator to the app shell, as in the autolink test. The three 2 MB scenarios passed together on rerun, with indent at 1301 ms against 1500 ms.
+
+The everyday UI rating round on 27d5b857f collected all 10 reports but missed the app-wide 9/10 requirement. It predates the review fixes. The round has no dedicated selected-text screenshot. Inspected the selection popup directly in both themes, including first-line and later text.
