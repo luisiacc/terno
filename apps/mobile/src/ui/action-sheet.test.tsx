@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * is a button named by its words); the modal is drawn while visible, and iOS's word that it has gone (`onDismiss`) is
  * given by the test, as the system gives it after the modal's window is down. Motion ends at once.
  */
-const h = vi.hoisted(() => ({ os: "ios", dismiss: undefined as undefined | (() => void), did: [] as string[] }));
+const h = vi.hoisted(() => ({ os: "ios", dismiss: undefined as undefined | (() => void), did: [] as string[], hold: false, finish: null as null | ((finished: boolean) => void) }));
 
 vi.mock("react-native", () => {
   type P = { children?: ReactNode; accessibilityLabel?: string };
@@ -42,7 +42,8 @@ vi.mock("react-native-reanimated", () => {
     useAnimatedScrollHandler: () => undefined,
     useAnimatedStyle: () => ({}),
     withSpring: (v: unknown) => v,
-    withTiming: (v: unknown, _c: unknown, done?: (finished: boolean) => void) => (done?.(true), v),
+    // (held: the sheet's way out ends when the test says)
+    withTiming: (v: unknown, _c: unknown, done?: (finished: boolean) => void) => (h.hold && done ? (h.finish = done) : done?.(true), v),
   };
 });
 vi.mock("react-native-worklets", () => ({ scheduleOnRN: (f: (...a: unknown[]) => void, ...a: unknown[]) => f(...a) }));
@@ -79,6 +80,8 @@ beforeEach(async () => {
   root = createRoot(host);
   h.os = "ios";
   h.did.length = 0;
+  h.hold = false;
+  h.finish = null;
   menuSheet.clear();
   await act(async () => root.render(createElement(MenuSheetHost)));
 });
@@ -115,11 +118,17 @@ describe("plan 417: what waits for the sheet to go (Codex's critique, 3)", () =>
     expect(h.did).toEqual(["after", "now"]);
   });
 
-  it("on Android, once the sheet is no longer drawn", async () => {
+  it("on Android, once the sheet is no longer drawn: never while it leaves, and once (Astra's review, 8)", async () => {
     h.os = "android";
     await act(async () => void menuSheet.open(entries));
+    h.hold = true;
     await press("After");
+    expect(host.querySelector("[data-testid=modal]")).not.toBeNull();
+    expect(h.did).toEqual([]);
+    await act(async () => h.finish!(true));
     expect(host.querySelector("[data-testid=modal]")).toBeNull();
+    expect(h.did).toEqual(["after"]);
+    await act(async () => root.render(createElement(MenuSheetHost)));
     expect(h.did).toEqual(["after"]);
   });
 

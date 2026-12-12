@@ -1,4 +1,4 @@
-import { formatBytes, initials, messageDate } from "@terno/client/format";
+import { formatBytes } from "@terno/client/format";
 import { threadsChanged } from "@terno/client/query";
 import { splitTextQuote } from "@terno/client/quote";
 import { spamConversation } from "@terno/client/remote-consent";
@@ -8,11 +8,12 @@ import type { Draft } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { actHold, type ActHold } from "../lib/act-hold";
 import { openAttachment } from "../lib/attachment-open";
+import { identitiesIn } from "@terno/client/compose-fields";
 import { offersReplyAll } from "../lib/compose-open";
 import { composer } from "../lib/composer";
 import { outsideSpace, readOnOpen } from "../lib/read-on-open";
@@ -23,7 +24,6 @@ import { useBoot } from "../lib/boot";
 import { useRpc } from "../lib/use-rpc";
 import { useClient } from "../client-context";
 import { metrics, usePalette } from "../theme";
-import { Avatar, colorOf } from "../ui/avatar";
 import { Empty } from "../ui/empty";
 import { Icon } from "../ui/icon";
 import { Pill, ripple, showsPressed } from "../ui/kit";
@@ -35,7 +35,7 @@ import { snack } from "../ui/snack-store";
 import { ThreadFollowups } from "../ui/thread-followups";
 import { useHidesTabBar } from "../ui/tab-bar";
 import type { MenuEntry } from "../ui/menu-store";
-import { usePersonMenu } from "../ui/person-card";
+import { MessageHeader } from "../ui/message-header";
 import { moveEntry, readerMore, threadMenu, type ThreadActs } from "../ui/thread-menu";
 import type { ReaderLink } from "../lib/reader-protocol";
 import { notices } from "../host/phone-notices";
@@ -201,6 +201,8 @@ function Conversation({ data, at, personTab, drafts, draftsRead, ai, remoteImage
   const boot = useBoot();
   const { ids } = useSpace();
   const { thread, messages } = data;
+  // yours, however it's spelled, and any alias the conversation shows you sending as (Reply's rule: Astra's review of plan 417, 3)
+  const mine = useMemo(() => identitiesIn(data, (boot?.accounts ?? []).map((a) => a.email)), [data, boot]);
   const last = messages[messages.length - 1];
   const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id || m.id === at;
   // each message keeps how it first showed: reading it (which this screen does) never folds it away
@@ -243,7 +245,7 @@ function Conversation({ data, at, personTab, drafts, draftsRead, ai, remoteImage
       {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
       <ThreadFollowups thread={thread} messages={messages} />
       {messages.map((m, i) => (
-        <Message key={m.id} message={m} first={i === 0} onPlaced={m.id === at ? reached : undefined} open={isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} personTab={personTab} />
+        <Message key={m.id} message={m} first={i === 0} onPlaced={m.id === at ? reached : undefined} open={isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} personTab={personTab} mine={mine} />
       ))}
       {drafts.map((d) => (
         <Pressable
@@ -270,16 +272,12 @@ function Conversation({ data, at, personTab, drafts, draftsRead, ai, remoteImage
  * A long press on who sent it opens their page (what's open between you, your conversations), as the desktop's card does;
  * never for one of your own addresses (there's no page of you).
  */
-function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteImages, appearance, personTab }: { message: MessageDetail; first: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; personTab: ListTab | null }) {
+function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteImages, appearance, personTab, mine }: { message: MessageDetail; first: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; personTab: ListTab | null; mine: (email: string) => boolean }) {
   const p = usePalette();
-  const name = message.from.name || message.from.email;
-  // the address under the name, unless the name is the address
-  const address = message.from.email && message.from.email !== name ? message.from.email : null;
   const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
   const client = useClient();
   const boot = useBoot();
   const { ids } = useSpace();
-  const person = usePersonMenu(message, personTab);
   const onLink = useCallback(
     (link: ReaderLink) => {
       // an address starts a message to it, from the account it came to (plan 284); a page opens in the browser
@@ -290,44 +288,7 @@ function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteIm
   );
   return (
     <View onLayout={onPlaced && ((e) => onPlaced(e.nativeEvent.layout.y))} style={[styles.message, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
-      <Pressable
-        {...ripple(p)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${name}, ${messageDate(message.date)}`}
-        {...(person ? { accessibilityActions: [{ name: "person", label: t("mobile.reader.person", { name }) }], onAccessibilityAction: (e: AccessibilityActionEvent) => e.nativeEvent.actionName === "person" && person() } : {})}
-        onPress={toggle}
-        onLongPress={person}
-        style={styles.from}
-      >
-        {/* plan 417: their face, pressed, opens their card too (the row folds the message) */}
-        {person ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.reader.person", { name })} hitSlop={4} onPress={person}>
-            <Avatar initials={initials(name)} color={colorOf(message.from.email || name)} />
-          </Pressable>
-        ) : (
-          <Avatar initials={initials(name)} color={colorOf(message.from.email || name)} />
-        )}
-        <View style={styles.who}>
-          <View style={styles.l1}>
-            <Text numberOfLines={1} style={[styles.name, { color: p.ink }]}>
-              {name}
-            </Text>
-            <Text style={[styles.date, { color: p.ink2 }]}>{messageDate(message.date)}</Text>
-          </View>
-          {open ? (
-            address && (
-              <Text numberOfLines={1} style={[styles.snippet, { color: p.ink2 }]}>
-                {address}
-              </Text>
-            )
-          ) : (
-            <Text numberOfLines={1} style={[styles.snippet, { color: p.ink2 }]}>
-              {message.snippet}
-            </Text>
-          )}
-        </View>
-      </Pressable>
+      <MessageHeader message={message} open={open} toggle={toggle} personTab={personTab} mine={mine} />
       {open && (
         <Animated.View entering={fades ? OPENS : undefined} style={styles.body}>
           {message.bodyHtml ? <MailFrame message={message} spam={spam} remoteImages={remoteImages} appearance={appearance} onLink={onLink} /> : <PlainBody text={message.bodyText ?? message.snippet} />}
@@ -402,11 +363,6 @@ const styles = StyleSheet.create({
   draft: { borderTopWidth: StyleSheet.hairlineWidth, gap: 2 },
   draftLabel: { ...type.subhead, fontWeight: type.headline.fontWeight },
   // top-aligned: the sender's line stays where it is as the snippet under it goes and comes (plan 400, Astra's review, 14)
-  from: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  who: { flex: 1, minWidth: 0 },
-  l1: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  name: { ...type.headline, flex: 1 },
-  date: type.subhead,
   snippet: { ...type.subhead, marginTop: 2 },
   body: { marginTop: 14 },
   text: { ...type.body, lineHeight: 24 },

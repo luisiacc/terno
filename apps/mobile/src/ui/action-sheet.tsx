@@ -24,12 +24,19 @@ import { type } from "./type";
  */
 export function MenuSheetHost() {
   const shown = useSyncExternalStore(menuSheet.subscribe, menuSheet.current);
-  // the last one stays drawn while it leaves
+  // the last one stays drawn while it leaves, and is let go once it's gone: what its entries hold (a message) isn't kept
+  // until the next menu (Astra's review of plan 417, 6)
   const last = useRef(shown);
+  const [, letGo] = useState(0);
   if (shown) last.current = shown;
   const drawn = shown ?? last.current;
+  const gone = () => {
+    if (shown || !last.current) return;
+    last.current = null;
+    letGo((n) => n + 1);
+  };
   // a new menu is a new sheet: its submenu state starts closed
-  return <ActionSheet key={drawn?.id ?? 0} entries={drawn?.entries ?? []} title={drawn?.title} head={drawn?.head} open={shown !== null} onClose={() => shown && menuSheet.close(shown.id)} />;
+  return <ActionSheet key={drawn?.id ?? 0} entries={drawn?.entries ?? []} title={drawn?.title} head={drawn?.head} open={shown !== null} onClose={() => shown && menuSheet.close(shown.id)} onGone={gone} />;
 }
 
 /** plan 417: a head's way to do what's pressed in it: the sheet closes, and it happens once the sheet has gone (`after`) */
@@ -53,7 +60,7 @@ const CHROME = 6 + 5 + 7 + ROW;
 /** the list, its offset read on the UI thread (the drag asks it every frame) */
 const List = Animated.createAnimatedComponent(FlatList<MenuEntry>);
 
-function ActionSheet({ entries, title, head, open, onClose }: { entries: MenuEntry[]; title?: string | undefined; head?: ReactNode; open: boolean; onClose: () => void }) {
+function ActionSheet({ entries, title, head, open, onClose, onGone }: { entries: MenuEntry[]; title?: string | undefined; head?: ReactNode; open: boolean; onClose: () => void; onGone: () => void }) {
   const p = usePalette();
   const { top, bottom } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -71,6 +78,7 @@ function ActionSheet({ entries, title, head, open, onClose }: { entries: MenuEnt
     const then = pending.current;
     pending.current = null;
     then?.();
+    onGone();
   };
   useEffect(() => {
     if (!mounted && Platform.OS !== "ios") runPending();

@@ -7,7 +7,9 @@ import { useRouter, type Href } from "expo-router";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
+import { aiFeaturesOffered } from "@terno/client/ai-offer";
 import { useBoot } from "../lib/boot";
+import { aiOffer } from "../lib/offer";
 import { composer } from "../lib/composer";
 import { haptic } from "../lib/haptics";
 import { useSpace } from "../lib/space";
@@ -39,29 +41,33 @@ export function cardParts(page: PersonPage, except: number | null, now: number) 
 
 /**
  * Plan 417: a message's sender, held (or their face pressed): their card in the menu sheet, the desktop's chip menu, never
- * a push; New message (from the account it came to) and Open in People under it, each once the sheet has gone. None for
- * your own messages (sent from here, an alias you send as among them: Codex's critique, 7), nor where nothing opens
- * (`tab` null: a preview). The sheet closes if the message goes.
+ * a push; New message (from the account it came to) and, where People is offered, Open in People under it, each once the
+ * sheet has gone. Without People (AI not offered: the backend has no page for anyone) the card is who they are alone and
+ * reads nothing (Astra's review, 1). None for your own messages (`mine`: the conversation's identities, aliases you send
+ * as among them; a message sent from here), nor where nothing opens (`tab` null: a preview). The sheet closes if the
+ * message goes; what it keeps of the message is its address, name, account and conversation (Astra's review, 6).
  */
-export function usePersonMenu(message: MessageDetail, tab: ListTab | null): (() => void) | undefined {
+export function usePersonMenu(message: Pick<MessageDetail, "id" | "threadId" | "accountId" | "isSent" | "from">, tab: ListTab | null, mine: (email: string) => boolean): (() => void) | undefined {
   const client = useClient();
   const boot = useBoot();
   const { ids, people } = useSpace();
   const router = useRouter();
   const openMenu = useOwnedMenu(message.id);
   const { email, name: given } = message.from;
-  const own = !email || message.isSent || (boot?.accounts ?? []).some((a) => a.email.toLowerCase() === email.toLowerCase());
-  if (!tab || own) return undefined;
+  const { accountId, threadId } = message;
+  if (!tab || !email || message.isSent || mine(email)) return undefined;
   const name = given || email;
+  const accounts = boot?.accounts ?? [];
+  const offered = !!boot && aiFeaturesOffered(aiOffer(boot));
   return () => {
     haptic.held();
     openMenu(
       [
-        { key: "write", label: t("people.newMessage", { name }), icon: "compose", after: true, onPress: () => void composer.open(client, { kind: "new", accountId: message.accountId, to: email }, boot?.accounts ?? [], ids) },
-        { key: "page", label: t("people.openIn"), icon: "person", after: true, onPress: () => router.push(personHref(email, given, tab)) },
+        { key: "write", label: t("people.newMessage", { name }), icon: "compose", after: true, onPress: () => void composer.open(client, { kind: "new", accountId, to: email }, accounts, ids) },
+        ...(offered ? [{ key: "page", label: t("people.openIn"), icon: "person" as const, after: true, onPress: () => router.push(personHref(email, given, tab)) }] : []),
       ],
       undefined,
-      <PersonCard email={email} name={given} filter={people} except={message.threadId} tab={tab} />,
+      <PersonCard email={email} name={given} filter={people} except={threadId} tab={tab} reads={offered} />,
     );
   };
 }
@@ -72,12 +78,12 @@ export function usePersonMenu(message: MessageDetail, tab: ListTab | null): (() 
  * conversations (each its subject and day; the newest its stored summary's first sentence, the others their newest words). Read while
  * it's shown, in People's scope (`filter`), and never the conversation open (`except`). A press closes the sheet first.
  */
-export function PersonCard({ email, name, filter, except, tab }: { email: string; name: string; filter: PeopleFilter; except: number | null; tab: ListTab }) {
+export function PersonCard({ email, name, filter, except, tab, reads = true }: { email: string; name: string; filter: PeopleFilter; except: number | null; tab: ListTab; reads?: boolean }) {
   const p = usePalette();
   const router = useRouter();
   const closeThen = useMenuSheetClose();
   // one more than shown: the open conversation may be among them
-  const { data, error } = useRpc("people.person", { email, conversations: CARD_CONVERSATIONS + 1, ...(except !== null ? { except } : {}), filter }, ["todayChanged", "changed", "personRules"]);
+  const { data, error } = useRpc("people.person", !reads ? null : { email, conversations: CARD_CONVERSATIONS + 1, ...(except !== null ? { except } : {}), filter }, ["todayChanged", "changed", "personRules"]);
   const shown = data?.name || name || email;
   const go = (href: Href) => closeThen(() => router.push(href));
   // the conversation open already: the card closes onto it, never a second reader over it (Codex's critique, 10)
@@ -88,7 +94,8 @@ export function PersonCard({ email, name, filter, except, tab }: { email: string
       <View style={styles.who}>
         <Avatar initials={initials(shown)} color={colorOf(email || shown)} size={44} />
         <View style={styles.words}>
-          <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, { color: p.ink }]}>
+          {/* an address alone is the heading, and selectable there (Astra's review, 4) */}
+          <Text accessibilityRole="header" selectable={shown === email} numberOfLines={1} style={[type.headline, { color: p.ink }]}>
             {shown}
           </Text>
           {shown !== email && (
@@ -98,12 +105,13 @@ export function PersonCard({ email, name, filter, except, tab }: { email: string
           )}
         </View>
       </View>
-      {data === undefined && !error && (
+      {reads && data === undefined && !error && (
         <View style={styles.wait}>
           <ActivityIndicator accessibilityLabel={t("mobile.loading")} />
         </View>
       )}
-      {error && !data && <Text style={[type.subhead, styles.line, { color: p.danger }]}>{t("people.pageFailed")}</Text>}
+      {/* what's shown stays when a refresh fails; it says so (the page's rule) */}
+      {error && <Text style={[type.subhead, styles.line, { color: p.danger }]}>{t("people.pageFailed")}</Text>}
       {parts && parts.open.length > 0 && (
         <>
           <Heading text={t("people.between")} />

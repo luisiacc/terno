@@ -16,11 +16,6 @@ const h = vi.hoisted(() => ({
   asked: [] as unknown[],
   pushed: [] as unknown[],
   closed: 0,
-  menus: [] as { entries: { key: string; label: string; icon?: string; after?: boolean; onPress?: () => void }[]; title?: string; head?: ReactNode }[],
-  owned: [] as unknown[],
-  composed: [] as unknown[],
-  held: 0,
-  boot: { accounts: [{ id: 1, email: "Me@Mine.test" }] },
 }));
 
 vi.mock("react-native", () => {
@@ -29,18 +24,19 @@ vi.mock("react-native", () => {
   return {
     StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 },
     View: (p: P) => createElement("div", aria(p), p.children),
-    Text: (p: P) => createElement("span", aria(p), p.children),
+    Text: (p: P & { selectable?: boolean }) => createElement("span", { ...aria(p), "data-selectable": p.selectable ? "true" : undefined }, p.children),
     Pressable: (p: P & { onPress?: () => void }) => createElement("button", { ...aria(p), onClick: p.onPress }, p.children),
     ActivityIndicator: (p: P) => createElement("progress", aria(p)),
   };
 });
 vi.mock("expo-router", () => ({ useRouter: () => ({ push: (to: unknown) => h.pushed.push(to) }) }));
-vi.mock("../client-context", () => ({ useClient: () => "client" }));
-vi.mock("../lib/boot", () => ({ useBoot: () => h.boot }));
-vi.mock("../lib/space", () => ({ useSpace: () => ({ ids: [1, 2], people: SCOPE }) }));
-vi.mock("../lib/composer", () => ({ composer: { open: (...a: unknown[]) => void h.composed.push(a) } }));
-vi.mock("../lib/haptics", () => ({ haptic: { held: () => void h.held++ } }));
-vi.mock("./menu-store", () => ({ useOwnedMenu: (id: unknown) => (h.owned.push(id), (entries: never, title: never, head: ReactNode) => void h.menus.push({ entries, title, head })) }));
+// (the card's module also holds the opener, `usePersonMenu`: message-header.test.tsx)
+vi.mock("../client-context", () => ({ useClient: () => null }));
+vi.mock("../lib/boot", () => ({ useBoot: () => null }));
+vi.mock("../lib/space", () => ({ useSpace: () => ({}) }));
+vi.mock("../lib/composer", () => ({ composer: {} }));
+vi.mock("../lib/haptics", () => ({ haptic: {} }));
+vi.mock("./menu-store", () => ({ useOwnedMenu: () => () => {} }));
 vi.mock("../lib/use-rpc", () => ({ useRpc: (_m: string, params: unknown) => (h.asked.push(params), h.answer) }));
 vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 16 } }));
 vi.mock("./action-sheet", () => ({ useMenuSheetClose: () => (then: () => void) => (h.closed++, then()) }));
@@ -53,18 +49,18 @@ vi.mock("@terno/client/people", () => ({
 }));
 vi.mock("@terno/core", async (actual) => ({ ...(await actual<typeof import("@terno/core")>()), personItemId: (i: Item) => i.id, personItemThread: (i: Item) => ({ id: i.thread }) }));
 
-const { PersonCard, cardParts, CARD_CONVERSATIONS, usePersonMenu } = await import("./person-card");
+const { PersonCard, cardParts, CARD_CONVERSATIONS } = await import("./person-card");
 const { readerHref, personHref } = await import("../routes");
 
 const item = (id: string, thread: number, o: Partial<Item> = {}): Item => ({ id, thread, label: "Asked you", text: `item ${id}`, when: "Tomorrow", ...o });
 const thread = (id: number, subject: string, snippet = `words of ${id}`) => ({ id, accountId: 1, subject, snippet, lastDate: Date.UTC(2026, 11, id), fromName: "Ana", fromEmail: "ana@x.test", messageCount: 1, unread: false, starred: false, hasAttachments: false, categoryIds: [] });
 const page = (o: Record<string, unknown> = {}) => ({ key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", items: [], conversations: [], more: false, ...o });
 const PLACE: ListPlace = { view: "all", query: "", folder: null, categoryId: null, reviewCategoryId: null };
-const SCOPE = vi.hoisted(() => ({ accounts: [2] }));
+const SCOPE = { accounts: [2] };
 
 let root: Root;
 let host: HTMLElement;
-const render = (except: number | null = 9) => act(async () => root.render(createElement(PersonCard, { email: "ana@x.test", name: "Ana", filter: SCOPE, except, tab: "mail" })));
+const render = (except: number | null = 9, o: { name?: string; reads?: boolean } = {}) => act(async () => root.render(createElement(PersonCard, { email: "ana@x.test", name: o.name ?? "Ana", filter: SCOPE, except, tab: "mail", ...(o.reads !== undefined ? { reads: o.reads } : {}) })));
 const buttons = () => [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
 const press = (name: string) => act(async () => [...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name)!.click());
 
@@ -76,10 +72,6 @@ beforeEach(() => {
   h.asked.length = 0;
   h.pushed.length = 0;
   h.closed = 0;
-  h.menus.length = 0;
-  h.owned.length = 0;
-  h.composed.length = 0;
-  h.held = 0;
 });
 afterEach(() => act(() => root.unmount()));
 
@@ -97,6 +89,28 @@ describe("plan 417: what the card shows", () => {
     h.answer = { data: undefined, error: new Error("down") };
     await render();
     expect(host.querySelector("progress")).toBeNull();
+    expect(host.textContent).toContain(t("people.pageFailed"));
+  });
+
+  it("an address alone: the heading is the address, selectable there; with no page, that alone (Astra's review, 4)", async () => {
+    h.answer = { data: null, error: null };
+    await render(9, { name: "" });
+    const heading = host.querySelector("[role=heading]")!;
+    expect(heading.textContent).toBe("ana@x.test");
+    expect(heading.getAttribute("data-selectable")).toBe("true");
+    expect(host.textContent).toBe("ana@x.test");
+  });
+
+  it("where People isn't offered: who they are, nothing asked, no spinner (Astra's review, 1)", async () => {
+    await render(9, { reads: false });
+    expect(h.asked.at(-1)).toBeNull();
+    expect(host.querySelector("progress")).toBeNull();
+  });
+
+  it("a refresh that fails keeps what was shown and says so (Astra's review, 5)", async () => {
+    h.answer = { data: page({ items: [item("a", 1)] }), error: new Error("down") };
+    await render();
+    expect(buttons()).toEqual(["Asked you, item a, Tomorrow"]);
     expect(host.textContent).toContain(t("people.pageFailed"));
   });
 
@@ -168,43 +182,5 @@ describe("plan 417: what a press does", () => {
     await render();
     await press(t("people.moreInPeople", { count: 2 }));
     expect(h.pushed).toEqual([personHref("ana@x.test", "Ana Ruiz", "mail")]);
-  });
-});
-
-describe("plan 417: a sender held in a conversation", () => {
-  const message = (o: Record<string, unknown> = {}) => ({ id: 31, threadId: 9, accountId: 2, isSent: false, from: { name: "Ana Ruiz", email: "ana@x.test" }, ...o }) as never;
-  let opener: (() => void) | undefined;
-  function Probe({ m, tab }: { m: never; tab: "mail" | null }) {
-    opener = usePersonMenu(m, tab);
-    return null;
-  }
-  const hold = async (m: never, tab: "mail" | null = "mail") => {
-    await act(async () => root.render(createElement(Probe, { m, tab })));
-    return opener;
-  };
-
-  it("opens their card in the sheet, owned by the message, with New message and Open in People; it pushes nothing", async () => {
-    const open = await hold(message());
-    await act(async () => open!());
-    expect(h.held).toBe(1);
-    expect(h.owned.at(-1)).toBe(31);
-    expect(h.pushed).toEqual([]);
-    const [menu] = h.menus;
-    expect(menu!.entries.map((e) => [e.label, e.after])).toEqual([
-      [t("people.newMessage", { name: "Ana Ruiz" }), true],
-      [t("people.openIn"), true],
-    ]);
-    expect((menu!.head as { props: Record<string, unknown> }).props).toEqual({ email: "ana@x.test", name: "Ana Ruiz", filter: SCOPE, except: 9, tab: "mail" });
-    menu!.entries[0]!.onPress!();
-    expect(h.composed).toEqual([["client", { kind: "new", accountId: 2, to: "ana@x.test" }, h.boot.accounts, [1, 2]]]);
-    menu!.entries[1]!.onPress!();
-    expect(h.pushed).toEqual([personHref("ana@x.test", "Ana Ruiz", "mail")]);
-  });
-
-  it("none for your own messages (an account's address however it's spelled, or one sent from here: an alias), nor in a preview", async () => {
-    expect(await hold(message({ from: { name: "Me", email: "me@mine.test" } }))).toBeUndefined();
-    expect(await hold(message({ isSent: true, from: { name: "Me", email: "alias@else.test" } }))).toBeUndefined();
-    expect(await hold(message({ from: { name: "", email: "" } }))).toBeUndefined();
-    expect(await hold(message(), null)).toBeUndefined();
   });
 });
