@@ -345,6 +345,9 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
     await page.keyboard.type("Thanks for the update.");
     await clean(page, "a reply");
     await page.keyboard.press("ControlOrMeta+a");
+    await page.getByTestId("format-toggle").click();
+    await clean(page, "selected text formatting", "[data-testid=selection-toolbar]");
+    await page.getByTestId("format-toggle").click();
     await page.getByTestId("format-bold").click();
     await page.getByTestId("format-color").click();
     await expect(page.getByTestId("format-color-popover")).toBeVisible();

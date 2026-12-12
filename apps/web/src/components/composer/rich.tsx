@@ -20,6 +20,7 @@ import {
   IndentDecrease,
   IndentIncrease,
   Italic,
+  Link2,
   List,
   ListOrdered,
   Pencil,
@@ -47,7 +48,7 @@ import { exposeForTests } from "~/lib/render-probe";
 import { openLink } from "../mail-body";
 import { togglePalette } from "~/lib/palette-open";
 import { isMac } from "~/lib/select";
-import { EMPTY_FORMAT, focusSignature, registerController, useFormatBar, useFormatController, useFormatState, type Align, type ComposerController, type FormatCommand, type FormatState } from "./controller";
+import { EMPTY_FORMAT, focusSignature, registerController, useController, useFormatBar, useFormatController, useFormatState, type Align, type ComposerController, type FormatCommand, type FormatState } from "./controller";
 import { addPlaceholders, dropPlaceholders, dropPos, inlineFile, placeImages, type ImageHooks } from "./images";
 import { attachFilesInTurn } from "~/lib/attachments";
 import { imageUrl, isInlineImage, newImageCid, seedImageUrl } from "~/lib/inline-images";
@@ -59,6 +60,7 @@ import { bodyText } from "./body-text";
 import { fillInto, fillsOf, withFillMeta } from "./fills";
 import { Transform } from "prosemirror-transform";
 import { AiNoteSlot, AiPreviewSlot } from "./ai-slot";
+import { useSelectionTools } from "./selection-tools";
 import { applyLink, COMMANDS, createEditor, docOf, formatState, isEmpty, keepState, linkAt, newState, removeLink, sameFormat, serialize, setAlign, setMark } from "./editor";
 
 /**
@@ -227,6 +229,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           role: "textbox",
           tabindex: "0",
           "aria-multiline": "true",
+          "aria-keyshortcuts": "Alt+F10",
           "aria-label": t("compose.body"),
           "aria-placeholder": placeholder,
           "data-placeholder": placeholder,
@@ -464,10 +467,11 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
     refreshRef.current();
   }, [sending]);
 
+  const selectionTools = useSelectionTools(viewRef, wrapRef, refreshRef, draftKey);
   function updateBubble(view: EditorView) {
     const wrap = wrapRef.current;
-    const at = view.hasFocus() ? linkAt(view.state) : null;
-    if (!at || !wrap) return setBubble((b) => (b ? null : b));
+    const at = view.hasFocus() || selectionTools.bar.current?.contains(document.activeElement) ? linkAt(view.state) : null;
+    if (selectionTools.update(view, at) || !at || !wrap) return setBubble((b) => (b ? null : b));
     const start = view.coordsAtPos(at.from);
     const box = wrap.getBoundingClientRect();
     // a bubble below the last visible line would be cut off under a draft's own scroller (plan 130), or sit on the foot
@@ -483,6 +487,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
   const formatBarShown = useFormatBar((s) => s.shown);
   useEffect(() => {
     const view = viewRef.current;
+    refreshRef.current();
     if (!view?.hasFocus()) return;
     const frame = requestAnimationFrame(() => view.dispatch(view.state.tr.scrollIntoView()));
     return () => cancelAnimationFrame(frame);
@@ -529,6 +534,9 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
       <AiNoteSlot draftKey={draftKey} />
       <div ref={caretRef} className="rt-drop-caret" aria-hidden="true" data-testid="compose-drop-caret" hidden />
       {link && viewRef.current && <LinkPopover view={viewRef.current} draft={link} onClose={closeLink} canEdit={canMutate} />}
+      {selectionTools.target && !formatBarShown && !sending && !link && viewRef.current && (
+        <SelectionToolbar draftKey={draftKey} tools={selectionTools} view={viewRef.current} />
+      )}
       {bubble && !link && viewRef.current && (
         <LinkBubble
           href={bubble.href}
@@ -1075,6 +1083,33 @@ const GROUPS: Group[] = [
     ),
   },
 ];
+
+const selectionGroups = GROUPS.filter(({ id }) => id === "style" || id === "strike");
+
+function SelectionToolbar({ draftKey, tools, view }: { draftKey: string; tools: ReturnType<typeof useSelectionTools>; view: EditorView }) {
+  const c = useController(draftKey);
+  const s = useFormatState(c);
+  if (!c || !s.editable) return null;
+  const link = tools.target?.link;
+  return (
+    <Toolbar
+      ref={tools.bar} aria-label={t("compose.format.toolbar")} aria-keyshortcuts="Alt+F10" data-testid="selection-toolbar" data-own-keys
+      className="absolute z-20 flex w-max max-w-full items-center gap-px overflow-x-auto rounded-lg surface-glass p-1 shadow-popover"
+      onMouseDown={keepFocus}
+    >
+      {selectionGroups.map((group) => <FormatGroup key={group.id} group={group} c={c} s={s} last={false} />)}
+      <Tool label={t(link ? "compose.link.edit" : "compose.link.button")} keys="mod+l" onRun={c.openLink} testId="selection-link">
+        {link ? <Pencil /> : <Link2 />}
+      </Tool>
+      {link && (
+        <>
+          <Tool label={t("compose.link.open")} onRun={() => openLink(link.href)} testId="selection-link-open"><ExternalLink /></Tool>
+          <Tool label={t("compose.link.remove")} onRun={() => { if (view.editable) removeLink(view, link); c.focus(); }} testId="selection-link-remove"><Unlink /></Tool>
+        </>
+      )}
+    </Toolbar>
+  );
+}
 
 const MORE_W = 28;
 /** what folds first when the composer is narrow (the least used); bold, italic, underline and lists stay longest */

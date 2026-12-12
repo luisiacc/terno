@@ -69,6 +69,85 @@ const pressed = (l: Locator) => expect(l).toHaveAttribute("aria-pressed", "true"
 const notPressed = (l: Locator) => expect(l).toHaveAttribute("aria-pressed", "false");
 
 test.describe("formatting the selection", () => {
+  test("selection toolbar: a hidden bar, keyboard and pointer formatting, links and dismissal", { tag: "@design" }, async ({ app: page }) => {
+    await reply(page);
+    const popup = page.getByTestId("selection-toolbar");
+    const toggle = page.getByTestId("format-toggle");
+    await select(page, "propuesta");
+    await expect(popup).toHaveCount(0);
+    await toggle.click();
+    await expect(popup).toBeInViewport();
+    await expect(popup.getByRole("button")).toHaveCount(5);
+    await popup.getByTestId("format-bold").click();
+    await expect(body(page).locator("b")).toHaveText("propuesta");
+    await expect(body(page)).toBeFocused();
+    await pressed(popup.getByTestId("format-bold"));
+    await page.keyboard.press("Alt+F10");
+    await expect(popup.getByTestId("format-bold")).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await expect(body(page).locator("i")).toHaveText("propuesta");
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
+    await expect(body(page)).toBeFocused();
+    await select(page, "gracias");
+    await popup.getByTestId("selection-link").click();
+    await expect(page.getByTestId("link-text")).toHaveValue("gracias");
+    await expect(popup).toHaveCount(0);
+    await page.getByTestId("link-url").fill("https://example.org/");
+    await page.keyboard.press("Enter");
+    await select(page, "gracias");
+    await expect(page.getByTestId("link-bubble")).toHaveCount(0);
+    await popup.getByTestId("selection-link-remove").click();
+    await expect(body(page).locator("a")).toHaveCount(0);
+    await page.keyboard.press("ArrowRight");
+    await expect(popup).toHaveCount(0);
+    await page.keyboard.press("Shift+ArrowLeft");
+    await expect(popup).toBeVisible();
+    await toggle.click();
+    await expect(popup).toHaveCount(0);
+    await expect(page.getByTestId("format-bar")).toBeVisible();
+  });
+
+  test("selection toolbar waits for the drag, follows the selected text and leaves on blur", async ({ app: page }) => {
+    await focusList(page);
+    await page.keyboard.press("c");
+    await page.getByTestId("format-toggle").click();
+    const editor = body(page);
+    const popup = page.getByTestId("selection-toolbar");
+    await editor.fill("Can we move the review to Friday?");
+    const line = await editor.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el.querySelector("p")!);
+      return range.getBoundingClientRect().toJSON();
+    });
+    const y = line.top + line.height / 2;
+    await page.mouse.move(line.left, y);
+    await page.mouse.down();
+    await page.mouse.move(line.right, y, { steps: 8 });
+    await expect(popup).toHaveCount(0);
+    await page.mouse.up();
+    await expect(popup).toBeInViewport();
+    const box = (await popup.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(line.bottom);
+    await page.getByTestId("compose-subject").focus();
+    await expect(popup).toHaveCount(0);
+    await editor.fill("The first paragraph.\n" + "Another line.\n".repeat(48));
+    const scroller = page.getByTestId("composer-card").locator("[data-draft-scroll]");
+    await scroller.evaluate((el) => { el.scrollTop = 0; });
+    await select(page, "first paragraph");
+    await expect(popup).toBeInViewport();
+    await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await expect(popup).toBeHidden();
+    await scroller.evaluate((el) => { el.scrollTop = 0; });
+    await expect(popup).toBeInViewport();
+    await page.getByTestId("compose-pin").click();
+    await select(page, "first paragraph");
+    await expect(popup).toBeInViewport();
+    await popup.getByTestId("format-strike").click();
+    await expect(editor.locator("s")).toHaveText("first paragraph");
+  });
+
   test("formatting: on a selection, at a caret, by shortcut, as it's typed", async ({ app: page, server }) => {
     await scenario("bold, italic, underline and strikethrough apply to exactly the selected words, and the bar shows them", async () => {
       await reply(page);
