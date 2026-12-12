@@ -170,6 +170,8 @@ test.describe("follow-ups (plan 142)", () => {
     await page.getByTestId("followup-nudge").click();
     await expect(page.getByTestId("composer")).toBeVisible();
     await expect(page.getByTestId("composer")).toContainText("Tom Reed");
+    await expect(page.getByTestId("compose-from-label")).toBeVisible();
+    await expect(page.getByTestId("compose-show-from")).toHaveCount(0);
     expect((await server.backend.store.debug.snapshot()).messages.filter((m) => m.isSent).length).toBe(sends);
   });
 

@@ -52,6 +52,8 @@ export interface DraftRecovery {
 }
 
 export interface LocalDraft {
+  /** The open follow-up stays with the account that started the conversation. */
+  followup?: boolean;
   key: string;
   /** server id, once a save was acknowledged */
   id: number | null;
@@ -781,7 +783,15 @@ export function createDraftWithReceipt(fields: DraftFields): { key: string; crea
 }
 export function createDraft(fields: DraftFields): string { return createDraftWithReceipt(fields).key; }
 
-export const draftSenderLocked = (d: LocalDraft): boolean => Boolean(d.attachments?.length || d.attachmentOwner);
+export function markFollowupDraft(key: string): void {
+  const d = get(key);
+  if (!d || d.followup) return;
+  const next = { ...d, followup: true };
+  advanceBodyAuthority(d, next);
+  put(next);
+}
+
+export const draftSenderLocked = (d: LocalDraft): boolean => Boolean(d.followup || d.attachments?.length || d.attachmentOwner);
 
 /** An edit: the content changes now, the save follows (800 ms after the last edit, ≤ 5 s while typing). */
 export function editDraft(key: string, patch: Partial<DraftFields>): boolean {

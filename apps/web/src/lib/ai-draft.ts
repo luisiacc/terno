@@ -13,7 +13,7 @@ import { aiDraftHooks, canDraft, glanceNow, isNote, refreshGlance, useAiDraftUi,
 import { addressReply, composeLanding, recipientsUnchosen, composeOpening, leaveNewDraft, sendDraft } from "./compose";
 import { focusSoon } from "./compose-focus-move";
 import { draftCommands, draftKeyOf } from "./draft-commands";
-import { discardDraft, discardIfEmpty, discardListeners, authored, emptyMessage, draftPresentationThread, editDraft, editDraftRecipients, flushDraft, forgetDraft, loseDraftHome, materialize, NO_AUTO, shownDraftKey, unsaveDraft, useDrafts, validateDraftPresentation, validRecipients, type LocalDraft } from "./drafts";
+import { discardDraft, discardIfEmpty, discardListeners, authored, emptyMessage, draftPresentationThread, editDraft, editDraftRecipients, flushDraft, forgetDraft, loseDraftHome, markFollowupDraft, materialize, NO_AUTO, shownDraftKey, unsaveDraft, useDrafts, validateDraftPresentation, validRecipients, type LocalDraft } from "./drafts";
 import { signatureTextFor } from "./signatures";
 import { useEmptySend } from "./send-problem";
 import { localized } from "./i18n";
@@ -476,7 +476,7 @@ export function openAiDraft(o: { key?: string; threadId?: number } = {}): void {
  * The draft opened for AI (plan 163: no row until there's work; the empty body says what to do). `instruction`: words to
  * put in the body (a summary item's Reply), nothing run until ⌘J; only once it has really landed (plan 162).
  */
-export async function openRow(o: { key?: string; threadId?: number; instruction?: string } = {}): Promise<void> {
+export async function openRow(o: { key?: string; threadId?: number; instruction?: string; followup?: boolean } = {}): Promise<void> {
   listen();
   const app = getApp();
   // the keys are the open's own business (the body, plan 163): this only puts words there
@@ -490,6 +490,7 @@ export async function openRow(o: { key?: string; threadId?: number; instruction?
   }
   const threadId = o.threadId ?? threadInFront();
   const onLanded = (landing: { kind: string; key: string }) => {
+    if (o.followup && landing.kind === "created") markFollowupDraft(landing.key);
     showRow(landing.key, landing.kind === "created");
     seed(landing.key);
     // an explicit open (a click, the palette): the keys go to its body, where what's typed is what's written

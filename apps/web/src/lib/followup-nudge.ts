@@ -15,7 +15,7 @@ export const OWED_INSTRUCTION = "a short, friendly reminder about what they said
 /** Plan 142 §7: the ordinary inline reply, with the one-tap draft running. Nothing is sent. */
 export async function nudge(row: FollowupRow): Promise<void> {
   try {
-    await openRow({ threadId: row.threadId });
+    await openRow({ threadId: row.threadId, followup: true });
     const key = rowKeyOf(row.threadId);
     if (!key) return;
     nudges.set(row.id, key);
