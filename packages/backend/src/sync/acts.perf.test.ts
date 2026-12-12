@@ -4,6 +4,9 @@
  * page's message keys in one read), each made into a record at its own time, read again and written with the page's
  * cursor, a turn between pages (pages of 500 held the loop ~44 ms, 250 ~28 ms, 100 ~14 ms on 2026-12-11). No slice holds the event loop past the slicer's budget. Timed with `watchLoop` (busy time between
  * 1 ms ticks), the best of three runs (a busy machine's one stall isn't the upload's).
+ *
+ * Astra's review, 5: the next engine's sweep of the acts still waiting (here every one of the 5,000 unbound again, each
+ * finding its row through What matters' matcher), in the slicer's slices, timed the same way.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,6 +40,8 @@ it("uploads 5,000 past decisions at 50k+ threads without holding the event loop 
   const keys = await shareKeys();
   const stalls: number[] = [];
   const took: number[] = [];
+  const sweeps: number[] = [];
+  const swept: number[] = [];
   for (let run = 0; run < 3; run++) {
     const path = join(dir, `a${run}.db`);
     copyMailbox(LARGE_MAILBOX, path);
@@ -71,8 +76,9 @@ it("uploads 5,000 past decisions at 50k+ threads without holding the event loop 
       const time = new TimeSync();
       const acc = access(share, install);
       const accounts = db.all<{ kind: string; email: string }>("SELECT kind, email FROM accounts");
-      const engine = new RecordsEngine({ acct: ACCOUNT, installId: install, epoch: 1, keys, store: store.syncRecords, registry: backend.syncKinds, time, transport: async () => new ShareTransport(acc, time, () => {}), heldAccounts: async () => accounts, stopped: () => {}, now: () => NOW, yieldTurn, log: () => {} });
-      vi.spyOn(backend.devices, "records").mockReturnValue(engine);
+      const make = () => new RecordsEngine({ acct: ACCOUNT, installId: install, epoch: 1, keys, store: store.syncRecords, registry: backend.syncKinds, time, transport: async () => new ShareTransport(acc, time, () => {}, () => NOW), heldAccounts: async () => accounts, stopped: () => {}, now: () => NOW, yieldTurn, log: () => {} });
+      const engine = make();
+      const records = vi.spyOn(backend.devices, "records").mockReturnValue(engine);
       // the other ungated kinds' first upload went before (not this gate's): only the past acts' is timed here
       const others = backend.syncKinds.ungated().filter((a) => a.kind !== ACT_KIND && a.localValues);
       await store.syncRecords.state.set(ACCOUNT, others.map((a) => ({ k: `uploaded:${a.kind}`, v: "1" })));
@@ -85,12 +91,29 @@ it("uploads 5,000 past decisions at 50k+ threads without holding the event loop 
       stalls.push(loop.stop().stall);
       push.mockRestore();
       engine.stop();
-      expect(db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_local WHERE kind = ? AND thread_id IS NOT NULL", ACT_KIND)!.n).toBe(closed);
+      const bound = () => db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_local WHERE kind = ? AND thread_id IS NOT NULL", ACT_KIND)!.n;
+      expect(bound()).toBe(closed);
+
+      // every act waiting again (as a phone's are, before its readers wrote the rows): the next engine's sweep lands them
+      db.run("UPDATE sync_local SET thread_id = NULL WHERE kind = ?", ACT_KIND);
+      const next = make();
+      records.mockReturnValue(next);
+      const push2 = vi.spyOn(next, "push").mockResolvedValue(undefined as never);
+      const loop2 = watchLoop(BUDGET_MS);
+      const t2 = performance.now();
+      await next.pull();
+      swept.push(performance.now() - t2);
+      sweeps.push(loop2.stop().stall);
+      push2.mockRestore();
+      next.stop();
+      expect(bound()).toBe(closed);
     } finally {
       vi.restoreAllMocks();
       await backend.stop();
     }
   }
   process.stderr.write(`[sync] the past acts' upload of ${DECIDED} decisions at 50k+ threads: ${took.map((s) => s.toFixed(0)).join(", ")} ms; longest stall ${stalls.map((s) => s.toFixed(1)).join(", ")} ms\n`);
+  process.stderr.write(`[sync] the next start's sweep of them all waiting: ${swept.map((s) => s.toFixed(0)).join(", ")} ms; longest stall ${sweeps.map((s) => s.toFixed(1)).join(", ")} ms\n`);
   expect(Math.min(...stalls)).toBeLessThan(BUDGET_MS);
+  expect(Math.min(...sweeps)).toBeLessThan(BUDGET_MS);
 }, 900_000);
