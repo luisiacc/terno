@@ -121,7 +121,7 @@ function draft(n){
  const body='<article contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" data-hint="Write a message…">'+m.body+'</article>'
  const file=m.file?row(Paperclip+'<span>Shortcuts.pdf</span> 128 KB'+b('file',X,'Remove file'),'file'):''
  const quote=m.reply?b('quote',(m.quote?D:R)+(m.quote?'Hide':'Show')+' quoted text'):''
- const meta=m.reply||m.ai?row(quote+gap+(m.ai?b('quick',Sparkles+(m.confirm?' Edited after AI':' Written with AI')+D,'Quick changes'):''),'meta'):''
+ const meta=m.reply?row(quote,'meta'):''
  const prompt=strip('<span class="ai" style="flex:none">'+Sparkles+'</span>'+field('Prompt','Ask for a change…')+b('quick',M,'Quick changes')+b('rewrite',ArrowUp,'Apply change'))
  const quick=strip(b('rewrite',Re+' Rewrite')+b('short','Shorter')+b('warm','Warmer')+gap+b('quick',X,'Close suggestions'))
  const confirm=strip('<span>Replace your changes with the AI draft?</span>'+b('cancel','Keep mine')+b('replace','Replace'))
