@@ -1,3 +1,5 @@
 import { Reader } from "../../../screens/reader";
 
-export default Reader;
+export default function PeopleReader() {
+  return <Reader tab="people" />;
+}

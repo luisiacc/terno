@@ -8,7 +8,7 @@ import type { Draft } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { actHold, type ActHold } from "../lib/act-hold";
@@ -18,7 +18,7 @@ import { composer } from "../lib/composer";
 import { outsideSpace, readOnOpen } from "../lib/read-on-open";
 import { readerAnchor } from "../lib/reader-anchor";
 import { useSpace } from "../lib/space";
-import { messageOfParam, newCategoryHref, placeOfParam } from "../routes";
+import { messageOfParam, newCategoryHref, personHref, placeOfParam, type ListTab } from "../routes";
 import { useBoot } from "../lib/boot";
 import { useRpc } from "../lib/use-rpc";
 import { useClient } from "../client-context";
@@ -49,7 +49,7 @@ import { haptic } from "../lib/haptics";
  * the conversation as its row's menu does, from the list it was opened from (`from`), and goes back once it's left that
  * list (iOS Mail's). Opening it marks it read, once, as the desktop does; the lists under it follow from their answers.
  */
-export function Reader() {
+export function Reader({ tab }: { tab: ListTab }) {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
@@ -128,7 +128,7 @@ export function Reader() {
         </View>
       ) : (
         <>
-          <Conversation data={data} at={messageOfParam(message)} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          <Conversation data={data} at={messageOfParam(message)} onPerson={preview ? undefined : (who) => router.push(personHref(who.email, who.name, tab))} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
           {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} within={ids} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back(), newCategory: (id) => router.push(newCategoryHref(id)) }} />}
         </>
@@ -194,7 +194,7 @@ function Toolbar({ data, draft, ai, within, acts: given }: { data: ThreadDetail;
  * `at`: a message asked for (an Ask source's), open and scrolled to once it's laid out, and kept there while what's above
  * it grows, until the user takes the scroll view (plan 400, Astra's review, 13: `readerAnchor`).
  */
-function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+function Conversation({ data, at, onPerson, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; onPerson: ((who: { email: string; name: string }) => void) | undefined; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -242,7 +242,7 @@ function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearan
       {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
       <ThreadFollowups thread={thread} messages={messages} />
       {messages.map((m, i) => (
-        <Message key={m.id} message={m} first={i === 0} onPlaced={m.id === at ? reached : undefined} open={isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} />
+        <Message key={m.id} message={m} first={i === 0} onPlaced={m.id === at ? reached : undefined} open={isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} onPerson={onPerson} />
       ))}
       {drafts.map((d) => (
         <Pressable
@@ -264,13 +264,25 @@ function Conversation({ data, at, drafts, draftsRead, ai, remoteImages, appearan
 }
 
 /** `fades`: its body was opened by a tap, and fades in as it shows (never under Reduce Motion) */
-function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteImages, appearance }: { message: MessageDetail; first: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+/**
+ * One message: who and when, the sender's address under their name while it's open (the owner, 2026-12-12), its body.
+ * A long press on who sent it opens their page (what's open between you, your conversations), as the desktop's card does;
+ * never for one of your own addresses (there's no page of you).
+ */
+function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteImages, appearance, onPerson }: { message: MessageDetail; first: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; onPerson: ((who: { email: string; name: string }) => void) | undefined }) {
   const p = usePalette();
   const name = message.from.name || message.from.email;
+  // the address under the name, unless the name is the address
+  const address = message.from.email && message.from.email !== name ? message.from.email : null;
   const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
   const client = useClient();
   const boot = useBoot();
   const { ids } = useSpace();
+  const own = !message.from.email || (boot?.accounts ?? []).some((a) => a.email.toLowerCase() === message.from.email.toLowerCase());
+  const person = onPerson && !own ? () => {
+    haptic.held();
+    onPerson({ email: message.from.email, name: message.from.name });
+  } : undefined;
   const onLink = useCallback(
     (link: ReaderLink) => {
       // an address starts a message to it, from the account it came to (plan 284); a page opens in the browser
@@ -281,7 +293,16 @@ function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteIm
   );
   return (
     <View onLayout={onPlaced && ((e) => onPlaced(e.nativeEvent.layout.y))} style={[styles.message, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
-      <Pressable {...ripple(p)} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${name}, ${messageDate(message.date)}`} onPress={toggle} style={styles.from}>
+      <Pressable
+        {...ripple(p)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${name}, ${messageDate(message.date)}`}
+        {...(person ? { accessibilityActions: [{ name: "person", label: t("mobile.reader.person", { name }) }], onAccessibilityAction: (e: AccessibilityActionEvent) => e.nativeEvent.actionName === "person" && person() } : {})}
+        onPress={toggle}
+        onLongPress={person}
+        style={styles.from}
+      >
         <Avatar initials={initials(name)} color={colorOf(message.from.email || name)} />
         <View style={styles.who}>
           <View style={styles.l1}>
@@ -290,7 +311,13 @@ function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteIm
             </Text>
             <Text style={[styles.date, { color: p.ink2 }]}>{messageDate(message.date)}</Text>
           </View>
-          {!open && (
+          {open ? (
+            address && (
+              <Text numberOfLines={1} style={[styles.snippet, { color: p.ink2 }]}>
+                {address}
+              </Text>
+            )
+          ) : (
             <Text numberOfLines={1} style={[styles.snippet, { color: p.ink2 }]}>
               {message.snippet}
             </Text>

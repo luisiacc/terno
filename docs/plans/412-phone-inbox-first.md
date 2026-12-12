@@ -280,3 +280,7 @@ Codex (`codex exec`, read-only) made 12 points against the code; each changes th
 - The reader's toolbar is Archive, Delete, Reply and More. Reply goes straight to Reply all when the conversation reaches
   others, else to Reply. More starts with Move to… and Forward, then Reply to the sender alone when the button replies to
   all, then the rest.
+- The reader shows the sender's address under their name while a message is open. A long press on the sender (name or
+  avatar, or VoiceOver's action) opens their page in the same tab's stack (`PERSON_ROUTES`; the page moved to
+  `screens/person.tsx`): what's open between you, what's put off, your conversations, as the desktop's card. Never for one
+  of your own addresses.

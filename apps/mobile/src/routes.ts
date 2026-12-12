@@ -11,13 +11,16 @@ export const TAB_DIRS = { mail: "mail", search: "search", matters: "(matters)", 
 
 export const READER_ROUTES = { mail: "/mail/[id]", search: "/search/[id]", matters: "/(matters)/[id]", people: "/people/[id]" } as const satisfies Record<ListTab, string>;
 
+/** a person's page in each tab's stack (a sender held in a conversation opens there: the owner, 2026-12-12) */
+export const PERSON_ROUTES = { mail: "/mail/person", search: "/search/person", matters: "/(matters)/person", people: "/people/person" } as const satisfies Record<ListTab, string>;
+
 /**
- * A person's page (plan 397 §5), in People's stack: by their address, their name to show while it loads. Both go as hex,
- * as a folder's key does: the router decodes a param twice, so "sales%41@x" came back as "salesA@x", another person
- * (Astra's step 5 review, 1).
+ * A person's page (plan 397 §5), in the stack of `tab` (People's by default): by their address, their name to show while
+ * it loads. Both go as hex, as a folder's key does: the router decodes a param twice, so "sales%41@x" came back as
+ * "salesA@x", another person (Astra's step 5 review, 1).
  */
-export function personHref(email: string, name: string) {
-  return { pathname: "/people/person", params: { email: hexParam(email), name: hexParam(name) } } as const;
+export function personHref(email: string, name: string, tab: ListTab = "people") {
+  return { pathname: PERSON_ROUTES[tab], params: { email: hexParam(email), name: hexParam(name) } } as const;
 }
 
 /** The person a page was opened for, as `personHref` wrote it; null for a route that isn't one */

@@ -23,6 +23,8 @@ export const haptic = {
   destructive: once("destructive", feel(() => impactAsync(ImpactFeedbackStyle.Medium), AndroidHaptics.Confirm)),
   /** something shown settles into place: the What matters reel's last row landing (plan 400, Astra's review, 19) */
   landed: once("landed", feel(() => impactAsync(ImpactFeedbackStyle.Medium), AndroidHaptics.Context_Click)),
+  /** a long press that opens what's held: a sender's page from the reader */
+  held: once("held", feel(light, AndroidHaptics.Long_Press)),
   /** a custom choice changes: a picker's value, an account's color, a recipient taken from the suggestions */
   selection: once("selection", feel(selectionAsync, AndroidHaptics.Segment_Tick)),
   /** it worked, confirmed: an account connected, Pro bought or restored, a message sent at once */

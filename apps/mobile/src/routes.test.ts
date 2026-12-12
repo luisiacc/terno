@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { folderOfParam, folderParam, mailboxHref, messageOfParam, NEWSLETTERS_ROUTE, personHref, personOfParams, placeOfParam, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
+import { folderOfParam, folderParam, mailboxHref, messageOfParam, NEWSLETTERS_ROUTE, PERSON_ROUTES, personHref, personOfParams, placeOfParam, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
 
 /** the tabs live in a group under the root stack, so Settings can be a sheet over them (plan 397 §6) */
 const APP = join(dirname(fileURLToPath(import.meta.url)), "app", "(tabs)");
@@ -13,6 +13,15 @@ describe("reader routes", () => {
       expect(route.startsWith(`/${TAB_DIRS[tab as ListTab]}/`), tab).toBe(true);
       expect(existsSync(join(APP, `${route.slice(1)}.tsx`)), route).toBe(true);
     }
+  });
+
+  it("every list tab has a person's page in its own stack (a sender held in its reader opens there)", () => {
+    for (const [tab, route] of Object.entries(PERSON_ROUTES)) {
+      expect(route.startsWith(`/${TAB_DIRS[tab as ListTab]}/`), tab).toBe(true);
+      expect(existsSync(join(APP, `${route.slice(1)}.tsx`)), route).toBe(true);
+      expect(personHref("a@x.test", "A", tab as ListTab).pathname).toBe(route);
+    }
+    expect(personHref("a@x.test", "A").pathname).toBe("/people/person");
   });
 
   it("plan 375: What matters' newsletters page is a screen of its stack", () => {
