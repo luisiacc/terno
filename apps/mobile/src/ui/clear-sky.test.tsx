@@ -9,11 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ shown: true }));
 
 vi.mock("react-native", () => {
-  type P = { children?: ReactNode; testID?: string; accessibilityElementsHidden?: boolean };
+  type P = { children?: ReactNode; testID?: string; accessibilityElementsHidden?: boolean; importantForAccessibility?: string; accessibilityRole?: string };
   return {
     StyleSheet: { create: <T,>(s: T) => s },
-    View: (p: P) => createElement("div", { "data-testid": p.testID, "aria-hidden": p.accessibilityElementsHidden ? "true" : undefined }, p.children),
-    Text: (p: P) => createElement("p", null, p.children),
+    View: (p: P) => createElement("div", { "data-testid": p.testID, "data-ios-hidden": p.accessibilityElementsHidden ? "true" : undefined, "data-android": p.importantForAccessibility }, p.children),
+    Text: (p: P) => createElement("p", { role: p.accessibilityRole }, p.children),
   };
 });
 vi.mock("react-native-svg", () => {
@@ -53,23 +53,36 @@ describe("the phone's clear sky (plan 424)", () => {
     draw([{ at: THREE, timed: true, day: "2026-12-12" }]);
     expect(words()).toBe(freeUntil({ at: THREE, timed: true }, NOON));
     expect(words()).not.toBe(t("today.empty"));
-    expect(host.querySelector('[data-testid="wm-horizon"]')?.getAttribute("aria-hidden")).toBe("true");
+    // decoration, hidden on both platforms; the sentence is the screen's summary (Codex's code review, 4)
+    const horizon = host.querySelector('[data-testid="wm-horizon"]')!;
+    expect([horizon.getAttribute("data-ios-hidden"), horizon.getAttribute("data-android")]).toEqual(["true", "no-hide-descendants"]);
+    expect(host.querySelector("p")?.getAttribute("role")).toBe("summary");
   });
 
   it("with nothing ahead, says so, the sun on its arc at noon", () => {
     draw([]);
     expect(words()).toBe(t("whatMatters.clear.nothingAhead"));
     const sun = host.querySelectorAll("circle")[1]!;
-    // noon: the arc's top, halfway across
+    // noon: the arc's top, halfway across and up off the line (92): the curve's peak, 22 (Codex's code review, 4)
     expect(Number(sun.getAttribute("data-cx"))).toBeCloseTo(220);
+    expect(Number(sun.getAttribute("data-cy"))).toBeCloseTo(22);
   });
 
   it("reads the clock again when the moment passes, and arms nothing while the screen is hidden", () => {
+    const timeouts = vi.spyOn(globalThis, "setTimeout");
     draw([{ at: THREE, timed: true, day: "2026-12-12" }]);
+    // one wait, to the moment itself: never a polling one (Codex's code review, 3)
+    expect(vi.getTimerCount()).toBe(1);
+    expect(timeouts.mock.calls.at(-1)?.[1]).toBe(THREE - NOON);
     const before = words();
     act(() => void vi.advanceTimersByTime(THREE - NOON + 1));
     expect(words()).not.toBe(before);
     expect(words()).toBe(t("whatMatters.clear.nothingAhead"));
+    // the screen hidden while mounted (another tab, the app away): the wait goes
+    h.shown = false;
+    draw([{ at: THREE + 3600_000, timed: true, day: "2026-12-12" }]);
+    expect(vi.getTimerCount()).toBe(0);
+    h.shown = true;
     act(() => root.unmount());
     root = createRoot(host);
     h.shown = false;

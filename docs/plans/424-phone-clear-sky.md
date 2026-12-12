@@ -32,3 +32,10 @@ One SVG of five shapes. One timer, only while the screen is shown, to a known mo
 
 - The clear-day number on the phone.
 - The desktop's clear sky (unchanged).
+
+## Codex's code review
+
+1. The centred group sits about 60 pt above the screen's middle (the list keeps 120 pt for the tab bar), and a refresh failure's Retry line moves it up by half its height: kept. The tab bar floats over the bottom of the screen, so the group is centred in the space you see, between the title and the bar; the simulator's screenshots look right. A failed refresh keeps the last answer and says so under it, as the list always has.
+2. On Android the notification shade blurs the window while the app stays active, so the one wait can run under it: kept, rare; it's one wait to a known moment, never a poll.
+3. The clock's test couldn't tell a minute's poll from the one wait, nor a screen hidden while mounted: it now checks the one wait is to the moment itself, and that hiding the screen clears it. Both fail with the old code changed back.
+4. The noon and VoiceOver checks were thin: the sun's height at noon (the arc's peak) is checked, and the horizon's hiding on both platforms and the sentence's summary role.
