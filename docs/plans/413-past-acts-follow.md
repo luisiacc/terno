@@ -261,3 +261,103 @@ Found by the tests and fixed:
 - **A TestFlight build** with these workers. The phone then lands them and keeps unmatched ones for 120 days.
 - **A desktop that synced before** sends everything decided within 120 days that its rows still show, on that first
   run.
+
+## Revisions after Astra's code review
+
+Codex (Astra) reviewed the series (`0de8a5acf`…`3ca685673`) on 2026-12-12 and found eight problems. Each is fixed in
+`aac3df92a` (the perf gate in `8e95ace4f`), with a test in `packages/backend/src/sync/kinds/acts.test.ts` ("plan 413,
+Astra's code review"). Each test was checked to fail with its fix taken out: twelve removals, one for each part of a fix.
+
+1. **An older Reopen could undo a newer Done.**
+   - The problem: device A records a Done at T1. Another device reopens at T2. A finishes the item again at T3 while
+     syncing is off. The guard matched the T1 record to the row by state alone, so the T2 Reopen won. The upload also
+     skipped A's T3 Done, because its key already held a Done.
+   - The fix: a record explains a row only when it was made at the moment the row keeps (`putSo`). For a closing, that
+     is `value.at === closedAt`; an applied act writes `closedAt: v.at`, and a command's own record now takes the row's
+     `closedAt`. For a Change…, it is the record's `sched.changedAt`. A Later or a Reopen keeps no moment, so it still
+     matches by state.
+   - The upload compares state and moment together (`pastState`: `done@T3` is not `done@T1`).
+   - Tests:
+     - A Done made while syncing was off, after a recorded one, goes up, and the older Reopen never undoes it. Fails
+       without the upload's moment.
+     - A recorded act explains a row only when it was made at the row's moment. Fails without `putSo`'s moment.
+2. **The lone-item fallback could finish an unrelated task.**
+   - The fix: an act now carries `one: true` when its own device read the item as the only one from its source in its
+     message. Recording, Hand to… and the past page all set it.
+   - The fallback needs `one` and exactly one item of that source in the message here. A follow-up must also keep its
+     role, so a wait never takes a promise of yours.
+   - Acts recorded before this change have no `one`, so they never use the fallback. A missed match leaves an item open.
+     That is the safe way to fail.
+   - Test: three cases, each left open with its act waiting:
+     - a promise and a wait on A, the promise alone on B;
+     - a wait alone on A, a promise alone on B;
+     - two bills on A, one item of another kind on B.
+   - Revision 9's own test still lands.
+3. **Remote completions went up again under another key.**
+   - The problem: a Done applied here under the other device's wording was uploaded again under this device's wording.
+   - The fix: the past page leaves out every row explained by an act already bound to its thread (`explained`). Such an
+     act is on the row's message, says the same and was made at the row's closing, under any key. That costs one mirror
+     read per thread in the page.
+   - Test: one item matched by its kind and day, another by the lone item. After both devices flush, the server holds 2
+     act records, not 4.
+4. **A resumed upload missed what was decided while it was stopped.** A pass resumed after a quit now reads once more,
+   from the stopped pass's start, before it marks itself done. A decision made in the gap sorts before the saved cursor,
+   so the resumed pass alone would skip it.
+   - Test: the app quits as the second page is read, and an item is finished before the next start. All four items
+     reach B in the same run.
+   - The old restart test now expects this second read from `NOW + DAY`, and still never from the start.
+5. **A waiting act could stay unapplied forever.**
+   - The problem: if the reader wrote the row while syncing was off, the landing found no engine. The record never came
+     again from the server.
+   - The fix: once a run, after the first pull and before the past upload, the engine sweeps each kind with a `land` hook.
+     It hands over every record still waiting (unbound, with anchors), in slices of one `SliceSizer` across the sweep, a
+     turn between slices. The sweep resumes from `landAfter:<kind>`.
+   - The acts land through `landKeys`, the guarded path a reader's landing uses, on the same queue.
+   - Test: an act arrives, syncing goes off, the reader writes the row, and the act lands at the next start.
+   - Perf: the sweep of 5,000 acts left waiting at 50k+ threads takes about 750 ms. Its longest stall is 19.6 to
+     22.6 ms, against 30 ms. Each slice stays under 12 ms; the rest is the slicer's 15 ms target plus the timer's grain.
+6. **Linked rows could lose newer decisions.**
+   - The fix: every list an act changes along with its own row goes through `linkedKept`: Done's members and the
+     requests it answers, a Reopen's answered requests, Later's members, and Change…'s open members (`changeDay` checked
+     none before).
+   - `linkedKept` drops a row the person closed or moved after the act (as a clock, by this device's offset). It also
+     drops a row that an act of its own decided after this one (`ActGuard.newer`).
+   - `newer` looks for an act bound to that row's thread that lands on it, with a newer clock and another moment. Acts
+     from one command share their moment, so they never block each other. Acts applied in the current page count too.
+   - Test: three Macs, where only B links AG2 to AG1 and AG4 to AG3. C's older Done on AG1 and Change… on AG3 reach B
+     after A's newer Laters on AG2 and AG4. AG2 stays open and put off. AG4 keeps its day and its Later.
+   - Taking out `newer` fails the test. So does taking out only `changeDay`'s filter.
+7. **Historical and live clocks used different time bases.**
+   - A past decision's moment is kept on this device's clock. Its record now goes up at that moment plus the offset the
+     pull just learned, which is how a live change's clock is made. Its expiry check uses the same wall time.
+   - The guard turns a moment kept here into a clock the same way (`keptAt`, `ActGuard.offset`, `RecordsEngine.offset`).
+   - When the server refuses a push as `409 clock`, only the records too far ahead are restamped (`hlcTooFar` at the
+     server's time). The rest of the batch keeps its own clocks and expiry. If the check names none, all are restamped,
+     as before.
+   - Tests:
+     - A Mac two minutes fast and one two minutes slow, each with the other Mac's Later pushed first and with the past
+       Done pushed first: four cases, each ending on the decision that really came later. Without the upload's offset,
+       three fail. Without the guard's offset, two fail.
+     - A Done made while the clock was an hour ahead takes the server's time alone. A Done in the same push keeps its
+       own clock and 120 days of expiry. Fails if the whole batch is restamped.
+8. **The clock tests depended on the day they ran.** The tests' `ShareTransport` now gets the fixture's clock as its
+   fourth argument, in `acts.test.ts` and `acts.perf.test.ts`. With the real `Date.now`, the learned offset is the gap
+   between the run's date and the fixture's.
+   - Taking the fixture clock out fails 4 tests: the existing "each at the time it was made" test, two skew cases and
+     the far-ahead case.
+   - Finding 7's tests are the explicit positive and negative skew cases.
+
+### Results (2026-12-12, load 2–4)
+
+- `pnpm typecheck` and `pnpm lint`: clean.
+- Both conformance suites (`store.conformance.test.ts`, `idb.conformance.test.ts`): 2051 passed, 1 skipped. No store
+  changed.
+- `acts.test.ts`, `engine.test.ts`, `kinds/threads.test.ts`, `devices.test.ts`, `joining.test.ts`: 135 passed. The other
+  sync suites (calls, keys, categories, choices, personal, signatures, pairing, scheduled-sync): 127 passed.
+- `share-acts.test.ts` against the Worker: 2 passed.
+- `acts.perf.test.ts`: the upload's longest stall was 15.5 to 20 ms, against 30 ms. It was 14.4 to 15.3 ms before, at a
+  lower load. Each page now also reads the identities of its messages and the mirror of each thread. The sweep is
+  described under finding 5.
+- The phone's worker bundles don't include `@terno/backend`, so this series changes none of them. Running
+  `pnpm --filter @terno/mobile workers` changed the bundle only through another agent's uncommitted i18n strings, so it
+  was left as committed.
