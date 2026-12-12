@@ -94,6 +94,7 @@ export interface LocalValue {
  * at the time they decided it (`at`, its clock), so a newer act on any device still wins it.
  */
 export interface PastValue extends LocalValue {
+  /** when it was decided, on this device's clock (its record's clock is this on the server's time: Astra's review, 7) */
   at: number;
   /** what it says, as `PastRecords.state` reads a record: a record the account holds saying the same is never sent again */
   state: string;
@@ -191,6 +192,11 @@ export interface KindAdapter {
    * mail or row was here): a reader that wrote the row meanwhile may have missed them, so they're looked at again.
    */
   waited?(records: readonly { key: string; hlc: string }[]): void;
+  /**
+   * Plan 413 (Astra's review, 5): a slice of the records still waiting for their mail or row when an engine starts (once a
+   * run, after its first pull): a landing missed while no engine ran (the reader wrote the row then) is made now.
+   */
+  land?(records: readonly SyncRecord[]): Promise<void>;
   /** only values that differ from the defaults are pushed at a first seed or join (§5.4); absent: every value differs */
   differsFromDefault?(key: string, value: string): boolean;
   /** the family's first join, instead of the default (one adapter of the family at most) */

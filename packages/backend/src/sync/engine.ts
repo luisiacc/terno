@@ -95,6 +95,8 @@ const K = {
   uploadAfter: (kind: string) => `uploadAfter:${kind}`,
   /** plan 413: a kind's past decisions' upload: when the last pass began (`done`), and the pass under way (`PastRun`) */
   past: (kind: string) => `past:${kind}`,
+  /** plan 413 (Astra's review, 5): a kind's sweep of its waiting records under way: the last key it handed over */
+  landAfter: (kind: string) => `landAfter:${kind}`,
   snapshot: "snapshot",
   /** after a new epoch: "all" (a device that paired into it) or "ungated" (the device that started it, which seeded its families) */
   reconcile: "reconcile",
@@ -257,6 +259,8 @@ export class RecordsEngine implements SendsLink {
   private readonly tokens = new Map<string, string>();
   /** plan 413: the kinds whose past decisions this engine has uploaded (once a run, on its first pull) */
   private readonly pastDone = new Set<string>();
+  /** plan 413 (Astra's review, 5): the kinds whose waiting records this engine has swept (once a run, on its first pull) */
+  private readonly landDone = new Set<string>();
 
   constructor(private readonly host: EngineHost) {
     this.clock = new SyncClock(host.installId, null, host.time, host.now);
@@ -906,7 +910,44 @@ export class RecordsEngine implements SendsLink {
     // G9: what the server lacks goes up once every family knows how it joins this epoch (a fresh one's old rows never go)
     const waiting = [...this.host.registry.families().keys()].some((f) => this.state.has(K.deferred(f)));
     if (this.state.has(K.reconcile) && !waiting) await this.reconcile();
+    await this.landWaiting();
     await this.uploadUngated();
+  }
+
+  /**
+   * Plan 413 (Astra's review, 5): once a run, each kind that lands waiting records (`land`) gets every one still waiting
+   * (unbound, with anchors), in slices within the slicer's budget, from where a stopped sweep left off: a landing a reader
+   * asked for while no engine ran found nothing to land then, and the mirror never sends the record again. Before the
+   * past decisions go up, so a row an act lands now isn't sent as this device's own.
+   */
+  private async landWaiting(): Promise<void> {
+    for (const adapter of this.host.registry.ungated()) {
+      if (!adapter.land || this.landDone.has(adapter.kind)) continue;
+      let after: string | null = this.state.get(K.landAfter(adapter.kind)) ?? null;
+      // one sizer for the whole sweep (a page's first slices aren't sized from scratch again)
+      const sizer = new SliceSizer(this.host.budget ?? BULK_SLICE);
+      for (;;) {
+        if (this.halted) return;
+        const page = await this.host.store.listByKind(this.host.acct, adapter.kind, after, PAGE);
+        const waiting = page.filter((r) => r.threadId === null && !r.deleted && r.anchors?.length);
+        for (let i = 0; i < waiting.length; ) {
+          if (this.halted) return;
+          const chunk = waiting.slice(i, i + sizer.size);
+          const started = performance.now();
+          await adapter.land(chunk);
+          sizer.record(chunk.length, performance.now() - started);
+          i += chunk.length;
+          await this.host.yieldTurn();
+        }
+        if (page.length < PAGE) break;
+        after = page.at(-1)!.key;
+        await this.writeState([{ k: K.landAfter(adapter.kind), v: after }]);
+        await this.host.yieldTurn();
+      }
+      if (this.halted) return;
+      if (this.state.has(K.landAfter(adapter.kind))) await this.writeState([{ k: K.landAfter(adapter.kind), v: null }]);
+      this.landDone.add(adapter.kind);
+    }
   }
 
   /**
@@ -1355,11 +1396,16 @@ export class RecordsEngine implements SendsLink {
    * goes where the account lacks its key, or holds it at an older clock saying something else; one whose row changed since
    * its page was read goes nowhere, and the mirror's newest clock keeps a command's newer record. Pages of the adapter's own,
    * a turn between them; one already expired never goes.
+   *
+   * Astra's review: a pass resumed after a stop reads again from where it began once it ends (4: what was decided meanwhile
+   * sorts before its cursor), and a decision's moment, kept on this device's clock, goes up on the server's time (7: as a
+   * live change's clock is), by the offset learned from the pull just made.
    */
   private async uploadPast(adapter: KindAdapter, past: PastRecords): Promise<void> {
     const key = K.past(adapter.kind);
     const had = parseJson(this.state.get(key) ?? "null") as PastRun | null;
     let run = had?.run;
+    let resumed = !!run;
     if (!run) {
       run = { from: typeof had?.done === "number" ? had.done : 0, started: this.host.now(), after: null };
       await this.writeState([{ k: key, v: JSON.stringify({ ...had, run } satisfies PastRun) }]);
@@ -1371,9 +1417,10 @@ export class RecordsEngine implements SendsLink {
       const now = this.serverNow();
       const sending: { v: (typeof values)[number]; hlc: string }[] = [];
       for (const v of values) {
+        const wall = Math.max(0, Math.floor(v.at + this.host.time.offset));
         const ttl = extras(adapter, v.value).x;
-        if (ttl && v.at + ttl <= now) continue;
-        const hlc = formatHlc({ wall: Math.max(0, Math.floor(v.at)), counter: 0, installId: this.host.installId });
+        if (ttl && wall + ttl <= now) continue;
+        const hlc = formatHlc({ wall, counter: 0, installId: this.host.installId });
         const current = have.get(v.key);
         if (current && (!newerClock(hlc, current.hlc) || (!current.deleted && past.state(parseJson(current.value)) === v.state))) continue;
         sending.push({ v, hlc });
@@ -1387,14 +1434,18 @@ export class RecordsEngine implements SendsLink {
       }
       // stopped while the page was read: its records weren't made, so the cursor stays before it
       if (this.halted) return;
-      run = { ...run, after: next };
-      const mark = { k: key, v: JSON.stringify((next === null ? { done: run.started } : { ...had, run }) satisfies PastRun) };
+      const started: number = run.started;
+      // a resumed pass that ended: once more from where it began, so what was decided while it was stopped goes too
+      const again = next === null && resumed;
+      run = again ? { from: started, started: this.host.now(), after: null } : { ...run, after: next };
+      const mark = { k: key, v: JSON.stringify((next === null && !again ? { done: started } : { ...had, run }) satisfies PastRun) };
       if (changes.length) {
         await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [this.clock.write(), mark], now: this.host.now() });
         this.state.set(mark.k, mark.v);
         this.kick();
       } else await this.writeState([mark]);
-      if (next === null) break;
+      if (next === null && !again) break;
+      if (again) resumed = false;
       await this.host.yieldTurn();
     }
     this.pastDone.add(adapter.kind);
@@ -1568,6 +1619,11 @@ export class RecordsEngine implements SendsLink {
     return ms;
   }
 
+  /** plan 413 (Astra's review, 7): the server's time less this device's, as the last answer put it */
+  get offset(): number {
+    return this.host.time.offset;
+  }
+
   /** the server's time now, as the last answer put it (its `until`s are on its clock, G4; plan 321's hour runs on it) */
   serverNow(): number {
     return this.host.now() + this.host.time.offset;
@@ -1604,8 +1660,13 @@ export class RecordsEngine implements SendsLink {
         }
         const f = res.failure;
         if (f.kind === "clock" && restamps++ < RESTAMPS_MAX) {
-          // §5.2: restamped at the server's time, in order, with the mirror's copies and the clock; sent again at once
-          entries = await this.clock.restamp(this.host.store, this.host.acct, sent, f.time);
+          // §5.2: restamped at the server's time, in order, with the mirror's copies and the clock; sent again at once. Plan
+          // 413 (Astra's review, 7): only the ones too far ahead, when the server's check names some; the others keep their
+          // own clocks (a past decision's, and its expiry from then)
+          const far = sent.filter((e) => hlcTooFar(e.hlc, f.time));
+          const restamped = await this.clock.restamp(this.host.store, this.host.acct, far.length ? far : sent, f.time);
+          const fresh = new Map(restamped.map((e) => [`${recKey(e.kind, e.key)}\u0000${e.version}`, e]));
+          entries = sent.map((e) => fresh.get(`${recKey(e.kind, e.key)}\u0000${e.version}`) ?? e);
           continue;
         }
         if (isTerminal(f)) return this.halt(f);
