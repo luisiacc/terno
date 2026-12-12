@@ -55,6 +55,16 @@ describe("appearance settings", () => {
     expect((await client.call("app.bootstrap", {})).settings.previewLines).toBe(1);
   });
 
+  it("the phone's preview lines start at two, take none, one or two, and are apart from the desktop's (plan 423)", async () => {
+    const { client } = await setup();
+    expect((await client.call("app.bootstrap", {})).settings.phonePreviewLines).toBe(2);
+    for (const n of [0, 1, 2] as const) expect((await client.call("settings.update", { phonePreviewLines: n })).phonePreviewLines).toBe(n);
+    for (const bad of [3, -1, 1.5, "1"]) expect(await errorOf(client.call("settings.update", { phonePreviewLines: bad as never }))).toMatchObject({ code: "BAD_REQUEST" });
+    const s = await client.call("settings.update", { phonePreviewLines: 0 });
+    expect([s.phonePreviewLines, s.previewLines]).toEqual([0, 1]);
+    expect((await client.call("settings.update", { previewLines: 2 })).phonePreviewLines).toBe(0);
+  });
+
   it("every new field round-trips", async () => {
     const { backend, client } = await setup();
     const next = await client.call("settings.update", { lightTheme: "solarized-light", darkTheme: "custom:mi-nord", customThemes: [nord], motionMs: 0, htmlMailAppearance: "paper", theme: "light" });

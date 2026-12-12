@@ -79,6 +79,7 @@ const SERVER: AppSettings = {
   customThemes: [],
   density: "comfortable",
   previewLines: 1,
+  phonePreviewLines: 2,
   layout: "split",
   remoteImages: "ask",
   agents: { enabled: false, access: "read" },

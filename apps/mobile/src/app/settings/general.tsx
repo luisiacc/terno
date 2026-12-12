@@ -1,6 +1,7 @@
 import { todayOffered } from "@terno/client/ai-offer";
 import type { SettingsChange } from "@terno/client/boot";
 import { leadScreen, UNDO_SEND_SECONDS } from "@terno/core";
+import { PREVIEW_LINES } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import { Linking, Platform, ScrollView, StyleSheet } from "react-native";
@@ -17,7 +18,8 @@ import { snack } from "../../ui/snack-store";
  * Settings → General (plan 397 §6): the settings the phone acts on, with the desktop's words. Language (plan 383 §2): the
  * one Terno shows, the system's for it, changed where the system keeps each app's (iOS, Android 13 and later) (the phone never writes the synced setting,
  * which would leave the system's own controls in another language). Sending: Undo send and how
- * long it waits. Reading: remote pictures, and HTML mail in dark (Match theme or Always paper). Each change shows at
+ * long it waits. Reading: remote pictures, and HTML mail in dark (Match theme or Always paper). Preview: the lines a list's
+ * rows show under the subject (plan 423: the phone's own, never the desktop's). Each change shows at
  * once and is put back if it can't be saved (the live bootstrap's `changeSettings`).
  */
 export default function General() {
@@ -69,6 +71,11 @@ export default function General() {
         <Section title={t("mobile.settings.reading")} note={s.remoteImages === "always" ? t("settings.general.remoteImages.hintOn") : t("settings.general.remoteImages.hint")}>
           <Row first label={t("settings.general.remoteImages")} accessory={{ kind: "switch", on: s.remoteImages === "always", onChange: (on) => change({ remoteImages: on ? "always" : "ask" }) }} />
         </Section>
+        <Section title={t("settings.appearance.preview")} note={t("settings.appearance.preview.hint")}>
+          {PREVIEW_LINES.map((n, i) => (
+            <Row key={n} first={i === 0} label={t(PREVIEW_WORD[n])} accessory={{ kind: "check", on: s.phonePreviewLines === n }} onPress={() => change({ phonePreviewLines: n })} />
+          ))}
+        </Section>
         <Section title={t("settings.appearance.htmlMail")} note={t("settings.appearance.htmlMail.hint")}>
           <Row first label={t("settings.appearance.htmlMail.auto")} accessory={{ kind: "check", on: s.htmlMailAppearance === "auto" }} onPress={() => change({ htmlMailAppearance: "auto" })} />
           <Row first={false} label={t("settings.appearance.htmlMail.paper")} accessory={{ kind: "check", on: s.htmlMailAppearance === "paper" }} onPress={() => change({ htmlMailAppearance: "paper" })} />
@@ -110,5 +117,8 @@ function Notifications({ settings: s, lead, permission, request, change }: {
     </>
   );
 }
+
+/** the desktop's words for each choice (plan 187's Select) */
+const PREVIEW_WORD = { 0: "settings.appearance.preview.none", 1: "settings.appearance.preview.one", 2: "settings.appearance.preview.two" } as const;
 
 const styles = StyleSheet.create({ page: { paddingBottom: 40 } });

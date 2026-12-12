@@ -217,6 +217,8 @@ export const DEFAULT_SETTINGS: General = {
   layout: "split",
   // plan 187: one line, as before
   previewLines: 1,
+  // plan 423: the phone's own, two lines as its rows always had (owner 2026-12-12)
+  phonePreviewLines: 2,
   remoteImages: "ask",
   // plan 183: on at read until the user turns agents off (owner, 2026-11-24)
   agents: DEFAULT_AGENTS,

@@ -101,18 +101,19 @@ async function pair(o: { a?: string[]; b?: string[] } = {}) {
 describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one", () => {
   it("the synced list is DEFAULT_SETTINGS less what stays on each device, and an export's settings are either", () => {
     expect(SYNCED_SETTINGS).toEqual(["accountCounts", "aiCategorize", "ask", "autoCategorize", "characterKeys", "darkTheme", "dated", "density", "design", "designFonts", "designPalettes", "firstScreen", "followups", "htmlMailAppearance", "keepInboxCount", "language", "layout", "lightTheme", "motionMs", "previewLines", "previousDarkTheme", "previousLightTheme", "replies", "sendSound", "spaces", "summaries", "theme", "tips", "today", "undoSend", "undoSendSeconds", "useSpaces"]);
-    for (const name of ["remoteImages", "senderIcons", "errorReports", "syncWindowDays", "dockBadge", "notifications", "agents", "contactPhotos", "devAi"]) expect(DEVICE_ONLY).toContain(name);
+    for (const name of ["remoteImages", "senderIcons", "errorReports", "syncWindowDays", "dockBadge", "notifications", "agents", "contactPhotos", "devAi", "phonePreviewLines"]) expect(DEVICE_ONLY).toContain(name);
   });
 
   it("a setting changed on one applies on the other through Settings' own command; a device-only one doesn't; both ways, the windows hear it", async () => {
     const { A, B } = await pair();
-    await A.client.call("settings.update", { theme: "dark", density: "compact", remoteImages: "always", language: "es" });
+    await A.client.call("settings.update", { theme: "dark", density: "compact", remoteImages: "always", language: "es", previewLines: 0, phonePreviewLines: 1 });
     await A.flush();
     await B.engine.pull();
     const b = await readSettings(B.store);
-    expect([b.theme, b.density, b.language]).toEqual(["dark", "compact", "es"]);
-    // remote images is this Mac's own (a network use with its own setting)
+    expect([b.theme, b.density, b.language, b.previewLines]).toEqual(["dark", "compact", "es", 0]);
+    // remote images is this Mac's own (a network use with its own setting); plan 423: so are the phone's preview lines
     expect(b.remoteImages).toBe("ask");
+    expect(b.phonePreviewLines).toBe(2);
     await vi.waitFor(() => expect(B.events).toContain("settings"));
     await B.client.call("settings.update", { layout: "list" });
     await B.flush();

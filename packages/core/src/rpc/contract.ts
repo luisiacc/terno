@@ -261,6 +261,8 @@ export interface AppSettings {
   layout: "split" | "list";
   /** plan 187: how many lines of each message a three-line row shows under its subject */
   previewLines: PreviewLines;
+  /** plan 423: the phone's own (never synced or exported): how many lines its rows show under the subject */
+  phonePreviewLines: PreviewLines;
   remoteImages: "ask" | "always";
   ai: AiSettings;
   /** plan 183: off until the user turns it on; what connected agents may do */
@@ -457,8 +459,8 @@ export interface MailboxExport {
   accounts: { id?: number; email: string; kind: Account["kind"]; displayName: string }[];
   categories: Category[];
   filters: Filter[];
-  /** plan 328: never this Mac's Contacts switch (per install) */
-  settings: Omit<AppSettings, "devAi" | "contactPhotos">;
+  /** plan 328: never this Mac's Contacts switch (per install); plan 423: nor the phone's preview lines */
+  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -606,6 +608,7 @@ const settingsPatch = z.object({
   density: z.enum(["comfortable", "compact"]).optional(),
   layout: z.enum(["split", "list"]).optional(),
   previewLines: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
+  phonePreviewLines: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
   remoteImages: z.enum(["ask", "always"]).optional(),
   devAi: z.boolean().optional(),
   ai: z

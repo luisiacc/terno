@@ -3,6 +3,7 @@ import { initials, listDate } from "@terno/client/format";
 import { threadLabel } from "@terno/client/thread-label";
 import { historySentence, historyWhen, todaySentence, todayWhen, type TodayTone } from "@terno/client/today-sentence";
 import type { ThreadSummary } from "@terno/core";
+import type { PreviewLines } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 
 /**
@@ -18,10 +19,11 @@ export interface ThreadRowText {
   label: string;
 }
 
-export function threadRowText(thread: ThreadSummary): ThreadRowText {
+/** With `preview` 0 (the phone's setting, plan 423) the row shows no preview, so its name says none either */
+export function threadRowText(thread: ThreadSummary, preview: PreviewLines = 2): ThreadRowText {
   const date = listDate(thread.lastDate);
   const from = thread.fromName || thread.fromEmail;
-  return { from, date, subject: thread.subject || t("common.noSubject"), label: threadLabel({ ...thread, from, date }) };
+  return { from, date, subject: thread.subject || t("common.noSubject"), label: threadLabel({ ...thread, from, date, snippet: preview === 0 ? "" : thread.snippet }) };
 }
 
 export interface FeedLineText {

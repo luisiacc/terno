@@ -2,6 +2,7 @@ import { initials } from "@terno/client/format";
 import type { PagedThreads } from "@terno/client/paged";
 import { actLeaves, swipeActs, type ListPlace } from "@terno/client/thread-actions";
 import type { ThreadAction, ThreadSummary } from "@terno/core";
+import type { PreviewLines } from "@terno/core/rpc";
 import { formatNumber, t } from "@terno/i18n";
 import { useRouter } from "expo-router";
 import { memo } from "react";
@@ -28,7 +29,8 @@ export interface RowActs {
 const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || action === "spam" ? p.swipe.trash : action === "archive" ? p.swipe.archive : action === "markRead" || action === "markUnread" ? p.swipe.read : p.swipe.back);
 
 /**
- * One conversation in a list (design 02-inbox): avatar, sender and date, subject, two lines of preview. It opens in the
+ * One conversation in a list (design 02-inbox): avatar, sender and date, subject, and the preview's lines the phone's
+ * setting asks (Settings → General → Preview, plan 423: none, one or two; every list of conversations alike). It opens in the
  * stack of the tab it's listed in (`tab`), so Back returns here. One control for VoiceOver, named by `threadLabel`. With
  * `acts` it swipes (leading: read or unread; trailing: More, and Archive, or Delete, Restore, Not spam by where it is)
  * and has a menu on a long press, on the swipe's More and as VoiceOver's actions: read, star, then the acts its place
@@ -66,12 +68,13 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
     else m?.onPress?.();
   };
   const more = menu ? () => openMenu(menu) : null;
+  const preview = boot?.settings.phonePreviewLines ?? 2;
   // once a render: the name and the look are the same words (Astra's plan 386 code review, 5)
-  const text = threadRowText(thread);
+  const text = threadRowText(thread, preview);
   return (
     <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more}>
       <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first={first} label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
-        <ThreadRowView thread={thread} text={text} />
+        <ThreadRowView thread={thread} text={text} preview={preview} />
       </ContextRow>
     </SwipeRow>
   );
@@ -79,9 +82,9 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
 
 /**
  * The row's look from its conversation and its words alone (plan 386): the live row draws it inside its swipe and menu, the
- * onboarding's preview still. Props only: no router, client or boot.
+ * onboarding's preview still (two preview lines, as before the setting). Props only: no router, client or boot.
  */
-export function ThreadRowView({ thread, text }: { thread: ThreadSummary; text: ThreadRowText }) {
+export function ThreadRowView({ thread, text, preview = 2 }: { thread: ThreadSummary; text: ThreadRowText; preview?: PreviewLines }) {
   const p = usePalette();
   const { from, date, subject } = text;
   return (
@@ -104,9 +107,11 @@ export function ThreadRowView({ thread, text }: { thread: ThreadSummary; text: T
           {thread.starred ? <Text style={{ color: markOf(p, "amber") }}>★ </Text> : null}
           {subject}
         </Text>
-        <Text numberOfLines={2} style={[styles.snippet, { color: p.ink2 }]}>
-          {thread.snippet}
-        </Text>
+        {preview > 0 && (
+          <Text numberOfLines={preview} style={[styles.snippet, { color: p.ink2 }]}>
+            {thread.snippet}
+          </Text>
+        )}
       </View>
     </View>
   );

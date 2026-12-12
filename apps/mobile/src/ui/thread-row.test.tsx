@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("react-native", () => ({ StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("../client-context", () => ({ useClient: () => ({}) }));
-vi.mock("../lib/boot", () => ({ useBoot: () => null }));
+let boot: { settings: { phonePreviewLines: 0 | 1 | 2 } } | null = null;
+vi.mock("../lib/boot", () => ({ useBoot: () => boot }));
 vi.mock("../theme", () => ({ usePalette: () => ({ swipe: {} }), markOf: () => "", metrics: { gutter: 16, face: 40 } }));
 vi.mock("./avatar", () => ({ Avatar: "Avatar", colorOf: () => 1 }));
 vi.mock("./context-row", () => ({ ContextRow: "ContextRow" }));
@@ -56,5 +57,38 @@ describe("a conversation row's swipe (plan 399)", () => {
     expect([listed.leading.leaves, listed.trailing.leaves]).toContain(true);
     const unlisted = swipe(null);
     expect([unlisted.leading.leaves, unlisted.trailing.leaves]).toEqual([false, false]);
+  });
+});
+
+describe("a conversation row's preview lines (plan 423)", () => {
+  const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
+  /** the row as the list draws it with the phone's setting at `lines` (null: no bootstrap yet) */
+  const drawn = (lines: 0 | 1 | 2 | null) => {
+    boot = lines === null ? null : { settings: { phonePreviewLines: lines } };
+    const thread = { ...onboardingSample().inbox[0]!, snippet: "Can we move it to Thursday?" };
+    const tree = render({ thread, tab: "mail", first: true });
+    boot = null;
+    const view = [...elements(tree)].find((e) => e.type === ThreadRowView)!;
+    const texts = [...elements(ThreadRowView(view.props as Parameters<typeof ThreadRowView>[0]))].filter((e) => e.type === "Text");
+    const snippet = texts.find((e) => e.props.children === thread.snippet);
+    const label = [...elements(tree)].find((e) => e.type === "ContextRow")!.props.label as string;
+    return { snippet, label, thread };
+  };
+
+  it("draws the snippet in as many lines as the setting says, and none at all at None", () => {
+    expect(drawn(1).snippet?.props.numberOfLines).toBe(1);
+    expect(drawn(2).snippet?.props.numberOfLines).toBe(2);
+    expect(drawn(0).snippet).toBeUndefined();
+  });
+
+  it("starts at two lines before the bootstrap is read, as the rows always had", () => {
+    expect(drawn(null).snippet?.props.numberOfLines).toBe(2);
+  });
+
+  it("says the preview to VoiceOver only when it shows (Codex's critique, 4)", () => {
+    const none = drawn(0);
+    expect(none.label).not.toContain(none.thread.snippet);
+    expect(none.label).toContain(none.thread.subject);
+    expect(drawn(1).label).toContain(none.thread.snippet);
   });
 });
