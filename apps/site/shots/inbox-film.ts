@@ -14,12 +14,15 @@ interface Capture {
 
 const FPS = 30;
 const FRAMES = 148;
-const renditions = [{ suffix: "", width: 1920 }, { suffix: "-uhd", width: 3456 }];
+const desktop = [{ suffix: "", width: 1920 }, { suffix: "-uhd", width: 3456 }];
+
+const phone = [{ suffix: "-phone", width: 1440 }];
+const cuts = (["light", "dark"] as const).flatMap(mode => [{ mode, mobile: false }, { mode, mobile: true }]);
 
 export async function renderFilm(raw: string) {
   const browser = await chromium.launch();
   try {
-    for (const mode of ["light", "dark"] as const) {
+    for (const { mode, mobile } of cuts) {
       const g: Capture = JSON.parse(readFileSync(join(raw, mode + ".json"), "utf8"));
       for (const rows of [g.inbox.three, g.wm.three]) {
         if (rows.length !== 3 || rows.some((row, i) => i && row.y < rows[i - 1]!.y + rows[i - 1]!.height)) throw new Error("Expected three ordered, distinct rows");
@@ -27,12 +30,12 @@ export async function renderFilm(raw: string) {
       const page = await browser.newPage();
       // tsx adds a function-name helper to callbacks serialized into the capture page.
       await page.addScriptTag({ content: "window.__name = (fn) => fn" });
-      const dir = join(raw, mode);
+      const dir = join(raw, mobile ? mode + "-phone" : mode);
       mkdirSync(dir, { recursive: true });
       const capture = (name: string) => join(raw, "captures", `${name}-${mode}.png`);
       const source = (name: string) => "data:image/png;base64," + readFileSync(capture(name)).toString("base64");
-      copyFileSync(capture("inbox"), join(raw, `flow-${mode}.png`));
-      const frame = await page.evaluateHandle(async ({ g, mode, inbox, matters }) => {
+      if (!mobile) copyFileSync(capture("inbox"), join(raw, `flow-${mode}.png`));
+      const frame = await page.evaluateHandle(async ({ g, mode, inbox, matters, mobile }) => {
         const load = async (src: string) => {
           const image = new Image();
           image.src = src;
@@ -42,7 +45,7 @@ export async function renderFilm(raw: string) {
         const [mail, feed] = await Promise.all([load(inbox), load(matters)]);
         const { width: w, height: h } = g.window;
         const canvas = document.createElement("canvas");
-        const ratio = g.scale;
+        const ratio = mobile ? 1 : g.scale;
         canvas.width = w * ratio;
         canvas.height = h * ratio;
         const ctx = canvas.getContext("2d", { alpha: false })!;
@@ -81,7 +84,46 @@ export async function renderFilm(raw: string) {
         };
         const slice = (image: HTMLImageElement, box: Box, x: number, y: number, k: number) =>
           ctx.drawImage(image, box.x * g.scale, box.y * g.scale, box.width * g.scale, box.height * g.scale, x, y, box.width * k, box.height * k);
+        // Phone cut. Start on the full desktop, push into its Inbox, then stack the three
+        // measured message rows under the unread count. Keep the action text at reading size.
+        const drawPhone = (time: number) => {
+          const zoom = ease(time, .65, .82);
+          const focus = ease(time, 1.38, .42);
+          const sheet = ease(time, 2.98, .58);
+          const first = g.inbox.three[0]!;
+          const x = (480 - first.width) / 2;
+          const view = mix(1 / 3, 1, zoom);
+          ctx.save();
+          ctx.scale(3, 3);
+          ctx.drawImage(mail, (x - first.x) * zoom, 0, w * view, h * view);
+          ctx.fillStyle = g.wm.paper;
+          ctx.globalAlpha = focus;
+          ctx.fillRect(0, 0, 480, 300);
+          ctx.globalAlpha = focus * (1 - sheet);
+          slice(mail, { ...first, y: 4, height: 65 }, x, 6, 1);
+          ctx.globalAlpha = sheet;
+          slice(feed, { ...area, width: 440, height: 86 }, 19, 22, 1);
+          g.inbox.three.forEach((row, i) => {
+            const lift = ease(time, 1.38 + i * .36, .48);
+            const resolve = ease(time, 2.91 + i * .24, .59);
+            const y = mix(80 + i * 67 + 32 * (1 - lift), 22 + g.wm.three[i]!.y - area.y, resolve);
+            ctx.save();
+            ctx.globalAlpha = lift * (1 - resolve);
+            card(x, y, row.width, row.height, 10, .25);
+            slice(mail, row, x, y, 1);
+            ctx.fillStyle = mode === "light" ? "#3189ff24" : "#67abff38";
+            ctx.fillRect(x, y, row.width * lift, row.height);
+            ctx.restore();
+            ctx.globalAlpha = ease(resolve, .42, .58);
+            slice(feed, { ...g.wm.three[i]!, width: 440 }, 19, y, 1);
+          });
+          ctx.restore();
+        };
         return (time: number) => {
+          if (mobile) {
+            drawPhone(time);
+            return canvas.toDataURL("image/png").split(",")[1]!;
+          }
           ctx.drawImage(mail, 0, 0, w, h);
           // As each card leaves its slot, only the defocused Inbox should remain behind it.
           ctx.fillStyle = g.wm.paper;
@@ -135,29 +177,29 @@ export async function renderFilm(raw: string) {
           });
           return canvas.toDataURL("image/png").split(",")[1]!;
         };
-      }, { g, mode, inbox: source("inbox"), matters: source("wm") });
+      }, { g, mode, mobile, inbox: source("inbox"), matters: source("wm") });
       for (let i = 0; i < FRAMES; i++) {
         const file = join(dir, i + ".png");
         // The still opening is already available at native resolution.
-        if (i / FPS <= .65) copyFileSync(capture("inbox"), file);
+        if (!mobile && i / FPS <= .65) copyFileSync(capture("inbox"), file);
         else writeFileSync(file, Buffer.from(await frame.evaluate((draw, t) => draw(t), i / FPS), "base64"));
       }
       await page.close();
-      const outputs = renditions.flatMap(({ suffix, width }) => [
+      const outputs = (mobile ? phone : desktop).flatMap(({ suffix, width }) => [
         "-vf", `scale=${width}:-2:flags=lanczos+accurate_rnd:out_color_matrix=bt709`,
         "-frames:v", String(FRAMES), "-an", "-c:v", "libx264", "-threads", "6", "-preset", "medium",
         "-crf", "15", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-movflags", "+faststart",
         join(raw, `flow-${mode}${suffix}.mp4`),
       ]);
       execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", String(FPS), "-i", join(dir, "%d.png"), ...outputs]);
-      console.log(`Rendered ${mode} at both sizes`);
+      console.log(`Rendered ${mode} ${mobile ? "phone" : "desktop"}`);
     }
   } finally {
     await browser.close();
   }
   encode(raw, { only: ["flow"], scale: 3, lossless: true });
-  for (const mode of ["light", "dark"]) {
-    for (const { suffix } of renditions) {
+  for (const { mode, mobile } of cuts) {
+    for (const { suffix } of mobile ? phone : desktop) {
       const file = `flow-${mode}${suffix}.mp4`;
       renameSync(join(raw, file), join(out, file));
     }

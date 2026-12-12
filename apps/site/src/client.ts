@@ -331,7 +331,7 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   const replay = demo.querySelector<HTMLButtonElement>("figcaption button")!;
   let visible = false;
   const hero = demo.dataset.recording === "flow";
-  let rendition: string | undefined;
+  let rendition = hero ? undefined : "";
   let started = false;
   const stop = () => {
     video.pause();
@@ -341,7 +341,9 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
     if (still.matches) return;
     started = true;
     // Choose once by actual display pixels. Zoom and replay keep the same stream.
-    rendition ??= hero && demo.getBoundingClientRect().width * devicePixelRatio > 1920 ? "-uhd" : "";
+    rendition ??= matchMedia("(max-width: 639px)").matches
+      ? "-phone"
+      : demo.getBoundingClientRect().width * devicePixelRatio > 1920 ? "-uhd" : "";
     const src = `/shots/${demo.dataset.recording}-${shownMode(shot)}${rendition}.mp4?v=2`;
     if (video.getAttribute("src") !== src) video.src = src;
     else video.currentTime = 0;
@@ -386,10 +388,12 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
   }
   still.addEventListener("change", update);
   document.addEventListener("visibilitychange", update);
+  // A laptop can show the top third of the hero before the first scroll.
+  const threshold = hero ? .25 : 0;
   new IntersectionObserver(([entry]) => {
-    visible = entry!.isIntersecting;
+    visible = entry!.isIntersecting && entry!.intersectionRatio >= threshold;
     update();
-  }).observe(demo.querySelector("[data-midpoint]")!);
+  }, { threshold }).observe(demo.querySelector(hero ? ".site-window" : "[data-midpoint]")!);
   update();
 }
 
