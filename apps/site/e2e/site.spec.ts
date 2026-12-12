@@ -1372,10 +1372,14 @@ test("Horizon plays both app recordings once, with localized keyboard replay in 
     await expect(video).not.toHaveAttribute("src");
     await demo.locator("[data-midpoint]").evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
     await expect(video).toBeVisible();
-    await expect(video).toHaveAttribute("src", `/shots/${name}-light.mp4?v=2`);
-    expect(await video.evaluate((v: HTMLVideoElement) => v.muted && v.duration < 5 && v.videoWidth > 1000)).toBe(true);
+    const draft = name === "demo-draft";
+    await expect(video).toHaveAttribute("src", `/shots/${name}-light.mp4?v=${draft ? 3 : 2}`);
+    const duration = await video.evaluate((v: HTMLVideoElement) => v.duration);
+    if (draft) expect(duration).toBeGreaterThan(6);
+    expect(duration).toBeLessThan(draft ? 7 : 5);
+    expect(await video.evaluate((v: HTMLVideoElement) => v.muted && v.videoWidth > 1000)).toBe(true);
     await video.evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - 0.15; });
-    await expect(video).toBeHidden();
+    await expect(video).toBeHidden({ timeout: 8000 });
     await page.locator("h1").scrollIntoViewIfNeeded();
     await demo.scrollIntoViewIfNeeded();
     await expect(video).toHaveJSProperty("ended", true);

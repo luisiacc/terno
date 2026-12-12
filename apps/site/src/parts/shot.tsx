@@ -33,7 +33,7 @@ export function Shot({ name, copy, eager, sizes = "(min-width: 1280px) 1200px, 1
   const img = (mode: "light" | "dark") => {
     const base = `${name}-${mode}`;
     const dims = size(base)!;
-    const version = name === "flow" ? "?v=2" : "";
+    const version = name === "flow" || name === "demo-draft" ? "?v=2" : "";
     return (
       <img
         data-mode={mode}

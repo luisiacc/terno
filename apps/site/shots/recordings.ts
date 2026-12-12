@@ -1,6 +1,9 @@
 /** Plan 404. Replay the approved English transcripts through the local showcase backend.
  * pnpm --filter @terno/site shots:recordings needs FFmpeg and the usual still capture tools.
  */
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MousePointer } from "@terno/ui/icons";
 import { en } from "../src/copy/en";
 import type { AiFactory } from "@terno/backend";
 import { execFileSync } from "node:child_process";
@@ -13,6 +16,7 @@ import { mkdtempSync, rmSync, copyFileSync, mkdirSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 const [question, answer] = en.horizon.recordings["demo-ask"].split("\n\n");
 const [thread, instruction, ...reply] = en.horizon.recordings["demo-draft"].split("\n\n");
+const draftOnly = process.argv.includes("--draft");
 const raw = site + "/.shots-raw/recordings/";
 mkdirSync(raw, { recursive: true });
 const dir = mkdtempSync(raw + "run-") + "/";
@@ -96,7 +100,7 @@ try {
     );
     const browser = await chromium.launch();
     cleanup.push(() => browser.close());
-    const p = await fencedPage(browser, { webPort, backendUrl: server.url, mode, blocked: new Set(), viewport: { width: 1280, height: 900 } });
+    const p = await fencedPage(browser, { webPort, backendUrl: server.url, mode, blocked: new Set(), viewport: { width: 1320, height: 900 } });
     await p.emulateMedia({ reducedMotion: "no-preference" });
     p.setDefaultTimeout(6000);
     await p.clock.install({ time: now() });
@@ -114,12 +118,54 @@ try {
       await delay(500);
       // Step the real animations at the output cadence, independent of screenshot encoding time.
       await p.addStyleTag({ content: ".stream-piece,[data-slot=spinner] .animate-spin{animation-play-state:paused!important}" });
-      async function record(name: "draft" | "ask", input: string, clip: { x: number; y: number; width: number; height: number }, press: string) {
+      async function record(name: "draft" | "ask", input: string, clip: { x: number; y: number; width: number; height: number }) {
         const dest = dir + name + "-" + mode;
         mkdirSync(dest, { recursive: true });
         let n = 0;
         const rotations = new Set<string>();
         let reveals = 0;
+        const path = (index: number) => dest + "/" + String(index).padStart(3, "0") + ".png";
+        const hold = (frames: number) => {
+          const last = path(n - 1);
+          for (let i = 0; i < frames; i++) copyFileSync(last, path(n++));
+        };
+        const clickGenerate = async () => {
+          const button = p.locator('[data-testid="compose-ai"][data-note="true"]');
+          await button.waitFor();
+          const box = await button.boundingBox();
+          if (!box || box.x < clip.x || box.y < clip.y || box.x + box.width > clip.x + clip.width || box.y + box.height > clip.y + clip.height)
+            throw Error("Generate is outside the draft recording");
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          // Screenshots omit the OS cursor. Draw the app's pointer at the real mouse hotspot.
+          const cursor = await p.evaluateHandle((markup) => {
+            const el = document.createElement("div");
+            el.innerHTML = markup;
+            el.style.cssText = "position:fixed;top:-2px;left:-7px;pointer-events:none;z-index:2147483647;color:white;filter:drop-shadow(0 1px 2px #0005);transform-origin:7px 2px";
+            document.body.append(el);
+            return el;
+          }, renderToStaticMarkup(createElement(MousePointer, { size: 24, fill: "#13161b" })));
+          for (let i = 1; i <= 17; i++) {
+            const t = i / 17;
+            const k = t * t * (3 - 2 * t);
+            const px = x + 155 * (1 - k);
+            const py = y - 76 * (1 - k) + 14 * Math.sin(Math.PI * k);
+            await p.mouse.move(px, py);
+            await cursor.evaluate((el, point) => {
+              el.style.translate = point.x + "px " + point.y + "px";
+              el.style.opacity = String(point.opacity);
+            }, { x: px, y: py, opacity: Math.min(1, i / 4) });
+            await frame();
+          }
+          if (!await button.evaluate(el => el.matches(":hover"))) throw Error("Pointer missed Generate");
+          await p.mouse.down();
+          await cursor.evaluate(el => { el.style.scale = ".83"; });
+          await frame();
+          hold(2);
+          await p.mouse.up();
+          await cursor.evaluate(el => { el.style.scale = "1"; });
+          return cursor;
+        };
         const frame = async () => {
           const motion = await p.evaluate(() => {
             const spin = document.querySelector("[data-slot=spinner] .animate-spin");
@@ -134,19 +180,31 @@ try {
           });
           if (motion.angle !== "none") rotations.add(motion.angle);
           if (motion.pieces) reveals++;
-          await p.screenshot({ clip, path: dest + "/" + String(n++).padStart(3, "0") + ".png" });
+          await p.screenshot({ clip, path: path(n++) });
         };
         await frame();
         for (let i = 0; i < input.length; i += 2) {
           await p.keyboard.type(input.slice(i, i + 2));
+          if (name === "draft" && i + 2 >= input.length) await p.locator('[data-testid="draft-status"][data-status="saved"]').waitFor();
           await frame();
         }
-        for (let i = 0; i < 6; i++) await frame();
+        // The last typing frame already shows the complete instruction.
+        if (name === "draft") hold(45 - 1);
+        else for (let i = 0; i < 6; i++) await frame();
         // Screenshot time shouldn't trigger the app's slow-provider warning.
         await p.clock.pauseAt(await p.evaluate(() => Date.now() + 1000));
-        await p.keyboard.press(press);
+        const cursor = name === "draft" ? await clickGenerate() : null;
+        if (!cursor) await p.keyboard.press("Enter");
+        const limit = name === "draft" ? 210 : 150;
         await p.locator("[data-slot=spinner] .animate-spin").first().waitFor();
-        for (let i = 0; i < 14; i++) await frame();
+        for (let i = 0; i < 14; i++) {
+          if (cursor && i >= 3) await cursor.evaluate((el, opacity) => { el.style.opacity = String(opacity); }, Math.max(0, (8 - i) / 5));
+          await frame();
+        }
+        if (cursor) {
+          await cursor.evaluate(el => el.remove());
+          await p.mouse.move(0, 0);
+        }
         const done = () =>
           name === "draft"
             ? get("compose-body")
@@ -156,7 +214,7 @@ try {
                 .count()
                 .then((x) => x === 2);
         while (!(await done())) {
-          if (n >= 145) throw new Error(name + " did not finish within the recording");
+          if (n >= limit - 5) throw new Error(name + " did not finish within the recording");
           const next = advance;
           advance = undefined;
           next?.();
@@ -170,7 +228,7 @@ try {
         await delay(300);
         await frame();
         console.log(`${name} (${mode}): ${n} frames, ${rotations.size} spinner angles, ${reveals} reveal frames`);
-        if (!(await done()) || rotations.size < 10 || reveals < 25 || n >= 150) throw Error("Incomplete recording");
+        if (!(await done()) || rotations.size < 10 || reveals < 25 || n >= limit) throw Error("Incomplete recording");
         const file = "demo-" + name + "-" + mode;
         copyFileSync(dest + "/" + String(n - 1).padStart(3, "0") + ".png", dir + file + ".png");
         execFileSync("ffmpeg", [
@@ -195,16 +253,18 @@ try {
           dir + file + ".mp4",
         ]);
       }
-      await record("draft", instruction!.slice(1, -1), { x: 642, y: 50, width: 620, height: 576 }, "Meta+j");
+      await record("draft", instruction!.slice(1, -1), { x: 642, y: 50, width: 660, height: 596 });
+      if (draftOnly) continue;
       await get("compose-discard").click();
       await get("composer").waitFor({ state: "detached" });
       await blur();
+      await p.setViewportSize({ width: 1280, height: 900 });
       await p.keyboard.press("Meta+Shift+k");
       const dialog = p.getByRole("dialog");
       await dialog.waitFor();
       await p.addStyleTag({ content: "[data-slot=dialog-overlay]{background:var(--background)!important;backdrop-filter:none!important}" });
       await delay(400);
-      await record("ask", question!, { x: 300, y: 142, width: 680, height: 440 }, "Enter");
+      await record("ask", question!, { x: 300, y: 142, width: 680, height: 440 });
     } catch (e) {
       await p.screenshot({ path: dir + "fail.png" });
       throw e;
@@ -214,9 +274,10 @@ try {
   await dispose(cleanup);
 }
 
-encode(dir, { only: ["demo-ask", "demo-draft"] });
+const kinds = draftOnly ? ["draft"] : ["draft", "ask"];
+encode(dir, { only: kinds.map(kind => "demo-" + kind) });
 for (const mode of ["light", "dark"])
-  for (const kind of ["draft", "ask"]) {
+  for (const kind of kinds) {
     const file = "demo-" + kind + "-" + mode + ".mp4";
     copyFileSync(dir + file, out + "/" + file);
   }

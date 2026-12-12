@@ -344,7 +344,8 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
     phoneCut = !!phone?.matches;
     const rendition = phoneCut ? "-phone" :
       hero && demo.getBoundingClientRect().width * devicePixelRatio > 1920 ? "-uhd" : "";
-    const src = `/shots/${demo.dataset.recording}-${shownMode(shot)}${rendition}.mp4?v=2`;
+    const version = demo.dataset.recording === "demo-draft" ? 3 : 2;
+    const src = `/shots/${demo.dataset.recording}-${shownMode(shot)}${rendition}.mp4?v=${version}`;
     if (video.getAttribute("src") !== src) video.src = src;
     else video.currentTime = 0;
     video.muted = true;

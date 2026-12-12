@@ -16,7 +16,7 @@
     "shots:demo": "tsx shots/demo-shots.ts",
     "shots:hero": "tsx shots/hero.ts",
     "shots:film": "tsx shots/hero.ts --film",
-    "shots:recordings": "tsx shots/recordings.ts",
+    "shots:recordings": "tsx --tsconfig ../../packages/ui/tsconfig.json shots/recordings.ts",
     "heroes": "tsx shots/heroes.ts",
     "test:site": "playwright test",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
