@@ -366,7 +366,8 @@ export function encode(raw: string, o: { og?: boolean; only?: readonly string[];
     const webp = (file: string, width?: number) => {
       if (o.lossless) {
         const resize = width ? ["-filter", "Lanczos", "-resize", String(width)] : [];
-        execFileSync("magick", [src, ...resize, "-depth", "8", "-define", "webp:lossless=true", "webp:" + aside(join(out, file))]);
+        const png = execFileSync("magick", [src, ...resize, "-depth", "8", "png:-"], { maxBuffer: 32 * 1024 * 1024 });
+        execFileSync("cwebp", ["-quiet", "-exact", "-z", "9", "-o", aside(join(out, file)), "--", "-"], { input: png });
         return;
       }
       execFileSync("cwebp", ["-quiet", "-q", "92", "-m", "6", "-sharp_yuv", ...(width ? ["-resize", String(width), "0"] : []), src, "-o", aside(join(out, file))]);

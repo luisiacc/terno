@@ -137,7 +137,7 @@ describe("screenshots", () => {
       const modes = [...shot.querySelectorAll(":scope > img")].map((i) => i.getAttribute("data-mode"));
       expect(modes).toEqual(["light", "dark"]);
       // the largest file: 2×, or 3× where it was taken (plan 377: the hero)
-      for (const img of shot.querySelectorAll(":scope > img")) expect(img.getAttribute("data-full")).toMatch(/^\/shots\/.+-(light|dark)@[23]x\.webp(?:\?v=2)?$/);
+      for (const img of shot.querySelectorAll(":scope > img")) expect(img.getAttribute("data-full")).toMatch(/^\/shots\/.+-(light|dark)@[23]x\.webp(?:\?v=[23])?$/);
       expect(shot.querySelectorAll("button[data-show]")).toHaveLength(2);
       expect(shot.querySelector("button[data-zoom]")).not.toBeNull();
     }
@@ -900,7 +900,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const width = design === "letter" ? 1440 : 1600;
         const img = page("en", design).querySelector(`[data-testid=hero-shot] img[data-mode=${mode}]`)!;
         const shown = Math.max(...[...img.getAttribute("sizes")!.matchAll(/(\d+)px\)?\s+(\d+)px/g)].map((x) => Number(x[2])));
-        const version = design === "letter" ? "?v=2" : "";
+        const version = design === "letter" ? "?v=3" : "";
         const files = ["", "@2x", "@3x"].map(suffix => `/shots/${name}-${mode}${suffix}.webp`);
         expect(img.getAttribute("srcset"), where).toBe(files.map((file, i) => `${file}${version} ${width * (i + 1)}w`).join(", "));
         if (design === "letter") {
@@ -924,7 +924,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const name = design === "letter" ? "flow" : CALM_HERO;
         const shot = doc.querySelector("[data-testid=hero-shot]")!;
         expect(shot, where).not.toBeNull();
-        const version = design === "letter" ? "?v=2" : "";
+        const version = design === "letter" ? "?v=3" : "";
         const hero = `img[src="/shots/${name}-light.webp${version}"], img[src="/shots/${name}-dark.webp${version}"]`;
         const imgs = [...shot.querySelectorAll(hero)];
         expect(imgs.map((i) => i.getAttribute("data-mode")), where).toEqual(["light", "dark"]);

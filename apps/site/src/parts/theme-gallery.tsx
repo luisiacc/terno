@@ -28,7 +28,7 @@ export function ThemeGallery({ copy }: { copy: SiteCopy }) {
           return (
             <a key={offset} {...target} href={`${slide.base}@2x.webp`}>
               <Window className="letter-window">
-                <img fetchPriority="low" src={`${slide.base}.webp`} srcSet={outer ? `${slide.base}-preview.webp 384w, ${sources(slide.base)}` : sources(slide.base)}
+                <img loading="lazy" fetchPriority="low" src={`${slide.base}.webp`} srcSet={outer ? `${slide.base}-preview.webp 384w, ${sources(slide.base)}` : sources(slide.base)}
                   sizes={outer ? "(min-width: 1314px) 696px, (min-width: 761px) 53vw, 1vw" : "(min-width: 1314px) 696px, (min-width: 761px) 53vw, 80vw"}
                   alt={slide.label} width="1280" height="800" draggable={false} />
               </Window>
@@ -48,7 +48,7 @@ export function ThemeGallery({ copy }: { copy: SiteCopy }) {
         {slides.map(({ id, name, label, base, mode, design }, i) => (
           <a key={id} data-theme-id={id} data-sources={sources(base)} data-name={name} data-meta={`${copy.shot[mode]} · ${copy.designs[design]}`}
             href={`${base}@2x.webp`} aria-current={i === 0 ? "true" : undefined} title={label}>
-            <img fetchPriority="low" src={`${base}-preview.webp`} alt={label} width="384" height="240" draggable={false} />
+            <img loading="lazy" fetchPriority="low" src={`${base}-preview.webp`} alt={label} width="384" height="240" draggable={false} />
           </a>
         ))}
       </div>

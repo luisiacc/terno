@@ -433,7 +433,7 @@ test("the hero's picture: the 2× file on a Retina desktop, the 3× file at 300 
       const img = page.locator("[data-testid=hero-shot] img[data-mode=light]").first();
       await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), { message: `${label} ${path}` }).toBe(true);
       const file = (await img.evaluate((i: HTMLImageElement) => i.currentSrc)).split("/shots/")[1]!;
-      expect(file, `${label} ${path}`).toBe(files[path] + (path === "/" ? "?v=2" : ""));
+      expect(file, `${label} ${path}`).toBe(files[path] + (path === "/" ? "?v=3" : ""));
       // never softer than the screen: the file (1600 px across at 1×) has a pixel for each device pixel it covers
       const across = (path === "/" ? 1440 : 1600) * Number(/@(\d)x\./.exec(file)?.[1] ?? 1);
       expect(across, `${label} ${path}`).toBeGreaterThanOrEqual((await img.evaluate((i: HTMLImageElement) => i.getBoundingClientRect().width)) * dpr);
@@ -753,7 +753,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       expect(count, path).toBeGreaterThanOrEqual(path.includes("lumen") ? 12 : 7);
       if (!path.includes("lumen")) {
         await gallery.scrollIntoViewIfNeeded();
-        await gallery.locator("img").evaluateAll((imgs) => Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())));
+        await gallery.locator("img:visible").evaluateAll((imgs) => Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())));
       }
       for (let i = 0; i < count; i++) {
         // the mode shown (the page's light), loaded from its file and drawn at a real size; scrolled to by the image
@@ -775,7 +775,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       expect([artBox.width > 200, artBox.height > 150, artBox.x >= 0, artBox.x + artBox.width <= width + 0.5], path).toEqual([true, true, true, true]);
       // the hero shows the email app: its Inbox beside What matters is the first picture on the page, under the words
       // (plans 341, 377)
-      const poster = path.includes("lumen") ? "hero-light.webp" : "flow-light.webp?v=2";
+      const poster = path.includes("lumen") ? "hero-light.webp" : "flow-light.webp?v=3";
       await expect(shots.first().locator(`img[src='/shots/${poster}']`), path).toBeAttached();
     }
     expect(failed).toEqual([]);
@@ -1498,6 +1498,8 @@ test("Horizon cycles through the real themes, swaps neighbors and enlarges the s
   });
   await page.goto("/");
   const gallery = page.getByTestId("looks");
+  expect(loaded.size).toBe(0);
+  await expect(gallery.locator("img:not([loading=lazy])")).toHaveCount(0);
   await gallery.scrollIntoViewIfNeeded();
   const picks = gallery.locator("[data-theme-id]");
   const selected = gallery.locator("[aria-current=true]");
@@ -1546,6 +1548,8 @@ test("the full-resolution neighbor moves to center, with no animation under redu
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, reducedMotion: "no-preference" });
   await page.goto("/");
   const gallery = page.getByTestId("looks");
+  await gallery.scrollIntoViewIfNeeded();
+  await gallery.locator(".theme-stage img").evaluateAll(images => Promise.all(images.map(image => (image as HTMLImageElement).decode())));
   const step = () => gallery.evaluate((el) => {
     const next = el.querySelector<HTMLImageElement>('[data-offset="1"] img')!;
     el.querySelector<HTMLButtonElement>('[data-step="1"]')!.click();
@@ -1598,7 +1602,10 @@ test("swiping the theme gallery switches the inbox without opening the lightbox"
   const stage = gallery.locator(".theme-stage");
   await stage.scrollIntoViewIfNeeded();
   const box = (await stage.boundingBox())!;
-  const sources = await stage.locator("img").evaluateAll((images: HTMLImageElement[]) => images.map(image => image.currentSrc.endsWith("-preview.webp")));
+  const visible = stage.locator("img:visible");
+  await expect(visible).toHaveCount(3);
+  await visible.evaluateAll((imgs: HTMLImageElement[]) => Promise.all(imgs.map(img => img.decode())));
+  const sources = await stage.locator("img").evaluateAll((imgs: HTMLImageElement[]) => imgs.map(img => !img.currentSrc || img.currentSrc.endsWith("-preview.webp")));
   expect(sources).toEqual([true, false, false, true, false]);
   const y = box.y + box.height / 2;
   const cdp = await page.context().newCDPSession(page);
@@ -1721,7 +1728,7 @@ test("reduced motion keeps Horizon’s Inbox still and zoomable with no video re
   const hero = page.getByTestId("hero-shot");
   await hero.scrollIntoViewIfNeeded();
   await hero.getByAltText(COPY.es.alt.flow).filter({ visible: true }).click();
-  await expect(page.locator("dialog img")).toHaveAttribute("src", /flow-light@3x.webp\?v=2$/);
+  await expect(page.locator("dialog img")).toHaveAttribute("src", /flow-light@3x.webp\?v=3$/);
   expect(requests).toEqual([]);
 });
 
@@ -1748,4 +1755,22 @@ test("Horizon pairs each sent line with its own reminder and keeps the tools cle
     if (width > 900) expect(first).toEqual(second);
     else expect(second).toBeGreaterThan(first!);
   }
+});
+
+test("the served film supports byte ranges and seeking", async ({ request, page }) => {
+  const url = "/shots/flow-light.mp4?v=2";
+  const chunk = await request.get(url, { headers: { range: "bytes=4-7" } });
+  expect(chunk.status()).toBe(206);
+  expect(chunk.headers()["content-range"]).toMatch(/^bytes 4-7\/\d+$/);
+  expect((await chunk.body()).toString()).toBe("ftyp");
+  await page.goto("/");
+  await page.getByTestId("hero-shot").scrollIntoViewIfNeeded();
+  const player = page.locator('[data-recording="flow"] video');
+  await expect(player).toBeVisible();
+  await player.evaluate((v: HTMLVideoElement) => {
+    v.pause();
+    v.currentTime = 3;
+  });
+  await expect(player).toHaveJSProperty("seeking", false);
+  await expect(player).toHaveJSProperty("currentTime", 3);
 });

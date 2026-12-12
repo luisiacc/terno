@@ -5,6 +5,7 @@
 import { countDownload, type CountEnv } from "./download-counts";
 import { handleDownload, isTarget } from "./download";
 import { PRODUCTION_HOST, secure } from "./headers";
+import { serveFilm } from "./media";
 import { closedWaitlist, handleWaitlist, type WaitlistEnv } from "./waitlist";
 import { WINDOWS_STORE } from "../windows";
 
@@ -31,7 +32,7 @@ export default {
       res = await handleDownload(req, { waitUntil: (work) => ctx.waitUntil(work), served });
     }
     else if (url.pathname.startsWith("/api/")) res = new Response("Not Found", { status: 404 });
-    else res = await env.ASSETS.fetch(req);
+    else res = await serveFilm(req, await env.ASSETS.fetch(req), url.pathname);
     return secure(res, url);
   },
 } satisfies ExportedHandler<Env>;

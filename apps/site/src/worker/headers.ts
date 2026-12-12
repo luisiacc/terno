@@ -21,6 +21,7 @@ const PERMISSIONS = ["camera", "microphone", "geolocation", "payment", "usb", "i
 export const PRODUCTION_HOST = "terno.app";
 
 import { isTarget } from "./download";
+import { versionedMedia } from "./media";
 
 export function secure(res: Response, url: URL): Response {
   const out = new Response(res.body, res);
@@ -33,13 +34,14 @@ export function secure(res: Response, url: URL): Response {
   h.set("Cross-Origin-Opener-Policy", "same-origin");
   if (url.hostname !== PRODUCTION_HOST) h.set("X-Robots-Tag", "noindex");
   const path = url.pathname;
+  const cacheable = res.ok || res.status === 304;
   // Plan 361 (Codex #8): point crawlers fetching a Markdown mirror to its canonical HTML article
   const mdBlog = res.ok ? /^\/blog\/([a-z0-9-]+)\.md$/.exec(path) : null;
   if (mdBlog) h.set("Link", `<https://${PRODUCTION_HOST}/blog/${mdBlog[1]}/>; rel="canonical"`);
   // a download's redirect is the Worker's to refresh (its lookup is cached on its own); the Linux page is a page
   if (path.startsWith("/api/") || isTarget(path)) h.set("Cache-Control", "no-store");
-  else if (path.startsWith("/assets/")) h.set("Cache-Control", "public, max-age=31536000, immutable");
-  else if (path.startsWith("/shots/") || path === "/og.jpg") h.set("Cache-Control", "public, max-age=86400");
+  else if (path.startsWith("/assets/") || (cacheable && versionedMedia(url))) h.set("Cache-Control", "public, max-age=31536000, immutable");
+  else if (cacheable && (path.startsWith("/shots/") || path === "/og.jpg")) h.set("Cache-Control", "public, max-age=86400");
   else if (res.ok) h.set("Cache-Control", "public, max-age=0, must-revalidate");
   return out;
 }

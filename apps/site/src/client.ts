@@ -1,3 +1,4 @@
+import { films } from "./media";
 /**
  * The only script terno.app runs (plan 97): the page is complete HTML without it. It sends the waitlist in place
  * instead of navigating, and says how it went in the form's live region.
@@ -344,7 +345,7 @@ for (const demo of document.querySelectorAll<HTMLElement>("[data-recording]")) {
     phoneCut = !!phone?.matches;
     const rendition = phoneCut ? "-phone" :
       hero && demo.getBoundingClientRect().width * devicePixelRatio > 1920 ? "-uhd" : "";
-    const version = demo.dataset.recording === "demo-draft" ? 3 : 2;
+    const version = films[demo.dataset.recording as keyof typeof films];
     const src = `/shots/${demo.dataset.recording}-${shownMode(shot)}${rendition}.mp4?v=${version}`;
     if (video.getAttribute("src") !== src) video.src = src;
     else video.currentTime = 0;
@@ -435,6 +436,8 @@ for (const gallery of document.querySelectorAll<HTMLElement>(".theme-gallery")) 
       const reuse = previous && visible === Boolean(old?.clientWidth);
       const frame = reuse ? previous : (slot.querySelector(".site-window")!.cloneNode(true) as HTMLElement);
       const image = frame.querySelector("img")!;
+      // A detached clone cannot intersect the viewport before decode finishes.
+      if (!reuse && visible) image.loading = "eager";
       if (!reuse || image.sizes !== sizes) {
         image.sizes = sizes;
         image.alt = item.title;

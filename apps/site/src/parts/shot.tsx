@@ -1,3 +1,4 @@
+import { posters } from "../media";
 import manifest from "../shots.json";
 import type { SiteCopy } from "../copy";
 import { Maximize, Moon, Sun } from "./icons";
@@ -33,7 +34,7 @@ export function Shot({ name, copy, eager, sizes = "(min-width: 1280px) 1200px, 1
   const img = (mode: "light" | "dark") => {
     const base = `${name}-${mode}`;
     const dims = size(base)!;
-    const version = name === "flow" || name === "demo-draft" ? "?v=2" : "";
+    const version = name === "flow" || name === "demo-draft" ? `?v=${posters[name]}` : "";
     return (
       <img
         data-mode={mode}
