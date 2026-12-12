@@ -226,7 +226,9 @@ async function aiPass(design, mode, dir, ai) {
 
     // --- a summary, asked for (old mail isn't summarized on its own) ---
     await page.getByTestId("nav-inbox").click();
-    await rows.filter({ hasText: "Review of the holiday campaign" }).first().click(); await subject();
+    // The local model extracts requests from the last incoming message. The campaign ends with a status update.
+    const summaryThread = ai === "stub" ? "Quick sync on SQLite migration" : "Review of the holiday campaign";
+    await rows.filter({ hasText: summaryThread }).first().click(); await subject();
     await page.getByTestId("action-summarize").click();
     // no per-use consent (plan 131, the owner's decision): it runs on the click, on a cloud model too
     await page.locator("[data-testid=summary-block][data-state=ready]").waitFor({ timeout: wait.model });
