@@ -398,6 +398,7 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
     await page.getByTestId("compose-body").first().click();
     await page.keyboard.type(" Mine.");
     await page.getByTestId("ai-strip-rewrite").click();
+    await clean(page, "draft rewrite menu", "[data-testid=ai-rewrite-options]");
     await page.getByTestId("ai-rewrite-regenerate").click();
     await expect(page.getByTestId("ai-confirm")).toBeVisible();
     await clean(page, "the strip asking before it replaces an edit", "[data-testid=composer]");

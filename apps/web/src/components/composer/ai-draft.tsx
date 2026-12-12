@@ -3,6 +3,7 @@ import { motionMs } from "~/lib/appearance";
 import { parseAddressList } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@terno/ui/components/input-group";
 import { CloseButton } from "@terno/ui/components/close-button";
@@ -254,21 +255,20 @@ function UndoButton({ s }: { s: AiSession }) {
   );
 }
 
-function RewriteOptions({ s, id }: { s: AiSession; id: string }) {
-  const panel = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    panel.current?.querySelector("button")?.focus({ preventScroll: true });
-    panel.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, []);
+function RewriteMenu({ draftKey }: { draftKey: string }) {
   return (
-    <div ref={panel} id={id} className={cn(line, "mb-2 scroll-mt-24 gap-x-0.5 text-xs")} data-testid="ai-rewrite-options">
-      <span className="me-auto">{t("aiDraft.rewrite")}</span>
-      {(["shorter", "warmer", "regenerate"] as const).map((how) => (
-        <Button key={how} type="button" variant="ghost" size="sm" className="px-1.5 text-xs text-foreground" data-testid={`ai-rewrite-${how}`} onMouseDown={(e) => e.preventDefault()} onClick={() => refine(s.key, how)}>
-          {t(`aiDraft.${how}`)}
-        </Button>
-      ))}
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<IconButton type="button" tooltipSide="bottom" label={t("aiDraft.moreChanges")} data-testid="ai-strip-rewrite" />}>
+        <Ellipsis />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" sideOffset={10} align="end" alignOffset={-10} className="w-max" aria-label={t("aiDraft.rewrite")} data-testid="ai-rewrite-options">
+        {(["shorter", "warmer", "regenerate"] as const).map((how) => (
+          <DropdownMenuItem key={how} data-testid={`ai-rewrite-${how}`} onClick={() => refine(draftKey, how)}>
+            {t(`aiDraft.${how}`)}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -333,24 +333,12 @@ function ChangeField({ s }: { s: AiSession }) {
 }
 
 function Strip({ s }: { s: AiSession & { strip: AiStrip } }) {
-  const [expanded, setExpanded] = useState(false);
-  const options = useId();
-  const toggle = useRef<HTMLButtonElement>(null);
   const { strip } = s;
   // plan 163: a fill's only rewrite is Fill again (Shorter, Warmer or a change would rewrite the user's own words)
   const filled = strip.fill !== undefined;
   return (
-    <div className="@container/strip min-w-0" data-testid="ai-strip" data-edited={strip.edited || undefined} data-stopped={strip.stopped || undefined} data-fill={filled || undefined}
-      onKeyDown={(e) => {
-        if (expanded && e.key === "Escape" && !e.nativeEvent.isComposing && !e.defaultPrevented) {
-          e.preventDefault();
-          e.stopPropagation();
-          setExpanded(false);
-          toggle.current?.focus({ preventScroll: true });
-        }
-      }}>
+    <div className="@container/strip min-w-0" data-testid="ai-strip" data-edited={strip.edited || undefined} data-stopped={strip.stopped || undefined} data-fill={filled || undefined}>
       {s.confirm && <div className="mb-2"><Confirm s={s} /></div>}
-      {!s.confirm && expanded && !filled && <RewriteOptions s={s} id={options} />}
       <div className={cn(line, "flex-nowrap gap-x-0.5")} data-testid="ai-actions">
         <StatusPopover s={s} strip={strip} />
         <div className="flex min-w-0 flex-1 items-center gap-1" inert={!!s.confirm}>
@@ -363,9 +351,7 @@ function Strip({ s }: { s: AiSession & { strip: AiStrip } }) {
                 {t("aiDraft.fillAgain")}
               </Button>
             ) : (
-              <IconButton tooltipSide="bottom" ref={toggle} label={t("aiDraft.moreChanges")} aria-expanded={expanded} aria-controls={expanded ? options : undefined} data-testid="ai-strip-rewrite" onClick={() => setExpanded(!expanded)}>
-                <Ellipsis />
-              </IconButton>
+              <RewriteMenu draftKey={s.key} />
             )}
           </div>
         </div>

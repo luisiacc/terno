@@ -1605,7 +1605,7 @@ test.describe("drafting with AI (plan 133)", () => {
     });
   });
 
-  test("plan 411: aligned revision controls below the message at every width, with inline quick changes", { tag: "@design" }, async ({ app: page, server }) => {
+  test("plan 411: aligned revision controls below the message at every width, with a quick changes menu", { tag: "@design" }, async ({ app: page, server }) => {
     await ready(page, server);
     instant();
     await openThread(page, /Contract review/);
@@ -1631,21 +1631,20 @@ test.describe("drafting with AI (plan 133)", () => {
         await page.getByTestId("ai-change-input").focus();
         await expect(page.getByTestId("ai-change")).toHaveCSS("border-top-width", "0px");
         await expect(page.getByTestId("ai-change-input")).toHaveCSS("outline-style", "none");
-        await page.getByTestId("ai-strip-rewrite").click();
+        const trigger = page.getByTestId("ai-strip-rewrite");
+        const actions = await box("ai-actions");
+        await trigger.press("ArrowDown");
         const options = page.getByTestId("ai-rewrite-options");
+        await expect(options).toHaveRole("menu");
+        await expect(options.getByRole("menuitem")).toHaveText(["Shorter", "Warmer", "Regenerate"]);
         await expect(page.getByTestId("ai-rewrite-shorter")).toBeFocused();
-        await expect(options.getByRole("button")).toHaveText(["Shorter", "Warmer", "Regenerate"]);
+        await page.keyboard.press("ArrowDown");
+        await expect(page.getByTestId("ai-rewrite-warmer")).toBeFocused();
         expect(await unclipped(options), where).toEqual([]);
-        const actions = await box("ai-actions"), changes = await box("ai-rewrite-options");
-        expect(changes.x).toBe(actions.x);
-        expect(changes.width).toBe(actions.width);
-        const input = page.getByTestId("ai-change-input");
-        await input.focus();
-        await input.dispatchEvent("keydown", { key: "Escape", isComposing: true });
-        await expect(input).toBeFocused();
-        await expect(options).toBeVisible();
+        expect(await box("ai-actions"), where).toEqual(actions);
         await page.keyboard.press("Escape");
         await expect(options).toHaveCount(0);
+        await expect(trigger).toBeFocused();
         await page.getByTestId("ai-strip-voice").click();
         expect(await unclipped(page.getByTestId("ai-voice-popover")), where).toEqual([]);
         // Esc once focus is in it (a hand doesn't press it in the popup's first frame): it closes from there, and only it. A
@@ -1658,7 +1657,7 @@ test.describe("drafting with AI (plan 133)", () => {
         await expect(strip(page), where).toBeVisible();
       }
     }
-    // A rewrite picked from the inline options gives the keys to the draft, and Undo says what it
+    // A rewrite picked from the menu gives the keys to the draft, and Undo says what it
     // takes back; its Undo gives them to the draft too (they were left on the menu's trigger, then on <body>)
     await page.setViewportSize({ width: 1100, height: 700 });
     await page.getByTestId("ai-strip-rewrite").click();
