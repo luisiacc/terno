@@ -24,7 +24,7 @@ export const en = {
     replay: "Replay",
     title: "Email with",
     emphasis: "room to breathe.",
-    subtitle: "43 unread emails, but only 3 need your attention? Open “What matters” in Terno Pro to see just those three.",
+    subtitle: "A beautiful email app for all your accounts. Terno puts what matters first, drafts replies in your voice, and reminds you when to follow up.",
     get: "Get Terno free",
     tour: "See how it works",
   },

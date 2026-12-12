@@ -846,14 +846,15 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
       }
   });
 
-  it("Horizon leads with the 43-to-3 example and links directly to the explanation and download", () => {
+  it("Horizon introduces the email app and shows the 43-to-3 example in the film", () => {
     for (const lang of LANGS) {
       const doc = page(lang, "letter");
       const hero = doc.querySelector(".horizon-hero")!;
       const subtitle = hero.querySelector("p")!.textContent!;
-      expect(subtitle).toMatch(/\b43\b.*\b3\b/);
-      expect(subtitle).toContain(lang === "en" ? "What matters" : "Lo importante");
-      expect(subtitle).toContain("Terno Pro");
+      expect(subtitle).toMatch(lang === "en"
+        ? /email app for all your accounts.*puts what matters first.*drafts replies in your voice.*when to follow up/
+        : /app de correo.*todas tus cuentas.*prioridad a lo importante.*respuestas con tu estilo.*hacer seguimiento/);
+      expect(hero.querySelector("img")?.alt).toMatch(/\b43\b.*(three|tres)/);
       expect([...hero.querySelectorAll("a")].map(a => a.hash)).toEqual(["#download", "#what-matters"]);
       expect(after(hero, doc.getElementById("download")!)).toBe(true);
     }

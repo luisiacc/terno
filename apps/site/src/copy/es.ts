@@ -23,7 +23,7 @@ export const es: SiteCopy = {
     replay: "Repetir",
     title: "Dale un respiro",
     emphasis: "a tu correo.",
-    subtitle: "¿Tienes 43 correos sin leer y solo 3 necesitan tu atención? Abre «Lo importante» en Terno Pro para ver solo esos tres.",
+    subtitle: "Una app de correo elegante para todas tus cuentas. Terno da prioridad a lo importante, redacta respuestas con tu estilo y te recuerda cuándo hacer seguimiento.",
     get: "Descargar Terno gratis",
     tour: "Ver cómo funciona",
   },
