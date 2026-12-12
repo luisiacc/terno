@@ -1036,7 +1036,7 @@ test("the To row: Tab goes To, Subject, text; Cc and Bcc by key or button; the s
   await scenario("a reply says who it's from in the To row, on one line, and the whole row is one click away", async () => {
     const accounts = await server.backend.store.accounts.list();
     for (const [i, account] of accounts.entries()) {
-      await server.backend.server.invoke("accounts.update", { id: account.id, displayName: i ? "Shared" : "SHARED" }, { clientId: "setup", origin: "dev" });
+      await server.backend.server.invoke("accounts.update", { id: account.id, displayName: i ? "Shared Mail" : "SHARED  MAIL" }, { clientId: "setup", origin: "dev" });
     }
     await page.reload();
     await openRow(page, 0);

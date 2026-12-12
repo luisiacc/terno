@@ -825,6 +825,10 @@ test.describe("drafting with AI (plan 133)", () => {
       // ai-r02: Esc took the instruction and the words that had come, without a word
       await expect(strip(page)).toHaveAttribute("data-stopped", "true");
       await expect(page.getByTestId("ai-strip-written")).toHaveText("Stopped part-way");
+      const warning = page.getByTestId("ai-stopped");
+      await expect(warning).toContainText("Stopped part-way");
+      await expect(warning).toBeInViewport();
+      expect((await warning.boundingBox())!.height).toBeGreaterThan(1);
       await expect(body(page)).toContainText("Hi To");
       await expect(body(page)).not.toContainText("say that this is just fine");
       await expect(page.getByTestId("ai-live")).toHaveText("Stopped. What it wrote so far is in the draft.");
@@ -1270,6 +1274,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(page.getByTestId("compose-fill-stream").nth(1)).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(strip(page)).toHaveAttribute("data-stopped", "true");
+      await expect(page.getByTestId("ai-stopped")).toBeInViewport();
       await expect(body(page)).toHaveText("Hi Tom,See you filled day at [a rather long place to fill in].");
     });
   });
