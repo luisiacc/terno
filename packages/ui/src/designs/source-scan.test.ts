@@ -79,7 +79,7 @@ function gatedReveals(): string[] {
       const rel = relative(ROOT, join(ROOT, file));
       readFileSync(join(ROOT, file), "utf8").split("\n").forEach((line, i) => {
         for (const m of line.matchAll(/(?<![\w-])(?:(?:group|peer)-)?focus-visible(?:\/[\w-]+)?:([\w[\]/.%-]+)/g)) {
-          if (!/^(ring|outline|border|shadow|z-)/.test(m[1]!) && !FOCUS_PAINT[rel]) hits.push(`${rel}:${i + 1} ${m[0]}: focus-visible: only paints focus; reveal with focus-reveal:`);
+          if (!/^(ring|outline|border|shadow|z-|underline$)/.test(m[1]!) && !FOCUS_PAINT[rel]) hits.push(`${rel}:${i + 1} ${m[0]}: focus-visible: only paints focus; reveal with focus-reveal:`);
         }
       });
     }
