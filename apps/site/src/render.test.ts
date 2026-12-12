@@ -924,7 +924,8 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const name = design === "letter" ? "flow" : CALM_HERO;
         const shot = doc.querySelector("[data-testid=hero-shot]")!;
         expect(shot, where).not.toBeNull();
-        const hero = `img[src="/shots/${name}-light.webp"], img[src="/shots/${name}-dark.webp"]`;
+        const version = design === "letter" ? "?v=2" : "";
+        const hero = `img[src="/shots/${name}-light.webp${version}"], img[src="/shots/${name}-dark.webp${version}"]`;
         const imgs = [...shot.querySelectorAll(hero)];
         expect(imgs.map((i) => i.getAttribute("data-mode")), where).toEqual(["light", "dark"]);
         for (const img of imgs) {

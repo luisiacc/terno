@@ -38,7 +38,7 @@ export function Shot({ name, copy, eager, sizes = "(min-width: 1280px) 1200px, 1
       <img
         data-mode={mode}
         data-full={`/shots/${base}@${dims.x3 ? 3 : 2}x.webp${version}`}
-        src={`/shots/${base}.webp`}
+        src={`/shots/${base}.webp${version}`}
         srcSet={`/shots/${base}.webp${version} ${dims.width}w, /shots/${base}@2x.webp${version} ${dims.width * 2}w${dims.x3 ? `, /shots/${base}@3x.webp${version} ${dims.width * 3}w` : ""}`}
         sizes={sizes}
         width={dims.width}

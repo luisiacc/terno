@@ -775,8 +775,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
       expect([artBox.width > 200, artBox.height > 150, artBox.x >= 0, artBox.x + artBox.width <= width + 0.5], path).toEqual([true, true, true, true]);
       // the hero shows the email app: its Inbox beside What matters is the first picture on the page, under the words
       // (plans 341, 377)
-      const poster = path.includes("lumen") ? "hero" : "flow";
-      await expect(shots.first().locator(`img[src='/shots/${poster}-light.webp']`), path).toBeAttached();
+      const poster = path.includes("lumen") ? "hero-light.webp" : "flow-light.webp?v=2";
+      await expect(shots.first().locator(`img[src='/shots/${poster}']`), path).toBeAttached();
     }
     expect(failed).toEqual([]);
   });
@@ -1362,6 +1362,45 @@ test("the hero threads stay fine and readable on both the pale page and the dark
   }
 });
 
+test("the draft holds the finished instruction for 1.5 seconds before the pointer travels to Generate", async ({ page, request }) => {
+  const file = await request.get("/shots/demo-draft-light.mp4?v=3");
+  expect(file.ok()).toBe(true);
+  const changes = await page.evaluate(async data => {
+    // Decode locally so this works even when the asset server ignores range requests.
+    const v = document.createElement("video");
+    v.src = "data:video/mp4;base64," + data;
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 180;
+    const ctx = canvas.getContext("2d")!;
+    const read = async (frame: number) => {
+      await new Promise<void>((resolve, reject) => {
+        v.onerror = () => reject(v.error?.message);
+        v.onseeked = () => resolve();
+        v.currentTime = (frame + .5) / 30;
+      });
+      // The instruction and toolbar, excluding the timestamp and autosave label.
+      ctx.drawImage(v, 30, 560, 800, 360, 0, 0, 400, 180);
+      return ctx.getImageData(0, 0, 400, 180).data;
+    };
+    const prompt = await read(28);
+    const differences = [];
+    for (const frame of [27, 72, 73, 89, 94]) {
+      const pixels = await read(frame);
+      let changed = 0;
+      for (let i = 0; i < pixels.length; i += 4) if (Math.abs(pixels[i]! - prompt[i]!) > 32) changed++;
+      differences.push(changed);
+    }
+    return differences;
+  }, (await file.body()).toString("base64"));
+  const [typing, held, moving, hover, writing] = changes;
+  expect(typing).toBeGreaterThan(0);
+  expect(held).toBeLessThan(5);
+  expect(moving).toBeGreaterThan(30);
+  expect(hover).toBeGreaterThan(30);
+  expect(writing).toBeGreaterThan(1000);
+});
+
 test("Horizon plays both app recordings once, with localized keyboard replay in a short window", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 200 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -1375,7 +1414,7 @@ test("Horizon plays both app recordings once, with localized keyboard replay in 
     const draft = name === "demo-draft";
     await expect(video).toHaveAttribute("src", `/shots/${name}-light.mp4?v=${draft ? 3 : 2}`);
     const duration = await video.evaluate((v: HTMLVideoElement) => v.duration);
-    if (draft) expect(duration).toBeGreaterThan(6);
+    if (draft) await expect(demo.locator("img:visible")).toHaveAttribute("src", "/shots/demo-draft-light.webp?v=2");
     expect(duration).toBeLessThan(draft ? 7 : 5);
     expect(await video.evaluate((v: HTMLVideoElement) => v.muted && v.videoWidth > 1000)).toBe(true);
     await video.evaluate((v: HTMLVideoElement) => { v.currentTime = v.duration - 0.15; });
