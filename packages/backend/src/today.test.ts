@@ -945,6 +945,104 @@ describe("plan 211: an account's switches in What matters", () => {
   });
 });
 
+describe("plan 410: Archive is Done in What matters", () => {
+  /** a bill shown today and your promise in one conversation; a renewal still under Coming up in another */
+  async function feed() {
+    const t = await setup();
+    const { backend, client, account, clock } = t;
+    await client.call("settings.update", { today: { finished: true }, followups: { enabled: true } });
+    const me = { name: "Me", email: account.email };
+    const mail = (id: string, over: Partial<IncomingMessage> = {}) => msg({ accountId: account.id, from: { name: "Power Co", email: "billing@power.test" }, to: [me], inInbox: true, date: clock.now - 60_000, providerMsgId: id, rfcMessageId: `${id}@x`, subject: `Mail ${id}`, ...over });
+    // a bill shows its week before (`DATED_LEAD_DAYS`): one due today is shown and counted, one in 10 under Coming up
+    const item = (text: string, days: number) => ({ kind: "pay" as const, item: 0, text, quote: "due", dueDay: todayKey(clock.now + days * 86_400_000), dueAt: clock.now + days * 86_400_000, timed: false, dated: true, actAt: clock.now + (days - 7) * 86_400_000 });
+    const write = async (id: string, row: ReturnType<typeof item>) => {
+      const r = await backend.store.sync.ingest([mail(id)], { applyFilters: false, now: clock.now, classifier: null, datedMail: { since: null } });
+      const thread = await threadOf(backend.store, id);
+      await backend.store.dated.finish({ messageId: r.inserted[0]!, threadId: thread, fromScan: false, rows: [row], settled: [], now: clock.now, model: "m", provider: "p", promptVersion: 1, clearGeneration: backend.store.dated.clearGeneration() });
+      return thread;
+    };
+    const bill = await write("b-bill", item("Pay the electricity bill", 0));
+    const renewal = await write("b-renew", item("Renew the domain", 10));
+    // your promise in the bill's conversation (plan 277: Archive never ends it)
+    const sent = mail("s-promise", { from: me, to: [{ name: "Tom", email: "tom@acme.test" }], isSent: true, subject: "Re: Mail b-bill", inReplyTo: "b-bill@x", references: ["b-bill@x"] });
+    const s = await backend.store.sync.ingest([sent], { applyFilters: false, now: clock.now, classifier: null, liveSent: { wanted: true } });
+    const promised = await threadOf(backend.store, "s-promise");
+    expect(promised).toBe(bill);
+    await backend.store.followups.finish({ messageId: s.inserted[0]!, threadId: promised, fromScan: false, now: clock.now, kept: [], model: "m", provider: "p", promptVersion: 1, clearGeneration: backend.store.followups.clearGeneration(), rows: [{ kind: "promise", item: 0, text: "send the contract", quote: "I'll send it", personName: "Tom", personEmail: "tom@acme.test", dueAt: clock.now - 1000, dated: false }] });
+    await backend.followups.look();
+    await client.call("settings.update", { dated: { enabled: true } });
+    const shown = async () => {
+      const list = await client.call("today.list", { held: [], history: { through: null } });
+      return { open: list.sections.flatMap((x) => x.items.map((i) => i.why.text)).sort(), done: list.history!.items.map((i) => i.text), count: (await client.call("counts.get", {})).today };
+    };
+    return { ...t, bill, renewal, promised, shown };
+  }
+
+  it("the conversation's item shown now is Done, in Earlier; its promise and what's coming up stay; Undo brings it back", async () => {
+    const { client, bill, renewal, promised, shown } = await feed();
+    const before = await shown();
+    expect(before.open).toEqual(["Pay the electricity bill", "Renew the domain", "send the contract"]);
+    expect(before.done).toEqual([]);
+    const { undoId } = await client.call("threads.act", { threadIds: [...new Set([bill, renewal, promised])], action: "archive" });
+    const after = await shown();
+    expect(after.open).toEqual(["Renew the domain", "send the contract"]);
+    expect(after.done).toEqual(["Pay the electricity bill"]);
+    expect(after.count).toBe(before.count! - 1);
+    await client.call("threads.undo", { undoId: undoId! });
+    expect(await shown()).toEqual(before);
+  });
+
+  it("an item whose time comes after its mail was archived is Done by archiving it again", async () => {
+    const { client, clock, renewal, shown } = await feed();
+    await client.call("threads.act", { threadIds: [renewal], action: "archive" });
+    expect((await shown()).open).toContain("Renew the domain");
+    clock.now += 4 * 86_400_000;
+    const { undoId } = await client.call("threads.act", { threadIds: [renewal], action: "archive" });
+    expect(undoId).not.toBeNull();
+    expect((await shown()).done).toContain("Renew the domain");
+  });
+
+  it("one thing read from two emails stays while either is in the Inbox; archiving the other too ends it, both readings", async () => {
+    const { backend, client, bill, renewal, shown } = await feed();
+    // the renewal's mail read as the bill again (the same thing, one row)
+    const [twin] = await backend.store.dated.ofThread(renewal);
+    const [row] = await backend.store.dated.ofThread(bill);
+    await backend.store.today.link({ same: [{ item: { source: "dated", id: twin!.id }, sameAs: `dated:${row!.id}` }], details: [] });
+    await client.call("threads.act", { threadIds: [bill], action: "archive" });
+    expect((await shown()).open).toContain("Pay the electricity bill");
+    await client.call("threads.act", { threadIds: [renewal], action: "archive" });
+    expect((await shown()).open).toEqual(["send the contract"]);
+    // (Earlier says the one thing once)
+    expect(await Promise.all([row!.id, twin!.id].map(async (id) => (await backend.store.dated.get(id))!.state))).toEqual(["done", "done"]);
+  });
+
+  it("Codex code review #3: an Undo that fails putting an item back keeps it for the retry, which reopens it", async () => {
+    const { backend, client, bill, shown } = await feed();
+    const before = await shown();
+    const { undoId } = await client.call("threads.act", { threadIds: [bill], action: "archive" });
+    const restore = vi.spyOn(backend.store.today, "restore").mockRejectedValueOnce(new Error("disk full"));
+    await expect(client.call("threads.undo", { undoId: undoId! })).rejects.toThrow();
+    restore.mockRestore();
+    await client.call("threads.undo", { undoId: undoId! });
+    expect(await shown()).toEqual(before);
+  });
+
+  it("Codex code review #9: What matters failing to read never stops an archive: the mail moves, with its Undo", async () => {
+    const { backend, client, bill } = await feed();
+    vi.spyOn(backend.today, "itemThreads").mockRejectedValueOnce(new Error("busy"));
+    const { undoId } = await client.call("threads.act", { threadIds: [bill], action: "archive" });
+    expect(undoId).not.toBeNull();
+    expect((await backend.store.threads.summaries([bill]))[0]!.inInbox).toBe(false);
+  });
+
+  it("with dated items off nothing is closed", async () => {
+    const { backend, client, bill } = await feed();
+    await client.call("settings.update", { dated: { enabled: false } });
+    await client.call("threads.act", { threadIds: [bill], action: "archive" });
+    expect((await backend.store.dated.ofThread(bill)).map((r) => r.state)).toEqual(["open"]);
+  });
+});
+
 describe("plan 211: the digest and an account's switches", () => {
   const day = () => todayKey(NOW);
   it("an account with AI off gives the digest nothing to read, and what it gave before isn't shown", async () => {

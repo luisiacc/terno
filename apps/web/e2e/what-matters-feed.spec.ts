@@ -1417,7 +1417,7 @@ test("plan 211: an account's switches in Settings → Accounts: out of What matt
   });
 });
 
-test("the list's keys on What matters' rows: e, # and r on the row the keys are on with nothing open; e on the open one moves on; a task stays, its mail filed; z exact", async ({ app: page, server }) => {
+test("the list's keys on What matters' rows: e, # and r on the row the keys are on with nothing open; e on the open one moves on; e on a task finishes it (plan 410); z exact", async ({ app: page, server }) => {
   await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true } }, dev);
   const bill = await item(server, "power", "Pay the power bill", null);
   // two conversations waiting on you, as Needs you's own rule finds them: you wrote, they answered
@@ -1475,17 +1475,21 @@ test("the list's keys on What matters' rows: e, # and r on the row the keys are 
     await expect(page.getByTestId("reader")).toHaveCount(0);
   });
 
-  await scenario("a task stays (plan 204: the bill still has to be paid): e files its mail, its row stays open", async () => {
+  await scenario("plan 410 (the owner): e on a task's open row is its Done too: its mail filed, the row leaves; z brings both back", async () => {
     const billRow = openLine(page, "Pay the power bill");
+    const open = async () => (await server.backend.store.dated.active()).some((r) => r.text === "Pay the power bill");
     await billRow.getByTestId("wm-item-open").click();
     await page.keyboard.press("e");
     await expect(page.getByTestId("snack")).toContainText("Archived");
     await expect.poll(() => where(bill).in_inbox).toBe(0);
-    await expect(billRow).toHaveAttribute("data-open");
+    await expect(billRow).toHaveCount(0);
+    await expect.poll(open).toBe(false);
     await page.keyboard.press("z");
     await expect.poll(() => where(bill).in_inbox).toBe(1);
     await expect(page.getByTestId("snack")).toContainText("Restored");
-    await page.keyboard.press("Escape");
+    await expect.poll(open).toBe(true);
+    await expect(billRow).toHaveCount(1);
+    if (await page.getByTestId("reader").count()) await page.keyboard.press("Escape");
     await expect(page.getByTestId("reader")).toHaveCount(0);
   });
 

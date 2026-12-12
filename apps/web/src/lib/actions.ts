@@ -378,8 +378,9 @@ export function leaveList(action: ThreadAction, targets: readonly number[], opti
 
 /**
  * What matters (plan 210): its rows leave, not its conversations: those the action ends (`feedRowsLeaving`: Archive a person
- * waiting on your answer, Trash and Spam everything), at once, the open one moving on to the next row as after Done. A
- * conversation leaves the list once none of its rows is left; one with a task still to do stays, its mail filed.
+ * waiting on your answer and what's shown of its mail's (plan 410), Trash and Spam everything), at once, the open one moving
+ * on to the next row as after Done. A conversation leaves the list once none of its rows is left; one with a promise of
+ * yours or something coming up stays, its mail filed.
  */
 function leaveFeed(action: ThreadAction, targets: readonly number[]): void {
   const s = getApp();

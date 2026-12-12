@@ -4,7 +4,7 @@ import { movingFeed } from "~/lib/feed-moves";
 import { closePage, currentPage, listLayout } from "~/lib/page";
 import { getApp, getSelectionWriteRevision, openedByApp, setApp, setAppOpened, useApp } from "~/state/app";
 import { listKey, noteEdit } from "~/state/list";
-import { feedRow, useFeedRow, useToday, type FeedRow } from "~/state/today";
+import { comingBucket, feedRow, useFeedRow, useToday, type FeedRow } from "~/state/today";
 
 /** How the feed was before rows left it: what an Undo puts back (the open row, and whether the user or the app opened it). */
 export interface FeedBefore {
@@ -146,17 +146,28 @@ export const keysOnTo = (next: FeedRowId | undefined): void => {
 
 /**
  * What matters' rows a thread action takes out of it (plan 204): Trash and Spam end everything of the conversation (Today
- * shows nothing in them, the history neither); Archive only what's there because it's in the Inbox, a person waiting on
- * your answer. A task (a bill, a promise of yours: plan 277), a reminder and a history line stay: the bill still has to be
- * paid after its mail is filed.
+ * shows nothing in them, the history neither). Archive is Done on what's shown for it (plan 410, the owner): a person
+ * waiting on your answer, and an item from its mail whose time to act has come. A promise of yours stays (plan 277), and
+ * so do a row of one, a row under Coming up, a reminder and a history line.
  */
 export function feedRowsLeaving(action: ThreadAction, threadIds: readonly number[]): FeedRowId[] {
   if (action !== "archive" && action !== "trash" && action !== "spam") return [];
   const acted = new Set(threadIds);
   return useToday
     .getState()
-    .rows.filter((r) => acted.has(r.threadId) && r.threadId !== DIGEST_ROW_ID && (action !== "archive" || (!r.line && r.entry?.why.kind === "waiting")))
+    .rows.filter((r) => acted.has(r.threadId) && r.threadId !== DIGEST_ROW_ID && (action !== "archive" || archiveEnds(r)))
     .map((r) => r.id);
+}
+
+/**
+ * Plan 410: Archive ends this row: a person waiting on your answer, or a shown item of the mail's, alone. A merged row (one
+ * thing read from more mail, or with a promise of yours) waits for the backend's answer: a member elsewhere may keep it.
+ */
+function archiveEnds(r: FeedRow): boolean {
+  const why = r.entry?.why;
+  if (r.line || !why) return false;
+  if (why.kind === "waiting") return true;
+  return why.kind === "dated" && !r.ahead && comingBucket(r.group) === null && (why.members?.length ?? 1) <= 1;
 }
 
 /**

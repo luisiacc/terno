@@ -39,8 +39,8 @@ beforeEach(() => {
 });
 afterEach(() => setApp({ today: false, selectedId: null }));
 
-it("Archive takes out only a person waiting on your answer; Trash and Spam every row; nothing else any", () => {
-  expect(feedRowsLeaving("archive", [1, 2])).toEqual(["waiting:2"]);
+it("Archive takes out a person waiting on your answer and a shown item of the mail's (plan 410); Trash and Spam every row; nothing else any", () => {
+  expect(feedRowsLeaving("archive", [1, 2])).toEqual(["dated:1", "waiting:2"]);
   expect(feedRowsLeaving("trash", [1, 2])).toEqual(["dated:1", "waiting:2"]);
   expect(feedRowsLeaving("spam", [1])).toEqual(["dated:1"]);
   expect(feedRowsLeaving("markRead", [2])).toEqual([]);
@@ -48,9 +48,23 @@ it("Archive takes out only a person waiting on your answer; Trash and Spam every
 
 it("plan 277: Archive keeps a promise of yours (its follow-up stays); Delete takes it out", () => {
   const promise = (id: number, members: { source: string; id: number }[]) => ({ id: `promise:${id}`, threadId: id, entry: { why: { kind: "promise", members } }, task: {} });
-  useToday.setState({ rows: [task(1), promise(5, [{ source: "promise", id: 5 }]), promise(6, [{ source: "promise", id: 6 }, { source: "dated", id: 9 }])] as never });
-  expect(feedRowsLeaving("archive", [1, 5, 6])).toEqual([]);
+  useToday.setState({ rows: [promise(5, [{ source: "promise", id: 5 }]), promise(6, [{ source: "promise", id: 6 }, { source: "dated", id: 9 }])] as never });
+  expect(feedRowsLeaving("archive", [5, 6])).toEqual([]);
   expect(feedRowsLeaving("trash", [5])).toEqual(["promise:5"]);
+});
+
+it("plan 410: Archive leaves for the backend a merged row, one under Coming up and a history line", () => {
+  const dated = (id: number, over: object, members?: { source: string; id: number }[]) => ({ id: `dated:${id}`, threadId: id, entry: { why: { kind: "dated", ...(members && { members }) } }, task: {}, ...over });
+  useToday.setState({
+    rows: [
+      dated(1, {}, [{ source: "dated", id: 1 }]),
+      dated(2, {}, [{ source: "dated", id: 2 }, { source: "promise", id: 7 }]),
+      dated(3, {}, [{ source: "dated", id: 3 }, { source: "dated", id: 8 }]),
+      dated(4, { group: "coming:2026-12-20", ahead: true }),
+      { id: "line:5", threadId: 5, line: {} },
+    ] as never,
+  });
+  expect(feedRowsLeaving("archive", [1, 2, 3, 4, 5])).toEqual(["dated:1"]);
 });
 
 it("with nothing open the keys' row is the target, and when it leaves the keys and the place go on to the next", () => {

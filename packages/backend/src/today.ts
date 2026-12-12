@@ -56,7 +56,7 @@ import {
 import { captureError } from "@terno/core/diag";
 import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { ANSWERED_WITH_PROMISE, NEEDS_WALK, WAITING_MOMENTS_MAX, wantedAsDated, type WantedSnapshot, type DigestStored, type ItemIdentity, type ItemSnapshots, type ScheduleSnapshots, type SyncChange, type WaitingChoice, type WaitingSnapshot } from "@terno/store";
+import { ANSWERED_WITH_PROMISE, isWantedId, NEEDS_WALK, WAITING_MOMENTS_MAX, wantedAsDated, type WantedPatch, type WantedSnapshot, type DigestStored, type ItemIdentity, type ItemSnapshots, type ScheduleSnapshots, type SyncChange, type WaitingChoice, type WaitingSnapshot } from "@terno/store";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { digestOrder } from "./content-order";
 import type { BackendCore as Backend } from "./core";
@@ -99,6 +99,21 @@ const SUMMARY_LINE_CHARS = 160;
 const SUMMARY_LINES_MAX = 100;
 /** plan 210 (iteration 2): the acts on items kept for Undo */
 const UNDO_KEPT = 50;
+
+/** Keeps an act's Undo by its id, the oldest let go past `UNDO_KEPT`; the id. */
+function kept<T>(undo: Map<string, T>, id: string, before: T): string {
+  undo.set(id, before);
+  while (undo.size > UNDO_KEPT) undo.delete(undo.keys().next().value!);
+  return id;
+}
+
+/** Plan 410: what an archive finished in What matters, a row's items at a time, for its Undo */
+export interface ArchivedItems {
+  rows: ItemSnapshots[];
+  wanted: WantedSnapshot[][];
+}
+
+export const finishedNothing = (i: ArchivedItems): boolean => i.rows.length === 0 && i.wanted.length === 0;
 
 export interface TodayOps {
   archive(ids: number[], narrow: (chunk: number[]) => Promise<number[]>, progress: (done: number) => void): Promise<{ undoId: number | null }>;
@@ -1149,16 +1164,31 @@ export class TodayService {
   }
 
   async act(seen: readonly ItemSeen[], action: "done" | "dismiss" | "later", until?: number): Promise<{ undoId: string | null }> {
-    const { store } = this.b;
-    const now = this.b.now();
     // plan 249: an item the user's words brought (a negative id) is its own, linked to nothing: the wanted store acts on it
     if (seen.some((r) => r.source === "dated" && r.id < 0)) return this.actWanted(seen, action, until);
     const stale = () => new RpcError("STALE", L(seen[0]?.source === "promise" ? "errors.followups.changed" : "errors.dated.changed"));
+    const now = this.b.now();
     if (action === "later" && (until === undefined || until <= now)) throw new RpcError("BAD_REQUEST", L("errors.dated.later"));
+    const before = await this.actRow(seen, action, until, now);
+    if (!before) throw stale();
+    const undoId = kept(this.undo, `t${++this.undoSeq}`, before);
+    this.changed();
+    if (before.promises.length) await this.b.followups.look();
+    return { undoId };
+  }
+
+  /**
+   * The act on a row (its members, what its promises answer), alone with the matcher, recorded for the other devices: the
+   * items as they were, or null when one changed since it was seen, or `only` (given what the row is now) refused it.
+   */
+  private async actRow(seen: readonly ItemSeen[], action: "done" | "dismiss" | "later", until: number | undefined, now: number, only?: (items: RowItems) => Promise<boolean>): Promise<ItemSnapshots | null> {
+    const { store } = this.b;
     let sync: SyncChange | null = null;
     // (Codex code review of iteration 2) alone with the matcher: no member joins between reading the members and the write
     const before = await this.links.exclusive(async () => {
-      const { at, datedNow, promisesNow, answered } = await this.rowItems(seen, action === "done");
+      const items = await this.rowItems(seen, action === "done");
+      if (only && !(await only(items))) return null;
+      const { at, datedNow, promisesNow, answered } = items;
       // the third panel round: Later's own rule on each dated one (a timed item still ahead, before its moment; a Plan, its end)
       if (action === "later" && datedNow.some((r) => (laterBefore(r, now) ?? Infinity) <= until!)) throw new RpcError("BAD_REQUEST", L("errors.dated.laterLate"));
       const patch = patchesFor(action, now, until);
@@ -1175,14 +1205,8 @@ export class TodayService {
         sync,
       );
     });
-    if (!before) throw stale();
-    this.b.aiActs.written(sync);
-    const undoId = `t${++this.undoSeq}`;
-    this.undo.set(undoId, before);
-    while (this.undo.size > UNDO_KEPT) this.undo.delete(this.undo.keys().next().value!);
-    this.changed();
-    if (before.promises.length) await this.b.followups.look();
-    return { undoId };
+    if (before) this.b.aiActs.written(sync);
+    return before;
   }
 
   /**
@@ -1231,16 +1255,20 @@ export class TodayService {
     if (seen.some((r) => r.source !== "dated" || r.id >= 0)) throw stale();
     const state = action === "done" ? "done" : "dismissed";
     const patch = action === "later" ? { deferredUntil: until! } : { state, closedReason: "user", closedAt: now } as const;
+    const before = await this.writeWanted(seen, patch);
+    if (!before) throw stale();
+    const undoId = kept(this.wantedUndo, `n${++this.undoSeq}`, before);
+    this.changed();
+    return { undoId };
+  }
+
+  /** Plan 249: the wanted items as seen (negative ids) changed by `patch`, all or none, recorded for sync: as they were, or null when one changed. */
+  private async writeWanted(seen: readonly { id: number; revision: number }[], patch: WantedPatch): Promise<WantedSnapshot[] | null> {
     const rows = this.b.aiActs.syncing ? await Promise.all(seen.map((r) => this.b.store.whatMatters.wanted.get(-r.id))) : [];
     const sync = await this.b.aiActs.items(rows.flatMap((r) => (r ? [{ source: "wanted" as const, row: { ...r, ...patch } }] : [])));
     const before = await this.b.store.whatMatters.wanted.act(seen.map((r) => ({ id: -r.id, revision: r.revision, patch })), sync);
-    if (!before) throw stale();
-    this.b.aiActs.written(sync);
-    const undoId = `n${++this.undoSeq}`;
-    this.wantedUndo.set(undoId, before);
-    while (this.wantedUndo.size > UNDO_KEPT) this.wantedUndo.delete(this.wantedUndo.keys().next().value!);
-    this.changed();
-    return { undoId };
+    if (before) this.b.aiActs.written(sync);
+    return before;
   }
 
   /** An act's Undo: every item back as it was, or none when one changed since. */
@@ -1248,21 +1276,125 @@ export class TodayService {
     const wanted = this.wantedUndo.get(undoId);
     if (wanted) {
       this.wantedUndo.delete(undoId);
-      // plan 320 §6: each item as the Undo leaves it (reopened, its Later back), recorded with it
-      const rows = this.b.aiActs.syncing ? await Promise.all(wanted.map((w) => this.b.store.whatMatters.wanted.get(w.id))) : [];
-      const sync = await this.b.aiActs.items(wanted.flatMap((w, i) => (rows[i] ? [{ source: "wanted" as const, row: { ...rows[i], ...w } }] : [])));
-      if (!(await this.b.store.whatMatters.wanted.restore(wanted, sync))) throw new RpcError("STALE", L("errors.dated.changed"));
-      this.b.aiActs.written(sync);
+      if (!(await this.putBackWanted(wanted))) throw new RpcError("STALE", L("errors.dated.changed"));
       this.changed();
       return;
     }
     const before = this.undo.get(undoId);
     if (!before) return;
     this.undo.delete(undoId);
-    const sync = await this.b.aiActs.items(await this.restored(before));
-    if (await this.b.store.today.restore(before, sync)) this.b.aiActs.written(sync);
+    await this.putBack(before);
     this.changed();
     if (before.promises.length) await this.b.followups.look();
+  }
+
+  /** An act's items back as they were, recorded for the other devices; false when one changed since. */
+  private async putBack(before: ItemSnapshots): Promise<boolean> {
+    const sync = await this.b.aiActs.items(await this.restored(before));
+    const back = await this.b.store.today.restore(before, sync);
+    if (back) this.b.aiActs.written(sync);
+    return back;
+  }
+
+  /** Plan 249: the same for the user's words' items */
+  private async putBackWanted(before: readonly WantedSnapshot[]): Promise<boolean> {
+    // plan 320 §6: each item as the Undo leaves it (reopened, its Later back), recorded with it
+    const rows = this.b.aiActs.syncing ? await Promise.all(before.map((w) => this.b.store.whatMatters.wanted.get(w.id))) : [];
+    const sync = await this.b.aiActs.items(before.flatMap((w, i) => (rows[i] ? [{ source: "wanted" as const, row: { ...rows[i], ...w } }] : [])));
+    const back = await this.b.store.whatMatters.wanted.restore(before, sync);
+    if (back) this.b.aiActs.written(sync);
+    return back;
+  }
+
+  // ─── plan 410: Archive is Done ───────────────────────────────────────────
+
+  /**
+   * Plan 410: the conversations with an open item What matters may show (its own or the user's words'), read once before an
+   * archive's slices (each slice moves mail, which reads the items again: Codex critique #12). Empty while What matters,
+   * or its dated items, are off.
+   */
+  async itemThreads(): Promise<Set<number>> {
+    const settings = await readSettings(this.b.store);
+    if (!(await this.archiveEnds(settings))) return new Set();
+    return new Set((await this.withWanted(await this.datedRows())).map((r) => r.threadId));
+  }
+
+  private async archiveEnds(settings: AppSettings): Promise<boolean> {
+    return !!settings.dated?.enabled && { ...DEFAULT_TODAY, ...settings.today }.show && (await this.available(settings));
+  }
+
+  /**
+   * Plan 410 (the owner): archiving conversations is Done on the rows What matters shows of their mail now, each the row's
+   * own Done (its members, recorded for the other devices), one row at a time, so one changed since doesn't keep the others
+   * open. A row is ended when it's shown (not under Coming up, not hidden by the user's words), holds no promise of yours
+   * (plan 277: those survive Archive) and none of its mail is left in the Inbox (a same-thing member still there keeps it).
+   * What it closed goes into `into` as each commits, for the archive's Undo (`unarchived`).
+   */
+  async archived(threadIds: readonly number[], into: ArchivedItems): Promise<void> {
+    const { store } = this.b;
+    const settings = await readSettings(store);
+    if (!(await this.archiveEnds(settings))) return;
+    const archived = new Set(threadIds);
+    // (the common archive has no item: the cached open ones say so before anything is projected)
+    const open = new Set((await this.withWanted(await this.datedRows())).flatMap((r) => (archived.has(r.threadId) ? [r.id] : [])));
+    if (!open.size) return;
+    // the list's own rows, as an agent reads them: nothing refreshed, no words asked about
+    const { rows } = await this.project(this.b.now(), settings, { forAgent: true });
+    const ending = rows.flatMap((r) => {
+      const item = r.why.kind === "dated" ? r.why.item : undefined;
+      if (!item || r.group === "comingUp") return [];
+      const members = r.why.members ?? [{ source: "dated" as const, id: item.id }];
+      if (members.some((m) => m.source === "promise") || !members.some((m) => open.has(m.id))) return [];
+      return [{ source: "dated" as const, id: item.id, revision: item.revision }];
+    });
+    const now = this.b.now();
+    const done = { state: "done", closedReason: "user", closedAt: now } as const;
+    let closed = false;
+    try {
+      for (const seen of ending) {
+        // (a row at a time, each its own write: a sweep's thousand never hold the backend past a slice)
+        await this.b.yieldTurn();
+        if (isWantedId(seen.id)) {
+          const before = await this.writeWanted([seen], done);
+          if (before) into.wanted.push(before);
+          closed ||= !!before;
+          continue;
+        }
+        const before = await this.actRow([seen], "done", undefined, now, async ({ datedNow, promisesNow }) => {
+          if (promisesNow.length) return false;
+          const threads = await store.threads.summaries([...new Set(datedNow.map((r) => r.threadId))]);
+          return threads.every((t) => t.inInbox === false);
+        }).catch((error: unknown) => {
+          // gone since it was shown: nothing to finish
+          if (error instanceof RpcError && error.code === "STALE") return null;
+          throw error;
+        });
+        if (before) into.rows.push(before);
+        closed ||= !!before;
+      }
+    } finally {
+      if (closed) this.changed();
+    }
+  }
+
+  /**
+   * Plan 410: an archive's Undo: what it finished open again, each row as it was; one changed since (Done again, settled)
+   * stays as it is. Each leaves `items` once its write answered, so a retry after a failure goes on from the one that failed.
+   */
+  async unarchived(items: ArchivedItems): Promise<void> {
+    let back = false;
+    try {
+      for (; items.rows.length; items.rows.shift()) {
+        await this.b.yieldTurn();
+        back = (await this.putBack(items.rows[0]!)) || back;
+      }
+      for (; items.wanted.length; items.wanted.shift()) {
+        await this.b.yieldTurn();
+        back = (await this.putBackWanted(items.wanted[0]!)) || back;
+      }
+    } finally {
+      if (back) this.changed();
+    }
   }
 
   // ─── plan 210 (iteration 4): Change… ────────────────────────────────────

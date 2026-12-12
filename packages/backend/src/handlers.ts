@@ -1,4 +1,4 @@
-import { log } from "@terno/core/diag";
+import { captureError, log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
 import { planState } from "./plan";
@@ -20,6 +20,7 @@ import { followFolderFilters, SimilarFilters } from "./similar";
 import { UI_LOCALE_KEY } from "./forwarding";
 import { findUnsubscribe, runUnsubscribe } from "./unsubscribe";
 import { gather, leaveTop, leftNothing, nothingLeft, returnTop, type TopLeft } from "./inbox-top";
+import { finishedNothing, type ArchivedItems } from "./today";
 import { StorageMaintenance } from "./storage";
 import { AGENT_ATTACHMENT, AgentFileCancelled, locateForAgent } from "./agent-attachments";
 import { FolderExports } from "./folder-export";
@@ -233,6 +234,16 @@ export function createHandlers(b: Backend): Handlers {
     const before: MessageState[] = [];
     // plans 87, 142, 179: what the Inbox's top held ends when its conversation is put away (else the top brings it back); Undo restores it
     const left = nothingLeft();
+    // plan 410: what What matters showed of the archived mail, Done with it once the slices are through (one projection,
+    // only over the conversations that have an item, read once); Undo opens it again
+    const items: ArchivedItems = { rows: [], wanted: [] };
+    // (a What matters read that fails never stops the archive: its items are only left open)
+    const itemThreads = action === "archive" ? await b.today.itemThreads().catch((error: unknown) => (captureError(error, { code: "ai.failed" }), null)) : null;
+    const withItems: number[] = [];
+    // (a consequence of the archive, never its failure: the mail has moved)
+    const finishItems = async () => {
+      if (withItems.length) await b.today.archived(withItems.splice(0), items).catch((error: unknown) => captureError(error, { code: "ai.failed" }));
+    };
     let done = 0;
     const run = async (slice: number[]) => {
       // a sweep re-reads what it may still touch, in the same turn as the act (plan 63: a star added meanwhile wins)
@@ -243,6 +254,8 @@ export function createHandlers(b: Backend): Handlers {
       b.opsQueued(r.opIds);
       b.reconcileFlags(r.flagReconcileAccounts);
       b.notifyChanged(r.threadIds);
+      // (gathered as the mail commits: a failure after it still finishes these with the partial Undo)
+      if (itemThreads?.size) for (const t of chunk) if (itemThreads.has(t)) withItems.push(t);
       if (ENDS_TOP.has(action)) gather(left, await leaveTop(b, chunk));
       progress?.((done += slice.length));
     };
@@ -252,21 +265,27 @@ export function createHandlers(b: Backend): Handlers {
       else await b.runBudgeted([...threadIds], run);
     } catch (error) {
       // the slices that committed stay undoable: the error carries their undo
-      if (!o.partialUndo || (before.length === 0 && leftNothing(left))) throw error;
-      const undoId = remember(before, left);
+      if (o.partialUndo) await finishItems();
+      if (!o.partialUndo || (before.length === 0 && leftNothing(left) && finishedNothing(items))) throw error;
+      const undoId = remember(before, left, items);
       if (error instanceof RpcError) throw new RpcError(error.code, error.message, { undoId }, { expected: error.expected, diag: error.diag, i18n: error.i18n, cause: error });
       throw new RpcError("INTERNAL", error instanceof Error ? error.message : String(error), { undoId }, { expected: false, cause: error });
     }
+    await finishItems();
     // what an undo puts back: these messages, exactly as they were
-    return { threads: [...changed], undoId: before.length || !leftNothing(left) ? remember(before, left) : null };
+    return { threads: [...changed], undoId: before.length || !leftNothing(left) || !finishedNothing(items) ? remember(before, left, items) : null };
   };
   const undoJournal = new UndoJournal();
   /** plans 87, 142, 179: what the Inbox's top held that an action ended, by its undo id (as many as the journal keeps) */
   const endedTop = new Map<number, TopLeft>();
-  const remember = (before: MessageState[], left: TopLeft = nothingLeft()) => {
+  /** plan 410: What matters' items an archive finished, by its undo id */
+  const endedItems = new Map<number, ArchivedItems>();
+  const remember = (before: MessageState[], left: TopLeft = nothingLeft(), items: ArchivedItems | null = null) => {
     const id = undoJournal.remember(before);
     if (!leftNothing(left)) endedTop.set(id, left);
     for (const key of endedTop.keys()) if (endedTop.size > 16) endedTop.delete(key);
+    if (items && !finishedNothing(items)) endedItems.set(id, items);
+    for (const key of endedItems.keys()) if (endedItems.size > 16) endedItems.delete(key);
     return id;
   };
   /** Puts these messages back as they were: one store command (transaction, ops per account) per slice, like the action. */
@@ -401,6 +420,10 @@ export function createHandlers(b: Backend): Handlers {
         return new Set([...left, ...restored]).size;
       });
       endedTop.delete(undoId);
+      // plan 410: the items it finished, once their mail is back (a failure keeps those not tried yet for the retry)
+      const items = endedItems.get(undoId);
+      if (items) await b.today.unarchived(items);
+      endedItems.delete(undoId);
       return count;
     } catch (error) {
       // restoring is idempotent: a retry repeats all of it

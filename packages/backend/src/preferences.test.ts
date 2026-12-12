@@ -489,6 +489,21 @@ describe("the Codex code review of plan 249", () => {
     expect(rows.map((r) => r.id)).toEqual([-w!.id]);
   });
 
+  it("plan 410: archiving its mail is Done on a row the words brought, and the archive's Undo brings it back", async () => {
+    const t = await setup();
+    t.model.compile = () => compiled([{ said: "Show sales at REI", effect: "show", about: "a sale from REI", cues: ["REI"] }]);
+    await t.words("Show sales at REI");
+    t.model.wanted = () => json({ items: [{ rules: ["r1"], kind: "expire", text: "REI sale ends", quote: "Our members sale ends November 15.", due: "2026-11-15", time: null }] });
+    const sale = await t.receive({ from: rei, ...SALE });
+    await t.settled();
+    expect(await t.threads()).toContain(sale);
+    const { undoId } = await t.client.call("threads.act", { threadIds: [sale], action: "archive" });
+    expect(await t.threads()).not.toContain(sale);
+    expect(await t.backend.store.whatMatters.wanted.active()).toEqual([]);
+    await t.client.call("threads.undo", { undoId: undoId! });
+    expect(await t.threads()).toContain(sale);
+  });
+
   it("the look back's yes is for the words it was said to: its marks under other words are dropped, never read", async () => {
     const t = await setup();
     t.model.dated = () => dated();
