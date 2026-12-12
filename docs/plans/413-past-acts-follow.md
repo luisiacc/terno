@@ -361,3 +361,77 @@ Astra's code review"). Each test was checked to fail with its fix taken out: twe
 - The phone's worker bundles don't include `@terno/backend`, so this series changes none of them. Running
   `pnpm --filter @terno/mobile workers` changed the bundle only through another agent's uncommitted i18n strings, so it
   was left as committed.
+
+## Revisions after Astra's re-check
+
+Codex (Astra) re-checked round one's fixes on 2026-12-12 and found five problems left. Each is fixed in `0b0e82ecd`, with a
+test in `packages/backend/src/sync/kinds/acts.test.ts` ("plan 413, Astra's re-check"). Each part of each fix was taken out
+on its own and its test failed: ten removals.
+
+1. **A row closed through a link here went up as this device's own Done.**
+   - The problem: B, two minutes slow, alone links X and Y. A finishes X, then puts Y off a minute later. B lands X's Done,
+     which closes Y through the link at A's moment. B's past pass then uploaded Y's Done at that moment plus B's offset,
+     two minutes later than it was made, so it beat A's newer Later. B itself also kept Y closed against that Later, because
+     it weighed Y's closing as its own decision.
+   - The fix: before another device's act changes rows along with its own, each linked row gets a local note of that act
+     (`ACT_LINK_KIND`, `act.link`): its clock and the moment it leaves the row (`{ at, on: "closed" | "changed" }`).
+     - Done, Remove and Hand to… note the members and the requests they settle. Change… notes the open members whose day
+       it moves.
+     - The note is a mirror row keyed by the row (`dated:12`) and bound to its thread. Its kind isn't in the registry, so
+       no pull, upload, past pass or epoch requeue ever reads or sends it.
+     - It's anchored to its message, so the shared prune takes it 30 days after its thread goes. It's written before the
+       change: a note left without its change explains nothing, because its moment isn't the row's.
+   - The past page leaves out a row a note explains (`explained`). The guard weighs a row a note explains by the note's
+     clock (`ActGuard.notes` in `decidedSince`).
+   - Test: B two minutes slow and alone linking AJ1 and AJ2, the case above. Both Macs end with AJ2 open and put off.
+     Removing the note from the past page fails it; so do removing it from the guard and removing the closing's note.
+2. **A linked row's day, changed by another device, was weighed on this device's clock.**
+   - The problem: B, two minutes slow, links X and Y. A changes Y's day, then finishes X a minute later. `decidedAfter`
+     added B's offset to A's `changedAt`, so Y looked decided after X's Done and stayed open.
+   - The fix: the guard's `linked` (it replaces `newer`) gives each linked row the clock of the act that put it as it is,
+     besides whether an act of its own is newer. That act is one of the row's own records, made at the moment the row keeps
+     (`leftAt`), or a note (finding 1), or one applied in the current page. Only a decision nothing recorded is weighed by
+     its moment plus this device's offset.
+   - Test: the case above. B's AK2 closes with AK1's newer Done. Removing `put` fails it; so does removing the Change…'s
+     note (AK2's Change… also moves AK1 on B, and AK1's own guard needs that note).
+3. **The kind-and-day fallback ignored ambiguity on the act's device.**
+   - The problem: A reads water and electricity bills due the same day. B reads only electricity. A's Done on water closed
+     B's electricity.
+   - The fix: an act carries `oneKind: true` when its device read only one item of that source, kind and day in the
+     message (`lonely` counts both). The fallback needs it, or `one`, and exactly one such item here.
+     - Acts recorded before this change have neither, so they never use the fallback; they wait. Acts shipped in 1.1.0 that
+       relied on it now leave their item open: the safe side.
+   - Test: the case above. B's electricity stays open and the act waits. Removing the check fails it.
+4. **A resumed sweep skipped the keys before its cursor.**
+   - The problem: a sweep stopped after saving its cursor. While syncing was off, a reader wrote the row of a waiting act
+     whose key sorts before that cursor. The next sweep resumed after the cursor and finished without it.
+   - The fix: the sweep's state is now `{ after, upto }` (`LandRun`; an earlier build's bare key reads as `after`). A sweep
+     resumed at a cursor walks once more from the start to that cursor before it's done. A wrap resumed again does the same
+     from its own cursor, so each start makes progress.
+     - The wrap ends at the cursor's key found by equality, not by comparing keys, since the stores' key order isn't
+       assumed to be JavaScript's. If that key is gone, the wrap walks to the end.
+   - Test: an act waits, with 500 other waiting acts after it. The next start's sweep stops as it reads its second page.
+     The reader writes the row while syncing is off, and the act lands at the start after. Removing the wrap fails it.
+5. **The past pass's start was kept on this device's clock.**
+   - The problem: a pass completed while the clock was two minutes fast. After the clock was corrected, a Done made a
+     minute later sorted before the saved start, and every later pass missed it.
+   - The fix: a pass's start (`run.started`, then `done`) is kept on the server's time. It's turned into this device's
+     clock with the offset learned by the pull just made (`from - offset`) when a page is read.
+   - Tests, two cases: a pass two minutes fast with the clock then corrected, and a pass on time with the clock then two
+     minutes slow. Each Done made a minute later goes up. Keeping the start on the device's clock fails the first case.
+     Leaving out the conversion fails the second.
+
+### Results (2026-12-12, load 3–6)
+
+- `pnpm typecheck` and `pnpm lint`: clean.
+- Both conformance suites (`store.conformance.test.ts`, `idb.conformance.test.ts`): 2051 passed, 1 skipped. No store
+  changed.
+- `acts.test.ts`, `engine.test.ts`, `kinds/threads.test.ts`, `devices.test.ts`, `joining.test.ts`: 141 passed. The other
+  sync suites (calls, keys, categories, choices, personal, signatures, pairing, scheduled-sync): 127 passed.
+- `share-acts.test.ts` against the Worker: 2 passed.
+- `acts.perf.test.ts`, run twice at load about 5: passed both times.
+  - The upload's longest stall was 15.9 to 24.3 ms, against 30 ms.
+  - The sweep took 819 to 1,030 ms. Its longest stall was 19.9 to 28.2 ms, with one run at 45.6 ms; the gate takes the
+    best of three.
+  - The sweep's work is unchanged unless it's resumed. Notes are read only for linked rows.
+- The phone's worker bundles don't include this code (no `@terno/backend`), so none was regenerated.
