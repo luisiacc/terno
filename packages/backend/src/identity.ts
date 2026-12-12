@@ -143,6 +143,8 @@ export async function sameAccount(b: Backend, stamp: { id: number; email: string
 
 const sameBytes = (a: Uint8Array | null, c: Uint8Array) => !!a && a.length === c.length && a.every((v, i) => v === c[i]);
 const invalidRenewal = () => new RpcError("BAD_REQUEST", L("errors.google.invalidResponse"));
+/** what Google's own sign-in says when it refuses (`gmail-sign-in.ts`): shown in its words on a reconnect */
+const GOOGLE_REFUSALS: ReadonlySet<string> = new Set(["errors.google.denied", "errors.google.adminPolicy", "errors.google.mailScopeRequired", "errors.google.invalidResponse"]);
 const persistenceFailed = () => new RpcError("BAD_REQUEST", L("errors.secret.replaceFailed"));
 
 async function credentialSnapshot(b: Backend, accountId: number, flow: AbortController, key: "refreshToken" | "password"): Promise<Uint8Array | null> {
@@ -263,7 +265,9 @@ export async function connectExistingGoogle(b: Backend, account: Account, flow: 
     // Google's own refusals (declined, an administrator's policy, no mail access; Astra's plan 379 review); anything
     // else stays Google's invalid answer
     // in its own words, still the person's request refused (BAD_REQUEST), never our failure
-    if (isSignInEnded(error) || error instanceof ProviderError) throw new RpcError("BAD_REQUEST", error.message, undefined, { i18n: error.i18n, cause: error });
+    // Google's refusals only, by their catalog words: any other provider error carries the provider's raw detail, which a
+    // reconnect never shows (account-errors.spec: "a fixed safe Google failure")
+    if (isSignInEnded(error) || (error instanceof ProviderError && error.i18n !== undefined && GOOGLE_REFUSALS.has(error.i18n.key))) throw new RpcError("BAD_REQUEST", error.message, undefined, { i18n: error.i18n, cause: error });
     throw invalidRenewal();
   }
   b.assertSignIn(account.id, flow);

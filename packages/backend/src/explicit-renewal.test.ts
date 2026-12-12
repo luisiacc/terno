@@ -404,6 +404,9 @@ describe.each(["SQL", "IndexedDB"] as const)("%s deliberate credential renewal",
       t.connect.mockImplementationOnce(async () => { throw new ProviderError(L(key), false); });
       expect(await outcome(t.client.call("accounts.reconnect", { id: t.account.id }))).toMatchObject({ error: { i18n: { key } } });
     }
+    // any other provider error carries the provider's own detail: never shown, Google's invalid answer instead
+    t.connect.mockImplementationOnce(async () => { throw new ProviderError(L("errors.couldNotConnect", { detail: "[AUTHENTICATIONFAILED] raw provider words" }), false); });
+    expect(await outcome(t.client.call("accounts.reconnect", { id: t.account.id }))).toMatchObject({ error: { i18n: { key: "errors.google.invalidResponse" } } });
     expect(await t.backend.provider(t.account.id)).not.toBeNull();
   });
 
