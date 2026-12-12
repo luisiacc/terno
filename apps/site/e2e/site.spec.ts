@@ -1231,10 +1231,15 @@ test("Horizon loads its landscape and links to the example and downloads in both
     } });
   });
   const ridges = page.waitForResponse(r => /\/assets\/ridges-.*\.webp$/.test(r.url()));
+  const panorama = page.waitForResponse(r => /\/assets\/download-panorama-.*\.webp$/.test(r.url()));
   for (const [path, width] of [["/", 1440], ["/es/", 390], ["/", 320]] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(path);
     expect((await ridges).ok()).toBe(true);
+    expect((await panorama).ok()).toBe(true);
+    const closing = page.locator(".horizon-closing");
+    await expect(closing).toHaveCSS("background-image", /download-panorama-.*\.webp/);
+    await expect(closing).toHaveCSS("background-size", /cover$/);
     const hero = page.locator(".horizon-hero");
     await hero.locator('a[href="#what-matters"]').press("Enter");
     await expect(page.locator("#what-matters h2")).toBeInViewport();
