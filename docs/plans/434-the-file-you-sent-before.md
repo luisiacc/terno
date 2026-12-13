@@ -186,7 +186,7 @@ It sits in the quote row's aside, as "Add Ana to Cc" does: at the row's far end,
 - **Store perf (`sent-files-perf`, both stores at 50k threads):**
   - 20,000 sent messages to a look-alike address (three in four with files, one in fifty with a 1,200-address Cc), the asker's 30 with a file each;
   - p95 for someone written to and for someone never written to (the whole window walked), and the longest event-loop hold;
-  - budgets: SQLite 60 / 60 ms, hold 16 ms; IndexedDB 60 / 120 ms, hold 32 ms.
+  - budgets: SQLite 80 / 60 ms, hold 16 ms; IndexedDB 60 / 120 ms, hold 32 ms (see As built).
 - **Renderer unit (`components/composer/sent-file-offer.test.tsx`, jsdom, the real hook and line):**
   - the hook calls the RPC once per draft (not again on a keystroke or rerender);
   - no call when there's no ask, or the source is spam, mine, or a list's;
@@ -262,7 +262,7 @@ The store method is `attachments.sentFiles({ accountId, replyTo, threadId, only?
 ## As built
 
 - **Files:** `packages/core/src/file-ask.ts` (reading and choosing), `packages/store/src/sent-files.ts` (shared rules), `packages/db/src/sent-files.ts` and `packages/idb/src/sent-files.ts` (the two stores), the `attachments.sentFiles` RPC (renderer only, one at a time on its own count), `apps/web/src/lib/sent-file-offer.ts` (hook, attach, dismiss), `apps/web/src/components/composer/sent-file-offer.tsx` (the line), wired into `DraftSlot`'s quote row beside plan 353's Cc offer (`ReplyOffers`).
-- **Measured** (`workloads.perf.test.ts`, 50k threads, 20,000 sent messages in the way, a quiet machine): SQLite p95 27 ms found and 27 ms nowhere, longest hold 2.4 ms; IndexedDB p95 22 ms found and 25 ms nowhere, longest hold 4.8 ms. Under a load average near 20 the IndexedDB run measured 244 ms found: the gate is meant for a machine to itself.
+- **Measured** after both review rounds (`workloads.perf.test.ts`, 50k threads, 20,000 sent messages in the way, every one carrying a look-alike of the asker's address, one in ten a 150-address list, all with known files; 1-minute load about 7, never a quiet machine): SQLite p95 52 ms found and 21 ms nowhere, longest hold 10–11 ms; IndexedDB p95 39 ms found and 12–18 ms nowhere, longest hold 21–23 ms. Budgets: SQLite 80 / 60 ms, hold 16 ms; IndexedDB 60 / 120 ms, hold 32 ms. Runs taken while the load rose past 12 failed the wall-time budgets (SQLite 69 ms found, IndexedDB 109 ms found), never the holds: the gate wants the machine to itself.
 - **Screenshots:** Atelier and macOS, light and dark, the line alone and beside the Cc offer.
 
 ## What Codex's code review changed
@@ -289,7 +289,7 @@ The store method is `attachments.sentFiles({ accountId, replyTo, threadId, only?
 3. *"Q 3" lost its meaning.* A short letter group and its number are joined before words are read one by one.
 4. *An HTML-only message's text has its quoted history flattened in.* When the text asks, the ask is read again from the HTML without its trailing history (the reader's `withoutTrailingQuote`, plan 318). The HTML is parsed only then.
 5. *Logo-only messages took all 50 places.* Terno's own pictures are now left out in the stores (`offerablePart`, `OFFERABLE_PART_SQL`), so a message carrying only those takes no place. The renderer's own filter is gone.
-6. *A SQLite page of 500 rows with long lists held the loop for 24–30 ms.* SQLite reads each page 100 rows at a time, newest first, yielding between and stopping at the limit. IndexedDB puts its sent index in date order once and stops at the limit too, reading the replied-in conversation apart. The perf fixture's look-alike rows now have known files, so every list is parsed.
+6. *A SQLite page of 500 rows with long lists held the loop for 24–30 ms.* SQLite reads each page 100 rows at a time, newest first, yielding between and stopping at the limit. IndexedDB puts its sent index in date order once and walks the newest `SENT_FILES_SCAN` with files (at least SQLite's window), stopping at the limit too, reading the replied-in conversation apart. SQLite yields by time (8 ms slices of 50 rows), not after every batch. The perf fixture's look-alike rows now have known files, so every list is parsed.
 7. *The file line appearing remounted a focused "Add Bob to Cc".* Both offers live in one frame (`composer/reply-offers.tsx`), the Cc offer always in the same place.
 8. *"I told you I would resend it" and "I don't think that you need to resend it" read as asks.* The subject nearest the verb decides whose sending it is. A negation counts up to the last stop, not just the last subordinator.
 
