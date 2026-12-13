@@ -107,6 +107,48 @@ export function keepInView(el: HTMLElement, scroller: HTMLElement | null = el.cl
 }
 
 /**
+ * After the UI rating: a window made smaller with a reply open keeps the reply where it was. The browser keeps the
+ * scroll offset as the reader shrinks, so a composer whose end was in view slid under the window's edge, its Send foot
+ * (sticky) over its To row. While its end was in view (as last seen: a scroll, or a change of the reader's size or of
+ * its column's, which a reply opening or growing is), a shrink brings it back in view as its opening did, never past
+ * its own top. Sizes and scrolls are watched: no timer, nothing per frame.
+ */
+export function keepComposerOnResize(scroller: HTMLElement, pad = 16): () => void {
+  const composer = () => scroller.querySelector<HTMLElement>("[data-testid=draft-slot] form[data-testid=composer]");
+  const endInView = (el: HTMLElement) => el.getBoundingClientRect().bottom <= scroller.getBoundingClientRect().bottom - coverOf(scroller).covered + 1;
+  let was = false;
+  let height = scroller.clientHeight;
+  const look = () => {
+    const el = composer();
+    was = !!el && endInView(el);
+  };
+  const resized = () => {
+    const el = composer();
+    // (the column's own change, alone, only refreshes what was seen)
+    const shrank = scroller.clientHeight < height;
+    height = scroller.clientHeight;
+    if (el && shrank && was && !endInView(el)) {
+      const { covered, coveredTop } = coverOf(scroller);
+      const r = el.getBoundingClientRect(), s = scroller.getBoundingClientRect();
+      const overflow = r.bottom - (s.bottom - pad - covered);
+      const room = r.top - (s.top + pad + coveredTop);
+      if (overflow > 0 && room > 0) scroller.scrollTop += Math.min(overflow, room);
+    }
+    look();
+  };
+  look();
+  const watch = new ResizeObserver(resized);
+  watch.observe(scroller);
+  const column = scroller.querySelector("[data-reader-column]");
+  if (column) watch.observe(column);
+  scroller.addEventListener("scroll", look, { passive: true });
+  return () => {
+    watch.disconnect();
+    scroller.removeEventListener("scroll", look);
+  };
+}
+
+/**
  * Brings a message's top to the top of the reader (as far as the reader
  * scrolls), once it renders (a few frames at most): navigation never animates.
  */

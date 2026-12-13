@@ -24,7 +24,7 @@ import { memo, type ReactNode, type RefCallback, useCallback, useEffect, useLayo
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { reminderShort, useReminders, useRemindPopover } from "~/lib/reminders";
 import { installScrollHairline } from "~/lib/scroll-hairline";
-import { cancelReaderScroll, keepInView, revealMessage } from "~/lib/reader-scroll";
+import { cancelReaderScroll, keepComposerOnResize, keepInView, revealMessage } from "~/lib/reader-scroll";
 import { locateMessage } from "~/lib/flash";
 import { takeSent } from "~/lib/sent-reveal";
 import { OpenHead, Recipients } from "./message-head";
@@ -1480,6 +1480,11 @@ function ReaderContent() {
   useEffect(() => {
     const [root, sentinel, bar] = [scrollerRef.current, sentinelRef.current, toolbarRef.current];
     return open && root && sentinel && bar ? installScrollHairline(root, sentinel, bar) : undefined;
+  }, [open]);
+  // a smaller window keeps an open reply in view (the UI rating's live resize)
+  useEffect(() => {
+    const root = scrollerRef.current;
+    return open && root ? keepComposerOnResize(root) : undefined;
   }, [open]);
 
   // the toolbar's words: measured again when its width or its set of buttons changes (never on a thread that keeps the same set);

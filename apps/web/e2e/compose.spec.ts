@@ -812,6 +812,18 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await stabilize(page);
     await axeBothModes(page, "[data-testid=compose-sent-file]");
   });
+  await scenario("a window made smaller with the reply open keeps it in view: its offer and its fields clear of the Send foot (the UI rating's live resize)", async () => {
+    const size = page.viewportSize()!;
+    const foot = composer(page).locator("[data-draft-foot]");
+    expect((await composer(page).boundingBox())!.y + (await composer(page).boundingBox())!.height).toBeLessThanOrEqual(size.height);
+    await page.setViewportSize({ width: size.width, height: 560 });
+    await expect(offer).toBeInViewport({ ratio: 1 });
+    await expect(composer(page).getByTestId("compose-send")).toBeInViewport({ ratio: 1 });
+    // the foot sticks at the reader's end: nothing it would cover (the To row, the offer) sits under it
+    const footTop = (await foot.boundingBox())!.y;
+    for (const l of [composer(page).getByTestId("compose-to-field"), offer]) { const b = (await l.boundingBox())!; expect(b.y + b.height).toBeLessThanOrEqual(footTop); }
+    await page.setViewportSize(size);
+  });
   await scenario("the owner: narrower, with no room for both, the file stays on the quote's line and “Add Bob to Cc” goes under it, both at the right edge", async () => {
     const size = page.viewportSize()!;
     const box = async (id: string) => (await (id === "discard" ? composer(page).getByTestId("compose-discard") : page.getByTestId(id)).boundingBox())!;
