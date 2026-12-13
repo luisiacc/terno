@@ -264,20 +264,33 @@ export function openReady(ready: ReadyTask): void {
 export function openTaskDraft(handoff: AskTaskHandoff, question: string): void {
   useAsk.setState({ readyDraft: null });
   closePalette();
-  const failed = () => {
+  const said = (key: "ask.task.failed" | "ask.task.sourceGone") => () => {
     // Ask is closed by now: said where the user is, the words kept in Ask for another go
-    useAsk.setState({ notice: { question, text: t("ask.task.failed") } });
-    snack.error(t("ask.task.failed"));
+    useAsk.setState({ notice: { question, text: t(key) } });
+    snack.error(t(key));
   };
+  const failed = said("ask.task.failed");
   // the composer takes focus: only once the palette has gone and handed its own back, which would cancel it
   void dialogGone()
-    .then((gone) => (gone ? writeFromAsk(handoff) : "failed"))
+    .then(async (gone) => {
+      if (!gone) return "failed";
+      // the email it's about, as it is now: a row that waited may find it moved to Spam or Trash, or gone (Codex review)
+      if (handoff.sourceMessageId !== null && !(await sourceStillThere(handoff.sourceMessageId))) return "gone";
+      return writeFromAsk(handoff);
+    })
     .then((landed) => {
-      if (landed === "failed") failed();
+      if (landed === "gone") said("ask.task.sourceGone")();
+      else if (landed === "failed") failed();
       // the conversation's own draft is the user's: it opens as it was, and Ask writes nothing over it
       else if (landed === "exists") snack(t("ask.task.draftExists"));
       else if (typeof landed === "object") snack(t("ask.task.replyElsewhere", { who: landed.audience }));
     }, failed);
+}
+
+/** Whether a task's email is still in the mail it may use: not gone, nor in Spam or Trash. */
+async function sourceStillThere(messageId: number): Promise<boolean> {
+  const views = await client.call("ai.askSources", { messageIds: [messageId] });
+  return views[messageId]?.state === "ok";
 }
 
 /** Plan 446: the answer to a task's choice: a pick, or (when it allows one) a typed address. */

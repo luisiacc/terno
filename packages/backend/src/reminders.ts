@@ -102,10 +102,12 @@ export class Reminders {
 
   /** Sets one reminder on these threads (all or none). */
   /** Plan 446: `ifAbsent`, only threads with no reminder now (Ask's are create-only: they never replace one). */
-  async set(threadIds: readonly number[], dueAt: number, kind: Reminder["kind"], o: { ifAbsent?: boolean } = {}): Promise<{ rows: Reminder[]; replaced: Reminder[] } | null> {
+  async set(threadIds: readonly number[], dueAt: number, kind: Reminder["kind"], o: { ifAbsent?: boolean; signal?: AbortSignal } = {}): Promise<{ rows: Reminder[]; replaced: Reminder[] } | null> {
     const setAt = this.host.now();
     const rows = threadIds.map((threadId) => ({ threadId, dueAt, kind, setAt }));
     const sync = (await this.host.sync?.set(rows)) ?? null;
+    // plan 446: a Stop up to here writes nothing (the caller says so); the write itself is one step
+    if (o.signal?.aborted) return null;
     const r = await this.host.store.reminders.put(rows, REMINDERS_MAX, { sync, ...(o.ifAbsent ? { ifAbsent: true } : {}) });
     if (!r.ok) return null;
     if (r.put.length) this.host.sync?.written(sync);

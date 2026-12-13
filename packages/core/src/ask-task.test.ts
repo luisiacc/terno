@@ -127,5 +127,11 @@ describe("plan 446 §2: a plan is the user's words, checked and frozen", () => {
     expect(spanOf(sentence, "Sam")).toBeNull();
     expect(spanOf("reply to Ana's email.", "Ana")?.text).toBe("Ana");
     expect(spanOf("write to Ana.", "Ana")?.text).toBe("Ana");
+    // round 2: an address that starts with punctuation, or the end of another's
+    expect(spanOf("write to o'connor@x.example", "connor@x.example")).toBeNull();
+    expect(spanOf("write to jane+sales@x.example", "+sales@x.example")).toBeNull();
+    expect(spanOf("write to jane+sales@x.example", "sales@x.example")).toBeNull();
+    expect(spanOf("write to <jane@x.example>", "jane@x.example")?.text).toBe("jane@x.example");
+    expect(spanOf("write to jane@x.example, saying hi", "jane@x.example")?.text).toBe("jane@x.example");
   });
 });

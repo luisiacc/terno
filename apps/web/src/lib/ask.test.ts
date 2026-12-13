@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Plan 141: what the renderer keeps of a conversation, and what ends it. The whole of it, in a page, is in e2e/ask.spec.ts. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AskSourceRef, AskTurn } from "@terno/core";
+import type { AskSourceRef, AskTaskHandoff, AskTurn } from "@terno/core";
 import type { AiSettings } from "@terno/core/rpc";
 
 const rpc = vi.hoisted(() => {
@@ -181,6 +181,15 @@ describe("a task's landing while Ask isn't showing (plan 446, Codex review)", ()
     } finally {
       setApp({ dialog: null });
     }
+  });
+
+  it("a waiting reply whose email went to Spam meanwhile opens nothing, and says so (Codex review, round 2)", async () => {
+    const { openReady } = await import("./ask");
+    const handoff = { mode: "reply", accountId: 1, to: [{ name: "Ana", email: "a@x.test" }], sourceMessageId: 9, threadId: 3, instruction: "yes", sendAt: null, referenceMessageIds: [], accounts: null } satisfies AskTaskHandoff;
+    rpc.answer.set("ai.askSources", { 9: { state: "spam", threadId: 3 } });
+    openReady({ question: "reply yes", handoff });
+    await vi.waitFor(() => expect(useAsk.getState().notice).toMatchObject({ question: "reply yes", text: "That conversation is no longer here, so nothing was set." }));
+    expect(rpc.calls.map((c) => c.method)).not.toContain("ai.compose");
   });
 });
 

@@ -122,7 +122,8 @@ export function spanOf(sentence: string, words: string | null | undefined): Span
   if (!want || want.length > TASK_WORDS_MAX) return null;
   // whole words, and an address whole (Codex review: "smith@x" copied out of "jo.smith@x" is someone else)
   const word = /^[\p{L}\p{N}]/u;
-  const before = word.test(want) ? "(?<![\\p{L}\\p{N}._%+@-])" : "";
+  // an address starts at a space, a bracket or punctuation around it, never inside another (o'connor@, jane+sales@)
+  const before = want.includes("@") ? "(?<![^\\s<>(\\[,;:\"«“])" : word.test(want) ? "(?<![\\p{L}\\p{N}._%+@-])" : "";
   const after = word.test(want.at(-1)!) ? "(?![\\p{L}\\p{N}_%+@-]|\\.[\\p{L}\\p{N}])" : "";
   const re = new RegExp(before + want.split(/\s+/).map(escape).join("\\s+") + after, "iu");
   const m = re.exec(fold(sentence));

@@ -1,5 +1,5 @@
 import { AiError, type AiTasks, type TaskTurn } from "@terno/ai";
-import { fastPath, isFullEmail, parseWhen, type AiAskResult, type AskChoice, type AskSourceRef, type AskTaskHandoff, type AskTaskPhase, type Span, type TaskPlan, type TaskRefusal } from "@terno/core";
+import { fastPath, isFullEmail, parseWhen, WRITING_REFERENCES_MAX, type AiAskResult, type AskChoice, type AskSourceRef, type AskTaskHandoff, type AskTaskPhase, type Span, type TaskPlan, type TaskRefusal } from "@terno/core";
 import { RpcError, type ParsedParamsOf } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { LOOP_REQUESTS, LOOP_TURNS, subjectKey, TaskLoop } from "./ask-task-loop";
@@ -40,6 +40,8 @@ interface Pinned {
   own: boolean;
   /** everyone not the user who wrote in that conversation: who "whoever sent it" may mean */
   senders: Person[];
+  /** its messages not from the user, newest first, as many as the writer reads as reference */
+  inbound: number[];
 }
 
 /** Where a task stands: what's frozen, and what code has settled so far. */
@@ -208,7 +210,8 @@ export class TaskService {
   private async withSource(state: TaskState, o: Run, chosen: string): Promise<AiAskResult> {
     if (!this.senderHolds(state, chosen)) return refused("notFound");
     const ties = this.sourceTies(state, chosen).filter((id) => this.senderHolds(state, id));
-    if (ties.length > 1) return this.askSource(state, o.clientId, ties);
+    // more than one, or a search cut short (the one meant may be past what it showed): the user says, even of one
+    if (ties.length > 1 || state.loop?.capped) return this.askSource(state, o.clientId, ties);
     state.source = chosen;
     const pinned = await this.pinMessage(state);
     if (!pinned) return refused("sourceGone");
@@ -246,11 +249,13 @@ export class TaskService {
     const senders = new Set([...loop.people.values()].filter((p) => [...p.spans].some((s) => loop.spans.get(s)?.role === "sourceSender")).map((p) => p.email));
     if (state.sender) senders.add(state.sender);
     const newest = [...context.messages].sort((a, b) => b.date - a.date);
+    // the person the user chose: their own message, still there, or nothing (never someone else's by default)
+    if (state.sender && messageId === undefined && !newest.some((x) => !x.own && x.fromEmail.toLowerCase() === state.sender)) return null;
     const m = messageId !== undefined ? newest.find((x) => x.id === messageId) : (newest.find((x) => !x.own && senders.has(x.fromEmail.toLowerCase())) ?? newest.find((x) => !x.own) ?? newest[0]);
     if (!m) return null;
     const people = new Map<string, Person>();
     for (const x of newest) if (!x.own && !people.has(x.fromEmail.toLowerCase())) people.set(x.fromEmail.toLowerCase(), { name: x.fromName, email: x.fromEmail.toLowerCase() });
-    return { messageId: m.id, threadId: context.threadId, accountId: context.accountId, subject: context.subject, from: { name: m.fromName, email: m.fromEmail.toLowerCase() }, own: m.own, senders: [...people.values()] };
+    return { messageId: m.id, threadId: context.threadId, accountId: context.accountId, subject: context.subject, from: { name: m.fromName, email: m.fromEmail.toLowerCase() }, own: m.own, senders: [...people.values()], inbound: newest.filter((x) => !x.own).slice(0, WRITING_REFERENCES_MAX).map((x) => x.id) };
   }
 
   /** What's left once the source is settled: who it's to, which account, then the composer or the reminder. */
@@ -293,11 +298,12 @@ export class TaskService {
       to,
       sourceMessageId: state.pinned?.messageId ?? null,
       threadId: state.pinned?.threadId ?? null,
-      // the user's words only: what they want said, or for a summary with none, their sentence (never mail's words: the
-      // email itself goes to the writer as reference mail)
-      instruction: plan.say?.text ?? (plan.summarize ? state.sentence : null),
+      // the user's words only: what they want said, or for a summary their whole sentence, so "summarize" goes with what
+      // else they want said (never mail's words: the mail itself goes to the writer as reference mail)
+      instruction: plan.summarize ? state.sentence : (plan.say?.text ?? null),
       sendAt: this.sendAt(state),
-      referenceMessageIds: mode === "new" && state.pinned ? [state.pinned.messageId] : [],
+      // a summary reads the conversation's mail from others (the newest few), not only the one message pinned
+      referenceMessageIds: mode === "new" && state.pinned ? (plan.summarize ? state.pinned.inbound : [state.pinned.messageId]) : [],
       accounts: state.scope === null ? null : [...state.scope],
     };
     return { status: "handoff", handoff };
@@ -333,7 +339,8 @@ export class TaskService {
     // Stop, up to the write: once written, it's said with its Undo (Codex review)
     if (o.signal.aborted) throw cancelled();
     // checked again as it's set: the thread there, and no reminder it had replaced
-    const set = await this.b.reminders.set([pinned.threadId], when.at, "always", { ifAbsent: true });
+    const set = await this.b.reminders.set([pinned.threadId], when.at, "always", { ifAbsent: true, signal: o.signal });
+    if (o.signal.aborted && !set?.rows.length) throw cancelled();
     if (!set) return refused("unclear");
     const row = set.rows[0];
     if (!row) return refused((await this.b.store.reminders.list()).some((r) => r.threadId === pinned.threadId) ? "hasReminder" : "sourceGone");
@@ -417,7 +424,8 @@ export class TaskService {
       await Promise.race([this.b.warmAutocomplete(), new Promise((_, reject) => signal.addEventListener("abort", () => reject(cancelled()), { once: true }))]);
       r = ask();
     }
-    const people = (hits: readonly { name: string; email: string }[]) => hits.map((h) => ({ name: h.name, email: h.email.toLowerCase() }));
+    // what a choice can show: the rest is typed, and isn't kept (bounded work, whatever a name matches)
+    const people = (hits: readonly { name: string; email: string }[]) => hits.slice(0, CHOICES_MAX).map((h) => ({ name: h.name, email: h.email.toLowerCase() }));
     if (r.exact.length === 1 && r.complete) return { kind: "one", person: people(r.exact)[0]! };
     if (r.exact.length) return { kind: "several", people: people(r.exact) };
     if (r.suggested.length) return { kind: "suggested", people: people(r.suggested) };
@@ -477,7 +485,8 @@ export class TaskService {
   /** An account went, or its AI went off: no choice may still pick it, nor go on with its mail. */
   accountOff(accountId: number): void {
     for (const [token, p] of this.pending) {
-      const touches = p.state.accountId === accountId || p.state.pinned?.accountId === accountId || [...p.options.values()].some((v) => "account" in v && v.account === accountId) || (p.state.loop !== null && [...p.state.loop.threads.values()].some((t) => t.accountId === accountId));
+      // people found through that account's mail too: a person choice can't say which account named them, so it goes
+      const touches = p.stage === "person" || p.stage === "sender" || p.state.accountId === accountId || p.state.pinned?.accountId === accountId || [...p.options.values()].some((v) => "account" in v && v.account === accountId) || (p.state.loop !== null && [...p.state.loop.threads.values()].some((t) => t.accountId === accountId));
       if (touches) this.pending.delete(token);
     }
   }

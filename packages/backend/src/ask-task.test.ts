@@ -346,3 +346,67 @@ describe("plan 446, after the Codex review", () => {
     expect(await t.backend.store.reminders.list()).toEqual([]);
   });
 });
+
+describe("plan 446, after the Codex review, round 2", () => {
+  const REPLY = "reply to Ana's email about the contract saying I'll sign it Monday";
+  const replyPlan = () => task({ mode: "reply", people: [{ words: "Ana", role: "sourceSender" }], source: { topic: "the contract", latest: false, cited: null }, say: "I'll sign it Monday" });
+  const to = (t: { work: { email: string } }) => [{ name: "Luis", email: t.work.email }];
+  const BOB = { name: "Bob Lee", email: "bob@lee.example" };
+  /** the Acme thread Ana and Bob wrote in, and the "whoever sent it" task on it */
+  async function acme(t: Awaited<ReturnType<typeof setup>>) {
+    const ana = await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Acme invoice", bodyText: "The Acme invoice, attached.", providerThreadId: "acme", rfcMessageId: "<acme-1@t>", date: NOW - 2 * 86_400_000 });
+    const bob = await t.put({ accountId: t.work.id, from: BOB, to: to(t), subject: "Re: Acme invoice", bodyText: "Thanks!", providerThreadId: "acme", rfcMessageId: "<acme-2@t>", inReplyTo: "<acme-1@t>", references: ["<acme-1@t>"], date: NOW - 86_400_000 });
+    await t.sent(t.work.id, ANA, { subject: "Hello", date: NOW - 5 * 86_400_000 });
+    await t.warm();
+    t.model.plan = () => ({ kind: "task", reach: "best", queries: [] });
+    t.model.task = () => task({ mode: "new", people: [], indirect: { words: "whoever sent the Acme invoice", role: "to" }, source: { topic: "the Acme invoice", latest: false, cited: null }, say: "it's paid" });
+    t.model.turn = (req) => {
+      const seen = promptText(req.messages[0]!.content);
+      return /\bt1: "/.test(seen) ? { findPeople: [], searchThreads: [], readThread: [], answer: { result: "ready", source: ["t1"], to: [], sourceSender: [] } } : { findPeople: [], searchThreads: [{ terms: ["acme"], ...noQuery }], readThread: [], answer: null };
+    };
+    return { ana, bob, c: as(await t.ask("write to whoever sent the Acme invoice that it's paid"), "choice").choice };
+  }
+
+  it("the person picked for \"whoever sent it\" must still have a message there: theirs gone, nobody else's is taken", async () => {
+    const t = await setup();
+    const { ana, c } = await acme(t);
+    // Ana's message leaves the conversation while the choice is open (another window deleted it)
+    const threadContext = t.backend.store.writing.threadContext.bind(t.backend.store.writing);
+    t.backend.store.writing.threadContext = async (...a) => {
+      const r = await threadContext(...a);
+      return r && { ...r, messages: r.messages.filter((m) => m.id !== ana) };
+    };
+    const r = await t.choose(c.token, { optionId: c.options.find((o) => o.detail === "ana@ruiz.example")!.id });
+    expect(as(r, "unsupported").reason).toBe("sourceGone");
+  });
+
+  it("a person choice goes when an account's AI goes off: who it found may have come from that account's mail", async () => {
+    const t = await setup();
+    const { c } = await acme(t);
+    await t.client.call("accounts.update", { id: t.home.id, ai: false });
+    await expect(t.choose(c.token, { optionId: c.options[0]!.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("a search cut short confirms even the one conversation it found: the one meant may be past what it showed", async () => {
+    const t = await setup();
+    for (let i = 0; i < 24; i++) await t.put({ accountId: t.work.id, from: BOB, to: to(t), subject: `Contract ${i}`, bodyText: `Bob's contract ${i}.`, date: NOW - (i + 2) * 3_600_000 });
+    const ana = await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Contract", bodyText: "My contract.", date: NOW - 3_600_000 });
+    await t.warm();
+    t.model.task = replyPlan;
+    const c = as(await t.ask(REPLY), "choice").choice;
+    expect(c.kind).toBe("source");
+    expect(c.options).toHaveLength(1);
+    expect(as(await t.choose(c.token, { optionId: c.options[0]!.id }), "handoff").handoff.sourceMessageId).toBe(ana);
+  });
+
+  it("a summary reads every message from others in the conversation, and the whole sentence is its instruction", async () => {
+    const t = await setup();
+    await t.sent(t.work.id, { name: "Jo Park", email: "jo@park.example" });
+    const { ana, bob } = await acme(t);
+    t.model.task = () => task({ mode: "new", people: [{ words: "Jo", role: "to" }], source: { topic: "the Acme invoice", latest: false, cited: null }, summarize: true, say: "it's paid" });
+    const sentence = "summarize the Acme invoice for Jo and say it's paid";
+    const r = as(await t.ask(sentence), "handoff").handoff;
+    expect(r.referenceMessageIds).toEqual([bob, ana]);
+    expect(r.instruction).toBe(sentence);
+  });
+});

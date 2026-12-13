@@ -102,6 +102,14 @@ describe("reminders (plan 87)", () => {
     expect((await client.call("reminders.threads", { dueOnly: true })).items.map((t) => t.id)).toEqual([a]);
   });
 
+  it("plan 446 (Codex review, round 2): a Stop that came while it was being set writes nothing", async () => {
+    const { backend, client, a } = await setup();
+    const stop = new AbortController();
+    stop.abort();
+    expect(await backend.reminders.set([a], NOW + HOUR, "always", { ifAbsent: true, signal: stop.signal })).toBeNull();
+    expect((await client.call("reminders.list", {})).reminders).toEqual([]);
+  });
+
   it("no reminders, no timer; a cleared one stops its timer", async () => {
     const { backend, client, a } = await setup();
     backend.refreshReminders();
