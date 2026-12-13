@@ -25,8 +25,8 @@ The first of the council's three: a quiet guardrail on the one action you can't 
 Each takes plain data and returns a finding or nothing. No AI, no requests.
 
 1. **They replied while you were writing** (`repliedSince`). For a reply or reply all with a source message in the open conversation: the messages after the source (in the reader's `(date, id)` order), not mine (`isSent`, or from one of my addresses), not a draft, not in Spam or Trash, still unread, and not dismissed in this draft. Finding: the people (distinct senders, in order), the newest one's date, and the first message (to reveal). Mine are my accounts' addresses plus any address I sent from in the conversation (as plan 353 does).
-2. **Mentions an attachment, attaches nothing** (`mentionsAttachment`). For any draft with no attachments: its own text (`bodyText` with pasted `>` lines dropped) says it's sending something. Phrase lists per language (`ATTACH_PHRASES`, `en` and `es`), all of them read whatever the app's language is (people write in more than one). They prefer sending phrasing ("I've attached", "please find attached", "see attached", "attached is", a sentence starting with "Attached"; "te adjunto", "adjunto el", "va adjunta", "he adjuntado", "se adjunta", a sentence starting with "Adjunto"). A bare "attachment" or "the attached" is someone else's ("thanks for the attached contract", "I couldn't open your attachment", "gracias por el archivo adjunto") and doesn't count. Text is compared lowercased with accents removed (`normalizeText`). Not while files are being added or a forward's files are still joining.
-3. **Quoted history reaches someone new** (`quoteNewcomers`). For a reply or reply all that still includes its quote: a recipient in To, Cc or Bcc who isn't me and wasn't on the message the quote is (its From, To, Cc and Reply-To: the quote is that message's text with the history it carried, so it reached exactly them), and isn't dismissed. Forwards are skipped: sharing with someone new is their purpose.
+2. **Mentions an attachment, attaches nothing** (`mentionsAttachment`). For any draft with no attachments: its own text (`bodyText` with pasted `>` lines dropped) says it's sending something. Phrase lists per language (`ATTACH_PHRASES`, `en` and `es`), all of them read whatever the app's language is (people write in more than one). They prefer sending phrasing ("I've attached", "please find attached", "see attached", "attached is", a sentence starting with "Attached"; "te adjunto", "adjunto el", "va adjunta", "he adjuntado", "se adjunta", a sentence starting with "Adjunto"). A bare "attachment" or "the attached" is someone else's ("thanks for the attached contract", "I couldn't open your attachment", "gracias por el archivo adjunto") and doesn't count. Text is compared lowercased with accents removed (`normalizeText`), a sentence at a time (it ends at . ! ? : ; or a line break; ( ¡ ¿ open one): a no in the clause ("no te he adjuntado", "se adjunta nada") or a question that offers ("¿Te adjunto el contrato?", "¿Quieres que te adjunte…?") says nothing, and "The contract is attached." counts as a whole statement unless it hedges ("if", "check", "n't"…). A rich quote's words (a blockquote) aren't yours. Not while files are being added or a forward's files are still joining; a file is what a send carries (`sentFiles`: an image in the text yes, one taken out of it or a signature's picture no).
+3. **Quoted history reaches someone new** (`quoteNewcomers`). For a reply or reply all that still includes its quote: a recipient in To, Cc or Bcc who isn't me and wasn't on the message the quote is (its From, To, Cc and Reply-To: the quote is that message's text with the history it carried, so it reached exactly them), and isn't dismissed for that message's quote. Only committed, valid addresses: the entry still being typed (plan 209's typing store) and "bob@" are nobody yet. Forwards are skipped: sharing with someone new is their purpose.
 
 `beforeSendFinding` returns the one to show, in priority order: replied, quote, attachment.
 
@@ -37,20 +37,20 @@ Each takes plain data and returns a finding or nothing. No AI, no requests.
   - "Ben replied 3 minutes ago · Read it" / "Ben respondió hace 3 minutos · Leer"
   - "You mention an attachment, but nothing is attached · Attach a file" / "Mencionas un adjunto, pero no hay nada adjunto · Adjuntar un archivo"
   - "Ana wasn't on the earlier messages quoted below · Remove quoted text" / "Ana no estaba en los mensajes anteriores citados abajo · Quitar la cita (the quote toggle's own `compose.quote.remove`)" (plural: "weren't" / "no estaban").
-  - The time is `Intl.RelativeTimeFormat` ("just now", "3 minutes ago", "yesterday"). It's worked out at each render, and refreshed once a minute only while a "replied" line under an hour old is on screen.
+  - The time is `Intl.RelativeTimeFormat` ("just now", "3 minutes ago", "yesterday"). It's worked out from a clock the line holds (the React Compiler reuses a render whose inputs didn't change, so `Date.now()` inside it would freeze), moved on once a minute only while a "replied" line under an hour old is on screen.
 - **Ink:** the sentence in `text-muted-foreground`, the action BoardUI's Link Button (`Button variant="link-secondary"`, `text-xs`), the × the existing `CloseButton` (`size="2xs"`, named "Dismiss" / "Ocultar este aviso"). No icon (the foot's lines have none), no box, no wash.
-- **Live, never blocking.** The line follows the draft as it changes; Send is never stopped and nothing opens. Undo send (plan 182) stays the net. Not while sending, or in Review drafts' recovery. The words are said once by a polite live region as a line appears or changes kind, never per keystroke.
+- **Live, never blocking.** The line follows the draft as it changes; Send is never stopped and nothing opens. Undo send (plan 182) stays the net. Not while sending, or in Review drafts' recovery. The words are said once by a polite live region as a line appears or changes kind, never per keystroke nor as its minutes move. A line that goes while one of its buttons has focus (a file came another way, the reply was read elsewhere) hands focus to the text (its ref lets go before it leaves the page).
 
 ### The fixes
 
 - **Read it:** focus goes back to the text with its caret where it was (`controllerFor(key).focus("keep")`, which doesn't scroll), then the reader reveals the first of the replies (opens it, scrolls to it, rings it), and every reply the line named is noted as seen in the draft's checks: the line said "Ben and Cy replied", and one Read it answers it, so it doesn't come back for Cy. Read state is left alone (plan 225's). Inline composer only: the pinned card and the new message have no conversation in the reader to show it in.
 - **Attach a file:** focus goes back to the text first, then `draftCommands(key).attach()` presses the composer's own file picker; when the picker closes, focus is in the text whether a file came or not. A file added ends the finding.
 - **Remove quoted text:** `editDraft(key, { includeQuote: false })`, then focus back to the text. The quote row says "Quoted text removed · Add it back", which undoes it.
-- **×:** the finding is dismissed for this draft (the replies' message ids, the newcomers' addresses, or the attachment flag), then focus back to the text. A later different finding (another reply, another new person) still shows.
+- **×:** the finding is dismissed for this draft (the replies' message ids, the newcomers as `<quoted message id>:<address>`, or the attachment flag), then focus back to the text. A later different finding (another reply, another new person) still shows.
 
 ### Kept with the draft
 
-`checks` on the draft: `{ replied?: number[]; quote?: string[]; attachment?: true }` (`draftChecksSchema` in core, bounded: 200 ids, 500 addresses). Stored as `drafts.checks_json` (SQL v99, `ALTER TABLE drafts ADD COLUMN checks_json TEXT`, shape only; IndexedDB reads an absent one as none, no version change), checked by the store on write and read (an invalid one reads as none), through `drafts.save` (absent keeps what's stored, null clears) and `Draft.checks`. In the renderer `setDraftChecks(key, checks)` saves it as `setDraftUi` saves open/collapsed: with the draft, not as an authored edit (a reply with only a dismissal is still an empty reply and goes when closed).
+`checks` on the draft: `{ replied?: number[]; quote?: string[]; attachment?: true }` (`draftChecksSchema` in core, bounded: 200 ids, 500 addresses, each at most 340 characters). Stored as `drafts.checks_json` (SQL v99, `ALTER TABLE drafts ADD COLUMN checks_json TEXT`, shape only; IndexedDB reads an absent one as none, no version change), checked by the store on write and read (an invalid one reads as none), through `drafts.save` (absent keeps what's stored, null clears) and `Draft.checks`. In the renderer `setDraftChecks(key, checks)` saves it as `setDraftUi` saves open/collapsed: with the draft, not as an authored edit (a reply with only a dismissal is still an empty reply and goes when closed). One made while the draft's first insert is out raises its revision, so the insert's answer saves again.
 
 ### Code
 
@@ -71,7 +71,7 @@ Each takes plain data and returns a finding or nothing. No AI, no requests.
 ## Perf
 
 - Checks 1 and 3 are memoized on what they read (recipients, source, mode, quote flags, the conversation detail, the accounts, the dismissals): typing in the body recomputes neither.
-- Check 2 reads the editor's plain text (`controller.bodyText(limit)`, no HTML serializing) 800 ms after typing pauses, through the editor's own change subscription, and only while the draft has no file; it's one pass of a few regular expressions over the written text, at most the first 20,000 characters.
+- Check 2 reads the editor's plain text (`controller.bodyText(limit)`, no HTML serializing) 800 ms after typing pauses, through the editor's own change subscription, and only while the draft has no file; it's one pass over the written text's sentences, each read once (linear whatever a paste holds: blank lines, spaces, colons; `before-send.perf.test.ts`), at most the first 20,000 characters.
 - No requests and no backend calls per keystroke. The only timer is the minute refresh, only while a recent "replied" line shows.
 - The migration adds one nullable column (instant at 50k threads).
 
@@ -83,6 +83,8 @@ Each takes plain data and returns a finding or nothing. No AI, no requests.
 - Holding the Send press (a check at Send).
 - "Read it" from the pinned card (it would open the conversation the card came from).
 - Export/import of a draft's dismissals.
+- Read it on a reply that arrived as headers only: fetch its body (the reader does so only on selection today).
+- Plan 76: remember which files were the text's images across a reload, so one taken out isn't a chip (nor sent) after it.
 
 ## Revisions after the Codex review (plan)
 
@@ -103,3 +105,35 @@ Codex read the plan against the code (12 points). Taken:
 Not taken:
 
 5. **A dismissal saved under another window's Send later** unschedules it, as any edit there does (plan 94: an edit to a scheduled draft wins), and a save from a stale revision becomes its own draft, as typing would. A metadata-only save mode for one × in a second window holding a scheduled draft isn't worth a second save path; noted.
+
+## Codex code review
+
+Two rounds, on `git diff daa317b44..HEAD` against this plan and AGENTS.md. Every fix has a regression test that fails without it (checked by putting the old code back).
+
+Round 1 (11 points). Taken:
+
+1. **A dismissal during the first insert was lost:** `setDraftMeta` raised no revision while the draft had no id, so the insert's answer counted as done. It does now while an insert is out (`drafts.test.ts`).
+2. **A quote's × outlived a reply turned to another message.** First fixed in `convertFields`; round 2 showed AI routing turns a reply without it, so the dismissal is now keyed by the message quoted (`quoteDismissal`), whatever turns the reply, and that clearing was reverted.
+3. **An image taken out of the text (kept for Undo) counted as a file.** The check uses what a send carries (`sentFiles`, `inline-images.test.ts`).
+4. **The sentence-start pattern was quadratic on blank lines** (3.3 s on 20,000). Linear now; a perf gate (`before-send.perf.test.ts`).
+5. **"bob@", or the entry being typed, counted as someone new.** Valid addresses only (`isValidEmail`), the typed entry left out as plan 209 does (e2e: typed, saved, no line; Enter, the line).
+7. **"3 minutes ago" froze under the React Compiler.** The line holds its clock (`useMinuteClock`), passed into the words (e2e: the clock moves two minutes, "5 minutes ago"; the live region doesn't say it again).
+8. **A rich blockquote's "See attached" counted.** `unquotedText` (`body-text.test.ts`).
+9. **"¿Te adjunto el contrato?" and "No se adjunta ningún archivo" warned; "The signed contract is attached." didn't.** Offer and no guards, and the whole-statement passive (unit cases).
+11. **Focus fell out of the composer when the line went with a button focused.** A React 19 ref cleanup hands it to the text (e2e: × focused, a file set on the input, the body has focus).
+
+Not taken: 6 (an IMAP reply that arrived as headers only shows "downloading" after Read it: the reader fetches bodies only on selection, for a message opened by hand too; a reader-wide follow-up), 10 (over 500 new recipients cycling the bound: very rare).
+
+Round 2 (7 points, on the fixes). Taken:
+
+1. **The new passive pattern was quadratic on leading spaces and colons** (1.4 s). The scan reads each sentence once now; the perf gate covers blank lines, spaces, colons and one long sentence.
+3. **AI reply routing (`addressReply`) turns a reply without `convertFields`**: the quote dismissal is keyed by the message quoted (above).
+6. **"¿Quieres que te adjunte el contrato?" and "No te he adjuntado el PDF" warned.** The no reaches past pronouns, and a question that offers is read as one.
+7. **"Please check the file is attached" warned; "The contract is attached, as requested" didn't.** Hedges and asks rule the statement out; common trailing qualifiers are allowed.
+
+Not taken: 2 (an image taken out of the text comes back as a chip after a reload, and is sent: plan 76's in-memory set, existing behaviour; a follow-up for plan 76), 4 (after an image's removal or Undo the check follows the saved HTML, so it can lag the editor until the next save, ≤ 5 s; advisory, accepted), 5 (⌘↩ from a focused line button, then a failed send, leaves focus on the page: very rare).
+
+## Screenshots
+
+`/private/tmp/claude-501/-Users-Luis-projects-emailclient/e1003130-9d03-444b-a165-e7e8915a5e7a/scratchpad/screens/433/`: the replied line, after Read it, the quote line, the attachment line and its hover, in light and dark, macOS and Atelier styles. Checked in them: the line's text starts on the body's content line (0 px off in both styles), its × centres over Discard's glyph, and its " · " spacing matches "Quoted text removed · Add it back" above it.
+
