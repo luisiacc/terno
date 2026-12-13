@@ -73,7 +73,7 @@
   --sidebar-glyph: oklch(0.211 0.005 68);
   --control-edge: oklch(0.3 0.01 70 / 0.17);
   --control-edge-hover: oklch(0.211 0.005 68 / 0.3);
-  --switch-off: oklch(0.613 0.002 68);
+  --switch-off: oklch(0.59 0.003 68);
   --popover-glass: oklch(1 0 0 / 0.96);
   --destructive-ink: oklch(0.56 0.19 30);
   --success-ink: oklch(0.53 0.11 150);
@@ -171,7 +171,7 @@
   --sidebar-glyph: oklch(0.56 0.19 268);
   --control-edge: oklch(0.22 0.01 265 / 0.18);
   --control-edge-hover: oklch(0.22 0.01 265 / 0.3);
-  --switch-off: oklch(0.61 0.005 265);
+  --switch-off: oklch(0.602 0.005 265);
   --popover-glass: oklch(1 0 0 / 0.98);
   --destructive-ink: oklch(0.56 0.21 25);
   --success-ink: oklch(0.51 0.13 160);
@@ -367,7 +367,7 @@
   --sidebar-glyph: oklch(0.545 0.139 245);
   --control-edge: oklch(0.863 0.031 92);
   --control-edge-hover: oklch(0.309 0.052 220 / 0.3);
-  --switch-off: oklch(0.595 0.027 210);
+  --switch-off: oklch(0.589 0.028 210.4);
   --popover-glass: oklch(0.991 0.014 93 / 0.98);
   --destructive-ink: oklch(0.551 0.206 27);
   --success-ink: oklch(0.519 0.151 119);
@@ -759,7 +759,7 @@
   --sidebar-glyph: oklch(0.326 0.061 256);
   --control-edge: oklch(0.227 0.004 85 / 0.17);
   --control-edge-hover: oklch(0.227 0.004 85 / 0.3);
-  --switch-off: oklch(0.606 0.002 85);
+  --switch-off: oklch(0.598 0.002 85);
   --popover-glass: oklch(1 0 0 / 0.94);
   --destructive-ink: oklch(0.55 0.17 30);
   --success-ink: oklch(0.52 0.08 145);
@@ -857,7 +857,7 @@
   --sidebar-glyph: oklch(0.546 0.245 263);
   --control-edge: oklch(0 0 0 / 0.14);
   --control-edge-hover: oklch(0.145 0 0 / 0.3);
-  --switch-off: oklch(0.607 0 0);
+  --switch-off: oklch(0.598 0 0);
   --popover-glass: oklch(1 0 0 / 0.98);
   --destructive-ink: oklch(0.557 0.245 27);
   --success-ink: oklch(0.52 0.15 145);

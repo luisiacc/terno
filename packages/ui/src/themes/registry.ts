@@ -320,9 +320,12 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
   // palette: the control edge where it already does (Graphite's dark), else the menu stepped toward the ink. Unchecked
   // boxes keep `control-edge` (plan 137)
   def("switch-off", () => {
-    // where a switch sits: a page, a card, a menu, and a menu row the keyboard lights (send later's "unless they reply")
+    // where a switch sits: a page, a card, a menu, and a menu row the keyboard lights (send later's "unless they reply");
+    // Settings' tint, and a row its search found, washed in the primary at 8% (globals.css, data-found; Codex's code review)
     const accent = o("accent").alpha < 1 ? rgbToOklch(composite(oklchToRgb(o("accent")), { ...oklchToRgb(opaquePopover()), alpha: 1 })) : o("accent");
-    const surfaces = [bg, formatOklch(o("card")), formatOklch(opaquePopover()), formatOklch(accent), formatOklch(o("menu-highlight"))];
+    const tint = o("tint").alpha < 1 ? rgbToOklch(composite(oklchToRgb(o("tint")), { ...oklchToRgb(parseColor(bg)), alpha: 1 })) : o("tint");
+    const found = rgbToOklch(composite(oklchToRgb(withAlpha(o("primary"), 0.08)), { ...oklchToRgb(tint), alpha: 1 }));
+    const surfaces = [bg, formatOklch(o("card")), formatOklch(opaquePopover()), formatOklch(accent), formatOklch(o("menu-highlight")), formatOklch(tint), formatOklch(found)];
     if (surfaces.every((s) => contrast(o("control-edge"), s, bg) >= 3)) return o("control-edge");
     // else the menu stepped toward the ink, opaque: what's drawn under it (Relief's sunk track under its rim) never pales
     // it (Codex's code review). (3.1: a track at 3.0 here read 2.97 once rounded to sRGB in the browser, as primary-hover's 4.55 below)

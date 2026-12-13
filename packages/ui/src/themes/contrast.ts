@@ -146,13 +146,23 @@ export const STAR_ON_ROWS: readonly ContrastPair[] = ui("star", ["row-hover", "r
  */
 export const CONTROL_EDGES: readonly ContrastPair[] = (["control-edge", "control-edge-hover"] as const).flatMap((edge) => ui(edge, ["background", "card", "popover"]));
 
-/** Plan 435 (after the UI rating): an off switch's track, at 3:1 on the surfaces a switch sits on, in every palette. */
-export const SWITCH_OFF: readonly ContrastPair[] = ui("switch-off", ["background", "card", "popover", "accent", "menu-highlight"]);
+/** A Settings row its search found: the primary at 8% over the tint (globals.css, `[data-setting][data-found]`) */
+const foundRow = (fg: ThemeToken): ContrastPair => ({ fg, bg: "primary", alpha: 0.08, overToken: "tint", min: 3 });
+/**
+ * Plan 435 (after the UI rating): an off switch's track, at 3:1 on the surfaces a switch sits on, in every palette;
+ * Settings' tint and a row its search found too (Codex's code review of rating round 2).
+ */
+export const SWITCH_OFF: readonly ContrastPair[] = [
+  ...ui("switch-off", ["background", "card", "popover", "accent", "menu-highlight", "tint"]),
+  foundRow("switch-off"),
+  // the off knob's own fill, the card lit down to the muted (a palette's file may set either; Codex's code review)
+  { fg: "muted", bg: "switch-off", min: 3 },
+];
 /**
  * …and on (rating round 2): the primary track at 3:1 on the same surfaces, and its knob, the primary's own text, at 3:1
  * on it (a white knob on a dark palette's pale primary was 1:1). Off, the knob is the card, which SWITCH_OFF holds.
  */
-export const SWITCH_ON: readonly ContrastPair[] = [...ui("primary", ["background", "card", "popover", "accent", "menu-highlight"]), { fg: "primary-foreground", bg: "primary", min: 3 }];
+export const SWITCH_ON: readonly ContrastPair[] = [...ui("primary", ["background", "card", "popover", "accent", "menu-highlight", "tint"]), foundRow("primary"), { fg: "primary-foreground", bg: "primary", min: 3 }];
 /** both states, as a custom palette's file is checked */
 export const SWITCH: readonly ContrastPair[] = [...SWITCH_OFF, ...SWITCH_ON];
 

@@ -22,6 +22,11 @@ it("a pair checked as text and as a switch's track is said once, at the stricter
   expect(card[0]).toContain("4.5");
 });
 
+it("a pale muted, the off knob's lower half, on the track is said (Codex's code review)", () => {
+  const r = parseThemeFile(file({ muted: "#c4c4c4" }), []);
+  expect("warnings" in r && r.warnings.some((w) => w.includes("muted / switch-off"))).toBe(true);
+});
+
 it("the derived track says nothing", () => {
   const r = parseThemeFile(file({}), []);
   expect("warnings" in r && r.warnings.some((w) => w.includes("switch-off"))).toBe(false);
