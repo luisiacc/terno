@@ -71,6 +71,7 @@ async function runLearner(store: MailStore, accountId: number, label: string, ga
     begin: () => ({ signal: new AbortController().signal, release: () => {} }),
     studyProgress: () => {},
     log: () => {},
+    signatures: async () => [],
   });
   // what the sent mail left in the WAL is a checkpoint any next writer would pay for: not this test's subject (as load.perf)
   if (store instanceof SqlMailStore) sqlDb(store).exec("PRAGMA wal_checkpoint(TRUNCATE)");
