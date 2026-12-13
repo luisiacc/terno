@@ -209,7 +209,7 @@ function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onS
   const root = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   const dismiss = useRef<HTMLButtonElement>(null);
-  const tap = useSendTap("button", useEmptySend((s) => s.sendAt) !== undefined);
+  const tap = useSendTap("button", useEmptySend((s) => s.later) !== undefined);
   const toText = () => root.current?.closest("form")?.querySelector<HTMLElement>("[data-testid=compose-body]")?.focus({ preventScroll: true });
   useLayoutEffect(() => {
     // asked from Send itself (a click, Enter on it): that button just gave its place, so focus goes to this Send, never lost.

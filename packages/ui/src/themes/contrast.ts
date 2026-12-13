@@ -159,12 +159,15 @@ export const SWITCH_OFF: readonly ContrastPair[] = [
   { fg: "muted", bg: "switch-off", min: 3 },
 ];
 /**
- * …and on (rating round 2): the primary track at 3:1 on the same surfaces, and its knob, the primary's own text, at 3:1
- * on it (a white knob on a dark palette's pale primary was 1:1). Off, the knob is the card, which SWITCH_OFF holds.
+ * …and on (rating round 2): the primary track at 3:1 on the same surfaces. Its knob is BoardUI's white in light, held
+ * here as the primary's own text on it; in dark it's the owner's light grey (the track with 30 % of its ink), about
+ * 2:1 on purpose and held by switch.test's own regression, so dark palettes skip the knob pair.
  */
-export const SWITCH_ON: readonly ContrastPair[] = [...ui("primary", ["background", "card", "popover", "accent", "menu-highlight", "tint"]), foundRow("primary"), { fg: "primary-foreground", bg: "primary", min: 3 }];
-/** both states, as a custom palette's file is checked */
-export const SWITCH: readonly ContrastPair[] = [...SWITCH_OFF, ...SWITCH_ON];
+export const SWITCH_ON: readonly ContrastPair[] = [...ui("primary", ["background", "card", "popover", "accent", "menu-highlight", "tint"]), foundRow("primary")];
+/** the light knob on its track */
+export const SWITCH_KNOB_LIGHT: readonly ContrastPair[] = [{ fg: "primary-foreground", bg: "primary", min: 3 }];
+/** both states, as a palette in `mode` is checked (a custom palette's file) */
+export const switchPairs = (mode: "light" | "dark"): readonly ContrastPair[] => [...SWITCH_OFF, ...SWITCH_ON, ...(mode === "light" ? SWITCH_KNOB_LIGHT : [])];
 
 /**
  * Plan 158: states that have to be told apart at a glance, in the palettes the UI rating covers. WCAG has no number for
