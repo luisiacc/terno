@@ -216,6 +216,7 @@ it("revoking an in-flight raw CID resolution publishes no bytes and starts no su
   } finally { active = false; release(); await pending; }
 });
 
+// plan 351 (the owner): a message's own pictures show on their own (attachments.spec); spam's still wait for the click, the consent these hold
 async function readerFixture(remoteImages: "ask" | "always" = "ask") {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -233,7 +234,7 @@ async function readerFixture(remoteImages: "ask" | "always" = "ask") {
   const root = createRoot(host);
   let mounted = true;
   const unmount = async () => { if (mounted) { await act(async () => root.unmount()); mounted = false; } };
-  const render = (key: number) => act(async () => root.render(<HtmlBody key={key} html={parsed.html!} messageId={key} accountId={7} attachments={refs} remoteImages={remoteImages} appearance="auto" />));
+  const render = (key: number) => act(async () => root.render(<HtmlBody key={key} html={parsed.html!} messageId={key} accountId={7} attachments={refs} spam remoteImages={remoteImages} appearance="auto" />));
   await render(71);
   const doc = () => new DOMParser().parseFromString(host.querySelector("iframe")!.getAttribute("srcdoc")!, "text/html");
   const click = (id: string) => act(async () => (host.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement).click());
@@ -243,7 +244,7 @@ async function readerFixture(remoteImages: "ask" | "always" = "ask") {
   } };
 }
 
-it("HtmlBody keeps remote and inline consent separate, resolves exact bytes only after inline-load, and resets for another message", async () => {
+it("HtmlBody in spam keeps remote and inline consent separate, resolves exact bytes only after inline-load, and resets for another message", async () => {
   const h = await readerFixture();
   try {
     expect(call).not.toHaveBeenCalled();
@@ -266,7 +267,7 @@ it("HtmlBody keeps remote and inline consent separate, resolves exact bytes only
   } finally { await h.cleanup(); }
 });
 
-it("HtmlBody remote-always does not grant inline consent and unmount cancels pending publication", async () => {
+it("HtmlBody in spam: remote-always does not grant inline consent and unmount cancels pending publication", async () => {
   const h = await readerFixture("always");
   const delegate = call.getMockImplementation()!;
   let release!: () => void, reached!: () => void;
@@ -289,11 +290,12 @@ it("HtmlBody remote-always does not grant inline consent and unmount cancels pen
 });
 
 // plan 220 (Codex code review): the consent is offered wherever the lists take a picture as the text's, and wherever it was before
+// (plan 351: in spam, the only mail whose pictures wait for it)
 it.each([
   ['<img alt="a>b" src="cid:logo@x">', true],
   ['<img src="c&#105;d:logo@x">', true],
   ['<img src="https://e.test/a.png">', false],
-])("HtmlBody offers inline images for %s: %s", async (html, offered) => {
+])("HtmlBody in spam offers inline images for %s: %s", async (html, offered) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -301,7 +303,7 @@ it.each([
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<HtmlBody html={html} messageId={90} accountId={7} attachments={[{ id: 1, assetId: "logo", filename: "logo.png", mime: "image/png", size: 9, contentId: "logo@x" }]} remoteImages="ask" appearance="auto" />));
+    await act(async () => root.render(<HtmlBody html={html} messageId={90} accountId={7} attachments={[{ id: 1, assetId: "logo", filename: "logo.png", mime: "image/png", size: 9, contentId: "logo@x" }]} spam remoteImages="ask" appearance="auto" />));
     expect(host.querySelector('[data-testid="inline-load"]') !== null).toBe(offered);
   } finally { await act(async () => root.unmount()); host.remove(); }
 });
