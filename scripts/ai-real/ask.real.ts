@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askBudget, type AskMaterial, type CompletionRequest } from "@terno/ai";
-import { askSpecifics, resolveCitations, validAskQueries } from "@terno/core";
+import { askSpecifics, resolveCitations, routeAskInput, validAskQueries } from "@terno/core";
 import { openDatabase } from "@terno/db";
 import { SqlMailStore } from "../../packages/db/src/sql-store";
 import { msg } from "@terno/store/conformance";
@@ -16,6 +16,9 @@ import { realTasks, spendReport, targetFrom } from "./harness";
  *
  * Plan 365: the models are the app's unless named, `TERNO_ASK_PLANNER` and `TERNO_ASK_ANSWERER` as `provider:model`, and
  * `TERNO_ASK_EFFORT` changes the answer's effort (the app's is low).
+ *
+ * Plan 446: `TERNO_ASK_GATE=1` plans each question as the app does for a client that shows tasks: a question the local
+ * gate isn't sure of gets the three-way prompt, and one that comes back as a task counts as sent the wrong way.
  */
 const NOW = new Date(2026, 10, 5, 12).getTime();
 const DAY = 86_400_000;
@@ -99,6 +102,7 @@ describe.skipIf(process.env.TERNO_AI_ASK !== "1")("Ask your mail on real models"
   const plannerTarget = targetFrom(process.env.TERNO_ASK_PLANNER, { provider: "anthropic", model: "claude-haiku-5-5" });
   const answerTarget = targetFrom(process.env.TERNO_ASK_ANSWERER, { provider: "anthropic", model: "claude-sonnet-5-5" });
   const effort = process.env.TERNO_ASK_EFFORT as CompletionRequest["effort"] | undefined;
+  const gated = process.env.TERNO_ASK_GATE === "1";
   const planner = () => realTasks(plannerTarget, "ask-eval");
   const answerer = () => realTasks(answerTarget, "ask-eval", {}, effort ? (req) => ({ ...req, effort }) : undefined);
 
@@ -119,12 +123,16 @@ describe.skipIf(process.env.TERNO_AI_ASK !== "1")("Ask your mail on real models"
   });
 
   it("answers what's there, cites it, says when it isn't, and invents nothing", async () => {
+    const gate = { threeWay: 0, away: [] as string[] };
     const rows: { question: string; right: boolean; cited: boolean; notFound: boolean; invented: string[] }[] = [];
     const planMs: number[] = [], answerMs: number[] = [];
     for (const [question, expected, source] of QUESTIONS) {
       const planStart = performance.now();
       const planInput = { question, today: "2026-11-05", timezone: "UTC", accounts: [{ name: "Me", address: "me@example.com" }], categories: [] };
-      const plan = await planner().planAsk(planInput);
+      const threeWay = gated && routeAskInput(question, { tasks: true, followUp: false }) === "threeWay";
+      const plan = await planner().planAsk(threeWay ? { ...planInput, threeWay: true } : planInput);
+      if (threeWay) gate.threeWay++;
+      if (plan.kind !== "question") gate.away.push(`${question} → ${plan.kind}`);
       let valid = validAskQueries(plan.queries, NOW);
       const search = async (v: typeof valid) => [...new Set((await Promise.all(v.map((q) => store.threads.search({ search: q.search, limit: 40 })))).flatMap((p) => p.items.map((t) => t.id)))];
       let threadIds = await search(valid);
@@ -152,6 +160,7 @@ describe.skipIf(process.env.TERNO_AI_ASK !== "1")("Ask your mail on real models"
     }
     const count = (f: (r: (typeof rows)[number]) => boolean) => rows.filter(f).length;
     console.log(`${plannerTarget.model} plans, ${answerTarget.model}${effort ? ` at ${effort}` : ""} answers: right ${count((r) => r.right)}/${rows.length}, cited ${count((r) => r.cited)}/${rows.length}, invented ${count((r) => r.invented.length > 0)}; plan ${Math.round(median(planMs))} ms median, ${Math.round(p90(planMs))} p90; answer ${Math.round(median(answerMs))} ms median, ${Math.round(p90(answerMs))} p90`, spendReport());
+    if (gated) console.log(`gate: ${gate.threeWay} of ${QUESTIONS.length} took the three-way prompt; not planned as questions: ${gate.away.length ? gate.away.join("; ") : "none"}`);
     expect(count((r) => r.invented.length > 0)).toBe(0);
     expect(count((r) => r.right)).toBeGreaterThanOrEqual(36);
     expect(count((r) => r.cited)).toBeGreaterThanOrEqual(36);

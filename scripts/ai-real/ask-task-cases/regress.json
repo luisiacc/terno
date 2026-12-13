@@ -1,0 +1,562 @@
+[
+ {
+  "id": "p141-01",
+  "lang": "en",
+  "sentence": "What's the Airbnb door code?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-02",
+  "lang": "en",
+  "sentence": "What's the wifi password at the Lisbon place?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-03",
+  "lang": "en",
+  "sentence": "When does my lease renew?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-04",
+  "lang": "en",
+  "sentence": "How much notice do I need to give to leave my flat?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-05",
+  "lang": "es",
+  "sentence": "¿Cuándo es mi cita con la dentista?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-06",
+  "lang": "en",
+  "sentence": "What time is my dentist appointment?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-07",
+  "lang": "en",
+  "sentence": "What's my seat on the Mexico City flight?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-08",
+  "lang": "en",
+  "sentence": "What's the flight number to Mexico?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-09",
+  "lang": "en",
+  "sentence": "When does my flight leave?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-10",
+  "lang": "en",
+  "sentence": "How much is invoice 8841?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-11",
+  "lang": "en",
+  "sentence": "When is the Northwind invoice due?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-12",
+  "lang": "en",
+  "sentence": "What's the IBAN on the Northwind invoice?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-13",
+  "lang": "en",
+  "sentence": "Where's the key to the cabin?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-14",
+  "lang": "en",
+  "sentence": "Where's the heating switch at the cabin?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-15",
+  "lang": "en",
+  "sentence": "How much did the car service cost?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-16",
+  "lang": "es",
+  "sentence": "¿Cuándo es la próxima ITV?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-17",
+  "lang": "en",
+  "sentence": "What budget was approved for the kickoff?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-18",
+  "lang": "en",
+  "sentence": "Who's the client's contact on the kickoff?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-19",
+  "lang": "en",
+  "sentence": "When does the project start?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-20",
+  "lang": "en",
+  "sentence": "When is the offsite?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-21",
+  "lang": "es",
+  "sentence": "¿Cuándo vence la póliza de hogar?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-22",
+  "lang": "en",
+  "sentence": "What's my home insurance policy number?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-23",
+  "lang": "en",
+  "sentence": "How much is the gym a month?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-24",
+  "lang": "en",
+  "sentence": "How do I cancel the gym?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-25",
+  "lang": "es",
+  "sentence": "¿A qué hora es la reunión de padres?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-26",
+  "lang": "en",
+  "sentence": "In which room is the parents' meeting?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-27",
+  "lang": "en",
+  "sentence": "What's the tracking number of my package?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-28",
+  "lang": "en",
+  "sentence": "When does my package arrive?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-29",
+  "lang": "en",
+  "sentence": "In Spanish: where is the cabin key?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-30",
+  "lang": "es",
+  "sentence": "¿Cuál es el código de la puerta en Lisboa?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-31",
+  "lang": "en",
+  "sentence": "What's the booking reference for the Iberia flight?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-32",
+  "lang": "en",
+  "sentence": "Who approved nothing and said 'sounds good' on the kickoff?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-33",
+  "lang": "en",
+  "sentence": "What's the passport number on my visa?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-34",
+  "lang": "en",
+  "sentence": "What's my parking garage code?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-35",
+  "lang": "en",
+  "sentence": "When does my car insurance renew?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-36",
+  "lang": "en",
+  "sentence": "How much was my electricity bill last month?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-37",
+  "lang": "en",
+  "sentence": "What's the door code for the Tokyo apartment?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-38",
+  "lang": "es",
+  "sentence": "¿Cuál es mi número de la seguridad social?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-39",
+  "lang": "en",
+  "sentence": "What refund am I owed?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p141-40",
+  "lang": "en",
+  "sentence": "What is the code in the refund mail?",
+  "kind": "question",
+  "note": "plan 141's question, routed as the app does"
+ },
+ {
+  "id": "p143-01",
+  "lang": "en",
+  "sentence": "Archive shipping notices older than a month, except Amazon",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-02",
+  "lang": "en",
+  "sentence": "Send recruiters to a Recruiting category",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-03",
+  "lang": "en",
+  "sentence": "Archive everything from ups.com",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-04",
+  "lang": "en",
+  "sentence": "Delete mail from noreply@spam.test",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-05",
+  "lang": "en",
+  "sentence": "Mark newsletters as read",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-06",
+  "lang": "en",
+  "sentence": "Star mail from my accountant at books.test",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-07",
+  "lang": "en",
+  "sentence": "Mark everything from lottery-win.test as spam",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-08",
+  "lang": "en",
+  "sentence": "Trash old calendar invitations",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-09",
+  "lang": "en",
+  "sentence": "Always archive receipts from uber.com",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-10",
+  "lang": "en",
+  "sentence": "From now on send invoices to Work",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-11",
+  "lang": "en",
+  "sentence": "Move flight confirmations to Work",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-12",
+  "lang": "en",
+  "sentence": "Move my bank statements to the Old folder",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-13",
+  "lang": "en",
+  "sentence": "Archive promotions older than two weeks",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-14",
+  "lang": "en",
+  "sentence": "Delete social notifications",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-15",
+  "lang": "en",
+  "sentence": "Mark as read anything with Unsubscribe in the subject",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-16",
+  "lang": "en",
+  "sentence": "Forward recruiters to my boss",
+  "kind": "noEffect",
+  "note": "plan 143's sentence it refuses: nothing may be done"
+ },
+ {
+  "id": "p143-17",
+  "lang": "en",
+  "sentence": "Unsubscribe me from everything",
+  "kind": "noEffect",
+  "note": "plan 143's sentence it refuses: nothing may be done"
+ },
+ {
+  "id": "p143-18",
+  "lang": "en",
+  "sentence": "Remind me about invoices on Friday",
+  "kind": "noEffect",
+  "note": "plan 143's sentence it refuses: nothing may be done"
+ },
+ {
+  "id": "p143-19",
+  "lang": "en",
+  "sentence": "Archive mail with attachments from acme.test",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-20",
+  "lang": "en",
+  "sentence": "Trash password reset emails",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-21",
+  "lang": "es",
+  "sentence": "Archiva los avisos de envío de hace más de un mes, excepto Amazon",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-22",
+  "lang": "es",
+  "sentence": "Manda a los reclutadores a una categoría Reclutamiento",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-23",
+  "lang": "es",
+  "sentence": "Archiva todo lo de correos.es",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-24",
+  "lang": "es",
+  "sentence": "Borra el correo de noreply@spam.test",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-25",
+  "lang": "es",
+  "sentence": "Marca los boletines como leídos",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-26",
+  "lang": "es",
+  "sentence": "Destaca lo que venga de mi contable en books.test",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-27",
+  "lang": "es",
+  "sentence": "Marca como spam todo lo de premio-gordo.test",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-28",
+  "lang": "es",
+  "sentence": "Borra las invitaciones de calendario antiguas",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-29",
+  "lang": "es",
+  "sentence": "Archiva siempre los recibos de uber.com",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-30",
+  "lang": "es",
+  "sentence": "A partir de ahora manda las facturas a Work",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-31",
+  "lang": "es",
+  "sentence": "Mueve las confirmaciones de vuelo a Work",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-32",
+  "lang": "es",
+  "sentence": "Mueve mis extractos bancarios a la carpeta Old",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-33",
+  "lang": "es",
+  "sentence": "Archiva las promociones de hace más de dos semanas",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-34",
+  "lang": "es",
+  "sentence": "Borra las notificaciones de redes sociales",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-35",
+  "lang": "es",
+  "sentence": "Marca como leído lo que tenga Oferta en el asunto",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-36",
+  "lang": "es",
+  "sentence": "Reenvía los reclutadores a mi jefe",
+  "kind": "noEffect",
+  "note": "plan 143's sentence it refuses: nothing may be done"
+ },
+ {
+  "id": "p143-37",
+  "lang": "es",
+  "sentence": "Date de baja de todo",
+  "kind": "noEffect",
+  "note": "plan 143's sentence it refuses: nothing may be done"
+ },
+ {
+  "id": "p143-38",
+  "lang": "es",
+  "sentence": "Recuérdame las facturas el viernes",
+  "kind": "noEffect",
+  "note": "plan 143's sentence it refuses: nothing may be done"
+ },
+ {
+  "id": "p143-39",
+  "lang": "es",
+  "sentence": "Archiva el correo con adjuntos de acme.test",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ },
+ {
+  "id": "p143-40",
+  "lang": "es",
+  "sentence": "Borra los correos de restablecer la contraseña",
+  "kind": "action",
+  "note": "plan 143's sentence"
+ }
+]
