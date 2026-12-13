@@ -1,4 +1,4 @@
-import { askedFileText, parseAddressList, pickSentFile, readFileAsk, type AttachmentRef, type FileAsk, type MessageDetail, type SentFileChoice, type SentFilePart, type SentFiles, type ThreadDetail } from "@terno/core";
+import { askedFileText, pickSentFile, readFileAsk, type AttachmentRef, type FileAsk, type MessageDetail, type SentFileChoice, type SentFilePart, type SentFiles, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
@@ -11,7 +11,8 @@ import { setDraftChecks, type LocalDraft } from "./drafts";
 /**
  * Plan 434: "Can you send me the proposal again?" A reply to it offers the one file the user sent the asker, as one
  * line in the composer. The ask is read once per opened reply (and again only when the source's text changes, never per
- * keystroke); the files are one backend look, made only when there's an ask, kept for that draft.
+ * keystroke); the files are one backend look, made only when there's an ask, kept for that draft. Who the reply goes to
+ * doesn't decide it (the owner, after the UI rating): adding someone keeps the offer, and attaching it warns no one.
  */
 
 /** How many messages from other conversations one look brings (the replied-in conversation's always come). */
@@ -95,17 +96,6 @@ function canAsk(detail: ThreadDetail, source: MessageDetail): boolean {
   return !source.isSent && !source.isSpam && !source.isTrash && !detail.thread.inSpam && !detail.thread.inTrash && !source.listId && !source.isDraft;
 }
 
-/** Everyone the draft goes to, folded. */
-export function draftRecipients(d: Pick<LocalDraft, "toText" | "ccText" | "bccText">): string[] {
-  return [...new Set([d.toText, d.ccText, d.bccText].flatMap((text) => parseAddressList(text).map((a) => a.email.trim().toLowerCase())).filter(Boolean))];
-}
-
-/** The file may go only to people who had it: everyone on the draft was a recipient of the message that carried it. */
-export const reachesOnlyThoseWhoHadIt = (d: Pick<LocalDraft, "toText" | "ccText" | "bccText">, choice: SentFileChoice): boolean => {
-  const to = draftRecipients(d);
-  return to.length > 0 && to.every((a) => choice.message.recipients.includes(a));
-};
-
 const sameFile = (a: Pick<AttachmentRef, "filename" | "size" | "assetId">, f: SentFilePart) => (!!f.assetId && a.assetId === f.assetId) || (a.filename === f.filename && a.size === f.size);
 
 export interface SentFileOffer {
@@ -119,8 +109,7 @@ export interface SentFileOffer {
 
 /**
  * The line's offer for a reply open in the reader (`threadId`: the conversation shown), or null. Nothing is asked of the
- * backend unless the source asks for a file; the recipients, the files on the draft and a dismissal are read as they
- * change.
+ * backend unless the source asks for a file; the files on the draft and a dismissal are read as they change.
  */
 export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | null, shown = true): SentFileOffer | null {
   // an open reply only: a collapsed one, or one under review (recovery), starts nothing (Codex code review)
@@ -148,9 +137,8 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
     if (!ask || found?.status !== "done" || threadId === null) return null;
     return pickSentFile(ask, found.sent, threadId, { has: (f) => (attachments ?? []).some((a) => sameFile(a, f)) });
   }, [ask, found, threadId, attachments]);
-  const to = d?.toText ?? "", cc = d?.ccText ?? "", bcc = d?.bccText ?? "";
-  const allowed = useMemo(() => !!choice && reachesOnlyThoseWhoHadIt({ toText: to, ccText: cc, bccText: bcc }, choice), [choice, to, cc, bcc]);
-  if (!choice || !allowed || dismissed || !source || threadId === null) return null;
+  // the owner: someone added to the reply ("Add Bob to Cc") doesn't make it go ("it should not disappear"; "no warn")
+  if (!choice || dismissed || !source || threadId === null) return null;
   const name = (source.from.name || "").trim().split(/\s+/)[0] || source.from.email;
   return { choice, name, source: source.id, threadId };
 }
@@ -189,8 +177,8 @@ export function attachSentFile(draftKey: string, offer: SentFileOffer): Promise<
       if (!info || info.filename !== part.filename || info.mime !== part.mime || info.size !== part.size || (info.contentId ?? null) !== (part.contentId ?? null)) throw new Error(t("attachments.unavailable"));
       return [{ assetId, filename: part.filename, mime: part.mime, size: part.size, contentId: part.contentId ?? null }];
     },
-    // still a reply to the same message, to people who all had the file
-    (live) => (live.mode === "reply" || live.mode === "replyAll") && live.inReplyToMessageId === offer.source && reachesOnlyThoseWhoHadIt(live, choice),
+    // still a reply to the same message (whoever it goes to now: the owner, after the UI rating)
+    (live) => (live.mode === "reply" || live.mode === "replyAll") && live.inReplyToMessageId === offer.source,
   );
 }
 

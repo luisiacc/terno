@@ -13,9 +13,10 @@ const { call, snackError } = vi.hoisted(() => ({ call: vi.fn(), snackError: vi.f
 vi.mock("~/rpc/connection", () => ({ client: { call } }));
 vi.mock("~/lib/snack", async (importOriginal) => ({ ...await importOriginal<typeof import("~/lib/snack")>(), snack: Object.assign(vi.fn(), { error: snackError }) }));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 const { SentFileOfferLine } = await import("./sent-file-offer");
-const { useSentFileOffer, resetSentFileOffers, findPartAgain, reachesOnlyThoseWhoHadIt, readAsk } = await import("~/lib/sent-file-offer");
+const { useSentFileOffer, resetSentFileOffers, findPartAgain, readAsk } = await import("~/lib/sent-file-offer");
 const { ReplyOffers } = await import("./reply-offers");
 const { createDraft, editDraft, flushDraft, forgetDraft, setDraftTransport, useDrafts } = await import("~/lib/drafts");
 const { replyFields } = await import("~/lib/compose-fields");
@@ -110,13 +111,14 @@ it("nothing is asked of the backend without an ask, or for mail that can't ask (
   expect(looks).toBe(0);
 });
 
-it("the line asks nothing of people who never had the file: a reply that adds someone loses it", async () => {
+it("someone added to the reply keeps the line, and Attach still joins the file (the owner: “it should not disappear”)", async () => {
   const key = await open(thread("Could you send me the proposal again?"));
   expect(line()).not.toBeNull();
   await act(async () => { editDraft(key, { ccText: "bob@test.com" }); });
-  expect(line()).toBeNull();
-  expect(reachesOnlyThoseWhoHadIt({ toText: "Ana <ANA@test.com>", ccText: "", bccText: "" }, { message: sentBefore(), file })).toBe(true);
-  expect(reachesOnlyThoseWhoHadIt({ toText: "", ccText: "", bccText: "" }, { message: sentBefore(), file })).toBe(false);
+  expect(line()).not.toBeNull();
+  await click("compose-sent-file-attach");
+  await vi.waitFor(() => expect(useDrafts.getState().drafts[key]!.attachments?.map((a) => a.assetId)).toEqual([ASSET]));
+  expect(snackError).not.toHaveBeenCalled();
 });
 
 it("Attach joins the file and goes; removing the chip brings the line back; focus returns to the text from the line", async () => {

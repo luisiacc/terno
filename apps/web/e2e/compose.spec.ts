@@ -824,6 +824,11 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await page.getByRole("button", { name: /^Open Proposal_v3\.pdf/ }).click();
     await (await tab).close();
   });
+  await scenario("someone added to the reply keeps the offer (the owner: “it should not disappear”)", async () => {
+    await page.getByTestId("compose-cc-others").click();
+    await expect(page.getByTestId("compose-cc-field").getByTestId("recipient-chip")).toHaveCount(1);
+    await expect(offer).toBeVisible();
+  });
   await scenario("Attach: the file joins as a chip and the line goes; focus back in the text; removing the chip brings it back; × puts it away", async () => {
     await page.getByTestId("compose-sent-file-attach").focus();
     await page.keyboard.press("Enter");
