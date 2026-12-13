@@ -745,6 +745,11 @@ export interface MailStore {
     };
     /** Newest first by date, exact address in To or Cc, usable body. Bounded candidate pages, in slices. */
     sentTo(p: { addresses: readonly string[]; accountId?: number; limit: number }): Promise<import("./writing").SentToResult>;
+    /**
+     * Plan 446: which accounts wrote straight to this address (in To, not Cc or Bcc), from headers alone: every live
+     * send, body or not; no drafts, spam or trash. Within `accounts` (absent: all; empty: none). Bounded, in slices.
+     */
+    sentHeadersTo(address: string, accounts?: readonly number[]): Promise<import("./writing").SentHeadersResult>;
     /** Threads with this person on this account, newest first: mail to them, mail from them; no spam or trash. */
     threadsWith(p: { address: string; accountId?: number; exclude?: number; limit: number }): Promise<number[]>;
     /** Headers first, then body prefixes for the ids it selects. Never reads every body. */

@@ -23,6 +23,11 @@ export const BULK_RECIPIENTS = 20;
 /** `sentTo`'s candidates looked at: the phrase also matches `x.tom@acme.com`, and a look-alike may hold thousands. */
 export const SENT_TO_CANDIDATES = 5000;
 export const SENT_TO_PAGE = 500;
+/**
+ * Plan 446: `sentHeadersTo`'s candidates looked at, at most: SQLite's FTS rows for the address (mail received and
+ * look-alikes among them), 40 pages. Past it the answer says `complete: false`; IndexedDB reads every sent row.
+ */
+export const SENT_HEADERS_CANDIDATES = 20_000;
 
 export const PROFILES_MAX_ROWS = 2000;
 export const PROFILES_MAX_BYTES = 4 * 1024 * 1024;
@@ -76,6 +81,54 @@ export type SentToState = "none" | "found" | "unavailable";
 export interface SentToResult {
   refs: SentRef[];
   state: SentToState;
+}
+
+/** Plan 446: one account's sends straight to someone. */
+export interface SentHeadersAccount {
+  accountId: number;
+  count: number;
+  lastDate: number;
+}
+
+export interface SentHeadersResult {
+  /** newest send first */
+  accounts: SentHeadersAccount[];
+  /** false: the walk's bound cut it short, or a To list too long to read may have held the address */
+  complete: boolean;
+}
+
+/**
+ * Plan 446: which accounts wrote straight to one address, as both stores count it: the address in To (not Cc or Bcc:
+ * "who did I write to" is who a message was for), any send, body or not. The stores walk their live sent rows.
+ */
+export class SentHeadersTally {
+  private readonly by = new Map<number, SentHeadersAccount>();
+  private unreadable = false;
+  readonly address: string;
+
+  constructor(address: string) {
+    this.address = address.trim().toLowerCase();
+  }
+
+  note(accountId: number, date: number, toJson: string | null | undefined): void {
+    const to = recipientList(toJson);
+    if (to.tooLong) {
+      this.unreadable = true;
+      return;
+    }
+    if (!to.addresses.includes(this.address)) return;
+    const a = this.by.get(accountId);
+    if (!a) this.by.set(accountId, { accountId, count: 1, lastDate: date });
+    else {
+      a.count++;
+      if (date > a.lastDate) a.lastDate = date;
+    }
+  }
+
+  result(cut: boolean): SentHeadersResult {
+    const accounts = [...this.by.values()].sort((a, b) => b.lastDate - a.lastDate || b.count - a.count || a.accountId - b.accountId);
+    return { accounts, complete: !cut && !this.unreadable };
+  }
 }
 
 export interface ThreadContextMessage extends SummarySourceMessage {

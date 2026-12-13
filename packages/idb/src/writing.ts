@@ -1,5 +1,5 @@
 import { normalizeText, type Address, type VoiceScope } from "@terno/core";
-import { BULK_RECIPIENTS, CORPUS_PAGE_MAX, GENERATION_MARKERS_MAX, GENERATION_TEXT_MAX_STORE, GENERATIONS_MAX_BYTES, GENERATIONS_MAX_ROWS, PROFILES_MAX_BYTES, PROFILES_MAX_ROWS, profileFits, recipientList, SENT_SIZE_MAX, type CorpusCursor, type CorpusHeader, type GenerationCommit, type GenerationRow, type GenerationTransfer, type ProfileEdit, type ProfileJudgmentWrite, type ProfilesCommit, type SentRef, type WritingProfileRow } from "@terno/store";
+import { BULK_RECIPIENTS, CORPUS_PAGE_MAX, GENERATION_MARKERS_MAX, GENERATION_TEXT_MAX_STORE, GENERATIONS_MAX_BYTES, GENERATIONS_MAX_ROWS, PROFILES_MAX_BYTES, PROFILES_MAX_ROWS, profileFits, recipientList, SENT_SIZE_MAX, type CorpusCursor, type SentHeadersTally, type CorpusHeader, type GenerationCommit, type GenerationRow, type GenerationTransfer, type ProfileEdit, type ProfileJudgmentWrite, type ProfilesCommit, type SentRef, type WritingProfileRow } from "@terno/store";
 import { setSetting, T, type Ctx, type R } from "./mail";
 
 /** Plan 133 on IndexedDB, like SQL's (packages/db/src/writing.ts): see packages/store/src/writing.ts. */
@@ -72,6 +72,21 @@ export function exactInSlice(c: Ctx, ids: readonly number[], want: { addresses: 
     if (to.tooLong || cc.tooLong) out.sawLong = true;
     if (!to.addresses.some((a) => want.addresses.has(a)) && !cc.addresses.some((a) => want.addresses.has(a))) continue;
     out.refs.push({ id: m.id, threadId: m.thread_id, accountId: m.account_id, date: m.date, subject: m.subject, to: to.addresses, cc: cc.addresses, isReply: (m.in_reply_to ?? null) !== null });
+  }
+}
+
+/** Plan 446: the sent ids `sentHeadersTo` walks, within a scope (absent: every account). */
+export function sentIdsIn(c: Ctx, accounts: readonly number[] | undefined): number[] {
+  return accounts ? [...new Set(accounts)].flatMap((a) => sentIds(c, a)) : sentIds(c, undefined);
+}
+
+/** Plan 446: one slice of `sentHeadersTo`'s walk: the substring test on the normalized recipients, then To read exactly. */
+export function sentHeadersInSlice(c: Ctx, ids: readonly number[], needle: string, tally: SentHeadersTally): void {
+  const messages = T(c, "messages");
+  for (const id of ids) {
+    const m = messages.get(id);
+    if (!m || !live(m) || !String(m.recipients_norm ?? "").includes(needle)) continue;
+    tally.note(m.account_id, m.date, m.to_json);
   }
 }
 

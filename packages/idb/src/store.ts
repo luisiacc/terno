@@ -1,6 +1,6 @@
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
 import { decidedByPerson, mergedOutcome, ruleCanPlace, ruleNote, withoutJoinMessages, type SyncChange } from "@terno/store";
-import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentFiles, rankSentRefs, readPassages, readThreadContext, SENT_FILES_MAX, SENT_FILES_SCAN, type SentRef } from "@terno/store";
+import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentFiles, rankSentRefs, readPassages, readThreadContext, SENT_FILES_MAX, SENT_FILES_SCAN, SentHeadersTally, type SentRef } from "@terno/store";
 import { sentFileIds, sentFilesAsker, sentFilesInSlice, sentFilesParts, sentFileThreadIds, type SentFilesFound } from "./sent-files";
 import { ClosedOrder } from "./closed-order";
 import { actOnItems, decidedItems, fromOf, itemIdentities, itemMembers, linkItems, liveAmong, restoreItems, needsCount, needsWalk, type NeedsWalk, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
@@ -209,7 +209,7 @@ import type { Key, MemDb } from "./mem";
 import { idbCachedPage, IdbProviderStore } from "./provider-store";
 import { createMemDb, EARLY_TABLES, idbExists, LATE_TABLES, LOGICAL_SCHEMA, loadAll, PartialCommit, SEARCH_SCHEMA, openIdb, persist, readAll, readLazy, writeMeta } from "./schema";
 import { UncertainWriteError } from "./uncertainty";
-import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, everWrittenTo, exactInSlice, fromAddress, generationForDraft, generationForMessage, generationPairs, hasBody, judgeProfile, listProfiles, liveThreads, readProfiles, resetProfile, restoreProfiles, sentIds, sentNeedles, threadRecipients, transferGeneration, type ExactProgress } from "./writing";
+import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, everWrittenTo, exactInSlice, fromAddress, generationForDraft, generationForMessage, generationPairs, hasBody, judgeProfile, listProfiles, liveThreads, readProfiles, resetProfile, restoreProfiles, sentHeadersInSlice, sentIds, sentIdsIn, sentNeedles, threadRecipients, transferGeneration, type ExactProgress } from "./writing";
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
 import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThrough, settledThrough, unfinishedSince } from "./forwards";
 import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
@@ -2663,6 +2663,18 @@ export class IdbMailStore implements MailStore {
         for (const r of chunk) if (texts.has(r.id)) kept.push(r);
       }
       return kept.length ? { refs: kept.slice(0, p.limit), state: "found" } : { refs: [], state: "unavailable" };
+    },
+    sentHeadersTo: async (address, accounts) => {
+      const tally = new SentHeadersTally(address);
+      if (!tally.address || accounts?.length === 0) return tally.result(false);
+      const needle = sentNeedles([tally.address])[0]!;
+      const ids = await this.read(() => sentIdsIn(this.c, accounts));
+      for (let i = 0; i < ids.length; i += WRITING_SLICE_ROWS) {
+        if (i) await this.o.platform.yield();
+        await this.read(() => sentHeadersInSlice(this.c, ids.slice(i, i + WRITING_SLICE_ROWS), needle, tally));
+      }
+      // every sent row read: nothing cuts it short here
+      return tally.result(false);
     },
     threadsWith: async (p) => {
       const { refs } = await this.exactSent({ addresses: [p.address], ...(p.accountId !== undefined ? { accountId: p.accountId } : {}) });

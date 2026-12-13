@@ -1,5 +1,5 @@
 import type { VoiceScope } from "@terno/core";
-import { BULK_RECIPIENTS, CORPUS_PAGE_MAX, GENERATION_MARKERS_MAX, GENERATION_TEXT_MAX_STORE, GENERATIONS_MAX_BYTES, GENERATIONS_MAX_ROWS, PROFILE_MAX_BYTES, PROFILES_MAX_BYTES, PROFILES_MAX_ROWS, profileFits, rankSentRefs, recipientList, recipientsMatch, SENT_SIZE_MAX, SENT_TO_CANDIDATES, SENT_TO_PAGE, type CorpusCursor, type CorpusHeader, type GenerationCommit, type GenerationRow, type GenerationTransfer, type ProfileEdit, type ProfileJudgmentWrite, type ProfilesCommit, type SentRef, type SentToResult, type WritingProfileRow } from "@terno/store";
+import { BULK_RECIPIENTS, CORPUS_PAGE_MAX, GENERATION_MARKERS_MAX, GENERATION_TEXT_MAX_STORE, GENERATIONS_MAX_BYTES, GENERATIONS_MAX_ROWS, PROFILE_MAX_BYTES, PROFILES_MAX_BYTES, PROFILES_MAX_ROWS, profileFits, rankSentRefs, recipientList, recipientsMatch, SENT_HEADERS_CANDIDATES, SENT_SIZE_MAX, SENT_TO_CANDIDATES, SENT_TO_PAGE, SentHeadersTally, type CorpusCursor, type CorpusHeader, type GenerationCommit, type GenerationRow, type GenerationTransfer, type ProfileEdit, type ProfileJudgmentWrite, type ProfilesCommit, type SentHeadersResult, type SentRef, type SentToResult, type WritingProfileRow } from "@terno/store";
 import { setSetting } from "./repos";
 import type { Db } from "./sqlite";
 
@@ -108,6 +108,33 @@ export async function sentTo(db: Db, p: { addresses: readonly string[]; accountI
   const usable = usableBodies(db, refs.map((r) => r.id));
   const kept = refs.filter((r) => usable.has(r.id));
   return kept.length ? { refs: rankSentRefs(kept, p.limit), state: "found" } : { refs: [], state: "unavailable" };
+}
+
+/**
+ * Plan 446: which accounts wrote straight to an address. The FTS phrase finds the candidates (look-alikes and mail
+ * received among them) newest stored first, a page at a time; their headers say which were sends to it in To.
+ */
+export async function sentHeadersTo(db: Db, address: string, accounts: readonly number[] | undefined, yieldTo: () => Promise<void>): Promise<SentHeadersResult> {
+  const tally = new SentHeadersTally(address);
+  if (!tally.address || accounts?.length === 0) return tally.result(false);
+  const match = recipientsMatch([tally.address]);
+  const scope = accounts ? " AND m.account_id IN (SELECT value FROM json_each(?))" : "";
+  const scopeParams = accounts ? [JSON.stringify(accounts)] : [];
+  const page = (before: number, limit: number) => db.all<{ id: number }>("SELECT rowid AS id FROM messages_fts WHERE messages_fts MATCH ? AND rowid < ? ORDER BY rowid DESC LIMIT ?", match, before, limit).map((r) => r.id);
+  let seen = 0;
+  let before = Number.MAX_SAFE_INTEGER;
+  for (;;) {
+    if (!db.isOpen) throw new Error("The store is closed");
+    const ids = page(before, SENT_TO_PAGE);
+    if (!ids.length) return tally.result(false);
+    seen += ids.length;
+    before = ids[ids.length - 1]!;
+    for (const r of db.all<{ account_id: number; date: number; to_json: string }>(`SELECT m.account_id, m.date, m.to_json FROM messages m WHERE m.id IN (SELECT value FROM json_each(?)) AND ${LIVE}${scope}`, JSON.stringify(ids), ...scopeParams)) tally.note(r.account_id, r.date, r.to_json);
+    if (ids.length < SENT_TO_PAGE) return tally.result(false);
+    // at the bound: cut short only if there was more
+    if (seen >= SENT_HEADERS_CANDIDATES) return tally.result(page(before, 1).length > 0);
+    await yieldTo();
+  }
 }
 
 /** A sender with a great many messages: the newest by id are enough to find their conversations. */

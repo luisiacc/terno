@@ -4,7 +4,7 @@ import { expectMailbox, type WorkloadMailbox } from "./perf";
 
 /**
  * Plan 133 at 50k+ threads, the same workload on both stores. A draft's reads: profiles by identity, `sentTo` with
- * thousands of adversarial look-alikes in the way, `threadsWith`, a thread's context; the learner's: a page of headers,
+ * thousands of adversarial look-alikes in the way, `threadsWith`, `sentHeadersTo` through them, a thread's context; the learner's: a page of headers,
  * what a page's bodies cost. Each follows what it's asked for, never the mailbox.
  */
 export async function measureWriting(o: WorkloadMailbox): Promise<void> {
@@ -45,6 +45,12 @@ export async function measureWriting(o: WorkloadMailbox): Promise<void> {
     expect(r.refs.length).toBe(24);
   });
   const threadsWith = await timed(20, () => store.writing.threadsWith({ address: tom.email, accountId, limit: 8 }));
+  // plan 446: which account wrote to him, through the same look-alikes, every candidate read
+  const headersTo = await timed(20, async () => {
+    const r = await store.writing.sentHeadersTo(tom.email);
+    expect(r.complete).toBe(true);
+    expect(r.accounts.find((a) => a.accountId === accountId)).toMatchObject({ count: 40, lastDate: real[39]!.date });
+  });
   const context = await timed(20, async () => {
     const c = (await store.writing.threadContext(threadId, { maxBodies: 21, maxChars: 96_000 }))!;
     expect(c.messages.length).toBe(42);
@@ -57,9 +63,10 @@ export async function measureWriting(o: WorkloadMailbox): Promise<void> {
   const texts = await timed(20, async (i) => {
     await store.writing.corpus.texts(inserted.slice(i % 20, (i % 20) + 16));
   });
-  o.log(`p95: sentTo through 6,000 look-alikes ${sentTo.toFixed(2)} ms, threadsWith ${threadsWith.toFixed(2)} ms, threadContext (42 messages) ${context.toFixed(2)} ms, 4 profile reads ${profileReads.toFixed(2)} ms, headers(200) ${headers.toFixed(2)} ms, 16 bodies ${texts.toFixed(2)} ms, a pass's commit (250 rows, 3,000 ids) ${commitMs.toFixed(2)} ms`);
+  o.log(`p95: sentTo through 6,000 look-alikes ${sentTo.toFixed(2)} ms, threadsWith ${threadsWith.toFixed(2)} ms, sentHeadersTo ${headersTo.toFixed(2)} ms, threadContext (42 messages) ${context.toFixed(2)} ms, 4 profile reads ${profileReads.toFixed(2)} ms, headers(200) ${headers.toFixed(2)} ms, 16 bodies ${texts.toFixed(2)} ms, a pass's commit (250 rows, 3,000 ids) ${commitMs.toFixed(2)} ms`);
   expect(sentTo).toBeLessThanOrEqual(150 * o.budget);
   expect(threadsWith).toBeLessThanOrEqual(150 * o.budget);
+  expect(headersTo).toBeLessThanOrEqual(150 * o.budget);
   expect(context).toBeLessThanOrEqual(20 * o.budget);
   expect(profileReads).toBeLessThanOrEqual(3 * o.budget);
   expect(headers).toBeLessThanOrEqual(25 * o.budget);

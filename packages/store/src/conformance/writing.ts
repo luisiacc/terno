@@ -118,6 +118,55 @@ export function defineWritingConformance(fresh: () => Promise<MailStore>, reopen
       });
     });
 
+    describe("sentHeadersTo (plan 446)", () => {
+      const ME1 = { name: "Me", email: "me1@example.com" };
+
+      it("counts sends with the address in To, body or not, in any case; never Cc, Bcc or a look-alike", async () => {
+        const { store, accountId, send } = await setup();
+        await send({ date: NOW - 3000 });
+        await send({ date: NOW - 2000, bodyText: null, bodyState: "none" });
+        await send({ date: NOW - 1000, to: [{ name: "T", email: "TOM@ACME.COM" }] });
+        await send({ date: NOW, to: [{ name: "A", email: "ana@acme.com" }], cc: [TOM] });
+        await send({ date: NOW, to: [{ name: "A", email: "ana@acme.com" }], bcc: [TOM] });
+        await send({ date: NOW, to: [{ name: "X", email: "x.tom@acme.com" }] });
+        expect(await store.writing.sentHeadersTo("Tom@Acme.com")).toEqual({ accounts: [{ accountId, count: 3, lastDate: NOW - 1000 }], complete: true });
+        expect(await store.writing.sentHeadersTo("ana@acme.com")).toEqual({ accounts: [{ accountId, count: 2, lastDate: NOW }], complete: true });
+        expect(await store.writing.sentHeadersTo("nobody@acme.com")).toEqual({ accounts: [], complete: true });
+      });
+
+      it("is per account, newest send first, within a scope", async () => {
+        const { store, accountId, other, send } = await setup();
+        await send({ date: NOW - 5000 });
+        await send({ date: NOW - 4000 });
+        await send({ accountId: other, from: ME1, date: NOW - 1000 });
+        const both = { accounts: [{ accountId: other, count: 1, lastDate: NOW - 1000 }, { accountId, count: 2, lastDate: NOW - 4000 }], complete: true };
+        expect(await store.writing.sentHeadersTo(TOM.email)).toEqual(both);
+        expect(await store.writing.sentHeadersTo(TOM.email, [accountId, other])).toEqual(both);
+        expect(await store.writing.sentHeadersTo(TOM.email, [accountId])).toEqual({ accounts: [{ accountId, count: 2, lastDate: NOW - 4000 }], complete: true });
+        expect(await store.writing.sentHeadersTo(TOM.email, [other])).toEqual({ accounts: [{ accountId: other, count: 1, lastDate: NOW - 1000 }], complete: true });
+        expect(await store.writing.sentHeadersTo(TOM.email, [])).toEqual({ accounts: [], complete: true });
+        expect(await store.writing.sentHeadersTo(TOM.email, [999_999])).toEqual({ accounts: [], complete: true });
+      });
+
+      it("leaves out mail received, drafts, spam and trash", async () => {
+        const { store, accountId, send } = await setup();
+        await ingest(store, [msg({ accountId, from: { name: "Ana", email: "ana@x.test" }, to: [TOM], bodyText: "inbound", date: NOW })], NOW);
+        await ingest(store, [msg({ accountId, from: TOM, to: [ME], bodyText: "from Tom", date: NOW })], NOW);
+        await send({ isDraft: true });
+        await send({ isSpam: true });
+        await send({ isTrash: true });
+        expect(await store.writing.sentHeadersTo(TOM.email)).toEqual({ accounts: [], complete: true });
+        await send({ date: NOW - 10 });
+        expect(await store.writing.sentHeadersTo(TOM.email)).toEqual({ accounts: [{ accountId, count: 1, lastDate: NOW - 10 }], complete: true });
+      });
+
+      it("says incomplete when a To list too long to read may hold the address", async () => {
+        const { store, send } = await setup();
+        await send({ to: [TOM, ...Array.from({ length: 600 }, (_, i) => ({ name: `Person ${i}`, email: `person${i}@crowd.test` }))] });
+        expect(await store.writing.sentHeadersTo(TOM.email)).toEqual({ accounts: [], complete: false });
+      });
+    });
+
     describe("threadsWith", () => {
       it("is both directions, newest first, without spam, trash, the excluded thread or other accounts", async () => {
         const { store, accountId, other, send } = await setup();
