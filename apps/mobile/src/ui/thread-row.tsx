@@ -6,7 +6,7 @@ import type { PhoneSenderLine, PreviewLines } from "@terno/core/rpc";
 import { formatNumber, t } from "@terno/i18n";
 import { useRouter } from "expo-router";
 import { memo } from "react";
-import { Platform, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
+import { Platform, StyleSheet, Text, useWindowDimensions, View, type AccessibilityActionEvent } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { newCategoryHref, readerHref, type ListTab } from "../routes";
@@ -92,9 +92,13 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = fa
 export function ThreadRowView({ thread, text, preview = 2, sender = "above" }: { thread: ThreadSummary; text: ThreadRowText; preview?: PreviewLines; sender?: PhoneSenderLine }) {
   const p = usePalette();
   const { from, date, subject } = text;
+  // at the accessibility text sizes the paperclip and date take a line of their own under the name, so a long date never
+  // squeezes the name out on a narrow phone (Astra's plan 427 code review, 1); the count stays by the name, whose it is
+  // (under it, "6 Dec 10" read as a date)
+  const stacked = useWindowDimensions().fontScale >= STACK_SCALE;
   const dot = thread.unread ? <View style={[styles.dot, { backgroundColor: p.unread }]} /> : null;
-  const byline = (
-    <View style={[styles.byline, sender === "below" && { marginTop: preview > 0 && thread.snippet.trim() !== "" ? 7 : 4 }]}>
+  const name = (
+    <>
       {sender === "above" && dot}
       <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} size={FACE} />
       <Text numberOfLines={1} style={[styles.text, styles.from, { color: p.byline }, thread.unread && styles.medium]}>
@@ -105,10 +109,26 @@ export function ThreadRowView({ thread, text, preview = 2, sender = "above" }: {
           {formatNumber(thread.messageCount)}
         </Text>
       )}
+    </>
+  );
+  const meta = (
+    <>
       {thread.hasAttachments && <Icon name="attachment" size={12} color={p.byline} />}
-      <Text numberOfLines={1} style={[styles.small, styles.keep, styles.date, { color: p.byline }]}>
+      <Text numberOfLines={1} style={[styles.small, styles.keep, !stacked && styles.date, { color: p.byline }]}>
         {date}
       </Text>
+    </>
+  );
+  const under = sender === "below" && { marginTop: preview > 0 && thread.snippet.trim() !== "" ? 7 : 4 };
+  const byline = stacked ? (
+    <View style={under}>
+      <View style={styles.byline}>{name}</View>
+      <View style={[styles.byline, styles.metaUnder]}>{meta}</View>
+    </View>
+  ) : (
+    <View style={[styles.byline, under]}>
+      {name}
+      {meta}
     </View>
   );
   return (
@@ -143,6 +163,8 @@ export function ThreadRowStill({ thread, preview = 2, sender = "above" }: { thre
 /** the sender line's face: small enough that the name, not the circle, leads */
 const FACE = 20;
 const DOT = 7;
+/** iOS's first accessibility text size (AX1) is ~1.65×; xxxLarge, the largest ordinary one, 1.35× */
+const STACK_SCALE = 1.5;
 /** SF's tracking on iOS; Roboto keeps its own (type-scale.ts, plan 384) */
 const track = (sf: number) => (Platform.OS === "ios" ? sf : 0);
 
@@ -159,6 +181,8 @@ const styles = StyleSheet.create({
   keep: { flexShrink: 0 },
   date: { marginStart: "auto", paddingStart: 5 },
   subjectUnder: { marginTop: 4 },
+  // under the name, on its edge past the face
+  metaUnder: { marginStart: FACE + 7, marginTop: 2 },
   snippet: { fontSize: 14, lineHeight: 19, letterSpacing: track(-0.12) },
   // in the gutter, centred on the first line whatever its height (Dynamic Type)
   dot: { position: "absolute", start: -(metrics.gutter + DOT) / 2, top: "50%", marginTop: -DOT / 2, width: DOT, height: DOT, borderRadius: DOT / 2 },

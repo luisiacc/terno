@@ -23,7 +23,10 @@ export interface ThreadRowText {
 export function threadRowText(thread: ThreadSummary, preview: PreviewLines = 2): ThreadRowText {
   const date = listDate(thread.lastDate);
   const from = thread.fromName || thread.fromEmail;
-  return { from, date, subject: thread.subject || t("common.noSubject"), label: threadLabel({ ...thread, from, date, snippet: preview === 0 ? "" : thread.snippet, starred: thread.starred, hasAttachments: thread.hasAttachments }) };
+  // what the row shows is what it says: "No subject" for none, no preview for a blank one (Astra's plan 427 code review, 2)
+  const subject = thread.subject.trim() === "" ? t("common.noSubject") : thread.subject;
+  const snippet = preview === 0 || thread.snippet.trim() === "" ? "" : thread.snippet;
+  return { from, date, subject, label: threadLabel({ ...thread, from, date, subject, snippet, starred: thread.starred, hasAttachments: thread.hasAttachments }) };
 }
 
 export interface FeedLineText {

@@ -62,3 +62,13 @@ Neon (gemini-4-neon) raised 11 points against the plan and the first cut:
 - Copy: "On top" / "At the bottom" rather than "Above/Below the subject", shorter and true in both layouts.
 
 Checked on the simulator (iPhone 17 Pro Max, light and dark): the 8 pt initials on the 20 pt face read; the preview redraws the moment a choice is tapped and the Inbox follows.
+
+## Codex's code review
+
+Astra (gpt-6.3-astra) found three things; each fix has a test that fails without it (3 is itself a test):
+
+1. **Dynamic Type could squeeze the name out**: the name was the only thing on the sender line that gave way, so at the accessibility sizes on a narrow phone a long date, a count and the paperclip could leave it nothing. From a font scale of 1.5 (past xxxLarge, 1.35; AX1 is ~1.65) the paperclip and date take a line of their own under the name, on its edge past the face; the count stays by the name (under it, "6 Dec 10" read as a date, seen on the simulator at AX Large).
+2. **VoiceOver said nothing for no subject**: the row showed "No subject" but the label got the empty string. `threadRowText` now resolves the subject (blank or spaces → "No subject") and the preview (blank → none) once, for both the look and the label.
+3. **The dot test counted dots anywhere**: it now checks each block, top to bottom, that the one dot sits in the first, in both places and with Preview None.
+
+Checked: the new tokens hold AA on the row and its pressed fill in light and dark; nothing of the setting leaks through sync, export or import; no call site still passes `first` or `lines`.

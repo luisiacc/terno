@@ -29,6 +29,14 @@ describe("a conversation row's words", () => {
     expect(x.subject).toBe(t("common.noSubject"));
     expect(x.label).toContain("3 messages");
   });
+
+  it("says the No subject it shows, and no preview for a blank one (Astra's plan 427 code review, 2)", () => {
+    for (const subject of ["", "   "]) {
+      const x = threadRowText({ ...s.inbox[2]!, subject, snippet: "  " });
+      expect(x.subject).toBe(t("common.noSubject"));
+      expect(x.label).toBe(threadLabel({ ...s.inbox[2]!, from: x.from, date: x.date, subject: t("common.noSubject"), snippet: "" }));
+    }
+  });
 });
 
 describe("a What matters row's words", () => {

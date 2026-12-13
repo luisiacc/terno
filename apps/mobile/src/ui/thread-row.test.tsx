@@ -3,7 +3,8 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 // the row's surroundings as plain stand-ins: the test reads the elements a render returns, nothing is mounted
-vi.mock("react-native", () => ({ Platform: { OS: "ios" }, StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));
+let fontScale = 1;
+vi.mock("react-native", () => ({ Platform: { OS: "ios" }, StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View", useWindowDimensions: () => ({ fontScale }) }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("../client-context", () => ({ useClient: () => ({}) }));
 let boot: { settings: { phonePreviewLines: 0 | 1 | 2; phoneSenderLine?: "above" | "below" } } | null = null;
@@ -113,7 +114,7 @@ describe("a conversation row at one size, the sender above or below (plan 427)",
     });
     const all = [...elements(look)];
     const text = (s: string) => all.find((e) => e.type === "Text" && ([e.props.children].flat() as unknown[]).includes(s))!;
-    return { order, all, text, tree, thread };
+    return { order, all, text, tree, thread, blocks };
   };
 
   it("puts the sender line on top unless the setting says the bottom (on top before it's read)", () => {
@@ -151,12 +152,41 @@ describe("a conversation row at one size, the sender above or below (plan 427)",
   });
 
   it("marks unread with one dot, on the first line whichever it is, and never draws a hairline", () => {
-    const dots = (r: ReturnType<typeof drawn>) => r.all.filter((e) => e.type === "View" && ([e.props.style].flat() as { backgroundColor?: string }[]).some((s) => s?.backgroundColor === "unread"));
-    expect(dots(drawn({ unread: true }, "above"))).toHaveLength(1);
-    expect(dots(drawn({ unread: true }, "below"))).toHaveLength(1);
-    expect(dots(drawn({ unread: false }, "below"))).toHaveLength(0);
+    const isDot = (e: ReactElement<Record<string, unknown>>) => e.type === "View" && ([e.props.style].flat() as { backgroundColor?: string }[]).some((s) => s?.backgroundColor === "unread");
+    // dots per block, top to bottom: one, in the first block only (Astra's plan 427 code review, 3)
+    const perBlock = (r: ReturnType<typeof drawn>) => r.blocks.map((b) => [...elements(b)].filter(isDot).length);
+    expect(perBlock(drawn({ unread: true }, "above"))).toEqual([1, 0, 0]);
+    expect(perBlock(drawn({ unread: true }, "below"))).toEqual([1, 0, 0]);
+    expect(perBlock(drawn({ unread: true }, "below", 0))).toEqual([1, 0]);
+    expect(perBlock(drawn({ unread: true }, "above", 0))).toEqual([1, 0]);
+    expect(perBlock(drawn({ unread: false }, "below"))).toEqual([0, 0, 0]);
     // the row's surface draws its hairline unless it's first: a conversation row is always drawn as first
     const surface = [...elements(drawn({}).tree)].find((e) => e.type === "ContextRow")!;
     expect(surface.props.first).toBe(true);
+  });
+
+  it("gives the paperclip and date a line of their own under the name and its count at the accessibility text sizes (Astra's plan 427 code review, 1)", () => {
+    // the sender line's rows: [what's on its first row, what's on its second]
+    const rows = (r: ReturnType<typeof drawn>) => {
+      const line = r.blocks[r.order.indexOf("sender")]!;
+      const inner = [...elements(line)].filter((e) => e !== line && e.type === "View" && [...elements(e)].some((x) => x.type === "Avatar" || x.type === "Icon"));
+      const words = (e: ReactElement<Record<string, unknown>>) => [...elements(e)].filter((x) => x.type === "Text" || x.type === "Icon").map((x) => (x.type === "Icon" ? "clip" : x.props.children));
+      return inner.length ? inner.map(words) : [words(line)];
+    };
+    const over = { messageCount: 12, hasAttachments: true, unread: true };
+    const date = (r: ReturnType<typeof drawn>) => r.text(r.thread.fromName) && [...elements(r.blocks[r.order.indexOf("sender")]!)].filter((x) => x.type === "Text").at(-1)!.props.children;
+    const one = drawn(over, "above");
+    expect(rows(one)).toEqual([["Maya Chen", "12", "clip", date(one)]]);
+    fontScale = 1.65;
+    try {
+      for (const sender of ["above", "below"] as const) {
+        const r = drawn(over, sender);
+        expect(rows(r)).toEqual([["Maya Chen", "12"], ["clip", date(r)]]);
+        // the dot stays on the first line: the name's row when the sender leads
+        if (sender === "above") expect([...elements(r.blocks[0]!)].filter((e) => e.type === "View" && ([e.props.style].flat() as { backgroundColor?: string }[]).some((s) => s?.backgroundColor === "unread"))).toHaveLength(1);
+      }
+    } finally {
+      fontScale = 1;
+    }
   });
 });
