@@ -24,9 +24,9 @@ The first of the council's three: a quiet guardrail on the one action you can't 
 
 Each takes plain data and returns a finding or nothing. No AI, no requests.
 
-1. **They replied while you were writing** (`repliedSince`). For a reply or reply all with a source message in the open conversation: the messages after the source (by date), not mine (`isSent`, or from one of my addresses), not a draft, not in Spam or Trash, still unread, and not dismissed in this draft. Finding: the people (distinct senders, in order), the newest one's date, and the first message (to reveal). Mine are my accounts' addresses plus any address I sent from in the conversation (as plan 353 does).
+1. **They replied while you were writing** (`repliedSince`). For a reply or reply all with a source message in the open conversation: the messages after the source (in the reader's `(date, id)` order), not mine (`isSent`, or from one of my addresses), not a draft, not in Spam or Trash, still unread, and not dismissed in this draft. Finding: the people (distinct senders, in order), the newest one's date, and the first message (to reveal). Mine are my accounts' addresses plus any address I sent from in the conversation (as plan 353 does).
 2. **Mentions an attachment, attaches nothing** (`mentionsAttachment`). For any draft with no attachments: its own text (`bodyText` with pasted `>` lines dropped) says it's sending something. Phrase lists per language (`ATTACH_PHRASES`, `en` and `es`), all of them read whatever the app's language is (people write in more than one). They prefer sending phrasing ("I've attached", "please find attached", "see attached", "attached is", a sentence starting with "Attached"; "te adjunto", "adjunto el", "va adjunta", "he adjuntado", "se adjunta", a sentence starting with "Adjunto"). A bare "attachment" or "the attached" is someone else's ("thanks for the attached contract", "I couldn't open your attachment", "gracias por el archivo adjunto") and doesn't count. Text is compared lowercased with accents removed (`normalizeText`). Not while files are being added or a forward's files are still joining.
-3. **Quoted history reaches someone new** (`quoteNewcomers`). For a reply or reply all that still includes its quote: a recipient in To, Cc or Bcc who isn't me and is on none of the quoted messages (From, To, Cc, Reply-To of the source and every earlier message in the conversation), and isn't dismissed. Forwards are skipped: sharing with someone new is their purpose.
+3. **Quoted history reaches someone new** (`quoteNewcomers`). For a reply or reply all that still includes its quote: a recipient in To, Cc or Bcc who isn't me and wasn't on the message the quote is (its From, To, Cc and Reply-To: the quote is that message's text with the history it carried, so it reached exactly them), and isn't dismissed. Forwards are skipped: sharing with someone new is their purpose.
 
 `beforeSendFinding` returns the one to show, in priority order: replied, quote, attachment.
 
@@ -43,10 +43,10 @@ Each takes plain data and returns a finding or nothing. No AI, no requests.
 
 ### The fixes
 
-- **Read it:** focus goes back to the text with its caret where it was (`controllerFor(key).focus("keep")`, which doesn't scroll), then the reader reveals the first unread reply (opens it, scrolls to it, rings it), and the conversation is marked read (`act("markRead")`, quiet), as looking at it would. Being read, it no longer counts, so the line goes. Inline composer only: the pinned card and the new message have no conversation in the reader to show it in.
-- **Attach a file:** `draftCommands(key).attach()`, the composer's own file picker. A file added ends the finding.
-- **Remove quoted text:** `editDraft(key, { includeQuote: false })`. The quote row says "Quoted text removed · Add it back", which undoes it.
-- **×:** the finding is dismissed for this draft: the replies' message ids, the newcomers' addresses, or the attachment flag. A later different finding (another reply, another new person) still shows.
+- **Read it:** focus goes back to the text with its caret where it was (`controllerFor(key).focus("keep")`, which doesn't scroll), then the reader reveals the first of the replies (opens it, scrolls to it, rings it), and that one is noted as seen in the draft's checks. Read state is left alone (plan 225's). With more than one, the line moves on to the next. Inline composer only: the pinned card and the new message have no conversation in the reader to show it in.
+- **Attach a file:** focus goes back to the text first, then `draftCommands(key).attach()` presses the composer's own file picker; when the picker closes, focus is in the text whether a file came or not. A file added ends the finding.
+- **Remove quoted text:** `editDraft(key, { includeQuote: false })`, then focus back to the text. The quote row says "Quoted text removed · Add it back", which undoes it.
+- **×:** the finding is dismissed for this draft (the replies' message ids, the newcomers' addresses, or the attachment flag), then focus back to the text. A later different finding (another reply, another new person) still shows.
 
 ### Kept with the draft
 
@@ -71,7 +71,7 @@ Each takes plain data and returns a finding or nothing. No AI, no requests.
 ## Perf
 
 - Checks 1 and 3 are memoized on what they read (recipients, source, mode, quote flags, the conversation detail, the accounts, the dismissals): typing in the body recomputes neither.
-- Check 2 reads `d.bodyText`, which changes only when the draft saves (debounced), and is one pass of a few regular expressions over the written text, skipped when the draft has a file.
+- Check 2 reads the editor's plain text (`controller.bodyText(limit)`, no HTML serializing) 800 ms after typing pauses, through the editor's own change subscription, and only while the draft has no file; it's one pass of a few regular expressions over the written text, at most the first 20,000 characters.
 - No requests and no backend calls per keystroke. The only timer is the minute refresh, only while a recent "replied" line shows.
 - The migration adds one nullable column (instant at 50k threads).
 
@@ -83,3 +83,23 @@ Each takes plain data and returns a finding or nothing. No AI, no requests.
 - Holding the Send press (a check at Send).
 - "Read it" from the pinned card (it would open the conversation the card came from).
 - Export/import of a draft's dismissals.
+
+## Revisions after the Codex review (plan)
+
+Codex read the plan against the code (12 points). Taken:
+
+1. **The quote reached the source's people, not the whole conversation's.** `quoteFor` quotes the source message alone (with whatever history it carried), so the baseline is the source's From, To, Cc and Reply-To. Someone from an earlier message who wasn't on the source is new. Test.
+2. **Read it doesn't mark the conversation read.** `markRead` is per conversation and would clear replies it never opened. Read it reveals the first reply and notes that one as seen in the draft's checks; the line moves on to the next. Test with two replies.
+3. **What the line claims.** "Unread and after the source" is "a reply you haven't read, newer than what you're answering": it also covers replying to an older message past an unread newer one, which is worth the line. Ties follow the reader's `(date, id)` order. Kept unread as "not seen": plan 225 reads only on showing.
+4. **The attachment scan doesn't wait for a save.** A save in flight makes the next one wait, so `d.bodyText` can lag well past 5 s. The scan reads the editor's text through its own change subscription, 800 ms after a pause (as the AI glance does at 150 ms), and `d.bodyText` only when the editor isn't there.
+6. **The dismissals never fail a save.** The app keeps only the newest 200 ids and 500 addresses before writing; the store's schema has the same bounds and reads anything else as none. Test over the cap.
+7. **Undo Discard keeps them.** `checks` is a draft field (`DraftFields`), so `draftFields`, `fieldsOf` and `createDraft` carry it like `signature`. Test.
+8. **The pinned card loads its conversation for Reply all too.** The source lookup (`loadThread` for the pinned card, the cache for the reader's composer) is shared with plan 353's hook and runs for both reply modes.
+9. **Files that don't count.** A signature's pictures staged for a send are not attachments (`emptyMessage`'s rule). Uploads in progress and a forward's files still joining hold the check back; it follows their stores, so a failed upload brings the line back.
+10. **Focus never falls out of the composer.** Every action puts focus back in the text with its caret where it was (Attach before it opens the picker).
+11. **Phrases.** Curly apostrophes fold to straight ones before matching, and text in quotation marks (“…”, "…", «…») is left out ("The template says “see attached.”"). Tests.
+12. **Renderer only.** An agent's `drafts.save` can't set `checks` (dropped, as `signature` is), and `drafts.list` and the save's answer to an agent leave them out.
+
+Not taken:
+
+5. **A dismissal saved under another window's Send later** unschedules it, as any edit there does (plan 94: an edit to a scheduled draft wins), and a save from a stale revision becomes its own draft, as typing would. A metadata-only save mode for one × in a second window holding a scheduled draft isn't worth a second save path; noted.
