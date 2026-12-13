@@ -471,3 +471,5 @@ Twelve points. Nine are taken whole, three in part.
 8. **An HTML-only message sent nothing.** The model now reads HTML when the text part is missing.
 9. **A server refusing every output mode** was a "none" (nothing offered). `fileAskTransport` now counts it as no answer (`unavailable`, at most two requests), so the rules run.
 10. **"Last Tuesday" read from the day the reply opened.** The RPC carries `asked` (when they wrote): the prompt dates the ask by it, and a file sent after it is never a candidate, on either side.
+
+**The eval again, after round 1** (the prompt dates the ask by when they wrote: "They wrote it on …"; same 45 asks; ledger `/tmp/terno-ai/file-ask-2026-12-13b.jsonl`, **$0.0079**): the same accuracy as before. JEV is 43/45 at a 0.5 floor (the injection at p 0.77, the two-file ask a none), median 146 ms and p 95 255 ms, with its lowest right answer at p 0.57. A 0.7 floor would lose three right answers. Luna is 44/45 (1.2 s and 2.2 s), and Haiku 44/45 (1.3 s and 1.6 s).
