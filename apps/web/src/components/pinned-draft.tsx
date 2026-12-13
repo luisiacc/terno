@@ -20,6 +20,7 @@ import { setApp, useApp } from "~/state/app";
 import { DraftFieldsForm, DraftPin, focusSoon, DraftTail, SaveState } from "./inline-draft";
 import { DraftSignature, SignatureMenu } from "./composer/draft-signature";
 import { CcOthers, useReplyAllAdds } from "./composer/cc-others";
+import { BeforeSend } from "./composer/before-send";
 import { isSendLaterKey, openSendLater, SendButton, SendOrAsk } from "./send-button";
 import { popupOpen } from "./composer/controller";
 import { ComposerFormatBar, FormatToggle, LinkButton } from "./composer/controls";
@@ -187,6 +188,8 @@ export function PinnedDraft({ overList, beside }: {
         </div>
         <div className="shrink-0">
           <AiProgress draftKey={key} />
+          {/* plan 433: as inline; a reply that came in is read in its conversation, not from here */}
+          <BeforeSend d={d} threadId={pinnedFrom} load />
           <div className="@container/foot flex items-center gap-1 px-2.5 pt-2 pb-2.5">
             <SendOrAsk d={d} onSend={(at) => void send(at)}>
               <SendButton d={d} onSend={(at) => void send(at)} className="mr-1.5 @max-[31rem]/foot:mr-0" />

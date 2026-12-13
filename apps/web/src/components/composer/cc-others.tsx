@@ -5,13 +5,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { useEffect, useMemo } from "react";
 import { ccOthers } from "~/lib/compose";
 import { replyAllAdds } from "~/lib/compose-fields";
+import { firstNames, fullName } from "~/lib/people-label";
 import type { LocalDraft } from "~/lib/drafts";
 import { useApp } from "~/state/app";
 import { loadThread, useThreads } from "~/state/threads";
 
 const NONE: Address[] = [];
-const full = (a: Address) => a.name || a.email;
-const first = (a: Address) => full(a).split(/\s+/)[0]!;
 
 /**
  * Plan 353: the people a reply leaves out that Reply all would Cc. Recomputed only when the draft's recipients, the
@@ -34,22 +33,14 @@ export function useReplyAllAdds(d: LocalDraft | undefined, threadId: number | nu
   }, [id, to, cc, bcc, source, busy, detail, accounts]);
 }
 
-/** Who the label names: first names, the whole name where two share one ("Ana Ruiz and Ana Gómez"). One pass. */
-function names(adds: readonly Address[]): string[] {
-  const firsts = adds.map((a) => first(a));
-  const count = new Map<string, number>();
-  for (const f of firsts) count.set(f.toLowerCase(), (count.get(f.toLowerCase()) ?? 0) + 1);
-  return adds.map((a, i) => (count.get(firsts[i]!.toLowerCase())! > 1 ? full(a) : firsts[i]!));
-}
-
 /** "Add Ana and Ben to Cc", on the quote's line at the far end: the people go in Cc, and nothing else changes. */
 export function CcOthers({ draftKey, adds }: { draftKey: string; adds: readonly Address[] }) {
   // the composer renders per keystroke: the words are worked out again only when the people change
   const { label, everyone } = useMemo(() => {
-    const named = names(adds);
+    const named = firstNames(adds);
     return {
       label: adds.length <= 2 ? t("compose.ccOthers.some", { names: formatList(named) }) : t("compose.ccOthers.many", { a: named[0]!, count: adds.length - 1 }),
-      everyone: adds.length <= 2 ? "" : formatList(adds.map(full)),
+      everyone: adds.length <= 2 ? "" : formatList(adds.map(fullName)),
     };
   }, [adds]);
   // mr-1.5: its right edge on the fields’ and the foot’s controls, not the body's padding

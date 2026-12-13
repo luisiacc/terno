@@ -1,0 +1,167 @@
+import { beforeSendFinding, mentionsAttachment, parseAddressList, personKey, quoteNewcomers, repliedSince, signatureImageHash, ATTACH_SCAN_LIMIT, type BeforeSendFinding, type DraftChecks } from "@terno/core";
+import { t } from "@terno/i18n";
+import { Button } from "@terno/ui/components/button";
+import { CloseButton } from "@terno/ui/components/close-button";
+import { useEffect, useMemo, useReducer, useState } from "react";
+import { ago } from "~/lib/ago";
+import { useFilesOnTheirWay } from "~/lib/attachments";
+import { identitiesIn } from "~/lib/compose-fields";
+import { draftCommands } from "~/lib/draft-commands";
+import { editDraft, setDraftChecks, type LocalDraft } from "~/lib/drafts";
+import { useForwardFiles } from "~/lib/forward-files";
+import { whoLabel } from "~/lib/people-label";
+import { revealSummaryMessage } from "~/lib/summaries";
+import { useApp } from "~/state/app";
+import { loadThread, useThreads } from "~/state/threads";
+import { controllerFor, useController } from "./controller";
+
+/** a pause in typing before the text is read again for an attachment (as long as the draft's own save waits) */
+const SCAN_PAUSE_MS = 800;
+const MINUTE = 60_000;
+
+/**
+ * Plan 433: whether your own text says it sends a file. Read from the editor itself 800 ms after typing pauses (a save
+ * in flight can hold the stored text back for seconds), the stored text when there's no editor; only while it has no file.
+ */
+function useMentionsAttachment(d: LocalDraft, asks: boolean): boolean {
+  const c = useController(asks ? d.key : null);
+  const text = d.bodyText;
+  const stored = useMemo(() => asks && !c && mentionsAttachment(text), [asks, c, text]);
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!c) {
+      setLive(false);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const look = () => {
+      timer = null;
+      setLive(mentionsAttachment(c.bodyText(ATTACH_SCAN_LIMIT).text));
+    };
+    look();
+    const off = c.subscribeDoc(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(look, SCAN_PAUSE_MS);
+    });
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+    };
+  }, [c]);
+  return c ? live : stored;
+}
+
+/**
+ * What the line has to say for this draft, or null. `threadId`: the conversation it's shown with (the reader's, or the one
+ * the pinned card came from; null for a new message). `reader`: that conversation is on screen, so a reply that came in can
+ * be read there. `load`: the pinned card can outlive its conversation in the cache, so it asks for it (plan 353's rule).
+ */
+export function useBeforeSend(d: LocalDraft, threadId: number | null, o: { reader?: boolean; load?: boolean } = {}): BeforeSendFinding | null {
+  const reply = d.mode === "reply" || d.mode === "replyAll";
+  const id = reply ? threadId : null;
+  const detail = useThreads((s) => (id === null ? undefined : s.details.get(id)));
+  const accounts = useApp((s) => s.accounts);
+  const busy = d.sending || !!d.recovery;
+  useEffect(() => {
+    if (o.load && id !== null && !busy) void loadThread(id).catch(() => {});
+  }, [o.load, id, detail, busy]);
+  const source = d.inReplyToMessageId;
+  const checks = d.checks;
+  // the conversation's and the recipients' work, again only when they change: never per keystroke in the text
+  const mine = useMemo(() => (detail ? identitiesIn(detail, accounts.map((a) => a.email)) : null), [detail, accounts]);
+  const replied = useMemo(() => (o.reader && detail && mine ? repliedSince(detail, source, mine, checks?.replied) : null), [o.reader, detail, mine, source, checks?.replied]);
+  const quoted = reply && d.includeQuote && d.quotedText !== "";
+  const { toText, ccText, bccText } = d;
+  const quote = useMemo(() => {
+    const message = quoted && detail && mine && source !== null ? detail.messages.find((m) => m.id === source) : undefined;
+    if (!message) return null;
+    return quoteNewcomers([toText, ccText, bccText].flatMap(parseAddressList), message, mine!, checks?.quote);
+  }, [quoted, detail, mine, source, toText, ccText, bccText, checks?.quote]);
+  // a signature's pictures, staged as files for a send, aren't something you attached (emptyMessage's rule)
+  const files = (d.attachments ?? []).some((a) => signatureImageHash(a.contentId ?? "") === null);
+  const coming = useFilesOnTheirWay(d.key);
+  const joining = useForwardFiles((s) => s[d.key]?.status === "fetching");
+  const asks = !busy && !checks?.attachment && !files && !coming && !joining;
+  const attachment = useMentionsAttachment(d, asks) && asks;
+  if (busy) return null;
+  return beforeSendFinding({ replied, quote, attachment });
+}
+
+/** The line's words; the time a reply came is read again at each render. */
+function words(f: BeforeSendFinding): string {
+  switch (f.kind) {
+    case "replied": return t("beforeSend.replied", { who: whoLabel(f.people), when: ago(f.newest), count: f.people.length });
+    case "quote": return t("beforeSend.quote", { who: whoLabel(f.people), count: f.people.length });
+    case "attachment": return t("beforeSend.attachment");
+  }
+}
+
+/** While a reply under an hour old is named, its "3 minutes ago" moves on, once a minute; nothing runs otherwise. */
+function useMinuteTick(since: number | null): void {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (since === null || Date.now() - since > 60 * MINUTE) return;
+    const timer = setInterval(() => {
+      tick();
+      if (Date.now() - since > 60 * MINUTE) clearInterval(timer);
+    }, MINUTE);
+    return () => clearInterval(timer);
+  }, [since]);
+}
+
+/** What a × keeps: this finding, so it doesn't come back (another reply, another new person still would). */
+const dismissal = (f: BeforeSendFinding): DraftChecks =>
+  f.kind === "replied" ? { replied: f.messageIds } : f.kind === "quote" ? { quote: f.people.map((p) => personKey(p.email)) } : { attachment: true };
+
+/**
+ * Plan 433: one quiet line above Send when something is almost certainly wrong: what, and one fix. It blocks nothing;
+ * Undo send stays the net. Every action leaves the caret in the text where it was.
+ */
+export function BeforeSend({ d, threadId, reader, load }: { d: LocalDraft; threadId: number | null; reader?: boolean; load?: boolean }) {
+  const finding = useBeforeSend(d, threadId, { reader, load });
+  useMinuteTick(finding?.kind === "replied" ? finding.newest : null);
+  // said once as it shows, or when it comes to name something else: never per keystroke, nor as its minutes move (a
+  // finding is the same object until what it found changes; the attachment's words never change)
+  const said = useMemo(() => (finding ? words(finding) : ""), [finding]);
+  const backToText = () => controllerFor(d.key)?.focus("keep");
+  const fix = () => {
+    if (!finding) return;
+    if (finding.kind === "replied") {
+      backToText();
+      // they're together after the message answered, open (unread): the reader goes to the first, and they're seen
+      revealSummaryMessage(finding.messageIds[0]!);
+      setDraftChecks(d.key, { replied: finding.messageIds });
+    } else if (finding.kind === "quote") {
+      editDraft(d.key, { includeQuote: false });
+      backToText();
+    } else {
+      // the caret first: the picker gives focus back to the text, a file or not
+      backToText();
+      draftCommands(d.key)?.attach();
+    }
+  };
+  const dismiss = () => {
+    if (!finding) return;
+    setDraftChecks(d.key, dismissal(finding));
+    backToText();
+  };
+  return (
+    <>
+      <span aria-live="polite" className="sr-only" data-testid="before-send-said">
+        {said}
+      </span>
+      {finding && (
+        <div role="note" data-testid="before-send" data-kind={finding.kind} className="flex min-w-0 items-center gap-2 px-3.5 pt-1.5 text-xs text-muted-foreground">
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span data-testid="before-send-text">{words(finding)}</span>
+            <span aria-hidden>·</span>
+            <Button type="button" variant="link-secondary" className="text-xs" data-testid="before-send-fix" onClick={fix}>
+              {finding.kind === "replied" ? t("beforeSend.read") : finding.kind === "quote" ? t("compose.quote.remove") : t("beforeSend.attach")}
+            </Button>
+          </span>
+          <CloseButton size="2xs" label={t("beforeSend.dismiss")} data-testid="before-send-dismiss" onClick={dismiss} />
+        </div>
+      )}
+    </>
+  );
+}

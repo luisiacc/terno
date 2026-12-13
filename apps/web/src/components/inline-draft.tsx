@@ -16,6 +16,7 @@ import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CcOthers, useReplyAllAdds } from "./composer/cc-others";
+import { BeforeSend } from "./composer/before-send";
 import { closesEmpty, collapseInlineDraft, composeFocusPending, finishComposeFocus, openCompose, reopenInlineDraft, sendDraft, useDraftsReturning } from "~/lib/compose";
 import { attachmentUploading } from "~/lib/attachments";
 import { authored, copyDraft, discardDraft, discardIfEmpty, draftEditsHeld, draftSenderLocked, editDraft, editDraftRecipients, restoreDiscarded, retryDraft, useDrafts, type BodyCheckpoint, type DraftFields, type LocalDraft } from "~/lib/drafts";
@@ -711,6 +712,8 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
             <AiProgress draftKey={d.key} />
             {/* plan 333: a line about snippets, when it's time (nothing otherwise) */}
             <SnippetsTip key={d.key} d={d} />
+            {/* plan 433: one line when something is almost certainly wrong (not from Review drafts, which holds it) */}
+            {!recovering && <BeforeSend d={d} threadId={threadId} reader />}
             <div className="@container/foot flex flex-wrap items-center gap-1 px-2.5 pt-2 pb-2.5">
               <SendOrAsk d={d} onSend={(at) => void send(at)}>
                 <SendButton d={d} onSend={(at) => void send(at)} className="mr-1.5 @max-[31rem]/foot:mr-0" />

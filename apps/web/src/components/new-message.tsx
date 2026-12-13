@@ -16,6 +16,7 @@ import { DraftSignature, SignatureMenu } from "./composer/draft-signature";
 import { popupOpen } from "./composer/controller";
 import { ComposerFormatBar, FormatToggle, LinkButton } from "./composer/controls";
 import { SnippetsTip } from "./snippets-tip";
+import { BeforeSend } from "./composer/before-send";
 import { RichBody } from "./composer/rich";
 import { warmAutocomplete } from "~/lib/autocomplete";
 import { DraftCommandsHost } from "~/lib/draft-commands";
@@ -152,6 +153,8 @@ export function NewMessage() {
               <AiProgress draftKey={key} />
               {/* plan 333: a line about snippets, when it's time (nothing otherwise) */}
               <SnippetsTip key={key} d={d} />
+              {/* plan 433: a file mentioned and missing */}
+              <BeforeSend d={d} threadId={null} />
               {/* wraps: the status can hold a recovery action, and a narrow pane still reaches Discard */}
               <div className="@container/foot flex flex-wrap items-center gap-1 px-2.5 pt-2 pb-2.5">
                 <SendOrAsk d={d} onSend={(at) => void send(at)}>

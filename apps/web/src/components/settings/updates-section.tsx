@@ -1,5 +1,6 @@
 import type { UpdateChannel, UpdateState } from "@terno/core/updates";
 import { localeTag, t } from "@terno/i18n";
+import { ago } from "~/lib/ago";
 import { Button } from "@terno/ui/components/button";
 import { Progress } from "@terno/ui/components/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
@@ -18,18 +19,6 @@ const CHANNELS = [
   { value: "stable", label: "updates.settings.stable" },
   { value: "nightly", label: "updates.settings.nightly" },
 ] as const;
-
-/** "5 minutes ago", "yesterday": when the last check answered. */
-function ago(at: number, now = Date.now()): string {
-  const rtf = new Intl.RelativeTimeFormat(localeTag(), { numeric: "auto" });
-  const s = Math.round((at - now) / 1000);
-  if (Math.abs(s) < 60) return t("updates.settings.justNow");
-  const m = Math.round(s / 60);
-  if (Math.abs(m) < 60) return rtf.format(m, "minute");
-  const h = Math.round(m / 60);
-  if (Math.abs(h) < 24) return rtf.format(h, "hour");
-  return rtf.format(Math.round(h / 24), "day");
-}
 
 function channelHint(state: UpdateState): string {
   // Squirrel can't unstage an update: it installs first, on the channel it came from
