@@ -18,7 +18,7 @@ export const readPartOfDay = (v: unknown): PartOfDay | null => (isPartOfDay(v) ?
 /** When each part is over, local wall clock: a morning at noon, an afternoon at 18:00, an evening at the day's end. */
 const CUTOFF_HOUR: Readonly<Record<PartOfDay, number>> = { morning: 12, afternoon: 18, evening: 24 };
 /** When each part begins: what a promise for it is due at, as a whole day's is at 9:00. */
-const START_HOUR: Readonly<Record<PartOfDay, number>> = { morning: REMIND_MORNING, afternoon: 13, evening: 18 };
+export const PART_START_HOUR: Readonly<Record<PartOfDay, number>> = { morning: REMIND_MORNING, afternoon: 13, evening: 18 };
 
 /** A local day at an hour (24: the next day's 0:00), by wall clock across DST. */
 const hourOf = (day: Date, hour: number): number => {
@@ -46,7 +46,7 @@ export function dueCutoff(day: string, part: PartOfDay | null | undefined): numb
 export function partMoment(day: string, part: PartOfDay, sentAt: number): number | null {
   const d = localDay(day);
   if (!d) return null;
-  const start = hourOf(d, START_HOUR[part]);
+  const start = hourOf(d, PART_START_HOUR[part]);
   if (start > sentAt) return start;
   const end = hourOf(d, CUTOFF_HOUR[part]);
   if (end <= sentAt) return null;

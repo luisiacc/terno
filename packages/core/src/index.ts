@@ -20,6 +20,7 @@ export * from "./handoff";
 export * from "./followups";
 export * from "./dated";
 export * from "./part-of-day";
+export * from "./time-phrase";
 export * from "./dated-days";
 export * from "./schedule";
 export * from "./dated-mutes";
