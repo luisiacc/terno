@@ -398,7 +398,7 @@ Built on `t3/versatile-ai-drafting` in §9's order, with the store ports (step 2
 
 **Still to do:**
 - the eval harness and the release eval (steps 1 and 9)
-- the Codex code review of the series
+- ~~the Codex code review of the series~~ (rounds 1 and 2, below)
 - the plan 158 UI rating of Ask
 - Codex's plan critique: this plan was critiqued by Astra and Neon in place of Codex
 
@@ -434,3 +434,21 @@ Codex reviewed `37f61ad30..860842f4a` (the writer's commits included) and return
 
 **Not fixed:**
 - **#4, the writer accepting a conversation wholly in Trash.** Ask itself never lands on Trash: the pinned message must be live. What Codex describes is the user trashing the conversation after the draft opened and then continuing to write in it. That is today's writer behaviour for any reply, and it is the user's own choice. Spam is refused everywhere.
+
+## Codex code review, round 2 (2026-12-13): the last round
+
+Codex reviewed the round 1 fixes and returned 10 findings. 8 were fixed, each with a regression test that fails without the fix. Two were left, and are noted below. Following the review cap, this is the last round: what's left is either older than this work or a store limit, not a path this series added.
+
+**Fixed:**
+1. **A person picked for "whoever sent it" must still have a message in that conversation.** If theirs went while the choice was open, the task ends as "no longer here". It never falls back to someone else's message.
+2. **A person or sender choice goes when any account's AI goes off.** Who it found may have come from that account's mail, and the choice can't say which account named them.
+3. **A search cut short confirms even a single conversation.** The one meant may lie past what the search showed.
+4. **A summary reads the conversation's messages from others,** up to the writer's 6 references, newest first, not only the pinned one. Its instruction is the whole sentence, so "summarize… and say it's paid" keeps both halves.
+5. **Stop holds through a reminder's sync.** `Reminders.set` takes the signal and writes nothing if Stop came while the sync record was being made.
+6. **An address span never starts inside another address.** "connor@" is never taken from "o'connor@", and neither "+sales@" nor "sales@" from "jane+sales@".
+7. **The people lookup keeps a handful** (`CHOICES_MAX`) before anything else reads it. Work and memory stay bounded whatever a name matches. This one has no test of its own: its only effect the user sees, at most 8 options, was already tested.
+8. **A reply or forward that waited as a row in Ask rechecks its email on opening.** If the email went to Spam or Trash, or went entirely, nothing opens and Ask says so.
+
+**Not fixed:**
+- **Earlier answers in a conversation that quote mail since moved to Spam** reach the planner as context. That's the question path's older rule (plans 141 and 211, `allowedTurns`): it drops AI-off and out-of-space accounts, but not a later Spam move. It belongs with that path, not this series.
+- **Contacts seen only through Cc on mail later moved to Spam** stay findable until the index rebuilds. This is the same store limit as the Trash moves above.
