@@ -756,7 +756,10 @@ export class ActionsService {
       done += pending;
       pending = 0;
       progress(targets.length);
-      const { keep, conditions } = this.keep(p);
+      // the rule keeps to the space Apply ran in: narrowed since the preview, it's that space's rule or none (Codex review)
+      const narrowed = scope !== p.scope;
+      const { keep, conditions } = this.keep(narrowed ? { ...p, scope } : p);
+      if (params.future && narrowed && keep.kind !== "ok" && this.keep(p).keep.kind === "ok") filterFailed = true;
       if (params.future && keep.kind === "ok" && !p.stop) {
         // forwarding is read again: a rule a model wrote never sends mail anywhere (revision 1)
         const into = (await store.categories.list()).find((c) => c.id === categoryId);

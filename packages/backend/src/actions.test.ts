@@ -1057,6 +1057,19 @@ describe("plan 446: a space's preview keeps to its accounts", () => {
     expect((await fact(elsewhere)).inInbox).toBe(true);
   });
 
+  it("Codex review: a preview of every account applied in a narrower space keeps its rule to that space, or keeps none", async () => {
+    const { backend, put, preview, apply, a, b } = await spaced();
+    await put();
+    await put({ accountId: b.id });
+    expect(await apply(await preview({ future: true }), true, [a.id])).toMatchObject({ filterSaved: true });
+    const [f] = await backend.store.filters.list();
+    expect(f!.rule.conditions).toContainEqual({ field: "account", op: "is", value: a.id });
+    await put({ subject: "Invoice 5" });
+    await put({ accountId: b.id, subject: "Invoice 6" });
+    expect(await apply(await preview({ future: true }), true, [a.id, b.id])).toMatchObject({ filterSaved: false, filterFailed: true });
+    expect(await backend.store.filters.list()).toHaveLength(1);
+  });
+
   it("an account that left the space before Apply is left alone, and gets no rule", async () => {
     const { backend, put, preview, apply, fact, a, b } = await spaced();
     const inA = await put();
