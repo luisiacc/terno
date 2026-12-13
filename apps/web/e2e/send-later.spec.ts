@@ -166,9 +166,18 @@ test.describe("send later", () => {
       const row = popover.getByTestId("send-later-unless-reply-row");
       for (const scheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: scheme });
-        expect(await row.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toMatch(/^rgba\(0, 0, 0, 0\)$|^transparent$/);
+        // lit: a fill of its own, not the menu's (Codex's code review: the accent is the popover in some palettes)
+        const [lit, menu] = [await row.evaluate((el) => getComputedStyle(el).backgroundColor), await popover.evaluate((el) => getComputedStyle(el).backgroundColor)];
+        expect(lit).not.toMatch(/^rgba\(0, 0, 0, 0\)$|^transparent$/);
+        expect(lit).not.toBe(menu);
         expect(await trackContrast(unless)).toBeGreaterThanOrEqual(3);
       }
+      // and in a palette whose accent is the popover's own color
+      const theme = await page.evaluate(() => { const was = document.documentElement.dataset.theme; document.documentElement.dataset.theme = "gruvbox-dark"; return was; });
+      const fills = () => Promise.all([row, popover].map((l) => l.evaluate((el) => getComputedStyle(el).backgroundColor)));
+      await expect.poll(async () => { const [lit, menu] = await fills(); return lit !== menu; }).toBe(true);
+      expect(await trackContrast(unless)).toBeGreaterThanOrEqual(3);
+      await page.evaluate((was) => { document.documentElement.dataset.theme = was; }, theme);
       await page.emulateMedia({ colorScheme: "light" });
       await page.keyboard.press("Space");
       await expect(unless).toHaveAttribute("aria-checked", "true");

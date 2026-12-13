@@ -320,12 +320,17 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
   // menu in every palette: the control edge where it already does (Graphite's, Relief's), else the ink at the lowest
   // alpha from 30% that does. Unchecked boxes keep `control-edge` (plan 137)
   def("switch-off", () => {
-    // the menu row's keyboard fill too: the switch sits in a row the arrows light (send later's "unless they reply")
+    // where a switch sits: a page, a card, a menu, and a menu row the keyboard lights (send later's "unless they reply")
     const accent = o("accent").alpha < 1 ? rgbToOklch(composite(oklchToRgb(o("accent")), { ...oklchToRgb(opaquePopover()), alpha: 1 })) : o("accent");
-    const surfaces = [bg, formatOklch(o("card")), formatOklch(opaquePopover()), formatOklch(accent)];
+    const surfaces = [bg, formatOklch(o("card")), formatOklch(opaquePopover()), formatOklch(accent), formatOklch(o("menu-highlight"))];
     if (surfaces.every((s) => contrast(o("control-edge"), s, bg) >= 3)) return o("control-edge");
-    // (3.1: an ink at 3.0 here read 2.97 once composited and rounded to sRGB in the browser, as primary-hover's 4.55 below)
-    return withAlpha(o("foreground"), Math.max(...surfaces.map((s) => alphaOver(o("foreground"), s, bg, 3.1, 0.3))));
+    // else the menu stepped toward the ink, opaque: what's drawn under it (Relief's sunk track under its rim) never pales
+    // it (Codex's code review). (3.1: a track at 3.0 here read 2.97 once rounded to sRGB in the browser, as primary-hover's 4.55 below)
+    for (let t = 0.3; t <= 1; t = Math.round((t + 0.01) * 100) / 100) {
+      const c = mixOklab(o("popover"), o("foreground"), t);
+      if (surfaces.every((s) => contrast(c, s, bg) >= 3.1)) return c;
+    }
+    return o("foreground");
   });
   def("sidebar-glyph", () => stepUntil(o("sidebar-primary"), [formatOklch(o("sidebar")), formatOklch(o("sidebar-accent")), hovered], 3, bg, o("muted-foreground"), light));
   // plan 94: toward its text while that still reads at 4.5:1, else away from it (a fill already near 4.5:1 can only darken)

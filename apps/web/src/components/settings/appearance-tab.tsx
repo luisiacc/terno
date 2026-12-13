@@ -5,7 +5,7 @@ import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
 import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
-import { contrastFailures } from "@terno/ui/themes/contrast";
+import { contrastFailures, SWITCH_OFF } from "@terno/ui/themes/contrast";
 import { builtinTheme, resolveCustomTheme, themeName, themesFor } from "@terno/ui/themes/registry";
 import { cn } from "@terno/ui/lib/utils";
 import { Copy, Pencil, Play, Trash2, Upload } from "@terno/ui/icons";
@@ -103,7 +103,9 @@ export function parseThemeFile(text: string, existing: readonly CustomTheme[], e
   if (editing !== undefined && r.data.id !== editing) return { error: t("settings.appearance.idFixed", { id: editing }) };
   if (editing === undefined && existing.some((c) => c.id === r.data.id)) return { error: t("settings.appearance.idTaken", { id: r.data.id }) };
   if (editing === undefined && existing.length >= MAX_CUSTOM_THEMES) return { error: t("settings.appearance.tooMany", { max: MAX_CUSTOM_THEMES }) };
-  const warnings = contrastFailures(resolveCustomTheme(r.data)).map((f) => t("settings.appearance.contrastWarning", { pair: f.pair, ratio: f.ratio, min: f.min }));
+  // an off switch's track as well, a token of its own a file can set (Codex's code review)
+  const resolved = resolveCustomTheme(r.data);
+  const warnings = [...contrastFailures(resolved), ...contrastFailures(resolved, SWITCH_OFF)].map((f) => t("settings.appearance.contrastWarning", { pair: f.pair, ratio: f.ratio, min: f.min }));
   return { theme: r.data, warnings };
 }
 

@@ -147,7 +147,7 @@ export const STAR_ON_ROWS: readonly ContrastPair[] = ui("star", ["row-hover", "r
 export const CONTROL_EDGES: readonly ContrastPair[] = (["control-edge", "control-edge-hover"] as const).flatMap((edge) => ui(edge, ["background", "card", "popover"]));
 
 /** Plan 435 (after the UI rating): an off switch's track, at 3:1 on the surfaces a switch sits on, in every palette. */
-export const SWITCH_OFF: readonly ContrastPair[] = ui("switch-off", ["background", "card", "popover", "accent"]);
+export const SWITCH_OFF: readonly ContrastPair[] = ui("switch-off", ["background", "card", "popover", "accent", "menu-highlight"]);
 
 /**
  * Plan 158: states that have to be told apart at a glance, in the palettes the UI rating covers. WCAG has no number for

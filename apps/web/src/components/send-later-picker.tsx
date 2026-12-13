@@ -57,7 +57,9 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, reply, done
 
   const choice = "flex h-8 w-full items-center gap-3 rounded-md px-2 text-left text-sm outline-none hover:bg-accent/50 hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground [&>svg]:size-[1.15em] [&>svg]:shrink-0 [&>svg]:text-muted-foreground hover:*:[svg]:text-accent-foreground focus:*:[svg]:text-accent-foreground";
   return (
-    <div className="flex flex-col gap-2" data-testid="send-later-picker" onKeyDown={onKeyDown}>
+    // its rows are a menu's: lit in the menu's highlight as a menu panel's are (MENU_PANEL), never the accent, which is
+    // the popover itself in some palettes (Gruvbox's and Catppuccin's darks; Codex's code review)
+    <div className="flex flex-col gap-2 [--accent:var(--menu-highlight)] [--accent-foreground:var(--foreground)]" data-testid="send-later-picker" onKeyDown={onKeyDown}>
       {current && (
         <div className="flex flex-col gap-0.5 px-2 pt-1">
           <p className="text-xs text-muted-foreground" data-testid="send-later-current">
