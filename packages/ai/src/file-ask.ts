@@ -115,7 +115,8 @@ export function jevFileAskAnswer(response: unknown, n: number): FileAskResult | 
   const p = answer.probabilities?.[answer.choice];
   if (typeof p !== "number" || !Number.isFinite(p) || p < 0 || p > 1) return null;
   if (answer.choice === JEV_NONE) return { index: null, confidence: p };
-  const m = /^file_(\d+)$/.exec(answer.choice);
+  // only a label offered, as written: `file_01` never was (Codex code review, round 2)
+  const m = /^file_([1-9]\d*)$/.exec(answer.choice);
   const index = m ? Number(m[1]) - 1 : -1;
   return index >= 0 && index < n ? { index, confidence: p } : null;
 }

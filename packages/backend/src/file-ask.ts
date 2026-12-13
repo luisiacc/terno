@@ -41,9 +41,10 @@ export class FileAsks {
     this.running++;
     const deadline = AbortSignal.timeout(FILE_ASK_DEADLINE_MS);
     // a provider changed (nothing more goes where the user just left) or the window closed stops it, as any request the
-    // AI service began (Codex code review 1); the account's switch turned off too, from the start (Codex critique 2)
+    // AI service began (Codex code review 1), and so does a key coming or going, which may route the job elsewhere (round
+    // 2); the account's switch turned off too, from the start (Codex critique 2)
     const begun = this.b.aiService.begin(`fileAsk:${crypto.randomUUID()}`, clientId);
-    const { signal, done } = this.b.writing.underPermission(p.accountId, AbortSignal.any([deadline, begun.signal]));
+    const { signal, done } = this.b.writing.underPermission(p.accountId, AbortSignal.any([deadline, begun.signal, this.b.aiService.reroutes()]));
     try {
       return await this.run(p, signal);
     } catch (error) {
@@ -65,10 +66,12 @@ export class FileAsks {
     // spam triggers nothing: the conversation replied in, in this account, out of Spam and Trash
     const [thread] = await store.threads.summaries([p.threadId]);
     if (!thread || thread.accountId !== p.accountId || thread.inSpam || thread.inTrash) return { index: null };
-    const candidates = await this.candidates(p);
-    if (!candidates.length || signal.aborted) return { index: null };
+    // stopped while getting ready is no verdict: the renderer's rules read the ask then (Codex code review, round 2)
+    const candidates = await this.candidates(p, signal);
+    signal.throwIfAborted();
+    if (!candidates.length) return { index: null };
     const ai = await this.b.aiService.forTask("fileAsk", { foreground: true });
-    if (signal.aborted) return { index: null };
+    signal.throwIfAborted();
     const picked = await ai.pickAskedFile({ text: p.text, asked: p.asked, files: candidates.map((c) => c.file) }, signal);
     if (picked.index === null || (picked.confidence !== null && picked.confidence < FILE_ASK_MIN_P)) return { index: null };
     return { index: candidates[picked.index]?.at ?? null };
@@ -79,9 +82,10 @@ export class FileAsks {
    * is someone else's, not Spam, Trash, a list's or bulk, and the message went to them. A file that isn't there (its
    * message captured again since) is left out; its place in the renderer's list is kept.
    */
-  private async candidates(p: FileAskParams): Promise<{ at: number; file: FileAskCandidate }[]> {
+  private async candidates(p: FileAskParams, signal: AbortSignal): Promise<{ at: number; file: FileAskCandidate }[]> {
     const messages = new Map<number, Awaited<ReturnType<Backend["store"]["attachments"]["sentFiles"]>>[number] | null>();
     for (const messageId of new Set(p.files.map((f) => f.messageId))) {
+      signal.throwIfAborted();
       const [sent] = await this.b.store.attachments.sentFiles({ accountId: p.accountId, replyTo: p.replyTo, threadId: p.threadId, only: messageId, limit: 1 });
       messages.set(messageId, sent?.messageId === messageId ? sent : null);
     }

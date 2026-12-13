@@ -251,6 +251,11 @@ export class AiService {
     this.clients.clear();
   }
 
+  /** Aborts when a key comes, goes or is confirmed, from now on: a job begun may belong to another provider then. */
+  reroutes(): AbortSignal {
+    return this.routing.signal;
+  }
+
   /** Plan 168: a key decides where a job goes, so one coming, going or confirmed restarts what's being built. */
   private rerouted(): void {
     this.routing.abort();

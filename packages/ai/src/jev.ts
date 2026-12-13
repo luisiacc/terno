@@ -86,8 +86,9 @@ export function jevTasks(config: ProviderConfig, options: AiOptions = {}): AiTas
   const transport: ModelTransport = {
     async complete(req) {
       const body = JSON.parse(typeof req.system === "string" ? req.system : "{}") as unknown;
-      const response = await call<JevResponse>(config, "/v1/systemone", req.signal, { method: "POST", body: JSON.stringify(body) });
-      const usage: Usage | undefined = response.usage ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } : undefined;
+      const response = await call<JevResponse | null>(config, "/v1/systemone", req.signal, { method: "POST", body: JSON.stringify(body) });
+      // a reply that isn't an object is the task's to refuse, never a TypeError here (Codex code review, round 2)
+      const usage: Usage | undefined = response?.usage ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } : undefined;
       return { text: JSON.stringify(response), stop: "end", usage };
     },
   };

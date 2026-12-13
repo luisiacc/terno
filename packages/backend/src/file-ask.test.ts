@@ -143,6 +143,39 @@ describe("ai.fileAsk", () => {
     expect(seen[0]!.files.map((f) => f.name)).toEqual(["Floor plan v2.pdf", "logo.png"]);
   });
 
+  it("Codex code review, round 2: a key saved meanwhile (ai.setKey) stops it, for the job may go elsewhere now", async () => {
+    const { backend, renderer, request } = await setup();
+    let pending = false;
+    spyOnPick(backend, (_input, signal) => new Promise((_, reject) => {
+      pending = true;
+      signal!.addEventListener("abort", () => reject(new AiError("stopped", "cancelled")), { once: true });
+    }));
+    const call = renderer.call("ai.fileAsk", request);
+    await vi.waitFor(() => expect(pending).toBe(true));
+    await renderer.call("ai.setKey", { provider: "jev", value: "jev-test-key-0000" });
+    await expect(call).rejects.toMatchObject({ details: { aiErrorKind: "cancelled" } });
+  });
+
+  it("Codex code review, round 2: the deadline passing while it gets ready is no answer (timeout: the rules run), never a none", async () => {
+    const { backend, renderer, request } = await setup();
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const read = backend.store.attachments.sentFiles.bind(backend.store.attachments);
+    let reads = 0;
+    vi.spyOn(backend.store.attachments, "sentFiles").mockImplementation(async (q) => (reads++, await held, read(q)));
+    const seen = spyOnPick(backend);
+    const call = renderer.call("ai.fileAsk", request);
+    await vi.waitFor(() => expect(reads).toBe(1));
+    deadline.abort();
+    release();
+    await expect(call).rejects.toMatchObject({ details: { aiErrorKind: "timeout" } });
+    // it stopped reading, and nothing reached the model
+    expect(reads).toBe(1);
+    expect(seen).toEqual([]);
+  });
+
   it("JEV's pick under its floor is no pick", async () => {
     const { backend, renderer, request } = await setup();
     spyOnPick(backend, async () => ({ index: 1, confidence: 0.2 }));

@@ -101,4 +101,9 @@ describe("JEV", () => {
     }
     expect(jevFileAskAnswer(null, 3)).toBeNull();
   });
+
+  it("a reply of JSON null, or a label never offered (file_01), is invalid output, not the rules' turn (Codex code review, round 2)", async () => {
+    await expect(jevTasks(config(respond(null))).pickAskedFile(input)).rejects.toMatchObject({ kind: "invalid_output" });
+    await expect(jevTasks(config(respond({ answers: { file: { choice: "file_01", probabilities: { file_01: 0.9 } } } }))).pickAskedFile(input)).rejects.toMatchObject({ kind: "invalid_output" });
+  });
 });
