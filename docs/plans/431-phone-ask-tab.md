@@ -57,3 +57,11 @@ Ten points, all taken (two decided differently where noted).
 8. **Scope** (decided): Search and People stay in the Space's accounts as today, not the single account picked in the Mail menu. Search searches everywhere by the owner's rule, and People is a list of people across accounts. People's store stops on Back as now (nothing runs while it's closed); it stays mounted under a person's page.
 9. **The bar's room.** The Inbox title's widest is reserved for three buttons (`Math.max(140, width - 208)`), checked at 375 pt with a long Space name. Search is a `search` flag on the memoized `HeaderActions`, which pushes the route itself (no inline callback). People's menu row gets its own glyph, not Social's `person.2`.
 10. **Stale names.** Tests passing `tab: "search"` and `notify-ask`'s list check move to the new routes (`/mail/search`, `/mail/people`, `/ask`); the source check that nothing pushes `/search/` or `/people/` stays.
+
+## As built
+
+- **Point 4's anchor** was checked against expo-router 58: a push keeps a stack's `initialRouteName` under the page only with `withAnchor`, so the offer opened from Ask is the sheet's only page, and its close or a purchase goes back to Ask. `settings/pro` is unchanged.
+- **Point 9's glyphs**: People keeps the two people its tab had (`person.2`); Gmail's Social label takes the speech bubbles (`bubble.left.and.bubble.right`, Material `forum`).
+- **Paused Terno AI** still offers Ask (`askOffered` runs while paused), so the gate has no paused case: Ask's answer says it.
+- **The Ask icon** is a stock bubble (`text.bubble`) until the owner picks the custom one.
+- **On the simulator** (iOS 26.1, light and dark): the tab bar shows What matters and Mail with Ask in the round slot, VoiceOver "Ask your mail", tapping it opens Ask with no search field. Search opens from the Mail bar with the field focused; "Ask your mail" takes the words to the Ask tab, which answers there; a source opens in Ask's stack; ⋯ has New Question (which empties the page and focuses the field) and Previous AI questions. People opens from the Mail menu with Back. Two faults found and fixed: the field went under the keyboard (the tab root's bar is opaque, so the keyboard's overlap is measured from under it: `keyboardVerticalOffset`), and on an empty page nothing put the keyboard away (the empty page takes a tap, the answer a drag).
