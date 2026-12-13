@@ -367,7 +367,8 @@ const Row = memo(function Row({ item, top, onRetry, onOlder, onSource, onCite }:
         </View>
       );
     case "answer":
-      return <Answer turn={item.turn} onCite={onCite(item.turn.id)} />;
+      // its own Copied, never a recycled cell's (Astra's code review, 6)
+      return <Answer key={item.turn.id} turn={item.turn} onCite={onCite(item.turn.id)} />;
     case "check":
       return (
         <View style={styles.status}>
@@ -441,7 +442,8 @@ function SourceRow({ source, n, view, first, onPress }: { source: AskSourceRef; 
  */
 const Composer = memo(function Composer({ conversation, bottom, first, running, busy, full, notice, onSend, onStop }: { conversation: string; bottom: number; first: boolean; running: boolean; busy: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean; onStop: () => void }) {
   const p = usePalette();
-  // Stop tapped: it fades at once, while the answer's end comes back from the Mac or the phone's engine (Neon's council)
+  // Stop tapped: it fades at once, while the answer's end comes back from the Mac or the phone's engine (Neon's council);
+  // still a button, so a stop that didn't reach the engine can be tapped again (Astra's code review, 2)
   const [stopping, setStopping] = useState(false);
   useEffect(() => {
     if (!running) setStopping(false);
@@ -485,8 +487,8 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={running ? t("mobile.ask.stopAnswer") : t("common.send")}
-          accessibilityState={{ disabled: running ? stopping : !can }}
-          disabled={running ? stopping : !can}
+          accessibilityState={{ disabled: !running && !can }}
+          disabled={!running && !can}
           hitSlop={6}
           onPress={
             running

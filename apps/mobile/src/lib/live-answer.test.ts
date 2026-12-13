@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { LIVE_CATCH_MS, LIVE_INKS, LIVE_TICK_MS, liveBlocks, liveDone, liveMoving, livePieces, liveStep, liveText, nextShown, NO_REVEALS, revealsIn, type Live } from "./live-answer";
+import { answerPieces, LIVE_CATCH_MS, LIVE_INKS, LIVE_TICK_MS, liveBlocks, liveDone, liveMoving, livePieces, liveStep, liveText, nextShown, NO_REVEALS, revealsIn, type Live } from "./live-answer";
 
 /** steps until it's all shown and settled, and what each step showed */
-function run(text: string, from: Live = { shown: 0, reveals: [] }): Live[] {
+function run(text: string, from: Live = { shown: 0, seen: 0, reveals: [] }): Live[] {
   const steps: Live[] = [];
   let live = from;
   while (liveMoving(live, text) && steps.length < 100) steps.push((live = liveStep(live, text)));
@@ -10,14 +10,25 @@ function run(text: string, from: Live = { shown: 0, reveals: [] }): Live[] {
 }
 
 describe("the answer streaming at an even pace (plan 438)", () => {
-  it("lets a burst out within LIVE_CATCH_MS, each step ending after a word and its space", () => {
-    const text = "Your flight to Lisbon leaves on Monday at 9:40 from Terminal 2, and the hotel is booked for three nights. ";
+  it("lets a burst out by the step after it came, each step ending after a word and its space (Astra's code review, 3)", () => {
+    const text = "one ".repeat(50);
     const steps = run(text);
-    const outBy = steps.findIndex((s) => s.shown === text.length) + 1;
-    // all out within the catch-up (a step or two more, as each ends at a word)
-    expect(outBy * LIVE_TICK_MS).toBeLessThanOrEqual(LIVE_CATCH_MS + 2 * LIVE_TICK_MS);
-    expect(outBy).toBeGreaterThan(1);
+    // the first step comes at once (or within a tick), the burst is all out a step later: within the cap of 75 ms
+    expect(steps.findIndex((s) => s.shown === text.length)).toBe(1);
+    expect(LIVE_CATCH_MS).toBeLessThanOrEqual(75);
     for (const s of steps) if (s.shown < text.length) expect(text[s.shown - 1]).toMatch(/\s/);
+  });
+
+  it("keeps up with a steady stream: what came by a step is shown by the next", () => {
+    let text = "";
+    let live: Live = { shown: 0, seen: 0, reveals: [] };
+    let before = 0;
+    for (let i = 0; i < 30; i++) {
+      text += `word${i} more${i} `;
+      live = liveStep(live, text);
+      expect(live.shown).toBeGreaterThanOrEqual(before);
+      before = text.length;
+    }
   });
 
   it("brings each step's words to the ink in LIVE_INKS' stages, under the 100 ms cap, then stops (idle means idle)", () => {
@@ -36,16 +47,16 @@ describe("the answer streaming at an even pace (plan 438)", () => {
     const more = liveStep(before, "The flight leaves Monday. The hotel ");
     expect(more.reveals).toEqual([{ from: 26, to: 36, age: 0 }]);
     // a working note taken back: nothing fades from the start, as the old fade did (Neon's council)
-    const back = liveStep({ shown: 30, reveals: [{ from: 20, to: 30, age: 0 }] }, "The flight leaves");
+    const back = liveStep({ shown: 30, seen: 30, reveals: [{ from: 20, to: 30, age: 0 }] }, "The flight leaves");
     expect(back.shown).toBe(17);
     expect(back.reveals.every((r) => r.from >= 17 || r.to <= 17)).toBe(true);
     expect(back.reveals.some((r) => r.from === 0)).toBe(false);
   });
 
   it("starts a stream already under way at what's there, and takes one step for a word arriving alone", () => {
-    expect(liveDone("abc")).toEqual({ shown: 3, reveals: [] });
-    expect(nextShown("Hi", 0)).toBe(2);
-    expect(nextShown("Hi there", 8)).toBe(8);
+    expect(liveDone("abc")).toEqual({ shown: 3, seen: 3, reveals: [] });
+    expect(nextShown("Hi", 0, 0)).toBe(2);
+    expect(nextShown("Hi there", 8, 8)).toBe(8);
   });
 
   it("holds back what can't be drawn yet: half of bold's stars, a list's mark before its words", () => {
@@ -89,5 +100,21 @@ describe("the streaming answer drawn as it will stand (plan 438)", () => {
     expect(revealsIn(reveals, 0, 20)).toBe(NO_REVEALS);
     expect(revealsIn(reveals, -1, 99)).toBe(NO_REVEALS);
     expect(revealsIn(reveals, 30, 15)).toEqual(reveals);
+  });
+
+  it("draws a finished line by the same reading: bold before a mark keeps its weight, a lone ** and a sourceless mark go (Astra's code review, 4 and 5)", () => {
+    expect(answerPieces("On **Monday morning** [1].", 1)).toEqual([
+      { text: "On ", bold: false },
+      { text: "Monday morning", bold: true },
+      { text: "\u202f", bold: false },
+      { cites: [1] },
+      { text: ".", bold: false },
+    ]);
+    expect(answerPieces("It costs **£5 [1]", 1)).toEqual([{ text: "It costs £5", bold: false }, { text: "\u202f", bold: false }, { cites: [1] }]);
+    expect(answerPieces("Monday [1][42].", 1).filter((p) => "cites" in p)).toEqual([{ cites: [1] }]);
+    expect(answerPieces("Monday [42].", 1)).toEqual([
+      { text: "Monday", bold: false },
+      { text: ".", bold: false },
+    ]);
   });
 });

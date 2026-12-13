@@ -204,7 +204,7 @@ A recording on the simulator (real models, the sample mailbox), confirmed by bot
 ### What changed
 
 - **One layout for streaming and finished** (`Blocks` in `ask-answer.tsx`). What streams is drawn as it will stand: paragraphs, lists, bold while it's open, and citation marks held to their word (they open their sources once the answer is done). Nothing moves when it ends. Checked frame by frame on the recording: the frames after the last word differ by nothing but the scroll-to-end button fading in.
-- **An even pace** (`lib/live-answer.ts`). Words wait at most 75 ms, are let out a step every 32 ms, and each step ends after a word and its space. Each step's words reach the ink through 55, 75 and 90 % in under the 100 ms motion cap. Words already shown never fade again. A half-come "**" and a list's mark waiting for its words are held back. The timer runs only while words wait or fade (idle means idle). Reduce Motion shows everything at once.
+- **An even pace** (`lib/live-answer.ts`). A step every 32 ms lets out half of what waits, and at least everything that had come by the step before, so no word waits more than 64 ms; each step ends after a word and its space. Each step's words reach the ink through 55, 75 and 90 % in under the 100 ms motion cap. Words already shown never fade again. A half-come "**" and a list's mark waiting for its words are held back. The timer runs only while words wait or fade (idle means idle). Reduce Motion shows everything at once.
 - **Only the streaming answer redraws.** A line done fading isn't drawn again (`LiveLine`, memoized). Rows draw only when their own item changed (`sameItem`), their handlers read the session as they're tapped, and the composer is memoized.
 - The "Looking through your mail…" words start on the answer's own gutter, with the spinner after them (Astra).
 
@@ -231,8 +231,23 @@ Left out on purpose: a completion haptic (the councils split; quiet wins), a hai
 - **Kept:** one small, safe fix. A commit that comes before the page has drawn the question just sent keeps it pending: the check reads the session's state, not the render's.
 - **Next:** the cause needs its own look at FlashList's scroll and its render window.
 
+### Astra's code review
+
+Astra (gpt-6.3) reviewed the commit and found seven problems; six are fixed, each with a test that fails without it.
+
+1. **Reduce Motion could take words back.** Words that came while it was on didn't move the pace forward, so turning it off part-way faded them in again. The pace now keeps up with the text while it's on (`ask-answer.test.tsx` renders it).
+2. **Stop could stay dead.** It was disabled once tapped, and a cancel that never reached the engine left it so until the answer ended. It now fades but stays a button.
+3. **The 75 ms promise wasn't kept.** A share of what waited at each step decays: a 50-word burst took six steps. Each step now shows at least what had come by the step before, so a burst is out a step after it came.
+4. **Bold before a mark lost its weight once the answer was done.** "**Monday morning** [1]" was split by the mark, and neither half had both stars. The finished answer now reads its lines the same way as the stream (`answerPieces`): a lone "**" is dropped, and a mark with no source goes with its space.
+5. *Not changed:* a mark with no source (a model's slip, rare) shows while streaming and goes when it's done. Passing the count through the stream isn't worth it.
+6. **"Copied" could carry to another answer** in a recycled cell. Each answer is now keyed by its turn.
+7. **The copy haptic played before the copy finished**, so it fired on a failure, or twice. Only the copy's own haptic plays now.
+
+The fixes were checked on the simulator with real models: the words come in faint at the tail and settle, and nothing moves when the answer finishes. The scratch build with keys was replaced, and no key is left in the scratch folder, the installed app or Metro's cache.
+
 ### Tests
 
-- `live-answer.test.ts`: pace and catch-up, the ink's stages, nothing fading twice, held-back marks, blocks found in the text, pieces, and the same empty reveals for a settled line.
+- `ask-answer.test.tsx`: Reduce Motion turned off part-way takes nothing back; words fade and then settle, with no timer left.
+- `live-answer.test.ts`: a burst out a step after it came, a steady stream kept up, `answerPieces`, pace and catch-up, the ink's stages, nothing fading twice, held-back marks, blocks found in the text, pieces, and the same empty reveals for a settled line.
 - `ask.test.ts`: Stopped folded into the answer's line, `sameItem`, `toEndShown`.
 - `routes.test.ts`: memoized rows and composer, handlers reading the session, the way to the end, the scroll kept in a ref, the follow-up placeholder, the double-tap guard and the pending race.

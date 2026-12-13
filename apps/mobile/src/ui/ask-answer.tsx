@@ -1,13 +1,12 @@
-import { boldParts, citationRuns, unlinkedClaims } from "@terno/client/ask-citations";
+import { unlinkedClaims } from "@terno/client/ask-citations";
 import { sourcesOf, type AskRunning } from "@terno/client/ask-session";
 import { answerWithoutCitations, cleanAnswer, type AskTurn } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { lookingSaid } from "../lib/ask";
 import { useCopied } from "../lib/copy";
-import { haptic } from "../lib/haptics";
-import { LIVE_TICK_MS, liveBlocks, liveDone, liveMoving, livePieces, liveStep, liveText, revealsIn, type Live, type Reveal } from "../lib/live-answer";
+import { answerPieces, LIVE_TICK_MS, liveBlocks, liveDone, liveMoving, livePieces, liveStep, liveText, revealsIn, type Live, type Reveal } from "../lib/live-answer";
 import { metrics, usePalette } from "../theme";
 import { Icon } from "./icon";
 import { ripple, showsPressed } from "./kit";
@@ -28,10 +27,8 @@ export function Answer({ turn, onCite }: { turn: AskTurn; onCite: (n: number) =>
   const text = cleanAnswer(turn.answer ?? "");
   const stopped = turn.status === "stopped";
   const { said, copy } = useCopied();
-  const copyAnswer = () => {
-    haptic.copied();
-    copy(answerWithoutCitations(text));
-  };
+  // the copied haptic is the copy's own, once it's done (Astra's code review, 7)
+  const copyAnswer = () => copy(answerWithoutCitations(text));
   return (
     <View style={styles.answer}>
       <Blocks text={text} selectable line={(words) => <Runs text={words} onCite={onCite} count={count} />} />
@@ -83,45 +80,23 @@ function Blocks({ text, selectable, line }: { text: string; selectable?: boolean
   );
 }
 
-/** a paragraph's words, its bold and its citation marks (a mark with no source, from a model's slip, is left out) */
+/** a paragraph's words, its bold and its citation marks, each opening its source (`answerPieces`) */
 function Runs({ text, onCite, count }: { text: string; onCite: (n: number) => void; count: number }) {
   const p = usePalette();
-  return (
-    <>
-      {citationRuns(text).map((run, i) => {
-        if ("text" in run) return <Bold key={i} text={run.text} />;
-        const cites = run.cites.filter((n) => n >= 1 && n <= count);
-        return (
-          <Fragment key={i}>
-            <Bold text={run.lead.trimEnd()} />
-            {/* held to the word before it by a narrow no-break space, the marks together: "£26.16 [1][2]." (Neon's review) */}
-            {cites.length ? " " : run.lead.slice(run.lead.trimEnd().length)}
-            {cites.map((n) => (
-              <Text key={n} accessibilityRole="link" accessibilityLabel={t("mobile.ask.source", { n })} onPress={() => onCite(n)} style={[styles.cite, { color: p.accent }]}>
-                {`[${formatNumber(n)}]`}
-              </Text>
-            ))}
-            {run.trail}
-          </Fragment>
-        );
-      })}
-    </>
-  );
-}
-
-function Bold({ text }: { text: string }) {
-  return (
-    <>
-      {boldParts(text).map((part, i) =>
-        part.bold ? (
-          <Text key={i} style={styles.bold}>
-            {part.text}
-          </Text>
-        ) : (
-          part.text
-        ),
-      )}
-    </>
+  return answerPieces(text, count).map((piece, i) =>
+    "cites" in piece ? (
+      piece.cites.map((n) => (
+        <Text key={`${i}:${n}`} accessibilityRole="link" accessibilityLabel={t("mobile.ask.source", { n })} onPress={() => onCite(n)} style={[styles.cite, { color: p.accent }]}>
+          {`[${formatNumber(n)}]`}
+        </Text>
+      ))
+    ) : piece.bold ? (
+      <Text key={i} style={styles.bold}>
+        {piece.text}
+      </Text>
+    ) : (
+      piece.text
+    ),
   );
 }
 
@@ -182,9 +157,10 @@ function useLive(text: string, reduced: boolean): Live {
   useLayoutEffect(() => {
     latest.current = text;
   });
+  // kept up with the text while Reduce Motion shows it all, so turning it off never takes back words shown (Astra's code review, 1)
   useEffect(() => {
-    if (reduced) setLive(liveDone(latest.current));
-  }, [reduced]);
+    if (reduced) setLive(liveDone(text));
+  }, [reduced, text]);
   const moving = !reduced && liveMoving(live, text);
   useEffect(() => {
     if (!moving) return;
