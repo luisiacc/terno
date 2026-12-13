@@ -69,6 +69,13 @@ const press = (el: Element, { button = 0, ctrlKey = false, isPrimary = true } = 
   el.dispatchEvent(e);
 };
 const click = (el: Element, detail = 1) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
+const release = (el: Element) => {
+  const e = new MouseEvent("pointerup", { bubbles: true });
+  Object.defineProperty(e, "isPrimary", { value: true });
+  el.dispatchEvent(e);
+  el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  click(el);
+};
 const played = () => made[0]!.sources.map((s) => s.buffer!.url.match(/(click|menu|button)\.wav/)![1]);
 
 async function installed() {
@@ -97,12 +104,12 @@ describe("installUiSounds", () => {
     expect(played()).toEqual(["menu"]);
   });
 
-  it("sounds on the press, not the release: the click after it adds nothing", async () => {
+  it("sounds on the press, not the release: letting go adds nothing", async () => {
     await installed();
     const row = document.getElementById("row")!;
     press(row);
     expect(played()).toEqual(["click"]);
-    click(row);
+    release(row);
     expect(played()).toEqual(["click"]);
   });
 

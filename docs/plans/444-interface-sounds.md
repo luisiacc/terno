@@ -138,3 +138,8 @@ A sound now plays on the primary `pointerdown`, like a key going down, and the `
 - **Safari touch** (critique #7) may stay silent on the web if Safari won't resume the context in a press. The web is low priority.
 
 `index.test.ts`: a press plays and the click after it adds nothing; right press, Control-press (Mac), a non-primary pointer and a press in a field are silent.
+
+Codex's review of the press:
+1. **A label's text** (an account's name beside its checkbox in Settings → Spaces) went silent, because only the forwarded click had reached the checkbox before. Taken: a press on a label classifies as the label's control, so a checkbox clicks and a text field or disabled control stays silent (`classify.test.ts`).
+2. **The release test** went from the press straight to the click. Taken: it now dispatches the whole release (`pointerup`, `mouseup`, `click`) and checks that letting go adds nothing.
+3. **A touch long-press** on a person chip would click on the press, then tap again when its menu opens. **Touch or pen on a fresh web page** could also queue sounds until the page is first activated. Not taken: Macs have no touchscreens, and the web is low priority.

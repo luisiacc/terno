@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Plan 444: which sound a click makes, by what the element is. */
+/** Plan 444: which sound a press makes, by what the element is. */
 import { afterEach, describe, expect, it } from "vitest";
 import { soundFor } from "./classify";
 
@@ -28,6 +28,13 @@ describe("soundFor", () => {
       `<button type="button" data-hit>Inbox</button>`,
       `<input type="checkbox" data-hit>`,
     ]) expect(soundFor(at(html)), html).toBe("click");
+  });
+
+  it("a label's text sounds as its control: a checkbox clicks, a field or a disabled one is silent (code review of the press)", () => {
+    expect(soundFor(at(`<label><button role="checkbox"></button><span data-hit>Work</span></label>`))).toBe("click");
+    expect(soundFor(at(`<label for="c"><span data-hit>Work</span></label><input type="checkbox" id="c">`))).toBe("click");
+    expect(soundFor(at(`<label><input type="checkbox" disabled><span data-hit>Work</span></label>`))).toBeNull();
+    expect(soundFor(at(`<label><span data-hit>Name</span><input type="text"></label>`))).toBeNull();
   });
 
   it("text fields, disabled controls and plain content are silent", () => {

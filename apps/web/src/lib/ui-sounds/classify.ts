@@ -23,8 +23,9 @@ const OVERRIDE = '[data-ui-sound="click"], [data-ui-sound="button"], [data-ui-so
 export function soundFor(target: Element): ClickSound | null {
   // in editable text a click places the caret, even on a link (the composer opens one only with ⌘)
   if (target.closest('[data-ui-sound="none"], [contenteditable]:not([contenteditable="false"])')) return null;
-  // the nearest control decides: an icon inside a button is the button
-  const hit = target.closest(`${OVERRIDE}, ${TYPING}, ${INTERACTIVE}`);
+  // the nearest control decides: an icon inside a button is the button; a label's text is its control (an account's
+  // name beside its checkbox: the press no longer reaches it through the click a label forwards)
+  const hit = target.closest(`${OVERRIDE}, ${TYPING}, ${INTERACTIVE}`) ?? target.closest("label")?.control ?? null;
   if (!hit || hit.matches(DISABLED)) return null;
   const own = hit.getAttribute("data-ui-sound");
   if (own === "click" || own === "button") return own;
