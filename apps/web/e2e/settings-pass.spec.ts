@@ -580,6 +580,25 @@ test("contrast: axe's color-contrast rule passes on every tab in the palettes ne
       expect(await axe(page, ["color-contrast"]), `${theme.id} / ${tab}`).toEqual([]);
     }
   }
+  // a switch that's on: its thumb stands out from the track (3:1) where the primary is near white, as in Graphite's and
+  // Atelier's dark (the thumb was white on white); axe doesn't read it, the thumb has no words
+  await setMode(server, page, { theme: "dark", darkTheme: "graphite-dark" });
+  await page.getByTestId("open-settings").click();
+  await show(page, "appearance");
+  const on = page.getByRole("switch", { name: "Always load remote images" });
+  if ((await on.getAttribute("aria-checked")) !== "true") await on.click();
+  await expect(on).toHaveAttribute("aria-checked", "true");
+  // the computed fills, as the canvas draws them (oklch in, #rrggbb out)
+  const fills = await on.evaluate((track) => {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    const hex = (el: Element) => {
+      ctx.fillStyle = getComputedStyle(el).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return `#${Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3), (v) => v.toString(16).padStart(2, "0")).join("")}`;
+    };
+    return [hex(track.querySelector('[data-slot="switch-thumb"]')!), hex(track)];
+  });
+  expect(contrast(fills[0]!, fills[1]!)).toBeGreaterThanOrEqual(3);
 });
 
 test.describe("at the minimum window size (980×600), and a wide one", () => {
