@@ -203,8 +203,10 @@ test.describe("send later", () => {
       for (const scheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         expect((await wcag(page, "[data-testid=send-later-popover]").analyze()).violations).toEqual([]);
-        // on: the knob on its track and the track on the menu, each at 3:1 (rating round 2: a white knob on a pale track)
+        // on: the knob on its track and the track on the menu, each at 3:1 (rating round 2: a white knob on a pale track);
+        // the track its fill alone, no lit gradient over it that these colours don't see (Codex's code review)
         expect(await knobContrast(unless)).toBeGreaterThanOrEqual(3);
+        expect(await unless.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe("none");
         expect(await trackContrast(unless)).toBeGreaterThanOrEqual(3);
       }
       await page.emulateMedia({ colorScheme: "light" });
@@ -235,7 +237,10 @@ test.describe("send later", () => {
       await expect(menu.getByTestId("send-later-picker")).toBeFocused();
       await page.keyboard.press("Enter");
       await page.keyboard.press("Space");
-      // nor does it reach the app's shortcuts behind the menu (Return opened the next conversation)
+      // nor does it reach the app's shortcuts behind the menu (Return opened the next conversation; ⌫ would trash it,
+      // Codex's code review)
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("e");
       await expect(menu.getByTestId("send-later-picker")).toBeFocused();
       await expect(page.getByTestId("reader-scheduled")).toBeVisible();
       expect(await server.backend.store.scheduled.list()).toHaveLength(1);
