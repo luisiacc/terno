@@ -364,3 +364,41 @@ Both reviewers found 13 of 16 objections resolved. Five blockers remained across
   - `strictFrom` covers both account fallbacks.
 - **Plan 143's preview and Apply honour the space** through a pinned scope, not only when saving rules.
 - **Nits:** local ties return choices from the fast path, `DATA_TAGS`, the Send Later past-time cite, `ifAbsent` threading, the `SMALL_JOBS` wording and the extra tests.
+
+## Build notes (2026-12-13)
+
+Built on `t3/versatile-ai-drafting` in §9's order, with the store ports (step 2), the writer's half of step 3 and the actions' half of step 3 handed to delegates and cherry-picked.
+
+**Done:**
+- §9 steps 2 and 4–8, plus the actions half of step 3:
+  - the store ports
+  - the local gate and the three-way prompt
+  - `askTask` routing (Sol under Pro)
+  - `planTask`, the fast path, the bounded loop and code-owned resolution
+  - the wire contract and the choices
+  - replies, forwards and create-only reminders with Undo
+  - the time parser
+  - the Send Later prefill
+  - ⌘K's hint
+  - action previews in a space
+- **Tests:**
+  - unit tests at each level
+  - `packages/backend/src/ask-task.test.ts`, the real backend with a scripted model: the Sam case, the typo, two Sams, From, a space, the phone, a replan, refusals, a found reply, a named sender who didn't send it, same-subject ties, reminders
+  - e2e: `ask-task.spec.ts`, with `plain-actions` extended for spaces
+  - the offline model handles tasks, so demo mode and e2e run the whole path
+
+**Where the build differs from the design:**
+- **The loop has its own static system prompt** (`ask_task_turn`, cached) rather than one union schema with `planTask`. Each turn resends what was found so far rather than extending ladder messages. Both keep the prefix cacheable. Turns, requests and characters are bounded the same way (5 turns, 8 requests including repairs, 24,000 characters found).
+- **Summarize then draft is refused as "unclear"** until the writer's `<reference_mail>` lands (step 3, writer half).
+- **A reminder set from Ask closes Ask,** as a draft does, so the snack's Undo is in reach. A draft opens only once the palette has gone and handed focus back: a reply opened from Ask otherwise lost its focus lease and landed nowhere.
+- **A choice's words sit above Ask's list, and its options are the list's rows** (axe: a listbox holds options only). "Or type their address" sits under the rows.
+- **The Send Later prefill** shows on the clock half of Send ("Tomorrow 10:00") and as Send later's first choice, "Send tomorrow at 10:00 AM", once writing ends. It is looked at again on the press and never sends on its own.
+- **`ai.actionApply` also takes `accounts`.** It can only narrow the preview's pinned scope, so an account leaving the space between preview and Apply is caught slice by slice.
+- **Multi-account spaces and rules:** "From now on…" with no current matches in a space of several accounts ends as "nothing matches", because a rule-only preview can't be offered there.
+
+**Still to do:**
+- the writer's half of step 3 (delegated)
+- the eval harness and the release eval (steps 1 and 9)
+- the Codex code review of the series
+- the plan 158 UI rating of Ask
+- Codex's plan critique: this plan was critiqued by Astra and Neon in place of Codex
