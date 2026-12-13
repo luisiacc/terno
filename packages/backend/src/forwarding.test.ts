@@ -264,6 +264,21 @@ describe("forwarding (plan 116)", () => {
     });
   });
 
+  it("plan 426: an imported filter that files into a category forwarded here comes in turned off, and named", async () => {
+    const { client, cat, arrive, advance, sends } = await setup();
+    const data = await client.call("app.export", {});
+    const rule = { match: "all" as const, conditions: [{ field: "subject" as const, op: "contains" as const, value: "código" }], actions: [{ type: "addCategory" as const, categoryId: cat.id }] };
+    const other = { match: "all" as const, conditions: [{ field: "subject" as const, op: "contains" as const, value: "x" }], actions: [{ type: "markRead" as const }] };
+    const result = await client.call("app.import", { data: { ...data, filters: [...data.filters, { name: "Códigos", enabled: true, source: "manual", rule }, { name: "Leídos", enabled: true, source: "manual", rule: other }] } as never });
+    expect(result.filters.turnedOff).toEqual(["Códigos"]);
+    const filters = await client.call("filters.list", {});
+    expect(filters.find((f) => f.name === "Códigos")?.enabled).toBe(false);
+    expect(filters.find((f) => f.name === "Leídos")?.enabled).toBe(true);
+    await arrive({ subject: "Tu código de acceso" });
+    await advance(FORWARD_DELAY_MS * 2);
+    expect(await sends()).toEqual([]);
+  });
+
   describe("after the Codex code review, round 2", () => {
     it("#2: an agent can't make a filter file new mail into a category that forwards, unless agents may send", async () => {
       const { agent, client, cat } = await setup();

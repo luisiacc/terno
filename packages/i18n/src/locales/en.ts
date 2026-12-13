@@ -1202,6 +1202,8 @@ const en = {
   "settings.data.summary.settings": "your settings",
   "settings.data.summary.waiting": "{items} will come in when you connect their accounts.",
   "settings.data.summary.skipped": "Not imported (their category isn’t in the file): {names}.",
+  "settings.data.summary.turnedOff": "Turned off, because they file into a category you forward: {names}. Turn them on in Settings → Rules if you want them.",
+  "settings.data.summary.aiLeftOut": "The file’s AI choice wasn’t applied: it sends mail to a server that needs no key. Choose it in Settings → AI if it’s yours.",
   "filters.new": "New",
   "filters.newFilter": "New rule…",
   "filters.empty": "No rules yet.",

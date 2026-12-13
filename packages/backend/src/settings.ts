@@ -669,6 +669,10 @@ export async function readSettings(store: SettingsStore): Promise<AppSettings> {
 }
 
 /** The user's own settings, for what writes them down or works out what they were: an export never records the overlay. */
+/** A destination that runs only with a key the user saved for it (a custom endpoint, a local server or the fake runs without). */
+export const aiNeedsKey = (provider: AiProviderId, preset: CompatiblePreset | null | undefined): boolean =>
+  provider === "anthropic" || provider === "openai" || (provider === "compatible" && (preset ?? "custom") !== "custom");
+
 export async function readStoredSettings(store: SettingsStore): Promise<AppSettings> {
   return (await storedView(store)).settings;
 }
@@ -692,7 +696,7 @@ async function storedView(store: SettingsStore): Promise<{ settings: AppSettings
     keyOrigin: bound,
     // unbound: saved before origins were recorded and its endpoint never changed since (pinKeyOrigins)
     keyConfirmed: bound === null || bound === endpointOrigin(provider, profile),
-    needsKey: provider === "anthropic" || provider === "openai" || (provider === "compatible" && (profile?.preset ?? "custom") !== "custom"),
+    needsKey: aiNeedsKey(provider, profile?.preset),
     local: isLocalProvider({ id: provider, baseURL: profile.baseURL, preset: profile.preset }),
     capabilities: capabilities[capabilityKey(provider, profile)] ?? null,
     profiles,

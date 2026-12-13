@@ -2,11 +2,12 @@ import { attachmentFingerprint, portableAttachmentFingerprint, exportAttachment,
 import { RpcError, type ExportedAttachment } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { attachmentFilename, attachmentMime, attachmentCid, decodeText, isDesignId, isStyleFont, MAX_RECIPIENTS, parseDraftSignature, signatureImages, signatureImageSchema, signatureSchema, snippetSchema, switchDesign, type DraftSignature, type Signature, type DesignId, type DesignPalettes, type Snippet, type Condition, type FilterAction, type FilterRule, type FilterSave } from "@terno/core";
-import { draftAddressSchema, exportCategorySchema, exportDraftSchema, exportFilterSchema, settingsPatchSchema, type ExportCategory, type ExportDraftItem, type ExportFilter, type DraftAddress, type ExportedDraft, type ExportFile, type ImportResult, type MailboxExport, type SettingsPatch } from "@terno/core/rpc";
+import { draftAddressSchema, exportCategorySchema, exportDraftSchema, exportFilterSchema, settingsPatchSchema, type ExportCategory, type ExportDraftItem, type ExportFilter, type DraftAddress, type ExportedDraft, type ExportFile, type ImportResult, type MailboxExport, type SettingsPatch, type AiSettings } from "@terno/core/rpc";
 import type { DraftInput, DraftRow } from "@terno/store";
 import { GAP, textToHtmlChunks } from "@terno/richtext/quote";
+import { forwardingCategoryIds } from "./forwarding";
 import type { BackendCore as Backend } from "./core";
-import { pinKeyOrigins, readSettings, readStoredSettings, SettingsError, updateSettings, type SettingsStore } from "./settings";
+import { aiNeedsKey, pinKeyOrigins, readSettings, readStoredSettings, SettingsError, updateSettings, type SettingsStore } from "./settings";
 import { importSnippets, listSnippets } from "./snippets";
 
 const GENERAL_KEYS = [
@@ -53,7 +54,7 @@ async function exportedSettings(store: SettingsStore) {
   return settings;
 }
 
-function settingsFrom(raw: Record<string, unknown>, current: Parameters<typeof switchDesign>[0] & { localMode: boolean; agents: { enabled: boolean }; errorReports: string; senderIcons: boolean; remoteImages: string; notifications: boolean; notificationPreview: boolean }): { general: SettingsPatch; ai: SettingsPatch["ai"] } {
+function settingsFrom(raw: Record<string, unknown>, current: Parameters<typeof switchDesign>[0] & { localMode: boolean; agents: { enabled: boolean }; errorReports: string; senderIcons: boolean; remoteImages: string; notifications: boolean; notificationPreview: boolean; ai: Pick<AiSettings, "provider" | "baseURL" | "preset"> }): { general: SettingsPatch; ai: SettingsPatch["ai"]; aiLeftOut: boolean } {
   const general: Record<string, unknown> = {};
   // plan 248 (Codex critique #11): a style's font that isn't one (a family with a quote, a style this build doesn't
   // know) drops only itself, not every style's
@@ -93,7 +94,18 @@ function settingsFrom(raw: Record<string, unknown>, current: Parameters<typeof s
   if (raw.notificationPreview === false && current.notificationPreview) general.notificationPreview = false;
   const ai = raw.ai as { provider?: unknown; model?: unknown; baseURL?: unknown; preset?: unknown } | undefined;
   const parsed = ai ? settingsPatchSchema.safeParse({ ai: { provider: ai.provider, model: ai.model, baseURL: ai.baseURL ?? null, preset: ai.preset ?? null } }) : null;
-  return { general: general as SettingsPatch, ai: parsed?.success ? parsed.data.ai : undefined };
+  const next = parsed?.success ? parsed.data.ai : undefined;
+  // plan 426: a file never sends mail somewhere new. A destination that runs without a key (a custom endpoint, a local
+  // server) comes in only as this install's own; one that needs a key runs only once the user saved one for its
+  // endpoint (pinKeyOrigins), and none comes in a file
+  // (as it would be once written: a file that names no provider keeps this install's and may still move its endpoint)
+  const provider = next?.provider ?? current.ai.provider;
+  const baseURL = (next?.baseURL !== undefined ? next.baseURL : current.ai.baseURL) ?? null;
+  const preset = (next?.preset !== undefined ? next.preset : current.ai.preset) ?? null;
+  const mine = provider === current.ai.provider && baseURL === (current.ai.baseURL ?? null) && preset === (current.ai.preset ?? null);
+  const keyless = provider !== "none" && !aiNeedsKey(provider, preset);
+  const leftOut = next !== undefined && !mine && keyless;
+  return { general: general as SettingsPatch, ai: leftOut ? undefined : next, aiLeftOut: leftOut };
 }
 
 /** What can't be re-synced, as a file (format 2): drafts whole, what they answer or forward by Message-ID. */
@@ -249,17 +261,21 @@ async function attachmentKeys(b: Backend, accountId: number, refs: import("@tern
   return keys;
 }
 
-async function restoreInto(b: Backend, items: Pending, options: { final: boolean | number }): Promise<{ filters: number; existingFilters: number; drafts: number; left: Pending }> {
+async function restoreInto(b: Backend, items: Pending, options: { final: boolean | number }): Promise<{ filters: number; existingFilters: number; turnedOff: string[]; drafts: number; left: Pending }> {
   const store = b.store;
   const now = b.now();
   const accounts = await store.accounts.list();
   const idOf = (email: string) => accounts.find((a) => a.email === email.toLowerCase())?.id;
   const left: Pending = { drafts: [], filters: [] };
   const same = new Set((await store.filters.list()).map((f) => `${f.name}\n${JSON.stringify(f.rule)}`));
+  const turnedOff: string[] = [];
   let filters = 0;
   let existingFilters = 0;
   // in time slices: thousands of filters or drafts must not hold the event loop (interactive RPCs keep flowing)
   await b.runSliced(items.filters, 50, async (chunk) => {
+    // plan 426: a filter that files into a category forwarded here comes in turned off (forwarding is the user's own
+    // choice), as the categories are when its slice saves (a forward synced on meanwhile counts)
+    const forwarding = await forwardingCategoryIds(store);
     const saves: FilterSave[] = [];
     for (const f of chunk) {
       const ids = Object.fromEntries(Object.entries(f.accountEmails).map(([old, email]) => [old, idOf(email)]));
@@ -279,7 +295,9 @@ async function restoreInto(b: Backend, items: Pending, options: { final: boolean
       // plan 321 §4: recorded for the account's other devices (resolved by name to local ids, which carry their names everywhere)
       // plan 116: forwarding comes in turned off (the user turns it on where it is): an import never sends mail elsewhere,
       // here or on another device (plan 321 review G5: paused in its record, approved nowhere, stopped in its own save)
-      saves.push({ name: f.name, enabled: f.enabled, source: f.source, auto: f.auto ?? false, rule, ...(rule.actions.some((a) => a.type === "forward") && { forwardPaused: true }) });
+      const feedsForward = f.enabled && rule.actions.some((a) => a.type === "addCategory" && forwarding.has(a.categoryId));
+      if (feedsForward) turnedOff.push(f.name);
+      saves.push({ name: f.name, enabled: f.enabled && !feedsForward, source: f.source, auto: f.auto ?? false, rule, ...(rule.actions.some((a) => a.type === "forward") && { forwardPaused: true }) });
     }
     filters += (await b.categorySync.recorded.filters.saveAll(saves, now)).length;
   });
@@ -315,7 +333,7 @@ async function restoreInto(b: Backend, items: Pending, options: { final: boolean
       drafts++;
     }
   });
-  return { filters, existingFilters, drafts, left };
+  return { filters, existingFilters, turnedOff, drafts, left };
 }
 
 /**
@@ -494,11 +512,13 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
 
   // settings: never secrets; an AI part that's refused (a bad endpoint) is left out, the rest applies
   let settings = false;
+  let aiLeftOut = false;
   if (data.settings && typeof data.settings === "object") {
     // saved keys stay bound to the endpoints they serve now: an imported endpoint has to be confirmed before one is sent there
     await pinKeyOrigins(store);
     const before = await readStoredSettings(store);
-    const { general, ai } = settingsFrom(data.settings as Record<string, unknown>, before);
+    const { general, ai, aiLeftOut: leftOut } = settingsFrom(data.settings as Record<string, unknown>, before);
+    aiLeftOut = leftOut;
     try {
       await updateSettings(store, { ...general, ai }, undefined, b.personal.writes);
       settings = true;
@@ -522,11 +542,12 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
   }
   return {
     categories: { added, merged: data.categories.length - added },
-    filters: { added: restored.filters, existing: restored.existingFilters, skipped },
+    filters: { added: restored.filters, existing: restored.existingFilters, skipped, ...(restored.turnedOff.length && { turnedOff: restored.turnedOff }) },
     drafts: restored.drafts,
     snippets,
     signatures,
     pending: { drafts: left.drafts.length, filters: left.filters.length },
     settings,
+    ...(aiLeftOut && { aiLeftOut }),
   };
 }

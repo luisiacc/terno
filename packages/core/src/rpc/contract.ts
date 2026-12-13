@@ -480,7 +480,8 @@ export interface MailboxExport {
 /** What app.import brought in (and what it left out, by name, with the reason). */
 export interface ImportResult {
   categories: { added: number; merged: number };
-  filters: { added: number; existing: number; skipped: string[] };
+  /** `turnedOff`, plan 426: filters that file into a category forwarded here, which came in turned off */
+  filters: { added: number; existing: number; skipped: string[]; turnedOff?: string[] };
   drafts: number;
   /** plan 93: snippets added (one whose id or name is already here is kept as it is) */
   snippets: number;
@@ -490,6 +491,8 @@ export interface ImportResult {
   pending: { drafts: number; filters: number };
   /** the settings were applied (local mode and agent sending only ever become stricter) */
   settings: boolean;
+  /** plan 426: the file's AI choice ran without a key (a custom endpoint, a local server) and wasn't this install's, so it wasn't applied */
+  aiLeftOut?: boolean;
 }
 
 export const CATEGORIZE_SOURCES = ["picker", "dnd", "snackbar", "suggestion"] as const;

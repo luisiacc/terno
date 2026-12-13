@@ -1189,6 +1189,8 @@ const es = {
   "settings.data.summary.settings": "tus ajustes",
   "settings.data.summary.waiting": "{items} entran cuando conectes sus cuentas.",
   "settings.data.summary.skipped": "Sin importar (su categoría no está en el archivo): {names}.",
+  "settings.data.summary.turnedOff": "Desactivadas porque archivan en una categoría que reenvías: {names}. Actívalas en Ajustes → Reglas si las quieres.",
+  "settings.data.summary.aiLeftOut": "No se aplicó la IA del archivo: envía el correo a un servidor que no pide clave. Elígela en Ajustes → IA si es tuya.",
   "filters.new": "Nuevo",
   "filters.newFilter": "Nueva regla…",
   "filters.empty": "Aún no tienes reglas.",

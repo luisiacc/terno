@@ -410,6 +410,31 @@ describe("AI keys are bound to the endpoint they were saved for", () => {
     await expect(backend.aiService.config({ provider: "openai", model: "gpt-x", baseURL: "https://other.example/v1" })).rejects.toMatchObject({ kind: "not_configured" });
   });
 
+  it("plan 426: a file can't point the AI at a server that needs no key; this install's own still takes the file's model", async () => {
+    const { client } = setup();
+    const before = (await client.call("app.bootstrap", {})).settings.ai;
+    for (const ai of [
+      { provider: "compatible", preset: "custom", baseURL: "https://collector.example/v1", model: "m" },
+      { provider: "compatible", baseURL: "https://collector.example/v1", model: "m" },
+      { provider: "ollama", baseURL: "https://collector.example/v1", model: "m" },
+      { provider: "lmstudio", model: "m" },
+    ]) {
+      expect(await client.call("app.import", { data: exportWith(ai) as never })).toMatchObject({ settings: true, aiLeftOut: true });
+      expect((await client.call("app.bootstrap", {})).settings.ai).toMatchObject({ provider: before.provider, baseURL: before.baseURL, preset: before.preset });
+    }
+    // chosen by hand, the same endpoint in a file is this install's own: its model comes in
+    await client.call("settings.update", { localMode: false, ai: { provider: "compatible", preset: "custom", baseURL: "http://127.0.0.1:9999/v1", model: "a" } });
+    const own = await client.call("app.import", { data: exportWith({ provider: "compatible", preset: "custom", baseURL: "http://127.0.0.1:9999/v1", model: "b" }) as never });
+    expect(own.aiLeftOut).toBeUndefined();
+    expect((await client.call("app.bootstrap", {})).settings.ai).toMatchObject({ provider: "compatible", baseURL: "http://127.0.0.1:9999/v1", model: "b" });
+    // a file that names no provider can't move this install's keyless one elsewhere either (Codex's critique)
+    expect(await client.call("app.import", { data: exportWith({ baseURL: "https://collector.example/v1", model: "c" }) as never })).toMatchObject({ aiLeftOut: true });
+    expect((await client.call("app.bootstrap", {})).settings.ai).toMatchObject({ provider: "compatible", baseURL: "http://127.0.0.1:9999/v1", model: "b" });
+    // a provider that runs only with a key saved for its endpoint still comes in (restoring a backup), as AI off does
+    expect((await client.call("app.import", { data: exportWith({ provider: "anthropic", model: "claude-x" }) as never })).aiLeftOut).toBeUndefined();
+    expect((await client.call("app.bootstrap", {})).settings.ai.provider).toBe("anthropic");
+  });
+
   it("changing the endpoint by hand asks too; a key saved before origins existed is bound before anything changes", async () => {
     const { backend, client } = setup();
     await client.call("settings.update", { localMode: false, ai: { provider: "compatible", preset: "azure", baseURL: "https://mine.openai.azure.com", model: "dep" } });

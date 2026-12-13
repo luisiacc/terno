@@ -18,7 +18,7 @@ import { exportMailbox, importMailbox, restorePending } from "./import";
 import { countThreadScope, progressReporter, resolveThreadScope, SCOPE_CAP, UndoJournal } from "./scope";
 import { inboxPartCounts, inboxWhere, notNewsletterThreads } from "./inbox-parts";
 import { followFolderFilters, SimilarFilters } from "./similar";
-import { UI_LOCALE_KEY } from "./forwarding";
+import { forwardingCategoryIds, UI_LOCALE_KEY } from "./forwarding";
 import { findUnsubscribe, runUnsubscribe } from "./unsubscribe";
 import { gather, leaveTop, leftNothing, nothingLeft, returnTop, type TopLeft } from "./inbox-top";
 import { finishedNothing, type ArchivedItems } from "./today";
@@ -194,7 +194,7 @@ export function createHandlers(b: Backend): Handlers {
   /** Plan 116: an agent sets up no filing into a category that forwards, unless agents may send. */
   const agentMayFile = async (categoryIds: readonly number[]) => {
     if (!categoryIds.length || agentsMaySend(await readAgents(store))) return;
-    const forwarding = new Set((await store.categories.list()).filter((c) => c.forward?.enabled).map((c) => c.id));
+    const forwarding = await forwardingCategoryIds(store);
     if (categoryIds.some((id) => forwarding.has(id))) throw new RpcError("FORBIDDEN", L("errors.forwardAgent"));
   };
   const fileThreads = async (categoryId: number, threadIds: readonly number[], addedBy: AddedBy, source: string, progress?: (done: number) => void) => {

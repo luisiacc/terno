@@ -56,5 +56,8 @@ export function importSummary(r: ImportResult): string {
     sentences.push(t("settings.data.summary.waiting", { items: waiting }));
   }
   if (r.filters.skipped.length) sentences.push(t("settings.data.summary.skipped", { names: formatList(r.filters.skipped) }));
+  // plan 426
+  if (r.filters.turnedOff?.length) sentences.push(t("settings.data.summary.turnedOff", { names: formatList(r.filters.turnedOff) }));
+  if (r.aiLeftOut) sentences.push(t("settings.data.summary.aiLeftOut"));
   return sentences.join(" ");
 }

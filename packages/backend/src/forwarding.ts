@@ -37,6 +37,14 @@ import type { ForwardFiling, ForwardFloor, ForwardRow, MailStore, ModelDelta, Se
  * harness there).
  */
 
+/**
+ * The categories whose mail is forwarded here. Plan 116: nothing that isn't the user's own choice on this Mac files
+ * into one (an agent, without agent sending; an imported filter, plan 426: it comes in turned off).
+ */
+export async function forwardingCategoryIds(store: Pick<MailStore, "categories">): Promise<Set<number>> {
+  return new Set((await store.categories.list()).filter((c) => c.forward?.enabled).map((c) => c.id));
+}
+
 /** setTimeout's longest delay; a later one re-arms when it runs out */
 const MAX_DELAY = 2 ** 31 - 1;
 /** a look that failed (the store refused) tries again in this long: never left without a timer */
