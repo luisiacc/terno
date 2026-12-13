@@ -44,6 +44,7 @@ export * from "./mail-link";
 export * from "./attachments";
 export * from "./gmail-blocked";
 export * from "./attachment-open";
+export * from "./file-ask";
 export * from "./original";
 export * from "./similar";
 
