@@ -281,3 +281,16 @@ The store method is `attachments.sentFiles({ accountId, replyTo, threadId, only?
 10. *The first file can join in the same save as a From change, which both stores refuse.* As forward does, the draft as it was is saved first, then the file joins in a save of its own.
 11. *Collapsed replies and Review Drafts start lookups.* Only an open reply outside recovery looks.
 12. *A failed keyboard Attach drops focus.* Attach stays focusable while busy (`focusableWhenDisabled`).
+
+**Round 2** (8 findings, the last round; each fix has a regression test):
+
+1. *"v2" matched Proposal_v20; "version 2" was dropped.* A pin must be a whole word of the file's name, and "version 2" reads as `v2`.
+2. *"The PDF for March" offered April's PDF; "before the final deadline" pinned "final".* An ask that names only a kind keeps its pins. Pins past the name stop at when the file is wanted (before, by, until, cuando …).
+3. *"Q 3" lost its meaning.* A short letter group and its number are joined before words are read one by one.
+4. *An HTML-only message's text has its quoted history flattened in.* When the text asks, the ask is read again from the HTML without its trailing history (the reader's `withoutTrailingQuote`, plan 318). The HTML is parsed only then.
+5. *Logo-only messages took all 50 places.* Terno's own pictures are now left out in the stores (`offerablePart`, `OFFERABLE_PART_SQL`), so a message carrying only those takes no place. The renderer's own filter is gone.
+6. *A SQLite page of 500 rows with long lists held the loop for 24–30 ms.* SQLite reads each page 100 rows at a time, newest first, yielding between and stopping at the limit. IndexedDB puts its sent index in date order once and stops at the limit too, reading the replied-in conversation apart. The perf fixture's look-alike rows now have known files, so every list is parsed.
+7. *The file line appearing remounted a focused "Add Bob to Cc".* Both offers live in one frame (`composer/reply-offers.tsx`), the Cc offer always in the same place.
+8. *"I told you I would resend it" and "I don't think that you need to resend it" read as asks.* The subject nearest the verb decides whose sending it is. A negation counts up to the last stop, not just the last subordinator.
+
+**After the screenshots:** at 900 px in Spanish the row cut off the date ("Se lo enviaste a Ana el 1…"). The line is now text, not a flex row. It wraps whole, right-aligned, with "Adjuntar ×" kept together, and the file name truncates past 14 rem.
