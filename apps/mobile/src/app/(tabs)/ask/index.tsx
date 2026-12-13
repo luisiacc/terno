@@ -6,9 +6,9 @@ import { ASK_QUESTION_MAX, ASK_TURNS_MAX } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { Stack, useIsFocused, useNavigation, useRouter, type Href } from "expo-router";
+import { Stack, useFocusEffect, useIsFocused, useNavigation, useRouter, type Href } from "expo-router";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, KeyboardAvoidingView, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Keyboard, KeyboardAvoidingView, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextInputInstance } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { appStore } from "../../../../modules/terno-iap";
 import { askGate, type AskGate } from "../../../lib/ask-gate";
@@ -16,6 +16,7 @@ import { askedAt, askItems, followUpKey, footerRoom, lastQuestionAt, leftConvers
 import { useBoot, useChangeSettings } from "../../../lib/boot";
 import { haptic } from "../../../lib/haptics";
 import { useKeyboardShown } from "../../../lib/keyboard";
+import { arrivedOnAsk } from "../../../lib/tab-feedback";
 import { useMailbox } from "../../../lib/mailbox-context";
 import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
@@ -138,7 +139,25 @@ function AskPage() {
   const navigation = useNavigation();
   // the Ask button tapped again, the chat in front, closes it too (owner): the tab's press comes before any switch, so one
   // from another tab, or over Previous AI questions (which the tab pops on its own), finds the chat not focused
-  useEffect(() => navigation.getParent()?.addListener("tabPress" as never, () => navigation.isFocused() && close()), [navigation, close]);
+  // arriving by the Ask button, the field takes the keyboard at once (plan 437 §13), tapped again too; never on Back from
+  // a source read. Asked for here, done by the field once it can be typed in (a chat at its turn limit, closed, first
+  // has to let it: Codex's code review of §13, 3)
+  const [focusAsk, setFocusAsk] = useState(0);
+  const askFocus = useCallback(() => setFocusAsk((n) => n + 1), []);
+  useEffect(
+    () =>
+      navigation.getParent()?.addListener("tabPress" as never, () => {
+        if (!navigation.isFocused()) return;
+        close();
+        askFocus();
+      }),
+    [navigation, close, askFocus],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      if (arrivedOnAsk()) askFocus();
+    }, [askFocus]),
+  );
   // the rows' handlers never change (the rows draw only when theirs does): they read the session as they're tapped.
   // A source tapped twice opens once (Neon's council)
   const tapping = useRef(false);
@@ -377,6 +396,7 @@ function AskPage() {
             busy={state.opening}
             full={state.turns.length >= ASK_TURNS_MAX}
             notice={state.notice}
+            focus={focusAsk}
             onSend={send}
             onStop={stop}
           />
@@ -477,7 +497,7 @@ function SourceRow({ source, n, view, first, onPress }: { source: AskSourceRef; 
  * keyboard while it's up (Android's tab screens end above their bar). Its height lifts the snack over it while the page
  * is shown (`overlayStack`'s foot).
  */
-const Composer = memo(function Composer({ conversation, bottom, first, running, busy, full, notice, onSend, onStop }: { conversation: string; bottom: number; first: boolean; running: boolean; busy: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean; onStop: () => void }) {
+const Composer = memo(function Composer({ conversation, bottom, first, running, busy, full, notice, focus, onSend, onStop }: { conversation: string; bottom: number; first: boolean; running: boolean; busy: boolean; full: boolean; notice: AskState["notice"]; focus: number; onSend: (question: string) => boolean; onStop: () => void }) {
   const p = usePalette();
   // Stop tapped: it fades at once, while the answer's end comes back from the Mac or the phone's engine (Neon's council);
   // still a button, so a stop that didn't reach the engine can be tapped again (Astra's code review, 2)
@@ -491,6 +511,14 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
   useEffect(() => setText((was) => refill(was, notice)), [notice]);
   const keyboard = useKeyboardShown();
   const shown = useIsFocused();
+  // the page asked for the keyboard (`focus` counts its asks): taken once the field can be typed in
+  const field = useRef<TextInputInstance>(null);
+  const wanted = useRef(0);
+  useEffect(() => {
+    if (focus === wanted.current || full) return;
+    wanted.current = focus;
+    field.current?.focus();
+  }, [focus, full]);
   const [height, setHeight] = useState(0);
   // the tab screen ends a tab bar's height over the screen's bottom; the floating bar's glass rises the safe area more
   const under = Platform.OS === "ios" && !keyboard ? bottom : 0;
@@ -509,6 +537,7 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
     <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={[styles.foot, { paddingBottom: keyboard ? 8 : 12 + under, backgroundColor: p.bg }]}>
       <View style={[styles.box, { backgroundColor: p.fill, borderColor: p.hair }]}>
         <TextInput
+          ref={field}
           accessibilityLabel={first ? t("ai.ask.title") : t("ask.followUp")}
           value={text}
           onChangeText={setText}

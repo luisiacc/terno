@@ -4,11 +4,17 @@ import { Platform } from "react-native";
 // drawn from lib/ask-icon.ts by `pnpm --filter @terno/mobile ask-icon`
 import askIcon from "../../../assets/icons/ask.png";
 import { askSlot } from "../../lib/ask-slot";
+import { tabPressed } from "../../lib/tab-feedback";
 import { usePalette } from "../../theme";
 import { useTabBarHidden } from "../../ui/tab-bar";
 
 /** where Ask stands, by the system's version (read once: it doesn't change while the app runs) */
 const ASK_SLOT = askSlot(Platform.OS, Platform.Version);
+
+/** a tab chosen is felt, and an arrival on Ask remembered for its field (plan 437 §13) */
+const feltTabs = ({ navigation, route }: { navigation: Parameters<typeof tabPressed>[0]; route: { key: string; name: string } }) => ({
+  tabPress: (e: { data?: { isPrevented?: boolean } }) => tabPressed(navigation, route, e.data?.isPrevented),
+});
 
 /**
  * The phone's tabs (design 01–08, plan 431): What matters and Mail, and Ask apart, in the round button where iOS's Search
@@ -28,6 +34,7 @@ export default function Tabs() {
       labelVisibilityMode="labeled"
       iconColor={{ default: p.ink2, selected: p.tab }}
       labelStyle={{ default: { color: p.ink2 }, selected: { color: p.tab } }}
+      screenListeners={feltTabs}
     >
       <NativeTabs.Trigger name="(matters)">
         {/* SF Symbols has no outline sparkles: the selected tab shows by its capsule and tint */}

@@ -107,11 +107,12 @@ describe("plan 399 §5: one haptic vocabulary", () => {
     haptic.pop();
     haptic.open();
     haptic.back();
+    haptic.tab();
     haptic.destructive();
     haptic.selection();
     haptic.success();
     haptic.error();
-    expect(h.calls).toEqual(["native:soft", "native:light", "native:light", "native:soft", "native:medium", "native:selection", "native:success", "native:error"]);
+    expect(h.calls).toEqual(["native:soft", "native:light", "native:light", "native:soft", "native:light", "native:medium", "native:selection", "native:success", "native:error"]);
   });
 
   it("plan 437 §11: readying a moment prepares its kind's generator, never feels it; nothing with Haptics off, behind, or without the module", async () => {

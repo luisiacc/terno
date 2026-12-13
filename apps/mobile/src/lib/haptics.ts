@@ -68,6 +68,8 @@ export const haptic = {
   open: feel("open", "light", AndroidHaptics.Context_Click),
   /** the screen in front left by Back */
   back: feel("back", "soft", AndroidHaptics.Clock_Tick),
+  /** a tab chosen in the tab bar: What matters, Mail, Ask (plan 437 §13) */
+  tab: feel("tab", "light", AndroidHaptics.Virtual_Key),
 };
 
 /**
