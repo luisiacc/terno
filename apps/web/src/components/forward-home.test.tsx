@@ -84,8 +84,10 @@ it("on the home holding its queue; elsewhere, where they go from and where to ch
 
 it("a home away offers the take-over; a list too long to sync, syncing off here and a rule waiting for this Mac say so", async () => {
   answers({ "forwards.moveHome": { ok: true }, "forwards.takeOver": { ok: true }, "forwards.approve": { ok: true } });
-  await show({ accounts: [home({ home: { self: false, device: "Studio" }, away: { device: "Studio", since: null, forwards: [] } })], rules: [{ ...RULE, name: "Facturas", to: [{ name: "", email: "ana@books.test" }], unapproved: [1], turnedOnFrom: "Studio", tooLarge: true }], localOnly: true });
+  await show({ accounts: [home({ home: { self: false, device: "Studio" }, away: { device: "Studio", since: null, forwards: [{ name: "Viajes", to: ["a", "b", "c", "d", "e", "f", "g"].map((x) => ({ name: "Trusted", email: `${x}@x.test` })) }] } })], rules: [{ ...RULE, name: "Facturas", to: [{ name: "", email: "ana@books.test" }], unapproved: [1], turnedOnFrom: "Studio", tooLarge: true }], localOnly: true });
   expect(q("forward-home-away")!.textContent).toBe("Forwards from Studio aren’t going out");
+  // plan 426: what the take-over forwards from here, by address (five, then a count), as the notice says
+  expect(q("forward-home-away-forwards")!.textContent).toBe("This Mac would forward new mail from Viajes to a@x.test, b@x.test, c@x.test, d@x.test, e@x.test and 2 more");
   await act(async () => q("forward-home-take")!.click());
   expect(client.call).toHaveBeenCalledWith("forwards.takeOver", { accountId: 1 });
   expect(q("forward-home-too-large")!.textContent).toBe("This list is too long to sync to your other devices. It forwards from this device only.");

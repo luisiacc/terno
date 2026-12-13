@@ -775,6 +775,13 @@ describe("plan 426: a forward plans only where it was approved", () => {
     // as the version before kept it: approved for Gmail (by A), waiting for IMAP
     await B.store.syncRecords.state.set("~device", [{ k: "forwardUnapproved", v: JSON.stringify([{ kind: "category", id: bc.id, accountId: B.imap!.id }]) }]);
     const fresh = new CategoriesSync({ store: B.store, sink: () => ({ records: () => B.engine, unrecorded: () => {}, notesUnrecorded: () => false }), uuid: () => crypto.randomUUID(), now: () => NOW, categoriesChanged: async () => {}, categoryDropped: () => {}, rulesChanged: async () => {}, categoryArrived: () => {}, log: () => {} });
+    // a standby Mac (another device is Gmail's home) wasn't forwarding it: nothing of Gmail's is kept as approved there
+    const homeKept = async (address: string) => (address === B.gmail.email ? { self: false, installId: "inst_aaaaaaaa", released: false } : null);
+    const onStandby = new CategoriesSync({ store: B.store, sink: () => ({ records: () => B.engine, unrecorded: () => {}, notesUnrecorded: () => false }), uuid: () => crypto.randomUUID(), now: () => NOW, categoriesChanged: async () => {}, categoryDropped: () => {}, rulesChanged: async () => {}, categoryArrived: () => {}, homeKept, log: () => {} });
+    await onStandby.migrateApprovals();
+    expect((await onStandby.unapproved()).map((u) => u.accountId).sort()).toEqual([B.gmail.id, B.imap!.id].sort());
+    // (as before the update again, on the Mac that forwards it)
+    await B.store.syncRecords.state.set("~device", [{ k: "fwd.here.migrated", v: null }, { k: "forwardUnapproved", v: JSON.stringify([{ kind: "category", id: bc.id, accountId: B.imap!.id }]) }]);
     await fresh.migrateApprovals();
     expect(await fresh.unapproved()).toEqual([{ kind: "category", id: bc.id, accountId: B.imap!.id }]);
     // once: a rule that arrives later is never taken for this Mac's
@@ -794,6 +801,34 @@ describe("plan 426: a forward plans only where it was approved", () => {
     await B.pull();
     const id = (await B.store.filters.list()).find((f) => f.name === "Gmail invoices")!.id;
     expect((await B.backend.categorySync.unapproved()).filter((u) => u.id === id)).toEqual([{ kind: "filter", id, accountId: B.gmail.id }]);
+    // approved here, it's approved and published for Gmail only, and a take-over of IMAP carries none of it (Codex's review)
+    expect(await B.backend.categorySync.approve({ kind: "filter", id })).toBe(true);
+    const syncId = (await B.store.filters.get(id))!.syncId!;
+    expect(await B.engine.current(ALLOWED_KIND, allowedKey({ kind: "filter", syncId }, B.imap!.email))).toBeFalsy();
+    expect(await B.engine.current(ALLOWED_KIND, allowedKey({ kind: "filter", syncId }, B.gmail.email))).toBeTruthy();
+    expect(await B.backend.categorySync.carried(B.imap!.id)).toEqual([]);
+    expect(await B.backend.categorySync.offeredAccounts()).not.toContain(B.imap!.id);
+  });
+
+  it("an approval whose write fails grants nothing, and the next try writes it (Codex's review)", async () => {
+    const { A, B } = await pair({ imapB: true });
+    const c = await A.client.call("categories.create", { name: "Invoices", color: "cyan" });
+    await A.client.call("categories.setForward", { categoryId: c.id, forward: { addresses: [books], enabled: true } });
+    await A.flush();
+    await B.pull();
+    const id = (await B.category("Invoices"))!.id;
+    const waiting = async () => (await B.backend.categorySync.unapproved()).filter((u) => u.id === id).length;
+    expect(await waiting()).toBe(2);
+    const set = B.store.syncRecords.state.set.bind(B.store.syncRecords.state);
+    const spy = vi.spyOn(B.store.syncRecords.state, "set").mockImplementation(async (scope, edits) => {
+      if (edits.some((e) => e.k.startsWith("fwd.here:"))) throw new Error("disk full");
+      return set(scope, edits);
+    });
+    await expect(B.backend.categorySync.approve({ kind: "category", id })).rejects.toThrow("disk full");
+    expect(await waiting()).toBe(2);
+    spy.mockRestore();
+    expect(await B.backend.categorySync.approve({ kind: "category", id })).toBe(true);
+    expect(await waiting()).toBe(0);
   });
 
   it("a save here that leaves another device's forward as it was approves nothing; one that changes it is the person's approval", async () => {

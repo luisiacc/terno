@@ -205,6 +205,8 @@ export interface CategoriesSyncHost {
   categoryArrived(syncId: string): void;
   /** §5: an address's forward home as this Mac knows it (the homes') */
   home?(address: string): { self: boolean; installId: string | null; released: boolean } | null;
+  /** `home` as kept, read first (plan 426's migration runs before anything else read it) */
+  homeKept?(address: string): Promise<{ self: boolean; installId: string | null; released: boolean } | null>;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
 }
 
@@ -519,7 +521,7 @@ export class CategoriesSync {
     const before = f.id === undefined ? null : await this.localHash({ kind: "filter", id: f.id });
     const syncId = prev?.syncId ?? f.syncId ?? this.host.uuid();
     const value = n ? await this.filterValue(f, prev, n) : null;
-    const edits: RecordEdit[] = value ? [{ kind: FILTER_KIND, key: syncId, value }, ...(await this.approvals({ kind: "filter", syncId }, value.enabled && !value.forwardPaused ? this.filterHash(value.rule) : null))] : [];
+    const edits: RecordEdit[] = value ? [{ kind: FILTER_KIND, key: syncId, value }, ...(await this.approvals({ kind: "filter", syncId }, value.enabled && !value.forwardPaused ? this.filterHash(value.rule) : null, await this.covered(f.rule)))] : [];
     const change = await this.record(edits);
     const saved = await this.store.filters.save(f.id === undefined ? { ...f, syncId } : f, now, change);
     this.written(change);
@@ -577,11 +579,11 @@ export class CategoriesSync {
   async approve(rule: { kind: "category" | "filter"; id: number }): Promise<boolean> {
     const { syncId, hash } = await this.ruleHash(rule);
     if (!syncId || hash === null) return false;
-    const change = await this.record(await this.approvals({ kind: rule.kind, syncId }, hash));
+    await this.approveHere(rule);
+    const change = await this.record(await this.approvals({ kind: rule.kind, syncId }, hash, await this.approvedHereFor(rule)));
     if (!change) return false;
     await this.store.syncRecords.writeLocal(change);
     this.written(change);
-    await this.approveHere(rule);
     return true;
   }
 
@@ -596,11 +598,11 @@ export class CategoriesSync {
     const n = await this.names();
     const here = await this.hereApprovals();
     const out: { rule: { kind: "category" | "filter"; id: number }; name: string; to: Address[] }[] = [];
-    for (const rule of await this.forwardRules()) {
+    for (const { rule, local, scope } of await this.forwardRuleViews()) {
+      // (a filter only for other accounts carries nothing of this one's mail)
+      if ((scope && !scope.has(accountId)) || here.get(hereKey(rule, account.email)) === local) continue;
       const { syncId, hash } = await this.ruleHash(rule, n);
       if (!syncId || hash === null || !(await this.elsewhere({ kind: rule.kind, syncId }, hash, account.email))) continue;
-      const local = await this.localHash(rule);
-      if (local !== null && here.get(hereKey(rule, account.email)) === local) continue;
       const shown = await this.shownForward(rule, n);
       if (shown) out.push({ rule, ...shown });
     }
@@ -631,6 +633,33 @@ export class CategoriesSync {
       ...(await this.store.categories.list()).filter((c) => c.forward?.enabled).map((c) => ({ kind: "category" as const, id: c.id })),
       ...(await this.store.filters.list()).filter((f) => f.enabled && !f.forwardPaused && f.rule.actions.some((a) => a.type === "forward")).map((f) => ({ kind: "filter" as const, id: f.id })),
     ];
+  }
+
+  /**
+   * Plan 426: each enabled forward rule read once: its name in the records, what an approval made here covers (`local`,
+   * as `localHash`), and a filter's accounts (null: every account)
+   */
+  private async forwardRuleViews(): Promise<{ rule: { kind: "category" | "filter"; id: number }; syncId: string | undefined; local: string; scope: ReadonlySet<number> | null }[]> {
+    const ids = (await this.accounts()).map((a) => a.id);
+    const out: { rule: { kind: "category" | "filter"; id: number }; syncId: string | undefined; local: string; scope: ReadonlySet<number> | null }[] = [];
+    for (const c of await this.store.categories.list()) {
+      const local = c.forward?.enabled ? this.categoryHash(c.forward) : null;
+      if (local !== null) out.push({ rule: { kind: "category", id: c.id }, syncId: c.syncId ?? undefined, local, scope: null });
+    }
+    for (const f of await this.store.filters.list()) {
+      const action = f.enabled && !f.forwardPaused ? f.rule.actions.find((a) => a.type === "forward") : undefined;
+      if (action?.type !== "forward") continue;
+      const local = approvalHash({ here: true, to: recipientsOf(action.to), conditions: f.rule.conditions, match: f.rule.match });
+      out.push({ rule: { kind: "filter", id: f.id }, syncId: f.syncId ?? undefined, local, scope: new Set(ruleAccounts(f.rule, ids)) });
+    }
+    return out;
+  }
+
+  /** plan 426: the addresses of the accounts a filter covers (what this Mac approves or publishes for it) */
+  private async covered(rule: Pick<FilterRule, "match" | "conditions">): Promise<Set<string>> {
+    const accounts = await this.accounts();
+    const ids = new Set(ruleAccounts(rule, accounts.map((a) => a.id)));
+    return new Set(accounts.filter((a) => ids.has(a.id)).map((a) => normalizeAddress(a.email)));
   }
 
   /**
@@ -667,13 +696,18 @@ export class CategoriesSync {
    * Plan 426, once, at the backend's start and before anything syncs (so a rule another device sends later is never
    * taken for one of this Mac's): what planned here before device-local approvals still plans. Every enabled forward rule
    * and account this Mac didn't keep as unapproved (`keptUnapproved`: as last worked out, plan 321's G1) is approved here
-   * as it is now. A new install has none.
+   * as it is now, unless another device is the account's home: this Mac wasn't forwarding it (Codex's review), and a
+   * move here later asks. A new install has none.
    */
   async migrateApprovals(): Promise<void> {
     const into = await this.hereApprovals();
     if (this.hereMigrated) return;
     const waiting = new Set((await this.keptUnapproved()).map((u) => `${u.kind}:${u.id}:${u.accountId}`));
-    const accounts = await this.accounts();
+    const accounts: Awaited<ReturnType<CategoriesSync["accounts"]>> = [];
+    for (const a of await this.accounts()) {
+      const home = (await this.host.homeKept?.(a.email)) ?? null;
+      if (!home || home.self || !home.installId) accounts.push(a);
+    }
     const edits: { k: string; v: string | null }[] = [];
     for (const rule of await this.forwardRules()) {
       const hash = await this.localHash(rule);
@@ -692,24 +726,31 @@ export class CategoriesSync {
   private async approveHere(rule: { kind: "category" | "filter"; id: number }, addresses?: readonly string[]): Promise<void> {
     const here = await this.hereApprovals();
     const hash = await this.localHash(rule);
-    const edits: { k: string; v: string | null }[] = [];
+    // written down first, then planned from (Codex's review: a write that fails grants nothing, and is tried again)
+    const commit = async (edits: { k: string; v: string | null }[]) => {
+      if (!edits.length) return;
+      await this.store.syncRecords.state.set(HERE_SCOPE, edits);
+      for (const e of edits) {
+        const key = e.k.slice(HERE_PREFIX.length);
+        if (e.v === null) here.delete(key);
+        else here.set(key, e.v);
+      }
+    };
     if (hash === null) {
       // forwarding nothing: what was approved of it goes (a filter saved without a forward reads no accounts)
       const prefix = hereKey(rule, "");
-      for (const key of here.keys()) if (key.startsWith(prefix) && (!addresses || addresses.some((a) => key === hereKey(rule, a)))) {
-        here.delete(key);
-        edits.push({ k: HERE_PREFIX + key, v: null });
-      }
-      if (edits.length) await this.store.syncRecords.state.set(HERE_SCOPE, edits);
-      return;
+      return commit([...here.keys()].filter((key) => key.startsWith(prefix) && (!addresses || addresses.some((a) => key === hereKey(rule, a)))).map((key) => ({ k: HERE_PREFIX + key, v: null })));
     }
+    // a filter only for some accounts is approved for those (it can't match the others' mail)
+    const f = rule.kind === "filter" ? await this.store.filters.get(rule.id) : null;
+    const scope = f ? await this.covered(f.rule) : null;
+    const edits: { k: string; v: string | null }[] = [];
     for (const address of addresses ?? (await this.accounts()).map((a) => a.email)) {
       const key = hereKey(rule, address);
-      if (here.get(key) === hash) continue;
-      here.set(key, hash);
+      if (here.get(key) === hash || (scope && !scope.has(normalizeAddress(address)))) continue;
       edits.push({ k: HERE_PREFIX + key, v: hash });
     }
-    if (edits.length) await this.store.syncRecords.state.set(HERE_SCOPE, edits);
+    await commit(edits);
   }
 
   /** plan 426: the accounts this Mac approved a rule's forward for, as it is now (what its synced approvals may say) */
@@ -764,12 +805,13 @@ export class CategoriesSync {
   async unapproved(): Promise<Unapproved[]> {
     if (!this.host.sink().records()) return this.keptUnapproved();
     const accounts = await this.accounts();
+    const here = await this.hereApprovals();
     const out: Unapproved[] = [];
-    for (const rule of await this.forwardRules()) {
-      // plan 426 (Codex's critique): a filter only for some accounts waits for nothing on the others (it can't match their mail)
-      const f = rule.kind === "filter" ? await this.store.filters.get(rule.id) : null;
-      const scope = f ? new Set(ruleAccounts(f.rule, accounts.map((a) => a.id))) : null;
-      for (const a of accounts) if ((!scope || scope.has(a.id)) && !(await this.allowed(rule, a.email))) out.push({ ...rule, accountId: a.id });
+    // plan 426: asked on the ingest path, so each rule is read once and checked against what this Mac approved (`allowed`);
+    // a filter only for some accounts waits for nothing on the others (it can't match their mail); one with no name plans
+    for (const { rule, syncId, local, scope } of await this.forwardRuleViews()) {
+      if (!syncId) continue;
+      for (const a of accounts) if ((!scope || scope.has(a.id)) && here.get(hereKey(rule, a.email)) !== local) out.push({ ...rule, accountId: a.id });
     }
     const text = JSON.stringify(out);
     if (text !== this.unapprovedKept) {
@@ -825,10 +867,10 @@ export class CategoriesSync {
     if (!this.host.sink().records()) return out;
     const n = await this.names();
     const accounts = await this.accounts();
-    for (const rule of await this.forwardRules()) {
+    for (const { rule, scope } of await this.forwardRuleViews()) {
       const { syncId, hash } = await this.ruleHash(rule, n);
       if (!syncId || hash === null) continue;
-      for (const a of accounts) if (!out.has(a.id) && (await this.elsewhere({ kind: rule.kind, syncId }, hash, a.email))) out.add(a.id);
+      for (const a of accounts) if (!out.has(a.id) && (!scope || scope.has(a.id)) && (await this.elsewhere({ kind: rule.kind, syncId }, hash, a.email))) out.add(a.id);
     }
     return out;
   }

@@ -255,6 +255,12 @@ export class ForwardHomes {
     return this.known.get(normalizeAddress(address)) ?? null;
   }
 
+  /** `home`, once what was kept is read (plan 426: at the backend's start, before anything else read it) */
+  async homeKept(address: string): Promise<KnownHome | null> {
+    await this.load();
+    return this.home(address);
+  }
+
   // ───────────────────────────── what sending asks ─────────────────────────────
 
   /** whether the account's forwards may go from this Mac now (true for one sync doesn't manage: plan 116) */

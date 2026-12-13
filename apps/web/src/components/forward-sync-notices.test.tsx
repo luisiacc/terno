@@ -57,7 +57,7 @@ it("a home away a day: when its forwards stopped, what taking it over forwards (
   const notice = q("forward-takeover")!;
   expect(notice.getAttribute("role")).toBe("group");
   expect(notice.textContent).toContain("Forwards from Studio haven’t gone out since Tue, Nov 3, 4:00 PM");
-  expect(notice.textContent).toContain("This Mac would forward new mail from Invoices to ana@books.test and Receipts to a@x.test and 1 more");
+  expect(notice.textContent).toContain("This Mac would forward new mail from Invoices to ana@books.test and Receipts to a@x.test and b@x.test");
   answers({ "forwards.takeOver": { ok: true } });
   await act(async () => q("forward-takeover-take")!.click());
   expect(client.call).toHaveBeenCalledWith("forwards.takeOver", { accountId: 1 });

@@ -1,14 +1,10 @@
-import { formatList, t } from "@terno/i18n";
-import type { Address } from "@terno/core";
+import { t } from "@terno/i18n";
 import { Announcement } from "@terno/ui/components/announcement";
 import { Button } from "@terno/ui/components/button";
 import { Forward } from "@terno/ui/icons";
-import { answerTakeOver, askedHere, putOffTurnOn, takeOver, turnedOnFrom, turnOnHere, useForwardSync, whoOf } from "~/lib/forward-sync";
+import { answerTakeOver, askedHere, putOffTurnOn, takeOver, takeOverForwards, turnedOnFrom, turnOnHere, useForwardSync, whoOf } from "~/lib/forward-sync";
 import { reminderTime, whenDate } from "~/lib/when";
 import { useApp } from "~/state/app";
-
-/** plan 426: the addresses themselves (a name in a synced rule is anyone's to choose) */
-const addressesOf = (to: readonly Address[]) => (to.length > 1 ? t("forward.toMany", { name: to[0]!.email, count: to.length - 1 }) : (to[0]?.email ?? ""));
 
 /** a stretch within one day says its day once: "Tue, Nov 3, 10:00 AM to 11:00 AM" */
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
@@ -33,7 +29,7 @@ export function ForwardSyncNotices() {
         if (!away) return null;
         const email = account(h.accountId);
         // plan 426: what taking it over forwards from here, named before the person takes it
-        const forwards = away.forwards.length ? t("forward.sync.awayForwards", { list: formatList(away.forwards.map((f) => t("forward.sync.awayForward", { category: f.name, to: addressesOf(f.to) }))) }) : null;
+        const forwards = takeOverForwards(away);
         const description = [email && t("forward.sync.awayAccount", { account: email }), forwards].filter(Boolean).join(" · ");
         return (
           <Announcement

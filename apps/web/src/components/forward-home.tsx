@@ -3,7 +3,7 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { useId, useState } from "react";
-import { forwardHere, moveHome, ruleState, takeOver, turnedOnFrom, turnOnHere, useForwardSync, whoOf } from "~/lib/forward-sync";
+import { forwardHere, moveHome, ruleState, takeOver, takeOverForwards, turnedOnFrom, turnOnHere, useForwardSync, whoOf } from "~/lib/forward-sync";
 import { whenDate } from "~/lib/when";
 import { useApp } from "~/state/app";
 
@@ -50,6 +50,7 @@ function HomeLine({ home, account }: { home: ForwardHomeState; account: string |
   const [moving, setMoving] = useState<string | null>(null);
   const pickerId = useId();
   const away = home.away;
+  const carried = away && takeOverForwards(away);
   return (
     <div className="flex flex-col gap-1.5" data-testid="forward-home-account" data-account-id={home.accountId}>
       {account && <p className="font-medium text-foreground">{account}</p>}
@@ -67,6 +68,8 @@ function HomeLine({ home, account }: { home: ForwardHomeState; account: string |
           <p data-testid="forward-home-away">
             {away.since !== null ? t("forward.sync.away", { device: away.device ?? t("forward.sync.anotherDevice"), time: whenDate(away.since) }) : t("forward.sync.awayNoTime", { device: away.device ?? t("forward.sync.anotherDevice") })}
           </p>
+          {/* plan 426: what taking it over forwards from here, as the notice says */}
+          {carried && <p data-testid="forward-home-away-forwards">{carried}</p>}
           <Button size="xs" variant="outline" disabled={busy} data-testid="forward-home-take" onClick={() => void takeOver(home)}>
             {t("forward.sync.takeOver")}
           </Button>

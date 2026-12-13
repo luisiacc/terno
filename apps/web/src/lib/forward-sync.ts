@@ -1,5 +1,5 @@
 import type { Address, ForwardHomeState, ForwardRuleKind, ForwardRuleSyncState, ForwardSyncState } from "@terno/core";
-import { t } from "@terno/i18n";
+import { formatList, t } from "@terno/i18n";
 import { create } from "zustand";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
@@ -38,6 +38,22 @@ export function whoOf(to: readonly Address[]): string {
   const first = to[0];
   const name = first ? first.name || first.email : "";
   return to.length > 1 ? t("forward.toMany", { name, count: to.length - 1 }) : name;
+}
+
+/** plan 426: the addresses themselves, five at most then a count (a name in a synced rule is anyone's to choose) */
+const SHOWN_ADDRESSES = 5;
+const addressesOf = (to: readonly Address[]) => {
+  const emails = to.map((a) => a.email);
+  return emails.length > SHOWN_ADDRESSES ? t("forward.toMany", { name: emails.slice(0, SHOWN_ADDRESSES).join(", "), count: emails.length - SHOWN_ADDRESSES }) : formatList(emails);
+};
+
+/**
+ * Plan 426: what taking an account's forwarding over forwards from here, said wherever a take-over is offered (the
+ * notice, the forward dialog) before the person takes it; null: nothing beyond what this Mac approved
+ */
+export function takeOverForwards(away: NonNullable<ForwardHomeState["away"]>): string | null {
+  if (!away.forwards.length) return null;
+  return t("forward.sync.awayForwards", { list: formatList(away.forwards.map((f) => t("forward.sync.awayForward", { category: f.name, to: addressesOf(f.to) }))) });
 }
 
 /** a rule's "Turn it on here?" key: changes when the accounts waiting for it do */
