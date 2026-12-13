@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchExcerpt, matchFocus, matchParts, phraseFinder, rowExplains, rowMatchOf } from "./match";
+import { bodyFocus, matchExcerpt, matchFocus, matchParts, phraseFinder, rowExplains, rowMatchOf, senderParts, senderSearched, unshownNeedles } from "./match";
 
 const hits = (text: string, needles: Parameters<typeof matchParts>[1]) => matchParts(text, needles)?.filter((p) => p.hit).map((p) => p.text) ?? [];
 
@@ -14,6 +14,43 @@ describe("rowMatchOf", () => {
   it("has nothing to mark for what no row shows", () => {
     expect(rowMatchOf("is:unread has:attachment in:all")).toBeNull();
     expect(rowMatchOf("-pago")).toBeNull();
+  });
+});
+
+describe("a searched address (plan 428)", () => {
+  it("a pasted address marks the whole sender line, whether it shows the name or the address", () => {
+    const m = rowMatchOf("Ana@Example.com ")!;
+    expect(m.addresses).toEqual([{ value: "ana@example.com", prefix: false }]);
+    expect(senderSearched(m, "ana@example.com")).toBe(true);
+    expect(senderParts(m, "Ana Ruiz", "ANA@example.com")).toEqual([{ text: "Ana Ruiz", hit: true }]);
+    // a thread it's on as a recipient: the sender isn't the match
+    expect(senderParts(m, "Bob", "bob@example.com")).toBeNull();
+  });
+
+  it("the address being typed marks the senders it starts, and a finished one only its own", () => {
+    const typing = rowMatchOf("ana@exa")!;
+    expect(senderSearched(typing, "ana@example.com")).toBe(true);
+    expect(senderSearched(typing, "anabel@example.com")).toBe(false);
+    expect(senderSearched(rowMatchOf("ana@example.com pago")!, "ana@example.com.mx")).toBe(false);
+  });
+
+  it("from: a whole address marks its sender line too, and never the address's pieces in other names", () => {
+    const m = rowMatchOf("from:Ana@Example.com ")!;
+    expect(m.from).toEqual([]);
+    expect(senderParts(m, "Ana Ruiz", "ana@example.com")).toEqual([{ text: "Ana Ruiz", hit: true }]);
+    expect(senderParts(m, "Example Ltd", "news@example.com")).toBeNull();
+  });
+
+  it("several pasted addresses are any of them; the words still mark as before", () => {
+    const m = rowMatchOf("ana@x.test, bob@y.test pago ")!;
+    expect(senderSearched(m, "bob@y.test")).toBe(true);
+    expect(senderParts(m, "Pago Ltd", "carl@z.test")?.filter((p) => p.hit).map((p) => p.text)).toEqual(["Pago"]);
+  });
+
+  it("an address alone is something to mark, and leaves the body nothing to look for", () => {
+    const m = rowMatchOf("ana@example.com ")!;
+    expect(m.body).toEqual([]);
+    expect(rowExplains(m, ["Ana", "Hola", ""])).toBe(true);
   });
 });
 
@@ -57,6 +94,26 @@ describe("rowExplains", () => {
     expect(rowExplains(rowMatchOf("pago,factura ")!, ["Ana", "El pago", "de hoy"])).toBe(true);
     // a field's own term asks for no excerpt: the engines found it where it shows, or where no row shows it
     expect(rowExplains(rowMatchOf("from:ana ")!, ["Bob", "Hola", ""])).toBe(true);
+  });
+});
+
+describe("unshownNeedles (plan 428)", () => {
+  it("only the terms the row's own words don't show, a comma's group as one", () => {
+    const m = rowMatchOf("invoice overdue ")!;
+    expect(unshownNeedles(m, ["Ana", "Your invoice", "Hi there"]).map((n) => n.words)).toEqual([["overdue"]]);
+    expect(unshownNeedles(m, ["Ana", "Invoice overdue", ""])).toEqual([]);
+    expect(unshownNeedles(rowMatchOf("pago,factura overdue ")!, ["Ana", "El pago", ""]).map((n) => n.words)).toEqual([["overdue"]]);
+    expect(unshownNeedles(rowMatchOf("pago,factura ")!, ["Ana", "Hola", ""]).map((n) => n.words)).toEqual([["pago"], ["factura"]]);
+  });
+});
+
+describe("bodyFocus (plan 428)", () => {
+  it("cuts the line near what the sender and subject don't show; near any match when they show it all", () => {
+    const m = rowMatchOf("invoice overdue ")!;
+    const line = "The invoice for March, sent a while back to the whole team, is now overdue.";
+    expect(bodyFocus(line, m, ["Ana", "Your invoice"], 12)).toBe("…is now overdue.");
+    expect(bodyFocus(line, m, ["Ana", "Hola"], 12)).toBe(line);
+    expect(bodyFocus(line, m, ["Ana", "Invoice overdue"], 12)).toBe(line);
   });
 });
 

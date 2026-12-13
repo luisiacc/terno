@@ -2,7 +2,7 @@ import { captureError, log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
 import { planState } from "./plan";
-import { accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, searchWithFilter, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, unshownNeedles, searchWithFilter, type MatchNeedle, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -702,19 +702,41 @@ export function createHandlers(b: Backend): Handlers {
       b.excerptAborts.set(key, abort);
       try {
         const parsed = parseSearch(query, b.now());
-        const needles = rowMatchOf(parsed)?.body ?? [];
-        if (!needles.length || !threadIds.length) return { excerpts: [] };
+        const match = rowMatchOf(parsed);
+        const needles = match?.body ?? [];
+        if (!match || !needles.length || !threadIds.length) return { excerpts: [] };
         // these threads are the search's answer already: account: and category: have had their say
         const search = resolveSearch({ ...parsed, accounts: [], categories: [], excludeAccounts: [], excludeCategories: [] }, query, {}, { accounts: [], categories: [] });
         // a thread's newest few matches, newest first: a reply may hold the word only where it quotes it, and quotes aren't read
         const maxMessages = threadIds.length * EXCERPT_MESSAGES;
-        const { messages } = await store.ask.passages({ threadIds, queries: [search], maxMessages, maxChars: maxMessages * 2400, signal: abort.signal });
-        const excerpts = new Map<number, string>();
+        const [{ messages }, summaries] = await Promise.all([store.ask.passages({ threadIds, queries: [search], maxMessages, maxChars: maxMessages * 2400, signal: abort.signal }), store.threads.summaries(threadIds)]);
+        // plan 428: the sentence takes the preview's place, so it leads with what the sender and subject don't show (a
+        // subject with "invoice", for `invoice overdue`, wants the sentence with "overdue"); any match does when none has it
+        const rows = new Map(summaries.map((t) => [t.id, t]));
+        const unshownBy = new Map<number, MatchNeedle[]>();
+        const unshownOf = (id: number) => {
+          let got = unshownBy.get(id);
+          if (!got) {
+            const t = rows.get(id);
+            unshownBy.set(id, (got = t ? unshownNeedles(match, [t.fromName || t.fromEmail, t.subject]) : []));
+          }
+          return got;
+        };
+        const excerpts = new Map<number, { text: string; wanted: boolean }>();
         for (const m of messages) {
-          const text = excerpts.has(m.threadId) ? null : matchExcerpt(m.text, needles);
-          if (text) excerpts.set(m.threadId, text);
+          const had = excerpts.get(m.threadId);
+          if (had?.wanted) continue;
+          // (what they don't show is some of the words, or all of them: then one look does)
+          const unshown = unshownOf(m.threadId);
+          const prefer = unshown.length ? unshown : needles;
+          const text = matchExcerpt(m.text, prefer);
+          if (text) excerpts.set(m.threadId, { text, wanted: true });
+          else if (!had && prefer.length < needles.length) {
+            const any = matchExcerpt(m.text, needles);
+            if (any) excerpts.set(m.threadId, { text: any, wanted: false });
+          }
         }
-        return { excerpts: [...excerpts].map(([threadId, text]) => ({ threadId, text })) };
+        return { excerpts: [...excerpts].map(([threadId, e]) => ({ threadId, text: e.text })) };
       } finally {
         if (b.excerptAborts.get(key) === abort) b.excerptAborts.delete(key);
       }

@@ -1,7 +1,7 @@
 import { initials } from "@terno/client/format";
 import type { PagedThreads } from "@terno/client/paged";
 import { actLeaves, swipeActs, type ListPlace } from "@terno/client/thread-actions";
-import type { RowMatch, ThreadAction, ThreadSummary } from "@terno/core";
+import { senderParts, type RowMatch, type ThreadAction, type ThreadSummary } from "@terno/core";
 import type { PhoneSenderLine, PreviewLines } from "@terno/core/rpc";
 import { formatNumber, t } from "@terno/i18n";
 import { useRouter } from "expo-router";
@@ -14,7 +14,7 @@ import { metrics, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { ContextRow, type MenuEntry } from "./context-row";
 import { Icon } from "./icon";
-import { marked, markStyle } from "./marked";
+import { marked, markedParts, markStyle } from "./marked";
 import { useOwnedMenu } from "./menu-store";
 import { RowStill } from "./row-surface";
 import { threadRowText, type RowSearch, type ThreadRowText } from "./row-text";
@@ -107,7 +107,7 @@ export function ThreadRowView({ thread, text, sender = "above", match = null }: 
       {sender === "above" && dot}
       <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} size={FACE} />
       <Text numberOfLines={1} style={[styles.text, styles.from, { color: p.byline }, thread.unread && styles.medium]}>
-        {marked(from, match?.from, mark)}
+        {markedParts(from, senderParts(match, from, thread.fromEmail), mark)}
       </Text>
       {thread.messageCount > 1 && (
         <Text numberOfLines={1} style={[styles.small, styles.keep, { color: p.byline }]}>

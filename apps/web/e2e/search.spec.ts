@@ -73,6 +73,9 @@ test.describe("search", () => {
       await found("pepino.test, pepino.studio", ["Pepino uno", "Pepino dos", "Pepino mencion", "Pepino parecido"]);
       await found("ana@pepino.test ", ["Pepino uno"]);
       await found("ana@pepino.test bob@pepino.studio ", ["Pepino uno", "Pepino dos"]);
+      // plan 428: the sender an address names is marked whole; a row it's only a recipient of marks no one
+      await expect(rows(page).filter({ hasText: "Pepino uno" }).getByTestId("row-from").getByTestId("row-match")).toHaveText("Ana");
+      await expect(rows(page).filter({ hasText: "Pepino dos" }).getByTestId("row-match")).toHaveCount(0);
       await found("ana@pepino.test,bob@pepino.studio", ["Pepino uno", "Pepino dos"]);
       await found('"ana@pepino.test"', ["Pepino uno", "Pepino mencion", "Pepino parecido"]);
     });

@@ -1,6 +1,6 @@
 import { CheckboxMark } from "@terno/ui/components/checkbox";
 import { toggleRow, useActionPreview, useActionRows } from "~/state/action-preview";
-import { listFilterOf, localDay, matchesFilter, matchFocus, mostUrgent, type CategoryColor, type FollowupRow, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
+import { listFilterOf, localDay, bodyFocus, matchesFilter, mostUrgent, senderParts, type CategoryColor, type FollowupRow, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
 import { Badge } from "@terno/ui/components/badge";
 import { CategoryDot, CategoryPill } from "@terno/ui/components/category-dot";
 import type { RowLines } from "@terno/ui/designs/rows";
@@ -301,8 +301,8 @@ export const ROW_OUTLINE = "inset 0 0 0 2px var(--ring)";
 const LEAD = { own: 12, wide: 20 };
 
 /** The row's words after the subject in a search: from near the match, the match marked. */
-function matchLine(match: RowMatch | null | undefined, text: string, lead: number) {
-  return match ? <Marked text={matchFocus(text, match.body, lead)} needles={match.body} /> : text;
+function matchLine(match: RowMatch | null | undefined, thread: ThreadSummary, text: string, lead: number) {
+  return match ? <Marked text={bodyFocus(text, match, [thread.fromName, thread.subject], lead)} needles={match.body} /> : text;
 }
 
 /**
@@ -356,7 +356,7 @@ function RowSnippet({ thread, owed: { line, quietLine }, reason, ink, quiet, mat
     // plan 173: the marks share its line, so it keeps its first words (a search's match stands near them, LEAD); plan 187:
     // two lines wrap and clamp, a long word broken rather than overflowing
     <span data-testid="row-snippet" data-followup={line ? true : undefined} data-excerpt={!line && excerpt ? true : undefined} className={cn("type-row-snippet min-w-[min(8rem,25%)]", two ? "line-clamp-2 wrap-anywhere" : "truncate", line ? (quietLine ? quiet : ink) : reason ? undefined : quiet)}>
-      {line ?? withReason(reason, quiet, ink, matchLine(match, excerpt ?? thread.snippet, lead))}
+      {line ?? withReason(reason, quiet, ink, matchLine(match, thread, excerpt ?? thread.snippet, lead))}
     </span>
   );
 }
@@ -366,7 +366,7 @@ function WideSnippet({ thread, owed: { line, quietLine }, reason, ink, quiet, ma
   if (placed) return <span data-testid="row-snippet" className={cn("ml-1.5 min-w-[45%] flex-1 truncate text-xs", quiet)}><PlacedLine placed={placed} /></span>;
   return (
     <span data-testid="row-snippet" data-followup={line ? true : undefined} data-excerpt={!line && excerpt ? true : undefined} className={cn("ml-1.5 min-w-0 flex-1 truncate text-xs", line ? (quietLine ? quiet : ink) : reason ? undefined : quiet)}>
-      {line ?? withReason(reason, quiet, ink, matchLine(match, excerpt ?? thread.snippet, LEAD.wide))}
+      {line ?? withReason(reason, quiet, ink, matchLine(match, thread, excerpt ?? thread.snippet, LEAD.wide))}
     </span>
   );
 }
@@ -375,7 +375,7 @@ function WideSnippet({ thread, owed: { line, quietLine }, reason, ink, quiet, ma
 function RowTail({ thread, owed: { line, quietLine }, reason, ink, quiet, match, excerpt, placed }: { thread: ThreadSummary; owed: RowOwed; reason: string | undefined; ink: string; quiet: string; match?: RowMatch | null; excerpt?: string; placed?: PlacedView }) {
   // a one-line row's why keeps room beside the subject (it's what this list is for)
   if (placed) return <span data-testid="row-snippet" className={cn("type-row-snippet min-w-[45%] flex-1 truncate", quiet)}><PlacedLine placed={placed} /></span>;
-  return <span data-testid="row-snippet" data-followup={line ? true : undefined} className={cn("type-row-snippet min-w-0 flex-1 truncate", line ? (quietLine ? quiet : ink) : reason ? undefined : quiet)}>{line ?? withReason(reason, quiet, ink, matchLine(match, excerpt ?? thread.snippet, LEAD.wide))}</span>;
+  return <span data-testid="row-snippet" data-followup={line ? true : undefined} className={cn("type-row-snippet min-w-0 flex-1 truncate", line ? (quietLine ? quiet : ink) : reason ? undefined : quiet)}>{line ?? withReason(reason, quiet, ink, matchLine(match, thread, excerpt ?? thread.snippet, LEAD.wide))}</span>;
 }
 
 /**
@@ -446,7 +446,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   const tone = thread.unread ? "[&_mark]:[font-weight:inherit]" : !opened && !checked && "text-(--row-read-ink)";
   const from = (
     <span data-testid="row-from" className={cn("min-w-0 truncate", thread.unread ? "type-row-from-strong" : "type-row-from", tone)}>
-      <Marked text={debtor?.name ?? thread.fromName} needles={debtor ? undefined : match?.from} />
+      <Marked text={debtor?.name ?? thread.fromName} needles={undefined} parts={debtor ? null : senderParts(match, thread.fromName, thread.fromEmail)} />
     </span>
   );
   // plan 188: after the sender, what the dot, the star and the pin show, said (never last, after the whole preview); the

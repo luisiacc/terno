@@ -1,4 +1,4 @@
-import { matchParts, type MatchNeedle } from "@terno/core";
+import { matchParts, type MatchNeedle, type MatchPart } from "@terno/core";
 import type { ReactNode } from "react";
 import { Text, type TextStyle } from "react-native";
 import type { Palette } from "../theme";
@@ -11,7 +11,11 @@ export const markStyle = (p: Palette): TextStyle => ({ backgroundColor: p.mark, 
  * none found: the text itself, as it was.
  */
 export function marked(text: string, needles: readonly MatchNeedle[] | undefined, style: TextStyle): ReactNode {
-  const parts = needles?.length ? matchParts(text, needles) : null;
+  return markedParts(text, needles?.length ? matchParts(text, needles) : null, style);
+}
+
+/** A text already cut at its marks (the sender's, plan 428); none: the text itself. */
+export function markedParts(text: string, parts: readonly MatchPart[] | null, style: TextStyle): ReactNode {
   if (!parts) return text;
   return parts.map((part, i) =>
     part.hit ? (

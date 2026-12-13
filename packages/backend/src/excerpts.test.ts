@@ -26,9 +26,10 @@ async function setup() {
     rmSync(dir, { recursive: true, force: true });
   });
   // each read waits to be let go, and keeps the signal it was given
-  const reads: { signal: { readonly aborted: boolean } | undefined; done: () => void }[] = [];
-  backend.store.ask.passages = (p) => new Promise((resolve) => reads.push({ signal: p.signal ?? undefined, done: () => resolve({ messages: [] } as never) }));
-  return { client: new RpcClient(c), reads };
+  const reads: { signal: { readonly aborted: boolean } | undefined; done: () => void; answer: (messages: { threadId: number; text: string }[]) => void }[] = [];
+  backend.store.ask.passages = (p) =>
+    new Promise((resolve) => reads.push({ signal: p.signal ?? undefined, done: () => resolve({ messages: [] } as never), answer: (messages) => resolve({ messages } as never) }));
+  return { client: new RpcClient(c), reads, backend };
 }
 
 const until = async (check: () => boolean) => {
@@ -54,5 +55,31 @@ describe("threads.excerpts", () => {
     expect(reads[2]!.signal?.aborted).toBe(false);
     for (const r of reads) r.done();
     await Promise.all([list, palette, palette2, list2]);
+  });
+
+  it("leads with the words the row's sender and subject don't show, and takes any match when no message has them (plan 428)", async () => {
+    const { client, reads, backend } = await setup();
+    const subjects: Record<number, string> = { 1: "Your invoice", 2: "Hola", 3: "Invoice for March", 4: "Invoice for April" };
+    backend.store.threads.summaries = async (ids) => ids.map((id) => ({ id, fromName: "Ana", fromEmail: "ana@x.test", subject: subjects[id], snippet: "" })) as never;
+    const asked = client.call("threads.excerpts", { query: "invoice overdue", threadIds: [1, 2, 3, 4] });
+    await until(() => reads.length === 1);
+    reads[0]!.answer([
+      // the subject shows "invoice": the sentence with "overdue", past the one with "invoice"
+      { threadId: 1, text: "Here is the invoice for March. It is now overdue by a week." },
+      // it shows neither: the first sentence with either
+      { threadId: 2, text: "The invoice is attached. It is overdue." },
+      // no message has "overdue": the sentence with "invoice" stands
+      { threadId: 3, text: "The invoice is attached." },
+      { threadId: 3, text: "Thanks!" },
+      // a later message with "overdue" takes the place of an earlier one's "invoice"
+      { threadId: 4, text: "The invoice is attached." },
+      { threadId: 4, text: "Still overdue, sorry." },
+    ]);
+    expect((await asked).excerpts).toEqual([
+      { threadId: 1, text: "It is now overdue by a week." },
+      { threadId: 2, text: "The invoice is attached." },
+      { threadId: 3, text: "The invoice is attached." },
+      { threadId: 4, text: "Still overdue, sorry." },
+    ]);
   });
 });

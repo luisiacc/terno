@@ -1,4 +1,4 @@
-import { chordOf, DIGEST_ROW_ID, matchFocus, rowMatchOf, shortcutsFor, type Command as KeyCommand, type RowMatch, type ThreadSummary } from "@terno/core";
+import { bodyFocus, chordOf, DIGEST_ROW_ID, rowMatchOf, senderParts, shortcutsFor, type Command as KeyCommand, type RowMatch, type ThreadSummary } from "@terno/core";
 import { conversationKeys } from "~/lib/conversation-keys";
 import { findHost, openFind } from "~/lib/reader-find";
 import { focusAccount, goToAccount, goToFolder } from "~/lib/account-folders";
@@ -195,11 +195,11 @@ function FoundMailWords({ row, match, excerpt }: { row: ThreadSummary; match: Ro
   // its width up to a cap and the body line has a floor, so the subject gives way first (flex shrinks all at once)
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2">
-      <span className={cn("shrink-0 truncate", body ? "max-w-[30%]" : "max-w-[50%]")}><Marked text={shownSender(row)} needles={match?.from} testId="palette-match" className={PALETTE_MARK} /></span>
+      <span className={cn("shrink-0 truncate", body ? "max-w-[30%]" : "max-w-[50%]")}><Marked text={shownSender(row)} needles={undefined} parts={senderParts(match, shownSender(row), row.fromEmail)} testId="palette-match" className={PALETTE_MARK} /></span>
       <span className="min-w-0 truncate font-normal text-muted-foreground">{row.subject ? <Marked text={row.subject} needles={match?.subject} testId="palette-match" className={PALETTE_MARK} /> : t("common.noSubject")}</span>
       {body && match && (
         <span data-testid="palette-mail-body" className="min-w-[50%] flex-1 truncate font-normal text-muted-foreground">
-          <Marked text={matchFocus(body, match.body, BODY_LEAD)} needles={match.body} testId="palette-match" className={PALETTE_MARK} />
+          <Marked text={bodyFocus(body, match, [shownSender(row), row.subject], BODY_LEAD)} needles={match.body} testId="palette-match" className={PALETTE_MARK} />
         </span>
       )}
     </span>

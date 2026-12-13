@@ -56,11 +56,50 @@ Eleven points. What each became:
 Run on `7689f853a`. Nine findings:
 
 1. **A match past the ellipsis.** A long subject is one line, so its only match could be cut off. A search's subject now starts near its first match (`matchFocus`, 20 characters in); VoiceOver still reads it whole (`thread-row.test.tsx`). Sender names stay as they are: they're short.
-2. **A pasted address isn't marked.** `rowMatchOf` ignores address terms. That's the shared matcher, the desktop's too. Not changed here.
+2. **A pasted address isn't marked.** `rowMatchOf` ignores address terms. That's the shared matcher, the desktop's too. Fixed afterwards: see the follow-up below.
 3. **Waiting asks outlived the rows.** New words typed, or an empty screen, left the window's timer armed, and a blurred Search tab still asked. The list now hands the asker no rows then (which drops what was waiting), and asks only while its screen is in front (`thread-list.test.tsx`).
-4. **An excerpt can repeat the word the preview shows.** The backend picks the first sentence with any of the query's words. Shared with the desktop since plan 158. Not changed here.
+4. **An excerpt can repeat the word the preview shows.** The backend picks the first sentence with any of the query's words. Shared with the desktop since plan 158. Fixed afterwards: see the follow-up below.
 5. **Trash and Spam.** A result moved there kept its excerpt. Its row now shows none (`thread-list.test.tsx`).
 6. **The mark on an unread subject is the tint alone**, since the subject is already semibold. Kept: it's Apple Mail's own way of marking a search's words. The palette test's second assertion didn't test what it said; it now checks that the tint stands apart from the page.
 7. **Mailbox lists tracked their rows on screen.** Only a list that shows search results (`searches`, fixed at mount: Search) does now.
 8. **Tests that couldn't catch a break.** The live row is now tested through to its view and its VoiceOver label, and the list test reports a part of the screen at a nonzero index.
 9. **One ask at a time** is now tested with the second window ending while the first ask runs.
+
+## Follow-up: the two gaps (code review points 2 and 4)
+
+The owner asked for both to be fixed too. Both live in shared code, so the desktop's rows and palette change with the phone's.
+
+**A searched address marks its sender.**
+- `rowMatchOf` now keeps the addresses a search names: a pasted one (the one being typed matches as a prefix, as the engines read it), and `from:` a whole address.
+- `senderParts` marks the whole sender line when the row's sender is one of them, whether it shows the name or the address. Otherwise it marks the words in the line, as before.
+- A thread the address is only a recipient on marks no one.
+- `from:` a whole address no longer marks its pieces ("example") in other senders' names.
+- Used by the phone row, the desktop row and the palette.
+
+**The sentence leads with what the row doesn't show.**
+- The excerpt takes the preview's place, so "already shown" means the sender and subject.
+- `threads.excerpts` reads the rows' summaries beside the passages. It takes, per thread, the first sentence with a word the sender and subject don't show (`unshownNeedles`). It falls back to any match when no message has one.
+- Each row's line is also cut so that word stands near its start (`bodyFocus`, on all three surfaces). A sentence that starts with the subject's word no longer hides the new one past the ellipsis.
+
+**Tests.**
+- `match.test.ts`: addresses, `senderParts`, `unshownNeedles`, `bodyFocus`.
+- `excerpts.test.ts` (backend): the preferred sentence, the fallback, and a later message replacing an earlier fallback.
+- `thread-row.test.tsx` and `row-text.test.ts` (phone): the whole sender is marked, and the line's focus.
+- `search.spec.ts` (desktop e2e): the sender an address names is marked, and a recipient's row is not.
+
+### Codex code review of the follow-up
+
+Nine findings.
+
+**Fixed:**
+- **5. Each passage was matched twice.** When the words the row doesn't show are all the words, one look now does.
+- **7. The row's focus cut could hide the new word.** It now leads with what the sender and subject don't show (`bodyFocus`).
+- **9. The fallback test passed with the fallback deleted.** It now covers the fallback, and a later message replacing an earlier fallback.
+
+**Kept, as marks that only degrade:**
+- **1. The sender may not be the message that matched.** `ana@x.test after:…` can match a later reply *to* Ana while the row's sender is Ana. Ana is still in the conversation, so the mark isn't false.
+- **2. A long message's passage is clipped around its first matched word.** The preferred word may sit past it; the old sentence shows then. Fixing it changes the store's passage contract, which is out of scope here.
+- **3. The passage reader adds the conversation's newest message for context**, which may not match the search itself. This was already true before; the sentence still holds the query's words.
+- **4. The summaries read.** It is the list's own summary query, for at most ten rows, which is less than any list page reads.
+- **6. Mixed groups.** An address in a comma group with words (`ana@x.test,invoice`) doesn't count as the row explaining itself, so an excerpt is asked for that it didn't need.
+- **8. A trailing space is trimmed before the search runs**, so `ana@x.test ` is still a prefix. The marks agree with what the engines found. Committing the address on a trailing space is a search change, not a marks change.

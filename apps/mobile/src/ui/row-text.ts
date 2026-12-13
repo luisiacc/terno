@@ -2,7 +2,7 @@ import { faceOf, itemWho, type FeedRow } from "@terno/client/feed";
 import { initials, listDate } from "@terno/client/format";
 import { threadLabel } from "@terno/client/thread-label";
 import { historySentence, historyWhen, todaySentence, todayWhen, type TodayTone } from "@terno/client/today-sentence";
-import { matchFocus, matchParts, type RowMatch, type ThreadSummary } from "@terno/core";
+import { bodyFocus, matchFocus, matchParts, type RowMatch, type ThreadSummary } from "@terno/core";
 import type { PreviewLines } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 
@@ -41,21 +41,21 @@ export function threadRowText(thread: ThreadSummary, preview: PreviewLines = 2, 
   const from = thread.fromName || thread.fromEmail;
   // what the row shows is what it says: "No subject" for none, no preview for a blank one (Astra's plan 427 code review, 2)
   const subject = thread.subject.trim() === "" ? t("common.noSubject") : thread.subject;
-  const line = previewLine(thread, preview, search ?? null);
+  const line = previewLine(thread, preview, search ?? null, [from, thread.subject]);
   // a search's long subject (one line) from near its first match, so the match isn't past the ellipsis (Codex code
   // review of plan 428, 1); VoiceOver reads it whole
   const shownSubject = search && thread.subject.trim() !== "" ? matchFocus(subject, search.match.subject, LEAD.subject) : subject;
   return { from, date, subject: shownSubject, preview: line, label: threadLabel({ ...thread, from, date, subject, snippet: line?.text ?? "", starred: thread.starred, hasAttachments: thread.hasAttachments }) };
 }
 
-function previewLine(thread: ThreadSummary, preview: PreviewLines, search: RowSearch | null): ThreadRowText["preview"] {
+function previewLine(thread: ThreadSummary, preview: PreviewLines, search: RowSearch | null, shown: readonly string[]): ThreadRowText["preview"] {
   const snippet = thread.snippet.trim() === "" ? null : thread.snippet;
   if (!search) return preview > 0 && snippet ? { text: snippet, lines: preview } : null;
   const { match, excerpt } = search;
   const said = excerpt?.trim() ? excerpt : preview > 0 || (snippet && matchParts(snippet, match.body)) ? snippet : null;
   if (!said) return null;
   const lines = preview > 0 ? preview : 1;
-  return { text: matchFocus(said, match.body, lines === 1 ? LEAD.one : LEAD.two), lines };
+  return { text: bodyFocus(said, match, shown, lines === 1 ? LEAD.one : LEAD.two), lines };
 }
 
 export interface FeedLineText {

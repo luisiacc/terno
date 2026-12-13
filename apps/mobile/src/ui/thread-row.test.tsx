@@ -208,6 +208,14 @@ describe("a search result's marks (plan 428)", () => {
     expect(marks("from:ana")).toEqual(["Ana"]);
   });
 
+  it("a pasted address marks the whole sender, the one being typed too, and not a row it's only a recipient of", () => {
+    expect(marks("Ana@Example.com ", { fromEmail: "ana@example.com" })).toEqual(["Ana Ruiz"]);
+    expect(marks("ana@exa", { fromEmail: "ana@example.com" })).toEqual(["Ana Ruiz"]);
+    expect(marks("ana@example.com ", { fromEmail: "bob@example.com" })).toEqual([]);
+    // no name: the address it shows is marked
+    expect(marks("from:ana@example.com", { fromName: "", fromEmail: "ana@example.com" })).toEqual(["ana@example.com"]);
+  });
+
   it("the live row: its question's marks reach the view, its excerpt the line and VoiceOver alike (Codex code review, 8)", () => {
     const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
     const match = rowMatchOf("budget")!;

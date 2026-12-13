@@ -1,5 +1,6 @@
 import { foldedWithOffsets, tokenize, WORD_WITH_MARKS } from "../rules/evaluate";
-import { parseSearch, type MessageTerm, type SearchQuery } from "./parse";
+import { normalizeText } from "../text";
+import { isFullEmail, parseSearch, type MessageTerm, type SearchQuery } from "./parse";
 
 /**
  * Plan 158: why a result matched, in the words on its row. Reads a query the way the engines do (tokens folded as
@@ -19,6 +20,8 @@ export interface RowMatch {
   body: readonly MatchNeedle[];
   /** what the row must show for it to explain itself: each entry holds if one of its needles shows (plan 140's any-of groups) */
   shown: readonly (readonly MatchNeedle[])[];
+  /** plan 428: the addresses searched for (a pasted address is the sender's or a recipient's), normalized; the last may be being typed */
+  addresses: readonly { value: string; prefix: boolean }[];
 }
 
 function needleOf(term: MessageTerm): MatchNeedle | null {
@@ -33,8 +36,14 @@ export function rowMatchOf(query: string | SearchQuery, now?: number): RowMatch 
   const subject: MatchNeedle[] = [];
   const body: MatchNeedle[] = [];
   const shown: MatchNeedle[][] = [];
+  const addresses: { value: string; prefix: boolean }[] = [];
   const add = (term: MessageTerm): MatchNeedle | null => {
     if (term.negate) return null;
+    // a pasted address, or from: one (the exact sender the engines look up): the sender line, not words in it
+    if (term.field === "address" || (term.field === "from" && isFullEmail(term.value))) {
+      addresses.push({ value: term.field === "address" ? term.value : normalizeText(term.value), prefix: term.field === "address" && term.prefix });
+      return null;
+    }
     const needle = needleOf(term);
     if (!needle) return null;
     if (term.field === "from" || term.field === "text") from.push(needle);
@@ -51,10 +60,26 @@ export function rowMatchOf(query: string | SearchQuery, now?: number): RowMatch 
     const texts = group.flatMap((term) => add(term) ?? []);
     if (texts.length) shown.push(texts);
   }
-  return from.length || subject.length ? { from, subject, body, shown } : null;
+  return from.length || subject.length || addresses.length ? { from, subject, body, shown, addresses } : null;
+}
+
+/**
+ * Plan 428: the sender is an address the search asked for (a pasted address, or the one being typed): the row's sender
+ * line is the match, whether it shows the name or the address.
+ */
+export function senderSearched(match: RowMatch, email: string): boolean {
+  if (!match.addresses.length || !email) return false;
+  const sender = normalizeText(email);
+  return match.addresses.some((a) => (a.prefix ? sender.startsWith(a.value) : sender === a.value));
 }
 
 export type MatchPart = { text: string; hit: boolean };
+
+/** Plan 428: the sender line's marks: all of it for an address searched for, else the words in it. */
+export function senderParts(match: RowMatch | null | undefined, shown: string, email: string): MatchPart[] | null {
+  if (!match || !shown) return null;
+  return senderSearched(match, email) ? [{ text: shown.normalize("NFC"), hit: true }] : matchParts(shown, match.from);
+}
 
 /** Where the needles lie in a text, in order, overlaps merged; the text must be NFC for the offsets to be its own. */
 function ranges(text: string, needles: readonly MatchNeedle[]): [number, number][] {
@@ -133,8 +158,16 @@ function partsAt(nfc: string, found: readonly [number, number][]): MatchPart[] |
 
 /** Does the row, as it stands, show why it's here? If not, its body holds it, and an excerpt can say so. */
 export function rowExplains(match: RowMatch, fields: readonly string[]): boolean {
+  return unshownNeedles(match, fields).length === 0;
+}
+
+/**
+ * Plan 428: the needles of the terms a row's own words don't show (each of a comma's groups counts as one term): what the
+ * sentence it matched in should show. Empty when the row explains itself.
+ */
+export function unshownNeedles(match: RowMatch, fields: readonly string[]): MatchNeedle[] {
   const lines = fields.map((f) => f.normalize("NFC"));
-  return match.shown.every((group) => group.some((needle) => lines.some((line) => ranges(line, [needle]).length > 0)));
+  return match.shown.filter((group) => !group.some((needle) => lines.some((line) => ranges(line, [needle]).length > 0))).flat();
 }
 
 const EXCERPT_CHARS = 180;
@@ -177,4 +210,13 @@ export function matchFocus(text: string, needles: readonly MatchNeedle[], lead: 
   if (!first || first[0] <= lead) return text;
   const space = nfc.indexOf(" ", first[0] - lead);
   return `…${nfc.slice(space >= 0 && space < first[0] ? space + 1 : first[0])}`;
+}
+
+/**
+ * Plan 428: the line under a result's sender and subject, cut so what they don't show stands near its start (a subject
+ * with "invoice", for `invoice overdue`: the line from near "overdue"); any match when they show all of it.
+ */
+export function bodyFocus(text: string, match: RowMatch, shown: readonly string[], lead: number): string {
+  const unshown = unshownNeedles(match, shown);
+  return matchFocus(text, unshown.length ? unshown : match.body, lead);
 }

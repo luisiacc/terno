@@ -59,6 +59,12 @@ describe("a search result's line (plan 428)", () => {
     expect(one.label).toContain(one.preview!.text);
   });
 
+  it("starts near what the sender and subject don't show, so the line adds it (plan 428, the excerpt's gap)", () => {
+    const x = threadRowText(thread, 1, search("lunch invoice", "Lunch is on me, and a long while later in this sentence comes the invoice."));
+    expect(x.preview!.text.startsWith("…")).toBe(true);
+    expect(x.preview!.text.indexOf("invoice")).toBeLessThanOrEqual(13);
+  });
+
   it("with previews off: one line only when it says why the row is here", () => {
     expect(threadRowText(thread, 0, search("invoice")).preview).toMatchObject({ lines: 1 });
     expect(threadRowText(thread, 0, search("budget", "The budget is attached.")).preview).toEqual({ text: "The budget is attached.", lines: 1 });
