@@ -473,3 +473,15 @@ Twelve points. Nine are taken whole, three in part.
 10. **"Last Tuesday" read from the day the reply opened.** The RPC carries `asked` (when they wrote): the prompt dates the ask by it, and a file sent after it is never a candidate, on either side.
 
 **The eval again, after round 1** (the prompt dates the ask by when they wrote: "They wrote it on …"; same 45 asks; ledger `/tmp/terno-ai/file-ask-2026-12-13b.jsonl`, **$0.0079**): the same accuracy as before. JEV is 43/45 at a 0.5 floor (the injection at p 0.77, the two-file ask a none), median 146 ms and p 95 255 ms, with its lowest right answer at p 0.57. A 0.7 floor would lose three right answers. Luna is 44/45 (1.2 s and 2.2 s), and Haiku 44/45 (1.3 s and 1.6 s).
+
+**Round 2** (9 findings; 7 taken whole, 1 in part, 1 not):
+
+1. **An introducing line with nothing marked under it let history through.** Round 1 dropped every "… wrote:" line, so the history that followed one with no quote marked under it read as the asker's. Now only the line just above a quote goes, with the quote. A line left without one ends their words, as it does for the rules. A Classic Outlook forward with nothing said above its "From: … <address> / Sent: …" header sends nothing. **Left as is:** a header with no address (an internal Exchange sender) isn't recognized: that's the shared rule's (`OUTLOOK_FROM`), and only the user's own provider sees that text.
+2. **A key saved meanwhile didn't stop a call.** `ai.setKey` reroutes without `configChanged`, so the call now also stops on `AiService.reroutes()`. The test saves a real key through `ai.setKey`.
+3. **Text hidden by its style** (`visibility:hidden`, `opacity:0`, `font-size:0`, a zero height with `overflow:hidden`) stays out, read from each element's own style. An `opacity:0.5` sentence stays in.
+4. **The rules could offer a file sent after they wrote,** when the model gave no answer, and without AI as well. The rules now read only what went before they wrote. **Not taken:** binding the store's first look by date. Fifty newer messages with files to that one person between the ask and the reply is rare.
+5. **The disclosure (in part).** The Pro routing list now says when it runs ("…when you open a reply to them"), in en and es. A line in AI settings is the owner's call, since no setting turns this feature on. See the report.
+6. **Stopped while getting ready read as a none.** A deadline or switch during the candidate reads or the provider's setup now throws, so the rules run. The reads stop too, and the test aborts during the first read and during the last.
+7. **Not taken: Gmail's and Graph's dates are when mail arrived,** not when it was written. The two are minutes apart in practice.
+8. **Two parses** become one (`stripTrailingQuote` on the same body).
+9. **JEV's reply is checked before its usage is read** (a JSON `null` was a TypeError, so the rules ran). `file_01` isn't a label it was offered, so it's invalid.
