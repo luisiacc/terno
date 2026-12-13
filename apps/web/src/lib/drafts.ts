@@ -1,4 +1,4 @@
-import { parseAddressList, signatureBlock, signatureImageHash, type Address } from "@terno/core";
+import { parseAddressList, signatureBlock, signatureImageHash, withChecks, type Address } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { Draft, DraftMode, ReplyContext } from "@terno/core/rpc";
 import { create } from "zustand";
@@ -106,6 +106,8 @@ export interface LocalDraft {
   handoff?: import("@terno/core").Handoff | null;
   /** plan 351: its own signature choice (another, none, or its own copy); null follows its account's default */
   signature?: import("@terno/core").DraftSignature | null;
+  /** plan 433: what its before-you-send line was told already (×, Read it) */
+  checks?: import("@terno/core").DraftChecks | null;
 }
 
 export type { DraftFields } from "@terno/client/draft-fields";
@@ -228,8 +230,8 @@ export function fromServer(d: Draft): LocalDraft {
 /** A draft's content, without its identity or save state (its body as the editor has it now). */
 export function fieldsOf(d: LocalDraft): DraftFields {
   const cur = materialize(d.key) ?? d;
-  const { showSourceContext, attachments, accountId, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff, signature } = cur;
-  return { showSourceContext, attachments, accountId, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff: handoff ?? null, signature: signature ?? null };
+  const { showSourceContext, attachments, accountId, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff, signature, checks } = cur;
+  return { showSourceContext, attachments, accountId, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff: handoff ?? null, signature: signature ?? null, checks: checks ?? null };
 }
 
 // ───────────────────────────── the editor's body ─────────────────────────────
@@ -775,10 +777,25 @@ function editDraftFields(key: string, patch: Partial<DraftFields>, recipients: b
 
 /** UI state (open/collapsed) changes: saved with the draft, but not an authored edit. */
 export function setDraftUi(key: string, uiState: LocalDraft["uiState"]): void {
+  if (get(key)?.uiState !== uiState) setDraftMeta(key, { uiState });
+}
+
+/**
+ * Plan 433: what the before-you-send line was told (×, Read it), added to what it knew: saved with the draft as open and
+ * collapsed are, not an authored edit (a reply holding only a dismissal is still an empty reply). Never under a send.
+ */
+export function setDraftChecks(key: string, add: import("@terno/core").DraftChecks): boolean {
   const d = get(key);
-  if (draftEditsHeld() || !d || d.uiState === uiState) return;
+  if (!d || d.sending || draftEditsHeld()) return false;
+  setDraftMeta(key, { checks: withChecks(d.checks, add) });
+  return get(key)?.checks !== d.checks;
+}
+
+function setDraftMeta(key: string, patch: Partial<Pick<LocalDraft, "uiState" | "checks">>): void {
+  const d = get(key);
+  if (draftEditsHeld() || !d) return;
   changeVersion++;
-  const next = { ...d, uiState, ...(d.id !== null ? { localRev: d.localRev + 1, status: d.status === "saving" ? "saving" as const : "dirty" as const } : {}) };
+  const next = { ...d, ...patch, ...(d.id !== null ? { localRev: d.localRev + 1, status: d.status === "saving" ? "saving" as const : "dirty" as const } : {}) };
   if (d.id !== null) writer(key);
   advanceBodyAuthority(d, next);
   const before = useDrafts.getState(), after = { ...before, drafts: { ...before.drafts, [key]: next } };
@@ -868,6 +885,8 @@ function save(key: string, copy = false, persistNew = false): Promise<void> {
     ...(d.mode === "forward" && { handoff: d.handoff ?? null }),
     // plan 351: the draft's own signature choice (null: its account's default)
     signature: d.signature ?? null,
+    // plan 433: what its before-you-send line was told already
+    checks: d.checks ?? null,
   };
   if (get(key) !== d || writers.get(key) !== w || w.operation !== operation) return Promise.resolve();
   publishWriter(w, d, saving, !copy);

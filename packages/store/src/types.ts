@@ -425,6 +425,8 @@ export interface DraftRow {
   handoff_json?: string | null;
   /** plan 351: the draft's signature (`DraftSignature`, JSON); null follows its account's default (v88) */
   signature_json?: string | null;
+  /** plan 433: the draft's dismissed checks (`DraftChecks`, JSON); null: none (v99) */
+  checks_json?: string | null;
 }
 
 /** Plan 94: a draft scheduled to send, as listed (its draft's recipients and subject; no params). */
@@ -513,6 +515,8 @@ export interface DraftInput {
   handoff?: import("@terno/core").Handoff | null;
   /** plan 351: undefined keeps what's stored, null clears it (the account's default again) */
   signature?: import("@terno/core").DraftSignature | null;
+  /** plan 433: undefined keeps what's stored, null clears it */
+  checks?: import("@terno/core").DraftChecks | null;
 }
 
 /** Plan 107: what an .mbox export reads: an account's own folder (`folder`: its key) or one of its standard rows */

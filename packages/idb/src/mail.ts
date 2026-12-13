@@ -78,6 +78,7 @@ import {
   type MessageCategory,
   type TabMessage,
   parseHandoff,
+  draftChecksSchema,
   draftSignatureSchema,
 } from "@terno/core";
 import { accountScope, inAccountScope, isAccountKind, type AccountScope, type InboxPartCounts } from "@terno/core";
@@ -2323,12 +2324,20 @@ const draftRow = (r: R): DraftRow => ({
   handoff_json: r.handoff_json ?? null,
   // plan 351: a draft stored before it follows its account's default
   signature_json: r.signature_json ?? null,
+  // plan 433: a draft stored before has dismissed nothing
+  checks_json: r.checks_json ?? null,
 });
 
 /** As SQL's: a hand-off as a draft keeps it, checked and bounded, else none. */
 const draftHandoff = (h: import("@terno/core").Handoff | null): string | null => {
   const checked = h ? parseHandoff(h) : null;
   return checked ? JSON.stringify(checked) : null;
+};
+
+/** As SQL's (plan 433): a draft's dismissed checks, checked, else none. */
+const draftChecksJson = (c: import("@terno/core").DraftChecks | null): string | null => {
+  const checked = c ? draftChecksSchema.safeParse(c) : null;
+  return checked?.success && Object.keys(checked.data).length ? JSON.stringify(checked.data) : null;
 };
 
 /** As SQL's (plan 351): a draft's signature, checked, else none. */
@@ -2400,6 +2409,7 @@ export function saveDraft(c: Ctx, d: DraftInput, now: number): DraftRow | null {
     // plan 210 (iteration 4): as SQL's: a hand-off rides only on a forward
     handoff_json: mode !== "forward" ? null : d.handoff !== undefined ? draftHandoff(d.handoff) : (row?.handoff_json ?? null),
     signature_json: d.signature !== undefined ? draftSignatureJson(d.signature) : (row?.signature_json ?? null),
+    checks_json: d.checks !== undefined ? draftChecksJson(d.checks) : (row?.checks_json ?? null),
     updated_at: now,
   };
   if (row && (d.baseRevision === undefined || d.baseRevision === row.revision)) {

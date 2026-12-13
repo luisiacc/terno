@@ -56,6 +56,7 @@ import { filterRuleSchema, type Filter, type FilterRule } from "../rules/schema"
 import { LIST_FILTERS, type ListFilter } from "../list-filter";
 import type { PersonRule } from "../people";
 import { snippetFieldsSchema, snippetIdSchema, type Snippet } from "../snippets";
+import { draftChecksSchema, type DraftChecks } from "../writing/before-send";
 import { draftSignatureSchema, signatureFieldsSchema, signatureIdSchema, signatureImageHashSchema, SIGNATURE_IMAGE_MAX, SIGNATURE_TEXT_MAX, type DraftSignature, type Signature } from "../signatures";
 import { customThemesSchema, DESIGN_IDS, isStyleFont, type CustomTheme, type DesignFonts, type DesignId, type DesignPalettes, type MotionMs } from "../themes";
 import {
@@ -579,6 +580,8 @@ export interface Draft {
   handoff?: Handoff | null;
   /** plan 351: the draft's own signature choice; null follows its account's default */
   signature?: DraftSignature | null;
+  /** plan 433: what its before-you-send line was told already (the app's composer only) */
+  checks?: DraftChecks | null;
 }
 
 export interface AiTestResult {
@@ -1423,6 +1426,8 @@ export const contract = {
       handoff: handoff.nullable().optional(),
       // plan 351: absent keeps what's stored, null clears it (the account's default again)
       signature: draftSignatureSchema.nullable().optional(),
+      // plan 433: likewise (the app's composer only)
+      checks: draftChecksSchema.nullable().optional(),
     }),
   ),
   /** plan 18: a draft or a recipient field opened: the autocomplete models restore or build (once) */

@@ -120,6 +120,21 @@ describe("plan 183: the gate", () => {
     expect(events).toEqual([{ reason: "agent" }, { reason: "agent", removed: [d.id] }]);
   });
 
+  it("plan 433: a draft's dismissed checks are the app's: an agent's save can't set them, and an agent never sees them", async () => {
+    const { client, agent, set, accountId } = await setup();
+    await set({ enabled: true, access: "organize" });
+    const checks = { attachment: true as const, replied: [7] };
+    const mine = (await client.call("drafts.save", { accountId, to: [], cc: [], subject: "s", bodyText: "b", checks }))!;
+    expect(mine.checks).toEqual(checks);
+    expect((await agent.call("drafts.list", {})).find((d) => d.id === mine.id)!.checks).toBeUndefined();
+    const theirs = (await agent.call("drafts.save", { id: mine.id, generation: mine.generation, accountId, to: [], cc: [], subject: "s", bodyText: "c", checks: null }))!;
+    expect(theirs.checks).toBeUndefined();
+    // what the agent sent didn't clear the app's
+    expect((await client.call("drafts.list", {})).find((d) => d.id === mine.id)!.checks).toEqual(checks);
+    const made = (await agent.call("drafts.save", { accountId, to: [], cc: [], subject: "s", bodyText: "b", checks }))!;
+    expect((await client.call("drafts.list", {})).find((d) => d.id === made.id)!.checks ?? null).toBeNull();
+  });
+
   it("plan 299: an agent's searches asked at once are all answered; the search box's still supersede each other", async () => {
     const { client, agent } = await setup();
     const answers = await Promise.allSettled(["a", "b", "c", "d", "e", "f"].map((query) => agent.call("threads.search", { query })));

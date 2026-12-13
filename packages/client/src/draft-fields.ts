@@ -1,4 +1,4 @@
-import { formatAddressList, hasRecipient, isValidEmail, parseAddressList, signatureBlock, signatureImageHash, type Address, type AttachmentRef, type DraftSignature, type Handoff } from "@terno/core";
+import { formatAddressList, hasRecipient, isValidEmail, parseAddressList, signatureBlock, signatureImageHash, type Address, type AttachmentRef, type DraftChecks, type DraftSignature, type Handoff } from "@terno/core";
 import type { Draft, DraftAddress, DraftMode, ReplyContext } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { emailDocument, GAP, textToHtml } from "@terno/richtext/quote";
@@ -43,6 +43,8 @@ export interface DraftFields {
   handoff?: Handoff | null;
   /** plan 351: its own signature choice (another, none, or its own copy); null follows its account's default */
   signature?: DraftSignature | null;
+  /** plan 433: what its before-you-send line was told already (×, Read it) */
+  checks?: DraftChecks | null;
 }
 
 /** A stored draft's fields, as a composer holds them (recipients as text, Terno's own remembered per field) */
@@ -71,6 +73,7 @@ export function draftFields(d: Draft): DraftFields {
     uiState: d.uiState,
     handoff: d.handoff ?? null,
     signature: d.signature ?? null,
+    checks: d.checks ?? null,
   };
 }
 

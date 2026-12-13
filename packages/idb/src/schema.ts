@@ -80,6 +80,7 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * `minted_at`, `pub_rev` and `cancel_at` read as none when absent, and `shared_sends.acct` and `send_reports.acct` as "".
  * SQL v97 (plan 419) adds `threads.newsletter` and `newsletter_from`: absent ones read as not yet worked out (in Inbox) and
  * the facts backfill fills them, so no version change; SQL's `threads_news_*` indexes are in-memory orders here.
+ * SQL v99 (plan 433) adds `drafts.checks_json`: an absent one reads as none, so no version change.
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */

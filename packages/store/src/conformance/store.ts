@@ -2370,6 +2370,27 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         expect((await store.drafts.save({ id: d.id, generation: d.generation, accountId: a!, to: [], cc: [], subject: "s", bodyText: "y", signature: null }, NOW + 6))!.signature_json ?? null).toBeNull();
       });
 
+      it("plan 433: a draft's dismissed checks are kept as checked JSON: absent keeps them, null clears them, an invalid one is none; they survive a reopen", async () => {
+        let store = await fresh();
+        const [a] = await withAccounts(store);
+        const save = (over: Record<string, unknown>, at: number, d?: { id: number; generation?: string }) =>
+          store.drafts.save({ ...(d ? { id: d.id, generation: d.generation } : {}), accountId: a!, to: [], cc: [], subject: "s", bodyText: "x", ...over }, at);
+        const d = (await save({}, NOW))!;
+        expect(d.checks_json ?? null).toBeNull();
+        const checks = { replied: [12, 13], quote: ["ana@example.com"], attachment: true as const };
+        expect(JSON.parse((await save({ checks }, NOW + 1, d))!.checks_json!)).toEqual(checks);
+        expect(JSON.parse((await save({ bodyText: "y" }, NOW + 2, d))!.checks_json!)).toEqual(checks);
+        store = await harness.reopen(store);
+        open.push(store);
+        expect(JSON.parse((await store.drafts.list()).find((x) => x.id === d.id)!.checks_json!)).toEqual(checks);
+        // what this version doesn't know isn't kept: none
+        expect((await save({ checks: { attachment: false } }, NOW + 3, d))!.checks_json ?? null).toBeNull();
+        expect((await save({ checks }, NOW + 4, d))!.checks_json).not.toBeNull();
+        expect((await save({ checks: null }, NOW + 5, d))!.checks_json ?? null).toBeNull();
+        // nothing dismissed is stored as none
+        expect((await save({ checks: {} }, NOW + 6, d))!.checks_json ?? null).toBeNull();
+      });
+
       it("plan 16: a rich body is kept beside its text; a save without one (an agent's, plain) leaves no stale HTML behind", async () => {
         const store = await fresh();
         const [a] = await withAccounts(store);

@@ -2202,6 +2202,10 @@ CREATE INDEX followups_decided ON followups(closed_at DESC, id DESC) WHERE close
 CREATE INDEX wanted_decided ON wanted_items(closed_at DESC, id DESC) WHERE closed_at IS NOT NULL AND ((closed_reason = 'user' AND state IN ('done', 'dismissed')) OR (closed_reason = 'handed' AND state = 'done'));
 CREATE INDEX sync_local_acts_waiting ON sync_local(acct, hlc) WHERE kind = 'act' AND thread_id IS NULL AND anchors IS NOT NULL;
 ` },
+  // plan 433: what a draft's before-you-send line was told already (×, Read it), as JSON the store checks (plan 267)
+  { version: 99, name: "A draft's dismissed checks (plan 433)", sql: `
+ALTER TABLE drafts ADD COLUMN checks_json TEXT;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

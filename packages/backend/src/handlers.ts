@@ -2,7 +2,7 @@ import { captureError, log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
 import { planState } from "./plan";
-import { accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, unshownNeedles, searchWithFilter, type MatchNeedle, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftChecks, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, unshownNeedles, searchWithFilter, type MatchNeedle, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -91,8 +91,13 @@ function toDraft(r: DraftRow): Draft {
     handoff: parseHandoff(r.handoff_json ?? null),
     // plan 351: its own signature choice (null: its account's default)
     signature: parseDraftSignature(r.signature_json ?? null),
+    // plan 433: what the composer's before-you-send line was told already
+    checks: parseDraftChecks(r.checks_json ?? null),
   };
 }
+
+/** Plan 433: a draft as another caller than the app sees it: without the composer's dismissed checks. */
+const appDraft = (d: Draft, origin: string): Draft => (origin === "renderer" ? d : { ...d, checks: undefined });
 
 /** Matching messages read per thread for its excerpt: with the 10 threads an ask holds, what plan 141's gate measures (30 messages). */
 const EXCERPT_MESSAGES = 3;
@@ -1523,7 +1528,8 @@ export function createHandlers(b: Backend): Handlers {
       // a rich body only from the renderer (an agent's save is plain text, and rewrites the body)
       // (plan 210, iteration 4: a hand-off is set only by Hand to… in the app; an agent's save keeps what's stored)
       // (plan 351: and a signature is chosen only in the app's composer)
-      const saved = await store.drafts.save(ctx.origin === "renderer" ? p : { ...p, bodyHtml: "", handoff: undefined, signature: undefined }, b.now());
+      // (plan 433: and a check is dismissed only there; an agent neither sets nor sees them)
+      const saved = await store.drafts.save(ctx.origin === "renderer" ? p : { ...p, bodyHtml: "", handoff: undefined, signature: undefined, checks: undefined }, b.now());
       // plan 94: an edit to a scheduled draft (another window still had it open) wins: it is a draft again (the store
       // unschedules it in the save's own transaction, leaving a shared one's cancel: plan 371, Astra's review 6)
       if (saved && (b.scheduled.has(saved.id) || (p.id !== undefined && b.scheduled.has(p.id)))) {
@@ -1533,7 +1539,7 @@ export function createHandlers(b: Backend): Handlers {
       }
       // plan 299: an agent's draft shows in an open window at once (the windows merge in what they don't have)
       if (saved && ctx.origin === "mcp") b.server.emit("drafts", { reason: "agent" });
-      return saved ? toDraft(saved) : null;
+      return saved ? appDraft(toDraft(saved), ctx.origin) : null;
     },
     "compose.warm": async () => {
       void b.warmAutocomplete();
@@ -1567,9 +1573,9 @@ export function createHandlers(b: Backend): Handlers {
       return b.autocomplete.initials({ accountId, limit: 20 });
     },
     // plan 94: a scheduled draft isn't for editing (it shows as scheduled)
-    "drafts.list": async () => {
+    "drafts.list": async (_p, ctx) => {
       const scheduled = new Set((await store.scheduled.list()).map((x) => x.draftId));
-      return (await store.drafts.list()).filter((d) => !scheduled.has(d.id)).map(toDraft);
+      return (await store.drafts.list()).filter((d) => !scheduled.has(d.id)).map((d) => appDraft(toDraft(d), ctx.origin));
     },
     "drafts.sourceContext": ({ messageId }) => store.drafts.sourceContext(messageId),
     "drafts.delete": async ({ id, generation, revision }, ctx) => {

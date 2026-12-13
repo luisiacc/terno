@@ -27,6 +27,17 @@ export const draftChecksSchema = z
   })
   .strict();
 
+/** Stored checks, or null for anything this version doesn't know (plan 267: read unknown, never fail). */
+export function parseDraftChecks(json: string | null | undefined): DraftChecks | null {
+  if (!json) return null;
+  try {
+    const r = draftChecksSchema.safeParse(JSON.parse(json));
+    return r.success ? r.data : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The checks with more added: the newest kept within the bounds, so a save is never refused for them. */
 export function withChecks(was: DraftChecks | null | undefined, add: DraftChecks): DraftChecks {
   const merge = <T>(a: readonly T[] | undefined, b: readonly T[] | undefined, max: number): T[] | undefined => {
