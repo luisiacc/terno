@@ -65,7 +65,8 @@ export function DraftAttachments({ d }: { d: LocalDraft }) {
             announce(t("attachments.removed", { name: a.filename }));
           }}
         >
-          <span className="max-w-48 truncate">{a.filename}</span><span className="font-normal text-muted-foreground tabular">{formatBytes(a.size)}</span>
+          {/* a space between: it reads (and is read aloud) "Proposal.pdf 193 B", never "Proposal.pdf193 B" */}
+          <span className="max-w-48 truncate">{a.filename}</span>{" "}<span className="font-normal text-muted-foreground tabular">{formatBytes(a.size)}</span>
         </Chip>
       </li>)}
     </ul>}

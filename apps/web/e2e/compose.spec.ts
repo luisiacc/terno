@@ -845,7 +845,8 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
   await scenario("Attach: the file joins as a chip and the line goes; focus back in the text; removing the chip brings it back; × puts it away", async () => {
     await page.getByTestId("compose-sent-file-attach").focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("draft-attachment")).toHaveText([/Proposal_v3\.pdf/]);
+    // its name and size apart, as read and as read aloud
+    await expect(page.getByTestId("draft-attachment")).toHaveText([/^Proposal_v3\.pdf \d+ B$/]);
     await expect(offer).toHaveCount(0);
     await expect(page.getByTestId("compose-body")).toBeFocused();
     await page.getByRole("button", { name: "Remove Proposal_v3.pdf" }).click();
