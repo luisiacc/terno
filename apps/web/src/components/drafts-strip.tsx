@@ -13,7 +13,7 @@ import { pinnedKey } from "~/lib/pinned-draft-state";
 import { getApp, getSelectionWriteRevision } from "~/state/app";
 import { authored, useDrafts, type LocalDraft } from "~/lib/drafts";
 import { shownInvalid, useRecipientTyping } from "~/lib/recipient-typing";
-import { scheduledLabel, scheduledWhen, useScheduled } from "~/lib/scheduled";
+import { scheduledLabel, scheduledWhenShort, useScheduled } from "~/lib/scheduled";
 import { ElsewherePopover, ScheduledPopover } from "./scheduled-popover";
 
 /** What a draft's line shows, and nothing else: typing in its body renders no line. */
@@ -214,7 +214,7 @@ function ScheduledRow({ s, handOver }: { s: ScheduledInfo; handOver: React.RefOb
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
           </span>
           <span className={cn("relative min-w-0 truncate text-xs tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
-            {scheduledWhen(s)}
+            {scheduledWhenShort(s)}
           </span>
         </PopoverTrigger>
       )}
@@ -246,7 +246,7 @@ function ElsewhereRow({ e, handOver }: { e: ScheduledElsewhere; handOver: React.
             <span className="min-w-0 shrink truncate font-medium">{e.subject || t("common.noSubject")}</span>
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{t("sendLater.elsewhere")}</span>
           </span>
-          <span className={cn("relative min-w-0 truncate text-xs tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-elsewhere-when">{scheduledWhen(e)}</span>
+          <span className={cn("relative min-w-0 truncate text-xs tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-elsewhere-when">{scheduledWhenShort(e)}</span>
         </PopoverTrigger>
       )}
     </ElsewherePopover>
@@ -282,7 +282,7 @@ function ScheduledItem({ s, choose }: { s: ScheduledInfo; choose: (s: ScheduledI
         <span className={cn(ITEM_REST, "text-muted-foreground")}>{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
       </span>
       <span className={cn("min-w-0 truncate text-xs font-normal tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
-        {scheduledWhen(s)}
+        {scheduledWhenShort(s)}
       </span>
     </DropdownMenuItem>
   );
@@ -296,7 +296,7 @@ function ElsewhereItem({ e, choose }: { e: ScheduledElsewhere; choose: (e: Sched
         <span className="min-w-0 shrink truncate">{e.subject || t("common.noSubject")}</span>
         <span className={cn(ITEM_REST, "text-muted-foreground")}>{t("sendLater.elsewhere")}</span>
       </span>
-      <span className={cn("min-w-0 truncate text-xs font-normal tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhen(e)}</span>
+      <span className={cn("min-w-0 truncate text-xs font-normal tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhenShort(e)}</span>
     </DropdownMenuItem>
   );
 }

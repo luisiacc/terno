@@ -24,6 +24,17 @@ const openScheduled = async (page: Page) => {
 const wcag = (page: Page, root: string) => new AxeBuilder({ page }).setLegacyMode().include(root).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
 
 /** An off switch's track against the menu it's in, each painted over what's under it as the eye sees them (a canvas reads any CSS color). */
+/** A switch's knob against its track, as painted (rating round 2: on, in dark, they were the same near-white). */
+async function knobContrast(control: Locator): Promise<number> {
+  return control.evaluate((el) => {
+    const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true })!;
+    const rgb = (c: string) => { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 1, 1); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data]; };
+    const lum = (c: number[]) => { const [r, g, b] = c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
+    const [a, b] = [lum(rgb(getComputedStyle(el.querySelector("[data-slot=switch-thumb]")!).backgroundColor)), lum(rgb(getComputedStyle(el).backgroundColor))];
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+}
+
 async function trackContrast(control: Locator): Promise<number> {
   return control.evaluate((el) => {
     const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true })!;
@@ -75,7 +86,7 @@ test.describe("send later", () => {
       await expect(page.getByTestId("composer")).toHaveCount(0);
       await expect(scheduled(page)).toHaveCount(1);
       await expect(scheduled(page)).toContainText("Standup notes");
-      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow at 8:00 AM");
+      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow 8:00 AM");
       // a scheduled draft isn't an editable one
       await expect(page.getByTestId("strip-item")).toHaveCount(0);
 
@@ -155,7 +166,12 @@ test.describe("send later", () => {
       const unless = popover.getByTestId("send-later-unless-reply-switch");
       await expect(unless).toHaveAttribute("aria-checked", "false");
       await expect(unless).toHaveAccessibleName("Don’t send if they reply");
-      // reached with the arrows, as the choices are (the last of them: ↑ from Send now wraps to it); Space turns it, the popover stays
+      // set before a time is picked, so first, above the times; one line under it says what happens (rating round 2)
+      expect((await unless.boundingBox())!.y).toBeLessThan((await popover.getByTestId("send-later-now").boundingBox())!.y);
+      await expect(popover.getByTestId("send-later-unless-reply-hint")).toHaveText("If anyone replies, it returns to Drafts.");
+      await expect(unless).toHaveAccessibleDescription("If anyone replies, it returns to Drafts.");
+      // reached with the arrows, as the choices are (the first of them: ↑ from Send now); Space turns it, the popover stays.
+      // The menu still opens on Send now, as before
       await expect(popover.getByTestId("send-later-now")).toBeFocused();
       await page.keyboard.press("ArrowUp");
       await expect(unless).toBeFocused();
@@ -173,6 +189,7 @@ test.describe("send later", () => {
         expect(lit).not.toMatch(/^rgba\(0, 0, 0, 0\)$|^transparent$/);
         expect(lit).not.toBe(menu);
         expect(await trackContrast(unless)).toBeGreaterThanOrEqual(3);
+        expect(await knobContrast(unless)).toBeGreaterThanOrEqual(3);
       }
       // and in a palette whose accent is the popover's own color
       const theme = await page.evaluate(() => { const was = document.documentElement.dataset.theme; document.documentElement.dataset.theme = "gruvbox-dark"; return was; });
@@ -186,6 +203,9 @@ test.describe("send later", () => {
       for (const scheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         expect((await wcag(page, "[data-testid=send-later-popover]").analyze()).violations).toEqual([]);
+        // on: the knob on its track and the track on the menu, each at 3:1 (rating round 2: a white knob on a pale track)
+        expect(await knobContrast(unless)).toBeGreaterThanOrEqual(3);
+        expect(await trackContrast(unless)).toBeGreaterThanOrEqual(3);
       }
       await page.emulateMedia({ colorScheme: "light" });
       await popover.getByTestId("send-later-tomorrow").click();
@@ -195,21 +215,36 @@ test.describe("send later", () => {
       await expect(page.getByTestId("reader-scheduled")).toHaveAccessibleName(/sends tomorrow at 8:00 AM unless they reply$/);
       // (other drafts from the scenarios before: the row is in the strip's dropdown)
       if (await page.getByTestId("strip-summary").count()) await page.getByTestId("strip-summary").click();
-      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow at 8:00 AM · unless they reply");
+      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow 8:00 AM · if no reply");
       await scheduled(page).click();
       await expect(page.getByTestId("scheduled-popover").getByTestId("send-later-current")).toHaveText("Sends tomorrow at 8:00 AM unless they reply");
       await page.keyboard.press("Escape");
 
-      // the owner's pick B1: the scheduled reply's own menu (the reader's line) turns its condition in place, between the
-      // times and Edit message; the menu stays open, and its header, the reader's line and the strip follow
+      // the owner's pick B1: the scheduled reply's own menu (the reader's line) turns its condition in place, first, as in
+      // the composer's picker (rating round 2); the menu stays open, and its header, the reader's line and the strip follow.
+      // The line says a menu opens there at rest: a chevron (rating round 2)
+      await expect(page.getByTestId("reader-scheduled-chevron")).toBeVisible();
       await page.getByTestId("reader-scheduled").click();
       const menu = page.getByTestId("scheduled-popover");
       const own = menu.getByTestId("send-later-unless-reply-switch");
       await expect(own).toHaveAttribute("aria-checked", "true");
       await expect(own).toHaveAccessibleName("Don’t send if they reply");
-      // reached with the arrows: ↑ from Edit message
-      await menu.getByTestId("send-later-edit").focus();
+      expect((await own.boundingBox())!.y).toBeLessThan((await menu.getByTestId("send-later-now").boundingBox())!.y);
+      await expect(menu.getByTestId("send-later-unless-reply-hint")).toBeVisible();
+      // it opens with no row lit: a Return sends nothing (rating round 2: it opened on Send now)
+      await expect(menu.getByTestId("send-later-picker")).toBeFocused();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Space");
+      // nor does it reach the app's shortcuts behind the menu (Return opened the next conversation)
+      await expect(menu.getByTestId("send-later-picker")).toBeFocused();
+      await expect(page.getByTestId("reader-scheduled")).toBeVisible();
+      expect(await server.backend.store.scheduled.list()).toHaveLength(1);
+      // the arrows go in from there: ↓ the first choice (the switch), ↑ from it the last (Edit message), ↓ back
+      await page.keyboard.press("ArrowDown");
+      await expect(own).toBeFocused();
       await page.keyboard.press("ArrowUp");
+      await expect(menu.getByTestId("send-later-edit")).toBeFocused();
+      await page.keyboard.press("ArrowDown");
       await expect(own).toBeFocused();
       await page.keyboard.press("Space");
       await expect(own).toHaveAttribute("aria-checked", "false");
@@ -229,7 +264,7 @@ test.describe("send later", () => {
       await expect(page.getByTestId("reader-scheduled")).toBeFocused();
       // the strip followed; its own row's menu turns it back on, and the strip and the reader follow again
       if (await page.getByTestId("strip-summary").count()) await page.getByTestId("strip-summary").click();
-      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow at 8:00 AM");
+      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow 8:00 AM");
       await scheduled(page).click();
       await menu.getByTestId("send-later-unless-reply-switch").click();
       await expect(menu.getByTestId("send-later-unless-reply-switch")).toHaveAttribute("aria-checked", "true");
@@ -238,7 +273,7 @@ test.describe("send later", () => {
       await expect.poll(async () => (await server.backend.store.scheduled.list()).map((x) => x.unlessAfter === null)).toEqual([false]);
       await page.keyboard.press("Escape");
       if (await page.getByTestId("strip-summary").count()) await page.getByTestId("strip-summary").click();
-      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow at 8:00 AM · unless they reply");
+      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow 8:00 AM · if no reply");
       await page.keyboard.press("Escape");
       // the remembered choice for the next reply is the composer's own: the switch here left it as it was
       expect(await page.evaluate(() => localStorage.getItem("terno:send-unless-reply"))).toBe("1");
@@ -253,7 +288,7 @@ test.describe("send later", () => {
     });
   });
 
-  test("plan 435 (the UI rating): alone in the strip, a long subject gives way: the time and “unless they reply” read whole at 1440 and 1100 px", async ({ app: page, server }) => {
+  test("plan 435 (the UI rating): alone in the strip, a long subject gives way: the time and “if no reply” read whole at 1440 and 1100 px, the subject keeping room", async ({ app: page, server }) => {
     const subject = "Signed contract for the Lisbon project and the revised schedule for the second phase of the work";
     const thread = await ingestConversation(server, { subject, count: 2, now: E2E_NOW });
     await page.reload();
@@ -273,7 +308,9 @@ test.describe("send later", () => {
     const when = scheduled(page).getByTestId("strip-scheduled-when");
     for (const width of [1440, 1100]) {
       await page.setViewportSize({ width, height: 800 });
-      await expect(when).toHaveText("Tomorrow at 8:00 AM · unless they reply");
+      await expect(when).toHaveText("Tomorrow 8:00 AM · if no reply");
+      // the subject keeps room to be told apart (rating round 2: "Re: Si…" at 1100, now "Re: Signed co…")
+      expect(await scheduled(page).locator("span.font-medium").evaluate((el) => el.clientWidth)).toBeGreaterThanOrEqual(96);
       // whole: nothing cut off, and inside the row; it's the subject that ends in "…"
       // (to the sub-pixel: a sliver short shows the ellipsis, which scrollWidth's whole pixels don't see)
       expect(await when.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width - el.getBoundingClientRect().width; })).toBeLessThanOrEqual(0.01);

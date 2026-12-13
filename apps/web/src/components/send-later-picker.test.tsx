@@ -97,10 +97,12 @@ it("plan 435 (the owner's pick B1): a scheduled reply's own menu turns its condi
   await act(async () => root.render(<SendLaterPicker current={current} onPick={onPick} onEdit={() => {}} onUnlessReply={onUnlessReply} done={done} />));
   const sw = host.querySelector<HTMLElement>("[data-testid=send-later-unless-reply-switch]")!;
   expect(sw.getAttribute("aria-checked")).toBe("true");
-  // between the times and Edit message
+  // first, under the header it changes, above Send now and the times (rating round 2); its caption names what happens
   const order = [...host.querySelectorAll("[data-testid^=send-later-]")].map((el) => el.getAttribute("data-testid"));
-  expect(order.indexOf("send-later-custom")).toBeLessThan(order.indexOf("send-later-unless-reply-row"));
-  expect(order.indexOf("send-later-unless-reply-row")).toBeLessThan(order.indexOf("send-later-edit"));
+  expect(order.indexOf("send-later-unless-reply-row")).toBeLessThan(order.indexOf("send-later-now"));
+  expect(order.indexOf("send-later-unless-reply-row")).toBeLessThan(order.indexOf("send-later-custom"));
+  expect(sw.getAttribute("aria-describedby")).toBe(host.querySelector("[data-testid=send-later-unless-reply-hint]")!.id);
+  expect(host.querySelector("[data-testid=send-later-unless-reply-hint]")!.textContent).toBe("If anyone replies, it returns to Drafts.");
   await act(async () => sw.click());
   expect(onUnlessReply).toHaveBeenCalledWith(false);
   expect(done).not.toHaveBeenCalled();

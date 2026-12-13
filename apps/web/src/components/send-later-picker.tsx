@@ -6,7 +6,7 @@ import { Shortcut } from "@terno/ui/components/shortcut";
 import { cn } from "@terno/ui/lib/utils";
 import { Switch } from "@terno/ui/components/switch";
 import { CalendarClock, PenLine, Reply, Send, Sunrise } from "@terno/ui/icons";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 import { useSendTap } from "~/lib/sounds";
 import { setUnlessReply, useUnlessReply } from "~/lib/send-later";
 import { reminderWhen } from "~/lib/when";
@@ -16,21 +16,27 @@ import { dayText, useWhen, WhenFields } from "./when-fields";
 const CHOICE = "flex h-8 w-full items-center gap-3 rounded-md px-2 text-left text-sm outline-none hover:bg-accent/50 hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground [&>svg]:size-[1.15em] [&>svg]:shrink-0 [&>svg]:text-muted-foreground hover:*:[svg]:text-accent-foreground focus:*:[svg]:text-accent-foreground";
 
 /**
- * Plan 435: "Don't send if they reply" and its switch, set off by a hairline. The whole row is the switch's label: a
- * click anywhere on it turns it, as a menu's checkbox item would. The keyboard's place on it shows as on the times
- * above (their focus: highlight), arrowed or tabbed, in every style. The composer's picker (the remembered choice,
- * taken with the time) and a scheduled reply's own (that send's condition, turned in place: the owner's pick B1).
+ * Plan 435: "Don't send if they reply" and its switch. The whole row is the switch's label: a click anywhere on it turns
+ * it, as a menu's checkbox item would. The keyboard's place on it shows as on the times (their focus: highlight),
+ * arrowed or tabbed, in every style. Under it, one muted line says what happens if they do (rating round 2), which
+ * also describes the switch. The composer's picker (the remembered choice, taken with the time) and a scheduled reply's
+ * own (that send's condition, turned in place: the owner's pick B1). First in both, set off from the times by a
+ * hairline: picking a time schedules at once, so the switch is set first (rating round 2).
  */
 function UnlessReplyRow({ checked, onCheckedChange }: { checked: boolean; onCheckedChange: (on: boolean) => void }) {
   const id = useId();
   return (
     <>
-      <div className="my-1 h-(--hairline-w) bg-hairline" aria-hidden />
       <label className={cn(CHOICE, "cursor-default has-focus:bg-accent has-focus:text-accent-foreground has-focus:*:[svg]:text-accent-foreground")} data-testid="send-later-unless-reply-row">
         <Reply aria-hidden />
         <span id={id} className="min-w-0 flex-1 truncate">{t("sendLater.unlessReply")}</span>
-        <Switch size="sm" data-send-later-choice data-testid="send-later-unless-reply-switch" aria-labelledby={id} checked={checked} onCheckedChange={(on) => onCheckedChange(on)} />
+        <Switch size="sm" data-send-later-choice data-testid="send-later-unless-reply-switch" aria-labelledby={id} aria-describedby={`${id}-hint`} checked={checked} onCheckedChange={(on) => onCheckedChange(on)} />
       </label>
+      {/* on the row's words (its padding, the glyph and the gap) */}
+      <p id={`${id}-hint`} className="pr-2 pb-1 pl-9 text-xs text-muted-foreground" data-testid="send-later-unless-reply-hint">
+        {t("sendLater.unlessReplyHint")}
+      </p>
+      <div className="my-1 h-(--hairline-w) bg-hairline" aria-hidden />
     </>
   );
 }
@@ -48,13 +54,19 @@ const timeOf = (ms: number) => new Intl.DateTimeFormat(getLocale() === "en" ? "e
  * taken with the time picked (`onPick`'s second argument). For a scheduled
  * reply (`onUnlessReply`, the owner's pick B1) the same row turns that send's
  * own condition, in place: the menu stays open and its header follows.
+ * `start`: where focus goes as it opens (its popover's `initialFocus`). The
+ * composer's: Send now, as before. A scheduled one's: the menu itself, with
+ * no row lit until an arrow or Tab, so a Return never sends a reply that was
+ * held on purpose (rating round 2).
  */
-export function SendLaterPicker({ current, onPick, onEdit, onUnlessReply, sendKeys, reply, done }: { current?: ScheduledInfo; onPick: (at: number | "now", opts: { unlessReply: boolean }) => void; onEdit?: () => void; onUnlessReply?: (on: boolean) => void; sendKeys?: string; reply?: boolean; done: () => void }) {
+export function SendLaterPicker({ current, onPick, onEdit, onUnlessReply, sendKeys, reply, done, start }: { current?: ScheduledInfo; onPick: (at: number | "now", opts: { unlessReply: boolean }) => void; onEdit?: () => void; onUnlessReply?: (on: boolean) => void; sendKeys?: string; reply?: boolean; done: () => void; start?: RefObject<HTMLElement | null> }) {
   const nowTap = useSendTap("click");
   const tomorrow = sendLaterTomorrow(new Date());
   const [picking, setPicking] = useState(false);
   const when = useWhen(current?.sendAt && current.sendAt > Date.now() ? current.sendAt : tomorrow);
   const listRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const nowRef = useRef<HTMLButtonElement>(null);
   const pastId = useId();
   const unlessOn = useUnlessReply((s) => s.on);
   const unlessReply = reply === true && unlessOn;
@@ -71,19 +83,32 @@ export function SendLaterPicker({ current, onPick, onEdit, onUnlessReply, sendKe
     else pick(when.chosen);
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // nothing lit (a scheduled menu opens on itself): Return and Space do nothing, and never reach the app's shortcuts
+    // behind the menu (Return there opened the next conversation)
+    if ((e.key === "Enter" || e.key === " ") && e.target === rootRef.current) return e.preventDefault();
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     const items = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-send-later-choice]") ?? [])];
     const i = items.indexOf(document.activeElement as HTMLElement);
-    if (i === -1) return;
+    // from the menu itself (a scheduled one opens there): ↓ the first choice, ↑ the last
+    if (i === -1 && document.activeElement !== rootRef.current) return;
     e.preventDefault();
-    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+    items[i === -1 ? (e.key === "ArrowDown" ? 0 : items.length - 1) : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   };
 
   const choice = CHOICE;
   return (
     // its rows are a menu's: lit in the menu's highlight as a menu panel's are (MENU_PANEL), never the accent, which is
     // the popover itself in some palettes (Gruvbox's and Catppuccin's darks; Codex's code review)
-    <div className="flex flex-col gap-2 [--accent:var(--menu-highlight)] [--accent-foreground:var(--foreground)]" data-testid="send-later-picker" onKeyDown={onKeyDown}>
+    <div
+      ref={(el) => {
+        rootRef.current = el;
+        if (start) start.current = current ? el : nowRef.current;
+      }}
+      tabIndex={-1}
+      className="flex flex-col gap-2 outline-none [--accent:var(--menu-highlight)] [--accent-foreground:var(--foreground)]"
+      data-testid="send-later-picker"
+      onKeyDown={onKeyDown}
+    >
       {current && (
         <div className="flex flex-col gap-0.5 px-2 pt-1">
           <p className="text-xs text-muted-foreground" data-testid="send-later-current">
@@ -117,7 +142,9 @@ export function SendLaterPicker({ current, onPick, onEdit, onUnlessReply, sendKe
         </div>
       )}
       <div ref={listRef} className="flex flex-col gap-px" role="group" aria-label={t("sendLater.title")}>
-        <button type="button" data-send-later-choice data-testid="send-later-now" data-ui-sound={nowTap} className={choice} onClick={() => pick("now")}>
+        {reply && <UnlessReplyRow checked={unlessOn} onCheckedChange={setUnlessReply} />}
+        {current && onUnlessReply && <UnlessReplyRow checked={!!current.unlessReply} onCheckedChange={onUnlessReply} />}
+        <button ref={nowRef} type="button" data-send-later-choice data-testid="send-later-now" data-ui-sound={nowTap} className={choice} onClick={() => pick("now")}>
           <Send aria-hidden />
           <span className="min-w-0 flex-1 truncate">{t("sendLater.now")}</span>
           {sendKeys && <Shortcut keys={sendKeys} />}
@@ -144,8 +171,6 @@ export function SendLaterPicker({ current, onPick, onEdit, onUnlessReply, sendKe
             </Button>
           </div>
         )}
-        {reply && <UnlessReplyRow checked={unlessOn} onCheckedChange={setUnlessReply} />}
-        {current && onUnlessReply && <UnlessReplyRow checked={!!current.unlessReply} onCheckedChange={onUnlessReply} />}
         {onEdit && (
           <>
             <div className="my-1 h-(--hairline-w) bg-hairline" aria-hidden />

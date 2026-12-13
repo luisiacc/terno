@@ -3,7 +3,7 @@ import type { ScheduledElsewhere, ScheduledInfo, ScheduledSnapshot } from "@tern
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { forgetScheduledDrafts, loadDrafts, scheduledDrafts, useDrafts } from "~/lib/drafts";
-import { reminderAt, reminderWhen } from "~/lib/when";
+import { reminderAt, reminderShort, reminderWhen } from "~/lib/when";
 import { registerUndo, snack } from "~/lib/snack";
 import { pinnedKey, pinning } from "~/lib/pinned-draft-state";
 import { getApp, getSelectionWriteRevision, setApp, useApp } from "~/state/app";
@@ -34,14 +34,19 @@ scheduledDrafts.has = (id) => useScheduled.getState().byDraft.has(id);
 const said = new Set<string>();
 
 /**
- * Plan 435: when it goes, as every place that describes a scheduled send says it ("Tomorrow at 8:00 AM", the snack's and
- * the picker's words), and its condition after it, in the one short form: "Tomorrow at 8:00 AM · unless they reply".
+ * Plan 435: when it goes, as every line that describes a scheduled send says it ("Tomorrow at 8:00 AM", the snack's and
+ * the picker's words), and its condition after it, in the one short form: "unless they reply". In parts, for a line that
+ * sets its own separators between them (the reader's "Reply scheduled · … · …").
  */
-export const scheduledWhen = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">): string => scheduledParts(s).join(" · ");
-
-/** …its parts, for a line that sets its own separators between them (the reader's "Reply scheduled · … · …") */
 export const scheduledParts = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">): string[] =>
   s.unlessReply ? [reminderAt(s.sendAt), t("sendLater.unlessReplyShort")] : [reminderAt(s.sendAt)];
+
+/**
+ * …compact, for the drafts strip's rows, where the subject needs the room (rating round 2: "Re: Si…" at 1100 px): "Tomorrow
+ * 8:00 AM · if no reply", the same phrase as a row says a date (`reminderShort`). Its name says it whole (`scheduledLabel`).
+ */
+export const scheduledWhenShort = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">): string =>
+  s.unlessReply ? `${reminderShort(s.sendAt)} · ${t("sendLater.unlessReplyStrip")}` : reminderShort(s.sendAt);
 
 /** the row's name: to whom and when, with its condition (plan 435) */
 export const scheduledLabel = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">, recipients: string, elsewhere = false): string =>

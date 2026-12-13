@@ -45,6 +45,7 @@ const anyRecipient = (d: Pick<LocalDraft, "toText" | "ccText" | "bccText">): boo
 export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (later?: Later) => void; className?: string }) {
   const open = useSendLater((s) => s.open === d.key);
   const setOpen = (o: boolean) => useSendLater.setState({ open: o ? d.key : null });
+  const start = useRef<HTMLElement | null>(null);
   const disabled = d.sending || Boolean(d.recovery);
   const uploading = useFilesOnTheirWay(d.key);
   const ready = canSendTo(d) && !uploading;
@@ -125,8 +126,9 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
             <Shortcut keys="mod+shift+enter" />
           </TooltipContent>
         </Tooltip>
-        <PopoverContent side="top" align="end" sideOffset={6} className="w-72 gap-2 rounded-menu p-1.5" data-testid="send-later-popover" aria-label={t("sendLater.title")}>
-          <SendLaterPicker sendKeys="mod+enter" reply={canWaitForReply(d)} done={() => setOpen(false)} onPick={(at, { unlessReply }) => onSend(at === "now" ? undefined : { at, ...(unlessReply && { unlessReply }) })} />
+        {/* Send now first, as before: the reply's switch sits above it now (rating round 2) */}
+        <PopoverContent side="top" align="end" sideOffset={6} initialFocus={start} className="w-72 gap-2 rounded-menu p-1.5" data-testid="send-later-popover" aria-label={t("sendLater.title")}>
+          <SendLaterPicker start={start} sendKeys="mod+enter" reply={canWaitForReply(d)} done={() => setOpen(false)} onPick={(at, { unlessReply }) => onSend(at === "now" ? undefined : { at, ...(unlessReply && { unlessReply }) })} />
         </PopoverContent>
       </Popover>
     </div>

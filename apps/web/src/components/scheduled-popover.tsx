@@ -1,8 +1,8 @@
 import type { ScheduledElsewhere, ScheduledInfo } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
-import { Ban, Clock } from "@terno/ui/icons";
-import { Fragment, useState, type RefObject } from "react";
+import { Ban, ChevronDown, Clock } from "@terno/ui/icons";
+import { Fragment, useRef, useState, type RefObject } from "react";
 import { reminderWhen } from "~/lib/when";
 import { cancelElsewhere, editScheduled, rescheduleScheduled, scheduledLabel, scheduledParts, setScheduledUnlessReply, useScheduled } from "~/lib/scheduled";
 import { SendLaterPicker } from "./send-later-picker";
@@ -15,11 +15,14 @@ export function ScheduledPopover({ s, align, children, open: given, onOpenChange
   const [own, setOwn] = useState(false);
   const open = given ?? own;
   const setOpen = (next: boolean) => (onOpenChange ?? setOwn)(next);
+  // opens on the menu itself, no row lit: Send now is never a Return away on a reply held on purpose (rating round 2)
+  const start = useRef<HTMLElement | null>(null);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       {children?.(open)}
-      <PopoverContent side="bottom" align={align} sideOffset={4} anchor={anchor} finalFocus={finalFocus} className="w-72 gap-2 rounded-menu p-1.5" data-testid="scheduled-popover" aria-label={t("sendLater.title")}>
+      <PopoverContent side="bottom" align={align} sideOffset={4} anchor={anchor} finalFocus={finalFocus} initialFocus={start} className="w-72 gap-2 rounded-menu p-1.5" data-testid="scheduled-popover" aria-label={t("sendLater.title")}>
         <SendLaterPicker
+          start={start}
           current={s}
           done={() => setOpen(false)}
           onPick={(at) => void (at === "now" ? rescheduleScheduled(s.draftId, Date.now(), true) : rescheduleScheduled(s.draftId, at))}
@@ -69,7 +72,10 @@ export function ElsewherePopover({ e, align, children, open: given, onOpenChange
   );
 }
 
-/** Plan 94: in a conversation, its scheduled reply (or forward), quietly above the reply bar: a click opens Send later on it. */
+/**
+ * Plan 94: in a conversation, its scheduled reply (or forward), quietly above the reply bar: a click opens Send later on
+ * it. A chevron at its end says so before a hover does (rating round 2).
+ */
 export function ScheduledReplyLine({ threadId }: { threadId: number }) {
   const s = useScheduled((x) => x.items.find((i) => i.threadId === threadId && i.mode !== "new"));
   if (!s) return null;
@@ -95,6 +101,8 @@ export function ScheduledReplyLine({ threadId }: { threadId: number }) {
               <span className={i === 0 ? (s.error ? "text-destructive-ink tabular" : "tabular") : undefined}>{part}</span>
             </Fragment>
           ))}
+          {/* a menu opens here: said at rest as the app's other menu triggers say it, a small muted chevron (rating round 2) */}
+          <ChevronDown aria-hidden data-testid="reader-scheduled-chevron" className="-ml-1 size-3 text-muted-foreground" />
         </PopoverTrigger>
       )}
     </ScheduledPopover>

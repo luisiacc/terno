@@ -124,17 +124,19 @@ it("plan 371 (Astra's review 3): Edit message while Terno can't be reached says 
 
 it("plan 435: a send stopped by a reply is said plainly (who replied, where the draft is), not as a failure; the rows name the condition", async () => {
   const { useSnack } = await import("./snack");
-  const { scheduledLabel, scheduledParts, scheduledWhen } = await import("./scheduled");
+  const { scheduledLabel, scheduledParts, scheduledWhenShort } = await import("./scheduled");
   mocks.call.mockImplementation(async () => ({ ok: true }));
   applyScheduled({ items: [], failed: [{ id: "r1", draftId: 9, subject: "Re: Lunch", message: "Ana replied, so your follow-up wasn’t sent. It’s in Drafts.", at: 1, kind: "replied", who: "Ana" }] });
   expect(useSnack.getState().current).toMatchObject({ message: "Ana replied, so your follow-up wasn’t sent. It’s in Drafts.", tone: "neutral" });
   expect(useSnack.getState().current?.action?.label).toBe("Open draft");
   expect(mocks.call).toHaveBeenCalledWith("scheduled.ackFailed", { ids: ["r1"] });
   const at = new Date(2026, 9, 23, 9, 0).getTime();
-  // one time format and one short form wherever a scheduled send is described (the UI rating): "… at 9:00 AM · unless they reply"
-  expect(scheduledWhen({ sendAt: at, unlessReply: true })).toMatch(/^\S.* at 9:00\sAM · unless they reply$/);
-  expect(scheduledParts({ sendAt: at, unlessReply: true })).toEqual([scheduledWhen({ sendAt: at }), "unless they reply"]);
-  expect(scheduledWhen({ sendAt: at })).not.toContain("unless");
+  // one time format and one short form wherever a scheduled send is described in a line (the UI rating): "… at 9:00 AM",
+  // "unless they reply"; the strip's rows the compact form, as a row's date (rating round 2): "… 9:00 AM · if no reply"
+  expect(scheduledParts({ sendAt: at, unlessReply: true })).toEqual([expect.stringMatching(/^\S.* at 9:00\sAM$/), "unless they reply"]);
+  expect(scheduledParts({ sendAt: at })).toEqual([scheduledParts({ sendAt: at, unlessReply: true })[0]]);
+  expect(scheduledWhenShort({ sendAt: at, unlessReply: true })).toMatch(/^\S.* 9:00\sAM · if no reply$/);
+  expect(scheduledWhenShort({ sendAt: at })).toMatch(/^\S.* 9:00\sAM$/);
   expect(scheduledLabel({ sendAt: at, unlessReply: true }, "Ana")).toMatch(/^Scheduled to Ana, sends .+ unless they reply$/);
   expect(scheduledLabel({ sendAt: at, unlessReply: true }, "Ana", true)).toMatch(/^Scheduled on another device to Ana, sends .+ unless they reply$/);
 });
