@@ -16,6 +16,7 @@ import { focusSoon } from "./compose-focus-move";
 import { draftCommands, draftKeyOf } from "./draft-commands";
 import { discardDraft, discardIfEmpty, discardListeners, authored, emptyMessage, draftPresentationThread, editDraft, editDraftRecipients, flushDraft, forgetDraft, loseDraftHome, materialize, NO_AUTO, shownDraftKey, unsaveDraft, useDrafts, validateDraftPresentation, validRecipients, type LocalDraft } from "./drafts";
 import { signatureTextFor } from "./signatures";
+import { askSendAt } from "./send-at-asked";
 import { useEmptySend } from "./send-problem";
 import { localized } from "./i18n";
 import { currentPage, listLayout, openThread } from "./page";
@@ -1024,6 +1025,8 @@ export async function writeFromAsk(h: AskTaskHandoff): Promise<"opened" | "exist
   if (landed.kind === "none") return "failed";
   if (landed.kind === "exists" || landed.kind === "pinned") return "exists";
   if (h.mode === "forward") for (const p of h.to) addRecipient(landed.key, { name: p.name, address: p.email });
+  // offered in Send later once writing ends, never sent on its own
+  if (h.sendAt !== null) askSendAt(landed.key, h.sendAt);
   if (instruction) startRun(landed.key, { kind: "draft", instruction });
   return "opened";
 }

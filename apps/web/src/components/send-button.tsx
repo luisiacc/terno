@@ -20,6 +20,12 @@ import { useHoldsKeys } from "~/lib/holds-keys";
 import { SendLaterPicker } from "./send-later-picker";
 import { useSendTap } from "~/lib/sounds";
 import { canWaitForReply, type Later } from "~/lib/send-later";
+import { useAiDraft, type AiPhase } from "~/lib/ai-draft";
+import { forgetSendAt, useSendAtAsked } from "~/lib/send-at-asked";
+import { reminderShort, reminderWhen } from "~/lib/when";
+
+/** Plan 446: while AI is still on the draft, an asked-for time waits; it's offered once writing ends. */
+const WRITING: ReadonlySet<AiPhase> = new Set(["reading", "resolving", "question", "writing", "waitingBody", "choice"]);
 
 /** Plan 94: which composer's Send later is open (⌘⇧↩ opens it from the keyboard). */
 export const useSendLater = create<{ open: string | null }>(() => ({ open: null }));
@@ -56,6 +62,9 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
   const typing = useRecipientTyping((s) => s[d.key]);
   const invalid = shownInvalid(d, typing);
   const tap = useSendTap("button");
+  const askedAt = useSendAtAsked((s) => s.byKey[d.key]);
+  const writing = useAiDraft((s) => WRITING.has(s.sessions[d.key]?.phase as AiPhase));
+  const asked = askedAt !== undefined && !writing && askedAt > Date.now() ? askedAt : undefined;
   // Ready, the group owns the fill (a primary button's, plan 118), radius and shadow, so the halves meet with no seam;
   // each half is the primary's own hover, open and press over it (bg-none: a half's own gradient would hide them).
   // Not ready (plan 118's unavailable: a click still says why), it reads as an outlined pair of quiet buttons (plan 173,
@@ -123,15 +132,25 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
             }
           >
             <Clock />
+            {asked !== undefined && (
+              <span className="pl-1 text-xs tabular" data-testid="compose-send-asked">
+                {reminderShort(asked)}
+              </span>
+            )}
           </TooltipTrigger>
           <TooltipContent className="flex items-center gap-2">
-            {t("sendLater.button")}
+            {asked !== undefined ? t("sendLater.asked", { when: reminderWhen(asked) }) : t("sendLater.button")}
             <Shortcut keys="mod+shift+enter" />
           </TooltipContent>
         </Tooltip>
         {/* Send now first, as before: the reply's switch sits above it now (rating round 2) */}
         <PopoverContent side="top" align="end" sideOffset={6} initialFocus={start} className="w-72 gap-2 rounded-menu p-1.5" data-testid="send-later-popover" aria-label={t("sendLater.title")}>
-          <SendLaterPicker start={start} sendKeys="mod+enter" reply={canWaitForReply(d)} done={() => setOpen(false)} onPick={(at, { unlessReply }) => onSend(at === "now" ? undefined : { at, ...(unlessReply && { unlessReply }) })} />
+          <SendLaterPicker start={start} sendKeys="mod+enter" reply={canWaitForReply(d)} {...(asked !== undefined ? { asked } : {})} done={() => setOpen(false)}
+            onPick={(at, { unlessReply }) => {
+              forgetSendAt(d.key);
+              onSend(at === "now" ? undefined : { at, ...(unlessReply && { unlessReply }) });
+            }}
+          />
         </PopoverContent>
       </Popover>
     </div>

@@ -118,3 +118,27 @@ it("plan 435 (the owner's pick B1): a scheduled reply's own menu turns its condi
   await act(async () => root.unmount());
   host.remove();
 });
+
+it("plan 446: the time a sentence asked for comes first, and is looked at again on the press (past, it isn't scheduled)", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 13, 9, 0));
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const onPick = vi.fn();
+  const asked = new Date(2026, 11, 14, 10, 0).getTime();
+  await act(async () => root.render(<SendLaterPicker asked={asked} onPick={onPick} done={() => {}} />));
+  const row = () => host.querySelector<HTMLButtonElement>("[data-testid=send-later-asked]");
+  expect(host.querySelector("[data-send-later-choice]")).toBe(row());
+  expect(row()!.textContent).toContain("10:00");
+  await act(async () => row()!.click());
+  expect(onPick).toHaveBeenCalledWith(asked, { unlessReply: false });
+  onPick.mockClear();
+  await act(async () => root.render(<SendLaterPicker asked={asked} onPick={onPick} done={() => {}} />));
+  vi.setSystemTime(new Date(2026, 11, 14, 10, 1));
+  await act(async () => row()!.click());
+  expect(onPick).not.toHaveBeenCalled();
+  expect(row()).toBeNull();
+  await act(async () => root.unmount());
+  host.remove();
+});

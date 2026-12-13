@@ -149,6 +149,7 @@ const en = {
   "sendLater.title": "Send later",
   "sendLater.now": "Send now",
   "sendLater.tomorrow": "Tomorrow at {time}",
+  "sendLater.asked": "Send {when}",
   "sendLater.custom": "Custom…",
   "sendLater.schedule": "Schedule send",
   "sendLater.local": "Sends from this device. If Terno is closed then, it goes out when you open it.",

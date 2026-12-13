@@ -59,7 +59,7 @@ const timeOf = (ms: number) => new Intl.DateTimeFormat(getLocale() === "en" ? "e
  * no row lit until an arrow or Tab, so a Return never sends a reply that was
  * held on purpose (rating round 2).
  */
-export function SendLaterPicker({ current, onPick, onEdit, onUnlessReply, sendKeys, reply, done, start }: { current?: ScheduledInfo; onPick: (at: number | "now", opts: { unlessReply: boolean }) => void; onEdit?: () => void; onUnlessReply?: (on: boolean) => void; sendKeys?: string; reply?: boolean; done: () => void; start?: RefObject<HTMLElement | null> }) {
+export function SendLaterPicker({ current, asked, onPick, onEdit, onUnlessReply, sendKeys, reply, done, start }: { current?: ScheduledInfo; asked?: number; onPick: (at: number | "now", opts: { unlessReply: boolean }) => void; onEdit?: () => void; onUnlessReply?: (on: boolean) => void; sendKeys?: string; reply?: boolean; done: () => void; start?: RefObject<HTMLElement | null> }) {
   const nowTap = useSendTap("click");
   const tomorrow = sendLaterTomorrow(new Date());
   const [picking, setPicking] = useState(false);
@@ -76,6 +76,12 @@ export function SendLaterPicker({ current, onPick, onEdit, onUnlessReply, sendKe
   const pick = (at: number | "now") => {
     done();
     onPick(at, { unlessReply });
+  };
+  // plan 446: the time the user's sentence asked for, while it's still ahead (looked at again on the press)
+  const askedAt = asked !== undefined && asked > Date.now() ? asked : null;
+  const scheduleAsked = () => {
+    if (askedAt === null || askedAt <= Date.now()) recheck((n) => n + 1);
+    else pick(askedAt);
   };
   const schedule = () => {
     if (!when.ready) return;
@@ -144,6 +150,12 @@ export function SendLaterPicker({ current, onPick, onEdit, onUnlessReply, sendKe
       <div ref={listRef} className="flex flex-col gap-px" role="group" aria-label={t("sendLater.title")}>
         {reply && <UnlessReplyRow checked={unlessOn} onCheckedChange={setUnlessReply} />}
         {current && onUnlessReply && <UnlessReplyRow checked={!!current.unlessReply} onCheckedChange={onUnlessReply} />}
+        {askedAt !== null && (
+          <button type="button" data-send-later-choice data-testid="send-later-asked" className={choice} onClick={scheduleAsked}>
+            <CalendarClock aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{t("sendLater.asked", { when: reminderWhen(askedAt) })}</span>
+          </button>
+        )}
         <button ref={nowRef} type="button" data-send-later-choice data-testid="send-later-now" data-ui-sound={nowTap} className={choice} onClick={() => pick("now")}>
           <Send aria-hidden />
           <span className="min-w-0 flex-1 truncate">{t("sendLater.now")}</span>

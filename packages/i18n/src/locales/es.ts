@@ -142,6 +142,7 @@ const es = {
   "sendLater.title": "Enviar más tarde",
   "sendLater.now": "Enviar ahora",
   "sendLater.tomorrow": "Mañana a las {time}",
+  "sendLater.asked": "Enviar {when}",
   "sendLater.custom": "Personalizado…",
   "sendLater.schedule": "Programar envío",
   "sendLater.local": "Se envía desde este dispositivo. Si Terno está cerrado a esa hora, sale cuando lo abras.",
