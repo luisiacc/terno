@@ -1741,7 +1741,10 @@ export const contract = {
    * `conversationId`: a follow-up.
    */
   /** plan 382 (Astra's review, 2): `accounts`, a space's Ask: only they're named, searched, recalled and looked in for older mail */
-  "ai.ask": m<AiAskResult>()(z.object({ requestId, question: z.string().trim().min(1).max(ASK_QUESTION_MAX), conversationId: id.optional(), timezone: z.string().min(1).max(100), accounts: spaceAccounts.optional() }), { timeoutMs: ASK_RPC_TIMEOUT_MS }),
+  /** plan 446: `tasks`, the client shows tasks (choices, a handoff to the composer, a reminder's Undo); without it, questions and filings only */
+  "ai.ask": m<AiAskResult>()(z.object({ requestId, question: z.string().trim().min(1).max(ASK_QUESTION_MAX), conversationId: id.optional(), timezone: z.string().min(1).max(100), accounts: spaceAccounts.optional(), tasks: z.boolean().optional() }), { timeoutMs: ASK_RPC_TIMEOUT_MS }),
+  /** plan 446: the answer to a task's choice, by its single-use token; the task goes on from where it asked (a new `requestId`, for Stop) */
+  "ai.askChoose": m<AiAskResult>()(z.object({ requestId, token: z.string().min(1).max(64), selection: z.union([z.object({ optionId: z.string().min(1).max(64) }), z.object({ email: z.string().trim().min(3).max(320) })]) }), { timeoutMs: ASK_RPC_TIMEOUT_MS }),
   /** The user's own servers look further back for this turn's question; one more answer comes of it. Only on a click. */
   "ai.askOlder": m<AiAskResult>()(z.object({ requestId, conversationId: id, turnId: id, timezone: z.string().min(1).max(100), accounts: spaceAccounts.optional() }), { timeoutMs: 300_000 }),
   /**

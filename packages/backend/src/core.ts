@@ -32,6 +32,7 @@ import { ReplyService } from "./replies";
 import { PeopleService } from "./people";
 import { TodayService } from "./today";
 import { AskService } from "./ask";
+import { TaskService } from "./ask-task";
 import { FollowupWorker } from "./followups";
 import { DatedWorker } from "./dated";
 import { DatedMutes } from "./dated-mutes";
@@ -475,6 +476,8 @@ export class BackendCore {
   /** plan 132: summaries of new mail, and by hand; asleep on an empty queue */
   readonly summaries: SummaryWorker;
   readonly ask: AskService;
+  /** plan 446: Ask's tasks (a draft, a reply, a forward, a reminder from a sentence) */
+  readonly tasks: TaskService;
   readonly actions: ActionsService;
   readonly replies: ReplyService;
   readonly today: TodayService;
@@ -657,6 +660,7 @@ export class BackendCore {
     });
     this.writing = new WritingService(this);
     this.ask = new AskService(this);
+    this.tasks = new TaskService(this);
     this.actions = new ActionsService(this);
     this.replies = new ReplyService(this);
     this.today = new TodayService(this);
@@ -2580,6 +2584,7 @@ export class BackendCore {
         this.summaries.accountOff(accountId);
         this.replies.accountOff(accountId);
         this.ask.accountOff(accountId);
+        this.tasks.accountOff(accountId);
         this.actions.invalidate(accountId);
         this.writing.accountOff(accountId);
       }

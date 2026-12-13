@@ -11,6 +11,7 @@ export { decodeEncodedWords } from "./encoded-words";
 export * from "./ai";
 export * from "./ai-routing";
 export * from "./ask";
+export * from "./ask-task";
 export * from "./actions";
 export * from "./replies";
 export * from "./today";

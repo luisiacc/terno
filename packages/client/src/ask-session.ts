@@ -135,6 +135,8 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       if (!mine(requestId)) return;
       // plan 143's commands aren't on the phone: said, and nothing ran
       if (r.status === "command") return set({ running: null, notice: { question, text: t("mobile.ask.questionsOnly") } });
+      // plan 446's tasks only come to a client that asks for them (`tasks`): the phone doesn't, so this never happens
+      if (!("turn" in r)) return set({ running: null, notice: { question, text: t("mobile.ask.questionsOnly") } });
       const turn = r.turn;
       const views = turn?.sources.length ? await rpc.call("ai.askSources", { messageIds: turn.sources.map((s) => s.messageId) }).catch(() => ({})) : {};
       if (!mine(requestId)) return;

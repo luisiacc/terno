@@ -160,6 +160,14 @@ export function jevTasks(config: ProviderConfig, options: AiOptions = {}): AiTas
       // i18n-ignore: a caller's bug: JEV only picks among choices
       throw new AiError("JEV writes no text", "unsupported");
     },
+    planTask() {
+      // i18n-ignore: a caller's bug: JEV only picks among choices
+      throw new AiError("JEV writes no text", "unsupported");
+    },
+    taskTurn() {
+      // i18n-ignore: a caller's bug: JEV only picks among choices
+      throw new AiError("JEV writes no text", "unsupported");
+    },
     answerFromMail() {
       // i18n-ignore: a caller's bug: JEV only picks among choices
       throw new AiError("JEV writes no text", "unsupported");

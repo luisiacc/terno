@@ -9,6 +9,7 @@ import {
   askSpecifics,
   hasUnlinkedSentence,
   askStreamText,
+  routeAskInput,
   languageName,
   questionLanguage,
   resolveCitations,
@@ -49,6 +50,8 @@ const THREADS_PER_QUERY = 40;
 const ALL_THREADS_PER_QUERY = 400;
 const EARLIER_TURNS = 3;
 const EARLIER_ANSWER_CHARS = 1000;
+/** plan 446: the earlier turns' sources a task may point at ("reply to her") */
+const CITED_MAX = 12;
 const OLDER_LIMIT = 50;
 /** Deletes kept for Undo, in memory: a restart ends them, as it does a snackbar. */
 const UNDO_KEPT = 5;
@@ -241,15 +244,21 @@ export class AskService {
       const { ai, planner, destination } = await this.target();
       let earlier: { question: string; answer: string }[] = [];
       let before: string[] = [];
+      // plan 446: what earlier turns cited, by the ids a task's planner sees (headers only): "reply to her" names one
+      const cited = new Map<string, AskSourceRef>();
       if (p.conversationId !== undefined) {
         const count = await store.ask.history.turnCount(p.conversationId);
         if (count === null) throw new RpcError("NOT_FOUND", L("errors.ai.askGone"));
         if (count >= ASK_TURNS_MAX) throw new RpcError("BAD_REQUEST", L("errors.ai.askTooLong"));
         for (const id of await store.ask.history.accountsOf(p.conversationId)) entry.accounts.add(id);
         const turns = await store.ask.history.turns(p.conversationId);
-        earlier = this.allowedTurns(turns, scope).slice(-EARLIER_TURNS).map((t) => ({ question: t.question, answer: (t.answer ?? "").slice(0, EARLIER_ANSWER_CHARS) }));
+        const allowed = this.allowedTurns(turns, scope).slice(-EARLIER_TURNS);
+        earlier = allowed.map((t) => ({ question: t.question, answer: (t.answer ?? "").slice(0, EARLIER_ANSWER_CHARS) }));
         before = turns.map((t) => t.question);
+        for (const s of allowed.flatMap((t) => t.sources).slice(-CITED_MAX)) if (![...cited.values()].some((c) => c.messageId === s.messageId)) cited.set(`c${cited.size + 1}`, s);
       }
+      // plan 446 §1: where planning starts, decided here with no network; a client that can't show tasks never gets one
+      const route = routeAskInput(question, { tasks: p.tasks === true, followUp: p.conversationId !== undefined });
       const now = this.b.now();
       const today = dayIn(now, p.timezone);
       // plan 211: only the accounts the AI may read, by name and address; each one's switch going off stops the plan; plan
@@ -265,7 +274,8 @@ export class AskService {
         ...(earlier.length ? { earlier: fitPlanEarlier(earlier, planner.contextTokens) } : {}),
       };
       await this.stillThere(destination, signal);
-      this.b.server.emitTo(clientId, "aiAsk", { requestId: p.requestId, phase: "searching" });
+      // plan 446: a task says what it's doing itself, step by step
+      if (route !== "task") this.b.server.emitTo(clientId, "aiAsk", { requestId: p.requestId, phase: "searching" });
       let queries: AskPlanQuery[] = [];
       // plan 369 (Codex review): how much it read goes with every turn kept, found or not, stopped or failed
       let reach: AskReach = "best";
@@ -273,9 +283,25 @@ export class AskService {
       const write = (status: AskTurnStatus, body: { answer: string | null; sources: readonly AskSourceRef[]; checks: AskCheck }) =>
         this.keep({ conversationId: p.conversationId ?? null, question, status, queries, reach, ai, clearGeneration, entry, ...body });
       try {
-        const plan = await planner.planAsk(planInput, signal);
-        // plan 143: nothing ran and nothing's kept: the sentence's own planning and preview take it from here
-        if (plan.kind === "command") return { status: "command" };
+        // plan 446 §1: a task's exits are decided once; a question exit is planned again with today's prompt, as a question
+        const task = () => this.b.tasks.run({ requestId: p.requestId, clientId, sentence: question, timezone: p.timezone, today, scope, signal, conversationId: p.conversationId ?? null, earlier, cited });
+        let asQuestion = false;
+        if (route === "task") {
+          const r = await task();
+          if (r.status !== "question") return r;
+          asQuestion = true;
+        }
+        let plan = await planner.planAsk(route === "threeWay" && !asQuestion ? { ...planInput, threeWay: true } : planInput, signal);
+        if (plan.kind === "task") {
+          const r = await task();
+          if (r.status !== "question") return r;
+          await this.stillThere(destination, signal);
+          plan = await planner.planAsk(planInput, signal);
+          asQuestion = true;
+        }
+        // plan 143: nothing ran and nothing's kept: the sentence's own planning and preview take it from here (one hop: a
+        // task that said "question" is answered as one, whatever the planner says now)
+        if (plan.kind === "command" && !asQuestion) return { status: "command" };
         let valid = validAskQueries(plan.queries, now);
         queries = valid.map((v) => v.plan);
         // plan 369: how much of what matches to read, as the planner judged the question

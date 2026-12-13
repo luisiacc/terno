@@ -1,0 +1,235 @@
+/**
+ * Plan 446 through the real backend (RPC, settings, SQLite, the contact index), with a scripted model: nothing leaves
+ * this process. What a task decides, and what code decides for it: who, from which account, and when it asks instead.
+ */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAi, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
+import { parseWhen, type AiAskResult, type TaskPlanWire } from "@terno/core";
+import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import { demoRegistry } from "@terno/mail";
+import { msg } from "@terno/store/conformance";
+import type { IncomingMessage } from "@terno/store";
+import { afterEach, describe, expect, it } from "vitest";
+import { Backend, plaintextCipher } from "./backend";
+
+const NOW = new Date(2026, 11, 13, 12).getTime();
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
+});
+
+const SAM = "write a draft for an email for sam estrein saying we will give him an update this week";
+const task = (over: Partial<TaskPlanWire> = {}): TaskPlanWire => ({ exit: "task", mode: "new", people: [{ words: "sam estrein", role: "to" }], indirect: null, from: null, source: null, summarize: false, say: "we will give him an update this week", when: null, sendLater: false, ...over });
+
+async function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "terno-task-"));
+  const model = { requests: [] as CompletionRequest[], plan: (): unknown => ({ kind: "question", reach: "best", queries: [{ terms: ["update"], anyOf: [], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null }] }), task: (_req: CompletionRequest): TaskPlanWire => task(), turn: (req: CompletionRequest): unknown => searchThenPick(req) };
+  const factory = (config: ProviderConfig, options: AiOptions) =>
+    createAi(config, {
+      ...options,
+      transport: {
+        complete: async (req): Promise<Completion> => {
+          model.requests.push(req);
+          if (req.schema?.name === "ask_plan") return { text: JSON.stringify(model.plan()), stop: "end" };
+          if (req.schema?.name === "ask_task") return { text: JSON.stringify(model.task(req)), stop: "end" };
+          if (req.schema?.name === "ask_task_turn") return { text: JSON.stringify(model.turn(req)), stop: "end" };
+          return { text: "Nothing.\n<status>not_found</status>", stop: "end" };
+        },
+      },
+    });
+  const backend = new Backend({ dbPath: join(dir, "a.db"), version: "t", cipher: plaintextCipher, providers: demoRegistry, autoSync: false, demoAi: true, aiFactory: factory, now: () => NOW });
+  await backend.store.ready;
+  const [c, s] = createMemoryTransportPair();
+  backend.connect(s, { clientId: "renderer", origin: "renderer" });
+  const client = new RpcClient(c);
+  const work = (await backend.store.accounts.create({ kind: "gmail", email: "luis@acme.example", displayName: "Work", color: "brown", now: 0 })).account;
+  const home = (await backend.store.accounts.create({ kind: "gmail", email: "luis@home.example", displayName: "Home", color: "brown", now: 0 })).account;
+  await client.call("settings.update", { ai: { provider: "fake", model: "demo" } });
+  cleanups.push(async () => {
+    await backend.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let seq = 0;
+  const put = async (over: Partial<IncomingMessage> & { accountId: number }) => {
+    const { inserted } = await backend.ingestSliced([msg({ date: NOW - 86_400_000, providerMsgId: `t-${seq++}`, ...over })], true);
+    return inserted[0]!;
+  };
+  /** a message we sent from that account, To that person */
+  const sent = (accountId: number, to: { name: string; email: string }, over: Partial<IncomingMessage> = {}) => put({ accountId, from: { name: "Luis", email: accountId === work.id ? work.email : home.email }, to: [to], isSent: true, inInbox: false, ...over });
+  const ask = (question: string, o: { tasks?: boolean; accounts?: number[] } = {}) => client.call("ai.ask", { requestId: crypto.randomUUID(), question, timezone: "Europe/Madrid", tasks: o.tasks ?? true, ...(o.accounts ? { accounts: o.accounts } : {}) });
+  const choose = (token: string, selection: { optionId: string } | { email: string }) => client.call("ai.askChoose", { requestId: crypto.randomUUID(), token, selection });
+  const warm = () => backend.warmAutocomplete();
+  return { backend, client, model, work, home, put, sent, ask, choose, warm };
+}
+
+const as = <S extends AiAskResult["status"]>(r: AiAskResult, status: S): Extract<AiAskResult, { status: S }> => {
+  if (r.status !== status) throw new Error(`expected ${status}, got ${r.status}: ${JSON.stringify(r)}`);
+  return r as Extract<AiAskResult, { status: S }>;
+};
+const SAM_WORK = { name: "Sam Estrein", email: "sam@northbridge.example" };
+
+const noQuery = { anyOf: [], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null };
+/** The loop as a careful model runs it: search for the contract, then answer with the first thread it was shown. */
+function searchThenPick(req: CompletionRequest, source = "t1"): unknown {
+  const seen = promptText(req.messages[0]!.content);
+  if (!/\bt1: "/.test(seen)) return { findPeople: [], searchThreads: [{ terms: ["contract"], ...noQuery }], readThread: [], answer: null };
+  return { findPeople: [], searchThreads: [], readThread: [], answer: { result: "ready", source: [source], to: [], sourceSender: [] } };
+}
+const ANA = { name: "Ana Ruiz", email: "ana@ruiz.example" };
+
+describe("plan 446: a new email from a sentence", () => {
+  it("the owner's sentence: one planning call, no mail read, a filled draft from the one account that wrote to him", async () => {
+    const t = await setup();
+    await t.sent(t.home.id, SAM_WORK);
+    await t.warm();
+    const r = as(await t.ask(SAM), "handoff");
+    expect(r.handoff).toEqual({ mode: "new", accountId: t.home.id, to: [{ name: "Sam Estrein", email: "sam@northbridge.example" }], sourceMessageId: null, threadId: null, instruction: "we will give him an update this week", sendAt: null, referenceMessageIds: [] });
+    // the shortcut: no search planner, one task call, and nothing of the mail in it
+    expect(t.model.requests.map((q) => q.schema?.name)).toEqual(["ask_task"]);
+    expect(promptText(t.model.requests[0]!.messages[0]!.content)).not.toContain("northbridge");
+  });
+
+  it("a typo is a suggestion, never a pick: both of the person's addresses offered, and the pick goes on to From", async () => {
+    const t = await setup();
+    await t.sent(t.work.id, { name: "Sam Esterin", email: "sam@work.example" });
+    await t.sent(t.work.id, { name: "Sam Esterin", email: "sam.esterin@home.example" });
+    await t.warm();
+    t.model.task = () => task();
+    const c = as(await t.ask(SAM), "choice").choice;
+    expect(c).toMatchObject({ kind: "person", label: "sam estrein", suggested: true, allowEmail: true });
+    expect(c.options.map((o) => o.detail).sort()).toEqual(["sam.esterin@home.example", "sam@work.example"]);
+    const pick = c.options.find((o) => o.detail === "sam@work.example")!;
+    const r = as(await t.choose(c.token, { optionId: pick.id }), "handoff");
+    expect(r.handoff).toMatchObject({ accountId: t.work.id, to: [{ email: "sam@work.example" }] });
+    // single-use
+    await expect(t.choose(c.token, { optionId: pick.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("two people one name fits, or two accounts that wrote to them, is a choice", async () => {
+    const t = await setup();
+    await t.sent(t.work.id, { name: "Sam Estrein", email: "sam@northbridge.example" });
+    await t.sent(t.home.id, { name: "Sam Estrein", email: "sam@northbridge.example" });
+    await t.sent(t.home.id, { name: "Sam Ortiz", email: "sam@ortiz.example" });
+    await t.warm();
+    t.model.task = () => task({ people: [{ words: "sam", role: "to" }], say: "the deck is ready" });
+    const who = as(await t.ask("write to sam that the deck is ready"), "choice").choice;
+    expect(who.options.map((o) => o.detail).sort()).toEqual(["sam@northbridge.example", "sam@ortiz.example"]);
+    const from = as(await t.choose(who.token, { optionId: who.options.find((o) => o.detail === "sam@northbridge.example")!.id }), "choice").choice;
+    expect(from).toMatchObject({ kind: "from", allowEmail: false });
+    expect(from.options.map((o) => o.detail).sort()).toEqual(["luis@acme.example", "luis@home.example"]);
+    // an address can't answer which account sends
+    await expect(t.choose(from.token, { email: "x@y.example" })).rejects.toBeTruthy();
+  });
+
+  it("the account the user names wins; nobody found asks for the address, which then answers", async () => {
+    const t = await setup();
+    await t.warm();
+    t.model.task = () => task({ people: [{ words: "Jo Park", role: "to" }], from: "from my work account", say: "I'm in" });
+    const c = as(await t.ask("write to Jo Park from my work account that I'm in"), "choice").choice;
+    expect(c).toMatchObject({ kind: "person", options: [], allowEmail: true });
+    const r = as(await t.choose(c.token, { email: "jo@park.example" }), "handoff");
+    expect(r.handoff).toMatchObject({ accountId: t.work.id, to: [{ email: "jo@park.example" }] });
+  });
+
+  it("a space: only its accounts send, and people known only outside it aren't found", async () => {
+    const t = await setup();
+    await t.sent(t.work.id, SAM_WORK);
+    await t.warm();
+    const c = as(await t.ask(SAM, { accounts: [t.home.id] }), "choice").choice;
+    expect(c).toMatchObject({ kind: "person", options: [] });
+  });
+
+  it("a client that doesn't show tasks (the phone) gets today's Ask: the planner, never the task engine", async () => {
+    const t = await setup();
+    t.model.plan = () => ({ kind: "command", reach: "best", queries: [] });
+    expect((await t.ask(SAM, { tasks: false })).status).toBe("command");
+    expect(t.model.requests.map((q) => q.schema?.name)).toEqual(["ask_plan"]);
+  });
+
+  it("a task the planner says is a question is answered as one, with today's prompt", async () => {
+    const t = await setup();
+    // three ways first, then today's two-way replan, which has no "task" to give
+    let plans = 0;
+    t.model.plan = () => (plans++ === 0 ? { kind: "task", reach: "best", queries: [] } : { kind: "question", reach: "best", queries: [{ terms: ["update"], anyOf: [], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null }] });
+    t.model.task = () => task({ exit: "question", mode: null, people: [], say: null });
+    const r = await t.ask("Sam's update this week");
+    expect(r.status, JSON.stringify(r)).toBe("done");
+    const names = t.model.requests.map((q) => q.schema?.name);
+    expect(names.slice(0, 3)).toEqual(["ask_plan", "ask_task", "ask_plan"]);
+    // the first was the three-way prompt, the replan today's (v10)
+    const system = (i: number) => promptText(t.model.requests[i]!.system ?? "");
+    expect(system(0)).toContain('"task" when they want one email written');
+    expect(system(2)).not.toContain('"task" when');
+  });
+
+  it("deleting with anything, or two recipients, runs nothing and says why", async () => {
+    const t = await setup();
+    // no write verb up front, so the planner sorts it three ways first
+    t.model.plan = () => ({ kind: "task", reach: "best", queries: [] });
+    t.model.task = () => task({ people: [{ words: "Ana", role: "to" }], say: "I'm done" });
+    expect(as(await t.ask("Delete Ana's mail and email Ana I'm done"), "unsupported").reason).toBe("mixed");
+    t.model.task = () => task({ people: [{ words: "Sam", role: "to" }, { words: "Jo", role: "to" }], say: "we're late" });
+    expect(as(await t.ask("write to Sam and Jo that we're late"), "unsupported").reason).toBe("several");
+  });
+});
+
+describe("plan 446: a reply, and a reminder, on an email the loop finds", () => {
+  const REPLY = "reply to Ana's email about the contract saying I'll sign it Monday";
+  const replyPlan = () => task({ mode: "reply", people: [{ words: "Ana", role: "sourceSender" }], source: { topic: "the contract", latest: false, cited: null }, say: "I'll sign it Monday" });
+
+  it("the email is the one the search found from the person named, answered from the account it came to", async () => {
+    const t = await setup();
+    const id = await t.put({ accountId: t.work.id, from: ANA, to: [{ name: "Luis", email: t.work.email }], subject: "Contract draft", bodyText: "Here is the contract for you to sign." });
+    await t.warm();
+    t.model.task = replyPlan;
+    const r = as(await t.ask(REPLY), "handoff").handoff;
+    expect(r).toMatchObject({ mode: "reply", accountId: t.work.id, sourceMessageId: id, instruction: "I'll sign it Monday", to: [] });
+    expect(r.threadId).toEqual(expect.any(Number));
+    expect(t.model.requests.map((q) => q.schema?.name)).toEqual(["ask_task", "ask_task_turn", "ask_task_turn"]);
+  });
+
+  it("a sender the user named must be the one who sent it: the model's pick of someone else's email is refused", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.work.id, from: { name: "Bob Lee", email: "bob@lee.example" }, to: [{ name: "Luis", email: t.work.email }], subject: "Contract draft", bodyText: "The contract, signed." });
+    await t.put({ accountId: t.work.id, from: ANA, to: [{ name: "Luis", email: t.work.email }], subject: "Lunch", bodyText: "Lunch on Friday?" });
+    await t.warm();
+    t.model.task = replyPlan;
+    expect(as(await t.ask(REPLY), "unsupported").reason).toBe("notFound");
+  });
+
+  it("two conversations with the same subject from that person are a choice, never a guess", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.work.id, from: ANA, to: [{ name: "Luis", email: t.work.email }], subject: "Contract", bodyText: "First contract.", date: NOW - 3 * 86_400_000 });
+    await t.put({ accountId: t.home.id, from: ANA, to: [{ name: "Luis", email: t.home.email }], subject: "Re: Contract", bodyText: "The other contract.", date: NOW - 86_400_000 });
+    await t.warm();
+    t.model.task = replyPlan;
+    const c = as(await t.ask(REPLY), "choice").choice;
+    expect(c).toMatchObject({ kind: "source", allowEmail: false });
+    expect(c.options).toHaveLength(2);
+    const r = as(await t.choose(c.token, { optionId: c.options[1]!.id }), "handoff").handoff;
+    expect(r.mode).toBe("reply");
+  });
+
+  it("a clear time sets the reminder at once, create-only; a vague one opens the picker on that conversation", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.work.id, from: ANA, to: [{ name: "Luis", email: t.work.email }], subject: "Contract draft", bodyText: "Here is the contract." });
+    await t.warm();
+    const remind = (when: string) => () => task({ mode: "remind", people: [{ words: "Ana", role: "sourceSender" }], source: { topic: "the contract", latest: false, cited: null }, say: null, when });
+    t.model.task = remind("tomorrow at 10");
+    const set = as(await t.ask("remind me tomorrow at 10 about Ana's email on the contract"), "reminded").reminded;
+    const at = parseWhen("tomorrow at 10", { now: NOW, timeZone: "Europe/Madrid" });
+    expect(at).toMatchObject({ kind: "instant" });
+    expect(set.reminder.dueAt).toBe(at!.at);
+    expect(set.subject).toBe("Contract draft");
+    expect((await t.backend.store.reminders.list()).map((r) => r.threadId)).toEqual([set.reminder.threadId]);
+    // there's one now: Ask never moves it
+    expect(as(await t.ask("remind me tomorrow at 10 about Ana's email on the contract"), "unsupported").reason).toBe("hasReminder");
+    expect((await t.backend.store.reminders.list())[0]!.dueAt).toBe(at!.at);
+
+    t.model.task = remind("later");
+    const pick = as(await t.ask("remind me later about Ana's email on the contract"), "pickReminder");
+    expect(pick.threadId).toBe(set.reminder.threadId);
+  });
+});

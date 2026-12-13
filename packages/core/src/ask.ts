@@ -2,6 +2,7 @@ import { tokenize } from "./rules/evaluate";
 import { isFullEmail, parseDate, type MessageTerm, type SearchQuery } from "./search/parse";
 import type { ResolvedSearch } from "./search/resolve";
 import type { AiProviderId } from "./ai";
+import type { AskChoice, AskTaskHandoff, AskTaskPhase, AskTaskReminded, TaskRefusal } from "./ask-task";
 
 /**
  * Plan 141: Ask your mail. What a question becomes (a plan the model writes, validated into a structured search, never
@@ -121,13 +122,26 @@ export type AiAskResult =
   | { status: "command" }
   /** `turn` null: its conversation was deleted or cleared while it ran */
   | { status: "done"; turn: AskTurn | null; incomplete: boolean; older: AskOlderOffer; olderFound?: number; olderPartial?: boolean }
-  | { status: "failed"; turn: AskTurn | null; error: { kind: import("./ai").AiErrorKind; message: string; i18n?: import("./rpc/envelope").I18nRef }; older: AskOlderOffer };
+  | { status: "failed"; turn: AskTurn | null; error: { kind: import("./ai").AiErrorKind; message: string; i18n?: import("./rpc/envelope").I18nRef }; older: AskOlderOffer }
+  /** plan 446, only to a client that said it shows tasks: a question back (`ai.askChoose` answers it) */
+  | { status: "choice"; choice: AskChoice }
+  /** plan 446: the composer opens, filled; nothing is sent */
+  | { status: "handoff"; handoff: AskTaskHandoff }
+  /** plan 446: a reminder was set (create-only), with Undo */
+  | { status: "reminded"; reminded: AskTaskReminded }
+  /** plan 446: a reminder whose time isn't clear: the picker opens on that conversation, prefilled where it can be */
+  | { status: "pickReminder"; threadId: number; at: number | null }
+  /** plan 446: a task it won't do as asked; nothing ran */
+  | { status: "unsupported"; reason: TaskRefusal };
 
 /** An answer as it streams: `text` to append; `phase`, what's underway; `older`, a fetch's progress. */
 export interface AiAskEvent {
   requestId: string;
   text?: string;
-  phase?: "searching";
+  /** plan 446: a task's steps, as each really starts */
+  phase?: "searching" | AskTaskPhase;
+  /** plan 446: the user's own words the step is about (offsets into what they typed), never mail */
+  labelSpan?: { start: number; end: number };
   older?: { done: number; total: number };
   /** plan 369: how many messages it's reading, on a long reading (every match, or a second round) */
   reading?: number;

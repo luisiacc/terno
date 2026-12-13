@@ -566,6 +566,7 @@ export function createHandlers(b: Backend): Handlers {
     b.accountRemoved(id);
     // plan 141: what questions drew on it goes, and what's asking on it stops
     await b.ask.accountRemoved(id);
+    b.tasks.accountOff(id);
     // plan 326: it leaves every space (announced: each window's space loses it at once)
     await b.writeSpaces(() => editStoredSpaces(store, { removedAccount: id }));
     b.actions.invalidate(id);
@@ -2170,6 +2171,7 @@ export function createHandlers(b: Backend): Handlers {
     "dated.unmute": async ({ on, key }) => ({ mute: await b.mutes.unmute(on, key) }),
     // plan 141: renderer only; none of these is in MCP_ALLOWED
     "ai.ask": (p, ctx) => b.ask.ask(p, ctx.clientId),
+    "ai.askChoose": (p, ctx) => b.tasks.choose(p, ctx.clientId),
     "today.list": ({ held, history, accounts }) => b.today.list(held, { history, ...(accounts && { scope: accountScope({ accounts }) }) }),
     "today.history": ({ after, limit, held, accounts }) => b.today.history({ after, limit, held, ...(accounts && { scope: accountScope({ accounts }) }) }),
     "today.handoff": ({ with: others, ...seen }) => b.today.handoff(seen, others ?? []),

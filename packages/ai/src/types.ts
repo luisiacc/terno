@@ -2,6 +2,7 @@ import { textRef, type AiErrorKind, type AiProviderId, type Capabilities, type C
 import type { Localized } from "@terno/i18n";
 import type { z } from "zod";
 import type { AnswerFromMailInput, AnswerFromMailOptions, AnswerFromMailResult, AskPlanResult, PlanAskInput } from "./ask";
+import type { PlanTaskInput, TaskTurn, TaskTurnInput } from "./ask-task";
 import type { SentMailInput, SentMailResult } from "./followups";
 import type { DatedInput, DatedResult } from "./dated";
 import type { ActionPlan } from "@terno/core";
@@ -230,6 +231,10 @@ export interface AiTasks {
   checkCandidates(input: CheckCandidatesInput, o: { outputTokens: number; budget: { left: number }; signal?: AbortSignal }): Promise<string[]>;
   /** plan 141: what to look for. Sees no mail, except what an earlier answer quotes, as material. */
   planAsk(input: PlanAskInput, signal?: AbortSignal): Promise<AskPlanResult>;
+  /** plan 446: a sentence as one task's plan, checked against the sentence and frozen. Sees no mail. */
+  planTask(input: PlanTaskInput, signal?: AbortSignal): Promise<import("@terno/core").TaskPlan>;
+  /** plan 446: one turn of a task's read-only loop. `budget`: the task's requests left, repairs included. */
+  taskTurn(input: TaskTurnInput, o: { budget: { left: number }; signal?: AbortSignal }): Promise<TaskTurn>;
   /** plan 141: an answer from the given mail, streamed; a refusal throws */
   answerFromMail(input: AnswerFromMailInput, options: AnswerFromMailOptions): Promise<AnswerFromMailResult>;
   /** plan 434 (revision): which of the files the user sent someone their email asks for, if any (at most two requests) */

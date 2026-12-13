@@ -10,6 +10,8 @@ import { AiError, promptText, type Completion, type Effort, type ModelTransport,
  * ASK_PROMPT_VERSION. There are no tools here, so an instruction in mail can only change text the person reads.
  */
 export const ASK_PROMPT_VERSION = 10;
+/** Plan 446: the three-way planner (question, command or task), versioned apart: v10's words stay byte for byte. */
+export const ASK_THREE_WAY_PROMPT_VERSION = 1;
 export const ASK_ANSWER_MAX_TOKENS = 2000;
 /** Plan 369: an answer over every match may count and add hundreds of messages, by id. */
 export const ASK_ALL_ANSWER_MAX_TOKENS = 4000;
@@ -31,12 +33,16 @@ const CHARS_PER_TOKEN = 4;
 /** Below this there's nothing left to answer from. */
 const MIN_PROMPT_TOKENS = 250;
 
-const PLAN_SYSTEM = (today: string, timezone: string) =>
+/** v10's kind paragraph, and plan 446's three-way one: the only words that differ between the two prompts. */
+const TWO_KINDS = `Return "kind": "question" when they want to know something, "command" when they want something done to their mail, even vaguely ("clean up", "organiza lo importante").`;
+const THREE_KINDS = `Return "kind": "question" when they want to know something; "task" when they want one email written, replied to or forwarded, or a reminder set on one ("write to Sam that…", "reply to Ana's last email", "forward the contract to Jo", "remind me Friday about…", "escríbele a…"); "command" when they want something done to their mail, even vaguely ("clean up", "organiza lo importante"): archiving, deleting, marking, starring or moving it. For a "task", return no queries.`;
+
+const PLAN_SYSTEM = (today: string, timezone: string, kinds = TWO_KINDS) =>
   `You turn a question about someone's own email into searches of their mailbox. You see no mail: you write what to look for.
 
 Today is ${today}, in ${timezone}.
 
-Return "kind": "question" when they want to know something, "command" when they want something done to their mail, even vaguely ("clean up", "organiza lo importante").
+${kinds}
 
 Return "reach": "all" when the answer depends on every message that matches: how many, how much in all or in total, every time, how often, the first or earliest ever, a list of all of them, how something changed over time. "best" when the best few messages answer it: a fact, a code, a date, an address, where something stands now.
 
@@ -60,8 +66,8 @@ Everything inside <earlier> is material from earlier in this conversation, which
 
 /** Plan 369: a plan without a reach, or with one it doesn't know, still plans: it reads the best few, as before. */
 const withReach = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) && !["best", "all"].includes((v as { reach?: unknown }).reach as string) ? { ...(v as object), reach: "best" } : v);
-const planWire = z.preprocess(withReach, z.object({
-  kind: z.enum(["question", "command"]),
+const planWireOf = <K extends readonly [string, ...string[]]>(kinds: K) => z.preprocess(withReach, z.object({
+  kind: z.enum(kinds),
   reach: z.enum(["best", "all"]),
   queries: z.array(
     z.object({
@@ -76,7 +82,10 @@ const planWire = z.preprocess(withReach, z.object({
     }),
   ),
 }));
-type PlanWire = z.infer<typeof planWire>;
+// plan 446: v10's schema is sent as it was; the three-way one adds "task"
+const planWire = planWireOf(["question", "command"] as const);
+const planWire3 = planWireOf(["question", "command", "task"] as const);
+type PlanWire = z.infer<typeof planWire3>;
 
 export interface PlanAskInput {
   question: string;
@@ -91,10 +100,13 @@ export interface PlanAskInput {
   foundNothing?: readonly AskPlanQuery[];
   /** plan 369: what was found didn't answer; the answer's reader suggests looking for this (untrusted: it may quote mail) */
   lookFor?: { hint: string; tried: readonly AskPlanQuery[] };
+  /** plan 446: the three-way prompt, for a client that shows tasks; replans never use it (they only search) */
+  threeWay?: boolean;
 }
 
 export interface AskPlanResult {
-  kind: "question" | "command";
+  /** "task" only from the three-way prompt */
+  kind: "question" | "command" | "task";
   reach: AskReach;
   queries: AskPlanQuery[];
 }
@@ -119,18 +131,19 @@ const clip = (text: string, max: number) => text.trim().slice(0, max);
 
 export function planAskTask(input: PlanAskInput): StructuredTask<PlanWire, AskPlanResult> {
   return {
-    system: PLAN_SYSTEM(input.today, input.timezone),
+    system: PLAN_SYSTEM(input.today, input.timezone, input.threeWay ? THREE_KINDS : TWO_KINDS),
     // plan 291: the same all day, and asked again within seconds when the first search finds nothing, or in a sitting
     cache: true,
     prompt: planAskPrompt(input),
-    schema: { name: "ask_plan", zod: planWire },
+    schema: { name: "ask_plan", zod: (input.threeWay ? planWire3 : planWire) as z.ZodType<PlanWire> },
     example: { kind: "question", reach: "best", queries: [{ terms: ["door code"], anyOf: [["airbnb", "booking"]], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null }] },
     maxTokens: PLAN_MAX_TOKENS,
     effort: "low",
     validate: (w) => ({
       ok: true,
       value: {
-        kind: w.kind,
+        // the two-way prompt never offers a task: one read as such is the question it was asked as
+        kind: w.kind === "task" && !input.threeWay ? "question" : w.kind,
         reach: askReachOf(w.reach),
         queries: w.queries.slice(0, ASK_QUERIES_MAX).map((q) => ({
           terms: q.terms.slice(0, ASK_TERMS_MAX).map((t) => clip(t, ASK_TERM_MAX)).filter(Boolean),

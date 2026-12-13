@@ -9,6 +9,7 @@ import { UNSHARED, type CallShare, type ShareOutcome } from "./share";
 import { openaiChatTransport } from "./openai-chat";
 import { describeProvider, isLocalProvider, resolveBaseURL } from "./providers";
 import { planAskTask, runAnswerFromMail } from "./ask";
+import { planTaskTask, taskTurnTask } from "./ask-task";
 import { checkCandidatesTask, countedTransport, planActionTask } from "./actions";
 import { readSentMailTask } from "./followups";
 import { readTheirMailTask } from "./their-promises";
@@ -225,6 +226,15 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
 
     planAsk(input, signal) {
       return run(planAskTask(input), signal);
+    },
+
+    planTask(input, signal) {
+      return run(planTaskTask(input), signal);
+    },
+
+    async taskTurn(input, o) {
+      if (ready) await ready(o.signal);
+      return withDeadline(o.signal, deadlineMs, (s) => runStructured(countedTransport(transport, o.budget), taskTurnTask(input), { output: capabilities.output, signal: s, onDowngrade }));
     },
 
     answerFromMail(input, answerOptions) {
