@@ -19,6 +19,9 @@ import { proSample } from "./first-run-pro-sample";
 export function AskOfferPopover({ row }: { row: RefObject<HTMLElement | null> }) {
   const open = useAskOffer((s) => s.open);
   const setOpen = (next: boolean) => useAskOffer.setState({ open: next });
+  // the row gone (Pro no longer sold, AI turned on) takes it along: an open flag left behind keeps the mailbox's keys
+  // from the list (keyboard.ts counts it as modal; the Codex code review)
+  useEffect(() => () => useAskOffer.setState({ open: false }), []);
   return (
     <Popover
       open={open}

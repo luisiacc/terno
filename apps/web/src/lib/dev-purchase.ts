@@ -36,11 +36,14 @@ export async function simulatePurchase(): Promise<void> {
     // Dev mode's own Pro AI hides Get Pro (the app already runs as Pro would): off, so the purchase is the real one
     if (s.devAi && s.settings?.devAi) setApp({ settings: reconcileSettings(await client.call("settings.update", { devAi: false })) });
     openSettings("account");
-    const button = await waitFor(() => document.querySelector<HTMLButtonElement>('[data-testid="plan-get-pro"]:not([disabled])'), 5000);
-    if (!button) return stop(t("dev.purchase.noButton"));
-    button.click();
-    // the checkout made and kept (its line shows: "Your checkout is open…"), then paid a few seconds later
-    if (!(await waitFor(() => (getApp().plan.purchase?.claim === "pending" ? true : null), 15_000))) return stop(t("dev.purchase.noCheckout"));
+    // a checkout already open (Get Pro from Ask's offer, plan 432: My Account then shows no Get Pro) is the one paid
+    if (getApp().plan.purchase?.claim !== "pending") {
+      const button = await waitFor(() => document.querySelector<HTMLButtonElement>('[data-testid="plan-get-pro"]:not([disabled])'), 5000);
+      if (!button) return stop(t("dev.purchase.noButton"));
+      button.click();
+      // the checkout made and kept (its line shows: "Your checkout is open…"), then paid a few seconds later
+      if (!(await waitFor(() => (getApp().plan.purchase?.claim === "pending" ? true : null), 15_000))) return stop(t("dev.purchase.noCheckout"));
+    }
     await sleep(PAY_AFTER_MS);
     applyPlan(await client.call("dev.simulatePayment", {}));
   } catch (error) {

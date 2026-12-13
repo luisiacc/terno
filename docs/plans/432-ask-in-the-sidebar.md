@@ -106,3 +106,8 @@ The owner (2026-12-12), seeing no row in `./run.sh demo` (Dev mode's AI off): "w
 - **A demo gets the offer too.** It's a dev run's stand-in (plan 347), as its My Account sells it; `proOfferEligible` already allows a demo only with one. The setup still never gets it.
 - **The row shows** where AI may run, or where it's off and Ask leads somewhere (`askReachable`). With AI off and nothing sold, the footer keeps only the gear, as before. The shortcuts sheet lists ⇧⌘K by the same rule.
 - Unit tests in `ask-way-in.test.ts`: a demo with and without a stand-in, Dev mode's AI off with and without a provider and with nothing sold, and `askReachable`'s cases.
+
+What Codex's review of that change found (both fixed, each with a test that fails without the fix):
+
+1. **A demo's checkout from the offer couldn't be paid.** The stand-in opens no browser, and Dev Stuff → Simulate a Pro Purchase waited for My Account's Get Pro, which a pending checkout hides. A checkout already open is now the one paid (`dev-purchase.ts`; `dev-purchase.test.ts`).
+2. **The row gone while the offer was open left it "open".** Pro no longer sold, or AI turned on: the flag stayed set, and the mailbox's keys stayed blocked, since `keyboard.ts` counts the offer as modal. The popover now closes the flag as it unmounts (`ask-offer-popover.test.tsx`).

@@ -73,6 +73,16 @@ describe("plan 345: a simulated Pro purchase", () => {
     expect(snacks).toEqual([]);
   });
 
+  it("a checkout already open (Get Pro from Ask's offer, plan 432) is paid as it is: no Get Pro to wait for (the Codex code review)", async () => {
+    setApp({ plan: pending });
+    const done = simulatePurchase();
+    await vi.advanceTimersByTimeAsync(PAY_AFTER_MS + 100);
+    await done;
+    expect(calls.map((c) => c.method)).toContain("dev.simulatePayment");
+    expect(getApp().plan.plan.tier).toBe("pro");
+    expect(snacks).toEqual([]);
+  });
+
   it("turns Dev mode's own Pro AI off first (it hides Get Pro)", async () => {
     setApp({ devAi: { anthropic: true, openai: true, jev: false }, settings: { devAi: true } as never });
     getProButton();
