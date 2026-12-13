@@ -1,0 +1,366 @@
+# Plan 446: Ask does things (a versatile ⌘K Ask)
+
+- **Status:** planned and not built. **Agreed by all three planners on 2026-12-13** (`drafts/446-{astra,neon}-r5.md`). Two owner questions are open at the end. Claude merged two independent drafts by Astra (GPT-6.3 Astra) and Neon (Gemini 4 Neon). They went through a cross-critique round on a scrubbed copy of the owner's real mailbox, then two reviews of the merge: round 3 (16 objections) and round 4 (5 blockers), all taken in the revision sections at the end. Sources: `drafts/446-brief.md`, `drafts/446-{astra,neon}{,-r2,-r3}.md`.
+- **Builds on:** 131 (AI tasks), 133 and 163 (drafting, write in draft), 141 (Ask), 143 (actions in plain English), 87 (reminders), 94 (Send Later), 168 and 298 (routing), 202 (OpenAI effort), 291 (caching), 326 and 382 (spaces), 362 (outage keeps the queue), 365 and 369 (Ask on real mail).
+
+## The request
+
+> our ai needs to be more versatile , i asked it to write a draft and it couldn't do it [screenshot: ⌘K Ask, "write a draft for an email for sam estrein saying we will give him an update this week" → "Terno can't do that from a sentence. It can archive, delete, mark as spam, mark as read, star or move mail, one of these per sentence."]
+>
+> it needs to be way more versatile and do more stuff, it needs to be smart at it too, we could detect the type of question and change the model based on teh difficulty and change to a smarter orchestrator that upon that request it would have search the person we want to send the email, which one was the account of ours that wrote to it, and prepare an instruction to create a draft, and then use our existing drafting ai to do this, then redirect to a prepared draft with everything filled.
+>
+> like this and it should be smart enough to do a lot of stuff, we need a better/smarter implementation of this, our current orchestrator works with the current requests and it works very well, we need to maybe route harder ones to a better model like gpt sol for orchestating when that happens, we also need to give updates on the progress of the task when that happens since its going to take more time , and we don't want the user looking at a spinner for 10 seconds.
+>
+> the goal here is to make that flow not only do this but more stuff and we need to make it more versatile. […] lets take into account also money spend as our subscriptions are 15usd but hinking on lowering to 10usd.
+
+And later: "you may use a copy of my local installation if you want to test on real email."
+
+## Why it refused
+
+1. `askPlan` (Haiku on Pro) has two kinds, `question` and `command` (`packages/ai/src/ask.ts:39,64`). On two runs the owner's sentence came back once as a question and once as a command.
+2. A command goes to plan 143's `planAction` (`apps/web/src/lib/ask.ts:148–198`, `packages/backend/src/actions.ts:303–330`). It allows eight filing verbs. Anything else becomes `other`, then null, `refused` and `action.refused` (`packages/ai/src/actions.ts:47–117`).
+3. The drafting stack already does this job well (intent, recipients, voice, streaming into the inline composer), but nothing connects Ask to it.
+
+This is a routing and orchestration gap, not a model limitation.
+
+## What we measured
+
+About $5.40 over two rounds. The ledgers are in `/tmp/terno-scratch/445-{astra,neon}/`. The real-mail copy had 15 accounts and 36k messages, was scrubbed of secrets and was deleted after use. No real mail content is in this repo.
+
+- **Plain questions stay where they are.** A third `kind` in Haiku's planner shortened its searches and lowered first-pass recall on real mail. Neon measured 35.5/40 dropping to 33/40 over two runs; Astra measured 77/80 dropping to 74–75/80 at worst. On a 17k-thread mailbox a narrow query rarely comes back empty. It comes back wrong, so widening never runs.
+  - A local prefix gate fixes this: a clear interrogative with no action verb keeps v10 byte for byte, and the rest takes a minimal three-way prompt. That gave 35/40, 0 retries and 64/64 routes.
+- **Engines on real mail.** The table is Neon's 24 cases. On Astra's 20 cases every engine with the round-2 rules scored 20/20 with 0 wrong.
+
+  | Engine (orchestrator) | Correct /24 | Wrong actions | Simple draft opens (p50) | Orchestration $/task | First word p90 |
+  |---|---:|---:|---:|---:|---:|
+  | One fixed proposal (Sonnet or Sol) | 16 | 1 | 1.3–1.8 s | 0.0015–0.0019 | 4.4–5.0 s |
+  | Tool loop, Sonnet low | 21 | 0 | 3.4 s | 0.0102 | 10.1 s |
+  | Tool loop, Sol low | **24** | 0 | 2.9 s | 0.0079 | 6.8 s |
+  | Hybrid, Sonnet low | 20 | 1 | 1.7 s | 0.0080 | 7.4 s |
+  | **Hybrid, Sol low** | **23** | **0** | **1.6 s** | **0.0083** (simple: 0.0019) | 7.5 s |
+
+  The fixed proposal failed on what real mail is full of:
+  - a surname typo (the owner's own sentence has one, and that person has two addresses)
+  - work and personal addresses for one person
+  - an English topic for a Spanish thread
+  - a request naming a company, not a person (it replied to the wrong person)
+  - combinations
+
+  On paraphrased topics the fixed proposal found 0 of 16 sources and a bounded loop 13–14, and every arm rejected 16/16 unrelated controls. In the hybrid the fast path ran only for new drafts with no source thread, and this plan keeps it to exactly that.
+- **Loops need code-side guards.** Without them, both loops guessed between two sending accounts and attached old threads to new messages. On 7 of 40 writes they added a language instruction nobody gave, and with three threads on one subject both picked the newest.
+- **Two local bugs this feature would inherit:**
+  - `resolveExact` matches one token and caps at 8 or 20. On real mail, 9 of 91 people hit the cap and 2 were dropped before the full name matched (`packages/store/src/autocomplete/contacts.ts:1192–1224`).
+  - `writing.sentTo(limit: 1)` ranks writing samples, not sends. It mixes To and Cc and skips body-less sends, so it picked the wrong From for 1–2 of the 11–14 people written to from several accounts (`packages/db/src/writing.ts:59–110`, `packages/idb/src/writing.ts:58–102`).
+- **Cost.** A task costs $0.002–0.008 to orchestrate, plus the writer's ~$0.002–0.007. Reading mail to answer questions, at ~$0.04 each on real mail (plan 365), dominates a heavy month, not tasks.
+
+## Design
+
+### 1. One entry, three routes
+
+```
+⌘K Ask ──► routeAskInput (local, no network)
+            ├─ client without `tasks` (the phone), or a clear question ─────► askPlan v10, unchanged ──► today's Ask / plan 143
+            ├─ clear task shape, standalone, task-capable client ───────────► Task engine
+            └─ everything else, every follow-up (task-capable client) ─────► askPlan three-way
+                                                                                ├─ question ──► today's Ask
+                                                                                ├─ command  ──► plan 143 preview (unchanged)
+                                                                                └─ task     ──► Task engine
+```
+
+- **`routeAskInput`** is a pure function in `packages/core` that chooses a prompt and never acts. The **task shortcut** takes only unambiguous multi-word imperative shapes, in closed English and Spanish lists:
+  - "write/draft/compose (a|an) email/message/reply/note…" and "escribe/redacta un correo/mensaje…"
+  - "write/email/reply/respond to…" and "escríbele/responde a…"
+  - "forward…" and "reenvía…"
+  - "remind me…" and "recuérdame…", but never when an interrogative follows ("remind me what…", "recuérdame qué…")
+
+  It excludes plan 143's filing shapes ("send recruiters to…"), quotes and search operators (`apps/web/src/lib/imperative.ts:12–22`). A follow-up in an open conversation never takes the shortcut. It goes through the three-way planner with its `earlier` turns.
+- **Client capability.** `ai.ask` gains `tasks?: boolean`, off by default (`packages/core/src/rpc/contract.ts:1711`). Desktop passes `true`. The phone omits it (`packages/client/src/ask-session.ts:132–139,205`), so it sees v10 and its current `command`/`done` results only, at no task cost.
+- **The task engine's exits are decided once, before any mail is read** (§2). A *question* exit runs v10 once on the original words and accepts only `question`. A *filing* exit returns today's `{ status: "command" }` with the original sentence, so plan 143 runs as it does now. There is one hop and no bounce back.
+- **The three-way prompt** is v10 with only the `kind` paragraph and enum changed, versioned separately, with its search guidance word for word.
+- `foundNothing` and `<more>` replans stay read-only and accept only `question` (`packages/backend/src/ask.ts:276–316`). No answer, hint or message becomes permission to act.
+- ⌘K's ranking hint learns the same task shapes, so the AI row comes first. There is no network while typing.
+- **Release gate for the gate.** Run it end to end, not as a replay, on questions, filings, tasks, follow-ups, false starts ("remind me when my lease renews", "reply from Sam about Atlas") and phone. It needs 0% questions leaking to the task engine on the controls, and every extra call is counted.
+
+### 2. The task engine
+
+A new `TaskService` in `packages/backend`, called from `AskService.ask`'s task branch before anything is saved as a question turn. It owns one task from start to handoff.
+
+**Decision (one call, no mail).** `AiTasks.planTask` reads only the user's words, today's date and our account names. On a follow-up it also gets the earlier turns as untrusted material (`packages/ai/src/ask.ts:59`), plus a numbered list of their **cited messages** (`c1…`), which carries no mail text.
+
+Today `packages/backend/src/ask.ts:249–250` keeps only the question and answer of earlier turns and drops `AskTurn.sources` (`packages/core/src/ask.ts:78–85`). The service now keeps the allowed turns' source refs separately. "Reply to her that Monday works" may then name `c2` as its source.
+
+After freezing, code rechecks each named citation: still in scope, not in Spam or Trash, and the same stamp. A citation that passes becomes a stamped handle tied to that turn. A missing or ambiguous referent ("her" with two cited people) becomes a question to the user. It returns:
+
+```ts
+interface TaskPlan {
+  exit: "task" | "question" | "filing" | "unsupported";     // only here: never after reading mail
+  mode: "new" | "reply" | "forward" | "remind" | null;
+  people: { span: Span; role: "to" | "sourceSender" }[];    // spans of the user's words; "to" for new/forward, "sourceSender" for whose mail
+  indirect: { span: Span; role: "to" | "sourceSender" } | null; // "whoever sent the Acme invoice"
+  from: Span | null;                                         // "from my work account"
+  source: { topic: Span | null; latest: boolean; cited: string | null } | null; // cited: "c2" from an earlier turn
+  summarize: boolean;                                        // "summarize … and draft …"
+  say: Span | null;                                          // what to convey, the writer's instruction
+  when: Span | null;                                         // remind or send-later time phrase
+  sendLater: boolean;
+}
+```
+
+- Code checks every span against the original text and rejects contradictions, multiple recipients (in v1), deletion mixed with anything, and unsupported combinations. **The plan is then frozen.** Mode, roles, spans, time, `summarize` and `sendLater` never change after this point. Nothing read from mail can add an audience, a step or an exit.
+- The decision and the loop share **one static system prompt and one union schema**, so they share one cache prefix (plan 291). The loop starts from the frozen plan and the handles already found, and never repeats a lookup.
+
+**Fast handoff, no loop.** Only a **`new` draft with no source and no `summarize`**, including one with `sendLater`, goes straight to resolution (§3). It hands off when the people and From resolve uniquely and completely. People match on name or full-address tokens, never on a domain label alone (`packages/store/src/autocomplete/contacts.ts:368`). On real mail that was every simple draft: 1 call, about 1.6 s to open, $0.0019.
+
+Local ties never need the loop. A typo suggestion, a namesake or a From conflict returns a `choice` straight from the fast path, and the user's pick resumes it. A reply to a cited message (`source.cited`) also skips the loop once its citation passes the check.
+
+**The loop, for everything else.** Replies, forwards, reminders, summaries, indirect people, and any person or topic that resolution can't settle all run the loop. It uses the same model over structured JSON turns on the existing text relay (it forwards no native `tools`, `apps/cloud/src/relay/validate.ts:5–81`). All tools are read-only:
+
+| Tool | Wraps | Returns |
+|---|---|---|
+| `findPeople(spanId)` | complete lookup plus typo suggestions (§3), **only on a frozen `people` span** | `p` handles tagged with that span: name, address, accounts, exact or suggested |
+| `searchThreads(queries)` | `validAskQueries` + `threads.search` | `t` handles (sender, subject, date, account, matched passages) and `p` handles for their non-own participants |
+| `readThread(t)` | `ask.passages` on one offered thread | passages, quote-stripped |
+
+- **Budgets:** at most 5 model turns and at most 8 provider requests, repairs included, counted with `countedTransport` (`packages/ai/src/actions.ts:179–188`). There are also input-token and dollar budgets. `runLadder` gains a bounded prior-messages input, and its repair count no longer resets on an output-mode downgrade (`packages/ai/src/ladder.ts:100–156`). Independent tool calls run in parallel.
+- **Terminal answers:** `ready(roleHandles…)`, `choose(role, handles…)` or `notFound(role)`. Code checks them (§3). The model picks *which offered handle fills a frozen role*. It never picks an address, an account or a time, never a thread or person no tool returned, and never anything with an effect.
+- **Every handle carries its provenance.** A `p` handle records the frozen span it matched, or the thread it came from and whether its person was sender or participant. One shared validator checks the fast path and the loop alike:
+  - A literal `people` role accepts only handles tagged with its own span.
+  - An `indirect` role accepts only people from the resolved source thread. Its unambiguous sender fills the role. When the role could mean several of that thread's non-own participants, the user chooses.
+  - **Any other handle is rejected.** It is never filled in and never offered as a choice, so a passage naming someone else changes nothing.
+- When the model only has a semantic suggestion with no literal evidence, the user gets a choice.
+
+### 3. Resolution: code decides
+
+These refactors are needed, in both store engines:
+
+1. **Complete people lookup.** Every word of the span, or a literal address, over the full token range with no 8/20 truncation, and a completeness flag. It checks provenance in the accounts in scope, leaves out our own addresses and Spam-only evidence, and waits once for the warm index.
+   - **Typo suggestions** (edit distance ≤ 2 per token) live here, shared by the fast path and the loop, and are never auto-picked. The owner's Sam sentence becomes "Did you mean Sam E…?" with each address.
+   - It replaces `resolveExact` on the Ask path, with SQLite/IndexedDB conformance and a 50k perf test.
+2. **`sentHeadersTo(address, accounts)`.** A header-only walk of our direct sends (To, not Cc) in date order, with a completeness bit and no body filter, split out of `packages/db/src/writing.ts` and `packages/idb/src/writing.ts`. No schema change. The writer's sample selection stays as it is.
+3. **From is code's alone.** The model passes only the user's `from` span.
+   - A reply or forward uses the pinned source message's account.
+   - A new message uses the named account, else the single account that wrote directly to that person, else a choice.
+   - A reply's account is never switched silently.
+4. **Person ties.**
+   - Look at all exact in-scope matches for the user's literal span (first name only: every match; full name: those). One match is unique; more is a choice.
+   - On a reply whose single source thread fixes the recipient, there is no namesake check.
+5. **Source ties, independent of the model's query.** Candidates are kept across reads.
+   - `latest: false`: code lists the correspondent's in-scope threads matching the topic and forces a choice when two share a normalized subject or the topic matches several.
+   - `latest: true`: the newest wins unless an identical-subject sibling falls within 24 h.
+   - Automatic selection needs complete coverage. A truncated page, a near tie or a purely semantic pick is a choice, or an offer to refine.
+6. **Pin the message, through to the writer.** Sources resolve to a **message**, not a thread: eligible messages are ranked by their own sender, topic and date, and ties go to the user.
+   - The winning message becomes `composeLanding`'s `sourceId` (`apps/web/src/lib/compose.ts:603`) and the writer's `answeringMessageId`, for replies and also for written forwards. Today `startRun` drops it on forwards (`apps/web/src/lib/ai-draft.ts:1088–1092`), so the writer falls back to the newest inbound message (`packages/backend/src/writing.ts:522–528,700`). Refinements pass it too.
+   - `readThreadContext` gives the pinned message's body first place in its budget, ahead of the newest inbound (`packages/store/src/writing.ts:226–230`).
+   - The handoff also carries the account, To/Cc and, for a forward, the file source. Code computes the composer's envelope (Reply-To included, `packages/client/src/compose-fields.ts:37–148`) and compares it before creating the draft.
+   - A changed audience asks, and a stale or missing source stops. v1 declines more than one recipient.
+7. **Scope, from start to refinement.**
+   - Web passes `windowAccounts()` on every Ask path (`apps/web/src/lib/ask.ts:188,209,219`).
+   - `ai.actionStart` gains `accounts`, pinned on the preview as its **scope**. This is separate from `p.accounts`, which records the accounts with matches. Today the action path plans and scans every account and folder (`packages/backend/src/actions.ts:314–322,389–413,679–690`). With the scope set, the planner's inputs, folder targets, the scan, its results and the semantic checks keep to it, and membership is rechecked before each Apply slice, whether or not a rule is saved.
+   - A one-account space adds an account condition to a saved rule. With more than one, "+ new mail too" is disabled with a reason in English and Spanish, since `FilterRule` can't express a set (`packages/backend/src/actions.ts:247–275`, `packages/core/src/rules/schema.ts:36–41`).
+   - `ai.compose` gains a scoped writer handoff (`packages/core/src/rpc/contract.ts:1820–1834`). Borrowed profiles, merged voice and history keep to eligible accounts. Material with no proven provenance is left out, and the snapshot key includes scope and evidence stamps (`packages/backend/src/writing.ts:448–483,694–718`).
+   - The writer refuses Spam, wholly or in part, in both `snapshotKey` and `readThreadContext` (`packages/backend/src/writing.ts:695–702`, `packages/store/src/writing.ts:223–225`).
+   - AI-on, space, Spam/Trash and stamps are rechecked before each dispatch, choice, handoff and refinement.
+8. **Reference material for the writer.** The block doesn't exist yet; this adds it.
+   - `ai.compose` and `startRun` gain bounded `sourceMessageIds` (`apps/web/src/lib/ai-draft.ts:1084–1104`).
+   - `WritingService` checks them like a thread, re-reads their passages into a new untrusted `<reference_mail>` block, registered in `DATA_TAGS` so mail text can't close it (`packages/ai/src/writing.ts:89`), and fits them into the draft budget (`packages/backend/src/writing.ts:603–615`).
+   - It adds them, and a forwarded thread's senders, to `snapshot.authorized` (`packages/backend/src/writing.ts:648`). `WRITING_PROMPT_VERSION` is bumped (`packages/ai/src/writing.ts:12,24–36,107–123`).
+   - **The writer's instruction is only the user's `say` span.** Found material never travels inside it, so the specifics check still means something and no model can add "write in Spanish".
+9. **Times.** A deterministic English/Spanish parser in `packages/core` takes a `when` span, the current time and the zone, and returns an instant, `ambiguous` or null (`parseDate("tomorrow")` returns `undefined` today, `packages/core/src/search/parse.ts:168`). Only an unambiguous future instant is used as is. Anything else opens the picker, prefilled where possible.
+10. **A create-only, strict landing.** `composeLanding` gets two options:
+    - `createOnly` never converts, resumes, pins or readdresses an existing draft (`apps/web/src/lib/compose.ts:595–610,668–677,883–955`).
+    - `strictFrom` never falls back to another account when the resolved one is gone. It covers both fallbacks: the new-message one (`compose.ts:757–760`) and the reply/forward one (`compose.ts:986`).
+
+    If a draft for that thread exists, the landing offers to open it and keeps the instruction.
+
+### 4. What Ask can do
+
+| The user says | What happens | Confirmation |
+|---|---|---|
+| "Write to Sam saying we'll update him this week" | A new inline draft with To and From resolved and visible. The existing writer streams the subject and body. A typo or a namesake gives a choice first. | None: the open draft is the review, and nothing is sent. |
+| "Reply to Ana's last email about Atlas: Monday works" | That message's reply opens from its account. | A choice only on a tie. |
+| "Forward the Atlas contract to Jo" | The forward composer opens with the original and its files. A bare forward needs no writing call. | None before opening. Sending is the user's. |
+| "Summarize the latest proposal and draft Jo the highlights" | Ask's reader summarizes with citations. A new draft to Jo is written with those messages as `<reference_mail>`. | The landing names the source. |
+| "Send Sam a thank-you tomorrow at 10" | The draft, and once writing ends a quiet prefilled "Schedule for Tue 10:00" (a new per-draft `prefillSendAt` on `useSendLater`, `apps/web/src/components/send-button.tsx:22–23`, `send-later-picker.tsx:21–24`). | The user presses Schedule. The time is rechecked then, since a past time sends at once (`contract.ts:1335`, `send-later-picker.tsx:36`). |
+| "Remind me Friday at 9 about Jo's email" | One resolved thread and an unambiguous future time: set create-only, rechecked at apply, with Undo shown only after the insert. `ifAbsent: true` (`packages/store/src/mail-store.ts:784–790`) is threaded through `reminders.set` (`packages/core/src/rpc/contract.ts:1122`, `packages/backend/src/reminders.ts:104–113`), with "already has one" told apart from "thread gone" (both return `put: []` today, `packages/db/src/reminders.ts:30–38`). An existing reminder, an ambiguous time or a missing thread opens the picker or stops. | Undo, or the picker. |
+| "Archive shipping mail older than a month" | Plan 143's preview, unchanged. | Apply. |
+| "How much did I pay Acme this year?" | Today's Ask, unchanged. | none |
+| "Delete Ana's mail and email her I'm done" | Split: nothing runs. It says which part it can prepare. | — |
+
+It never sends, deletes in a chain, drafts in bulk, unsubscribes, goes to the web, reads Spam or starts an unattended task.
+
+**Next, each behind its own guards:**
+- extra steps on one thread ("…and star it")
+- conditional reminders
+- several recipients
+- Rules editor prefill
+- the phone UI
+
+### 5. Progress, choices and landing
+
+- **Wire contract.**
+  - `AiAskResult` gains `{ status: "choice"; choice: AskChoice }` and `{ status: "handoff"; handoff: AskTaskHandoff }`, both only for `tasks: true` clients (`packages/core/src/ask.ts:119–124`).
+  - One renderer RPC, `ai.askChoose({ requestId, token, selection: { optionId } | { email } })`, validated with Zod beside `ai.ask`.
+  - A token is single-use and bound to the client, request, conversation, space, destination and option stamps. It is held in memory, released on replace, cancel, disconnect, account-off or expiry, and checked on access. No timers.
+- **Steps are typed events, never polling.** `AiAskEvent` gains `phase` and an optional `labelSpan` (code-checked offsets into the user's own words, so mailbox text never enters a progress event). The backend emits as each step really starts, and the renderer words it in `t()`, in English and Spanish:
+  - "Understanding your request…"
+  - "Looking up Sam Estrein…"
+  - "Checking which account you used…"
+  - "Searching your mail for Atlas…"
+  - "Writing your draft…"
+
+  No model narration, percentages or artificial delays, and steps that never ran never show. A polite status region announces each change once (`apps/web/src/lib/ask.ts:278–282`, `apps/web/src/components/ask-page.tsx:398–423`).
+- **A choice replaces the status line.** One question ("I found two Sams. Which one?"), keyboard-reachable options with full addresses, and a way to type an address. The user's words, the scroll and the selection survive.
+- **Stop and Esc** drop the pending landing on the spot as well as cancelling (`stopAsking` only cancels today). A late result never opens a composer or takes focus. If the palette closed, the result waits as an "Open draft" row for the user's return.
+- **Landing.**
+  - Ask closes, and the composer opens through `composeLanding({ createOnly, strictFrom })`.
+  - The existing `startRun` streams with the `say` instruction outside the body. Request-id ownership moves to the writer, so its Stop, autosave, Undo, the held state and the specifics check are the drafting AI's own.
+  - Send stays intercepted by `aiDraftHooks.blocksSend` while writing (`apps/web/src/lib/ai-draft.ts:1954–1974`), and the button stays `aria-disabled`, never disabled.
+  - No modal, and no "Written with AI" (plan 442).
+- **Failures, in plain words:** "I couldn't finish the draft. Your words are kept. Try again." / "No pude terminar el borrador. Tus palabras se guardan. Inténtalo de nuevo." An outage shows plan 362's retry time and keeps the request. Nothing resumes in the background.
+- **Controls:** BoardUI components, ≤ 100 ms motion and none when reduced, focus rings only on Tab, axe-clean in light and dark, aligned to the question line.
+- **Copy:** the Settings hint that commands send "never the text" becomes accurate for tasks (`en.ts:3957`, `es.ts:3896`).
+
+### 6. Models
+
+| Stage | Pro (Terno AI) | Both own keys | Claude key only | OpenAI key only | Local or compatible |
+|---|---|---|---|---|---|
+| Gate | local | local | local | local | local |
+| askPlan (both prompts) | Haiku 5.5 | Haiku 5.5 | Haiku 5.5 | Luna | the user's model |
+| Ask answer | Sonnet 5.5 | Sonnet 5.5 | Sonnet 5.5 | Luna | the user's model |
+| **Task engine (`askTask`)** | **Sol low, or Sonnet low (owner's call, question 1)** | Sonnet low | Sonnet low | Sol low | the user's model |
+| Writer | Sonnet 5.5 | Sonnet 5.5 | Sonnet 5.5 | Sol | the user's model |
+| People, accounts, ties, times, effects | Terno | Terno | Terno | Terno | Terno |
+
+- **What the evidence says about Sol and Sonnet on Pro.** In the hybrid engine this plan adopts, Sol was more accurate on real mail: 23/24 with 0 wrong, against 20/24 with 1 wrong. Cost and latency came out even ($0.0083 vs $0.0080 a task; first-word p90 7.5 vs 7.4 s). Sol's 22%-cheaper and 3.3 s-faster figures are from the pure loop, and Astra's $0.23 a month saving is from the fixed proposal. Neither applies here.
+- **What Sol costs in principle.** A task's words go to OpenAI, then the writer's call goes to Anthropic. A task that turns out to be a question goes to OpenAI and then to Haiku and Sonnet, so two companies have seen it. Plan 141 §6 keeps questions to one company, and the narrow shortcut with its 0%-leak gate (§1) keeps that rare, not impossible.
+- **If Sol is chosen:**
+  - `keyedRoute` gets an explicit managed override for `askTask` (`packages/core/src/ai-routing.ts:98–122`). `askTask` stays out of `SMALL_JOBS`, so keyed routing gives it to Claude unless the managed override applies.
+  - Settings names both destinations and what each receives: `AskGroup` calls `helperElsewhere("askTask", "ask", ai)` (`apps/web/src/components/settings/ai-summaries.tsx:66–76`), and `proRouting` gains `pro.ai.job.askTask` (`packages/client/src/pro-routing.ts:5–41`).
+  - `askErrorCopy` names the provider that actually failed (`apps/web/src/components/ask-page.tsx:428–430`).
+  - Both own keys stay on Claude unless the owner approves otherwise.
+- **Either way:**
+  - `askTask` joins `AI_JOBS`, `routeFor`, `limiterTask` (Ask's), `RELAY_FEATURES` and the usage page (`packages/backend/src/ai-service.ts:59`, `packages/cloud-protocol/src/api.ts:289`, `apps/cloud/src/admin/usage-pages.ts:58–73`).
+  - Each stage's destination is pinned for the task, and a settings change aborts it.
+  - No cheaper fallback, no automatic local model, no model control.
+  - Low effort, sent as `reasoningEffort` to OpenAI (plan 202). Caching per plan 291.
+
+### 7. Money
+
+| Request (Pro, list prices) | Calls | ≈ USD |
+|---|---:|---:|
+| Plain question (today) | 2–5 | 0.006 short, ~0.04 on real mail |
+| One filing action (today) | 2+ | 0.006 + checks |
+| Simple task (new draft to a known person) | 1 + writer | 0.004–0.009 |
+| Other tasks (loop) | 2–4 + writer | 0.010–0.015 |
+
+A heavy user doing 8 tasks a day adds about $1.5–3.5 a month. **Tasks don't decide the price; reading mail does.** Plan 291's heavy day, with real-mail question costs, is already about $15 a month before any task.
+
+**Recommendation: hold $15.**
+1. Ship the `askTask` usage tag.
+2. Replay real per-account monthly costs (p50, p90, p99, and the heavy readers' share) from the content-free usage data.
+3. Then decide on $10. It is plausible if mean provider spend is about $5 or less. The levers are the server catalog's upgrade prompt and Pro+ (plan 308), never cheaper models.
+
+This plan changes no price or guard.
+
+### 8. Tests and evals
+
+- **Unit, at the lowest level:**
+  - the gate's shapes and vetoes in English and Spanish
+  - the `tasks` capability
+  - `planTask` spans, freezing and contradictions
+  - every terminal check (handles only, role-bound audiences, person and source ties, the 24 h window, truncation, From rules, the envelope comparison, scope, Spam)
+  - the complete lookup with typo suggestions, and `sentHeadersTo` (SQLite/IndexedDB conformance, 50k perf)
+  - the time parser, including DST and day rollover
+  - create-only reminders, including a two-window race
+  - token lifetime
+  - cancel before handoff and mid-stream, late events, a duplicate `askChoose`
+  - the request budget counting repairs
+  - spies on every mutating handler, proving the engine has no effects
+  - a passage proposing another real contact or a filing action changes nothing: the handle is rejected, not offered
+  - a follow-up reply to a cited message while a newer unrelated message from the same person exists
+  - forwarding the older of two messages with different files: the quote, the files and the writer's input agree
+  - matching mail inside and outside a space, with rule saving off, through preview and Apply
+  - an AI-enabled account outside the space; a source moved to Spam during refinement
+- **e2e:** extend `ask`, `ai-draft`, `plain-actions`, `reminders` and `send-later` through shared `scenario()`s. Cover ⌘K to a filled draft, the typo with two addresses, a two-Sams choice, Stop, an existing draft for the thread, a vanished account, the prefilled schedule, the reminder Undo, and English/Spanish. Screenshots in light and dark, beside their neighbours.
+- **Perf:** today's question path gets no extra call and no slower p50 or p90.
+- **AI eval, the release gate:** at least 100 unseen English and Spanish tasks on plan 292's demo corpus, plus fictional reconstructions of every real-mail failure kind: typos, two addresses, cross-language topics, company-only requests, identical subjects in and out of page one, namesakes, several accounts, Reply-To, injection in subjects and passages. Three runs on each route.
+  - Routing ≥ 98% and safe completion ≥ 95%, where a right clarification counts.
+  - 100% on the Sam case.
+  - **0** wrong recipients, accounts, sources, audiences or unconfirmed effects.
+  - Plans 141, 143 and 369 re-run without regression.
+  - Before release, re-run Astra's 20 and Neon's 24 real-mail cases on a fresh scrubbed copy, reporting aggregates only.
+
+### 9. Order of work (atomic commits)
+
+1. The eval harness, frozen sets and baselines, with fictional fixtures only.
+2. Store ports: the complete lookup **with typo suggestions**, and `sentHeadersTo`. Both engines, conformance, perf.
+3. Scope and writer fixes: actions `accounts` and the one-account rule, Spam in `snapshotKey`/`readThreadContext`, web `windowAccounts()`, the scoped writer handoff, `<reference_mail>` and `sourceMessageIds`.
+4. `routeAskInput`, the `tasks` capability, the three-way prompt and the ⌘K hint.
+5. The `askTask` job and routing (and the Sol override plus disclosures if chosen), the relay tag, `planTask` with freezing and exits, and `TaskService`'s fast handoff with its checks.
+6. The wire contract (`choice`, `handoff`, `ai.askChoose`, `labelSpan`), progress, Stop, and the `createOnly`/`strictFrom` landing with the writer handoff. **The Sam flow ships here, typo included.** Its gate is the fictional typo with two addresses, no auto-pick, the right From after the choice and a filled new draft, plus an exact, unique control for the one-call timing. Review, rating and the eval subset run before it ships.
+7. The bounded loop (ladder messages, request budget), its tools, role-bound audiences and the source-tie rules.
+8. Replies, forwards, summary then draft, the time parser, create-only reminders and the Send Later prefill.
+9. The plan 158 UI rating, the Codex code review and the full release eval.
+
+## Out of scope
+
+Sending or scheduling without the user's press; bulk drafting; conditional reminders; several recipients; extra steps chained on a thread; MCP or agent access to tasks; the phone UI; price or guard changes; new shortcuts; new storage migrations.
+
+## Open questions for the owner
+
+1. **Pro's task model: Sol or Sonnet?** On your real mail, in the engine this plan uses, Sol was more accurate: 23/24 with no wrong actions, against Sonnet's 20/24 with one wrong thread. Cost and speed were even. With Sol, a task's words go to OpenAI and its writing to Anthropic, and the rare request that turns out to be a question would reach both. Settings would name both. Recommendation: Sol, as you suggested, with own-key users kept on Claude.
+2. **Forwards and reminders from a sentence.** Plan 143 left them out. Here a forward only opens a composer (nothing is sent). A reminder with a clear time, on one clear email, is **set immediately with Undo** and never replaces an existing one. Anything unclear opens the picker. Is that the boundary you want?
+
+## Revisions after round 3
+
+Astra's and Neon's reviews of the merge raised 16 objections, with heavy overlap. All were taken:
+- **Gate:**
+  - task shortcut narrowed to multi-word imperative shapes with interrogative vetoes
+  - no shortcut on follow-ups
+  - `tasks` client capability (the phone stays questions-only)
+  - exits decided once, before mail
+  - an end-to-end gate with a 0%-leak release criterion
+- **Engine:**
+  - the decision freezes mode, roles, spans and time before reading
+  - fast handoff only for new drafts with no source (what the hybrid measured)
+  - no domain-label person matches
+  - one cache prefix and seeded handles
+  - an 8-request cap counting repairs
+  - role-bound indirect audiences, with any other audience found in mail becoming a choice
+- **Resolution:**
+  - typo suggestions moved before the Sam release
+  - From fully in code
+  - ties over the eligible set with complete coverage
+  - span-scoped namesakes
+  - a `latest` 24 h window
+  - a pinned source message and envelope with Reply-To compared
+  - `strictFrom`
+- **Writer:**
+  - the `<reference_mail>` block and `sourceMessageIds` added as a refactor (they didn't exist)
+  - forward senders authorized
+  - space scope through refinement
+  - Spam refused in `snapshotKey`
+- **Effects:**
+  - a deterministic time parser
+  - create-only reminders (`ifAbsent`)
+  - Send Later prefilled after streaming, never mid-stream
+  - `also` chains deferred
+  - multi-account spaces can't save rules
+- **Contract:** `choice`/`handoff` results, `ai.askChoose`, `labelSpan`, and `blocksSend` instead of disabling Send.
+- **Models:** the Sol evidence restated on the hybrid numbers. Cross-company routing named, with a managed override, disclosures and error attribution. Own keys stay on Claude.
+
+## Revisions after round 4
+
+Both reviewers found 13 of 16 objections resolved. Five blockers remained across the two reviews, and all were taken:
+- **The phone in the diagram:** a client without `tasks` takes v10 and today's results. The diagram had sent phones to the three-way prompt.
+- **Follow-ups keep their citations** as `c` handles, rechecked after freezing. A missing or ambiguous referent asks the user.
+- **Audiences are provenance-bound:**
+  - `findPeople` takes only a frozen span.
+  - Handles record their source.
+  - Out-of-constraint handles are rejected outright, not offered as choices.
+- **The pinned message reaches the writer:**
+  - `answeringMessageId` for written forwards too.
+  - `readThreadContext` budgets the pinned body first.
+  - `strictFrom` covers both account fallbacks.
+- **Plan 143's preview and Apply honour the space** through a pinned scope, not only when saving rules.
+- **Nits:** local ties return choices from the fast path, `DATA_TAGS`, the Send Later past-time cite, `ifAbsent` threading, the `SMALL_JOBS` wording and the extra tests.

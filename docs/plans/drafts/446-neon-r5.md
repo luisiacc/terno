@@ -1,0 +1,11 @@
+# Plan 446 · Neon · Round 5 (Final Sign-off)
+
+**I agree.**
+
+All five round-4 blockers across Neon (`446-neon-r4.md`) and Astra (`446-astra-r4.md`) — plus the round-4 nits — are resolved in `docs/plans/446-versatile-ask.md` and verified consistent with the codebase:
+
+- **§1 routing & phone capability (Neon #1, Astra nit 1):** Lines 62–67 and 77 now route non-`tasks` clients (including phone, `packages/client/src/ask-session.ts:132–139,205`) directly to `askPlan` v10 and never into `askPlan three-way` or `Task engine`.
+- **§§1–2 follow-up citations (Astra #1):** Lines 88–92, 101, 114 and 280 retain `AskTurn.sources` (`packages/core/src/ask.ts:78–85`) separately from the reduced `earlier` turns (`packages/backend/src/ask.ts:249–250`), revalidate cited messages in scope/non-Spam/non-Trash/stamp after freezing, clarify missing or ambiguous referents, and cover the newer-unrelated-message test case.
+- **§2 provenance-bound audiences (Neon #2):** Lines 120, 126–129 and 279 restrict `findPeople(spanId)` to frozen `people` spans, tag every `p` handle with its span or source-thread provenance, enforce role-bound validation across both fast path and loop, and reject out-of-constraint handles outright (never auto-filled, never offered in `choose`).
+- **§§3.6, 3.8, 3.10 pinned message through writing & `strictFrom` (Neon #3, Astra #2):** Lines 151–155, 165, 171 and 281 resolve to a pinned message, pass it as `sourceId` (`apps/web/src/lib/compose.ts:603`) and `answeringMessageId` for both replies and written forwards including refinements (`apps/web/src/lib/ai-draft.ts:1088–1092`, `packages/backend/src/writing.ts:522–528,700`), prioritize its body in `readThreadContext` (`packages/store/src/writing.ts:226–230`), register `<reference_mail>` in `DATA_TAGS` (`packages/ai/src/writing.ts:89`), and disable both account fallbacks under `strictFrom` (`apps/web/src/lib/compose.ts:757–760,986`).
+- **§3.7 scoped filing preview & Apply (Astra #3):** Lines 158 and 282 pin the window's account set on the preview separately from `p.accounts`, restrict planner inputs, folders, scans, results and semantic checks to that scope (`packages/backend/src/actions.ts:314–322,389–413,679–690`), recheck membership before each Apply slice regardless of rule saving, and add the corresponding test.

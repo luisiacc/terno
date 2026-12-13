@@ -1,0 +1,11 @@
+# Plan 446 · Astra · Round 4
+
+**Three blockers remain.** Section references are to `docs/plans/446-versatile-ask.md`.
+
+1. **§§1–2, lines 76, 88, 105–116 — Preserve citations for follow-ups.** `packages/backend/src/ask.ts:249–250` reduces earlier turns to question and answer text, dropping `AskTurn.sources` (`packages/core/src/ask.ts:78–85`). “Reply to her that Monday works” has no literal name or topic to recover the cited message. Retain the allowed turns’ source refs separately. After freezing the request, revalidate the cited messages in scope and offer stamped handles tied to the turn and citation. Ask for clarification on missing or ambiguous references. Test a cited message and a newer unrelated one from the same person.
+
+2. **§§3.5–3.8, 5, lines 138–152, 201–202 — Use the pinned message through writing.** Thread ranking and an envelope check cannot distinguish two messages from the same sender. `apps/web/src/lib/ai-draft.ts:1088–1092` omits the source for forwards, so `packages/backend/src/writing.ts:522–528` defaults to the newest inbound. `packages/store/src/writing.ts:226–230` also budgets that body first. Resolve and rank eligible messages by their own sender, topic and date, clarifying ties. Pass the winner as `composeLanding`’s `sourceId` (`apps/web/src/lib/compose.ts:603`) and the writer’s `answeringMessageId` for both replies and written forwards, including refinements. Prioritize that body and stop on a stale or missing source. Test forwarding the older of two messages with different files and verify the quote, files and writer input agree.
+
+3. **§3.7, lines 144–148 — Scope filing preview and Apply.** The revision adds `accounts` and constrains saved rules, but `packages/backend/src/actions.ts:314–322,389–413,679–690` sends every account and folder to planning, scans globally and rechecks only stamps and eligibility on Apply. `p.accounts` records matches, so it cannot serve as the requested scope. Pin the window’s account set separately on the preview. Filter planner inputs, folder targets, scan results and semantic checks to that set, then recheck membership before each Apply slice. Test matching mail inside and outside a space with rule saving off.
+
+Nits — Route phones to v10 in the §1 diagram (line 64), and explicitly exempt local typo and namesake choices from “all run the loop” (line 110) to match step 6.
