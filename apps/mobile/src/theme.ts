@@ -40,7 +40,7 @@ export type Palette = {
   onAccent: string;
   unread: string;
   ai: string;
-  /** plan 427: a conversation row's sender line (face, name, count, date): a step under the subject's ink, AA on the row and its pressed fill (6.8 / 6.1:1 light, 9.5 / 7.5:1 dark) */
+  /** plan 427: a conversation row's count and date (the name is in the subject's ink since 2026-12-13): a step under it, AA on the row and its pressed fill (6.8 / 6.1:1 light, 9.5 / 7.5:1 dark) */
   byline: string;
   /** plan 427: a row's preview, the lightest of its three tones, AA on the row and its pressed fill (5.2 / 4.6:1 light, 6.0 / 4.7:1 dark) */
   snippet: string;

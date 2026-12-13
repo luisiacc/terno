@@ -34,7 +34,7 @@ const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || 
 /**
  * One conversation in a list (plan 427, the owner's pick of fifteen layouts): its sender line (a small face, the name, the
  * count, a paperclip, the date) over the subject or under the preview by the phone's setting (Settings → General → List),
- * the subject at the sender's size and told apart by tone alone, then the preview's lines the setting asks (plan 423: none,
+ * the subject at the sender's size and in its ink (the owner, 2026-12-13: the name never faded), told apart by weight, then the preview's lines the setting asks (plan 423: none,
  * one or two). A faint hairline from the gutter parts it from the row above unless it's `first` (the owner, 2026-12-13,
  * after plan 427 had none), in every list of conversations. It opens in the stack of the tab it's listed in
  * (`tab`), so Back returns here. One control for VoiceOver, named by `threadLabel` (sender first whatever the order on
@@ -110,7 +110,7 @@ export function ThreadRowView({ thread, text, sender = "above", match = null, ic
       {sender === "above" && dot}
       {/* plan 445: the live row's sender's website icon (never in spam, never a person's: plan 22, plan 158) */}
       <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} size={FACE} email={thread.fromEmail} icon={icons && iconsAllowedForThread(thread) && thread.person !== true} />
-      <Text numberOfLines={1} style={[styles.text, styles.from, { color: p.byline }, thread.unread && styles.medium]}>
+      <Text numberOfLines={1} style={[styles.text, styles.from, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.medium]}>
         {markedParts(from, senderParts(match, from, thread.fromEmail), mark)}
       </Text>
       {thread.messageCount > 1 && (
@@ -181,7 +181,7 @@ const track = (sf: number) => (Platform.OS === "ios" ? sf : 0);
 
 const styles = StyleSheet.create({
   row: { paddingTop: 11, paddingBottom: 12, paddingHorizontal: metrics.gutter },
-  // subject and sender at one size (iOS's subhead), a point over the preview: tone, not size, tells them apart
+  // subject and sender at one size and ink (iOS's subhead), a point over the preview: weight tells them apart
   text: { fontSize: 15, lineHeight: 20, letterSpacing: track(-0.24) },
   bold: { fontWeight: "600" },
   medium: { fontWeight: "500" },

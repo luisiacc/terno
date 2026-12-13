@@ -85,3 +85,7 @@ The dividers come back, fainter than any other hairline, in every list of conver
 - Tests: `row-surface.test.tsx` (none over the first row; a conversation's from the gutter in `rowHair`, others past the face in `hair`), `thread-row.test.tsx` (the row hands its surface `first` and `hair="text"`).
 - Codex's code review (2026-12-13) found no regressions; it asked for one test, added: `thread-list.test.tsx` checks that new mail on top takes the top row's place without a line and the row it pushed down draws one again.
 - Seen on the simulator (iPhone 17 Pro, iOS 26.1, Release build), light and dark: the line is there between every two rows and never pulls the eye; the onboarding's preview shows it too.
+
+> i don't think the sender name should be kind of faded, i think it should be the same color as the subject
+
+- The sender's name is in the subject's ink: `ink` on an unread row, `inkRead` on a read one. Weight still tells them apart on an unread row (name medium, subject semibold). The count, paperclip and date keep `byline`, a step quieter. Test: `thread-row.test.tsx` checks the name's ink against the subject's, unread and read.

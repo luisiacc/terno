@@ -130,17 +130,19 @@ describe("a conversation row at one size, the sender above or below (plan 427)",
     expect(drawn({ snippet: "" }, "above").order).toEqual(["sender", "subject"]);
   });
 
-  it("draws subject and sender at one size, told apart by tone, the preview a point smaller", () => {
+  it("draws subject and sender at one size and in one ink (the owner, 2026-12-13), the preview a point smaller and lighter", () => {
     const { text, thread } = drawn({ unread: true }, "above");
     const style = (s: string) => Object.assign({}, ...([text(s).props.style].flat(3).filter(Boolean) as object[])) as { fontSize: number; color: string; fontWeight?: string };
     expect(style(thread.subject).fontSize).toBe(15);
     expect(style(thread.fromName).fontSize).toBe(15);
     expect(style(thread.snippet).fontSize).toBe(14);
-    expect([style(thread.subject).color, style(thread.fromName).color, style(thread.snippet).color]).toEqual(["ink", "byline", "snippet"]);
+    expect([style(thread.subject).color, style(thread.fromName).color, style(thread.snippet).color]).toEqual(["ink", "ink", "snippet"]);
     expect(style(thread.subject).fontWeight).toBe("600");
     const read = drawn({ unread: false }, "above");
-    const readSubject = Object.assign({}, ...([read.text(read.thread.subject).props.style].flat(3).filter(Boolean) as object[])) as { color: string; fontWeight?: string };
-    expect([readSubject.color, readSubject.fontWeight]).toEqual(["inkRead", undefined]);
+    const readStyle = (s: string) => Object.assign({}, ...([read.text(s).props.style].flat(3).filter(Boolean) as object[])) as { color: string; fontWeight?: string };
+    expect([readStyle(read.thread.subject).color, readStyle(read.thread.subject).fontWeight]).toEqual(["inkRead", undefined]);
+    // a read row's name follows its subject's ink too, never the date's quieter one
+    expect(readStyle(read.thread.fromName).color).toBe("inkRead");
   });
 
   it("shows the count as a bare number only past one message, the paperclip only with attachments", () => {
