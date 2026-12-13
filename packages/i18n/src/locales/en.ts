@@ -4665,6 +4665,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.ok": "OK",
   "mobile.search.hint": "Find mail by who sent it, its subject or any word in it.",
   "mobile.dev.runtime": "Runtime",
+  "mobile.dev.vectors": "Vectors",
   "mobile.compose.ccBccFrom": "Cc/Bcc, From:",
   "mobile.compose.notSaved": "Couldn’t save this draft, so it’s still here. Check your connection, then close it again.",
   "mobile.compose.notDeleted": "Couldn’t delete this draft. It may have changed on another device. It’s still here.",

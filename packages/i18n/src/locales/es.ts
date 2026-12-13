@@ -4597,6 +4597,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.ok": "Aceptar",
   "mobile.search.hint": "Encuentra correo por quién lo envió, su asunto o cualquier palabra que contenga.",
   "mobile.dev.runtime": "Entorno de ejecución",
+  "mobile.dev.vectors": "Vectores",
   "mobile.compose.ccBccFrom": "Cc/Cco, De:",
   "mobile.compose.notSaved": "No se pudo guardar este borrador, así que sigue aquí. Revisa tu conexión y vuelve a cerrarlo.",
   "mobile.compose.notDeleted": "No se pudo eliminar este borrador. Puede que haya cambiado en otro dispositivo. Sigue aquí.",

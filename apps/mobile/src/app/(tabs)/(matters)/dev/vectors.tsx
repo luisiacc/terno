@@ -1,3 +1,4 @@
+import { t } from "@terno/i18n";
 import { checkInWords, checkSharedRequests, sharedRequestVectors, VECTORS_ZONE, wallFieldsIn, wordsOf } from "@terno/backend/vectors";
 import { checkJoinVectors, type JoinVectors } from "@terno/sync/join-vectors";
 import { Directory, Paths } from "expo-file-system";
@@ -68,7 +69,7 @@ export default function VectorsCheck() {
   const summary = results ? `${passed === ran.length ? "PASS" : "FAIL"} ${passed}/${ran.length}${ran.length < results.length ? ` · ${results.length - ran.length} skipped` : ""}` : "…";
   return (
     <>
-      <Stack.Screen options={{ title: "Vectors" }} />
+      <Stack.Screen options={{ title: t("mobile.dev.vectors") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.body}>
         <Text accessibilityLabel={`vectors ${summary}`} style={[styles.summary, { color: p.ink }]}>{summary}</Text>
         {results?.map((r) => (
