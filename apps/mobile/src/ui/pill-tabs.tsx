@@ -1,6 +1,7 @@
 import { formatNumber } from "@terno/i18n";
+import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { useRef } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
 import { haptic, readyHaptic } from "../lib/haptics";
 import { metrics, usePalette } from "../theme";
@@ -17,7 +18,9 @@ export interface PillTab<K extends string> {
 /**
  * Plan 419 §2: soft pills choosing among a screen's peers (the Inbox's Inbox · Newsletters · Promotions · All): the
  * chosen one on the accent's tint in accent ink, the others on the quiet fill in secondary ink, each with its unread
- * inside, no line under the row (owner, 2026-12-12). The row scrolls sideways when it doesn't fit (large type, longer
+ * inside, no line under the row (owner, 2026-12-12). Where iOS draws Liquid Glass (26 on) the chosen one is its own glass,
+ * tinted the same, as the bar's buttons are (the owner, 2026-12-13: "more native when active"); the glass gives way to its
+ * frosted fallback by itself under Reduce Transparency. The row scrolls sideways when it doesn't fit (large type, longer
  * words). The list under it swaps without motion: peers, not a push.
  */
 export function PillTabs<K extends string>({ tabs, chosen, onChoose, label }: { tabs: readonly PillTab<K>[]; chosen: K; onChoose: (key: K) => void; label: string }) {
@@ -90,17 +93,31 @@ export function Pill({ tab, on, onChoose }: { tab: PillTab<string>; on: boolean;
       }}
       style={styles.target}
     >
-      {({ pressed }) => (
-        <Animated.View style={[styles.pill, { backgroundColor: on ? p.pill : p.fill, opacity: pressed && !on ? 0.7 : 1 }, squished]}>
+      {({ pressed }) => {
+        const words = (
           <Text numberOfLines={1} style={[type.subhead, styles.text, { color: on ? p.accent : p.ink2 }, on && styles.on]}>
             {tab.label}
             {tab.count > 0 && <Text style={styles.count}>{`  ${formatNumber(tab.count)}`}</Text>}
           </Text>
-        </Animated.View>
-      )}
+        );
+        return (
+          <Animated.View style={[{ opacity: pressed && !on ? 0.7 : 1 }, squished]}>
+            {on && GLASS ? (
+              <GlassView glassEffectStyle="regular" tintColor={p.pill} style={styles.pill}>
+                {words}
+              </GlassView>
+            ) : (
+              <View style={[styles.pill, { backgroundColor: on ? p.pill : p.fill }]}>{words}</View>
+            )}
+          </Animated.View>
+        );
+      }}
     </Pressable>
   );
 }
+
+/** iOS 26's glass, once: false on Android and on older iOS, where the chosen pill keeps its flat tint */
+const GLASS = Platform.OS === "ios" && isLiquidGlassAvailable();
 
 const styles = StyleSheet.create({
   bar: { paddingBottom: 2 },

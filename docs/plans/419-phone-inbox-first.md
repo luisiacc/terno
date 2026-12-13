@@ -286,3 +286,14 @@ Codex (`codex exec`, read-only) made 12 points against the code; each changes th
   avatar, or VoiceOver's action) opens their page in the same tab's stack (`PERSON_ROUTES`; the page moved to
   `screens/person.tsx`): what's open between you, what's put off, your conversations, as the desktop's card. Never for one
   of your own addresses.
+
+## After the owner's look (2026-12-13)
+
+> lets also make the pills on top look more native with native components if possible, similar look to now, but maybe more native buttons when active
+
+- Where iOS draws Liquid Glass (26 on, `isLiquidGlassAvailable()`), the chosen pill is the system's own glass (`GlassView` from `expo-glass-effect`, now a direct dependency; it was already linked natively through expo-router), "regular", tinted with the same `pill` token, as the bar's Search and Compose capsule is. The others keep the quiet fill, so the row looks as it did with the chosen one lifted into the system's material.
+- Not interactive glass: the chosen pill does nothing on a press, and the others keep plan 437's squish, dim and haptics. The squish and bounce wrap the surface, so they're the same whether it's glass or not.
+- Android and older iOS keep the flat tint. Reduce Transparency: the glass draws its own frosted fallback.
+- Test: `pill-tabs.test.tsx` (the chosen pill is a `GlassView` on the `pill` tint, the others a `View` on the fill).
+- Codex's code review (2026-12-13) found no regressions; it asked for one test, added: without Liquid Glass the chosen pill stays a flat `View` on the `pill` tint.
+- Seen on the simulator (iPhone 17 Pro, iOS 26.1, Release build), light and dark: the chosen pill is the system's lit glass with its soft shadow (in dark a bright rim), the others as before; choosing another moves it.

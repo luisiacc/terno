@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The Inbox's pills, rendered by hand: what a press is felt as (plan 419; plan 437: soft down, crisp up) */
 const felt: string[] = [];
-const h = vi.hoisted(() => ({ reduced: false, scale: { value: 1 } as { value: unknown }, down: { current: false } }));
+const h = vi.hoisted(() => ({ glass: true, reduced: false, scale: { value: 1 } as { value: unknown }, down: { current: false } }));
 // one pill's ref, kept across its renders (the tests press one pill at a time)
 vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useRef: () => h.down }));
-vi.mock("react-native", () => ({ Pressable: "Pressable", ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));
+vi.mock("react-native", () => ({ Platform: { OS: "ios" }, Pressable: "Pressable", ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));
+vi.mock("expo-glass-effect", () => ({ GlassView: "GlassView", isLiquidGlassAvailable: () => h.glass }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: "Animated.View" },
   Easing: { out: () => "out", inOut: () => "inOut", quad: "quad" },
@@ -19,7 +20,7 @@ vi.mock("../lib/haptics", () => ({
   haptic: { press: () => void felt.push("press"), pop: () => void felt.push("pop") },
   readyHaptic: (name: string) => void felt.push(`ready:${name}`),
 }));
-vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 20 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({ pill: "pill", fill: "fill" }), metrics: { gutter: 20 } }));
 vi.mock("./reduce-motion", () => ({ useReduceMotion: () => h.reduced }));
 vi.mock("./type", () => ({ type: {} }));
 
@@ -122,6 +123,24 @@ describe("plan 419 §2, plan 437 §4: the pills", () => {
 
   it("says each pill's unread, and which is chosen", () => {
     expect(pressables("main").map((p) => [p.props.accessibilityLabel, (p.props.accessibilityState as { selected: boolean }).selected])).toEqual([["Inbox, 3", true], ["Newsletters", false]]);
+  });
+
+  it("the chosen pill is iOS's own glass on the accent's tint, the others the quiet fill (the owner, 2026-12-13)", () => {
+    const surfaces = pressables("main").map((p) => [...elements(drawn(p, false))].find((e) => e.type === "GlassView" || e.type === "View")!);
+    expect(surfaces.map((e) => [e.type, e.props.tintColor ?? (e.props.style as { backgroundColor: string }[])[1]!.backgroundColor])).toEqual([["GlassView", "pill"], ["View", "fill"]]);
+  });
+
+  it("without Liquid Glass (Android, iOS before 26) the chosen pill keeps its flat tint (Codex code review, 1)", async () => {
+    h.glass = false;
+    vi.resetModules();
+    const flat = await import("./pill-tabs");
+    h.glass = true;
+    const pills = [...elements(flat.PillTabs({ tabs, chosen: "main", onChoose: () => {}, label: "Inbox" }))].filter((e) => e.type === flat.Pill);
+    const surfaces = pills.map((pill) => {
+      const pressable = [...elements(flat.Pill(pill.props as Parameters<typeof Pill>[0]))].find((e) => e.type === "Pressable")!;
+      return [...elements(drawn(pressable, false))].find((e) => e.type === "GlassView" || e.type === "View")!;
+    });
+    expect(surfaces.map((e) => [e.type, (e.props.style as { backgroundColor: string }[])[1]!.backgroundColor])).toEqual([["View", "pill"], ["View", "fill"]]);
   });
 
   it("each pill's target is 44 pt tall round its 32 pt pill (Astra's review of plan 419, 13)", () => {
