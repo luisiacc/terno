@@ -8,6 +8,7 @@ import { beforeAll, afterAll, expect, it } from "vitest";
 import { Db, MIGRATIONS, nodeSqliteDriver, createAccount, ingestMessages, registerFunctions, SCHEMA_VERSION, BODY_READY_APPLICATION_ID } from "@terno/db";
 import { oldMailbox } from "../../../../packages/db/src/test/old-mailbox";
 import { msg } from "../../../../packages/store/src/conformance/fixtures";
+import { withTodaysIngestColumns } from "../../../../packages/db/src/test/legacy-ingest";
 import { openNodeMailbox, nodeStore } from "@terno/backend";
 import type { MainToBackend } from "../ipc";
 
@@ -41,9 +42,7 @@ function legacy(path: string, fail: boolean) {
     registerFunctions(db);
     for (const migration of MIGRATIONS) if (migration.version <= 38) db.tx(() => { db.exec(migration.sql); db.exec(`PRAGMA user_version=${migration.version}`); });
     const account = createAccount(db, { kind: "gmail", email: "synthetic@example.test", displayName: "Synthetic", color: "brown" }, 1);
-    db.exec("ALTER TABLE messages ADD COLUMN unsubscribe TEXT; ALTER TABLE messages ADD COLUMN code TEXT; ALTER TABLE threads ADD COLUMN only_yours INTEGER NOT NULL DEFAULT 0; ALTER TABLE threads ADD COLUMN code TEXT");
-    ingestMessages(db, [msg({ accountId: account.id, providerMsgId: "legacy", bodyText: text, bodyHtml: html, bodyState: "partial" })], 1);
-    db.exec("ALTER TABLE messages DROP COLUMN unsubscribe; ALTER TABLE messages DROP COLUMN code; ALTER TABLE threads DROP COLUMN only_yours; ALTER TABLE threads DROP COLUMN code");
+    withTodaysIngestColumns(db, () => ingestMessages(db, [msg({ accountId: account.id, providerMsgId: "legacy", bodyText: text, bodyHtml: html, bodyState: "partial" })], 1));
     if (fail) db.exec("CREATE TABLE body_parts(synthetic_collision INTEGER)");
   } finally { db.close(); }
 }
