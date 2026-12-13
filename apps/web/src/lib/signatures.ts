@@ -20,7 +20,7 @@ import type { Undo } from "./snack";
 import { create } from "zustand";
 import { resolveSignature, type ResolvedSignature } from "@terno/client/signature-choice";
 import { signatureBackend, unstagedPictures, type Cleared } from "@terno/client/signature-list";
-import { fitsSignature, keptAsIs, signatureEncodings, signatureSizes } from "@terno/client/signature-image";
+import { fitsSignature, JPEG_BACKDROP, keptAsIs, signatureEncodings, signatureSizes } from "@terno/client/signature-image";
 
 /**
  * Plan 351: the signatures (one list, every account's), what a draft goes
@@ -147,7 +147,7 @@ export async function prepareSignatureImage(file: Blob): Promise<PreparedPicture
       for (const { type, quality } of signatureEncodings(transparent)) {
         if (type === "image/jpeg") {
           g.globalCompositeOperation = "destination-over";
-          g.fillStyle = "#ffffff";
+          g.fillStyle = JPEG_BACKDROP;
           g.fillRect(0, 0, canvas.width, canvas.height);
           g.globalCompositeOperation = "source-over";
         }

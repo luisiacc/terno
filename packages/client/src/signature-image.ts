@@ -46,6 +46,9 @@ export function signatureEncodings(transparent: boolean): SignatureEncoding[] {
   return transparent ? [{ type: "image/png" }] : [{ type: "image/png" }, { type: "image/jpeg", quality: 0.9 }, { type: "image/jpeg", quality: 0.8 }];
 }
 
+/** what a picture is drawn on before it goes as JPEG (no alpha: unfilled pixels turn black): part of the picture, never a theme's */
+export const JPEG_BACKDROP = "#ffffff";
+
 /** An encoded picture fits a signature. */
 export const fitsSignature = (bytes: number): boolean => bytes <= SIGNATURE_IMAGE_MAX;
 
