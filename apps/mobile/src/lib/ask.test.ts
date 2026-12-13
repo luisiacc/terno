@@ -2,7 +2,7 @@ import { createAskSession, type AskState } from "@terno/client/ask-session";
 import type { RpcLike } from "@terno/client/rpc";
 import type { AskTurn } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { askedAt, askItems, askSession, clearAsk, followUpKey, footerRoom, lastQuestionAt, leftConversation, lookingSaid, openedFromPast, openPast, pastOpens, refill, tapSource } from "./ask";
+import { askedAt, askItems, askSession, clearAsk, followUpKey, footerRoom, lastQuestionAt, leftConversation, lookingSaid, openedFromPast, openPast, pastOpens, refill, sameItem, tapSource, toEndShown } from "./ask";
 
 const client = () => {
   const offs = vi.fn();
@@ -95,6 +95,28 @@ describe("Ask's page (design 07)", () => {
     expect(kinds({ ...base, turns: [turn()], older: { kind: "offline", since: 1 } })).not.toContain("status");
     expect(kinds({ ...base, turns: [turn()], incomplete: true, older: offer }).slice(-2)).toEqual(["status", "older"]);
     expect(kinds({ ...base, turns: [turn({ status: "not_found" })], older: offer }).at(-1)).toBe("older");
+  });
+
+  it("an answer stopped part-way says Stopped on its own line; one stopped before a word, as a row (plan 438)", () => {
+    expect(kinds({ ...base, turns: [turn({ status: "stopped" })] })).toEqual(["question", "answer", "source", "source"]);
+    expect(askItems({ ...base, turns: [turn({ status: "stopped", answer: null, sources: [] })] })[1]).toMatchObject({ kind: "status", text: "Stopped." });
+  });
+
+  it("rows streamed past are the same rows: only the answer streaming draws again (plan 438)", () => {
+    const running = { requestId: "r2", question: "And the hotel?", text: "The", chunks: [], searchingOlder: false, older: null, reading: null };
+    const was = askItems({ ...base, turns: [turn()], running });
+    const now = askItems({ ...base, turns: was.length ? [was[1]!.kind === "answer" ? was[1]!.turn : turn()] : [], running: { ...running, text: "The hotel" } });
+    expect(now.map((item, i) => sameItem(was[i]!, item))).toEqual([true, true, true, true, true, false]);
+    // a source moved to Trash meanwhile draws again
+    const trashed = askItems({ ...base, turns: [turn()], sources: { 2: { state: "trash", threadId: 20 } } });
+    expect(sameItem(askItems({ ...base, turns: [turn()] })[3]!, trashed[3]!)).toBe(false);
+  });
+
+  it("the way to the end shows past 64 pt below and goes within 24, never flickering at its edge (plan 438)", () => {
+    expect(toEndShown(false, 50)).toBe(false);
+    expect(toEndShown(false, 80)).toBe(true);
+    expect(toEndShown(true, 50)).toBe(true);
+    expect(toEndShown(true, 20)).toBe(false);
   });
 
   it("the last question, for a reopened conversation, and the room under the last turn (plan 438)", () => {

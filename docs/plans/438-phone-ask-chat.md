@@ -187,3 +187,52 @@ The owner (2026-12-12) asked for a button at the top left, as other pages have B
 - Seen on the simulator: a three-turn conversation reopened landed 10 pt under the bar, because its earlier rows are measured only as they come near. The scroll now follows its question until a drag, the X, a send or another conversation takes the page, and moves only when the question moved.
 - The owner, next: tapping the Ask button in the tab bar should close the conversation too. A repeated tab selection reaches JS as the tab's `tabPress`, sent before any switch, so the chat closes only when it's in front. Coming to Ask from another tab, or tapping Ask over Previous AI questions (the native tab pops back to the chat on its own), keeps the conversation. All three were checked on the simulator.
 - The owner, next: no account initials on the top right in Ask. Neither Ask page shows them: the chat's bar holds only the X and the past questions, and the closed page's bar is empty. Settings stays on the other tabs.
+
+## After landing: smooth streaming, and a council's niceties
+
+The owner (2026-12-13): "lets make sure the streaming animation is smooth here when the response is coming in, lets also thing, form a coundil with astra and neon and thing on other details we could improve in here that are subtle or just niceties".
+
+### Why the stream wasn't smooth
+
+A recording on the simulator (real models, the sample mailbox), confirmed by both councils:
+
+- **It jumped when it finished.** The stream was one plain text, with no lists, bold or citation marks, and with "- " shown as typed. The finished answer then replaced it with its own block layout: list items moved 22 pt right and rewrapped, paragraph gaps changed, bold widened lines, and the "[1]" marks pushed words on.
+- **The words came in bursts.** The backend sends what it has every 30 ms, and the model sends a line at a time.
+- **The fade blinked.** It had two coarse steps (30 % to 65 % to the ink). Any edit that wasn't a pure addition faded the whole answer again from its first word (Neon).
+- **Every word redrew the whole page:** every earlier turn, every source row and the composer.
+
+### What changed
+
+- **One layout for streaming and finished** (`Blocks` in `ask-answer.tsx`). What streams is drawn as it will stand: paragraphs, lists, bold while it's open, and citation marks held to their word (they open their sources once the answer is done). Nothing moves when it ends. Checked frame by frame on the recording: the frames after the last word differ by nothing but the scroll-to-end button fading in.
+- **An even pace** (`lib/live-answer.ts`). Words wait at most 75 ms, are let out a step every 32 ms, and each step ends after a word and its space. Each step's words reach the ink through 55, 75 and 90 % in under the 100 ms motion cap. Words already shown never fade again. A half-come "**" and a list's mark waiting for its words are held back. The timer runs only while words wait or fade (idle means idle). Reduce Motion shows everything at once.
+- **Only the streaming answer redraws.** A line done fading isn't drawn again (`LiveLine`, memoized). Rows draw only when their own item changed (`sameItem`), their handlers read the session as they're tapped, and the composer is memoized.
+- The "Looking through your mail…" words start on the answer's own gutter, with the spinner after them (Astra).
+
+### Niceties (both councils agreed)
+
+- **A way to the end:** a quiet 32 pt round button, 8 pt over the composer. It shows when more than 64 pt of the conversation is under the page and goes within 24 pt, so it never flickers at its edge. A tap goes there at once. It never counts the room under the last turn. The scroll position is kept in a ref, so scrolling never redraws the page; the button is decided as rows are laid out and when a drag or a fling ends.
+- **Copy answer:** an icon at the end of the "N sources" line copies the answer without its marks, says "Copied", and plays the copied haptic. Paragraphs stay selectable as before.
+- **Stopped part-way:** "Stopped · 2 sources" on the answer's own line, instead of a "Stopped." row between that line and its sources. An answer stopped before its first word keeps its row. Stop fades the moment it's tapped and can't be tapped again while the answer's end comes back (Neon).
+- Sending plays the act haptic. The placeholder says "Ask a follow-up…" as soon as a question is sent. Send and Stop show a pressed state. A source's spoken label includes its date. A source tapped twice opens once.
+- New strings, en and es: `mobile.ask.stoppedLine`, `mobile.ask.copyAnswer`, `mobile.ask.toEnd`.
+
+Left out on purpose: a completion haptic (the councils split; quiet wins), a hairline over the composer, a softer dark bubble token, animated keyboard padding, a shorter turn-limit line, quieter dark citations, timestamps, a bubble tail, and suggestions on the empty page.
+
+### Found on the way, still open
+
+**A follow-up in a long conversation reopened from Previous AI questions is sometimes not brought to the top.**
+
+- **What happens:** the answer streams under the page, and once the page showed a blank stretch.
+- **It was already there:** the committed page (`e72185524`) did it in two of three runs.
+- **What the log showed:** an instrumented build showed the page asking FlashList for the right offset. That build never failed, because its own periodic redraw changed the timing.
+- **Tried, didn't fix it:**
+  - setting the scroll again over the next two frames;
+  - turning off FlashList's `maintainVisibleContentPosition` (one failure in four runs).
+- **Kept:** one small, safe fix. A commit that comes before the page has drawn the question just sent keeps it pending: the check reads the session's state, not the render's.
+- **Next:** the cause needs its own look at FlashList's scroll and its render window.
+
+### Tests
+
+- `live-answer.test.ts`: pace and catch-up, the ink's stages, nothing fading twice, held-back marks, blocks found in the text, pieces, and the same empty reveals for a settled line.
+- `ask.test.ts`: Stopped folded into the answer's line, `sameItem`, `toEndShown`.
+- `routes.test.ts`: memoized rows and composer, handlers reading the session, the way to the end, the scroll kept in a ref, the follow-up placeholder, the double-tap guard and the pending race.

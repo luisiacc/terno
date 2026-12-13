@@ -56,7 +56,8 @@ export function askItems(s: AskState): AskItem[] {
     items.push({ kind: "question", key: `q${turn.id}`, text: turn.question });
     if (turn.answer) items.push({ kind: "answer", key: `a${turn.id}`, turn });
     turn.checks.unsupported.forEach((value, i) => items.push({ kind: "check", key: `c${turn.id}:${i}`, text: t("ask.check.unsupported", { value }) }));
-    if (turn.status === "stopped") items.push({ kind: "status", key: `stopped${turn.id}`, text: t("ask.stopped") });
+    // an answer stopped part-way says so on its own line, by its sources' count (both councils); one stopped before a word, here
+    if (turn.status === "stopped" && !turn.answer) items.push({ kind: "status", key: `stopped${turn.id}`, text: t("ask.stopped") });
     const sources = sourcesOf(turn);
     // under the answer's own "N sources" line (plan 438): no heading of their own
     if (sources.length && turn.answer) {
@@ -88,6 +89,32 @@ export function askItems(s: AskState): AskItem[] {
   else if (s.older.kind === "downloading") items.push({ kind: "status", key: "olderDownloading", text: t("ask.older.downloading") });
   else if (s.older.kind === "offline") items.push({ kind: "status", key: "olderOffline", text: t("ask.older.offline") });
   return items;
+}
+
+/** Plan 438 (both councils): the way to the end shows past 64 pt of answer under the page and goes within 24, so it never flickers at its edge */
+export const toEndShown = (was: boolean, below: number): boolean => (was ? below > 24 : below > 64);
+
+/**
+ * Plan 438 (streaming, both councils): the same row as before, drawn as it was. Every streamed word builds the rows again,
+ * so only what changed draws: the answer streaming, never the turns above it.
+ */
+export function sameItem(a: AskItem, b: AskItem): boolean {
+  if (a.kind !== b.kind || a.key !== b.key) return false;
+  switch (a.kind) {
+    case "question":
+    case "check":
+      return a.text === (b as typeof a).text;
+    case "status":
+      return a.text === (b as typeof a).text && a.retry === (b as typeof a).retry;
+    case "answer":
+      return a.turn === (b as typeof a).turn;
+    case "source":
+      return a.source === (b as typeof a).source && a.view === (b as typeof a).view && a.n === (b as typeof a).n;
+    case "running":
+      return a.running === (b as typeof a).running;
+    case "older":
+      return true;
+  }
 }
 
 /**

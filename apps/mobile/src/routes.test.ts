@@ -169,4 +169,22 @@ describe("Ask as a chat (plan 438)", () => {
     expect(ask).toMatch(/if \(want\.at !== undefined && Math\.abs\(want\.at - offset\) <= 1\) return;/);
     expect(ask).toMatch(/onScrollBeginDrag=\{leave\}/);
   });
+
+  it("streams without drawing the turns above again, and the niceties of both councils (plan 438)", () => {
+    const ask = readFileSync(join(APP, "ask", "index.tsx"), "utf8");
+    // rows draw only when theirs changed, their handlers read the session as they're tapped
+    expect(ask).toMatch(/\}, \(was, now\) => was\.top === now\.top && sameItem\(was\.item, now\.item\)\);/);
+    expect(ask).toMatch(/const Composer = memo\(/);
+    expect(ask).not.toMatch(/onRetry=\{\(\) =>|onStop=\{\(\) =>/);
+    expect(ask).toMatch(/canAsk\(session\.state\(\), question\)/);
+    // the way to the end drops the pending scroll and goes at once; the follow-up's placeholder as soon as one's sent
+    expect(ask).toMatch(/pending\.current = null;\n\s+\/\/ at once[^\n]*\n\s+const offset = Math\.max\(0, end\.y \+ end\.height \+ END_GAP - l\.getWindowSize\(\)\.height\);\n\s+l\.scrollToOffset\(\{ offset, animated: false \}\);/);
+    // where the page is, kept in a ref as it scrolls: a scroll never draws the page again
+    expect(ask).toMatch(/const onScroll = \(e: NativeSyntheticEvent<NativeScrollEvent>\) => void \(scrolled\.current = e\.nativeEvent\.contentOffset\.y\);/);
+    expect(ask).toMatch(/onScrollEndDrag=\{scrollEnded\}\n\s+onMomentumScrollEnd=\{scrollEnded\}/);
+    // a commit before the page has drawn the question just sent keeps it to bring up
+    expect(ask).toMatch(/if \(want\.kind === "last" \|\| session\.state\(\)\.running\?\.requestId !== want\.id\) pending\.current = null;/);
+    expect(ask).toMatch(/first=\{state\.turns\.length === 0 && !state\.running\}/);
+    expect(ask).toMatch(/if \(view\?\.state === "gone" \|\| tapping\.current\) return;/);
+  });
 });

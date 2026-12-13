@@ -7,12 +7,14 @@ import { formatNumber, t } from "@terno/i18n";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useIsFocused, useNavigation, useRouter, type Href } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, KeyboardAvoidingView, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Keyboard, KeyboardAvoidingView, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { appStore } from "../../../../modules/terno-iap";
 import { askGate, type AskGate } from "../../../lib/ask-gate";
-import { askedAt, askItems, followUpKey, footerRoom, lastQuestionAt, leftConversation, openedFromPast, pastOpens, refill, tapSource, type AskItem } from "../../../lib/ask";
+import { askedAt, askItems, followUpKey, footerRoom, lastQuestionAt, leftConversation, openedFromPast, pastOpens, refill, sameItem, tapSource, toEndShown, type AskItem } from "../../../lib/ask";
 import { useBoot, useChangeSettings } from "../../../lib/boot";
+import { haptic } from "../../../lib/haptics";
 import { useKeyboardShown } from "../../../lib/keyboard";
 import { useMailbox } from "../../../lib/mailbox-context";
 import { aiOffer } from "../../../lib/offer";
@@ -27,6 +29,7 @@ import { HeaderActions, HeaderClose, type HeaderAction } from "../../../ui/heade
 import { Icon } from "../../../ui/icon";
 import { Loading, Pill, ripple, showsPressed } from "../../../ui/kit";
 import { overlayStack } from "../../../ui/overlay-stack";
+import { useReduceMotion } from "../../../ui/reduce-motion";
 import { snack } from "../../../ui/snack-store";
 import { type } from "../../../ui/type";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -134,22 +137,38 @@ function AskPage() {
   // the Ask button tapped again, the chat in front, closes it too (owner): the tab's press comes before any switch, so one
   // from another tab, or over Previous AI questions (which the tab pops on its own), finds the chat not focused
   useEffect(() => navigation.getParent()?.addListener("tabPress" as never, () => navigation.isFocused() && close()), [navigation, close]);
-  const openSource = (source: AskSourceRef, view: AskSourceView | undefined) => {
-    if (view?.state === "gone") return;
-    void tapSource(session, source).then((tap) => {
-      if (!navigation.isFocused()) return;
-      if (tap.kind === "confirm") snack.show(tap.text);
-      else if (tap.kind === "open") {
-        Keyboard.dismiss();
-        router.push(readerHref("ask", String(tap.threadId), undefined, tap.messageId));
-      }
-    });
-  };
-  const cite = (turnId: number) => (n: number) => {
-    const turn = state.turns.find((x) => x.id === turnId);
-    const source = turn ? sourcesOf(turn)[n - 1] : undefined;
-    if (source) openSource(source, state.sources[source.messageId]);
-  };
+  // the rows' handlers never change (the rows draw only when theirs does): they read the session as they're tapped.
+  // A source tapped twice opens once (Neon's council)
+  const tapping = useRef(false);
+  const openSource = useCallback(
+    (source: AskSourceRef, view: AskSourceView | undefined) => {
+      if (view?.state === "gone" || tapping.current) return;
+      tapping.current = true;
+      void tapSource(session, source)
+        .then((tap) => {
+          if (!navigation.isFocused()) return;
+          if (tap.kind === "confirm") snack.show(tap.text);
+          else if (tap.kind === "open") {
+            Keyboard.dismiss();
+            router.push(readerHref("ask", String(tap.threadId), undefined, tap.messageId));
+          }
+        })
+        .finally(() => void (tapping.current = false));
+    },
+    [session, navigation, router],
+  );
+  const cite = useCallback(
+    (turnId: number) => (n: number) => {
+      const now = session.state();
+      const turn = now.turns.find((x) => x.id === turnId);
+      const source = turn ? sourcesOf(turn)[n - 1] : undefined;
+      if (source) openSource(source, now.sources[source.messageId]);
+    },
+    [session, openSource],
+  );
+  const retry = useCallback(() => session.retry(), [session]);
+  const older = useCallback(() => session.searchOlder(), [session]);
+  const stop = useCallback(() => session.stop(), [session]);
   // plan 400 (Astra's review, 22), every question since plan 438: the one just sent, by its request, goes to the top of
   // the page once it's laid out and the room under it lets it; a conversation opened from the past ones, its last
   // question. Read from FlashList's own committed layout, never a row's onLayout, which a recycled row may not send again
@@ -161,9 +180,37 @@ function AskPage() {
   const pending = useRef<({ kind: "request"; id: string } | { kind: "last" }) & { at?: number } | null>(null);
   const leave = () => void (pending.current = null);
   const [room, setRoom] = useState(0);
+  // the way to the answer's end, when it runs on under the composer (both councils): never for the room under it
+  const scrolled = useRef(0);
+  const [toEnd, setToEnd] = useState(false);
+  const measureEnd = () => {
+    const l = list.current;
+    const end = items.length ? l?.getLayout(items.length - 1) : undefined;
+    const below = end && l ? end.y + end.height - (scrolled.current + l.getWindowSize().height) : 0;
+    setToEnd((was) => toEndShown(was, below));
+  };
+  // where the page is, kept as it scrolls (no state: a scroll never draws the page again); the way to the end is asked
+  // again once a drag or a fling ends, and as rows are laid out
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => void (scrolled.current = e.nativeEvent.contentOffset.y);
+  const scrollEnded = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrolled.current = e.nativeEvent.contentOffset.y;
+    measureEnd();
+  };
+  const goToEnd = () => {
+    const l = list.current;
+    const end = l?.getLayout(items.length - 1);
+    if (!l || !end) return;
+    pending.current = null;
+    // at once (a native scroll's longer than the motion cap), its last line a little over the composer
+    const offset = Math.max(0, end.y + end.height + END_GAP - l.getWindowSize().height);
+    l.scrollToOffset({ offset, animated: false });
+    scrolled.current = offset;
+    setToEnd(false);
+  };
   const place = () => {
     const l = list.current;
     if (!l) return;
+    measureEnd();
     const page = l.getWindowSize().height;
     const last = lastQuestionAt(items);
     let next = 0;
@@ -180,7 +227,9 @@ function AskPage() {
     if (!want || page === 0) return;
     const index = want.kind === "request" ? askedAt(items, want.id) : last;
     if (index === null) {
-      if (want.kind === "last" || state.running?.requestId !== want.id) pending.current = null;
+      // the session's own state, not this render's: a commit can come (the keyboard going down as a question's sent)
+      // before the page has drawn the question just asked, and that question is still to be brought up
+      if (want.kind === "last" || session.state().running?.requestId !== want.id) pending.current = null;
       return;
     }
     const row = l.getLayout(index);
@@ -191,6 +240,7 @@ function AskPage() {
     if (want.at !== undefined && Math.abs(want.at - offset) <= 1) return;
     pending.current = { ...want, at: offset };
     l.scrollToOffset({ offset, animated: false });
+    scrolled.current = offset;
   };
   // what the field holds belongs to the conversation shown: the X or another opened starts it empty, a first
   // answer's id doesn't (Astra's code review, 3); one opened from the past ones shows its last question (4)
@@ -220,17 +270,19 @@ function AskPage() {
     if (wasRunning.current && !state.running) list.current?.flashScrollIndicators();
     wasRunning.current = !!state.running;
   }, [state.running]);
-  const send = (question: string) => {
-    if (!canAsk(state, question)) return false;
+  const send = useCallback((question: string) => {
+    if (!canAsk(session.state(), question)) return false;
     if (!session.ask(question)) return false;
+    haptic.act();
     // the answer gets the page (Neon's review)
     Keyboard.dismiss();
     const requestId = session.state().running?.requestId;
     pending.current = requestId ? { kind: "request", id: requestId } : null;
     return true;
-  };
+  }, [session]);
   const data = useMemo((): ListItem[] => (items.length ? [...items, ROOM] : items), [items]);
   const keyboard = useKeyboardShown();
+  const reduced = useReduceMotion();
   const empty = state.turns.length === 0 && !state.running && !state.error && !state.notice;
   return (
     <>
@@ -245,6 +297,9 @@ function AskPage() {
           // a tab root has no Back to put the keyboard away: a drag on the answer does
           keyboardDismissMode="interactive"
           onScrollBeginDrag={leave}
+          onScroll={onScroll}
+          onScrollEndDrag={scrollEnded}
+          onMomentumScrollEnd={scrollEnded}
           onCommitLayoutEffect={place}
           style={{ backgroundColor: p.bg }}
           contentContainerStyle={styles.content}
@@ -263,28 +318,41 @@ function AskPage() {
             ) : null
           }
           renderItem={({ item, index }) =>
-            item.kind === "room" ? <View style={{ height: room }} /> : <Row item={item} top={index === 0} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />
+            item.kind === "room" ? <View style={{ height: room }} /> : <Row item={item} top={index === 0} onRetry={retry} onOlder={older} onSource={openSource} onCite={cite} />
           }
         />
         {/* what's typed belongs to this conversation: the X, another opened, or another Space's Ask starts the field
             empty (Astra's code review, 4). The same field throughout, never a new one, so its focus is never lost */}
-        <Composer
-          conversation={followUpKey(session, visit)}
-          bottom={bottom}
-          first={state.turns.length === 0}
-          running={!!state.running}
-          busy={state.opening}
-          full={state.turns.length >= ASK_TURNS_MAX}
-          notice={state.notice}
-          onSend={send}
-          onStop={() => session.stop()}
-        />
+        <View>
+          {toEnd && !empty && (
+            <Animated.View entering={reduced ? undefined : FadeIn.duration(90)} exiting={reduced ? undefined : FadeOut.duration(90)} pointerEvents="box-none" style={styles.toEndOver}>
+              <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("mobile.ask.toEnd")} hitSlop={8} onPress={goToEnd} style={({ pressed }) => [styles.toEnd, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg, borderColor: p.hair }]}>
+                <Icon name="down" size={16} color={p.ink2} />
+              </Pressable>
+            </Animated.View>
+          )}
+          {/* a question sent asks the follow-up next (both councils): its answer's under way */}
+          <Composer
+            conversation={followUpKey(session, visit)}
+            bottom={bottom}
+            first={state.turns.length === 0 && !state.running}
+            running={!!state.running}
+            busy={state.opening}
+            full={state.turns.length >= ASK_TURNS_MAX}
+            notice={state.notice}
+            onSend={send}
+            onStop={stop}
+          />
+        </View>
       </KeyboardAvoidingView>
     </>
   );
 }
 
-function Row({ item, top, onRetry, onOlder, onSource, onCite }: { item: AskItem; top: boolean; onRetry: () => void; onOlder: () => void; onSource: (source: AskSourceRef, view: AskSourceView | undefined) => void; onCite: (turnId: number) => (n: number) => void }) {
+type RowProps = { item: AskItem; top: boolean; onRetry: () => void; onOlder: () => void; onSource: (source: AskSourceRef, view: AskSourceView | undefined) => void; onCite: (turnId: number) => (n: number) => void };
+
+/** a row draws again only when it changed (`sameItem`), never for a word streamed under it: its handlers never change */
+const Row = memo(function Row({ item, top, onRetry, onOlder, onSource, onCite }: RowProps) {
   const p = usePalette();
   switch (item.kind) {
     case "question":
@@ -329,7 +397,7 @@ function Row({ item, top, onRetry, onOlder, onSource, onCite }: { item: AskItem;
         </View>
       );
   }
-}
+}, (was, now) => was.top === now.top && sameItem(was.item, now.item));
 
 /**
  * A source as a quiet mail row: its number as the answer cites it, in a small round tile, then who and when over the
@@ -342,7 +410,7 @@ function SourceRow({ source, n, view, first, onPress }: { source: AskSourceRef; 
   const where = gone ? t("ask.source.gone") : view?.state === "spam" ? t("ask.source.spam") : view?.state === "trash" ? t("ask.source.trash") : null;
   const subject = source.subject || t("common.noSubject");
   return (
-    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[t("mobile.ask.source", { n }), from, subject, where].filter(Boolean).join(", ")} accessibilityState={{ disabled: gone }} disabled={gone} onPress={onPress} style={({ pressed }) => [styles.source, first && styles.firstSource, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
+    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[t("mobile.ask.source", { n }), from, listDate(source.date), subject, where].filter(Boolean).join(", ")} accessibilityState={{ disabled: gone }} disabled={gone} onPress={onPress} style={({ pressed }) => [styles.source, first && styles.firstSource, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
       <View style={[styles.n, { backgroundColor: p.pill }]}>
         <Text style={[styles.nText, { color: gone ? p.ink2 : p.accent }]} allowFontScaling={false}>
           {formatNumber(n)}
@@ -371,8 +439,13 @@ function SourceRow({ source, n, view, first, onPress }: { source: AskSourceRef; 
  * keyboard while it's up (Android's tab screens end above their bar). Its height lifts the snack over it while the page
  * is shown (`overlayStack`'s foot).
  */
-function Composer({ conversation, bottom, first, running, busy, full, notice, onSend, onStop }: { conversation: string; bottom: number; first: boolean; running: boolean; busy: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean; onStop: () => void }) {
+const Composer = memo(function Composer({ conversation, bottom, first, running, busy, full, notice, onSend, onStop }: { conversation: string; bottom: number; first: boolean; running: boolean; busy: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean; onStop: () => void }) {
   const p = usePalette();
+  // Stop tapped: it fades at once, while the answer's end comes back from the Mac or the phone's engine (Neon's council)
+  const [stopping, setStopping] = useState(false);
+  useEffect(() => {
+    if (!running) setStopping(false);
+  }, [running]);
   const [text, setText] = useState("");
   // another conversation empties it; before the refill, so a stopped question's words still come back (Astra's code review, 4)
   useEffect(() => setText(""), [conversation]);
@@ -412,11 +485,18 @@ function Composer({ conversation, bottom, first, running, busy, full, notice, on
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={running ? t("mobile.ask.stopAnswer") : t("common.send")}
-          accessibilityState={{ disabled: !running && !can }}
-          disabled={!running && !can}
+          accessibilityState={{ disabled: running ? stopping : !can }}
+          disabled={running ? stopping : !can}
           hitSlop={6}
-          onPress={running ? onStop : send}
-          style={[styles.send, { backgroundColor: running ? p.ink : can ? p.accent : p.hair }]}
+          onPress={
+            running
+              ? () => {
+                  setStopping(true);
+                  onStop();
+                }
+              : send
+          }
+          style={({ pressed }) => [styles.send, { backgroundColor: running ? p.ink : can ? p.accent : p.hair }, (stopping || showsPressed(pressed)) && styles.sendPressed]}
         >
           {/* Stop in ink, not the accent: it ends something, it sends nothing (Neon's review) */}
           {running ? <View style={[styles.stopMark, { backgroundColor: p.bg }]} /> : <Icon name="send" size={16} color={can ? p.onAccent : p.ink2} />}
@@ -424,12 +504,14 @@ function Composer({ conversation, bottom, first, running, busy, full, notice, on
       </View>
     </View>
   );
-}
+});
 
 /** the list's own end, under the last turn's room */
 const CONTENT_END = 24;
 /** the field's own padding, top and bottom: 44 pt with one line */
 const FIELD_PAD = 11;
+/** what the way to the end leaves under the answer's last line */
+const END_GAP = 16;
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
@@ -454,6 +536,11 @@ const styles = StyleSheet.create({
   field: { flex: 1, paddingLeft: 16, paddingRight: 8, paddingTop: FIELD_PAD, paddingBottom: FIELD_PAD },
   send: { width: 32, height: 32, borderRadius: 16, margin: 6, alignItems: "center", justifyContent: "center" },
   stopMark: { width: 12, height: 12, borderRadius: 3 },
+  sendPressed: { opacity: 0.6 },
+  // over the composer, 8 pt above it, in the middle (Astra's council)
+  toEndOver: { position: "absolute", left: 0, right: 0, bottom: "100%", alignItems: "center", paddingBottom: 8 },
+  // lifted a little off the words it floats over, or it reads as part of them
+  toEnd: { width: 32, height: 32, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   gateLine: { textAlign: "center", marginTop: 8 },
   gateWay: { marginTop: 20 },
 });
