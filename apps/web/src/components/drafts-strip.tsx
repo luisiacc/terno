@@ -206,10 +206,11 @@ function ScheduledRow({ s, handOver }: { s: ScheduledInfo; handOver: React.RefOb
           }
         >
           <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          {/* the recipients give way first, then the subject: when it goes, and its condition, always read whole (the UI rating) */}
-          <span className="relative min-w-0 shrink truncate font-medium">{scheduledSubject(s)}</span>
+          {/* the recipients give way first, then the subject, all of it: when it goes, and its condition, read whole (the UI
+              rating); only a list at its narrowest with a long date cuts the time itself, last (Codex's code review) */}
+          <span className="relative min-w-0 shrink-999 truncate font-medium">{scheduledSubject(s)}</span>
           <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
-          <span className={cn("relative shrink-0 text-xs tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
+          <span className={cn("relative min-w-0 truncate text-xs tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
             {scheduledWhen(s)}
           </span>
         </PopoverTrigger>
@@ -238,9 +239,9 @@ function ElsewhereRow({ e, handOver }: { e: ScheduledElsewhere; handOver: React.
           }
         >
           <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="relative min-w-0 shrink truncate font-medium">{e.subject || t("common.noSubject")}</span>
+          <span className="relative min-w-0 shrink-999 truncate font-medium">{e.subject || t("common.noSubject")}</span>
           <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{t("sendLater.elsewhere")}</span>
-          <span className={cn("relative shrink-0 text-xs tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-elsewhere-when">{scheduledWhen(e)}</span>
+          <span className={cn("relative min-w-0 truncate text-xs tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-elsewhere-when">{scheduledWhen(e)}</span>
         </PopoverTrigger>
       )}
     </ElsewherePopover>
