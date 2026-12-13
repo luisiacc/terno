@@ -79,6 +79,7 @@ test("a v13 profile migrates in the desktop backend; the backfill fills every th
   expect(read<{ c: number }>("SELECT count(*) AS c FROM correspondents WHERE own = 1").c).toBeGreaterThan(0);
   expect(read<{ c: number }>("SELECT count(*) AS c FROM threads WHERE person = 1").c).toBeGreaterThan(0);
   // the fixture explicitly selects Lumen: the greeting's count appears once the facts are known
+  await expect(page.locator("html")).toHaveAttribute("data-design", "lumen");
   await expect(page.getByTestId("waiting-count")).toHaveText(/^\d+ to reply to$/, { timeout: 30_000 });
   await page.getByTestId("quick-filter-people").click();
   await expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", /"people"/);

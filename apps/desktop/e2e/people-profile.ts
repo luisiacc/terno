@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { renameSync, rmSync } from "node:fs";
+import { APPEARANCE_VERSION } from "../../../packages/backend/src/settings";
 import { MIGRATIONS } from "../../../packages/db/src/migrations";
 import { Db } from "../../../packages/db/src/sqlite";
 import { nodeSqliteDriver } from "../../../packages/db/src/node-driver";
@@ -34,7 +35,8 @@ export function toV13(path: string): void {
   try {
     db.exec("DELETE FROM settings WHERE key IN ('facts_backfill', 'facts_senders')");
     const app = JSON.parse(db.get<{ value_json: string }>("SELECT value_json FROM settings WHERE key = 'app'")!.value_json);
-    db.run("UPDATE settings SET value_json = ? WHERE key = 'app'", JSON.stringify({ ...app, design: "lumen" }));
+    // a chosen style: stamped past plan 15's move to designs, which drops a pre-designs `design` (the default would show, Atelier since plan 358)
+    db.run("UPDATE settings SET value_json = ? WHERE key = 'app'", JSON.stringify({ ...app, design: "lumen", appearanceVersion: APPEARANCE_VERSION }));
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   } finally { db.close(); }
   for (const suffix of ["-wal", "-shm", ".search"]) rmSync(path + suffix, { force: true });
