@@ -1,0 +1,117 @@
+/**
+ * Plan 433: before you send. One quiet line above Send when something is almost certainly wrong with a reply: someone
+ * replied since, the quote reaches someone new, a file is mentioned and missing. Mail comes in through a real sync pass.
+ */
+import type { Page } from "@playwright/test";
+import type { IncomingMessage } from "@terno/store";
+import { E2E_NOW } from "./constants";
+import { addRecipients, axeBothModes, expect, freshNoDrafts, scenario, test, type DevServerFixture } from "./fixtures";
+
+test.use({ backendOptions: { network: true } });
+
+const dev = { clientId: "setup", origin: "dev" as const };
+const ana = { name: "Ana Ruiz", email: "ana@studio.example" };
+const ben = { name: "Ben Ito", email: "ben@studio.example" };
+const SUBJECT = "The launch plan";
+
+const composer = (page: Page) => page.getByTestId("reader").getByTestId("composer");
+const line = (page: Page) => composer(page).getByTestId("before-send");
+
+function incoming(accountId: number, me: string, n: number, from: typeof ana, over: Partial<IncomingMessage> = {}): IncomingMessage {
+  return {
+    accountId, providerMsgId: `before-send-${n}`, providerThreadId: null, rfcMessageId: `<before-send-${n}@studio.example>`,
+    inReplyTo: n ? "<before-send-0@studio.example>" : null, references: n ? ["<before-send-0@studio.example>"] : [],
+    from, to: [{ name: "Me", email: me }], cc: n ? [ana] : [], bcc: [],
+    subject: n ? `Re: ${SUBJECT}` : SUBJECT, date: E2E_NOW - 30 * 60_000, snippet: "Here's the plan for Thursday.", bodyText: "Here's the plan for Thursday.\n\nAna", bodyHtml: null, bodyState: "full", listId: null,
+    isRead: false, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 500, gmailLabels: ["INBOX", "UNREAD"],
+    ...over,
+  };
+}
+
+async function deliver(server: DevServerFixture, m: IncomingMessage) {
+  server.net.incoming.push(m);
+  await server.backend.syncAccount(m.accountId);
+}
+
+async function openConversation(page: Page) {
+  await page.getByTestId("thread-row").filter({ hasText: SUBJECT }).first().dispatchEvent("mousedown");
+  await expect(page.getByTestId("reader-subject")).toHaveText(SUBJECT);
+}
+
+test("plan 433: a reply that came in, quoted history reaching someone new and a missing file each say so in one line, and each fix keeps the draft", async ({ app: page, server }) => {
+  const { accounts } = (await server.backend.server.invoke("app.bootstrap", {}, dev)) as { accounts: { id: number; email: string }[] };
+  const account = accounts[0]!;
+  await freshNoDrafts(page, server);
+  await deliver(server, incoming(account.id, account.email, 0, ana));
+  await expect(page.getByTestId("thread-row").filter({ hasText: SUBJECT }).first()).toBeVisible();
+  await openConversation(page);
+  await page.getByTestId("quick-reply").click();
+  const body = page.getByTestId("compose-body");
+  await expect(body).toBeFocused();
+  await page.keyboard.type("Sounds good, Thursday works.");
+
+  await scenario("nothing is wrong: no line", async () => {
+    await expect(composer(page).getByTestId("draft-status")).toHaveText("Saved");
+    await expect(line(page)).toHaveCount(0);
+  });
+
+  await scenario("Ben replies while it's being written: the line names him and when; Read it shows his message and keeps the draft", async () => {
+    await deliver(server, incoming(account.id, account.email, 1, ben, { date: E2E_NOW - 3 * 60_000, bodyText: "Thursday is out for me, can we do Friday?", snippet: "Thursday is out for me" }));
+    await expect(line(page)).toHaveAttribute("data-kind", "replied");
+    await expect(line(page).getByTestId("before-send-text")).toHaveText("Ben replied 3 minutes ago");
+    await expect(page.getByTestId("before-send-said")).toHaveText("Ben replied 3 minutes ago");
+    // above Send, its words on the text's own line (the body's padding), not the foot's controls'
+    const [text, para, send] = [await line(page).getByTestId("before-send-text").boundingBox(), await body.locator("p").first().boundingBox(), await composer(page).getByTestId("compose-send").boundingBox()];
+    expect(Math.abs(text!.x - para!.x)).toBeLessThan(1);
+    expect(text!.y).toBeLessThan(send!.y);
+    await axeBothModes(page, "[data-testid=composer]");
+    await line(page).getByTestId("before-send-fix").click();
+    await expect(line(page)).toHaveCount(0);
+    await expect(page.locator("[data-reader-scroller] article[data-message-id]").last()).toBeInViewport();
+    await expect(page.locator("[data-reader-scroller] article[data-message-id]").last()).toContainText("Friday");
+    await expect(body).toBeFocused();
+    await expect(body).toHaveText("Sounds good, Thursday works.");
+  });
+
+  await scenario("someone new in Cc while the quote stays: the line says they weren't on it; Remove quoted text is the quote row's own, and Add it back brings both back", async () => {
+    await page.getByTestId("compose-show-cc").click();
+    await addRecipients(page, "compose-cc", "Cy Park <cy@outside.example>");
+    await expect(line(page)).toHaveAttribute("data-kind", "quote");
+    await expect(line(page).getByTestId("before-send-text")).toHaveText("Cy wasn’t on the earlier messages quoted below");
+    await line(page).getByTestId("before-send-fix").click();
+    await expect(line(page)).toHaveCount(0);
+    await expect(body).toBeFocused();
+    await expect(composer(page)).toContainText("Quoted text removed");
+    await composer(page).getByRole("button", { name: "Add it back" }).click();
+    await expect(line(page)).toHaveAttribute("data-kind", "quote");
+  });
+
+  await scenario("× dismisses it for this draft, kept with the draft through a reload", async () => {
+    await line(page).getByTestId("before-send-dismiss").click();
+    await expect(line(page)).toHaveCount(0);
+    await expect(body).toBeFocused();
+    await expect(composer(page).getByTestId("draft-status")).toHaveText("Saved");
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await openConversation(page);
+    await expect(composer(page)).toBeVisible();
+    await expect(page.getByTestId("compose-cc-field").getByTestId("recipient-chip")).toHaveCount(1);
+    await expect(composer(page).getByTestId("compose-quote")).toBeVisible();
+    await expect(line(page)).toHaveCount(0);
+  });
+
+  await scenario("a file mentioned and none attached: Attach a file opens the composer's picker, and a file ends it", async () => {
+    await body.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" I’ve attached the deck.");
+    await expect(line(page)).toHaveAttribute("data-kind", "attachment");
+    await expect(line(page).getByTestId("before-send-text")).toHaveText("You mention an attachment, but nothing is attached");
+    const chooser = page.waitForEvent("filechooser");
+    await line(page).getByTestId("before-send-fix").click();
+    await (await chooser).setFiles({ name: "deck.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 deck") });
+    await expect(composer(page).getByTestId("draft-attachment")).toHaveCount(1);
+    await expect(line(page)).toHaveCount(0);
+    await expect(body).toBeFocused();
+    await expect(body).toContainText("I’ve attached the deck.");
+  });
+});
