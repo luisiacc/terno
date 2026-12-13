@@ -1,3 +1,4 @@
+import { FILL_MIN_PX, ICON_FILL, ICON_MARK, MARK_MIN_PX } from "@terno/client/icon-fit";
 import { cn } from "@terno/ui/lib/utils";
 import { memo, useRef, useState } from "react";
 import { avatarColor, initials } from "~/lib/format";
@@ -42,13 +43,9 @@ export function SenderAvatar({ name, email, className, icon = false, person = fa
   );
 }
 
-/** Plan 252 (the owner chose these from six variants): a mark's longer side, and a filled icon's disc, as shares of the avatar */
-const MARK = 0.48;
-const FILL = 0.74;
-/** below this many of its own pixels across, what an icon draws is too coarse to fill the disc: it stays a mark */
-const FILL_MIN_PX = 32;
-/** a mark is never drawn smaller than this, on the smallest avatars (What matters' sentence) */
-const MARK_MIN_PX = 14;
+/** Plan 252's shares and floors, one set for the desktop and the phone (plan 445) */
+const MARK = ICON_MARK;
+const FILL = ICON_FILL;
 
 /**
  * The icon layer: always there (it's what the visibility observer watches), empty until an icon

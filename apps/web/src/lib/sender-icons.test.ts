@@ -58,7 +58,7 @@ vi.mock("~/lib/icon-fit", async (real) => ({
   },
 }));
 
-const { WHOLE } = await import("./icon-fit");
+const { WHOLE } = await import("@terno/client/icon-fit");
 const { __senderIconsForTests: store, iconKey, iconsAllowed, iconsAllowedForList, iconsAllowedForThread, shown, subscribeIcon } = await import("./sender-icons");
 const frame = () => new Promise((r) => setTimeout(r, 1));
 

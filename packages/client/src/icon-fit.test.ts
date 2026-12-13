@@ -1,6 +1,6 @@
 /** Plan 252: which icons fill the disc, and the box each is drawn by. */
 import { describe, expect, it } from "vitest";
-import { classify, FIT_PX, WHOLE } from "./icon-fit";
+import { classify, FIT_PX, MARK_MIN_PX, placeIcon, WHOLE } from "./icon-fit";
 
 const N = FIT_PX;
 type Rgba = [number, number, number, number];
@@ -78,5 +78,35 @@ describe("classify", () => {
 
   it("an empty image is the whole image as a mark", () => {
     expect(classify(paint(() => CLEAR), N)).toBe(WHOLE);
+  });
+});
+
+describe("placeIcon (plan 445: plan 252's placement as numbers)", () => {
+  it("a fill's content box spans its disc, centred", () => {
+    const p = placeIcon({ fit: { fill: true, ring: true, box: [0.1, 0.1, 0.8, 0.8] }, px: 180 }, 40);
+    expect(p.how).toBe("fill");
+    expect(p.disc).toBeCloseTo(29.6);
+    expect(p.side).toBeCloseTo(37);
+    // the box's centre (0.5) lands on the disc's
+    expect(p.left + 0.5 * p.side).toBeCloseTo(p.disc! / 2);
+    expect(p.ring).toBe(true);
+  });
+
+  it("a coarse fill stays a mark, at most twice its own pixels and never under the floor", () => {
+    const coarse = placeIcon({ fit: { fill: true, ring: false, box: [0, 0, 1, 1] }, px: 16 }, 40);
+    expect(coarse.how).toBe("mark");
+    expect(coarse.side).toBeCloseTo(19.2);
+    expect(placeIcon({ fit: WHOLE, px: 16 }, 200).side).toBe(32);
+    expect(placeIcon({ fit: WHOLE, px: 64 }, 20).side).toBe(MARK_MIN_PX);
+  });
+
+  it("a mark's content box is centred in the avatar", () => {
+    const p = placeIcon({ fit: { fill: false, ring: false, box: [0, 0.375, 1, 0.25] }, px: 64 }, 40);
+    expect(p.left + 0.5 * p.side).toBeCloseTo(20);
+    expect(p.top + 0.5 * p.side).toBeCloseTo(20);
+  });
+
+  it("a photo fills the disc", () => {
+    expect(placeIcon({ fit: WHOLE, px: 128, photo: true }, 40)).toMatchObject({ how: "photo", side: 29.6, ring: true });
   });
 });
