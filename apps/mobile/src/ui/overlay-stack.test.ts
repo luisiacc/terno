@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { GAP, offsets, overlayStack, tabFootInSight } from "./overlay-stack";
+import { GAP, LAYERS, offsets, overlayStack, tabFootInSight } from "./overlay-stack";
 
 describe("plan 400, Astra's UI review 17: the overlays at the foot, one measured stack", () => {
   it("Undo Send sits above a snack by the snack's own height, whatever it is", () => {
@@ -14,6 +14,14 @@ describe("plan 400, Astra's UI review 17: the overlays at the foot, one measured
   it("plan 431: Ask's field at the foot lifts the snack and Undo Send over it, and takes no room once gone", () => {
     expect(offsets({ foot: 60, snack: 48 })).toEqual({ foot: 0, snack: 60 + GAP, held: 60 + GAP + 48 + GAP });
     expect(offsets({ foot: 0, snack: 48 }).snack).toBe(0);
+  });
+
+  it("plan 431 (Astra's code review, 3): every overlay drawn stands on the layers under it, its view lifted by its place", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const dir = new URL("./", import.meta.url);
+    const source = readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.includes(".test.")).map((f) => readFileSync(new URL(f, dir), "utf8")).join("\n");
+    // the foot is a page's own field, never drawn by the overlays: it only lifts them
+    for (const layer of LAYERS.filter((l) => l !== "foot")) expect(source, layer).toContain(`useStackLift("${layer}")`);
   });
 
   it("tells its readers of a real change only", () => {

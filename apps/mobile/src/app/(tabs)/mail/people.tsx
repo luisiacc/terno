@@ -3,10 +3,11 @@ import { lastEmailsWanted } from "@terno/client/people-list";
 import { t } from "@terno/i18n";
 import { FlashList, type ViewToken } from "@shopify/flash-list";
 import { aiFeaturesOffered } from "@terno/client/ai-offer";
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useBoot } from "../../../lib/boot";
+import { useLeaveWhen } from "../../../lib/leave-when";
 import { useMailScope } from "../../../lib/mail-scope";
 import { aiOffer } from "../../../lib/offer";
 import { usePeopleList } from "../../../lib/people";
@@ -28,12 +29,9 @@ type Row = Extract<PeopleRow, { kind: "person" }>;
  */
 export default function People() {
   const p = usePalette();
-  const router = useRouter();
   const boot = useBoot();
   const offered = boot !== null && aiFeaturesOffered(aiOffer(boot));
-  useEffect(() => {
-    if (boot && !offered && router.canGoBack()) router.back();
-  }, [boot, offered, router]);
+  useLeaveWhen(boot !== null && !offered);
   // New message from the Mail scope's account, as every Mail page (the same object while it is: HeaderActions is memoized)
   const { accountId } = useMailScope();
   const compose = useMemo(() => ({ accountId }), [accountId]);

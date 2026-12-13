@@ -50,8 +50,9 @@ export default function Search() {
     const session = askSession(client, reads.accounts);
     session.reset();
     session.ask(q);
-    // to the Ask tab's root, whatever its stack had open over it (Neon's critique, 6)
-    router.navigate(ASK_ROUTE as Href);
+    // to the Ask tab's root, popping whatever its stack had open over it (a reader, the past questions), never a second
+    // root pushed over them (Neon's critique, 6; Astra's code review, 2)
+    router.dismissTo(ASK_ROUTE as Href);
   };
   const header = asks && q ? <AskRow question={q} onPress={ask} /> : null;
   // the field takes the keyboard once the push has landed (iOS's search bar has no autoFocus), never again on Back
@@ -78,6 +79,9 @@ export default function Search() {
         onChangeText: (e: { nativeEvent: { text: string } }) => setQuery(e.nativeEvent.text),
         // Android's bar closes by its ←, leaving the words behind: closing it ends the search (plan 384, Neon 8)
         onClose: () => setQuery(""),
+        // Android's Back leaves the page, never only folds the bar first: Search is a page of its own now (Astra's
+        // code review, 5)
+        disableBackButtonOverride: true,
         textColor: p.ink,
         hintTextColor: p.ink3,
         headerIconColor: p.accent,

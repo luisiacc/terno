@@ -65,3 +65,14 @@ Ten points, all taken (two decided differently where noted).
 - **Paused Terno AI** still offers Ask (`askOffered` runs while paused), so the gate has no paused case: Ask's answer says it.
 - **The Ask icon** is a stock bubble (`text.bubble`) until the owner picks the custom one.
 - **On the simulator** (iOS 26.1, light and dark): the tab bar shows What matters and Mail with Ask in the round slot, VoiceOver "Ask your mail", tapping it opens Ask with no search field. Search opens from the Mail bar with the field focused; "Ask your mail" takes the words to the Ask tab, which answers there; a source opens in Ask's stack; ⋯ has New Question (which empties the page and focuses the field) and Previous AI questions. People opens from the Mail menu with Back. Two faults found and fixed: the field went under the keyboard (the tab root's bar is opaque, so the keyboard's overlap is measured from under it: `keyboardVerticalOffset`), and on an empty page nothing put the keyboard away (the empty page takes a tap, the answer a drag).
+
+## Codex's code review
+
+Astra (`gpt-6.3-astra`) found six; all fixed, each with a test that fails without the fix.
+
+1. **Back guards ran from behind.** People, Follow-ups and Previous AI questions went back the moment AI was turned off, even from another tab or under a reader, popping whatever was in front. They now leave only once they're in front (`useLeaveWhen`, a focus effect: `leave-when.test.ts`).
+2. **Search → Ask pushed a second root** over a reader or the past questions left open in Ask's stack. The Ask row now pops Ask's stack to its root (`router.dismissTo`; `routes.test.ts`).
+3. **Snacks ignored the stack.** The snack never took its lift, so it sat on Ask's field. It now rises over the field like the held bar (`useStackLift("snack")`); a source check holds every layer but the field to its lift (`overlay-stack.test.ts`).
+4. **Typed words followed you.** A half-typed follow-up stayed in the field when New Question or a past conversation was opened. The field is keyed by the session and conversation (`followUpKey`, `ask.test.ts`).
+5. **Android's Back only folded Search's bar** before leaving. The search bar no longer takes Back (`disableBackButtonOverride`; `routes.test.ts`).
+6. **Previous AI questions started Ask where it isn't offered**: its session and a history read ran before the gate sent it back. The page is now a gate over the list, and the list alone reads Ask (`test/ask-history.test.tsx`).

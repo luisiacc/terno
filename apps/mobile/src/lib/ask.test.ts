@@ -2,7 +2,7 @@ import { createAskSession, type AskState } from "@terno/client/ask-session";
 import type { RpcLike } from "@terno/client/rpc";
 import type { AskTurn } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { askItems, askSession, clearAsk, followUpAt, lookingSaid, refill, tapSource } from "./ask";
+import { askItems, askSession, clearAsk, followUpAt, followUpKey, lookingSaid, refill, tapSource } from "./ask";
 
 const client = () => {
   const offs = vi.fn();
@@ -136,5 +136,19 @@ describe("a source tapped (Astra's review, 5)", () => {
   it("where it was known is used when the backend can't be asked", async () => {
     const rpc = { call: vi.fn(async () => Promise.reject(new Error("Offline"))), on: () => () => {} } as unknown as RpcLike;
     expect(await tapSource(createAskSession(rpc), ref(4))).toEqual({ kind: "open", threadId: 40, messageId: 4 });
+  });
+});
+
+describe("plan 431 (Astra's code review, 4): the question field belongs to its session and conversation", () => {
+  it("New Question, another conversation, or another Space's Ask is a field of its own; the same one keeps it", () => {
+    const work = {};
+    const home = {};
+    expect(followUpKey(work, 7)).toBe(followUpKey(work, 7));
+    // New Question: the conversation shown goes
+    expect(followUpKey(work, null)).not.toBe(followUpKey(work, 7));
+    // another opened from the past questions
+    expect(followUpKey(work, 8)).not.toBe(followUpKey(work, 7));
+    // another Space's Ask: its own session
+    expect(followUpKey(home, 7)).not.toBe(followUpKey(work, 7));
   });
 });

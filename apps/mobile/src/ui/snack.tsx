@@ -1,11 +1,11 @@
 import { t } from "@terno/i18n";
 import { useEffect, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, type LayoutChangeEvent } from "react-native";
 import Animated from "react-native-reanimated";
 import { haptic } from "../lib/haptics";
 import { usePalette } from "../theme";
 import { ripple, showsPressed } from "./kit";
-import { rise, sink, SINK_MS, useOverlayFoot } from "./overlay";
+import { rise, sink, SINK_MS, useOverlayFoot, useStackLift } from "./overlay";
 import { overlayStack } from "./overlay-stack";
 import { useReduceMotion } from "./reduce-motion";
 import { snack } from "./snack-store";
@@ -24,6 +24,8 @@ snack.announceWith((text) => AccessibilityInfo.announceForAccessibility(text));
 export function Snack() {
   const p = usePalette();
   const foot = useOverlayFoot();
+  // over what stands under it in the stack: a page's field at the foot (Ask's, plan 431)
+  const lift = useStackLift("snack");
   const shown = useSyncExternalStore(snack.subscribe, snack.current);
   const reduced = useReduceMotion();
   // gone after a while; a newer snack starts its own wait
@@ -43,7 +45,7 @@ export function Snack() {
   const measured = (e: LayoutChangeEvent) => overlayStack.measure("snack", e.nativeEvent.layout.height);
   // the place stays, so the last snack's way out plays
   return (
-    <View pointerEvents="box-none" style={[styles.place, { bottom: foot }]}>
+    <Animated.View pointerEvents="box-none" style={[styles.place, { bottom: foot }, lift]}>
       {shown && (
         <Animated.View key={shown.id} onLayout={measured} entering={reduced ? undefined : rise} exiting={reduced ? undefined : sink} style={[styles.box, { backgroundColor: p.ink }]}>
           <Text numberOfLines={2} style={[styles.text, { color: p.bg }]}>
@@ -66,7 +68,7 @@ export function Snack() {
           )}
         </Animated.View>
       )}
-    </View>
+    </Animated.View>
   );
 }
 

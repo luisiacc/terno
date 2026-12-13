@@ -7,6 +7,7 @@ import { Stack, useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { memo, useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
 import { useBoot } from "../../../lib/boot";
+import { useLeaveWhen } from "../../../lib/leave-when";
 import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
 import { metrics, usePalette } from "../../../theme";
@@ -20,19 +21,32 @@ import { SwipeRow } from "../../../ui/swipe-row";
 import { type } from "../../../ui/type";
 
 /**
- * Ask's past questions (plan 380 §6), from the Ask tab's ⋯ (plan 431): newest first, each with its follow-ups and its day. One opens as it
- * was, once it's read (a gone one or a failed read stays here and says so); Delete (a swipe, or VoiceOver's action) takes
+ * Ask's past questions (plan 380 §6), from the Ask tab's ⋯ (plan 431): newest first, each with its follow-ups and its
+ * day. One opens as it was, once it's read (a gone one or a failed read stays here and says so); Delete (a swipe, or VoiceOver's action) takes
  * it out at once, with its Undo in the snack. Read again on each return here and whenever conversations go, come back
- * or gain a turn (`gone`, `saved`), here or elsewhere. Only where Ask is offered: turned off, the page goes back and
- * reads and does nothing (Astra's review of steps 5 and 6, 3, 11 and 13). The row being opened says so, a small spinner
+ * or gain a turn (`gone`, `saved`), here or elsewhere. Only where Ask is offered: elsewhere nothing of Ask starts (no
+ * session, no reads: plan 431, Astra's code review, 6), and turned off the page goes back once it's in front (Astra's
+ * review of steps 5 and 6, 3, 11 and 13). The row being opened says so, a small spinner
  * where its day was (plan 400, Astra's review 21). One opened goes back to the Ask tab's root, which shows it.
  */
 export default function AskHistory() {
+  const boot = useBoot();
+  const offered = boot !== null && askOffered(aiOffer(boot));
+  useLeaveWhen(boot !== null && !offered);
+  if (offered) return <History />;
+  const title = t("palette.askHistory");
+  return (
+    <>
+      <Stack.Screen options={{ title }} />
+      <Loading label={title} />
+    </>
+  );
+}
+
+function History() {
   const p = usePalette();
   const router = useRouter();
   const navigation = useNavigation();
-  const boot = useBoot();
-  const offered = boot !== null && askOffered(aiOffer(boot));
   const { session, state } = useAsk();
   const [list, setList] = useState<AskConversationSummary[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -40,14 +54,11 @@ export default function AskHistory() {
   const [deleted, setDeleted] = useState<ReadonlySet<number>>(new Set());
   // the one being opened: one at a time
   const [opening, setOpening] = useState<number | null>(null);
-  useEffect(() => {
-    if (boot && !offered && router.canGoBack()) router.back();
-  }, [boot, offered, router]);
   // read on each focus too: a follow-up asked on the answer page moved its conversation to the top
   const [focused, setFocused] = useState(0);
   useFocusEffect(useCallback(() => setFocused((n) => n + 1), []));
   useEffect(() => {
-    if (!offered || focused === 0) return;
+    if (focused === 0) return;
     let live = true;
     session.history().then(
       (rows) => {
@@ -59,10 +70,10 @@ export default function AskHistory() {
       (error: unknown) => live && setFailed(error instanceof Error ? error.message : String(error)),
     );
     return () => void (live = false);
-  }, [session, offered, state.gone, state.saved, focused]);
+  }, [session, state.gone, state.saved, focused]);
 
   const open = (c: AskConversationSummary) => {
-    if (!offered || opening !== null) return;
+    if (opening !== null) return;
     setOpening(c.id);
     void session.open(c.id).then((opened) => {
       setOpening(null);
@@ -74,7 +85,6 @@ export default function AskHistory() {
     });
   };
   const remove = (c: AskConversationSummary) => {
-    if (!offered) return;
     // the row leaves at once and the rest glide up (list-motion); a failed delete brings it back the same way
     animateNextListChange();
     setDeleted((was) => new Set([...was, c.id]));
@@ -93,7 +103,7 @@ export default function AskHistory() {
   return (
     <>
       <Stack.Screen options={{ title }} />
-      {!offered || (list === null && failed === null) ? (
+      {list === null && failed === null ? (
         <Loading label={title} />
       ) : (
         <FlashList

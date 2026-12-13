@@ -130,3 +130,14 @@ export async function tapSource(session: AskSession, source: Pick<AskSourceRef, 
   armed = null;
   return { kind: "open", threadId: view?.threadId ?? source.threadId, messageId: source.messageId };
 }
+
+/**
+ * Plan 431 (Astra's code review, 4): Ask's question field belongs to the session (a Space's own) and the conversation shown,
+ * so words typed and not sent never follow into New Question, another conversation opened, or another Space's Ask.
+ */
+export function followUpKey(session: object, conversationId: number | null): string {
+  let id = fieldOwners.ids.get(session);
+  if (id === undefined) fieldOwners.ids.set(session, (id = ++fieldOwners.next));
+  return `${id}:${conversationId ?? "new"}`;
+}
+const fieldOwners = { ids: new WeakMap<object, number>(), next: 0 };

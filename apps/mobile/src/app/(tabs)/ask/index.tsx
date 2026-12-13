@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { appStore } from "../../../../modules/terno-iap";
 import { askGate, type AskGate } from "../../../lib/ask-gate";
-import { askItems, followUpAt, refill, tapSource, type AskItem } from "../../../lib/ask";
+import { askItems, followUpAt, followUpKey, refill, tapSource, type AskItem } from "../../../lib/ask";
 import { useBoot, useChangeSettings } from "../../../lib/boot";
 import { useKeyboardShown } from "../../../lib/keyboard";
 import { useMailbox } from "../../../lib/mailbox-context";
@@ -186,7 +186,9 @@ function AskPage() {
           }
           renderItem={({ item }) => <Row item={item} onStop={() => session.stop()} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />}
         />
-        <FollowUp field={field} bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={send} />
+        {/* what's typed belongs to this conversation: New Question, another opened, or another Space's Ask starts the
+            field empty (Astra's code review, 4) */}
+        <FollowUp key={followUpKey(session, state.conversationId)} field={field} bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={send} />
       </KeyboardAvoidingView>
     </>
   );

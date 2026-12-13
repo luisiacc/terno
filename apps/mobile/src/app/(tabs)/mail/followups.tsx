@@ -1,9 +1,10 @@
 import { t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
-import { Stack, useRouter } from "expo-router";
-import { useEffect, useMemo } from "react";
+import { Stack } from "expo-router";
+import { useMemo } from "react";
 import { StyleSheet } from "react-native";
 import { useBoot } from "../../../lib/boot";
+import { useLeaveWhen } from "../../../lib/leave-when";
 import { followupsQuestion, followupsShown } from "../../../lib/followups";
 import { aiOffer } from "../../../lib/offer";
 import { useMailScope } from "../../../lib/mail-scope";
@@ -21,16 +22,13 @@ import { ThreadRow } from "../../../ui/thread-row";
  */
 export default function Followups() {
   const p = usePalette();
-  const router = useRouter();
   const boot = useBoot();
   const shown = boot !== null && followupsShown(aiOffer(boot));
   // plan 419: the Mail scope's (one account's, a Space's), as the menu's number
   const scope = useMailScope();
   const question = useMemo(() => (shown && boot ? followupsQuestion(scope.accounts, scope.ids !== null) : null), [shown, boot, scope.accounts, scope.ids]);
   const { data, error } = useRpc("followups.threads", question, ["followups", "changed"]);
-  useEffect(() => {
-    if (boot && !shown && router.canGoBack()) router.back();
-  }, [boot, shown, router]);
+  useLeaveWhen(boot !== null && !shown);
   return (
     <>
       <Stack.Screen options={{ title: t("followups.title") }} />
