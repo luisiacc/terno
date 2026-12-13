@@ -8,7 +8,7 @@ import { useDraftRecovery } from "~/lib/draft-recovery-ui";
 import { firstInvalid, SELECT_INVALID } from "./recipient-field";
 import { recipientProblem } from "@terno/client/draft-fields";
 import { clearEmptySend, sayProblem, useEmptySend, type SendQuestion } from "./send-problem";
-import type { Later } from "./send-later";
+import { canWaitForReply, type Later } from "./send-later";
 import { endTyping } from "./recipient-typing";
 import type { DraftMode } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -1492,8 +1492,9 @@ async function send(key: string, later?: Later): Promise<boolean> {
     };
     if (later !== undefined) {
       // draftForSend gave a saved draft (id, generation, revision): those fence the schedule
-      // plan 435: only a reply waits for an answer (a draft made into another kind since the pick goes at its time)
-      const unlessReply = later.unlessReply === true && params.inReplyToMessageId !== undefined;
+      // plan 435: only a reply in its conversation waits for an answer (a draft made into another kind, or moved to
+      // another account, since the pick goes at its time)
+      const unlessReply = later.unlessReply === true && canWaitForReply(d);
       await client.call("compose.schedule", { ...params, draftId: d.id!, draftGeneration: d.generation!, draftRevision: d.revision, sendAt: later.at, ...(unlessReply && { unlessReply }) });
       forgetDraft(key);
       if (getApp().compose?.key === key) setApp({ compose: null });

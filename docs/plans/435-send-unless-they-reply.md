@@ -144,3 +144,24 @@ Codex read the plan against the code and raised 12 points. What changed:
 11. **The remembered choice has to be the one at pick time.** The picker passes it with the time, and the value travels with the time through Send's questions (§1).
 12. **Send now on a conditional send.** It still checks (a few seconds at most). The condition is in the row's accessible name and the picker's line.
 
+
+## What the Codex code review changed (round 1)
+
+Twelve findings. Fixed, each with a test that fails without the fix:
+
+- **#1 A reply sent from another account** has no conversation there, so the condition would have been dropped without a word. Now the picker offers it only for a reply still in its conversation (`canWaitForReply`), compose passes it only then, and `compose.schedule` refuses it when the draft's account isn't the one its source message is in (`errors.scheduledUnlessReplyOtherAccount`).
+- **#2 A pass stopped early** (a background check out of time, plan 381) counted as a check of the mail. It doesn't now.
+- **#6 A held send moved to a later time** kept its old 5-minute fallback, and the timer fired at once again and again. Reschedule clears the hold, and a check's fallback is never earlier than the send's time.
+- **#7 Given back unchecked while Terno can't be reached** said "It's in Drafts" before the cancel had finished and while the draft was still hidden. The notice now comes when the cancel settles.
+- **#8 The reason reported after a lost claim** named who replied, and it travels to the other devices through Terno's server (encrypted, but still a name leaving the machine). It now says "They replied, so your follow-up wasn't sent. It's in Drafts." (es "Respondieron, así que tu seguimiento no se envió. Está en Borradores.").
+- **#9 Another device looked in every ancestor's thread**, so an answer in another branch of a split conversation could cancel the send. It now looks in the thread of the message it answers, and only falls back to the ancestors when that message isn't on the device.
+- **#11 Another device's look by date alone** couldn't seek the index because of the `OR id > ?`. It is now a range of `messages_thread` (query-plan test). IndexedDB still reads the thread through `fk_thread_id` and filters: conversations are small, and it's one read per changed thread.
+- **#12 A send that's gone** (cancelled or sent elsewhere) stayed in the other device's waiting list, so every later pass woke its scheduler. That list is now pruned at each look.
+
+Not changed:
+
+- **#2, Outlook's custom folders.** Outlook skips custom folders checked in the last five minutes, so a reply a server rule files into one at the wrong moment can be missed by the check at the due time. That's a known limit (the arrival check cancels it when the folder is next read). The same goes for a folder whose read failed while the pass succeeded.
+- **#3 Two windows scheduling one draft with opposite switches** at the same moment. Very rare, and plan 371's cancel-then-share order already covers a later re-put.
+- **#4 A device that saw the reply and then went offline.** Not a gap: whichever device claims the send checks fresh mail first, and the scheduling device holds the same mailbox.
+- **#5 A lost claim answer, then a reply.** Very rare, and plan 371's own recovery (the attempt kept, asked again) still applies.
+- **#10 Fifty automatic notices before a person's reply** in one conversation after scheduling. Very rare. The scan bound is 500 rows a thread.

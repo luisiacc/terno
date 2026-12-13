@@ -18,7 +18,7 @@ import { firstInvalid } from "~/lib/recipient-field";
 import { shownInvalid, useRecipientTyping } from "~/lib/recipient-typing";
 import { SendLaterPicker } from "./send-later-picker";
 import { useSendTap } from "~/lib/sounds";
-import type { Later } from "~/lib/send-later";
+import { canWaitForReply, type Later } from "~/lib/send-later";
 
 /** Plan 94: which composer's Send later is open (⌘⇧↩ opens it from the keyboard). */
 export const useSendLater = create<{ open: string | null }>(() => ({ open: null }));
@@ -126,7 +126,7 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
           </TooltipContent>
         </Tooltip>
         <PopoverContent side="top" align="end" sideOffset={6} className="w-72 gap-2 rounded-menu p-1.5" data-testid="send-later-popover" aria-label={t("sendLater.title")}>
-          <SendLaterPicker sendKeys="mod+enter" reply={(d.mode === "reply" || d.mode === "replyAll") && d.inReplyToMessageId != null} done={() => setOpen(false)} onPick={(at, { unlessReply }) => onSend(at === "now" ? undefined : { at, ...(unlessReply && { unlessReply }) })} />
+          <SendLaterPicker sendKeys="mod+enter" reply={canWaitForReply(d)} done={() => setOpen(false)} onPick={(at, { unlessReply }) => onSend(at === "now" ? undefined : { at, ...(unlessReply && { unlessReply }) })} />
         </PopoverContent>
       </Popover>
     </div>

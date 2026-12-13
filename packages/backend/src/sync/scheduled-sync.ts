@@ -334,7 +334,10 @@ export class ScheduledSync implements ScheduledShare {
       if ((row.acct && row.acct !== engine.acct) || row.sendAt + SENDS_KEEP_MS <= now) await store.delete(row.sendId);
       else rows.push(row);
     }
-    if (!rows.length) return this.arm(null);
+    if (!rows.length) {
+      this.awaitingCheck.clear();
+      return this.arm(null);
+    }
     // the object first, for each due one not heard of since a start and each claim past its lapse (Astra's reviews 14, 15)
     const ask = rows.filter((row) => {
       const view = this.views.get(row.sendId);
@@ -354,7 +357,10 @@ export class ScheduledSync implements ScheduledShare {
       }
       this.host.changed();
     }
-    for (const row of await store.list()) {
+    const left = await store.list();
+    // a send gone meanwhile (cancelled, sent elsewhere) waits for no check (Codex code review #12)
+    for (const sendId of this.awaitingCheck.keys()) if (!left.some((r) => r.sendId === sendId)) this.awaitingCheck.delete(sendId);
+    for (const row of left) {
       const view = this.views.get(row.sendId);
       if ((row.acct && row.acct !== engine.acct) || row.sendAt > now || (this.notBefore.get(row.sendId) ?? 0) > now || (view && view.state !== "scheduled")) continue;
       // past its time by days and never heard of: asked above, and not reached
@@ -378,8 +384,11 @@ export class ScheduledSync implements ScheduledShare {
     const wait = (ms: number) => void this.notBefore.set(row.sendId, engine.serverNow() + ms);
     // plan 435: only if nobody replied, known from this Mac's mail checked since its time (its time on this Mac's clock)
     if (v.unless !== undefined) {
-      const refs = [...(v.threading.inReplyTo ? [v.threading.inReplyTo] : []), ...v.threading.references];
-      const verdict = await replyAtTime(store, this.host.mailCheckedAt(row.accountId), row.sendAt - this.skew(), { accountId: row.accountId, threadId: null, refs, after: v.unless });
+      const look = (refs: readonly string[]) => replyAtTime(store, this.host.mailCheckedAt(row.accountId), row.sendAt - this.skew(), { accountId: row.accountId, threadId: null, refs, after: v.unless! });
+      // the conversation of the message it answers; only without that, its ancestors' (a split thread's other branch
+      // never stops it while its own is here: Codex code review #9)
+      let verdict = v.threading.inReplyTo ? await look([v.threading.inReplyTo]) : undefined;
+      if (verdict === undefined && v.threading.references.length) verdict = await look(v.threading.references);
       if (verdict === "stale") {
         this.awaitingCheck.set(row.sendId, row.accountId);
         this.host.checkMail(row.accountId);

@@ -175,6 +175,42 @@ describe("scheduled sends: only if they haven't replied (plan 435)", () => {
   });
 });
 
+describe("only if they haven't replied: after the Codex code review (plan 435)", () => {
+  it("#1: refuses the condition on a reply sent from another account than its conversation's (the answer would never be seen)", async () => {
+    const { backend, client } = await setup();
+    const other = createAccount(sqlDb(backend.store), { kind: "gmail", email: "me@work.com", displayName: "Work", color: "teal" }).id;
+    const sourceId = (await messageIds(backend))[0]!;
+    const d = (await client.call("drafts.save", { accountId: other, threadId: null, mode: "reply", inReplyToMessageId: sourceId, to: [ANA], cc: [], subject: "Re: Contract", bodyText: "Any news?" }))!;
+    await expect(client.call("compose.schedule", { accountId: other, to: [ANA], subject: d.subject, bodyText: "Any news?", inReplyToMessageId: sourceId, draftId: d.id, draftGeneration: d.generation!, draftRevision: d.revision, sendAt: NOW + HOUR, unlessReply: true })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(await backend.store.scheduled.list()).toEqual([]);
+  });
+
+  it("#2: a pass stopped early (a background check out of time) isn't a check of the mail", async () => {
+    const { backend, account } = await setup();
+    const checked = vi.spyOn(backend, "mailChecked");
+    vi.useRealTimers();
+    await backend.syncAccount(account, undefined, { signal: AbortSignal.abort() });
+    expect(checked).not.toHaveBeenCalled();
+    await backend.syncAccount(account);
+    expect(checked).toHaveBeenCalledWith(account, expect.any(Number));
+  });
+
+  it("#6: a held send moved to a later time waits for that time, never a timer that fires at once again and again", async () => {
+    const { backend, client, checks, advance, reply } = await setup();
+    const d = await reply({ sendAt: NOW + HOUR });
+    await advance(HOUR);
+    expect(checks).toHaveLength(1);
+    await client.call("scheduled.reschedule", { draftId: d.id, sendAt: NOW + 30 * HOUR });
+    await settle();
+    const looks = vi.spyOn(backend.store.scheduled, "list");
+    await advance(CHECK_AGAIN_MS + 1_000);
+    expect(looks.mock.calls.length).toBeLessThan(5);
+    expect(checks).toHaveLength(1);
+    expect((await client.call("scheduled.list", {})).items).toEqual([expect.objectContaining({ draftId: d.id })]);
+    expect((await client.call("scheduled.list", {})).items[0]!.checking).toBeUndefined();
+  });
+});
+
 describe("realReply (plan 435)", () => {
   const m = (subject: string, email = "ana@friends.com", bulk = false) => ({ subject, email, bulk });
   it("is a person's answer, not an out-of-office, a bounce or bulk mail", () => {

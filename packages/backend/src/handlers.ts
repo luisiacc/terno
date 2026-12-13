@@ -1423,6 +1423,8 @@ export function createHandlers(b: Backend): Handlers {
       const params = ctx.origin === "renderer" ? p : { ...p, bodyHtml: undefined, authoredText: undefined };
       // plan 435: only a reply waits on one (a new message or a forward has nobody to wait on)
       if (unlessReply && p.inReplyToMessageId === undefined) throw new RpcError("BAD_REQUEST", L("errors.scheduledUnlessReplyNeedsReply"));
+      // …and from the account its conversation is in: sent from another, the reply would never be seen (Codex code review #1)
+      if (unlessReply && (await b.store.drafts.sourceContext(p.inReplyToMessageId!))?.accountId !== p.accountId) throw new RpcError("BAD_REQUEST", L("errors.scheduledUnlessReplyOtherAccount"));
       // plan 293: refused now, not at its time
       await b.assertGmailSendable(p.accountId, p.attachments);
       const r = await b.scheduled.schedule(params, sendAt, false, unlessReply === true);

@@ -9,6 +9,13 @@ export interface Later {
   unlessReply?: boolean;
 }
 
+/**
+ * Plan 435: a draft that can wait for an answer: a reply, still in its conversation (sent from another account it has
+ * none: Terno would never see the answer there)
+ */
+export const canWaitForReply = (d: { mode: string; inReplyToMessageId?: number | null; threadId: number | null }): boolean =>
+  (d.mode === "reply" || d.mode === "replyAll") && d.inReplyToMessageId != null && d.threadId !== null;
+
 /** Plan 435: "Don't send if they reply", remembered on this device (off, the default, isn't stored). */
 const STORAGE_KEY = "terno:send-unless-reply";
 

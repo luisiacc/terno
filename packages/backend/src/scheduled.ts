@@ -176,6 +176,8 @@ export class ScheduledSends {
   private conditional = new Map<number, number>();
   /** plan 435: conversations that changed since the last look, among those */
   private replyThreads = new Set<number>();
+  /** plan 435: shared sends given back for want of a mail check: said once their cancel settles (Codex code review #7) */
+  private readonly uncheckedCancels = new Set<number>();
   /** plan 435: shared sends the person cancelled here (their settling never says someone replied) */
   private readonly ownCancels = new Set<number>();
   /** plan 435: conditional sends due and held for their account's mail to be checked: since when, the account, and the next look */
@@ -299,6 +301,8 @@ export class ScheduledSends {
       if ((await this.host.store.scheduled.get(draftId))?.syncId) this.shared(draftId);
       this.waits.delete(draftId);
       this.holds.delete(draftId);
+      // a new time: its check starts again then (an old fallback would wake the timer at once, again and again: Codex code review #6)
+      this.unchecked.delete(draftId);
       this.poke();
     }
     return ok;
@@ -347,13 +351,15 @@ export class ScheduledSends {
     const s = (await store.scheduled.list()).find((x) => x.draftId === draftId);
     // plan 435: a conditional one cancelled for a reply (here, or by a device that saw it): who replied, once it's here too;
     // never for the person's own Don't send or Edit message
-    const forReply = outcome.kind === "cancelled" && !this.ownCancels.delete(draftId);
+    const unchecked = outcome.kind === "cancelled" && this.uncheckedCancels.delete(draftId);
+    const forReply = outcome.kind === "cancelled" && !unchecked && !this.ownCancels.delete(draftId);
     const reply = s && forReply && s.unlessAfter !== null && s.threadId !== null ? await this.replyIn(s).catch(() => null) : null;
     if (!s || !(await store.scheduled.settle(draftId, sendId, outcome.kind === "sent" ? "sent" : "back"))) return;
     this.ids.delete(draftId);
     this.unchecked.delete(draftId);
     if (outcome.kind === "givenBack") await this.noteFailure(s, new Error(outcome.message));
     if (reply) await this.noteReplied(s, reply);
+    if (unchecked) await this.noteFailure(s, new Error(L("errors.scheduledNoCheck").message), { kind: "unchecked" });
     this.host.draftsBack();
     this.poke();
   }
@@ -513,7 +519,8 @@ export class ScheduledSends {
         // claimed: by this Mac, its answer lost and nothing queued, it's reported given back (never sent, never unsure);
         // by another device, which checked for a reply itself, it's that device's now
         this.host.log("warn", "a scheduled send couldn't be cancelled after a reply", error instanceof Error ? error.message : error);
-        await this.share.failed(row, new Error(L("errors.scheduledReplied", { name: replier(reply) }).message)).catch(() => {});
+        // (no name: the reason travels to the other devices through Terno's server: Codex code review #8)
+        await this.share.failed(row, new Error(L("errors.scheduledRepliedSomeone").message)).catch(() => {});
         return false;
       }
     }
@@ -529,13 +536,17 @@ export class ScheduledSends {
   /** plan 435: held a day for its mail to be checked: given back, never sent blind (a shared one cancelled on the object first) */
   private async cancelUnchecked(s: ScheduledSend, row: ScheduledRow): Promise<void> {
     if (row.syncId && this.share) {
+      // said when the cancel settles (now, or once Terno is reached): until then the draft isn't back
+      this.uncheckedCancels.add(s.draftId);
       try {
         if ((await this.share.cancel(row)) === "cancelled") this.ids.delete(s.draftId);
       } catch (error) {
+        this.uncheckedCancels.delete(s.draftId);
         this.host.log("warn", "an unchecked scheduled send couldn't be cancelled", error instanceof Error ? error.message : error);
-        return;
       }
-    } else if (!(await this.host.store.scheduled.delete(s.draftId))) return;
+      return;
+    }
+    if (!(await this.host.store.scheduled.delete(s.draftId))) return;
     this.ids.delete(s.draftId);
     await this.noteFailure(s, new Error(L("errors.scheduledNoCheck").message), { kind: "unchecked" });
     this.host.draftsBack();
@@ -572,7 +583,8 @@ export class ScheduledSends {
     for (const [draftId] of this.waits) if (!list.some((s) => s.draftId === draftId)) this.waits.delete(draftId);
     const skew = this.share?.skew() ?? 0;
     for (const s of list) {
-      const at = held.get(s.draftId) ?? this.waits.get(s.draftId) ?? this.unchecked.get(s.draftId)?.next ?? dueAt(s, skew);
+      // (a check's fallback never before its time: a send moved later waits for that, Codex code review #6)
+      const at = held.get(s.draftId) ?? this.waits.get(s.draftId) ?? Math.max(this.unchecked.get(s.draftId)?.next ?? 0, dueAt(s, skew));
       const when = at <= now && tried.has(s.draftId) ? now + 60_000 : at;
       if (when < next) next = when;
     }

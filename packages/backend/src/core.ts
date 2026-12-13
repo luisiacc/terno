@@ -3610,8 +3610,9 @@ export class BackendCore {
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
         breadcrumb("sync", "sync.done", { accountKind, durationMs: performance.now() - started });
         void this.forwardHomes.passDone(accountId, passStartedAt, newMail).catch(() => {});
-        // plan 435: what came before this pass began is here now (a quick pass, or one cut by going offline, isn't counted)
-        if (!o.quick && (this.connectivity.online || startedOffline)) this.mailChecked(accountId, passStartedAt);
+        // plan 435: what came before this pass began is here now (a quick pass, or one cut by going offline, isn't counted,
+        // nor one stopped early (a background check out of time, plan 381: Codex code review #2)
+        if (!o.quick && !o.signal?.aborted && (this.connectivity.online || startedOffline)) this.mailChecked(accountId, passStartedAt);
         this.evictions.passDone(accountId, pass);
         this.attention.prime(accountId);
         this.connectivity.succeeded(accountId);

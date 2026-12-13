@@ -187,9 +187,11 @@ export function scheduledReplies(db: Db, q: ScheduledReplies): ScheduledReply[] 
   const out: ScheduledReply[] = [];
   for (const threadId of threads) {
     // your own are left out before the bound, so they never crowd out someone else's
+    // by date alone (another device's), a range of the index; with a row mark too, the thread's rows (Codex code review #11)
+    const by = q.afterId === undefined ? "date > ?" : "(date > ? OR id > ?)";
     const rows = db.all<{ from_name: string; from_email: string; subject: string; is_bulk: number; list_id: string | null; date: number }>(
-      "SELECT from_name, from_email, subject, is_bulk, list_id, date FROM messages INDEXED BY messages_thread WHERE thread_id = ? AND (date > ? OR id > ?) AND is_sent = 0 AND is_draft = 0 AND is_spam = 0 AND is_trash = 0 ORDER BY date LIMIT ?",
-      threadId, q.after, q.afterId ?? Number.MAX_SAFE_INTEGER, SCAN_MAX,
+      `SELECT from_name, from_email, subject, is_bulk, list_id, date FROM messages INDEXED BY messages_thread WHERE thread_id = ? AND ${by} AND is_sent = 0 AND is_draft = 0 AND is_spam = 0 AND is_trash = 0 ORDER BY date LIMIT ?`,
+      ...(q.afterId === undefined ? [threadId, q.after, SCAN_MAX] : [threadId, q.after, q.afterId, SCAN_MAX]),
     );
     for (const r of rows) if (!own.has(addressKey(r.from_email)) && out.length < REPLIES_MAX) out.push({ name: r.from_name, email: r.from_email, subject: r.subject, bulk: r.is_bulk === 1 || r.list_id !== null, date: r.date });
   }
