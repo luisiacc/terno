@@ -171,6 +171,9 @@ describe("the repo walk", () => {
     const files = scannedFiles(ROOT);
     expect(files).toContain("apps/web/src/components/reader.tsx");
     expect(files).toContain("packages/backend/src/handlers.ts");
+    // plan 361: the blog is English only; the rest of the site is scanned
+    expect(files.filter((f) => f.startsWith("apps/site/src/blog/"))).toEqual([]);
+    expect(files).toContain("apps/site/src/parts/head.tsx");
     const skipped = files.filter((f) => /\.test\.tsx?$|\.d\.ts$|\/(e2e|e2e-web|fixtures|conformance|test)\/|^packages\/(mock-data|mcp)\/|^packages\/i18n\/src\/locales\//.test(f));
     expect(skipped).toEqual([]);
   });

@@ -62,7 +62,9 @@ export function Head({ route, copy, title, description, post }: { route: Route; 
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
       <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
       <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+      {/* i18n-ignore: the English-only blog's machine-readable copies (plan 361), titled for crawlers */}
       {route.page === "blog-index" && <link rel="alternate" type="text/plain" href={`${ORIGIN}/llms.txt`} title="Terno llms.txt" />}
+      {/* i18n-ignore: as above, an English-only article's Markdown copy */}
       {post && <link rel="alternate" type="text/markdown" href={`${ORIGIN}${blogMarkdownPath(post.slug)}`} title={`${post.title} (Markdown)`} />}
       <meta property="og:type" content={post ? "article" : "website"} />
       <meta property="og:site_name" content="Terno" />
