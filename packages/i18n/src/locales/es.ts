@@ -4778,7 +4778,6 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.reader.otherSpace": "Esta conversación es de una cuenta que no está en este espacio.",
   "mobile.reader.person": "Más sobre {name}",
   "mobile.tab.mail": "Correo",
-  "mobile.mailboxes": "Buzones",
   "mobile.drafts": "Borradores",
   "mobile.drafts.gone": "Este borrador ya se envió o se eliminó.",
   "mobile.drafts.openFailed": "No se pudo abrir este borrador. Inténtalo de nuevo.",

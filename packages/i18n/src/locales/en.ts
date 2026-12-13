@@ -4846,7 +4846,6 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.reader.otherSpace": "This conversation is in an account outside this space.",
   "mobile.reader.person": "More about {name}",
   "mobile.tab.mail": "Mail",
-  "mobile.mailboxes": "Mailboxes",
   "mobile.drafts": "Drafts",
   "mobile.drafts.gone": "This draft was sent or deleted.",
   "mobile.drafts.openFailed": "Couldn’t open this draft. Try again.",

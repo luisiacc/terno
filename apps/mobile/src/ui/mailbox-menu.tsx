@@ -1,6 +1,6 @@
 import { formatNumber, t } from "@terno/i18n";
 import { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { I18nManager, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
@@ -17,7 +17,8 @@ const CLOSE = { duration: 80, easing: Easing.out(Easing.quad) } as const;
 const WIDTH = 330;
 
 /**
- * Plan 419 §3: the Mail menu, a card under Mailboxes ⌄ at the screen's end: the accounts and Spaces, the mailboxes,
+ * Plan 419 §3: the Mail menu, a card under the Inbox's title at the bar's start (plan 429; it hung from a Mailboxes ⌄
+ * button at the end): the accounts and Spaces, the mailboxes,
  * the provider's labels, the categories, Folders, one to a line. A hairline between every two rows. A press ticks (a
  * selection haptic) and closes it, then does what the row says, once it has gone (never a push under a closing modal).
  * It opens from its corner (opacity and a 0.96 scale over 100 ms; opacity alone under Reduce Motion) and fades away; a
@@ -63,7 +64,7 @@ export function MailboxMenu({ open, top, sections, onClose, onRow }: { open: boo
       <Animated.View
         accessibilityViewIsModal
         onAccessibilityEscape={() => close(null)}
-        style={[styles.card, card, { top, width: Math.min(WIDTH, width - 24), maxHeight: room, backgroundColor: p.cell, shadowColor: "#000" }, { transformOrigin: "top right" }]}
+        style={[styles.card, card, { top, width: Math.min(WIDTH, width - 24), maxHeight: room, backgroundColor: p.cell, shadowColor: "#000" }, { transformOrigin: I18nManager.isRTL ? "top right" : "top left" }]}
       >
         <ScrollView accessibilityRole="menu" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           {sections.map((s, i) => (
@@ -132,7 +133,7 @@ function Item({ row, onPress }: { row: MenuRow; onPress: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  card: { position: "absolute", right: 12, borderRadius: 18, shadowOpacity: 0.16, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 12, overflow: "visible" },
+  card: { position: "absolute", start: 12, borderRadius: 18, shadowOpacity: 0.16, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 12, overflow: "visible" },
   content: { paddingVertical: 6 },
   title: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4, fontWeight: "600" },
   line: { flexDirection: "row", paddingHorizontal: 6 },

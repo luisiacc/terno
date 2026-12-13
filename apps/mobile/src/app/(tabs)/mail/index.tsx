@@ -5,7 +5,7 @@ import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { memo, useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useBoot, useCounts } from "../../../lib/boot";
 import { followupsQuestion, followupsShown, lateCount } from "../../../lib/followups";
 import { mailAccount, useMailScope } from "../../../lib/mail-scope";
@@ -19,17 +19,16 @@ import { usePalette } from "../../../theme";
 import { ConnectionLine } from "../../../ui/connection-line";
 import { BarTitle, barTitled } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
-import { Icon } from "../../../ui/icon";
+import { InboxTitle } from "../../../ui/inbox-title";
 import { MailboxMenu } from "../../../ui/mailbox-menu";
 import { PillTabs } from "../../../ui/pill-tabs";
 import { ThreadList } from "../../../ui/thread-list";
-import { type } from "../../../ui/type";
 
 const PAGES: Record<Page, string> = { drafts: DRAFTS_ROUTE, followups: FOLLOWUPS_ROUTE, toSort: TO_SORT_ROUTE };
 
 /**
- * Plan 419: the Mail tab opens on the Inbox, all accounts' (the Space's while one is on). The bar says which Inbox, and
- * Mailboxes ⌄ opens the menu: another account or Space re-scopes it in place, any other mailbox opens over it. Under the
+ * Plan 419: the Mail tab opens on the Inbox, all accounts' (the Space's while one is on). The bar's title says which Inbox
+ * and opens the menu (plan 429, the owner's: it was a Mailboxes ⌄ button at the bar's end): another account or Space re-scopes it in place, any other mailbox opens over it. Under the
  * bar, soft pills split it: Inbox (without its newsletters), Newsletters, Promotions (Gmail's, where an account in scope
  * separates them) and All. A pill once shown stays mounted while the scope holds, so its pages and scroll stay.
  */
@@ -70,12 +69,12 @@ export default function Inbox() {
   // navigator's header), and a list not chosen renders nothing
   const compose = useMemo(() => ({ accountId: scope.accountId }), [scope.accountId]);
   const openMenu = useCallback(() => setMenu(true), []);
-  const lead = useMemo(() => <MenuButton open={menu} onPress={openMenu} />, [menu, openMenu]);
+  const titled = useMemo(() => <InboxTitle title={title} scope={scope.label} open={menu} onPress={openMenu} />, [title, scope.label, menu, openMenu]);
   return (
     <>
       <Stack.Screen options={barTitled(title, p)} />
-      <TitleOf title={title} scope={scope.label} />
-      <HeaderActions compose={compose} settings lead={lead} />
+      <BarTitle>{titled}</BarTitle>
+      <HeaderActions compose={compose} settings />
       <View style={[styles.page, { backgroundColor: p.bg }]}>
         {pills.length > 1 && <PillTabs tabs={pills} chosen={pill} onChoose={choose} label={title} />}
         {shown.map((x) => (
@@ -90,7 +89,7 @@ export default function Inbox() {
 }
 
 /**
- * Mailboxes ⌄'s menu and what it reads: the scope's counts, Follow-ups' late and listed, asked once so it opens with them,
+ * The title's menu and what it reads: the scope's counts, Follow-ups' late and listed, asked once so it opens with them,
  * then again on their events only while it's open (plan 425, Codex review 10); the Inbox doesn't render for them.
  */
 function InboxMenu({ open, top, onClose, onRow }: { open: boolean; top: number; onClose: () => void; onRow: (row: MenuRow) => void }) {
@@ -127,39 +126,7 @@ const PillList = memo(function PillList({ pill, reads, arriving, active }: { pil
 
 const CONNECTION = <ConnectionLine />;
 
-/** the bar's start: the mailbox, the scope small under it (B, plan 419 §1) */
-const TitleOf = memo(function TitleOf({ title, scope }: { title: string; scope: string }) {
-  const p = usePalette();
-  const words = (
-    <View accessible accessibilityRole="header" accessibilityLabel={`${title}, ${scope}`} style={styles.title}>
-      <Text numberOfLines={1} style={[type.title3, styles.name, { color: p.ink }]}>
-        {title}
-      </Text>
-      <Text numberOfLines={1} style={[type.footnote, { color: p.ink2 }]}>
-        {scope}
-      </Text>
-    </View>
-  );
-  return <BarTitle>{words}</BarTitle>;
-});
-
-/** Mailboxes ⌄, in words, so it says what's inside */
-function MenuButton({ open, onPress }: { open: boolean; onPress: () => void }) {
-  const p = usePalette();
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.mailboxes")} accessibilityHint={t("mobile.mail.menu.hint")} accessibilityState={{ expanded: open }} hitSlop={8} onPress={onPress} style={({ pressed }) => [styles.menuButton, { opacity: pressed ? 0.6 : 1 }]}>
-      <Text numberOfLines={1} style={[type.body, { color: p.accent }]}>
-        {t("mobile.mailboxes")}
-      </Text>
-      <Icon name="down" size={12} color={p.accent} />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   page: { flex: 1 },
   hidden: { display: "none" },
-  title: { maxWidth: 170, paddingLeft: Platform.OS === "ios" ? 4 : 0 },
-  name: { fontWeight: "600" },
-  menuButton: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4, minHeight: 44 },
 });
