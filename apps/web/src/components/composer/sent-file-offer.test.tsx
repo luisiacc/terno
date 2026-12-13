@@ -15,7 +15,8 @@ vi.mock("~/lib/snack", async (importOriginal) => ({ ...await importOriginal<type
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 const { SentFileOfferLine } = await import("./sent-file-offer");
-const { useSentFileOffer, resetSentFileOffers, findPartAgain, reachesOnlyThoseWhoHadIt } = await import("~/lib/sent-file-offer");
+const { useSentFileOffer, resetSentFileOffers, findPartAgain, reachesOnlyThoseWhoHadIt, readAsk } = await import("~/lib/sent-file-offer");
+const { ReplyOffers } = await import("./reply-offers");
 const { createDraft, editDraft, flushDraft, forgetDraft, setDraftTransport, useDrafts } = await import("~/lib/drafts");
 const { replyFields } = await import("~/lib/compose-fields");
 const { getApp, setApp } = await import("~/state/app");
@@ -175,12 +176,6 @@ it("a part read again is found by what it is and its place among twins", () => {
 });
 
 describe("Codex code review", () => {
-  it("a picture Terno placed in a text is never offered (its content id would hide it from the chips and the send)", async () => {
-    sent = [sentBefore({ files: [{ ...file, filename: "chart.png", mime: "image/png", contentId: "terno-img-0b7f2c1e-1111-4222-8333-444455556666@terno" }] })];
-    await open(thread("Could you send me the chart again?"));
-    expect(line()).toBeNull();
-  });
-
   it("a preview isn't read for an ask: with no body yet, nothing is looked up", async () => {
     await open(thread("Thanks, got it. On Tue, Ana wrote: Could you resend the proposal?", { bodyText: null }));
     expect(line()).toBeNull();
@@ -255,5 +250,31 @@ describe("Codex code review", () => {
     expect(attach.hasAttribute("disabled")).toBe(false);
     expect(attach.getAttribute("aria-disabled")).toBe("true");
     await act(async () => { useAttachmentUploads.setState({ keys: new Set() }); });
+  });
+
+  it("round 2: an HTML message's quoted history isn't read as its ask; its own words still are", () => {
+    const flattened = "Thanks, I found it.\nOn Tue, Ana wrote:\nCould you resend the proposal?";
+    expect(readAsk(flattened, '<div>Thanks, I found it.</div><div class="gmail_quote">On Tue, Ana wrote:<blockquote>Could you resend the proposal?</blockquote></div>')).toBeNull();
+    expect(readAsk("Could you resend the proposal?\nOn Tue, I wrote: here", '<p>Could you resend the proposal?</p><div class="gmail_quote">On Tue, I wrote:<blockquote>here</blockquote></div>')).toEqual({ words: ["proposal"], kinds: [] });
+    expect(readAsk("Could you resend the proposal?", "<p>Could you resend the proposal?</p>")).toEqual({ words: ["proposal"], kinds: [] });
+  });
+
+  it("round 2: the file line coming or going never remounts a focused “Add … to Cc”", async () => {
+    const key = await open(thread("Could you send me the proposal again?"));
+    const offerFor = () => ({ choice: { message: sentBefore(), file }, name: "Ana", source: 3, threadId: 7 });
+    const bob = [A("Bob Lee", "bob@test.com")];
+    const mount = document.createElement("div");
+    document.body.append(mount);
+    const r = createRoot(mount);
+    await act(async () => { r.render(<ReplyOffers draftKey={key} accountId={1} ccAdds={bob} sentFile={null} />); });
+    const cc = mount.querySelector<HTMLElement>("[data-testid=compose-cc-others]")!;
+    cc.focus();
+    await act(async () => { r.render(<ReplyOffers draftKey={key} accountId={1} ccAdds={bob} sentFile={offerFor()} />); });
+    expect(mount.querySelector("[data-testid=compose-sent-file]")).not.toBeNull();
+    expect(document.activeElement).toBe(cc);
+    await act(async () => { r.render(<ReplyOffers draftKey={key} accountId={1} ccAdds={bob} sentFile={null} />); });
+    expect(document.activeElement).toBe(cc);
+    act(() => r.unmount());
+    mount.remove();
   });
 });

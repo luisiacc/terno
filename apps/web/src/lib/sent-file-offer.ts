@@ -1,11 +1,11 @@
-import { askedFileText, parseAddressList, pickSentFile, readFileAsk, type AttachmentRef, type MessageDetail, type SentFileChoice, type SentFilePart, type SentFiles, type ThreadDetail } from "@terno/core";
+import { askedFileText, parseAddressList, pickSentFile, readFileAsk, type AttachmentRef, type FileAsk, type MessageDetail, type SentFileChoice, type SentFilePart, type SentFiles, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
+import { withoutTrailingQuote } from "@terno/reader/quote-html";
 import { client } from "~/rpc/connection";
 import { useThreads } from "~/state/threads";
 import { attachStoredFiles } from "./attachments";
-import { isOwnImage, isSignaturePicture } from "./inline-images";
 import type { LocalDraft } from "./drafts";
 
 /**
@@ -48,7 +48,7 @@ function look(draftKey: string, accountId: number, source: number, threadId: num
   useSentFileOffers.setState((s) => ({ looks: keep(s.looks, key, { status: "loading" }) }));
   // a look that fails offers nothing (a suggestion, never an error) and isn't kept: the reply's next opening looks again
   void client.call("attachments.sentFiles", { accountId, replyTo: source, threadId, limit: SENT_FILES_LIMIT }).then(
-    ({ sent }) => useSentFileOffers.setState((s) => (s.looks[key] ? { looks: { ...s.looks, [key]: { status: "done", sent: offerable(sent) } } } : s)),
+    ({ sent }) => useSentFileOffers.setState((s) => (s.looks[key] ? { looks: { ...s.looks, [key]: { status: "done", sent } } } : s)),
     () => useSentFileOffers.setState((s) => {
       if (!s.looks[key]) return s;
       const looks = { ...s.looks };
@@ -58,21 +58,10 @@ function look(draftKey: string, accountId: number, source: number, threadId: num
   );
 }
 
-/**
- * What can be offered: never a picture Terno placed in a text or a signature (attached again, its content id would
- * hide it from the chips and the send; Codex code review). A message left with no file is left out.
- */
-function offerable(sent: readonly SentFiles[]): SentFiles[] {
-  return sent.flatMap((m) => {
-    const files = m.files.filter((f) => !isOwnImage(f) && !isSignaturePicture(f));
-    return files.length ? [files.length === m.files.length ? m : { ...m, files }] : [];
-  });
-}
-
 /** One message's files read again (after its bytes were asked of the mail server), kept for the look it came from. */
 async function readAgain(draftKey: string, accountId: number, offer: SentFileOffer): Promise<SentFiles | undefined> {
   const { sent } = await client.call("attachments.sentFiles", { accountId, replyTo: offer.source, threadId: offer.threadId, only: offer.choice.message.messageId, limit: 1 }).catch(() => ({ sent: [] as SentFiles[] }));
-  const fresh = offerable(sent)[0];
+  const fresh = sent[0];
   if (!fresh) return undefined;
   const key = lookKey(draftKey, accountId, offer.source);
   useSentFileOffers.setState((s) => {
@@ -81,6 +70,26 @@ async function readAgain(draftKey: string, accountId: number, offer: SentFileOff
     return { looks: { ...s.looks, [key]: { status: "done", sent: was.sent.map((m) => (m.messageId === fresh.messageId ? fresh : m)) } } };
   });
   return fresh;
+}
+
+/**
+ * The ask in what the asker wrote, or null. A text made from HTML has its quoted history flattened in (a blockquote
+ * reads as the asker's words), so an ask found there is read again from the HTML without its trailing history, the
+ * way the reader folds it (Codex code review). The HTML is parsed only when the text asks.
+ */
+export function readAsk(text: string | null, html: string | null): FileAsk | null {
+  if (text === null) return null;
+  const ask = readFileAsk(askedFileText(text));
+  if (!ask || !html) return ask;
+  const own = withoutTrailingQuote(html);
+  return own === null ? ask : readFileAsk(askedFileText(htmlLines(own)));
+}
+
+/** An HTML fragment's text, a line per block (sentences don't run into each other). */
+function htmlLines(html: string): string {
+  const { body } = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html");
+  for (const el of body.querySelectorAll("br, p, div, li, tr, h1, h2, h3, h4, h5, h6, blockquote, pre")) el.after("\n");
+  return body.textContent ?? "";
 }
 
 /** Whether the message a reply answers can ask for a file: someone else's, not Spam, Trash or a list's. */
@@ -122,9 +131,10 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
   const sourceId = replying ? d!.inReplyToMessageId! : null;
   const source = detail?.messages.find((m) => m.id === sourceId);
   // the body's own text: a preview flattens quoted history into what looks like a new ask (Codex code review)
-  const text = source && detail && canAsk(detail, source) ? source.bodyText : null;
+  const asking = !!source && !!detail && canAsk(detail, source);
+  const text = asking ? source.bodyText : null, html = asking ? source.bodyHtml ?? null : null;
   // read again only when the source's own words change (a body arriving after its headers)
-  const ask = useMemo(() => (text === null ? null : readFileAsk(askedFileText(text))), [text]);
+  const ask = useMemo(() => readAsk(text, html), [text, html]);
   const draftKey = d?.key ?? null, accountId = d?.accountId ?? null, asked = source?.id ?? null;
   const key = draftKey !== null && accountId !== null && asked !== null ? lookKey(draftKey, accountId, asked) : null;
   const found = useSentFileOffers((s) => (key ? s.looks[key] : undefined));

@@ -3,7 +3,7 @@ import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
 import { accountLabels } from "~/lib/account-labels";
 import { windowAccountList } from "~/state/space-scope";
-import type { Account, Address } from "@terno/core";
+import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { CloseButton } from "@terno/ui/components/close-button";
@@ -16,10 +16,10 @@ import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Later } from "~/lib/send-later";
-import { CcOthers, useReplyAllAdds } from "./composer/cc-others";
+import { useReplyAllAdds } from "./composer/cc-others";
 import { BeforeSend } from "./composer/before-send";
-import { SentFileOfferLine } from "./composer/sent-file-offer";
-import { useSentFileOffer, type SentFileOffer } from "~/lib/sent-file-offer";
+import { ReplyOffers } from "./composer/reply-offers";
+import { useSentFileOffer } from "~/lib/sent-file-offer";
 import { closesEmpty, collapseInlineDraft, composeFocusPending, finishComposeFocus, openCompose, reopenInlineDraft, sendDraft, useDraftsReturning } from "~/lib/compose";
 import { attachmentUploading } from "~/lib/attachments";
 import { authored, copyDraft, discardDraft, discardIfEmpty, draftEditsHeld, draftSenderLocked, editDraft, editDraftRecipients, restoreDiscarded, retryDraft, useDrafts, type BodyCheckpoint, type DraftFields, type LocalDraft } from "~/lib/drafts";
@@ -381,21 +381,6 @@ export function SaveState({ d }: { d: LocalDraft }) {
  * The quoted original: kept apart from the text, shown on demand, removable. `aside` (plan 353, the reply's "Add … to Cc")
  * sits at the far end of the same line, and wraps under it, still at the far end, when the line is too narrow for both.
  */
-/** Plans 353 and 434: what a reply offers on the quote's line, at its far end; both wrap together, right-aligned, when there's no room. */
-function ReplyOffers({ draftKey, accountId, ccAdds, sentFile }: { draftKey: string; accountId: number; ccAdds: readonly Address[]; sentFile: SentFileOffer | null }) {
-  const cc = ccAdds.length ? <CcOthers draftKey={draftKey} adds={ccAdds} /> : null;
-  if (!sentFile) return cc;
-  const file = <SentFileOfferLine draftKey={draftKey} accountId={accountId} offer={sentFile} />;
-  if (!cc) return file;
-  return (
-    // the pair keeps the one right edge (mr-1.5) the lone offers keep
-    <div className="mr-1.5 ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-x-3 [&>*]:mr-0 [&>*]:ml-0">
-      {file}
-      {cc}
-    </div>
-  );
-}
-
 export function DraftTail({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center has-[[data-draft-actions]]:pb-3">
