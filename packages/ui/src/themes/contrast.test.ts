@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { contrast, parseColor, withAlpha } from "./color";
-import { AI_CARD_FILL_DARK, AI_CARD_FILL_LIGHT, BOUNDARY_STEPS, boundaryStep, composite, contrastFailures, CONTRAST_PAIRS, CONTROL_EDGES, FIELD_WASH, PLACEHOLDER, PLACEHOLDER_FLOOR, RATED_PALETTES, SNACK_PILL, SNACK_TRACK, SNACK_TRACK_FLOOR, STAR_ON_ROWS, SURFACE_STEPS, surfaceStep } from "./contrast";
+import { AI_CARD_FILL_DARK, AI_CARD_FILL_LIGHT, BOUNDARY_STEPS, boundaryStep, composite, contrastFailures, CONTRAST_PAIRS, CONTROL_EDGES, FIELD_WASH, PLACEHOLDER, PLACEHOLDER_FLOOR, RATED_PALETTES, SNACK_PILL, SNACK_TRACK, SNACK_TRACK_FLOOR, STAR_ON_ROWS, SURFACE_STEPS, surfaceStep, SWITCH_OFF } from "./contrast";
 import { DESIGNS } from "../designs/index";
 import { AI_MIN_CHROMA, resolveCustomTheme, THEMES } from "./registry";
 
@@ -17,11 +17,19 @@ describe("WCAG AA in every built-in theme", () => {
     expect(contrastFailures(THEMES.find((t) => t.id === id)!, STAR_ON_ROWS)).toEqual([]);
   });
 
-  it.each(["graphite-light", "graphite-dark", "relief-light", "relief-dark"])("%s draws unchecked boxes and off switches at 3:1", (id) => {
-    const theme = THEMES.find((t) => t.id === id)!;
-    expect(contrastFailures(theme, CONTROL_EDGES)).toEqual([]);
-    // the off switch's track is 80% of it in dark (switch.tsx)
-    if (theme.mode === "dark") expect(contrast(withAlpha(parseColor(theme.tokens["control-edge"]), 0.8), theme.tokens.popover, theme.tokens.background)).toBeGreaterThanOrEqual(3);
+  it.each(["graphite-light", "graphite-dark", "relief-light", "relief-dark"])("%s draws unchecked boxes at 3:1", (id) => {
+    expect(contrastFailures(THEMES.find((t) => t.id === id)!, CONTROL_EDGES)).toEqual([]);
+  });
+
+  it.each(THEMES.map((t) => [t.id, t] as const))("%s draws an off switch's track at 3:1 (plan 435, the UI rating)", (_id, theme) => {
+    expect(contrastFailures(theme, SWITCH_OFF)).toEqual([]);
+    // where the control edge already holds it (Graphite, Relief), the track is that edge, unchanged
+    if (contrastFailures(theme, ["background", "card", "popover", "accent"].map((bg) => ({ fg: "control-edge" as const, bg: bg as "card", min: 3 }))).length === 0) expect(theme.tokens["switch-off"]).toBe(theme.tokens["control-edge"]);
+  });
+
+  it("a custom palette's off switch holds 3:1 too", () => {
+    const custom = resolveCustomTheme({ id: "custom-test", name: "Pale", extends: "lumen-light", mode: "light", tokens: { background: "#fbfaf7", card: "#ffffff", popover: "#ffffff", input: "#ecebe6" } } as never);
+    expect(contrastFailures(custom, SWITCH_OFF)).toEqual([]);
   });
 
   it("control-edge is input, and its hover the ink at 30%, in every other palette, so no other design's controls moved", () => {

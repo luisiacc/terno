@@ -88,6 +88,8 @@ export const THEME_TOKENS = [
   "sidebar-glyph",
   "control-edge",
   "control-edge-hover",
+  // plan 435 (after the UI rating): an off switch's track, at 3:1 on the surfaces a switch sits on, in every palette
+  "switch-off",
   "popover-glass",
   // plan 08: error and "saved" text that reads on tint groups too
   "destructive-ink",

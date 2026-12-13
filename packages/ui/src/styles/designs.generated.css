@@ -168,8 +168,8 @@
   --depth-thumb-dark: var(--foreground);
   --depth-thumb-dark-shade: color-mix(in oklab, var(--foreground) 88%, var(--background));
   --depth-thumb-chip: 1;
-  --depth-track: var(--control-edge);
-  --depth-track-dark: color-mix(in oklab, var(--control-edge) 80%, transparent);
+  --depth-track: var(--switch-off);
+  --depth-track-dark: var(--switch-off);
   --depth-switch-off: 0 0 transparent;
   --depth-switch-on: inset 0 1px var(--highlight);
   --depth-well: 0 0 transparent;
@@ -347,8 +347,8 @@
   --depth-thumb-dark: var(--foreground);
   --depth-thumb-dark-shade: color-mix(in oklab, var(--foreground) 88%, var(--background));
   --depth-thumb-chip: 1;
-  --depth-track: var(--control-edge);
-  --depth-track-dark: color-mix(in oklab, var(--control-edge) 80%, transparent);
+  --depth-track: var(--switch-off);
+  --depth-track-dark: var(--switch-off);
   --depth-switch-off: 0 0 transparent;
   --depth-switch-on: inset 0 1px var(--highlight);
   --depth-well: 0 0 transparent;
@@ -526,8 +526,8 @@
   --depth-thumb-dark: var(--foreground);
   --depth-thumb-dark-shade: color-mix(in oklab, var(--foreground) 88%, var(--background));
   --depth-thumb-chip: 1;
-  --depth-track: var(--control-edge);
-  --depth-track-dark: color-mix(in oklab, var(--control-edge) 80%, transparent);
+  --depth-track: var(--switch-off);
+  --depth-track-dark: var(--switch-off);
   --depth-switch-off: 0 0 transparent;
   --depth-switch-on: inset 0 1px var(--highlight);
   --depth-well: 0 0 transparent;
@@ -707,7 +707,7 @@
   --depth-thumb-chip: 0;
   --depth-track: color-mix(in oklab, var(--control-edge) 50%, var(--background));
   --depth-track-dark: color-mix(in oklab, var(--control-edge) 40%, var(--background));
-  --depth-switch-off: inset 0 1px 2px var(--shadow-color), inset 0 0 0 1px var(--control-edge), 0 1px var(--highlight);
+  --depth-switch-off: inset 0 1px 2px var(--shadow-color), inset 0 0 0 1px var(--switch-off), 0 1px var(--highlight);
   --depth-switch-on: inset 0 1px 2px color-mix(in oklab, var(--shadow-color) 80%, transparent), inset 0 0 0 1px var(--depth-rim), 0 1px var(--highlight);
   --depth-well: inset 0 1px 2px var(--shadow-color), inset 0 0 0 1px color-mix(in oklab, var(--shadow-color) 60%, transparent), 0 1px var(--highlight);
   --depth-field: inset 0 1px 2px color-mix(in oklab, var(--shadow-color) 70%, transparent), 0 1px color-mix(in oklab, var(--highlight) 70%, transparent);
@@ -884,8 +884,8 @@
   --depth-thumb-dark: var(--foreground);
   --depth-thumb-dark-shade: color-mix(in oklab, var(--foreground) 88%, var(--background));
   --depth-thumb-chip: 1;
-  --depth-track: var(--control-edge);
-  --depth-track-dark: color-mix(in oklab, var(--control-edge) 80%, transparent);
+  --depth-track: var(--switch-off);
+  --depth-track-dark: var(--switch-off);
   --depth-switch-off: 0 0 transparent;
   --depth-switch-on: inset 0 1px var(--highlight);
   --depth-well: 0 0 transparent;
@@ -1063,8 +1063,8 @@
   --depth-thumb-dark: var(--foreground);
   --depth-thumb-dark-shade: color-mix(in oklab, var(--foreground) 88%, var(--background));
   --depth-thumb-chip: 1;
-  --depth-track: var(--control-edge);
-  --depth-track-dark: color-mix(in oklab, var(--control-edge) 80%, transparent);
+  --depth-track: var(--switch-off);
+  --depth-track-dark: var(--switch-off);
   --depth-switch-off: 0 0 transparent;
   --depth-switch-on: inset 0 1px var(--highlight);
   --depth-well: 0 0 transparent;

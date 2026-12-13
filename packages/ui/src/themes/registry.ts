@@ -316,6 +316,17 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
   // plan 137: an unchecked box's edge and an off switch's track; `input` also tints fields, so a palette that holds these to 3:1 sets this instead
   def("control-edge", () => o("input"));
   def("control-edge-hover", () => withAlpha(o("foreground"), 0.3));
+  // plan 435 (after the UI rating): an off switch's track holds 3:1 (non-text contrast) on the background, a card and a
+  // menu in every palette: the control edge where it already does (Graphite's, Relief's), else the ink at the lowest
+  // alpha from 30% that does. Unchecked boxes keep `control-edge` (plan 137)
+  def("switch-off", () => {
+    // the menu row's keyboard fill too: the switch sits in a row the arrows light (send later's "unless they reply")
+    const accent = o("accent").alpha < 1 ? rgbToOklch(composite(oklchToRgb(o("accent")), { ...oklchToRgb(opaquePopover()), alpha: 1 })) : o("accent");
+    const surfaces = [bg, formatOklch(o("card")), formatOklch(opaquePopover()), formatOklch(accent)];
+    if (surfaces.every((s) => contrast(o("control-edge"), s, bg) >= 3)) return o("control-edge");
+    // (3.1: an ink at 3.0 here read 2.97 once composited and rounded to sRGB in the browser, as primary-hover's 4.55 below)
+    return withAlpha(o("foreground"), Math.max(...surfaces.map((s) => alphaOver(o("foreground"), s, bg, 3.1, 0.3))));
+  });
   def("sidebar-glyph", () => stepUntil(o("sidebar-primary"), [formatOklch(o("sidebar")), formatOklch(o("sidebar-accent")), hovered], 3, bg, o("muted-foreground"), light));
   // plan 94: toward its text while that still reads at 4.5:1, else away from it (a fill already near 4.5:1 can only darken)
   def("primary-hover", () => {

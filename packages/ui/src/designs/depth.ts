@@ -89,8 +89,9 @@ export const DEPTHS: Record<DepthId, Record<DepthVar, string>> = {
     "--depth-thumb-dark": "var(--foreground)",
     "--depth-thumb-dark-shade": "color-mix(in oklab, var(--foreground) 88%, var(--background))",
     "--depth-thumb-chip": "1",
-    "--depth-track": "var(--control-edge)",
-    "--depth-track-dark": "color-mix(in oklab, var(--control-edge) 80%, transparent)",
+    // plan 435 (after the UI rating): the off track at 3:1 in every palette, both modes (the token is each mode's)
+    "--depth-track": "var(--switch-off)",
+    "--depth-track-dark": "var(--switch-off)",
     "--depth-switch-off": NONE,
     "--depth-switch-on": "inset 0 1px var(--highlight)",
     "--depth-well": NONE,
@@ -118,7 +119,8 @@ export const DEPTHS: Record<DepthId, Record<DepthVar, string>> = {
     "--depth-thumb-chip": "0",
     "--depth-track": "color-mix(in oklab, var(--control-edge) 50%, var(--background))",
     "--depth-track-dark": "color-mix(in oklab, var(--control-edge) 40%, var(--background))",
-    "--depth-switch-off": `inset 0 1px 2px var(--shadow-color), inset 0 0 0 1px var(--control-edge), 0 1px var(--highlight)`,
+    // its rim is the 3:1 edge (plan 435: the switch's own token, so it holds whatever palette Relief wears)
+    "--depth-switch-off": `inset 0 1px 2px var(--shadow-color), inset 0 0 0 1px var(--switch-off), 0 1px var(--highlight)`,
     "--depth-switch-on": `inset 0 1px 2px ${mix("--shadow-color", 80)}, inset 0 0 0 1px var(--depth-rim), 0 1px var(--highlight)`,
     "--depth-well": WELL,
     "--depth-field": `inset 0 1px 2px ${mix("--shadow-color", 70)}, 0 1px ${mix("--highlight", 70)}`,
