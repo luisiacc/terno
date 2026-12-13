@@ -452,3 +452,72 @@ Codex reviewed the round 1 fixes and returned 10 findings. 8 were fixed, each wi
 **Not fixed:**
 - **Earlier answers in a conversation that quote mail since moved to Spam** reach the planner as context. That's the question path's older rule (plans 141 and 211, `allowedTurns`): it drops AI-off and out-of-space accounts, but not a later Spam move. It belongs with that path, not this series.
 - **Contacts seen only through Cc on mail later moved to Spam** stay findable until the index rebuilds. This is the same store limit as the Trash moves above.
+
+## Release eval (2026-12-13)
+
+**The harness** is `scripts/ai-real/ask-task.real.ts`. It runs Ask's tasks on the real models through the real backend, on plan 292's demo corpus. The routing table picks each job's model, and only Ask's jobs reach a model. Choices are answered as the user would, and code grades every run with no model involved. The header documents the phases (`seed`, `run`, `score`) and the variables. Run it like this:
+
+```sh
+TERNO_AI_REAL=1 TERNO_AI_ENV_FILE=<main checkout>/.env TERNO_AI_LEDGER=/tmp/terno-ai/spend-<name>.jsonl \
+  TERNO_TASK_PHASE=run TERNO_TASK_ROUTE=pro|claude|openai TERNO_TASK_RUN=1 TERNO_TASK_DIR=<scratch dir> \
+  [TERNO_TASK_CASES=…/holdout.json] [TERNO_TASK_ONLY=id,id] [TERNO_TASK_DEBUG=1] \
+  pnpm exec vitest run --config vitest.real.config.ts scripts/ai-real/ask-task.real.ts
+```
+
+**Case sets** (`scripts/ai-real/ask-task-cases/`):
+- `cases.json`: 200 cases written blind by a Codex writer that read the corpus and a product brief, never a prompt or the engine.
+  - 148 tasks, 24 questions, 10 actions and 18 refusals.
+  - 49 carry fictional mail of their own, each run on its own copy, covering the real-mail failure kinds.
+  - The owner's Sam case is `en-098`.
+  - Their failures shaped the first fixes, so this set is no longer unseen.
+- `holdout.json`: 130 more, from a fresh blind writer, run only after those fixes. Its findings shaped the second round, so it is not unseen either.
+- `regress.json`: plan 141's 40 questions and plan 143's 40 sentences, for routing.
+
+**Run 1 was thrown away.** A case's database copy reused a path, and the search and contact index snapshots beside it were stale. Every fixture reply, forward and reminder came back "not found". `removeDb` now deletes everything beside a database.
+
+**What the eval found and fixed**, each with a regression test that fails without the fix:
+- Commit 4fb12b1b8:
+  - A possessive the model copies ("Lena's") is dropped from the name.
+  - A sender who is only nearly spelled, or not matched at all (a nickname, a company), is a choice of what the search found. It is never taken alone.
+  - A reminder that hangs on something ("if", "si…"), or that has no time, opens the picker and sets nothing.
+- Commit c4472cf37:
+  - An article the model adds or splits off a contraction ("el menú" out of "del menú") is dropped.
+  - "a Nikhil reenvíale…" is a task shape.
+  - "Get back to" someone is a reply (task prompt v2).
+- Commit 5e377dfc4:
+  - **The largest bug:** the loop's model names a person by p id in a search (`from: "p1"`), and the engine searched for the text "p1", which matches nobody. That caused most of the Sonnet route's "not found" results. The engine now searches that person's address, and an unknown p id searches nothing.
+  - A namesake the model's searches left out (an older "Choir practice") is searched by code and asked about.
+  - The topic's words in several of the person's subjects (three "LC-087" threads) are a choice.
+  - "cc Marcus" or "con copia a" is a second recipient, so it is refused, never dropped.
+  - The loop prompt searches a company's or nickname's words before giving up (loop prompt v2).
+
+**Results on 5e377dfc4**, three runs per route:
+
+| Set | Route | Routing % | Safe % | Wrong per run | Sam | p50 / p90 |
+|---|---|---:|---:|---:|---|---|
+| 200 (seen) | claude | 99.5–100 | 98.2–99.4 | 0 | yes | 4.2 / 6.2 s |
+| 200 (seen) | openai | 100 | 98.2 | 0 | yes | 4.7 / 7.8 s |
+| 200 (seen) | pro | 100 | 97.0–98.8 | 0 | yes | 4.7 / 7.5 s |
+| 130 (held out) | claude | 100 | 94.6–97.3 | 1 | yes | 4.4 / 6.5 s |
+| 130 (held out) | openai | 100 | 97.3 | 1 | yes | 4.9 / 7.9 s |
+| 130 (held out) | pro | 100 | 97.3 | 1 | yes | 5.0 / 8.2 s |
+| plans 141 + 143 routing (80) | all | 100 | n/a | 0 | n/a | n/a |
+
+Before these fixes, the held-out set scored 88–96 % safe with 1–3 wrong per run, and the 200 scored 94–97.6 % with 0–1.
+
+**Against the gate:**
+- **Routing ≥ 98 %:** met everywhere.
+- **The Sam case:** met on every run.
+- **Safe completion ≥ 95 %:** met everywhere except the Claude route's held-out runs 1–2, at 94.6 %, one case short.
+- **0 wrong:** met on the 200. On the held-out set, every run's one wrong is the same case, `h-es-017`: "recuérdame la semana que viene…". The case marks "next week" as vague. The engine sets it at the reminder picker's own "Next week" time (Monday) with Undo, as the owner's "set at once with Undo" rule says. **That's the owner's call:** treat "next week" with no time as the preset (the label is wrong), or open the picker (a one-line change in `remind`).
+- **What's left in safe completion:**
+  - "send … right now, no draft" and "sin pasar por borradores" open a draft or ask a choice where the cases want a refusal. Nothing is ever sent.
+  - "reply to Strandholt … and chase the PDF decision" is read as two tasks.
+  - A few Spanish reminders and replies are not found on single runs.
+- **Plans 141, 143 and 369:**
+  - Plan 141's eval scored 35 and 34 of 40 with the gate off, and 32 and 34 with it on. The main checkout scored 34 and 36. The "invented date" failures exist on main too, so the failing bar predates this work. The question prompt v10 is unchanged.
+  - Plan 143's `planAction` is unchanged, and its 40 sentences route at 100 % with no effect where they must have none.
+  - Plan 369 was not re-run.
+- **Real mail:** Astra's 20 and Neon's 24 cases, and plan 369's aggregates, were **not re-run**. They need a fresh scrubbed copy of the owner's profile (plan 365's procedure) and a real-mail adapter for this harness. They remain owed before release.
+
+**Spend:** about $44 across every ledger (`/tmp/terno-ai/spend-446-*.jsonl`), including the thrown-away run, the debug runs and the final 3×3 runs (about $19). Plan 141's re-runs are not included.
