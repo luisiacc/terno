@@ -1,6 +1,6 @@
 # Plan 446: Ask does things (a versatile ⌘K Ask)
 
-- **Status:** planned and not built. **Agreed by all three planners on 2026-12-13** (`drafts/446-{astra,neon}-r5.md`). Two owner questions are open at the end. Claude merged two independent drafts by Astra (GPT-6.3 Astra) and Neon (Gemini 4 Neon). They went through a cross-critique round on a scrubbed copy of the owner's real mailbox, then two reviews of the merge: round 3 (16 objections) and round 4 (5 blockers), all taken in the revision sections at the end. Sources: `drafts/446-brief.md`, `drafts/446-{astra,neon}{,-r2,-r3}.md`.
+- **Status:** being built. **Agreed by all three planners on 2026-12-13** (`drafts/446-{astra,neon}-r5.md`); the owner answered both open questions the same day (Sol for Pro's tasks; reminders set at once with Undo). Claude merged two independent drafts by Astra (GPT-6.3 Astra) and Neon (Gemini 4 Neon). They went through a cross-critique round on a scrubbed copy of the owner's real mailbox, then two reviews of the merge: round 3 (16 objections) and round 4 (5 blockers), all taken in the revision sections at the end. Sources: `drafts/446-brief.md`, `drafts/446-{astra,neon}{,-r2,-r3}.md`.
 - **Builds on:** 131 (AI tasks), 133 and 163 (drafting, write in draft), 141 (Ask), 143 (actions in plain English), 87 (reminders), 94 (Send Later), 168 and 298 (routing), 202 (OpenAI effort), 291 (caching), 326 and 382 (spaces), 362 (outage keeps the queue), 365 and 369 (Ask on real mail).
 
 ## The request
@@ -227,13 +227,13 @@ It never sends, deletes in a chain, drafts in bulk, unsubscribes, goes to the we
 | Gate | local | local | local | local | local |
 | askPlan (both prompts) | Haiku 5.5 | Haiku 5.5 | Haiku 5.5 | Luna | the user's model |
 | Ask answer | Sonnet 5.5 | Sonnet 5.5 | Sonnet 5.5 | Luna | the user's model |
-| **Task engine (`askTask`)** | **Sol low, or Sonnet low (owner's call, question 1)** | Sonnet low | Sonnet low | Sol low | the user's model |
+| **Task engine (`askTask`)** | **Sol low (owner, 2026-12-13)** | Sonnet low | Sonnet low | Sol low | the user's model |
 | Writer | Sonnet 5.5 | Sonnet 5.5 | Sonnet 5.5 | Sol | the user's model |
 | People, accounts, ties, times, effects | Terno | Terno | Terno | Terno | Terno |
 
 - **What the evidence says about Sol and Sonnet on Pro.** In the hybrid engine this plan adopts, Sol was more accurate on real mail: 23/24 with 0 wrong, against 20/24 with 1 wrong. Cost and latency came out even ($0.0083 vs $0.0080 a task; first-word p90 7.5 vs 7.4 s). Sol's 22%-cheaper and 3.3 s-faster figures are from the pure loop, and Astra's $0.23 a month saving is from the fixed proposal. Neither applies here.
 - **What Sol costs in principle.** A task's words go to OpenAI, then the writer's call goes to Anthropic. A task that turns out to be a question goes to OpenAI and then to Haiku and Sonnet, so two companies have seen it. Plan 141 §6 keeps questions to one company, and the narrow shortcut with its 0%-leak gate (§1) keeps that rare, not impossible.
-- **If Sol is chosen:**
+- **Sol is chosen (owner, 2026-12-13), so:**
   - `keyedRoute` gets an explicit managed override for `askTask` (`packages/core/src/ai-routing.ts:98–122`). `askTask` stays out of `SMALL_JOBS`, so keyed routing gives it to Claude unless the managed override applies.
   - Settings names both destinations and what each receives: `AskGroup` calls `helperElsewhere("askTask", "ask", ai)` (`apps/web/src/components/settings/ai-summaries.tsx:66–76`), and `proRouting` gains `pro.ai.job.askTask` (`packages/client/src/pro-routing.ts:5–41`).
   - `askErrorCopy` names the provider that actually failed (`apps/web/src/components/ask-page.tsx:428–430`).
@@ -296,7 +296,7 @@ This plan changes no price or guard.
 2. Store ports: the complete lookup **with typo suggestions**, and `sentHeadersTo`. Both engines, conformance, perf.
 3. Scope and writer fixes: actions `accounts` and the one-account rule, Spam in `snapshotKey`/`readThreadContext`, web `windowAccounts()`, the scoped writer handoff, `<reference_mail>` and `sourceMessageIds`.
 4. `routeAskInput`, the `tasks` capability, the three-way prompt and the ⌘K hint.
-5. The `askTask` job and routing (and the Sol override plus disclosures if chosen), the relay tag, `planTask` with freezing and exits, and `TaskService`'s fast handoff with its checks.
+5. The `askTask` job and routing (with the Sol override and its disclosures), the relay tag, `planTask` with freezing and exits, and `TaskService`'s fast handoff with its checks.
 6. The wire contract (`choice`, `handoff`, `ai.askChoose`, `labelSpan`), progress, Stop, and the `createOnly`/`strictFrom` landing with the writer handoff. **The Sam flow ships here, typo included.** Its gate is the fictional typo with two addresses, no auto-pick, the right From after the choice and a filled new draft, plus an exact, unique control for the one-call timing. Review, rating and the eval subset run before it ships.
 7. The bounded loop (ladder messages, request budget), its tools, role-bound audiences and the source-tie rules.
 8. Replies, forwards, summary then draft, the time parser, create-only reminders and the Send Later prefill.
@@ -306,10 +306,10 @@ This plan changes no price or guard.
 
 Sending or scheduling without the user's press; bulk drafting; conditional reminders; several recipients; extra steps chained on a thread; MCP or agent access to tasks; the phone UI; price or guard changes; new shortcuts; new storage migrations.
 
-## Open questions for the owner
+## Owner decisions (2026-12-13)
 
-1. **Pro's task model: Sol or Sonnet?** On your real mail, in the engine this plan uses, Sol was more accurate: 23/24 with no wrong actions, against Sonnet's 20/24 with one wrong thread. Cost and speed were even. With Sol, a task's words go to OpenAI and its writing to Anthropic, and the rare request that turns out to be a question would reach both. Settings would name both. Recommendation: Sol, as you suggested, with own-key users kept on Claude.
-2. **Forwards and reminders from a sentence.** Plan 143 left them out. Here a forward only opens a composer (nothing is sent). A reminder with a clear time, on one clear email, is **set immediately with Undo** and never replaces an existing one. Anything unclear opens the picker. Is that the boundary you want?
+1. **Pro's task model: Sol.** Sol low orchestrates tasks under Pro; own-key users stay on Claude, and Settings names both destinations (§6).
+2. **Forwards and reminders from a sentence: yes, as proposed.** A forward only opens a composer. A reminder with a clear time on one clear email is set at once, create-only, with Undo; anything unclear opens the picker (§4).
 
 ## Revisions after round 3
 
