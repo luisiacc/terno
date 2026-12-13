@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Plan 444: interface sounds listen only while on, play the classified file through one gain at 10 %, stay quiet for
- * the keyboard and for drags, rest when idle, and let everything go when turned off.
+ * Plan 444: interface sounds listen only while on, play the classified file through one gain at 10 % on the press
+ * (not the release), stay quiet for the keyboard and for the presses that open a menu, rest when idle, and let
+ * everything go when turned off.
  */
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,6 +15,8 @@ import { REST_MS, VOLUME } from "./player";
 import { useSendTap } from "../sounds";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+// a Mac, where Control-press is a right-click (read once, as the app loads)
+vi.hoisted(() => Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true }));
 
 type Source = { buffer: { url: string } | null; connect: ReturnType<typeof vi.fn>; start: ReturnType<typeof vi.fn> };
 class FakeContext {
@@ -60,17 +63,12 @@ afterEach(() => {
   setApp({ settings: null });
 });
 
-const press = (el: Element, x = 10, y = 10) => {
-  const e = new MouseEvent("pointerdown", { bubbles: true, clientX: x, clientY: y });
-  Object.defineProperty(e, "isPrimary", { value: true });
+const press = (el: Element, { button = 0, ctrlKey = false, isPrimary = true } = {}) => {
+  const e = new MouseEvent("pointerdown", { bubbles: true, button, ctrlKey });
+  Object.defineProperty(e, "isPrimary", { value: isPrimary });
   el.dispatchEvent(e);
 };
-const click = (el: Element, { x = 10, y = 10, detail = 1 } = {}) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, detail, clientX: x, clientY: y }));
-const tap = (el: Element) => (press(el), click(el));
-const moveTo = (x: number, y: number) => {
-  const e = new MouseEvent("pointermove", { bubbles: true, clientX: x, clientY: y, buttons: 1 });
-  document.dispatchEvent(e);
-};
+const click = (el: Element, detail = 1) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, detail }));
 const played = () => made[0]!.sources.map((s) => s.buffer!.url.match(/(click|menu|button)\.wav/)![1]);
 
 async function installed() {
@@ -87,8 +85,8 @@ describe("installUiSounds", () => {
     expect(ctx.gain.gain.value).toBe(VOLUME);
     expect(VOLUME).toBe(0.1);
     expect(ctx.gain.connect).toHaveBeenCalledWith(ctx.destination);
-    tap(document.getElementById("row")!);
-    tap(document.getElementById("send")!);
+    press(document.getElementById("row")!);
+    press(document.getElementById("send")!);
     expect(played()).toEqual(["click", "button"]);
     expect(ctx.sources.every((s) => s.connect.mock.calls[0]![0] === ctx.gain && s.start.mock.calls.length === 1)).toBe(true);
   });
@@ -99,20 +97,26 @@ describe("installUiSounds", () => {
     expect(played()).toEqual(["menu"]);
   });
 
-  it("the keyboard, a drag's click and a click into a field are silent", async () => {
+  it("sounds on the press, not the release: the click after it adds nothing", async () => {
     await installed();
-    click(document.getElementById("send")!, { detail: 0 }); // Enter or Space on a focused button
-    press(document.getElementById("row")!, 10, 10);
-    click(document.getElementById("row")!, { x: 30, y: 10 }); // let go 20 px away
-    tap(document.getElementById("field")!);
-    // a drag out and back ends where it began, and is still a drag (Codex code review #7)
-    press(document.getElementById("send")!, 10, 10);
-    moveTo(60, 10);
-    moveTo(10, 10);
-    click(document.getElementById("send")!, { x: 10, y: 10 });
+    const row = document.getElementById("row")!;
+    press(row);
+    expect(played()).toEqual(["click"]);
+    click(row);
+    expect(played()).toEqual(["click"]);
+  });
+
+  it("the keyboard, a right press, Control-press on a Mac, a second finger and a press in a field are silent", async () => {
+    await installed();
+    const send = document.getElementById("send")!;
+    click(send, 0); // Enter or Space on a focused button
+    press(send, { button: 2 }); // its menu's tap is the menu's own
+    press(send, { ctrlKey: true });
+    press(send, { isPrimary: false });
+    press(document.getElementById("field")!);
     expect(made[0]!.sources).toHaveLength(0);
-    // the next plain click sounds again
-    tap(document.getElementById("send")!);
+    // the next plain press sounds again
+    press(send);
     expect(played()).toEqual(["button"]);
   });
 
@@ -161,10 +165,10 @@ describe("installUiSounds", () => {
     expect(ctx.suspend).toHaveBeenCalledTimes(2);
   });
 
-  it("a sound that can't play never throws out of the click", async () => {
+  it("a sound that can't play never throws out of the press", async () => {
     await installed();
     failSources = true;
-    expect(() => tap(document.getElementById("row")!)).not.toThrow();
+    expect(() => press(document.getElementById("row")!)).not.toThrow();
     expect(() => uiFeedback("menu")).not.toThrow();
   });
 
@@ -173,7 +177,7 @@ describe("installUiSounds", () => {
     uninstall!();
     uninstall = null;
     expect(ctx.close).toHaveBeenCalledOnce();
-    tap(document.getElementById("row")!);
+    press(document.getElementById("row")!);
     uiFeedback("menu");
     expect(ctx.sources).toHaveLength(0);
   });

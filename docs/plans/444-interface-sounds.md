@@ -125,3 +125,16 @@ Eight findings, all taken, each with a regression test that fails without its fi
 6. **A link in the composer's text** clicked: a plain click there places the caret. Anything inside editable text is silent (`classify.test.ts`).
 7. **A space square dragged out and back** tapped (its click lands where it was pressed). A `pointermove` while pressed marks the gesture a drag once it passes 4 px (`index.test.ts`).
 8. **A right-click right after turning sounds on** could find the files still decoding. One pending sound is kept for 250 ms and plays when they land; older, it's dropped; turning off clears it (`index.test.ts`).
+
+## Revision: on the press (owner, 2026-12-13)
+
+> we're making the sounds be when the click is released, lets make them when its pressed, not on release, it feels more natural that way
+
+A sound now plays on the primary `pointerdown`, like a key going down, and the `click` listener is gone. That changes some of the rules above:
+- **Keyboard** is still silent, because it never presses. The `detail` check went with the click listener.
+- **A right press, or Control-press on a Mac**, plays nothing itself; the menu it opens plays the menu tap (one sound, as before).
+- **Drags** now tap once at their press, since a press can't know it will become a drag. The 4 px drag rule (critique #4, code review #7) and its `pointermove` listener are gone, which also settles critique #2 (right-press, move, release on an item: only the menu's tap).
+- **A second finger** (`isPrimary` false) stays silent.
+- **Safari touch** (critique #7) may stay silent on the web if Safari won't resume the context in a press. The web is low priority.
+
+`index.test.ts`: a press plays and the click after it adds nothing; right press, Control-press (Mac), a non-primary pointer and a press in a field are silent.

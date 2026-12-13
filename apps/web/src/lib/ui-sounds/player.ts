@@ -3,8 +3,8 @@
  * clicks; a buffer source starts in the frame it's asked for. Nothing exists while the setting is off. On (at launch
  * or when switched), one context, one gain at the owner's 10 %, and the three files decoded at once (a cold click or a
  * right-click, which opens on the press, never waits on a fetch: Codex critique #6). The context rests (suspends) a few
- * seconds after it last woke, so the audio device and Chromium's render thread idle; a press or a click wakes it, and
- * a sound started while it wakes plays as it does. Never awaited, never thrown: a sound is a nicety.
+ * seconds after it last woke, so the audio device and Chromium's render thread idle; a press wakes it, and a sound
+ * started while it wakes plays as it does. Never awaited, never thrown: a sound is a nicety.
  */
 import buttonUrl from "~/assets/ui-sounds/button.wav?no-inline";
 import clickUrl from "~/assets/ui-sounds/click.wav?no-inline";
@@ -14,7 +14,7 @@ export type UiSound = "click" | "menu" | "button";
 
 /** the owner's pick: 10 % of the level-matched files */
 export const VOLUME = 0.1;
-/** after it last woke (a press, a click, a sound), the context suspends */
+/** after it last woke (a press, a sound), the context suspends */
 export const REST_MS = 5000;
 /** a sound asked for while the files still decode (right after turning on) plays if they land this soon after */
 const LATE_MS = 250;
@@ -72,7 +72,7 @@ export function openUiSounds(): void {
   }
 }
 
-/** in a press, before its click (and in the click, for Safari's touch, which grants a gesture only on release) */
+/** in a press, the gesture that lets a context resume */
 export function wakeUiSounds(): void {
   const ctx = state.ctx;
   if (!ctx) return;

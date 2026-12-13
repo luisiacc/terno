@@ -1,5 +1,5 @@
 /**
- * Plan 444: which sound a click on an element makes. Buttons tap lowest: they say so with `data-ui-sound="button"`
+ * Plan 444: which sound a press on an element makes. Buttons tap lowest: they say so with `data-ui-sound="button"`
  * (`Button` and so `IconButton`, `ToolbarButton`, toggles; a trigger rendering one keeps it). Anything else interactive
  * (rows, menu items, tabs, links, switches, sidebar entries) clicks; text fields, disabled controls and plain content
  * are silent, and so is everything under `data-ui-sound="none"`.
