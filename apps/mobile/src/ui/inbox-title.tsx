@@ -1,6 +1,6 @@
 import { t } from "@terno/i18n";
 import { memo } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { usePalette } from "../theme";
 import { BarTitle } from "./bar-title";
 import { Icon } from "./icon";
@@ -43,11 +43,6 @@ export const InboxTitle = memo(function InboxTitle({ title, scope, open, onPress
     </BarTitle>
   );
 });
-
-/** VoiceOver hears the Inbox's new scope once the menu has closed on it (Neon's plan 429 critique, 7) */
-export function announceScope(title: string, scope: string) {
-  AccessibilityInfo.announceForAccessibility(`${title}, ${scope}`);
-}
 
 /** the bar doesn't grow with the text, so its two lines grow no further than UIKit's own bar titles (Neon, 4) */
 const CAP = Platform.OS === "ios" ? 1.15 : 1.2;

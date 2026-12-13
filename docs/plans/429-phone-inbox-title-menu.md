@@ -43,3 +43,13 @@ Neon (gemini-4-neon) raised seven points; all but one changed the build:
 5. **Android's ripple**, with the fade on iOS only (plan 384 §4), as every other control.
 6. **The chevron**: 13 pt beside the 20 pt title (18 on Android, whose glyph has wide padding), pointing up while the menu is open, since the title stays in sight over it. No animation.
 7. **A new scope is spoken**: once the menu closes on an account or Space, VoiceOver hears "Inbox, Acme Studio". (The nested accessible view it warned of doesn't exist: nothing inside the button is its own element, and a test holds that.)
+
+## Codex's code review
+
+Astra (gpt-6.3-astra) found three things, all in the spoken scope:
+
+1. **The announcement raced the menu's dismissal**: it was spoken while the modal was still going, and the focus iOS hands back could cut it off. It is now spoken from an effect after the commit that shut the menu on the new scope, queued.
+2. **It could say the wrong thing**: it spoke the row's words, but a choice can resolve to another scope (All accounts with an account kept out of it and a Space offered), and an already-chosen row announced a change that didn't happen. `lib/scope-announce.ts` marks the scope a pick left and, once settled, speaks the title's own words only if the scope moved, once (and isn't left armed for a later change from elsewhere).
+3. **Two tests promised more than they held**: the "no nested accessible element" check read only explicit props (Text is accessible by default on iOS; the Pressable, accessible itself, already makes its children one element), so it went; the announcement test called the helper directly, so it is now the announcer's own sequence (`scope-announce.test.ts`: a pick that changed the scope, one that didn't, none).
+
+Nothing still references the button, the `lead` prop or the string; no memoization or RTL regression.

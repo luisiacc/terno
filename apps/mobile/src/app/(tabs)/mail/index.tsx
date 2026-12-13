@@ -12,6 +12,7 @@ import { mailAccount, useMailScope } from "../../../lib/mail-scope";
 import { menuSections, tabbedAccounts, type MenuRow, type Page } from "../../../lib/mailboxes";
 import { choosePill, inboxPills, pillsAt, settlePills, type InboxPill, type PillState } from "../../../lib/inbox-pills";
 import { aiOffer } from "../../../lib/offer";
+import { useScopeAnnouncer } from "../../../lib/scope-announce";
 import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
 import { DRAFTS_ROUTE, FOLDERS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, TO_SORT_ROUTE } from "../../../routes";
@@ -19,7 +20,7 @@ import { usePalette } from "../../../theme";
 import { ConnectionLine } from "../../../ui/connection-line";
 import { barTitled } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
-import { announceScope, InboxTitle } from "../../../ui/inbox-title";
+import { InboxTitle } from "../../../ui/inbox-title";
 import { MailboxMenu } from "../../../ui/mailbox-menu";
 import { PillTabs } from "../../../ui/pill-tabs";
 import { ThreadList } from "../../../ui/thread-list";
@@ -53,12 +54,14 @@ export default function Inbox() {
   const { pill, shown } = state;
   const choose = (next: InboxPill) => setKept(choosePill(state, next));
   const [menu, setMenu] = useState(false);
+  // a pick in the menu is spoken once it has taken, as the title then says it
+  const announcer = useScopeAnnouncer(key, `${t("view.inbox")}, ${scope.label}`, menu);
   // a tab left for another closes the menu (it's this screen's)
   useFocusEffect(useCallback(() => () => setMenu(false), []));
   const onRow = (row: MenuRow) => {
     if (row.kind === "scope") {
-      scope.choose(row.choice);
-      return announceScope(t("view.inbox"), row.label);
+      announcer.picked(key);
+      return scope.choose(row.choice);
     }
     if (row.kind === "folders") return router.push(FOLDERS_ROUTE as Href);
     if (row.open === "drafts" || row.open === "followups" || row.open === "toSort") return router.push(PAGES[row.open] as Href);
