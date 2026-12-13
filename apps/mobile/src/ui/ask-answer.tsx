@@ -1,69 +1,56 @@
-import { answerBlocks, boldParts, citationRuns, markedSentences, unlinkedClaims } from "@terno/client/ask-citations";
+import { answerBlocks, boldParts, citationRuns, unlinkedClaims } from "@terno/client/ask-citations";
 import { sourcesOf, type AskRunning } from "@terno/client/ask-session";
 import { cleanAnswer, type AskTurn } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { Fragment } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 import { lookingSaid } from "../lib/ask";
-import { usePalette } from "../theme";
-import { AiCard } from "./ai-card";
+import { metrics, usePalette } from "../theme";
 import { FadeWords } from "./fade-words";
-import { Pill } from "./kit";
+import { useReduceMotion } from "./reduce-motion";
+import { type } from "./type";
 
 /**
- * Plan 380 §6 (design 07): an answer on its Whisper card: its paragraphs and lists (the desktop's `answerBlocks`, bold
- * and nothing else of markdown), each citation a numbered mark that opens its source, a claim no source backs followed
- * by "no source" (the desktop's, Astra's review of steps 5 and 6, 2), and "Written with AI from N emails" under it. While
- * it streams, the words come in by the frame and fade in within the motion cap (`FadeWords`: none with Reduce Motion),
- * with Stop.
+ * Plan 438: an answer on the page itself, as a chat's (no card: only your question is a bubble), on the gutter. Its
+ * paragraphs and lists (the desktop's `answerBlocks`, bold and nothing else of markdown), each citation a small accent
+ * "[1]" that opens its source, then one quiet line: "Written with AI · N sources", and under it, when claims aren't all
+ * linked, a single note instead of a mark after each (the desktop keeps its marks: a pointer reads their tip).
  */
-export function AnswerCard({ turn, onCite }: { turn: AskTurn; onCite: (n: number) => void }) {
+export function Answer({ turn, onCite }: { turn: AskTurn; onCite: (n: number) => void }) {
   const p = usePalette();
   const count = sourcesOf(turn).length;
-  const marked = unlinkedClaims(turn);
+  const unlinked = unlinkedClaims(turn);
   return (
-    <AiCard within="edge">
+    <View style={styles.answer}>
       {answerBlocks(cleanAnswer(turn.answer ?? "")).map((block, i) =>
         block.kind === "p" ? (
-          <Text key={i} style={[styles.p, i > 0 && styles.next, { color: p.ink }]}>
-            <Sentences text={block.text} marked={marked} onCite={onCite} count={count} />
+          <Text key={i} selectable style={[styles.p, i > 0 && styles.next, { color: p.ink }]}>
+            <Runs text={block.text} onCite={onCite} count={count} />
           </Text>
         ) : (
           <View key={i} style={i > 0 && styles.next}>
             {block.items.map((item, j) => (
-              <View key={j} style={styles.item}>
+              <View key={j} style={[styles.item, j > 0 && styles.nextItem]}>
                 <Text style={[styles.p, styles.bullet, { color: p.ink2 }]}>{block.kind === "ol" ? `${formatNumber(j + 1)}.` : "•"}</Text>
-                <Text style={[styles.p, styles.itemText, { color: p.ink }]}>
-                  <Sentences text={item} marked={marked} onCite={onCite} count={count} />
+                <Text selectable style={[styles.p, styles.itemText, { color: p.ink }]}>
+                  <Runs text={item} onCite={onCite} count={count} />
                 </Text>
               </View>
             ))}
           </View>
         ),
       )}
-      <Text style={[styles.prov, { color: p.ink2 }]}>{count ? t("mobile.ask.writtenFrom", { count }) : t("ai.provenance.label")}</Text>
-    </AiCard>
-  );
-}
-
-/** a block's sentences, each claim no source backs followed by its "no source" mark (read as part of the text) */
-function Sentences({ text, marked, onCite, count }: { text: string; marked: boolean; onCite: (n: number) => void; count: number }) {
-  const p = usePalette();
-  return (
-    <>
-      {markedSentences(text, marked).map((sentence, i) => {
-        if (!sentence.unlinked) return <Runs key={i} text={sentence.text} onCite={onCite} count={count} />;
-        const words = sentence.text.trimEnd();
-        return (
-          <Fragment key={i}>
-            <Runs text={words} onCite={onCite} count={count} />
-            {"\u00a0"}
-            <Text style={[styles.unlinked, { color: p.ink2, backgroundColor: p.fill }]}>{` ${t("ask.unlinked.mark")} `}</Text>
-            {sentence.text.slice(words.length)}
-          </Fragment>
-        );
-      })}
-    </>
+      <Text style={[type.footnote, styles.prov, { color: p.snippet }]}>
+        {t("ai.provenance.label")}
+        {count ? (
+          <>
+            {" · "}
+            <Text style={styles.count}>{t("mobile.ask.sources", { count })}</Text>
+          </>
+        ) : null}
+      </Text>
+      {unlinked && <Text style={[type.footnote, styles.note, { color: p.ink2 }]}>{t(count ? "mobile.ask.unlinkedSome" : "mobile.ask.unlinkedNone")}</Text>}
+    </View>
   );
 }
 
@@ -72,23 +59,23 @@ function Runs({ text, onCite, count }: { text: string; onCite: (n: number) => vo
   const p = usePalette();
   return (
     <>
-      {citationRuns(text).map((run, i) =>
-        "text" in run ? (
-          <Bold key={i} text={run.text} />
-        ) : (
+      {citationRuns(text).map((run, i) => {
+        if ("text" in run) return <Bold key={i} text={run.text} />;
+        const cites = run.cites.filter((n) => n >= 1 && n <= count);
+        return (
           <Fragment key={i}>
-            <Bold text={run.lead} />
-            {run.cites
-              .filter((n) => n >= 1 && n <= count)
-              .map((n) => (
-                <Text key={n} accessibilityRole="link" accessibilityLabel={t("mobile.ask.source", { n })} onPress={() => onCite(n)} style={[styles.cite, { color: p.accent, backgroundColor: `${p.accent}24` }]}>
-                  {` ${formatNumber(n)} `}
-                </Text>
-              ))}
+            <Bold text={run.lead.trimEnd()} />
+            {/* held to the word before it by a narrow no-break space, the marks together: "£26.16 [1][2]." (Neon's review) */}
+            {cites.length ? "\u202f" : run.lead.slice(run.lead.trimEnd().length)}
+            {cites.map((n) => (
+              <Text key={n} accessibilityRole="link" accessibilityLabel={t("mobile.ask.source", { n })} onPress={() => onCite(n)} style={[styles.cite, { color: p.accent }]}>
+                {`[${formatNumber(n)}]`}
+              </Text>
+            ))}
             {run.trail}
           </Fragment>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }
@@ -109,39 +96,44 @@ function Bold({ text }: { text: string }) {
   );
 }
 
-/** what streams: the words so far (citation marks left out until it's done), or what it's doing while none have come */
-export function RunningCard({ running, onStop }: { running: AskRunning; onStop: () => void }) {
+/**
+ * What streams, where the answer will stand: the words so far in the answer's own type (citation marks left out until
+ * it's done, so nothing rewraps but them), or, while none have come, what it's doing on the answer's first line. Stop is
+ * the composer's.
+ */
+export function Working({ running }: { running: AskRunning }) {
   const p = usePalette();
-  const text = running.text.replace(/\s*\[\d+\]/g, "");
+  const reduced = useReduceMotion();
+  // nor bold's stars, which only the finished answer reads (Neon's review)
+  const text = running.text.replace(/\s*\[\d+\]/g, "").replace(/\*\*/g, "");
   return (
-    <AiCard within="edge">
+    <View style={styles.answer}>
       {text ? (
         // the one word fade (its steps keep their pace as words stream in, and Reduce Motion shows them at once): Astra's review, 15
         <FadeWords text={text} color={p.ink} style={styles.p} />
       ) : (
         <View accessible accessibilityLiveRegion="polite" style={styles.looking}>
-          <ActivityIndicator size="small" />
-          <Text style={[styles.lookingText, { color: p.ink2 }]}>{lookingSaid(running)}</Text>
+          {!reduced && <ActivityIndicator size="small" color={p.snippet} />}
+          <Text style={[type.subhead, { color: p.ink2 }]}>{lookingSaid(running)}</Text>
         </View>
       )}
-      <View style={styles.stop}>
-        <Pill label={t("ask.stop")} onPress={onStop} />
-      </View>
-    </AiCard>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  p: { fontSize: 17, lineHeight: 25, letterSpacing: -0.41 },
+  answer: { paddingHorizontal: metrics.gutter, paddingTop: 16 },
+  // SF's reading measure; Roboto's own spacing at 24 (Neon's review)
+  p: Platform.select({ ios: { fontSize: 17, lineHeight: 25, letterSpacing: -0.43 }, default: { fontSize: 17, lineHeight: 24 } }),
   next: { marginTop: 10 },
-  item: { flexDirection: "row", gap: 8 },
-  bullet: { minWidth: 14 },
+  item: { flexDirection: "row" },
+  nextItem: { marginTop: 6 },
+  bullet: { width: 22 },
   itemText: { flex: 1 },
   bold: { fontWeight: "600" },
-  cite: { fontSize: 12, fontWeight: "600" },
-  unlinked: { fontSize: 13, fontWeight: "500" },
-  prov: { marginTop: 12, fontSize: 13, lineHeight: 18 },
-  looking: { flexDirection: "row", alignItems: "center", gap: 10 },
-  lookingText: { fontSize: 15, lineHeight: 20 },
-  stop: { flexDirection: "row", marginTop: 12 },
+  cite: { fontSize: 13, fontWeight: "600" },
+  prov: { marginTop: 10 },
+  count: { fontWeight: "600" },
+  note: { marginTop: 4 },
+  looking: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 25 },
 });

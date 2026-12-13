@@ -24,7 +24,6 @@ vi.mock("../lib/settings", () => ({ whoAmI: () => null }));
 vi.mock("../theme", () => ({ usePalette: () => ({ accent: "accent" }) }));
 vi.mock("./avatar", () => ({ Avatar: "Avatar", colorOf: () => "c" }));
 vi.mock("./icon", () => ({ Icon: "Icon", sfSymbol: (n: string) => `sf:${n}` }));
-vi.mock("./menu-store", () => ({ useOwnedMenu: () => () => {} }));
 vi.mock("./kit", () => ({ ripple: () => ({}) }));
 
 const { HeaderActions } = await import("./header-actions");
@@ -64,5 +63,33 @@ describe("plan 431: Search in the Mail bar", () => {
 
   it("no Search where it isn't asked for", () => {
     expect([...elements(render({ compose: {} }))].some((e) => e.props.accessibilityLabel === t("common.search"))).toBe(false);
+  });
+});
+
+describe("plan 438: a screen's own buttons", () => {
+  const pressed: string[] = [];
+  const actions = [
+    { key: "new", icon: "compose" as const, label: "New", onPress: () => pressed.push("new") },
+    { key: "past", icon: "history" as const, label: "Past", onPress: () => pressed.push("past") },
+  ];
+
+  it("iOS: each its own named button, in order, before you", () => {
+    const tree = [...elements(render({ settings: true, actions }))];
+    const buttons = tree.filter((e) => e.type === "ToolbarButton");
+    expect(buttons.map((b) => [b.props.icon, b.props.accessibilityLabel])).toEqual([
+      ["sf:compose", "New"],
+      ["sf:history", "Past"],
+    ]);
+    (buttons[1]!.props.onPress as () => void)();
+    expect(pressed).toEqual(["past"]);
+    expect(tree.some((e) => e.props.accessibilityLabel === t("threadMenu.more"))).toBe(false);
+  });
+
+  it("Android: the same, as icons in the bar's end", () => {
+    h.os = "android";
+    const screen = render({ actions }) as ReactElement<{ options: { headerRight: () => ReactElement } }>;
+    const presses = [...elements(screen.props.options.headerRight())].filter((e) => e.type === "Pressable");
+    expect(presses.map((b) => b.props.accessibilityLabel)).toEqual(["New", "Past"]);
+    h.os = "ios";
   });
 });

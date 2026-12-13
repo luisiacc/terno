@@ -1,6 +1,6 @@
 import { appleOfferView } from "@terno/client/apple-purchase";
 import { canAsk, sourcesOf, type AskState } from "@terno/client/ask-session";
-import { initials, listDate } from "@terno/client/format";
+import { listDate } from "@terno/client/format";
 import type { AskSourceRef, AskSourceView } from "@terno/core";
 import { ASK_QUESTION_MAX, ASK_TURNS_MAX } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { appStore } from "../../../../modules/terno-iap";
 import { askGate, type AskGate } from "../../../lib/ask-gate";
-import { askItems, followUpAt, followUpKey, refill, tapSource, type AskItem } from "../../../lib/ask";
+import { askedAt, askItems, followUpKey, footerRoom, lastQuestionAt, refill, tapSource, type AskItem } from "../../../lib/ask";
 import { useBoot, useChangeSettings } from "../../../lib/boot";
 import { useKeyboardShown } from "../../../lib/keyboard";
 import { useMailbox } from "../../../lib/mailbox-context";
@@ -19,11 +19,12 @@ import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
 import { ASK_HISTORY_ROUTE, readerHref } from "../../../routes";
 import { metrics, usePalette } from "../../../theme";
-import { AnswerCard, RunningCard } from "../../../ui/ask-answer";
-import { Avatar, colorOf } from "../../../ui/avatar";
-import { barTitled, LargeBarTitle } from "../../../ui/bar-title";
+import { Answer, Working } from "../../../ui/ask-answer";
+import { AskIcon } from "../../../ui/ask-icon";
+import { barTitled } from "../../../ui/bar-title";
 import { Empty } from "../../../ui/empty";
-import { HeaderActions } from "../../../ui/header-actions";
+import { HeaderActions, type HeaderAction } from "../../../ui/header-actions";
+import { Icon } from "../../../ui/icon";
 import { Loading, Pill, ripple, showsPressed } from "../../../ui/kit";
 import { overlayStack } from "../../../ui/overlay-stack";
 import { useReduceMotion } from "../../../ui/reduce-motion";
@@ -45,9 +46,8 @@ export default function AskTab() {
   const title = t("mobile.tab.ask");
   return (
     <>
-      {/* the title beside you in the bar, as the other tabs' (owner, 2026-12-12) */}
+      {/* no words in the bar (owner, plan 438): ⋯ and your initials on the page's own color; the title still names Back */}
       <Stack.Screen options={barTitled(title, p)} />
-      <LargeBarTitle title={title} />
       {gate?.kind === "open" ? <AskPage /> : <AskClosed gate={gate} title={title} />}
     </>
   );
@@ -84,12 +84,17 @@ function AskClosed({ gate, title }: { gate: Exclude<AskGate, { kind: "open" }> |
   );
 }
 
+/** a question brought to the top stands this far under the bar (Astra, plan 438) */
+const TOP_GAP = 12;
+
 /**
- * Ask's answer (plan 380 §6, design 07): the question as the title, the answer streaming on its Whisper card, then its
- * sources as mail rows that open in the reader (in Ask's stack), and the question field at the foot, over the tab bar.
- * The conversation is the phone's one (`lib/ask`), so a source read and Back finds it as it was; one deleted meanwhile
- * (here, or elsewhere) leaves the empty page in its place. A follow-up sent is brought into view once, its question at
- * the top, never following its words as they stream, nor once you've scrolled. The ⋯ has New Question and the past ones.
+ * Ask's conversation (plan 380 §6, a chat since plan 438): your question as a bubble on the right, the answer on the page
+ * under it with its sources as compact mail rows that open in the reader (in Ask's stack), and the composer at the foot,
+ * over the tab bar. The conversation is the phone's one (`lib/ask`), so a source read and Back finds it as it was; one
+ * deleted meanwhile (here, or elsewhere) leaves the empty page in its place. A question sent goes to the top of the page
+ * once, the answer streaming under it without the page following (a drag cancels it), and room under the last turn lets
+ * it get there; a conversation opened from the past ones shows its last question at the top. The bar has New Question and
+ * the past ones, a tap each.
  */
 function AskPage() {
   const p = usePalette();
@@ -99,13 +104,15 @@ function AskPage() {
   const field = useRef<TextInputInstance>(null);
   const asked = state.turns.length > 0;
   // New Question empties the page and takes the keyboard (never on arrival: the tab opens on what's there)
-  const more = useMemo(() => {
+  // each one tap in the bar, never a ⋯ of one or two (Neon's review): New Question joins once there's something to leave,
+  // to the left, so past questions never move under the thumb
+  const actions = useMemo((): HeaderAction[] => {
     const fresh = () => {
       session.reset();
       field.current?.focus();
     };
-    const history = { key: "askHistory", label: t("palette.askHistory"), icon: "history" as const, onPress: () => router.push(ASK_HISTORY_ROUTE as Href) };
-    return asked ? [{ key: "new", label: t("mobile.ask.new"), icon: "compose" as const, onPress: fresh }, history] : [history];
+    const history: HeaderAction = { key: "askHistory", label: t("palette.askHistory"), icon: "history", onPress: () => router.push(ASK_HISTORY_ROUTE as Href) };
+    return asked ? [{ key: "new", label: t("mobile.ask.new"), icon: "compose", onPress: fresh }, history] : [history];
   }, [asked, session, router]);
   const { bottom } = useSafeAreaInsets();
   // the page starts under the tab root's opaque bar: the keyboard's overlap is measured from there
@@ -125,8 +132,8 @@ function AskPage() {
     const source = turn ? sourcesOf(turn)[n - 1] : undefined;
     if (source) openSource(source, state.sources[source.messageId]);
   };
-  // plan 400 (Astra's review, 22): the follow-up just sent, by its request, until its question is on the page; then its
-  // row scrolls to the top once, on the frame after it's laid out (at once under Reduce Motion). A drag meanwhile wins.
+  // plan 400 (Astra's review, 22), every question since plan 438: the one just sent, by its request, until it's on the
+  // page; then its row goes to the top once, on the frame after it's laid out (at once under Reduce Motion). A drag wins.
   const list = useRef<FlashListRef<AskItem>>(null);
   const reduced = useReduceMotion();
   const reveal = useRef<string | null>(null);
@@ -137,32 +144,84 @@ function AskPage() {
     frame.current = null;
   };
   useEffect(() => leave, []);
+  const toTop = (index: number, animated: boolean) => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      void list.current?.scrollToIndex({ index, animated, viewPosition: 0, viewOffset: TOP_GAP });
+    });
+  };
   useEffect(() => {
     const requestId = reveal.current;
     if (requestId === null) return;
-    const index = followUpAt(items, requestId);
+    const index = askedAt(items, requestId);
     if (index === null) {
       if (state.running?.requestId !== requestId) reveal.current = null;
       return;
     }
     reveal.current = null;
-    frame.current = requestAnimationFrame(() => {
-      frame.current = null;
-      list.current?.scrollToIndex({ index, animated: !reduced, viewPosition: 0 });
-    });
+    toTop(index, !reduced);
+    // toTop and leave only touch refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, state.running, reduced]);
+  // a conversation opened from the past ones: its last question at the top, at once. One this page's own question made
+  // (its id comes as the answer is saved), a return from a source, or New Question moves nothing.
+  const sent = useRef(false);
+  const seen = useRef(state.conversationId);
+  useEffect(() => {
+    if (state.conversationId === seen.current || state.turns.length === 0) {
+      if (state.conversationId === null) seen.current = null;
+      return;
+    }
+    seen.current = state.conversationId;
+    if (sent.current) {
+      sent.current = false;
+      return;
+    }
+    const index = lastQuestionAt(items);
+    if (index !== null) toTop(index, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.conversationId, items]);
+  // an answer done that runs past the page: the scroll bar shows a moment, so what's below is found
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !state.running) list.current?.flashScrollIndicators();
+    wasRunning.current = !!state.running;
+  }, [state.running]);
   const send = (question: string) => {
     if (!canAsk(state, question)) return false;
-    const followUp = state.turns.length > 0;
     if (!session.ask(question)) return false;
     leave();
-    if (followUp) reveal.current = session.state().running?.requestId ?? null;
+    // the answer gets the page (Neon's review)
+    Keyboard.dismiss();
+    sent.current = state.conversationId === null;
+    reveal.current = session.state().running?.requestId ?? null;
     return true;
   };
+  // the room under the last turn, from its rows as they lay out, so its question can reach the top
+  const [viewport, setViewport] = useState(0);
+  const heights = useRef(new Map<string, number>());
+  // another conversation's rows are never measured again (Neon's review)
+  useEffect(() => heights.current.clear(), [state.conversationId]);
+  const lastAt = lastQuestionAt(items);
+  const lastKeys = useMemo(() => (lastAt === null ? [] : items.slice(lastAt).map((i) => i.key)), [items, lastAt]);
+  const [room, setRoom] = useState(0);
+  const measureRoom = () => {
+    // a first question already stands at the top: nothing to make room for (Neon's review)
+    const next = lastAt ? footerRoom(viewport - TOP_GAP - CONTENT_END, lastKeys.map((k) => heights.current.get(k) ?? 0)) : 0;
+    setRoom((was) => (Math.abs(was - next) > 1 ? next : was));
+  };
+  useEffect(measureRoom);
+  const measure = (key: string, height: number) => {
+    if (heights.current.get(key) === height) return;
+    heights.current.set(key, height);
+    measureRoom();
+  };
+  const keyboard = useKeyboardShown();
   const empty = state.turns.length === 0 && !state.running && !state.error && !state.notice;
   return (
     <>
-      <HeaderActions settings more={more} />
+      <HeaderActions settings actions={actions} />
       <KeyboardAvoidingView style={[styles.page, { backgroundColor: p.bg }]} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={header}>
         <FlashList
           ref={list}
@@ -171,6 +230,7 @@ function AskPage() {
           // a tab root has no Back to put the keyboard away: a drag on the answer does
           keyboardDismissMode="interactive"
           onScrollBeginDrag={leave}
+          onLayout={(e) => setViewport(e.nativeEvent.layout.height)}
           style={{ backgroundColor: p.bg }}
           contentContainerStyle={styles.content}
           data={items}
@@ -179,59 +239,77 @@ function AskPage() {
           ListEmptyComponent={
             empty ? (
               // the empty page, all of it, puts the keyboard away when tapped (nothing on it scrolls to drag it down)
-              <Pressable accessible={false} onPress={Keyboard.dismiss} style={styles.emptyPage}>
-                <Text style={[type.callout, styles.empty, { color: p.ink2 }]}>{t("mobile.ask.empty")}</Text>
+              // a little over the middle, where the eye takes it as centered (less with the keyboard up): Neon's review
+              <Pressable accessible={false} onPress={Keyboard.dismiss} style={[styles.emptyPage, { paddingBottom: keyboard ? 16 : 48 }]}>
+                <AskIcon size={32} color={p.ink3} />
+                <Text style={[type.callout, styles.emptyLine, { color: p.ink2 }]}>{t("mobile.ask.emptyTitle")}</Text>
               </Pressable>
             ) : null
           }
-          renderItem={({ item }) => <Row item={item} onStop={() => session.stop()} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />}
+          ListFooterComponent={items.length ? <View style={{ height: room }} /> : null}
+          renderItem={({ item, index }) => {
+            const row = <Row item={item} top={index === 0} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />;
+            if (lastAt === null || index < lastAt) return row;
+            return <View onLayout={(e) => measure(item.key, e.nativeEvent.layout.height)}>{row}</View>;
+          }}
         />
         {/* what's typed belongs to this conversation: New Question, another opened, or another Space's Ask starts the
             field empty (Astra's code review, 4). The same field throughout, never a new one, so New Question's focus
             lands on the field that stays */}
-        <FollowUp conversation={followUpKey(session, state.conversationId)} field={field} bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={send} />
+        <Composer
+          conversation={followUpKey(session, state.conversationId)}
+          field={field}
+          bottom={bottom}
+          first={state.turns.length === 0}
+          running={!!state.running}
+          busy={state.opening}
+          full={state.turns.length >= ASK_TURNS_MAX}
+          notice={state.notice}
+          onSend={send}
+          onStop={() => session.stop()}
+        />
       </KeyboardAvoidingView>
     </>
   );
 }
 
-function Row({ item, onStop, onRetry, onOlder, onSource, onCite }: { item: AskItem; onStop: () => void; onRetry: () => void; onOlder: () => void; onSource: (source: AskSourceRef, view: AskSourceView | undefined) => void; onCite: (turnId: number) => (n: number) => void }) {
+function Row({ item, top, onRetry, onOlder, onSource, onCite }: { item: AskItem; top: boolean; onRetry: () => void; onOlder: () => void; onSource: (source: AskSourceRef, view: AskSourceView | undefined) => void; onCite: (turnId: number) => (n: number) => void }) {
   const p = usePalette();
   switch (item.kind) {
     case "question":
+      // yours, as a message: on the right, fitted to its words (Astra, plan 438)
       return (
-        <Text accessibilityRole="header" style={[item.first ? styles.title : styles.followUp, { color: p.ink }]}>
-          {item.text}
-        </Text>
+        <View style={[styles.question, { paddingTop: top ? TOP_GAP : 28 }]}>
+          <View style={[styles.bubble, { backgroundColor: p.fill }]}>
+            <Text selectable style={[type.body, { color: p.ink }]}>
+              {item.text}
+            </Text>
+          </View>
+        </View>
       );
     case "answer":
-      return <AnswerCard turn={item.turn} onCite={onCite(item.turn.id)} />;
+      return <Answer turn={item.turn} onCite={onCite(item.turn.id)} />;
     case "check":
       return (
         <View style={styles.status}>
-          <Text style={[type.subhead, { color: p.danger }]}>{item.text}</Text>
+          <Text style={[type.footnote, { color: p.danger }]}>{item.text}</Text>
         </View>
       );
     case "running":
-      return <RunningCard running={item.running} onStop={onStop} />;
-    case "sources":
-      return (
-        <Text accessibilityRole="header" style={[type.footnote, styles.section, { color: p.ink2 }]}>
-          {t("ask.sources")}
-        </Text>
-      );
+      return <Working running={item.running} />;
     case "source":
-      return <SourceRow source={item.source} n={item.n} view={item.view} onPress={() => onSource(item.source, item.view)} />;
+      return <SourceRow source={item.source} n={item.n} view={item.view} first={item.n === 1} onPress={() => onSource(item.source, item.view)} />;
     case "older":
       return (
-        <View style={styles.status}>
+        // the pill at its own width, never the page's (Neon's review)
+        <View style={[styles.status, styles.start]}>
           <Pill label={t("ask.older.servers")} icon="history" onPress={onOlder} />
         </View>
       );
     case "status":
       return (
         <View style={styles.status}>
-          <Text style={[type.subhead, { color: p.ink2 }]}>{item.text}</Text>
+          <Text style={[type.footnote, { color: p.ink2 }]}>{item.text}</Text>
           {item.retry && (
             <View style={styles.retry}>
               <Pill label={t("ask.tryAgain")} onPress={onRetry} />
@@ -242,31 +320,29 @@ function Row({ item, onStop, onRetry, onOlder, onSource, onCite }: { item: AskIt
   }
 }
 
-/** a source as an ordinary mail row: who, when and the subject, its number on the face as the answer cites it */
-function SourceRow({ source, n, view, onPress }: { source: AskSourceRef; n: number; view: AskSourceView | undefined; onPress: () => void }) {
+/**
+ * A source as a quiet mail row: its number as the answer cites it, in a small round tile, then who and when over the
+ * subject (Neon's review: the number, not a face, ties it to its "[1]"; no dividers, as the Inbox since plan 427).
+ */
+function SourceRow({ source, n, view, first, onPress }: { source: AskSourceRef; n: number; view: AskSourceView | undefined; first: boolean; onPress: () => void }) {
   const p = usePalette();
   const from = source.fromName || source.fromEmail;
   const gone = view?.state === "gone";
   const where = gone ? t("ask.source.gone") : view?.state === "spam" ? t("ask.source.spam") : view?.state === "trash" ? t("ask.source.trash") : null;
   const subject = source.subject || t("common.noSubject");
   return (
-    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[t("mobile.ask.source", { n }), from, subject, where].filter(Boolean).join(", ")} accessibilityState={{ disabled: gone }} disabled={gone} onPress={onPress} style={({ pressed }) => [styles.source, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
-      <View>
-        <Avatar initials={initials(from)} color={colorOf(source.fromEmail || from)} />
-        <View style={[styles.n, { backgroundColor: p.bg }]}>
-          <View style={[styles.nInner, { backgroundColor: `${p.accent}29` }]}>
-            <Text style={[styles.nText, { color: p.accent }]} allowFontScaling={false}>
-              {formatNumber(n)}
-            </Text>
-          </View>
-        </View>
+    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[t("mobile.ask.source", { n }), from, subject, where].filter(Boolean).join(", ")} accessibilityState={{ disabled: gone }} disabled={gone} onPress={onPress} style={({ pressed }) => [styles.source, first && styles.firstSource, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
+      <View style={[styles.n, { backgroundColor: p.pill }]}>
+        <Text style={[styles.nText, { color: gone ? p.ink2 : p.accent }]} allowFontScaling={false}>
+          {formatNumber(n)}
+        </Text>
       </View>
       <View style={styles.sourceMain}>
         <View style={styles.l1}>
-          <Text numberOfLines={1} style={[styles.from, { color: gone ? p.ink2 : p.ink }]}>
+          <Text numberOfLines={1} style={[type.subhead, styles.from, { color: gone ? p.ink2 : p.ink }]}>
             {from}
           </Text>
-          <Text style={[type.subhead, { color: p.ink2 }]}>{listDate(source.date)}</Text>
+          <Text style={[type.footnote, { color: p.snippet }]}>{listDate(source.date)}</Text>
         </View>
         <Text numberOfLines={1} style={[type.subhead, { color: p.ink2 }]}>
           {where ?? subject}
@@ -277,12 +353,14 @@ function SourceRow({ source, n, view, onPress }: { source: AskSourceRef; n: numb
 }
 
 /**
- * the field at the foot: the first question on an empty page, a follow-up after. A question stopped before its first
- * word comes back in it, unless something else was typed since (Astra's review, 12). On iOS it stands over the floating
- * tab bar while the keyboard is down, and on the keyboard while it's up (Android's tab screens end above their bar). Its
- * height lifts the snack over it while the page is shown (`overlayStack`'s foot).
+ * The composer at the foot (plan 438): the first question on an empty page, a follow-up after. It grows to five lines,
+ * Return adds a line, and its round button sends (the accent when there's something to send) or, while an answer
+ * runs, stops it. A question stopped before its first word comes back in it, unless something else was typed since
+ * (Astra's review, 12). On iOS it stands 12 pt over the floating tab bar while the keyboard is down, and 8 pt over the
+ * keyboard while it's up (Android's tab screens end above their bar). Its height lifts the snack over it while the page
+ * is shown (`overlayStack`'s foot).
  */
-function FollowUp({ conversation, field, bottom, first, disabled, full, notice, onSend }: { conversation: string; field: RefObject<TextInputInstance | null>; bottom: number; first: boolean; disabled: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean }) {
+function Composer({ conversation, field, bottom, first, running, busy, full, notice, onSend, onStop }: { conversation: string; field: RefObject<TextInputInstance | null>; bottom: number; first: boolean; running: boolean; busy: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean; onStop: () => void }) {
   const p = usePalette();
   const [text, setText] = useState("");
   // another conversation empties it; before the refill, so a stopped question's words still come back (Astra's code review, 4)
@@ -291,57 +369,78 @@ function FollowUp({ conversation, field, bottom, first, disabled, full, notice, 
   const keyboard = useKeyboardShown();
   const shown = useIsFocused();
   const [height, setHeight] = useState(0);
-  const under = Platform.OS === "ios" && !keyboard ? bottom + metrics.tabBar : 0;
+  // the tab screen ends a tab bar's height over the screen's bottom; the floating bar's glass rises the safe area more
+  const under = Platform.OS === "ios" && !keyboard ? bottom : 0;
   // what stands over the tab bar's room, which the overlays already keep
   const above = Math.max(0, height - under);
   useEffect(() => {
     overlayStack.measure("foot", shown ? above : 0);
     return () => overlayStack.measure("foot", 0);
   }, [shown, above]);
+  const can = !running && !busy && !full && text.trim().length > 0;
   const send = () => {
-    if (onSend(text)) setText("");
+    if (can && onSend(text)) setText("");
   };
   const placeholder = full ? t("mobile.ask.turnLimit") : first ? t("ask.placeholder") : t("ask.followUp");
   return (
-    <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={[styles.foot, { paddingBottom: 12 + under, borderTopColor: p.hair, backgroundColor: p.bg }]}>
-      <TextInput
-        ref={field}
-        accessibilityLabel={first ? t("ai.ask.title") : t("ask.followUp")}
-        value={text}
-        onChangeText={setText}
-        placeholder={placeholder}
-        placeholderTextColor={p.ink3}
-        editable={!full}
-        maxLength={ASK_QUESTION_MAX}
-        returnKeyType="send"
-        enablesReturnKeyAutomatically
-        submitBehavior="blurAndSubmit"
-        onSubmitEditing={() => !disabled && send()}
-        style={[styles.field, { color: p.ink, backgroundColor: p.fill }]}
-      />
+    <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={[styles.foot, { paddingBottom: keyboard ? 8 : 12 + under, backgroundColor: p.bg }]}>
+      <View style={[styles.box, { backgroundColor: p.fill, borderColor: p.hair }]}>
+        <TextInput
+          ref={field}
+          accessibilityLabel={first ? t("ai.ask.title") : t("ask.followUp")}
+          value={text}
+          onChangeText={setText}
+          placeholder={placeholder}
+          placeholderTextColor={p.snippet}
+          editable={!full}
+          maxLength={ASK_QUESTION_MAX}
+          multiline
+          submitBehavior="newline"
+          style={[type.body, styles.field, { color: p.ink }]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={running ? t("mobile.ask.stopAnswer") : t("common.send")}
+          accessibilityState={{ disabled: !running && !can }}
+          disabled={!running && !can}
+          hitSlop={6}
+          onPress={running ? onStop : send}
+          style={[styles.send, { backgroundColor: running ? p.ink : can ? p.accent : p.hair }]}
+        >
+          {/* Stop in ink, not the accent: it ends something, it sends nothing (Neon's review) */}
+          {running ? <View style={[styles.stopMark, { backgroundColor: p.bg }]} /> : <Icon name="send" size={16} color={can ? p.onAccent : p.ink2} />}
+        </Pressable>
+      </View>
     </View>
   );
 }
 
+/** the list's own end, under the footer's room */
+const CONTENT_END = 24;
+
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  content: { flexGrow: 1, paddingBottom: 24 },
-  emptyPage: { flex: 1 },
-  empty: { paddingHorizontal: metrics.gutter, paddingTop: 24 },
-  title: { paddingHorizontal: metrics.gutter, paddingTop: 6, paddingBottom: 14, fontSize: 26, lineHeight: 31, fontWeight: "700" },
-  followUp: { paddingHorizontal: metrics.gutter, paddingTop: 24, paddingBottom: 10, fontSize: 20, lineHeight: 25, fontWeight: "600" },
-  section: { paddingHorizontal: metrics.gutter, paddingTop: 20, paddingBottom: 2 },
+  content: { flexGrow: 1, paddingBottom: CONTENT_END },
+  emptyPage: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: metrics.gutter },
+  emptyLine: { marginTop: 12, maxWidth: 280, textAlign: "center" },
+  question: { paddingHorizontal: metrics.gutter, alignItems: "flex-end" },
+  bubble: { maxWidth: "80%", borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 },
   status: { paddingHorizontal: metrics.gutter, paddingTop: 12 },
+  start: { alignItems: "flex-start" },
   retry: { flexDirection: "row", marginTop: 8 },
-  source: { flexDirection: "row", gap: 12, paddingVertical: 12, paddingHorizontal: metrics.gutter },
-  n: { position: "absolute", left: 24, top: 23, width: 21, height: 21, borderRadius: 10.5, alignItems: "center", justifyContent: "center" },
-  nInner: { width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center" },
-  nText: { fontSize: 11, fontWeight: "600" },
-  sourceMain: { flex: 1, minWidth: 0, justifyContent: "center" },
+  source: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingVertical: 6, paddingHorizontal: metrics.gutter },
+  firstSource: { marginTop: 8 },
+  n: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  nText: { fontSize: 12, fontWeight: "600" },
+  sourceMain: { flex: 1, minWidth: 0 },
   l1: { flexDirection: "row", alignItems: "baseline", gap: 6 },
-  from: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: "600", letterSpacing: -0.41 },
-  foot: { paddingHorizontal: 16, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  from: { flex: 1, fontWeight: "600" },
+  foot: { paddingHorizontal: metrics.gutter, paddingTop: 8 },
+  // concentric: a 32 pt button 6 pt inside a 44 pt pill, one hairline rim (Neon's review)
+  box: { flexDirection: "row", alignItems: "flex-end", minHeight: 44, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
+  field: { flex: 1, maxHeight: 120, paddingLeft: 16, paddingRight: 8, paddingTop: 11, paddingBottom: 11 },
+  send: { width: 32, height: 32, borderRadius: 16, margin: 6, alignItems: "center", justifyContent: "center" },
+  stopMark: { width: 12, height: 12, borderRadius: 3 },
   gateLine: { textAlign: "center", marginTop: 8 },
   gateWay: { marginTop: 20 },
-  field: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18, fontSize: 17 },
 });

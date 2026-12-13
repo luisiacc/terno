@@ -134,7 +134,18 @@ describe("Search's way out (plan 431, Astra's code review)", () => {
 describe("Ask's question field (plan 431)", () => {
   it("stays the same field across conversations, so New Question's focus lands on it and the keyboard comes up", () => {
     const ask = readFileSync(join(APP, "ask", "index.tsx"), "utf8");
-    expect(ask).toMatch(/<FollowUp conversation=\{followUpKey\(/);
-    expect(ask).not.toMatch(/<FollowUp key=/);
+    expect(ask).toMatch(/<Composer\s+conversation=\{followUpKey\(/);
+    expect(ask).not.toMatch(/<Composer\s+key=/);
+  });
+});
+
+describe("Ask as a chat (plan 438)", () => {
+  const ask = readFileSync(join(APP, "ask", "index.tsx"), "utf8");
+  it("has no big title on either page, so the chat starts under the bar (5)", () => {
+    expect(ask).not.toMatch(/LargeBarTitle/);
+  });
+  it("puts New Question and past questions in the bar, never in a ⋯ of one or two (Neon's review)", () => {
+    expect(ask).toMatch(/<HeaderActions settings actions=\{actions\} \/>/);
+    expect(ask).not.toMatch(/more=/);
   });
 });

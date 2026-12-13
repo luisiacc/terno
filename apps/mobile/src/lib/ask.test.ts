@@ -2,7 +2,7 @@ import { createAskSession, type AskState } from "@terno/client/ask-session";
 import type { RpcLike } from "@terno/client/rpc";
 import type { AskTurn } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { askItems, askSession, clearAsk, followUpAt, followUpKey, lookingSaid, refill, tapSource } from "./ask";
+import { askedAt, askItems, askSession, clearAsk, followUpKey, footerRoom, lastQuestionAt, lookingSaid, refill, tapSource } from "./ask";
 
 const client = () => {
   const offs = vi.fn();
@@ -50,10 +50,10 @@ describe("Ask's page (design 07)", () => {
   const base: AskState = { conversationId: 9, turns: [], sources: {}, running: null, opening: false, error: null, notice: null, older: { kind: "none" }, incomplete: false, olderFound: null, olderPartial: false, gone: 0, saved: 0 };
   const kinds = (s: AskState) => askItems(s).map((i) => i.kind);
 
-  it("the question as the title, the answer, then its sources numbered once each as cited", () => {
+  it("your question, the answer, then its sources numbered once each as cited", () => {
     const items = askItems({ ...base, turns: [turn()], sources: { 2: { state: "trash", threadId: 20 } } });
-    expect(items.map((i) => i.kind)).toEqual(["question", "answer", "sources", "source", "source"]);
-    expect(items[0]).toMatchObject({ first: true, text: "When is my flight?" });
+    expect(items.map((i) => i.kind)).toEqual(["question", "answer", "source", "source"]);
+    expect(items[0]).toEqual({ kind: "question", key: "q5", text: "When is my flight?" });
     expect(items.filter((i) => i.kind === "source").map((i) => (i.kind === "source" ? [i.n, i.source.messageId, i.view?.state] : null))).toEqual([
       [1, 1, undefined],
       [2, 2, "trash"],
@@ -62,8 +62,7 @@ describe("Ask's page (design 07)", () => {
 
   it("a follow-up heads its own answer while it streams; Search older mail streams under the last question", () => {
     const running = { requestId: "r2", question: "And the hotel?", text: "", chunks: [], searchingOlder: false, older: null, reading: null };
-    expect(kinds({ ...base, turns: [turn()], running })).toEqual(["question", "answer", "sources", "source", "source", "question", "running"]);
-    expect(askItems({ ...base, turns: [turn()], running })[5]).toMatchObject({ first: false });
+    expect(kinds({ ...base, turns: [turn()], running })).toEqual(["question", "answer", "source", "source", "question", "running"]);
     expect(kinds({ ...base, turns: [turn()], running: { ...running, searchingOlder: true } }).slice(-2)).toEqual(["source", "running"]);
     expect(lookingSaid(running)).toBe("Looking through your mail…");
     expect(lookingSaid({ ...running, reading: 12 })).toBe("Reading 12 emails…");
@@ -73,19 +72,36 @@ describe("Ask's page (design 07)", () => {
   it("finds the follow-up just sent by its request, its question over the running answer, and nothing once it's answered (plan 400, Astra's review, 22)", () => {
     const running = { requestId: "r2", question: "And the hotel?", text: "The", chunks: ["The"], searchingOlder: false, older: null, reading: null };
     const items = askItems({ ...base, turns: [turn()], running });
-    expect(followUpAt(items, "r2")).toBe(5);
-    expect(items[5]).toMatchObject({ kind: "question", text: "And the hotel?" });
+    expect(askedAt(items, "r2")).toBe(4);
+    expect(items[4]).toMatchObject({ kind: "question", text: "And the hotel?" });
     // another request's, Search older mail's (no question of its own) and the answered page's: nothing to bring in
-    expect(followUpAt(items, "r1")).toBeNull();
-    expect(followUpAt(askItems({ ...base, turns: [turn()], running: { ...running, searchingOlder: true } }), "r2")).toBeNull();
-    expect(followUpAt(askItems({ ...base, turns: [turn(), turn({ id: 6, question: "And the hotel?" })] }), "r2")).toBeNull();
+    expect(askedAt(items, "r1")).toBeNull();
+    expect(askedAt(askItems({ ...base, turns: [turn()], running: { ...running, searchingOlder: true } }), "r2")).toBeNull();
+    expect(askedAt(askItems({ ...base, turns: [turn(), turn({ id: 6, question: "And the hotel?" })] }), "r2")).toBeNull();
   });
 
   it("nothing found says so on this phone, with how far back it goes, and offers older mail by its press", () => {
     const items = askItems({ ...base, turns: [turn({ answer: null, status: "not_found", sources: [] })], older: { kind: "offer", since: new Date(2026, 0, 5).getTime() } });
     expect(items.map((i) => i.kind)).toEqual(["question", "status", "older"]);
     expect(items[1]).toMatchObject({ text: expect.stringMatching(/^Nothing in your mail on this phone answers this\. It goes back to /) });
-    expect(kinds({ ...base, turns: [turn()], olderFound: 0, olderPartial: true, incomplete: true, older: { kind: "offline", since: 1 } })).toEqual(["question", "answer", "sources", "source", "source", "status", "status", "status", "status"]);
+    // words of its own (what it did find): where it looked, never "nothing answers" under them (plan 438)
+    expect(askItems({ ...base, turns: [turn({ answer: "Bernadette asks for your flight.", status: "not_found", sources: [] })], older: { kind: "offer", since: new Date(2026, 0, 5).getTime() } })[2]).toMatchObject({ text: expect.stringMatching(/^Searched the mail on this phone back to /) });
+    expect(kinds({ ...base, turns: [turn()], olderFound: 0, olderPartial: true, incomplete: true, older: { kind: "offline", since: 1 } })).toEqual(["question", "answer", "source", "source", "status", "status", "status", "status"]);
+  });
+
+  it("offers older mail only where it can help: nothing found or mail still coming, never under an answer (plan 438)", () => {
+    const offer = { kind: "offer" as const, since: 1 };
+    expect(kinds({ ...base, turns: [turn()], older: offer })).toEqual(["question", "answer", "source", "source"]);
+    expect(kinds({ ...base, turns: [turn()], older: { kind: "offline", since: 1 } })).not.toContain("status");
+    expect(kinds({ ...base, turns: [turn()], incomplete: true, older: offer }).slice(-2)).toEqual(["status", "older"]);
+    expect(kinds({ ...base, turns: [turn({ status: "not_found" })], older: offer }).at(-1)).toBe("older");
+  });
+
+  it("the last question, for a reopened conversation, and the room under the last turn (plan 438)", () => {
+    expect(lastQuestionAt(askItems(base))).toBeNull();
+    expect(lastQuestionAt(askItems({ ...base, turns: [turn(), turn({ id: 6, question: "And the hotel?" })] }))).toBe(4);
+    expect(footerRoom(800, [60, 300, 40])).toBe(400);
+    expect(footerRoom(800, [60, 900])).toBe(0);
   });
 
   it("a failure offers Try Again; a notice (stopped, a command) says why", () => {
@@ -95,7 +111,7 @@ describe("Ask's page (design 07)", () => {
 
   it("says each value the answer gives that isn't in its messages, under the answer (Astra's review, 2)", () => {
     const items = askItems({ ...base, turns: [turn({ checks: { unlinked: false, unsupported: ["€480", "14 March"] } })] });
-    expect(items.map((i) => i.kind)).toEqual(["question", "answer", "check", "check", "sources", "source", "source"]);
+    expect(items.map((i) => i.kind)).toEqual(["question", "answer", "check", "check", "source", "source"]);
     expect(items.filter((i) => i.kind === "check").map((i) => (i.kind === "check" ? i.text : null))).toEqual(["Check: €480 isn’t in these messages.", "Check: 14 March isn’t in these messages."]);
   });
 

@@ -11,18 +11,21 @@ import { whoAmI } from "../lib/settings";
 import { SEARCH_ROUTE } from "../routes";
 import { usePalette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
-import { Icon, sfSymbol } from "./icon";
-import { useOwnedMenu, type MenuEntry } from "./menu-store";
+import { Icon, sfSymbol, type IconName } from "./icon";
 import { ripple } from "./kit";
 
 /**
  * Plan 397 (designs 02, 03, 08): a screen's bar buttons at its end, drawn together (a screen has one toolbar a side).
  * `search`: Search, pushed on the Mail stack (plan 431, the Inbox's bar, before Compose). `compose`: New message, from the
  * list's account when it's one account's (§4). `settings`: you, as your initials, opening Settings (§6), on the tabs' root
- * screens. `more`: the screen's ⋯, its entries in the menu sheet (Ask's New Question and past questions, plan 431). iOS's own glass buttons; plain ones in Android's bar. Memoized (plan 425): drawn again, its toolbar's
- * children are set on the navigator again, so a screen passes the same `compose` and `more` while they say the same.
+ * screens. `actions`: the screen's own buttons, each one tap (plan 438: Ask's New Question and past questions, never a ⋯ of
+ * one or two). iOS's own glass buttons; plain ones in Android's bar. Memoized (plan 425): drawn again, its toolbar's
+ * children are set on the navigator again, so a screen passes the same `compose` and `actions` while they say the same.
  */
-export const HeaderActions = memo(function HeaderActions({ search = false, compose, settings = false, more }: { search?: boolean; compose?: { accountId?: number | null }; settings?: boolean; more?: MenuEntry[] | null }) {
+/** a screen's own bar button (plan 438: Ask's New Question and past questions, each one tap, never a ⋯ of one or two) */
+export type HeaderAction = { key: string; icon: IconName; label: string; onPress: () => void };
+
+export const HeaderActions = memo(function HeaderActions({ search = false, compose, settings = false, actions }: { search?: boolean; compose?: { accountId?: number | null }; settings?: boolean; actions?: readonly HeaderAction[] | null }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -33,8 +36,6 @@ export const HeaderActions = memo(function HeaderActions({ search = false, compo
   const write = () => void composer.open(client, { kind: "new", accountId: compose?.accountId ?? null }, boot?.accounts ?? [], space.ids);
   const open = () => router.push("/settings" as Href);
   const find = () => router.push(SEARCH_ROUTE as Href);
-  const openMenu = useOwnedMenu("header");
-  const showMore = more?.length ? () => openMenu(more) : null;
   const you = (
     <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("common.settings")} hitSlop={6} onPress={open}>
       {me ? <Avatar initials={initials(me.name)} color={colorOf(me.email)} size={32} /> : <Icon name="general" size={22} color={p.accent} />}
@@ -43,7 +44,7 @@ export const HeaderActions = memo(function HeaderActions({ search = false, compo
   if (Platform.OS === "ios") {
     return (
       <Stack.Toolbar placement="right">
-        {showMore && <Stack.Toolbar.Button icon={sfSymbol("more")} accessibilityLabel={t("threadMenu.more")} onPress={showMore} />}
+        {actions?.map((a) => <Stack.Toolbar.Button key={a.key} icon={sfSymbol(a.icon)} accessibilityLabel={a.label} onPress={a.onPress} />)}
         {search && <Stack.Toolbar.Button icon={sfSymbol("search")} accessibilityLabel={t("common.search")} onPress={find} />}
         {compose && <Stack.Toolbar.Button icon={sfSymbol("compose")} accessibilityLabel={t("compose.newMessage")} onPress={write} />}
         {settings && <Stack.Toolbar.View hidesSharedBackground>{you}</Stack.Toolbar.View>}
@@ -55,11 +56,11 @@ export const HeaderActions = memo(function HeaderActions({ search = false, compo
       options={{
         headerRight: () => (
           <View style={styles.row}>
-            {showMore && (
-              <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("threadMenu.more")} hitSlop={8} onPress={showMore}>
-                <Icon name="more" size={22} color={p.accent} />
+            {actions?.map((a) => (
+              <Pressable key={a.key} {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={a.label} hitSlop={8} onPress={a.onPress}>
+                <Icon name={a.icon} size={22} color={p.accent} />
               </Pressable>
-            )}
+            ))}
             {search && (
               <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("common.search")} hitSlop={8} onPress={find}>
                 <Icon name="search" size={22} color={p.accent} />

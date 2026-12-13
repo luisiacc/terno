@@ -1,8 +1,8 @@
 /**
  * Plan 431: Ask's icon, the owner's pick of round 2 (Opus 3): a round speech bubble with the logo's bold T inside. The tab
- * bar's slot takes it as images: `pnpm --filter @terno/mobile ask-icon` draws assets/icons/ask*.png from here. On a
- * 28-unit square, the glyph within the middle 20 as SF Symbols sit in a tab bar; line weights at SF's Regular (the
- * bubble) and the mark's bold T.
+ * bar's slot takes it as images (`pnpm --filter @terno/mobile ask-icon` draws assets/icons/ask*.png from here), the empty
+ * Ask page as a vector (`AskIcon`, plan 438). On a 28-unit square, the glyph within the middle 20 as SF Symbols sit in a
+ * tab bar; line weights at SF's Regular (the bubble) and the mark's bold T.
  */
 export const ASK_ICON = {
   box: 28,
