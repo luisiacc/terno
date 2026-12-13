@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Address, MessageDetail, ThreadDetail } from "../types";
-import { beforeSendFinding, DRAFT_CHECKS_MAX, draftChecksSchema, mentionsAttachment, quoteNewcomers, repliedSince, withChecks } from "./before-send";
+import { beforeSendFinding, DRAFT_CHECKS_MAX, draftChecksSchema, mentionsAttachment, quoteDismissal, quoteNewcomers, repliedSince, withChecks } from "./before-send";
 
 describe("mentionsAttachment: someone else's attachment isn't yours to send", () => {
   it.each([
@@ -34,6 +34,10 @@ describe("mentionsAttachment: someone else's attachment isn't yours to send", ()
     "Is the contract attached?",
     "Let me know if the file is attached.",
     "I don't know where the form is attached.",
+    "¿Quieres que te adjunte el contrato?",
+    "No te he adjuntado el PDF.",
+    "Todavía no te lo adjunto.",
+    "Please check the file is attached.",
     "",
   ])("%j: no", (text) => expect(mentionsAttachment(text)).toBe(false));
 });
@@ -73,6 +77,8 @@ describe("mentionsAttachment: sending phrasing", () => {
     "The signed contract is attached.",
     "The slides are attached below.",
     "Both files are attached",
+    "The contract is attached, as requested.",
+    "Hola Ana:\nTe adjunto el contrato.",
     "Thanks.\n\n\n\nAttached is the report.",
   ])("%j: yes", (text) => expect(mentionsAttachment(text)).toBe(true));
 });
@@ -132,7 +138,7 @@ describe("repliedSince", () => {
 describe("quoteNewcomers", () => {
   const source = msg(1, 1000, ana, { to: [me], cc: [ben], replyTo: [{ name: "", email: "list@example.com" }] });
   it("someone who wasn't on the quoted message", () => {
-    expect(quoteNewcomers([ana, cy], source, mine)).toEqual({ kind: "quote", people: [cy] });
+    expect(quoteNewcomers([ana, cy], source, mine)).toEqual({ kind: "quote", sourceId: 1, people: [cy] });
   });
   it("From, To, Cc and Reply-To were on it; me never counts; each person once", () => {
     expect(quoteNewcomers([ana, ben, me, { name: "", email: "LIST@example.com" }], source, mine)).toBeNull();
@@ -141,8 +147,12 @@ describe("quoteNewcomers", () => {
   it("someone from an earlier message who wasn't on the quoted one is new", () => {
     expect(quoteNewcomers([cy], msg(2, 2000, ana, { to: [me] }), mine)?.people).toEqual([cy]);
   });
-  it("dismissed people stay quiet; an unfinished address isn't anyone", () => {
-    expect(quoteNewcomers([cy], source, mine, ["cy@example.com"])).toBeNull();
+  it("dismissed people stay quiet for that message's quote; another message's asks again (Codex review); an unfinished address isn't anyone", () => {
+    const told = quoteDismissal(quoteNewcomers([cy], source, mine)!);
+    expect(told).toEqual(["1:cy@example.com"]);
+    expect(quoteNewcomers([cy], source, mine, told)).toBeNull();
+    expect(quoteNewcomers([cy], msg(2, 2000, ana, { to: [me] }), mine, told)?.people).toEqual([cy]);
+    expect(quoteNewcomers([cy], source, mine, ["cy@example.com"])?.people).toEqual([cy]);
     expect(quoteNewcomers([{ name: "", email: "bob" }], source, mine)).toBeNull();
     expect(quoteNewcomers([{ name: "", email: "bob@" }], source, mine)).toBeNull();
     expect(quoteNewcomers([{ name: "", email: "bob@exam" }], source, mine)).toBeNull();
@@ -151,7 +161,7 @@ describe("quoteNewcomers", () => {
 
 describe("one line at a time", () => {
   const replied = { kind: "replied" as const, people: [ben], messageIds: [2], newest: 2 };
-  const quote = { kind: "quote" as const, people: [cy] };
+  const quote = { kind: "quote" as const, sourceId: 1, people: [cy] };
   it("replied, then the quote, then the attachment", () => {
     expect(beforeSendFinding({ replied, quote, attachment: true })).toBe(replied);
     expect(beforeSendFinding({ replied: null, quote, attachment: true })).toBe(quote);

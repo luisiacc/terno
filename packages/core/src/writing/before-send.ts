@@ -13,7 +13,7 @@ import type { Address, MessageDetail, ThreadDetail } from "../types";
 export interface DraftChecks {
   /** replies seen or dismissed, by message id */
   replied?: number[];
-  /** people the quote may reach, dismissed (personKey) */
+  /** people the quote may reach, dismissed: `<source message id>:<personKey>` (another message's quote asks again) */
   quote?: string[];
   attachment?: true;
 }
@@ -23,7 +23,7 @@ export const DRAFT_CHECKS_MAX = { replied: 200, quote: 500 } as const;
 export const draftChecksSchema = z
   .object({
     replied: z.array(z.number().int().positive()).max(DRAFT_CHECKS_MAX.replied).optional(),
-    quote: z.array(z.string().min(1).max(320)).max(DRAFT_CHECKS_MAX.quote).optional(),
+    quote: z.array(z.string().min(1).max(340)).max(DRAFT_CHECKS_MAX.quote).optional(),
     attachment: z.literal(true).optional(),
   })
   .strict();
@@ -65,8 +65,13 @@ export interface RepliedFinding {
 
 export interface QuoteFinding {
   kind: "quote";
+  /** the message quoted */
+  sourceId: number;
   people: Address[];
 }
+
+/** What a × on the quote keeps: these people, for this message's quote (a reply turned to another, by any path, asks again). */
+export const quoteDismissal = (f: QuoteFinding): string[] => f.people.map((p) => `${f.sourceId}:${personKey(p.email)}`);
 
 export type BeforeSendFinding = RepliedFinding | QuoteFinding | { kind: "attachment" };
 
@@ -96,69 +101,86 @@ export function repliedSince(detail: ThreadDetail, sourceId: number | null, mine
  */
 export function quoteNewcomers(recipients: readonly Address[], source: MessageDetail, mine: IsMine, dismissed: readonly string[] = []): QuoteFinding | null {
   const on = new Set([source.from, ...source.to, ...source.cc, ...source.replyTo].map((a) => personKey(a.email)));
-  for (const key of dismissed) on.add(key);
+  const told = `${source.id}:`;
+  for (const key of dismissed) if (key.startsWith(told)) on.add(key.slice(told.length));
   const people = new Map<string, Address>();
   for (const a of recipients) {
     const key = personKey(a.email);
     if (!isValidEmail(a.email) || on.has(key) || people.has(key) || mine(a.email)) continue;
     people.set(key, a);
   }
-  return people.size ? { kind: "quote", people: [...people.values()] } : null;
+  return people.size ? { kind: "quote", sourceId: source.id, people: [...people.values()] } : null;
 }
 
 /**
  * 2. Your own text says it sends a file. Sending phrasing only: a bare "attachment" or "the attached" is as often theirs
  * ("thanks for the attached contract"). Every language's list is read, whatever the app's: people write in more than one.
- * Matched lowercased with accents off; a sentence's start is after . ! ? : ; ( ¡ or a line break (spaces and tabs only after
- * it: a run of blank lines is never walked again from each break). Not when it says no ("no te adjunto…", "se adjunta
- * nada") or offers in a question ("¿Te adjunto el contrato?").
+ * Read a sentence at a time (it ends at . ! ? : ; or a line break; ( ¡ ¿ open one), lowercased with accents off, each
+ * sentence once: nothing is walked again from another start, so a paste of blank lines or spaces stays linear. Not when it
+ * says no ("no te he adjuntado…", "se adjunta nada"), nor a question that offers ("¿Te adjunto el contrato?").
  */
-const START = String.raw`(?:^|[.!?:;(\n¡])[ \t]*`;
-/** not right after a question's opening: there it offers ("¿Te lo adjunto?") */
-const OFFER = String.raw`(?<!¿[ \t]?)`;
-const NOT = String.raw`(?<!\bno )`;
+/** not after a no: "no te (lo) adjunto", "no te he adjuntado" */
+const NOT = String.raw`(?<!\bno (?:(?:te|le|les|os|se|me|nos) )?(?:(?:lo|la|los|las) )?)`;
 export const ATTACH_PHRASES: Record<"en" | "es", readonly RegExp[]> = {
   en: [
     /\b(?:i|we)(?:'ve| have)? (?:just |also |now )?(?:attached|enclosed)\b/,
     /\b(?:i'm|i am|we're|we are) (?:also |now )?attaching\b/,
-    new RegExp(`${START}(?:attached|attaching|enclosed)\\b`),
-    new RegExp(`(?:${START}|\\b(?:please|kindly) )(?:find|see) (?:the )?(?:attached|enclosed)\\b`),
+    /^(?:attached|attaching|enclosed)\b/,
+    /(?:^|\b(?:please|kindly) )(?:find|see) (?:the )?(?:attached|enclosed)\b/,
     /\battached (?:please find|you(?:'ll| will) find|herewith)\b/,
     /\bhere(?:'s| is| are) (?:the |an |my |our )?attach(?:ment|ments|ed)\b/,
-    /\b(?:i'm|i am|we're|we are) sending\b[^.!?\n]{0,60}\b(?:attached|as an attachment)\b/,
-    // "The signed contract is attached." as a whole statement: a sentence that ends on it, with no question or no in it
-    new RegExp(`(?:${START})(?![^.!?;\\n]*(?:\\b(?:not|no|if|whether|where|why|how|when)\\b|n't))[^.!?;\\n?]*\\b(?:is|are) (?:also |now )?attached(?: (?:here|below|to this (?:email|message)))?[ \\t]*(?:[.!;\\n]|$)`),
+    /\b(?:i'm|i am|we're|we are) sending\b.{0,60}\b(?:attached|as an attachment)\b/,
   ],
   es: [
-    new RegExp(`${NOT}${OFFER}\\b(?:te|le|les|os|ya) (?:lo |la |los |las )?(?:adjunto|adjuntamos|adjunte)\\b`),
-    new RegExp(`${START}adjunt[oa]s?\\b`),
+    new RegExp(`${NOT}\\b(?:te|le|les|os|ya) (?:lo |la |los |las )?(?:adjunto|adjuntamos|adjunte)\\b`),
+    /^adjunt[oa]s?\b/,
     // "adjunto el…" alone (after a pronoun the "te adjunto" line, with its guards, reads it)
-    /(?<!¿[ \t]?)(?<!\b(?:el|del|al|tu|su|un|ese|este|no|te|le|les|os|lo|la|los|las) )\badjunto (?:el|la|los|las|un|una|unos|unas|mi|mis|nuestro|nuestra|nuestros|nuestras|tambien|aqui|ahora)\b/,
+    /(?<!\b(?:el|del|al|tu|su|un|ese|este|no|te|le|les|os|lo|la|los|las) )\badjunto (?:el|la|los|las|un|una|unos|unas|mi|mis|nuestro|nuestra|nuestros|nuestras|tambien|aqui|ahora)\b/,
     new RegExp(`${NOT}\\b(?:va|van|ira|iran) adjunt[oa]s?\\b`),
     new RegExp(`${NOT}\\b(?:he|hemos) adjuntado\\b`),
     new RegExp(`${NOT}\\bse adjunta(?:n)?\\b(?! (?:nada|ningun))`),
     /\b(?:encontraras|encontrara|encontraran|encuentras|encuentra|encuentran) adjunt[oa]s?\b/,
-    new RegExp(`${NOT}\\b(?:te|le|les|os) (?:envio|enviamos|mando|mandamos|paso|pasamos|remito|remitimos|comparto|dejo)\\b[^.!?\\n]{0,60}\\b(?:adjunt[oa]s?|en (?:el )?adjunto)\\b`),
+    new RegExp(`${NOT}\\b(?:te|le|les|os) (?:envio|enviamos|mando|mandamos|paso|pasamos|remito|remitimos|comparto|dejo)\\b.{0,60}\\b(?:adjunt[oa]s?|en (?:el )?adjunto)\\b`),
   ],
 };
 
 const EVERY_PHRASE = Object.values(ATTACH_PHRASES).flat();
+
+/** "The signed contract is attached." as a whole statement: a sentence that ends on it ("…, as requested" too) */
+const STATED = /\b(?:is|are) (?:also |now )?attached(?: (?:here|below|to this (?:email|message)))?(?:,? (?:as (?:requested|promised|discussed|agreed)|for your (?:review|reference|records)))?$/;
+/** …with no no, condition or ask in it ("I don't know if it's attached", "Please check the file is attached") */
+const HEDGED = /\b(?:not|no|if|whether|where|why|how|when|check|make sure|ensure|confirm|verify)\b|n't/;
+/** a question that offers rather than sends: "¿Te lo adjunto?", "¿Quieres que te adjunte el contrato?" */
+const OFFERS = /^(?:(?:te|le|les|os) )?(?:(?:lo|la|los|las) )?adjunt|\bque (?:te|le|les|os) (?:lo |la |los |las )?adjunte(?:mos)?\b/;
 
 /** What's read: past this, the start of a long message says it if anything does. */
 export const ATTACH_SCAN_LIMIT = 20_000;
 
 /** The text you wrote, for the scan: no pasted `>` lines, nothing in quotation marks ("The template says “see attached.”"). */
 function ownWords(text: string): string {
-  const lines = text.slice(0, ATTACH_SCAN_LIMIT).split("\n").filter((line) => !/^\s*>/.test(line)).join("\n");
+  const lines = text.split("\n").filter((line) => !/^\s*>/.test(line)).join("\n");
   const quoted = lines.replace(/“[^”\n]{0,300}”|"[^"\n]{0,300}"|«[^»\n]{0,300}»|„[^“”\n]{0,300}[“”]/g, " ");
   return normalizeText(quoted.replace(/[’‘`´]/g, "'"));
+}
+
+function sentenceSays(piece: string): boolean {
+  const opened = piece.trimStart();
+  const asks = opened.startsWith("¿");
+  let s = opened;
+  while (s && "(¡¿".includes(s[0]!)) s = s.slice(1).trimStart();
+  if (!/adjunt|attach|enclos/.test(s)) return false;
+  if (asks && OFFERS.test(s)) return false;
+  if (EVERY_PHRASE.some((re) => re.test(s))) return true;
+  const question = /\?\s*$/.test(s);
+  let body = s.trimEnd();
+  if (".!;:".includes(body.slice(-1))) body = body.slice(0, -1).trimEnd();
+  return !question && !asks && STATED.test(body) && !HEDGED.test(body);
 }
 
 export function mentionsAttachment(text: string): boolean {
   if (text.length > ATTACH_SCAN_LIMIT) text = text.slice(0, ATTACH_SCAN_LIMIT);
   if (!/adjunt|attach|enclos/i.test(text)) return false;
-  const words = ownWords(text);
-  return EVERY_PHRASE.some((re) => re.test(words));
+  return ownWords(text).split(/(?<=[.!?:;\n])|(?=[(¡¿])/).some(sentenceSays);
 }
 
 /** One line at a time: a reply that came in, then the quote's newcomers, then the missing file. */

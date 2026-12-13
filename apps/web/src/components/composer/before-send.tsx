@@ -1,4 +1,4 @@
-import { beforeSendFinding, mentionsAttachment, parseAddressList, personKey, quoteNewcomers, repliedSince, ATTACH_SCAN_LIMIT, type BeforeSendFinding, type DraftChecks } from "@terno/core";
+import { beforeSendFinding, mentionsAttachment, parseAddressList, quoteDismissal, quoteNewcomers, repliedSince, ATTACH_SCAN_LIMIT, type BeforeSendFinding, type DraftChecks } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { CloseButton } from "@terno/ui/components/close-button";
@@ -119,7 +119,7 @@ function useMinuteClock(since: number | null): number {
 
 /** What a × keeps: this finding, so it doesn't come back (another reply, another new person still would). */
 const dismissal = (f: BeforeSendFinding): DraftChecks =>
-  f.kind === "replied" ? { replied: f.messageIds } : f.kind === "quote" ? { quote: f.people.map((p) => personKey(p.email)) } : { attachment: true };
+  f.kind === "replied" ? { replied: f.messageIds } : f.kind === "quote" ? { quote: quoteDismissal(f) } : { attachment: true };
 
 /**
  * Plan 433: one quiet line above Send when something is almost certainly wrong: what, and one fix. It blocks nothing;
