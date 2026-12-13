@@ -163,10 +163,24 @@ describe("Ask as a chat (plan 438)", () => {
     expect(ask).not.toMatch(/onLayout=\{\(e\) => measure/);
     expect(ask).toMatch(/const offset = row\.y \+ \(index === 0 \? 0 : LEAD\);/);
     expect(ask).toMatch(/if \(offset > l\.getChildContainerDimensions\(\)\.height - page \+ 1\) return;/);
-    expect(ask).toMatch(/scrollToOffset\(\{ offset, animated: false \}\)/);
+    // FlashList's own scroll to the row, at once, never a bare scroll to an offset: that raced FlashList's anchoring in a long
+    // conversation reopened (the question left under the page, or a blank page); one at a time, checked again once done
+    expect(ask).toMatch(/scrollToRow\(l, index, \{ viewOffset: index === 0 \? 0 : LEAD \}\);/);
+    expect(ask).toMatch(/void l\.scrollToIndex\(\{ index, animated: false, \.\.\.at \}\)\.finally\(\(\) => \{\n\s+moving\.current = false;\n\s+resized\.current = Math\.abs\(l\.getChildContainerDimensions\(\)\.height - height\) > 1;\n\s+if \(endNext\.current\) endNow\.current\(\);\n\s+else placeNow\.current\(\);/);
+    // the rows grown or shrunk under the scroll: FlashList may have stopped short while its own offset reads the place it
+    // was sent to, so the question is sent once more (Astra's code review of the fix, 1)
+    expect(ask).toMatch(/if \(!resized\.current && Math\.abs\(l\.getAbsoluteLastScrollOffset\(\) - l\.getFirstItemOffset\(\) - offset\) <= 1\) return;/);
+    // the turns end in the room's row, never padding FlashList doesn't count: the way to the end keeps its gap (3)
+    expect(ask).toMatch(/<View style=\{\{ height: room \+ CONTENT_END \}\} \/>/);
+    expect(ask).toMatch(/contentContainerStyle=\{items\.length \? styles\.turns : styles\.content\}/);
+    expect(ask).toMatch(/const END_GAP = 16;/);
+    expect(ask).toMatch(/const CONTENT_END = 24;/);
+    expect(ask).toMatch(/if \(!want \|\| page === 0 \|\| moving\.current\) return;/);
+    expect(ask).not.toMatch(/scrollToOffset/);
     // a conversation just opened is measured after its first, estimated layout, its earlier rows as they come near: the
-    // scroll follows its question, moving only when it moved, until a drag takes the page
-    expect(ask).toMatch(/if \(want\.at !== undefined && Math\.abs\(want\.at - offset\) <= 1\) return;/);
+    // scroll follows its question until a drag takes the page, read from where the page stands (FlashList stops short of
+    // rows measured on its way), the same place asked for a few times at most
+    expect(ask).toMatch(/const tries = want\.at !== undefined && Math\.abs\(want\.at - offset\) <= 1 \? \(want\.tries \?\? 0\) \+ 1 : 0;\n\s+if \(tries >= PLACE_TRIES\) return;\n\s+pending\.current = \{ \.\.\.want, at: offset, tries \};/);
     expect(ask).toMatch(/onScrollBeginDrag=\{leave\}/);
   });
 
@@ -178,7 +192,9 @@ describe("Ask as a chat (plan 438)", () => {
     expect(ask).not.toMatch(/onRetry=\{\(\) =>|onStop=\{\(\) =>/);
     expect(ask).toMatch(/canAsk\(session\.state\(\), question\)/);
     // the way to the end drops the pending scroll and goes at once; the follow-up's placeholder as soon as one's sent
-    expect(ask).toMatch(/pending\.current = null;\n\s+\/\/ at once[^\n]*\n\s+const offset = Math\.max\(0, end\.y \+ end\.height \+ END_GAP - l\.getWindowSize\(\)\.height\);\n\s+l\.scrollToOffset\(\{ offset, animated: false \}\);/);
+    expect(ask).toMatch(/if \(l && items\.length\) scrollToRow\(l, items\.length - 1, \{ viewPosition: 1, viewOffset: END_GAP \}\);/);
+    // a tap while a question's being brought up waits for that scroll, and wins over the question (Astra's code review of the fix, 2)
+    expect(ask).toMatch(/const goToEnd = \(\) => \{\n\s+pending\.current = null;\n\s+setToEnd\(false\);\n[^\n]*\n\s+if \(moving\.current\) endNext\.current = true;\n\s+else toTheEnd\(\);/);
     // where the page is, kept in a ref as it scrolls: a scroll never draws the page again
     expect(ask).toMatch(/const onScroll = \(e: NativeSyntheticEvent<NativeScrollEvent>\) => void \(scrolled\.current = e\.nativeEvent\.contentOffset\.y\);/);
     expect(ask).toMatch(/onScrollEndDrag=\{scrollEnded\}\n\s+onMomentumScrollEnd=\{scrollEnded\}/);

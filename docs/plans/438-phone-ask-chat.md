@@ -218,18 +218,22 @@ A recording on the simulator (real models, the sample mailbox), confirmed by bot
 
 Left out on purpose: a completion haptic (the councils split; quiet wins), a hairline over the composer, a softer dark bubble token, animated keyboard padding, a shorter turn-limit line, quieter dark citations, timestamps, a bubble tail, and suggestions on the empty page.
 
-### Found on the way, still open
+### Found on the way, fixed afterwards
 
-**A follow-up in a long conversation reopened from Previous AI questions is sometimes not brought to the top.**
+**A follow-up in a long conversation reopened from Previous AI questions was sometimes not brought to the top.**
 
-- **What happens:** the answer streams under the page, and once the page showed a blank stretch.
-- **It was already there:** the committed page (`e72185524`) did it in two of three runs.
-- **What the log showed:** an instrumented build showed the page asking FlashList for the right offset. That build never failed, because its own periodic redraw changed the timing.
-- **Tried, didn't fix it:**
-  - setting the scroll again over the next two frames;
-  - turning off FlashList's `maintainVisibleContentPosition` (one failure in four runs).
-- **Kept:** one small, safe fix. A commit that comes before the page has drawn the question just sent keeps it pending: the check reads the session's state, not the render's.
-- **Next:** the cause needs its own look at FlashList's scroll and its render window.
+- **What happened:** the answer streamed under the page, and once the page showed a blank stretch. The committed page (`e72185524`) did it in two of three runs. An instrumented build never failed: its own periodic redraw changed the timing.
+- **Tried first, didn't fix it:** setting the scroll again over the next two frames; turning off FlashList's `maintainVisibleContentPosition` (one failure in four runs).
+- **Kept from then:** a commit that comes before the page has drawn the question just sent keeps it pending (the check reads the session's state, not the render's).
+- **The cause, read in FlashList 2.3.3's source:** the page scrolled with a bare `scrollToOffset`. FlashList keeps the first visible row in place as rows change (`applyOffsetCorrection`, a `scrollBy` on iOS), and when the row count changes it ignores scroll events for 100 ms, so its render window stays where it was. A bare scroll raced both: the anchoring moved the page back (the question under the page), or the page got where FlashList hadn't drawn rows yet (blank).
+- **The fix, two parts:**
+  1. **FlashList's own `scrollToIndex`** places the question (and the way to the end, `viewPosition: 1`). It pauses the anchoring, draws the rows where it's going first, and resolves once the anchoring is back. One scroll at a time: the commits it makes on its way start no other, and once it's done the page checks its question again.
+  2. **Checked against where the page stands, not where it was sent.** Rows measured on the way change the room under the last turn, and FlashList stops a scroll at the rows' end as they were (`getMaxScrollOffset`). The first fix alone still left the question halfway down the page in one run of six. The page now compares `getAbsoluteLastScrollOffset()` with the question's place and asks again, the same place at most three times (`PLACE_TRIES`), so it can never loop.
+- **Astra's code review of the fix** found three problems, all fixed, each with a test that fails without it:
+  1. FlashList writes the place it's sent to into its own offset on the way, before it stops the scroll at the rows' end. If the native event then falls in its 100 ms of ignored scroll events, that offset still reads the target, and the check took a scroll stopped short as arrived. Now, when the rows grew or shrank under a scroll, the question is sent once more whatever that offset says (still at most `PLACE_TRIES`).
+  2. The way to the end tapped while a question was being brought up started a second scroll over the first. It now waits for that scroll to finish and wins over the question.
+  3. The way to the end lost its 16 pt over the composer on a long answer: the list's 24 pt end was padding, which FlashList doesn't count, so it stopped the scroll short of it. The turns now end in the room's row, which keeps those 24 pt (the empty page keeps its padding).
+- **Verified on the simulator** with the real models, in a conversation of a dozen turns reopened from Previous AI questions: the question at the top in every send on the last two builds (six), the way to the end with its gap, and reopening; before, two of three runs failed.
 
 ### Astra's code review
 

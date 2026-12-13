@@ -7,7 +7,7 @@ import { formatNumber, t } from "@terno/i18n";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useIsFocused, useNavigation, useRouter, type Href } from "expo-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, KeyboardAvoidingView, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { appStore } from "../../../../modules/terno-iap";
@@ -92,6 +92,8 @@ const TOP_GAP = 12;
 const QUESTION_GAP = 28;
 /** what a scroll to a later question skips of its row: the bubble lands TOP_GAP under the bar (Astra's code review, 2) */
 const LEAD = QUESTION_GAP - TOP_GAP;
+/** how many times one place is asked for before the page is left where FlashList put it */
+const PLACE_TRIES = 3;
 /** the room under the last turn, a row of the list: FlashList scrolls no further than its rows (Astra's code review, 1) */
 const ROOM = { kind: "room", key: "room" } as const;
 type ListItem = AskItem | typeof ROOM;
@@ -173,11 +175,15 @@ function AskPage() {
   // the page once it's laid out and the room under it lets it; a conversation opened from the past ones, its last
   // question. Read from FlashList's own committed layout, never a row's onLayout, which a recycled row may not send again
   // (Astra's code review, 1, 5 and 6). At once, never animated: a native scroll takes longer than the motion cap (7).
-  // A drag, the X or another conversation drops it.
+  // A drag, the X or another conversation drops it. FlashList's own `scrollToIndex` makes the scroll: it holds back
+  // FlashList's anchoring and draws the rows where it's going first. A bare scroll to an offset, in a long conversation
+  // reopened, raced that anchoring as new rows came: the question stayed under the page, or the page scrolled where no
+  // rows were drawn yet and showed blank.
   const list = useRef<FlashListRef<ListItem>>(null);
-  // `at`: where it last scrolled. A conversation just opened is laid out from estimates, and its rows above are measured
-  // only as they come near, so the scroll follows its question until you take the page (a drag, the X, a send, another)
-  const pending = useRef<({ kind: "request"; id: string } | { kind: "last" }) & { at?: number } | null>(null);
+  // `at`: where it last scrolled, `tries` times. A conversation just opened is laid out from estimates, and its rows above
+  // are measured only as they come near, so the scroll follows its question until you take the page (a drag, the X, a
+  // send, another)
+  const pending = useRef<({ kind: "request"; id: string } | { kind: "last" }) & { at?: number; tries?: number } | null>(null);
   const leave = () => void (pending.current = null);
   const [room, setRoom] = useState(0);
   // the way to the answer's end, when it runs on under the composer (both councils): never for the room under it
@@ -196,16 +202,40 @@ function AskPage() {
     scrolled.current = e.nativeEvent.contentOffset.y;
     measureEnd();
   };
-  const goToEnd = () => {
+  // FlashList's scroll to a row under way: one at a time. The commits it makes on its way never start another; once it's
+  // done, the way to the end tapped meanwhile goes (the latest act wins: the tap dropped the question), or else the page
+  // checks its question once more (the latest `place`, with the rows as they are by then). `resized`: the rows grew or
+  // shrank under the scroll, which FlashList may have stopped short at their end as it was, while its own offset, written
+  // on the way, still reads the place it was sent to (Astra's code review of the fix, 1): the question is sent once more.
+  const moving = useRef(false);
+  const resized = useRef(false);
+  const endNext = useRef(false);
+  const placeNow = useRef(() => {});
+  const endNow = useRef(() => {});
+  const scrollToRow = (l: FlashListRef<ListItem>, index: number, at: { viewOffset?: number; viewPosition?: number }) => {
+    moving.current = true;
+    resized.current = false;
+    const height = l.getChildContainerDimensions().height;
+    void l.scrollToIndex({ index, animated: false, ...at }).finally(() => {
+      moving.current = false;
+      resized.current = Math.abs(l.getChildContainerDimensions().height - height) > 1;
+      if (endNext.current) endNow.current();
+      else placeNow.current();
+    });
+  };
+  // at once (a native scroll's longer than the motion cap), its last line a little over the composer: the room's row
+  // keeps at least that gap, so FlashList, which stops at its rows' end, lets it (Astra's code review of the fix, 3)
+  const toTheEnd = () => {
+    endNext.current = false;
     const l = list.current;
-    const end = l?.getLayout(items.length - 1);
-    if (!l || !end) return;
+    if (l && items.length) scrollToRow(l, items.length - 1, { viewPosition: 1, viewOffset: END_GAP });
+  };
+  const goToEnd = () => {
     pending.current = null;
-    // at once (a native scroll's longer than the motion cap), its last line a little over the composer
-    const offset = Math.max(0, end.y + end.height + END_GAP - l.getWindowSize().height);
-    l.scrollToOffset({ offset, animated: false });
-    scrolled.current = offset;
     setToEnd(false);
+    // a scroll under way finishes first, the way to the end after it (Astra's code review of the fix, 2)
+    if (moving.current) endNext.current = true;
+    else toTheEnd();
   };
   const place = () => {
     const l = list.current;
@@ -224,7 +254,7 @@ function AskPage() {
     // the room first: the scroll waits for its row
     if (Math.abs(next - room) > 1) return setRoom(next);
     const want = pending.current;
-    if (!want || page === 0) return;
+    if (!want || page === 0 || moving.current) return;
     const index = want.kind === "request" ? askedAt(items, want.id) : last;
     if (index === null) {
       // the session's own state, not this render's: a commit can come (the keyboard going down as a question's sent)
@@ -237,11 +267,18 @@ function AskPage() {
     const offset = row.y + (index === 0 ? 0 : LEAD);
     // the room's row laid out at its new height first: FlashList stops a scroll at its rows' end (Astra's code review, 5)
     if (offset > l.getChildContainerDimensions().height - page + 1) return;
-    if (want.at !== undefined && Math.abs(want.at - offset) <= 1) return;
-    pending.current = { ...want, at: offset };
-    l.scrollToOffset({ offset, animated: false });
-    scrolled.current = offset;
+    // where the page stands, not where it was sent: rows measured on the way change the room, and FlashList stops its
+    // scroll at the rows' end as they were, short of the question. The same place asked for three times is left be.
+    if (!resized.current && Math.abs(l.getAbsoluteLastScrollOffset() - l.getFirstItemOffset() - offset) <= 1) return;
+    const tries = want.at !== undefined && Math.abs(want.at - offset) <= 1 ? (want.tries ?? 0) + 1 : 0;
+    if (tries >= PLACE_TRIES) return;
+    pending.current = { ...want, at: offset, tries };
+    scrollToRow(l, index, { viewOffset: index === 0 ? 0 : LEAD });
   };
+  useLayoutEffect(() => {
+    placeNow.current = place;
+    endNow.current = toTheEnd;
+  });
   // what the field holds belongs to the conversation shown: the X or another opened starts it empty, a first
   // answer's id doesn't (Astra's code review, 3); one opened from the past ones shows its last question (4)
   const [visit, setVisit] = useState(0);
@@ -302,7 +339,7 @@ function AskPage() {
           onMomentumScrollEnd={scrollEnded}
           onCommitLayoutEffect={place}
           style={{ backgroundColor: p.bg }}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={items.length ? styles.turns : styles.content}
           data={data}
           extraData={room}
           keyExtractor={(i) => i.key}
@@ -318,7 +355,7 @@ function AskPage() {
             ) : null
           }
           renderItem={({ item, index }) =>
-            item.kind === "room" ? <View style={{ height: room }} /> : <Row item={item} top={index === 0} onRetry={retry} onOlder={older} onSource={openSource} onCite={cite} />
+            item.kind === "room" ? <View style={{ height: room + CONTENT_END }} /> : <Row item={item} top={index === 0} onRetry={retry} onOlder={older} onSource={openSource} onCite={cite} />
           }
         />
         {/* what's typed belongs to this conversation: the X, another opened, or another Space's Ask starts the field
@@ -518,6 +555,8 @@ const END_GAP = 16;
 const styles = StyleSheet.create({
   page: { flex: 1 },
   content: { flexGrow: 1, paddingBottom: CONTENT_END },
+  // the turns' end is the room's row, never padding: FlashList scrolls no further than its rows
+  turns: { flexGrow: 1 },
   emptyPage: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: metrics.gutter },
   emptyLine: { marginTop: 12, maxWidth: 280, textAlign: "center" },
   question: { paddingHorizontal: metrics.gutter, alignItems: "flex-end" },
