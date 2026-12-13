@@ -32,6 +32,7 @@ function CloseButton({
   return (
     <ButtonPrimitive
       data-slot="close-button"
+      data-ui-sound="button"
       aria-label={label ?? t("common.close")}
       className={cn(closeButtonVariants({ size }), className)}
       {...props}

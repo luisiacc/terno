@@ -3,6 +3,7 @@ import { t } from "@terno/i18n";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Copy, Ellipsis, Reply, Search, SquarePen, Users } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
+import { isQuiet, uiFeedback } from "@terno/ui/lib/ui-feedback";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { composeLanding, type ComposeLanding } from "~/lib/compose";
 import type { ThreadPerson } from "~/lib/thread-overview";
@@ -131,24 +132,30 @@ export function PersonMenu({ person, detail, offerReplyOnly, className, children
     setOpen(next);
     setApp({ menuOpen: next });
   };
-  const change = (next: boolean) => {
+  // `pointer`: opened by a right-click, heard when it opens (plan 444; after its card, if it waits for one)
+  const change = (next: boolean, pointer = false) => {
     asked.current++;
-    if (!next || !peopleOn) {
-      if (next) setCard(null);
-      return show(next);
+    const opened = () => {
+      if (pointer) uiFeedback("menu");
+      show(true);
+    };
+    if (!next) return show(false);
+    if (!peopleOn) {
+      setCard(null);
+      return opened();
     }
     const threadId = detail.thread.id;
     const ready = cardOf(person.email, threadId);
     if (ready) {
       setCard(ready);
-      return show(true);
+      return opened();
     }
     // (asked on the click alone: a moment's wait for it, then the menu either way, while the chip is still there)
     const mine = asked.current;
     void cardWithin(person.email, threadId).then((page) => {
       if (mine !== asked.current || !trigger.current?.isConnected) return;
       setCard(page);
-      show(true);
+      opened();
     });
   };
   // refused or failed: focus comes back to the chip while it's still here
@@ -161,7 +168,7 @@ export function PersonMenu({ person, detail, offerReplyOnly, className, children
     });
   };
   return (
-    <DropdownMenu open={open} onOpenChange={change}>
+    <DropdownMenu open={open} onOpenChange={(next) => change(next)}>
       <DropdownMenuTrigger
         ref={trigger}
         data-testid="thread-person"
@@ -180,7 +187,7 @@ export function PersonMenu({ person, detail, offerReplyOnly, className, children
           // this menu, not the conversation's (MessageMenu's trigger is around the header) nor the system's
           e.preventDefault();
           e.stopPropagation();
-          change(true);
+          change(true, !isQuiet(e.nativeEvent));
         }}
       >
         {children}

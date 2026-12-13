@@ -17,7 +17,7 @@ function ToolbarSeparator({ className, ...props }: ToolbarPrimitive.Separator.Pr
 }
 
 function ToolbarButton({ className, ...props }: ToolbarPrimitive.Button.Props) {
-  return <ToolbarPrimitive.Button data-slot="toolbar-button" className={className} {...props} />
+  return <ToolbarPrimitive.Button data-slot="toolbar-button" data-ui-sound="button" className={className} {...props} />
 }
 
 export { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator }

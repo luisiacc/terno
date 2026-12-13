@@ -305,6 +305,8 @@ export interface AppSettings {
   characterKeys: boolean;
   /** plan 170: a soft whoosh once a message goes (Send now or held; never Send later) */
   sendSound: boolean;
+  /** plan 444: soft wooden taps for pointer clicks, right-click menus and buttons (off until turned on) */
+  uiSounds: boolean;
   /** plan 333: short hints about what hasn't been tried yet (tips, the key after the mouse), at most one a day */
   tips: boolean;
   /**
@@ -659,6 +661,7 @@ const settingsPatch = z.object({
   undoSendSeconds: undoSendSeconds.optional(),
   characterKeys: z.boolean().optional(),
   sendSound: z.boolean().optional(),
+  uiSounds: z.boolean().optional(),
   tips: z.boolean().optional(),
   senderIcons: z.boolean().optional(),
   /** plan 328: only ever off here; on is `contactPhotos.enable`, which asks macOS first */

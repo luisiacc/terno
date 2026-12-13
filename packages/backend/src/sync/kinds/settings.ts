@@ -120,6 +120,7 @@ const DECODE: Record<SyncedName, Decode> = {
   undoSendSeconds: byPatch("undoSendSeconds"),
   characterKeys: byPatch("characterKeys"),
   sendSound: byPatch("sendSound"),
+  uiSounds: byPatch("uiSounds"),
   tips: byPatch("tips"),
   firstScreen: (raw) => (raw === null ? null : byPatch("firstScreen")(raw)),
   keepInboxCount: byPatch("keepInboxCount"),

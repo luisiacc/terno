@@ -268,6 +268,13 @@ export function GeneralTab({ settings, update }: { settings: AppSettings; update
             </Select>
           )}
         </SettingsRow>
+      </SettingsGroup>
+
+      {/* plan 444: the interface's taps and the send's whoosh, together */}
+      <SettingsGroup title={t("settings.general.sounds")} testId="sounds-group">
+        <SettingsRow find="general.uiSounds" label={t("settings.general.uiSounds")} hint={t("settings.general.uiSounds.hint")} testId="ui-sounds-row">
+          {(a) => <Switch {...a} data-testid="ui-sounds-switch" checked={settings.uiSounds} onCheckedChange={(on) => void update({ uiSounds: on })} />}
+        </SettingsRow>
         <SettingsRow find="general.sendSound" label={t("settings.general.sendSound")} hint={t("settings.general.sendSound.hint")} testId="send-sound-row">
           {(a) => <Switch {...a} data-testid="send-sound-switch" checked={settings.sendSound} onCheckedChange={(on) => void update({ sendSound: on })} />}
         </SettingsRow>

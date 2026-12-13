@@ -359,7 +359,7 @@ function SectionTitle({ children, action }: { children: React.ReactNode; action?
 function ComposeOutline() {
   return (
     <div className="shrink-0 px-2 pb-3">
-      <button type="button" data-testid="compose-button" onClick={() => openCompose("new")} className="type-compose flex h-9 w-full items-center gap-2.5 rounded-lg bg-card px-3 text-left text-foreground shadow-raised transition-[background-color,box-shadow] hover:bg-muted">
+      <button type="button" data-testid="compose-button" data-ui-sound="button" onClick={() => openCompose("new")} className="type-compose flex h-9 w-full items-center gap-2.5 rounded-lg bg-card px-3 text-left text-foreground shadow-raised transition-[background-color,box-shadow] hover:bg-muted">
         <SquarePen className="size-4 text-primary" />
         <span className="min-w-0 flex-1 truncate">{t("compose.newMessage")}</span>
         <Shortcut keys="c" />
@@ -378,7 +378,7 @@ function ComposePill() {
       <Tooltip>
         <TooltipTrigger
           render={
-            <button type="button" data-testid="compose-button" onClick={() => openCompose("new")} className="type-compose flex h-9 w-full items-center gap-2.5 rounded-full border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) pr-3 pl-2 text-left text-foreground shadow-(--depth-raised) [text-shadow:var(--emboss)] transition-colors outline-none hover:border-(--depth-edge-firm) hover:bg-muted focus-visible:ring-2 focus-visible:ring-sidebar-ring">
+            <button type="button" data-testid="compose-button" data-ui-sound="button" onClick={() => openCompose("new")} className="type-compose flex h-9 w-full items-center gap-2.5 rounded-full border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) pr-3 pl-2 text-left text-foreground shadow-(--depth-raised) [text-shadow:var(--emboss)] transition-colors outline-none hover:border-(--depth-edge-firm) hover:bg-muted focus-visible:ring-2 focus-visible:ring-sidebar-ring">
               <span className="flex size-(--icon-nav) items-center justify-center text-muted-foreground">
                 <SquarePen className="size-(--icon-nav)" />
               </span>
@@ -454,7 +454,7 @@ function ComposeRow() {
       <Tooltip>
         <TooltipTrigger
           render={
-            <button type="button" data-testid="compose-button" onClick={() => openCompose("new")} className={cn("type-nav-strong flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-sidebar-accent-foreground transition-colors outline-none hover:bg-sidebar-hover focus-visible:ring-2 focus-visible:ring-sidebar-ring", ROW_SEAM)}>
+            <button type="button" data-testid="compose-button" data-ui-sound="button" onClick={() => openCompose("new")} className={cn("type-nav-strong flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-sidebar-accent-foreground transition-colors outline-none hover:bg-sidebar-hover focus-visible:ring-2 focus-visible:ring-sidebar-ring", ROW_SEAM)}>
               <span className="flex size-(--icon-nav) items-center justify-center text-sidebar-accent-foreground">
                 <SquarePen className="size-(--icon-nav)" />
               </span>

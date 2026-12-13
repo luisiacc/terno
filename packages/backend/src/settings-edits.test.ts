@@ -302,6 +302,17 @@ describe("app.import", () => {
     }
   });
 
+  it("plan 444: interface sounds start off and their switch travels both ways", async () => {
+    const from = setup();
+    const to = setup();
+    expect((await from.client.call("app.bootstrap", {})).settings.uiSounds).toBe(false);
+    for (const uiSounds of [true, false]) {
+      await from.client.call("settings.update", { uiSounds });
+      await to.client.call("app.import", { data: await from.client.call("app.export", {}) });
+      expect((await to.client.call("app.bootstrap", {})).settings.uiSounds).toBe(uiSounds);
+    }
+  });
+
   it("carries the language; an old export without one, or with one Terno doesn't ship, leaves it alone", async () => {
     const from = setup();
     await from.client.call("settings.update", { language: "es" });

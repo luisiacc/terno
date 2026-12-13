@@ -32,6 +32,7 @@ function ButtonGroupItem({ className, selected, iconOnly, type = "button", ...pr
   return (
     <ButtonPrimitive
       data-slot="button-group-item"
+      data-ui-sound="button"
       type={type}
       aria-pressed={selected}
       className={cn(

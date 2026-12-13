@@ -99,7 +99,7 @@ function DigestRowMenu({ onOpen, archive, leave, children }: { onOpen: () => voi
                 // plan 235: what Hide does to mail still to come, on the row's end where a shortcut would be. Neither the icon
                 // nor its tooltip (portaled, but the row's child for React's events: Codex review) is the row: a click there
                 // hides nothing
-                <ContextMenuShortcut className="flex" data-testid="digest-menu-hide-help" onClick={(e) => (e.preventDefault(), e.stopPropagation())} onPointerUp={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}>
+                <ContextMenuShortcut className="flex" data-testid="digest-menu-hide-help" data-ui-sound="none" onClick={(e) => (e.preventDefault(), e.stopPropagation())} onPointerUp={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}>
                   <Tooltip open={hoverHelp || keyHelp} onOpenChange={setHoverHelp}>
                     <TooltipTrigger render={<span className="flex" />}>
                       <Info aria-hidden />

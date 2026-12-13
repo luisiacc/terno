@@ -42,6 +42,7 @@ function Toggle({
   return (
     <TogglePrimitive
       data-slot="toggle"
+      data-ui-sound="button"
       className={cn(toggleVariants({ variant, size, className }))}
       {...props}
     />

@@ -5,6 +5,7 @@ import { Button } from "@terno/ui/components/button";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { CalendarClock, PenLine, Send, Sunrise } from "@terno/ui/icons";
 import { useId, useRef, useState } from "react";
+import { useSendTap } from "~/lib/sounds";
 import { reminderWhen } from "~/lib/when";
 import { dayText, useWhen, WhenFields } from "./when-fields";
 
@@ -19,6 +20,7 @@ const timeOf = (ms: number) => new Intl.DateTimeFormat(getLocale() === "en" ? "e
  * through the choices; `done` closes whatever holds it.
  */
 export function SendLaterPicker({ current, onPick, onEdit, sendKeys, done }: { current?: ScheduledInfo; onPick: (at: number | "now") => void; onEdit?: () => void; sendKeys?: string; done: () => void }) {
+  const nowTap = useSendTap("click");
   const tomorrow = sendLaterTomorrow(new Date());
   const [picking, setPicking] = useState(false);
   const when = useWhen(current?.sendAt && current.sendAt > Date.now() ? current.sendAt : tomorrow);
@@ -76,7 +78,7 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, done }: { c
         </div>
       )}
       <div ref={listRef} className="flex flex-col gap-px" role="group" aria-label={t("sendLater.title")}>
-        <button type="button" data-send-later-choice data-testid="send-later-now" className={choice} onClick={() => pick("now")}>
+        <button type="button" data-send-later-choice data-testid="send-later-now" data-ui-sound={nowTap} className={choice} onClick={() => pick("now")}>
           <Send aria-hidden />
           <span className="min-w-0 flex-1 truncate">{t("sendLater.now")}</span>
           {sendKeys && <Shortcut keys={sendKeys} />}

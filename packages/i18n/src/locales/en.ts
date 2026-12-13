@@ -378,6 +378,7 @@ const en = {
   "settings.find.words.undoSend": "unsend, take back, cancel send, delay",
   "settings.find.words.shortcuts": "hotkeys, key bindings, keyboard",
   "settings.find.words.tips": "hints, help, coach marks, onboarding",
+  "settings.find.words.uiSounds": "sound, audio, click, tap, feedback, noise",
   "settings.find.words.reports": "crash, errors, telemetry, sentry",
   "settings.find.words.density": "compact, comfortable, row height, spacing",
   "settings.find.words.style": "design, look, font, typography",
@@ -499,6 +500,9 @@ const en = {
   "settings.general.undoSendTime.seconds": { one: "# second", other: "# seconds" },
   "settings.general.sendSound": "Send sound",
   "settings.general.sendSound.hint": "Plays a soft whoosh when a message goes.",
+  "settings.general.sounds": "Sounds",
+  "settings.general.uiSounds": "Click sounds",
+  "settings.general.uiSounds.hint": "Soft wooden taps when you click, right-click for a menu, or press a button.",
   // plan 41
   "settings.general.notifications": "Notifications",
   "settings.general.notify": "System notifications",

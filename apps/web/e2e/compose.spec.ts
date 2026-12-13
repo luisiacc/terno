@@ -879,6 +879,30 @@ test("Undo send (plans 158, 182): the reply shows at once where its copy will be
   await page.getByTestId("send-sound-switch").click();
   await expect(page.getByTestId("send-sound-switch")).toHaveAttribute("aria-checked", "false");
   await expect.poll(async () => (await server.backend.server.invoke("app.bootstrap", {}, dev)).settings.sendSound).toBe(false);
+  // plan 444: click sounds beside it in Sounds, off until turned on; on, a click on a row taps with the bundled click
+  await expect(page.getByTestId("sounds-group").getByTestId("send-sound-switch")).toBeVisible();
+  const uiSounds = page.getByTestId("ui-sounds-switch");
+  await expect(uiSounds).toHaveAttribute("aria-checked", "false");
+  await page.evaluate(() => {
+    const w = window as unknown as { taps: number[] };
+    w.taps = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...args: Parameters<typeof start>) {
+      w.taps.push(this.buffer?.duration ?? 0);
+      return start.apply(this, args);
+    };
+  });
+  await uiSounds.click();
+  await expect(uiSounds).toHaveAttribute("aria-checked", "true");
+  await expect.poll(async () => (await server.backend.server.invoke("app.bootstrap", {}, dev)).settings.uiSounds).toBe(true);
+  await page.keyboard.press("Escape");
+  // (the files decode as it turns on: a click before they land is silent, so click until one taps)
+  await expect
+    .poll(async () => {
+      await page.getByRole("option").first().click();
+      return page.evaluate(() => (window as unknown as { taps: number[] }).taps.at(-1) ?? 0);
+    })
+    .toBeCloseTo(0.055, 2);
 });
 
 test("a send with no message asks first, in Send's row: Send or Cancel, ⌘↵ the same, Undo send after (plan 158)", async ({ app: page, server }) => {

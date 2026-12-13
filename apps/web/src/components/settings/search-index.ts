@@ -82,7 +82,9 @@ export const SETTINGS_INDEX = [
   { id: "general.badgeWeb", tab: "general", group: "settings.general.notifications", label: "settings.general.badgeWeb", hint: "settings.general.badgeWeb.hint", words: "settings.find.words.badge", when: (c) => c.badge && !c.desktop },
   { id: "general.undoSend", tab: "general", group: "settings.general.writing", label: "settings.general.undoSend", words: "settings.find.words.undoSend" },
   { id: "general.undoSendTime", tab: "general", group: "settings.general.writing", label: "settings.general.undoSendTime", hint: "settings.general.undoSendTime.hint" },
-  { id: "general.sendSound", tab: "general", group: "settings.general.writing", label: "settings.general.sendSound", hint: "settings.general.sendSound.hint" },
+  // plan 444: the sounds together
+  { id: "general.uiSounds", tab: "general", group: "settings.general.sounds", label: "settings.general.uiSounds", hint: "settings.general.uiSounds.hint", words: "settings.find.words.uiSounds" },
+  { id: "general.sendSound", tab: "general", group: "settings.general.sounds", label: "settings.general.sendSound", hint: "settings.general.sendSound.hint" },
   { id: "general.characterKeys", tab: "general", group: "settings.general.keyboard", label: "settings.general.characterKeys", hint: "settings.general.characterKeys.hint" },
   { id: "general.shortcuts", tab: "general", group: "settings.general.keyboard", label: "settings.general.shortcuts", hint: "settings.general.shortcuts.hint", words: "settings.find.words.shortcuts" },
   // plan 333

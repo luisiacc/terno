@@ -9,6 +9,7 @@ import { Chip } from "@terno/ui/components/chip";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@terno/ui/components/context-menu";
 import { cn } from "@terno/ui/lib/utils";
+import { isQuiet, quietly } from "@terno/ui/lib/ui-feedback";
 import { AttachmentOpenFailed, attachFiles, canOpenAttachment, downloadAttachment, openAttachment, useAttachmentUploads } from "~/lib/attachments";
 import { editDraft, type LocalDraft } from "~/lib/drafts";
 import { chipRefs } from "~/lib/inline-images";
@@ -185,7 +186,9 @@ function FilesMenu({ files, busy, act, children }: { files: readonly FileTarget[
           skipBaseUI(e);
           e.preventDefault();
           e.stopPropagation();
-          e.currentTarget.parentElement?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, button: 2 }));
+          const replay = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, button: 2 });
+          // (⇧F10's stays quiet, plan 444)
+          e.currentTarget.parentElement?.dispatchEvent(isQuiet(e.nativeEvent) ? quietly(replay) : replay);
         }}
         // a long press opens the menu without a contextmenu event: the file is picked here too, and one between files is
         // left to the conversation's own long press

@@ -71,6 +71,7 @@ function ToggleGroupItem({
   return (
     <TogglePrimitive
       data-slot="toggle-group-item"
+      data-ui-sound="button"
       data-variant={context.variant || variant}
       data-size={context.size || size}
       data-spacing={context.spacing}

@@ -195,6 +195,43 @@ test("plan 22: the packaged backend can fetch website icons, and they're on unti
   await page.keyboard.press("Escape");
 });
 
+test("plan 444: click sounds fetch and decode their files over app:// (CSP, scheme, MIME for Web Audio), and a row's click taps", async () => {
+  await page.evaluate(() => {
+    const taps: number[] = ((window as any).__taps = []);
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...args: Parameters<typeof start>) {
+      taps.push(this.buffer?.duration ?? 0);
+      return start.apply(this, args);
+    };
+  });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Meta+,");
+  await page.getByTestId("tab-general").click();
+  const on = page.getByTestId("ui-sounds-switch");
+  await on.click();
+  await expect(on).toBeChecked();
+  await page.keyboard.press("Escape");
+  // (the files decode as it turns on: a click before they land is silent; a background run is muted, so this hears the decode, not the speaker)
+  await expect
+    .poll(async () => {
+      await page.locator("[data-testid=thread-row]").first().click();
+      return page.evaluate(() => (window as any).__taps.at(-1) ?? 0);
+    }, { timeout: 10_000 })
+    .toBeCloseTo(0.055, 2);
+  // a right-click that opens the row's menu taps the menu's sound, once
+  const before = await page.evaluate(() => (window as any).__taps.length);
+  await page.locator("[data-testid=thread-row]").first().click({ button: "right" });
+  await expect.poll(() => page.evaluate((from) => (window as any).__taps.slice(from), before)).toEqual([expect.closeTo(0.07, 2)]);
+  await page.keyboard.press("Escape");
+  // off again: the tests after click in silence
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Meta+,");
+  await page.getByTestId("tab-general").click();
+  await on.click();
+  await expect(on).not.toBeChecked();
+  await page.keyboard.press("Escape");
+});
+
 test("main cancels the renderer's remote requests, for everyone (plan 97: not a local-mode setting)", async () => {
   // observe cancellations in main itself, so a failure for any other reason (offline, CSP) doesn't count
   await app.evaluate(({ session }) => {

@@ -17,6 +17,7 @@ import { clearEmptySend, useEmptySend, type SendQuestion } from "~/lib/send-prob
 import { firstInvalid } from "~/lib/recipient-field";
 import { shownInvalid, useRecipientTyping } from "~/lib/recipient-typing";
 import { SendLaterPicker } from "./send-later-picker";
+import { useSendTap } from "~/lib/sounds";
 
 /** Plan 94: which composer's Send later is open (⌘⇧↩ opens it from the keyboard). */
 export const useSendLater = create<{ open: string | null }>(() => ({ open: null }));
@@ -49,6 +50,7 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (s
   // plan 209: what's said before Send leaves out the entry still being typed (Send itself refuses it, `ready`)
   const typing = useRecipientTyping((s) => s[d.key]);
   const invalid = shownInvalid(d, typing);
+  const tap = useSendTap("button");
   // Ready, the group owns the fill (a primary button's, plan 118), radius and shadow, so the halves meet with no seam;
   // each half is the primary's own hover, open and press over it (bg-none: a half's own gradient would hide them).
   // Not ready (plan 118's unavailable: a click still says why), it reads as an outlined pair of quiet buttons (plan 173,
@@ -94,7 +96,7 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (s
       <Tooltip>
         <TooltipTrigger
           render={
-            <Button type="submit" size="sm" variant={variant} data-testid="compose-send" aria-busy={d.sending} aria-disabled={!disabled && !ready ? true : undefined} aria-description={why && !disabled ? why : undefined} disabled={disabled} className={cn(half, "peer gap-2 rounded-r-none pr-2")}>
+            <Button type="submit" size="sm" variant={variant} data-testid="compose-send" data-ui-sound={tap} aria-busy={d.sending} aria-disabled={!disabled && !ready ? true : undefined} aria-description={why && !disabled ? why : undefined} disabled={disabled} className={cn(half, "peer gap-2 rounded-r-none pr-2")}>
               <Send /> {t("common.send")}
             </Button>
           }
@@ -201,6 +203,7 @@ function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onS
   const root = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   const dismiss = useRef<HTMLButtonElement>(null);
+  const tap = useSendTap("button", useEmptySend((s) => s.sendAt) !== undefined);
   const toText = () => root.current?.closest("form")?.querySelector<HTMLElement>("[data-testid=compose-body]")?.focus({ preventScroll: true });
   useLayoutEffect(() => {
     // asked from Send itself (a click, Enter on it): that button just gave its place, so focus goes to this Send, never lost.
@@ -241,7 +244,7 @@ function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onS
       </span>
       {note ? (
         <>
-          <Button type="button" size="sm" data-testid="compose-note-send" onClick={send}>
+          <Button type="button" size="sm" data-testid="compose-note-send" data-ui-sound={tap} onClick={send}>
             <Send aria-hidden />
             {t("aiDraft.note.sendAnyway")}
           </Button>
@@ -254,7 +257,7 @@ function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onS
         </>
       ) : (
         <>
-          <Button ref={confirm} type="button" size="sm" data-testid="compose-empty-send" onClick={send}>
+          <Button ref={confirm} type="button" size="sm" data-testid="compose-empty-send" data-ui-sound={tap} onClick={send}>
             {t("common.send")}
           </Button>
           <Button ref={dismiss} type="button" size="sm" variant="outline" data-testid="compose-empty-cancel" onClick={cancel}>

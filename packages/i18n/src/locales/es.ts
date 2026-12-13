@@ -368,6 +368,7 @@ const es = {
   "settings.find.words.undoSend": "deshacer envío, cancelar envío, retrasar",
   "settings.find.words.shortcuts": "atajos, teclas rápidas, teclado",
   "settings.find.words.tips": "pistas, ayuda, sugerencias, primeros pasos",
+  "settings.find.words.uiSounds": "sonido, audio, clic, toque, respuesta, ruido",
   "settings.find.words.reports": "fallos, errores, telemetría, sentry",
   "settings.find.words.density": "compacto, cómodo, altura de fila, espaciado",
   "settings.find.words.style": "diseño, aspecto, fuente, tipografía",
@@ -490,6 +491,9 @@ const es = {
   "settings.general.undoSendTime.seconds": { one: "# segundo", other: "# segundos" },
   "settings.general.sendSound": "Sonido al enviar",
   "settings.general.sendSound.hint": "Reproduce un sonido suave cuando sale un mensaje.",
+  "settings.general.sounds": "Sonidos",
+  "settings.general.uiSounds": "Sonidos al hacer clic",
+  "settings.general.uiSounds.hint": "Toques suaves de madera al hacer clic, abrir un menú con el botón derecho o pulsar un botón.",
   // plan 41
   "settings.general.notifications": "Notificaciones",
   "settings.general.notify": "Notificaciones del sistema",

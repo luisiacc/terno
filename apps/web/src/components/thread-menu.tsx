@@ -57,6 +57,7 @@ import {
 import { t } from "@terno/i18n";
 import { useCallback, useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
+import { quietly } from "@terno/ui/lib/ui-feedback";
 import { snack } from "~/lib/snack";
 import { openLink } from "~/lib/open-link";
 import { create } from "zustand";
@@ -153,12 +154,12 @@ export function openFocusedMenu(): boolean {
     const link = el.contentDocument?.activeElement?.closest("a[href]");
     if (!link || !ownsLinkMenu(linkAt(link))) return false;
     const frame = el.getBoundingClientRect(), r = link.getBoundingClientRect();
-    replayMenu(el, link, Math.round(frame.left + r.left + Math.min(24, r.width / 2)), Math.round(frame.top + r.top + r.height / 2));
+    replayMenu(el, link, Math.round(frame.left + r.left + Math.min(24, r.width / 2)), Math.round(frame.top + r.top + r.height / 2), true);
     return true;
   }
   if (!(el instanceof HTMLElement) || !el.closest("[data-context-menu]")) return false;
   const r = el.getBoundingClientRect();
-  el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: Math.round(r.left + 24), clientY: Math.round(r.top + r.height / 2), button: 2 }));
+  el.dispatchEvent(quietly(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: Math.round(r.left + 24), clientY: Math.round(r.top + r.height / 2), button: 2 })));
   return true;
 }
 
@@ -177,7 +178,7 @@ export function openMenuForSelection(): void {
     const row = document.querySelector<HTMLElement>(`[role=listbox] [data-thread-id="${Math.trunc(id)}"]`);
     if (!row) return;
     const r = row.getBoundingClientRect();
-    row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: Math.round(r.left + 24), clientY: Math.round(r.top + r.height / 2), button: 2 }));
+    row.dispatchEvent(quietly(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: Math.round(r.left + 24), clientY: Math.round(r.top + r.height / 2), button: 2 })));
   });
 }
 

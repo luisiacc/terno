@@ -21,9 +21,21 @@ import {
   menuFinalFocus,
 } from "./menu-styles"
 import { FLOAT_INSET } from "../lib/float-inset"
+import { isQuiet, uiFeedback } from "../lib/ui-feedback"
 
-function ContextMenu({ ...props }: ContextMenuPrimitive.Root.Props) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
+function ContextMenu({ onOpenChange, ...props }: ContextMenuPrimitive.Root.Props) {
+  return (
+    <ContextMenuPrimitive.Root
+      data-slot="context-menu"
+      onOpenChange={(open, details) => {
+        // plan 444: opened by the pointer (a right-click or Control-click, or one replayed from a mail's frame), not by
+        // ⇧F10 or the ContextMenu key, whose dispatched right-click is marked quiet
+        if (open && details.reason === "trigger-press" && details.event?.type === "contextmenu" && !isQuiet(details.event)) uiFeedback("menu")
+        onOpenChange?.(open, details)
+      }}
+      {...props}
+    />
+  )
 }
 
 function ContextMenuPortal({ ...props }: ContextMenuPrimitive.Portal.Props) {

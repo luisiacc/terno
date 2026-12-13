@@ -6,6 +6,7 @@ import { Announcer } from "~/lib/announce";
 import { installListSpeech } from "~/lib/list-speech";
 import { reviewDrafts, useDraftRecovery } from "~/lib/draft-recovery-ui";
 import { useAppearance } from "~/lib/appearance";
+import { useUiSounds } from "~/lib/ui-sounds";
 import { usePage } from "~/lib/page";
 import { useSnack } from "~/lib/snack";
 import { regressions } from "~/lib/render-probe";
@@ -152,6 +153,8 @@ export function App() {
   const selectedId = useApp((s) => s.selectedId);
   const list = useAppearance((s) => s.layout) === "list";
   const windows = windowsChrome();
+  // plan 444: interface sounds, while their setting is on
+  useUiSounds();
   // keyed by draft: another pinned draft never inherits the last one's form state (revealed rows, recipient undo)
   const pinned = usePinned((s) => s.key);
   // Split: a new message keeps its foot (the format bar) clear of the pinned draft, and of the dock (plan 158: it's over this pane)

@@ -104,6 +104,8 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
+      // plan 444: a button's tap with interface sounds on (ahead of the props: a trigger rendering a Button keeps it)
+      data-ui-sound="button"
       className={cn(buttonVariants({ variant, size, className }))}
       disabled={disabled || loading}
       focusableWhenDisabled={focusableWhenDisabled || loading}

@@ -5,7 +5,7 @@
  * a nicety, never part of the send.
  */
 import sentUrl from "~/assets/sent.wav";
-import { getApp } from "~/state/app";
+import { getApp, useApp } from "~/state/app";
 
 const player: { el: HTMLAudioElement | null } = { el: null };
 
@@ -41,4 +41,13 @@ export function playSendSound(): void {
 /** tests: the next play makes its element again */
 export function resetSendSound(): void {
   player.el = null;
+}
+
+/**
+ * Plan 444 (Codex critique #5, code review #3): a control that sends now taps no interface sound while the send sound is
+ * on, since the whoosh is its sound; one that schedules (`later`) keeps its tap, as nothing whooshes then.
+ */
+export function useSendTap(own: "click" | "button", later = false): "none" | "click" | "button" {
+  const whoosh = useApp((s) => s.settings?.sendSound === true);
+  return whoosh && !later ? "none" : own;
 }
