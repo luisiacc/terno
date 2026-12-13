@@ -23,7 +23,7 @@ describe("WCAG AA in every built-in theme", () => {
 
   it.each(THEMES.map((t) => [t.id, t] as const))("%s draws an off switch's track at 3:1 (plan 435, the UI rating)", (_id, theme) => {
     expect(contrastFailures(theme, SWITCH_OFF)).toEqual([]);
-    // where the control edge already holds it (Graphite, Relief), the track is that edge, unchanged
+    // where the control edge already holds it (Graphite's dark), the track is that edge, unchanged
     if (contrastFailures(theme, ["background", "card", "popover", "accent", "menu-highlight"].map((bg) => ({ fg: "control-edge" as const, bg: bg as "card", min: 3 }))).length === 0) expect(theme.tokens["switch-off"]).toBe(theme.tokens["control-edge"]);
   });
 

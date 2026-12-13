@@ -316,9 +316,9 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
   // plan 137: an unchecked box's edge and an off switch's track; `input` also tints fields, so a palette that holds these to 3:1 sets this instead
   def("control-edge", () => o("input"));
   def("control-edge-hover", () => withAlpha(o("foreground"), 0.3));
-  // plan 435 (after the UI rating): an off switch's track holds 3:1 (non-text contrast) on the background, a card and a
-  // menu in every palette: the control edge where it already does (Graphite's, Relief's), else the ink at the lowest
-  // alpha from 30% that does. Unchecked boxes keep `control-edge` (plan 137)
+  // plan 435 (after the UI rating): an off switch's track holds 3:1 (non-text contrast) wherever a switch sits, in every
+  // palette: the control edge where it already does (Graphite's dark), else the menu stepped toward the ink. Unchecked
+  // boxes keep `control-edge` (plan 137)
   def("switch-off", () => {
     // where a switch sits: a page, a card, a menu, and a menu row the keyboard lights (send later's "unless they reply")
     const accent = o("accent").alpha < 1 ? rgbToOklch(composite(oklchToRgb(o("accent")), { ...oklchToRgb(opaquePopover()), alpha: 1 })) : o("accent");

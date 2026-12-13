@@ -271,9 +271,10 @@ function ScheduledItem({ s, choose }: { s: ScheduledInfo; choose: (s: ScheduledI
     // named by what it shows (subject, recipients, when): a label of its own wouldn't match it (axe)
     <DropdownMenuItem data-testid="strip-scheduled" data-draft-id={s.draftId} onClick={() => choose(s)}>
       <Clock aria-hidden />
-      <span className="min-w-0 shrink truncate">{scheduledSubject(s)}</span>
+      {/* as the row: the subject gives way all the way before the time does (Codex's code review) */}
+      <span className="min-w-0 shrink-999 truncate">{scheduledSubject(s)}</span>
       <span className={cn(ITEM_REST, "text-muted-foreground")}>{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
-      <span className={cn("shrink-0 text-xs font-normal tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
+      <span className={cn("min-w-0 truncate text-xs font-normal tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
         {scheduledWhen(s)}
       </span>
     </DropdownMenuItem>
@@ -284,9 +285,9 @@ function ElsewhereItem({ e, choose }: { e: ScheduledElsewhere; choose: (e: Sched
   return (
     <DropdownMenuItem data-testid="strip-elsewhere" onClick={() => choose(e)}>
       <Clock aria-hidden />
-      <span className="min-w-0 shrink truncate">{e.subject || t("common.noSubject")}</span>
+      <span className="min-w-0 shrink-999 truncate">{e.subject || t("common.noSubject")}</span>
       <span className={cn(ITEM_REST, "text-muted-foreground")}>{t("sendLater.elsewhere")}</span>
-      <span className={cn("shrink-0 text-xs font-normal tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhen(e)}</span>
+      <span className={cn("min-w-0 truncate text-xs font-normal tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhen(e)}</span>
     </DropdownMenuItem>
   );
 }

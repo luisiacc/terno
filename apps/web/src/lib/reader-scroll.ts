@@ -106,6 +106,14 @@ export function keepInView(el: HTMLElement, scroller: HTMLElement | null = el.cl
   return stop;
 }
 
+/** How far up the caret in `el` can go and still sit below `top` (no caret there: no limit). */
+function caretRoom(el: HTMLElement, top: number): number {
+  const sel = document.getSelection();
+  if (!sel?.rangeCount || !el.contains(sel.focusNode) || !el.contains(document.activeElement)) return Infinity;
+  const r = sel.getRangeAt(0).getClientRects()[0] ?? (sel.focusNode instanceof Element ? sel.focusNode : sel.focusNode?.parentElement)?.getBoundingClientRect();
+  return r ? Math.max(0, r.top - top) : Infinity;
+}
+
 /**
  * After the UI rating: a window made smaller with a reply open keeps the reply where it was. The browser keeps the
  * scroll offset as the reader shrinks, so a composer whose end was in view slid under the window's edge, its Send foot
@@ -134,8 +142,10 @@ export function keepComposerOnResize(scroller: HTMLElement, pad = 16): () => voi
       const r = el.getBoundingClientRect(), s = scroller.getBoundingClientRect();
       const overflow = r.bottom - (s.bottom - pad - covered);
       const room = r.top - (s.top + pad + coveredTop);
-      // its top in view stays so where it can; a reply already scrolled past its top keeps its end (Codex's code review)
-      if (overflow > 0) scroller.scrollTop += room > 0 ? Math.min(overflow, room) : overflow;
+      // its top in view stays so where it can; a reply already scrolled past its top keeps its end; and a caret in it is
+      // never pushed out under the reader's head (Codex's code review)
+      const delta = Math.min(room > 0 ? Math.min(overflow, room) : overflow, caretRoom(el, s.top + pad + coveredTop));
+      if (overflow > 0 && delta > 0) scroller.scrollTop += delta;
     }
     look();
   };

@@ -1104,13 +1104,18 @@ export async function addressReply(key: string, threadId: number, person: { name
  */
 export function removeQuotedText(key: string): boolean {
   if (!editDraft(key, { includeQuote: false })) return false;
-  const then = useDrafts.getState().drafts[key];
-  const to = [then?.toText, then?.ccText, then?.bccText].join("\n");
-  noteOutsideStep(key, () => {
-    const now = useDrafts.getState().drafts[key];
-    // never back for people added since (Codex's code review): they'd get the history it was removed to keep from them
-    return !!now && !now.includeQuote && [now.toText, now.ccText, now.bccText].join("\n") === to && editDraft(key, { includeQuote: true });
-  });
+  const fields = (d: LocalDraft | undefined) => [d?.toText, d?.ccText, d?.bccText, d?.subject, d?.includeQuote].join("\n");
+  const then = fields(useDrafts.getState().drafts[key]);
+  noteOutsideStep(
+    key,
+    () => {
+      const now = useDrafts.getState().drafts[key];
+      return !!now && !now.includeQuote && editDraft(key, { includeQuote: true });
+    },
+    // any later edit outside the text ends it, even one undone by hand (Codex's code review): never back for people added
+    // since, who'd get the history it was removed to keep from them; saves and UI changes leave these fields alone
+    (expire) => useDrafts.subscribe((s) => { if (fields(s.drafts[key]) !== then) expire(); }),
+  );
   return true;
 }
 
