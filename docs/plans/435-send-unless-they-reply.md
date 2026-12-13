@@ -1,0 +1,128 @@
+# Plan 435: Only if they haven't replied (a Send later option)
+
+## The request
+
+The owner, verbatim: "ok lets do the 3 recommendations, i want to see how the new ui introduced here looks".
+
+This is the third of the council's three (GPT Astra's): "I wrote my follow-up on Monday and scheduled it for Friday. They answered on Wednesday, so Terno quietly didn't send it." You write the nudge while it's fresh, then forget it. The council's shared rule: Terno already knows the history behind each email; surface one piece of it as one quiet line at the right moment. No new views, shortcuts or buttons beyond that line.
+
+The brief asks for:
+
+- one option in the Send later picker for replies (drafts in a conversation that exists), off by default;
+- the cancel rule: a message that arrives in that conversation after the send was scheduled, from someone other than you, that isn't an automatic reply, cancels it. The draft goes back to Drafts, unscheduled, never deleted, and the user is told once: "Ana replied, so your follow-up wasn't sent. It's in Drafts." Spam doesn't count;
+- freshness: at its time, the send never goes on stale knowledge. The account must have checked its mail since; if it can't (offline, sync failing), the send is held and tried again. Never sent blind;
+- across devices: the condition travels with the shared send (plan 371), and a device that sees the reply cancels it for all;
+- the condition shown quietly wherever scheduled sends are listed.
+
+## What exists
+
+- **Send later** (plan 94). A scheduled send is a row in `scheduled_sends` beside its draft (`packages/db/src/scheduled.ts`, `packages/idb/src/scheduled.ts`). `ScheduledSends` (`packages/backend/src/scheduled.ts`) keeps one timer for the soonest row, looks again on every change (`touched()`, called from `notifyChanged` while anything is scheduled), and sends a due row through `compose.send`'s own fenced path. A send that can never go is given back: its row goes, its draft is a draft again (`drafts {reason: "scheduled"}`), and a `ScheduledFailure` is kept in the setting `scheduled:failed` until a window has shown it (`lib/scheduled.ts`'s snack with Open draft, then `scheduled.ackFailed`). That is the notice path this plan uses.
+- **Across devices** (plan 371). A send scheduled on an account the person's devices share is published as a sealed `sched` record (`sync/kinds/scheduled.ts`: revision, time, Message-ID, threading, what the list shows) plus its parts. At its time the first device awake claims it on the account's Durable Object; a claim is never granted twice. Any device may cancel another's send on the object (`ScheduledSync.cancelElsewhere`, `cancelOn`); the device that scheduled it learns "cancelled elsewhere" from `sends/status` and gives its draft back quietly (`ScheduledSends.settledElsewhere`). The phone runs the same engine (`apps/mobile/src/host/engine.ts` builds `BackendCore`), so whatever the backend decides, the phone decides too.
+- **"Someone else answered"** is already worked out for Follow-ups (plan 142): `replied()` in `packages/db/src/followups.ts` and `packages/idb/src/followups.ts` reads the thread through `messages_thread` (SQL) or `fk_thread_id` (IndexedDB), skipping sent, draft, Spam and Trash mail and your own addresses (`ownAddresses`: every account's, and every address your sent mail came from).
+- **Automatic mail** is marked at ingest: `messages.is_bulk` holds plan 17's `bulkHeaders` (List-Unsubscribe, Precedence bulk/list/junk, and Auto-Submitted other than `no`, which is what RFC 3834 asks vacation responders and bounces to set). `list_id` marks list mail.
+- **When mail was last checked**: `syncAccount` (core.ts) runs a pass per account; the ordinary poll is every 40 s (`SYNC_INTERVAL_MS`), and push or IDLE start one sooner. A pass that ends well is where `forwardHomes.passDone(accountId, passStartedAt, …)` runs. Nothing keeps "the last pass that began after time T and finished", in memory or stored.
+- **The picker** (`send-later-picker.tsx`) is three choices and a foot line, used from the composer's clock (`send-button.tsx`) and for a scheduled send (`scheduled-popover.tsx`, with a header and Edit message). The drafts strip (`drafts-strip.tsx`: `ScheduledRow`, `ScheduledItem`, and another device's `ElsewhereRow`/`ElsewhereItem`) and the reader's line (`ScheduledReplyLine`) list scheduled sends.
+
+## Design
+
+### 1. The option
+
+In the composer's Send later picker, for a reply or reply-all draft only (it answers a message: `mode` is `reply` or `replyAll` and it has `inReplyTo`), one row under the times, set off by a hairline, as Superhuman sets its "only if nobody replies":
+
+> **Don't send if they reply** ⟶ a switch
+
+Spanish: **No enviar si responden**.
+
+- Off by default. The picker **remembers the last choice on this device** (`localStorage`, `terno:send-unless-reply`, like People's order, plan 354): someone who writes nudges turns it on once. The switch is the remembered choice itself, so the composer's schedule reads it when it schedules a reply; nothing new is threaded through the composer.
+- It's a row of its own because picking a time schedules at once: the switch is set first, then a time. The row is a `label` around BoardUI's Switch (packages/ui `switch.tsx`), so the words toggle it too; ↑/↓ reach it as the times.
+- A new message or a forward never shows it (there's no "they" to wait on), and neither does a scheduled send's own picker: the condition is chosen when scheduling. Changing it later is Edit message and scheduling again (a follow-up names a direct toggle).
+- Send now ignores it.
+
+### 2. Where it shows
+
+One quiet addition, never a new element:
+
+- **Drafts strip**, the scheduled row and its dropdown item: the time reads "Fri 9:00 AM · unless they reply" (es "vie 9:00 · salvo que respondan"), in the same muted ink. Its accessible name says it too.
+- **Reader**, the "Reply scheduled · Fri 9:00 AM" line: "Reply scheduled · Fri 9:00 AM · unless they reply".
+- **The scheduled send's picker**, under "Sends Fri, Dec 18 at 9:00 AM": "Won't send if they reply first." (es "No se enviará si responden antes."). While it's held at its time for a check (§4): "Checking for a reply before it goes." (es "Comprobando si respondieron antes de enviarlo.").
+- **Another device's send** (`ElsewhereRow`/`ElsewhereItem`): the same "· unless they reply" after its time.
+
+### 3. The cancel rule
+
+A scheduled send with the condition is cancelled when its conversation holds a **reply**: a message that
+
+- is in the draft's thread (on another device: the thread holding the message it answers, by the Message-IDs it carries, §5);
+- is newer than everything the conversation held when it was scheduled. The store keeps that line, `unless_after`: the newest message date in the thread at scheduling (drafts and Spam aside), written in the same transaction as the row. A reply dated before the moment you scheduled but synced after it still counts, because you hadn't seen it; one you had already seen when you scheduled doesn't;
+- isn't yours: not sent mail, not a draft, not from one of your addresses (`ownAddresses`);
+- isn't in Spam (Spam triggers nothing) or Trash;
+- isn't automatic: not `is_bulk` (Auto-Submitted other than `no`, List-Unsubscribe, Precedence bulk/list/junk), not list mail, not from a `mailer-daemon` or `postmaster` address, and not a subject that opens like an automatic reply ("Automatic reply:", "Auto:", "Out of Office", "Respuesta automática", "Fuera de la oficina", and a few more). The subject words are a heuristic that only degrades: one it misses cancels a nudge, and the draft is back with a word, never lost.
+
+The check is `scheduled.replies({ accountId, threadId, refs, after })` in both stores: an indexed walk of the thread (`messages_thread` / `fk_thread_id`) after `after`, own and Spam/Trash/sent/draft rows left out, at most 20, returning each one's sender and subject and whether it's bulk. The backend applies the automatic-reply test (`realReply`, one pure function in `scheduled.ts`).
+
+**When it's checked** (no polling, no new timer):
+
+1. **As mail arrives.** `notifyChanged` already calls `scheduled.touched()`; it now passes the thread ids, and the scheduler checks only the conditional sends whose thread changed (an in-memory map from thread to send, rebuilt at each look). One indexed read per such send.
+2. **At its time, before it goes** (§4). This is the guarantee; the first is what makes the draft come back the moment the reply lands.
+
+**What happens.** The send is cancelled as the person's own "Don't send" would be:
+
+- this device's alone: its row goes (`scheduled.delete`), the draft is a draft again;
+- shared (plan 371): cancelled on the object first (`ScheduledShare.cancel`, the same path as Edit message), so no other device can claim it. If Terno's server can't be reached, the cancel is kept on its row (`cancel_at`), nothing sends it meanwhile, and the draft comes back once it's done, as today. If another device already claimed it, it's that device's to send: it checked the same rule a moment before (§5); logged, nothing more.
+
+Then a `ScheduledFailure` with `kind: "replied"` and who replied (their name, else their address) is kept, so every window shows once, in the snack the app already uses for scheduled sends that don't go, as a plain notice (not an error):
+
+> **Ana replied, so your follow-up wasn't sent. It's in Drafts.** · Open draft
+
+Spanish: "Ana respondió, así que tu seguimiento no se envió. Está en Borradores." · Abrir borrador.
+
+### 4. Fresh before it goes
+
+A conditional send never goes on what the device knew before its time. At its time (`sendOne`), before anything else:
+
+- **Fresh** means a pass of that account **began** at or after the send's time and ended well (`mailCheckedAt(accountId)`, kept in memory by `BackendCore` where a pass succeeds; a quick pass (plan 176) and a pass cut by going offline don't count). Began, not ended: mail that arrived before a pass began is in it.
+- **Not fresh**: the scheduler asks for a pass (`host.checkMail(accountId)`, `syncInBackground`, once per hold, not per look) and holds the send. The pass's end calls `scheduled.mailChecked(accountId)`, which looks again: the send goes (or is cancelled) a few seconds after its time. The poll (40 s) makes that so even without the ask. A fallback look in 5 minutes rides the scheduler's one timer, in case no pass comes (offline: then the network's return starts a pass, which wakes it too).
+- **Fresh and no reply**: it goes, through the existing path.
+- **The bound.** While held, the snapshot marks it `checking` (the picker says "Checking for a reply before it goes."). Held for **24 hours** of this process running (counted from the first hold, in memory: a restart starts with a pass, so a Mac closed over the weekend sends on opening once it has checked), it's given back, never sent: a `ScheduledFailure` `kind: "unchecked"`, "Your follow-up wasn't sent: Terno couldn't check for a reply. It's in Drafts." (es "Tu seguimiento no se envió: Terno no pudo comprobar si respondieron. Está en Borradores.").
+
+A send without the condition is untouched by all of this.
+
+### 5. Across devices
+
+- **The record carries it.** `SchedValue` gains an optional `unless` (the `unless_after` line). `readSched` validates it (a safe integer when present). A newer revision keeps it (a reschedule doesn't change it).
+- **Another device holding it** (`ScheduledSync.claimElsewhere`) applies the same rule before it asks for the claim: fresh by its own passes (`host.mailFresh(accountId, since)`; not fresh: `checkMail` and wait, the pass's end wakes it), then `scheduled.replies` with no local thread id and the record's `threading.inReplyTo` and `references` as `refs` (the store resolves the threads of those Message-IDs in the account; local ids never cross devices). A reply: it cancels the send on the object (`cancelOn`), drops its copy and tombstones the records (`retire`), as Don't send from that device does.
+- **The device that scheduled it** hears "cancelled elsewhere" (`settledElsewhere`, `cancelled`). For a conditional send it looks for the reply in its own store (the same `replies` read); found, the notice is the replied one; not found yet (the other device synced first), the draft comes back quietly, as any cancel from elsewhere.
+- **First wins** stays the object's: two devices can't both send, and a cancel and a claim can't both win.
+- **An older Terno** on another device reads the record without `unless` and would send it unconditionally. There are no users yet (owner, 2026-11-23) and a person's devices update together; noted as a follow-up should mixed versions matter.
+- **The phone** runs this engine: it respects the condition as a peer and as the scheduling device, with no change. Its UI shows nothing new (out of scope).
+
+### 6. Shape
+
+- **SQL v99**, shape only: `ALTER TABLE scheduled_sends ADD COLUMN unless_after INTEGER;` (NULL: no condition). **IndexedDB**: the field reads as none when absent, so no version change; a line in `schema.ts`'s history, `LOGICAL_SCHEMA` 99.
+- **Store**: `ScheduledPut.unlessReply?: boolean` (the store writes the line in the put's transaction), `ScheduledSend.unlessAfter` and `ScheduledRow.unlessAfter`, `scheduled.replies(q)`. Rescheduling and sharing keep the column.
+- **RPC**: `compose.schedule` takes `unlessReply?: boolean` (refused unless the draft answers a message); `ScheduledInfo` gains `unlessReply?: true` and `checking?: true`; `ScheduledElsewhere` gains `unlessReply?: true`; `ScheduledFailure` gains `kind?: "replied" | "unchecked"` and `who?: string`.
+- **Backend**: `ScheduledSends` (the rule, the hold, the notice), `ScheduledShare` unchanged in shape, `ScheduledSync` (publishing `unless`, the peer's check, the scheduling device's word), `BackendCore` (`mailCheckedAt`, `checkMail`, `touched(threadIds)`).
+- **Web**: `lib/send-unless-reply.ts` (the remembered choice, a small zustand store over `localStorage`), the picker's row, the strip's, reader's and popover's words, the notice's copy in `lib/scheduled.ts`, and `compose.ts` passing `unlessReply` for a reply draft.
+
+## Tests
+
+- **Store conformance** (both engines, `conformance/scheduled.ts`): a put with `unlessReply` keeps the thread's newest date as the line; without, null; reschedule and share keep it; `replies` returns a later message from someone else, not one at or before the line, not your own, not Spam, Trash, sent or a draft; with `refs` and no thread id it finds the thread by Message-ID; the migration adds the column.
+- **Backend** (`scheduled.test.ts`, fake timers): a reply arriving before its time cancels it at once (row gone, draft back, one `replied` failure naming the sender); an automatic reply (bulk, mailer-daemon, "Automatic reply:") doesn't; a reply in Spam doesn't; your own message doesn't; a reply already there when scheduled doesn't; at its time with no pass since, it's held and a pass is asked, then goes after `mailChecked`; at its time with a reply found then, it's cancelled, not sent; held 24 h, it's given back `unchecked`; an unconditional send goes at its time with no pass (unchanged).
+- **Two devices** (`scheduled-sync.test.ts` style, SQLite and IndexedDB): the condition travels; the other device sees the reply and cancels on the object; the scheduling device then gives the draft back with the replied notice; neither sends.
+- **Web unit**: the remembered choice (default off, saved, read); `realReply`'s subject words in a core-free unit test; the picker shows the row for a reply and not for a new message.
+- **e2e** (`send-later.spec.ts`, one more scenario on the shared page): a reply's picker shows the switch, a new message's doesn't; on, Tomorrow schedules it and the strip and reader read "· unless they reply"; the choice is remembered on the next reply; axe in light and dark.
+- **Screenshots** (not committed): the picker with the switch, the strip row and the reader line, light and dark, Atelier and one other style.
+
+## Perf and resources
+
+- Reacting to arriving mail rides `notifyChanged`, which already looks at scheduled sends while any exist: now that look reads the store only for conditional sends whose thread changed (an in-memory map), one indexed thread read each. Nothing at all while nothing conditional is scheduled.
+- The due-time check is one indexed read. Freshness is an in-memory number per account. A hold asks for one pass and rides the one timer the scheduler already has (a 5-minute fallback), never a new timer, never a loop.
+- The migration adds a nullable column: constant time at any size.
+
+## Out of scope (follow-ups)
+
+- Conditions other than "a reply arrives" (a reply from one person, a read receipt, a date).
+- New messages with no conversation yet, and forwards.
+- Turning the condition on or off on a send already scheduled (today: Edit message, then schedule again).
+- The phone's UI: its own Send later picker is plan 370's stage 6; the engine already respects the flag as scheduling device and as peer. Its Drafts list of other devices' sends could show "unless they reply" too.
+- A reply that starts a new thread (a changed subject in Gmail) isn't seen; Follow-ups' `message_refs` lookup could be added.
+- Mixed Terno versions across devices (§5).
