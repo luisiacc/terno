@@ -104,7 +104,11 @@ describe("release: Electron's fuses (plan 283)", () => {
     expect(release).toContain("env: { ...process.env, ...env, ...STEP_ENV }");
     // plan 365: Windows' package and the release check the exe's fuses too
     expect(commonConfig("win32").electronFuses).toEqual(fuseTable({ platform: "win32", shipped: false }));
-    expect(readFileSync(join(scripts, "package-win.mjs"), "utf8")).toContain('assertFuses(join(dir, `${productName}.exe`), { platform: "win32", shipped });');
+    // plan 368: the check every Windows copy passes lives in win-app.mjs, run by the NSIS installer's package and the Store's
+    expect(readFileSync(join(scripts, "win-app.mjs"), "utf8")).toContain('assertFuses(join(dir, `${productName}.exe`), { platform: "win32", shipped });');
+    expect(readFileSync(join(scripts, "package-win.mjs"), "utf8")).toContain("assertWinApp(dir, a.arch, fail);");
+    expect(readFileSync(join(scripts, "package-win-store.mjs"), "utf8")).toContain("assertWinApp(unpacked, a.arch, fail);");
     expect(release).toContain('assertFuses(join(dir, "Terno.exe"), { platform: "win32", shipped: true });');
+    expect(release).toContain('assertFuses(join(app, "Terno.exe"), { platform: "win32", shipped: true });');
   });
 });
