@@ -276,7 +276,7 @@ test("unsaved recovery holds a packaged update restart and a deliberate copy kee
   expect((await updates<{ status: string }>("check")).status).toBe("available");
   await updates("download");
   await expect.poll(async () => (await state()).status, { timeout: 180_000 }).toBe("ready");
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  await page.getByTestId("compose-button").click();
   const body = page.getByTestId("compose-body"); await body.fill("packaged exact work");
   const db = new DatabaseSync(join(profile(), "terno.db"));
   try {
@@ -316,7 +316,7 @@ test("saved renderer ACK holds editing throughout a real active-send drain, then
     await page.getByTestId("thread-row").first().click(); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press("r");
     const body = page.getByTestId("compose-body"); await body.fill("synthetic active send"); await body.press("Meta+Enter");
     await expect.poll(() => received, { timeout: 20_000 }).toBe(true);
-    await page.getByRole("button", { name: "Compose", exact: true }).click(); await body.fill("exact retained work");
+    await page.getByTestId("compose-button").click(); await body.fill("exact retained work");
     await expect(page.getByTestId("draft-status")).toHaveAttribute("data-status", "saved");
     await page.getByTestId("update-pill").click(); await page.getByTestId("update-restart").click();
     await expect(page.getByTestId("draft-status")).toHaveText("Preparing to restart. Draft editing is paused.");
@@ -348,7 +348,7 @@ test("unexpected backend exit after a saved ACK restores editing without install
     await page.getByTestId("thread-row").first().click(); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press("r");
     const body = page.getByTestId("compose-body"); await body.fill("synthetic send awaiting ACK"); await body.press("Meta+Enter");
     await expect.poll(() => received, { timeout: 20_000 }).toBe(true);
-    await page.getByRole("button", { name: "Compose", exact: true }).click(); await body.fill("retained after backend exit");
+    await page.getByTestId("compose-button").click(); await body.fill("retained after backend exit");
     await expect(page.getByTestId("draft-status")).toHaveAttribute("data-status", "saved");
     await page.getByTestId("update-pill").click(); await page.getByTestId("update-restart").click();
     await expect(page.getByTestId("draft-status")).toHaveText("Preparing to restart. Draft editing is paused.");
