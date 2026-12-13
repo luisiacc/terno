@@ -52,6 +52,9 @@ describe("plan 446: the offline model", () => {
     expect([plan("remind me tomorrow at 10 about the lease").when!.text]).toEqual(["tomorrow at 10"]);
     expect(plan("escríbele a Marta que llego tarde").people[0]!.span.text).toBe("Marta");
     expect(plan("summon a dragon").exit).toBe("unsupported");
+    // a kind of mail, ongoing: the actions' path, never one forward
+    expect(plan("Forward recruiters to my boss").exit).toBe("filing");
+    expect(plan("forward all invoices to Jo").exit).toBe("filing");
   });
 
   it("searches the email's words, then answers with the first thread it was shown, or nothing", () => {

@@ -209,6 +209,8 @@ export function fakePlanTask(prompt: string): TaskPlanWire {
   const sentence = (/<sentence>([\s\S]*?)<\/sentence>/.exec(prompt)?.[1] ?? "").trim();
   const base: TaskPlanWire = { exit: "task", mode: null, people: [], indirect: null, from: null, source: null, summarize: false, say: null, when: null, sendLater: false };
   let m: RegExpExecArray | null;
+  // a kind of mail, not one email ("forward recruiters to…", "forward all invoices to…", "from now on"): a filing's
+  if (/\bfrom now on\b|^forward\s+(?:all|every|everything|any)\b|^forward\s+[\p{L}]+s\s+to\b/iu.test(sentence)) return { ...base, exit: "filing" };
   if ((m = /^(?:please\s+)?remind me\s+(.+?)\s+(?:about|of)\s+(.+)$/i.exec(sentence))) return { ...base, mode: "remind", when: m[1]!, source: { topic: m[2]!, latest: false, cited: null } };
   if ((m = /^reply to\s+([\p{L}]+)(?:['’]s)?(?:\s+(?:email|message|mail))?(?:\s+about\s+(.+?))?\s+(?:saying|that)\s+(.+)$/iu.exec(sentence)))
     return { ...base, mode: "reply", people: [{ words: m[1]!, role: "sourceSender" }], source: m[2] ? { topic: m[2], latest: false, cited: null } : null, say: m[3]! };
