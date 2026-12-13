@@ -6,8 +6,9 @@ import type { Db } from "./sqlite";
 
 /** a message whose files are known (attachments_message): one with none read yet can't be offered, so it never takes a place */
 const KNOWN = `EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = messages.id AND ${OFFERABLE_PART_SQL})`;
-/** a page's rows read and checked this many at a time, newest first, with a yield between: long recipient lists cost what they cost, never a frame */
+/** a page's rows read and checked this many at a time, newest first; the loop is given back once a slice has run this long */
 const BATCH = 100;
+const SLICE_MS = 8;
 const ROW = "id, thread_id, account_id, date, is_sent, is_draft, is_spam, is_trash, has_attachments, sent_confirmed, provider_msg_id, to_json, cc_json, bcc_json";
 
 export async function sentFiles(db: Db, p: { accountId: number; replyTo: number; threadId: number; only?: number; limit: number }, yieldTo: () => Promise<void>): Promise<SentFiles[]> {
@@ -26,7 +27,13 @@ export async function sentFiles(db: Db, p: { accountId: number; replyTo: number;
     // the conversation replied in, whole (messages_thread): an ask that names nothing reads only it
     take(db.all<SentFilesRow>(`SELECT ${ROW} FROM messages WHERE thread_id = ? AND is_sent = 1 AND has_attachments = 1 AND ${KNOWN}`, p.threadId));
     // the account's newest sent mail, a page of keys at a time (messages_sent_date alone), then those pages' rows with files
-    let before: { date: number; id: number } | null = null, scanned = 0;
+    let before: { date: number; id: number } | null = null, scanned = 0, since = performance.now();
+    // long recipient lists cost what they cost, never a frame: yield by time, not by batch (each yield costs a turn)
+    const breathe = async () => {
+      if (performance.now() - since < SLICE_MS) return;
+      await yieldTo();
+      since = performance.now();
+    };
     while (scanned < SENT_FILES_SCAN && found.filter((m) => m.threadId !== p.threadId).length < limit) {
       if (!db.isOpen) throw new Error("The store is closed");
       const keys: { id: number; date: number }[] = before
@@ -36,13 +43,13 @@ export async function sentFiles(db: Db, p: { accountId: number; replyTo: number;
       scanned += keys.length;
       before = keys[keys.length - 1]!;
       for (let i = 0; i < keys.length && found.filter((m) => m.threadId !== p.threadId).length < limit; i += BATCH) {
-        if (i) await yieldTo();
+        await breathe();
         if (!db.isOpen) throw new Error("The store is closed");
         const batch = keys.slice(i, i + BATCH);
         take(db.all<SentFilesRow>(`SELECT ${ROW} FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND thread_id != ? AND has_attachments = 1 AND is_spam = 0 AND is_trash = 0 AND ${KNOWN} ORDER BY date DESC, id DESC`, JSON.stringify(batch.map((k) => k.id)), p.threadId));
       }
       if (keys.length < SENT_FILES_PAGE) break;
-      await yieldTo();
+      await breathe();
     }
   }
   const ranked = rankSentFiles(found, p.threadId, Math.min(p.limit, SENT_FILES_MAX));
