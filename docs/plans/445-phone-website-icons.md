@@ -1,6 +1,6 @@
 # Plan 445: website icons on the phone
 
-- **Status:** planned.
+- **Status:** built (2026-12-13): the transport and the address rule (`20e95e630`), the shared store (`4a7d35047`), the phone (`72fb271d8`), Codex's code review fixed (below). Seen on the simulator in a Release build, light and dark: Linear's icon in "What matters", GitHub's in search results and the reader; the sample mail's fictional senders (`.example`) and people keep initials. UI rating (plan 158) owed: Mail's rows change.
 - **Request (verbatim):** "for the icons on the phone, are we getting the favicons fetched? if there are not avatars, we should ge tthe icons, like here we should have gotten temu favicon and put it as avatar, do we not have that logic? pretty much anything marked as newsletters or promotions should have their icon there, also things like bn contacto nacional should have fetched the favicon from their page", then, after the answer below: "ok lets do that".
 - **Builds on:** plan 22 (sender icons), plan 252 (how an icon sits in its disc), plan 328 (people keys), plan 376 (the engine on the phone), plan 387 (the phone's TLS sockets).
 
@@ -113,3 +113,26 @@ Codex (read-only, against the code and the transport's first draft) made 12 poin
 12. **Settings and capability.** `senderIcons` is device-local (not synced): the phone's switch is its own, on by default. `siteIcons` needs both native functions (`resolve`, `openPinned`); an older binary has neither and no icons. The transport is exported from the backend's portable entry.
 
 Tests: the store's own tests stay in `apps/web/src/lib/sender-icons.test.ts` (they drive the shared store through the desktop's binding); the phone's binding has its own.
+
+## Implementation notes
+
+- **The desktop's spam rule widened slightly.** `iconsAllowedForThread` moved to `@terno/client` with the phone's fields: it now also says no for `spamHeld` (mail held as spam pending a check), on the desktop too. Nothing else on the desktop changed (its store tests pass as they were).
+- **A dark halo.** In dark a mark has the desktop's faint halo (0.5 pt, the secondary ink, drawn by iOS from the image's alpha), seen on the simulator: without it GitHub's black mark all but vanished on the dark plate.
+- **Dev builds.** A Debug build under Metro stops at launch on `BetaToolRunner` (the Anthropic SDK's own import cycle, met by React Refresh's export registration); unrelated to this plan. Check the phone in a Release simulator build, as plans 376 and 441 do.
+
+## Codex code review (2026-12-13)
+
+Ten findings; eight fixed, each with a regression test that fails without the fix, two recorded.
+
+1. **A website's SVG could loop in react-native-svg** (an internal `<use>`, pattern, mask or clip path naming itself passes the backend's check, which is for an SVG drawn as an image). Fixed: `svgToDraw` (`apps/mobile/src/lib/svg-icon.ts`) refuses any `href`, `use`, `pattern`, `marker`, `mask`, `symbol`, `switch`, and `url(…)` inside a clip path; gradients stay. A refused SVG is a failed icon: initials, decided before the plate draws.
+2. **A global IPv6 address on the local link** (split-horizon DNS) passes the address rule. Recorded, not fixed: TLS still checks the name before a byte of the request goes out, and the case needs a corporate resolver answering a public name with an on-link global address; a route check per connection isn't worth its native code here.
+3. **Newsletters could look up the site of a newsletter moved to Spam** while its conversation stays in the Inbox. Fixed: the digest carries `iconIds` (in the Inbox, nothing in Spam, from `threads.summaries`), and the page shows an icon only for those; no `iconIds`, initials.
+4. **A socket an abort landed on as `open` handed it over** was lost (and could be written to). Fixed: `get` closes it when the request already settled.
+5. **Android's TLS handshake had a mail socket's 30 s** after a connect bounded by the icon's time. Fixed: the handshake's read timeout is what's left of the caller's time.
+6. **A chunk's framing line passed the 1 KB cap** when its CRLF came in the same read, and a stream of tiny chunks had no framing bound. Fixed: the cap is checked wherever the CRLF falls, and all framing is capped at 64 KB.
+7. **Android's resolver uses `AI_ADDRCONFIG`**, so an IPv4-only phone never sees a private AAAA answer. Recorded, not fixed: the socket only ever goes to an address that was checked, and a phone without IPv6 can't reach the unseen one; the all-answers rule is extra care, not the guard.
+8. **A pill not chosen kept its rows counted on screen** (the list is frozen, nothing re-renders). Fixed: `useSenderIcon` follows the list's `SightContext`, which the list tells from outside its freeze.
+9. **A person's page asked for icons** through its recent conversations. Fixed: icons are opt-in per list (`ThreadRow`'s `icons`): Mail's lists and Follow-ups, never People.
+10. **A stalled first address could take the whole budget** from a working one of the other family. Fixed: the second address tried is the other family's when there is one, and the first gets half the time left.
+
+Also added the phone hook's tests Codex found missing (`apps/mobile/src/lib/sender-icons.test.tsx`).
