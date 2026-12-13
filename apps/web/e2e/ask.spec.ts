@@ -621,9 +621,10 @@ test.describe("ask your mail (plan 141)", () => {
     await expect(page.getByRole("dialog", { name: "Ask your mail" })).toBeVisible();
     await expect(page.getByTestId("ask-turn")).toHaveCount(0);
     await expect(ask(page)).toBeFocused();
-    // the answer again; Esc, Esc: closed
+    // the answer again (once it's shown: an Esc before it is the history's own, which closes); Esc, Esc: closed
     await page.getByTestId("ask-history-row").click();
     await page.getByTestId("ask-history-item").first().click();
+    await expect(followUp(page)).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Previous AI questions" })).toBeVisible();
     await page.keyboard.press("Escape");

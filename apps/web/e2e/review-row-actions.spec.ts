@@ -333,7 +333,10 @@ test.describe("To sort folds look-alike mail and leaves out hidden accounts (pla
     await expect(row(page, head).locator("[data-review-more]")).toHaveText("1 more");
     await expect(more).toHaveAccessibleName("Show the other one on its own");
     await expect(answer(page, head, "accept")).toHaveAccessibleName("Add 2 to Facturas");
-    await expect(page.getByRole("button", { name: "None of these 2 are Facturas", exact: true })).toHaveCount(1);
+    await expect(answer(page, head, "reject")).toHaveAccessibleName("None of these 2 are Facturas");
+    // the open row's reader chip answers for the same two (plan 323), and says so
+    await expect(page.getByTestId("reader-subject")).toHaveText(SUBJECT);
+    await expect(page.getByTestId("suggestion-reject")).toHaveAccessibleName("None of these 2 are Facturas");
 
     await answer(page, head, "accept").click();
     await expect(page.getByTestId("thread-row")).toHaveCount(1);

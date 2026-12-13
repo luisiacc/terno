@@ -1083,9 +1083,13 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
       const renewal = item(page, "Domain renewal");
       await expect(renewal.getByTestId("wm-sentence")).toHaveText("Domain renewal.");
       await expect(renewal).toHaveAttribute("data-tone", "later");
-      // its words in the row's ink, not a fade (its when stays quiet)
+      // its words in the row's ink, not a fade; plan 324 ("Calmer in light"): its when in the same ink, so the row is one
+      // grey, and the sentence's medium weight, not a darker ink, keeps the words above it
       const ink = async (l: Locator) => l.evaluate((el) => getComputedStyle(el).color);
-      expect(await ink(renewal.getByTestId("wm-sentence"))).not.toBe(await ink(renewal.getByTestId("wm-when")));
+      const weight = (l: Locator) => l.evaluate((el) => Number(getComputedStyle(el).fontWeight));
+      await expect(renewal.getByTestId("wm-item-open")).not.toHaveAttribute("data-faded");
+      expect(await ink(renewal.getByTestId("wm-sentence"))).toBe(await ink(renewal.getByTestId("wm-when")));
+      expect(await weight(renewal.getByTestId("wm-sentence"))).toBeGreaterThan(await weight(renewal.getByTestId("wm-when")));
       // plan 210 (iteration 4), plan 324: Coming up's rows open under its pill, the renewal before the dues six weeks out
       expect(await groupOf(page, server, "Domain renewal")).toBe("comingUp");
       expect(await groupOf(page, server, "Club dues")).toBe("comingUp");
