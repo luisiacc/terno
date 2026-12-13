@@ -3,7 +3,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Plans 423, 427: Settings → General's Preview and List (`app/settings/general.tsx`; a test can't sit in `app`, where every file is a
+ * Plans 423, 427, 445: Settings → General's Preview, List and website icons (`app/settings/general.tsx`; a test can't sit in `app`, where every file is a
  * route), rendered by hand as the elements it returns: its rows as stand-ins, the boot and its save given here.
  */
 const h = vi.hoisted(() => ({
@@ -11,6 +11,9 @@ const h = vi.hoisted(() => ({
   saved: [] as unknown[],
   ok: true,
   errors: [] as string[],
+  shown: [] as string[],
+  calls: [] as string[],
+  siteIcons: true,
 }));
 
 vi.mock("react-native", () => ({ Linking: { openSettings: async () => {} }, Platform: { OS: "ios", Version: "18.0" }, ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s }, View: "View" }));
@@ -19,6 +22,7 @@ vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()
 vi.mock("../ui/thread-row", () => ({ ThreadRowStill: "ThreadRowStill" }));
 vi.mock("expo-router", () => ({ Stack: { Screen: "Screen" } }));
 vi.mock("../host/lifecycle-native", () => ({ lifecycleNative: () => null }));
+vi.mock("../client-context", () => ({ useClient: () => ({ call: async (method: string) => (h.calls.push(method), { ok: true }) }) }));
 vi.mock("../lib/boot", () => ({
   useBoot: () => h.boot,
   useChangeSettings: () => async (patch: unknown) => (h.saved.push(patch), h.ok),
@@ -28,7 +32,7 @@ vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which: "mail" })
 vi.mock("../lib/notify-permission", () => ({ useNotifyPermission: () => ({ permission: "granted", request: async () => "granted" }) }));
 vi.mock("../ui/grouped", () => ({ Row: "Row", Section: "Section" }));
 vi.mock("../ui/kit", () => ({ Loading: "Loading" }));
-vi.mock("../ui/snack-store", () => ({ snack: { error: (s: string) => h.errors.push(s) } }));
+vi.mock("../ui/snack-store", () => ({ snack: { error: (s: string) => h.errors.push(s), show: (s: string) => h.shown.push(s) } }));
 
 const { default: General } = await import("../app/settings/general");
 
@@ -51,7 +55,7 @@ function previewRows(lines: 0 | 1 | 2, sender: "above" | "below" = "above") {
 
 function page(lines: 0 | 1 | 2, sender: "above" | "below") {
   // the desktop's own is never the phone's here, so a page reading it would tick the wrong row (Codex's code review, 2)
-  h.boot = { settings: { phoneSenderLine: sender, phonePreviewLines: lines, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: "auto", firstScreen: null, notifications: true, notificationPreview: true, dockBadge: true }, accounts: [], devAi: null };
+  h.boot = { settings: { phoneSenderLine: sender, phonePreviewLines: lines, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: "auto", firstScreen: null, notifications: true, notificationPreview: true, dockBadge: true, senderIcons: true }, accounts: [], devAi: null, host: { kind: "mobile", capabilities: { siteIcons: h.siteIcons } } };
 }
 
 /** Sender's two rows, and the live preview's rows as drawn, with the phone's settings at `sender` and `lines` */
@@ -110,5 +114,38 @@ describe("Settings → General → List (plan 427)", () => {
     expect(drawn.map((r) => r.props.thread.unread)).toEqual([true, false]);
     expect(drawn.map((r) => [r.props.sender, r.props.preview])).toEqual([["below", 1], ["below", 1]]);
     expect(listSection("above", 0).drawn.map((r) => [r.props.sender, r.props.preview])).toEqual([["above", 0], ["above", 0]]);
+  });
+});
+
+describe("Settings → General → Website icons (plan 445)", () => {
+  const section = () => [...elements(General())].find((e) => e.type === "Section" && e.props.note === t("settings.appearance.siteIcons.hint"));
+  const rows = () => [...elements(section()!.props.children as ReactNode)].filter((e) => e.type === "Row") as ReactElement<{ label: string; accessory?: { kind: string; on: boolean; onChange: (on: boolean) => void }; onPress?: () => void }>[];
+  beforeEach(() => {
+    h.siteIcons = true;
+    h.calls.length = 0;
+    h.shown.length = 0;
+  });
+
+  it("the switch shows the phone's setting and saves it", () => {
+    page(2, "above");
+    const [toggle, forget] = rows();
+    expect(toggle!.props.label).toBe(t("settings.appearance.siteIcons"));
+    expect(toggle!.props.accessory).toMatchObject({ kind: "switch", on: true });
+    toggle!.props.accessory!.onChange(false);
+    expect(h.saved.at(-1)).toEqual({ senderIcons: false });
+    expect(forget!.props.label).toBe(t("settings.appearance.forgetIcons"));
+  });
+
+  it("forgets the saved icons, and says so", async () => {
+    page(2, "above");
+    rows()[1]!.props.onPress!();
+    await vi.waitFor(() => expect(h.shown).toEqual([t("settings.appearance.forgetIcons.done")]));
+    expect(h.calls).toEqual(["icons.forget"]);
+  });
+
+  it("isn't there where the build can't fetch icons", () => {
+    h.siteIcons = false;
+    page(2, "above");
+    expect(section()).toBeUndefined();
   });
 });

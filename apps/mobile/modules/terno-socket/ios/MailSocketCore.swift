@@ -103,6 +103,8 @@ final class MailConnection: @unchecked Sendable {
 public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   private let lock = NSLock()
   private var connections: [Int: MailConnection] = [:]
+  /// plan 445: icon connections to a checked address (Network.framework), in the same id space
+  private var pinned: [Int: PinnedConnection] = [:]
   /// by the task itself: a stream task's `taskIdentifier` is 0 for every one (measured), so it can't tell two apart
   private var byTask: [ObjectIdentifier: MailConnection] = [:]
   private var nextId = 1
@@ -141,6 +143,40 @@ public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked 
     connections[id] = c
     byTask[ObjectIdentifier(c.task)] = c
     return id
+  }
+
+  /// Plan 445: every address `host` resolves to, for the engine to check before `openPinned`.
+  public func resolve(host: String) async throws -> [String] {
+    try await resolveHost(host)
+  }
+
+  /// Plan 445: TLS to a numeric `address` (never a name), with SNI and the certificate checked for `serverName`,
+  /// verified before this returns, by `timeout` seconds or not at all. Its id reads, writes and closes as any other.
+  public func openPinned(address: String, port: Int, serverName: String, timeout: Double) async throws -> Int {
+    let c = try PinnedConnection(address: address, port: port, serverName: serverName, anchors: anchors)
+    let id = register(pinned: c)
+    do {
+      try await c.start(timeout: timeout)
+      // closed while it opened: never hand out a socket nobody will close
+      if c.closed { throw MailSocketFailure(code: "ECONNRESET", message: "The socket was closed") }
+      return id
+    } catch {
+      close(id: id)
+      throw error
+    }
+  }
+
+  private func register(pinned c: PinnedConnection) -> Int {
+    lock.lock(); defer { lock.unlock() }
+    let id = nextId
+    nextId += 1
+    pinned[id] = c
+    return id
+  }
+
+  private func pinnedConnection(_ id: Int) -> PinnedConnection? {
+    lock.lock(); defer { lock.unlock() }
+    return pinned[id]
   }
 
   /// Connects; with `secure`, TLS from the first byte, verified before this returns.
@@ -182,6 +218,7 @@ public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked 
 
   /// The next bytes the server sent, at most 64 KB; nil at the end of the stream.
   public func read(id: Int) async throws -> Data? {
+    if let p = pinnedConnection(id) { return try await p.read() }
     let c = try connection(id)
     return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data?, Error>) in
       let deliver: (Result<Data?, MailSocketFailure>) -> Void = { continuation.resume(with: $0.mapError { $0 as Error }) }
@@ -193,6 +230,7 @@ public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked 
   }
 
   public func write(id: Int, data: Data) async throws {
+    if let p = pinnedConnection(id) { return try await p.write(data) }
     let c = try connection(id)
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
       c.task.write(data, timeout: 0) { error in
@@ -221,9 +259,11 @@ public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked 
 
   public func close(id: Int) {
     lock.lock()
+    let p = pinned.removeValue(forKey: id)
     let c = connections.removeValue(forKey: id)
     if let c { byTask.removeValue(forKey: ObjectIdentifier(c.task)) }
     lock.unlock()
+    p?.close()
     guard let c, !c.closed else { return }
     c.closed = true
     c.settleTrust(.failure(MailSocketFailure(code: "ECONNRESET", message: "The socket was closed")))
@@ -232,7 +272,7 @@ public final class MailSocketCore: NSObject, URLSessionTaskDelegate, @unchecked 
 
   public func closeAll() {
     lock.lock()
-    let ids = Array(connections.keys)
+    let ids = Array(connections.keys) + Array(pinned.keys)
     lock.unlock()
     for id in ids { close(id: id) }
   }

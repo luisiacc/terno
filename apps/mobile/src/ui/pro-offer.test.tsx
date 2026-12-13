@@ -38,6 +38,8 @@ vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ t
 vi.mock("expo-router", () => ({ useFocusEffect: (f: () => void | (() => void)) => (h.focus = f) }));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => (h.bars++, createElement("i", { "data-testid": "status-bar" })) }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
+// plan 445: the avatars' icon layer (Reanimated, the native modules) isn't drawn here
+vi.mock("./sender-icon", () => ({ SenderIcon: () => null }));
 
 const { ProOfferPage } = await import("./pro-offer");
 

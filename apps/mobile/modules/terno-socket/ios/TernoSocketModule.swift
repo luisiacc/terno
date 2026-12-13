@@ -42,6 +42,21 @@ public final class TernoSocketModule: Module {
       }
     }
 
+    /// plan 445: every address a site's name resolves to, for the engine to check
+    AsyncFunction("resolve") { (host: String) async throws -> [String] in
+      do { return try await self.core.resolve(host: host) } catch let failure as MailSocketFailure { throw Self.exception(failure) }
+    }
+
+    /// plan 445: TLS to a checked address, SNI and the certificate for `serverName`; reads, writes and closes as `open`'s
+    AsyncFunction("openPinned") { (address: String, port: Int, serverName: String, timeoutMs: Int) async throws -> [String: Any] in
+      do {
+        let id = try await self.core.openPinned(address: address, port: port, serverName: serverName, timeout: Double(max(1, timeoutMs)) / 1000)
+        return ["id": id, "tls": ["authorized": true]]
+      } catch let failure as MailSocketFailure {
+        throw Self.exception(failure)
+      }
+    }
+
     Function("close") { (id: Int) in
       self.core.close(id: id)
     }

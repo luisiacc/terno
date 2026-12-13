@@ -1,0 +1,7 @@
+{
+  "name": "terno-image",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Plan 445: a website icon's pixels, drawn small, for measuring how it sits in an avatar (plan 252), with no logic of its own",
+  "license": "SEE LICENSE IN LICENSE"
+}

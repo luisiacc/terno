@@ -23,7 +23,7 @@ describe.runIf(process.platform === "darwin")("terno-socket on iOS: URLSessionSt
   beforeAll(() => {
     certificates = smtpCertificates();
     writeFileSync(join(dir, "ca.pem"), certificates.ca);
-    execFileSync("swiftc", ["-O", "-swift-version", "5", "-o", harness, join(socket, "ios/MailSocketCore.swift"), join(socket, "test/main.swift")], { stdio: "pipe" });
+    execFileSync("swiftc", ["-O", "-swift-version", "5", "-o", harness, join(socket, "ios/MailSocketCore.swift"), join(socket, "ios/PinnedConnection.swift"), join(socket, "test/main.swift")], { stdio: "pipe" });
   }, 180_000);
   afterAll(() => {
     certificates?.close();

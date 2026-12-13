@@ -20,6 +20,7 @@ import { signInSheet } from "./sign-in-sheet";
 import { TernoSqlite } from "terno-sqlite";
 import { jsiSqliteDriver } from "./sqlite-driver";
 import { ternoSocket } from "../../modules/terno-socket";
+import { phoneIconTransport } from "./icon-transport";
 import { nativeMailSockets } from "./mail-socket";
 import { phoneBodyPreparation, phoneIncomingProcessor, phoneSigningWorker } from "./worker-port";
 import { openWorklet } from "./worklets";
@@ -59,6 +60,8 @@ function phoneOptions(which: Which): EngineOptions {
       ...(ternoSocket && { mailSockets: nativeMailSockets(ternoSocket) }),
     }),
     imap: ternoSocket !== null,
+    // plan 445: website icons over the same module's checked connections (none in a build from before it)
+    iconTransport: phoneIconTransport(ternoSocket),
     // only yours connects accounts: the sample mail has no clients to sign in with (Astra's plan 379 review)
     ...(!demo && { oauth: phoneClients(app.expo.extra?.oauth) }),
     // plan 380 §1: Pro's server, yours only (the sample mail never sells or reaches it, chooseCloud's rule)

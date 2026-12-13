@@ -1,5 +1,6 @@
 import { initials } from "@terno/client/format";
 import type { PagedThreads } from "@terno/client/paged";
+import { iconsAllowedForThread } from "@terno/client/sender-icons";
 import { actLeaves, swipeActs, type ListPlace } from "@terno/client/thread-actions";
 import { senderParts, type RowMatch, type ThreadAction, type ThreadSummary } from "@terno/core";
 import type { PhoneSenderLine, PreviewLines } from "@terno/core/rpc";
@@ -81,7 +82,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = fa
   return (
     <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more}>
       <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
-        <ThreadRowView thread={thread} text={text} sender={sender} match={match} />
+        <ThreadRowView thread={thread} text={text} sender={sender} match={match} icons />
       </ContextRow>
     </SwipeRow>
   );
@@ -93,7 +94,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = fa
  * the first line, whichever that is, so every text edge stays on the margin. `match`: a search's words, marked in the
  * sender's name, the subject and the line under it (plan 428); the line itself is `text`'s.
  */
-export function ThreadRowView({ thread, text, sender = "above", match = null }: { thread: ThreadSummary; text: ThreadRowText; sender?: PhoneSenderLine; match?: RowMatch | null }) {
+export function ThreadRowView({ thread, text, sender = "above", match = null, icons = false }: { thread: ThreadSummary; text: ThreadRowText; sender?: PhoneSenderLine; match?: RowMatch | null; icons?: boolean }) {
   const p = usePalette();
   const { from, date, subject, preview: line } = text;
   const mark = match ? markStyle(p) : MARKLESS;
@@ -105,7 +106,8 @@ export function ThreadRowView({ thread, text, sender = "above", match = null }: 
   const name = (
     <>
       {sender === "above" && dot}
-      <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} size={FACE} />
+      {/* plan 445: the live row's sender's website icon (never in spam, never a person's: plan 22, plan 158) */}
+      <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} size={FACE} email={thread.fromEmail} icon={icons && iconsAllowedForThread(thread) && thread.person !== true} />
       <Text numberOfLines={1} style={[styles.text, styles.from, { color: p.byline }, thread.unread && styles.medium]}>
         {markedParts(from, senderParts(match, from, thread.fromEmail), mark)}
       </Text>

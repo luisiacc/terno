@@ -87,7 +87,8 @@ describe("a What matters row's words", () => {
         also: null,
         when,
         later: false,
-        face: { initials: initials(face.name || face.email), seed: face.email || face.name },
+        // plan 445: whose face, and whether their website icon may show (not spam, not a person)
+        face: { initials: initials(face.name || face.email), seed: face.email || face.name, email: face.email, icon: face.icon && !face.person },
         label: [todaySentence(entry), undefined, itemWho(entry.thread, undefined, entry), when.text].filter(Boolean).join(", "),
       });
     }

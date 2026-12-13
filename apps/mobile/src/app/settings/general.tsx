@@ -7,6 +7,7 @@ import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import { useMemo } from "react";
 import { Linking, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { useClient } from "../../client-context";
 import { lifecycleNative } from "../../host/lifecycle-native";
 import { useBoot, useChangeSettings } from "../../lib/boot";
 import { languageName, perAppLanguage } from "../../lib/settings";
@@ -23,11 +24,13 @@ import { ThreadRowStill } from "../../ui/thread-row";
  * which would leave the system's own controls in another language). Sending: Undo send and how
  * long it waits. Reading: remote pictures, and HTML mail in dark (Match theme or Always paper). Preview: the lines a list's
  * rows show under the subject (plan 423: the phone's own, never the desktop's), and List (plan 427): where the rows' sender
- * line sits, over a live picture of two rows that redraws as either is chosen. Each change shows at
+ * line sits, over a live picture of two rows that redraws as either is chosen. Website icons (plan 445), where the build
+ * can fetch them, and forgetting the saved ones. Each change shows at
  * once and is put back if it can't be saved (the live bootstrap's `changeSettings`).
  */
 export default function General() {
   const boot = useBoot();
+  const client = useClient();
   const save = useChangeSettings();
   const { which } = useMailbox();
   const { permission, request } = useNotifyPermission();
@@ -40,6 +43,11 @@ export default function General() {
     );
   }
   const s = boot.settings;
+  const forgetIcons = () =>
+    void client.call("icons.forget", {}).then(
+      () => snack.show(t("settings.appearance.forgetIcons.done")),
+      (error: unknown) => snack.error(error instanceof Error ? error.message : String(error)),
+    );
   const change = (patch: SettingsChange) =>
     void save(patch).then((ok) => {
       if (!ok) snack.error(t("mobile.settings.saveFailed"));
@@ -92,6 +100,13 @@ export default function General() {
           <Row first label={t("settings.appearance.htmlMail.auto")} accessory={{ kind: "check", on: s.htmlMailAppearance === "auto" }} onPress={() => change({ htmlMailAppearance: "auto" })} />
           <Row first={false} label={t("settings.appearance.htmlMail.paper")} accessory={{ kind: "check", on: s.htmlMailAppearance === "paper" }} onPress={() => change({ htmlMailAppearance: "paper" })} />
         </Section>
+        {/* plan 445: website icons for senders, where this build can fetch them; the switch is this phone's own */}
+        {boot.host.capabilities.siteIcons && (
+          <Section note={t("settings.appearance.siteIcons.hint")}>
+            <Row first label={t("settings.appearance.siteIcons")} accessory={{ kind: "switch", on: s.senderIcons, onChange: (senderIcons) => change({ senderIcons }) }} />
+            <Row first={false} label={t("settings.appearance.forgetIcons")} tone="accent" onPress={forgetIcons} />
+          </Section>
+        )}
       </ScrollView>
     </>
   );

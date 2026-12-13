@@ -262,6 +262,9 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, ai
     if (y !== null) scroll.current?.scrollTo({ y, animated: false });
   };
   const reached = (y: number) => to(anchor.placed(y, inset));
+  // plan 445: a message's sender icon, as the desktop's reader: never in spam, never for someone writing as a person (your
+  // own, or a person conversation's mail that isn't from a list: plan 158)
+  const icon = (m: MessageDetail) => !spam && m.isSpam !== true && !m.isSent && !(thread.person === true && m.listId === null);
   return (
     <PersonMenuOwner.Provider value={cards}>
       <ScrollView
@@ -276,12 +279,12 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, ai
         // a tap on the status bar takes the reader to the top: the user's own move too (Astra's code review of plan 400, 7)
         onScrollToTop={anchor.release}
       >
-        <ReaderTop subject={thread.subject} lead={lead} article={news} placed={lead?.id === at ? reached : undefined} personTab={personTab} mine={mine} inert={inert} />
+        <ReaderTop subject={thread.subject} lead={lead} article={news} placed={lead?.id === at ? reached : undefined} personTab={personTab} mine={mine} inert={inert} icon={lead !== null && icon(lead)} />
         {ai && <ReaderAi detail={data} drafts={draftsRead ? drafts : null} handle={ai} />}
         {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
         <ThreadFollowups thread={thread} messages={messages} />
         {messages.map((m, i) => (
-          <Message key={m.id} message={m} first={i === 0} lead={lead !== null} inert={inert} onPlaced={m.id === at && !lead ? reached : undefined} open={lead !== null || isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} personTab={personTab} mine={mine} />
+          <Message key={m.id} message={m} first={i === 0} lead={lead !== null} inert={inert} onPlaced={m.id === at && !lead ? reached : undefined} open={lead !== null || isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} icon={icon(m)} remoteImages={remoteImages} appearance={appearance} personTab={personTab} mine={mine} />
         ))}
         {drafts.map((d) => (
           <Pressable
@@ -309,7 +312,7 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, ai
  * A long press on who sent it opens their page (what's open between you, your conversations), as the desktop's card does;
  * never for one of your own addresses (there's no page of you).
  */
-function Message({ message, first, lead, inert, onPlaced, open, fades, toggle, spam, remoteImages, appearance, personTab, mine }: { message: MessageDetail; first: boolean; lead: boolean; inert: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; personTab: ListTab | null; mine: (email: string) => boolean }) {
+function Message({ message, first, lead, inert, onPlaced, open, fades, toggle, spam, icon, remoteImages, appearance, personTab, mine }: { message: MessageDetail; first: boolean; lead: boolean; inert: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; icon: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; personTab: ListTab | null; mine: (email: string) => boolean }) {
   const p = usePalette();
   const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
   const client = useClient();
@@ -326,7 +329,7 @@ function Message({ message, first, lead, inert, onPlaced, open, fades, toggle, s
   return (
     <View onLayout={onPlaced && ((e) => onPlaced(e.nativeEvent.layout.y))} style={[styles.message, lead && styles.leadMessage, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
       {/* the one message's header leads the page, over the subject (plan 436) */}
-      {!lead && <MessageHeader message={message} open={open} toggle={toggle} personTab={personTab} mine={mine} inert={inert} />}
+      {!lead && <MessageHeader message={message} open={open} toggle={toggle} personTab={personTab} mine={mine} inert={inert} icon={icon} />}
       {open && (
         <Animated.View entering={fades ? OPENS : undefined} style={!lead && styles.body}>
           {message.bodyHtml ? <MailFrame message={message} spam={spam} remoteImages={remoteImages} appearance={appearance} onLink={onLink} /> : <PlainBody text={message.bodyText ?? message.snippet} />}

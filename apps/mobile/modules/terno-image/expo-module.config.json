@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["TernoImageModule"]
+  },
+  "android": {
+    "modules": ["dev.terno.image.TernoImageModule"]
+  }
+}

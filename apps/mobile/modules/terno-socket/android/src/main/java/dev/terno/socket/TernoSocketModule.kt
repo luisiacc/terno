@@ -50,6 +50,16 @@ class TernoSocketModule : Module() {
       }
     }
 
+    /** plan 445: every address a site's name resolves to, for the engine to check */
+    AsyncFunction("resolve") { host: String, promise: Promise ->
+      run(promise) { sockets.resolve(host) }
+    }
+
+    /** plan 445: TLS to a checked address, SNI and the certificate for `serverName`; reads, writes and closes as `open`'s */
+    AsyncFunction("openPinned") { address: String, port: Int, serverName: String, timeoutMs: Int, promise: Promise ->
+      run(promise) { mapOf("id" to sockets.openPinned(address, port, serverName, timeoutMs), "tls" to mapOf("authorized" to true)) }
+    }
+
     Function("close") { id: Int ->
       sockets.close(id)
     }

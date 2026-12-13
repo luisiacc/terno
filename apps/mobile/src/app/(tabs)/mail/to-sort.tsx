@@ -1,4 +1,5 @@
 import { initials, listDate } from "@terno/client/format";
+import { iconsAllowedForThread } from "@terno/client/sender-icons";
 import type { Category } from "@terno/core";
 import { t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
@@ -160,7 +161,7 @@ const SortRowView = memo(function SortRowView({ row, first, category, suggested,
     <View style={styles.row}>
       {!first && <View style={[styles.hair, { backgroundColor: p.hair }]} />}
       <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${from}, ${subject}${many ? `, ${t("mobile.toSort.count", { count: row.threadIds.length })}` : ""}`} onPress={() => router.push(readerHref("mail", String(thread.id)))} style={styles.top}>
-        <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} />
+        <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} email={thread.fromEmail} icon={iconsAllowedForThread(thread) && thread.person !== true} />
         <View style={styles.main}>
           <View style={styles.l1}>
             <Text numberOfLines={1} style={[styles.from, { color: p.ink }]}>

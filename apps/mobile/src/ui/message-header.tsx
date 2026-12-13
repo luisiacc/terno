@@ -25,7 +25,7 @@ import { usePersonMenu } from "./person-card";
  * A sender with no name shows their address once, as the name: it opens the card, whose Copy address copies it; your own
  * nameless message has no card, so there it copies (Codex's critique, 8).
  */
-export function MessageHeader({ message, open, toggle, personTab, mine, inert = false }: { message: MessageDetail; open: boolean; toggle: (() => void) | null; personTab: ListTab | null; mine: (email: string) => boolean; inert?: boolean }) {
+export function MessageHeader({ message, open, toggle, personTab, mine, inert = false, icon = false }: { message: MessageDetail; open: boolean; toggle: (() => void) | null; personTab: ListTab | null; mine: (email: string) => boolean; inert?: boolean; icon?: boolean }) {
   const p = usePalette();
   const email = message.from.email;
   const given = message.from.name?.trim() ?? "";
@@ -37,7 +37,8 @@ export function MessageHeader({ message, open, toggle, personTab, mine, inert = 
   // at the accessibility sizes the date takes its own line under the name, as the list row's does (Codex's critique, 9)
   const stacked = useWindowDimensions().fontScale >= STACK_SCALE;
   const copies = !inert && email !== "";
-  const face = <Avatar initials={initials(name)} color={colorOf(email || name)} size={FACE} />;
+  // plan 445: the sender's website icon where the reader allows it (`icon`: not spam, not a person)
+  const face = <Avatar initials={initials(name)} color={colorOf(email || name)} size={FACE} email={email} icon={icon} />;
   const nameText = (shown: string, chevron: boolean) => (
     <>
       {face}

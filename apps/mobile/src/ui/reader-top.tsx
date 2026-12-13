@@ -12,19 +12,19 @@ import { Subject } from "./reader-subject";
  * shown whole stays whole when a reply turns the page into a conversation (Codex's critique of plan 440, 10). `placed`:
  * where Ask's jump to the one message lands, its sender (plan 436, Codex's critique 5; plan 440, 9).
  */
-export function ReaderTop({ subject, lead, article, placed, personTab, mine, inert }: { subject: string; lead: MessageDetail | null; article: boolean; placed?: (y: number) => void; personTab: ListTab | null; mine: (email: string) => boolean; inert: boolean }) {
+export function ReaderTop({ subject, lead, article, placed, personTab, mine, inert, icon = false }: { subject: string; lead: MessageDetail | null; article: boolean; placed?: (y: number) => void; personTab: ListTab | null; mine: (email: string) => boolean; inert: boolean; icon?: boolean }) {
   const onLayout = placed ? (e: LayoutChangeEvent) => placed(e.nativeEvent.layout.y) : undefined;
   return (
     <>
       {lead && !article && (
         <View onLayout={onLayout}>
-          <MessageHeader message={lead} open toggle={null} personTab={personTab} mine={mine} inert={inert} />
+          <MessageHeader message={lead} open toggle={null} personTab={personTab} mine={mine} inert={inert} icon={icon} />
         </View>
       )}
       <Subject subject={subject} inert={inert} lead={lead !== null} serif={article && lead !== null} />
       {lead && article && (
         <View onLayout={onLayout}>
-          <Byline message={lead} personTab={personTab} mine={mine} inert={inert} />
+          <Byline message={lead} personTab={personTab} mine={mine} inert={inert} icon={icon} />
         </View>
       )}
     </>

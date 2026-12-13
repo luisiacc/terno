@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// Plan 445: a website icon's pixels for measuring (BitmapFactory), as a local Expo module.
+group = 'dev.terno'
+version = '0.1.0'
+
+android {
+  namespace "dev.terno.image"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}

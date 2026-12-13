@@ -92,7 +92,7 @@ function OpenView({ text }: { text: FeedOpenText }) {
   const p = usePalette();
   return (
     <View style={styles.line}>
-      <Avatar initials={text.face.initials} color={colorOf(text.face.seed)} />
+      <Avatar initials={text.face.initials} color={colorOf(text.face.seed)} email={text.face.email} icon={text.face.icon} />
       <Sentence when={text.when.text} whenStyle={whenStyle(text.when.tone, text.later, p)}>
         <Text numberOfLines={2} style={[styles.sentence, styles.medium, { color: p.sentence }]}>
           {text.sentence}

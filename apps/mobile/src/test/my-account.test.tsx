@@ -66,6 +66,8 @@ vi.mock("expo-router", () => {
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("../ui/icon", () => ({ Icon: () => null }));
+// plan 445: the avatars' icon layer (Reanimated, the native modules) isn't drawn here
+vi.mock("../ui/sender-icon", () => ({ SenderIcon: () => null }));
 vi.mock("../../modules/terno-iap", () => ({
   get appStore() {
     const none = async () => [];

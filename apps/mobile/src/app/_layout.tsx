@@ -8,6 +8,7 @@ import type { Which } from "../host/mailbox";
 import { clearOpenedAttachments } from "../lib/attachment-open";
 import { ClientProvider } from "../client-context";
 import { BootProvider, useBoot } from "../lib/boot";
+import { SenderIconsProvider } from "../lib/sender-icons";
 import { MailboxProvider, type MailboxControl } from "../lib/mailbox-context";
 import { useNoticeOpen } from "../lib/notice-open";
 import { landsOnMail, welcomeShown } from "../lib/sign-in";
@@ -78,9 +79,12 @@ export default function RootLayout() {
       <StatusBar style="auto" />
       {box.engine === "failed" ? <EngineFailed onRetry={mailbox.retry} /> : box.engine === "opening" ? <Opening /> : (
       <BootProvider>
-        <SpaceProvider key={box.which} which={box.which}>
-          <Screens which={box.which} landing={landing === box.client} onLanded={onLanded} />
-        </SpaceProvider>
+        {/* plan 445: the open mailbox's website icons, for every avatar under it */}
+        <SenderIconsProvider>
+          <SpaceProvider key={box.which} which={box.which}>
+            <Screens which={box.which} landing={landing === box.client} onLanded={onLanded} />
+          </SpaceProvider>
+        </SenderIconsProvider>
         {/* plan 380 §3: what the account's devices ask, said on every screen (yours only: the sample mail has no account) */}
         {box.which === "mail" && <DevicesWatch />}
         {/* plan 372: the App Store's transactions, sent to Terno's server and finished on its word (yours only) */}

@@ -33,6 +33,8 @@ export default function Newsletters() {
   const { data: digest, error, refresh } = useRpc("today.digest", { ...TODAY, ...reads }, ["todayChanged", "changed"]);
   const [archiving, setArchiving] = useState(false);
   const live = new Set(digest?.liveIds ?? []);
+  // plan 445: in the Inbox (unread or read), so never in Spam: its sender's icon may show
+  const inbox = new Set([...(digest?.liveIds ?? []), ...(digest?.readIds ?? [])]);
   const archivable = digest?.items.filter((i) => live.has(i.threadId)) ?? [];
   const archive = async () => {
     if (archiving) return;
@@ -74,13 +76,13 @@ export default function Newsletters() {
         }
         // a later ask that failed: the digest shown stays, the failure under it
         ListFooterComponent={error && digest?.items.length ? <FailedLine text={error} onRetry={retry} /> : undefined}
-        renderItem={({ item, index }) => <Newsletter item={item} unread={live.has(item.threadId)} first={index === 0} />}
+        renderItem={({ item, index }) => <Newsletter item={item} unread={live.has(item.threadId)} icon={inbox.has(item.threadId)} first={index === 0} />}
       />
     </>
   );
 }
 
-function Newsletter({ item, unread, first }: { item: DigestItem; unread: boolean; first: boolean }) {
+function Newsletter({ item, unread, icon, first }: { item: DigestItem; unread: boolean; icon: boolean; first: boolean }) {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
@@ -96,7 +98,7 @@ function Newsletter({ item, unread, first }: { item: DigestItem; unread: boolean
   const label = [item.from, item.subject, item.line].filter(Boolean).join(", ");
   const content = (
     <>
-      <Avatar initials={initials(item.from || item.fromEmail || "?")} color={colorOf(item.fromEmail || item.from)} />
+      <Avatar initials={initials(item.from || item.fromEmail || "?")} color={colorOf(item.fromEmail || item.from)} email={item.fromEmail} icon={icon} />
       <View style={styles.main}>
         <Text numberOfLines={1} style={[styles.from, { color: unread ? p.ink : p.ink2 }, unread && styles.bold]}>
           {item.from}

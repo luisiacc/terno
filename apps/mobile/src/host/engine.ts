@@ -1,4 +1,4 @@
-import { BackendCore, type AttentionHost, type BackendCoreOptions, type CloudSetup, type SecretCipher } from "@terno/backend/portable";
+import { BackendCore, type AttentionHost, type BackendCoreOptions, type CloudSetup, type IconTransport, type SecretCipher } from "@terno/backend/portable";
 import type { HostInfo, Transport } from "@terno/core/rpc";
 import { openDatabaseWith, SqlMailStore, type SqliteDriver } from "@terno/db/portable";
 import type { IncomingProcessor } from "@terno/mail/incoming-processing";
@@ -31,6 +31,8 @@ export interface EngineOptions {
   providers: ProviderRegistry;
   /** plan 387: `providers` runs IMAP and SMTP (the native mail socket is there) */
   imap?: boolean;
+  /** plan 445: how website icons are fetched (the native socket's checked connections); none, the phone has no website icons */
+  iconTransport?: IconTransport | null;
   /** the build's own OAuth clients, the only ones a sign-in or refresh uses (plan 379 §5) */
   oauth?: Pick<BackendCoreOptions, "googleClients" | "microsoftClients">;
   /** opens a page in the system's browser; the backend offers sign-in only where the host can (plan 379 §4) */
@@ -183,6 +185,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         ...(options.deviceName ? { deviceName: options.deviceName } : {}),
         ...(options.openExternal ? { openExternal: options.openExternal } : {}),
         host: mobileHost(options.imap === true),
+        iconTransport: options.iconTransport ?? null,
         sliceBudgetMs: PHONE_SLICE_MS,
         ...(options.attention ? { attention: options.attention(store), catchUpIsNews: true } : {}),
         // plan 381 §8: launched behind (a background refresh), model calls and Terno's server wait for the front

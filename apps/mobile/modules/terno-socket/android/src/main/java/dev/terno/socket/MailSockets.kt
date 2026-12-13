@@ -2,6 +2,7 @@ package dev.terno.socket
 
 import java.io.IOException
 import java.net.ConnectException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
 import java.net.Socket
@@ -65,6 +66,33 @@ class MailSockets {
       val socket = if (secure) secureOver(plain, host, port) else plain
       val id = nextId.getAndIncrement()
       connections[id] = MailConnection(host, port, socket)
+      return id
+    } catch (e: Throwable) {
+      try { plain.close() } catch (_: IOException) {}
+      throw failure(e)
+    }
+  }
+
+  /**
+   * Plan 445: every address [host] resolves to (both families), as canonical text, for the engine to check before
+   * [openPinned]. Each once, in the resolver's order.
+   */
+  fun resolve(host: String): List<String> =
+    try { InetAddress.getAllByName(host).mapNotNull { it.hostAddress?.substringBefore('%') }.distinct() } catch (e: Throwable) { throw failure(e) }
+
+  /**
+   * Plan 445: TLS to the numeric [address] (never a name: a numeric literal does no DNS), with SNI and the certificate
+   * checked for [serverName] (the mail socket's own [secureOver]), verified before this returns. Its id reads, writes
+   * and closes as any other.
+   */
+  fun openPinned(address: String, port: Int, serverName: String, timeoutMs: Int): Int {
+    if (!isIpLiteral(address)) throw MailSocketFailure("EINVAL", "Not an address")
+    val plain = Socket()
+    try {
+      plain.connect(InetSocketAddress(InetAddress.getByName(address), port), timeoutMs.coerceIn(1, CONNECT_MS))
+      val socket = secureOver(plain, serverName, port)
+      val id = nextId.getAndIncrement()
+      connections[id] = MailConnection(serverName, port, socket)
       return id
     } catch (e: Throwable) {
       try { plain.close() } catch (_: IOException) {}

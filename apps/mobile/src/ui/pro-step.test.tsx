@@ -93,6 +93,8 @@ vi.mock("../lib/haptics", () => ({ successHaptic: h.haptic }));
 vi.mock("../client-context", () => ({ useClient: () => h.client }));
 vi.mock("./snack-store", () => ({ snack: { show: (s: string) => h.shown.push(s), error: (s: string) => h.errors.push(s) } }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
+// plan 445: the avatars' icon layer (Reanimated, the native modules) isn't drawn here
+vi.mock("./sender-icon", () => ({ SenderIcon: () => null }));
 
 const { ProStep } = await import("./pro-step");
 

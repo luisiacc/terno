@@ -29,7 +29,7 @@ export const articleOf = (d: Pick<ThreadDetail, "messages" | "newsletter">): boo
  * review, 2), the reading time and the date take the second line, so the name keeps the first. That line sits in the
  * room the first leaves under its words, if any (Astra's, 3), and lets touches through to the name above it.
  */
-export function Byline({ message, personTab, mine, inert }: { message: MessageDetail; personTab: ListTab | null; mine: (email: string) => boolean; inert: boolean }) {
+export function Byline({ message, personTab, mine, inert, icon = false }: { message: MessageDetail; personTab: ListTab | null; mine: (email: string) => boolean; inert: boolean; icon?: boolean }) {
   const p = usePalette();
   const email = message.from.email;
   const name = message.from.name?.trim() || email;
@@ -44,7 +44,7 @@ export function Byline({ message, personTab, mine, inert }: { message: MessageDe
   const stacked = scale >= STACK_SCALE || (room > 0 && wide.read + wide.date + DOT + GAP * 3 > room - SENDER);
   const who = (shown: string, chevron: boolean) => (
     <>
-      <Avatar initials={initials(name)} color={colorOf(email || name)} size={FACE} />
+      <Avatar initials={initials(name)} color={colorOf(email || name)} size={FACE} email={email} icon={icon} />
       <Text numberOfLines={1} style={[styles.small, styles.name, { color: p.ink }]}>
         {shown}
       </Text>

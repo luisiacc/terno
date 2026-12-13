@@ -74,7 +74,8 @@ export interface FeedOpenText {
   when: { text: string | null; tone: TodayTone };
   /** one of Coming up's, drawn quietly */
   later: boolean;
-  face: { initials: string; seed: string };
+  /** plan 445: whose face, and whether their website icon may show (not in spam, not someone writing as a person) */
+  face: { initials: string; seed: string; email: string; icon: boolean };
   label: string;
 }
 
@@ -95,5 +96,5 @@ export function feedRowText(row: FeedRow, now: number): FeedLineText | FeedOpenT
   const face = faceOf(thread, row.task, entry);
   const also = row.task?.also ?? null;
   const label = [sentence, also, itemWho(thread, row.task, entry), when.text].filter(Boolean).join(", ");
-  return { kind: "open", sentence, also, when, later, face: { initials: initials(face.name || face.email), seed: face.email || face.name }, label };
+  return { kind: "open", sentence, also, when, later, face: { initials: initials(face.name || face.email), seed: face.email || face.name, email: face.email, icon: face.icon && !face.person }, label };
 }

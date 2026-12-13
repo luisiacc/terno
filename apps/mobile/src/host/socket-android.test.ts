@@ -34,6 +34,16 @@ describe("terno-socket on Android", () => {
     expect(sockets).not.toMatch(/X509TrustManager|TrustManagerFactory|HostnameVerifier \{|setHostnameVerifier|ALLOW_ALL/);
   });
 
+  it("plan 445: an icon connection goes to a number only, through the same verified TLS", () => {
+    const pinned = body("openPinned");
+    expect(pinned).toMatch(/if \(!isIpLiteral\(address\)\) throw MailSocketFailure\("EINVAL"/);
+    expect(pinned).toMatch(/InetSocketAddress\(InetAddress\.getByName\(address\), port\)/);
+    expect(pinned).toMatch(/secureOver\(plain, serverName, port\)/);
+    expect(body("resolve")).toMatch(/InetAddress\.getAllByName\(host\)/);
+    expect(module).toMatch(/AsyncFunction\("openPinned"\)/);
+    expect(module).toMatch(/AsyncFunction\("resolve"\)/);
+  });
+
   it("reads only when asked: no reader thread, no buffer ahead", () => {
     expect(sockets).not.toMatch(/Thread\(|thread \{|\.start\(\)|BufferedInputStream/);
     expect(sockets.match(/getInputStream\(\)\.read\(/g)).toHaveLength(1);
