@@ -515,6 +515,9 @@ importers:
         specifier: 0.2.0
         version: 0.2.0
     devDependencies:
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.64.1
       '@terno/mock-data':
         specifier: workspace:*
         version: link:../../packages/mock-data

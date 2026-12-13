@@ -1,6 +1,7 @@
 import { t } from "@terno/i18n";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { usePalette } from "../theme";
+import { AskIcon } from "./ask-icon";
 import { Icon } from "./icon";
 import { type } from "./type";
 import { ripple, showsPressed } from "./kit";
@@ -15,7 +16,7 @@ export function AskRow({ question, onPress }: { question: string; onPress: () =>
   return (
     <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={question ? `${title}: ${question}` : title} onPress={onPress} style={({ pressed }) => [styles.row, { backgroundColor: showsPressed(pressed) ? p.hair : p.fill }]}>
       <View style={styles.icon}>
-        <Icon name="ask" size={22} color={p.ink2} />
+        <AskIcon size={24} color={p.ink2} />
       </View>
       <View style={styles.words}>
         <Text numberOfLines={2} style={[type.body, styles.question, { color: p.ink }]}>

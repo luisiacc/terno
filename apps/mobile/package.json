@@ -15,6 +15,7 @@
     "workers": "tsx scripts/build-workers.ts",
     "vectors": "tsx scripts/build-vectors.ts",
     "reader": "tsx scripts/build-reader.ts",
+    "ask-icon": "tsx scripts/build-ask-icon.ts",
     "android:build": "node scripts/android.mjs"
   },
   "dependencies": {
@@ -76,6 +77,7 @@
     "whatwg-url-minimum": "0.2.0"
   },
   "devDependencies": {
+    "@playwright/test": "catalog:",
     "@terno/mock-data": "workspace:*",
     "@terno/reader": "workspace:*",
     "@types/node": "catalog:",

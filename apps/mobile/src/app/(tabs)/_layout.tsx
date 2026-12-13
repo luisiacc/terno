@@ -1,6 +1,8 @@
 import { t } from "@terno/i18n";
 import { NativeTabs } from "expo-router/native-tabs";
 import { Platform } from "react-native";
+// drawn from lib/ask-icon.ts by `pnpm --filter @terno/mobile ask-icon`
+import askIcon from "../../../assets/icons/ask.png";
 import { askSlot } from "../../lib/ask-slot";
 import { usePalette } from "../../theme";
 import { useTabBarHidden } from "../../ui/tab-bar";
@@ -37,7 +39,8 @@ export default function Tabs() {
         <NativeTabs.Trigger.Label>{t("mobile.tab.mail")}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="ask" accessibilityLabel={t("ai.ask.title")} {...ASK_SLOT}>
-        <NativeTabs.Trigger.Icon sf="text.bubble" md="chat_bubble" />
+        {/* the owner's own icon (plan 431): a template image, tinted as the others, on Android too (src alone) */}
+        <NativeTabs.Trigger.Icon src={askIcon} renderingMode="template" />
         <NativeTabs.Trigger.Label>{t("mobile.tab.ask")}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>

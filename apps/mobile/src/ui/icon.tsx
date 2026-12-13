@@ -54,7 +54,6 @@ const ICONS = {
   pen: { ios: "pencil.line", android: "edit" },
   undo: { ios: "arrow.uturn.backward", android: "undo" },
   tag: { ios: "tag", android: "label" },
-  ask: { ios: "text.bubble", android: "chat_bubble" },
   ai: { ios: "sparkles", android: "auto_awesome" },
   history: { ios: "clock.arrow.circlepath", android: "history" },
   warning: { ios: "exclamationmark.circle", android: "error" },
