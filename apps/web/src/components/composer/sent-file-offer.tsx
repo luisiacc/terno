@@ -50,9 +50,10 @@ export function SentFileOfferRow({ draftKey, accountId, offer, className }: { dr
       </button>
       <span className="flex max-w-full min-w-0 items-center gap-2">
         <span className="min-w-0 truncate" data-testid="compose-sent-file-when">
-          {who} <span aria-hidden>·</span> {when}
+          {who} <span aria-hidden className="mx-0.5">·</span> {when}
         </span>
-        <span aria-hidden>·</span>
+        {/* spaced as the dot before it (a space and 2 px each side): the row's gap less 2 px */}
+        <span aria-hidden className="-mx-0.5">·</span>
         <span className="flex shrink-0 items-center gap-2">
           <OfferAction
             aria-label={t("compose.sentFile.attachName", { name: filename })}
