@@ -291,4 +291,105 @@ describe("pagedThreads (plan 397)", () => {
       expect(last!.items[0]).toMatchObject({ unread: false, starred: true });
     });
   });
+
+describe("pagedThreads out of sight (plan 425)", () => {
+  it("paused, notes a change instead of asking, asks no page, and asks once when it's back", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 2);
+    f.asks[0]!.answer(page([1, 2], 2));
+    await settle();
+    list.pause();
+    f.change();
+    f.change();
+    list.more();
+    expect(f.asks).toHaveLength(1);
+    list.resume();
+    expect(f.asks).toHaveLength(2);
+    expect(f.asks[1]!.params).toEqual({ view: "inbox", limit: 2 });
+    f.asks[1]!.answer(page([3, 1], 1));
+    await settle();
+    expect(ids(last)).toEqual([3, 1]);
+    // nothing came while paused: back in sight asks nothing
+    list.pause();
+    list.resume();
+    expect(f.asks).toHaveLength(2);
+  });
+
+  it("paused, a pull still asks, and an act's hold and its confirming read run", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 5);
+    f.asks[0]!.answer(page([1, 2, 3], null));
+    await settle();
+    list.pause();
+    const refreshed = list.refresh();
+    expect(f.asks).toHaveLength(2);
+    f.asks[1]!.answer(page([1, 2, 3], null));
+    expect(await refreshed).toBe("done");
+    const archive = list.hide([2]);
+    expect(ids(last)).toEqual([1, 3]);
+    archive.done();
+    expect(f.asks).toHaveLength(3);
+    f.asks[2]!.answer(page([1, 3], null));
+    await settle();
+    expect(ids(last)).toEqual([1, 3]);
+  });
+
+  it("Archive, its confirming read, another pill, Undo, back: the row returns", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 5);
+    f.asks[0]!.answer(page([1, 2, 3], null));
+    await settle();
+    const archive = list.hide([2]);
+    archive.done();
+    f.asks[1]!.answer(page([1, 3], null));
+    await settle();
+    expect(ids(last)).toEqual([1, 3]);
+    list.pause(); // another pill chosen
+    f.change({ threadIds: [2], views: true }); // the Undo's change
+    expect(f.asks).toHaveLength(2);
+    list.resume();
+    f.asks[2]!.answer(page([1, 2, 3], null));
+    await settle();
+    expect(ids(last)).toEqual([1, 2, 3]);
+  });
+
+  it("a re-ask bringing the same rows keeps every row and the array, and pushes nothing", async () => {
+    const f = fake();
+    const pushed: PagedState[] = [];
+    const full = (id: number, subject: string) => ({ id, subject, categoryIds: [4] }) as unknown as ThreadSummary;
+    pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => pushed.push(s), 5);
+    f.asks[0]!.answer({ items: [full(1, "a"), full(2, "b")], nextCursor: null });
+    await settle();
+    expect(pushed).toHaveLength(1);
+    const [one, two] = pushed[0]!.items;
+    f.change();
+    f.asks[1]!.answer({ items: [full(1, "a"), full(2, "b")], nextCursor: null });
+    await settle();
+    expect(pushed).toHaveLength(1);
+    // one row changed: the other is the object shown before
+    f.change();
+    f.asks[2]!.answer({ items: [full(1, "a"), full(2, "b2")], nextCursor: null });
+    await settle();
+    expect(pushed).toHaveLength(2);
+    expect(pushed[1]!.items[0]).toBe(one);
+    expect(pushed[1]!.items[1]).not.toBe(two);
+    expect(pushed[1]!.items[1]).toMatchObject({ subject: "b2" });
+  });
+
+  it("a patched row keeps its object across publishes", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 5);
+    f.asks[0]!.answer(page([1, 2, 3], null));
+    await settle();
+    list.patch([2], (r) => ({ ...r, unread: false }), "read");
+    const read = last!.items[1];
+    list.hide([3]);
+    expect(ids(last)).toEqual([1, 2]);
+    expect(last!.items[1]).toBe(read);
+  });
+});
 });

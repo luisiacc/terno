@@ -14,6 +14,7 @@
     "./attachment-bytes": "./src/attachment-bytes.ts",
     "./attachment-stage": "./src/attachment-stage.ts",
     "./autosaved-list": "./src/autosaved-list.ts",
+    "./alike": "./src/alike.ts",
     "./boot": "./src/boot.ts",
     "./categories": "./src/categories.ts",
     "./cid": "./src/cid.ts",

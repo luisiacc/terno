@@ -94,3 +94,60 @@ describe("watchRpc (plan 375)", () => {
     expect(await pending).toBe(false);
   });
 });
+
+describe("watchRpc, quiet (plan 425)", () => {
+  it("pushes an answer alike the last one never, a changed one or a failure's end always", async () => {
+    let n = 1;
+    let fail = false;
+    const { server, rpc } = pair({
+      "counts.get": () => {
+        if (fail) throw new Error("nope");
+        return { inbox: n } as never;
+      },
+    });
+    const seen: Answer<"counts.get">[] = [];
+    watchRpc(rpc, "counts.get", {}, ["counts"], (a) => seen.push(a));
+    await settle();
+    server.emit("counts", {} as never);
+    await settle();
+    expect(seen).toHaveLength(1);
+    n = 2;
+    server.emit("counts", {} as never);
+    await settle();
+    expect(seen).toHaveLength(2);
+    fail = true;
+    server.emit("counts", {} as never);
+    await settle();
+    expect(seen[2]!.error).toBe("nope");
+    // the same answer as before the failure still clears it
+    fail = false;
+    server.emit("counts", {} as never);
+    await settle();
+    expect(seen).toHaveLength(4);
+    expect(seen[3]).toEqual({ data: { inbox: 2 }, error: null });
+  });
+
+  it("paused, notes its events and asks once when it's back; a refresh asks at once and answers them", async () => {
+    let asked = 0;
+    const { server, rpc } = pair({ "counts.get": () => ({ inbox: ++asked }) as never });
+    const watch = watchRpc(rpc, "counts.get", {}, ["counts"], () => {});
+    await settle();
+    watch.pause();
+    server.emit("counts", {} as never);
+    server.emit("counts", {} as never);
+    await settle();
+    expect(asked).toBe(1);
+    watch.resume();
+    await settle();
+    expect(asked).toBe(2);
+    // a refresh while paused answers what came before it: back in sight asks nothing more
+    watch.pause();
+    server.emit("counts", {} as never);
+    await settle();
+    expect(await watch.refresh()).toBe(true);
+    expect(asked).toBe(3);
+    watch.resume();
+    await settle();
+    expect(asked).toBe(3);
+  });
+});

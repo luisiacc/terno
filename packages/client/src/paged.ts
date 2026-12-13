@@ -1,5 +1,6 @@
 import type { ThreadSummary } from "@terno/core";
 import { RpcError, type Events, type ParamsOf } from "@terno/core/rpc";
+import { alike } from "./alike";
 import type { RpcLike } from "./rpc";
 
 /**
@@ -13,6 +14,8 @@ import type { RpcLike } from "./rpc";
  * mailbox's revision: once mail changed under it the backend says STALE, and the list asks again from the top, as deep.
  * Any change can bring a search a new match (a body arrives), so a search asks again on every change. `refresh` says when
  * the answer it asked for has come (plan 400, Astra's review 12): one asked while another runs is the next ask's.
+ * Plan 425: a list out of sight (`pause`) notes a change that concerns it instead of asking, and asks once when it's back
+ * (`resume`); a row the answer brings unchanged is the object shown before, so a row's memo holds across an ask.
  */
 
 export const PAGE_ROWS = 50;
@@ -50,6 +53,10 @@ export interface PagedThreads {
   /** ask again from the top (pull to refresh); settles once an answer asked after this has come, or the list stops */
   refresh(): Promise<Refreshed>;
   hide(ids: readonly number[]): Held;
+  /** plan 425: out of sight: a change is noted, not asked */
+  pause(): void;
+  /** back in sight: one ask from the top if a change was noted while paused */
+  resume(): void;
   /** `key`: what the change is to (read, star, place): a newer patch with the same key takes the rows from an older one */
   patch(ids: readonly number[], change: (row: ThreadSummary) => ThreadSummary, key: string): Held;
   stop(): void;
@@ -65,10 +72,22 @@ interface Hold {
   key: string;
   /** once done: the generation an answer must be newer than to end it */
   after: number | null;
+  /** the patched rows it made, by the row they were made from */
+  made: WeakMap<ThreadSummary, ThreadSummary>;
 }
 
 /** a page's own cursor, handed back as it came */
 type Cursor = object | null;
+
+/** Plan 425: the row shown before when the answer's is the same, else the answer's (an ask's copy never re-renders a row) */
+export function keepRows(was: readonly ThreadSummary[], fresh: readonly ThreadSummary[]): ThreadSummary[] {
+  if (was.length === 0) return [...fresh];
+  const before = new Map(was.map((r) => [r.id, r]));
+  return fresh.map((r) => {
+    const old = before.get(r.id);
+    return old && alike(old, r) ? old : r;
+  });
+}
 
 export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: PagedState) => void, pageRows = PAGE_ROWS): PagedThreads {
   let rows: ThreadSummary[] = [];
@@ -76,6 +95,9 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
   let loading = true;
   let error: string | null = null;
   let live = true;
+  /** plan 425: out of sight, and whether a change came meanwhile */
+  let paused = false;
+  let missed = false;
   /** each ask from the top starts a generation; a page asked in an older one is dropped */
   let generation = 0;
   let paging = false;
@@ -94,11 +116,23 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
       : rpc.call("threads.search", { ...source.search, ...at, limit } as ParamsOf<"threads.search">);
   };
 
+  /** plan 425 (Codex review, 9): what was pushed last; the same rows in the same order are the same array, and nothing new isn't pushed */
+  let shown: PagedState | null = null;
   const publish = () => {
     if (!live) return;
     let items = rows;
-    for (const h of holds) items = h.change ? items.map((r) => (h.ids.has(r.id) ? h.change!(r) : r)) : items.filter((r) => !h.ids.has(r.id));
-    push({ items, loading, done: !loading && cursor === null, error });
+    for (const h of holds) items = h.change ? items.map((r) => (h.ids.has(r.id) ? patched(h, r) : r)) : items.filter((r) => !h.ids.has(r.id));
+    if (shown && items.length === shown.items.length && items.every((r, i) => r === shown!.items[i])) items = shown.items;
+    const done = !loading && cursor === null;
+    if (shown && shown.items === items && shown.loading === loading && shown.done === done && shown.error === error) return;
+    shown = { items, loading, done, error };
+    push(shown);
+  };
+  /** a patch's row, made once per row it's laid on (so a patched row keeps its identity across publishes) */
+  const patched = (h: Hold, r: ThreadSummary) => {
+    let out = h.made.get(r);
+    if (!out) h.made.set(r, (out = h.change!(r)));
+    return out;
   };
   const failed = (e: unknown) => (e instanceof Error ? e.message : String(e));
   const isStale = (e: unknown) => e instanceof RpcError && e.code === "STALE";
@@ -118,6 +152,8 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
       return;
     }
     fromTop = true;
+    // an ask from the top answers every change before it
+    missed = false;
     paging = false;
     const mine = ++generation;
     const wanted = Math.max(pageRows, rows.length, depth);
@@ -132,7 +168,7 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
           for (const r of got.items) if (!fresh.has(r.id)) fresh.set(r.id, r);
         }
         if (!live || mine !== generation) return;
-        rows = [...fresh.values()];
+        rows = keepRows(rows, [...fresh.values()]);
         cursor = got.nextCursor;
         for (const h of holds) if (h.after !== null && mine > h.after) holds.delete(h);
         error = null;
@@ -158,7 +194,8 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
   };
 
   const more = () => {
-    if (!live || loading || paging || fromTop || cursor === null) return;
+    // a list out of sight asks no page (an end reached as it's hidden: Codex review, 3)
+    if (!live || paused || loading || paging || fromTop || cursor === null) return;
     paging = true;
     const mine = generation;
     page(cursor, pageRows).then(
@@ -186,12 +223,14 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
   // yet, so any change asks again; a search can gain a match from any change
   const concerns = (e: Events["changed"]) => "search" in source || fromTop || paging || e.views || e.threadIds.length === 0 || rows.some((r) => e.threadIds.includes(r.id));
   const off = rpc.on("changed", (e) => {
-    if (concerns(e)) top();
+    if (!concerns(e)) return;
+    if (paused) missed = true;
+    else top();
   });
   top();
 
   const hold = (ids: readonly number[], change: Hold["change"], key: string): Held => {
-    const h: Hold = { ids: new Set(ids), change, key, after: null };
+    const h: Hold = { ids: new Set(ids), change, key, after: null, made: new WeakMap() };
     // the newest act on a row's read state (its star, its place) is what it shows: an older one changing the same, still
     // running, lets go of it; one changing something else stays under it (Read, then Star: Astra's step 2 review, 9).
     // Holds apply in the order they were made.
@@ -222,6 +261,14 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
       }),
     hide: (ids) => hold(ids, null, "hide"),
     patch: (ids, change, key) => hold(ids, change, key),
+    pause() {
+      paused = true;
+    },
+    resume() {
+      if (!paused) return;
+      paused = false;
+      if (missed && live) top();
+    },
     stop() {
       live = false;
       off();
