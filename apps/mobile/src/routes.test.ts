@@ -145,7 +145,9 @@ describe("Ask as a chat (plan 438)", () => {
     expect(ask).not.toMatch(/LargeBarTitle/);
   });
   it("puts the past questions in the bar, never in a ⋯ (Neon's review), and an X at its start that closes the conversation (owner)", () => {
-    expect(ask).toMatch(/<HeaderActions settings actions=\{actions\} \/>/);
+    expect(ask).toMatch(/<HeaderActions actions=\{actions\} \/>/);
+    // no initials (Settings) anywhere in Ask's bar (owner)
+    expect(ask).not.toMatch(/<HeaderActions[^>]*\bsettings\b/);
     expect(ask).not.toMatch(/more=/);
     expect(ask).toMatch(/\{!empty && <HeaderClose onPress=\{close\} \/>\}/);
     expect(ask).toMatch(/const close = useCallback\(\(\) => \{\n\s+Keyboard\.dismiss\(\);\n\s+session\.reset\(\);/);

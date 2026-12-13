@@ -45,7 +45,7 @@ export default function AskTab() {
   const title = t("mobile.tab.ask");
   return (
     <>
-      {/* no words in the bar (owner, plan 438): ⋯ and your initials on the page's own color; the title still names Back */}
+      {/* no words in the bar (owner, plan 438): its buttons on the page's own color; the title still names Back */}
       <Stack.Screen options={barTitled(title, p)} />
       {gate?.kind === "open" ? <AskPage /> : <AskClosed gate={gate} title={title} />}
     </>
@@ -66,7 +66,7 @@ function AskClosed({ gate, title }: { gate: Exclude<AskGate, { kind: "open" }> |
   const label = way === "pro" ? t("mobile.ask.gate.seePro") : way === "consent" ? t("mobile.ask.gate.myAccount") : way === "settings" ? t("mobile.ask.gate.settings") : t("mobile.ask.gate.turnOn");
   return (
     <>
-      <HeaderActions settings />
+      {/* no initials in Ask's bar (owner, plan 438): Settings is on the other tabs */}
       {!gate ? (
         <Loading label={title} />
       ) : (
@@ -235,7 +235,8 @@ function AskPage() {
   return (
     <>
       {!empty && <HeaderClose onPress={close} />}
-      <HeaderActions settings actions={actions} />
+      {/* no initials in Ask's bar (owner, plan 438): Settings is on the other tabs */}
+      <HeaderActions actions={actions} />
       <KeyboardAvoidingView style={[styles.page, { backgroundColor: p.bg }]} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={header}>
         <FlashList
           ref={list}
