@@ -68,7 +68,7 @@ interface TaskState {
 /** whom a From choice's email is to, as the question says it */
 const whom = (p: Person | undefined): { to?: { name: string; email: string } } => (p ? { to: { name: p.name, email: p.email } } : {});
 
-type Option = { person: Person } | { account: number } | { source: string };
+type Option = { person: Person } | { account: number; wrote?: number } | { source: string };
 
 interface Pending {
   clientId: string;
@@ -400,7 +400,8 @@ export class TaskService {
     if (!set) return refused("unclear");
     const row = set.rows[0];
     if (!row) return refused((await this.b.store.reminders.list()).some((r) => r.threadId === pinned.threadId) ? "hasReminder" : "sourceGone");
-    return { status: "reminded", reminded: { reminder: row, subject: pinned.subject } };
+    const from = pinned.own ? "" : pinned.from.name || pinned.from.email;
+    return { status: "reminded", reminded: { reminder: row, subject: pinned.subject, ...(from ? { from } : {}) } };
   }
 
   /** The answer to a choice: single-use, the same client's, and only while it's fresh. */
@@ -493,7 +494,8 @@ export class TaskService {
    * Cc); else, with one account, that one. Anything else is a choice: never a guess between two.
    */
   private async fromAccount(state: TaskState, eligible: readonly { id: number; email: string; displayName: string }[]): Promise<number | Map<string, Option>> {
-    const options = (accounts: readonly { id: number }[]) => new Map(accounts.map((a, i) => [`o${i + 1}`, { account: a.id }] as const));
+    const options = (accounts: readonly { id: number }[], wrote = new Map<number, number>()) =>
+      new Map(accounts.map((a, i) => [`o${i + 1}`, wrote.has(a.id) ? { account: a.id, wrote: wrote.get(a.id)! } : { account: a.id }] as const));
     if (state.plan.from) {
       const said = words(state.plan.from.text).filter((w) => !FROM_FILLER.has(w));
       const address = state.plan.from.text.match(/[^\s<>]+@[^\s<>]+/)?.[0]?.toLowerCase();
@@ -508,7 +510,8 @@ export class TaskService {
     // the owner (2026-12-13): one account that wrote to them is the one, never asked, even if the look was cut short;
     // From stays theirs to change in the draft
     if (wrote.length === 1) return wrote[0]!.id;
-    if (wrote.length > 1) return options(wrote);
+    // the one that wrote to them last first, saying when: the row Return takes is the likeliest, and why (ask446-r03)
+    if (wrote.length > 1) return options(wrote, new Map(sent.accounts.map((s) => [s.accountId, s.lastDate])));
     // never written to: the one account their mail came to is the one too
     const heard = await this.heardOn(email, eligible);
     return heard.length === 1 ? heard[0]!.id : options(heard.length ? heard : eligible);
@@ -539,7 +542,7 @@ export class TaskService {
       if ("person" in v) return { id, title: v.person.name || v.person.email, detail: v.person.email };
       if ("account" in v) {
         const a = accounts.get(v.account);
-        return { id, title: a?.displayName || a?.email || "", detail: a?.email ?? "", accountId: v.account };
+        return { id, title: a?.displayName || a?.email || "", detail: a?.email ?? "", accountId: v.account, ...(v.wrote !== undefined ? { wrote: v.wrote } : {}) };
       }
       const t = state.loop!.threads.get(v.source)!;
       const from = [...state.loop!.people.values()].find((p) => p.sent.has(v.source));

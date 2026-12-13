@@ -24,7 +24,7 @@ vi.mock("~/rpc/connection", () => ({
 const opened = vi.hoisted(() => ({ threads: [] as number[] }));
 vi.mock("~/lib/page", () => ({ openThread: (id: number) => opened.threads.push(id), readerShown: () => true, listLayout: () => false }));
 
-const { askConfigChanged, askQuestion, installAsk, newQuestion, openConversation, openSource, returning, startOver, useAsk } = await import("./ask");
+const { answerChoice, askConfigChanged, askQuestion, installAsk, newQuestion, openConversation, openSource, returning, startOver, useAsk } = await import("./ask");
 const { askReady } = await import("./ai");
 installAsk();
 
@@ -184,10 +184,13 @@ describe("a task's landing while Ask isn't showing (plan 446, Codex review)", ()
       expect(set.message).toMatch(/^I'll remind you about “Game tickets” /);
       await runUndo(set.action!.undo!);
       await vi.waitFor(() => expect(useSnack.getState().current?.message).toBe("Reminder removed"));
+      // r03: and whose email, as subjects repeat
+      await land({ status: "reminded", reminded: { reminder: { threadId: 5, dueAt: Date.now() + 3_600_000, kind: "always" }, subject: "Game tickets", from: "Lucas Kim" } });
+      expect(useSnack.getState().current!.message).toMatch(/^I'll remind you about “Game tickets” from Lucas Kim /);
       expect(rpc.calls.some((c) => c.method === "reminders.restore")).toBe(true);
       // a decline is the task's: Ask keeps it in the request's frame (`task`), as its question back
       await land({ status: "unsupported", reason: "several" });
-      expect(useAsk.getState().notice).toEqual({ question: "write to Sam saying hi", text: "I can write to one person at a time for now. Ask again with one name.", task: true });
+      expect(useAsk.getState().notice).toEqual({ question: "write to Sam saying hi", text: "I can write to one person at a time for now. Ask again with one name.", task: true, edit: true });
     } finally {
       setApp({ dialog: null });
     }
@@ -280,6 +283,26 @@ describe("a task's progress (plan 446, ask446-r02)", () => {
     } finally {
       rpc.fail.delete("ai.ask");
     }
+  });
+});
+
+describe("a task's choices made stay with it (plan 446, ask446-r03)", () => {
+  it("each pick joins a trail the next question and steps show, an address typed as one", async () => {
+    const person = { kind: "person", label: "isla", suggested: false, allowEmail: true, token: "t1", options: [{ id: "o1", title: "Isla Shah", detail: "isla@acme.example" }] } as const;
+    const from = { kind: "from", label: null, suggested: false, allowEmail: false, token: "t2", options: [{ id: "o1", title: "Acme Studio", detail: "me@acme.example", accountId: 1 }] } as const;
+    useAsk.setState({ running: null, notice: null, choice: { question: "write to isla saying hi", choice: { ...person, options: [...person.options] } } });
+    rpc.answer.set("ai.askChoose", { status: "choice", choice: from });
+    answerChoice({ optionId: "o1" });
+    expect(useAsk.getState().running?.picked).toEqual(["To Isla Shah · isla@acme.example"]);
+    await vi.waitFor(() => expect(useAsk.getState().choice?.choice.kind).toBe("from"));
+    expect(useAsk.getState().choice?.picked).toEqual(["To Isla Shah · isla@acme.example"]);
+    rpc.answer.set("ai.askChoose", { status: "choice", choice: { ...person, token: "t3" } });
+    answerChoice({ optionId: "o1" });
+    expect(useAsk.getState().running?.picked).toEqual(["To Isla Shah · isla@acme.example", "From Acme Studio"]);
+    await vi.waitFor(() => expect(useAsk.getState().choice?.choice.token).toBe("t3"));
+    answerChoice({ email: " new@person.example " });
+    expect(useAsk.getState().running?.picked?.at(-1)).toBe("To new@person.example");
+    useAsk.setState({ running: null, choice: null });
   });
 });
 

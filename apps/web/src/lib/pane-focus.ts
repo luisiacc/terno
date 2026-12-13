@@ -83,6 +83,9 @@ function focusIn(pane: Pane): boolean {
 }
 
 /** F6 (1) and ⇧F6 (−1). Whether focus moved: when nothing did, the key is left alone (the browser's own F6, on the web). */
+/** A pane's place for the keys, as F6 gives it (plan 446: after a dialog that left them nowhere). */
+export const focusPane = (pane: Pane): boolean => focusIn(pane);
+
 export function movePane(step: 1 | -1): boolean {
   const active = document.activeElement;
   // a dialog, a menu or a popover holds the keyboard: its own Tab order, never a pane under it

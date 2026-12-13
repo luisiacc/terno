@@ -243,6 +243,8 @@ export interface AskChoiceOption {
   at?: number;
   /** an account's, for its mark */
   accountId?: number;
+  /** an account's: when it last wrote to the person (the likeliest first) */
+  wrote?: number;
   /** an email's opening words, as its list row shows them */
   snippet?: string;
 }
@@ -287,4 +289,6 @@ export interface AskTaskHandoff {
 export interface AskTaskReminded {
   reminder: import("./types").Reminder;
   subject: string;
+  /** who the email is from, when not the user: subjects repeat, so the snack names both (ask446-r03) */
+  from?: string;
 }

@@ -50,6 +50,54 @@ async function ask(page: Page, text: string) {
 }
 
 test.describe("Ask does tasks (plan 446)", () => {
+  test("a choice's box narrows its rows, a typed address is a row, the row chosen survives closing, other words ask only as a row of their own (ask446-r03)", async ({ app: page, server }) => {
+    await seed(page, server);
+    await ask(page, "write a draft for an email for sam estrein saying we will give him an update this week");
+    const options = page.getByTestId("ask-choice-option");
+    await expect(options).toHaveCount(2);
+    const box = page.getByTestId("ask-follow-up");
+    await expect(box).toBeFocused();
+    const selected = page.locator("[cmdk-item][data-selected=true]");
+    // the box narrows: the first row left is the one Return takes
+    await box.pressSequentially("home");
+    await expect(options).toHaveCount(1);
+    await expect(selected).toContainText("sam.esterin@home.example");
+    await expect(page.getByTestId("ask-hints")).toContainText("Choose");
+    // words that fit no row: no rows, and asking something else is a row of its own, said as such
+    await box.fill("");
+    await box.pressSequentially("lunch plans");
+    await expect(options).toHaveCount(0);
+    await expect(page.getByTestId("ask-choice-none")).toContainText("Type their full address");
+    await expect(selected).toHaveAttribute("data-testid", "ask-choice-ask");
+    // the row the arrows chose is the one back when Ask opens again
+    await box.fill("");
+    await expect(options).toHaveCount(2);
+    await expect(selected).toContainText("sam.esterin@home.example");
+    await page.keyboard.press("ArrowDown");
+    await expect(selected).toContainText("sam@northbridge.example");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // the sidebar counts what waits in Ask, as its rows count theirs
+    await expect(page.getByTestId("ask-waiting-dot")).toHaveText("1");
+    await page.keyboard.press("ControlOrMeta+Shift+k");
+    await expect(box).toBeFocused();
+    await expect(selected).toContainText("sam@northbridge.example");
+    // a full address is its own row, first, and Return writes to it
+    await box.pressSequentially("sam@elsewhere.example");
+    await expect(selected).toHaveAttribute("data-testid", "ask-choice-address");
+    await expect(page.getByTestId("ask-hints")).toContainText("Use address");
+    await page.keyboard.press("Enter");
+    // whom it's for stays above the next question: which account, the row Return takes chosen
+    await expect(page.getByTestId("ask-choice")).toHaveAttribute("data-kind", "from");
+    await expect(page.getByTestId("ask-picked")).toHaveText(["To sam@elsewhere.example"]);
+    await expect(box).toHaveValue("");
+    await expect(selected).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(async () => JSON.stringify(await server.backend.store.drafts.list())).toContain("sam@elsewhere.example");
+  });
+
+
   test("a typo asks which Sam, the pick opens a filled draft; a reminder is set with Undo; a reply opens on the email found", async ({ app: page, server }) => {
     await seed(page, server);
 
@@ -84,7 +132,7 @@ test.describe("Ask does tasks (plan 446)", () => {
     // a clear time on one clear email: set at once, the usual snack and Undo
     await ask(page, "remind me tomorrow at 10 about the lease contract");
     // the snack says which email, as nothing else on screen does
-    await expect(snackWith(page, "I'll remind you about “Lease contract” tomorrow at 10:00 AM")).toBeVisible();
+    await expect(snackWith(page, "I'll remind you about “Lease contract” from Ana Ruiz tomorrow at 10:00 AM")).toBeVisible();
     await expect.poll(async () => (await server.backend.store.reminders.list()).length).toBe(1);
     await page.getByTestId("snack-action").click();
     await expect.poll(async () => (await server.backend.store.reminders.list()).length).toBe(0);

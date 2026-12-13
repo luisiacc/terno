@@ -17,6 +17,7 @@ import { writeFromAsk } from "~/lib/ai-draft";
 import { windowAccounts } from "~/lib/spaces";
 import { announceSet, openRemind } from "~/lib/reminders";
 import { snack } from "~/lib/snack";
+import { focusPane } from "~/lib/pane-focus";
 
 /**
  * Plan 141: the conversation, in a small store outside the palette: closing it doesn't stop an answer, and ⌘⇧K comes
@@ -42,6 +43,8 @@ export interface AskRunning {
   step?: { phase: AskTaskPhase; words: string | null };
   /** plan 446 (ask446-r02): the steps it went through before this one, so progress reads as a trail, not one line replacing itself */
   done?: { phase: AskTaskPhase; words: string | null }[];
+  /** plan 446 (ask446-r03): what the user chose on the way (whom, which account, which email), kept above each next step */
+  picked?: string[];
 }
 
 /** plan 446: a task's landing that came while Ask wasn't showing: a draft to open, or a reminder's time to choose */
@@ -56,9 +59,9 @@ export interface AskState {
   error: { question: string; message: string; kind: AiErrorKind | undefined; key?: string | undefined } | null;
   /** plan 143: why a sentence didn't open a preview; the page stays, with the sentence. Plan 446: `task`, a task's (it
    * stays in the request's frame, as its progress and its question back do) */
-  notice: { question: string; text: string; task?: true } | null;
+  notice: { question: string; text: string; task?: true; /** a decline: its words are in the box to change */ edit?: true } | null;
   /** plan 446: a task's question back, in place of its status line; its sentence stays */
-  choice: { question: string; choice: AskChoice } | null;
+  choice: { question: string; choice: AskChoice; picked?: string[] } | null;
   /** plan 446: a draft ready while Ask was closed: it waits as a row for the user's return, never opening on its own */
   readyDraft: ReadyTask | null;
   noProvider: boolean;
@@ -242,14 +245,20 @@ const REFUSED = {
  * a reminder set says when, with Undo; one without a clear time opens the picker on that conversation.
  */
 function settleTask(r: Extract<AiAskResult, { status: "choice" | "handoff" | "unsupported" | "reminded" | "pickReminder" }>, question: string): void {
-  if (r.status === "choice") return useAsk.setState({ running: null, choice: { question, choice: r.choice }, usedAt: Date.now() });
-  if (r.status === "unsupported") return useAsk.setState({ running: null, notice: { question, text: t(REFUSED[r.reason]), task: true }, usedAt: Date.now() });
+  if (r.status === "choice") {
+    const picked = useAsk.getState().running?.picked;
+    return useAsk.setState({ running: null, choice: { question, choice: r.choice, ...(picked?.length ? { picked } : {}) }, usedAt: Date.now() });
+  }
+  if (r.status === "unsupported") return useAsk.setState({ running: null, notice: { question, text: t(REFUSED[r.reason]), task: true, edit: true }, usedAt: Date.now() });
   if (r.status === "reminded") {
     useAsk.setState({ running: null, usedAt: Date.now() });
     // done: Ask steps aside, as for a draft, so the snack's Undo is in reach (only Ask: another page or dialog is the user's)
     if (askShowing()) closePalette();
     const row = r.reminded.reminder;
-    return announceSet([row], [], row.dueAt, row.kind, r.reminded.subject);
+    announceSet([row], [], row.dueAt, row.kind, { subject: r.reminded.subject, ...(r.reminded.from ? { from: r.reminded.from } : {}) });
+    // the keys back where the user works, not on the page's body (ask446-r03): the list, as F6 would take them
+    void dialogGone().then((gone) => gone && document.activeElement === document.body && focusPane("list"));
+    return;
   }
   useAsk.setState({ running: null, usedAt: Date.now() });
   // what opens something waits, as a row in Ask, while Ask isn't what's showing: it never takes another page or dialog
@@ -303,14 +312,26 @@ async function sourceStillThere(messageId: number): Promise<boolean> {
   return views[messageId]?.state === "ok";
 }
 
+/** Plan 446 (ask446-r03): a choice made, in a line: what the steps after it build on. */
+function pickedText(choice: AskChoice, selection: { optionId: string } | { email: string }): string | null {
+  if ("email" in selection) return t("ask.task.picked.to", { who: selection.email.trim() });
+  const o = choice.options.find((x) => x.id === selection.optionId);
+  if (!o) return null;
+  if (choice.kind === "from") return t("ask.task.picked.from", { account: o.title });
+  if (choice.kind === "source") return t("ask.task.picked.source", { subject: o.title });
+  return t("ask.task.picked.to", { who: o.detail && o.detail !== o.title ? `${o.title} · ${o.detail}` : o.title });
+}
+
 /** Plan 446: the answer to a task's choice: a pick, or (when it allows one) a typed address. */
 export function answerChoice(selection: { optionId: string } | { email: string }): void {
   const s = useAsk.getState();
   if (!s.choice || s.running) return;
   if ("email" in selection && (!s.choice.choice.allowEmail || !isFullEmail(selection.email.trim()))) return;
   const { question, choice } = s.choice;
+  const said = pickedText(choice, selection);
+  const picked = [...(s.choice.picked ?? []), ...(said ? [said] : [])];
   const requestId = globalThis.crypto.randomUUID();
-  useAsk.setState({ choice: null, running: { requestId, question, text: "", chunks: [], older: null, searchingOlder: false }, error: null, notice: null, usedAt: Date.now() });
+  useAsk.setState({ choice: null, running: { requestId, question, text: "", chunks: [], older: null, searchingOlder: false, ...(picked.length ? { picked } : {}) }, error: null, notice: null, usedAt: Date.now() });
   void settle(client.call("ai.askChoose", { requestId, token: choice.token, selection }), requestId, question);
 }
 

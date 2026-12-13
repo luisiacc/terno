@@ -110,7 +110,7 @@ describe("plan 446: a new email from a sentence", () => {
   it("two people one name fits, or two accounts that wrote to them, is a choice", async () => {
     const t = await setup();
     await t.sent(t.work.id, { name: "Sam Estrein", email: "sam@northbridge.example" });
-    await t.sent(t.home.id, { name: "Sam Estrein", email: "sam@northbridge.example" });
+    await t.sent(t.home.id, { name: "Sam Estrein", email: "sam@northbridge.example" }, { date: NOW - 3_600_000 });
     await t.sent(t.home.id, { name: "Sam Ortiz", email: "sam@ortiz.example" });
     await t.warm();
     t.model.task = () => task({ people: [{ words: "sam", role: "to" }], say: "the deck is ready" });
@@ -121,6 +121,8 @@ describe("plan 446: a new email from a sentence", () => {
     expect(from).toMatchObject({ kind: "from", allowEmail: false, to: { name: "Sam Estrein", email: "sam@northbridge.example" } });
     expect(from.options.map((o) => o.detail).sort()).toEqual(["luis@acme.example", "luis@home.example"]);
     expect(from.options.map((o) => o.accountId).sort()).toEqual([t.work.id, t.home.id].sort());
+    // ask446-r03: the account that wrote to them last first, each saying when
+    expect(from.options.map((o) => [o.accountId, o.wrote])).toEqual([[t.home.id, NOW - 3_600_000], [t.work.id, NOW - 86_400_000]]);
     // an address can't answer which account sends
     await expect(t.choose(from.token, { email: "x@y.example" })).rejects.toBeTruthy();
   });
@@ -229,6 +231,8 @@ describe("plan 446: a reply, and a reminder, on an email the loop finds", () => 
     expect(at).toMatchObject({ kind: "instant" });
     expect(set.reminder.dueAt).toBe(at!.at);
     expect(set.subject).toBe("Contract draft");
+    // ask446-r03: and whose it is, as subjects repeat
+    expect(set.from).toBe(ANA.name);
     expect((await t.backend.store.reminders.list()).map((r) => r.threadId)).toEqual([set.reminder.threadId]);
     // there's one now: Ask never moves it
     expect(as(await t.ask("remind me tomorrow at 10 about Ana's email on the contract"), "unsupported").reason).toBe("hasReminder");

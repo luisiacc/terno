@@ -414,6 +414,7 @@ function AskRow() {
   const showing = paletteOpen && askPage;
   const working = useAsk((s) => s.running !== null) && !showing;
   const state = working ? t("sidebar.askWorking") : waiting ? t("sidebar.askWaiting") : asking ? t("sidebar.askQuestion") : undefined;
+  const flagged = !working && (waiting || asking);
   const row = useRef<HTMLButtonElement>(null);
   if (!shown) return <span className="flex-1" />;
   const keys = shortcutsFor("ask.open", undefined, isMac)[0];
@@ -434,12 +435,18 @@ function AskRow() {
       >
         <AiMark className="text-sidebar-glyph" />
         <span className="min-w-0 truncate text-left">{t("sidebar.ask")}</span>
-        {/* plan 446 (ask446-r01): what a task left waiting in Ask is seen from here, as unread mail is: its dot */}
+        {/* plan 446 (ask446-r01): what a task left waiting in Ask is seen from here, as unread mail is: its dot; r03: and
+            its count, in the key's place, as the rows above count theirs (a word cut the row's own name short) */}
         <span className="flex min-w-0 flex-1 items-center">
-          {working ? <Spinner aria-hidden className="size-3 shrink-0" /> : (waiting || asking) && <span aria-hidden data-testid="ask-waiting-dot" className="size-2 shrink-0 rounded-full bg-unread" />}
+          {working && <Spinner aria-hidden className="size-3 shrink-0" />}
         </span>
+        {flagged && (
+          <span aria-hidden data-testid="ask-waiting-dot" className="flex shrink-0 items-center gap-1.5 tabular">
+            <span className="size-2 rounded-full bg-unread" />1
+          </span>
+        )}
         {/* the key is said by aria-keyshortcuts, not read into the name */}
-        {keys && (
+        {keys && !flagged && (
           <span aria-hidden className="shrink-0">
             <Shortcut keys={keys} />
           </span>

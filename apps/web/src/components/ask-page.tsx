@@ -1,4 +1,4 @@
-import { ASK_QUESTION_MAX, isFullEmail, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTurn } from "@terno/core";
+import { ASK_QUESTION_MAX, isFullEmail, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTaskHandoff, type AskTurn } from "@terno/core";
 import type { AiSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -9,7 +9,7 @@ import { Kbd } from "@terno/ui/components/kbd";
 import { CommandDescription, CommandEmpty, CommandGroup, CommandHints, CommandInput, CommandItem, CommandList, CommandShortcut } from "@terno/ui/components/command";
 import { Spinner } from "@terno/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { Check, ChevronLeft, Clock, ExternalLink, Mail, Pin, Plus, RefreshCw, Search, AiMark, Undo2 } from "@terno/ui/icons";
+import { Check, ChevronLeft, Clock, ExternalLink, Info, Mail, Pin, Plus, RefreshCw, Search, AiMark, Undo2 } from "@terno/ui/icons";
 import { useCommandState } from "cmdk";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { askReady, routeOf } from "~/lib/ai";
@@ -21,7 +21,7 @@ import { imeKey } from "~/lib/ime-escape";
 import { answerChoice, askConfigChanged, askPlace, askQuestion, atTurnLimit, openReady, type AskRunning, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
 import { pinAnswer, unpinAnswer } from "~/lib/pinned-ask";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
-import { listDate } from "~/lib/format";
+import { calendarDay, listDate, messageDate } from "~/lib/format";
 import { getLocale } from "@terno/i18n";
 import { boundaryDay } from "~/lib/when";
 import { askFrom, chooseAskRow, NEW_QUESTION_KEYS, paletteBack, paletteKeys, setPalettePage, usePalettePage } from "~/lib/palette-open";
@@ -301,7 +301,17 @@ function CommandNotice({ echo = true }: { /** plan 162: not under the field that
   return (
     <section className="space-y-1" data-testid="ask-command-notice">
       <h3 className={echo ? "text-xs font-medium text-muted-foreground" : "sr-only"} data-testid="ask-question">{notice.question}</h3>
-      <p className="text-sm">{notice.text}</p>
+      {notice.task ? (
+        // a task's: marked as an outcome, not an answer; a decline says where the request is to change (ask446-r03)
+        <>
+          <p className="flex gap-2 text-sm font-medium" data-testid="ask-task-notice">
+            <Info className="mt-[0.2em] size-[1.15em] shrink-0 text-muted-foreground" /> <span>{notice.text}</span>
+          </p>
+          {notice.edit && <p className="ps-[calc(1.15em+0.5rem)] text-sm text-muted-foreground" data-testid="ask-declined-edit">{t("ask.task.declinedEdit")}</p>}
+        </>
+      ) : (
+        <p className="text-sm">{notice.text}</p>
+      )}
     </section>
   );
 }
@@ -422,27 +432,87 @@ function TaskChoice({ echo }: { echo: boolean }) {
   return (
     <section className="space-y-1.5" data-testid="ask-choice" data-kind={choice.kind}>
       <h3 className={echo ? "text-sm font-medium" : "sr-only"} data-testid="ask-question">{held.question}</h3>
-      <p className="text-sm" data-testid="ask-choice-lead">{choiceLead(choice)}</p>
+      <Picked picked={held.picked} />
+      <p className="text-sm font-medium" data-testid="ask-choice-lead">{choiceLead(choice)}</p>
     </section>
   );
 }
 
+/** Plan 446 (ask446-r03): what was chosen on the way, ticked as steps done are, so each question builds on the last. */
+function Picked({ picked }: { picked: readonly string[] | undefined }) {
+  return picked?.map((p, i) => (
+    <p key={i} className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="ask-picked">
+      <Check className="size-3.5 shrink-0" /> <span className="truncate">{p}</span>
+    </p>
+  ));
+}
+
+type HeldChoice = NonNullable<ReturnType<typeof useAsk.getState>["choice"]>["choice"];
+
 /**
- * A task's choice, as rows of the list Ask shows: ↑↓ and Return pick, like a source. What tells a row apart sits beside its
- * name (an address, an email's opening words: ask446-r02, it was at the far edge); an account wears its mark; an email says
- * who and when at the end, as the lists do.
+ * Plan 446 (ask446-r03): the rows the box's words leave: each word somewhere in a row's name, address, sender or opening
+ * words (the box narrows the rows; it never asks something else in their place, which dropped the task). A full address
+ * where one can be typed is a row of its own, first: Return takes it.
  */
-function ChoiceOptions() {
+export function choiceRows(choice: HeldChoice, typed: string): { options: HeldChoice["options"]; address: string | null; ask: string | null } {
+  const words = typed.trim().toLowerCase();
+  const address = choice.allowEmail && isFullEmail(words) ? typed.trim() : null;
+  if (!words) return { options: choice.options, address, ask: null };
+  const parts = words.split(/\s+/);
+  const options = choice.options.filter((o) => {
+    const hay = [o.title, o.detail, o.snippet ?? ""].join(" ").toLowerCase();
+    return parts.every((w) => hay.includes(w));
+  });
+  // words that fit no row ask something else, said as a row of its own: never silently in the choice's place
+  return { options, address, ask: !address && !options.length ? typed.trim() : null };
+}
+
+/** An email's day and time, as a message's header says it: "Today, 1:42 PM", "Oct 20, 9:03 AM" (ask446-r03: a time alone). */
+function emailWhen(ms: number): string {
+  const day = calendarDay(ms);
+  return "day" in day && day.day === "today" ? `${t("date.today")}, ${messageDate(ms)}` : messageDate(ms);
+}
+
+/** When an account last wrote to them, as a day */
+function wroteDay(ms: number): string {
+  const day = calendarDay(ms);
+  return "day" in day ? t(day.day === "today" ? "date.today" : "date.yesterday").toLowerCase() : day.date;
+}
+
+/**
+ * A task's choice, as rows of the list Ask shows: ↑↓ and Return pick, like a source. A person's address beside the name;
+ * an account wears its mark and says when it last wrote to them (the likeliest first: the row Return takes says why); an
+ * email takes two lines, as the list's rows do: its subject and day, then who wrote and its opening words (ask446-r03).
+ */
+function ChoiceOptions({ typed }: { typed: string }) {
   const choice = useAsk((s) => s.choice?.choice);
   const accounts = useApp((s) => s.accounts);
   if (!choice?.options.length) return null;
+  const { options, address, ask } = choiceRows(choice, typed);
   return (
     <CommandGroup forceMount value="ask-choice">
-      {choice.options.map((o) => {
+      {address && (
+        <CommandItem forceMount value={"choice\u0000address"} data-testid="ask-choice-address" onSelect={() => answerChoice({ email: address })}>
+          <Mail />
+          <span className="truncate">{t("ask.task.choice.useAddress", { email: address })}</span>
+        </CommandItem>
+      )}
+      {options.map((o) => {
         const account = o.accountId === undefined ? undefined : accounts.find((a) => a.id === o.accountId);
-        const email = o.at !== undefined;
-        const beside = email ? (o.snippet ?? "") : o.detail === o.title ? "" : o.detail;
-        const end = email ? [o.detail, listDate(o.at!)].filter(Boolean).join(" · ") : "";
+        if (o.at !== undefined) {
+          return (
+            <CommandItem key={o.id} forceMount value={`choice\u0000${o.id}`} data-testid="ask-choice-option" className="h-auto flex-col items-stretch gap-0.5 py-1.5" onSelect={() => answerChoice({ optionId: o.id })}>
+              <span className="flex min-w-0 items-baseline gap-3">
+                <span className="min-w-0 flex-1 truncate">{o.title}</span>
+                {/* the slot hides the row's check mark, which took a line of its own under the two */}
+                <span data-slot="command-hint" className="shrink-0 text-xs font-normal text-muted-foreground tabular">{emailWhen(o.at)}</span>
+              </span>
+              <span className="truncate text-xs font-normal text-muted-foreground">
+                {[o.detail, o.snippet].filter(Boolean).join(" · ")}
+              </span>
+            </CommandItem>
+          );
+        }
         return (
           <CommandItem key={o.id} forceMount value={`choice\u0000${o.id}`} data-testid="ask-choice-option" onSelect={() => answerChoice({ optionId: o.id })}>
             {/* the diamond in an icon's box, so the names start where a glyph's row's label does */}
@@ -453,15 +523,26 @@ function ChoiceOptions() {
             )}
             <span className="flex min-w-0 flex-1 items-baseline gap-2">
               <span className="max-w-[60%] shrink-0 truncate">{o.title}</span>
-              {beside && <span className="min-w-0 truncate font-normal text-muted-foreground">{beside}</span>}
+              {o.detail !== o.title && <span className="min-w-0 truncate font-normal text-muted-foreground">{o.detail}</span>}
             </span>
-            {end && <CommandDescription className="shrink-0 tabular">{end}</CommandDescription>}
+            {o.wrote !== undefined && <CommandDescription className="shrink-0">{t("ask.task.choice.wrote", { day: wroteDay(o.wrote) })}</CommandDescription>}
           </CommandItem>
         );
       })}
+      {ask !== null && choice.allowEmail && (
+        <p className="px-3 py-1.5 text-sm text-muted-foreground" data-testid="ask-choice-none">{t("ask.task.choice.noMatchAddress")}</p>
+      )}
+      {ask !== null && (
+        <CommandItem forceMount value={"choice\u0000ask"} data-testid="ask-choice-ask" onSelect={() => askQuestion(ask)}>
+          <Sparkles />
+          <span className="truncate">{t("ask.task.choice.askInstead", { words: ask })}</span>
+        </CommandItem>
+      )}
     </CommandGroup>
   );
 }
+
+const readyName = (handoff: AskTaskHandoff) => (handoff.to[0] ? handoff.to[0].name || handoff.to[0].email : "");
 
 /** Plan 446 §5: what came ready while Ask was closed, said in the request's frame, its row under it. */
 function ReadyLead({ echo }: { echo: boolean }) {
@@ -470,7 +551,7 @@ function ReadyLead({ echo }: { echo: boolean }) {
   return (
     <section className="space-y-1.5" data-testid="ask-ready">
       <h3 className={echo ? "text-sm font-medium" : "sr-only"}>{ready.question}</h3>
-      <p className="text-sm">{"handoff" in ready ? t("ask.task.readyDraft") : t("ask.task.readyRemind")}</p>
+      <p className="text-sm font-medium">{"handoff" in ready ? t("ask.task.readyDraft", { name: readyName(ready.handoff) }) : t("ask.task.readyRemind")}</p>
     </section>
   );
 }
@@ -484,19 +565,11 @@ function ReadyDraft() {
     <CommandGroup forceMount value="ask-ready-draft">
       <CommandItem forceMount value="ask-open-draft" data-testid="ask-open-draft" onSelect={() => openReady(ready)}>
         {"handoff" in ready ? <Mail /> : <Clock />}
-        <span className="truncate">{"handoff" in ready ? t("ask.task.openDraft", { name: to ? to.name || to.email : "" }) : t("ask.task.pickReminder")}</span>
+        <span className="truncate">{"handoff" in ready ? t("ask.task.openDraft", { name: readyName(ready.handoff) }) : t("ask.task.pickReminder")}</span>
         {to?.name && <CommandDescription>{to.email}</CommandDescription>}
       </CommandItem>
     </CommandGroup>
   );
-}
-
-/** Plan 446: Return in a field while a choice asks for an address: an address answers it; anything else is a new question. */
-function typedAnswer(value: string): boolean {
-  const c = useAsk.getState().choice?.choice;
-  if (!c?.allowEmail || !isFullEmail(value.trim())) return false;
-  answerChoice({ email: value.trim() });
-  return true;
 }
 
 export function Running({ ref, titled = true }: { ref?: React.Ref<HTMLElement>; /** plan 270: the header says this question (not words typed over it) */ titled?: boolean }) {
@@ -505,14 +578,16 @@ export function Running({ ref, titled = true }: { ref?: React.Ref<HTMLElement>; 
   // holds only the first's place alone)
   const alone = useAsk((s) => s.turns.length === 0) && titled;
   if (!running) return null;
-  const { older, searchingOlder, text, chunks, question, reading, step, done } = running;
+  const { older, searchingOlder, text, chunks, question, reading, step, done, picked } = running;
   const settled = chunks[0]?.offset ?? text.length;
   // plan 369: a long reading says how much it reads (after the servers' fetch, when there was one); plan 446: a task, its step
   const looking = step ? stepText(step) : reading !== undefined ? t("ask.reading", { count: reading }) : searchingOlder ? (older ? t("ask.older.progress", { done: older.done, total: older.total }) : t("ask.older.looking")) : t("ask.looking");
   return (
     <section ref={ref} className="space-y-1.5" data-testid="ask-running">
       <h3 className={alone ? "sr-only" : "text-sm font-medium"} data-testid="ask-question">{question}</h3>
-      {/* plan 446 (ask446-r02): a task's steps done stay, ticked, above the one underway */}
+      {/* plan 446 (ask446-r02): a task's steps done stay, ticked, above the one underway; what the user chose on the way
+          first (ask446-r03: each question back wiped it) */}
+      {!text && <Picked picked={picked} />}
       {!text &&
         done?.map((d, i) => (
           <p key={i} className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="ask-step-done">
@@ -537,7 +612,10 @@ export function Running({ ref, titled = true }: { ref?: React.Ref<HTMLElement>; 
             <Spinner className="size-3.5 shrink-0" /> <span className="truncate">{looking}</span>
           </p>
         )}
-        <Button variant={text ? "link-secondary" : "ghost"} size="xs" className={text ? undefined : "-me-2 shrink-0 text-muted-foreground hover:text-foreground"} data-testid="ask-stop" onKeyDown={stopKeys} onClick={() => stopAsking()}>{t("ask.stop")}</Button>
+        {/* its key on it: the keys' line doesn't say Stop again (ask446-r03: two Stops) */}
+        <Button variant={text ? "link-secondary" : "ghost"} size="xs" className={text ? undefined : "-me-2 shrink-0 text-muted-foreground hover:text-foreground"} data-testid="ask-stop" onKeyDown={stopKeys} onClick={() => stopAsking()}>
+          {t("ask.stop")} <Kbd aria-hidden>{keyLabel("escape")}</Kbd>
+        </Button>
       </div>
     </section>
   );
@@ -723,6 +801,9 @@ function toAskHistory(setValue: (v: string) => void): boolean {
 /** Plan 270: Esc puts the header's question back while it holds changed words and has the keys (the palette's Esc runs first). */
 const titleKeys: { escape: (() => boolean) | null } = { escape: null };
 
+/** Plan 446 (ask446-r03): the row the arrows chose on a task's choice, by its token: Ask closed and opened again keeps it */
+const keptChoiceRow = new Map<string, string>();
+
 /**
  * cmdk's keys on the list (↑↓, Home, End, Enter, and on the Mac Ctrl+N/P/J/K): in the header's field they're the field's
  * own. Elsewhere Ctrl+K is the palette's own chord, so it goes on to it (Codex review)
@@ -837,7 +918,8 @@ function AskHints({ where, sources, end, enter, closes = false }: {
   // plan 162: one way back on screen. From the palette, All commands is the header's link, so the keys don't repeat it;
   // from ⌘⇧K, Esc closes and says so; while it answers, Esc stops. Plan 364: on an answer, Esc goes to Previous AI
   // questions, whose button at the end of the line carries the key
-  const esc = running ? [{ keys: ["escape"], label: t("ask.stop") }] : back || (where !== "empty" && !closes) ? [] : [{ keys: ["escape"], label: t("common.close") }];
+  // while it answers, Stop carries Esc itself (ask446-r03: two Stops), and the line says what closing does instead
+  const esc = running ? [{ keys: [], label: t("ask.task.closeKeeps") }] : back || (where !== "empty" && !closes) ? [] : [{ keys: ["escape"], label: t("common.close") }];
   // while it answers Return asks nothing (the box waits): the line doesn't promise it (ask446-r01)
   const ret = running || enter === null ? [] : [{ keys: ["enter"], label: enter ?? t("ask.keys.ask") }];
   const hints =
@@ -866,7 +948,7 @@ function HistoryLink({ esc }: { /** Esc goes there (plan 364): the line says so 
 }
 
 /** The page's own keys: Esc stops first, the follow-up box types, arrows walk the sources (and say so below). */
-function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped, list }: {
+function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped, list, matches, choiceKey }: {
   disabled: boolean;
   onWalk: (walking: boolean) => void;
   inputRef: RefObject<HTMLInputElement | null>;
@@ -877,6 +959,10 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
   onTyped: (text: string) => void;
   /** plan 446 (ask446-r02): the list its arrows walk, while they do (or a task's rows show): it's said as the box's */
   list: string | null;
+  /** plan 446 (ask446-r03): a task's choice, the rows its words leave: Return is theirs, never a question in their place */
+  matches: number | null;
+  /** the choice showing: its words go when it's answered or replaced */
+  choiceKey: string | null;
 }) {
   // plan 165: a follow-up half typed when a source or a pin closed the dialog is there when it comes back
   const conversationId = useAsk((s) => s.conversationId);
@@ -907,6 +993,12 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
     selectNext.current = false;
     ref.current?.select();
   }, [value]);
+  // a choice's words narrowed its rows: they go with it
+  const heldChoice = useRef(choiceKey);
+  useEffect(() => {
+    if (heldChoice.current !== null && heldChoice.current !== choiceKey) setValue("");
+    heldChoice.current = choiceKey;
+  }, [choiceKey]);
   // plan 446 (ask446-r02): the row the arrows chose, said as the box's own (a combobox's active descendant)
   const chosenRow = useCommandState((state) => state.selectedItemId);
   useLayoutEffect(() => ref.current?.focus(), []);
@@ -939,12 +1031,19 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
             return;
           }
           if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+          // a task's choice: Return takes its chosen row (a typed address is one); with none left, nothing is sent
+          if (matches !== null) {
+            if (matches > 0) return;
+            e.stopPropagation();
+            e.preventDefault();
+            return;
+          }
           // a row walked to with the arrows opens, and a task's chosen row with nothing typed; otherwise Enter is this box's
           if (!value.trim() && (armed.current || rows)) return;
           e.stopPropagation();
           e.preventDefault();
           if (!value.trim() || running) return;
-          if (!typedAnswer(value)) askQuestion(value);
+          askQuestion(value);
           setValue("");
         }}
         className="w-full bg-transparent text-sm outline-none placeholder:text-placeholder disabled:opacity-60"
@@ -1133,19 +1232,35 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
   const session = !peek && <HistoryLink esc={!running && where !== "titleChanged" && !alone} />;
   // plan 446: what Return does in the box below: the chosen row's, a typed address's, or asking
   const words = typed.trim();
-  const enter = words
-    ? choice?.choice.allowEmail && isFullEmail(words) ? t("ask.keys.useAddress") : undefined
-    : choice?.choice.options.length ? t("ask.keys.choose") : ready ? ("handoff" in ready ? t("ask.keys.openDraft") : t("ask.keys.pickTime")) : taskQuestion !== null || alone ? null : undefined;
-  const placeholder = choice?.choice.allowEmail ? t("ask.task.choice.typeAddress") : alone ? t("ask.task.field") : t("ask.followUp");
-  // plan 446 (ask446-r01): a task's rows open on their first, which Return takes (the keys' line says Choose)
-  const firstRow = choice?.choice.options[0] ? `choice\u0000${choice.choice.options[0].id}` : ready ? "ask-open-draft" : null;
+  // plan 446 (ask446-r03): a choice's rows are what the box's words leave of them (a full address, a row of its own)
+  const rows = choice?.choice.options.length ? choiceRows(choice.choice, typed) : null;
+  const matches = rows ? rows.options.length + (rows.address || rows.ask !== null ? 1 : 0) : null;
+  const enter = rows
+    ? rows.address ? t("ask.keys.useAddress") : rows.ask !== null ? t("ask.keys.ask") : t("ask.keys.choose")
+    : words
+      ? undefined
+      : ready ? ("handoff" in ready ? t("ask.keys.openDraft") : t("ask.keys.pickTime")) : taskQuestion !== null || alone ? null : undefined;
+  const placeholder = choice?.choice.options.length
+    ? choice.choice.allowEmail ? t("ask.task.choice.typeAddress") : choice.choice.kind === "from" ? t("ask.task.choice.filterFrom") : t("ask.task.choice.filterSource")
+    : alone ? t("ask.task.field") : t("ask.followUp");
+  // plan 446 (ask446-r01): a task's rows open on their first, which Return takes (the keys' line says Choose); r03: the one
+  // the arrows had chosen when Ask closed, back as it was, and the first the words leave as they narrow them
+  const firstRow = rows ? (rows.address ? "choice\u0000address" : rows.ask !== null ? "choice\u0000ask" : `choice\u0000${rows.options[0]!.id}`) : ready ? "ask-open-draft" : null;
   const rowsOf = choice?.choice.token ?? ready?.question ?? null;
+  const mounted = useRef(false);
   useLayoutEffect(() => {
+    const kept = !mounted.current && rowsOf !== null && !words ? keptChoiceRow.get(rowsOf) : undefined;
+    mounted.current = true;
     if (!firstRow) return;
-    chooseAskRow(firstRow);
+    chooseAskRow(kept && rows?.options.some((o) => `choice\u0000${o.id}` === kept) ? kept : firstRow);
     // the keys are the box's again (ask446-r02: a row clicked kept them, so the next question's arrows did nothing)
     followUp.current?.focus({ preventScroll: true });
-  }, [rowsOf]);
+  }, [rowsOf, firstRow]);
+  useEffect(() => {
+    if (rowsOf === null || !chosenValue?.startsWith("choice\u0000")) return;
+    keptChoiceRow.set(rowsOf, chosenValue);
+    if (keptChoiceRow.size > 8) keptChoiceRow.delete(keptChoiceRow.keys().next().value!);
+  }, [chosenValue]);
   // the list the box's arrows walk, once it's there: its id, for the box to name (cmdk gives the list its own)
   const choiceListRef = useRef<HTMLDivElement>(null);
   const [listIds, setListIds] = useState<{ choice: string | null; sources: string | null }>({ choice: null, sources: null });
@@ -1199,8 +1314,9 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
             </div>
           </div>
           {choiceShown ? (
-            <CommandList ref={choiceListRef} label={t("ask.task.choice.rows")} data-testid="ask-choice-list" className="max-h-[8.375rem] shrink-0 overflow-y-auto border-t border-border/60 px-1.5 pt-1.5 pb-1.5">
-              <ChoiceOptions />
+            // ask446-r03: five whole rows before it scrolls (an email's take two lines)
+            <CommandList ref={choiceListRef} label={t("ask.task.choice.rows")} data-testid="ask-choice-list" className={cn("shrink-0 overflow-y-auto border-t border-border/60 px-1.5 pt-1.5 pb-1.5", choice?.choice.kind === "source" ? "max-h-[17.5rem]" : "max-h-[12rem]")}>
+              <ChoiceOptions typed={typed} />
               <ReadyDraft />
             </CommandList>
           ) : null}
@@ -1215,7 +1331,7 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
               </CommandGroup>
             </CommandList>
           )}
-          <FollowUp disabled={atLimit || !enabled} onWalk={setWalking} inputRef={followUp} placeholder={placeholder} rows={choiceShown} onTyped={setTypedWords} list={choiceShown ? listIds.choice : walking && chosen !== null ? listIds.sources : null} />
+          <FollowUp disabled={atLimit || !enabled} onWalk={setWalking} inputRef={followUp} placeholder={placeholder} rows={choiceShown} onTyped={setTypedWords} list={choiceShown ? listIds.choice : walking && chosen !== null ? listIds.sources : null} matches={matches} choiceKey={choice?.choice.token ?? null} />
       </div>
       <AskHints where={where} sources={sourceCount} end={session} enter={enter} closes={alone} />
     </>

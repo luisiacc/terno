@@ -84,7 +84,7 @@ function CommandDialog({
   )
 }
 
-/** One hint: its keys (`keyLabel` names) and what they do here. */
+/** One hint: its keys (`keyLabel` names) and what they do here; with no keys, a word on how the page behaves. */
 type CommandHint = { keys: readonly string[]; label: string }
 
 /**
@@ -105,7 +105,7 @@ function CommandHints({ className, hints, end, ...props }: React.ComponentProps<
     >
       {shown.map((h) => (
         <span key={h.label} data-slot="command-hint" className="flex items-center gap-1.5">
-          {h.keys.length > 1 ? (
+          {h.keys.length === 0 ? null : h.keys.length > 1 ? (
             <KbdGroup>
               {h.keys.map((k) => <Kbd key={k}>{keyLabel(k)}</Kbd>)}
             </KbdGroup>
