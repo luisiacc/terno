@@ -21,7 +21,7 @@ function askedFor(name: string, date: number): [string, string] {
 
 /**
  * Plan 434 (the owner's pick C1): the file you sent before, on a row of its own under the body, above the quote's line:
- * the file as the composer's own attachment chip, who asked for it and when it went, Attach, and ×. The chip opens the file as
+ * the file as an outlined chip (the attachments' chip, edged rather than filled: offered, not attached), who asked for it and when it went, Attach, and ×. The chip opens the file as
  * the reader does; Attach adds it to the draft; × puts the row away for this draft. Attach and × look as plan 433's
  * line's do (`offer-line.tsx`). Narrow, it wraps calmly: the chip first, then the rest whole, its words cut before its
  * actions. Focus goes back to the text only while it was on the row (or nowhere): someone who moved on keeps their place.
@@ -50,7 +50,8 @@ export function SentFileOfferRow({ draftKey, accountId, offer, className }: { dr
         // content line is theirs (rating round 2)
         className="group/file -ml-1 flex max-w-56 min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <Chip dot={<Paperclip className="size-3.5 shrink-0 text-muted-foreground" />} className="shrink group-hover/file:bg-accent">
+        {/* outlined, not the attached files' filled chip: offered, not in the draft yet (the owner, after rating round 3) */}
+        <Chip variant="outline" dot={<Paperclip className="size-3.5 shrink-0 text-muted-foreground" />} className="shrink group-hover/file:bg-accent">
           {filename}
         </Chip>
       </button>

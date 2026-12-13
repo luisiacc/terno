@@ -100,6 +100,8 @@ it("a reply to “can you send me the proposal again?” offers the one file sen
   const when = "date" in day ? `sent ${day.date}` : day.day === "today" ? "sent today" : "sent yesterday";
   expect(line()?.textContent).toBe(`Proposal_v3.pdfAna asked for this · ${when} · Attach`);
   expect(host!.querySelector("[data-testid=compose-sent-file-open] [data-slot=chip]")?.textContent).toBe("Proposal_v3.pdf");
+  // outlined: offered, not one of the draft's filled attachment chips (the owner, after rating round 3)
+  expect(host!.querySelector("[data-testid=compose-sent-file-open] [data-slot=chip]")?.getAttribute("data-variant")).toBe("outline");
   expect(host!.querySelector("[data-testid=compose-sent-file-when]")?.textContent).toBe(`Ana asked for this · ${when}`);
   // a long address gives way, never the day: the name truncates in a box of its own (Codex's code review)
   const [who, dayPart] = [...host!.querySelector("[data-testid=compose-sent-file-when]")!.children];

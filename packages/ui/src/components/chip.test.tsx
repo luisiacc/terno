@@ -31,6 +31,19 @@ describe("Chip (plan 125)", () => {
     expect(host.querySelector("button")).toBeNull();
   });
 
+  it("fills by default; outline has an edge and no wash, the same size (plan 434: an offer, not an attachment)", async () => {
+    const host = await render(<><Chip>Filled</Chip><Chip variant="outline">Offered</Chip></>);
+    const [fill, outline] = [...host.querySelectorAll("[data-slot=chip]")];
+    expect(fill!.getAttribute("data-variant")).toBe("fill");
+    expect(fill!.className).toContain("bg-field");
+    expect(fill!.className).not.toContain("border");
+    expect(outline!.getAttribute("data-variant")).toBe("outline");
+    expect(outline!.className).toContain("border-input");
+    expect(outline!.className).toContain("bg-transparent");
+    expect(outline!.className).not.toContain("bg-field");
+    expect(outline!.className).toContain("h-6");
+  });
+
   it("its remove button is named after the chip and runs onRemove", async () => {
     const onRemove = vi.fn();
     const host = await render(

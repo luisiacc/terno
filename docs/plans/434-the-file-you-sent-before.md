@@ -514,3 +514,7 @@ Raters read the row's chip beside "Sent to Ana" as a file already attached, and 
 
 - **The row now reads "Ana asked for this · sent Oct 15"** ("sent today" and "sent yesterday" for those days). In Spanish it is "Ana lo pidió · enviado el 15 oct" ("enviado hoy", "enviado ayer"). The new keys are `compose.sentFile.asked`, `sentOn`, `sentToday` and `sentYesterday`; `compose.sentFile.sentTo` is gone. The day still never gives way, and a long name still truncates first.
 - The asker is always someone the file went to, since the offer only looks at files sent to them. So "sent" needs no "to Ana".
+
+## The owner's call after rating round 3: an outlined chip
+
+Round 3 still read the offered chip as attached, since it was the draft's own filled attachment chip. The owner chose the outlined chip (option b, 2026-12-13). `Chip` takes `variant="outline"`: the same size and words, edged in `--input` with no wash. The offer uses it, and the file becomes the draft's filled chip once attached. The words stay "Ana asked for this · sent Oct 15". BoardUI.md lists this as a deviation. The unit test pins the outline, and screenshots were checked in Atelier, light and dark.
