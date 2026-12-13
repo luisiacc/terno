@@ -180,4 +180,24 @@ describe("lookupPeople (plan 446)", () => {
     c.add(received(tess, { accountId: 2 }));
     expect(c.lookupPeople("tess deleted").exact).toEqual([{ ...tess, accounts: [2] }]);
   });
+
+  it("each piece of an address is a word: \"sam\" names an unnamed sam.wu@ beside Sam Lee, never through a domain's label or initials (Codex review)", async () => {
+    const wu = { name: "", email: "sam.wu@example.com" };
+    const lee = { name: "Sam Lee", email: "lee@y.test" };
+    const later = { name: "", email: "sam_k@z.test" };
+    const c = await built([received(wu), received(lee), received({ name: "", email: "ann@sam-co.test" }), received({ name: "Ann Smith", email: "sl.x@y.test" })], [received(later)]);
+    expect(new Set(emails(c.lookupPeople("sam").exact))).toEqual(new Set([wu.email, lee.email, later.email]));
+    expect(emails(c.lookupPeople("sam wu").exact)).toEqual([wu.email]);
+    expect(emails(c.lookupPeople("wu").exact)).toEqual([wu.email]);
+    // sl.x's first piece is "sl", Sam Lee's initials aren't anyone's word
+    expect(emails(c.lookupPeople("sl").exact)).toEqual(["sl.x@y.test"]);
+    expect(c.lookupPeople("example").exact).toEqual([]);
+    // the first piece of the local part only: never a piece of a domain
+    expect(c.lookupPeople("co").exact).toEqual([]);
+    // nor part of a piece
+    expect(c.lookupPeople("sa").exact).toEqual([]);
+    // a name the lookup may not read is set aside, and the piece still names them
+    const split = await built([received(wu, { accountId: 1 }), received({ name: "Quiet Name", email: wu.email }, { accountId: 2 })]);
+    expect(split.lookupPeople("sam", { excludeAccounts: [2] }).exact).toEqual([{ name: "", email: wu.email, accounts: [1] }]);
+  });
 });

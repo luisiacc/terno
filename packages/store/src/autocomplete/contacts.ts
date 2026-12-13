@@ -85,6 +85,8 @@ const COMMON_DOMAINS = new Set(["gmail", "googlemail", "outlook", "hotmail", "li
 const VALID = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 const NAME_SPLIT = /[\s,.;:()[\]{}<>"|/\\_+\-–—·•]+/u;
 const LOCAL_SPLIT = /[._+-]+/;
+/** plan 446: what may follow an address's first piece in its local part (LOCAL_SPLIT's characters) */
+const LOCAL_DELIMITERS = [".", "_", "+", "-"] as const;
 /** what separates the words of a query */
 const TERM_SPLIT = /[\s,;<>"()'.+_-]+/;
 
@@ -1591,23 +1593,40 @@ export class ContactIndex {
     return { all: false, names: [...(shown && shownOk ? [shown] : []), ...others.map((a) => a.name)] };
   }
 
-  /** Plan 446: a person's own tokens (class 2 or 3) of their address and these names. */
+  /** Plan 446: a person's own tokens (class 2 or 3) of their address and these names, the address's first piece too. */
   private personalTokens(id: number, names: readonly string[]): string[] {
-    const tokens = addressTokens(this.emails[id]!);
+    const email = this.emails[id]!;
+    const tokens = addressTokens(email);
+    const first = email.slice(0, email.lastIndexOf("@")).split(LOCAL_SPLIT).find(Boolean);
+    if (first) addToken(tokens, first, PERSONAL_CLASS);
     for (const n of names) nameTokens(n, tokens);
     return [...tokens].filter(([, c]) => c >= PERSONAL_CLASS).map(([t]) => t);
   }
 
-  /** Plan 446: who has this exact word as a token of their own (class 2 or 3), main segment and delta. */
+  /**
+   * Plan 446: who has this exact word as a token of their own (class 2 or 3), main segment and delta. And whose
+   * address's first piece it is ("sam" of sam.wu@…): a local part (the only class-3 token with LOCAL_SPLIT's
+   * characters) that starts with the word and a delimiter.
+   */
   private personalExact(word: string): Set<number> {
     const found = new Set<number>();
-    const bytes = encodeString(word);
     const m = this.main;
+    const deltas = this.merging ? [this.merging, this.delta] : [this.delta];
+    const bytes = encodeString(word);
     const [from, to] = segmentRange(m, bytes);
     for (let i = from; i < to && m.len[i] === bytes.length; i++) if (m.cls[i]! >= PERSONAL_CLASS) found.add(m.ids[i]!);
-    for (const d of this.merging ? [this.merging, this.delta] : [this.delta]) {
+    for (const d of deltas) {
       const [lo, hi] = deltaRange(d, word);
       for (let i = lo; i < hi; i++) if (d.tok[i]!.length === word.length && d.cls[i]! >= PERSONAL_CLASS) found.add(d.id[i]!);
+    }
+    for (const sep of LOCAL_DELIMITERS) {
+      const piece = word + sep;
+      const [a, b] = segmentRange(m, encodeString(piece));
+      for (let i = a; i < b; i++) if (m.cls[i] === 3) found.add(m.ids[i]!);
+      for (const d of deltas) {
+        const [lo, hi] = deltaRange(d, piece);
+        for (let i = lo; i < hi; i++) if (d.cls[i] === 3) found.add(d.id[i]!);
+      }
     }
     return found;
   }
