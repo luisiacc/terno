@@ -5,6 +5,8 @@ import { openLink } from "~/lib/open-link";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { getApp, useApp } from "~/state/app";
+import { accountFocusTarget } from "~/lib/sidebar-accounts";
+import { windowAccountList } from "~/lib/spaces";
 import { ConfirmDialog } from "./settings/parts";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -62,9 +64,11 @@ export function AccountRemoveDialog({ account, open, onOpenChange, from }: { acc
       // Cancel or a failure would leave it on whatever had it before); removed, the hand-off below moves it on
       finalFocus={from === "sidebar" ? () => document.querySelector<HTMLElement>(`[data-testid="nav-account-${account.id}"]`) ?? true : undefined}
       onConfirm={async () => {
-        const ids = getApp().accounts.map((a) => a.id);
+        // the window's accounts (a space's), nearest first: the next ones, then the ones before (plan 443: the first that
+        // shows takes focus, Codex code review #5)
+        const ids = windowAccountList(getApp()).map((a) => a.id);
         const at = ids.indexOf(account.id);
-        const next = ids[at + 1] ?? ids[at - 1];
+        const near = at < 0 ? [] : [...ids.slice(at + 1), ...ids.slice(0, at).reverse()];
         try {
           const removed = await client.call("accounts.remove", { id: account.id });
           // plan 125: removed here either way; if Google couldn't be told, the user withdraws the access there
@@ -81,8 +85,9 @@ export function AccountRemoveDialog({ account, open, onOpenChange, from }: { acc
           const active = document.activeElement;
           const row = document.querySelector(`[data-testid="nav-account-${account.id}"]`);
           if (active && active !== document.body && active.isConnected && active !== row) return false;
-          const target = next === undefined ? null : document.querySelector<HTMLElement>(`[data-testid="nav-account-${next}"]`);
-          (target ?? document.querySelector<HTMLElement>("[data-testid=sidebar-add-account]"))?.focus();
+          // plan 443: the nearest row that shows, else Add account or the Accounts heading
+          const visible = near.find((id) => { const el = document.querySelector(`[data-testid="nav-account-${id}"]`); return el && !el.closest("[inert]"); });
+          accountFocusTarget(visible)?.focus();
           return true;
         };
         requestAnimationFrame(() => {

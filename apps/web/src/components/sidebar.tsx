@@ -30,6 +30,10 @@ import { actionRef, parseActionRef, takesDrop } from "~/lib/action-drop";
 import { useDropState } from "~/state/drag";
 import { installSortable, type Sortable } from "~/lib/sortable-install";
 import { reorderAccounts, reorderCategories } from "~/lib/reorder";
+import { useHeldSlots } from "~/lib/held-slots";
+import { accountFocusTarget, shownWhileFolded, useSidebarAccounts } from "~/lib/sidebar-accounts";
+import { AccountsHeading } from "./accounts-heading";
+import AccountsFoldTip from "./accounts-fold-tip";
 import { FirstSyncPill } from "./first-sync-pill";
 import { ConnectionPill } from "./connection-pill";
 import { SignInMarker, SignInNotice } from "./sign-in-notice";
@@ -502,6 +506,15 @@ function ReviewRow({ categories, suggestions, reviewing }: { categories: readonl
  * under the pointer. A hidden slot is inert: not focusable, not clickable, not
  * in the accessibility tree.
  */
+/**
+ * A row a fold hides (More's, an open account's folders, plan 443's accounts): a 0fr grid row, invisible and faded,
+ * that grows to its row when `data-shown`. Opening at slow on the drawer curve, the rows fading in linearly (on the
+ * curve they'd show as slivers of themselves in the first frame); closing at base (many rows move: at fast it would
+ * read as a jump). Its child is `min-h-0 overflow-clip [overflow-clip-margin:3px]` (the 3 px keep the focus ring).
+ */
+const FOLD_SLOT =
+  "invisible grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity,visibility] duration-base ease-motion data-shown:visible data-shown:grid-rows-[1fr] data-shown:opacity-100 data-shown:duration-slow data-shown:[transition-timing-function:var(--ease-drawer),linear,var(--ease-drawer)]";
+
 /** A row behind More: one of the views, Reminders (plan 87), or Follow-ups while none is owed (above More once one is) */
 type MoreSlot = View | "reminders" | "followups" | "putAway";
 
@@ -546,7 +559,8 @@ function FavoriteRows() {
     focused.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
     const at = ids[Math.min(was.index, ids.length - 1)];
-    const target = at ? groupRef.current?.querySelector<HTMLElement>(`[data-testid="${CSS.escape(at)}"]`) : document.querySelector<HTMLElement>(`[data-testid="nav-account-${was.accountId}"]`);
+    // (plan 443: its account's row while it shows, else the Accounts heading)
+    const target = at ? groupRef.current?.querySelector<HTMLElement>(`[data-testid="${CSS.escape(at)}"]`) : accountFocusTarget(was.accountId);
     target?.focus({ preventScroll: true });
   });
   if (rows.length === 0) return null;
@@ -604,6 +618,9 @@ function moreSlotOf(s: AppState): MoreSlot | null {
   return s.accountId === null && s.categoryId === null && s.reviewCategoryId === null && MORE_VIEWS.includes(s.view) ? s.view : null;
 }
 
+/** the folder behind a closed More where you are (none while More is open): what a click elsewhere holds */
+const closedMoreSlot = (s: AppState): MoreSlot | null => (useSidebarMore.getState().open ? null : moreSlotOf(s));
+
 function MoreFolders({ view, folder, reminders, followups, putAway }: { view: View | null; folder: (f: (typeof VIEWS)[number]) => React.ReactNode; reminders: React.ReactNode; followups: React.ReactNode; putAway: React.ReactNode }) {
   const open = useSidebarMore((s) => s.open);
   const inReminders = useApp((s) => s.reminders);
@@ -618,60 +635,7 @@ function MoreFolders({ view, folder, reminders, followups, putAway }: { view: Vi
   const toggleRef = useRef<HTMLButtonElement>(null);
   const groupRef = useRef<HTMLDivElement>(null);
   // folders shown only because you were in them, kept after a click in the sidebar took you elsewhere
-  const [held, setHeld] = useState<MoreSlot[]>([]);
-  useEffect(() => {
-    const aside = toggleRef.current?.closest("aside");
-    const group = groupRef.current;
-    if (!aside || !group) return;
-    let over = false;
-    /** the hidden folder you were in when a mouse click landed here; held only if that click takes you elsewhere */
-    let armed: MoreSlot | null = null;
-    const drop = () => setHeld((h) => (h.length ? [] : h));
-    // captured, so it runs before the click's own handler: with a mouse or pen (a keyboard's click or a tap has no pointer resting here)
-    const click = (e: MouseEvent) => {
-      const type = (e as PointerEvent).pointerType;
-      if ((type !== "mouse" && type !== "pen") || useSidebarMore.getState().open) return;
-      const slot = moreSlotOf(getApp());
-      if (slot === null) return;
-      armed = slot;
-    };
-    // the click's dispatch is over (the window hears it last): one that went nowhere (the folder's own row, the + of
-    // Categories) holds nothing. A key or a press disarms too, in case a handler stopped the click on its way up
-    const disarm = () => (armed = null);
-    // the click navigated (synchronously, inside its handler): the hold joins that render
-    const unsubscribe = useApp.subscribe((s) => {
-      if (armed === null || moreSlotOf(s) === armed) return;
-      const left = armed;
-      armed = null;
-      setHeld((h) => (h.includes(left) ? h : [...h, left]));
-    });
-    const enter = (e: PointerEvent) => (over = e.pointerType !== "touch");
-    // the pointer left, or something covered the sidebar (a dialog): they go, except under keyboard focus (then on blur)
-    const leave = () => {
-      over = false;
-      if (!group.contains(document.activeElement)) drop();
-    };
-    const blur = (e: FocusEvent) => {
-      if (!over && !group.contains(e.relatedTarget as Node | null)) drop();
-    };
-    aside.addEventListener("click", click, true);
-    window.addEventListener("click", disarm);
-    window.addEventListener("keydown", disarm, true);
-    window.addEventListener("pointerdown", disarm, true);
-    aside.addEventListener("pointerenter", enter);
-    aside.addEventListener("pointerleave", leave);
-    group.addEventListener("focusout", blur);
-    return () => {
-      unsubscribe();
-      aside.removeEventListener("click", click, true);
-      window.removeEventListener("click", disarm);
-      window.removeEventListener("keydown", disarm, true);
-      window.removeEventListener("pointerdown", disarm, true);
-      aside.removeEventListener("pointerenter", enter);
-      aside.removeEventListener("pointerleave", leave);
-      group.removeEventListener("focusout", blur);
-    };
-  }, []);
+  const [held, releaseHeld] = useHeldSlots(toggleRef, groupRef, closedMoreSlot);
   // a focused folder just hidden (More closed over it, a key went elsewhere, a held one let go): focus goes to More,
   // not to the document (the browser drops focus from an inert node only at the next frame, so it's still there now)
   useLayoutEffect(() => {
@@ -689,7 +653,7 @@ function MoreFolders({ view, folder, reminders, followups, putAway }: { view: Vi
         aria-controls="sidebar-more-folders"
         onClick={() => {
           // toggling on purpose lets held folders go (the one you're in stays)
-          setHeld([]);
+          releaseHeld();
           toggleMore();
         }}
         className={cn("group/more type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-muted-foreground transition-colors hover:bg-sidebar-hover hover:text-sidebar-accent-foreground", ROW_SEAM)}
@@ -708,7 +672,7 @@ function MoreFolders({ view, folder, reminders, followups, putAway }: { view: Vi
               data-active-slot={inReminders || undefined}
               data-shown={shown || undefined}
               inert={!shown}
-              className="invisible grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity,visibility] duration-base ease-motion data-shown:visible data-shown:grid-rows-[1fr] data-shown:opacity-100 data-shown:duration-slow data-shown:[transition-timing-function:var(--ease-drawer),linear,var(--ease-drawer)]"
+              className={FOLD_SLOT}
             >
               <div className="min-h-0 overflow-clip [overflow-clip-margin:3px]">{reminders}</div>
             </div>
@@ -738,10 +702,7 @@ function MoreFolders({ view, folder, reminders, followups, putAway }: { view: Vi
               data-active-slot={active || undefined}
               data-shown={shown || undefined}
               inert={!shown}
-              // opening at slow on the drawer curve, the rows fading in linearly (on the curve they'd show as slivers of
-              // themselves in the first frame); closing at base (many rows move: at fast it would read as a jump);
-              // the 3 px clip margin keeps the focus ring (2 px, 1 px out)
-              className="invisible grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity,visibility] duration-base ease-motion data-shown:visible data-shown:grid-rows-[1fr] data-shown:opacity-100 data-shown:duration-slow data-shown:[transition-timing-function:var(--ease-drawer),linear,var(--ease-drawer)]"
+              className={FOLD_SLOT}
             >
               <div className="min-h-0 overflow-clip [overflow-clip-margin:3px]">{folder(f)}</div>
             </div>
@@ -756,7 +717,7 @@ function MoreFolders({ view, folder, reminders, followups, putAway }: { view: Vi
               data-active-slot={inPutAway || undefined}
               data-shown={shown || undefined}
               inert={!shown}
-              className="invisible grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity,visibility] duration-base ease-motion data-shown:visible data-shown:grid-rows-[1fr] data-shown:opacity-100 data-shown:duration-slow data-shown:[transition-timing-function:var(--ease-drawer),linear,var(--ease-drawer)]"
+              className={FOLD_SLOT}
             >
               <div className="min-h-0 overflow-clip [overflow-clip-margin:3px]">{putAway}</div>
             </div>
@@ -1016,7 +977,7 @@ function AccountFolders({
       inert={!open}
       onFocus={trackFocus}
       onBlur={dropFocus}
-      className="invisible grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity,visibility] duration-base ease-motion data-shown:visible data-shown:grid-rows-[1fr] data-shown:opacity-100 data-shown:duration-slow data-shown:[transition-timing-function:var(--ease-drawer),linear,var(--ease-drawer)]"
+      className={FOLD_SLOT}
     >
       <div className="min-h-0 overflow-clip [overflow-clip-margin:3px]">
         {mounted &&
@@ -1246,6 +1207,7 @@ function RenameRow({ account, active, count, reserveEnd, onDone, home }: { accou
  */
 const AccountEntry = memo(function AccountEntry({
   account: a,
+  shown,
   open: openHere,
   here,
   view,
@@ -1263,6 +1225,8 @@ const AccountEntry = memo(function AccountEntry({
   spamUnread,
 }: {
   account: Account;
+  /** plan 443: folded away, it slides out (inert, out of the sortable group's moves) */
+  shown: boolean;
   open: boolean;
   here: boolean;
   view: View | null;
@@ -1282,10 +1246,12 @@ const AccountEntry = memo(function AccountEntry({
 }) {
   // every account opens to its standard folders, a lone one too (its Inbox, Sent, Spam… inside it, as Mail
   // shows them), then its own folders and Gmail tabs
-  const rows = useFolderRows(folders, a.id, openHere);
+  // plan 443 (Codex plan review #11): folded away, it isn't open (its folders' work stops); the account stays remembered
+  // as the open one, so it opens again when it shows
+  const open = openHere && shown;
+  const rows = useFolderRows(folders, a.id, open);
   // plan 86: its Gmail tabs are places of its own
   const tabs = separatesTabs(a);
-  const open = openHere;
   // the account's folder you're in: one of its own, else a standard one (a category tab filters its Inbox)
   const ownActive = here && open && ownFolder !== null && rows.some((r) => r.key === ownFolder);
   const tabActive = here && open && tabs && gmailTab !== null;
@@ -1296,7 +1262,10 @@ const AccountEntry = memo(function AccountEntry({
   // plan 106: Rename puts a field where the name is
   const [renaming, setRenaming] = useState(false);
   return (
-    <div data-account-id={a.id} data-sort-id={a.id}>
+    // the sortable item keeps the group's own transition; the fold slides the slot inside it (Codex plan review #1)
+    <div data-account-id={a.id} data-sort-id={a.id} inert={!shown}>
+      <div data-shown={shown || undefined} className={FOLD_SLOT}>
+      <div className="min-h-0 overflow-clip [overflow-clip-margin:3px]">
       {/* the row and its sign-in key together (plan 25), apart from the folders below; its menu (plan 106) */}
       <AccountMenu account={a} unread={unread ?? 0} onRename={() => setRenaming(true)}>
         <div className="group/row relative">
@@ -1350,9 +1319,163 @@ const AccountEntry = memo(function AccountEntry({
         tabUnread={tabUnread}
         viewUnread={viewUnread}
       />
+      </div>
+      </div>
     </div>
   );
 });
+
+/** Plan 443: the account you're in, folded away (not kept in view): what a click elsewhere in the sidebar holds. */
+const foldedAccountSlot = (s: AppState): number | null => {
+  const { folded, pinned } = useSidebarAccounts.getState();
+  return folded && s.accountId !== null && !pinned.includes(s.accountId) ? s.accountId : null;
+};
+
+/**
+ * The all-accounts sidebar's accounts (plans 67, 169, 443): the heading that folds them, the sortable rows, Add account.
+ * Folded, only the accounts kept in view show, with the one you're in (its mail is the list: `accountId`, Codex plan
+ * review #7) and one held after a click took you elsewhere.
+ */
+function AccountsSection({
+  accounts,
+  openAccount,
+  accountId,
+  here,
+  view,
+  inCategory,
+  ownFolder,
+  gmailTab,
+  folders,
+  counts,
+  unreadByAccount,
+  countTone,
+}: {
+  accounts: readonly Account[];
+  openAccount: number | null;
+  accountId: number | null;
+  /** where you are is the account's row or one of its places (not a search, a review or a favorite of it) */
+  here: boolean;
+  view: View | null;
+  inCategory: boolean;
+  ownFolder: string | null;
+  gmailTab: Tab | null;
+  folders: readonly Folder[];
+  counts: AppState["counts"];
+  unreadByAccount: ReadonlyMap<number, Record<string, number>>;
+  countTone: CountTone;
+}) {
+  const folded = useSidebarAccounts((s) => s.folded);
+  const pinned = useSidebarAccounts((s) => s.pinned);
+  const spaceNow = useApp((s) => s.spaceId);
+  // a focused account that's removed hands focus to the row now in its place (or the heading), not to the document
+  const accountsRef = useRef<HTMLDivElement | null>(null);
+  // plan 169: the same element is the accounts' sortable group (bound once, as it mounts)
+  const accountsGroupRef = useCallback((el: HTMLDivElement | null) => {
+    accountsRef.current = el;
+    const unbind = accountsGroup(el);
+    return () => {
+      accountsRef.current = null;
+      unbind?.();
+    };
+  }, []);
+  // held after a click took you elsewhere; another space or a fold or open (here or in another window) lets go (Codex plan review #6)
+  const [held] = useHeldSlots(accountsRef, accountsRef, foldedAccountSlot, `${spaceNow}|${folded}`);
+  // a folder being named or renamed under an account (a favorite's Rename…, New subfolder…) shows its account, so the
+  // field is there (Codex code review #1)
+  const editing = useFolderEdit((s) => s.editing?.accountId ?? null);
+  const shown = useMemo(() => (folded ? shownWhileFolded(accounts, pinned, accountId, editing === null ? held : [...held, editing]) : null), [folded, accounts, pinned, accountId, held, editing]);
+  const hidden = shown ? accounts.length - shown.size : 0;
+  const focusedAccount = useRef<number | null>(null);
+  const rememberFocus = (e: React.FocusEvent) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>("[data-account-id]")?.dataset.accountId;
+    focusedAccount.current = id ? Number(id) : null;
+  };
+  // focus that leaves on purpose (a click elsewhere, Tab away) is forgotten; a row removed under it isn't: by the
+  // next frame the removal's own recovery has run, and a row still in the page is one that was left (Codex R3)
+  const forgetFocus = (e: React.FocusEvent) => {
+    const left = e.target as HTMLElement;
+    requestAnimationFrame(() => {
+      if (left.isConnected && !accountsRef.current?.contains(document.activeElement)) focusedAccount.current = null;
+    });
+  };
+  // plan 169: a new order shown (dragged, ⌥↑ ⌥↓, another window), or a list changed under a drag, settles. Plan 326:
+  // another space under a drag ends it too, even with the same accounts. Plan 443: so do other rows shown (a fold, a pin)
+  const accountOrder = accounts.map((a) => a.id).join();
+  const shownKey = shown ? [...shown].join() : "all";
+  useLayoutEffect(() => sortables.accounts?.settle(), [accountOrder, spaceNow, shownKey]);
+  const lastAccounts = useRef(accounts);
+  useLayoutEffect(() => {
+    const before = lastAccounts.current;
+    lastAccounts.current = accounts;
+    const gone = focusedAccount.current;
+    if (gone === null || (document.activeElement && document.activeElement !== document.body)) return;
+    // only when rows went away: an account removed, or the folders of the one that stays (two to one)
+    const removed = before.some((b) => !accounts.some((a) => a.id === b.id));
+    if (!removed) return;
+    // still here, its folders gone with the other accounts (two to one): its row
+    if (accounts.some((a) => a.id === gone)) return accountFocusTarget(gone)?.focus({ preventScroll: true });
+    focusedAccount.current = null;
+    // the next row you can see, else the heading (Codex plan review #4)
+    const next = accounts.find((a) => before.findIndex((b) => b.id === a.id) > before.findIndex((b) => b.id === gone) && (!shown || shown.has(a.id)));
+    accountFocusTarget(next?.id)?.focus({ preventScroll: true });
+  }, [accounts, shown]);
+  // a focused row just folded away (or a held one let go): focus goes to the heading, not to the document (the browser
+  // drops focus from an inert node only at the next frame, so it's still there now)
+  useLayoutEffect(() => {
+    if (document.activeElement?.closest("#sidebar-accounts [inert]")) accountFocusTarget(undefined)?.focus({ preventScroll: true });
+  }, [shownKey]);
+  const pendingTip = usePendingTip("accounts-fold") !== null;
+  return (
+    <>
+      <AccountsHeading accounts={accounts} hidden={hidden} controls="sidebar-accounts" />
+      {/* what the heading folds: the rows and Add account (Codex plan review #9) */}
+      <div id="sidebar-accounts">
+        <div ref={accountsGroupRef} role="group" aria-label={t("sidebar.accounts")} data-sort-group onFocus={rememberFocus} onBlur={forgetFocus}>
+          {accounts.map((a) => {
+            const isHere = accountId === a.id;
+            return (
+              <AccountEntry
+                key={a.id}
+                account={a}
+                shown={!shown || shown.has(a.id)}
+                open={openAccount === a.id}
+                // where you are, only for the account it's in: the others' props stay the same, so they don't render
+                here={isHere && here}
+                view={isHere ? view : null}
+                inCategory={isHere && inCategory}
+                ownFolder={isHere ? ownFolder : null}
+                folders={folders}
+                unread={counts.inboxUnreadByAccount[a.id]}
+                // only the open account's folders show counts; its own slice, the same object while nothing in it moved
+                folderUnread={openAccount === a.id ? unreadByAccount.get(a.id) : undefined}
+                countTone={countTone}
+                gmailTab={isHere ? gmailTab : null}
+                promotionsUnread={counts.tabUnread?.[tabRef(a.id, "promotions")] ?? 0}
+                socialUnread={counts.tabUnread?.[tabRef(a.id, "social")] ?? 0}
+                otherUnread={counts.tabUnread?.[tabRef(a.id, "other")] ?? 0}
+                archiveUnread={counts.viewUnread?.[viewRef(a.id, "archive")] ?? 0}
+                spamUnread={counts.viewUnread?.[viewRef(a.id, "spam")] ?? 0}
+              />
+            );
+          })}
+        </div>
+        <div data-shown={!folded || undefined} inert={folded} className={FOLD_SLOT}>
+          <div className="min-h-0 overflow-clip [overflow-clip-margin:3px]">
+            <button
+              type="button"
+              data-testid="sidebar-add-account"
+              onClick={() => setApp({ dialog: "addAccount" })}
+              className="mt-0.5 flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-foreground"
+            >
+              <Plus className="size-(--icon-nav)" /> {t("sidebar.addAccount")}
+            </button>
+          </div>
+        </div>
+      </div>
+      {pendingTip && accounts[0] && <AccountsFoldTip example={accounts[0]} ended={!folded || accounts.some((a) => pinned.includes(a.id))} />}
+    </>
+  );
+}
 
 /**
  * Plan 108: the sidebar focused on one account: a way back, the account's name and address, then all its places
@@ -1496,53 +1619,9 @@ export function Sidebar() {
   const openAccount = useOpenAccount((s) => s.id);
   const unreadByAccount = useFolderUnreadByAccount(counts.folderUnread);
   const viewTotals = useViewUnreadTotals(counts.viewUnread, useApp(spaceAccounts));
-  // a focused account that's removed hands focus to the row now in its place (or Add account), not to the document
-  const accountsRef = useRef<HTMLDivElement | null>(null);
-  // plan 169: the same element is the accounts' sortable group (bound once, as it mounts)
-  const accountsGroupRef = useCallback((el: HTMLDivElement | null) => {
-    accountsRef.current = el;
-    const unbind = accountsGroup(el);
-    return () => {
-      accountsRef.current = null;
-      unbind?.();
-    };
-  }, []);
-  const focusedAccount = useRef<number | null>(null);
-  const rememberFocus = (e: React.FocusEvent) => {
-    const id = (e.target as HTMLElement).closest<HTMLElement>("[data-account-id]")?.dataset.accountId;
-    focusedAccount.current = id ? Number(id) : null;
-  };
-  // focus that leaves on purpose (a click elsewhere, Tab away) is forgotten; a row removed under it isn't: by the
-  // next frame the removal's own recovery has run, and a row still in the page is one that was left (Codex R3)
-  const forgetFocus = (e: React.FocusEvent) => {
-    const left = e.target as HTMLElement;
-    requestAnimationFrame(() => {
-      if (left.isConnected && !accountsRef.current?.contains(document.activeElement)) focusedAccount.current = null;
-    });
-  };
   // plan 169: a new order shown (dragged, ⌥↑ ⌥↓, another window), or a list changed under a drag: each group settles
   const categoryOrder = categories.map((c) => c.id).join();
-  const accountOrder = accounts.map((a) => a.id).join();
   useLayoutEffect(() => sortables.categories?.settle(), [categoryOrder]);
-  // (plan 326: another space under a drag ends it too, even with the same accounts: the drop would read the new space)
-  const spaceNow = useApp((s) => s.spaceId);
-  useLayoutEffect(() => sortables.accounts?.settle(), [accountOrder, spaceNow]);
-  const lastAccounts = useRef(accounts);
-  useLayoutEffect(() => {
-    const before = lastAccounts.current;
-    lastAccounts.current = accounts;
-    const gone = focusedAccount.current;
-    if (gone === null || (document.activeElement && document.activeElement !== document.body)) return;
-    // only when rows went away: an account removed, or the folders of the one that stays (two to one)
-    const removed = before.some((b) => !accounts.some((a) => a.id === b.id));
-    if (!removed) return;
-    // still here, its folders gone with the other accounts (two to one): its row
-    if (accounts.some((a) => a.id === gone)) return accountsRef.current?.querySelector<HTMLElement>(`[data-testid="nav-account-${gone}"]`)?.focus({ preventScroll: true });
-    focusedAccount.current = null;
-    const next = accounts.find((a) => before.findIndex((b) => b.id === a.id) > before.findIndex((b) => b.id === gone));
-    const target = next ? accountsRef.current?.querySelector<HTMLElement>(`[data-testid="nav-account-${next.id}"]`) : accountsRef.current?.nextElementSibling;
-    (target as HTMLElement | null | undefined)?.focus({ preventScroll: true });
-  }, [accounts]);
 
   const [creating, setCreating] = useState(false);
   const createCategory = async (name: string) => {
@@ -1729,40 +1808,20 @@ export function Sidebar() {
       <CategoryTip />
       <CategoryMomentTips />
 
-        <SectionTitle>{t("sidebar.accounts")}</SectionTitle>
-        <div ref={accountsGroupRef} role="group" aria-label={t("sidebar.accounts")} data-sort-group onFocus={rememberFocus} onBlur={forgetFocus}>
-          {accounts.map((a) => (
-            <AccountEntry
-              key={a.id}
-              account={a}
-              open={openAccount === a.id}
-              // where you are, only for the account it's in: the others' props stay the same, so they don't render
-              here={accountId === a.id && reviewCategoryId === null && !favoriteHere && !searching}
-              view={accountId === a.id && !searching ? view : null}
-              inCategory={accountId === a.id && categoryId !== null}
-              ownFolder={accountId === a.id && !searching ? ownFolder : null}
-              folders={folders}
-              unread={counts.inboxUnreadByAccount[a.id]}
-              // only the open account's folders show counts; its own slice, the same object while nothing in it moved
-              folderUnread={openAccount === a.id ? unreadByAccount.get(a.id) : undefined}
-              countTone={accountTone}
-              gmailTab={accountId === a.id && !searching ? gmailTab : null}
-              promotionsUnread={counts.tabUnread?.[tabRef(a.id, "promotions")] ?? 0}
-              socialUnread={counts.tabUnread?.[tabRef(a.id, "social")] ?? 0}
-              otherUnread={counts.tabUnread?.[tabRef(a.id, "other")] ?? 0}
-              archiveUnread={counts.viewUnread?.[viewRef(a.id, "archive")] ?? 0}
-              spamUnread={counts.viewUnread?.[viewRef(a.id, "spam")] ?? 0}
-            />
-          ))}
-        </div>
-        <button
-          type="button"
-          data-testid="sidebar-add-account"
-          onClick={() => setApp({ dialog: "addAccount" })}
-          className="mt-0.5 flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-foreground"
-        >
-          <Plus className="size-(--icon-nav)" /> {t("sidebar.addAccount")}
-        </button>
+        <AccountsSection
+          accounts={accounts}
+          openAccount={openAccount}
+          accountId={accountId}
+          here={reviewCategoryId === null && !favoriteHere && !searching}
+          view={searching ? null : view}
+          inCategory={categoryId !== null}
+          ownFolder={searching ? null : ownFolder}
+          gmailTab={searching ? null : gmailTab}
+          folders={folders}
+          counts={counts}
+          unreadByAccount={unreadByAccount}
+          countTone={accountTone}
+        />
       </div>
     </>
   );

@@ -11,6 +11,8 @@ export const TIPS = [
   "category-ai-note",
   // plan 333: a new draft after five sends: snippets and ⌘;
   "snippets",
+  // plan 443: Accounts folded with none kept: right-click the heading to keep some in view
+  "accounts-fold",
 ] as const;
 export type TipId = (typeof TIPS)[number];
 

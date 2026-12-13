@@ -47,7 +47,8 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
   // the group's own top: a scroll, or More's held rows letting go above it, moves every block alike (Codex plan review #5)
   const groupTop = () => group.getBoundingClientRect().top;
   const state: { phase: Phase; frame: number; flip: Map<HTMLElement, number> | null; focus: HTMLElement | null; done: number; resized: ResizeObserver | null } = { phase: { kind: "idle" }, frame: 0, flip: null, focus: null, done: 0, resized: null };
-  const items = () => [...group.querySelectorAll<HTMLElement>(":scope > [data-sort-id]")];
+  // plan 443: a row folded away (inert) is out of the moves; the commit places the rest around it (reorder.ts inSlots)
+  const items = () => [...group.querySelectorAll<HTMLElement>(":scope > [data-sort-id]:not([inert])")];
 
   const listen = (on: boolean) => {
     const f = on ? window.addEventListener : window.removeEventListener;

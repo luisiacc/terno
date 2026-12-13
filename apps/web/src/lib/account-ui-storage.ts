@@ -11,6 +11,7 @@ import { NO_PEOPLE_FILTER, savePeopleFilter } from "./people-filter";
 import { LEGACY_KEY, saveListFilters, STORAGE_KEY as LIST_FILTER_KEY } from "./unread-filter";
 import { forgetUsage } from "./palette-usage";
 import { forgetSeenOffers } from "./learned";
+import { forgetPinned } from "./sidebar-accounts";
 import { getApp, setApp } from "~/state/app";
 import { usePeople } from "~/state/people";
 
@@ -60,6 +61,8 @@ export function reconcileAccountsUi(accounts: readonly { id: number }[]): void {
   }
   // the palette's usage: commands that name an account that's gone (all of it, with no account left)
   forgetUsage((id) => last || gone(accountOfCommand(id)));
+  // plan 443: the accounts kept in view while Accounts is folded (the key goes with the last one)
+  forgetPinned(present);
   if (!last) return;
   // learned-rule offers seen (sender addresses and domains) and this launch's hush
   forgetSeenOffers();

@@ -10,6 +10,7 @@ import { snack } from "~/lib/snack";
 import { setApp, useApp } from "~/state/app";
 import { FolderDeleteDialog } from "./folder-delete-dialog";
 import { exportFolder } from "~/lib/export-folder";
+import { accountFocusTarget } from "~/lib/sidebar-accounts";
 
 
 /**
@@ -173,7 +174,11 @@ export function FolderNameRow({
  */
 function keepFocusAfterUnfavorite(target: FolderTarget, before: readonly FavoriteFolder[]): void {
   const id = (f: Pick<FavoriteFolder, "accountId" | "folder" | "view">) => `nav-fav-${f.accountId}-${f.folder ?? f.view}`;
-  const row = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${CSS.escape(testId)}"]`);
+  // plan 443: a row folded away (inert) can't take focus
+  const row = (testId: string) => {
+    const el = document.querySelector<HTMLElement>(`[data-testid="${CSS.escape(testId)}"]`);
+    return el && !el.closest("[inert]") ? el : null;
+  };
   const was = id(target);
   requestAnimationFrame(() => {
     const active = document.activeElement;
@@ -182,7 +187,7 @@ function keepFocusAfterUnfavorite(target: FolderTarget, before: readonly Favorit
     const at = before.findIndex((f) => id(f) === was);
     const near = [was, ...[...before.slice(at + 1), ...before.slice(0, Math.max(at, 0)).reverse()].map(id)].map(row);
     const own = target.folder !== null ? `nav-own-${target.accountId}-${target.folder}` : `nav-folder-${target.accountId}-${target.view}`;
-    const next = near.find(Boolean) ?? row(own) ?? row(`nav-account-${target.accountId}`);
+    const next = near.find(Boolean) ?? row(own) ?? accountFocusTarget(target.accountId);
     next?.focus({ preventScroll: false });
   });
 }

@@ -28,6 +28,7 @@ import { client } from "~/rpc/connection";
 import { setApp, useApp } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
 import { editSpace } from "~/lib/spaces";
+import { accountFocusTarget } from "~/lib/sidebar-accounts";
 import { openSignInMarker } from "./sign-in-notice";
 import { AccountRemoveDialog } from "./account-remove-dialog";
 
@@ -188,7 +189,8 @@ function enterSolo(id: number): void {
 export function leaveSoloKeepingFocus(id: number): void {
   leaveFocus();
   // scrolled into view if the sidebar's own scroll (restored) leaves it out (Codex code review round 2 #2)
-  requestAnimationFrame(() => (document.querySelector<HTMLElement>(`[data-testid="nav-account-${id}"]`) ?? document.querySelector<HTMLElement>('[data-testid="nav-inbox"]'))?.focus());
+  // plan 443: the row while it shows (folded away, the place it went), else the Inbox
+  requestAnimationFrame(() => (accountFocusTarget(id) ?? document.querySelector<HTMLElement>('[data-testid="nav-inbox"]'))?.focus());
 }
 
 /** A color as the account will wear it (a diamond, plan 194), in an icon's box, so its label starts on the other items' line */
