@@ -91,9 +91,10 @@ export function Reader({ tab }: { tab: ListTab }) {
     else router.replace("/mail");
   }, [outside, preview, navigation, router]);
   const listed = useMemo(() => placeOfParam(from), [from]);
-  // its drafts, read again as a composer closes (no event says the phone's own saves: Astra's step 4 review, 5, 15)
+  // its drafts, read again as a composer closes (no event says the phone's own saves: Astra's step 4 review, 5, 15), or a
+  // change to this conversation (a send), never to every other one a download brings (plan 425)
   const touched = useSyncExternalStore(composer.subscribe, composer.touched);
-  const { data: allDrafts, error: draftsError } = useRpc("drafts.list", valid && !preview ? {} : null, ["drafts", "changed"], touched);
+  const { data: allDrafts, error: draftsError } = useRpc("drafts.list", valid && !preview ? {} : null, ["drafts", threadsChanged([threadId])], touched);
   const drafts = useMemo(() => (allDrafts ?? []).filter((d) => d.threadId === threadId).sort((a, b) => b.updatedAt - a.updatedAt), [allDrafts, threadId]);
   // the AI card prepares nothing until it knows whether there's a draft here (a list that couldn't be read says none)
   const draftsRead = allDrafts !== undefined || draftsError !== null;

@@ -8,6 +8,7 @@ import { askSession } from "../../../lib/ask";
 import { useBoot } from "../../../lib/boot";
 import { aiOffer } from "../../../lib/offer";
 import { useSpace } from "../../../lib/space";
+import { useSettled } from "../../../lib/use-settled";
 import { usePalette } from "../../../theme";
 import { ASK_HISTORY_ROUTE, ASK_ROUTE } from "../../../routes";
 import { AskRow } from "../../../ui/ask-row";
@@ -21,6 +22,9 @@ import { ThreadList } from "../../../ui/thread-list";
  * under the bar. Where Ask is offered (plan 380 §6), "Ask your mail" heads the list (the words typed asked as a question)
  * and the ⋯ has the past questions.
  */
+/** how long the words hold still before the list asks (plan 425) */
+const SEARCH_SETTLE_MS = 150;
+
 export default function Search() {
   const client = useClient();
   const router = useRouter();
@@ -30,9 +34,11 @@ export default function Search() {
   const q = query.trim();
   // plan 382 §6: a search in a space looks in its accounts
   const { reads } = useSpace();
-  const source = useMemo(() => (q ? { search: { query: q, ...reads } } : null), [q, reads]);
+  // the list asks once the words hold still a moment (plan 425: not once per key); Ask's row has them as typed
+  const asked = useSettled(q, SEARCH_SETTLE_MS, "");
+  const source = useMemo(() => (asked ? { search: { query: asked, ...reads } } : null), [asked, reads]);
   // a search looks everywhere and keeps its rows where they are after an act (they show where they went)
-  const place = useMemo<ListPlace>(() => ({ view: "all", categoryId: null, reviewCategoryId: null, folder: null, query: q }), [q]);
+  const place = useMemo<ListPlace>(() => ({ view: "all", categoryId: null, reviewCategoryId: null, folder: null, query: asked }), [asked]);
   const asks = boot !== null && askOffered(aiOffer(boot));
   const ask = () => {
     // the space's Ask: its accounts only (plan 382, Astra's review, 2)
@@ -42,7 +48,7 @@ export default function Search() {
     if (q) session.ask(q);
     router.push(ASK_ROUTE as Href);
   };
-  const more = asks ? [{ key: "askHistory", label: t("palette.askHistory"), icon: "history" as const, onPress: () => router.push(ASK_HISTORY_ROUTE as Href) }] : null;
+  const more = useMemo(() => (asks ? [{ key: "askHistory", label: t("palette.askHistory"), icon: "history" as const, onPress: () => router.push(ASK_HISTORY_ROUTE as Href) }] : null), [asks, router]);
   const header = asks ? <AskRow question={q} onPress={ask} /> : null;
   return (
     <>
@@ -65,7 +71,7 @@ export default function Search() {
       />
       {/* the account button, on every tab's root (Astra's step 6 review, 5) */}
       <HeaderActions settings more={more} />
-      <ThreadList source={source} tab="search" label={t("common.search")} empty={t("list.empty.searchTitle", { query: q })} hint={<Empty inList text={t("mobile.search.hint")} />} keep place={place} header={header} />
+      <ThreadList source={source} tab="search" label={t("common.search")} empty={t("list.empty.searchTitle", { query: asked })} hint={<Empty inList text={t("mobile.search.hint")} />} keep place={place} header={header} />
     </>
   );
 }

@@ -15,6 +15,7 @@ import { metrics, usePalette } from "../theme";
 import { Pill, ripple } from "./kit";
 import { ModalPage } from "./modal-page";
 import { useReduceMotion } from "./reduce-motion";
+import { nextTask } from "../host/yield";
 
 /** the reader's type, as the native text beside it (17/24, the system face) */
 const FONT = "17px/24px -apple-system, system-ui, sans-serif";
@@ -26,7 +27,6 @@ const LINE = 24;
 // (the package's class defaults its extra props to `undefined`, which leaves `WebViewProps & undefined`: none at all)
 type NoProps = Record<never, never>;
 const Web = WebView<NoProps>;
-const yieldTo = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 /** a page the system took away this often is shown as its text instead */
 const MAX_CRASHES = 2;
 
@@ -79,7 +79,7 @@ export function MailFrame({ message, spam, remoteImages, appearance, onLink }: M
     const target = web.current;
     let live = true;
     const read = async (part: { assetId: string; filename: string; mime: string; size: number }) => joinBytes(await readAttachment(client, message.accountId, part));
-    void resolveCidSources(cids, message.attachments, read, () => live, yieldTo).then((sources) => {
+    void resolveCidSources(cids, message.attachments, read, () => live, nextTask).then((sources) => {
       if (live && sources && web.current === target) target?.injectJavaScript(picturesCall(sources.map((s) => (s ? dataUrl(s) : null))));
     });
     return () => {

@@ -134,20 +134,18 @@ export function categoryEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry |
   const boot = o.boot;
   if (!boot || !movable([thread])) return null;
   const choices = (): MenuEntry[] => [
-    ...[...boot.categories]
-      .sort((a, b) => a.position - b.position)
-      .map((c): MenuEntry => {
-        const on = inAllOf([thread], c.id);
-        return {
-          key: `c:${c.id}`,
-          label: c.name,
-          checked: on,
-          onPress: () => {
-            if (o.list) animateNextListChange();
-            answered(on ? removeFromCategory(o.client, [thread], c, o.place, o.list, SAY) : addToCategory(o.client, [thread], c, o.place, o.list, SAY), o);
-          },
-        };
-      }),
+    ...sortedCategories(boot.categories).map((c): MenuEntry => {
+      const on = inAllOf([thread], c.id);
+      return {
+        key: `c:${c.id}`,
+        label: c.name,
+        checked: on,
+        onPress: () => {
+          if (o.list) animateNextListChange();
+          answered(on ? removeFromCategory(o.client, [thread], c, o.place, o.list, SAY) : addToCategory(o.client, [thread], c, o.place, o.list, SAY), o);
+        },
+      };
+    }),
     ...(o.newCategory ? [{ key: "new", label: t("threadMenu.newCategory"), onPress: () => o.newCategory?.(thread.id) }] : []),
   ];
   return { key: "category", label: t("actions.category"), icon: "categories", note: t("threadMenu.categoryNote"), choices };
@@ -167,6 +165,14 @@ export function moveEntry(thread: ThreadSummary, o: ThreadActs): MenuEntry | nul
 
 type Choice = { kind: "category"; category: Pick<Category, "id" | "name" | "showInInbox"> } | { kind: "folder"; folder: { accountId: number; key: string; name: string } };
 
+/** the categories in their order, sorted once per catalog (plan 425: every row's menu shares it; its entries stay the row's) */
+const sorted = new WeakMap<readonly Category[], Category[]>();
+function sortedCategories(categories: readonly Category[]): Category[] {
+  let out = sorted.get(categories);
+  if (!out) sorted.set(categories, (out = [...categories].sort((a, b) => a.position - b.position)));
+  return out;
+}
+
 /** an account's folders as Move to lists them, made once per catalog (every row of a list shares it) */
 const folderChoices = new WeakMap<readonly Folder[], Map<number, { key: string; name: string; depth: number }[]>>();
 function foldersOf(folders: readonly Folder[], accountId: number) {
@@ -183,7 +189,7 @@ function foldersOf(folders: readonly Folder[], accountId: number) {
 
 /** Move to's places: the categories (all but the one it's only in), then its account's folders but the one listed */
 function moveChoices(thread: ThreadSummary, place: ListPlace, categories: readonly Category[], folders: readonly Folder[], move: (c: Choice) => void): MenuEntry[] {
-  const out: MenuEntry[] = categoryTargets(thread, [...categories].sort((a, b) => a.position - b.position)).map((c) => ({ key: `c:${c.id}`, label: c.name, onPress: () => move({ kind: "category", category: c }) }));
+  const out: MenuEntry[] = categoryTargets(thread, sortedCategories(categories)).map((c) => ({ key: `c:${c.id}`, label: c.name, onPress: () => move({ kind: "category", category: c }) }));
   const accountId = thread.accountId;
   if (accountId === undefined) return out;
   for (const f of foldersOf(folders, accountId)) {

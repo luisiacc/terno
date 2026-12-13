@@ -1,4 +1,5 @@
 import { createMemoryTransportPair, type Transport } from "@terno/core/rpc";
+import { batchChanges } from "./batch-changes";
 
 /**
  * Plan 379 §1: the phone's two mailboxes, one open at a time. `mail` is yours (never seeded, never thrown away); `demo` is
@@ -86,7 +87,8 @@ export function mailboxes<C extends MailboxClient, E extends OpenEngine = OpenEn
   function open(which: Which, client: C): void {
     const mine = ++generation;
     const [clientSide, serverSide] = createMemoryTransportPair();
-    client.attach(clientSide);
+    // the engine's download changes reach the screens gathered (plan 425)
+    client.attach(batchChanges(clientSide));
     set({ which, client, engine: "opening" });
     running = deps.start(which, serverSide).then(
       async (engine) => {
