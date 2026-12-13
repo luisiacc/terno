@@ -395,10 +395,11 @@ describe("plan 434's revision: where AI is offered, a model reads the ask", () =
   });
 
   it("Codex code review 2, 7, 8: Outlook's history, hidden text and the line introducing a quote never reach the model; an HTML-only message does", () => {
-    // Outlook: the divider and all after it go, however deep it sits
+    // Outlook: the divider and all after it go, however deep it sits; a bare forward (the reader keeps it whole) is no ask of theirs
     expect(askerText(null, `<div>Please resend the contract</div><div><div id="appendonsend"></div><hr><div id="divRplyFwdMsg"><b>From:</b> Me</div><div>The budget is attached.</div></div><p>old footer</p>`)).toBe("Please resend the contract");
-    // a preheader, hidden or display:none, and "On Tue, Ana wrote:" above a quote
-    expect(askerText(null, `<div style="display: none">Your weekly offers</div><span hidden>pre</span><div>Could you resend it?</div><div>On Tue, Mar 3, Ana &lt;ana@test.com&gt; wrote:</div><blockquote>The budget</blockquote>`)).toBe("Could you resend it?");
+    expect(askerText(null, `<div><div id="divRplyFwdMsg"><b>From:</b> Me</div><div>Could you resend the budget?</div></div><p>old footer</p>`)).toBeNull();
+    // a preheader, hidden or display:none, and "On Tue, Ana wrote:" above a quote in an inline reply (the reader keeps that whole)
+    expect(askerText(null, `<div style="display: none">Your weekly offers</div><span hidden>pre</span><div>Could you resend it?</div><div>On Tue, Mar 3, Ana &lt;ana@test.com&gt; wrote:</div><blockquote>The budget</blockquote><div>Thanks!</div>`)).toBe("Could you resend it?\nThanks!");
     // the asker's own sentence with "wrote:" in it stays
     expect(askerText(null, "<div>As Ana wrote: send the budget again</div>")).toBe("As Ana wrote: send the budget again");
     // HTML only

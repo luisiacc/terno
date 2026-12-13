@@ -2,7 +2,7 @@ import { askedFileText, fileAskCandidates, pickSentFile, readFileAsk, type AiErr
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
-import { ATTRIBUTION_WORD, QUOTES, SIGNATURE, withoutTrailingQuote } from "@terno/reader/quote-html";
+import { ATTRIBUTION_WORD, QUOTES, removeFrom, SIGNATURE, withoutTrailingQuote } from "@terno/reader/quote-html";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { useThreads } from "~/state/threads";
@@ -160,7 +160,7 @@ export function readAsk(text: string | null, html: string | null): FileAsk | nul
 
 /** what the model never reads of an HTML message: hidden text (a preheader), and what isn't text */
 const UNSEEN = "head, style, script, template, [hidden], [aria-hidden=true], [style*='display:none' i], [style*='display: none' i]";
-/** Outlook's history starts here: it and all that follows it go */
+/** Outlook's history starts here: it and all that follows it go, a bare forward's too (the reader keeps that whole) */
 const OUTLOOK_HISTORY = "#appendonsend, #divRplyFwdMsg";
 
 /**
@@ -176,8 +176,7 @@ export function askerText(text: string | null, html: string | null): string | nu
     const { body } = new DOMParser().parseFromString(`<!doctype html><body>${withoutTrailingQuote(html) ?? html}`, "text/html");
     for (const el of body.querySelectorAll(`${UNSEEN}, ${QUOTES}, ${SIGNATURE}`)) el.remove();
     const divider = body.querySelector(OUTLOOK_HISTORY);
-    for (let at: Element | null = divider; at && at !== body; at = at.parentElement) while (at.nextSibling) at.nextSibling.remove();
-    divider?.remove();
+    if (divider) removeFrom(divider, body);
     for (const el of body.querySelectorAll(BLOCKS)) el.after("\n");
     own = (body.textContent ?? "").split("\n").filter((line) => !isAttribution(line)).join("\n");
   } else if (text !== null) own = text;

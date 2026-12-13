@@ -83,7 +83,7 @@ function linesFrom(node: Node, root: Node): string[] {
 }
 
 /** Removes a node and everything after it in document order, up to the root. */
-function removeFrom(node: Node, root: Node) {
+export function removeFrom(node: Node, root: Node) {
   for (let n: Node | null = node; n && n !== root; n = n.parentNode) while (n.nextSibling) n.nextSibling.remove();
   node.parentNode?.removeChild(node);
 }
