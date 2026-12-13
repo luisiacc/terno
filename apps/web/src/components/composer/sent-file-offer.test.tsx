@@ -329,7 +329,8 @@ describe("plan 434's revision: where AI is offered, a model reads the ask", () =
   });
 
   it("no answer (out of reach, busy, Terno AI paused) lets the rules read the ask", async () => {
-    for (const kind of ["unavailable", "rate_limited", "paused"]) {
+    // cancelled: a key or the provider changed while it ran, which is no verdict either (Codex code review, round 3)
+    for (const kind of ["unavailable", "rate_limited", "paused", "cancelled"]) {
       answer = async () => { throw kindError(kind); };
       await open(thread("Could you send me the proposal again?"));
       await settle();
@@ -399,7 +400,7 @@ describe("plan 434's revision: where AI is offered, a model reads the ask", () =
     expect(askerText(null, `<div>Please resend the contract</div><div><div id="appendonsend"></div><hr><div id="divRplyFwdMsg"><b>From:</b> Me</div><div>The budget is attached.</div></div><p>old footer</p>`)).toBe("Please resend the contract");
     expect(askerText(null, `<div><div id="divRplyFwdMsg"><b>From:</b> Me</div><div>Could you resend the budget?</div></div><p>old footer</p>`)).toBeNull();
     // a preheader, hidden or display:none, and "On Tue, Ana wrote:" above a quote in an inline reply (the reader keeps that whole)
-    expect(askerText(null, `<div style="display: none">Your weekly offers</div><span hidden>pre</span><div>Could you resend it?</div><div>On Tue, Mar 3, Ana &lt;ana@test.com&gt; wrote:</div><blockquote>The budget</blockquote><div>Thanks!</div>`)).toBe("Could you resend it?\nThanks!");
+    expect(askerText(null, `<div style="display: none">Your weekly offers</div><span hidden>pre</span><div>Could you resend it?</div><div>On Tue, Mar 3, Ana &lt;ana@test.com&gt; wrote:</div><blockquote>The budget</blockquote><div>Thanks!</div>`)).toBe("Could you resend it?\n\nThanks!");
     // the asker's own sentence with "wrote:" in it stays
     expect(askerText(null, "<div>As Ana wrote: send the budget again</div>")).toBe("As Ana wrote: send the budget again");
     // HTML only
@@ -427,6 +428,24 @@ describe("plan 434's revision: where AI is offered, a model reads the ask", () =
     setApp({ settings: null });
     await open(thread("Could you send me the proposal again?"));
     expect(line()?.textContent).toMatch(/^Proposal_v3\.pdf/);
+  });
+
+  it("Codex code review, round 3: history in other languages ends their words; an introducing line sharing the ask's block takes only itself", () => {
+    expect(askerText(null, "<div>-----Messaggio originale-----</div><div>Da: Ana Ruiz</div><div>Potresti rimandare il contratto?</div>")).toBeNull();
+    expect(askerText("Grazie!\n\n-----Messaggio originale-----\nDa: Ana\nPotresti rimandare il contratto?", null)).toBe("Grazie!");
+    expect(askerText(null, "<div>Obrigado!</div><div>Em ter., 3 de mar. de 2026, Ana escreveu:</div><div>Pode mandar o contrato de novo?</div>")).toBe("Obrigado!");
+    expect(askerText(null, "<div>Could you resend the deck?<br>On Tuesday, Ana &lt;ana@test.com&gt; wrote:</div><blockquote>The plan</blockquote><div>Thanks</div>")).toBe("Could you resend the deck?\n\nThanks");
+  });
+
+  it("where the model reads the ask, the rules' reading of the HTML never runs: one parse (Codex code review, round 3)", async () => {
+    const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
+    const html = "<div>Could you send me the proposal again?</div><div class=\"gmail_quote\"><div class=\"gmail_attr\">On Tue, Me wrote:</div><blockquote class=\"gmail_quote\">Here it is</blockquote></div>";
+    await open(thread("Could you send me the proposal again?\n\nOn Tue, Me wrote:\n> Here it is", { bodyHtml: html }));
+    await settle();
+    expect(asked.map((a) => a.text)).toEqual(["Could you send me the proposal again?"]);
+    expect(line()).not.toBeNull();
+    expect(parse).toHaveBeenCalledTimes(1);
+    parse.mockRestore();
   });
 
   it("an HTML-only message asks the model (Codex code review 8)", async () => {

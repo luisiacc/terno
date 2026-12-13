@@ -16,7 +16,7 @@ const FROM_LABEL = /^(from|de|von|da|van)\s*:/i;
 const DATE_LABEL = /^(sent|date|enviado(?: el)?|enviada|fecha|gesendet|datum|envoyé|inviato|data|verzonden)\s*:/i;
 const SUBJECT_LABEL = /^(subject|asunto|betreff|objet|oggetto|assunto|onderwerp)\s*:/i;
 /** A rule line above that header, which goes with it. */
-const HEADER_RULE = /^(-{2,}\s*(original message|mensaje original|message d'origine|ursprüngliche nachricht|messaggio originale|mensagem original|oorspronkelijk bericht|forwarded message|mensaje reenviado|messaggio inoltrato|mensagem encaminhada|doorgestuurd bericht)\s*-{2,}|_{8,})$/i;
+export const HEADER_RULE = /^(-{2,}\s*(original message|mensaje original|message d'origine|ursprüngliche nachricht|messaggio originale|mensagem original|oorspronkelijk bericht|forwarded message|mensaje reenviado|messaggio inoltrato|mensagem encaminhada|doorgestuurd bericht)\s*-{2,}|_{8,})$/i;
 export const ATTRIBUTION_WORD = /(escribió|wrote|a écrit|schrieb|ha scritto|escreveu|schreef)\s*(?::|-{2,})|\b(?:schrieb|schreef) [^:]{1,200}:/i;
 const textOf = (n: Node) => n.textContent!.replace(/\s+/g, " ").trim();
 const blockOf = (n: Node) => n.parentElement?.closest("div, p, li, td, blockquote, body");

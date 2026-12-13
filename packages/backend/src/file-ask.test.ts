@@ -166,7 +166,10 @@ describe("ai.fileAsk", () => {
       const held = new Promise<void>((r) => (release = r));
       const read = backend.store.attachments.sentFiles.bind(backend.store.attachments);
       let reads = 0;
-      vi.spyOn(backend.store.attachments, "sentFiles").mockImplementation(async (q) => (++reads === blockAt && (await held), read(q)));
+      vi.spyOn(backend.store.attachments, "sentFiles").mockImplementation(async (q) => {
+        if (++reads === blockAt) await held;
+        return read(q);
+      });
       const seen = spyOnPick(backend);
       const call = renderer.call("ai.fileAsk", request);
       await vi.waitFor(() => expect(reads).toBe(blockAt));

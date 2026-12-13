@@ -2,7 +2,7 @@ import { askedFileText, fileAskCandidates, pickSentFile, readFileAsk, type AiErr
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
-import { ATTRIBUTION_WORD, QUOTES, removeFrom, SIGNATURE, stripTrailingQuote, withoutTrailingQuote } from "@terno/reader/quote-html";
+import { ATTRIBUTION_WORD, HEADER_RULE, QUOTES, removeFrom, SIGNATURE, stripTrailingQuote, withoutTrailingQuote } from "@terno/reader/quote-html";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { useThreads } from "~/state/threads";
@@ -80,8 +80,11 @@ function look(draftKey: string, accountId: number, source: number, threadId: num
   );
 }
 
-/** The model couldn't answer (no verdict on the ask itself): the rules read it instead. */
-const NO_ANSWER: ReadonlySet<AiErrorKind | undefined> = new Set<AiErrorKind | undefined>(["rate_limited", "unavailable", "timeout", "blocked", "auth", "not_configured", "paused", undefined]);
+/**
+ * The model couldn't answer (no verdict on the ask itself): the rules read it instead. A call stopped (a key or the
+ * provider changed, a setting moved) never gave one either (Codex code review, round 3).
+ */
+const NO_ANSWER: ReadonlySet<AiErrorKind | undefined> = new Set<AiErrorKind | undefined>(["rate_limited", "unavailable", "timeout", "blocked", "auth", "not_configured", "paused", "cancelled", undefined]);
 
 let tokens = 0;
 
@@ -192,7 +195,7 @@ export function askerText(text: string | null, html: string | null): string | nu
     own = body.textContent ?? "";
   } else if (text !== null) own = text;
   else return null;
-  const words = askedFileText(own).trim().slice(0, 4000);
+  const words = askedFileText(untilHistory(own)).trim().slice(0, 4000);
   return words || null;
 }
 
@@ -200,14 +203,42 @@ const BLOCKS = "br, p, div, li, tr, h1, h2, h3, h4, h5, h6, blockquote, pre";
 /** "On Friday, Ana <ana@…> wrote:" on a line of its own; "As Ana wrote: send it" is the asker's */
 const isAttribution = (line: string) => line.trim().endsWith(":") && line.length <= 400 && ATTRIBUTION_WORD.test(line);
 
-/** A quote, and the line just above it that introduces it (blank lines and breaks between them included). */
+const BLOCK = new Set(["P", "DIV", "LI", "TR", "TABLE", "UL", "OL", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "PRE"]);
+const blank = (n: Node) => (n.nodeType === 3 && !n.textContent!.trim()) || n.nodeName === "BR";
+
+/** The nodes of the last line before `end` among its siblings (back to a break or a block), going into a block that ends there. */
+function lineBefore(end: ChildNode | null): ChildNode[] {
+  let n = end;
+  while (n && blank(n)) n = n.previousSibling;
+  if (n && BLOCK.has(n.nodeName)) return n.lastChild ? lineBefore(n.lastChild) : [];
+  const line: ChildNode[] = [];
+  for (; n && n.nodeName !== "BR" && !BLOCK.has(n.nodeName); n = n.previousSibling) line.unshift(n);
+  return line;
+}
+
+/**
+ * A quote, and the line just above it that introduces it: only that line, though it shares a block with the ask
+ * ("Could you resend the deck?<br>On Tuesday, Ana wrote:", Codex code review, round 3).
+ */
 function withItsIntroduction(quote: Element): ChildNode[] {
-  const gap: ChildNode[] = [];
-  for (let n = quote.previousSibling; n; n = n.previousSibling) {
-    if ((n.nodeType === 3 && !n.textContent!.trim()) || n.nodeName === "BR") gap.push(n);
-    else return isAttribution(n.textContent!.replace(/\s+/g, " ")) ? [quote, ...gap, n] : [quote];
-  }
-  return [quote];
+  const line = lineBefore(quote.previousSibling);
+  const text = line.map((n) => n.textContent).join("").replace(/\s+/g, " ");
+  return line.length && isAttribution(text) ? [quote, ...line] : [quote];
+}
+
+/**
+ * Where history nothing marked starts, the words stop: a header rule in any language the reader knows ("-----Messaggio
+ * originale-----"), or an introducing line with no `>` under it ("Em ter., Ana escreveu:"). Codex code review, round 3.
+ */
+function untilHistory(text: string): string {
+  const lines = text.split("\n");
+  const end = lines.findIndex((line, i) => {
+    if (HEADER_RULE.test(line.trim())) return true;
+    if (!isAttribution(line)) return false;
+    const next = lines.slice(i + 1).find((l) => l.trim());
+    return !next?.trim().startsWith(">");
+  });
+  return end < 0 ? text : lines.slice(0, end).join("\n");
 }
 
 /** An HTML fragment's text, a line per block (sentences don't run into each other). */
@@ -246,8 +277,6 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
   // the body's own text: a preview flattens quoted history into what looks like a new ask (Codex code review)
   const asking = !!source && !!detail && canAsk(detail, source);
   const text = asking ? source.bodyText : null, html = asking ? source.bodyHtml ?? null : null;
-  // read again only when the source's own words change (a body arriving after its headers)
-  const ask = useMemo(() => readAsk(text, html), [text, html]);
   const draftKey = d?.key ?? null, accountId = d?.accountId ?? null, asked = source?.id ?? null;
   const key = draftKey !== null && accountId !== null && asked !== null ? lookKey(draftKey, accountId, asked) : null;
   const found = useSentFileOffers((s) => (key ? s.looks[key] : undefined));
@@ -256,6 +285,10 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
   // plan 434's revision: where AI may run for this account, a model reads the ask (in any language), so every reply that
   // can ask looks; elsewhere only an ask the rules read. A dismissed source starts nothing (Codex critique 11)
   const offered = useApp((s) => asking && fileAskOffered(s, accountId));
+  // the rules' reading, only where they decide: AI not offered, or the model gave no answer (Codex code review: no parse
+  // the model's path doesn't need); read again only when the source's own words change (a body arriving after its headers)
+  const rulesRead = !offered || (found?.status === "done" && found.ai?.status === "failed");
+  const ask = useMemo(() => (rulesRead ? readAsk(text, html) : null), [rulesRead, text, html]);
   const wanted = !dismissed && (offered ? text !== null || html !== null : !!ask);
   // one look per draft, account and source: typing starts nothing
   useEffect(() => {
