@@ -907,7 +907,7 @@ const composeSendFields = z.object({
   authoredText: z.string().max(10_000_000).optional(),
 });
 /** plan 392: somebody in To, Cc or Bcc (a Bcc-only message goes); zod 4 won't extend a refined object, so each method refines its own */
-const withRecipient = <S extends z.ZodType<{ to: unknown[]; cc: unknown[]; bcc: unknown[] }>>(schema: S) => schema.refine(hasRecipient, { message: "Add at least one recipient", path: ["to"] });
+const withRecipient = <S extends z.ZodType<{ to: unknown[]; cc: unknown[]; bcc: unknown[] }>>(schema: S) => schema.refine(hasRecipient, { error: () => t("compose.noRecipient"), path: ["to"] });
 const composeSend = withRecipient(composeSendFields);
 
 const requestId = z.string().min(1).max(64);

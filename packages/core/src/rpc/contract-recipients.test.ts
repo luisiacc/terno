@@ -1,4 +1,5 @@
 /** Plan 392: a message goes when any of To, Cc and Bcc names someone, on every compose method. */
+import { t } from "@terno/i18n";
 import { describe, expect, it } from "vitest";
 import { hasRecipient } from "../address";
 import { contract } from "./contract";
@@ -25,6 +26,8 @@ describe("recipients at the RPC boundary", () => {
     const parsed = contract[method].params.safeParse({ ...base, ...extra, to: [], cc: [], bcc: [] });
     expect(parsed.success).toBe(false);
     expect(parsed.error?.issues[0]?.path).toEqual(["to"]);
+    // in the user's language, as the composer says it
+    expect(parsed.error?.issues[0]?.message).toBe(t("compose.noRecipient"));
   });
 
   it("hasRecipient reads all three", () => {
