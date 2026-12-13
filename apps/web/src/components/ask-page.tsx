@@ -554,7 +554,7 @@ function ChoiceOptions({ typed }: { typed: string }) {
       )}
       {ask !== null && (
         <CommandItem forceMount value={"choice\u0000ask"} data-testid="ask-choice-ask" onSelect={() => askQuestion(ask)}>
-          <Sparkles />
+          <AiMark />
           <span className="min-w-0 flex-1 truncate">{t("ask.task.choice.askInstead", { words: ask })}</span>
           <ReturnMark />
         </CommandItem>
@@ -1288,7 +1288,7 @@ export function Conversation({ onBack, onClose, onNew }: { onBack: () => void; o
   return (
     <>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 ps-3 pe-2.5 text-sm" data-testid="ask-header">
-        <Sparkles className="size-[1.15em] shrink-0 text-muted-foreground" />
+        <AiMark className="size-[1.15em] shrink-0 text-muted-foreground" />
         <AskTitle title={title} draft={draft} setDraft={setDraft} focused={titleFocused} onFocusChange={setTitleFocused} peek={peek !== null} readOnly={!enabled} followUp={followUp} />
         <AskNav
           onBack={onBack}

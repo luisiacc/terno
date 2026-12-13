@@ -436,7 +436,7 @@ function AskRow() {
         className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-muted/50"
         onClick={(e) => toggleAsk(e.currentTarget)}
       >
-        <Sparkles className="text-sidebar-glyph" />
+        <AiMark className="text-sidebar-glyph" />
         {/* plan 446: what a task left waiting in Ask is seen from here: in its words in the row's place (ask446-r04), and,
             as unread mail is, its dot where the key was; work still going on, a spinner there */}
         <span className="min-w-0 flex-1 truncate text-left" data-testid="open-ask-label">{said ?? t("sidebar.ask")}</span>
