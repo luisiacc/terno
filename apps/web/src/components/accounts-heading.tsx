@@ -47,8 +47,8 @@ export function AccountsHeading({ accounts, hidden, controls }: { accounts: read
           aria-controls={controls}
           aria-describedby={folded && hidden > 0 ? countId : undefined}
           onClick={toggle}
-          // the label on Categories' line (px-2, as SectionTitle); no fill: a heading, quieter than the rows
-          className="group/heading type-section-label flex min-h-(--nav-section-h) w-full items-center gap-1.5 rounded-(--nav-radius) px-2 text-left text-muted-foreground transition-colors outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          // the label on Categories' line (px-2, as SectionTitle); on hover the rows' fill, so it reads as something to press
+          className="group/heading type-section-label flex min-h-(--nav-section-h) w-full items-center gap-1.5 rounded-(--nav-radius) px-2 text-left text-muted-foreground transition-colors outline-none hover:bg-sidebar-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <span className="min-w-0 flex-1 truncate">{t("sidebar.accounts")}</span>
           {folded && hidden > 0 && (
