@@ -45,8 +45,9 @@ test("the font field lists this Mac's families; Helvetica, typed, shows at once 
   await page.getByTestId("tab-appearance").click();
   const field = page.getByTestId("font-field");
   await field.click();
-  // more than Terno's five: the Mac's own, A–Z after them
-  await expect.poll(() => page.locator('[data-testid=font-option][data-font-option^="local:"]').count(), { timeout: 10_000 }).toBeGreaterThan(5);
+  // more than Terno's five: the Mac's own, A–Z after them. The list opens once Chromium's first queryLocalFonts() is
+  // back: ~1.4 s for this Mac's 1,317 faces in a bare Electron 45, up to ~9 s on a loaded machine, so 10 s flaked
+  await expect.poll(() => page.locator('[data-testid=font-option][data-font-option^="local:"]').count(), { timeout: 30_000 }).toBeGreaterThan(5);
   await page.keyboard.type("Helvetica");
   await expect(page.locator('[data-font-option="local:Helvetica"]')).toBeVisible();
   // plan 248 (1bb84904f): typing moves the highlight and nothing else; the app changes font once one is chosen
