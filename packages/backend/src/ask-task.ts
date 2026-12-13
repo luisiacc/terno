@@ -2,7 +2,7 @@ import { AiError, type AiTasks, type TaskTurn } from "@terno/ai";
 import { fastPath, isFullEmail, parseWhen, WRITING_REFERENCES_MAX, type AiAskResult, type AskChoice, type AskSourceRef, type AskTaskHandoff, type AskTaskPhase, type Span, type TaskPlan, type TaskRefusal } from "@terno/core";
 import { RpcError, type ParsedParamsOf } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { LOOP_REQUESTS, LOOP_TURNS, subjectKey, TaskLoop } from "./ask-task-loop";
+import { LOOP_REQUESTS, LOOP_TURNS, subjectKey, TaskLoop, type PersonHandle } from "./ask-task-loop";
 import type { BackendCore as Backend } from "./core";
 
 /**
@@ -165,10 +165,30 @@ export class TaskService {
     return [...loop.spans.values()].filter((s) => !s.indirect && s.role === "sourceSender").map((s) => s.id);
   }
 
-  /** §2: a person the plan names as the sender must have sent in that conversation, matched by their words: on every path. */
-  private senderHolds(state: TaskState, sourceId: string): boolean {
-    const loop = state.loop!;
-    return this.senderSpans(state).every((span) => [...loop.people.values()].some((p) => p.spans.has(span) && p.sent.has(sourceId)));
+  /**
+   * §2: a person the plan names as the sender must have sent in that conversation, matched by their words: on every path.
+   * `confirming`, only where the user then picks the conversation (whose sender the choice shows, so the pick says who):
+   * when nobody matches those words exactly, someone they nearly spell ("Lnea" for Lena); when nobody even nearly does (a
+   * nickname, "Tash"; a company, "la de Papel Volante"), whoever wrote in what the search found. The release eval: each
+   * of these was "not found" with the right conversation in hand.
+   */
+  private senderHolds(state: TaskState, sourceId: string, confirming = false): boolean {
+    const people = [...state.loop!.people.values()];
+    return this.senderSpans(state).every((span) => {
+      const exact = people.filter((p) => p.spans.has(span));
+      if (exact.length || !confirming) return exact.some((p) => p.sent.has(sourceId));
+      const near = people.filter((p) => p.near.has(span));
+      return (near.length ? near : people).some((p) => p.sent.has(sourceId));
+    });
+  }
+
+  /** Who the plan's sender words are: those they match exactly, else (as senderHolds' `near`) those they nearly spell. */
+  private sendersOf(state: TaskState): PersonHandle[] {
+    const people = [...state.loop!.people.values()];
+    return this.senderSpans(state).flatMap((span) => {
+      const exact = people.filter((p) => p.spans.has(span));
+      return exact.length ? exact : people.filter((p) => p.near.has(span));
+    });
   }
 
   /** A cited message as it is now: still there, in the space, with AI on, not in Spam or Trash. */
@@ -199,7 +219,7 @@ export class TaskService {
       else await loop.run(r);
     }
     if (!answer || answer.result === "notFound") return refused("notFound");
-    const offered = answer.source.filter((t) => loop.threads.has(t) && this.senderHolds(state, t));
+    const offered = answer.source.filter((t) => loop.threads.has(t) && this.senderHolds(state, t, true));
     if (answer.result === "choose" && offered.length > 1) return this.askSource(state, o.clientId, offered);
     const chosen = offered[0];
     if (!chosen) return refused("notFound");
@@ -208,10 +228,11 @@ export class TaskService {
 
   /** §3.5: the model's conversation against the ties code finds on its own, then pinned to one message. */
   private async withSource(state: TaskState, o: Run, chosen: string): Promise<AiAskResult> {
-    if (!this.senderHolds(state, chosen)) return refused("notFound");
-    const ties = this.sourceTies(state, chosen).filter((id) => this.senderHolds(state, id));
-    // more than one, or a search cut short (the one meant may be past what it showed): the user says, even of one
-    if (ties.length > 1 || state.loop?.capped) return this.askSource(state, o.clientId, ties);
+    if (!this.senderHolds(state, chosen, true)) return refused("notFound");
+    const ties = this.sourceTies(state, chosen).filter((id) => this.senderHolds(state, id, true));
+    // more than one, a search cut short (the one meant may be past what it showed), or a sender only nearly spelled
+    // (picking the conversation says it's them): the user says, even of one
+    if (ties.length > 1 || state.loop?.capped || !this.senderHolds(state, chosen)) return this.askSource(state, o.clientId, ties);
     state.source = chosen;
     const pinned = await this.pinMessage(state);
     if (!pinned) return refused("sourceGone");
@@ -246,7 +267,7 @@ export class TaskService {
     const loop = state.loop!;
     const context = await loop.readContext(state.source!);
     if (!context) return null;
-    const senders = new Set([...loop.people.values()].filter((p) => [...p.spans].some((s) => loop.spans.get(s)?.role === "sourceSender")).map((p) => p.email));
+    const senders = new Set(this.sendersOf(state).map((p) => p.email));
     if (state.sender) senders.add(state.sender);
     const newest = [...context.messages].sort((a, b) => b.date - a.date);
     // the person the user chose: their own message, still there, or nothing (never someone else's by default)
@@ -327,8 +348,19 @@ export class TaskService {
   /** §4: a reminder with a clear time on one clear email is set at once, create-only, with Undo; anything else is said. */
   private async remind(state: TaskState, o: Run): Promise<AiAskResult> {
     const { plan, pinned } = state;
-    if (!pinned || !plan.when) return refused("notFound");
+    if (!pinned) return refused("notFound");
     const now = this.b.now();
+    // no time said, or one that hangs on something (the release eval): the picker on that conversation, nothing set
+    if (!plan.when || plan.conditional) {
+      let at: number | null = null;
+      try {
+        const w = plan.when ? parseWhen(plan.when.text, { now, timeZone: state.timezone }) : null;
+        at = w?.kind === "instant" && w.at > now ? w.at : null;
+      } catch {
+        at = null;
+      }
+      return { status: "pickReminder", threadId: pinned.threadId, at };
+    }
     let when;
     try {
       when = parseWhen(plan.when.text, { now, timeZone: state.timezone });
@@ -383,7 +415,7 @@ export class TaskService {
       }
       if ("source" in picked && held.stage === "source" && state.loop) {
         // the user's pick is the source: no tie check again, but every other check still runs
-        if (!this.senderHolds(state, picked.source)) return refused("notFound");
+        if (!this.senderHolds(state, picked.source, true)) return refused("notFound");
         state.source = picked.source;
         const pinned = await this.pinMessage(state);
         if (!pinned) return refused("sourceGone");

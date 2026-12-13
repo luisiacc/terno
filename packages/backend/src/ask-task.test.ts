@@ -410,3 +410,54 @@ describe("plan 446, after the Codex review, round 2", () => {
     expect(r.instruction).toBe(sentence);
   });
 });
+
+describe("plan 446, the release eval's findings", () => {
+  const to = (t: { work: { email: string } }) => [{ name: "Luis", email: t.work.email }];
+  const reply = (who: string) => () => task({ mode: "reply", people: [{ words: who, role: "sourceSender" }], source: { topic: "the contract", latest: false, cited: null }, say: "yes" });
+
+  it("“Ana’s” is Ana: the possessive a model copies never makes her a near spelling", async () => {
+    const t = await setup();
+    const id = await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Contract draft", bodyText: "Here is the contract." });
+    await t.warm();
+    t.model.task = reply("Ana’s");
+    expect(as(await t.ask("reply to Ana’s email about the contract saying yes"), "handoff").handoff.sourceMessageId).toBe(id);
+  });
+
+  it("a sender only nearly spelled is a choice of what the search found from them, never taken alone nor lost", async () => {
+    const t = await setup();
+    const id = await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Contract draft", bodyText: "Here is the contract." });
+    await t.warm();
+    t.model.task = reply("Ana Ruis");
+    const c = as(await t.ask("reply to Ana Ruis about the contract saying yes"), "choice").choice;
+    expect(c.kind).toBe("source");
+    expect(c.options).toHaveLength(1);
+    const r = as(await t.choose(c.token, { optionId: c.options[0]!.id }), "handoff").handoff;
+    expect(r).toMatchObject({ sourceMessageId: id, to: [{ email: ANA.email }] });
+  });
+
+  it("a nickname nobody's called is a choice of what the search found, showing who sent it", async () => {
+    const t = await setup();
+    const natasha = { name: "Natasha Whyte", email: "natasha@acme.example" };
+    const id = await t.put({ accountId: t.work.id, from: natasha, to: to(t), subject: "Contract boards", bodyText: "The contract boards are ready." });
+    await t.warm();
+    t.model.task = reply("Tash");
+    const c = as(await t.ask("reply to Tash about the contract saying yes"), "choice").choice;
+    expect(c).toMatchObject({ kind: "source", options: [{ title: "Contract boards", detail: expect.stringContaining("Natasha Whyte") }] });
+    const r = as(await t.choose(c.token, { optionId: c.options[0]!.id }), "handoff").handoff;
+    expect(r).toMatchObject({ sourceMessageId: id, to: [{ email: natasha.email }] });
+  });
+
+  it("a reminder that hangs on a reply, or has no time, opens the picker on that conversation and sets nothing", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Contract draft", bodyText: "Here is the contract." });
+    await t.warm();
+    const remind = (when: string | null) => () => task({ mode: "remind", people: [{ words: "Ana", role: "sourceSender" }], source: { topic: "the contract", latest: false, cited: null }, say: null, when });
+    t.model.task = remind("tomorrow at 10");
+    const pick = as(await t.ask("remind me tomorrow at 10 if Ana hasn't answered about the contract"), "pickReminder");
+    expect(pick.at).toBe(parseWhen("tomorrow at 10", { now: NOW, timeZone: "Europe/Madrid" })!.at);
+    t.model.task = remind(null);
+    expect(as(await t.ask("remind me about Ana's email on the contract"), "pickReminder").at).toBeNull();
+    expect(await t.backend.store.reminders.list()).toEqual([]);
+  });
+});
+

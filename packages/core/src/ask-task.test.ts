@@ -95,7 +95,7 @@ describe("plan 446 §2: a plan is the user's words, checked and frozen", () => {
     expect(freezeTaskPlan(mixed, wire({ people: [{ words: "her", role: "to" }] }))).toMatchObject({ ok: true, plan: { exit: "unsupported", refusal: "mixed" } });
   });
 
-  it("each mode's roles: a reply has no 'to', a forward needs a source, a reminder needs a time", () => {
+  it("each mode's roles: a reply has no 'to', a forward needs a source, a reminder may have no time (the picker asks)", () => {
     const reply = "reply to Ana's last email about Atlas that Monday works";
     expect(freezeTaskPlan(reply, wire({ mode: "reply", people: [{ words: "Ana", role: "to" }] }))).toMatchObject({ ok: false });
     const ok = freezeTaskPlan(reply, wire({ mode: "reply", people: [{ words: "Ana", role: "sourceSender" }], source: { topic: "Atlas", latest: true, cited: null }, say: "Monday works" }));
@@ -104,7 +104,7 @@ describe("plan 446 §2: a plan is the user's words, checked and frozen", () => {
     const fwd = "forward the Atlas contract to Jo";
     expect(freezeTaskPlan(fwd, wire({ mode: "forward", people: [{ words: "Jo", role: "to" }] }))).toMatchObject({ ok: false });
     const remind = "remind me Friday at 9 about Jo's email";
-    expect(freezeTaskPlan(remind, wire({ mode: "remind", people: [{ words: "Jo", role: "sourceSender" }], source: { topic: null, latest: true, cited: null } }))).toMatchObject({ ok: false, error: expect.stringContaining("when") });
+    expect(freezeTaskPlan(remind, wire({ mode: "remind", people: [{ words: "Jo", role: "sourceSender" }], source: { topic: null, latest: true, cited: null } }))).toMatchObject({ ok: true, plan: { when: null } });
     expect(freezeTaskPlan(remind, wire({ mode: "remind", people: [{ words: "Jo", role: "sourceSender" }], source: { topic: null, latest: true, cited: null }, when: "Friday at 9" }))).toMatchObject({ ok: true });
   });
 
@@ -135,3 +135,26 @@ describe("plan 446 §2: a plan is the user's words, checked and frozen", () => {
     expect(spanOf("write to jane@x.example, saying hi", "jane@x.example")?.text).toBe("jane@x.example");
   });
 });
+
+describe("plan 446, the release eval's findings", () => {
+  it("a person's words lose the possessive a model copies with them: the name is what's looked up", () => {
+    const sentence = "forward Lena’s brand guidelines email to Jae Cho";
+    const r = freezeTaskPlan(sentence, wire({ mode: "forward", people: [{ words: "Lena’s", role: "sourceSender" }, { words: "Jae Cho", role: "to" }], source: { topic: "brand guidelines email", latest: false, cited: null } }));
+    expect(r.ok && r.plan.people.map((p) => p.span.text)).toEqual(["Lena", "Jae Cho"]);
+    const ascii = freezeTaskPlan("reply to Ana's email saying yes", wire({ mode: "reply", people: [{ words: "Ana's", role: "sourceSender" }], source: { topic: null, latest: false, cited: null }, say: "yes" }));
+    expect(ascii.ok && ascii.plan.people[0]!.span).toEqual({ text: "Ana", start: 9, end: 12 });
+  });
+
+  it("a reminder that hangs on something is conditional, in English and Spanish; a plain one isn't", () => {
+    const plan = (sentence: string, who: string, when: string) => {
+      const r = freezeTaskPlan(sentence, wire({ mode: "remind", people: [{ words: who, role: "sourceSender" }], source: { topic: null, latest: false, cited: null }, when }));
+      if (!r.ok) throw new Error(r.error);
+      return r.plan.conditional;
+    };
+    expect(plan("remind me on Monday if Lorraine hasn't sent the scan by then", "Lorraine", "on Monday")).toBe(true);
+    expect(plan("si Emilio no contesta antes del viernes recuérdame lo de la orden de compra", "Emilio", "antes del viernes")).toBe(true);
+    expect(plan("remind me tomorrow at 10 about Ana's email on the contract", "Ana", "tomorrow at 10")).toBe(false);
+    expect(plan("recuérdame mañana a las 9 el correo de Sira", "Sira", "mañana a las 9")).toBe(false);
+  });
+});
+

@@ -105,6 +105,11 @@ export interface TaskPlan {
   say: Span | null;
   when: Span | null;
   sendLater: boolean;
+  /**
+   * A reminder that hangs on something happening ("if she hasn't answered by then", "si no contesta"): never set as a plain
+   * one. The picker opens on the conversation instead, where "if nobody replies" is (plan 87), its time filled in.
+   */
+  conditional: boolean;
   /** with exit "unsupported": why, when code knows */
   refusal: TaskRefusal | null;
 }
@@ -131,6 +136,11 @@ export function spanOf(sentence: string, words: string | null | undefined): Span
 }
 
 /** Deleting, or anything like it, in the same sentence as a task: nothing runs (§4's last row). */
+/** A condition on a reminder, in English or Spanish ("si" unaccented: "sí" is yes). */
+const CONDITION = /(?<![\p{L}\p{N}])(?:if|unless|in case|only when|si|a menos que|salvo que|en caso de que|solo si)(?![\p{L}\p{N}])/iu;
+/** The sentence with these spans blanked: what's left is the user's own framing. */
+const masked = (sentence: string, spans: readonly (Span | null)[]) => spans.reduce((s, x) => (x ? s.slice(0, x.start) + " ".repeat(x.end - x.start) + s.slice(x.end) : s), sentence);
+
 const DESTRUCTIVE = /(?<![\p{L}\p{N}])(?:delete|trash|remove|unsubscribe|borra|borrar|elimina|eliminar|desuscr[ií]beme|darme\s+de\s+baja)(?![\p{L}\p{N}])/iu;
 
 export type FrozenPlan = { ok: true; plan: TaskPlan } | { ok: false; error: string };
@@ -141,7 +151,7 @@ export type FrozenPlan = { ok: true; plan: TaskPlan } | { ok: false; error: stri
  * or unsupported needs nothing more: its exit is all that's used.
  */
 export function freezeTaskPlan(sentence: string, w: TaskPlanWire, cited: ReadonlySet<string> = new Set()): FrozenPlan {
-  const base: TaskPlan = { exit: w.exit, mode: null, people: [], indirect: null, from: null, source: null, summarize: false, say: null, when: null, sendLater: false, refusal: w.exit === "unsupported" ? "unclear" : null };
+  const base: TaskPlan = { exit: w.exit, mode: null, people: [], indirect: null, from: null, source: null, summarize: false, say: null, when: null, sendLater: false, conditional: false, refusal: w.exit === "unsupported" ? "unclear" : null };
   const refuse = (refusal: TaskRefusal): FrozenPlan => ({ ok: true, plan: { ...base, exit: "unsupported", refusal } });
   if (w.exit !== "task") return { ok: true, plan: base };
   if (DESTRUCTIVE.test(sentence)) return refuse("mixed");
@@ -153,7 +163,9 @@ export function freezeTaskPlan(sentence: string, w: TaskPlanWire, cited: Readonl
     if (!s) missing.push(JSON.stringify(words));
     return s;
   };
-  const people = w.people.map((p) => ({ span: span(p.words), role: p.role }));
+  // a person's words without the possessive a model copies with them ("Lena’s email"): the name is what's looked up
+  const name = (s: Span | null): Span | null => (s && /\S['’]s$/iu.test(s.text) ? { text: s.text.slice(0, -2), start: s.start, end: s.end - 2 } : s);
+  const people = w.people.map((p) => ({ span: name(span(p.words)), role: p.role }));
   const indirect = w.indirect ? { span: span(w.indirect.words), role: w.indirect.role } : null;
   const plan: TaskPlan = {
     exit: "task",
@@ -166,8 +178,12 @@ export function freezeTaskPlan(sentence: string, w: TaskPlanWire, cited: Readonl
     say: span(w.say),
     when: span(w.when),
     sendLater: w.sendLater === true,
+    conditional: false,
     refusal: null,
   };
+  // the release eval: "remind me Monday if Lorraine hasn't sent the scan" was set as a plain reminder. Looked for outside
+  // the names and the time (a topic's own "if" only costs a picker)
+  if (plan.mode === "remind") plan.conditional = CONDITION.test(masked(sentence, [...plan.people.map((p) => p.span), plan.when]));
   if (missing.length) return { ok: false, error: `these aren't the user's exact words, copy them as typed: ${missing.join(", ")}` };
   if (plan.source?.cited && !cited.has(plan.source.cited)) return { ok: false, error: `"${plan.source.cited}" isn't in <cited>` };
   const to = [...plan.people, ...(plan.indirect ? [plan.indirect] : [])].filter((p) => p.role === "to");
@@ -189,7 +205,7 @@ export function freezeTaskPlan(sentence: string, w: TaskPlanWire, cited: Readonl
       break;
     case "remind":
       if (to.length) return { ok: false, error: 'a reminder writes to nobody: no role "to"' };
-      if (!plan.when) return { ok: false, error: "a reminder needs when" };
+      // no time said is a reminder still: the picker opens on that conversation (the release eval)
       if (!plan.source && !senders.length) return { ok: false, error: "a reminder needs the email it's about" };
       if (plan.sendLater || plan.summarize) return { ok: false, error: "a reminder neither sends nor summarizes" };
       break;
