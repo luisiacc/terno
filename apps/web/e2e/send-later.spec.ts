@@ -209,9 +209,10 @@ test.describe("send later", () => {
       for (const scheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         expect((await wcag(page, "[data-testid=send-later-popover]").analyze()).violations).toEqual([]);
-        // on: the knob on its track and the track on the menu, each at 3:1 (rating round 2: a white knob on a pale track);
-        // the track its fill alone, no lit gradient over it that these colours don't see (Codex's code review)
-        expect(await knobContrast(unless)).toBeGreaterThanOrEqual(3);
+        // on: the track on the menu at 3:1, and in light the knob on its track too (rating round 2: a white knob on a pale
+        // track). In dark the knob is the owner's light grey, noticeable at about 2:1 and not held to 3:1 (main's 1cff9e520).
+        // The track its fill alone, no lit gradient over it that these colours don't see (Codex's code review)
+        expect(await knobContrast(unless)).toBeGreaterThanOrEqual(scheme === "light" ? 3 : 1.5);
         expect(await unless.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe("none");
         expect(await trackContrast(unless)).toBeGreaterThanOrEqual(3);
       }
