@@ -4007,6 +4007,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "ask.task.sourceGone": "Esa conversación ya no está, así que no puse nada.",
   "ask.task.hasReminder": "Esa conversación ya tiene un recordatorio. Cámbialo desde la conversación.",
   "ask.task.needsTime": "Di cuándo enviarlo, como «mañana a las 9».",
+  "ask.task.replyElsewhere": "Las respuestas a este correo van a {who}, así que te dejé la respuesta para que la escribas tú. Revisa primero a quién va.",
+  "ask.task.pickReminder": "Elegir cuándo recordártelo",
   "ask.task.draftExists": "Esta conversación ya tiene un borrador, así que lo abrí tal como estaba.",
   "ask.reading": { one: "Leyendo # correo…", other: "Leyendo # correos…" },
   "ask.lookingShort": "Buscando en tu correo",

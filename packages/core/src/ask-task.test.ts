@@ -118,4 +118,14 @@ describe("plan 446 §2: a plan is the user's words, checked and frozen", () => {
   it("a question, a filing or unsupported keeps only its exit", () => {
     expect(freezeTaskPlan("archive old mail", wire({ exit: "filing", people: [{ words: "x", role: "to" }] }))).toEqual({ ok: true, plan: expect.objectContaining({ exit: "filing", mode: null, people: [] }) });
   });
+
+  it("Codex review: a span is whole words, and an address whole: never a shorter address or name inside the user's", () => {
+    const sentence = "write to jo.smith@example.com and Samantha saying hi";
+    expect(spanOf(sentence, "smith@example.com")).toBeNull();
+    expect(spanOf(sentence, "jo.smith@example")).toBeNull();
+    expect(spanOf(sentence, "jo.smith@example.com")?.text).toBe("jo.smith@example.com");
+    expect(spanOf(sentence, "Sam")).toBeNull();
+    expect(spanOf("reply to Ana's email.", "Ana")?.text).toBe("Ana");
+    expect(spanOf("write to Ana.", "Ana")?.text).toBe("Ana");
+  });
 });

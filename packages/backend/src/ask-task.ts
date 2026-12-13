@@ -17,6 +17,8 @@ import type { BackendCore as Backend } from "./core";
 const CHOICE_TTL_MS = 15 * 60_000;
 /** what all clients can leave waiting: a client's new task replaces its own */
 const PENDING_MAX = 32;
+/** what a choice offers at most: more is typed (an address) rather than listed (Codex review: bounded work) */
+const CHOICES_MAX = 8;
 /** §3.5: with `latest`, the newest conversation wins unless one of the same subject is this close to it */
 const SIBLING_MS = 24 * 3_600_000;
 
@@ -36,6 +38,8 @@ interface Pinned {
   subject: string;
   from: Person;
   own: boolean;
+  /** everyone not the user who wrote in that conversation: who "whoever sent it" may mean */
+  senders: Person[];
 }
 
 /** Where a task stands: what's frozen, and what code has settled so far. */
@@ -52,6 +56,8 @@ interface TaskState {
   pinned?: Pinned;
   /** who it's to (a new email or a forward) */
   person?: Person;
+  /** whose message it is, when the user's words named them only by what they sent and the conversation has several */
+  sender?: string;
   accountId?: number;
 }
 
@@ -60,7 +66,8 @@ type Option = { person: Person } | { account: number } | { source: string };
 interface Pending {
   clientId: string;
   state: TaskState;
-  stage: AskChoice["kind"];
+  /** `sender`: which of a conversation's people the user meant by what they sent (shown as a person choice) */
+  stage: AskChoice["kind"] | "sender";
   options: Map<string, Option>;
   expires: number;
 }
@@ -116,7 +123,9 @@ export class TaskService {
     // the task's destination is pinned for it: a Settings change mid-task stops it (the request's own checks)
     const ai = await this.b.aiService.forTask("askTask", { foreground: true });
     const accounts = await this.eligible(o.scope);
-    const cited = [...o.cited].map(([id, s]) => ({ id, from: s.fromName ? `${s.fromName} <${s.fromEmail}>` : s.fromEmail, subject: s.subject, date: new Date(s.date).toISOString().slice(0, 10) }));
+    // a citation is checked again before the model hears of it: moved to Spam or Trash, out of the space or AI off, it's gone
+    const live = await this.citableOf(o.cited, o.scope);
+    const cited = [...live].map(([id, s]) => ({ id, from: s.fromName ? `${s.fromName} <${s.fromEmail}>` : s.fromEmail, subject: s.subject, date: new Date(s.date).toISOString().slice(0, 10) }));
     const plan = await ai.planTask({ sentence: o.sentence, today: o.today, timezone: o.timezone, accounts: accounts.map((a) => ({ name: a.displayName, address: a.email })), ...(o.earlier.length ? { earlier: o.earlier } : {}), ...(cited.length ? { cited } : {}) }, o.signal);
     if (o.signal.aborted) throw cancelled();
     if (plan.exit === "question") return { status: "question" };
@@ -127,16 +136,37 @@ export class TaskService {
     const loop = this.loopFor(state, o);
     state.loop = loop;
     // a reply to a message cited earlier skips the loop once the citation still holds (§2)
-    const ref = plan.source?.cited ? o.cited.get(plan.source.cited) : undefined;
+    const ref = plan.source?.cited ? live.get(plan.source.cited) : undefined;
     if (plan.source?.cited) {
       if (!ref || !(await this.citable(ref, o.scope))) return refused("sourceGone");
       state.source = loop.seedCited(ref);
+      await loop.findPeople(this.senderSpans(state));
+      if (!this.senderHolds(state, state.source)) return refused("notFound");
       const pinned = await this.pinMessage(state, ref.messageId);
       if (!pinned) return refused("sourceGone");
       state.pinned = pinned;
       return this.proceed(state, o);
     }
     return this.search(state, o, ai);
+  }
+
+  private async citableOf(cited: ReadonlyMap<string, AskSourceRef>, scope: Scope): Promise<Map<string, AskSourceRef>> {
+    const refs = [...cited].filter(([, r]) => this.b.gate.ai(r.accountId) && (scope === null || scope.has(r.accountId)));
+    if (!refs.length) return new Map();
+    const states = await this.b.store.ask.sourceStates(refs.map(([, r]) => r.messageId));
+    return new Map(refs.filter(([, r]) => states.get(r.messageId)?.state === "ok"));
+  }
+
+  /** The loop's ids for the person the user named as the email's sender. */
+  private senderSpans(state: TaskState): string[] {
+    const loop = state.loop!;
+    return [...loop.spans.values()].filter((s) => !s.indirect && s.role === "sourceSender").map((s) => s.id);
+  }
+
+  /** §2: a person the plan names as the sender must have sent in that conversation, matched by their words: on every path. */
+  private senderHolds(state: TaskState, sourceId: string): boolean {
+    const loop = state.loop!;
+    return this.senderSpans(state).every((span) => [...loop.people.values()].some((p) => p.spans.has(span) && p.sent.has(sourceId)));
   }
 
   /** A cited message as it is now: still there, in the space, with AI on, not in Spam or Trash. */
@@ -167,7 +197,7 @@ export class TaskService {
       else await loop.run(r);
     }
     if (!answer || answer.result === "notFound") return refused("notFound");
-    const offered = answer.source.filter((t) => loop.threads.has(t));
+    const offered = answer.source.filter((t) => loop.threads.has(t) && this.senderHolds(state, t));
     if (answer.result === "choose" && offered.length > 1) return this.askSource(state, o.clientId, offered);
     const chosen = offered[0];
     if (!chosen) return refused("notFound");
@@ -176,19 +206,12 @@ export class TaskService {
 
   /** §3.5: the model's conversation against the ties code finds on its own, then pinned to one message. */
   private async withSource(state: TaskState, o: Run, chosen: string): Promise<AiAskResult> {
-    const loop = state.loop!;
-    const ties = this.sourceTies(state, chosen);
+    if (!this.senderHolds(state, chosen)) return refused("notFound");
+    const ties = this.sourceTies(state, chosen).filter((id) => this.senderHolds(state, id));
     if (ties.length > 1) return this.askSource(state, o.clientId, ties);
     state.source = chosen;
     const pinned = await this.pinMessage(state);
     if (!pinned) return refused("sourceGone");
-    // §2: a person the plan names must be on that conversation as its sender, matched by their words, not the model's say
-    const sender = state.plan.people.find((p) => p.role === "sourceSender");
-    if (sender) {
-      const ref = [...loop.spans.values()].find((s) => s.span === sender.span)!;
-      const matched = [...loop.people.values()].filter((p) => p.spans.has(ref.id) && p.sent.has(chosen));
-      if (!matched.length) return refused("notFound");
-    }
     state.pinned = pinned;
     return this.proceed(state, o);
   }
@@ -204,6 +227,8 @@ export class TaskService {
     const sender = [...loop.people.values()].find((p) => p.sent.has(chosen) && [...p.spans].some((s) => loop.spans.get(s)?.role === "sourceSender"));
     const others = [...loop.searched].filter((id) => id !== chosen && (!sender || sender.sent.has(id) || sender.on.has(id)));
     const at = (id: string) => loop.threads.get(id)!.lastDate;
+    // a search cut short may not have shown the one meant: every conversation it did show with that person is a tie
+    if (loop.capped) return [chosen, ...others];
     const sameSubject = others.filter((id) => subjectKey(loop.threads.get(id)!.subject) === key);
     // `latest`: a newer one the searches found with that person was maybe meant; a same-subject one a day away too
     const ties = state.plan.source?.latest ? others.filter((id) => at(id) > pick.lastDate || (sameSubject.includes(id) && Math.abs(at(id) - pick.lastDate) <= SIBLING_MS)) : sameSubject;
@@ -219,10 +244,13 @@ export class TaskService {
     const context = await loop.readContext(state.source!);
     if (!context) return null;
     const senders = new Set([...loop.people.values()].filter((p) => [...p.spans].some((s) => loop.spans.get(s)?.role === "sourceSender")).map((p) => p.email));
+    if (state.sender) senders.add(state.sender);
     const newest = [...context.messages].sort((a, b) => b.date - a.date);
     const m = messageId !== undefined ? newest.find((x) => x.id === messageId) : (newest.find((x) => !x.own && senders.has(x.fromEmail.toLowerCase())) ?? newest.find((x) => !x.own) ?? newest[0]);
     if (!m) return null;
-    return { messageId: m.id, threadId: context.threadId, accountId: context.accountId, subject: context.subject, from: { name: m.fromName, email: m.fromEmail.toLowerCase() }, own: m.own };
+    const people = new Map<string, Person>();
+    for (const x of newest) if (!x.own && !people.has(x.fromEmail.toLowerCase())) people.set(x.fromEmail.toLowerCase(), { name: x.fromName, email: x.fromEmail.toLowerCase() });
+    return { messageId: m.id, threadId: context.threadId, accountId: context.accountId, subject: context.subject, from: { name: m.fromName, email: m.fromEmail.toLowerCase() }, own: m.own, senders: [...people.values()] };
   }
 
   /** What's left once the source is settled: who it's to, which account, then the composer or the reminder. */
@@ -230,7 +258,10 @@ export class TaskService {
     const { plan } = state;
     const mode = plan.mode!;
     if (state.pinned && (!this.b.gate.ai(state.pinned.accountId) || (state.scope !== null && !state.scope.has(state.pinned.accountId)))) return refused("sourceGone");
-    if (mode === "remind") return this.remind(state);
+    // §2: "whoever sent it" in a conversation several people wrote in is theirs to say, never the newest's by default
+    if (state.plan.indirect && state.pinned && state.sender === undefined && !state.plan.people.some((p) => p.role === "sourceSender") && state.pinned.senders.length > 1)
+      return this.ask(state, o.clientId, { kind: "person", label: state.plan.indirect.span.text, suggested: false, allowEmail: false }, state.pinned.senders.map((person) => ({ person })), "sender");
+    if (mode === "remind") return this.remind(state, o);
     if (mode === "new" || mode === "forward") {
       if (!state.person) {
         const to = await this.recipient(state, o);
@@ -254,7 +285,8 @@ export class TaskService {
       else return this.ask(state, o.clientId, { kind: "from", label: plan.from?.text ?? null, suggested: false, allowEmail: false }, picked);
     }
     if (o.signal.aborted) throw cancelled();
-    const to = mode === "reply" ? [] : [state.person!];
+    // a reply's person is the pinned message's sender: the composer's own envelope is checked against it before writing
+    const to = mode === "reply" ? [state.pinned!.from] : [state.person!];
     const handoff: AskTaskHandoff = {
       mode,
       accountId: state.accountId,
@@ -266,6 +298,7 @@ export class TaskService {
       instruction: plan.say?.text ?? (plan.summarize ? state.sentence : null),
       sendAt: this.sendAt(state),
       referenceMessageIds: mode === "new" && state.pinned ? [state.pinned.messageId] : [],
+      accounts: state.scope === null ? null : [...state.scope],
     };
     return { status: "handoff", handoff };
   }
@@ -281,12 +314,12 @@ export class TaskService {
       return this.ask(state, o.clientId, { kind: "person", label: literal.span.text, suggested: found.kind === "suggested", allowEmail: true }, found.people.map((person) => ({ person })));
     }
     // §2: an indirect person is the source's own sender: one, or a choice among that conversation's people, never anyone else
-    if (plan.indirect?.role === "to" && state.pinned && !state.pinned.own) return state.pinned.from;
+    if (plan.indirect?.role === "to" && state.pinned && !state.pinned.own && (state.pinned.senders.length === 1 || state.sender === state.pinned.from.email)) return state.pinned.from;
     return this.ask(state, o.clientId, { kind: "person", label: plan.indirect?.span.text ?? null, suggested: false, allowEmail: true }, []);
   }
 
   /** §4: a reminder with a clear time on one clear email is set at once, create-only, with Undo; anything else is said. */
-  private async remind(state: TaskState): Promise<AiAskResult> {
+  private async remind(state: TaskState, o: Run): Promise<AiAskResult> {
     const { plan, pinned } = state;
     if (!pinned || !plan.when) return refused("notFound");
     const now = this.b.now();
@@ -297,6 +330,8 @@ export class TaskService {
       when = null;
     }
     if (!when || when.kind !== "instant" || when.at <= now) return { status: "pickReminder", threadId: pinned.threadId, at: when?.at !== undefined && when.at > now ? when.at : null };
+    // Stop, up to the write: once written, it's said with its Undo (Codex review)
+    if (o.signal.aborted) throw cancelled();
     // checked again as it's set: the thread there, and no reminder it had replaced
     const set = await this.b.reminders.set([pinned.threadId], when.at, "always", { ifAbsent: true });
     if (!set) return refused("unclear");
@@ -323,6 +358,14 @@ export class TaskService {
       }
       const picked = held.options.get(p.selection.optionId);
       if (!picked) throw new RpcError("BAD_REQUEST", L("errors.ai.askChoiceGone"));
+      if ("person" in picked && held.stage === "sender") {
+        // the person meant: their own message in that conversation is the one it's about
+        state.sender = picked.person.email;
+        const pinned = await this.pinMessage(state);
+        if (!pinned) return refused("sourceGone");
+        state.pinned = pinned;
+        return await this.proceed(state, o);
+      }
       if ("person" in picked && held.stage === "person") {
         state.person = picked.person;
         return await this.proceed(state, o);
@@ -333,6 +376,7 @@ export class TaskService {
       }
       if ("source" in picked && held.stage === "source" && state.loop) {
         // the user's pick is the source: no tie check again, but every other check still runs
+        if (!this.senderHolds(state, picked.source)) return refused("notFound");
         state.source = picked.source;
         const pinned = await this.pinMessage(state);
         if (!pinned) return refused("sourceGone");
@@ -405,11 +449,12 @@ export class TaskService {
   }
 
   /** A question back to the user, held under a single-use token until it's answered, replaced or stale. */
-  private async ask(state: TaskState, clientId: string, about: Omit<AskChoice, "options" | "token">, from: readonly Option[] | Map<string, Option>): Promise<AiAskResult> {
-    const options = from instanceof Map ? from : new Map(from.map((p, i) => [`o${i + 1}`, p] as const));
+  private async ask(state: TaskState, clientId: string, about: Omit<AskChoice, "options" | "token">, from: readonly Option[] | Map<string, Option>, stage: Pending["stage"] = about.kind): Promise<AiAskResult> {
+    // best first, as found; past a handful the user types more (an address where one can be typed)
+    const options = new Map([...(from instanceof Map ? from : new Map(from.map((p, i) => [`o${i + 1}`, p] as const)))].slice(0, CHOICES_MAX));
     const accounts = new Map((await this.b.store.accounts.list()).map((a) => [a.id, a]));
     const token = globalThis.crypto.randomUUID();
-    this.pending.set(token, { clientId, state, stage: about.kind, options, expires: this.b.now() + CHOICE_TTL_MS });
+    this.pending.set(token, { clientId, state, stage, options, expires: this.b.now() + CHOICE_TTL_MS });
     while (this.pending.size > PENDING_MAX) this.pending.delete(this.pending.keys().next().value!);
     const shown = [...options].map(([id, v]) => {
       if ("person" in v) return { id, title: v.person.name || v.person.email, detail: v.person.email };

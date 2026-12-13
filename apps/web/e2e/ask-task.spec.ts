@@ -13,12 +13,13 @@ const SHOTS = process.env.ASK_TASK_SHOTS;
 const snackWith = (page: Page, text: string | RegExp) => page.locator("[data-testid=snack]").filter({ hasText: text });
 
 let unique = 0;
-function message(accountId: number, o: { from: { name: string; email: string }; to: { name: string; email: string }; subject: string; body: string; at: number; mine?: boolean }): IncomingMessage {
+function message(accountId: number, o: { from: { name: string; email: string }; to: { name: string; email: string }; subject: string; body: string; at: number; mine?: boolean; replyTo?: { name: string; email: string }[] }): IncomingMessage {
   const key = `ask-task-${++unique}`;
   return {
     accountId, providerMsgId: key, providerThreadId: `thread-${key}`, rfcMessageId: `<${key}@ask-task.test>`, inReplyTo: null, references: [],
     from: o.from, to: [o.to], cc: [], bcc: [], subject: o.subject, date: o.at, snippet: o.body.slice(0, 80), bodyText: o.body, bodyHtml: null, bodyState: "full", listId: null,
     isRead: true, isStarred: false, inInbox: !o.mine, isSent: !!o.mine, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 800,
+    ...(o.replyTo ? { replyTo: o.replyTo } : {}),
   };
 }
 
@@ -32,6 +33,7 @@ async function seed(page: Page, server: DevServerFixture) {
       message(a.id, { from: me, to: { name: "Sam Esterin", email: "sam@northbridge.example" }, subject: "Kickoff", body: "Good to meet you today.", at: E2E_NOW - 5 * 86_400_000, mine: true }),
       message(a.id, { from: me, to: { name: "Sam Esterin", email: "sam.esterin@home.example" }, subject: "Weekend", body: "See you Saturday.", at: E2E_NOW - 4 * 86_400_000, mine: true }),
       message(a.id, { from: { name: "Ana Ruiz", email: "ana@ruiz.example" }, to: me, subject: "Lease contract", body: "Here is the lease contract for you to sign.", at: E2E_NOW - 3_600_000 }),
+      message(a.id, { from: { name: "Carla Vega", email: "carla@venue.example" }, to: me, subject: "Venue quote", body: "Our venue quote for the offsite.", at: E2E_NOW - 7_200_000, replyTo: [{ name: "Bookings", email: "bookings@venue.example" }, { name: "Billing", email: "billing@venue.example" }] }),
     ],
     { applyFilters: false, now: E2E_NOW, classifier: null },
   );
@@ -93,5 +95,13 @@ test.describe("Ask does tasks (plan 446)", () => {
     await expect.poll(async () => JSON.stringify(await server.backend.store.drafts.list())).toContain("ana@ruiz.example");
     await expect(page.getByTestId("compose-body").first()).toContainText("I'll sign it Monday");
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/reply-light.png` });
+    await page.getByTestId("compose-discard").first().click();
+    await expect.poll(async () => (await server.backend.store.drafts.list()).length).toBe(0);
+
+    // a reply that would go elsewhere (Reply-To) opens for the user to look at, and nothing is written in it
+    await ask(page, "reply to Carla's email about the venue quote saying we accept");
+    await expect(snackWith(page, "Replies to this email go to")).toBeVisible();
+    await expect(page.getByTestId("recipient-chip")).toHaveText(["Bookings", "Billing"]);
+    await expect(page.getByTestId("compose-body").first()).not.toContainText("we accept");
   });
 });

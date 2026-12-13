@@ -18,7 +18,7 @@ import { Marked } from "~/components/match-mark";
 import { answerBlocks, boldParts, citationRuns, unlinkedClaims } from "~/lib/ask-citations";
 import { cn } from "@terno/ui/lib/utils";
 import { imeKey } from "~/lib/ime-escape";
-import { answerChoice, askConfigChanged, askPlace, askQuestion, atTurnLimit, openTaskDraft, type AskRunning, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
+import { answerChoice, askConfigChanged, askPlace, askQuestion, atTurnLimit, openReady, type AskRunning, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
 import { pinAnswer, unpinAnswer } from "~/lib/pinned-ask";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
 import { listDate } from "~/lib/format";
@@ -458,11 +458,12 @@ function ChoiceOptions() {
 function ReadyDraft() {
   const ready = useAsk((s) => s.readyDraft);
   if (!ready) return null;
-  const to = ready.handoff.to[0];
+  const to = "handoff" in ready ? ready.handoff.to[0] : undefined;
   return (
     <CommandGroup forceMount value="ask-ready-draft">
-      <CommandItem forceMount value="ask-open-draft" data-testid="ask-open-draft" onSelect={() => openTaskDraft(ready.handoff, ready.question)}>
-        <Mail /> <span className="truncate">{t("ask.task.openDraft", { name: to ? to.name || to.email : "" })}</span>
+      <CommandItem forceMount value="ask-open-draft" data-testid="ask-open-draft" onSelect={() => openReady(ready)}>
+        {"handoff" in ready ? <Mail /> : <Clock />}
+        <span className="truncate">{"handoff" in ready ? t("ask.task.openDraft", { name: to ? to.name || to.email : "" }) : t("ask.task.pickReminder")}</span>
       </CommandItem>
     </CommandGroup>
   );
@@ -1044,7 +1045,7 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
   const sourceCount = running ? 0 : (last?.sources.length ?? 0);
   const sources = sourceCount > 0;
   // plan 446: a task's question back takes the sources' place under the conversation until it's answered
-  const choiceShown = useAsk((s) => (s.choice?.choice.options.length ?? 0) > 0);
+  const choiceShown = useAsk((s) => (s.choice?.choice.options.length ?? 0) > 0 || s.readyDraft !== null);
   // plan 161, pass 3: the history is a quiet control at the end of the keys' line, not a row of its own (plan 270: New
   // question went up beside the question)
   const where: Where = peek ? "peek" : titleFocused ? (retitled && enabled ? "titleChanged" : "title") : walking && chosen !== null ? "walking" : "asking";
@@ -1094,6 +1095,7 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
           {choiceShown ? (
             <CommandList label={t("ask.task.choice.rows")} data-testid="ask-choice-list" className="max-h-[8.375rem] shrink-0 overflow-y-auto border-t border-border/60 px-1.5 pt-1.5 pb-1.5">
               <ChoiceOptions />
+              <ReadyDraft />
             </CommandList>
           ) : null}
           {choiceShown && <ChoiceHint />}

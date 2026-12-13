@@ -85,7 +85,7 @@ describe("plan 446: a new email from a sentence", () => {
     await t.sent(t.home.id, SAM_WORK);
     await t.warm();
     const r = as(await t.ask(SAM), "handoff");
-    expect(r.handoff).toEqual({ mode: "new", accountId: t.home.id, to: [{ name: "Sam Estrein", email: "sam@northbridge.example" }], sourceMessageId: null, threadId: null, instruction: "we will give him an update this week", sendAt: null, referenceMessageIds: [] });
+    expect(r.handoff).toEqual({ mode: "new", accountId: t.home.id, to: [{ name: "Sam Estrein", email: "sam@northbridge.example" }], sourceMessageId: null, threadId: null, instruction: "we will give him an update this week", sendAt: null, referenceMessageIds: [], accounts: null });
     // the shortcut: no search planner, one task call, and nothing of the mail in it
     expect(t.model.requests.map((q) => q.schema?.name)).toEqual(["ask_task"]);
     expect(promptText(t.model.requests[0]!.messages[0]!.content)).not.toContain("northbridge");
@@ -185,7 +185,7 @@ describe("plan 446: a reply, and a reminder, on an email the loop finds", () => 
     await t.warm();
     t.model.task = replyPlan;
     const r = as(await t.ask(REPLY), "handoff").handoff;
-    expect(r).toMatchObject({ mode: "reply", accountId: t.work.id, sourceMessageId: id, instruction: "I'll sign it Monday", to: [] });
+    expect(r).toMatchObject({ mode: "reply", accountId: t.work.id, sourceMessageId: id, instruction: "I'll sign it Monday", to: [{ email: "ana@ruiz.example" }] });
     expect(r.threadId).toEqual(expect.any(Number));
     expect(t.model.requests.map((q) => q.schema?.name)).toEqual(["ask_task", "ask_task_turn", "ask_task_turn"]);
   });
@@ -244,5 +244,105 @@ describe("plan 446: a reply, and a reminder, on an email the loop finds", () => 
     const sentence = "summarize the contract and send it to Jo";
     const r = as(await t.ask(sentence), "handoff").handoff;
     expect(r).toMatchObject({ mode: "new", accountId: t.work.id, to: [{ email: "jo@park.example" }], referenceMessageIds: [id], instruction: sentence });
+  });
+});
+
+describe("plan 446, after the Codex review", () => {
+  const REPLY = "reply to Ana's email about the contract saying I'll sign it Monday";
+  const replyPlan = () => task({ mode: "reply", people: [{ words: "Ana", role: "sourceSender" }], source: { topic: "the contract", latest: false, cited: null }, say: "I'll sign it Monday" });
+  const to = (t: { work: { email: string } }) => [{ name: "Luis", email: t.work.email }];
+
+  it("a reply's person is the email's sender, for the composer's envelope to be checked against; the space goes with the handoff", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Contract draft", bodyText: "Here is the contract." });
+    await t.warm();
+    t.model.task = replyPlan;
+    const r = as(await t.ask(REPLY, { accounts: [t.work.id] }), "handoff").handoff;
+    expect(r.to).toEqual([{ name: "Ana Ruiz", email: "ana@ruiz.example" }]);
+    expect(r.accounts).toEqual([t.work.id]);
+    expect(as(await t.ask(REPLY), "handoff").handoff.accounts).toBeNull();
+  });
+
+  it("someone else's conversation on the topic is never offered, nor picked, for a sender the user named", async () => {
+    const t = await setup();
+    const ana = await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Contract", bodyText: "My contract.", date: NOW - 3 * 86_400_000 });
+    await t.put({ accountId: t.work.id, from: { name: "Bob Lee", email: "bob@lee.example" }, to: to(t), subject: "Contract", bodyText: "Bob's contract.", date: NOW - 86_400_000 });
+    await t.warm();
+    t.model.task = replyPlan;
+    // the model is shown both, and answers with Bob's (the newest, t1): Ana's is the only one it may be
+    t.model.turn = (req) => searchThenPick(req, "t2");
+    expect(as(await t.ask(REPLY), "handoff").handoff.sourceMessageId).toBe(ana);
+    t.model.turn = (req) => searchThenPick(req, "t1");
+    expect(as(await t.ask(REPLY), "unsupported").reason).toBe("notFound");
+  });
+
+  it("\"whoever sent it\" in a conversation several people wrote in asks which of them; the pick is the one written to", async () => {
+    const t = await setup();
+    const first = await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Acme invoice", bodyText: "The Acme invoice, attached.", providerThreadId: "acme", rfcMessageId: "<acme-1@t>", date: NOW - 2 * 86_400_000 });
+    expect(first).toBeGreaterThan(0);
+    await t.put({ accountId: t.work.id, from: { name: "Bob Lee", email: "bob@lee.example" }, to: to(t), subject: "Re: Acme invoice", bodyText: "Thanks!", providerThreadId: "acme", rfcMessageId: "<acme-2@t>", inReplyTo: "<acme-1@t>", references: ["<acme-1@t>"], date: NOW - 86_400_000 });
+    await t.warm();
+    t.model.plan = () => ({ kind: "task", reach: "best", queries: [] });
+    t.model.task = () => task({ mode: "new", people: [], indirect: { words: "whoever sent the Acme invoice", role: "to" }, source: { topic: "the Acme invoice", latest: false, cited: null }, say: "it's paid" });
+    t.model.turn = (req) => {
+      const seen = promptText(req.messages[0]!.content);
+      return /\bt1: "/.test(seen) ? { findPeople: [], searchThreads: [], readThread: [], answer: { result: "ready", source: ["t1"], to: [], sourceSender: [] } } : { findPeople: [], searchThreads: [{ terms: ["acme"], ...noQuery }], readThread: [], answer: null };
+    };
+    const c = as(await t.ask("write to whoever sent the Acme invoice that it's paid"), "choice").choice;
+    expect(c).toMatchObject({ kind: "person", allowEmail: false });
+    expect(c.options.map((o) => o.detail).sort()).toEqual(["ana@ruiz.example", "bob@lee.example"]);
+    // nobody wrote to Ana from either account: which one sends is theirs too
+    const from = as(await t.choose(c.token, { optionId: c.options.find((o) => o.detail === "ana@ruiz.example")!.id }), "choice").choice;
+    const r = as(await t.choose(from.token, { optionId: from.options.find((o) => o.detail === t.work.email)!.id }), "handoff").handoff;
+    expect(r.to).toEqual([{ name: "Ana Ruiz", email: "ana@ruiz.example" }]);
+  });
+
+  it("a search cut short can't pick alone: what it showed from that person is a choice, and a choice is a handful", async () => {
+    const t = await setup();
+    for (let i = 0; i < 24; i++) await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: `Contract ${i}`, bodyText: `Contract number ${i}.`, date: NOW - (i + 1) * 3_600_000 });
+    await t.warm();
+    t.model.task = replyPlan;
+    const c = as(await t.ask(REPLY), "choice").choice;
+    expect(c.kind).toBe("source");
+    expect(c.options.length).toBeGreaterThan(1);
+    expect(c.options.length).toBeLessThanOrEqual(8);
+  });
+
+  it("many people one name fits: a handful offered, the rest typed", async () => {
+    const t = await setup();
+    for (let i = 0; i < 12; i++) await t.sent(t.work.id, { name: `Sam Number${i}`, email: `sam${i}@many.example` });
+    await t.warm();
+    t.model.task = () => task({ people: [{ words: "sam", role: "to" }], say: "the deck is ready" });
+    const c = as(await t.ask("write to sam that the deck is ready"), "choice").choice;
+    expect(c).toMatchObject({ kind: "person", allowEmail: true });
+    expect(c.options).toHaveLength(8);
+  });
+
+  it("a citation moved to Spam is never told to the model, nor followed", async () => {
+    const t = await setup();
+    const id = await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "SPAMCANARY lease", bodyText: "x", isSpam: true, inInbox: false });
+    // a model cites only what it's shown
+    t.model.task = (req) => (promptText(req.messages[0]!.content).includes("<cited>") ? task({ mode: "reply", people: [], source: { topic: null, latest: false, cited: "c1" }, say: "yes" }) : task({ exit: "unsupported", mode: null, people: [], say: null }));
+    const cited = new Map([["c1", { messageId: id, threadId: 0, accountId: t.work.id, fromName: "Ana Ruiz", fromEmail: "ana@ruiz.example", subject: "SPAMCANARY lease", date: NOW }]]);
+    const r = await t.backend.tasks.run({ requestId: "r1", clientId: "renderer", sentence: "reply yes", timezone: "Europe/Madrid", today: "2026-12-13", scope: null, signal: new AbortController().signal, conversationId: null, earlier: [], cited });
+    expect(r).toMatchObject({ status: "unsupported" });
+    expect(promptText(t.model.requests.at(-1)!.messages[0]!.content)).not.toContain("SPAMCANARY");
+  });
+
+  it("Stop before a reminder is written sets nothing", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Contract draft", bodyText: "Here is the contract." });
+    await t.warm();
+    const stop = new AbortController();
+    t.model.task = () => task({ mode: "remind", people: [{ words: "Ana", role: "sourceSender" }], source: { topic: "the contract", latest: false, cited: null }, say: null, when: "tomorrow at 10" });
+    // the loop's last answer comes, and Stop with it
+    t.model.turn = (req) => {
+      const r = searchThenPick(req);
+      if ((r as { answer: unknown }).answer) stop.abort();
+      return r;
+    };
+    const sentence = "remind me tomorrow at 10 about Ana's email on the contract";
+    await expect(t.backend.tasks.run({ requestId: "r2", clientId: "renderer", sentence, timezone: "Europe/Madrid", today: "2026-12-13", scope: null, signal: stop.signal, conversationId: null, earlier: [], cited: new Map() })).rejects.toMatchObject({ kind: "cancelled" });
+    expect(await t.backend.store.reminders.list()).toEqual([]);
   });
 });

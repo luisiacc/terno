@@ -7,7 +7,7 @@ import { openThread } from "~/lib/page";
 import { revealSummaryMessage } from "~/lib/summaries";
 import { opened } from "./action-preview";
 import { getApp, setApp, useApp } from "~/state/app";
-import { toggleAsk } from "~/lib/palette-open";
+import { toggleAsk, usePalettePage } from "~/lib/palette-open";
 import { useAppearance } from "~/lib/appearance";
 import { installFocusIntent } from "~/lib/focus-intent";
 import { dialogGone, focusAfterDialog, messageFocusTarget } from "~/lib/focus-message";
@@ -39,6 +39,9 @@ export interface AskRunning {
   step?: { phase: AskTaskPhase; words: string | null };
 }
 
+/** plan 446: a task's landing that came while Ask wasn't showing: a draft to open, or a reminder's time to choose */
+export type ReadyTask = { question: string; handoff: AskTaskHandoff } | { question: string; remind: { threadId: number; at: number | null } };
+
 export interface AskState {
   conversationId: number | null;
   turns: AskTurn[];
@@ -51,7 +54,7 @@ export interface AskState {
   /** plan 446: a task's question back, in place of its status line; its sentence stays */
   choice: { question: string; choice: AskChoice } | null;
   /** plan 446: a draft ready while Ask was closed: it waits as a row for the user's return, never opening on its own */
-  readyDraft: { question: string; handoff: AskTaskHandoff } | null;
+  readyDraft: ReadyTask | null;
   noProvider: boolean;
   older: AskOlderOffer;
   /** mail with no text yet, or a read that stopped at its limit */
@@ -233,19 +236,28 @@ function settleTask(r: Extract<AiAskResult, { status: "choice" | "handoff" | "un
   if (r.status === "unsupported") return useAsk.setState({ running: null, notice: { question, text: t(REFUSED[r.reason]) }, usedAt: Date.now() });
   if (r.status === "reminded") {
     useAsk.setState({ running: null, usedAt: Date.now() });
-    // done: Ask steps aside, as for a draft, so the snack's Undo is in reach
-    if (getApp().dialog === "palette") closePalette();
+    // done: Ask steps aside, as for a draft, so the snack's Undo is in reach (only Ask: another page or dialog is the user's)
+    if (askShowing()) closePalette();
     const row = r.reminded.reminder;
     return announceSet([row], [], row.dueAt, row.kind);
   }
-  if (r.status === "pickReminder") {
-    useAsk.setState({ running: null, usedAt: Date.now() });
-    closePalette();
-    return openRemind({ ids: [r.threadId], custom: true, ...(r.at !== null ? { start: r.at } : {}) });
-  }
   useAsk.setState({ running: null, usedAt: Date.now() });
-  if (getApp().dialog !== "palette") return useAsk.setState({ readyDraft: { question, handoff: r.handoff } });
-  openTaskDraft(r.handoff, question);
+  // what opens something waits, as a row in Ask, while Ask isn't what's showing: it never takes another page or dialog
+  const ready: ReadyTask = r.status === "pickReminder" ? { question, remind: { threadId: r.threadId, at: r.at } } : { question, handoff: r.handoff };
+  if (!askShowing()) return useAsk.setState({ readyDraft: ready });
+  openReady(ready);
+}
+
+/** Ask is the palette's page, open: what a task opens may close it. */
+const askShowing = () => getApp().dialog === "palette" && usePalettePage.getState().page === "ask";
+
+/** A task's landing: the composer, filled, or the reminder picker on its conversation. */
+export function openReady(ready: ReadyTask): void {
+  if ("handoff" in ready) return openTaskDraft(ready.handoff, ready.question);
+  useAsk.setState({ readyDraft: null });
+  closePalette();
+  const { threadId, at } = ready.remind;
+  void dialogGone().then((gone) => gone && openRemind({ ids: [threadId], custom: true, ...(at !== null ? { start: at } : {}) }));
 }
 
 /** Ask closes and the composer opens, filled; it failing keeps the user's words where they were. */
@@ -264,6 +276,7 @@ export function openTaskDraft(handoff: AskTaskHandoff, question: string): void {
       if (landed === "failed") failed();
       // the conversation's own draft is the user's: it opens as it was, and Ask writes nothing over it
       else if (landed === "exists") snack(t("ask.task.draftExists"));
+      else if (typeof landed === "object") snack(t("ask.task.replyElsewhere", { who: landed.audience }));
     }, failed);
 }
 

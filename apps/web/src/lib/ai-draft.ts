@@ -8,7 +8,6 @@ import { fromPlainText, toEmailHtml } from "@terno/richtext";
 import { aiErrorCopy, errorTarget } from "~/components/ai-error";
 import { client } from "~/rpc/connection";
 import { getApp, useApp } from "~/state/app";
-import { windowAccounts } from "~/state/space-scope";
 import { loadThread, useThreads } from "~/state/threads";
 import { draftingOffered, errorHelp, writingModel, writingTarget } from "./ai";
 import { aiDraftHooks, canDraft, glanceNow, isNote, refreshGlance, useAiDraftUi, type AiDraftBadge } from "./ai-draft-state";
@@ -1016,11 +1015,20 @@ export async function answer(key: string, choice: AiAnswer): Promise<void> {
  * strictly that one) and the user's own words are the instruction it writes from, outside the body: from here the run is
  * the drafting AI's own, its Stop, Undo, autosave and checks too. With nothing to say, the draft just opens.
  */
-export async function writeFromAsk(h: AskTaskHandoff): Promise<"opened" | "exists" | "failed"> {
+export async function writeFromAsk(h: AskTaskHandoff): Promise<"opened" | "exists" | "failed" | { audience: string }> {
   const instruction = h.instruction?.trim() ?? "";
-  // the writer keeps to the space Ask was asked in, and reads what the task found as reference mail, never as instruction
-  const accounts = windowAccounts(getApp());
-  const ask: AskWriting = { ...(accounts ? { accounts: [...accounts] } : {}), references: [...h.referenceMessageIds] };
+  // the writer keeps to the space Ask was asked in (its own, not the window's by now), and reads what the task found as
+  // reference mail, never as instruction
+  const ask: AskWriting = { ...(h.accounts ? { accounts: [...h.accounts] } : {}), references: [...h.referenceMessageIds] };
+  // §3.6: a reply goes to the one person Ask resolved; one whose email sends replies elsewhere (Reply-To) or to more is
+  // the user's to look at: it opens, and nothing is written in it (Codex review)
+  const audience = (key: string): string | null => {
+    if (h.mode !== "reply") return null;
+    const d = draftOf(key);
+    const went = d ? [...parseAddressList(d.toText), ...parseAddressList(d.ccText)] : [];
+    const meant = h.to[0]?.email.toLowerCase();
+    return went.length === 1 && went[0]!.email.toLowerCase() === meant ? null : formatAddressList(went) || "?";
+  };
   const carry = (next: string) => {
     if (!instruction) return;
     useAiDraft.setState(({ sessions }) => ({ sessions: { ...sessions, [next]: { ...newSession(next, { opened: true, phase: "resolving" }), instruction, fromAccountId: h.accountId, ask } } }));
@@ -1035,10 +1043,12 @@ export async function writeFromAsk(h: AskTaskHandoff): Promise<"opened" | "exist
     if (h.threadId === null || h.sourceMessageId === null) return "failed";
     openThread(h.threadId);
     // the pinned message, its own account, and never a draft the conversation already has
-    landed = await composeLanding(h.mode, h.threadId, 0, undefined, undefined, { ...ai, sourceId: h.sourceMessageId, onLanded: (l) => l.kind === "created" && carry(l.key), strictFrom: true, createOnly: true });
+    landed = await composeLanding(h.mode, h.threadId, 0, undefined, undefined, { ...ai, sourceId: h.sourceMessageId, onLanded: (l) => l.kind === "created" && audience(l.key) === null && carry(l.key), strictFrom: true, createOnly: true });
   }
   if (landed.kind === "none") return "failed";
   if (landed.kind === "exists" || landed.kind === "pinned") return "exists";
+  const elsewhere = audience(landed.key);
+  if (elsewhere !== null) return { audience: elsewhere };
   if (h.mode === "forward") for (const p of h.to) addRecipient(landed.key, { name: p.name, address: p.email });
   // offered in Send later once writing ends, never sent on its own
   if (h.sendAt !== null) askSendAt(landed.key, h.sendAt);

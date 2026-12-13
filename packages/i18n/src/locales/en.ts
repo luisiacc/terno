@@ -4070,6 +4070,8 @@ It contains none of your mail, contacts, settings or keys.
   "ask.task.sourceGone": "That conversation is no longer here, so nothing was set.",
   "ask.task.hasReminder": "That conversation already has a reminder. Change it from the conversation.",
   "ask.task.needsTime": "Say when to send it, like “tomorrow at 9”.",
+  "ask.task.replyElsewhere": "Replies to this email go to {who}, so I left the reply for you to write. Check who it’s to first.",
+  "ask.task.pickReminder": "Choose when to be reminded",
   "ask.task.draftExists": "This conversation already has a draft, so I opened it as it was.",
   "ask.reading": { one: "Reading # email…", other: "Reading # emails…" },
   "ask.lookingShort": "Looking through your mail",

@@ -157,6 +157,33 @@ describe("a command in a space (plan 446 §3.7)", () => {
   });
 });
 
+describe("a task's landing while Ask isn't showing (plan 446, Codex review)", () => {
+  it("waits as a row in Ask, never closing or covering the page or dialog the user is on", async () => {
+    const { setApp } = await import("~/state/app");
+    const { setPalettePage } = await import("~/lib/palette-open");
+    const handoff = { mode: "new", accountId: 1, to: [{ name: "Sam", email: "s@x.test" }], sourceMessageId: null, threadId: null, instruction: "hi", sendAt: null, referenceMessageIds: [], accounts: null };
+    const land = async (answer: unknown) => {
+      useAsk.setState({ running: null, readyDraft: null, conversationId: null, turns: [] });
+      rpc.answer.set("ai.ask", answer);
+      askQuestion("write to Sam saying hi");
+      await vi.waitFor(() => expect(useAsk.getState().running).toBeNull());
+    };
+    try {
+      // the palette is open, on another of its pages
+      setApp({ dialog: "palette" });
+      setPalettePage("root");
+      await land({ status: "pickReminder", threadId: 4, at: null });
+      expect(useAsk.getState().readyDraft).toEqual({ question: "write to Sam saying hi", remind: { threadId: 4, at: null } });
+      await land({ status: "handoff", handoff });
+      expect(useAsk.getState().readyDraft).toMatchObject({ handoff });
+      await land({ status: "reminded", reminded: { reminder: { threadId: 4, dueAt: Date.now() + 3_600_000, kind: "always" }, subject: "S" } });
+      expect((await import("~/state/app")).getApp().dialog).toBe("palette");
+    } finally {
+      setApp({ dialog: null });
+    }
+  });
+});
+
 describe("a new question from the header (plan 270)", () => {
   it("starts the page again: New question ups `started`, so what was typed under the last one goes with it", () => {
     showing();
