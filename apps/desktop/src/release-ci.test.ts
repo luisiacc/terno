@@ -294,8 +294,8 @@ describe("plan 126: the release workflow", () => {
     expect(sentryBin({})).toBe("sentry");
     // in CI only the pinned one: never whatever is on the runner's PATH
     expect(sentryBin({ CI: "true" })).toBeNull();
-    const env = sentryEnv({ PATH: "/bin", HOME: "/h", SENTRY_AUTH_TOKEN: "t", CSC_LINK: "cert", APPLE_APP_SPECIFIC_PASSWORD: "p", TERNO_GOOGLE_DESKTOP_SECRET: "g" });
-    expect(Object.keys(env).sort()).toEqual(["HOME", "PATH", "SENTRY_AUTH_TOKEN", "SENTRY_ORG", "SENTRY_PROJECT"]);
+    const env = sentryEnv({ PATH: "/bin", HOME: "/h", CI: "true", SENTRY_AUTH_TOKEN: "t", CSC_LINK: "cert", APPLE_APP_SPECIFIC_PASSWORD: "p", TERNO_GOOGLE_DESKTOP_SECRET: "g" });
+    expect(Object.keys(env).sort()).toEqual(["CI", "HOME", "PATH", "SENTRY_AUTH_TOKEN", "SENTRY_ORG", "SENTRY_PROJECT"]);
   });
 
   it("plan 189: only the draft can write, it holds no secret, and it waits for both builds", () => {

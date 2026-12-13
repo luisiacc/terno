@@ -21,7 +21,8 @@ export const sentryBin = (env = process.env) => env.TERNO_SENTRY_BIN || (env.CI 
  * holds signing and notarization secrets, and nothing of them reaches the CLI.
  */
 export function sentryEnv(env) {
-  const keep = ["PATH", "HOME", "TMPDIR", "SENTRY_AUTH_TOKEN", "SENTRY_URL"];
+  // CI: the CLI waits for Sentry to process the upload there (Codex's review); the config folders: a person's own login
+  const keep = ["PATH", "HOME", "TMPDIR", "CI", "XDG_CONFIG_HOME", "SENTRY_CONFIG_DIR", "SENTRY_AUTH_TOKEN", "SENTRY_URL"];
   const out = Object.fromEntries(keep.flatMap((k) => (env[k] ? [[k, env[k]]] : [])));
   return { ...out, SENTRY_ORG: env.SENTRY_ORG || SENTRY_ORG, SENTRY_PROJECT: env.SENTRY_PROJECT || SENTRY_PROJECT };
 }

@@ -159,3 +159,27 @@ Not changed, and why:
 5. **Planning reads the unapproved list before the store's transaction.** The same window as 4, and the same for any synced rule before this change.
 7. **A reused local filter id can inherit a deleted filter's approval.** Only when the new filter has the same conditions and recipients, which is the same approval.
 11. **Main waits up to 500 ms for the keychain before starting the engine.** The engine unseals the mail tokens through the same keychain at launch, so a slow keychain delays mail either way. The read starts at `whenReady`, so only what's left of it after the menu and tray are set up is waited for. The key file is under 200 bytes.
+
+## Codex's code review
+
+Codex reviewed the seven commits and made 13 points.
+
+Changed:
+
+- **An automatic save resumed a paused forward** (4). A save without `forwardPaused` turns a paused forward back on, and SimilarFilters' extend and undo and the folder follow-up all saved without it. So an imported forward, paused until the person turns it on, came on when its folder was renamed, even on a Mac that doesn't sync. They keep the pause now, so the save changes no hash and approves nothing. Test: `similar-filters.test.ts`.
+- **The take-over showed one address and a count, in the notice only** (2). It now lists up to five addresses, then a count, and the forward dialog's own take-over says the same (`takeOverForwards`, `forward-home.tsx`). Screenshots light and dark of both.
+- **The migration approved forwards on a standby Mac** (3). A Mac that wasn't forwarding an account because another device is its home approved that account's rules. It now skips accounts whose kept home is another device (`ForwardHomes.homeKept`), so a later move there asks once, as the owner decided. Test.
+- **An approval was planned from before it was written down** (7). `approveHere` now writes first and updates the map after, so a failed write grants nothing and is tried again. Test.
+- **A filter for one account was offered, approved and published for others** (8). `carried`, `offeredAccounts`, `approveHere` and the published approvals (`saveFilter`, `approve`) now keep to the accounts the filter's conditions allow. Test.
+- **Planning read every category twice per rule and account** (11). `unapproved` reads each rule once (`forwardRuleViews`) and checks the accounts against the map; the filings perf gate holds.
+- **The first launch waited on the keychain to seal a new key** (9). A new key is used at once while it's sealed in the background, so a cold launch gets its cache within the wait. The startup gate expects `none` then `accepted`.
+- **The key file was read synchronously, of any size or kind** (10). It's opened without following links and without blocking, read only if it's a regular file under 4 KB, and written through a fresh temporary file (`wx`).
+- **Linux's plain-text fallback could seal a key** (1, in part). With safeStorage's `basic_text` (or `unknown`) backend there's no key and no cache. On macOS, Codex reports that Chromium's keychain provider can open data through a fallback key without flagging it; `shouldReEncrypt` is checked, and the rest stays a limit of safeStorage (there is no other keychain API without a native module).
+- **The uploader dropped `CI` and the CLI's own config folders** (12). It keeps them: in CI the CLI waits for Sentry to process the upload, and a person's own login keeps working.
+
+Not changed, and why:
+
+- **A take bound to the revisions shown** (2, second half). The notice redraws on each sync event within 200 ms, so only a click in that window can approve a revision that just changed. Binding the RPC to hashes would add a round of UI for that window.
+- **The import's check and the settings write run in two steps** (5). That needs another window to switch providers in between. A keyed provider moved to another path on the same origin keeps the key bound to that origin, which is the binding plan 97 chose.
+- **A refused take-over keeps the approvals it made** (6). The person approved those forwards from this Mac after seeing them; if the take is refused, the Mac isn't the home and plans nothing.
+- **A filter restored after its account connects is turned off silently** (13). The first summary already named it as waiting, and this runs in the background with no window to tell. It is still turned off, which is the safe side.
