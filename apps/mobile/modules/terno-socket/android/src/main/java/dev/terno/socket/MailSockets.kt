@@ -88,9 +88,13 @@ class MailSockets {
   fun openPinned(address: String, port: Int, serverName: String, timeoutMs: Int): Int {
     if (!isIpLiteral(address)) throw MailSocketFailure("EINVAL", "Not an address")
     val plain = Socket()
+    val deadline = System.nanoTime() + timeoutMs.coerceIn(1, CONNECT_MS) * 1_000_000L
     try {
       plain.connect(InetSocketAddress(InetAddress.getByName(address), port), timeoutMs.coerceIn(1, CONNECT_MS))
-      val socket = secureOver(plain, serverName, port)
+      // the handshake has what's left of the caller's time, not a mail socket's 30 s (Codex's review of plan 445, 5)
+      val left = ((deadline - System.nanoTime()) / 1_000_000L).toInt()
+      if (left <= 0) throw MailSocketFailure("ETIMEDOUT", "No answer in time")
+      val socket = secureOver(plain, serverName, port, left.coerceAtMost(HANDSHAKE_MS))
       val id = nextId.getAndIncrement()
       connections[id] = MailConnection(serverName, port, socket)
       return id
@@ -144,14 +148,14 @@ class MailSockets {
   }
 
   /** TLS over [plain], the host name checked in the handshake and again after it */
-  private fun secureOver(plain: Socket, host: String, port: Int): SSLSocket {
+  private fun secureOver(plain: Socket, host: String, port: Int, handshakeMs: Int = HANDSHAKE_MS): SSLSocket {
     val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
     val tls = factory.createSocket(plain, host, port, true) as SSLSocket
     val params = tls.sslParameters
     params.endpointIdentificationAlgorithm = "HTTPS"
     if (!isIpLiteral(host)) params.serverNames = listOf(SNIHostName(host))
     tls.sslParameters = params
-    tls.soTimeout = HANDSHAKE_MS
+    tls.soTimeout = handshakeMs
     tls.startHandshake()
     if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session)) {
       tls.close()

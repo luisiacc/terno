@@ -43,7 +43,7 @@ export default function Followups() {
           data={data?.items ?? []}
           keyExtractor={(x) => String(x.id)}
           ListEmptyComponent={<Empty inList text={error ?? t("followups.empty")} />}
-          renderItem={({ item }) => <ThreadRow thread={item} tab="mail" />}
+          renderItem={({ item }) => <ThreadRow thread={item} tab="mail" icons />}
         />
       )}
     </>

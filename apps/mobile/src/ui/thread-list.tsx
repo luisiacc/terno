@@ -120,7 +120,7 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
           )
         }
         ListFooterComponent={items.length > 0 && failure ? <FailedLine text={failure} onRetry={pull.retry} /> : null}
-        renderItem={({ item }) => <ThreadRow thread={item} tab={tab} {...(acts ? { acts } : {})} inert={still} match={match} excerpt={item.inSpam || item.inTrash ? undefined : excerpts.byThread.get(item.id)} />}
+        renderItem={({ item }) => <ThreadRow thread={item} tab={tab} {...(acts ? { acts } : {})} inert={still} match={match} excerpt={item.inSpam || item.inTrash ? undefined : excerpts.byThread.get(item.id)} icons />}
       />
     </Freeze>
     </SightContext.Provider>

@@ -25,7 +25,9 @@ describe("terno-socket on Android", () => {
   it("TLS checks the host name in the handshake and after it, on both paths", () => {
     const secure = body("secureOver");
     expect(secure).toMatch(/endpointIdentificationAlgorithm = "HTTPS"/);
-    expect(secure).toMatch(/tls\.sslParameters = params\s+tls\.soTimeout = HANDSHAKE_MS\s+tls\.startHandshake\(\)/);
+    expect(secure).toMatch(/tls\.sslParameters = params\s+tls\.soTimeout = handshakeMs\s+tls\.startHandshake\(\)/);
+    // a mail socket's handshake keeps its 30 s
+    expect(secure).toMatch(/handshakeMs: Int = HANDSHAKE_MS/);
     expect(secure).toMatch(/getDefaultHostnameVerifier\(\)\.verify\(host, tls\.session\)/);
     expect(secure).toMatch(/SNIHostName\(host\)/);
     expect(body("open")).toMatch(/if \(secure\) secureOver\(plain, host, port\) else plain/);
@@ -38,7 +40,9 @@ describe("terno-socket on Android", () => {
     const pinned = body("openPinned");
     expect(pinned).toMatch(/if \(!isIpLiteral\(address\)\) throw MailSocketFailure\("EINVAL"/);
     expect(pinned).toMatch(/InetSocketAddress\(InetAddress\.getByName\(address\), port\)/);
-    expect(pinned).toMatch(/secureOver\(plain, serverName, port\)/);
+    // the handshake gets what's left of the icon's time, not a mail socket's 30 s (Codex's review, 5)
+    expect(pinned).toMatch(/secureOver\(plain, serverName, port, left\.coerceAtMost\(HANDSHAKE_MS\)\)/);
+    expect(body("secureOver")).toMatch(/tls\.soTimeout = handshakeMs/);
     expect(body("resolve")).toMatch(/InetAddress\.getAllByName\(host\)/);
     expect(module).toMatch(/AsyncFunction\("openPinned"\)/);
     expect(module).toMatch(/AsyncFunction\("resolve"\)/);

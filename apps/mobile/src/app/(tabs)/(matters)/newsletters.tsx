@@ -33,8 +33,8 @@ export default function Newsletters() {
   const { data: digest, error, refresh } = useRpc("today.digest", { ...TODAY, ...reads }, ["todayChanged", "changed"]);
   const [archiving, setArchiving] = useState(false);
   const live = new Set(digest?.liveIds ?? []);
-  // plan 445: in the Inbox (unread or read), so never in Spam: its sender's icon may show
-  const inbox = new Set([...(digest?.liveIds ?? []), ...(digest?.readIds ?? [])]);
+  // plan 445: the backend's word on which may show a website icon (in the Inbox, nothing in Spam); without it, initials
+  const iconed = new Set(digest?.iconIds ?? []);
   const archivable = digest?.items.filter((i) => live.has(i.threadId)) ?? [];
   const archive = async () => {
     if (archiving) return;
@@ -76,7 +76,7 @@ export default function Newsletters() {
         }
         // a later ask that failed: the digest shown stays, the failure under it
         ListFooterComponent={error && digest?.items.length ? <FailedLine text={error} onRetry={retry} /> : undefined}
-        renderItem={({ item, index }) => <Newsletter item={item} unread={live.has(item.threadId)} icon={inbox.has(item.threadId)} first={index === 0} />}
+        renderItem={({ item, index }) => <Newsletter item={item} unread={live.has(item.threadId)} icon={iconed.has(item.threadId)} first={index === 0} />}
       />
     </>
   );

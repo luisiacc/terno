@@ -41,9 +41,10 @@ const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || 
  * where it is) and has a menu on a long press, on the swipe's More and as VoiceOver's actions: read, star, then the acts
  * its place offers by the desktop's rules (`placeActionsOf`), Move to (none from Trash or Spam). An `inert` row (the last
  * search's, shown while the new one's are asked) is drawn and nothing more. A search's row (plan 428) has its question's
- * `match`, its words marked, and the `excerpt` it matched in when its own words don't show why it's there.
+ * `match`, its words marked, and the `excerpt` it matched in when its own words don't show why it's there. `icons`: the
+ * list asks for website icons (plan 445: Mail's lists and Follow-ups; never a person's page, where people stay initials).
  */
-export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = false, match = null, excerpt }: { thread: ThreadSummary; tab: ListTab; acts?: RowActs; inert?: boolean; match?: RowMatch | null; excerpt?: string | undefined }) {
+export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = false, match = null, excerpt, icons = false }: { thread: ThreadSummary; tab: ListTab; acts?: RowActs; inert?: boolean; match?: RowMatch | null; excerpt?: string | undefined; icons?: boolean }) {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
@@ -82,7 +83,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = fa
   return (
     <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more}>
       <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
-        <ThreadRowView thread={thread} text={text} sender={sender} match={match} icons />
+        <ThreadRowView thread={thread} text={text} sender={sender} match={match} icons={icons} />
       </ContextRow>
     </SwipeRow>
   );

@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExte
 import { ternoImage, type TernoImageNative } from "../../modules/terno-image";
 import { useClient } from "../client-context";
 import { useBoot } from "./boot";
+import { SightContext } from "../ui/list-sight";
 import { useShown } from "./use-shown";
 
 /**
@@ -77,21 +78,33 @@ const NONE = () => () => {};
 const NOTHING = () => null;
 
 /**
- * The website icon for a sender's address, while its avatar is mounted on a shown screen: null until there is one, while
+ * The website icon for a sender's address, while its avatar is mounted on a shown screen (and in the list shown, where it's in one): null until there is one, while
  * icons are off, and where `allowed` is false (spam). Re-renders only when this address's icon changes.
  */
 export function useSenderIcon(email: string, allowed: boolean): ShownIcon | null {
   const icons = useContext(IconsContext);
   const screen = useShown();
+  // a pill not chosen freezes its list (nothing renders), so its rows hear the list's sight instead (Codex's review, 8)
+  const sight = useContext(SightContext);
   const key = email.trim().toLowerCase();
   const live = icons !== null && allowed && key.includes("@");
   const subscribe = useCallback((cb: () => void) => (live ? icons.store.subscribe(key, cb) : NONE()), [live, icons, key]);
   const icon = useSyncExternalStore(subscribe, live ? () => icons.store.shown(key) : NOTHING);
   useEffect(() => {
     if (!live || !screen) return;
-    countShown(icons, key, 1);
-    return () => countShown(icons, key, -1);
-  }, [live, screen, icons, key]);
+    let counted = false;
+    const follow = () => {
+      if (sight.shown() === counted) return;
+      counted = !counted;
+      countShown(icons, key, counted ? 1 : -1);
+    };
+    follow();
+    const off = sight.on(follow);
+    return () => {
+      off();
+      if (counted) countShown(icons, key, -1);
+    };
+  }, [live, screen, sight, icons, key]);
   return icon;
 }
 

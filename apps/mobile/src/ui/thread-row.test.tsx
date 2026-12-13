@@ -242,3 +242,22 @@ describe("a search result's marks (plan 428)", () => {
   });
 });
 
+
+describe("a conversation row's website icon (plan 445)", () => {
+  const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
+  /** what the row's avatar is told: may it ask for the sender's icon */
+  const icon = (props: object, over: object = {}) => {
+    const thread = { ...onboardingSample().inbox[0]!, person: false, ...over };
+    const view = [...elements(render({ thread, tab: "mail", first: true, ...props }))].find((e) => e.type === ThreadRowView)!;
+    return [...elements(ThreadRowView(view.props as Parameters<typeof ThreadRowView>[0]))].find((e) => e.type === "Avatar")!.props.icon;
+  };
+
+  it("asks only where its list opts in: Mail's lists do, a person's page doesn't (Codex's review, 9)", () => {
+    expect(icon({ icons: true })).toBe(true);
+    expect(icon({})).toBe(false);
+  });
+
+  it("never for spam, nor for someone writing as a person", () => {
+    for (const over of [{ inSpam: true }, { hasSpam: true }, { spamHeld: true }, { person: true }]) expect(icon({ icons: true }, over), JSON.stringify(over)).toBe(false);
+  });
+});
