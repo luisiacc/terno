@@ -2898,7 +2898,7 @@ const en = {
   "palette.alias.tips": "hints, tips, help, reset",
   "palette.showTipsAgain": "Show tips again",
   "palette.alias.print": "paper",
-  "palette.alias.find": "search text, look for, ctrl f",
+  "palette.alias.find": "find text, look for, ctrl f",
   "palette.alias.copyText": "clipboard, plain text, ai",
   "palette.alias.summarize": "summary, tldr, recap",
   "palette.alias.todayRemove": "not a task, dismiss, hide",
