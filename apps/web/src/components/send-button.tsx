@@ -64,7 +64,9 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
   const tap = useSendTap("button");
   const askedAt = useSendAtAsked((s) => s.byKey[d.key]);
   const writing = useAiDraft((s) => WRITING.has(s.sessions[d.key]?.phase as AiPhase));
-  const asked = askedAt !== undefined && !writing && askedAt > Date.now() ? askedAt : undefined;
+  const offered = askedAt !== undefined && !writing && askedAt.at > Date.now() ? askedAt : undefined;
+  // what Send itself does: only a time the words named exactly; a guess waits in Send later (Codex review)
+  const asked = offered?.exact ? offered.at : undefined;
   // Ready, the group owns the fill (a primary button's, plan 118), radius and shadow, so the halves meet with no seam;
   // each half is the primary's own hover, open and press over it (bg-none: a half's own gradient would hide them).
   // Not ready (plan 118's unavailable: a click still says why), it reads as an outlined pair of quiet buttons (plan 173,
@@ -147,7 +149,7 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
         </Tooltip>
         {/* Send now first, as before: the reply's switch sits above it now (rating round 2) */}
         <PopoverContent side="top" align="end" sideOffset={6} initialFocus={start} className="w-72 gap-2 rounded-menu p-1.5" data-testid="send-later-popover" aria-label={t("sendLater.title")}>
-          <SendLaterPicker start={start} sendKeys="mod+enter" reply={canWaitForReply(d)} {...(asked !== undefined ? { asked } : {})} done={() => setOpen(false)}
+          <SendLaterPicker start={start} sendKeys="mod+enter" reply={canWaitForReply(d)} {...(offered !== undefined ? { asked: offered } : {})} done={() => setOpen(false)}
             onPick={(at, { unlessReply }) => {
               forgetSendAt(d.key);
               onSend(at === "now" ? undefined : { at, ...(unlessReply && { unlessReply }) });

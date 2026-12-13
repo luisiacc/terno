@@ -75,15 +75,28 @@ test.describe("Ask does tasks (plan 446)", () => {
     await expect(selected).toContainText("sam.esterin@home.example");
     await page.keyboard.press("ArrowDown");
     await expect(selected).toContainText("sam@northbridge.example");
+    // and the words typed, with the row they left chosen (Codex review: a request with no conversation lost them)
+    await box.pressSequentially("sam");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    // the sidebar says what waits in Ask, in a few words in its row's place (the name stays the button's)
+    // the sidebar says what waits in Ask, in a few words in its row's place; its name starts with them (Codex review)
     await expect(page.getByTestId("ask-waiting-dot")).toBeVisible();
     await expect(page.getByTestId("open-ask-label")).toHaveText("Needs your choice");
-    await expect(page.getByTestId("open-ask")).toHaveAccessibleName("Ask your mail");
+    await expect(page.getByTestId("open-ask")).toHaveAccessibleName("Needs your choice, in Ask your mail");
     await page.keyboard.press("ControlOrMeta+Shift+k");
     await expect(box).toBeFocused();
+    await expect(box).toHaveValue("sam");
     await expect(selected).toContainText("sam@northbridge.example");
+    await box.fill("");
+    await expect(selected).toContainText("sam@northbridge.example");
+    // Codex review: words that leave out the row chosen choose the first left (Return did nothing), and the box names
+    // the row chosen as its active one, on opening and after the words
+    await expect(box).toHaveAttribute("aria-activedescendant", (await selected.getAttribute("id"))!);
+    await box.pressSequentially("home");
+    await expect(options).toHaveCount(1);
+    await expect(selected).toContainText("sam.esterin@home.example");
+    await expect(box).toHaveAttribute("aria-activedescendant", (await selected.getAttribute("id"))!);
+    await box.fill("");
     // a full address is its own row, first, and Return writes to it
     await box.pressSequentially("sam@elsewhere.example");
     await expect(selected).toHaveAttribute("data-testid", "ask-choice-address");

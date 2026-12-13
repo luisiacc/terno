@@ -321,7 +321,8 @@ function landedText(h: AskTaskHandoff): string {
   const to = h.to.map((p) => (p.name ? `${p.name} (${p.email})` : p.email)).join(", ");
   const account = getApp().accounts.find((a) => a.id === h.accountId);
   const from = account ? (account.displayName ? `${account.displayName} (${account.email})` : account.email) : "";
-  return h.sendAt !== null && h.sendAt > Date.now() ? t("ask.task.landedAt", { to, from, when: reminderWhen(h.sendAt) }) : t("ask.task.landed", { to, from });
+  // only an exact time is what Send does; a guess is offered in Send later, not promised here (Codex review)
+  return h.sendAt?.exact && h.sendAt.at > Date.now() ? t("ask.task.landedAt", { to, from, when: reminderWhen(h.sendAt.at) }) : t("ask.task.landed", { to, from });
 }
 
 /** Whether a task's email is still in the mail it may use: not gone, nor in Spam or Trash. */

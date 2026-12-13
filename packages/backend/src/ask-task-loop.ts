@@ -41,6 +41,8 @@ export interface ThreadHandle {
   lastDate: number;
   /** its list snippet, so a choice between emails shows what each says (ask446-r02) */
   snippet?: string;
+  /** once read: each sender's newest message here, so a choice says their words and day, never another's (Codex review) */
+  said?: Map<string, { date: number; snippet: string }>;
   /** read in full (headers of every message) */
   read: boolean;
 }
@@ -231,7 +233,10 @@ export class TaskLoop {
     const states = await this.b.store.ask.sourceStates(context.messages.map((m) => m.id));
     if ([...states.values()].some((s) => s.state !== "ok")) return null;
     t.read = true;
+    t.said = new Map();
     for (const m of context.messages) {
+      const said = t.said.get(m.fromEmail.toLowerCase());
+      if (!m.own && (!said || m.date > said.date)) t.said.set(m.fromEmail.toLowerCase(), { date: m.date, snippet: m.snippet });
       if (m.own) {
         for (const r of [...m.to, ...m.cc]) this.people.get(this.person(r.name, r.email).id)!.on.add(id);
         continue;

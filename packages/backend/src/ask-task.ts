@@ -4,6 +4,7 @@ import { RpcError, type ParsedParamsOf } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { LOOP_REQUESTS, LOOP_TURNS, subjectKey, TaskLoop, topicWords, type PersonHandle } from "./ask-task-loop";
 import type { BackendCore as Backend } from "./core";
+import type { SearchCursor } from "@terno/store";
 
 /**
  * Plan 446: Ask does things. A sentence's task is planned once (`planTask`, no mail), then code decides everything that
@@ -21,8 +22,9 @@ const PENDING_MAX = 32;
 const CHOICES_MAX = 8;
 /** §3.5: with `latest`, the newest conversation wins unless one of the same subject is this close to it */
 const SIBLING_MS = 24 * 3_600_000;
-/** Threads read to learn which accounts someone's mail came to: enough to see more than one account. */
+/** Threads read a page to learn which accounts someone's mail came to, and the pages read at most past the accounts' */
 const HEARD_THREADS = 20;
+const HEARD_EXTRA_PAGES = 2;
 
 type ChooseParams = ParsedParamsOf<"ai.askChoose">;
 type Scope = ReadonlySet<number> | null;
@@ -454,14 +456,15 @@ export class TaskService {
   }
 
   /** §3.9: a send-later time to offer once writing ends, by the parser alone; the user still presses Schedule, rechecked then. */
-  private sendAt(state: TaskState): number | null {
+  private sendAt(state: TaskState): AskTaskHandoff["sendAt"] {
     const { plan } = state;
     if (!plan.sendLater || !plan.when) return null;
     const now = this.b.now();
     try {
-      // an instant as it is; an ambiguous one only as the picker's prefill (the user presses Schedule either way)
-      const at = parseWhen(plan.when.text, { now, timeZone: state.timezone })?.at;
-      return at !== undefined && at > now ? at : null;
+      // an instant is what Send does; an ambiguous one's guess only the picker's offer, never Send's (Codex review)
+      const parsed = parseWhen(plan.when.text, { now, timeZone: state.timezone });
+      const at = parsed?.at;
+      return at !== undefined && at > now ? { at, exact: parsed!.kind === "instant" } : null;
     } catch {
       return null;
     }
@@ -521,8 +524,20 @@ export class TaskService {
   private async heardOn<A extends { id: number }>(email: string, eligible: readonly A[]): Promise<A[]> {
     const search = buildAskSearch({ terms: [], from: email }, this.b.now());
     if (!search) return [];
-    const page = await this.b.store.threads.search({ search: { ...search, accountIds: eligible.map((a) => a.id) }, limit: HEARD_THREADS });
-    const ids = new Set(page.items.filter((t) => !t.inSpam && !t.inTrash && !t.hasSpam).map((t) => t.accountId));
+    // one account's busy page never hides another's (Codex review): each search leaves out the accounts found, and only a
+    // page of Spam and Trash alone reads on; bounded by the accounts plus a few pages
+    const ids = new Set<number>();
+    let cursor: SearchCursor | undefined;
+    for (let pages = eligible.length + HEARD_EXTRA_PAGES; pages > 0; pages--) {
+      const left = eligible.filter((a) => !ids.has(a.id));
+      if (!left.length) break;
+      const page = await this.b.store.threads.search({ search: { ...search, accountIds: left.map((a) => a.id) }, limit: HEARD_THREADS, ...(cursor && { cursor }) });
+      const found = page.items.filter((t) => !t.inSpam && !t.inTrash && !t.hasSpam).map((t) => t.accountId);
+      for (const id of found) ids.add(id);
+      if (found.length) cursor = undefined;
+      else if (page.nextCursor) cursor = page.nextCursor;
+      else break;
+    }
     return eligible.filter((a) => ids.has(a.id));
   }
 
@@ -538,6 +553,8 @@ export class TaskService {
     const token = globalThis.crypto.randomUUID();
     this.pending.set(token, { clientId, state, stage, options, expires: this.b.now() + CHOICE_TTL_MS });
     while (this.pending.size > PENDING_MAX) this.pending.delete(this.pending.keys().next().value!);
+    // an email's row says its sender's own newest words and day: its conversation read for them, a handful at most
+    for (const v of options.values()) if ("source" in v && !state.loop!.threads.get(v.source)?.said) await state.loop!.readContext(v.source);
     const shown = [...options].map(([id, v]) => {
       if ("person" in v) return { id, title: v.person.name || v.person.email, detail: v.person.email };
       if ("account" in v) {
@@ -546,8 +563,11 @@ export class TaskService {
       }
       const t = state.loop!.threads.get(v.source)!;
       const from = [...state.loop!.people.values()].find((p) => p.sent.has(v.source));
-      // the date apart: the renderer words it as the app's lists do
-      return { id, title: t.subject, detail: from ? from.name || from.email : "", at: t.lastDate, ...(t.snippet ? { snippet: t.snippet } : {}) };
+      // the date apart: the renderer words it as the app's lists do. Beside a sender, their own newest message's words and
+      // day, never the conversation's newest (Codex review: your reply's words under Ana's name)
+      const said = from ? t.said?.get(from.email) : undefined;
+      const snippet = from ? said?.snippet : t.snippet;
+      return { id, title: t.subject, detail: from ? from.name || from.email : "", at: said?.date ?? t.lastDate, ...(snippet ? { snippet } : {}) };
     });
     return { status: "choice", choice: { ...about, options: shown, token } };
   }

@@ -7,6 +7,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { Switch } from "@terno/ui/components/switch";
 import { CalendarClock, PenLine, Reply, Send, Sunrise } from "@terno/ui/icons";
 import { useId, useRef, useState, type RefObject } from "react";
+import type { AskedSendAt } from "~/lib/send-at-asked";
 import { useSendTap } from "~/lib/sounds";
 import { setUnlessReply, useUnlessReply } from "~/lib/send-later";
 import { reminderWhen } from "~/lib/when";
@@ -59,7 +60,7 @@ const timeOf = (ms: number) => new Intl.DateTimeFormat(getLocale() === "en" ? "e
  * no row lit until an arrow or Tab, so a Return never sends a reply that was
  * held on purpose (rating round 2).
  */
-export function SendLaterPicker({ current, asked, onPick, onEdit, onUnlessReply, sendKeys, reply, done, start }: { current?: ScheduledInfo; asked?: number; onPick: (at: number | "now", opts: { unlessReply: boolean }) => void; onEdit?: () => void; onUnlessReply?: (on: boolean) => void; sendKeys?: string; reply?: boolean; done: () => void; start?: RefObject<HTMLElement | null> }) {
+export function SendLaterPicker({ current, asked, onPick, onEdit, onUnlessReply, sendKeys, reply, done, start }: { current?: ScheduledInfo; asked?: AskedSendAt; onPick: (at: number | "now", opts: { unlessReply: boolean }) => void; onEdit?: () => void; onUnlessReply?: (on: boolean) => void; sendKeys?: string; reply?: boolean; done: () => void; start?: RefObject<HTMLElement | null> }) {
   const nowTap = useSendTap("click");
   const tomorrow = sendLaterTomorrow(new Date());
   const [picking, setPicking] = useState(false);
@@ -78,7 +79,9 @@ export function SendLaterPicker({ current, asked, onPick, onEdit, onUnlessReply,
     onPick(at, { unlessReply });
   };
   // plan 446: the time the user's sentence asked for, while it's still ahead (looked at again on the press)
-  const askedAt = asked !== undefined && asked > Date.now() ? asked : null;
+  const askedAt = asked !== undefined && asked.at > Date.now() ? asked.at : null;
+  // only a time the words named exactly is what the send keys do; a guess is a row to press (Codex review)
+  const keysAsked = askedAt !== null && asked!.exact;
   const scheduleAsked = () => {
     if (askedAt === null || askedAt <= Date.now()) recheck((n) => n + 1);
     else pick(askedAt);
@@ -92,6 +95,12 @@ export function SendLaterPicker({ current, asked, onPick, onEdit, onUnlessReply,
     // nothing lit (a scheduled menu opens on itself): Return and Space do nothing, and never reach the app's shortcuts
     // behind the menu (Return there opened the next conversation)
     if ((e.key === "Enter" || e.key === " ") && e.target === rootRef.current) return e.preventDefault();
+    // the send keys do what the row they're shown on does, wherever focus is: beside an asked time, that time, never
+    // the focused Send now's own Return (Codex review)
+    if (sendKeys && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      return keysAsked ? scheduleAsked() : pick("now");
+    }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     const items = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-send-later-choice]") ?? [])];
     const i = items.indexOf(document.activeElement as HTMLElement);
@@ -155,13 +164,13 @@ export function SendLaterPicker({ current, asked, onPick, onEdit, onUnlessReply,
             <CalendarClock aria-hidden />
             <span className="min-w-0 flex-1 truncate">{t("sendLater.asked", { when: reminderWhen(askedAt) })}</span>
             {/* the composer's send keys schedule it too, while it's ahead (ask446-r04: they were said on Send now) */}
-            {sendKeys && <Shortcut keys={sendKeys} />}
+            {sendKeys && keysAsked && <Shortcut keys={sendKeys} />}
           </button>
         )}
         <button ref={nowRef} type="button" data-send-later-choice data-testid="send-later-now" data-ui-sound={nowTap} className={choice} onClick={() => pick("now")}>
           <Send aria-hidden />
           <span className="min-w-0 flex-1 truncate">{t("sendLater.now")}</span>
-          {sendKeys && askedAt === null && <Shortcut keys={sendKeys} />}
+          {sendKeys && !keysAsked && <Shortcut keys={sendKeys} />}
         </button>
         <button type="button" data-send-later-choice data-testid="send-later-tomorrow" className={choice} onClick={() => pick(tomorrow)}>
           <Sunrise aria-hidden />

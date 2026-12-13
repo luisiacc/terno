@@ -472,6 +472,9 @@ export function choiceRows(choice: HeldChoice, typed: string): { options: HeldCh
   // an address a row already has is that row (ask446-r04: it was two ways to the same person)
   const address = choice.allowEmail && isFullEmail(words) && !choice.options.some((o) => o.detail.toLowerCase() === words) ? typed.trim() : null;
   if (!words) return { options: choice.options, address, ask: null };
+  // a whole address a row has is that row alone: "sam@work.com" never also keeps "sam@work.com.au" (Codex review)
+  const exact = choice.options.filter((o) => o.detail.toLowerCase() === words);
+  if (exact.length) return { options: exact, address: null, ask: null };
   const parts = words.split(/\s+/);
   const options = choice.options.filter((o) => {
     const hay = [o.title, o.detail, o.snippet ?? ""].join(" ").toLowerCase();
@@ -819,6 +822,13 @@ const titleKeys: { escape: (() => boolean) | null } = { escape: null };
 
 /** Plan 446 (ask446-r03): the row the arrows chose on a task's choice, by its token: Ask closed and opened again keeps it */
 const keptChoiceRow = new Map<string, string>();
+/** and the words typed in its box (an address, a filter), a request with no conversation yet too (Codex review) */
+const keptChoiceWords = new Map<string, string>();
+const keepChoiceWords = (token: string, words: string) => {
+  keptChoiceWords.delete(token);
+  if (words) keptChoiceWords.set(token, words);
+  if (keptChoiceWords.size > 8) keptChoiceWords.delete(keptChoiceWords.keys().next().value!);
+};
 
 /**
  * cmdk's keys on the list (↑↓, Home, End, Enter, and on the Mac Ctrl+N/P/J/K): in the header's field they're the field's
@@ -982,11 +992,12 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
 }) {
   // plan 165: a follow-up half typed when a source or a pin closed the dialog is there when it comes back
   const conversationId = useAsk((s) => s.conversationId);
-  const [value, setTyped] = useState(() => askPlace(conversationId)?.followUp ?? "");
+  const [value, setTyped] = useState(() => (choiceKey !== null ? keptChoiceWords.get(choiceKey) : undefined) ?? askPlace(conversationId)?.followUp ?? "");
   const setValue = (text: string) => {
     setTyped(text);
     onTyped(text);
     keepAskPlace(conversationId, { followUp: text });
+    if (choiceKey !== null) keepChoiceWords(choiceKey, text);
   };
   // typed while the first answer came (no conversation yet): kept once there is one (Codex review, round 2)
   useEffect(() => {
@@ -1015,8 +1026,15 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
     if (heldChoice.current !== null && heldChoice.current !== choiceKey) setValue("");
     heldChoice.current = choiceKey;
   }, [choiceKey]);
-  // plan 446 (ask446-r02): the row the arrows chose, said as the box's own (a combobox's active descendant)
-  const chosenRow = useCommandState((state) => state.selectedItemId);
+  // plan 446 (ask446-r02): the row the arrows chose, said as the box's own (a combobox's active descendant). Read off the
+  // row cmdk marks selected, never its `selectedItemId`, which a row chosen for it (chooseAskRow) or words that remove a
+  // row leave behind (Codex review: none on opening, or a row gone)
+  const chosenValue = useCommandState((state) => state.value);
+  const [chosenRow, setChosenRow] = useState<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const id = (list ? document.getElementById(list)?.querySelector<HTMLElement>('[cmdk-item][aria-selected="true"]')?.id : undefined) || undefined;
+    if (id !== chosenRow) setChosenRow(id);
+  }, [list, chosenValue, value, chosenRow]);
   useLayoutEffect(() => ref.current?.focus(), []);
   const walk = (on: boolean) => {
     armed.current = on;
@@ -1168,7 +1186,7 @@ export function Conversation({ onBack, onClose, onNew }: { onBack: () => void; o
   const conversationId = useAsk((s) => s.conversationId);
   // no conversation behind it (a task asked first): Esc closes, as the empty page's does
   const alone = conversationId === null && turns.length === 0;
-  const [typed, setTypedWords] = useState(() => askPlace(conversationId)?.followUp ?? "");
+  const [typed, setTypedWords] = useState(() => (choice ? keptChoiceWords.get(choice.choice.token) : undefined) ?? askPlace(conversationId)?.followUp ?? "");
   const area = useRef<HTMLDivElement>(null);
   const followUp = useRef<HTMLInputElement>(null);
   // plan 270: words typed over the header's question and not sent, kept with the conversation's place
@@ -1264,15 +1282,23 @@ export function Conversation({ onBack, onClose, onNew }: { onBack: () => void; o
   // the arrows had chosen when Ask closed, back as it was, and the first the words leave as they narrow them
   const firstRow = rows ? (rows.address ? "choice\u0000address" : rows.ask !== null ? "choice\u0000ask" : rows.options[0] ? `choice\u0000${rows.options[0].id}` : null) : ready ? "ask-open-draft" : null;
   const rowsOf = choice?.choice.token ?? ready?.question ?? null;
+  // the rows shown, as cmdk's values
+  const shownRows = rows ? [...(rows.address ? ["choice\u0000address"] : []), ...rows.options.map((o) => `choice\u0000${o.id}`), ...(rows.ask !== null ? ["choice\u0000ask"] : [])].join("\n") : null;
   const mounted = useRef(false);
   useLayoutEffect(() => {
-    const kept = !mounted.current && rowsOf !== null && !words ? keptChoiceRow.get(rowsOf) : undefined;
+    const kept = !mounted.current && rowsOf !== null ? keptChoiceRow.get(rowsOf) : undefined;
     mounted.current = true;
     if (!firstRow) return;
-    chooseAskRow(kept && rows?.options.some((o) => `choice\u0000${o.id}` === kept) ? kept : firstRow);
+    chooseAskRow(kept && shownRows?.split("\n").includes(kept) ? kept : firstRow);
     // the keys are the box's again (ask446-r02: a row clicked kept them, so the next question's arrows did nothing)
     followUp.current?.focus({ preventScroll: true });
   }, [rowsOf, firstRow]);
+  // words that leave out the row chosen choose the first they leave (Codex review: the gone row stayed cmdk's, and Return
+  // did nothing)
+  useLayoutEffect(() => {
+    if (shownRows === null || !firstRow || !chosenValue?.startsWith("choice\u0000")) return;
+    if (!shownRows.split("\n").includes(chosenValue)) chooseAskRow(firstRow);
+  }, [shownRows]);
   useEffect(() => {
     if (rowsOf === null || !chosenValue?.startsWith("choice\u0000")) return;
     keptChoiceRow.set(rowsOf, chosenValue);

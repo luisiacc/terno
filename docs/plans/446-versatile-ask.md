@@ -310,7 +310,7 @@ Sending or scheduling without the user's press; bulk drafting; conditional remin
 
 1. **Pro's task model: Sol.** Sol low orchestrates tasks under Pro; own-key users stay on Claude, and Settings names both destinations (§6).
 2. **Forwards and reminders from a sentence: yes, as proposed.** A forward only opens a composer. A reminder with a clear time on one clear email is set at once, create-only, with Undo; anything unclear opens the picker (§4).
-3. **From without asking where the mail says (after landing).** The owner: "if only one account has written to it, we should not even ask the user from which account to send it… they can change it anyways in the draft." A new email or forward sends from the one account that wrote to the person, even when the sent-headers look was cut short. If no account ever wrote to them, it sends from the one account their mail came to, outside Spam and Trash. Ask only asks when two or more accounts fit, or none does. This replaces the earlier "a look cut short asks" rule.
+3. **From without asking where the mail says (after landing).** The owner: "if only one account has written to it, we should not even ask the user from which account to send it… they can change it anyways in the draft." A new email sends from the one account that wrote to the person (a forward keeps its conversation's account, as it always has), even when the sent-headers look was cut short. If no account ever wrote to them, it sends from the one account their mail came to, outside Spam and Trash. Ask only asks when two or more accounts fit, or none does. This replaces the earlier "a look cut short asks" rule.
 
 ## Revisions after round 3
 
@@ -645,3 +645,21 @@ Codex facets (min/mean): typography 7/8.2, contrast 6/6.9, placement 7/8.1, hier
   - Send later's device condition shows only in the picker.
 - **Esc stops a running task** (plan 162) while Esc closes Ask elsewhere. The keys' line says closing keeps it working, but Claude still marks the two as inconsistent.
 - **Tab order:** the choice rows are reached by arrows from the box (a combobox), not by Tab, and the header's `+` is icon-only. Both follow the palette's established pattern.
+
+## Codex code review of the landing series (2026-12-13)
+
+The From fix, plan 448's doc and the rating's commits, reviewed together (`d20d78d54..260f39e5e`). There were twelve findings. Ten were fixed, each with a regression test that fails without its fix:
+
+1. **An exact address kept a longer one beside it.** "sam@work.com" also kept "sam@work.com.au". A whole address a row has is now that row alone (`choiceRows`, `ask-running.test.tsx`).
+2. **⌘↵ in Send later sent now, beside the asked time it was shown on.** The send keys now do what the row they are shown on does, wherever focus is (`send-later-picker.test.tsx`).
+3. **Send scheduled a guessed time.** The weekend's Saturday, or "at 10" read as morning, became what Send did. The handoff's `sendAt` is now `{at, exact}`. Only an exact instant is what Send schedules, said on Send and in the landing's snack. A guess is a row in Send later and never takes ⌘↵ (`ask-task.test.ts`, `compose.test.ts`, `send-later-picker.test.tsx`).
+4. **Send's asked time dropped "Don't send if they reply".** A reply still in its conversation now takes the switch with the time, as the picker's row does (`compose.test.ts`).
+5. **One account's busy page hid the other account.** `heardOn` read 20 threads once. Each search now leaves out the accounts already found, and a page of only Spam or Trash reads on. The search is bounded by the number of accounts plus two pages (`ask-task.test.ts`).
+6. **"Forwards bypass the From rule."** By design: a forward keeps its conversation's account (§3.3). Owner decision 3's wording said otherwise and now says new emails only.
+7. **A trashed message in a live conversation can count as mail that came to an account.** Not fixed. It needs per-message Spam and Trash exclusion in both stores' sender search, for a rare case in which the worst outcome is From choosing an account the person really did write to. Left for a store change.
+8. **Words that filtered out the chosen row left nothing chosen, so Return did nothing.** When the shown rows change, the first row left is chosen (`ask-task.spec.ts`).
+9. **Closing Ask lost a choice's typed words.** This hit a request with no conversation yet, and a filtered row was never restored. The words and the row are now kept by the choice's token, at most eight, and restored together (`ask-task.spec.ts`).
+10. **The box named the wrong active row, or none.** cmdk's `selectedItemId` doesn't follow a row chosen for it. `aria-activedescendant` is now read off the row cmdk marks selected (`ask-task.spec.ts`).
+11. **An email choice showed your own reply's words and day under the sender's name.** A conversation's row now says its sender's own newest message's words and day. The handle keeps them as a read conversation is tagged, and a choice reads its rows' conversations (at most eight) (`ask-task.test.ts`).
+12. **The sidebar's visible words weren't in its name.** It read "Needs your choice" but was named "Ask your mail". The name now starts with the words shown: "Needs your choice, in Ask your mail", in English and Spanish (`ask-task.spec.ts`).
+

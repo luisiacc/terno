@@ -39,7 +39,7 @@ describe("sending a draft", () => {
     const { askSendAt, forgetSendAt, useSendAtAsked } = await import("./send-at-asked");
     const at = Date.now() + 3_600_000;
     const asked = createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "Thanks for the tour." });
-    askSendAt(asked, at);
+    askSendAt(asked, { at, exact: true });
     const first = sendDraft(asked); await tick();
     expect(rpc.calls.filter((c) => c.method === "compose.send")).toHaveLength(0);
     const scheduled = rpc.calls.find((c) => c.method === "compose.schedule")!;
@@ -48,15 +48,40 @@ describe("sending a draft", () => {
     expect(await first).toBe(true);
     // scheduled: the time asked is spent
     expect(useSendAtAsked.getState().byKey[asked]).toBeUndefined();
-    for (const [key, when] of [["now", at], ["past", Date.now() - 1000]] as const) {
+    // Send now forgot it; gone by; only a guess (the weekend's Saturday: offered in Send later, never Send's, Codex review)
+    for (const [key, when] of [["now", at], ["past", Date.now() - 1000], ["guess", at]] as const) {
       rpc.calls.length = 0;
       const draft = createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "Thanks for the tour." });
-      askSendAt(draft, when);
+      askSendAt(draft, { at: when, exact: key !== "guess" });
       if (key === "now") forgetSendAt(draft);
       const sent = sendDraft(draft); await tick();
       expect(rpc.calls.filter((c) => c.method === "compose.schedule")).toHaveLength(0);
       rpc.calls.find((c) => c.method === "compose.send")!.resolve({ opId: "o", threadId: 1 });
       expect(await sent).toBe(true);
+    }
+  });
+
+  it("plan 446 (Codex review): a reply's asked time keeps Don't send if they reply, as the picker's row would", async () => {
+    const { askSendAt } = await import("./send-at-asked");
+    const { useUnlessReply } = await import("./send-later");
+    const at = Date.now() + 3_600_000;
+    useUnlessReply.setState({ on: true });
+    try {
+      for (const [threadId, held] of [[3, true], [null, false]] as const) {
+        rpc.calls.length = 0;
+        const reply = createDraft({ ...newFields(1), mode: "reply", inReplyToMessageId: 9, threadId, toText: "ana@example.com", bodyText: "Yes, Friday." });
+        askSendAt(reply, { at, exact: true });
+        const sent = sendDraft(reply); await tick();
+        const scheduled = rpc.calls.find((c) => c.method === "compose.schedule")!;
+        expect(scheduled.params).toMatchObject({ sendAt: at });
+        // out of its conversation it can't wait for an answer (plan 435): the switch doesn't reach it
+        if (held) expect(scheduled.params).toMatchObject({ unlessReply: true });
+        else expect(scheduled.params).not.toHaveProperty("unlessReply");
+        scheduled.resolve({ id: 7, sendAt: at });
+        expect(await sent).toBe(true);
+      }
+    } finally {
+      useUnlessReply.setState({ on: false });
     }
   });
 

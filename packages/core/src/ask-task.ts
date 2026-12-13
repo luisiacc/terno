@@ -277,8 +277,11 @@ export interface AskTaskHandoff {
   threadId: number | null;
   /** the user's `say` words; null: nothing to write, the composer just opens */
   instruction: string | null;
-  /** a send-later time to offer once writing ends; never sent without the user's press */
-  sendAt: number | null;
+  /**
+   * a send-later time to offer once writing ends; never sent without the user's press. `exact`: the words named one
+   * moment, so Send schedules it; a guess (the weekend, "at 10" without a part of the day) is only offered in Send later
+   */
+  sendAt: { at: number; exact: boolean } | null;
   /** messages the writer reads as reference (a summary's source) */
   referenceMessageIds: number[];
   /** the space the task was asked in (null: every account): the writer keeps to it, whatever the window shows by then */

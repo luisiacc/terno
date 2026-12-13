@@ -50,6 +50,9 @@ it("a choice's box narrows its rows by any word of a row, and a full address is 
   expect(choiceRows(person, "isla ")).toEqual({ options: [], address: null, ask: "isla" });
   expect(choiceRows(person, " new@person.example ")).toEqual({ options: [], address: "new@person.example", ask: null });
   expect(choiceRows(person, "work").ask).toBeNull();
+  // a whole address a row has is that row alone, never also one that contains it (Codex review)
+  const au = { ...person, options: [{ id: "o1", title: "Sam", detail: "sam@work.com.au" }, { id: "o2", title: "Sam", detail: "sam@work.com" }] };
+  expect(choiceRows(au, "SAM@work.com ")).toEqual({ options: [au.options[1]], address: null, ask: null });
   // which account or email: never an address
   expect(choiceRows({ ...person, kind: "from", allowEmail: false }, "new@person.example").address).toBeNull();
   const emails = [{ id: "o1", title: "Sprint 6 retro notes", detail: "Isla Shah", at: 1, snippet: "Could you take a look" }, { id: "o2", title: "Sprint 2 planning", detail: "Isla Shah", at: 2, snippet: "The call is at 10am" }];

@@ -91,6 +91,17 @@ describe("plan 446: a new email from a sentence", () => {
     expect(promptText(t.model.requests[0]!.messages[0]!.content)).not.toContain("northbridge");
   });
 
+  it("Codex review: a time the words named is Send's (exact); a guess is only offered (the weekend's Saturday)", async () => {
+    const t = await setup();
+    await t.sent(t.home.id, SAM_WORK);
+    await t.warm();
+    for (const [when, exact] of [["tomorrow at 10am", true], ["this weekend", false]] as const) {
+      t.model.task = () => task({ when, sendLater: true });
+      const r = as(await t.ask(`${SAM}, send it ${when}`), "handoff");
+      expect(r.handoff.sendAt).toEqual({ at: expect.any(Number), exact });
+    }
+  });
+
   it("a typo is a suggestion, never a pick: both of the person's addresses offered, and the pick goes on to From", async () => {
     const t = await setup();
     await t.sent(t.work.id, { name: "Sam Esterin", email: "sam@work.example" });
@@ -218,6 +229,17 @@ describe("plan 446: a reply, and a reminder, on an email the loop finds", () => 
     expect(c.options.map((o) => o.snippet).sort()).toEqual(["First contract.", "The other contract."]);
     const r = as(await t.choose(c.token, { optionId: c.options[1]!.id }), "handoff").handoff;
     expect(r.mode).toBe("reply");
+  });
+
+  it("Codex review: a conversation whose newest words are your own reply shows the sender's own words and day under their name", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.work.id, from: ANA, to: [{ name: "Luis", email: t.work.email }], subject: "Contract", bodyText: "First contract.", date: NOW - 3 * 86_400_000, providerThreadId: "th-ana" });
+    await t.sent(t.work.id, ANA, { subject: "Re: Contract", bodyText: "Thanks, signing today.", date: NOW - 2 * 86_400_000, providerThreadId: "th-ana" });
+    await t.put({ accountId: t.home.id, from: ANA, to: [{ name: "Luis", email: t.home.email }], subject: "Re: Contract", bodyText: "The other contract.", date: NOW - 86_400_000 });
+    await t.warm();
+    t.model.task = replyPlan;
+    const c = as(await t.ask(REPLY), "choice").choice;
+    expect(c.options.map((o) => [o.detail, o.snippet, o.at]).sort()).toEqual([[ANA.name, "First contract.", NOW - 3 * 86_400_000], [ANA.name, "The other contract.", NOW - 86_400_000]]);
   });
 
   it("a clear time sets the reminder at once, create-only; a vague one opens the picker on that conversation", async () => {
@@ -444,6 +466,19 @@ describe("plan 446: From, decided without asking where the mail says (the owner,
     expect(c.options.map((o) => o.detail).sort()).toEqual([t.home.email, t.work.email].sort());
     await t.sent(t.work.id, ANA);
     expect(as(await t.ask(ASK), "handoff").handoff).toMatchObject({ accountId: t.work.id });
+  });
+
+  it("Codex review: one account's many conversations never hide the other's one; a page of Spam alone reads on", async () => {
+    const t = await setup();
+    const many = (spam: boolean) => Promise.all(Array.from({ length: 22 }, (_, i) => t.put({ accountId: t.work.id, from: ANA, to: [{ name: "Luis", email: t.work.email }], subject: `${spam ? "Prize" : "Note"} ${i}`, bodyText: "Hi.", date: NOW - 3_600_000 - i, ...(spam && { isSpam: true, inInbox: false }) })));
+    await many(true);
+    await t.put({ accountId: t.home.id, from: ANA, to: [{ name: "Luis", email: t.home.email }], subject: "Hello", bodyText: "Hi Luis.", date: NOW - 30 * 86_400_000 });
+    await t.warm();
+    t.model.task = draft;
+    expect(as(await t.ask(ASK), "handoff").handoff).toMatchObject({ accountId: t.home.id });
+    await many(false);
+    const c = as(await t.ask(ASK), "choice").choice;
+    expect(c.options.map((o) => o.detail).sort()).toEqual([t.home.email, t.work.email].sort());
   });
 });
 

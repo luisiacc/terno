@@ -8,7 +8,7 @@ import { useDraftRecovery } from "~/lib/draft-recovery-ui";
 import { firstInvalid, SELECT_INVALID } from "./recipient-field";
 import { recipientProblem } from "@terno/client/draft-fields";
 import { clearEmptySend, sayProblem, useEmptySend, type SendQuestion } from "./send-problem";
-import type { Later } from "./send-later";
+import { canWaitForReply, useUnlessReply, type Later } from "./send-later";
 import { endTyping } from "./recipient-typing";
 import type { DraftMode } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -1434,9 +1434,10 @@ async function send(key: string, later?: Later): Promise<boolean> {
   const asked = pending.key === key && pending.reason !== "attaching";
   if (asked && later === undefined) later = pending.later;
   // plan 446: a time the sentence asked for is what Send does (Send later's Send now forgot it before coming here)
+  // with the picker's "Don't send if they reply", as the asked row there would (Codex review: Send dropped it)
   if (later === undefined) {
     const at = offeredSendAt(key);
-    if (at !== undefined) later = { at };
+    if (at !== undefined) later = draft && canWaitForReply(draft) && useUnlessReply.getState().on ? { at, unlessReply: true } : { at };
   }
   const said: SendQuestion[] = asked ? [...(pending.answered ?? []), pending.reason === "attaching" ? "empty" : (pending.reason ?? "empty")] : [];
   // (plan 392 after landing, Codex review #3) "Send without the attachments?" answers for the original it was asked about:

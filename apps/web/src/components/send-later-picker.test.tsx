@@ -127,18 +127,45 @@ it("plan 446: the time a sentence asked for comes first, and is looked at again 
   const root = createRoot(host);
   const onPick = vi.fn();
   const asked = new Date(2026, 11, 14, 10, 0).getTime();
-  await act(async () => root.render(<SendLaterPicker asked={asked} onPick={onPick} done={() => {}} />));
+  await act(async () => root.render(<SendLaterPicker asked={{ at: asked, exact: true }} onPick={onPick} done={() => {}} />));
   const row = () => host.querySelector<HTMLButtonElement>("[data-testid=send-later-asked]");
   expect(host.querySelector("[data-send-later-choice]")).toBe(row());
   expect(row()!.textContent).toContain("10:00");
   await act(async () => row()!.click());
   expect(onPick).toHaveBeenCalledWith(asked, { unlessReply: false });
   onPick.mockClear();
-  await act(async () => root.render(<SendLaterPicker asked={asked} onPick={onPick} done={() => {}} />));
+  await act(async () => root.render(<SendLaterPicker asked={{ at: asked, exact: true }} onPick={onPick} done={() => {}} />));
   vi.setSystemTime(new Date(2026, 11, 14, 10, 1));
   await act(async () => row()!.click());
   expect(onPick).not.toHaveBeenCalled();
   expect(row()).toBeNull();
   await act(async () => root.unmount());
   host.remove();
+});
+
+it("plan 446 (Codex review): ⌘↵ shown beside the asked time schedules that time, even with Send now focused", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 13, 9, 0));
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const onPick = vi.fn();
+  const asked = new Date(2026, 11, 14, 10, 0).getTime();
+  await act(async () => root.render(<SendLaterPicker asked={{ at: asked, exact: true }} sendKeys="mod+enter" onPick={onPick} done={() => {}} />));
+  const now = () => host.querySelector<HTMLButtonElement>("[data-testid=send-later-now]")!;
+  const press = () => act(async () => { now().focus(); now().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true })); });
+  await press();
+  expect(onPick).toHaveBeenCalledTimes(1);
+  expect(onPick).toHaveBeenCalledWith(asked, { unlessReply: false });
+  // a guessed time (the words weren't exact) is a row to press: the keys stay Send now's, said there
+  onPick.mockClear();
+  await act(async () => root.render(<SendLaterPicker asked={{ at: asked, exact: false }} sendKeys="mod+enter" onPick={onPick} done={() => {}} />));
+  expect(host.querySelector("[data-testid=send-later-asked]")).not.toBeNull();
+  expect(host.querySelector("[data-testid=send-later-asked] [data-slot=shortcut]")).toBeNull();
+  expect(host.querySelector("[data-testid=send-later-now] [data-slot=shortcut]")).not.toBeNull();
+  await press();
+  expect(onPick).toHaveBeenCalledWith("now", { unlessReply: false });
+  await act(async () => root.unmount());
+  host.remove();
+  vi.useRealTimers();
 });

@@ -431,7 +431,8 @@ function AskRow() {
         variant="ghost"
         size="sm"
         aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
-        aria-label={said ? t("sidebar.ask") : undefined}
+        // the words shown lead the name, as voice control reads them, and Ask stays in it (Codex review)
+        aria-label={said ? t("sidebar.askSaid", { said }) : undefined}
         aria-description={state}
         className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-muted/50"
         onClick={(e) => toggleAsk(e.currentTarget)}

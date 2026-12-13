@@ -1725,6 +1725,7 @@ const es = {
   "sidebar.askReadyToWrite": "Listo para escribir",
   "sidebar.askPickTime": "Elige la hora",
   "sidebar.askChoose": "Falta que elijas",
+  "sidebar.askSaid": "{said}, en Pregunta a tu correo",
   "list.label": "Conversaciones",
   "list.announce.all": { one: "{mailbox}, # conversación", other: "{mailbox}, # conversaciones" },
   "list.announce.more": "{mailbox}, más de {count} conversaciones",
