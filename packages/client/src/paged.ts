@@ -15,7 +15,10 @@ import type { RpcLike } from "./rpc";
  * Any change can bring a search a new match (a body arrives), so a search asks again on every change. `refresh` says when
  * the answer it asked for has come (plan 400, Astra's review 12): one asked while another runs is the next ask's.
  * Plan 425: a list out of sight (`pause`) notes a change that concerns it instead of asking, and asks once when it's back
- * (`resume`); a row the answer brings unchanged is the object shown before, so a row's memo holds across an ask.
+ * (`resume`); a row the answer brings unchanged is the object shown before, so a row's memo holds across an ask. A list
+ * made out of sight (`paused`) asks its first page and nothing more until it's back. What a change queues behind an ask
+ * waits while paused; a pull's or an act's doesn't (Codex code review, 5). The next page asked while an ask from the top
+ * runs, or overtaken by one, is asked once it's answered: the end the user reached stays reached (code review, 2).
  */
 
 export const PAGE_ROWS = 50;
@@ -89,20 +92,24 @@ export function keepRows(was: readonly ThreadSummary[], fresh: readonly ThreadSu
   });
 }
 
-export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: PagedState) => void, pageRows = PAGE_ROWS): PagedThreads {
+export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: PagedState) => void, pageRows = PAGE_ROWS, start: { paused?: boolean } = {}): PagedThreads {
   let rows: ThreadSummary[] = [];
   let cursor: Cursor = null;
   let loading = true;
   let error: string | null = null;
   let live = true;
   /** plan 425: out of sight, and whether a change came meanwhile */
-  let paused = false;
+  let paused = start.paused === true;
   let missed = false;
   /** each ask from the top starts a generation; a page asked in an older one is dropped */
   let generation = 0;
   let paging = false;
   let fromTop = false;
+  /** asks from the top queued behind the one running: a change's (`again`), a pull's or an act's (`owed`) */
   let again = false;
+  let owed = false;
+  /** the next page was asked while an ask from the top ran, or one overtook it */
+  let wantMore = false;
   /** STALE answers since the last good one */
   let stale = 0;
   const holds = new Set<Hold>();
@@ -139,21 +146,24 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
 
   const settle = () => {
     fromTop = false;
-    if (again) {
-      again = false;
-      top();
-    }
+    const queued = owed || (again && !paused);
+    // a change's ask out of sight is noted, and asked when it's back
+    if (again && !queued) missed = true;
+    again = owed = false;
+    if (queued) top();
   };
 
-  const top = (depth = 0) => {
+  const top = (depth = 0, explicit = false) => {
     if (!live) return;
     if (fromTop) {
-      again = true;
+      if (explicit) owed = true;
+      else again = true;
       return;
     }
     fromTop = true;
     // an ask from the top answers every change before it
     missed = false;
+    if (paging) wantMore = true;
     paging = false;
     const mine = ++generation;
     const wanted = Math.max(pageRows, rows.length, depth);
@@ -190,12 +200,21 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
         }
       settle();
       publish();
+      if (wantMore && !fromTop) {
+        wantMore = false;
+        more();
+      }
     })();
   };
 
   const more = () => {
     // a list out of sight asks no page (an end reached as it's hidden: Codex review, 3)
-    if (!live || paused || loading || paging || fromTop || cursor === null) return;
+    if (!live || paused || loading || paging) return;
+    if (fromTop) {
+      wantMore = true;
+      return;
+    }
+    if (cursor === null) return;
     paging = true;
     const mine = generation;
     page(cursor, pageRows).then(
@@ -245,7 +264,7 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
         if (!holds.has(h) || h.after !== null) return;
         // an ask in flight may have started before the act was stored: only a newer one ends the hold
         h.after = generation;
-        top();
+        top(0, true);
       },
     };
   };
@@ -257,7 +276,7 @@ export function pagedThreads(rpc: RpcLike, source: PageSource, push: (state: Pag
         if (!live) return end("stopped");
         // the ask running now started before this: the next one (`again`) is this refresh's
         waiting.add({ after: generation, end });
-        top();
+        top(0, true);
       }),
     hide: (ids) => hold(ids, null, "hide"),
     patch: (ids, change, key) => hold(ids, change, key),

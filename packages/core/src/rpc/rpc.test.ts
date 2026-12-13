@@ -210,6 +210,22 @@ describe("exact body part reads", () => {
       client.attach(local);
       await client.call("threads.get", { threadId: 1 });
       expect(asked).toHaveLength(6);
+      // the connection ends: what it read goes with it, even if nothing is read after (Codex code review, 7)
+      expect(client.bodiesKept).toBeGreaterThan(0);
+      client.close();
+      expect(client.bodiesKept).toBe(0);
+    } finally { client.close(); disconnect(); }
+  });
+
+  it("plan 425: bodies kept are bounded in count too, empty ones included (Codex code review, 7)", async () => {
+    const handlers = { "threads.get": (params: { threadId: number }) => ({ ...detail(), messages: [{ ...detail().messages[0]!, bodyReference: { version: `c${params.threadId}`, textParts: 1, htmlParts: null } }] }), "threads.bodyPart": () => "" } as unknown as Handlers;
+    const server = new RpcServer(handlers);
+    const [local, remote] = createMemoryTransportPair();
+    const disconnect = server.connect(remote, { origin: "renderer", clientId: "count" });
+    const client = new RpcClient(local);
+    try {
+      for (let id = 1; id <= 2_100; id++) await client.call("threads.get", { threadId: id });
+      expect(client.bodiesKept).toBeLessThanOrEqual(2_000);
     } finally { client.close(); disconnect(); }
   });
 

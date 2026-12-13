@@ -21,13 +21,22 @@ function balancedConcat(parts: readonly string[]): string {
 /**
  * Plan 425 (Codex review, 11): bodies already read, by capture and field. A capture's parts never change (a new body is a
  * new capture), so a conversation read again (a mark read, a star, a message added) fetches only what it hasn't had. Kept
- * for one connection, newest last, up to a size.
+ * for one connection, newest last, up to a size and a count (empty fields too), and let go of as the connection ends
+ * (Codex code review, 7).
  */
 const BODY_CACHE_CHARS = 2_000_000;
+const BODY_CACHE_ENTRIES = 2_000;
 class BodyCache {
   private readonly kept = new Map<string, string>();
   private chars = 0;
   private connection = -1;
+  get size(): number {
+    return this.kept.size;
+  }
+  clear(): void {
+    this.kept.clear();
+    this.chars = 0;
+  }
   get(connection: number, key: string): string | undefined {
     if (connection !== this.connection) return undefined;
     const body = this.kept.get(key);
@@ -39,17 +48,16 @@ class BodyCache {
   }
   set(connection: number, key: string, body: string): void {
     if (connection !== this.connection) {
-      this.kept.clear();
-      this.chars = 0;
+      this.clear();
       this.connection = connection;
     }
     if (body.length > BODY_CACHE_CHARS / 4 || this.kept.has(key)) return;
     this.kept.set(key, body);
-    this.chars += body.length;
+    this.chars += key.length + body.length;
     for (const [oldest, text] of this.kept) {
-      if (this.chars <= BODY_CACHE_CHARS) break;
+      if (this.chars <= BODY_CACHE_CHARS && this.kept.size <= BODY_CACHE_ENTRIES) break;
       this.kept.delete(oldest);
-      this.chars -= text.length;
+      this.chars -= oldest.length + text.length;
     }
   }
 }
@@ -81,6 +89,10 @@ export class RpcClient {
   private readonly closeListeners = new Set<() => void>();
   private readonly attachListeners = new Set<() => void>();
   private readonly bodies = new BodyCache();
+  /** bodies kept for conversations read again (tests) */
+  get bodiesKept(): number {
+    return this.bodies.size;
+  }
 
   constructor(transport?: Transport, options: RpcClientOptions = {}) {
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 30_000;
@@ -125,6 +137,7 @@ export class RpcClient {
     for (const off of this.detach) off();
     this.detach = [];
     this.transport = null;
+    this.bodies.clear();
     for (const [, p] of this.pending) {
       clearTimeout(p.timer);
       p.reject(reason);

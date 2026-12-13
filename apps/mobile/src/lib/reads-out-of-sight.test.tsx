@@ -10,9 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => {
   const listeners = new Map<string, Set<(p: unknown) => void>>();
   const asked: string[] = [];
+  /** while set, a list's answers wait here until the test lets them go */
+  const held: { on: boolean; go: (() => void)[] } = { on: false, go: [] };
   const client = {
     call: (method: string) => {
       asked.push(method);
+      if (held.on && method === "threads.list") return new Promise((answer) => held.go.push(() => answer({ items: [{ id: 1 }], nextCursor: null })));
       return Promise.resolve(method === "threads.list" ? { items: [{ id: 1 }], nextCursor: null } : { n: asked.length });
     },
     on: (event: string, l: (p: unknown) => void) => {
@@ -21,7 +24,7 @@ const h = vi.hoisted(() => {
       return () => listeners.get(event)!.delete(l);
     },
   };
-  return { shown: true, asked, client, emit: (event: string, payload: unknown) => listeners.get(event)?.forEach((l) => l(payload)) };
+  return { shown: true, asked, held, client, emit: (event: string, payload: unknown) => listeners.get(event)?.forEach((l) => l(payload)) };
 });
 vi.mock("./use-shown", () => ({ useShown: () => h.shown }));
 vi.mock("../client-context", () => ({ useClient: () => h.client }));
@@ -38,6 +41,8 @@ beforeEach(() => {
   root = createRoot(document.createElement("div"));
   h.asked.length = 0;
   h.shown = true;
+  h.held.on = false;
+  h.held.go.length = 0;
 });
 afterEach(() => act(() => root.unmount()));
 
@@ -97,5 +102,19 @@ describe("reads out of sight (plan 425)", () => {
     h.emit("changed", CHANGED);
     await settle();
     expect(h.asked).toHaveLength(3);
+  });
+
+  it("a list made out of sight: a change while its first page is asked waits until it's chosen (code review, 5)", async () => {
+    h.held.on = true;
+    await act(async () => root.render(createElement(Listing, { active: false })));
+    expect(h.asked).toEqual(["threads.list"]);
+    h.emit("changed", CHANGED);
+    await act(async () => h.held.go.shift()!());
+    await settle();
+    expect(h.asked).toHaveLength(1);
+    h.held.on = false;
+    await act(async () => root.render(createElement(Listing, { active: true })));
+    await settle();
+    expect(h.asked).toHaveLength(2);
   });
 });

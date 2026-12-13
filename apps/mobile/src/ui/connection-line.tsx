@@ -1,35 +1,45 @@
 import { connectionLine } from "@terno/client/connection";
 import { t } from "@terno/i18n";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { connectionAnnouncer } from "../lib/connection-announce";
 import { usePalette } from "../theme";
 import { Icon } from "./icon";
+import { SightContext } from "./list-sight";
 import { Pill } from "./kit";
 import { type } from "./type";
 import { useShown } from "../lib/use-shown";
 
-/** Date.now(), once a second while `ticking` and the app is on the screen (nothing ticks otherwise) */
+/**
+ * Date.now(), once a second while `ticking`, the app is on the screen, its screen is in front and its list the one shown
+ * (nothing ticks otherwise: plan 425, Codex code review 8). The list's sight is heard, not rendered: a frozen pill's
+ * line can't draw, but it stops.
+ */
 function useNow(ticking: boolean): number {
   const [now, setNow] = useState(() => Date.now());
+  const inFront = useShown();
+  const sight = useContext(SightContext);
   useEffect(() => {
-    if (!ticking) return;
+    if (!ticking || !inFront) return;
     let timer: ReturnType<typeof setInterval> | null = null;
     const run = () => {
       if (timer) clearInterval(timer);
       timer = null;
+      if (AppState.currentState !== "active" || !sight.shown()) return;
       setNow(Date.now());
-      if (AppState.currentState === "active") timer = setInterval(() => setNow(Date.now()), 1000);
+      timer = setInterval(() => setNow(Date.now()), 1000);
     };
     run();
     const sub = AppState.addEventListener("change", run);
+    const offSight = sight.on(run);
     return () => {
       if (timer) clearInterval(timer);
       sub.remove();
+      offSight();
     };
-  }, [ticking]);
+  }, [ticking, inFront, sight]);
   return now;
 }
 

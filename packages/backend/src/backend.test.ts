@@ -184,6 +184,36 @@ describe("local-first actions", () => {
     expect(live.some((p) => p.arrived?.length === 1 && p.threadIds.includes(p.arrived[0]!))).toBe(true);
   });
 
+  it("plan 425: only a first sync's or a backfill's slices say `background`; live mail and the user's acts don't, nor a flush they share", async () => {
+    const { backend, client, events, accountId } = await setup();
+    await backend.ingestSliced([incoming(accountId, { providerMsgId: "old-1", rfcMessageId: "<old-1@x>" })]);
+    await tick();
+    const download = events.filter((e) => e.name === "changed").map((e) => e.payload as { background?: true });
+    expect(download.length).toBeGreaterThan(0);
+    expect(download.every((p) => p.background === true)).toBe(true);
+    events.length = 0;
+    await backend.ingestSliced([incoming(accountId, { providerMsgId: "new-1", rfcMessageId: "<new-1@x>" })], true, undefined, undefined, undefined, undefined, undefined, true);
+    await tick();
+    const live = events.filter((e) => e.name === "changed").map((e) => e.payload as { background?: true });
+    expect(live.length).toBeGreaterThan(0);
+    expect(live.some((p) => p.background)).toBe(false);
+    events.length = 0;
+    const [first] = (await client.call("threads.list", { view: "inbox" })).items;
+    await client.call("threads.act", { threadIds: [first!.id], action: "star" });
+    await tick();
+    const act = events.filter((e) => e.name === "changed").map((e) => e.payload as { background?: true });
+    expect(act.length).toBeGreaterThan(0);
+    expect(act.some((p) => p.background)).toBe(false);
+    // a download's change and an act's in one flush: the act's, heard at once
+    events.length = 0;
+    backend.notifyChanged([1], true, [], true);
+    backend.notifyChanged([2], true);
+    await tick();
+    const shared = events.filter((e) => e.name === "changed").map((e) => e.payload as { background?: true });
+    expect(shared).toHaveLength(1);
+    expect(shared[0]!.background).toBeUndefined();
+  });
+
   it("plan 238: taking an account out of the all-accounts Inbox tells the lists and counts, and the total leaves it out", async () => {
     const { backend, client, accountId, events } = await setup();
     const other = createAccount(sqlDb(backend.store), { kind: "imap", email: "work@example.com", displayName: "Work", color: "teal", providerConfig: {} }).id;

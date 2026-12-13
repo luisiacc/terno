@@ -293,6 +293,73 @@ describe("pagedThreads (plan 397)", () => {
   });
 
 describe("pagedThreads out of sight (plan 425)", () => {
+  it("made out of sight: asks its first page, and a change meanwhile waits until it's back (code review, 5)", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 2, { paused: true });
+    expect(f.asks).toHaveLength(1);
+    f.change();
+    f.asks[0]!.answer(page([1, 2], 2));
+    await settle();
+    expect(ids(last)).toEqual([1, 2]);
+    expect(f.asks).toHaveLength(1);
+    list.resume();
+    expect(f.asks).toHaveLength(2);
+  });
+
+  it("a change's ask queued in sight waits once hidden; a pull's queued doesn't (code review, 5)", async () => {
+    const f = fake();
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, () => {}, 2);
+    f.asks[0]!.answer(page([1, 2], 2));
+    await settle();
+    f.change(); // asks[1]
+    f.change(); // queued behind it
+    list.pause();
+    f.asks[1]!.answer(page([1, 2], 2));
+    await settle();
+    expect(f.asks).toHaveLength(2);
+    list.resume();
+    expect(f.asks).toHaveLength(3);
+    // a pull queued behind a change's ask, then hidden: it asks
+    f.asks[2]!.answer(page([1, 2], 2));
+    await settle();
+    f.change(); // asks[3]
+    const pulled = list.refresh();
+    list.pause();
+    f.asks[3]!.answer(page([1, 2], 2));
+    await settle();
+    expect(f.asks).toHaveLength(5);
+    f.asks[4]!.answer(page([1, 2], 2));
+    expect(await pulled).toBe("done");
+  });
+
+  it("the end reached while an ask from the top runs: its page is asked once that's answered, the same rows or not (code review, 2)", async () => {
+    const f = fake();
+    let last: PagedState | undefined;
+    const list = pagedThreads(f.rpc, { list: { view: "inbox" } }, (s) => (last = s), 2);
+    f.asks[0]!.answer(page([1, 2], 2));
+    await settle();
+    const shown = last!.items;
+    f.change(); // asks[1]: from the top
+    list.more(); // the end, reached meanwhile
+    expect(f.asks).toHaveLength(2);
+    f.asks[1]!.answer(page([1, 2], 2));
+    await settle();
+    expect(last!.items).toBe(shown); // the same rows, the same array: the list wouldn't ask again
+    expect(f.asks).toHaveLength(3);
+    expect(f.asks[2]!.params).toMatchObject({ cursor: { id: 2 }, limit: 2 });
+    // a page an ask from the top overtook is asked again after it
+    f.asks[2]!.answer(page([3], 3));
+    await settle();
+    list.more(); // asks[3]
+    f.change(); // asks[4]
+    f.asks[3]!.answer(page([4], null));
+    f.asks[4]!.answer(page([1, 2, 3], 3));
+    await settle();
+    expect(f.asks).toHaveLength(6);
+    expect(f.asks[5]!.params).toMatchObject({ cursor: { id: 3 } });
+  });
+
   it("paused, notes a change instead of asking, asks no page, and asks once when it's back", async () => {
     const f = fake();
     let last: PagedState | undefined;

@@ -425,6 +425,8 @@ export class BackendCore {
   private pendingThreadIds = new Set<number>();
   private pendingArrived = new Set<number>();
   private pendingViews = false;
+  /** plan 425: everything pending is a first download's or a backfill's (the phone gathers those) */
+  private pendingBackground = true;
   private flushScheduled = false;
   private lastCountsAt = -Infinity;
   private countsTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2247,10 +2249,11 @@ export class BackendCore {
     this.today.shownChanged();
   }
 
-  notifyChanged(threadIds: Iterable<number>, views = true, arrived: Iterable<number> = []): void {
+  notifyChanged(threadIds: Iterable<number>, views = true, arrived: Iterable<number> = [], background = false): void {
     for (const id of threadIds) this.pendingThreadIds.add(id);
     for (const id of arrived) this.pendingArrived.add(id);
     this.pendingViews ||= views;
+    this.pendingBackground &&= background;
     if (this.flushScheduled) return;
     this.flushScheduled = true;
     void this.platform.yield().then(() => {
@@ -2259,10 +2262,12 @@ export class BackendCore {
       const threadIds = [...this.pendingThreadIds];
       const views = this.pendingViews;
       const arrived = [...this.pendingArrived];
+      const background = this.pendingBackground && arrived.length === 0;
       this.pendingThreadIds.clear();
       this.pendingArrived.clear();
       this.pendingViews = false;
-      this.server.emit("changed", { threadIds, views, ...(arrived.length ? { arrived } : {}) });
+      this.pendingBackground = true;
+      this.server.emit("changed", { threadIds, views, ...(arrived.length ? { arrived } : {}), ...(background ? { background: true as const } : {}) });
       this.reminders.touched();
       this.pins.touched();
       this.followups.touched();
@@ -2710,7 +2715,8 @@ export class BackendCore {
       this.opsQueued(r.opIds);
       this.reconcileFlags(r.flagReconcileAccounts);
       // plan 195: live mail is news the list may show arriving; a first sync's or a backfill's isn't
-      this.notifyChanged(r.touched, true, live && r.inserted.length ? r.touched : []);
+      // plan 425: a first download's or a backfill's slice is background (the phone's screens hear those gathered)
+      this.notifyChanged(r.touched, true, live && r.inserted.length ? r.touched : [], !live);
       // plan 116: what it inserted, and the bodies it completed (their filters and category may make them go)
       if (this.forwards.isActive) {
         this.planForwards({ messageIds: forwardEligible ? r.inserted : [], threadIds: r.touched });
