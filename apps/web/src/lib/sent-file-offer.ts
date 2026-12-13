@@ -1,10 +1,12 @@
-import { askedFileText, pickSentFile, readFileAsk, type AttachmentRef, type FileAsk, type MessageDetail, type SentFileChoice, type SentFilePart, type SentFiles, type ThreadDetail } from "@terno/core";
+import { askedFileText, fileAskCandidates, pickSentFile, readFileAsk, type AiErrorKind, type AttachmentRef, type FileAsk, type MessageDetail, type SentFileChoice, type SentFilePart, type SentFiles, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
-import { withoutTrailingQuote } from "@terno/reader/quote-html";
+import { QUOTES, SIGNATURE, withoutTrailingQuote } from "@terno/reader/quote-html";
 import { client } from "~/rpc/connection";
+import { useApp } from "~/state/app";
 import { useThreads } from "~/state/threads";
+import { fileAskOffered } from "./ai";
 import { attachStoredFiles } from "./attachments";
 import { setDraftChecks, type LocalDraft } from "./drafts";
 
@@ -13,6 +15,10 @@ import { setDraftChecks, type LocalDraft } from "./drafts";
  * line in the composer. The ask is read once per opened reply (and again only when the source's text changes, never per
  * keystroke); the files are one backend look, made only when there's an ask, kept for that draft. Who the reply goes to
  * doesn't decide it (the owner, after the UI rating): adding someone keeps the offer, and attaching it warns no one.
+ *
+ * Plan 434's revision (the owner): where AI is offered for the draft's account, a small model reads the ask instead
+ * (JEV under Pro), in any language: the look runs for every reply that can ask, and when it found files, one `ai.fileAsk`
+ * with what the asker wrote and those files, kept with the look. No answer (the model unreachable) falls back to the rules.
  */
 
 /** How many messages from other conversations one look brings (the replied-in conversation's always come). */
@@ -20,7 +26,21 @@ export const SENT_FILES_LIMIT = 50;
 /** drafts whose look is kept: the replies opened lately */
 const KEPT = 16;
 
-type Look = { status: "loading" } | { status: "done"; sent: SentFiles[] };
+/** The model's pick: the message, and the part as it was (found again by what it is after the message's files are read again). */
+interface AiPick {
+  messageId: number;
+  part: SentFilePart;
+  parts: readonly SentFilePart[];
+}
+
+/**
+ * What the model said, for the text it read (a body arriving later asks again). `failed`: it couldn't answer (out of
+ * reach, busy, paused, AI off meanwhile): the rules read the ask instead.
+ */
+type AiVerdict = { status: "loading"; text: string } | { status: "done"; text: string; pick: AiPick | null } | { status: "failed"; text: string };
+
+/** `gen`: which look this is, so an answer for a look evicted and made again is never kept (Codex critique 7) */
+type Look = { status: "loading"; gen: number } | { status: "done"; gen: number; sent: SentFiles[]; ai?: AiVerdict };
 
 interface OfferState {
   /** per look key (draft, account, source): what the backend answered */
@@ -41,20 +61,65 @@ function keep<T>(map: Record<string, T>, key: string, value: T): Record<string, 
   return next;
 }
 
+let gens = 0;
+
 function look(draftKey: string, accountId: number, source: number, threadId: number): void {
   const key = lookKey(draftKey, accountId, source);
   if (useSentFileOffers.getState().looks[key]) return;
-  useSentFileOffers.setState((s) => ({ looks: keep(s.looks, key, { status: "loading" }) }));
+  const gen = ++gens;
+  useSentFileOffers.setState((s) => ({ looks: keep(s.looks, key, { status: "loading", gen }) }));
   // a look that fails offers nothing (a suggestion, never an error) and isn't kept: the reply's next opening looks again
   void client.call("attachments.sentFiles", { accountId, replyTo: source, threadId, limit: SENT_FILES_LIMIT }).then(
-    ({ sent }) => useSentFileOffers.setState((s) => (s.looks[key] ? { looks: { ...s.looks, [key]: { status: "done", sent } } } : s)),
+    ({ sent }) => useSentFileOffers.setState((s) => (s.looks[key]?.gen === gen ? { looks: { ...s.looks, [key]: { status: "done", gen, sent } } } : s)),
     () => useSentFileOffers.setState((s) => {
-      if (!s.looks[key]) return s;
+      if (s.looks[key]?.gen !== gen) return s;
       const looks = { ...s.looks };
       delete looks[key];
       return { looks };
     }),
   );
+}
+
+/** The model couldn't answer (no verdict on the ask itself): the rules read it instead. */
+const NO_ANSWER: ReadonlySet<AiErrorKind | undefined> = new Set<AiErrorKind | undefined>(["rate_limited", "unavailable", "timeout", "blocked", "auth", "not_configured", "paused", undefined]);
+
+/** Sets the look's verdict, only on the look that asked. */
+function setVerdict(key: string, gen: number, ai: AiVerdict): void {
+  useSentFileOffers.setState((s) => {
+    const was = s.looks[key];
+    return was?.status === "done" && was.gen === gen ? { looks: { ...s.looks, [key]: { ...was, ai } } } : s;
+  });
+}
+
+/**
+ * One `ai.fileAsk` for a look that found files: what the asker wrote and the files the model may choose among, by id.
+ * Its "none", or an answer that isn't one, offers nothing; no answer at all lets the rules read the ask.
+ */
+function askModel(key: string, accountId: number, source: number, threadId: number, text: string): void {
+  const found = useSentFileOffers.getState().looks[key];
+  if (found?.status !== "done" || (found.ai && found.ai.text === text)) return;
+  const { gen } = found;
+  const choices = fileAskCandidates(found.sent, threadId);
+  if (!choices.length) return;
+  setVerdict(key, gen, { status: "loading", text });
+  const files = choices.map((c) => ({ messageId: c.message.messageId, partId: c.file.id }));
+  void client.call("ai.fileAsk", { accountId, replyTo: source, threadId, text, files }).then(
+    ({ index }) => {
+      const c = index === null ? undefined : choices[index];
+      setVerdict(key, gen, { status: "done", text, pick: c ? { messageId: c.message.messageId, part: c.file, parts: c.message.files } : null });
+    },
+    (error: unknown) => {
+      const kind = (error as { details?: { aiErrorKind?: AiErrorKind } } | null)?.details?.aiErrorKind;
+      setVerdict(key, gen, NO_ANSWER.has(kind) ? { status: "failed", text } : { status: "done", text, pick: null });
+    },
+  );
+}
+
+/** The model's pick in the look as it is now: its message, and its part found again (row ids change on capture: Codex critique 8). */
+function pickedNow(sent: readonly SentFiles[], pick: AiPick): SentFileChoice | null {
+  const message = sent.find((m) => m.messageId === pick.messageId);
+  const file = message && findPartAgain(message.files, pick.parts, pick.part);
+  return message && file ? { message, file } : null;
 }
 
 /** One message's files read again (after its bytes were asked of the mail server), kept for the look it came from. */
@@ -66,7 +131,7 @@ async function readAgain(draftKey: string, accountId: number, offer: SentFileOff
   useSentFileOffers.setState((s) => {
     const was = s.looks[key];
     if (was?.status !== "done") return s;
-    return { looks: { ...s.looks, [key]: { status: "done", sent: was.sent.map((m) => (m.messageId === fresh.messageId ? fresh : m)) } } };
+    return { looks: { ...s.looks, [key]: { ...was, sent: was.sent.map((m) => (m.messageId === fresh.messageId ? fresh : m)) } } };
   });
   return fresh;
 }
@@ -82,6 +147,27 @@ export function readAsk(text: string | null, html: string | null): FileAsk | nul
   if (!ask || !html) return ask;
   const own = withoutTrailingQuote(html);
   return own === null ? ask : readFileAsk(askedFileText(htmlLines(own)));
+}
+
+/**
+ * What the asker wrote, for the model: their own words without the history they quote or their signature, at most 4,000
+ * characters; null when there's nothing. An HTML message the reader can't fold (quote-only, interleaved) has its quote
+ * blocks taken out rather than flattened in (Codex critique 5).
+ */
+export function askerText(text: string | null, html: string | null): string | null {
+  if (text === null) return null;
+  let own = text;
+  if (html) {
+    const folded = withoutTrailingQuote(html);
+    if (folded !== null) own = htmlLines(folded);
+    else {
+      const { body } = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html");
+      for (const el of body.querySelectorAll(`${QUOTES}, ${SIGNATURE}`)) el.remove();
+      own = htmlLines(body.innerHTML);
+    }
+  }
+  const words = askedFileText(own).trim().slice(0, 4000);
+  return words || null;
 }
 
 /** An HTML fragment's text, a line per block (sentences don't run into each other). */
@@ -127,16 +213,36 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
   const found = useSentFileOffers((s) => (key ? s.looks[key] : undefined));
   // the owner: × keeps it away for this draft, kept with the draft (plan 433's checks), so a restart doesn't bring it back
   const dismissed = asked !== null && !!d?.checks?.sentFile?.includes(asked);
-  const wanted = !!ask;
+  // plan 434's revision: where AI may run for this account, a model reads the ask (in any language), so every reply that
+  // can ask looks; elsewhere only an ask the rules read. A dismissed source starts nothing (Codex critique 11)
+  const offered = useApp((s) => asking && fileAskOffered(s, accountId));
+  const wanted = !dismissed && (offered ? text !== null : !!ask);
   // one look per draft, account and source: typing starts nothing
   useEffect(() => {
     if (wanted && draftKey !== null && accountId !== null && asked !== null && threadId !== null) look(draftKey, accountId, asked, threadId);
   }, [wanted, draftKey, accountId, asked, threadId]);
+  // the asker's own words for the model, read once the look found files (the HTML is parsed only then)
+  const hasFiles = found?.status === "done" && found.sent.length > 0;
+  const lookGen = found?.status === "done" ? found.gen : null;
+  const words = useMemo(() => (offered && hasFiles ? askerText(text, html) : null), [offered, hasFiles, text, html]);
+  // one model call per look and text: a rerender, a keystroke or the reply reopened reuses it
+  useEffect(() => {
+    if (words !== null && key !== null && accountId !== null && asked !== null && threadId !== null) askModel(key, accountId, asked, threadId, words);
+  }, [words, key, accountId, asked, threadId, lookGen]);
   const attachments = d?.attachments;
   const choice = useMemo(() => {
-    if (!ask || found?.status !== "done" || threadId === null) return null;
-    return pickSentFile(ask, found.sent, threadId, { has: (f) => (attachments ?? []).some((a) => sameFile(a, f)) });
-  }, [ask, found, threadId, attachments]);
+    if (found?.status !== "done" || threadId === null) return null;
+    const has = (f: SentFilePart) => (attachments ?? []).some((a) => sameFile(a, f));
+    const verdict = offered ? found.ai : undefined;
+    // the model's word, for the text it read; the rules only when it couldn't answer, or AI isn't offered. Nothing of
+    // their own left once the quote is out: nothing asked
+    if (offered && verdict?.status !== "failed") {
+      if (words === null || verdict?.status !== "done" || verdict.text !== words || !verdict.pick) return null;
+      const picked = pickedNow(found.sent, verdict.pick);
+      return picked && !has(picked.file) ? picked : null;
+    }
+    return ask ? pickSentFile(ask, found.sent, threadId, { has }) : null;
+  }, [ask, found, threadId, attachments, offered, words]);
   // the owner: someone added to the reply ("Add Bob to Cc") doesn't make it go ("it should not disappear"; "no warn")
   if (!choice || dismissed || !source || threadId === null) return null;
   const name = (source.from.name || "").trim().split(/\s+/)[0] || source.from.email;

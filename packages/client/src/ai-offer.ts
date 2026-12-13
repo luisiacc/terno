@@ -51,4 +51,9 @@ export const followupsOffered = (s: AiOffer, accountId?: number | null): boolean
 export const categoryNoteOffered = (s: AiOffer): boolean => aiAllowed(s) && aiCanRun("categorize", s.settings?.ai);
 /** Plan 333: and the AI reads it now (Smart categorization on, Ask AI for help on): what the note's dialog says when it isn't. */
 export const categoryNoteRead = (s: AiOffer): boolean => categoryNoteOffered(s) && s.settings?.autoCategorize !== "off" && s.settings?.aiCategorize === true;
+/**
+ * Plan 434 (revision): a reply's file offer reads the ask with a model (JEV under Pro) where AI may run for the draft's
+ * account and the job has somewhere to go; otherwise the rules read it.
+ */
+export const fileAskOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && aiCanRun("fileAsk", s.settings?.ai);
 export const repliesOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && s.settings?.replies?.enabled === true;

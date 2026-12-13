@@ -8,6 +8,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, Address, MessageDetail, SentFiles, ThreadDetail } from "@terno/core";
+import type { AppSettings } from "@terno/core/rpc";
 
 const { call, snackError } = vi.hoisted(() => ({ call: vi.fn(), snackError: vi.fn() }));
 vi.mock("~/rpc/connection", () => ({ client: { call } }));
@@ -16,7 +17,7 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 const { SentFileOfferRow } = await import("./sent-file-offer");
-const { useSentFileOffer, resetSentFileOffers, findPartAgain, readAsk } = await import("~/lib/sent-file-offer");
+const { useSentFileOffer, resetSentFileOffers, findPartAgain, readAsk, askerText } = await import("~/lib/sent-file-offer");
 const { createDraft, editDraft, flushDraft, forgetDraft, setDraftTransport, useDrafts } = await import("~/lib/drafts");
 const { replyFields } = await import("~/lib/compose-fields");
 const { getApp, setApp } = await import("~/state/app");
@@ -279,5 +280,116 @@ describe("Codex code review", () => {
     expect(readAsk(flattened, '<div>Thanks, I found it.</div><div class="gmail_quote">On Tue, Ana wrote:<blockquote>Could you resend the proposal?</blockquote></div>')).toBeNull();
     expect(readAsk("Could you resend the proposal?\nOn Tue, I wrote: here", '<p>Could you resend the proposal?</p><div class="gmail_quote">On Tue, I wrote:<blockquote>here</blockquote></div>')).toEqual({ words: ["proposal"], kinds: [] });
     expect(readAsk("Could you resend the proposal?", "<p>Could you resend the proposal?</p>")).toEqual({ words: ["proposal"], kinds: [] });
+  });
+});
+
+describe("plan 434's revision: where AI is offered, a model reads the ask", () => {
+  type Asked = { accountId: number; replyTo: number; threadId: number; text: string; files: { messageId: number; partId: number }[] };
+  let asked: Asked[];
+  let answer: (p: Asked) => Promise<{ index: number | null }>;
+  const offerAi = () => setApp({ settings: { ai: { provider: "fake", model: "demo", keys: {}, keyUnreadable: false, baseURL: null, preset: null, hasKey: false, keyConfirmed: true } } as unknown as AppSettings });
+  beforeEach(() => {
+    asked = [];
+    answer = async () => ({ index: 0 });
+    const base = call.getMockImplementation()!;
+    call.mockImplementation(async (method: string, p: Asked & { only?: number }) => {
+      if (method === "ai.fileAsk") { asked.push(p); return answer(p); }
+      return base(method, p);
+    });
+    offerAi();
+  });
+  afterEach(() => setApp({ settings: null }));
+  const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  const kindError = (aiErrorKind: string) => Object.assign(new Error("x"), { details: { aiErrorKind } });
+
+  it("an ask in French: one look, one call with the asker's words and the files by id, and the model's pick offered; typing asks nothing", async () => {
+    const key = await open(thread("Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci"));
+    await settle();
+    expect(asked).toEqual([{ accountId: 1, replyTo: 3, threadId: 7, text: "Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci", files: [{ messageId: 30, partId: 40 }] }]);
+    expect(line()?.textContent).toMatch(/^Proposal_v3\.pdf · You sent it to Ana on .+ · Attach$/);
+    await act(async () => { editDraft(key, { bodyText: "Voilà", bodyHtml: "<p>Voilà</p>" }); });
+    expect(looks).toBe(1);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("the model's none offers nothing, though the rules would have; an answer that isn't one neither", async () => {
+    answer = async () => ({ index: null });
+    await open(thread("Could you send me the proposal again?"));
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(line()).toBeNull();
+    act(() => root!.unmount());
+    resetSentFileOffers();
+    answer = async () => { throw kindError("invalid_output"); };
+    await open(thread("Could you send me the proposal again?"));
+    await settle();
+    expect(line()).toBeNull();
+  });
+
+  it("no answer (out of reach, busy, Terno AI paused) lets the rules read the ask", async () => {
+    for (const kind of ["unavailable", "rate_limited", "paused"]) {
+      answer = async () => { throw kindError(kind); };
+      await open(thread("Could you send me the proposal again?"));
+      await settle();
+      expect(line(), kind).not.toBeNull();
+      act(() => root!.unmount());
+      resetSentFileOffers();
+      for (const k of Object.keys(useDrafts.getState().drafts)) forgetDraft(k);
+    }
+  });
+
+  it("no files sent them: no call; not offered: today's rules, no call, and an ask they can't read starts no look", async () => {
+    sent = [];
+    await open(thread("Pourriez-vous me renvoyer la proposition ?"));
+    await settle();
+    expect(looks).toBe(1);
+    expect(asked).toEqual([]);
+    act(() => root!.unmount());
+    resetSentFileOffers();
+    sent = [sentBefore()];
+    looks = 0;
+    setApp({ settings: null });
+    await open(thread("Pourriez-vous me renvoyer la proposition ?"));
+    expect(looks).toBe(0);
+    act(() => root!.unmount());
+    await open(thread("Could you send me the proposal again?"));
+    expect(line()).not.toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it("the reply reopened reuses the answer; a draft already holding the file offers nothing", async () => {
+    const key = await open(thread("Kannst du mir das Angebot nochmal schicken?"));
+    await settle();
+    expect(line()).not.toBeNull();
+    act(() => root!.unmount());
+    root = createRoot(host!);
+    await act(async () => { root!.render(<Harness draftKey={key} />); });
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(line()).not.toBeNull();
+    await act(async () => { editDraft(key, { attachments: [{ assetId: ASSET, filename: file.filename, mime: file.mime, size: file.size, contentId: null }] }); });
+    expect(line()).toBeNull();
+  });
+
+  it("the pick survives its message's files read again with new row ids: Attach, then the chip removed, brings it back (Codex critique 8)", async () => {
+    sent = [sentBefore({ files: [{ ...file, assetId: undefined }] })];
+    const key = await open(thread("Pode mandar de novo a proposta?"));
+    await settle();
+    expect(line()).not.toBeNull();
+    sent = [sentBefore({ files: [{ ...file, id: 41 }] })];
+    await click("compose-sent-file-attach");
+    await vi.waitFor(() => expect(useDrafts.getState().drafts[key]!.attachments?.map((a) => a.assetId)).toEqual([ASSET]));
+    expect(line()).toBeNull();
+    await act(async () => { editDraft(key, { attachments: [] }); });
+    expect(line()).not.toBeNull();
+    expect(asked).toHaveLength(1);
+  });
+
+  it("what reaches the model is the asker's own words: quoted history out, an HTML quote the reader can't fold included (Codex critique 5)", () => {
+    expect(askerText("Sure.\n\nOn Tue, Ana wrote:\n> Could you resend the proposal?", null)).toBe("Sure.");
+    expect(askerText("flattened", "<div>Here you go, thanks!</div><blockquote>Could you resend the proposal?</blockquote><div>And the budget too?</div>")).toBe("Here you go, thanks!\nAnd the budget too?");
+    expect(askerText("flattened", "<blockquote>Could you resend the proposal?</blockquote>")).toBeNull();
+    expect(askerText(null, "<div>Resend it?</div>")).toBeNull();
+    expect(askerText("x".repeat(5000), null)).toHaveLength(4000);
   });
 });

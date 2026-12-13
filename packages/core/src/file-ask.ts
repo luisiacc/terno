@@ -286,3 +286,28 @@ export function pickSentFile(ask: FileAsk, sent: readonly SentFiles[], threadId:
   if (!top || (next && next.score === top.score && next.coverage === top.coverage)) return null;
   return held(top.g.all) ? null : top.g.all[0]!;
 }
+
+/** Plan 434 (revision): how many files the model reads for one ask. */
+export const FILE_ASK_CANDIDATES = 20;
+
+/**
+ * Plan 434 (revision): the files a model is asked to choose among, in order: this conversation's first (newest first),
+ * then the newest from elsewhere, at most `limit`. A file sent twice is one only when its name, size and recipients all
+ * match (Codex critique 6): the newest copy stands for it.
+ */
+export function fileAskCandidates(sent: readonly SentFiles[], threadId: number, limit = FILE_ASK_CANDIDATES): SentFileChoice[] {
+  const seen = new Set<string>();
+  const out: SentFileChoice[] = [];
+  const add = (message: SentFiles) => {
+    for (const file of message.files) {
+      if (out.length >= limit) return;
+      const same = JSON.stringify([file.filename, file.size, [...message.recipients].sort()]);
+      if (seen.has(same)) continue;
+      seen.add(same);
+      out.push({ message, file });
+    }
+  };
+  for (const message of sent) if (message.threadId === threadId) add(message);
+  for (const message of sent) if (message.threadId !== threadId) add(message);
+  return out;
+}

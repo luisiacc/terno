@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askedFileText, pickSentFile, readFileAsk, type FileAsk, type SentFilePart, type SentFiles } from "./file-ask";
+import { askedFileText, fileAskCandidates, pickSentFile, readFileAsk, type FileAsk, type SentFilePart, type SentFiles } from "./file-ask";
 
 const ask = (text: string) => readFileAsk(text);
 
@@ -155,5 +155,29 @@ describe("pickSentFile (plan 434)", () => {
     // the draft has answered the ask: an older copy isn't offered in its place
     expect(pick(named("report"), [sent(1, 1, 1000, report), sent(2, 1, 10, part("Report final.pdf"))], 99, { has: (f) => f.assetId === "r" })).toBeNull();
     expect(pick(named(), [sent(1, 1, 1000, report)], 1, { has: (f) => f.assetId === "r" })).toBeNull();
+  });
+});
+
+describe("fileAskCandidates (plan 434's revision): what the model chooses among", () => {
+  const part = (id: number, filename: string, size = 10): SentFilePart => ({ id, filename, mime: "application/pdf", size, contentId: null });
+  const message = (messageId: number, threadId: number, date: number, files: SentFilePart[], recipients = ["ana@x.test"]): SentFiles => ({ messageId, threadId, date, recipients, files });
+
+  it("this conversation's files first, though older than 20 from elsewhere (Codex critique 6)", () => {
+    const elsewhere = Array.from({ length: 25 }, (_, i) => message(100 + i, 9, 1000 - i, [part(100 + i, `Other ${i}.pdf`)]));
+    const here = message(1, 7, 1, [part(1, "Contract.pdf")]);
+    const out = fileAskCandidates([...elsewhere, here], 7);
+    expect(out).toHaveLength(20);
+    expect(out[0]!.file.filename).toBe("Contract.pdf");
+    expect(out[1]!.file.filename).toBe("Other 0.pdf");
+  });
+
+  it("a file sent twice is one only when its name, size and recipients match: the newest stands", () => {
+    const sent = [
+      message(3, 9, 30, [part(3, "Plan.pdf")]),
+      message(2, 9, 20, [part(2, "Plan.pdf")]),
+      message(1, 9, 10, [part(1, "Plan.pdf")], ["ana@x.test", "ben@x.test"]),
+      message(0, 9, 5, [part(0, "Plan.pdf", 99)]),
+    ];
+    expect(fileAskCandidates(sent, 7).map((c) => c.message.messageId)).toEqual([3, 1, 0]);
   });
 });

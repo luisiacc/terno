@@ -7,10 +7,10 @@ import { ATTRIBUTION } from "@terno/client/quote";
 
 const says = (n: Node) => (n.nodeType === 3 ? Boolean(n.nodeValue!.trim()) : (n as Element).tagName === "IMG");
 /** Where history is quoted; the containers hold their own attribution, a plain blockquote needs one above it. */
-const QUOTES = ".gmail_quote_container, .gmail_quote, [class*=yahoo_quoted], [id*=yahoo_quoted], blockquote";
+export const QUOTES = ".gmail_quote_container, .gmail_quote, [class*=yahoo_quoted], [id*=yahoo_quoted], blockquote";
 const CONTAINERS = ".gmail_quote_container, .gmail_quote, [class*=yahoo_quoted], [id*=yahoo_quoted], [type=cite]";
 /** A signature the sender's mail program marks as one (Gmail's may sit under the quote). */
-const SIGNATURE = ".gmail_signature, .gmail_signature_prefix, .moz-signature, #Signature, #signature";
+export const SIGNATURE = ".gmail_signature, .gmail_signature_prefix, .moz-signature, #Signature, #signature";
 /** Outlook's header over the earlier mail (classic Outlook has no marker but its divider's style): From, then Sent and Subject. */
 const FROM_LABEL = /^(from|de|von|da|van)\s*:/i;
 const DATE_LABEL = /^(sent|date|enviado(?: el)?|enviada|fecha|gesendet|datum|envoyé|inviato|data|verzonden)\s*:/i;
