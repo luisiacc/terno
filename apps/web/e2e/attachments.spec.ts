@@ -226,7 +226,7 @@ test("Forward refuses foreign account refs before changing authored work, with k
   await expect(page.getByTestId("snack-message").getByText(`To forward these attachments, choose ${source.email} in From.`, { exact: true })).toBeVisible();
   expect(await server.backend.store.drafts.list()).toEqual([before]);
   await page.getByTestId("snack-dock").hover();
-  await axeBothModes(page, "[data-testid=composer]", '[aria-label="Notifications"]');
+  await axeBothModes(page, "[data-testid=composer]", "[data-testid=snack-dock]");
   await body.fill("later text remains savable");
   await expect.poll(async () => (await server.backend.store.drafts.list())[0]?.body_text).toBe("later text remains savable");
   await page.reload();

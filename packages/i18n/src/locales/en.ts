@@ -3008,7 +3008,7 @@ const en = {
   "shortcuts.reply": "Reply",
   "shortcuts.replyAll": "Reply all",
   "shortcuts.forward": "Forward",
-  "snack.dock": "Notifications",
+  "snack.dock": "Notices",
   "snack.action.sr": "{action}: press F6 to reach it.",
   "snack.action.sr.undo": "{action}: press Z, or F6 to reach it.",
   "snack.action.sr.room": "{action}: at the end of this dialog.",

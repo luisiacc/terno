@@ -26,7 +26,7 @@ test("Forward refuses 101 files before mutation; continued typing and the 100-fi
   await expect(page.getByTestId("draft-attachment")).toHaveCount(100);
   expect(await store.drafts.list()).toEqual([before]);
   await page.getByTestId("snack-dock").hover();
-  await axeBothModes(page, "[data-testid=composer]", '[aria-label="Notifications"]');
+  await axeBothModes(page, "[data-testid=composer]", "[data-testid=snack-dock]");
   await page.keyboard.press("Meta+Comma");
   await page.getByTestId("language-select").click(); await page.getByTestId("language-es").click();
   await expect(page.locator("html")).toHaveAttribute("lang", "es-MX");
