@@ -140,19 +140,21 @@ function exitHost(o: { stale?: boolean; stopping?: boolean; retiring?: boolean }
   const { child, owned } = utility();
   const retirement = new BackendRetirement(owned);
   const restart = vi.fn(), start = vi.fn(), resolveReady = vi.fn();
-  const timers: (() => void)[] = [], cache = { crashed: vi.fn() };
+  const timers: (() => void)[] = [], cache = { crashed: vi.fn() }, contactsReader = { stop: vi.fn() };
   const h = hostBlock('  child.on("exit", (code)', '  child.postMessage({\n    type: "init",', {
     child, backend: o.stale ? {} : child, backendRetirement: retirement,
     retirement, resolveReady, releaseReadyWaiters: vi.fn(),
     shutdownWaiters: new Map(), sendsIdleWaiters: [], quitState: o.stopping ? "stopping" : "running",
     restartEngine: restart, startBackend: start, instance: 3, backendInstance: 3,
     cache, mainDiag: { backendExited: vi.fn(), setEngine: vi.fn() }, restarts: { attempt: 1, exited: () => 500 },
+    // plan 328: the Mac's Contacts reader stops with the backend it served
+    contactsReader,
     // plan 95: these backends never explained a mailbox failure, so their exits are crashes as before
     mailbox: { exited: () => false },
     diagLog: { info: vi.fn(), error: vi.fn() }, windows: [],
     setTimeout: (fn: () => void) => timers.push(fn),
   }, "{ owner: () => backend, stopping: () => { quitState = 'stopping'; }, replaceGeneration: () => { backendInstance++; } }");
-  return { ...h, child, retirement, restart, start, resolveReady, timers, cache };
+  return { ...h, child, retirement, restart, start, resolveReady, timers, cache, contactsReader };
 }
 
 it("actual exit callback ignores stale exits and late retirement exit restarts exactly once", async () => {
@@ -161,6 +163,7 @@ it("actual exit callback ignores stale exits and late retirement exit restarts e
   stale.child.emit("exit", 0);
   expect(stale.resolveReady).not.toHaveBeenCalled();
   expect(stale.restart).not.toHaveBeenCalled();
+  expect(stale.contactsReader.stop).not.toHaveBeenCalled();
   const h = exitHost({});
   const done = h.retirement.retire();
   await vi.advanceTimersByTimeAsync(BACKEND_GRACE_MS);
@@ -170,6 +173,7 @@ it("actual exit callback ignores stale exits and late retirement exit restarts e
   h.child.emit("exit", 0);
   h.child.emit("exit", 0);
   expect(h.owner()).toBeNull();
+  expect(h.contactsReader.stop).toHaveBeenCalledTimes(1);
   expect(h.resolveReady).toHaveBeenCalledTimes(1);
   expect(h.restart).toHaveBeenCalledTimes(1);
 });
