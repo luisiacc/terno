@@ -799,6 +799,8 @@ const TASKS = {
  */
 async function askTaskPass(design, mode, dir) {
   const { app, page, close, stub, network } = await launch({ design, dark: mode === "dark", ai: "stub" });
+  // a crowded machine: each wait is a ceiling, never a sleep
+  page.setDefaultTimeout(90_000);
   const still = async ({ idle = true } = {}) => {
     await page.mouse.move(0, 0);
     await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || !(Number(a.effect?.getComputedTiming().endTime) <= 1000)));
@@ -907,8 +909,9 @@ async function askTaskPass(design, mode, dir) {
     await page.getByTestId("ask-close").click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
     planned.release();
-    await page.waitForFunction(() => document.querySelectorAll("[data-testid=composer]").length === 0);
-    for (let i = 0; stub.active > 0; i++) { if (i > 600) throw new Error("the model stub is still answering"); await page.waitForTimeout(50); }
+    // ready: the sidebar's Ask row says a task's result waits (nothing opened in its place)
+    await page.locator("[data-testid=open-ask][data-waiting]").waitFor();
+    if (await page.getByTestId("composer").count()) throw new Error("t07-ready-row: the draft opened while Ask was closed");
     await ask();
     await page.getByTestId("ask-open-draft").filter({ hasText: "Caleb Reed" }).waitFor();
     await s("t07-ready-row");

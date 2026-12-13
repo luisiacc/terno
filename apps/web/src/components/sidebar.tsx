@@ -41,6 +41,7 @@ import { UpdatePill } from "./update-pill";
 import { ProOfferCard, ProUpgradePrompt } from "./pro-offer-card";
 import { AskOfferPopover } from "./ask-offer-popover";
 import { useAskOffer } from "~/lib/ask-offer";
+import { useAsk } from "~/lib/ask";
 import { CategoryMenu } from "./category-menu";
 import { AccountMenu, leaveSoloKeepingFocus } from "./account-menu";
 import { SpaceSquares } from "./space-squares";
@@ -403,6 +404,8 @@ function AskRow() {
   const setupOpen = useSetup((st) => st.open);
   const shown = useApp((s) => askReachable(s, setupOpen));
   const offer = useAskOffer((s) => s.open);
+  // plan 446: a task's draft or reminder that came while Ask was closed waits in Ask
+  const waiting = useAsk((s) => s.readyDraft !== null);
   const row = useRef<HTMLButtonElement>(null);
   if (!shown) return <span className="flex-1" />;
   const keys = shortcutsFor("ask.open", undefined, isMac)[0];
@@ -412,6 +415,7 @@ function AskRow() {
       <Button
         ref={row}
         data-testid="open-ask"
+        data-waiting={waiting || undefined}
         aria-expanded={offer || undefined}
         variant="ghost"
         size="sm"
