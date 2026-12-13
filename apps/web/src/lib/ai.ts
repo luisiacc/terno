@@ -131,7 +131,7 @@ export function writingTarget(ai: AiSettings | null | undefined): { ready: boole
 }
 
 // plan 380: the AI features' gates are every host's, in @terno/client/ai-offer
-export { accountAi, aiAllowed, aiFeaturesOffered, askOffered, categoryNoteOffered, categoryNoteRead, draftingOffered, fileAskOffered, followupsOffered, managedState, repliesOffered, summariesOffered, todayAvailable, todayOffered, whatMattersFor, type AiOffer } from "@terno/client/ai-offer";
+export { accountAi, accountAiSwitchOffered, aiAllowed, aiFeaturesOffered, askOffered, categoryNoteOffered, categoryNoteRead, draftingOffered, fileAskOffered, followupsOffered, managedState, repliesOffered, summariesOffered, todayAvailable, todayOffered, whatMattersFor, type AiOffer } from "@terno/client/ai-offer";
 
 /** A provider by name, wherever it's named outside its own settings. */
 export function providerLabel(provider: AiProviderId, ai?: Pick<AiSettings, "provider" | "preset" | "local">): string {
@@ -240,7 +240,8 @@ export function routingLine(ai: AiSettings): string | null {
   const writing = routeFor("writing", ai);
   if (!summary || !writing) return null;
   const main = summary.provider === writing.provider ? t("ai.route.one", { provider: providerLabel(writing.provider) }) : t("ai.route.split", { summaries: providerLabel(summary.provider), rest: providerLabel(writing.provider) });
-  return routeFor("categorize", ai)?.provider === "jev" ? `${main} ${t("ai.route.jev")}` : main;
+  if (routeFor("categorize", ai)?.provider !== "jev") return main;
+  return `${main} ${t(routeFor("fileAsk", ai)?.provider === "jev" ? "ai.route.jevFileAsk" : "ai.route.jev")}`;
 }
 
 /** A list as the language says it: "Claude (Anthropic) and OpenAI". */

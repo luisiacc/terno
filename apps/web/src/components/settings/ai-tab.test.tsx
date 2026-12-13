@@ -176,7 +176,7 @@ describe("Settings → AI", () => {
     useApp.setState({ devAi: { anthropic: true, openai: true, jev: true }, settings: { ...s, devAi: true } } as never);
     const host = await render(<AiTab settings={{ ...s, devAi: true }} update={vi.fn() as never} />);
     for (const id of ["ai-provider", "ai-model", "ai-key-anthropic", "ai-key-openai", "ai-test"]) expect($(host, id), id).toBeNull();
-    expect($(host, "ai-routing")!.textContent).toBe("“What matters”, summaries, follow-ups and the newsletter digest run on OpenAI; drafting, Ask your mail and rules on Claude (Anthropic). Terno picks the model for each. Smart categories run on JEV.");
+    expect($(host, "ai-routing")!.textContent).toBe("“What matters”, summaries, follow-ups and the newsletter digest run on OpenAI; drafting, Ask your mail and rules on Claude (Anthropic). Terno picks the model for each. Smart categories run on JEV, and so does finding a file someone wants again when you open a reply to a person you sent files to: it gets their message and those files’ names and dates.");
     expect(host.querySelector('[data-testid$="-target"]')).toBeNull();
   });
 });

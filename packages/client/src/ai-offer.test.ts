@@ -1,6 +1,6 @@
 import type { AiSettings, AppSettings } from "@terno/core/rpc";
 import { describe, expect, it } from "vitest";
-import { accountAi, aiAllowed, askOffered, categoryNoteOffered, draftingOffered, followupsOffered, repliesOffered, summariesOffered, todayOffered } from "./ai-offer";
+import { accountAi, accountAiSwitchOffered, aiAllowed, askOffered, categoryNoteOffered, draftingOffered, followupsOffered, repliesOffered, summariesOffered, todayOffered } from "./ai-offer";
 
 describe("what the AI features offer (plan 147)", () => {
   const set = (over: Partial<AiSettings> = {}) => ({ provider: "none", model: "", preset: null, baseURL: null, local: false, hasKey: false, keyConfirmed: false, keyUnreadable: false, keys: {}, ...over }) as AiSettings;
@@ -73,5 +73,13 @@ describe("what the AI features offer (plan 147)", () => {
     expect(categoryNoteOffered({ devAi: null, settings: settings(set({ keys: { jev: { hasKey: true, keyHint: null } } })) })).toBe(true);
     // a local build's switch off: no AI at all
     expect(categoryNoteOffered({ devAi: { anthropic: true }, settings: settings(ownKey) })).toBe(false);
+  });
+
+  it("plan 434's revision: an account's Use AI switch is there wherever its mail can reach a model, a JEV key alone included", () => {
+    const jevOnly = set({ keys: { jev: { hasKey: true, keyHint: null } } });
+    expect(draftingOffered({ devAi: null, settings: settings(jevOnly) })).toBe(false);
+    expect(accountAiSwitchOffered({ devAi: null, settings: settings(jevOnly) })).toBe(true);
+    expect(accountAiSwitchOffered({ devAi: null, settings: settings(ownKey) })).toBe(true);
+    expect(accountAiSwitchOffered({ devAi: null, settings: settings(set()) })).toBe(false);
   });
 });

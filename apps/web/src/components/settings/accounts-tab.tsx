@@ -23,7 +23,7 @@ import { openSettings, reopenedRows } from "~/lib/settings-place";
 import { useSignatures } from "~/lib/signatures";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { patchAccount, setAccountFeed, type AccountEdit } from "~/lib/accounts";
-import { aiFeaturesOffered } from "~/lib/ai";
+import { accountAiSwitchOffered, aiFeaturesOffered } from "~/lib/ai";
 import { DaysField } from "./days-field";
 import { AccountWriting } from "./ai-drafting";
 import { AccountRemoveDialog } from "../account-remove-dialog";
@@ -197,6 +197,8 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
   const save = (patch: AccountEdit) => patchAccount(account.id, patch, { optimistic: "color" in patch });
   // plan 211: the account's two switches show where AI features can run; with its AI off, what depends on it isn't here
   const aiOffered = useApp(aiFeaturesOffered);
+  // a JEV key alone reads replies' asks for a file (plan 434's revision): the account's switch keeps its mail from it too
+  const switchOffered = useApp(accountAiSwitchOffered);
   const aiOn = account.ai !== false;
   // plan 238: with several accounts (with one, the Inbox is that account's), or while it's out
   const allInbox = useApp((s) => allInboxOffered(account, s.accounts.length));
@@ -252,17 +254,17 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
           </SettingsRow>
         )}
       </AccountPart>
-      {(aiOffered || aiOn) && (
+      {(switchOffered || aiOn) && (
         <AccountPart title={t("account.part.ai")} nameId={nameId} testId="account-part-ai">
+          {switchOffered && (
+            <SettingsRow find="account.ai" label={t("account.ai")} hint={t("account.ai.hint")}>
+              {(a) => <Switch {...a} data-testid="account-ai" checked={aiOn} onCheckedChange={(on) => void client.call("accounts.update", { id: account.id, ai: on })} />}
+            </SettingsRow>
+          )}
           {aiOffered && (
-            <>
-              <SettingsRow find="account.ai" label={t("account.ai")} hint={t("account.ai.hint")}>
-                {(a) => <Switch {...a} data-testid="account-ai" checked={aiOn} onCheckedChange={(on) => void client.call("accounts.update", { id: account.id, ai: on })} />}
-              </SettingsRow>
-              <SettingsRow find="account.feed" label={t("account.feed")} hint={t("account.feed.hint")}>
-                {(a) => <Switch {...a} data-testid="account-feed" checked={account.feed !== false} onCheckedChange={(on) => void setAccountFeed(account.id, on)} />}
-              </SettingsRow>
-            </>
+            <SettingsRow find="account.feed" label={t("account.feed")} hint={t("account.feed.hint")}>
+              {(a) => <Switch {...a} data-testid="account-feed" checked={account.feed !== false} onCheckedChange={(on) => void setAccountFeed(account.id, on)} />}
+            </SettingsRow>
           )}
           {/* plan 142 */}
           {aiOn && (

@@ -1441,6 +1441,7 @@ const en = {
   "ai.route.one": "Every AI feature runs on {provider}. Terno picks the model for each.",
   "ai.route.split": "“What matters”, summaries, follow-ups and the newsletter digest run on {summaries}; drafting, Ask your mail and rules on {rest}. Terno picks the model for each.",
   "ai.route.jev": "Smart categories run on JEV.",
+  "ai.route.jevFileAsk": "Smart categories run on JEV, and so does finding a file someone wants again when you open a reply to a person you sent files to: it gets their message and those files’ names and dates.",
   // plan 298: Settings → AI under Pro: Terno AI runs everything, nothing here to set up
   "ai.managed.note": "AI runs on Terno AI with Pro.",
   "ai.managed.hint": "No keys or usage bills. Your own providers and keys are kept as they are, and come back if Pro ends.",

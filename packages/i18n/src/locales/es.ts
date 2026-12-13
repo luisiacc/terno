@@ -1427,6 +1427,7 @@ const es = {
   "ai.route.one": "Todas las funciones de IA usan {provider}. Terno elige el modelo para cada una.",
   "ai.route.split": "«Lo importante», los resúmenes, los seguimientos y el resumen de boletines usan {summaries}; redactar, Pregunta a tu correo y las reglas, {rest}. Terno elige el modelo para cada una.",
   "ai.route.jev": "Las categorías inteligentes usan JEV.",
+  "ai.route.jevFileAsk": "Las categorías inteligentes usan JEV, y también la búsqueda del archivo que alguien vuelve a pedir cuando abres una respuesta para una persona a la que enviaste archivos: recibe su mensaje y los nombres y las fechas de esos archivos.",
   "ai.managed.note": "Con Pro, la IA funciona con Terno AI.",
   "ai.managed.hint": "Sin claves ni facturas por uso. Tus proveedores y claves se guardan tal como están, y vuelven si Pro termina.",
   "ai.managed.consent": "Terno AI está lista",
