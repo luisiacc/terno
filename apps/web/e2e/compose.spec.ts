@@ -793,13 +793,31 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await expect(offer).toHaveText(/^Proposal_v3\.pdf · You sent it to Ana on .+ · Attach$/);
     await expect(offer).toHaveAccessibleName("A file you sent before");
     // the Cc offer (Bob) beside it: the pair ends where Discard does, as the Cc offer alone does
-    const [pair, quote, discard] = [await offer.locator("..").boundingBox(), await page.getByTestId("compose-quote").boundingBox(), await composer(page).getByTestId("compose-discard").boundingBox()];
     await expect(page.getByTestId("compose-cc-others")).toBeVisible();
-    expect(Math.abs(pair!.x + pair!.width - (discard!.x + discard!.width - 8))).toBeLessThan(3);
+    const [cc, quote, discard] = [await page.getByTestId("compose-cc-others").boundingBox(), await page.getByTestId("compose-quote").boundingBox(), await composer(page).getByTestId("compose-discard").boundingBox()];
+    expect(Math.abs(cc!.x + cc!.width - (discard!.x + discard!.width - 8))).toBeLessThan(3);
     const line = (await offer.boundingBox())!;
     expect(Math.abs(quote!.y + quote!.height / 2 - (line.y + line.height / 2))).toBeLessThan(1);
     await stabilize(page);
     await axeBothModes(page, "[data-testid=compose-sent-file]");
+  });
+  await scenario("the owner: narrower, with no room for both, the file stays on the quote's line and “Add Bob to Cc” goes under it, both at the right edge", async () => {
+    const size = page.viewportSize()!;
+    const box = async (id: string) => (await (id === "discard" ? composer(page).getByTestId("compose-discard") : page.getByTestId(id)).boundingBox())!;
+    let wrapped = false;
+    for (let width = size.width; width >= 900 && !wrapped; width -= 40) {
+      await page.setViewportSize({ width, height: size.height });
+      const [quote, line, cc] = [await box("compose-quote"), await box("compose-sent-file"), await box("compose-cc-others")];
+      // only while the file still fits beside the toggle: that's the case the owner named
+      if (Math.abs(quote.y + quote.height / 2 - (line.y + line.height / 2)) >= 1) break;
+      wrapped = cc.y > line.y + line.height / 2;
+      if (!wrapped) continue;
+      const discard = await box("discard");
+      expect(line.height).toBeLessThan(30);
+      for (const b of [line, cc]) expect(Math.abs(b.x + b.width - (discard.x + discard.width - 8))).toBeLessThan(3);
+    }
+    expect(wrapped).toBe(true);
+    await page.setViewportSize(size);
   });
   await scenario("the name opens the file as the reader does (plan 212)", async () => {
     const tab = context.waitForEvent("page");
@@ -850,6 +868,11 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
       expect(b.x).toBeGreaterThanOrEqual(card.x);
       expect(b.x + b.width).toBeLessThanOrEqual(card.x + card.width);
     }
+    // where even the file's line can't sit beside "Mostrar texto citado", it wraps under it, and Cc under that
+    // (the foot wraps here too, so the two share their own right edge, not Discard's)
+    const [line, cc] = await Promise.all([offer, page.getByTestId("compose-cc-others")].map(async (l) => (await l.boundingBox())!));
+    expect(cc.y).toBeGreaterThan(line.y + line.height / 2);
+    expect(Math.abs(cc.x + cc.width - (line.x + line.width))).toBeLessThan(3);
     await stabilize(page);
     await axeBothModes(page, "[data-testid=compose-sent-file]");
   });

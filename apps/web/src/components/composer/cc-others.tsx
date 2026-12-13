@@ -1,6 +1,7 @@
 import type { Address } from "@terno/core";
 import { formatList, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
+import { cn } from "@terno/ui/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { useEffect, useMemo } from "react";
 import { ccOthers } from "~/lib/compose";
@@ -34,7 +35,7 @@ export function useReplyAllAdds(d: LocalDraft | undefined, threadId: number | nu
 }
 
 /** "Add Ana and Ben to Cc", on the quote's line at the far end: the people go in Cc, and nothing else changes. */
-export function CcOthers({ draftKey, adds }: { draftKey: string; adds: readonly Address[] }) {
+export function CcOthers({ draftKey, adds, className }: { draftKey: string; adds: readonly Address[]; className?: string }) {
   // the composer renders per keystroke: the words are worked out again only when the people change
   const { label, everyone } = useMemo(() => {
     const named = firstNames(adds);
@@ -43,9 +44,9 @@ export function CcOthers({ draftKey, adds }: { draftKey: string; adds: readonly 
       everyone: adds.length <= 2 ? "" : formatList(adds.map(fullName)),
     };
   }, [adds]);
-  // mr-1.5: its right edge on the fields’ and the foot’s controls, not the body's padding
+  // its right edge on the fields’ and the foot’s controls comes from the quote row it sits in (DraftTail)
   const button = (
-    <Button type="button" variant="link-secondary" size="xs" onClick={() => ccOthers(draftKey, adds)} data-testid="compose-cc-others" className="mr-1.5 ml-auto h-6 max-w-full min-w-0 shrink font-normal text-foreground-soft hover:text-foreground hover:no-underline">
+    <Button type="button" variant="link-secondary" size="xs" onClick={() => ccOthers(draftKey, adds)} data-testid="compose-cc-others" className={cn("ml-auto h-6 max-w-full min-w-0 shrink font-normal text-foreground-soft hover:text-foreground hover:no-underline", className)}>
       <span className="truncate">{label}</span>
     </Button>
   );

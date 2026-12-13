@@ -393,11 +393,13 @@ export function DraftTail({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
 function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
   const [show, setShow] = useState(false);
   const id = useId();
-  if (!d.quotedText) return aside ? <div className="flex grow px-3.5 pb-1">{aside}</div> : null;
+  // the asides wrap one by one at the far end (justify-end); their right edge (pr-5: the padding and 1.5 more) on the
+  // fields' and the foot's controls, not the body's padding (plan 353)
+  if (!d.quotedText) return aside ? <div className="flex grow flex-wrap items-center justify-end gap-x-3 pr-5 pb-1 pl-3.5">{aside}</div> : null;
   if (!d.includeQuote) {
     return (
-      <div className="flex grow flex-wrap items-center gap-x-3 px-3.5 pb-1 text-xs text-muted-foreground">
-        <span>
+      <div className="flex grow flex-wrap items-center justify-end gap-x-3 pr-5 pb-1 pl-3.5 text-xs text-muted-foreground">
+        <span className="mr-auto">
           {richT("compose.quote.removed", {
             include: (text) => (
               <Button variant="link-secondary" className="text-xs" onClick={() => editDraft(d.key, { includeQuote: true })}>
@@ -412,8 +414,8 @@ function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
   }
   return (
     <div className={cn("min-w-0 grow px-3.5 pb-1", show && "w-full")}>
-      <div className="flex flex-wrap items-center gap-x-3">
-        <QuoteToggle open={show} onToggle={() => setShow((v) => !v)} controls={id} testId="compose-quote" className="mt-0" />
+      <div className="flex flex-wrap items-center justify-end gap-x-3 pr-1.5">
+        <QuoteToggle open={show} onToggle={() => setShow((v) => !v)} controls={id} testId="compose-quote" className="mt-0 mr-auto" />
         {aside}
       </div>
       <div id={id}>

@@ -34,7 +34,7 @@ export function SentFileOfferLine({ draftKey, accountId, offer, className }: { d
   };
   return (
     // a line of text, not a row: where it's narrow it wraps whole, right-aligned, and never cuts off when it was sent
-    <div role="group" aria-label={t("compose.sentFile.offer")} data-testid="compose-sent-file" className={cn("mr-1.5 ml-auto max-w-full min-w-0 text-right text-xs/6 text-foreground-soft", className)}>
+    <div role="group" aria-label={t("compose.sentFile.offer")} data-testid="compose-sent-file" className={cn("ml-auto max-w-full min-w-0 text-right text-xs/6 text-foreground-soft", className)}>
       <Button type="button" variant="link-secondary" size="xs" aria-label={openFileLabel(choice.file)} onClick={() => void openFile({ accountId, messageId: choice.message.messageId, a: choice.file }).then(() => refreshSentFile(draftKey, accountId, offer))} data-testid="compose-sent-file-open" className={cn(LINK, "max-w-56")}>
         <span className="truncate">{filename}</span>
       </Button>
