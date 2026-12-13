@@ -25,6 +25,6 @@ describe("plan 381 §5: asking for notifications", () => {
 
   it("the lists: What matters, Mailboxes and a mailbox's list; not a conversation or Settings", () => {
     expect(["/", "/mail", "/mail/list"].every(onAList)).toBe(true);
-    expect(["/mail/7", "/settings", "/people", "/search"].some(onAList)).toBe(false);
+    expect(["/mail/7", "/settings", "/mail/people", "/mail/search", "/ask"].some(onAList)).toBe(false);
   });
 });

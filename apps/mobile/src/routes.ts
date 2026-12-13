@@ -1,25 +1,25 @@
 import type { ListPlace } from "@terno/client/thread-actions";
 import { TABS, VIEWS, type Tab } from "@terno/core";
 /**
- * Where a conversation opens: in the stack of the tab whose list it was tapped in, so Back returns to that list (the
- * Search tab's results, not the Inbox; What matters' feed, plan 375).
+ * Where a conversation opens: in the stack of the tab whose list it was tapped in, so Back returns to that list (Search's
+ * results, not the Inbox; What matters' feed, plan 375; an Ask source, plan 431).
  */
-export type ListTab = "mail" | "search" | "matters" | "people";
+export type ListTab = "mail" | "matters" | "ask";
 
 /** each tab's folder under app/: What matters' is a group, so its screens keep the root's URL */
-export const TAB_DIRS = { mail: "mail", search: "search", matters: "(matters)", people: "people" } as const satisfies Record<ListTab, string>;
+export const TAB_DIRS = { mail: "mail", matters: "(matters)", ask: "ask" } as const satisfies Record<ListTab, string>;
 
-export const READER_ROUTES = { mail: "/mail/[id]", search: "/search/[id]", matters: "/(matters)/[id]", people: "/people/[id]" } as const satisfies Record<ListTab, string>;
+export const READER_ROUTES = { mail: "/mail/[id]", matters: "/(matters)/[id]", ask: "/ask/[id]" } as const satisfies Record<ListTab, string>;
 
 /** a person's page in each tab's stack (a sender held in a conversation opens there: the owner, 2026-12-12) */
-export const PERSON_ROUTES = { mail: "/mail/person", search: "/search/person", matters: "/(matters)/person", people: "/people/person" } as const satisfies Record<ListTab, string>;
+export const PERSON_ROUTES = { mail: "/mail/person", matters: "/(matters)/person", ask: "/ask/person" } as const satisfies Record<ListTab, string>;
 
 /**
- * A person's page (plan 397 §5), in the stack of `tab` (People's by default): by their address, their name to show while
- * it loads. Both go as hex, as a folder's key does: the router decodes a param twice, so "sales%41@x" came back as
+ * A person's page (plan 397 §5), in the stack of `tab`: by their address, their name to show while it loads. Both go as
+ * hex, as a folder's key does: the router decodes a param twice, so "sales%41@x" came back as
  * "salesA@x", another person (Astra's step 5 review, 1).
  */
-export function personHref(email: string, name: string, tab: ListTab = "people") {
+export function personHref(email: string, name: string, tab: ListTab) {
   return { pathname: PERSON_ROUTES[tab], params: { email: hexParam(email), name: hexParam(name) } } as const;
 }
 
@@ -132,9 +132,13 @@ export const DRAFTS_ROUTE = "/mail/drafts";
 export const FOLLOWUPS_ROUTE = "/mail/followups";
 export const TO_SORT_ROUTE = "/mail/to-sort";
 
-/** Plan 380 §6: Ask's answer, and its past questions, in the Search tab's stack */
-export const ASK_ROUTE = "/search/ask";
-export const ASK_HISTORY_ROUTE = "/search/ask-history";
+/** Plan 431: the Ask tab's root (the conversation, or the way to Ask), and its past questions in its stack */
+export const ASK_ROUTE = "/ask";
+export const ASK_HISTORY_ROUTE = "/ask/history";
+
+/** Plan 431: Search and People, pushed on the Mail tab's stack (from the bar's Search, and the Mail menu's People) */
+export const SEARCH_ROUTE = "/mail/search";
+export const PEOPLE_ROUTE = "/mail/people";
 
 /** Plan 419 §3: the Mail scope's folders, each account's tree */
 export const FOLDERS_ROUTE = "/mail/folders";

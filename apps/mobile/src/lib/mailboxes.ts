@@ -24,17 +24,19 @@ export interface MenuSection {
   rows: MenuRow[];
 }
 
-/** a Mail tab page that isn't a mailbox's list: Drafts, and (plan 380 §7) Follow-ups and To sort */
-export type Page = "drafts" | "followups" | "toSort";
+/** a Mail tab page that isn't a mailbox's list: Drafts, (plan 380 §7) Follow-ups and To sort, and (plan 431) People */
+export type Page = "drafts" | "followups" | "toSort" | "people";
 
 /**
  * Plan 380 §7: the AI's two places, each shown only where it's offered: Follow-ups with the conversations late (null: not
  * offered), To sort with the suggestions waiting (shown only when there are some). Plan 385 §1 (Astra's review, 8):
- * Follow-ups shows only while its list has conversations (`listed`), and returns when one arrives.
+ * Follow-ups shows only while its list has conversations (`listed`), and returns when one arrives. Plan 431: People where
+ * AI features are offered (without them the backend has no page for anyone, plan 422).
  */
 export interface AiPlaces {
   followups: { late: number; listed: number } | null;
   toSort: number;
+  people: boolean;
 }
 
 /** The Inbox the Mail tab opens on: all accounts' when any is in it, else the one account's own (Astra's step 2 review, 11) */
@@ -64,6 +66,7 @@ const PLACES = [
   ["sent", "view.sent", "sent"],
   ["drafts", "mobile.drafts", "drafts"],
   ["followups", "followups.title", "later"],
+  ["people", "people.title", "people"],
   ["starred", "view.starred", "starred"],
   ["archive", "view.archive", "archive"],
   ["toSort", "sidebar.toSort", "tag"],
@@ -100,10 +103,11 @@ export function menuSections(m: MenuInput): MenuSection[] {
   for (const [key, label, icon] of PLACES) {
     if (key === "followups" && !(m.ai.followups && m.ai.followups.listed > 0)) continue;
     if (key === "toSort" && !(m.ai.toSort > 0)) continue;
-    const open: MailboxParams | Page = key === "drafts" || key === "followups" || key === "toSort" ? key : { view: key, title: t(label) };
+    if (key === "people" && !m.ai.people) continue;
+    const open: MailboxParams | Page = key === "drafts" || key === "followups" || key === "toSort" || key === "people" ? key : { view: key, title: t(label) };
     const count = key === "inbox" ? inboxCount : key === "archive" || key === "spam" ? unreadIn(key) : key === "followups" ? m.ai.followups!.late : key === "toSort" ? m.ai.toSort : 0;
-    // Follow-ups' and To sort's numbers aren't unread mail
-    boxes.push({ kind: "box", key, label: t(label), icon, mark: null, count, unread: key !== "followups" && key !== "toSort", open });
+    // Follow-ups' and To sort's numbers aren't unread mail; People has none
+    boxes.push({ kind: "box", key, label: t(label), icon, mark: null, count, unread: key !== "followups" && key !== "toSort" && key !== "people", open });
   }
   sections.push({ key: "boxes", title: t("mobile.mail.menu.mailboxes"), rows: boxes });
   // Social and Other, where an account in scope has it and separates its tabs (else its mail is in the Inbox)

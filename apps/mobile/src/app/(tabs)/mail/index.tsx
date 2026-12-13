@@ -1,4 +1,5 @@
 import { inboxArriving } from "@terno/client/account-status";
+import { aiFeaturesOffered } from "@terno/client/ai-offer";
 import { reviewTotals } from "@terno/client/review";
 import type { ListPlace } from "@terno/client/thread-actions";
 import { t } from "@terno/i18n";
@@ -15,7 +16,7 @@ import { aiOffer } from "../../../lib/offer";
 import { useScopeAnnouncer } from "../../../lib/scope-announce";
 import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
-import { DRAFTS_ROUTE, FOLDERS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, TO_SORT_ROUTE } from "../../../routes";
+import { DRAFTS_ROUTE, FOLDERS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, PEOPLE_ROUTE, TO_SORT_ROUTE } from "../../../routes";
 import { usePalette } from "../../../theme";
 import { ConnectionLine } from "../../../ui/connection-line";
 import { barTitled } from "../../../ui/bar-title";
@@ -25,7 +26,7 @@ import { MailboxMenu } from "../../../ui/mailbox-menu";
 import { PillTabs } from "../../../ui/pill-tabs";
 import { ThreadList } from "../../../ui/thread-list";
 
-const PAGES: Record<Page, string> = { drafts: DRAFTS_ROUTE, followups: FOLLOWUPS_ROUTE, toSort: TO_SORT_ROUTE };
+const PAGES: Record<Page, string> = { drafts: DRAFTS_ROUTE, followups: FOLLOWUPS_ROUTE, toSort: TO_SORT_ROUTE, people: PEOPLE_ROUTE };
 
 /**
  * Plan 419: the Mail tab opens on the Inbox, all accounts' (the Space's while one is on). The bar's title says which Inbox
@@ -64,7 +65,7 @@ export default function Inbox() {
       return scope.choose(row.choice);
     }
     if (row.kind === "folders") return router.push(FOLDERS_ROUTE as Href);
-    if (row.open === "drafts" || row.open === "followups" || row.open === "toSort") return router.push(PAGES[row.open] as Href);
+    if (typeof row.open === "string") return router.push(PAGES[row.open] as Href);
     // Inbox is this screen
     if (row.key === "inbox") return;
     router.push(mailboxHref(row.open) as Href);
@@ -79,7 +80,7 @@ export default function Inbox() {
     <>
       <Stack.Screen options={barTitled(title, p)} />
       <InboxTitle title={title} scope={scope.label} open={menu} onPress={openMenu} />
-      <HeaderActions compose={compose} settings />
+      <HeaderActions search compose={compose} settings />
       <View style={[styles.page, { backgroundColor: p.bg }]}>
         {pills.length > 1 && <PillTabs tabs={pills} chosen={pill} onChoose={choose} label={title} />}
         {shown.map((x) => (
@@ -111,12 +112,14 @@ function InboxMenu({ open, top, onClose, onRow }: { open: boolean; top: number; 
   const question = useMemo(() => (followups && boot ? followupsQuestion(scope.accounts, scope.ids !== null) : null), [followups, boot, scope.accounts, scope.ids]);
   const { data: listed } = useRpc("followups.threads", question, ["followups", "changed"], 0, false, open);
   const late = useMemo(() => lateCount(due?.rows, listed?.items), [due, listed]);
+  // plan 431: People where AI features are offered, as a sender's "Open in People"
+  const people = boot !== null && aiFeaturesOffered(aiOffer(boot));
   const sections = useMemo(
     () =>
       boot && counts && allCounts && open
-        ? menuSections({ accounts: boot.accounts, spaces: space.offered, categories: boot.categories, folders: boot.folders, allCounts, counts, scope, ai: { followups: followups ? { late, listed: listed?.items.length ?? 0 } : null, toSort: reviewTotals(boot.categories, counts.categorySuggestions).total } })
+        ? menuSections({ accounts: boot.accounts, spaces: space.offered, categories: boot.categories, folders: boot.folders, allCounts, counts, scope, ai: { followups: followups ? { late, listed: listed?.items.length ?? 0 } : null, toSort: reviewTotals(boot.categories, counts.categorySuggestions).total, people } })
         : [],
-    [boot, allCounts, counts, open, space.offered, scope, followups, late, listed],
+    [boot, allCounts, counts, open, space.offered, scope, followups, late, listed, people],
   );
   return <MailboxMenu open={open} top={top} sections={sections} onClose={onClose} onRow={onRow} />;
 }

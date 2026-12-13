@@ -3,13 +3,12 @@ import type { AskConversationSummary } from "@terno/core";
 import { listDate } from "@terno/client/format";
 import { t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
-import { Stack, useFocusEffect, useNavigation, useRouter, type Href } from "expo-router";
+import { Stack, useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { memo, useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
 import { useBoot } from "../../../lib/boot";
 import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
-import { ASK_ROUTE } from "../../../routes";
 import { metrics, usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
 import { Loading } from "../../../ui/kit";
@@ -21,12 +20,12 @@ import { SwipeRow } from "../../../ui/swipe-row";
 import { type } from "../../../ui/type";
 
 /**
- * Ask's past questions (plan 380 §6), from Search's ⋯: newest first, each with its follow-ups and its day. One opens as it
+ * Ask's past questions (plan 380 §6), from the Ask tab's ⋯ (plan 431): newest first, each with its follow-ups and its day. One opens as it
  * was, once it's read (a gone one or a failed read stays here and says so); Delete (a swipe, or VoiceOver's action) takes
  * it out at once, with its Undo in the snack. Read again on each return here and whenever conversations go, come back
  * or gain a turn (`gone`, `saved`), here or elsewhere. Only where Ask is offered: turned off, the page goes back and
  * reads and does nothing (Astra's review of steps 5 and 6, 3, 11 and 13). The row being opened says so, a small spinner
- * where its day was (plan 400, Astra's review 21).
+ * where its day was (plan 400, Astra's review 21). One opened goes back to the Ask tab's root, which shows it.
  */
 export default function AskHistory() {
   const p = usePalette();
@@ -69,7 +68,7 @@ export default function AskHistory() {
       setOpening(null);
       // left meanwhile (another opened, the page gone): nothing more
       if (!navigation.isFocused()) return;
-      if (opened === "opened") router.push(ASK_ROUTE as Href);
+      if (opened === "opened") router.back();
       else if (opened === "gone") snack.error(t("mobile.ask.gone"));
       else if (opened === "failed") snack.error(t("mobile.ask.openFailed"));
     });

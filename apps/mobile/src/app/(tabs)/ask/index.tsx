@@ -1,53 +1,111 @@
-import { askOffered } from "@terno/client/ai-offer";
+import { appleOfferView } from "@terno/client/apple-purchase";
 import { canAsk, sourcesOf, type AskState } from "@terno/client/ask-session";
 import { initials, listDate } from "@terno/client/format";
 import type { AskSourceRef, AskSourceView } from "@terno/core";
 import { ASK_QUESTION_MAX, ASK_TURNS_MAX } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import { Stack, useNavigation, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Stack, useIsFocused, useNavigation, useRouter, type Href } from "expo-router";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
+import { appStore } from "../../../../modules/terno-iap";
+import { askGate, type AskGate } from "../../../lib/ask-gate";
 import { askItems, followUpAt, refill, tapSource, type AskItem } from "../../../lib/ask";
-import { useBoot } from "../../../lib/boot";
+import { useBoot, useChangeSettings } from "../../../lib/boot";
+import { useKeyboardShown } from "../../../lib/keyboard";
+import { useMailbox } from "../../../lib/mailbox-context";
 import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
-import { readerHref } from "../../../routes";
+import { ASK_HISTORY_ROUTE, readerHref } from "../../../routes";
 import { metrics, usePalette } from "../../../theme";
 import { AnswerCard, RunningCard } from "../../../ui/ask-answer";
 import { Avatar, colorOf } from "../../../ui/avatar";
-import { Pill, ripple, showsPressed } from "../../../ui/kit";
+import { barTitled, LargeBarTitle } from "../../../ui/bar-title";
+import { Empty } from "../../../ui/empty";
+import { HeaderActions } from "../../../ui/header-actions";
+import { Loading, Pill, ripple, showsPressed } from "../../../ui/kit";
+import { overlayStack } from "../../../ui/overlay-stack";
 import { useReduceMotion } from "../../../ui/reduce-motion";
 import { snack } from "../../../ui/snack-store";
-import { useHidesTabBar } from "../../../ui/tab-bar";
 import { type } from "../../../ui/type";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /**
- * Ask's answer (plan 380 §6, design 07), in the Search tab's stack: the question as the title, the answer streaming on its
- * Whisper card, then its sources as mail rows that open in the reader, and the follow-up field at the foot. The
- * conversation is the phone's one (`lib/ask`), so a source read and Back finds it as it was. A conversation deleted
- * meanwhile (here, or elsewhere) takes the page back; so does Ask being turned off. A follow-up sent is brought into view
- * once, its question at the top, never following its words as they stream, nor once you've scrolled.
+ * Plan 431: the Ask tab, in the tab bar's round button apart. Its root is Ask's page where Ask is offered; else what Ask
+ * does and why it isn't here, with the way on (`askGate`). Nothing of Ask starts until it's offered (AGENTS.md 5): the
+ * session is the offered page's.
  */
-export default function AskPage() {
+export default function AskTab() {
+  const p = usePalette();
+  const boot = useBoot();
+  const sample = useMailbox().which === "demo";
+  // the offer's view needs no StoreKit price here: only which case it is
+  const gate = boot ? askGate(aiOffer(boot), appleOfferView(boot.plan, { demo: sample, storeKit: !!appStore }, null)) : null;
+  const title = t("mobile.tab.ask");
+  return (
+    <>
+      {/* the title beside you in the bar, as the other tabs' (owner, 2026-12-12) */}
+      <Stack.Screen options={barTitled(title, p)} />
+      <LargeBarTitle title={title} />
+      {gate?.kind === "open" ? <AskPage /> : <AskClosed gate={gate} title={title} />}
+    </>
+  );
+}
+
+/** Ask not offered: what it does, why not here, and the way on where there is one */
+function AskClosed({ gate, title }: { gate: Exclude<AskGate, { kind: "open" }> | null; title: string }) {
   const p = usePalette();
   const router = useRouter();
-  const boot = useBoot();
+  const save = useChangeSettings();
+  const turnOn = () =>
+    void save({ ask: { enabled: true } }).then((ok) => {
+      if (!ok) snack.error(t("mobile.settings.saveFailed"));
+    });
+  const way = gate?.way ?? null;
+  const press = way === "pro" ? () => router.push("/settings/pro" as Href) : way === "consent" ? () => router.push("/settings/my-account" as Href) : way === "settings" ? () => router.push("/settings/ai" as Href) : turnOn;
+  const label = way === "pro" ? t("mobile.ask.gate.seePro") : way === "consent" ? t("mobile.ask.gate.myAccount") : way === "settings" ? t("mobile.ask.gate.settings") : t("mobile.ask.gate.turnOn");
+  return (
+    <>
+      <HeaderActions settings />
+      {!gate ? (
+        <Loading label={title} />
+      ) : (
+        <Empty text={t("mobile.ask.empty")}>
+          <Text style={[type.subhead, styles.gateLine, { color: p.ink2 }]}>{gate.line}</Text>
+          {way && (
+            <View style={styles.gateWay}>
+              <Pill filled label={label} onPress={press} />
+            </View>
+          )}
+        </Empty>
+      )}
+    </>
+  );
+}
+
+/**
+ * Ask's answer (plan 380 §6, design 07): the question as the title, the answer streaming on its Whisper card, then its
+ * sources as mail rows that open in the reader (in Ask's stack), and the question field at the foot, over the tab bar.
+ * The conversation is the phone's one (`lib/ask`), so a source read and Back finds it as it was; one deleted meanwhile
+ * (here, or elsewhere) leaves the empty page in its place. A follow-up sent is brought into view once, its question at
+ * the top, never following its words as they stream, nor once you've scrolled. The ⋯ has New Question and the past ones.
+ */
+function AskPage() {
+  const p = usePalette();
+  const router = useRouter();
   const { session, state } = useAsk();
   const items = useMemo(() => askItems(state), [state]);
-  const offered = boot !== null && askOffered(aiOffer(boot));
-  // the conversation shown went (deleted, cleared, its account removed: `gone` moved and took it), or Ask was turned
-  // off: back to Search. New Question empties the page without leaving it.
-  const seen = useRef({ conversationId: state.conversationId, gone: state.gone });
-  useEffect(() => {
-    const was = seen.current;
-    seen.current = { conversationId: state.conversationId, gone: state.gone };
-    const went = was.conversationId !== null && state.conversationId === null && state.gone !== was.gone;
-    if ((went || (boot && !offered)) && router.canGoBack()) router.back();
-  }, [state.conversationId, state.gone, boot, offered, router]);
-  // the follow-up field takes the foot, as the reader's toolbar does
-  useHidesTabBar(true);
+  const field = useRef<TextInputInstance>(null);
+  const asked = state.turns.length > 0;
+  // New Question empties the page and takes the keyboard (never on arrival: the tab opens on what's there)
+  const more = useMemo(() => {
+    const fresh = () => {
+      session.reset();
+      field.current?.focus();
+    };
+    const history = { key: "askHistory", label: t("palette.askHistory"), icon: "history" as const, onPress: () => router.push(ASK_HISTORY_ROUTE as Href) };
+    return asked ? [{ key: "new", label: t("mobile.ask.new"), icon: "compose" as const, onPress: fresh }, history] : [history];
+  }, [asked, session, router]);
   const { bottom } = useSafeAreaInsets();
   // where it is now is asked as it's tapped; one now in Spam or Trash opens on the second tap (Astra's review, 5)
   const navigation = useNavigation();
@@ -56,7 +114,7 @@ export default function AskPage() {
     void tapSource(session, source).then((tap) => {
       if (!navigation.isFocused()) return;
       if (tap.kind === "confirm") snack.show(tap.text);
-      else if (tap.kind === "open") router.push(readerHref("search", String(tap.threadId), undefined, tap.messageId));
+      else if (tap.kind === "open") router.push(readerHref("ask", String(tap.threadId), undefined, tap.messageId));
     });
   };
   const cite = (turnId: number) => (n: number) => {
@@ -101,12 +159,7 @@ export default function AskPage() {
   const empty = state.turns.length === 0 && !state.running && !state.error && !state.notice;
   return (
     <>
-      <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false, ...(Platform.OS === "ios" ? {} : { headerRight: state.turns.length ? () => <NewButton onPress={() => session.reset()} /> : undefined }) }} />
-      {Platform.OS === "ios" && state.turns.length > 0 && (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button onPress={() => session.reset()}>{t("mobile.ask.new")}</Stack.Toolbar.Button>
-        </Stack.Toolbar>
-      )}
+      <HeaderActions settings more={more} />
       <KeyboardAvoidingView style={[styles.page, { backgroundColor: p.bg }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <FlashList
           ref={list}
@@ -121,7 +174,7 @@ export default function AskPage() {
           ListEmptyComponent={empty ? <Text style={[type.callout, styles.empty, { color: p.ink2 }]}>{t("mobile.ask.empty")}</Text> : null}
           renderItem={({ item }) => <Row item={item} onStop={() => session.stop()} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />}
         />
-        <FollowUp bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={send} />
+        <FollowUp field={field} bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={send} />
       </KeyboardAvoidingView>
     </>
   );
@@ -210,26 +263,38 @@ function SourceRow({ source, n, view, onPress }: { source: AskSourceRef; n: numb
 
 /**
  * the field at the foot: the first question on an empty page, a follow-up after. A question stopped before its first
- * word comes back in it, unless something else was typed since (Astra's review, 12).
+ * word comes back in it, unless something else was typed since (Astra's review, 12). On iOS it stands over the floating
+ * tab bar while the keyboard is down, and on the keyboard while it's up (Android's tab screens end above their bar). Its
+ * height lifts the snack over it while the page is shown (`overlayStack`'s foot).
  */
-function FollowUp({ bottom, first, disabled, full, notice, onSend }: { bottom: number; first: boolean; disabled: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean }) {
+function FollowUp({ field, bottom, first, disabled, full, notice, onSend }: { field: RefObject<TextInputInstance | null>; bottom: number; first: boolean; disabled: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean }) {
   const p = usePalette();
   const [text, setText] = useState("");
   useEffect(() => setText((was) => refill(was, notice)), [notice]);
+  const keyboard = useKeyboardShown();
+  const shown = useIsFocused();
+  const [height, setHeight] = useState(0);
+  const under = Platform.OS === "ios" && !keyboard ? bottom + metrics.tabBar : 0;
+  // what stands over the tab bar's room, which the overlays already keep
+  const above = Math.max(0, height - under);
+  useEffect(() => {
+    overlayStack.measure("foot", shown ? above : 0);
+    return () => overlayStack.measure("foot", 0);
+  }, [shown, above]);
   const send = () => {
     if (onSend(text)) setText("");
   };
   const placeholder = full ? t("mobile.ask.turnLimit") : first ? t("ask.placeholder") : t("ask.followUp");
   return (
-    <View style={[styles.foot, { paddingBottom: 12 + bottom, borderTopColor: p.hair, backgroundColor: p.bg }]}>
+    <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={[styles.foot, { paddingBottom: 12 + under, borderTopColor: p.hair, backgroundColor: p.bg }]}>
       <TextInput
+        ref={field}
         accessibilityLabel={first ? t("ai.ask.title") : t("ask.followUp")}
         value={text}
         onChangeText={setText}
         placeholder={placeholder}
         placeholderTextColor={p.ink3}
         editable={!full}
-        autoFocus={first}
         maxLength={ASK_QUESTION_MAX}
         returnKeyType="send"
         enablesReturnKeyAutomatically
@@ -238,15 +303,6 @@ function FollowUp({ bottom, first, disabled, full, notice, onSend }: { bottom: n
         style={[styles.field, { color: p.ink, backgroundColor: p.fill }]}
       />
     </View>
-  );
-}
-
-function NewButton({ onPress }: { onPress: () => void }) {
-  const p = usePalette();
-  return (
-    <Pressable {...ripple(p)} accessibilityRole="button" hitSlop={8} onPress={onPress}>
-      <Text style={[type.headline, { color: p.accent }]}>{t("mobile.ask.new")}</Text>
-    </Pressable>
   );
 }
 
@@ -267,5 +323,7 @@ const styles = StyleSheet.create({
   l1: { flexDirection: "row", alignItems: "baseline", gap: 6 },
   from: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: "600", letterSpacing: -0.41 },
   foot: { paddingHorizontal: 16, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  gateLine: { textAlign: "center", marginTop: 8 },
+  gateWay: { marginTop: 20 },
   field: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18, fontSize: 17 },
 });

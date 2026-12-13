@@ -2,13 +2,16 @@ import { peopleRows, type PeopleRow } from "@terno/client/people";
 import { lastEmailsWanted } from "@terno/client/people-list";
 import { t } from "@terno/i18n";
 import { FlashList, type ViewToken } from "@shopify/flash-list";
-import { Stack } from "expo-router";
+import { aiFeaturesOffered } from "@terno/client/ai-offer";
+import { Stack, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { useBoot } from "../../../lib/boot";
+import { useMailScope } from "../../../lib/mail-scope";
+import { aiOffer } from "../../../lib/offer";
 import { usePeopleList } from "../../../lib/people";
 import { metrics, usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
-import { barTitled, LargeBarTitle } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
 import { Loading, Pill } from "../../../ui/kit";
 import { PersonListRow } from "../../../ui/person-list-row";
@@ -20,13 +23,20 @@ type Row = Extract<PeopleRow, { kind: "person" }>;
  * People (plan 281, design 08): one list, longest wait first: who has something open with you, its first thing in words
  * and how long it's waited, then everyone else you write to, quieter, with your last email. A row opens their page, and
  * holds its place while they're worked on. Read only while it's shown (`usePeopleList`); a refresh that fails says so
- * over the rows it keeps, with Try Again.
+ * over the rows it keeps, with Try Again. Plan 431: opened from the Mail menu, pushed on Mail's stack, in the Space's
+ * accounts as before; AI features turned off meanwhile (Settings → AI) take it back, as Follow-ups.
  */
-/** New message from any account (the same object each render: HeaderActions is memoized) */
-const ANY_ACCOUNT = {};
-
 export default function People() {
   const p = usePalette();
+  const router = useRouter();
+  const boot = useBoot();
+  const offered = boot !== null && aiFeaturesOffered(aiOffer(boot));
+  useEffect(() => {
+    if (boot && !offered && router.canGoBack()) router.back();
+  }, [boot, offered, router]);
+  // New message from the Mail scope's account, as every Mail page (the same object while it is: HeaderActions is memoized)
+  const { accountId } = useMailScope();
+  const compose = useMemo(() => ({ accountId }), [accountId]);
   const { state, store } = usePeopleList();
   const { list, failed, held, lastEmails } = state;
   const rows = useMemo(() => peopleRows(list, "", null, held, "longest").filter((r): r is Row => r.kind === "person"), [list, held]);
@@ -49,10 +59,8 @@ export default function People() {
   const notice = failed ? t("people.listFailed") : list?.index === "off" ? t("people.off") : null;
   return (
     <>
-      {/* the title beside you in the bar, no large title's band under it (owner, 2026-12-12) */}
-      <Stack.Screen options={barTitled(t("people.title"), p)} />
-      <LargeBarTitle title={t("people.title")} />
-      <HeaderActions compose={ANY_ACCOUNT} settings />
+      <Stack.Screen options={{ title: t("people.title") }} />
+      <HeaderActions compose={compose} />
       {!list && !failed ? (
         <Loading label={t("people.title")} />
       ) : (

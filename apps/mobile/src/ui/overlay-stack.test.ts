@@ -3,12 +3,17 @@ import { GAP, offsets, overlayStack, tabFootInSight } from "./overlay-stack";
 
 describe("plan 400, Astra's UI review 17: the overlays at the foot, one measured stack", () => {
   it("Undo Send sits above a snack by the snack's own height, whatever it is", () => {
-    expect(offsets({})).toEqual({ snack: 0, held: 0 });
-    expect(offsets({ snack: 48 })).toEqual({ snack: 0, held: 48 + GAP });
+    expect(offsets({})).toEqual({ foot: 0, snack: 0, held: 0 });
+    expect(offsets({ snack: 48 })).toEqual({ foot: 0, snack: 0, held: 48 + GAP });
     // two lines in larger text: more than the 60 pt it used to reserve
     expect(offsets({ snack: 92 }).held).toBe(92 + GAP);
     // a snack that's gone takes no room
-    expect(offsets({ snack: 0, held: 48 })).toEqual({ snack: 0, held: 0 });
+    expect(offsets({ snack: 0, held: 48 })).toEqual({ foot: 0, snack: 0, held: 0 });
+  });
+
+  it("plan 431: Ask's field at the foot lifts the snack and Undo Send over it, and takes no room once gone", () => {
+    expect(offsets({ foot: 60, snack: 48 })).toEqual({ foot: 0, snack: 60 + GAP, held: 60 + GAP + 48 + GAP });
+    expect(offsets({ foot: 0, snack: 48 }).snack).toBe(0);
   });
 
   it("tells its readers of a real change only", () => {

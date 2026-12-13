@@ -165,7 +165,7 @@ describe("a pill's list out of sight (plan 425)", () => {
 });
 
 describe("a search's rows show why they're there (plan 428)", () => {
-  const search = (query: string, keep = false, inert = false) => createElement(ThreadList, { source: { search: { query } }, tab: "search", label: "Search", empty: "None", keep, inert, searches: true });
+  const search = (query: string, keep = false, inert = false) => createElement(ThreadList, { source: { search: { query } }, tab: "mail", label: "Search", empty: "None", keep, inert, searches: true });
   /** the rows on screen, by their place in the list */
   const onScreen = (ids: number[], from = 0) => act(() => h.viewable!({ viewableItems: ids.map((id, i) => ({ item: { id }, index: from + i })) }));
   const window = () => act(async () => await new Promise((r) => setTimeout(r, 160)));

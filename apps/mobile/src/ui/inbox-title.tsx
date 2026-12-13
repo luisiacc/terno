@@ -27,8 +27,8 @@ export const InboxTitle = memo(function InboxTitle({ title, scope, open, onPress
         accessibilityState={{ expanded: open }}
         onPress={onPress}
         // the bar item's own frame is the target: iOS hit-tests a toolbar view inside its bounds, never a slop past them
-        // (Neon's plan 429 critique, 1); the room Compose and you leave (Neon, 4)
-        style={({ pressed }) => [styles.title, { maxWidth: Math.max(170, width - 160), opacity: showsPressed(pressed) ? 0.6 : 1 }]}
+        // (Neon's plan 429 critique, 1); the room Search, Compose and you leave (Neon, 4; plan 431, Neon's critique, 9)
+        style={({ pressed }) => [styles.title, { maxWidth: Math.max(140, width - 208), opacity: showsPressed(pressed) ? 0.6 : 1 }]}
       >
         <View style={styles.line}>
           <Text numberOfLines={1} maxFontSizeMultiplier={CAP} style={[type.title3, styles.name, { color: p.ink }]}>

@@ -58,7 +58,7 @@ describe("the Inbox's title opens the Mail menu (plan 429)", () => {
   it("is its own 44 pt target, never a slop past the bar item, its text capped as the bar's own (Neon's plan 429 critique, 1, 4)", () => {
     const { button } = render({ title: "Inbox", scope: "All accounts", open: false, onPress() {} });
     expect(button.props.hitSlop).toBeUndefined();
-    expect(style(button)).toMatchObject({ minHeight: 44, maxWidth: 280 });
+    expect(style(button)).toMatchObject({ minHeight: 44, maxWidth: 232 });
     expect(style(button, true).opacity).toBe(0.6);
     expect([...elements(button)].filter((e) => e.type === "Text").map((e) => e.props.maxFontSizeMultiplier)).toEqual([1.15, 1.15]);
   });

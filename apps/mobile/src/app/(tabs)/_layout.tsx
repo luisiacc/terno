@@ -1,11 +1,17 @@
 import { t } from "@terno/i18n";
 import { NativeTabs } from "expo-router/native-tabs";
+import { Platform } from "react-native";
+import { askSlot } from "../../lib/ask-slot";
 import { usePalette } from "../../theme";
 import { useTabBarHidden } from "../../ui/tab-bar";
 
+/** where Ask stands, by the system's version (read once: it doesn't change while the app runs) */
+const ASK_SLOT = askSlot(Platform.OS, Platform.Version);
+
 /**
- * The phone's tabs (design 01–08): What matters, Mail, People, and iOS's own Search tab apart. On Android a Material
- * navigation bar in the page's own colors (plan 384 §4): the selected tab's ink on a quiet indicator, not Material's lavender.
+ * The phone's tabs (design 01–08, plan 431): What matters and Mail, and Ask apart, in the round button where iOS's Search
+ * was (Search is in the Mail bar, People in the Mail menu). On Android a Material navigation bar in the page's own colors
+ * (plan 384 §4): the selected tab's ink on a quiet indicator, not Material's lavender.
  */
 export default function Tabs() {
   const p = usePalette();
@@ -30,14 +36,9 @@ export default function Tabs() {
         <NativeTabs.Trigger.Icon sf={{ default: "tray", selected: "tray.fill" }} md="inbox" />
         <NativeTabs.Trigger.Label>{t("mobile.tab.mail")}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="people">
-        <NativeTabs.Trigger.Icon sf={{ default: "person.2", selected: "person.2.fill" }} md="group" />
-        <NativeTabs.Trigger.Label>{t("people.title")}</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="search" role="search">
-        {/* iOS draws its own Search tab; Android needs the glyph */}
-        <NativeTabs.Trigger.Icon md="search" />
-        <NativeTabs.Trigger.Label>{t("common.search")}</NativeTabs.Trigger.Label>
+      <NativeTabs.Trigger name="ask" accessibilityLabel={t("ai.ask.title")} {...ASK_SLOT}>
+        <NativeTabs.Trigger.Icon sf="text.bubble" md="chat_bubble" />
+        <NativeTabs.Trigger.Label>{t("mobile.tab.ask")}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );

@@ -219,7 +219,7 @@ describe("a search result's marks (plan 428)", () => {
   it("the live row: its question's marks reach the view, its excerpt the line and VoiceOver alike (Codex code review, 8)", () => {
     const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
     const match = rowMatchOf("budget")!;
-    const tree = render({ thread, tab: "search", match, excerpt: "We went over the budget." });
+    const tree = render({ thread, tab: "mail", match, excerpt: "We went over the budget." });
     const view = [...elements(tree)].find((e) => e.type === ThreadRowView)!;
     expect(view.props.match).toBe(match);
     expect((view.props.text as { preview: { text: string } }).preview.text).toBe("We went over the budget.");

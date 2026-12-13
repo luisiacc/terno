@@ -17,8 +17,11 @@ const ICONS = {
   calendar: { ios: "calendar", android: "calendar_today" },
   inbox: { ios: "tray", android: "inbox" },
   inboxes: { ios: "tray.2", android: "all_inbox" },
-  // plan 419: the provider's labels outside the pills (Gmail's Social, Outlook's Other)
-  social: { ios: "person.2", android: "group" },
+  // plan 419: the provider's labels outside the pills (Gmail's Social, Outlook's Other); People's two people are its own
+  social: { ios: "bubble.left.and.bubble.right", android: "forum" },
+  // plan 431: People in the Mail menu, and Search in the Mail bar
+  people: { ios: "person.2", android: "group" },
+  search: { ios: "magnifyingglass", android: "search" },
   otherMail: { ios: "tray.full", android: "move_to_inbox" },
   starred: { ios: "star", android: "star" },
   unstar: { ios: "star.slash", android: "star_border" },

@@ -4,8 +4,11 @@
  * 60 pt that let them overlap. Each view measures itself into this store (`onLayout`) and reads its place from `offsets`.
  */
 
-/** the stack, bottom up */
-export const LAYERS = ["snack", "held"] as const;
+/**
+ * the stack, bottom up. `foot`: a page's own field over the tab bar (Ask's question, plan 431), measured above the bar
+ * while the page is shown; it isn't drawn by the overlays, only lifts them.
+ */
+export const LAYERS = ["foot", "snack", "held"] as const;
 export type Layer = (typeof LAYERS)[number];
 export type Heights = Readonly<Partial<Record<Layer, number>>>;
 
@@ -27,7 +30,7 @@ export function offsets(heights: Heights): Record<Layer, number> {
 /**
  * Whether the tab bar is in sight under the overlays: on the tabs' screens, never under a page over them (Settings,
  * Show Setup Again, Welcome, the composer), whose foot is the screen's own. A screen that puts the tab bar away (the
- * reader, Ask) puts its own bar in its place, so the room stays for that (`useHidesTabBar`).
+ * reader) puts its own bar in its place, so the room stays for that (`useHidesTabBar`).
  */
 export function tabFootInSight(top: string | undefined, composing: boolean): boolean {
   return top === "(tabs)" && !composing;

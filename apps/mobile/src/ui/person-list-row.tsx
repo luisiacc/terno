@@ -30,7 +30,8 @@ export function PersonListRow({ row, first, now, last, onOpen }: { row: Row; fir
       label={label}
       onPress={() => {
         onOpen();
-        router.push(personHref(person.email, name));
+        // People is on the Mail tab's stack (plan 431)
+        router.push(personHref(person.email, name, "mail"));
       }}
     >
       <Avatar initials={initials(name)} color={colorOf(person.email || name)} />

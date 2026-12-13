@@ -15,7 +15,7 @@ const accounts = [account(1), gmail];
 const bills = { id: 9, name: "Bills", position: 0, color: "lime" } as Category;
 const work = { id: "w", name: "Work", accounts: [1, 2] } as Space;
 const scopeAll = { space: null, ids: null, accounts };
-const input = (o: Partial<Parameters<typeof menuSections>[0]> = {}) => ({ accounts, spaces: [], categories: [bills], folders: [], allCounts: counts, counts, scope: mailScopeOf(scopeAll, null), ai: { followups: null, toSort: 0 }, ...o });
+const input = (o: Partial<Parameters<typeof menuSections>[0]> = {}) => ({ accounts, spaces: [], categories: [bills], folders: [], allCounts: counts, counts, scope: mailScopeOf(scopeAll, null), ai: { followups: null, toSort: 0, people: false }, ...o });
 const keys = (o?: Partial<Parameters<typeof menuSections>[0]>) => menuSections(input(o)).map((s) => [s.key, s.rows.map((r) => r.key)]);
 
 describe("plan 419 §3: the Mail menu", () => {
@@ -65,10 +65,17 @@ describe("plan 419 §3: the Mail menu", () => {
   });
 
   it("plan 380 §7: Follow-ups while it lists something, with those late; To sort with suggestions waiting", () => {
-    const boxes = (ai: { followups: { late: number; listed: number } | null; toSort: number }) => menuSections(input({ ai }))[1]!.rows;
+    const boxes = (ai: { followups: { late: number; listed: number } | null; toSort: number }) => menuSections(input({ ai: { ...ai, people: false } }))[1]!.rows;
     expect(boxes({ followups: { late: 3, listed: 4 }, toSort: 8 }).map((r) => r.key)).toEqual(["inbox", "sent", "drafts", "followups", "starred", "archive", "toSort", "spam", "trash"]);
     expect(boxes({ followups: { late: 3, listed: 4 }, toSort: 8 }).find((r) => r.key === "followups")).toMatchObject({ count: 3, unread: false, open: "followups" });
     expect(boxes({ followups: { late: 0, listed: 0 }, toSort: 0 }).some((r) => r.key === "followups" || r.key === "toSort")).toBe(false);
+  });
+
+  it("plan 431: People after Follow-ups where AI features are offered, with no number; none where not", () => {
+    const boxes = (people: boolean) => menuSections(input({ ai: { followups: { late: 1, listed: 2 }, toSort: 0, people } }))[1]!.rows;
+    expect(boxes(true).map((r) => r.key)).toEqual(["inbox", "sent", "drafts", "followups", "people", "starred", "archive", "spam", "trash"]);
+    expect(boxes(true).find((r) => r.key === "people")).toMatchObject({ kind: "box", label: "People", icon: "people", count: 0, unread: false, open: "people" });
+    expect(boxes(false).some((r) => r.key === "people")).toBe(false);
   });
 
   it("Folders, last, when an account in scope has folders", () => {

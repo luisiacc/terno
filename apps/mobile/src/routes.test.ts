@@ -1,8 +1,8 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { folderOfParam, folderParam, mailboxHref, messageOfParam, NEWSLETTERS_ROUTE, PERSON_ROUTES, personHref, personOfParams, placeOfParam, READER_ROUTES, readerHref, TAB_DIRS, type ListTab } from "./routes";
+import { ASK_HISTORY_ROUTE, ASK_ROUTE, folderOfParam, folderParam, mailboxHref, messageOfParam, NEWSLETTERS_ROUTE, PEOPLE_ROUTE, PERSON_ROUTES, personHref, personOfParams, placeOfParam, READER_ROUTES, readerHref, SEARCH_ROUTE, TAB_DIRS, type ListTab } from "./routes";
 
 /** the tabs live in a group under the root stack, so Settings can be a sheet over them (plan 397 §6) */
 const APP = join(dirname(fileURLToPath(import.meta.url)), "app", "(tabs)");
@@ -21,17 +21,35 @@ describe("reader routes", () => {
       expect(existsSync(join(APP, `${route.slice(1)}.tsx`)), route).toBe(true);
       expect(personHref("a@x.test", "A", tab as ListTab).pathname).toBe(route);
     }
-    expect(personHref("a@x.test", "A").pathname).toBe("/people/person");
+  });
+
+  it("plan 431: Ask is a tab with its history; Search and People are Mail's, and nothing opens the tabs they were", () => {
+    expect(existsSync(join(APP, "ask", "index.tsx"))).toBe(true);
+    expect(ASK_ROUTE).toBe("/ask");
+    for (const route of [ASK_HISTORY_ROUTE, SEARCH_ROUTE, PEOPLE_ROUTE]) expect(existsSync(join(APP, `${route.slice(1)}.tsx`)), route).toBe(true);
+    expect([SEARCH_ROUTE, PEOPLE_ROUTE].every((r) => r.startsWith("/mail/"))).toBe(true);
+    expect(existsSync(join(APP, "search")) || existsSync(join(APP, "people"))).toBe(false);
+    const src = join(APP, "..", "..");
+    const stale: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const at = join(dir, e.name);
+        if (e.isDirectory()) walk(at);
+        else if (/\.tsx?$/.test(e.name) && !e.name.endsWith(".test.ts") && /"\/(search|people)(\/|")/.test(readFileSync(at, "utf8"))) stale.push(at);
+      }
+    };
+    walk(src);
+    expect(stale).toEqual([]);
   });
 
   it("plan 375: What matters' newsletters page is a screen of its stack", () => {
     expect(existsSync(join(APP, `${NEWSLETTERS_ROUTE.slice(1)}.tsx`))).toBe(true);
   });
 
-  it("a search result opens in the Search tab", () => {
-    expect(readerHref("search", "7")).toEqual({ pathname: "/search/[id]", params: { id: "7" } });
+  it("plan 431: an Ask source opens in the Ask tab, at its message", () => {
+    expect(readerHref("ask", "7")).toEqual({ pathname: "/ask/[id]", params: { id: "7" } });
     // an Ask source opens at its message (Astra's review of plan 380 steps 5 and 6, 5)
-    expect(messageOfParam(readerHref("search", "7", undefined, 42).params.message)).toBe(42);
+    expect(messageOfParam(readerHref("ask", "7", undefined, 42).params.message)).toBe(42);
     expect([undefined, "", "x", "0", "1.5"].map(messageOfParam)).toEqual([null, null, null, null, null]);
   });
 
@@ -78,7 +96,7 @@ describe("the list a reader was opened from", () => {
 describe("a person's route (Astra's step 5 review, 1)", () => {
   it("an address and a name go through as they are, whatever URL encoding they hold", () => {
     for (const [email, name] of [["sales%41@example.com", "Ana %20 Ruiz"], ["o'brien+x@x.test", "Ünal, Ayşe"]] as const) {
-      const { params } = personHref(email, name);
+      const { params } = personHref(email, name, "mail");
       // the router decodes a param once more as it reads it
       const read = { email: decodeURIComponent(params.email), name: decodeURIComponent(params.name) };
       expect(personOfParams(read)).toEqual({ email, name });

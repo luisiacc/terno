@@ -1,0 +1,68 @@
+import { t } from "@terno/i18n";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// plain stand-ins: the test reads the elements a render returns, nothing is mounted
+const h = vi.hoisted(() => ({ os: "ios", pushed: [] as unknown[] }));
+vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return h.os;
+    },
+  },
+  StyleSheet: { create: <T,>(s: T) => s },
+  Pressable: "Pressable",
+  View: "View",
+}));
+const Toolbar = Object.assign((p: { children: ReactNode }) => p.children, { Button: "ToolbarButton", View: "ToolbarView" });
+vi.mock("expo-router", () => ({ Stack: { Toolbar, Screen: "Screen" }, useRouter: () => ({ push: (to: unknown) => h.pushed.push(to) }) }));
+vi.mock("../client-context", () => ({ useClient: () => ({}) }));
+vi.mock("../lib/boot", () => ({ useBoot: () => null }));
+vi.mock("../lib/composer", () => ({ composer: { open: vi.fn() } }));
+vi.mock("../lib/space", () => ({ useSpace: () => ({ ids: null }) }));
+vi.mock("../lib/settings", () => ({ whoAmI: () => null }));
+vi.mock("../theme", () => ({ usePalette: () => ({ accent: "accent" }) }));
+vi.mock("./avatar", () => ({ Avatar: "Avatar", colorOf: () => "c" }));
+vi.mock("./icon", () => ({ Icon: "Icon", sfSymbol: (n: string) => `sf:${n}` }));
+vi.mock("./menu-store", () => ({ useOwnedMenu: () => () => {} }));
+vi.mock("./kit", () => ({ ripple: () => ({}) }));
+
+const { HeaderActions } = await import("./header-actions");
+type Props = Parameters<typeof HeaderActions>[0];
+const render = (props: Props) => (HeaderActions as unknown as { type: (p: Props) => ReactElement }).type(props);
+
+function* elements(node: ReactNode): Generator<ReactElement<Record<string, unknown>>> {
+  if (Array.isArray(node)) for (const n of node) yield* elements(n);
+  else if (isValidElement<Record<string, unknown>>(node)) {
+    yield node;
+    yield* elements(node.props.children as ReactNode);
+  }
+}
+
+describe("plan 431: Search in the Mail bar", () => {
+  beforeEach(() => void (h.pushed = []));
+
+  it("iOS: Search, named, just before Compose, pushing Search on the Mail stack", () => {
+    const buttons = [...elements(render({ search: true, compose: {}, settings: true }))].filter((e) => e.type === "ToolbarButton");
+    expect(buttons.map((b) => [b.props.icon, b.props.accessibilityLabel])).toEqual([
+      ["sf:search", t("common.search")],
+      ["sf:compose", t("compose.newMessage")],
+    ]);
+    (buttons[0]!.props.onPress as () => void)();
+    expect(h.pushed).toEqual(["/mail/search"]);
+  });
+
+  it("Android: the same, in the bar's end", () => {
+    h.os = "android";
+    const screen = render({ search: true, compose: {} }) as ReactElement<{ options: { headerRight: () => ReactElement } }>;
+    const presses = [...elements(screen.props.options.headerRight())].filter((e) => e.type === "Pressable");
+    expect(presses.map((b) => b.props.accessibilityLabel)).toEqual([t("common.search"), t("compose.newMessage")]);
+    (presses[0]!.props.onPress as () => void)();
+    expect(h.pushed).toEqual(["/mail/search"]);
+    h.os = "ios";
+  });
+
+  it("no Search where it isn't asked for", () => {
+    expect([...elements(render({ compose: {} }))].some((e) => e.props.accessibilityLabel === t("common.search"))).toBe(false);
+  });
+});
