@@ -77,6 +77,26 @@ const MENTION_CHARS = 3000;
 const MENTION_CANDIDATES = 6;
 /** Longer than this and the draft goes without. */
 const MENTION_WAIT_MS = 400;
+/** Plan 446: what one reference message is read to: the budget keeps its two ends of this (REFERENCE_TOKENS). */
+const REFERENCE_CHARS = 64 * 1024;
+
+/** Plan 446 §3.8: a message the draft draws on, checked like a thread: there, AI on for its account, in scope, not Spam or Trash. */
+interface Reference {
+  messageId: number;
+  threadId: number;
+  accountId: number;
+  /** its thread's: any change to a source of it shows */
+  stamp: string;
+  from: string;
+  date: number;
+  subject: string;
+  snippet: string;
+}
+
+/** A handoff's space, or none: every account. */
+const scopeOf = (p: Pick<ComposeParams, "accounts">): ReadonlySet<number> | null => (p.accounts ? new Set(p.accounts) : null);
+const outsideSpace = () => new RpcError("BAD_REQUEST", L("errors.ai.outsideSpace"));
+const writingSpam = () => new RpcError("BAD_REQUEST", L("errors.ai.writingSpam"));
 
 interface Mention {
   threadId: number;
@@ -115,6 +135,12 @@ interface Snapshot {
   maxTokens: number;
   /** the mail naming the person: reused only while it's all still as it was */
   mentionSources: readonly { threadId: number; stamp: string }[];
+}
+
+interface SnapshotKey {
+  key: string;
+  waiting: number | null;
+  references: Reference[];
 }
 
 export async function readPrefs(store: Backend["store"]): Promise<WritingPrefs> {
@@ -445,7 +471,7 @@ export class WritingService {
   }
 
   /** §1: the levels that exist, general to specific, in the language it's writing in where one's kept. */
-  private async voiceChain(account: Account, address: string | null, language: string): Promise<VoiceProfile[]> {
+  private async voiceChain(account: Account, address: string | null, language: string, scope: ReadonlySet<number> | null): Promise<VoiceProfile[]> {
     const { store } = this.b;
     const scopes: string[] = [scopeKeys.you, scopeKeys.account(account.id)];
     if (address) {
@@ -458,9 +484,9 @@ export class WritingService {
       return rows[0] ?? null;
     };
     // plan 211: "you" was merged (and judged) from accounts: one whose AI is off now keeps it out until it's merged again
-    // without it, and keeps its judgment out until a study that didn't read it
-    const you = this.b.gate.aiOff.length ? await this.learner.youSources() : null;
-    const off = (ids: readonly number[]) => ids.some((id) => !this.b.gate.ai(id));
+    // without it, and keeps its judgment out until a study that didn't read it; plan 446: one outside the space too
+    const you = this.b.gate.aiOff.length || scope ? await this.learner.youSources() : null;
+    const off = (ids: readonly number[]) => ids.some((id) => !this.b.gate.ai(id) || (scope !== null && !scope.has(id)));
     const chain: VoiceProfile[] = [];
     for (const scopeKey of scopes) {
       if (scopeKey === scopeKeys.you && you && off(you.merged)) continue;
@@ -472,7 +498,7 @@ export class WritingService {
     // 211: never from an account the AI may not read)
     if (address && !chain.some((p) => p.scope === "person")) {
       for (const other of await store.accounts.list()) {
-        if (other.id === account.id || !this.b.gate.ai(other.id)) continue;
+        if (other.id === account.id || !this.b.gate.ai(other.id) || (scope !== null && !scope.has(other.id))) continue;
         const row = await pick(scopeKeys.person(other.id, address));
         const profile = row && toProfile(row, true);
         if (profile) {
@@ -511,16 +537,20 @@ export class WritingService {
     return p.signature !== undefined ? Promise.resolve(p.signature ?? "") : this.b.signatures.textFor(account, p.kind === "new" ? "new" : "reply");
   }
 
-  private async assemble(p: ComposeParams, ai: AiTasks, account: Account, prefs: WritingPrefs, key: string): Promise<Snapshot | { waiting: number }> {
+  private async assemble(p: ComposeParams, ai: AiTasks, account: Account, prefs: WritingPrefs, key: string, refs: readonly Reference[]): Promise<Snapshot | { waiting: number }> {
     const { store } = this.b;
+    const scope = scopeOf(p);
     const signature = await this.signatureOf(p, account);
     // every signature of the user's comes off their sent mail before it is read
     const signatures = await this.b.signatures.texts();
     const useMail = usesSentMail(prefs, account.id);
     const address = addressesOf(p.to)[0] ?? addressesOf(p.cc)[0] ?? null;
 
-    const context = p.threadId !== undefined ? await store.writing.threadContext(p.threadId, THREAD_BUDGET) : null;
+    // plan 446: the pinned message (a reply's or a forward's) is read first, ahead of the newest inbound
+    const context = p.threadId !== undefined ? await store.writing.threadContext(p.threadId, { ...THREAD_BUDGET, ...(p.answeringMessageId !== undefined ? { first: p.answeringMessageId } : {}) }) : null;
     if (p.threadId !== undefined && !context) throw new RpcError("NOT_FOUND", L("errors.threadGone"));
+    // marked spam since the key was made: no body of it was read, and nothing is written from it
+    if (context?.spam) throw writingSpam();
     const answering: ThreadContextMessage | null = context ? (context.messages.find((m) => m.id === (p.answeringMessageId ?? context.newestInbound)) ?? null) : null;
     if (answering && answering.bodyState === "none" && !answering.bodyUnavailable) return { waiting: answering.id };
     const inboundText = answering ? withoutQuotes(answering.text ?? "") : "";
@@ -536,7 +566,7 @@ export class WritingService {
     if (address && useMail) {
       const sent = await store.writing.sentTo({ addresses: [address], accountId: account.id, limit: EXAMPLE_CANDIDATES });
       history = sent.state;
-      if (history === "none" && (await store.writing.sentTo({ addresses: [address], limit: 1 })).state !== "none") history = "unavailable";
+      if (history === "none" && (await this.wroteElsewhere(address, account.id, scope))) history = "unavailable";
       if (sent.refs.length) {
         sentRefs = new Map(sent.refs.map((r) => [r.id, r]));
         const texts = await store.writing.corpus.texts(sent.refs.filter((r) => !templated.has(r.id)).map((r) => r.id));
@@ -551,7 +581,7 @@ export class WritingService {
     }
 
     // §6.3: per account and person, from what they've done: someone may write one language here and another there
-    const neutral = useMail ? await this.voiceChain(account, address, "") : [];
+    const neutral = useMail ? await this.voiceChain(account, address, "", scope) : [];
     const level = (scope: VoiceScope, other = false) => neutral.find((v) => v.scope === scope && !!v.fromOtherAccount === other)?.habits ?? null;
     const { language, reason: languageReason } = chooseLanguage({
       instruction: p.instruction,
@@ -567,7 +597,7 @@ export class WritingService {
       account: level("account"),
       you: level("you"),
     });
-    const chain = (useMail && language ? await this.voiceChain(account, address, language) : neutral).map((v) => voiceForLanguage(v, language));
+    const chain = (useMail && language ? await this.voiceChain(account, address, language, scope) : neutral).map((v) => voiceForLanguage(v, language));
     const voice = useMail ? await this.withCorrections(renderVoices(chain, ALL_PARTS), account.id, address, [account.senderName, account.displayName].filter(Boolean)) : [];
 
     if (address && useMail) {
@@ -590,6 +620,9 @@ export class WritingService {
     const mentions = address && useMail && p.kind === "new" && p.threadId === undefined && history === "none" && past.length === 0 ? await this.mailNaming(address, account.id, p.timezone) : [];
 
     const instructions = [...(prefs.accounts[String(account.id)]?.useGeneral === false ? [] : [prefs.global.instructions]), prefs.accounts[String(account.id)]?.instructions ?? ""].filter(Boolean);
+    // plan 446 §3.8: re-read here, never carried in the instruction; a body not downloaded yet goes in as its snippet
+    const referenceTexts = refs.length ? await store.aiSummaries.text(refs.map((r) => ({ messageId: r.messageId, limit: REFERENCE_CHARS }))) : new Map<number, string | null>();
+    const references = refs.map((r) => ({ from: r.from, date: dayIn(r.date, p.timezone), subject: r.subject, text: withoutQuotes(referenceTexts.get(r.messageId) ?? "") || r.snippet }));
     const others = (context?.messages ?? []).filter((m) => m !== answering);
     const before = answering ? others.filter((m) => m.date < answering.date || (m.date === answering.date && m.id < answering.id)).length : others.length;
     const threadEntries = others.map((m) => ({ from: nameOf(m), date: dayIn(m.date, p.timezone), own: m.own, text: m.text ? withoutQuotes(m.text) : m.snippet, snippet: m.snippet }));
@@ -604,6 +637,7 @@ export class WritingService {
       {
         fixedTokens: estimateTokens(fixedText),
         inbound,
+        references: references.map((r) => r.text),
         voiceGeneral: general.map(voiceText),
         voiceSpecific: specific.map(voiceText),
         thread: threadEntries,
@@ -624,6 +658,7 @@ export class WritingService {
       messagesToPerson: examples.slice(0, fitted.messagesToPerson.length),
       pastConversations: past.slice(0, fitted.pastConversations.length),
       mentions: mentions.slice(0, fitted.mentions.length),
+      ...(fitted.references.length ? { references: fitted.references.map((text, i) => ({ ...references[i]!, text })) } : {}),
       thread,
       subject: context?.subject ?? (p.subject || null),
     };
@@ -645,7 +680,9 @@ export class WritingService {
       provider: ai.providerId,
       model: ai.model,
     };
-    const authorized = [...thread.map((t) => t.text), ...input.messagesToPerson.map((m) => m.text), ...(input.mentions ?? []).map((m) => m.text), ...instructions, signature, account.email, account.senderName, context?.subject ?? ""];
+    // plan 446: what reference mail says and who wrote it, and a forward's senders, may be named in the draft
+    const forwarded = p.kind === "new" && context ? thread.map((t) => t.from) : [];
+    const authorized = [...thread.map((t) => t.text), ...forwarded, ...input.messagesToPerson.map((m) => m.text), ...(input.mentions ?? []).map((m) => m.text), ...(input.references ?? []).flatMap((r) => [r.text, r.from, r.subject]), ...instructions, signature, account.email, account.senderName, context?.subject ?? ""];
     return { key, input, used, authorized, maxTokens: outputTokens, mentionSources: mentions.slice(0, fitted.mentions.length).map(({ threadId, stamp }) => ({ threadId, stamp })) };
   }
 
@@ -691,15 +728,21 @@ export class WritingService {
   }
 
   /** One session's sources and settings: anything else re-assembles. Reads headers, no bodies. */
-  async snapshotKey(p: ComposeParams, ai: AiTasks, account: Account, prefs: WritingPrefs): Promise<{ key: string; waiting: number | null }> {
+  async snapshotKey(p: ComposeParams, ai: AiTasks, account: Account, prefs: WritingPrefs): Promise<SnapshotKey> {
+    const scope = scopeOf(p);
+    if (scope && !scope.has(account.id)) throw outsideSpace();
     const sources = p.threadId !== undefined ? await this.b.store.aiSummaries.sources(p.threadId) : null;
     if (p.threadId !== undefined && !sources) throw new RpcError("NOT_FOUND", L("errors.threadGone"));
     let waiting: number | null = null;
     if (sources) {
-      const live = sources.messages.filter((m) => !(m.trash && !sources.inTrash) && !(m.spam && !sources.inSpam));
+      if (scope && !scope.has(sources.accountId)) throw outsideSpace();
+      // plan 446: mail in Spam reaches no AI, the whole thread or a message in it
+      if (sources.inSpam || sources.hasSpam) throw writingSpam();
+      const live = sources.messages.filter((m) => !(m.trash && !sources.inTrash) && !m.spam);
       const answering = p.answeringMessageId !== undefined ? live.find((m) => m.id === p.answeringMessageId) : [...live].reverse().find((m) => !m.own);
       if (answering && answering.bodyState === "none" && !answering.bodyUnavailable) waiting = answering.id;
     }
+    const references = await this.referencesOf(p, scope);
     const key = await sha256(
       JSON.stringify({
         stamp: sources?.stamp ?? null,
@@ -712,9 +755,45 @@ export class WritingService {
         prefs: { global: prefs.global, account: prefs.accounts[String(account.id)] ?? null },
         target: { provider: ai.providerId, model: ai.model, endpoint: ai.endpoint, capacity: ai.contextTokens },
         zone: p.timezone,
+        // plan 446: what it may borrow from, and what it reads as reference, each as it is now
+        scope: scope ? [...scope].sort((a, b) => a - b) : null,
+        references: references.map((r) => [r.messageId, r.stamp]),
       }),
     );
-    return { key, waiting };
+    return { key, waiting, references };
+  }
+
+  /**
+   * Plan 446 §3.8: the messages a draft draws on, checked as a thread is: still there, AI on for their account, in the
+   * space, and neither they nor their conversation in Spam or Trash. Headers only; the text is read when it assembles.
+   */
+  private async referencesOf(p: Pick<ComposeParams, "sourceMessageIds">, scope: ReadonlySet<number> | null): Promise<Reference[]> {
+    const ids = [...new Set(p.sourceMessageIds ?? [])];
+    if (!ids.length) return [];
+    const { store, gate } = this.b;
+    const states = await store.ask.sourceStates(ids);
+    const out: Reference[] = [];
+    for (const id of ids) {
+      const state = states.get(id);
+      const sources = state ? await store.aiSummaries.sources(state.threadId) : null;
+      const m = sources?.messages.find((x) => x.id === id);
+      if (!state || !sources || !m) throw new RpcError("NOT_FOUND", L("errors.ai.referenceGone"));
+      if (state.state !== "ok" || m.spam || m.trash || summaryBlocked(sources)) throw new RpcError("BAD_REQUEST", L("errors.ai.referenceBlocked"));
+      if (!gate.ai(sources.accountId)) throw new AiError(L("errors.ai.accountOff"), "not_configured");
+      if (scope && !scope.has(sources.accountId)) throw outsideSpace();
+      out.push({ messageId: id, threadId: sources.threadId, accountId: sources.accountId, stamp: sources.stamp, from: nameOf(m), date: m.date, subject: m.subject || sources.subject, snippet: m.snippet });
+    }
+    return out;
+  }
+
+  /** Written to them from another account (in the space, when there is one), with no usable text here: never "new". */
+  private async wroteElsewhere(address: string, accountId: number, scope: ReadonlySet<number> | null): Promise<boolean> {
+    const { store } = this.b;
+    if (!scope) return (await store.writing.sentTo({ addresses: [address], limit: 1 })).state !== "none";
+    for (const other of scope) {
+      if (other !== accountId && (await store.writing.sentTo({ addresses: [address], accountId: other, limit: 1 })).state !== "none") return true;
+    }
+    return false;
   }
 
   async compose(p: ComposeParams, clientId: string): Promise<AiComposeResult> {
@@ -750,7 +829,7 @@ export class WritingService {
       const account = await store.accounts.get(p.accountId);
       if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
       await this.refuseAiOff(p);
-      const { key, waiting } = await this.snapshotKey(p, ai, account, prefs);
+      const { key, waiting, references } = await this.snapshotKey(p, ai, account, prefs);
       if (waiting !== null) return { status: "waitingBody", messageId: waiting };
       const session = `${clientId}\n${p.session}`;
       const held = this.snapshots.get(session);
@@ -765,7 +844,7 @@ export class WritingService {
         const current = async () => {
           for (;;) {
             const learned = this.learned;
-            const out = await this.assemble(p, ai, account, prefs, key);
+            const out = await this.assemble(p, ai, account, prefs, key, references);
             // what it read may have been cleared meanwhile: then it starts over, on what's there now
             if (learned === this.learned || signal.aborted) return out;
           }
@@ -794,8 +873,10 @@ export class WritingService {
         ...(p.decision ? { decision: p.decision } : {}),
         ...(p.attachments?.length ? { attachments: p.attachments } : {}),
       };
-      // plan 211: the last look before it leaves (a snapshot reused, or a switch moved while it assembled)
+      // plan 211: the last look before it leaves (a snapshot reused, or a switch moved while it assembled), the reference
+      // mail's accounts too (plan 446)
       await this.refuseAiOff(p);
+      if (references.some((r) => !this.b.gate.ai(r.accountId))) throw new AiError(L("errors.ai.accountOff"), "not_configured");
       const result = await ai.compose({ ...snapshot.input, task }, { onDelta: o.onDelta, signal, effort: "low", maxTokens: snapshot.maxTokens });
       o.flush();
       if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");

@@ -11,6 +11,8 @@ import type { Habits, VoiceJudgment, VoiceScope } from "./types";
 
 export const WRITING_INSTRUCTIONS_MAX = 2000;
 export const WRITING_ONE_OFF_MAX = 1000;
+/** Plan 446: the most messages one draft reads as reference mail (a summary's sources). */
+export const WRITING_REFERENCES_MAX = 6;
 /** The largest text a generation can be, far past what the model may write. */
 export const GENERATION_TEXT_MAX = 64 * 1024;
 

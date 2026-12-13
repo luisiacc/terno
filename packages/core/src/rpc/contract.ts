@@ -41,7 +41,7 @@ import { REPLY_ANSWER_KINDS, REPLY_ANSWER_LABEL_MAX, type AiPrepareReply, type A
 import type { ActionPreviewInfo, ActionRowTag, AiActionApplied, AiActionCheck, AiActionEvent, AiActionStart } from "../actions";
 import { ASK_QUESTION_MAX, ASK_RPC_TIMEOUT_MS, ASK_SOURCES_MAX, type AiAskEvent, type AiAskResult, type AskConversationSummary, type AskOlderOffer, type AskSourceView, type AskTurn } from "../ask";
 import { BODY_READ_MAX } from "../writing/body";
-import { FILL_GAPS_MAX, GENERATION_TEXT_MAX, WRITING_INSTRUCTIONS_MAX, WRITING_ONE_OFF_MAX, type AiComposeDelta, type AiFillDelta, type AiComposeResult, type AiIntentResult, type AiStudyProgress, type WritingPrefs, type WritingProfileView, type WritingStatus, type WritingStudyResult } from "../writing/contract";
+import { FILL_GAPS_MAX, GENERATION_TEXT_MAX, WRITING_INSTRUCTIONS_MAX, WRITING_ONE_OFF_MAX, WRITING_REFERENCES_MAX, type AiComposeDelta, type AiFillDelta, type AiComposeResult, type AiIntentResult, type AiStudyProgress, type WritingPrefs, type WritingProfileView, type WritingStatus, type WritingStudyResult } from "../writing/contract";
 import type { AlwaysScope, CategoryModelStats, Prediction, QuickActions } from "../categorize/bulk";
 import type { I18nRef } from "./envelope";
 import { ORIGINAL_PIECE, type OriginalResult } from "../original";
@@ -1864,8 +1864,15 @@ export const contract = {
       accountId: id,
       kind: z.enum(["reply", "new"]),
       threadId: id.optional(),
-      /** the message being answered; default: the thread's newest not from the user */
+      /** the message being answered, or a forward's; default: the thread's newest not from the user */
       answeringMessageId: id.optional(),
+      /**
+       * Plan 446: a writer handoff's space. The account, the thread and every reference must be in it, and borrowed
+       * profiles, the merged voice and history keep to it. Absent: every account.
+       */
+      accounts: spaceAccounts.optional(),
+      /** plan 446: messages the draft draws on (a summary's sources), re-read as reference mail; never in the instruction */
+      sourceMessageIds: z.array(id).max(WRITING_REFERENCES_MAX).optional(),
       to: z.array(address).max(MAX_RECIPIENTS),
       cc: z.array(address).max(MAX_RECIPIENTS).default([]),
       subject: z.string().max(998).default(""),
