@@ -649,8 +649,9 @@ async function peoplePass(design, mode, dir, ai) {
  * would. 433's replied line: the conversation is read on showing, marked unread by hand (⌘⇧U leaves Ben's newest
  * message unread), then Ana's message answered from its own menu; its quote line: someone new in Cc; its attachment
  * line: a sentence that sends a file. 434's offer: a reply to Ana asking for the proposal again. 435's switch: a nudge to
- * Hugo, the Send later menu open, then scheduled for tomorrow with the switch on. Each draft but the last is discarded
- * after its shot, so the drafts strip at the end holds only the scheduled reply.
+ * Hugo, the Send later menu open, then scheduled for tomorrow with the switch on, then that scheduled reply's own menu
+ * from the reader's line. Each draft but the last is discarded after its shot, so the drafts strip at the end holds only
+ * the scheduled reply.
  */
 async function councilPass(design, mode, dir) {
   const { app, page, close } = await launch({ design, dark: mode === "dark", clock: true });
@@ -738,7 +739,7 @@ async function councilPass(design, mode, dir) {
     await s("c03-attachment");
     await discard();
 
-    // 434: Ana asks for the proposal again; the file sent her on Oct 15 is offered, beside plan 353's Cc offer
+    // 434: Ana asks for the proposal again; the file sent her on Oct 15 is offered on its own row, plan 353's Cc offer on the quote's line
     await open("Q1 retainer proposal");
     await reply();
     await composer.getByTestId("compose-sent-file").waitFor({ timeout: 15_000 });
@@ -761,6 +762,11 @@ async function councilPass(design, mode, dir) {
     await page.getByTestId("reader-scheduled").filter({ hasText: "unless they reply" }).waitFor();
     await noSnacks();
     await s("c06-scheduled");
+
+    // 435: that scheduled reply's own menu, from the reader's line: its switch on, turned in place
+    await page.getByTestId("reader-scheduled").click();
+    await page.getByTestId("scheduled-popover").locator("[data-testid=send-later-unless-reply-switch][aria-checked=true]").waitFor();
+    await s("c07-scheduled-menu");
   } catch (error) {
     await page.screenshot({ path: join(dir, `FAILED-${mode}.png`) }).catch(() => {});
     throw error;

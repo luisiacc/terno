@@ -34,11 +34,12 @@ const PEOPLE_SHOTS = ["p01-people", "p02-person-hover", "p03-people-search", "p0
 /**
  * Plans 433–435, the council's three, from a seed (apps/backend-dev/src/council-seed.ts): the composer's line above Send
  * when someone replied since, when the quoted history reaches someone new and when a file is mentioned but missing (433);
- * the file you sent before, offered on the quote's line (434); the Send later menu's "Don't send if they reply" and the
- * scheduled reply that says so, in the reader and the drafts strip (435). ◆ also in 1100x700 (`-small`).
+ * the file you sent before, offered on its own row above the quote's line (434); the Send later menu's "Don't send if they
+ * reply", the scheduled reply that says so, in the reader and the drafts strip, and its own menu with the switch (435).
+ * ◆ also in 1100x700 (`-small`).
  */
 export const COUNCIL_SMALL = ["c01-replied", "c04-file-offer", "c05-send-later"];
-const COUNCIL_SHOTS = ["c01-replied", "c02-quote", "c03-attachment", "c04-file-offer", "c05-send-later", "c06-scheduled"];
+const COUNCIL_SHOTS = ["c01-replied", "c02-quote", "c03-attachment", "c04-file-offer", "c05-send-later", "c06-scheduled", "c07-scheduled-menu"];
 
 export const SETS = {
   everyday: {

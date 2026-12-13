@@ -6,24 +6,25 @@ You are an outside senior product designer rating this app. Be honest and specif
 
 Terno is a minimalist macOS email client (Electron). This rating covers three quiet helpers in its reply composer, which opens inline in the reader under the conversation:
 
-- **A line above Send** when something is almost certainly wrong with a reply, naming what and offering one fix, with a × to dismiss it for this draft. It checks three things, with no AI: someone in the conversation replied after the message you're answering and you haven't read it ("Ben replied 3 minutes ago · Read it", which shows that message and keeps your draft); someone you added wasn't on the earlier messages quoted below ("… · Remove quoted text"); you mention an attachment but nothing is attached ("… · Attach a file"). Otherwise nothing shows, and Send is never blocked.
-- **The file you sent before**: when the message you're answering asks you to send a file again, the far end of the "Show quoted text" line offers the file you sent that person before (its name opens it, "You sent it to … on …", Attach, and a ×). It shares that place with another offer, "Add … to Cc", for people the message had in Cc that a plain Reply leaves out.
-- **Don't send if they reply**: in a reply's Send later menu (the clock beside Send), a switch under the times. A reply scheduled with it on isn't sent if someone answers the conversation first; the draft comes back instead. The reader's line for a scheduled reply and its row in the drafts strip (the line of drafts above the message list's rows) say "· unless they reply".
+- **A line above Send** when something is almost certainly wrong with a reply, naming what and offering one fix, with a × to dismiss it for this draft. It starts with a small icon for its kind, on the same column as the "Show quoted text" chevron above it. It checks three things, with no AI: someone in the conversation replied after the message you're answering and you haven't read it ("Ben replied 3 minutes ago · Read it", which shows that message and keeps your draft); someone you added wasn't on the message being quoted ("Cy will see the earlier messages quoted in this reply · Remove quoted text"); you mention an attachment but nothing is attached ("You mention an attachment, but nothing is attached · Attach a file"). Otherwise nothing shows, and Send is never blocked.
+- **The file you sent before**: when the message you're answering asks you to send a file again, a row of its own under the reply's text, above the "Show quoted text" line, offers the file you sent that person before: the file as a chip (a click opens it), "Sent to … · <day>", Attach, and a ×. A different offer, "Add … to Cc", for people the message had in Cc that a plain Reply leaves out, sits at the far end of the "Show quoted text" line.
+- **Don't send if they reply**: in a reply's Send later menu (the clock beside Send), a switch under the times. A reply scheduled with it on isn't sent if someone answers the conversation first; the draft comes back instead. The reader's line for a scheduled reply and its row in the drafts strip (the line of drafts above the message list's rows) say "· unless they reply". The scheduled reply's own menu, opened from that line, has the same switch, which turns the condition on or off for that reply without closing the menu.
 
 The app offers several visual styles; **you are rating the style called "{{DESIGN}}"**. The screenshots come from the real build, in a 1440x900 window on a Retina display (`-small`: 1100x700), with a fictional demo mailbox. The demo text is generated and partly repetitive, and mixes Spanish and English: don't rate the wording of the fake mail. App copy (labels, headings, buttons, hints) is in scope.
 
-**You are rating only these three helpers**: the line above Send with its action and ×; the offered file on the quoted-text line (with the Cc offer beside it, as they share that place); the Send later menu's switch row, and the scheduled reply's line in the reader and its drafts-strip row. The rest of the composer, the reader, the list and the sidebar are context, not rated.
+**You are rating only these three helpers**: the line above Send with its icon, action and ×; the offered file's row above the quoted-text line (with the Cc offer on that line below it); the Send later menus' switch row, and the scheduled reply's line in the reader and its drafts-strip row. The rest of the composer, the reader, the list and the sidebar are context, not rated.
 
 Screenshots are in `shots/`, each as `-light.png` and `-dark.png`:
 
 | Files | State | Screen | Rated region |
 |---|---|---|---|
-| `c01-replied`, `c01-replied-small` | a reply to Ana's message being written, after Ben answered it (the conversation was marked unread by hand) | `before_send` | the line above Send: "Ben replied … · Read it" and its × |
-| `c02-quote` | a reply with someone new added in Cc while the quoted history stays | `before_send` | the line above Send: "… wasn't on the earlier messages quoted below · Remove quoted text" and its × |
-| `c03-attachment` | a reply that says it attached notes, with nothing attached | `before_send` | the line above Send: "You mention an attachment, but nothing is attached · Attach a file" and its × |
-| `c04-file-offer`, `c04-file-offer-small` | a reply to Ana, who asks for the proposal again | `file_offer` | the far end of the "Show quoted text" line: the offered file, its words, Attach and ×, beside "Add Bob to Cc" |
+| `c01-replied`, `c01-replied-small` | a reply to Ana's message being written, after Ben answered it (the conversation was marked unread by hand) | `before_send` | the line above Send: its icon, "Ben replied … · Read it" and its × |
+| `c02-quote` | a reply with someone new added in Cc while the quoted history stays | `before_send` | the line above Send: its icon, "Cy will see the earlier messages quoted in this reply · Remove quoted text" and its × |
+| `c03-attachment` | a reply that says it attached notes, with nothing attached | `before_send` | the line above Send: its icon, "You mention an attachment, but nothing is attached · Attach a file" and its × |
+| `c04-file-offer`, `c04-file-offer-small` | a reply to Ana, who asks for the proposal again | `file_offer` | the row under the reply's text: the file's chip, "Sent to Ana · Oct 15", Attach and ×; and "Add Bob to Cc" at the far end of the "Show quoted text" line below it |
 | `c05-send-later`, `c05-send-later-small` | a follow-up reply with the Send later menu open | `send_unless_reply` | the menu's "Don't send if they reply" row and its switch, and how it sits with the times above it |
 | `c06-scheduled` | that reply scheduled for tomorrow with the switch on | `send_unless_reply` | the reader's "Reply scheduled · … · unless they reply" line and the drafts strip's row for it |
+| `c07-scheduled-menu` | that scheduled reply's own menu, opened from the reader's line | `send_unless_reply` | the menu's header ("Sends … unless they reply") and its "Don't send if they reply" row with the switch on, between the times and Edit message |
 
 **Look at every screenshot, in both modes, at full resolution** (open each image with your image-viewing tool). If you can't view images, stop and say so in your report: don't score from file names.
 
@@ -47,7 +48,7 @@ try {
 
 - Write only inside this folder. Only close apps you launched; other processes may belong to someone else.
 - Don't read the app's source or documents, and don't look for other ratings.
-- Scope: the line above Send, the offered file on the quoted-text line, the Send later switch and the scheduled reply's line and strip row. Everything else on screen is context, even if you pass through it.
+- Scope: the line above Send, the offered file's row, the Send later switch (in a reply's menu and a scheduled reply's) and the scheduled reply's line and strip row. Everything else on screen is context, even if you pass through it.
 
 ## The scale
 
@@ -79,7 +80,7 @@ Score each of the screens `before_send`, `file_offer` and `send_unless_reply` on
 **UX facets**
 - `efficiency`: steps and effort for the job on this screen, keyboard flow
 - `clarity`: can a new user tell what each helper is telling them, why it's there and what each action and the × will do; is the copy plain
-- `feedback`: hover, focus, on and off states; what the app shows after each action (Read it, Remove quoted text, Attach, ×, scheduling); undo
+- `feedback`: hover, focus, on and off states; what the app shows after each action (Read it, Remove quoted text, Attach, ×, scheduling, the switch turned on a scheduled reply); undo
 - `consistency`: the same thing looks and behaves the same across the three helpers, and they fit the composer and the app around them
 - `accessibility`: legibility, target size, focus, as far as you can judge
 
