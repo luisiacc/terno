@@ -27,7 +27,7 @@ vi.mock("~/rpc/connection", () => ({
 
 const { act, said } = await import("./actions");
 const { getApp, navigate, noteTravel, setAccounts, setApp, travelOf } = await import("~/state/app");
-const { useList } = await import("~/state/list");
+const { listKey, useList } = await import("~/state/list");
 const { resetSnacks, runUndo, undoLast, useSnack } = await import("~/lib/snack");
 
 const row = (id: number): ThreadSummary => ({ id, unread: false, starred: false, categoryIds: [] }) as unknown as ThreadSummary;
@@ -343,7 +343,8 @@ describe("a search's selection spanning places (plan 64)", () => {
       return { undoId: 1 };
     };
     const items = [placed(1, true), placed(2, false, false, true), placed(3, false, true), placed(4, true)];
-    useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])) });
+    // the Inbox's rows on screen: a search in it keeps them until its answer (another mailbox's go at once: 41038a213)
+    useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])), itemsKey: listKey() });
   });
 
   it("a key on the selection acts on the rows it fits, as the buttons do (! never spams the trashed one)", async () => {
@@ -468,21 +469,22 @@ describe("an account's Mark all as read (plan 106)", () => {
   beforeEach(() => {
     setAccounts([gmail, imap] as never);
     fake.handlers["threads.actScope"] = () => new Promise((r) => (answer = r));
-    // 12: a promotion of the Gmail account, on top of the Inbox for its reminder; it isn't in the account's Inbox
-    const items = [unread(10, 1), unread(11, 1), unread(12, 1, 1), unread(20, 2)];
-    useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])) });
   });
   afterEach(() => {
     answer({ undoId: null, affected: 0, total: 0 });
     setApp({ listFilters: new Map() });
   });
   const shown = () => useList.getState().items.map((t) => [t.id, t.unread]);
-  /** the rows on screen are the current list's */
-  const loaded = async () => useList.setState({ itemsKey: (await import("~/state/list")).listKey() });
+  /** the rows on screen are the current list's (published after the move: another mailbox's rows go the moment it's left) */
+  const loaded = () => {
+    // 12: a promotion of the Gmail account, on top of the Inbox for its reminder; it isn't in the account's Inbox
+    const items = [unread(10, 1), unread(11, 1), unread(12, 1, 1), unread(20, 2)];
+    useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])), itemsKey: listKey() });
+  };
 
   it("under the Unread filter, the account's rows go but the checked one stays checked and is read in place (Codex code review #2)", async () => {
     setApp({ view: "inbox", accountId: null, categoryId: null, folder: null, gmailTab: null, reminders: false, listFilters: new Map([["inbox||", "unread"]]), checked: new Set([10, 20]), selectedId: null });
-    await loaded();
+    loaded();
     const { markAccountRead } = await import("./actions");
     void markAccountRead(1, 2);
     expect(shown()).toEqual([[10, false], [12, true], [20, true]]);
@@ -491,16 +493,17 @@ describe("an account's Mark all as read (plan 106)", () => {
 
   it("a row in a Gmail tab the account keeps apart is left as it is (Codex code review #4)", async () => {
     setApp({ view: "inbox", accountId: null, categoryId: null, folder: null, gmailTab: null, reminders: false, listFilters: new Map(), checked: new Set(), selectedId: null });
-    await loaded();
+    loaded();
     const { markAccountRead } = await import("./actions");
     void markAccountRead(1, 2);
     expect(shown()).toEqual([[10, false], [11, false], [12, true], [20, true]]);
   });
 
-  it("the Inbox still loading over the previous view's rows: those rows aren't touched (Codex code review round 2 #3)", async () => {
-    setApp({ view: "archive", accountId: null, categoryId: null, folder: null, gmailTab: null, reminders: false, listFilters: new Map(), checked: new Set(), selectedId: null });
-    await loaded();
-    setApp({ view: "inbox" });
+  it("the Inbox still loading over its Unread filter's rows: those rows aren't touched (Codex code review round 2 #3)", async () => {
+    // (the same mailbox filtered keeps its rows until the answer; another mailbox's go at once, so never stand in)
+    setApp({ view: "inbox", accountId: null, categoryId: null, folder: null, gmailTab: null, reminders: false, listFilters: new Map([["inbox||", "unread"]]), checked: new Set(), selectedId: null });
+    loaded();
+    setApp({ listFilters: new Map() });
     const { markAccountRead } = await import("./actions");
     void markAccountRead(1, 2);
     expect(shown()).toEqual([[10, true], [11, true], [12, true], [20, true]]);
@@ -508,6 +511,7 @@ describe("an account's Mark all as read (plan 106)", () => {
 
   it("outside an Inbox listing, nothing shown changes until the reload", async () => {
     setApp({ view: "archive", accountId: null, categoryId: null, folder: null, gmailTab: null, reminders: false, listFilters: new Map(), checked: new Set(), selectedId: null });
+    loaded();
     const { markAccountRead } = await import("./actions");
     void markAccountRead(1, 2);
     expect(shown()).toEqual([[10, true], [11, true], [12, true], [20, true]]);
