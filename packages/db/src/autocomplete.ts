@@ -10,7 +10,7 @@ import type { Db } from "./sqlite";
  * body is never read whole). The change log is search's (v7): no schema of
  * its own.
  */
-const CONTACT = `SELECT m.id, m.account_id, m.date, m.is_sent, m.is_spam, m.is_draft, m.from_name, m.from_email, m.to_json, m.cc_json, m.bcc_json FROM messages m`;
+const CONTACT = `SELECT m.id, m.account_id, m.date, m.is_sent, m.is_spam, m.is_draft, m.is_trash, m.from_name, m.from_email, m.to_json, m.cc_json, m.bcc_json FROM messages m`;
 const SENT = `SELECT m.id, m.account_id, m.date, m.from_name, m.to_json, substr(b.body_text, 1, ${SENT_TEXT_MAX}) AS text, h.capture_id
   FROM messages m JOIN message_bodies b ON b.message_id = m.id LEFT JOIN body_heads h ON h.message_id=m.id LEFT JOIN body_captures c ON c.id=h.capture_id
   WHERE m.is_sent = 1 AND m.is_spam = 0 AND m.is_draft = 0 AND m.size <= ${SENT_SIZE_MAX} AND (b.body_text IS NOT NULL OR c.text_parts IS NOT NULL)`;
@@ -22,6 +22,7 @@ interface ContactRow {
   is_sent: number;
   is_spam: number;
   is_draft: number;
+  is_trash: number;
   from_name: string;
   from_email: string;
   to_json: string;
@@ -46,6 +47,7 @@ const toContact = (r: ContactRow): ContactMessage => ({
   sent: r.is_sent === 1,
   spam: r.is_spam === 1,
   draft: r.is_draft === 1,
+  trash: r.is_trash === 1,
   from: { name: r.from_name, email: r.from_email },
   to: addressesOf(r.to_json),
   cc: addressesOf(r.cc_json),

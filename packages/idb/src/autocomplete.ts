@@ -10,6 +10,7 @@ export function contactOf(m: R): ContactMessage {
     sent: m.is_sent === 1,
     spam: m.is_spam === 1,
     draft: m.is_draft === 1,
+    trash: m.is_trash === 1,
     from: { name: (m.from_name as string) ?? "", email: (m.from_email as string) ?? "" },
     to: addressesOf(m.to_json as string),
     cc: addressesOf(m.cc_json as string),

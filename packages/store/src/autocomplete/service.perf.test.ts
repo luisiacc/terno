@@ -7,7 +7,7 @@ import { Autocomplete } from "./service";
 const rev = (seq: number): Revision => ({ epoch: "e", seq });
 
 it("applies a commit of 12,000 new people with no stretch over 60 ms", async () => {
-  const people: ContactMessage[] = Array.from({ length: 12_000 }, (_, i) => ({ id: i + 1, accountId: 1, date: Date.UTC(2026, 0, 1), sent: false, spam: false, draft: false, from: { name: `Person ${i} Surname${i}`, email: `p${i}.someone@x${i % 50}.io` }, to: [], cc: [], bcc: [] }));
+  const people: ContactMessage[] = Array.from({ length: 12_000 }, (_, i) => ({ id: i + 1, accountId: 1, date: Date.UTC(2026, 0, 1), sent: false, spam: false, draft: false, trash: false, from: { name: `Person ${i} Surname${i}`, email: `p${i}.someone@x${i % 50}.io` }, to: [], cc: [], bcc: [] }));
   let head = 0;
   const source: AutocompleteSource = {
     snapshotBase: null,

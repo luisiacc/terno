@@ -17,6 +17,8 @@ export interface ContactMessage {
   sent: boolean;
   spam: boolean;
   draft: boolean;
+  /** plan 446: in Trash (deleted mail): recipients still come from it, but it's no evidence for Ask's lookup */
+  trash: boolean;
   from: Address;
   to: readonly Address[];
   cc: readonly Address[];

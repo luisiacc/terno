@@ -75,6 +75,10 @@ const SPAM = 8;
 const SENDER = 16;
 /** plan 228: the shown name is one they gave themselves (their own From), which no name others gave them replaces */
 const NAMED = 32;
+/** plan 446: the address was seen in live mail (not Spam, not Trash), in an account `liveIn` holds or one past the 32 */
+const LIVE = 64;
+/** plan 446: the shown name was, as `LIVE` for the address (in `nameIn`'s accounts or one past the 32) */
+const NAME_LIVE = 128;
 
 const AUTOMATED_LOCAL = /^(no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|notifications?|bounces?|bounce[-+.].*|noreply[-+.].*)$/;
 const COMMON_DOMAINS = new Set(["gmail", "googlemail", "outlook", "hotmail", "live", "msn", "yahoo", "ymail", "icloud", "me", "mac", "aol", "proton", "protonmail", "pm", "gmx", "mail", "zoho", "yandex", "fastmail", "hey", "qq", "163", "126", "naver", "web", "orange", "free", "libero"]);
@@ -369,7 +373,8 @@ async function unpackStrings(s: SectionReader, name: string, clock: SliceClock):
 // plan 228: format 6 tells names people gave themselves from names others gave them (NAMED, altSelf)
 // plan 287: format 7 holds the accounts you wrote to each contact from (sentIn) and a last date per account for
 // contacts seen in more than one (lastById, lastByLen, lastBy)
-export const CONTACTS_SNAPSHOT: Omit<SnapshotKind, "identity"> = { tokenizer: 2, format: 7 };
+// plan 446: format 8 holds the accounts each address and name was seen in live mail (liveIn, nameIn, altIn, altLive)
+export const CONTACTS_SNAPSHOT: Omit<SnapshotKind, "identity"> = { tokenizer: 2, format: 8 };
 
 /**
  * Plan 287: People's filter as the index applies it: seen in one of `accounts` (absent: any), and the last message with
@@ -382,7 +387,10 @@ export interface PeopleScope {
   until?: number;
 }
 
-/** Plan 446: someone a span names, with the accounts mail with them was in (the index tells apart its first 32 accounts). */
+/**
+ * Plan 446: someone a span names, with the accounts live mail with them was in, of those the lookup may read (the index
+ * tells apart its first 32 accounts).
+ */
 export interface PersonHit extends ContactHit {
   accounts: number[];
 }
@@ -563,6 +571,44 @@ function intersect(each: readonly (ReadonlySet<number> | ReadonlyMap<number, num
   return out;
 }
 
+/** Plan 446: optimal string alignment distance (a swap of neighbours is one edit), or reach + 1 once it's past `reach`. */
+export function osaDistance(a: string, b: string, reach: number): number {
+  if (Math.abs(a.length - b.length) > reach) return reach + 1;
+  let back = new Int32Array(b.length + 1);
+  let up = Int32Array.from({ length: b.length + 1 }, (_, j) => j);
+  let cur = new Int32Array(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    cur[0] = i;
+    let min = i;
+    for (let j = 1; j <= b.length; j++) {
+      let v = Math.min(up[j]! + 1, cur[j - 1]! + 1, up[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, back[j - 2]! + 1);
+      cur[j] = v;
+      if (v < min) min = v;
+    }
+    if (min > reach) return reach + 1;
+    [back, up, cur] = [up, cur, back];
+  }
+  return Math.min(up[b.length]!, reach + 1);
+}
+
+/**
+ * Plan 446: the edits it takes for every word to be one of these tokens (exactly; with `reaches`, each within its
+ * reach), or null when one isn't.
+ */
+function matchWords(tokens: readonly string[], words: readonly string[], reaches: readonly number[] | null): number | null {
+  let sum = 0;
+  for (let k = 0; k < words.length; k++) {
+    const w = words[k]!;
+    const reach = reaches?.[k] ?? 0;
+    let best = reach + 1;
+    for (const t of tokens) if ((best = Math.min(best, reach ? osaDistance(w, t, reach) : t === w ? 0 : 1)) === 0) break;
+    if (best > reach) return null;
+    sum += best;
+  }
+  return sum;
+}
+
 /** every unit below 0xFF: the segment holds it a byte a unit, so the typo walk's distances are the word's own */
 function latin(word: string): boolean {
   for (let i = 0; i < word.length; i++) if (word.charCodeAt(i) >= 0xff) return false;
@@ -596,8 +642,11 @@ export function setContactsScanForTests(on: boolean): void {
   scanForTests = on;
 }
 
-/** A name kept searchable beside the shown one; `self`: they gave it themselves (their own From). */
-interface AltName { name: string; w: number; self: boolean }
+/**
+ * A name kept searchable beside the shown one; `self`: they gave it themselves (their own From). Plan 446: `in`, the
+ * accounts (bits) it was seen in live mail; `live`, that it was (`in` is 0 when only in accounts past the 32).
+ */
+interface AltName { name: string; w: number; self: boolean; in: number; live: boolean }
 
 /** One of the user's own addresses and what its account calls it (the From Terno writes). */
 export interface OwnAddress { email: string; name: string }
@@ -605,7 +654,7 @@ export interface OwnAddress { email: string; name: string }
 /** The per-contact typed arrays, grown and compacted together. */
 const F64 = ["sent", "recv", "last", "key", "best"] as const;
 const F32 = ["nameW"] as const;
-const U32 = ["accounts", "sentIn", "lastAt", "m3", "m2", "m1", "mw", "stamp"] as const;
+const U32 = ["accounts", "sentIn", "liveIn", "nameIn", "lastAt", "m3", "m2", "m1", "mw", "stamp"] as const;
 const U8 = ["flags", "bcls", "lastN"] as const;
 const PER_CONTACT = F64.length * 8 + F32.length * 4 + U32.length * 4 + U8.length;
 
@@ -626,6 +675,10 @@ export class ContactIndex {
   private accounts = new Uint32Array(0);
   /** plan 287: the accounts (bits, as `accounts`) you wrote to each contact from */
   private sentIn = new Uint32Array(0);
+  /** plan 446: the accounts (bits) each address was seen in live mail (not Spam, not Trash): Ask's lookup's evidence */
+  private liveIn = new Uint32Array(0);
+  /** plan 446: the same for each shown name (an alternate's is on it) */
+  private nameIn = new Uint32Array(0);
   /** first characters of a contact's tokens, by class (3, 2, 1) and of its one-character tokens */
   private m3 = new Uint32Array(0);
   private m2 = new Uint32Array(0);
@@ -937,32 +990,48 @@ export class ContactIndex {
     this.changes++;
     if (slowForTests) for (const end = performance.now() + slowForTests; performance.now() < end; );
     if (m.spam || m.draft) return;
+    // plan 446: mail in Trash still counts for recipients, but only live mail is evidence for Ask's lookup (judged when
+    // it's counted: mail moved to or from Trash later isn't served again by every engine)
+    const live = !m.trash;
     const t = Math.min(m.date, this.now() + DAY);
     const w = weightAt(t);
     const bit = this.accountBit(m.accountId, true);
     if (m.sent) {
-      // whoever sent it is one of us (an alias, an old address), by the name we sent it under (plan 228)
+      // whoever sent it is one of us (an alias, an old address), by the name we sent it under (plan 228); never anyone
+      // Ask's lookup names, so no evidence (plan 446)
       const me = normalizeEmail(m.from.email);
       if (me) {
-        const id = this.byEmail.get(me) ?? (this.frozen ? undefined : this.create(me, "", 0, false));
+        const id = this.byEmail.get(me) ?? (this.frozen ? undefined : this.create(me, "", 0, false, bit, false));
         if (id !== undefined) {
           this.flags[id]! |= OWN;
           const name = cleanName(m.from.name, me);
-          if (name) this.addName(id, name, w, true);
+          if (name) this.addName(id, name, w, true, bit, false);
         }
       }
-      for (const list of [m.to, m.cc, m.bcc]) for (const a of list) this.touch(a, w, t, bit, true, 1);
+      for (const list of [m.to, m.cc, m.bcc]) for (const a of list) this.touch(a, w, t, bit, live, true, 1);
     } else {
       // new mail from them that isn't spam: whatever was marked before, they write real mail too
       const from = normalizeEmail(m.from.email);
       const known = from === null ? undefined : this.byEmail.get(from);
       if (known !== undefined) this.flags[known]! &= ~SPAM;
       // plan 228: the name in their own From is the one they chose; To and Cc are names others gave
-      this.touch(m.from, w, t, bit, false, 1, true);
+      this.touch(m.from, w, t, bit, live, false, 1, true);
       const sender = from === null ? undefined : this.byEmail.get(from);
       if (sender !== undefined) this.flags[sender]! |= SENDER;
-      for (const list of [m.to, m.cc]) for (const a of list) this.touch(a, w, t, bit, false, CO_RECIPIENT);
+      for (const list of [m.to, m.cc]) for (const a of list) this.touch(a, w, t, bit, live, false, CO_RECIPIENT);
     }
+  }
+
+  /** Plan 446: the address seen in live mail of the account of `bit` (0: one past the 32). */
+  private seenLive(id: number, bit: number): void {
+    this.liveIn[id] = (this.liveIn[id]! | bit) >>> 0;
+    this.flags[id]! |= LIVE;
+  }
+
+  /** Plan 446: the shown name, as `seenLive`. */
+  private nameSeenLive(id: number, bit: number): void {
+    this.nameIn[id] = (this.nameIn[id]! | bit) >>> 0;
+    this.flags[id]! |= NAME_LIVE;
   }
 
   private rekey(id: number): void {
@@ -970,15 +1039,16 @@ export class ContactIndex {
     this.key[id] = this.sent[id]! > 0 ? base * TIER : base;
   }
 
-  private touch(a: Address, w: number, t: number, bit: number, sent: boolean, share: number, self = false): void {
+  private touch(a: Address, w: number, t: number, bit: number, live: boolean, sent: boolean, share: number, self = false): void {
     const email = normalizeEmail(a.email);
     if (!email) return;
     const name = cleanName(a.name, email);
     let id = this.byEmail.get(email);
     if (id === undefined) {
       if (this.frozen) return;
-      id = this.create(email, name, w, self);
-    } else if (name) this.addName(id, name, w, self);
+      id = this.create(email, name, w, self, bit, live);
+    } else if (name) this.addName(id, name, w, self, bit, live);
+    if (live) this.seenLive(id, bit);
     if (sent) {
       this.sent[id]! += w * share;
       this.sentIn[id]! |= bit;
@@ -990,7 +1060,7 @@ export class ContactIndex {
     this.version++;
   }
 
-  private create(email: string, name: string, w: number, self: boolean): number {
+  private create(email: string, name: string, w: number, self: boolean, bit: number, live: boolean): number {
     const id = this.n++;
     if (this.n > this.sent.length) this.resize(Math.max(64, this.sent.length * 2));
     this.emails[id] = email;
@@ -1003,7 +1073,10 @@ export class ContactIndex {
     if (this.own.has(email)) flags |= OWN;
     if (AUTOMATED_LOCAL.test(email.slice(0, email.lastIndexOf("@")))) flags |= AUTOMATED;
     if (name && self) flags |= NAMED;
+    if (name && live) flags |= NAME_LIVE;
     this.flags[id] = flags;
+    this.liveIn[id] = 0;
+    this.nameIn[id] = name && live ? bit : 0;
     const tokens = addressTokens(email);
     if (name) nameTokens(name, tokens);
     this.indexTokens(id, tokens);
@@ -1013,9 +1086,10 @@ export class ContactIndex {
   /**
    * Counts a name for a contact: up to two others stay searchable beside the shown one. Plan 228: a name they gave
    * themselves (`self`: their own From) is shown over any name others gave them (To, Cc), and up to two of each kind
-   * are kept. Once they use a name themselves, it's their spelling, and only their own uses of it count.
+   * are kept. Once they use a name themselves, it's their spelling, and only their own uses of it count. Plan 446: any
+   * use in live mail is evidence of the name in that account, whoever gave it.
    */
-  private addName(id: number, name: string, w: number, self: boolean): void {
+  private addName(id: number, name: string, w: number, self: boolean, bit: number, live: boolean): void {
     const shown = this.names[id]!;
     const named = (this.flags[id]! & NAMED) !== 0;
     if (!shown) {
@@ -1023,11 +1097,15 @@ export class ContactIndex {
       this.names[id] = name;
       this.nameW[id] = w;
       if (self) this.flags[id]! |= NAMED;
+      this.nameIn[id] = 0;
+      this.flags[id]! &= ~NAME_LIVE;
+      if (live) this.nameSeenLive(id, bit);
       this.indexTokens(id, nameTokens(name));
       return;
     }
     const key = fold(name);
     if (key === fold(shown)) {
+      if (live) this.nameSeenLive(id, bit);
       if (self && !named) {
         this.stringsHeld += stringBytes(name) - stringBytes(shown);
         this.respelled(id, shown, name);
@@ -1043,23 +1121,36 @@ export class ContactIndex {
       // a kind's two, and never more in all (a name others gave that became their own keeps its place: Codex review)
       if (alts && (alts.length >= MAX_ALTS || alts.filter((a) => a.self === self).length >= MAX_NAMES - 1)) return;
       if (!alts) this.alts.set(id, (alts = []));
-      alts.push((alt = { name, w, self }));
+      alts.push((alt = { name, w, self, in: live ? bit : 0, live }));
       this.stringsHeld += stringBytes(name) + MAP_ENTRY / 2;
       this.indexTokens(id, nameTokens(name));
-    } else if (self && !alt.self) {
-      this.stringsHeld += stringBytes(name) - stringBytes(alt.name);
-      this.respelled(id, alt.name, name);
-      Object.assign(alt, { name, w, self });
-    } else if (self || !alt.self) alt.w += w;
-    // it outranks the shown one: it becomes the shown one (both are indexed already)
+    } else {
+      if (self && !alt.self) {
+        this.stringsHeld += stringBytes(name) - stringBytes(alt.name);
+        this.respelled(id, alt.name, name);
+        Object.assign(alt, { name, w, self });
+      } else if (self || !alt.self) alt.w += w;
+      if (live) {
+        alt.in = (alt.in | bit) >>> 0;
+        alt.live = true;
+      }
+    }
+    // it outranks the shown one: it becomes the shown one (both are indexed already), its evidence with it
     if (alt.self === named ? alt.w > this.nameW[id]! : alt.self) {
       const shownW = this.nameW[id]!;
+      const shownIn = this.nameIn[id]!;
+      const shownLive = (this.flags[id]! & NAME_LIVE) !== 0;
       this.names[id] = alt.name;
       this.nameW[id] = alt.w;
       if (alt.self) this.flags[id]! |= NAMED;
+      this.nameIn[id] = alt.in;
+      if (alt.live) this.flags[id]! |= NAME_LIVE;
+      else this.flags[id]! &= ~NAME_LIVE;
       alt.name = shown;
       alt.w = shownW;
       alt.self = named;
+      alt.in = shownIn;
+      alt.live = shownLive;
     }
   }
 
@@ -1419,7 +1510,9 @@ export class ContactIndex {
    * or a domain's label ("acme" isn't everyone at acme.com). Nothing is cut: every match comes back. When nobody matches,
    * `suggested` holds those every word reaches within `typoReach` edits (shorter words exactly), so "sam estrein" finds
    * Sam Esterin, each address apart. Never the user's own addresses, someone only seen in spam, or anyone outside the
-   * scope or known only through accounts the AI may not read.
+   * scope or known only through accounts the AI may not read. Only evidence counts: a word matches through the address
+   * or a name only when that was seen in live mail (not Spam, not Trash) of an account the lookup may read, and the name
+   * shown is one so seen ("" when none was).
    */
   lookupPeople(span: string, o: LookupPeopleOptions = {}): PeopleLookup {
     const bits = (accounts: readonly number[]) => accounts.map((a) => this.accountBit(a, false));
@@ -1431,38 +1524,78 @@ export class ContactIndex {
     const scopeBits = o.accounts ? bits(o.accounts) : null;
     const scope = scopeBits ? scopeBits.reduce((m, b) => (m | b) >>> 0, 0) : null;
     const complete = !(full && (offUnknown || (scopeBits?.includes(0) ?? false)));
+    /** the accounts the lookup may read, of these (bits of live evidence; 0 with `live`: only accounts past the 32) */
+    const readable = (mask: number, live: boolean): boolean => {
+      if (!live) return false;
+      // within the scope, through an account the AI may read
+      if (scope !== null) return (mask & scope & ~off) !== 0;
+      // seen only in accounts past the 32: maybe only in one the AI may not read
+      if (mask === 0) return !offUnknown;
+      return (mask & ~off) !== 0;
+    };
     const ok = (id: number) => {
       const f = this.flags[id]!;
       if (f & DEAD || f & OWN || (f & SPAM && !(this.sent[id]! > 0))) return false;
-      const seen = this.accounts[id]!;
-      // within the scope, through an account the AI may read
-      if (scope !== null) return (seen & scope & ~off) !== 0;
-      if (off && seen & off && !((seen & ~off) >>> 0)) return false;
-      // seen only in accounts past the 32: maybe only in one the AI may not read
-      return !(offUnknown && seen === 0);
+      return readable(this.liveIn[id]!, (f & LIVE) !== 0);
     };
+    // the accounts a hit is said to be in
+    const said = (scope ?? 0xffff_ffff) & ~off;
     const none: PeopleLookup = { exact: [], suggested: [], complete };
     const trimmed = span.trim();
     if (trimmed.includes("@")) {
       const email = normalizeEmail(trimmed);
       const id = email === null ? undefined : this.byEmail.get(email);
-      return id !== undefined && ok(id) ? { ...none, exact: [this.personHit(id)] } : none;
+      return id !== undefined && ok(id) ? { ...none, exact: [this.personHit(id, this.readableNames(id, readable).names[0] ?? "", said)] } : none;
     }
     const words = spanWords(trimmed);
     if (!words.length) return none;
     const byRank = (a: number, b: number) => this.key[b]! - this.key[a]! || this.last[b]! - this.last[a]! || a - b;
-    const exactSets = words.map((w) => this.personalExact(w));
-    const exact = intersect(exactSets).filter(([id]) => ok(id));
-    if (exact.length) return { ...none, exact: exact.map(([id]) => id).sort(byRank).map((id) => this.personHit(id)) };
-    // nobody named exactly: who each word reaches with a typo (words too short to, exactly)
     const reaches = words.map((w) => (latin(w) ? typoReach(w.length) : 0));
+    /**
+     * A candidate the index matched, with its edits: kept, and the name to show, when its evidence holds. Most have every
+     * name readable, so the index's match stands; else its words are matched again against what is readable alone.
+     */
+    const check = (id: number, edits: number, typos: boolean): { id: number; edits: number; name: string } | null => {
+      if (!ok(id)) return null;
+      const r = this.readableNames(id, readable);
+      if (r.all) return { id, edits, name: r.names[0] ?? "" };
+      const again = matchWords(this.personalTokens(id, r.names), words, typos ? reaches : null);
+      return again === null ? null : { id, edits: again, name: r.names[0] ?? "" };
+    };
+    const exactSets = words.map((w) => this.personalExact(w));
+    const exact = intersect(exactSets)
+      .map(([id]) => check(id, 0, false))
+      .filter((x) => x !== null);
+    if (exact.length) return { ...none, exact: exact.sort((a, b) => byRank(a.id, b.id)).map((x) => this.personHit(x.id, x.name, said)) };
+    // nobody named exactly: who each word reaches with a typo (words too short to, exactly)
     if (!reaches.some(Boolean)) return none;
     const near = words.map((w, k) => (reaches[k] ? this.personalNear(w, reaches[k]!) : exactSets[k]!));
     const suggested = intersect(near)
-      .filter(([id]) => ok(id))
-      .sort((a, b) => a[1] - b[1] || byRank(a[0], b[0]))
-      .map(([id]) => this.personHit(id));
+      .map(([id, edits]) => check(id, edits, true))
+      .filter((x) => x !== null)
+      .sort((a, b) => a.edits - b.edits || byRank(a.id, b.id))
+      .map((x) => this.personHit(x.id, x.name, said));
     return { ...none, suggested };
+  }
+
+  /**
+   * Plan 446: a person's names the lookup may read (`readable` of where each was seen in live mail), the one to show
+   * first (the shown name, else their own before names others gave, the most used first); `all`: every name is.
+   */
+  private readableNames(id: number, readable: (mask: number, live: boolean) => boolean): { all: boolean; names: string[] } {
+    const shown = this.names[id]!;
+    const alts = this.alts.get(id);
+    const shownOk = !shown || readable(this.nameIn[id]!, (this.flags[id]! & NAME_LIVE) !== 0);
+    if (shownOk && (!alts || alts.every((a) => readable(a.in, a.live)))) return { all: true, names: shown ? [shown, ...(alts ?? []).map((a) => a.name)] : [] };
+    const others = (alts ?? []).filter((a) => readable(a.in, a.live)).sort((a, b) => Number(b.self) - Number(a.self) || b.w - a.w);
+    return { all: false, names: [...(shown && shownOk ? [shown] : []), ...others.map((a) => a.name)] };
+  }
+
+  /** Plan 446: a person's own tokens (class 2 or 3) of their address and these names. */
+  private personalTokens(id: number, names: readonly string[]): string[] {
+    const tokens = addressTokens(this.emails[id]!);
+    for (const n of names) nameTokens(n, tokens);
+    return [...tokens].filter(([, c]) => c >= PERSONAL_CLASS).map(([t]) => t);
   }
 
   /** Plan 446: who has this exact word as a token of their own (class 2 or 3), main segment and delta. */
@@ -1494,11 +1627,12 @@ export class ContactIndex {
     return found;
   }
 
-  private personHit(id: number): PersonHit {
-    const seen = this.accounts[id]!;
+  /** Plan 446: a hit by the name given, with the accounts of `said` (bits) it was seen in live mail. */
+  private personHit(id: number, name: string, said: number): PersonHit {
+    const seen = this.liveIn[id]! & said;
     const accounts: number[] = [];
     for (const [account, b] of this.accountBits) if (seen & ((1 << b) >>> 0)) accounts.push(account);
-    return { ...this.hit(id), accounts: accounts.sort((a, b) => a - b) };
+    return { name, email: this.emails[id]!, accounts: accounts.sort((a, b) => a - b) };
   }
 
   /**
@@ -1869,6 +2003,8 @@ export class ContactIndex {
     const altNames: string[] = [];
     const altW: number[] = [];
     const altSelf: number[] = [];
+    const altIn: number[] = [];
+    const altLive: number[] = [];
     const lastById: number[] = [];
     const lastByLen: number[] = [];
     const lastByPairs: Float64Array[] = [];
@@ -1887,6 +2023,8 @@ export class ContactIndex {
         altNames.push(a.name);
         altW.push(a.w);
         altSelf.push(a.self ? 1 : 0);
+        altIn.push(a.in);
+        altLive.push(a.live ? 1 : 0);
       }
       if ((id & 16383) === 0) await clock.tick();
     }
@@ -1949,6 +2087,10 @@ export class ContactIndex {
       lastByLen: Uint8Array.from(lastByLen),
       lastBy: flat(lastByPairs),
       sentIn: pick(this.sentIn),
+      liveIn: pick(this.liveIn),
+      nameIn: pick(this.nameIn),
+      altIn: Uint32Array.from(altIn),
+      altLive: Uint8Array.from(altLive),
     };
     const changes = this.changes;
     const packed = await packSnapshot({ ...CONTACTS_SNAPSHOT, identity }, revision, { contacts: live, entries: keep, bytes: total }, sections, clock);
@@ -1971,8 +2113,12 @@ export class ContactIndex {
       const nameW = Float32Array.from(s.f32("nameW"));
       const accounts = Uint32Array.from(s.u32("accounts"));
       const sentIn = Uint32Array.from(s.u32("sentIn"));
+      const liveIn = Uint32Array.from(s.u32("liveIn"));
+      const nameIn = Uint32Array.from(s.u32("nameIn"));
       const flags = Uint8Array.from(s.u8("flags"));
-      if (names.length !== n || [sent, recv, last, nameW, accounts, sentIn, flags].some((a) => a.length !== n)) return false;
+      if (names.length !== n || [sent, recv, last, nameW, accounts, sentIn, liveIn, nameIn, flags].some((a) => a.length !== n)) return false;
+      // plan 446: live evidence is of mail the contact was seen in, and a name's of mail its address was live in
+      for (let id = 0; id < n; id++) if (liveIn[id]! & ~accounts[id]! || nameIn[id]! & ~liveIn[id]!) return false;
       const len = Uint8Array.from(s.u8("len"));
       const ids = Int32Array.from(s.i32("ids"));
       const cls = Uint8Array.from(s.u8("cls"));
@@ -1996,8 +2142,10 @@ export class ContactIndex {
       const altNames = await unpackStrings(s, "altNames", clock);
       const altW = s.f64("altW");
       const altSelf = s.u8("altSelf");
-      if (altNames.length !== altOwner.length || altW.length !== altOwner.length || altSelf.length !== altOwner.length) return false;
-      for (let i = 0; i < altOwner.length; i++) if (altOwner[i]! >= n) return false;
+      const altIn = s.u32("altIn");
+      const altLive = s.u8("altLive");
+      if ([altNames, altW, altSelf, altIn, altLive].some((a) => a.length !== altOwner.length)) return false;
+      for (let i = 0; i < altOwner.length; i++) if (altOwner[i]! >= n || altIn[i]! & ~liveIn[altOwner[i]!]!) return false;
       const dTok = await unpackStrings(s, "dTok", clock);
       const dId = Array.from(s.i32("dId"));
       const dCls = Array.from(s.u8("dCls"));
@@ -2040,6 +2188,8 @@ export class ContactIndex {
       this.nameW = nameW;
       this.accounts = accounts;
       this.sentIn = sentIn;
+      this.liveIn = liveIn;
+      this.nameIn = nameIn;
       this.flags = flags;
       const capacity = Math.max(n, 16);
       this.key = new Float64Array(capacity);
@@ -2073,7 +2223,7 @@ export class ContactIndex {
       for (let i = 0; i < altOwner.length; i++) {
         let list = this.alts.get(altOwner[i]!);
         if (!list) this.alts.set(altOwner[i]!, (list = []));
-        list.push({ name: altNames[i]!, w: altW[i]!, self: altSelf[i] === 1 });
+        list.push({ name: altNames[i]!, w: altW[i]!, self: altSelf[i] === 1, in: altIn[i]!, live: altLive[i] === 1 });
       }
       this.byEmail = new Map();
       for (let id = 0; id < n; id++) {

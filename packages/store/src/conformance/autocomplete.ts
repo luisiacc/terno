@@ -84,7 +84,7 @@ export function defineAutocompleteConformance(name: string, harness: Autocomplet
       expect(all.map((m) => m.id)).toEqual(all.map((m) => m.id).sort((x, y) => x - y));
       expect(all).toHaveLength(5);
       const r1 = all.find((m) => m.from.email === bob.email)!;
-      expect(r1).toMatchObject({ sent: false, spam: false, draft: false, accountId: a });
+      expect(r1).toMatchObject({ sent: false, spam: false, draft: false, trash: false, accountId: a });
       expect(r1.cc).toEqual([ana]);
       expect(all.find((m) => m.from.email === "win@prize.biz")!.spam).toBe(true);
       expect(all.filter((m) => m.draft)).toHaveLength(1);
@@ -113,6 +113,37 @@ export function defineAutocompleteConformance(name: string, harness: Autocomplet
       await store.sync.remove([id]);
       const head3 = await store.autocomplete.head();
       expect((await store.autocomplete.changes(head2, head3, 100)).flatMap((b) => b.removed)).toContain(id);
+    });
+
+    it("plan 446: headers say what's in Trash, in a build and in changes; Ask's lookup leaves out who's only there, recipients don't (Codex review)", async () => {
+      const store = await fresh();
+      const [a] = await withAccounts(store, 1);
+      const tess = { name: "Tess Deleted", email: "tess@gone.test" };
+      await ingest(store, [
+        msg({ accountId: a!, providerMsgId: "t1", from: tess, isTrash: true, inInbox: false, date: NOW - 1000 }),
+        msg({ accountId: a!, providerMsgId: "r1", from: bob, date: NOW - 900 }),
+      ]);
+      const lease = await store.autocomplete.beginBuild();
+      const all = [];
+      for await (const page of lease.messages()) all.push(...page);
+      await lease.release();
+      expect(all.find((m) => m.from.email === tess.email)!.trash).toBe(true);
+      expect(all.find((m) => m.from.email === bob.email)!.trash).toBe(false);
+      const ac = service(store, memoryFiles());
+      await ac.warm();
+      expect(ac.lookupPeople("tess")).toMatchObject({ state: "ready", exact: [], suggested: [] });
+      expect(ac.suggestRecipients("tess").items).toEqual([tess]);
+      expect(ac.lookupPeople("bob stone").exact).toEqual([{ ...bob, accounts: [a] }]);
+      // and as changes: a message stored in Trash after the build
+      const tom = { name: "Tom Gone", email: "tom@gone.test" };
+      const head1 = await store.autocomplete.head();
+      await ingest(store, [msg({ accountId: a!, providerMsgId: "t2", from: tom, isTrash: true, inInbox: false, date: NOW - 800 })]);
+      const served = (await store.autocomplete.changes(head1, await store.autocomplete.head(), 100)).flatMap((b) => b.messages);
+      expect(served.find((m) => m.from.email === tom.email)?.trash).toBe(true);
+      ac.notify();
+      await ac.idle();
+      expect(ac.lookupPeople("tom gone").exact).toEqual([]);
+      expect(ac.suggestRecipients("tom").items).toEqual([tom]);
     });
 
     it("the service builds, follows commits and sends, restores from its snapshot and resets", async () => {

@@ -8,8 +8,8 @@ const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 13);
 let nextId = 1;
 const me: Address = { name: "Me", email: "me@acme.test" };
-const received = (from: Address, o: Partial<ContactMessage> = {}): ContactMessage => ({ id: nextId++, accountId: 1, date: NOW - DAY, sent: false, spam: false, draft: false, from, to: [me], cc: [], bcc: [], ...o });
-const sent = (to: Address[], o: Partial<ContactMessage> = {}): ContactMessage => ({ id: nextId++, accountId: 1, date: NOW - DAY, sent: true, spam: false, draft: false, from: me, to, cc: [], bcc: [], ...o });
+const received = (from: Address, o: Partial<ContactMessage> = {}): ContactMessage => ({ id: nextId++, accountId: 1, date: NOW - DAY, sent: false, spam: false, draft: false, trash: false, from, to: [me], cc: [], bcc: [], ...o });
+const sent = (to: Address[], o: Partial<ContactMessage> = {}): ContactMessage => ({ id: nextId++, accountId: 1, date: NOW - DAY, sent: true, spam: false, draft: false, trash: false, from: me, to, cc: [], bcc: [], ...o });
 
 async function built(messages: ContactMessage[], later: ContactMessage[] = []): Promise<ContactIndex> {
   const c = new ContactIndex({ now: () => NOW });
@@ -137,5 +137,47 @@ describe("lookupPeople (plan 446)", () => {
     expect(off.complete).toBe(false);
     expect(emails(off.exact)).not.toContain("many32@x.test");
     expect(emails(c.lookupPeople("sam").exact)).toContain("many32@x.test");
+  });
+
+  it("a name counts only in the accounts it was seen in: another account's name for an address neither matches nor shows (Codex review)", async () => {
+    const email = "sam@x.example";
+    const c = await built([received({ name: "", email }, { accountId: 1 }), received({ name: "Sam Secret", email }, { accountId: 2 })]);
+    const restored = new ContactIndex({ now: () => NOW });
+    expect(await restored.restore(await c.snapshot("test", new SliceClock({})), "test", new SliceClock({}))).toBe(true);
+    restored.setOwn([me]);
+    for (const x of [c, restored]) {
+      // Work knows the address only: Personal's name for it isn't Work's, scoped or with Personal's AI off
+      expect(x.lookupPeople("sam secret", { accounts: [1] })).toEqual({ exact: [], suggested: [], complete: true });
+      expect(x.lookupPeople("secret", { excludeAccounts: [2] }).exact).toEqual([]);
+      expect(x.lookupPeople("sam secrte", { excludeAccounts: [2] }).suggested).toEqual([]);
+      // the address still names them, by no name, in the accounts it may say
+      expect(x.lookupPeople("sam", { accounts: [1] }).exact).toEqual([{ name: "", email, accounts: [1] }]);
+      expect(x.lookupPeople(email, { excludeAccounts: [2] }).exact).toEqual([{ name: "", email, accounts: [1] }]);
+      // where the name was seen, it names them
+      expect(x.lookupPeople("sam secret", { accounts: [2] }).exact).toEqual([{ name: "Sam Secret", email, accounts: [2] }]);
+      expect(x.lookupPeople("sam secret").exact).toEqual([{ name: "Sam Secret", email, accounts: [1, 2] }]);
+    }
+    // a name kept beside the shown one, seen where the lookup reads: that one is shown
+    const two = await built([received({ name: "Sam Secret", email }, { accountId: 2 }), received({ name: "Sam Secret", email }, { accountId: 2 }), received({ name: "Samuel Wu", email }, { accountId: 1 })]);
+    expect(two.lookupPeople("samuel wu").exact).toEqual([{ name: "Sam Secret", email, accounts: [1, 2] }]);
+    expect(two.lookupPeople("sam", { excludeAccounts: [2] }).exact).toEqual([{ name: "Samuel Wu", email, accounts: [1] }]);
+    expect(two.lookupPeople("sam secret", { excludeAccounts: [2] }).exact).toEqual([]);
+  });
+
+  it("someone seen only in Trash isn't named, nor a name only Trash gave; recipients still come from it (Codex review)", async () => {
+    const tess = { name: "Tess Deleted", email: "tess@x.test" };
+    const c = await built([received(tess, { trash: true }), received(samWu)]);
+    expect(c.lookupPeople("tess")).toEqual({ exact: [], suggested: [], complete: true });
+    expect(c.lookupPeople("tess deleted").exact).toEqual([]);
+    expect(c.lookupPeople(tess.email).exact).toEqual([]);
+    expect(c.lookupPeople("tess delted").suggested).toEqual([]);
+    expect(c.suggest("tess")).toEqual([tess]);
+    // the address live elsewhere, the name only in Trash: by the address, nameless
+    const named = await built([received({ name: "", email: tess.email }), received(tess, { trash: true })]);
+    expect(named.lookupPeople("tess").exact).toEqual([{ name: "", email: tess.email, accounts: [1] }]);
+    expect(named.lookupPeople("tess deleted").exact).toEqual([]);
+    // and live mail naming them names them
+    c.add(received(tess, { accountId: 2 }));
+    expect(c.lookupPeople("tess deleted").exact).toEqual([{ ...tess, accounts: [2] }]);
   });
 });

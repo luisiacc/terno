@@ -26,7 +26,7 @@ function source(batch: () => ContactMessage[]): AutocompleteSource & { commit():
 
 describe("the service", () => {
   it("applies a commit of 12,000 new people in slices, the delta near its threshold", async () => {
-    const people: ContactMessage[] = Array.from({ length: 12_000 }, (_, i) => ({ id: i + 1, accountId: 1, date: Date.UTC(2026, 0, 1), sent: false, spam: false, draft: false, from: { name: `Person ${i} Surname${i}`, email: `p${i}.someone@x${i % 50}.io` }, to: [], cc: [], bcc: [] }));
+    const people: ContactMessage[] = Array.from({ length: 12_000 }, (_, i) => ({ id: i + 1, accountId: 1, date: Date.UTC(2026, 0, 1), sent: false, spam: false, draft: false, trash: false, from: { name: `Person ${i} Surname${i}`, email: `p${i}.someone@x${i % 50}.io` }, to: [], cc: [], bcc: [] }));
     const src = source(() => people);
     let maxDelta = 0;
     const ac = new Autocomplete({
@@ -50,7 +50,7 @@ describe("the service", () => {
   });
 
   it("holds the contact cap while it applies such a commit, not only after (codex review, round 2)", async () => {
-    const people: ContactMessage[] = Array.from({ length: 12_000 }, (_, i) => ({ id: i + 1, accountId: 1, date: Date.UTC(2026, 0, 1) + i, sent: false, spam: false, draft: false, from: { name: `Person ${i}`, email: `p${i}@x${i % 50}.io` }, to: [], cc: [], bcc: [] }));
+    const people: ContactMessage[] = Array.from({ length: 12_000 }, (_, i) => ({ id: i + 1, accountId: 1, date: Date.UTC(2026, 0, 1) + i, sent: false, spam: false, draft: false, trash: false, from: { name: `Person ${i}`, email: `p${i}@x${i % 50}.io` }, to: [], cc: [], bcc: [] }));
     const src = source(() => people);
     let maxSize = 0;
     const ac = new Autocomplete({

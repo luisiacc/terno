@@ -32,7 +32,7 @@ let queries: string[] = [];
 let index: ContactIndex;
 
 function toContact(m: ReturnType<typeof generateContactsDataset>["messages"][number], id: number, accounts = 1): ContactMessage {
-  return { id, accountId: 1 + (id % accounts), date: m.date, sent: m.isSent, spam: false, draft: false, from: m.from, to: m.to, cc: m.cc, bcc: m.bcc };
+  return { id, accountId: 1 + (id % accounts), date: m.date, sent: m.isSent, spam: false, draft: false, trash: false, from: m.from, to: m.to, cc: m.cc, bcc: m.bcc };
 }
 
 /** What people type in a To field: prefixes of first names, last names, addresses, initials, "first l". */
