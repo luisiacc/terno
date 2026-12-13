@@ -168,10 +168,6 @@ describe("reply destinations", () => {
     expect(turned.quotedText).toContain("The older one");
     expect(turned.bodyText).toBe("Written");
     expect(parseAddressList(turned.toText)).toEqual([{ name: "Typed", email: "typed@help.test" }, other]);
-    // plan 433: a × on the quote was about the newer message's; turned to the older one it asks again (replies seen stay seen)
-    const told = { ...draft, checks: { quote: ["cy@help.test"], replied: [9], attachment: true as const } };
-    expect(convertFields(told, "reply", two, me, [], undefined, first.id).checks).toEqual({ replied: [9], attachment: true });
-    expect(convertFields(told, "replyAll", two, me).checks).toEqual(told.checks);
   });
 
   it("mode conversion retains typed recipients and deduplicates new automatic destinations", () => {

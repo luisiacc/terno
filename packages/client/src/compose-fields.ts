@@ -201,13 +201,8 @@ export function convertFields(d: DraftFields, mode: Exclude<DraftMode, "new">, d
   const autoTo = parseAddressList(fresh.toText).filter((a) => !taken.has(lower(a.email)));
   for (const a of autoTo) taken.add(lower(a.email));
   const autoCc = parseAddressList(fresh.ccText).filter((a) => !taken.has(lower(a.email)));
-  const keepsSource = sourceId === undefined && mode !== "forward" && d.mode !== "forward" && d.mode !== "new";
-  const inReplyToMessageId = keepsSource ? d.inReplyToMessageId : fresh.inReplyToMessageId;
-  // plan 433 (Codex review): who was told about the quote was told about that message's; another quote asks again
-  const { quote: _toldAboutQuote, ...checks } = d.checks ?? {};
   return {
     ...d,
-    ...(d.checks?.quote && inReplyToMessageId !== d.inReplyToMessageId ? { checks } : {}),
     attachments,
     mode,
     toText: formatAddressList([...typedTo, ...autoTo]),
@@ -217,8 +212,8 @@ export function convertFields(d: DraftFields, mode: Exclude<DraftMode, "new">, d
     subject: d.subjectEdited ? d.subject : continuing ? d.subject : fresh.subject,
     quotedText: fresh.quotedText,
     includeQuote: fresh.includeQuote,
-    replyContext: keepsSource ? d.replyContext : fresh.replyContext,
-    inReplyToMessageId,
+    replyContext: sourceId === undefined && mode !== "forward" && d.mode !== "forward" && d.mode !== "new" ? d.replyContext : fresh.replyContext,
+    inReplyToMessageId: sourceId === undefined && mode !== "forward" && d.mode !== "forward" && d.mode !== "new" ? d.inReplyToMessageId : fresh.inReplyToMessageId,
     forwardOfMessageId: fresh.forwardOfMessageId,
     uiState: "open",
     // plan 210 (iteration 4): a hand-off is a forward's: turned into a reply, it hands nothing on (its Undo brings it back)
