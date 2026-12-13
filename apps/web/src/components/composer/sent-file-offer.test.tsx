@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Plan 434: the reply's "Proposal.pdf · You sent it to Ana on … · Attach" line. One backend look per opened reply, none
+ * Plan 434: the reply's "Proposal.pdf  Sent to Ana · Mar 12 · Attach ×" row (the owner's pick C1: its own row). One backend look per opened reply, none
  * without an ask or for mail that can't ask; Attach joins the file (fetching it first when it isn't on the device), the
  * chip's removal brings the line back, × puts it away, and focus goes back to the text only from the line itself.
  */
@@ -15,9 +15,8 @@ vi.mock("~/lib/snack", async (importOriginal) => ({ ...await importOriginal<type
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
-const { SentFileOfferLine } = await import("./sent-file-offer");
+const { SentFileOfferRow } = await import("./sent-file-offer");
 const { useSentFileOffer, resetSentFileOffers, findPartAgain, readAsk } = await import("~/lib/sent-file-offer");
-const { ReplyOffers } = await import("./reply-offers");
 const { createDraft, editDraft, flushDraft, forgetDraft, setDraftTransport, useDrafts } = await import("~/lib/drafts");
 const { replyFields } = await import("~/lib/compose-fields");
 const { getApp, setApp } = await import("~/state/app");
@@ -69,7 +68,7 @@ function Harness({ draftKey }: { draftKey: string }): ReactNode {
   return (
     <form data-testid="composer" data-draft-key={draftKey}>
       <div data-testid="body" tabIndex={-1} />
-      {offer && d ? <SentFileOfferLine draftKey={draftKey} accountId={d.accountId} offer={offer} /> : null}
+      {offer && d ? <SentFileOfferRow draftKey={draftKey} accountId={d.accountId} offer={offer} /> : null}
     </form>
   );
 }
@@ -91,7 +90,10 @@ const click = async (testId: string) => { await act(async () => { (host!.querySe
 
 it("a reply to “can you send me the proposal again?” offers the one file sent to the asker, from one look", async () => {
   const key = await open(thread("Hi! Could you send me the proposal again? Thanks"));
-  expect(line()?.textContent).toMatch(/^Proposal_v3\.pdf · You sent it to Ana on .+ · Attach$/);
+  // the chip, then to whom and when, then Attach (the × is named, not worded)
+  expect(line()?.textContent).toMatch(/^Proposal_v3\.pdfSent to Ana · Mar 12·Attach$/);
+  expect(host!.querySelector("[data-testid=compose-sent-file-open] [data-slot=chip]")?.textContent).toBe("Proposal_v3.pdf");
+  expect(host!.querySelector("[data-testid=compose-sent-file-when]")?.textContent).toBe("Sent to Ana · Mar 12");
   expect(line()?.getAttribute("aria-label")).toBe("A file you sent before");
   expect(host!.querySelector("[data-testid=compose-sent-file-attach]")?.getAttribute("aria-label")).toBe("Attach Proposal_v3.pdf");
   // typing starts nothing
@@ -268,46 +270,5 @@ describe("Codex code review", () => {
     expect(readAsk(flattened, '<div>Thanks, I found it.</div><div class="gmail_quote">On Tue, Ana wrote:<blockquote>Could you resend the proposal?</blockquote></div>')).toBeNull();
     expect(readAsk("Could you resend the proposal?\nOn Tue, I wrote: here", '<p>Could you resend the proposal?</p><div class="gmail_quote">On Tue, I wrote:<blockquote>here</blockquote></div>')).toEqual({ words: ["proposal"], kinds: [] });
     expect(readAsk("Could you resend the proposal?", "<p>Could you resend the proposal?</p>")).toEqual({ words: ["proposal"], kinds: [] });
-  });
-
-  it("round 2: the file line coming or going never remounts a focused “Add … to Cc”", async () => {
-    const key = await open(thread("Could you send me the proposal again?"));
-    const offerFor = () => ({ choice: { message: sentBefore(), file }, name: "Ana", source: 3, threadId: 7 });
-    const bob = [A("Bob Lee", "bob@test.com")];
-    const mount = document.createElement("div");
-    document.body.append(mount);
-    const r = createRoot(mount);
-    await act(async () => { r.render(<ReplyOffers draftKey={key} accountId={1} ccAdds={bob} sentFile={null} />); });
-    const cc = mount.querySelector<HTMLElement>("[data-testid=compose-cc-others]")!;
-    cc.focus();
-    await act(async () => { r.render(<ReplyOffers draftKey={key} accountId={1} ccAdds={bob} sentFile={offerFor()} />); });
-    expect(mount.querySelector("[data-testid=compose-sent-file]")).not.toBeNull();
-    expect(document.activeElement).toBe(cc);
-    await act(async () => { r.render(<ReplyOffers draftKey={key} accountId={1} ccAdds={bob} sentFile={null} />); });
-    expect(document.activeElement).toBe(cc);
-    act(() => r.unmount());
-    mount.remove();
-  });
-  it("the hairline follows “Add … to Cc” when it becomes another element (its tooltip gone): wrapped under the file, none (Codex's code review)", async () => {
-    const key = await open(thread("Could you send me the proposal again?"));
-    const offer = { choice: { message: sentBefore(), file }, name: "Ana", source: 3, threadId: 7 };
-    const three = [A("Bob Lee", "bob@test.com"), A("Cara Diaz", "cara@test.com"), A("Dee Fox", "dee@test.com")];
-    // the file's line ends at 20 px; Cc sits beside it, until its plain button sits under it
-    let ccTop = 0;
-    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const id = this.dataset.testid;
-      return (id === "compose-sent-file" ? { top: 0, bottom: 20, height: 20 } : id === "compose-cc-others" ? { top: ccTop, bottom: ccTop + 20, height: 20 } : { top: 0, bottom: 0, height: 0 }) as DOMRect;
-    });
-    const mount = document.createElement("div");
-    document.body.append(mount);
-    const r = createRoot(mount);
-    await act(async () => { r.render(<div><ReplyOffers draftKey={key} accountId={1} ccAdds={three} sentFile={offer} /></div>); });
-    expect(mount.querySelector("[data-testid=compose-cc-others]")!.hasAttribute("data-beside")).toBe(true);
-    ccTop = 30;
-    await act(async () => { r.render(<div><ReplyOffers draftKey={key} accountId={1} ccAdds={three.slice(0, 2)} sentFile={offer} /></div>); });
-    expect(mount.querySelector("[data-testid=compose-cc-others]")!.hasAttribute("data-beside")).toBe(false);
-    act(() => r.unmount());
-    mount.remove();
-    rect.mockRestore();
   });
 });

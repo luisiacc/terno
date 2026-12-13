@@ -5,7 +5,7 @@
  * r/a/f resume or convert it without losing what was written, and discarding
  * can be undone.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { UNDO_SEND_DEFAULT } from "@terno/core";
 import { E2E_NOW } from "./constants";
 import { axeBothModes, addRecipients, chipsOf, expect, navTo, focusList, ingestConversation, openRow, recipientEmails, rows, selectThread, hits24, stabilize, test, scenario, freshNoDrafts, respond, stripItem } from "./fixtures";
@@ -773,7 +773,7 @@ test.describe("the composer in List (plan 158)", () => {
   });
 });
 
-test("plan 434: a reply to “can you send me the proposal again?” offers the file you sent them; it opens, attaches, comes back with the chip, goes for ×; never in Spam; Spanish beside the Cc offer at 900 px", async ({ app: page, server, context }) => {
+test("plan 434: a reply to “can you send me the proposal again?” offers the file you sent them on its own row; it opens, attaches, comes back with the chip, goes for ×; never in Spam; Spanish at 900 px", async ({ app: page, server, context }) => {
   const [account] = await server.backend.store.accounts.list();
   const me = { name: "Me", email: account!.email }, ana = { name: "Ana Ruiz", email: "ana.ruiz@example.com" }, bob = { name: "Bob Lee", email: "bob.lee@example.com" };
   const day = 86_400_000;
@@ -786,23 +786,24 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
   ], { applyFilters: false, now: E2E_NOW, classifier: null });
   const askThread = touched[touched.length - 1]!;
   const offer = page.getByTestId("compose-sent-file");
-  await scenario("the line names the file, when and to whom it went, on the quote's line at the right edge", async () => {
+  await scenario("the owner's pick C1: its own row under the body, above the quote's line: the file's chip, to whom and when, Attach, ×; “Add Bob to Cc” alone at the quote row's far end", async () => {
     await selectThread(page, askThread, 'subject:"Board meeting"');
     await focusList(page);
     await page.keyboard.press("r");
-    await expect(offer).toHaveText(/^Proposal_v3\.pdf · You sent it to Ana on .+ · Attach$/);
+    await expect(offer).toHaveText(/^Proposal_v3\.pdf\s*Sent to Ana · .+\s*·\s*Attach$/);
     await expect(offer).toHaveAccessibleName("A file you sent before");
-    // the Cc offer (Bob) beside it: the pair ends where Discard does, as the Cc offer alone does
-    await expect(page.getByTestId("compose-cc-others")).toBeVisible();
-    const [cc, quote, discard] = [await page.getByTestId("compose-cc-others").boundingBox(), await page.getByTestId("compose-quote").boundingBox(), await composer(page).getByTestId("compose-discard").boundingBox()];
+    await expect(page.getByTestId("compose-sent-file-open")).toHaveAccessibleName(/^Open Proposal_v3\.pdf/);
+    // the chip on the body's content line, the row above the quote's
+    const [chip, para, row, quote] = [await page.getByTestId("compose-sent-file-open").boundingBox(), await page.getByTestId("compose-body").locator("p").first().boundingBox(), await offer.boundingBox(), await page.getByTestId("compose-quote").boundingBox()];
+    expect(Math.abs(chip!.x - para!.x)).toBeLessThan(1);
+    expect(row!.y + row!.height).toBeLessThanOrEqual(quote!.y + 1);
+    expect(row!.height).toBeLessThan(34);
+    // the Cc offer (Bob) on the quote's line, ending where Discard does, as it does alone
+    const [cc, discard] = [await page.getByTestId("compose-cc-others").boundingBox(), await composer(page).getByTestId("compose-discard").boundingBox()];
     expect(Math.abs(cc!.x + cc!.width - (discard!.x + discard!.width - 8))).toBeLessThan(3);
-    const line = (await offer.boundingBox())!;
-    expect(Math.abs(quote!.y + quote!.height / 2 - (line.y + line.height / 2))).toBeLessThan(1);
-    // side by side, a wide gap with a hairline in it parts the two offers: the × at the file offer's end is plainly its own
-    const x = page.getByTestId("compose-sent-file-dismiss");
-    await expect(page.getByTestId("compose-cc-others")).toHaveAttribute("data-beside", "");
-    expect(cc!.x - ((await x.boundingBox())!.x + (await x.boundingBox())!.width)).toBeGreaterThanOrEqual(20);
+    expect(Math.abs(quote!.y + quote!.height / 2 - (cc!.y + cc!.height / 2))).toBeLessThan(1);
     // one look with plan 433's line (the UI rating): Attach in the ink and weight of "Read it"; every target 24 px tall; the × named and tipped alike
+    const x = page.getByTestId("compose-sent-file-dismiss");
     const attach = page.getByTestId("compose-sent-file-attach");
     expect(await attach.evaluate((el) => [getComputedStyle(el).color === getComputedStyle(el.closest("[data-testid=composer]")!.querySelector("[data-testid=compose-body]")!).color, getComputedStyle(el).fontWeight])).toEqual([true, "500"]);
     for (const target of [page.getByTestId("compose-sent-file-open"), attach, x]) expect(await hits24(target)).toBe(true);
@@ -812,42 +813,23 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await stabilize(page);
     await axeBothModes(page, "[data-testid=compose-sent-file]");
   });
-  await scenario("a window made smaller with the reply open keeps it in view: its offer and its fields clear of the Send foot (the UI rating's live resize)", async () => {
+  await scenario("a window made smaller with the reply open keeps it in view: its offer and its fields clear of the Send foot (the UI rating's live resize), at 1100 × 700 too", async () => {
     const size = page.viewportSize()!;
     const foot = composer(page).locator("[data-draft-foot]");
+    const clear = async (...ls: Locator[]) => {
+      await expect(composer(page).getByTestId("compose-send")).toBeInViewport({ ratio: 1 });
+      const top = (await foot.boundingBox())!.y;
+      for (const l of ls) { await expect(l).toBeInViewport({ ratio: 1 }); const b = (await l.boundingBox())!; expect(b.y + b.height).toBeLessThanOrEqual(top); }
+    };
     expect((await composer(page).boundingBox())!.y + (await composer(page).boundingBox())!.height).toBeLessThanOrEqual(size.height);
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await clear(offer, page.getByTestId("compose-cc-others"));
     await page.setViewportSize({ width: size.width, height: 560 });
-    await expect(offer).toBeInViewport({ ratio: 1 });
-    await expect(composer(page).getByTestId("compose-send")).toBeInViewport({ ratio: 1 });
     // the foot sticks at the reader's end: nothing it would cover (the To row, the offer) sits under it
-    const footTop = (await foot.boundingBox())!.y;
-    for (const l of [composer(page).getByTestId("compose-to-field"), offer]) { const b = (await l.boundingBox())!; expect(b.y + b.height).toBeLessThanOrEqual(footTop); }
-    // narrower only: "Add Bob to Cc" wraps under the file, the reply a line taller, and still clear of the foot (Codex's code review)
+    await clear(composer(page).getByTestId("compose-to-field"), offer);
+    // narrower only: the reply grows under the foot as its rows wrap, and stays clear of it (Codex's code review)
     await page.setViewportSize({ width: 900, height: 560 });
-    const cc = page.getByTestId("compose-cc-others");
-    await expect(cc).not.toHaveAttribute("data-beside");
-    const top = (await foot.boundingBox())!.y;
-    for (const l of [offer, cc]) { const b = (await l.boundingBox())!; expect(b.y + b.height).toBeLessThanOrEqual(top); }
-    await page.setViewportSize(size);
-  });
-  await scenario("the owner: narrower, with no room for both, the file stays on the quote's line and “Add Bob to Cc” goes under it, both at the right edge", async () => {
-    const size = page.viewportSize()!;
-    const box = async (id: string) => (await (id === "discard" ? composer(page).getByTestId("compose-discard") : page.getByTestId(id)).boundingBox())!;
-    let wrapped = false;
-    for (let width = size.width; width >= 900 && !wrapped; width -= 40) {
-      await page.setViewportSize({ width, height: size.height });
-      const [quote, line, cc] = [await box("compose-quote"), await box("compose-sent-file"), await box("compose-cc-others")];
-      // only while the file still fits beside the toggle: that's the case the owner named
-      if (Math.abs(quote.y + quote.height / 2 - (line.y + line.height / 2)) >= 1) break;
-      wrapped = cc.y > line.y + line.height / 2;
-      if (!wrapped) continue;
-      const discard = await box("discard");
-      expect(line.height).toBeLessThan(30);
-      for (const b of [line, cc]) expect(Math.abs(b.x + b.width - (discard.x + discard.width - 8))).toBeLessThan(3);
-      // under it, no hairline: that only parts the two side by side
-      await expect(page.getByTestId("compose-cc-others")).not.toHaveAttribute("data-beside");
-    }
-    expect(wrapped).toBe(true);
+    await clear(offer, page.getByTestId("compose-cc-others"));
     await page.setViewportSize(size);
   });
   await scenario("the name opens the file as the reader does (plan 212)", async () => {
@@ -886,7 +868,7 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await expect(page.getByTestId("compose-cc-others")).toBeVisible();
     await expect(offer).toHaveCount(0);
   });
-  await scenario("in Spanish, at 900 px, both offers fit and wrap to the right", async () => {
+  await scenario("in Spanish, at 900 px, the row fits the card, nothing cut; Cc on the quote's line", async () => {
     await freshNoDrafts(page, server);
     await server.backend.server.invoke("settings.update", { language: "es" }, { clientId: "setup", origin: "dev" });
     await page.addInitScript(() => localStorage.setItem("terno:language", "es"));
@@ -896,20 +878,19 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await selectThread(page, askThread, 'subject:"Board meeting"');
     await focusList(page);
     await page.keyboard.press("r");
-    await expect(offer).toHaveText(/^Proposal_v3\.pdf · Se lo enviaste a Ana el .+ · Adjuntar$/);
+    await expect(offer).toHaveText(/^Proposal_v3\.pdf\s*Enviado a Ana · .+\s*·\s*Adjuntar$/);
     await expect(offer).toHaveAccessibleName("Un archivo que enviaste antes");
     const card = (await composer(page).boundingBox())!;
     expect(await composer(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-    for (const id of ["compose-sent-file-attach", "compose-sent-file-dismiss", "compose-cc-others"]) {
+    for (const id of ["compose-sent-file-open", "compose-sent-file-attach", "compose-sent-file-dismiss", "compose-cc-others"]) {
       const b = (await page.getByTestId(id).boundingBox())!;
       expect(b.x).toBeGreaterThanOrEqual(card.x);
       expect(b.x + b.width).toBeLessThanOrEqual(card.x + card.width);
     }
-    // where even the file's line can't sit beside "Mostrar texto citado", it wraps under it, and Cc under that
-    // (the foot wraps here too, so the two share their own right edge, not Discard's)
-    const [line, cc] = await Promise.all([offer, page.getByTestId("compose-cc-others")].map(async (l) => (await l.boundingBox())!));
-    expect(cc.y).toBeGreaterThan(line.y + line.height / 2);
-    expect(Math.abs(cc.x + cc.width - (line.x + line.width))).toBeLessThan(3);
+    // nothing cut: to whom and when reads whole, and Cc stays on the quote's line
+    expect(await page.getByTestId("compose-sent-file-when").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    const [quote, cc] = await Promise.all([page.getByTestId("compose-quote"), page.getByTestId("compose-cc-others")].map(async (l) => (await l.boundingBox())!));
+    expect(Math.abs(quote.y + quote.height / 2 - (cc.y + cc.height / 2))).toBeLessThan(1);
     await stabilize(page);
     await axeBothModes(page, "[data-testid=compose-sent-file]");
   });

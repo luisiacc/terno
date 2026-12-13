@@ -16,9 +16,9 @@ import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Later } from "~/lib/send-later";
-import { useReplyAllAdds } from "./composer/cc-others";
+import { CcOthers, useReplyAllAdds } from "./composer/cc-others";
 import { BeforeSend } from "./composer/before-send";
-import { ReplyOffers } from "./composer/reply-offers";
+import { SentFileOfferRow } from "./composer/sent-file-offer";
 import { useSentFileOffer } from "~/lib/sent-file-offer";
 import { closesEmpty, collapseInlineDraft, composeFocusPending, finishComposeFocus, openCompose, removeQuotedText, reopenInlineDraft, sendDraft, useDraftsReturning } from "~/lib/compose";
 import { attachmentUploading } from "~/lib/attachments";
@@ -713,7 +713,10 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
             <RichBody draftKey={d.key} checkpoint={checkpoint} placeholder={d.mode === "new" ? t("compose.bodyPlaceholder.new") : d.mode === "forward" ? t("compose.bodyPlaceholder.forward") : t("compose.bodyPlaceholder.reply")} className="rt-measure block min-h-24 w-full px-3.5 pt-3 pb-3" />
             <DraftAttachments d={d} />
             <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
-            <DraftTail d={d} aside={!recovering && (ccAdds.length || sentFile) ? <ReplyOffers draftKey={d.key} accountId={d.accountId} ccAdds={ccAdds} sentFile={sentFile} /> : undefined} />
+            {/* plan 434 (the owner's pick C1): the file you sent before, on its own row above the quote's; plan 353's Cc
+                offer stays the quote row's own item, at its far end */}
+            {!recovering && sentFile && <SentFileOfferRow draftKey={d.key} accountId={d.accountId} offer={sentFile} />}
+            <DraftTail d={d} aside={!recovering && ccAdds.length ? <CcOthers draftKey={d.key} adds={ccAdds} /> : undefined} />
             {/* Send stays on screen however long the draft or the conversation is (plan 158); what's written fades under it. Sticky stops at the scroller's padding: that's what clears a pinned card */}
             <div data-draft-foot className="sticky bottom-0 z-[1] rounded-b-xl bg-(--draft-bg) before:pointer-events-none before:absolute before:inset-x-0 before:-top-3 before:h-3 before:bg-linear-to-t before:from-(--draft-bg) before:to-transparent">
             <AiProgress draftKey={d.key} />
