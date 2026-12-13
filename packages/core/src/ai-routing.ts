@@ -6,6 +6,8 @@ import {
   DATED_OPENAI_MODEL,
   DIGEST_CLAUDE_MODEL,
   DIGEST_OPENAI_MODEL,
+  FILE_ASK_CLAUDE_MODEL,
+  FILE_ASK_OPENAI_MODEL,
   FILTER_CLAUDE_MODEL,
   FOLLOWUP_CLAUDE_MODEL,
   FOLLOWUP_OPENAI_MODEL,
@@ -24,9 +26,9 @@ import type { AiSettings } from "./rpc/contract";
 /**
  * Plan 168: every job `AiService.forTask` runs. `voice`, `intent` and `reply` are drafting's; `askPlan` is Ask's planner
  * (it also tells a question from an action); `ask` answers, and plans and checks actions (plan 365); `replyCheck` is
- * Reply ready's check.
+ * Reply ready's check. Plan 434 (revision): `fileAsk` reads which file a reply's asker wants sent again.
  */
-export const AI_JOBS = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "followup", "dated", "digest", "filter", "categorize"] as const;
+export const AI_JOBS = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "followup", "dated", "digest", "filter", "categorize", "fileAsk"] as const;
 export type AiJob = (typeof AI_JOBS)[number];
 
 export interface AiRoute {
@@ -54,6 +56,7 @@ const MODELS: Record<KeyedProvider, Record<AiJob, string>> = {
     digest: DIGEST_CLAUDE_MODEL,
     filter: FILTER_CLAUDE_MODEL,
     categorize: FILTER_CLAUDE_MODEL,
+    fileAsk: FILE_ASK_CLAUDE_MODEL,
   },
   openai: {
     summary: SUMMARY_DEFAULT_MODEL,
@@ -69,6 +72,7 @@ const MODELS: Record<KeyedProvider, Record<AiJob, string>> = {
     digest: DIGEST_OPENAI_MODEL,
     filter: OPENAI_DEFAULT_MODEL,
     categorize: OPENAI_DEFAULT_MODEL,
+    fileAsk: FILE_ASK_OPENAI_MODEL,
   },
 };
 
@@ -77,7 +81,9 @@ const MODELS: Record<KeyedProvider, Record<AiJob, string>> = {
  * (plan 204), the digest, Reply ready's check and reading a drafting instruction. Ask's planner isn't one: it never leaves
  * the answer's provider (plan 141 §6), so a question goes to one company. Filters and categories stay on Opus.
  */
-const SMALL_JOBS: ReadonlySet<AiJob> = new Set(["summary", "followup", "dated", "digest", "replyCheck", "intent"]);
+const SMALL_JOBS: ReadonlySet<AiJob> = new Set(["summary", "followup", "dated", "digest", "replyCheck", "intent", "fileAsk"]);
+/** Plan 134: what JEV runs whenever it has a key (it only picks among choices); plan 434's revision: the asked-for file too. */
+const JEV_JOBS: ReadonlySet<AiJob> = new Set(["categorize", "fileAsk"]);
 
 /** A saved key that can be sent: readable, and for the endpoint it would go to. One that can't leaves the job to the other key. */
 const usable = (key: AiSettings["keys"][AiProviderId]): boolean => key?.hasKey === true && key.keyUnreadable !== true && key.keyConfirmed !== false;
@@ -96,7 +102,7 @@ export const managedOwnsAi = (ai: Pick<RouteFields, "managed"> | null | undefine
 
 /** Pro's routing with both keys and JEV's (plan 168's table): every provider can run, so each job goes where Pro sends it. */
 function keyedRoute(job: AiJob, claude: boolean, openai: boolean, jev: boolean): AiRoute | null {
-  if (job === "categorize" && jev) return { provider: "jev", model: JEV_DEFAULT_MODEL };
+  if (JEV_JOBS.has(job) && jev) return { provider: "jev", model: JEV_DEFAULT_MODEL };
   if (!claude && !openai) return null;
   const provider: KeyedProvider = SMALL_JOBS.has(job) ? (openai ? "openai" : "anthropic") : claude ? "anthropic" : "openai";
   return { provider, model: MODELS[provider][job] };
@@ -110,7 +116,8 @@ function keyedRoute(job: AiJob, claude: boolean, openai: boolean, jev: boolean):
  *   drafting runs on Sol and the rest on Luna. Both keys is Pro.
  * - A local server or an OpenAI-compatible service: the configured provider and the model the user set, for every job:
  *   Terno can't know which models exist there.
- * - Categorizing on JEV whenever it has a key (plan 134). Null: nothing can run it.
+ * - Categorizing on JEV whenever it has a key (plan 134); which file a reply's asker means (plan 434) too, except over a
+ *   local server or a service, which keeps it. Null: nothing can run it.
  * - Plan 298: under Pro, Terno AI's: Pro's routing on all three, whatever is saved; nothing before the user's yes, nor,
  *   after Pro, on what's saved here before they confirm it.
  */
@@ -120,8 +127,10 @@ export function routeFor(job: AiJob, ai: RouteFields): AiRoute | null {
   if (managedRuns(ai)) return keyedRoute(job, true, true, true);
   const jev = usable(ai.keys?.jev);
   if (routedByKeys(ai.provider)) return keyedRoute(job, usable(ai.keys?.anthropic), usable(ai.keys?.openai), jev);
+  // a local server or a service keeps its own model for everything but categorizing: a JEV key saved to sort mail never
+  // pulls a local user's replies out to JEV (plan 434's revision, Codex critique 1)
+  if (ai.provider === "none" || ai.provider === "jev") return JEV_JOBS.has(job) && jev ? { provider: "jev", model: JEV_DEFAULT_MODEL } : null;
   if (job === "categorize" && jev) return { provider: "jev", model: JEV_DEFAULT_MODEL };
-  if (ai.provider === "none" || ai.provider === "jev") return null;
   return { provider: ai.provider, model: ai.model };
 }
 

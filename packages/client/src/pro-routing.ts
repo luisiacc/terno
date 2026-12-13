@@ -16,6 +16,7 @@ const JOB = {
   digest: "pro.ai.job.digest",
   filter: "pro.ai.job.filter",
   categorize: "pro.ai.job.categorize",
+  fileAsk: "pro.ai.job.fileAsk",
 } as const satisfies Record<AiJob, string>;
 
 export const PROVIDER = { openai: "pro.ai.provider.openai", anthropic: "pro.ai.provider.anthropic", jev: "pro.ai.provider.jev" } as const;

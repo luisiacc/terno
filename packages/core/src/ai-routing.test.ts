@@ -32,11 +32,12 @@ describe("on keys (Claude, OpenAI, Pro, Dev mode's Pro AI)", () => {
       digest: LUNA,
       filter: OPUS,
       categorize: "jev/jev-latest",
+      fileAsk: "jev/jev-latest",
     });
   });
 
   it("only Claude: everything there, summaries on Haiku (they run on every new mail), filters and categories on Opus", () => {
-    expect(table(ai({ provider: "anthropic", keys: { anthropic: key() } }))).toEqual({ summary: HAIKU, writing: SONNET, voice: SONNET, reply: SONNET, intent: HAIKU, replyCheck: HAIKU, ask: SONNET, askPlan: HAIKU, followup: HAIKU, dated: HAIKU, digest: HAIKU, filter: OPUS, categorize: OPUS });
+    expect(table(ai({ provider: "anthropic", keys: { anthropic: key() } }))).toEqual({ summary: HAIKU, writing: SONNET, voice: SONNET, reply: SONNET, intent: HAIKU, replyCheck: HAIKU, ask: SONNET, askPlan: HAIKU, followup: HAIKU, dated: HAIKU, digest: HAIKU, filter: OPUS, categorize: OPUS, fileAsk: HAIKU });
   });
 
   it("only OpenAI: drafting on Sol, every other job on Luna (the owner)", () => {
@@ -75,9 +76,10 @@ describe("on a local server or a service of the user's (Terno can't know its mod
     expect(aiCanRun("summary", settings)).toBe(true);
   });
 
-  it("JEV still categorizes with its key; nothing else goes there", () => {
+  it("JEV still categorizes with its key; nothing else goes there, a reply's asked-for file included (Codex critique)", () => {
     const settings = ai({ provider: "ollama", model: "m", keys: { jev: key() } });
     expect(routeFor("categorize", settings)).toEqual({ provider: "jev", model: "jev-latest" });
+    expect(routeFor("fileAsk", settings)).toEqual({ provider: "ollama", model: "m" });
     expect(routeFor("summary", settings)).toEqual({ provider: "ollama", model: "m" });
   });
 
@@ -91,11 +93,12 @@ describe("on a local server or a service of the user's (Terno can't know its mod
 });
 
 describe("none, or only JEV", () => {
-  it("only categorizing runs, on JEV with its key; keys left saved send nothing else", () => {
+  it("only categorizing and the asked-for file run, on JEV with its key; keys left saved send nothing else", () => {
     const settings = ai({ keys: { jev: key(), openai: key(), anthropic: key() } });
-    for (const job of AI_JOBS.filter((j): j is Exclude<AiJob, "categorize"> => j !== "categorize")) expect(routeFor(job, settings), job).toBeNull();
+    for (const job of AI_JOBS.filter((j): j is Exclude<AiJob, "categorize" | "fileAsk"> => j !== "categorize" && j !== "fileAsk")) expect(routeFor(job, settings), job).toBeNull();
     expect(routeFor("categorize", settings)).toEqual({ provider: "jev", model: "jev-latest" });
     expect(aiCanRun("categorize", settings)).toBe(true);
+    expect(aiCanRun("fileAsk", settings)).toBe(true);
     expect(aiReady(settings)).toBe(false);
   });
 });
@@ -122,5 +125,20 @@ describe("Terno AI (plan 298): the backend's readiness, never what's saved", () 
   it("off, or from an older backend: what's set up, as before", () => {
     const saved = ai({ provider: "openai", keys: { openai: key() } });
     expect(table({ ...saved, managed: { state: "off", pausedUntil: null } })).toEqual(table(saved));
+  });
+});
+
+describe("plan 434 (revision): which file a reply's asker wants, a small question", () => {
+  it("Pro: JEV through the relay", () => {
+    expect(routeFor("fileAsk", ai({ managed: { state: "on", pausedUntil: null } }))).toEqual({ provider: "jev", model: "jev-latest" });
+  });
+
+  it("keys: JEV when it has one, else OpenAI's Luna, else Claude's Haiku; nothing set up runs nothing", () => {
+    expect(routeFor("fileAsk", ai({ provider: "anthropic", keys: { anthropic: key(), openai: key(), jev: key() } }))).toEqual({ provider: "jev", model: "jev-latest" });
+    expect(routeFor("fileAsk", ai({ provider: "anthropic", keys: { anthropic: key(), openai: key() } }))).toEqual({ provider: "openai", model: "gpt-6-luna" });
+    expect(routeFor("fileAsk", ai({ provider: "anthropic", keys: { anthropic: key() } }))).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
+    expect(routeFor("fileAsk", ai({ provider: "anthropic", keys: { anthropic: key(), jev: key({ keyUnreadable: true }) } }))).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
+    expect(routeFor("fileAsk", ai())).toBeNull();
+    expect(aiCanRun("fileAsk", ai())).toBe(false);
   });
 });

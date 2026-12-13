@@ -37,6 +37,7 @@ export const PRO_ROUTING = {
   intent: "openai/gpt-6-luna",
   voice: "anthropic/claude-sonnet-5-5",
   categorize: "jev/jev-latest",
+  fileAsk: "jev/jev-latest",
 };
 
 /**

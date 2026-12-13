@@ -201,11 +201,13 @@ describe("on a local build", () => {
     }
   });
 
-  it("with only JEV, categorizes and offers nothing that writes", async () => {
+  it("with only JEV, categorizes (and reads a reply's asked-for file) and offers nothing that writes", async () => {
     const { backend, built, client, on } = await start({ jev: "env-jev" });
     await client.call("settings.update", { ai: { provider: "anthropic", model: "x" } });
     expect(aiOf(await on())).toMatchObject({ provider: "none", hasKey: false, model: "" });
     await backend.aiService.forTask("categorize");
+    expect(built.at(-1)).toMatchObject({ id: "jev", apiKey: "env-jev" });
+    await backend.aiService.forTask("fileAsk");
     expect(built.at(-1)).toMatchObject({ id: "jev", apiKey: "env-jev" });
     await expect(backend.aiService.forTask("writing")).rejects.toThrow();
   });

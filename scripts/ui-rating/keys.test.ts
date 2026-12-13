@@ -72,6 +72,7 @@ describe("plan 161: the AI rating's keys", () => {
       intent: `openai/${OPENAI_DEFAULT_MODEL}`,
       voice: `anthropic/${WRITING_CLAUDE_MODEL}`,
       categorize: `jev/${JEV_DEFAULT_MODEL}`,
+      fileAsk: `jev/${JEV_DEFAULT_MODEL}`,
     });
     // plan 168: it's `routeFor`'s with all three keys, the one rule the backend runs
     const all = { anthropic: { hasKey: true, keyHint: null }, openai: { hasKey: true, keyHint: null }, jev: { hasKey: true, keyHint: null } };

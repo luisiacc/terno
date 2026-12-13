@@ -19,7 +19,7 @@ export const BACKGROUND_TASKS: readonly BackgroundTask[] = ["summary", "categori
 const MAX_WAITING = 64;
 
 export type BackgroundTask = "summary" | "categorize" | "voice" | "followup" | "reply" | "digest" | "dated";
-export type LimiterTask = AiTaskName | "filter" | "voice" | "intent" | "reply";
+export type LimiterTask = AiTaskName | "filter" | "voice" | "intent" | "reply" | "fileAsk";
 
 interface Tally {
   requests: number;
