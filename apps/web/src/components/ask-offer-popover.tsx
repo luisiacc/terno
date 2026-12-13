@@ -29,8 +29,9 @@ export function AskOfferPopover({ row }: { row: RefObject<HTMLElement | null> })
         setOpen(next);
       }}
     >
-      <PopoverContent side="top" align="start" sideOffset={6} anchor={row} finalFocus={row} className="w-[400px] gap-0 p-0" data-testid="ask-offer">
-        {open && <Offer close={() => setOpen(false)} />}
+      <PopoverContent side="top" align="start" sideOffset={6} anchor={row} finalFocus={row} className="max-h-(--available-height) w-[400px] max-w-(--available-width) gap-0 overflow-y-auto p-0" data-testid="ask-offer">
+        {/* mounted only while it shows or fades out (the portal's own life): it fades with what it says, never empty */}
+        <Offer close={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   );

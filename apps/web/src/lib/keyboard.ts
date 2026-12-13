@@ -38,6 +38,7 @@ import { feedPlace, feedScroller, focusFeed, openFeedKeyRow } from "~/lib/feed-f
 import { snackbarControls } from "~/components/category-snackbar";
 import { setListFilter, toggleUnreadFilter } from "~/lib/unread";
 import { openProOffer } from "~/lib/pro-offer";
+import { useAskOffer } from "~/lib/ask-offer";
 import { closePage, currentPage, goBack, goForward, listLayout, openThread, readerShown, uncoverList } from "~/lib/page";
 import type { DraftMode } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -446,7 +447,8 @@ export function installKeyboard(): () => void {
         composing: s.compose !== null && document.activeElement?.closest("[data-testid=composer]") !== null,
         // the context menu is modal for the keyboard: its arrows, Enter and typeahead apply
         // the setup, and its preview over a real mailbox, are modal too (the Codex code review: Delete behind it trashed mail)
-        dialogOpen: s.dialog !== null || s.menuOpen || setupShown(),
+        // plan 432: so is Ask's offer from the footer (the Codex code review: Delete in it trashed the open conversation)
+        dialogOpen: s.dialog !== null || s.menuOpen || setupShown() || useAskOffer.getState().open,
         snackbar: s.snackbar,
         onControl: onControl(document.activeElement),
         characterKeys: s.settings?.characterKeys !== false,

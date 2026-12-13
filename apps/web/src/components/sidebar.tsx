@@ -402,6 +402,7 @@ function AskRow() {
   const keys = shortcutsFor("ask.open", undefined, isMac)[0];
   return (
     <>
+      {/* open, in dark, its hover's fill: on the full muted one the keycap sat at the AA line (the Codex code review) */}
       <Button
         ref={row}
         data-testid="open-ask"
@@ -409,7 +410,7 @@ function AskRow() {
         variant="ghost"
         size="sm"
         aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
-        className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground"
+        className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-muted/50"
         onClick={(e) => toggleAsk(e.currentTarget)}
       >
         <Sparkles className="text-sidebar-glyph" />

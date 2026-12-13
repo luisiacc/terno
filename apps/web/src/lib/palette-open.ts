@@ -4,7 +4,7 @@ import { getApp, setApp, type AppState } from "~/state/app";
 import { aiAllowed, askOffered, askReady } from "./ai";
 import { useSetup } from "./first-run";
 import { offerEligible, openProOffer, purchaseUnderway } from "./pro-offer";
-import { toggleAskOffer } from "./ask-offer";
+import { toggleAskOffer, useAskOffer } from "./ask-offer";
 import { openSettings } from "./settings-place";
 import { snack } from "./snack";
 import { draftKeyOf } from "./draft-commands";
@@ -43,8 +43,16 @@ export function returnPaletteFocus(): void {
   );
 }
 
-/** The dialog's return of focus as it closes: what had the keys when it opened, if it's still there, else its default. */
-export const paletteReturn = (): HTMLElement | true => (paletteFrom.focus?.isConnected ? paletteFrom.focus : true);
+/**
+ * The dialog's return of focus as it closes: what had the keys when it opened, if it's still there, else its default. None
+ * when the command run opened another dialog (⌘K's Rules): it has the keys (plan 432, the Codex code review: Rules opened
+ * with the gear focused lost them to the gear at the end of the palette's exit).
+ */
+export const paletteReturn = (): HTMLElement | boolean => {
+  const dialog = getApp().dialog;
+  if (dialog !== null && dialog !== "palette") return false;
+  return paletteFrom.focus?.isConnected ? paletteFrom.focus : true;
+};
 
 /**
  * Plan 141: what the root's last row asked, for the page to take up when it's there. Esc on the page stops an answer first.
@@ -117,12 +125,16 @@ export function askWayIn(s: Pick<AppState, "devAi" | "settings" | "accounts" | "
   if (askOffered(s)) return "ask";
   // a local build with Dev mode's AI off: nothing to reach (the snack stays quiet there)
   if (!aiAllowed(s) || askReady(s.settings?.ai)) return "snack";
+  // the setup and a demo first: My Account never opens behind the setup, nor in a demo (the Codex code review)
+  if (setupOpen || s.demo) return "snack";
   if (purchaseUnderway(s)) return "account";
-  return offerEligible(s) && !setupOpen && !s.demo ? "offer" : "snack";
+  return offerEligible(s) ? "offer" : "snack";
 }
 
 /** Plan 141, ⌘⇧K: the palette on Ask: the last conversation for 30 minutes, else empty. On that page it closes. */
 export function toggleAsk(opener?: HTMLElement | null): void {
+  // Pro's offer for Ask open: this press closes it, whatever the way in has become since (a checkout refused, then pending)
+  if (useAskOffer.getState().open) return useAskOffer.setState({ open: false });
   const way = askWayIn(getApp(), useSetup.getState().open);
   if (way !== "ask") {
     if (!getApp().settings || getApp().dialog !== null) return;

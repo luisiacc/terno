@@ -80,3 +80,20 @@ The owner (2026-12-12): "go ahead with 'ask your mail', and proceed to implement
 - **No dialog on Ask.** The sidebar is always in the window (its width is clamped, never hidden), so `proOfferOn` and the dialog's Ask title went; where the row couldn't be found, ⇧⌘K opens the general offer dialog. `openProOffer(opener?)` stays the one way to open that dialog.
 
 Tests: `pro-offer.spec.ts` has its own test for the row: Ask with an AI; with none, the popover from the row and from ⇧⌘K, its title, line and inert sample, above the row and inside the window, axe light and dark, Esc back on the row, the second press, a click elsewhere, Get Pro (yearly) opening the checkout and closing it, then the row going to My Account.
+
+## What the code review changed
+
+Codex reviewed `22d783662..38c4d7740` and raised 10 findings. Each fix has a regression test that fails without it, except where noted.
+
+1. **Mailbox keys fired inside the offer.** Delete in the popover trashed the open conversation: a popover with focus inside wasn't modal for the global keys. The open offer now counts as a dialog in `keyboard.ts` (⇧⌘K, `inDialog`, still closes it). e2e: a row opened, ⇧⌘K, Delete and #: the conversation stays and no snack.
+2. **The palette handed focus back behind Rules.** With motion on, ⌘K from a focused control (the gear) → Rules: the palette's exit ended after Rules took focus, and its `finalFocus` handed the keys back to the gear. `paletteReturn` now returns nothing when the command opened another dialog (any ⌘K command that opens one). `openRules` in the fixtures checks focus is in Rules after the palette has gone, and motion.spec focuses the gear before it (fails without the fix, 2 of 2; passes 3 of 3).
+3. **The row's press after ⇧⌘K.** Not reproduced (focus moving to the row doesn't close it before the click). It's now covered in e2e: ⇧⌘K, then the row → closed.
+4. **Size.** The popover is capped by the space Base UI gives it (`max-h-(--available-height) max-w-(--available-width)`) and scrolls. e2e: in a 420 px tall window it stays inside (576 px tall without the cap).
+5. **The setup and a demo come before a purchase under way** in `askWayIn`: My Account never opens behind the setup or in a demo. Unit test.
+6. **⇧⌘K with the offer open closes it** first, whatever the way in has become (a refused checkout, then pending used to open My Account under it). Unit test on `toggleAsk`.
+7. **The keycap on the open row in dark.** Muted text on the field wash over the full muted fill measured 4.67:1 in the browser (Codex: 4.40), at the AA line. In dark the open row now takes its hover's fill (`muted/50`): 5.63:1. axe covers the row while it's open in both modes, but it passed before too, so there's no failing test.
+8. **Baselines that still show Rules.** `inbox-light`, `reader-html` and `search` in "light, what leaves nothing behind": that test already failed on main before this series, and its sidebar also lost a nav row in another series. It's left to whoever brings that test back. The Pro box baselines (`sidebar-pro-offer`) pass.
+9. **It faded out empty.** The content was gated on `open`, so the exit animation ran on an empty box. Now the portal's own lifetime mounts it. e2e: a MutationObserver sees no closed-and-empty popup.
+10. **The keycap assertion is platform-aware:** `⇧⌘K` / `Ctrl+Shift+K`, and `aria-keyshortcuts` `Meta+Shift+K` / `Control+Shift+K`.
+
+Already failing on main, not touched: `ask.spec.ts:581`, `design-axe.spec.ts:464`, `inbox-scan.spec.ts:337` in Graphite (the search help row can't be clicked, also on HEAD without these changes), and the visual tests listed above. `pro-offer.spec.ts`'s plan 334 rotation test failed once in three runs on a machine at load 20.

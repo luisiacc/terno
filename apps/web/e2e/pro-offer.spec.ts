@@ -109,7 +109,10 @@ test.describe("Pro's offer", () => {
     const row = page.getByTestId("open-ask");
     const offer = page.getByTestId("ask-offer");
     await expect(row).toHaveAccessibleName("Ask your mail");
-    await expect(row).toContainText("⇧⌘K");
+    // its key as this platform writes it, and named for a screen reader (the Codex code review)
+    const mac = process.platform === "darwin";
+    await expect(row).toContainText(mac ? "⇧⌘K" : "Ctrl+Shift+K");
+    await expect(row).toHaveAttribute("aria-keyshortcuts", mac ? "Meta+Shift+K" : "Control+Shift+K");
     await row.click();
     await expect(page.getByTestId("palette-input")).toBeFocused();
     await page.keyboard.press("Escape");
@@ -128,7 +131,8 @@ test.describe("Pro's offer", () => {
     const [o, r] = await Promise.all([offer.boundingBox(), row.boundingBox()]);
     expect(o!.y + o!.height).toBeLessThanOrEqual(r!.y);
     expect(o!.y).toBeGreaterThanOrEqual(0);
-    await axeBothModes(page, "[data-testid=ask-offer]");
+    // the row's keycap too, on its open (aria-expanded) fill, in both modes (the Codex code review: 4.40:1 in dark)
+    await axeBothModes(page, "[data-testid=ask-offer]", "[data-testid=open-ask]");
     // Esc closes it, back on the row; the row's second press closes it, and a click elsewhere
     await page.keyboard.press("Escape");
     await expect(offer).toHaveCount(0);
@@ -140,6 +144,37 @@ test.describe("Pro's offer", () => {
     await focusList(page);
     await page.keyboard.press("ControlOrMeta+Shift+k");
     await expect(offer).toBeVisible();
+    // opened by its key, the row's press still closes it, not the focus leaving it and the click opening it again (the Codex code review)
+    await row.click();
+    await expect(offer).toHaveCount(0);
+    // a mailbox key in it is the offer's, not the list's: Delete trashes nothing (the Codex code review: it trashed the open one)
+    const first = page.getByTestId("thread-row").first();
+    const id = await first.getAttribute("data-thread-id");
+    await first.click();
+    await page.keyboard.press("ControlOrMeta+Shift+k");
+    await expect(offer).toBeVisible();
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("#");
+    await expect(offer).toBeVisible();
+    await expect(page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`)).toHaveCount(1);
+    await expect(page.getByTestId("snack")).toHaveCount(0);
+    // on its way out it fades with its content, never as an empty box (the Codex code review)
+    await offer.evaluate((el) => {
+      const w = window as { emptyExit?: boolean };
+      w.emptyExit = false;
+      new MutationObserver(() => void (el.hasAttribute("data-closed") && !el.textContent?.trim() && (w.emptyExit = true))).observe(el, { attributes: true, childList: true, subtree: true });
+    });
+    await page.keyboard.press("Escape");
+    await expect(offer).toHaveCount(0);
+    expect(await page.evaluate(() => (window as { emptyExit?: boolean }).emptyExit)).toBe(false);
+    await page.keyboard.press("ControlOrMeta+Shift+k");
+    await expect(offer).toBeVisible();
+    // a short window: it stays inside it and scrolls (the Codex code review)
+    await page.setViewportSize({ width: 900, height: 420 });
+    const small = await offer.boundingBox();
+    expect(small!.y).toBeGreaterThanOrEqual(0);
+    expect(small!.y + small!.height).toBeLessThanOrEqual(420);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId("sidebar").getByRole("button", { name: /^Inbox/ }).click();
     await expect(offer).toHaveCount(0);
     // Get Pro opens that checkout and it closes

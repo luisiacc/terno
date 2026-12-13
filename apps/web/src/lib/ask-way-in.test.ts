@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: () => () => {}, connectionVersion: 1 } }));
-const { askWayIn } = await import("./palette-open");
+const { askWayIn, toggleAsk } = await import("./palette-open");
+const { useAskOffer } = await import("./ask-offer");
+const { getApp, setApp } = await import("~/state/app");
 
 const PRO = { id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: { amount: 15, currency: "USD" }, yearly: null };
 const free = (over: Record<string, unknown> = {}) => ({ plan: { tier: "free" }, offer: { available: true, tiers: [PRO], revision: 1 }, ...over });
@@ -40,7 +42,22 @@ describe("askWayIn", () => {
     expect(askWayIn(state({ demo: true, plan: free({ offer: { available: true, tiers: [PRO], revision: 1, standIn: true } }) }), false)).toBe("snack");
   });
 
+  it("a purchase under way in the setup or a demo: still the snack, never My Account behind them (the Codex code review)", () => {
+    expect(askWayIn(state({ plan: free({ purchase: { claim: "pending" } }) }), true)).toBe("snack");
+    expect(askWayIn(state({ demo: true, plan: free({ purchase: { claim: "pending" } }) }), false)).toBe("snack");
+  });
+
   it("a local build with Dev mode's AI off reaches nothing", () => {
     expect(askWayIn(state({ devAi: { on: false } }), false)).toBe("snack");
+  });
+});
+
+describe("toggleAsk", () => {
+  it("with the offer open closes it, even once the way in leads to My Account (the Codex code review)", () => {
+    setApp(state({ plan: free({ purchase: { claim: "pending" } }) }) as never);
+    useAskOffer.setState({ open: true });
+    toggleAsk();
+    expect(useAskOffer.getState().open).toBe(false);
+    expect(getApp().dialog).toBe(null);
   });
 });

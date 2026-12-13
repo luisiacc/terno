@@ -46,6 +46,9 @@ export async function openRules(page: Page): Promise<void> {
   await page.getByTestId("palette-input").fill("Rules");
   await expect(page.getByTestId("palette-rules")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
+  // the palette gone, its hand-back of the keys doesn't take them from Rules (the Codex code review)
+  await expect(page.getByTestId("palette-input")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest("[data-testid=filters-dialog]"))).toBe(true);
 }
 
 /** The same with the keyboard alone. */

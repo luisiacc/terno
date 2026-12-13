@@ -187,6 +187,9 @@ async function exercise(page: Page) {
 /** Loading states that loop: the AI filter builder's spinner and the snackbar's count skeleton, held on screen. */
 async function exerciseLoading(page: Page, server: DevServer) {
   const releaseAi = hold(server, "filters.generate");
+  // ⌘K from a focused control: the palette's exit (motion on) doesn't hand the keys back to it, behind Rules (plan 432, the
+  // Codex code review; openRules checks where they are)
+  await page.getByTestId("open-settings").focus();
   await openRules(page);
   await page.getByTestId("ai-prompt").fill("archiva los correos de uber.com");
   await page.getByTestId("ai-generate").click();
