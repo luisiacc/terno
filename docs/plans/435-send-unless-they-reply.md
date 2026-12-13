@@ -227,3 +227,11 @@ Tests: backend (`scheduled-unless-reply.test.ts`): on for a plain scheduled repl
 - **Quick presses overlapped.** The window sends one turn at a time per draft, so on-then-off ends off, and a refused turn puts back only the state it changed.
 - The e2e checks that focus stays on the switch after Space, and that the strip follows each change and its own menu turns it back on.
 - Not taken: the retry fields `put` clears (a reschedule clears them too, the same way), and a turn while the send goes out (the send's claim already wins; the turn answers "gone").
+
+### What Codex's code review of B1 changed (round 2, the last)
+
+- **A send settled on the object before the press stays settled.** The withdraw asks the object first: cancelled or given back elsewhere (another Mac's Don't send), the row takes that outcome and the switch answers "no longer scheduled", never sharing a new send; sent elsewhere, its draft goes and the switch says it was sent from another device.
+- **A send that turns out sent at the cancel** settles here too (its draft goes), not only on the next sync.
+- **A new time from another window while the switch waits on Terno is kept.** Withdrawn, the row forgets the cancelled id in the same turn of the sync, so the reschedule queued behind it is shared anew under a new id and goes once at its time, instead of being put up on the cancelled record and lost.
+- **Two refused presses** end as the backend has the condition (the last one it took), not as the first press showed.
+- Not taken, each needing a store-contract change for a race narrower than the press itself: a due plain send already past its check and validating when the switch turns on still goes (it was due; the same as turning it a moment later), and on the web build (IndexedDB) a reschedule landing between the final read and the `put` (the desktop's SQLite path is what ships). A lost answer to the withdraw's cancel leaves the switch refused and the next sync unscheduling it, as plan 371's own cancel does: the draft comes back, nothing sends twice.

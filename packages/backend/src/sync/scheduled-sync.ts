@@ -191,15 +191,40 @@ export class ScheduledSync implements ScheduledShare {
     return result;
   }
 
-  async withdraw(row: ScheduledRow): Promise<void> {
+  async withdraw(row: ScheduledRow): Promise<boolean> {
     const sendId = row.syncId!;
-    const mine = this.host.engine()?.installId ?? (await this.host.link())?.installId ?? null;
-    await this.serial(async () => {
+    const unreachable = () => new RpcError("UNAVAILABLE", L("errors.scheduledUnreachable"));
+    return this.serial(async () => {
+      const link = await this.host.link();
+      if (!link || (row.syncAcct && row.syncAcct !== link.acct)) throw unreachable();
+      // settled elsewhere before this (another device's Don't send, given back, sent): that stands, as the next sync would
+      // say, and is never revived as a new send (Codex's code review)
+      const status = await link.sends("sends/status", { sendIds: [sendId] }, sendsStatusResponse);
+      if (!status?.ok) throw unreachable();
+      const before = status.value.sends.find((v) => v.sendId === sendId);
+      if (before && (before.state === "cancelled" || before.state === "givenBack" || before.state === "sent")) {
+        await this.apply(row, before, link);
+        this.host.changed();
+        if (before.state === "sent") throw elsewhereError("errors.scheduledSentElsewhere");
+        return false;
+      }
       const view = await this.cancelOn(sendId, row.syncAcct);
-      if (view === undefined) throw new RpcError("UNAVAILABLE", L("errors.scheduledUnreachable"));
-      if (!view || view.state === "cancelled" || view.state === "givenBack" || (view.state === "local" && view.holder === mine)) return;
-      this.host.changed();
-      throw elsewhereError(view.state === "sent" ? "errors.scheduledSentElsewhere" : view.state === "claimed" ? "errors.scheduledSending" : "errors.scheduledMaybeSent");
+      if (view === undefined) throw unreachable();
+      if (view && view.state === "sent") {
+        // its draft goes, as a send here would take it
+        await this.settle(row, { kind: "sent" });
+        this.host.changed();
+        throw elsewhereError("errors.scheduledSentElsewhere");
+      }
+      if (view && view.state !== "cancelled" && view.state !== "givenBack" && !(view.state === "local" && view.holder === link.installId)) {
+        this.host.changed();
+        throw elsewhereError(view.state === "claimed" ? "errors.scheduledSending" : "errors.scheduledMaybeSent");
+      }
+      // cancelled under its old id: the row forgets it now, in this turn, so nothing queued behind it (a new time from
+      // another window) puts it up on the cancelled one and loses it (Codex's code review)
+      await this.retire(sendId);
+      if ((await this.host.store.scheduled.get(row.draftId))?.syncId === sendId) await this.host.store.scheduled.share(row.draftId, null);
+      return true;
     });
   }
 

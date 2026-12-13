@@ -919,6 +919,51 @@ describe("plan 435: only if they haven't replied, across devices", () => {
     expect(await A.store.scheduled.get(draftId)).toMatchObject({ syncId: sendId });
   });
 
+  it("Codex's code review, round 2: settled on the object before the switch is pressed (another Mac's Don't send, or sent), it stays settled: never revived as a new send; a sent one leaves the list", async () => {
+    for (const state of ["cancelled", "sent"] as const) {
+      const { share, A, draftId, sendId } = await conditional();
+      share.sends.get(sendId)!.state = state;
+      await expect(A.client.call("scheduled.unlessReply", { draftId, on: false })).rejects.toMatchObject({ code: state === "sent" ? "STALE" : "NOT_FOUND" });
+      expect(share.sends.size).toBe(1);
+      expect(share.sends.get(sendId)!.state).toBe(state);
+      expect(await A.store.scheduled.get(draftId)).toBeNull();
+      expect(share.ofKind(SCHED_KIND)).toHaveLength(0);
+    }
+  });
+
+  it("Codex's code review, round 2: a new time from another window while the switch waits on Terno is kept, shared anew, and goes once at that time", async () => {
+    const { share, clock, A, B, draftId, sendId } = await conditional();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let asked = false;
+    share.before = async (route, body) => {
+      if (route !== "sends/set" || (body as { op?: string }).op !== "cancel") return;
+      asked = true;
+      await gate;
+    };
+    const turning = A.client.call("scheduled.unlessReply", { draftId, on: false });
+    await vi.waitFor(() => expect(asked).toBe(true));
+    expect(await A.client.call("scheduled.reschedule", { draftId, sendAt: NOW + 2 * HOUR })).toEqual({ ok: true });
+    release();
+    share.before = null;
+    await expect(turning).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(share.sends.get(sendId)).toMatchObject({ state: "cancelled" });
+    await A.flush();
+    await vi.waitFor(async () => expect((await A.store.scheduled.get(draftId))?.syncId).toBeTruthy());
+    const row = (await A.store.scheduled.get(draftId))!;
+    expect(row.syncId).not.toBe(sendId);
+    expect(row.sendAt).toBe(NOW + 2 * HOUR);
+    await vi.waitFor(() => expect(share.sends.get(row.syncId!)).toMatchObject({ state: "scheduled", sendAt: NOW + 2 * HOUR }));
+    await A.flush();
+    await B.engine.pull();
+    clock.now = NOW + 2 * HOUR;
+    await A.backend.scheduled.refresh();
+    await B.backend.scheduledSync.wake();
+    B.backend.mailChecked(B.gmail.id, clock.now);
+    A.backend.mailChecked(A.gmail.id, clock.now);
+    await vi.waitFor(async () => expect([...(await A.sends()), ...(await B.sends())]).toHaveLength(1));
+  });
+
   it("Don't send on a conditional one never says someone replied", async () => {
     const { share, clock, A, draftId, sendId } = await conditional();
     // the reply is here but not looked at yet; the person cancels it themselves

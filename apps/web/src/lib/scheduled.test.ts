@@ -198,3 +198,38 @@ it("plan 435 (B1, Codex's code review): quick presses reach the backend one afte
   await off;
   applyScheduled({ items: [], failed: [] });
 });
+
+it("plan 435 (B1, Codex's code review, round 2): two refused presses in a row end as the backend has it, not as the first press showed", async () => {
+  const { setScheduledUnlessReply } = await import("./scheduled");
+  const { resetSnacks } = await import("./snack");
+  const refusals: (() => void)[] = [];
+  mocks.call.mockImplementation((method: string) => {
+    if (method !== "scheduled.unlessReply") return Promise.resolve({ ok: true });
+    return new Promise((_, reject) => refusals.push(() => reject(new Error("Terno can’t be reached right now."))));
+  });
+  applyScheduled({ items: [{ ...item(71), mode: "reply", threadId: 3 }], failed: [] });
+  const on = setScheduledUnlessReply(71, true);
+  const off = setScheduledUnlessReply(71, false);
+  await vi.waitFor(() => expect(refusals).toHaveLength(1));
+  refusals.shift()!();
+  await on;
+  // the second press still shows: it's the one asked for now
+  expect(useScheduled.getState().byDraft.get(71)?.unlessReply).toBeUndefined();
+  await vi.waitFor(() => expect(refusals).toHaveLength(1));
+  refusals.shift()!();
+  await off;
+  expect(useScheduled.getState().byDraft.get(71)?.unlessReply).toBeUndefined();
+  // started on, both refused: back on
+  applyScheduled({ items: [{ ...item(72), mode: "reply", threadId: 3, unlessReply: true }], failed: [] });
+  const a = setScheduledUnlessReply(72, false);
+  const b = setScheduledUnlessReply(72, true);
+  const c = setScheduledUnlessReply(72, false);
+  for (const p of [a, b, c]) {
+    await vi.waitFor(() => expect(refusals).toHaveLength(1));
+    refusals.shift()!();
+    await p;
+  }
+  expect(useScheduled.getState().byDraft.get(72)?.unlessReply).toBe(true);
+  applyScheduled({ items: [], failed: [] });
+  resetSnacks();
+});

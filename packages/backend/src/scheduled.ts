@@ -108,9 +108,10 @@ export interface ScheduledShare {
   due(row: ScheduledRow): Promise<SharedTurn>;
   /**
    * plan 435 (the owner's pick B1): a shared send about to be shared anew as another kind (its condition turned):
-   * cancelled on the object now, never kept for later. Throws when Terno can't be reached, or another device has it
+   * cancelled on the object now, never kept for later, and its row unshared. False: already settled elsewhere (cancelled,
+   * given back, sent), as the row now says. Throws when Terno can't be reached, or another device has it
    */
-  withdraw(row: ScheduledRow): Promise<void>;
+  withdraw(row: ScheduledRow): Promise<boolean>;
   /** it went under this Mac's claim but couldn't be queued, for good: the claim reports it given back */
   failed(row: ScheduledRow, error: unknown): Promise<void>;
   /** what the windows show of the list: where each sends from, what's unsure, the other devices' sends */
@@ -338,10 +339,17 @@ export class ScheduledSends {
     if (on && threadId === null) return "unanswered";
     const params = JSON.parse(row.paramsJson) as ComposeSendParams & { draftGeneration: string; draftRevision: number };
     if (on) await check(params);
-    const same = (now: ScheduledRow | null) => !!now && now.sendAt === row.sendAt && now.setAt === row.setAt && now.syncId === row.syncId && now.cancelAt === null && now.unlessAfter === row.unlessAfter;
+    const same = (now: ScheduledRow | null, synced = true) =>
+      !!now && now.sendAt === row.sendAt && now.setAt === row.setAt && (!synced || now.syncId === row.syncId) && now.cancelAt === null && now.unlessAfter === row.unlessAfter;
     if (!same(await store.get(draftId))) return "gone";
-    if (row.syncId && this.share) await this.share.withdraw(row);
-    if (!same(await store.get(draftId))) return "gone";
+    if (row.syncId && this.share) {
+      if (!(await this.share.withdraw(row))) return "gone";
+      // withdrawn, it's unshared: a newer row (a new time from another window) is shared anew as it is
+      if (!same(await store.get(draftId), false)) {
+        this.shared(draftId);
+        return "gone";
+      }
+    } else if (!same(await store.get(draftId))) return "gone";
     // already counted: it replaces itself, so the cap it was put under holds it
     const r = await store.put(
       { draftId, generation: params.draftGeneration, revision: params.draftRevision, sendAt: row.sendAt, setAt: this.host.now(), paramsJson: row.paramsJson, ...(on && { unlessReply: true }) },
