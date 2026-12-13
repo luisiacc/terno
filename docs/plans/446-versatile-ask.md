@@ -426,5 +426,11 @@ Codex reviewed `37f61ad30..860842f4a` (the writer's commits included) and return
 14. **A landing while Ask isn't showing waits as a row in Ask:** a draft to open, or a reminder's time to choose. It never closes or covers another palette page or dialog, and the row shows in both of Ask's page states.
 15. **A choice offers at most 8 options.** Beyond that, an address is typed.
 
+**Limits of the lookup fix:**
+- Whether a message counts as live is decided when the index first reads it. Mail moved into or out of Trash afterwards counts from the next rebuild. SQLite's change log records a Trash move per thread, not per message. Carrying Trash moves per thread, as spam senders already are, is a change of its own.
+- Typo suggestions don't reach an address's first piece.
+- Ordinary recipient autocomplete still counts mail in Trash.
+- The index's snapshot format went from 7 to 8, so existing snapshots rebuild once.
+
 **Not fixed:**
 - **#4, the writer accepting a conversation wholly in Trash.** Ask itself never lands on Trash: the pinned message must be live. What Codex describes is the user trashing the conversation after the draft opened and then continuing to write in it. That is today's writer behaviour for any reply, and it is the user's own choice. Spam is refused everywhere.
