@@ -84,9 +84,18 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           if [ -z "$SENTRY_AUTH_TOKEN" ]; then echo "no SENTRY_AUTH_TOKEN: source maps go to the workflow's artifact only"; exit 0; fi
-          curl -fsSL https://cli.sentry.dev/install | SENTRY_INSTALL_DIR="$HOME/.local/bin" bash -s -- --no-modify-path
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/sentry" auth login --token "$SENTRY_AUTH_TOKEN"
+          # plan 426: one pinned build, checked against its SHA-256 here, kept off PATH (upload-maps.mjs runs it by name)
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64) asset=sentry-linux-x64.gz; sum=71314067cc08a5083526055ec966b4e52d560d04d0d02c28cbbef1cbd9e7ddcf ;;
+            macOS-ARM64) asset=sentry-darwin-arm64.gz; sum=d034ca24eacdab919f676def2a94da72655a971de9e299ea8760f5902441ee64 ;;
+            *) echo "no pinned sentry CLI for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/sentry-cli" && mkdir -p "$dir"
+          curl -fsSL --proto '=https' -o "$dir/$asset" "https://github.com/getsentry/toolkit/releases/download/cli@4.8.0/$asset"
+          echo "$sum  $dir/$asset" | shasum -a 256 -c -
+          gunzip -c "$dir/$asset" > "$dir/sentry" && chmod 755 "$dir/sentry" && rm "$dir/$asset"
+          echo "TERNO_SENTRY_BIN=$dir/sentry" >> "$GITHUB_ENV"
+          "$dir/sentry" auth login --token "$SENTRY_AUTH_TOKEN"
 
       - name: Build and package for Linux
         env:
@@ -195,9 +204,18 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           if [ -z "$SENTRY_AUTH_TOKEN" ]; then echo "no SENTRY_AUTH_TOKEN: source maps go to the workflow's artifact only"; exit 0; fi
-          curl -fsSL https://cli.sentry.dev/install | SENTRY_INSTALL_DIR="$HOME/.local/bin" bash -s -- --no-modify-path
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/sentry" auth login --token "$SENTRY_AUTH_TOKEN"
+          # plan 426: one pinned build, checked against its SHA-256 here, kept off PATH (upload-maps.mjs runs it by name)
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64) asset=sentry-linux-x64.gz; sum=71314067cc08a5083526055ec966b4e52d560d04d0d02c28cbbef1cbd9e7ddcf ;;
+            macOS-ARM64) asset=sentry-darwin-arm64.gz; sum=d034ca24eacdab919f676def2a94da72655a971de9e299ea8760f5902441ee64 ;;
+            *) echo "no pinned sentry CLI for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/sentry-cli" && mkdir -p "$dir"
+          curl -fsSL --proto '=https' -o "$dir/$asset" "https://github.com/getsentry/toolkit/releases/download/cli@4.8.0/$asset"
+          echo "$sum  $dir/$asset" | shasum -a 256 -c -
+          gunzip -c "$dir/$asset" > "$dir/sentry" && chmod 755 "$dir/sentry" && rm "$dir/$asset"
+          echo "TERNO_SENTRY_BIN=$dir/sentry" >> "$GITHUB_ENV"
+          "$dir/sentry" auth login --token "$SENTRY_AUTH_TOKEN"
 
       # plan 359: the Intel app's Contacts reader and its debugging probe run under Rosetta on this Apple silicon runner
       - name: Install Rosetta

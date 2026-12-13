@@ -11,6 +11,7 @@ import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMain
 import { armFirst, channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "../scripts/release-assets.mjs";
 // @ts-expect-error a build script (plain JS)
 import { builderIdentity } from "../scripts/sign-identity.mjs";
+import { sentryBin, sentryEnv } from "../../../scripts/upload-maps.mjs";
 
 // Plans 126 and 189: releases build on GitHub. Synthetic values only.
 const sha = "0123456789abcdef0123456789abcdef01234567";
@@ -277,6 +278,24 @@ describe("plan 126: the release workflow", () => {
     expect(job("windows-arm64")).not.toContain("secrets.");
     for (const j of JOBS) expect(step("The commit is main's tip", j)).toContain('[ "$GITHUB_SHA" = "$RELEASE_SHA" ]');
     expect(workflow).not.toMatch(/ref: \$\{\{ inputs/); // never checks out a commit the caller names
+  });
+
+  it("plan 426: the Sentry CLI is a pinned build checked against its SHA-256, kept off PATH, and runs with none of the build's secrets", () => {
+    for (const j of ["linux", "mac"] as const) {
+      const sentry = step("Sign in to Sentry", j);
+      expect(sentry).not.toMatch(/\| *(ba)?sh\b/);
+      expect(sentry).not.toContain("GITHUB_PATH");
+      expect(sentry).toMatch(/releases\/download\/cli@\d+\.\d+\.\d+\//);
+      expect(sentry).toMatch(/shasum -a 256 -c -/);
+      expect(sentry.match(/sum=[0-9a-f]{64} /g)).toHaveLength(2);
+    }
+    expect(workflow).not.toContain("cli.sentry.dev/install |");
+    expect(sentryBin({ TERNO_SENTRY_BIN: "/runner/tmp/sentry-cli/sentry" })).toBe("/runner/tmp/sentry-cli/sentry");
+    expect(sentryBin({})).toBe("sentry");
+    // in CI only the pinned one: never whatever is on the runner's PATH
+    expect(sentryBin({ CI: "true" })).toBeNull();
+    const env = sentryEnv({ PATH: "/bin", HOME: "/h", SENTRY_AUTH_TOKEN: "t", CSC_LINK: "cert", APPLE_APP_SPECIFIC_PASSWORD: "p", TERNO_GOOGLE_DESKTOP_SECRET: "g" });
+    expect(Object.keys(env).sort()).toEqual(["HOME", "PATH", "SENTRY_AUTH_TOKEN", "SENTRY_ORG", "SENTRY_PROJECT"]);
   });
 
   it("plan 189: only the draft can write, it holds no secret, and it waits for both builds", () => {
