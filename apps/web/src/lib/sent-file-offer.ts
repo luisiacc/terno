@@ -6,7 +6,7 @@ import { withoutTrailingQuote } from "@terno/reader/quote-html";
 import { client } from "~/rpc/connection";
 import { useThreads } from "~/state/threads";
 import { attachStoredFiles } from "./attachments";
-import type { LocalDraft } from "./drafts";
+import { setDraftChecks, type LocalDraft } from "./drafts";
 
 /**
  * Plan 434: "Can you send me the proposal again?" A reply to it offers the one file the user sent the asker, as one
@@ -16,7 +16,7 @@ import type { LocalDraft } from "./drafts";
 
 /** How many messages from other conversations one look brings (the replied-in conversation's always come). */
 export const SENT_FILES_LIMIT = 50;
-/** drafts whose look (and dismissal) is kept: the replies opened lately */
+/** drafts whose look is kept: the replies opened lately */
 const KEPT = 16;
 
 type Look = { status: "loading" } | { status: "done"; sent: SentFiles[] };
@@ -24,11 +24,9 @@ type Look = { status: "loading" } | { status: "done"; sent: SentFiles[] };
 interface OfferState {
   /** per look key (draft, account, source): what the backend answered */
   looks: Record<string, Look>;
-  /** drafts whose line was dismissed (this session) */
-  dismissed: Record<string, true>;
 }
 
-export const useSentFileOffers = create<OfferState>(() => ({ looks: {}, dismissed: {} }));
+export const useSentFileOffers = create<OfferState>(() => ({ looks: {} }));
 
 const lookKey = (draftKey: string, accountId: number, source: number) => `${draftKey}|${accountId}|${source}`;
 
@@ -138,7 +136,8 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
   const draftKey = d?.key ?? null, accountId = d?.accountId ?? null, asked = source?.id ?? null;
   const key = draftKey !== null && accountId !== null && asked !== null ? lookKey(draftKey, accountId, asked) : null;
   const found = useSentFileOffers((s) => (key ? s.looks[key] : undefined));
-  const dismissed = useSentFileOffers((s) => (draftKey ? !!s.dismissed[draftKey] : false));
+  // the owner: × keeps it away for this draft, kept with the draft (plan 433's checks), so a restart doesn't bring it back
+  const dismissed = asked !== null && !!d?.checks?.sentFile?.includes(asked);
   const wanted = !!ask;
   // one look per draft, account and source: typing starts nothing
   useEffect(() => {
@@ -156,8 +155,9 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
   return { choice, name, source: source.id, threadId };
 }
 
-export function dismissSentFile(draftKey: string): void {
-  useSentFileOffers.setState((s) => ({ dismissed: keep(s.dismissed, draftKey, true as const) }));
+/** × : saved with the draft for the message whose ask it answered (false: the draft can't change now, e.g. sending) */
+export function dismissSentFile(draftKey: string, source: number): boolean {
+  return setDraftChecks(draftKey, { sentFile: [source] });
 }
 
 /** The same part found again after its message's files were read again (row ids change): by what it is, and its place among twins. */
@@ -204,5 +204,5 @@ export async function refreshSentFile(draftKey: string, accountId: number, offer
 
 /** Tests: everything forgotten. */
 export function resetSentFileOffers(): void {
-  useSentFileOffers.setState({ looks: {}, dismissed: {} }, true);
+  useSentFileOffers.setState({ looks: {} }, true);
 }

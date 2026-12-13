@@ -185,6 +185,11 @@ describe("the draft's checks", () => {
     expect(draftChecksSchema.safeParse(kept).success).toBe(true);
     const ids = withChecks(null, { replied: Array.from({ length: 300 }, (_, i) => i + 1) });
     expect(draftChecksSchema.safeParse(ids).success).toBe(true);
+    // plan 434: the file offer's × by the message that asked, with the others kept
+    expect(withChecks({ attachment: true, sentFile: [5] }, { sentFile: [5, 9] })).toEqual({ attachment: true, sentFile: [5, 9] });
+    const files = withChecks(null, { sentFile: Array.from({ length: 80 }, (_, i) => i + 1) });
+    expect(files.sentFile).toHaveLength(DRAFT_CHECKS_MAX.sentFile);
+    expect(draftChecksSchema.safeParse(files).success).toBe(true);
   });
   it("the schema refuses what isn't a check", () => {
     expect(draftChecksSchema.safeParse({ attachment: false }).success).toBe(false);

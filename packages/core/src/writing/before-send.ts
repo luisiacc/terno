@@ -16,15 +16,18 @@ export interface DraftChecks {
   /** people the quote may reach, dismissed: `<source message id>:<personKey>` (another message's quote asks again) */
   quote?: string[];
   attachment?: true;
+  /** plan 434: the file offer put away (×), by the message whose ask it answered (a reply to another asks again) */
+  sentFile?: number[];
 }
 
-export const DRAFT_CHECKS_MAX = { replied: 200, quote: 500 } as const;
+export const DRAFT_CHECKS_MAX = { replied: 200, quote: 500, sentFile: 50 } as const;
 
 export const draftChecksSchema = z
   .object({
     replied: z.array(z.number().int().positive()).max(DRAFT_CHECKS_MAX.replied).optional(),
     quote: z.array(z.string().min(1).max(340)).max(DRAFT_CHECKS_MAX.quote).optional(),
     attachment: z.literal(true).optional(),
+    sentFile: z.array(z.number().int().positive()).max(DRAFT_CHECKS_MAX.sentFile).optional(),
   })
   .strict();
 
@@ -47,7 +50,8 @@ export function withChecks(was: DraftChecks | null | undefined, add: DraftChecks
   };
   const replied = merge(was?.replied, add.replied, DRAFT_CHECKS_MAX.replied);
   const quote = merge(was?.quote, add.quote, DRAFT_CHECKS_MAX.quote);
-  return { ...(replied ? { replied } : {}), ...(quote ? { quote } : {}), ...(was?.attachment || add.attachment ? { attachment: true as const } : {}) };
+  const sentFile = merge(was?.sentFile, add.sentFile, DRAFT_CHECKS_MAX.sentFile);
+  return { ...(replied ? { replied } : {}), ...(quote ? { quote } : {}), ...(was?.attachment || add.attachment ? { attachment: true as const } : {}), ...(sentFile ? { sentFile } : {}) };
 }
 
 /** My addresses in a conversation (`identitiesIn`). */

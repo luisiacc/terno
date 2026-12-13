@@ -67,8 +67,7 @@ export function SentFileOfferLine({ draftKey, accountId, offer, className }: { d
         className="ml-1.5 align-middle"
         onClick={(e) => {
           const line = e.currentTarget.closest("[data-testid=compose-sent-file]");
-          dismissSentFile(draftKey);
-          back(line);
+          if (dismissSentFile(draftKey, offer.source)) back(line);
         }}
       />
       </span>

@@ -167,6 +167,15 @@ it("× puts the line away for this draft; someone who moved on keeps their place
   elsewhere.remove();
   await act(async () => { editDraft(key, { bodyText: "x", bodyHtml: "<p>x</p>" }); });
   expect(line()).toBeNull();
+  // the owner: it sticks: kept with the draft for the message that asked, so forgetting what's in memory (a restart) doesn't bring it back
+  const source = useDrafts.getState().drafts[key]!.inReplyToMessageId!;
+  expect(useDrafts.getState().drafts[key]!.checks?.sentFile).toEqual([source]);
+  act(() => root!.unmount());
+  resetSentFileOffers();
+  root = createRoot(host!);
+  await act(async () => { root!.render(<Harness draftKey={key} />); });
+  await act(async () => { await Promise.resolve(); });
+  expect(line()).toBeNull();
 });
 
 it("a part read again is found by what it is and its place among twins", () => {

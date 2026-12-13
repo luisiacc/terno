@@ -294,3 +294,8 @@ The store method is `attachments.sentFiles({ accountId, replyTo, threadId, only?
 8. *"I told you I would resend it" and "I don't think that you need to resend it" read as asks.* The subject nearest the verb decides whose sending it is. A negation counts up to the last stop, not just the last subordinator.
 
 **After the screenshots:** at 900 px in Spanish the row cut off the date ("Se lo enviaste a Ana el 1…"). The line is now text, not a flex row. It wraps whole, right-aligned, with "Adjuntar ×" kept together, and the file name truncates past 14 rem.
+
+## Owner's answers after the build (2026-12-13)
+
+1. **Someone added after Attach** who never had the file: no warning ("no warn"). It's an ordinary attachment by then.
+2. **× sticks** ("it should stick if it wasn't closed"): the line shows until it's put away, and a × keeps it away for that draft through a restart. It's kept with the draft in plan 433's checks (`DraftChecks.sentFile`: the ids of the messages whose ask it answered, newest 50), so no schema change; a reply turned to answer another message asks again. The session-only map is gone.
