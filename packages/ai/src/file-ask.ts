@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { StructuredTask } from "./ladder";
-import { wellFormed } from "./types";
+import { L } from "@terno/i18n";
+import { AiError, wellFormed, type ModelTransport } from "./types";
 
 /**
  * Plan 434 (revision): someone writes to the user, who opens a reply; did they ask for one of the files the user sent them
@@ -31,8 +32,8 @@ export interface FileAskCandidate {
 export interface FileAskInput {
   /** what the asker wrote, without the history they quote */
   text: string;
-  /** today, for "the one from Tuesday" (ms) */
-  now: number;
+  /** when they wrote it, for "the one from Tuesday" (ms): the day they meant, not the day the reply opens (Codex code review 10) */
+  asked: number;
   /** newest first, at most FILE_ASK_FILES_MAX */
   files: readonly FileAskCandidate[];
 }
@@ -67,7 +68,7 @@ type FileAskWire = z.infer<typeof wire>;
 
 export function fileAskPrompt(input: FileAskInput): string {
   const { text, files } = bounded(input);
-  return [`Today: ${day(input.now)}`, `Their email: ${JSON.stringify(text)}`, "Files the user sent them:", ...files.map((f, i) => `${i + 1}. ${fileAskLine(f)}`)].join("\n");
+  return [`They wrote it on: ${day(input.asked)}`, `Their email: ${JSON.stringify(text)}`, "Files the user sent them:", ...files.map((f, i) => `${i + 1}. ${fileAskLine(f)}`)].join("\n");
 }
 
 export function fileAskTask(input: FileAskInput): StructuredTask<FileAskWire, FileAskResult> {
@@ -88,7 +89,7 @@ export function fileAskTask(input: FileAskInput): StructuredTask<FileAskWire, Fi
 const JEV_NONE = "none_of_these";
 const jevLabel = (i: number) => `file_${i + 1}`;
 
-/** The System One body (the relay accepts `state.message` alone, so today goes in the instructions). */
+/** The System One body (the relay accepts `state.message` alone, so the day it was written goes in the instructions). */
 export function jevFileAskRequest(model: string, input: FileAskInput): { model: string; state: { message: string }; questions: { file: { type: "choice"; instructions: string; criteria: Record<string, string> } } } {
   const { text, files } = bounded(input);
   const criteria: Record<string, string> = {};
@@ -100,7 +101,7 @@ export function jevFileAskRequest(model: string, input: FileAskInput): { model: 
     questions: {
       file: {
         type: "choice",
-        instructions: `\`message\` is an email someone wrote to the user, without the history it quotes; today is ${day(input.now)}. Each option is a file the user sent them before. Which file are they asking the user to send them (again)? ${RULES.replace("Answer null", `Choose ${JEV_NONE}`)}`,
+        instructions: `\`message\` is an email someone wrote to the user, without the history it quotes, written on ${day(input.asked)}. Each option is a file the user sent them before. Which file are they asking the user to send them (again)? ${RULES.replace("Answer null", `Choose ${JEV_NONE}`)}`,
         criteria,
       },
     },
@@ -117,6 +118,25 @@ export function jevFileAskAnswer(response: unknown, n: number): FileAskResult | 
   const m = /^file_(\d+)$/.exec(answer.choice);
   const index = m ? Number(m[1]) - 1 : -1;
   return index >= 0 && index < n ? { index, confidence: p } : null;
+}
+
+/**
+ * At most `FILE_ASK_REQUESTS` requests. Out of them with no reply at all, the server kept refusing an output mode (the
+ * ladder steps down and starts again): no verdict, so no answer, and the rules read the ask (Codex code review 9). Out
+ * of them after replies that weren't answers: the model's answer was bad, and nothing is offered.
+ */
+export function fileAskTransport(transport: ModelTransport): ModelTransport {
+  let left = FILE_ASK_REQUESTS;
+  let replied = false;
+  return {
+    ...transport,
+    complete: async (req) => {
+      if (left-- <= 0) throw new AiError(L("errors.ai.invalidOutput", { detail: "file_ask" }), replied ? "invalid_output" : "unavailable");
+      const reply = await transport.complete(req);
+      replied = true;
+      return reply;
+    },
+  };
 }
 
 // ─── the offline model ───────────────────────────────────────────────────────

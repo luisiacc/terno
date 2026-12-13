@@ -3,14 +3,14 @@ import { fakeFileAsk, fileAskPrompt, jevFileAskAnswer, jevFileAskRequest, type F
 import { fakeTransport } from "./fake";
 import { jevTasks } from "./jev";
 import { createAi } from "./tasks";
-import { promptText, type CompletionRequest, type ModelTransport, type ProviderConfig } from "./types";
+import { AiError, promptText, type CompletionRequest, type ModelTransport, type ProviderConfig } from "./types";
 
 /** Plan 434 (revision): which file the asker means, from their words and the files' names: text models and JEV. */
 
 const at = (iso: string) => new Date(iso).getTime();
 const input: FileAskInput = {
   text: "Could you send me the floor plan again?",
-  now: at("2026-12-13T10:00:00"),
+  asked: at("2026-12-13T10:00:00"),
   files: [
     { name: "Budget.xlsx", date: at("2026-12-08T09:00:00"), here: false, inText: false },
     { name: "Floor plan v2.pdf", date: at("2026-11-28T09:00:00"), here: true, inText: false },
@@ -34,7 +34,7 @@ describe("text models", () => {
     expect(prompt).toContain('Their email: "Could you send me the floor plan again?"');
     expect(prompt).toContain('2. "Floor plan v2.pdf", sent Saturday, November 28, 2026, in this conversation');
     expect(prompt).toContain('3. "image001.png", sent Saturday, November 28, 2026, in this conversation, a picture placed in the email\'s text');
-    expect(prompt).toContain("Today: Sunday, December 13, 2026");
+    expect(prompt).toContain("They wrote it on: Sunday, December 13, 2026");
   });
 
   it("null is none", async () => {
@@ -60,6 +60,14 @@ describe("text models", () => {
     expect(prompt).not.toContain("21.");
   });
 
+  it("a server that refuses every output mode gave no verdict: no answer, and the rules run (Codex code review 9)", async () => {
+    const seen: CompletionRequest[] = [];
+    const refusing: ModelTransport = { complete: async (req) => { seen.push(req); throw new AiError("response_format is not supported", "unsupported"); } };
+    const tasks = createAi({ id: "ollama", model: "m", apiKey: null, fetch, timeoutMs: 1000, maxRetries: 0, capabilities: { output: "json_schema", contextTokens: null, embeddings: false, probedAt: null } }, { transport: refusing });
+    await expect(tasks.pickAskedFile(input)).rejects.toMatchObject({ kind: "unavailable" });
+    expect(seen.length).toBe(2);
+  });
+
   it("the offline model picks a file its words name, or none", async () => {
     expect(fakeFileAsk(fileAskPrompt(input))).toEqual({ file: 2 });
     expect(fakeFileAsk(fileAskPrompt({ ...input, text: "Thanks, see you Tuesday" }))).toEqual({ file: null });
@@ -79,7 +87,7 @@ describe("JEV", () => {
     const body = JSON.parse(init.body as string);
     expect(body.state).toEqual({ message: input.text });
     expect(Object.keys(body.questions.file.criteria)).toEqual(["file_1", "file_2", "file_3", "none_of_these"]);
-    expect(body.questions.file.instructions).toContain("today is Sunday, December 13, 2026");
+    expect(body.questions.file.instructions).toContain("written on Sunday, December 13, 2026");
     expect(body).toEqual(jevFileAskRequest("jev-latest", input));
   });
 

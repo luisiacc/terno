@@ -187,7 +187,7 @@ describe("plan 298: one wire contract per adapter (revision 9)", () => {
   it("plan 434 (revision): the app's own question for a reply's asked-for file passes, at its largest (Codex critique 4)", async () => {
     h.setUpstream(() => Response.json({ model: "jev-latest", answers: {}, usage: { input_tokens: 500, output_tokens: 1 } }));
     const files = Array.from({ length: FILE_ASK_FILES_MAX }, (_, i) => ({ name: `${"n".repeat(FILE_ASK_NAME_CHARS)}${i}.pdf`, date: Date.UTC(2026, 11, 1), here: i % 2 === 0, inText: i === 3 }));
-    const body = jevFileAskRequest("jev-latest", { text: "é".repeat(FILE_ASK_TEXT_CHARS + 50), now: Date.UTC(2026, 11, 13), files });
+    const body = jevFileAskRequest("jev-latest", { text: "é".repeat(FILE_ASK_TEXT_CHARS + 50), asked: Date.UTC(2026, 11, 13), files });
     expect((await asBearer(pro, JEV, body)).status).toBe(200);
   });
 

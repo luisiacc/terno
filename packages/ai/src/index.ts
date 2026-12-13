@@ -4,7 +4,7 @@ export * from "./wire";
 export { deliveryOf, SUMMARY_PROMPT_VERSION, summaryBudget, summaryPrompt, summarizeTask, type SummarizeInput, type SummaryReader, type ThreadSummaryResult, type ThreadText } from "./summarize";
 export * from "./writing";
 export * from "./draft-read";
-export { FILE_ASK_FILES_MAX, FILE_ASK_NAME_CHARS, FILE_ASK_PROMPT_VERSION, FILE_ASK_REQUESTS, FILE_ASK_TEXT_CHARS, fileAskLine, fileAskPrompt, fileAskTask, jevFileAskAnswer, jevFileAskRequest, type FileAskCandidate, type FileAskInput, type FileAskResult } from "./file-ask";
+export { FILE_ASK_FILES_MAX, FILE_ASK_NAME_CHARS, FILE_ASK_PROMPT_VERSION, FILE_ASK_REQUESTS, FILE_ASK_TEXT_CHARS, fileAskLine, fileAskPrompt, fileAskTask, fileAskTransport, jevFileAskAnswer, jevFileAskRequest, type FileAskCandidate, type FileAskInput, type FileAskResult } from "./file-ask";
 export { DIGEST_PROMPT_VERSION, digestBudget, digestPrompt, type DigestInput, type DigestOutputItem } from "./digest";
 export { REPLY_PROMPT_VERSION, type NeedsReplyInput, type NeedsReplyResult } from "./replies";
 export { ACTION_PROMPT_VERSION, CHECK_GROUPS_MAX, CHECK_NAME_CHARS, CHECK_SUBJECT_CHARS, checkBudget, checkPrompt, type CheckCandidatesInput, type CheckGroup, type PlanActionInput } from "./actions";

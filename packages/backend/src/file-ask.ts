@@ -23,6 +23,8 @@ export interface FileAskParams {
   accountId: number;
   replyTo: number;
   threadId: number;
+  /** when the asker wrote it (ms): "yesterday" is theirs, and nothing sent after it can be what they ask for */
+  asked: number;
   text: string;
   files: { messageId: number; partId: number }[];
 }
@@ -32,14 +34,16 @@ export class FileAsks {
 
   constructor(private readonly b: Backend) {}
 
-  async pick(p: FileAskParams, origin: string): Promise<{ index: number | null }> {
+  async pick(p: FileAskParams, origin: string, clientId: string): Promise<{ index: number | null }> {
     // what the user sent whom is mail content: the composer's alone
     if (origin !== "renderer") throw new RpcError("FORBIDDEN", L("attachments.unavailable"));
     if (this.running >= FILE_ASK_AT_ONCE) throw new RpcError("UNAVAILABLE", L("errors.ai.managed.busy"), { aiErrorKind: "rate_limited" });
     this.running++;
     const deadline = AbortSignal.timeout(FILE_ASK_DEADLINE_MS);
-    // the account's switch turned off stops it, from the start (Codex critique 2)
-    const { signal, done } = this.b.writing.underPermission(p.accountId, AbortSignal.any([deadline, this.b.abort.signal]));
+    // a provider changed (nothing more goes where the user just left) or the window closed stops it, as any request the
+    // AI service began (Codex code review 1); the account's switch turned off too, from the start (Codex critique 2)
+    const begun = this.b.aiService.begin(`fileAsk:${crypto.randomUUID()}`, clientId);
+    const { signal, done } = this.b.writing.underPermission(p.accountId, AbortSignal.any([deadline, begun.signal]));
     try {
       return await this.run(p, signal);
     } catch (error) {
@@ -48,6 +52,7 @@ export class FileAsks {
       throw toRpcError(error);
     } finally {
       done();
+      begun.release();
       this.running--;
     }
   }
@@ -63,7 +68,8 @@ export class FileAsks {
     const candidates = await this.candidates(p);
     if (!candidates.length || signal.aborted) return { index: null };
     const ai = await this.b.aiService.forTask("fileAsk", { foreground: true });
-    const picked = await ai.pickAskedFile({ text: p.text, now: this.b.now(), files: candidates.map((c) => c.file) }, signal);
+    if (signal.aborted) return { index: null };
+    const picked = await ai.pickAskedFile({ text: p.text, asked: p.asked, files: candidates.map((c) => c.file) }, signal);
     if (picked.index === null || (picked.confidence !== null && picked.confidence < FILE_ASK_MIN_P)) return { index: null };
     return { index: candidates[picked.index]?.at ?? null };
   }
@@ -82,7 +88,8 @@ export class FileAsks {
     return p.files.flatMap((f, at) => {
       const message = messages.get(f.messageId);
       const part = message?.files.find((x) => x.id === f.partId);
-      if (!message || !part) return [];
+      // sent after they wrote: not what they ask for (Codex code review 10)
+      if (!message || !part || message.date > p.asked) return [];
       const inText = !!part.contentId && part.mime.toLowerCase().startsWith("image/");
       return [{ at, file: { name: part.filename, date: message.date, here: message.threadId === p.threadId, inText } }];
     });

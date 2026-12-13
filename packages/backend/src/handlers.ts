@@ -2238,7 +2238,7 @@ export function createHandlers(b: Backend): Handlers {
     },
     "ai.resolveIntent": (p, ctx) => b.writing.resolveIntent(p, ctx.clientId),
     "ai.readDraft": (p, ctx) => b.writing.readDraft(p, ctx.clientId),
-    "ai.fileAsk": (p, ctx) => fileAsks.pick(p, ctx.origin),
+    "ai.fileAsk": (p, ctx) => fileAsks.pick(p, ctx.origin, ctx.clientId),
     "writing.activate": async () => {
       await b.writing.learner.activate();
       return { ok: true };

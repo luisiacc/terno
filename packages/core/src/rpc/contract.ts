@@ -1919,6 +1919,8 @@ export const contract = {
         accountId: id,
         replyTo: id,
         threadId: id,
+        /** when the asker wrote it (ms) */
+        asked: z.number().int().min(0),
         /** what the asker wrote, without the history they quote */
         text: z.string().min(1).max(4000),
         files: z.array(z.object({ messageId: id, partId: id }).strict()).min(1).max(20),

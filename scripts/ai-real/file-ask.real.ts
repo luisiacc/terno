@@ -142,7 +142,7 @@ describe("which file a reply's asker means", () => {
         const files = choices.map((x) => ({ name: x.file.filename, date: x.message.date, here: x.message.threadId === THREAD, inText: false }));
         const started = Date.now();
         try {
-          const r = await tasks.pickAskedFile({ text: c.text, now: at(NOW), files });
+          const r = await tasks.pickAskedFile({ text: c.text, asked: at(NOW), files });
           rows.push({ id: c.id, lang: c.lang, want: rightNames(c), got: r.index === null ? null : choices[r.index]!.file.filename, p: r.confidence, ms: Date.now() - started });
         } catch (error) {
           rows.push({ id: c.id, lang: c.lang, want: rightNames(c), got: null, p: null, ms: Date.now() - started, error: error instanceof Error ? `${(error as { kind?: string }).kind ?? ""} ${error.message}`.trim() : String(error) });

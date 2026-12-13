@@ -21,7 +21,7 @@ import { AiError, type AiTasks, type Capabilities, type ClassifyInput, type Mode
 import { convertWireFilter, EXAMPLE_WIRE_FILTER, systemPrompt, wireFilterSchema } from "./wire";
 import { judgeVoiceTask, parseIntentTask, runCompose, runFill } from "./writing";
 import { readDraftTask } from "./draft-read";
-import { FILE_ASK_REQUESTS, fileAskTask } from "./file-ask";
+import { fileAskTask, fileAskTransport } from "./file-ask";
 
 /** Rough size of the filter system prompt + schema, for the context-window warning. */
 export const FILTER_PROMPT_TOKENS = 1500;
@@ -194,7 +194,7 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
     async pickAskedFile(input, signal) {
       // a suggestion: never shared, and two requests at most in any output mode (Codex critique 12)
       if (ready) await ready(signal);
-      return withDeadline(signal, deadlineMs, (s) => runStructured(countedTransport(transport, { left: FILE_ASK_REQUESTS }), fileAskTask(input), { output: capabilities.output, signal: s, onDowngrade }));
+      return withDeadline(signal, deadlineMs, (s) => runStructured(fileAskTransport(transport), fileAskTask(input), { output: capabilities.output, signal: s, onDowngrade }));
     },
 
     readSentMail(input, signal) {

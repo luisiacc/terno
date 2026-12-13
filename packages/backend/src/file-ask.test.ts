@@ -48,17 +48,17 @@ async function setup(o: { provider?: "fake" | "none"; ask?: string; spam?: boole
   const ask = (await backend.store.debug.snapshot()).messages.find((m) => m.providerMsgId === "ask")!;
   const { sent: looked } = await renderer.call("attachments.sentFiles", { accountId: account.id, replyTo: ask.id, threadId: ask.threadId, limit: 50 });
   const files = looked.flatMap((m) => m.files.map((f) => ({ messageId: m.messageId, partId: f.id })));
-  const request = { accountId: account.id, replyTo: ask.id, threadId: ask.threadId, text: o.ask ?? "Could you send me the floor plan again?", files };
+  const request = { accountId: account.id, replyTo: ask.id, threadId: ask.threadId, asked: ask.date, text: o.ask ?? "Could you send me the floor plan again?", files };
   return { backend, connect, renderer, request, looked, accountId: account.id };
 }
 
 /** what the model was given, by spying on the tasks `forTask` hands out */
-function spyOnPick(backend: Backend, answer?: (input: Parameters<AiTasks["pickAskedFile"]>[0]) => Promise<{ index: number | null; confidence: number | null }>) {
+function spyOnPick(backend: Backend, answer?: (input: Parameters<AiTasks["pickAskedFile"]>[0], signal?: AbortSignal) => Promise<{ index: number | null; confidence: number | null }>) {
   const seen: Parameters<AiTasks["pickAskedFile"]>[0][] = [];
   const real = backend.aiService.forTask.bind(backend.aiService);
   vi.spyOn(backend.aiService, "forTask").mockImplementation(async (job, o) => {
     const tasks = await real(job, o);
-    return { ...tasks, pickAskedFile: (input, signal) => (seen.push(input), answer ? answer(input) : tasks.pickAskedFile(input, signal)) } as AiTasks;
+    return { ...tasks, pickAskedFile: (input, signal) => (seen.push(input), answer ? answer(input, signal) : tasks.pickAskedFile(input, signal)) } as AiTasks;
   });
   return seen;
 }
@@ -70,7 +70,8 @@ describe("ai.fileAsk", () => {
     const { index } = await renderer.call("ai.fileAsk", request);
     expect(request.files[index!]).toEqual({ messageId: looked[1]!.messageId, partId: looked[1]!.files[0]!.id });
     expect(seen[0]!.files.map((f) => [f.name, f.here, f.inText])).toEqual([["Budget.xlsx", false, false], ["Floor plan v2.pdf", true, false], ["logo.png", true, true]]);
-    expect(seen[0]!.now).toBe(NOW);
+    // "yesterday" is the asker's: the day they wrote it (Codex code review 10)
+    expect(seen[0]!.asked).toBe(3000);
   });
 
   it("none is none", async () => {
@@ -125,6 +126,21 @@ describe("ai.fileAsk", () => {
     await expect(renderer.call("ai.fileAsk", request)).rejects.toMatchObject({ details: { aiErrorKind: "rate_limited" } });
     release();
     for (const r of running) expect(await r).toEqual({ index: 0 });
+  });
+
+  it("Codex code review: a provider changed meanwhile stops it, nothing goes on to the old one; a file sent after they wrote isn't theirs to ask for", async () => {
+    const { backend, renderer, request } = await setup();
+    // the model hasn't answered when the provider changes: the call it was given stops
+    spyOnPick(backend, (_input, signal) => new Promise((_, reject) => {
+      signal!.addEventListener("abort", () => reject(new AiError("stopped", "cancelled")), { once: true });
+      queueMicrotask(() => backend.aiService.configChanged());
+    }));
+    await expect(renderer.call("ai.fileAsk", request)).rejects.toMatchObject({ details: { aiErrorKind: "cancelled" } });
+    vi.restoreAllMocks();
+    const seen = spyOnPick(backend);
+    // Budget.xlsx went at 2000: asked at 1500, only the floor plan (1000) and its logo are theirs to mean
+    expect(await renderer.call("ai.fileAsk", { ...request, asked: 1500 })).toMatchObject({ index: expect.any(Number) });
+    expect(seen[0]!.files.map((f) => f.name)).toEqual(["Floor plan v2.pdf", "logo.png"]);
   });
 
   it("JEV's pick under its floor is no pick", async () => {
