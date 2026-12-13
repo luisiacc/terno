@@ -308,7 +308,7 @@ describe("plan 434's revision: where AI is offered, a model reads the ask", () =
     const key = await open(thread("Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci"));
     await settle();
     expect(asked).toEqual([{ accountId: 1, replyTo: 3, threadId: 7, asked: ASKED, text: "Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci", files: [{ messageId: 30, partId: 40 }] }]);
-    expect(line()?.textContent).toMatch(/^Proposal_v3\.pdf · You sent it to Ana on .+ · Attach$/);
+    expect(line()?.textContent).toMatch(/^Proposal_v3\.pdfSent to Ana · .+·Attach$/);
     await act(async () => { editDraft(key, { bodyText: "Voilà", bodyHtml: "<p>Voilà</p>" }); });
     expect(looks).toBe(1);
     expect(asked).toHaveLength(1);
