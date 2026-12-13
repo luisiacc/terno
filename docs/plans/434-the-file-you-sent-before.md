@@ -498,3 +498,12 @@ Twelve points. Nine are taken whole, three in part.
 9. **Not taken: a file sent twice keeps one date.** The two copies are the same file (same name, size and people), so offering it is right whatever day the asker names.
 
 Three rounds was the bound set for this revision. Round 3's fixes weren't reviewed again.
+
+## After UI rating round 2
+
+The council set's second rating (`/tmp/terno-scratch/rating/council-r02`). Each change has a test that fails without it.
+
+- **The chip's edge on the chevron's column** (the quote toggle's). The chip moved 4 px left (`-ml-1`), so the row starts where "Show quoted text" does below it. Its look didn't change and no words were added. Putting the paperclip itself on the chevron's column would set the chip's fill about 2 px from the card's border, which reads as broken. So the edge aligns, and the paperclip sits inside the chip's padding (about 8 px right of the chevron). If the chip's look changes later, revisit this. e2e: the chip's left edge on the chevron's (≤ 1 px).
+- **The row's end is plan 433's** (`OfferEnd`): "Sent to Ana · Oct 15 · Attach ×", with every dot spaced, the × right after Attach, and the dot kept with Attach when the row wraps.
+- **× says what it did and can be undone:** "Won't suggest Proposal_v3.pdf for this draft", with Undo, saved with the draft as before (`dismissSentFile` through `hideForDraft`).
+- **One line about a missing file, not two:** while this row shows, plan 433's "You mention an attachment…" waits (see plan 433's After UI rating round 2).
