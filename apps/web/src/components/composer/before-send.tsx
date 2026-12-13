@@ -152,14 +152,15 @@ export function BeforeSend({ d, threadId, reader, load }: { d: LocalDraft; threa
       </span>
       {finding && (
         <div role="note" data-testid="before-send" data-kind={finding.kind} className="flex min-w-0 items-center gap-2 px-3.5 pt-1.5 text-xs text-muted-foreground">
-          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <span data-testid="before-send-text">{words(finding)}</span>
-            <span aria-hidden>·</span>
+          {/* inline, spaced like "Quoted text removed · Add it back" above it */}
+          <span className="min-w-0 flex-1">
+            <span data-testid="before-send-text">{words(finding)}</span> <span aria-hidden>·</span>{" "}
             <Button type="button" variant="link-secondary" className="text-xs" data-testid="before-send-fix" onClick={fix}>
               {finding.kind === "replied" ? t("beforeSend.read") : finding.kind === "quote" ? t("compose.quote.remove") : t("beforeSend.attach")}
             </Button>
           </span>
-          <CloseButton size="2xs" label={t("beforeSend.dismiss")} data-testid="before-send-dismiss" onClick={dismiss} />
+          {/* mr-0.5: its × over Discard's glyph below */}
+          <CloseButton size="2xs" label={t("beforeSend.dismiss")} data-testid="before-send-dismiss" onClick={dismiss} className="mr-0.5" />
         </div>
       )}
     </>
