@@ -122,25 +122,25 @@ It sits in the quote row's aside, as "Add Ana to Cc" does: at the row's far end,
 
 > **Proposal.pdf** · You sent it to Ana on 12 Mar · **Attach** ×
 
-- **The file name** is a link button, truncated past 14 rem. A click opens the file the way plan 212 does (`openSentFile` = `runFileAction` with the click's own action): open in place what opens here, download the rest, or ask for the bytes while they aren't on this device ("We'll download it in the background…" snack, as in the reader). Its accessible name is the reader's file label ("Open Proposal.pdf 240 KB").
+- **The file name** is a link button, truncated past 14 rem. A click opens the file the way plan 212 does (`openFile` in `components/attachments.tsx` = `runFileAction` with the click's own action): open in place what opens here, download the rest, or ask for the bytes while they aren't on this device ("We'll download it in the background…" snack, as in the reader). Its accessible name is the reader's file label ("Open Proposal.pdf 240 KB").
 - **The middle** is plain muted text:
   - en: "You sent it to {name} on {date}", "You sent it to {name} today", "You sent it to {name} yesterday";
   - es: "Se lo enviaste a {name} el {date}", "Se lo enviaste a {name} hoy", "Se lo enviaste a {name} ayer".
   - `{name}` is the asker's first name, else their address. `{date}` is `dayDate` ("Mar 12" / "12 mar").
 - **Attach** is a link button, named "Attach Proposal.pdf". It adds the file to the draft:
   - Draft work runs (`beginDraftWork`), and the draft shows "Adding attachments…" (`useAttachmentUploads`) while it does, so Send waits for it.
-  - If the bytes aren't on this device, they're fetched from the user's own mail server first: `attachments.retry` for the message it came with, then `attachments.sentTo` again for its `assetId`.
+  - If the bytes aren't on this device, they're fetched from the user's own mail server first: `attachments.retry` for the message it came with, then `attachments.sentFiles` again with `only` (that one message) for its `assetId`, the part found again by what it is and its place among twins (`findPartAgain`).
   - Each part is confirmed with `attachments.info` (name, type, size and content id unchanged).
-  - It then joins through the same `adoptRefs` forward uses, and the draft is saved.
-  - Focus goes back to the body.
+  - It then joins through `attachStoredFiles` (in `withDraftFiles`, the shell `attachFiles` runs in: the budget re-checked against the draft as it is, the draft still a reply to the same message, to people who all had the file), and the draft is saved.
+  - Focus goes back to the body when it was on the line (or nowhere); someone who moved elsewhere keeps their place.
   - **Errors** (plain English):
     - "Couldn't get Proposal.pdf from your mail server. Try again." (es "No se pudo traer Proposal.pdf de tu servidor de correo. Inténtalo de nuevo.")
     - too large: the existing `attachments.tooLarge`;
     - account gone: `errors.accountGone`.
-- **×** is BoardUI's close button (`CloseButton size="2xs"`), named "Don't suggest Proposal.pdf". It hides the line for this draft, and focus goes back to the body. The dismissal is kept in memory per draft key, so it lasts the session.
+- **×** is BoardUI's close button (`CloseButton size="2xs"`), named "Don't suggest Proposal.pdf". It hides the line for this draft, and focus goes back to the body under the same rule as Attach's. The dismissal is kept in memory per draft key, so it lasts the session.
 - **Once attached** the line goes, because the file is on the draft. Removing the attachment's chip takes it off the draft, so the line comes back: that's the undo.
 
-**Refactor (small):** forward-files' `adopt` becomes a thin wrapper over `adoptRefs(key, refs, { takes, blocked, adopted })` in `lib/adopt-refs.ts`, which keeps its every check. The sent-file offer calls the same function, so the two can't drift.
+**Refactor (small):** `attachFilesNow`'s guard, uploads key and cancel watch become `withDraftFiles(key, work)` in `lib/attachments.ts`; picked files and stored files both run in it (revision 4: the `adoptRefs` idea was dropped).
 
 ## Copy (en / es)
 
@@ -175,7 +175,7 @@ It sits in the quote row's aside, as "Add Ana to Cc" does: at the row's far end,
   - an inline picture never offered;
   - already on the draft → nothing;
   - accents ("Contrato_firmado" ↔ "el contrato firmado").
-- **Store conformance (`attachments.sentTo`, both stores):**
+- **Store conformance (`attachments.sentFiles`, both stores):**
   - To, Cc and Bcc all count;
   - a look-alike address doesn't;
   - another account's, a draft, Spam and Trash never come back;
@@ -184,17 +184,19 @@ It sits in the quote row's aside, as "Add Ana to Cc" does: at the row's far end,
   - newest first;
   - `limit` holds.
 - **Store perf (`sent-files-perf`, both stores at 50k threads):**
-  - 5,000 sent messages from the account, a few hundred with files, 2,000 to look-alike addresses;
-  - p95 for one lookup ≤ 50 × budget;
-  - the bound is held: a match older than the newest 5,000 sent messages isn't found on SQLite.
-- **Renderer unit (`sent-file-offer.test.ts`):**
+  - 20,000 sent messages to a look-alike address (three in four with files, one in fifty with a 1,200-address Cc), the asker's 30 with a file each;
+  - p95 for someone written to and for someone never written to (the whole window walked), and the longest event-loop hold;
+  - budgets: SQLite 60 / 60 ms, hold 16 ms; IndexedDB 60 / 120 ms, hold 32 ms.
+- **Renderer unit (`components/composer/sent-file-offer.test.tsx`, jsdom, the real hook and line):**
   - the hook calls the RPC once per draft (not again on a keystroke or rerender);
   - no call when there's no ask, or the source is spam, mine, or a list's;
   - the attach path fetches missing bytes (retry, then a second lookup) and adopts the ref;
   - an error shows the snack;
   - dismiss hides the line;
-  - removing the chip brings the line back.
-- **forward-files tests** stay green after the `adoptRefs` extraction.
+  - removing the chip brings the line back;
+  - a recipient who never had the file hides the line;
+  - focus returns to the text only from the line.
+- **attachments tests** stay green after the `withDraftFiles` extraction.
 - **e2e (`compose.spec.ts`, one scenario on the shared page):**
   - Ingest a sent message to a person with "Proposal_v3.pdf", and their later "Could you send me the proposal again?".
   - Press `r`: the line reads "Proposal_v3.pdf · You sent it to … · Attach", on the quote row, its right edge on the Cc offer's line.
@@ -256,3 +258,9 @@ Twelve points. Eleven are taken; they change the design above as follows.
 Not taken: none outright. The one cut is 6's exact parity. Making IndexedDB sort every sent row costs more than the guarantee is worth, and SQLite's bound is the stricter of the two.
 
 The store method is `attachments.sentFiles({ accountId, replyTo, threadId, only?, limit })`. It returns `SentFiles[]` (`{ messageId, threadId, date, recipients, files }`) newest first. The RPC has the same name.
+
+## As built
+
+- **Files:** `packages/core/src/file-ask.ts` (reading and choosing), `packages/store/src/sent-files.ts` (shared rules), `packages/db/src/sent-files.ts` and `packages/idb/src/sent-files.ts` (the two stores), the `attachments.sentFiles` RPC (renderer only, one at a time on its own count), `apps/web/src/lib/sent-file-offer.ts` (hook, attach, dismiss), `apps/web/src/components/composer/sent-file-offer.tsx` (the line), wired into `DraftSlot`'s quote row beside plan 353's Cc offer (`ReplyOffers`).
+- **Measured** (`workloads.perf.test.ts`, 50k threads, 20,000 sent messages in the way, a quiet machine): SQLite p95 27 ms found and 27 ms nowhere, longest hold 2.4 ms; IndexedDB p95 22 ms found and 25 ms nowhere, longest hold 4.8 ms. Under a load average near 20 the IndexedDB run measured 244 ms found: the gate is meant for a machine to itself.
+- **Screenshots:** Atelier and macOS, light and dark, the line alone and beside the Cc offer.
