@@ -3856,6 +3856,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "action.future.hint": "El correo nuevo se compara solo con la regla.",
   "action.future.forwarding": "Esta categoría reenvía correo, así que una regla escrita por IA no puede archivar en ella.",
   "action.future.exceptions": "Demasiadas excepciones para guardarlo como regla.",
+  "action.future.accounts": "Una regla no puede limitarse a varias cuentas. Para aplicarlo también al correo nuevo, pídelo de nuevo fuera de este espacio.",
   "action.apply.hint": "Nada cambia hasta que lo apliques.",
   "action.row.include": "Incluir {subject}",
   "action.region": "Vista previa de {summary}",

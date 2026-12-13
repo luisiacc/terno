@@ -200,7 +200,9 @@ const COMMAND_NOTICE = { refused: "action.refused", noCondition: "action.noCondi
 
 async function settleCommand(requestId: string, question: string): Promise<void> {
   const mine = () => useAsk.getState().running?.requestId === requestId;
-  const r = await client.call("ai.actionStart", { requestId, sentence: question, ...(useAsk.getState().conversationId !== null ? { conversationId: useAsk.getState().conversationId! } : {}), timezone: timezone() });
+  // plan 446 §3.7: the preview keeps to the window's space, from what it plans with to what Apply touches
+  const accounts = windowAccounts();
+  const r = await client.call("ai.actionStart", { requestId, sentence: question, ...(useAsk.getState().conversationId !== null ? { conversationId: useAsk.getState().conversationId! } : {}), timezone: timezone(), ...(accounts ? { accounts: [...accounts] } : {}) });
   if (!mine()) {
     // the page moved on while it looked: nothing keeps it
     if (r.status === "preview") void client.call("ai.actionCancel", { previewId: r.preview.previewId }).catch(() => {});

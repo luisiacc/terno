@@ -9,6 +9,7 @@ import { localized } from "./i18n";
 import { registerUndo, snack } from "./snack";
 import { installFocusIntent } from "./focus-intent";
 import { sendersInSentence } from "./rule-words";
+import { windowAccounts } from "./spaces";
 
 /**
  * Plan 162 (after ai162-r05): an action's result and its Undo stay 20 s (it was 8: gone before a batch of dozens could be
@@ -203,7 +204,9 @@ export async function applyPreview(): Promise<void> {
     if (!at || at === document.body) document.querySelector<HTMLElement>("[data-testid=thread-list] [data-keep-scroll=list]")?.focus({ preventScroll: true });
   });
   try {
-    const r = await client.call("ai.actionApply", { previewId: preview.previewId, jobId: job.jobId, future: s.future });
+    // plan 446 §3.7: the window's space now, so an account that left it since the preview is left alone
+    const accounts = windowAccounts();
+    const r = await client.call("ai.actionApply", { previewId: preview.previewId, jobId: job.jobId, future: s.future, ...(accounts ? { accounts: [...accounts] } : {}) });
     undoToken.resolve(r.undoToken);
     leavePreview();
     if (ruleOnly && !r.filterSaved) {

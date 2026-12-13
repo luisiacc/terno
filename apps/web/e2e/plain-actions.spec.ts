@@ -306,6 +306,37 @@ test.describe("actions in plain English (plan 143)", () => {
     await expect(page.getByTestId("action-apply")).toHaveText("Archive 3");
   });
 
+  test("plan 446: in a space of two accounts it acts there, and \"+ new mail too\" is off and says why", async ({ app: page, server }) => {
+    const db = sqlDb(server.backend.store);
+    const [first, second, outside] = db.all<{ id: number }>("SELECT id FROM accounts ORDER BY id").map((r) => r.id) as [number, number, number];
+    await server.backend.server.invoke("spaces.edit", { edit: { kind: "create", name: "Work", accounts: [first, second] } }, dev);
+    await server.backend.server.invoke("settings.update", { useSpaces: true }, dev);
+    // the same words in an account outside the space: never found, never moved
+    await ingestConversation(server, { subject: "Shipping delivery elsewhere 7781", count: 1, accountId: outside, now: E2E_NOW - 70 * DAY });
+    await withMail(page, server);
+    await focusList(page);
+    await page.keyboard.press("Control+1");
+    await expect(page.getByTestId("space-squares").locator("[aria-pressed=true]")).toHaveAccessibleName("Work");
+    await say(page, "From now on archive shipping delivery tracking");
+    await expect(page.getByTestId("action-apply")).toHaveText("Archive 3");
+    await expect(page.getByTestId("action-future-box")).toHaveAttribute("data-disabled");
+    await expect(page.getByTestId("action-future-box")).not.toHaveAttribute("data-checked");
+    await expect(page.getByTestId("action-future-reason")).toHaveText("A rule can't keep to several accounts. To keep this for new mail, ask again outside this space.");
+    if (SHOTS) {
+      await page.screenshot({ path: `${SHOTS}/space-rule-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.screenshot({ path: `${SHOTS}/space-rule-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    const filters = () => db.get<{ n: number }>("SELECT count(*) AS n FROM filters")!.n;
+    const before = filters();
+    await page.getByTestId("action-apply").click();
+    await expect(page.getByTestId("action-preview")).toBeHidden();
+    await expect.poll(() => db.get<{ in_inbox: number }>("SELECT in_inbox FROM threads WHERE subject = ?", "Your shipping notice 4411")?.in_inbox).toBe(0);
+    expect(db.get<{ in_inbox: number }>("SELECT in_inbox FROM threads WHERE subject = ?", "Shipping delivery elsewhere 7781")?.in_inbox).toBe(1);
+    expect(filters()).toBe(before);
+  });
+
   test("a new category says so, and Undo removes it empty", async ({ app: page, server }) => {
     await withMail(page, server);
     await say(page, "Send recruiters to a Recruiting category");

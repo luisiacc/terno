@@ -133,6 +133,30 @@ describe("where a question can go", () => {
   });
 });
 
+describe("a command in a space (plan 446 §3.7)", () => {
+  it("its preview is asked for in the window's space, and in every account with none", async () => {
+    const { getApp, setApp } = await import("~/state/app");
+    const was = getApp();
+    rpc.answer.set("ai.ask", { status: "command" });
+    rpc.answer.set("ai.actionStart", { status: "refused" });
+    const command = async () => {
+      rpc.calls.length = 0;
+      useAsk.setState({ running: null, conversationId: null, turns: [] });
+      askQuestion("Archive the invoices");
+      await vi.waitFor(() => expect(rpc.calls.some((c) => c.method === "ai.actionStart")).toBe(true));
+      return rpc.calls.find((c) => c.method === "ai.actionStart")!.params;
+    };
+    try {
+      setApp({ accounts: [{ id: 1 }, { id: 2 }, { id: 3 }] as never, settings: { ...was.settings, useSpaces: true } as never, spaces: [{ id: "w", name: "Work", accounts: [2, 1] }], spaceId: "w" });
+      expect(await command()).toMatchObject({ accounts: [1, 2] });
+      setApp({ spaceId: null });
+      expect(await command()).not.toHaveProperty("accounts");
+    } finally {
+      setApp({ accounts: was.accounts, settings: was.settings, spaces: was.spaces, spaceId: was.spaceId });
+    }
+  });
+});
+
 describe("a new question from the header (plan 270)", () => {
   it("starts the page again: New question ups `started`, so what was typed under the last one goes with it", () => {
     showing();

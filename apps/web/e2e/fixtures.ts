@@ -603,9 +603,9 @@ export async function navTo(page: Page, view: "inbox" | "starred" | "sent" | "ar
  * first. Returns the thread id.
  */
 /** `cc`: others on the conversation, copied on every message (a group thread) */
-export async function ingestConversation(server: DevServer, o: { subject: string; count: number; html?: number; unread?: number; mineFirst?: boolean; cc?: { name: string; email: string }[]; files?: Record<number, { filename: string; mime: string; size: number }[]>; /** who wrote message i instead of Yuki (not the user's) */ from?: Record<number, { name: string; email: string }>; /** what every message says instead of the campaign's paragraph */ says?: string; now: number }): Promise<number> {
+export async function ingestConversation(server: DevServer, o: { subject: string; count: number; html?: number; unread?: number; mineFirst?: boolean; cc?: { name: string; email: string }[]; files?: Record<number, { filename: string; mime: string; size: number }[]>; /** who wrote message i instead of Yuki (not the user's) */ from?: Record<number, { name: string; email: string }>; /** what every message says instead of the campaign's paragraph */ says?: string; /** the account it's in (the first one's by default) */ accountId?: number; now: number }): Promise<number> {
   const db = sqlDb(server.backend.store);
-  const acct = db.get<{ id: number; email: string }>("SELECT id, email FROM accounts ORDER BY id LIMIT 1")!;
+  const acct = (o.accountId === undefined ? db.get<{ id: number; email: string }>("SELECT id, email FROM accounts ORDER BY id LIMIT 1") : db.get<{ id: number; email: string }>("SELECT id, email FROM accounts WHERE id = ?", o.accountId))!;
   const key = o.subject.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const yuki = { name: "Yuki Gutiérrez", email: "yuki.gutierrez@acme.studio" };
   const me = { name: "Luis Cordero", email: acct.email };

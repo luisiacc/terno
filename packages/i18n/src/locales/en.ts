@@ -3918,6 +3918,7 @@ It contains none of your mail, contacts, settings or keys.
   "action.future.hint": "New mail is matched by the rule alone.",
   "action.future.forwarding": "This category forwards mail, so a rule written by AI can't file into it.",
   "action.future.exceptions": "Too many exceptions to keep as a rule.",
+  "action.future.accounts": "A rule can't keep to several accounts. To keep this for new mail, ask again outside this space.",
   "action.apply.hint": "Nothing changes until you apply this.",
   "action.row.include": "Include {subject}",
   "action.region": "Preview of {summary}",

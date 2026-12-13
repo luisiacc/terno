@@ -1,5 +1,5 @@
 import { savesRuleOnly } from "@terno/core";
-import type { ThreadSummary } from "@terno/core";
+import type { ActionKeep, ThreadSummary } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Checkbox } from "@terno/ui/components/checkbox";
@@ -32,6 +32,9 @@ const Line = ({ children, testId }: { children: ReactNode; testId?: string }) =>
 );
 
 const Dot = () => <span aria-hidden>·</span>;
+
+/** Why "+ new mail too" can't be ticked (plan 446: a space of several accounts, which no rule can name) */
+const KEEP_REASON = { forwarding: "action.future.forwarding", exceptions: "action.future.exceptions", accounts: "action.future.accounts" } as const satisfies Record<Extract<ActionKeep, { kind: "disabled" }>["reason"], string>;
 
 /**
  * Plan 162 (after ai162-r01): what the search found, from its rows, no model: who sent them (with how many), their dates and
@@ -368,7 +371,7 @@ export function ActionRule({ variant }: { variant: "reader" | "list" }) {
                 {t("action.future")}
               </label>
               {future && <p className="text-xs text-muted-foreground" data-testid="action-future-hint">{t("action.future.hint")}</p>}
-              {preview.keep.kind === "disabled" && <p className="text-xs text-muted-foreground" data-testid="action-future-reason">{t(preview.keep.reason === "forwarding" ? "action.future.forwarding" : "action.future.exceptions")}</p>}
+              {preview.keep.kind === "disabled" && <p className="text-xs text-muted-foreground" data-testid="action-future-reason">{t(KEEP_REASON[preview.keep.reason])}</p>}
             </div>
           )}
         </div>
