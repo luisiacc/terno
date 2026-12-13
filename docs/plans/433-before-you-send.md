@@ -36,9 +36,9 @@ Each takes plain data and returns a finding or nothing. No AI, no requests.
 - **Words** (en / es), people named by first name as plan 353 does ("Ana and Ben", "Ana and 2 others"; "Ana y Ben", "Ana y 2 más"; full names when two share a first name):
   - "Ben replied 3 minutes ago · Read it" / "Ben respondió hace 3 minutos · Leer"
   - "You mention an attachment, but nothing is attached · Attach a file" / "Mencionas un adjunto, pero no hay nada adjunto · Adjuntar un archivo"
-  - "Ana wasn't on the earlier messages quoted below · Remove quoted text" / "Ana no estaba en los mensajes anteriores citados abajo · Quitar la cita (the quote toggle's own `compose.quote.remove`)" (plural: "weren't" / "no estaban").
+  - "Ana wasn't on the earlier messages quoted below · Remove quoted text" / "Ana no estaba en los mensajes anteriores citados abajo · Quitar la cita (the quote toggle's own `compose.quote.remove`)" (plural: "weren't" / "no estaban"). *After the UI rating:* "Ana will see the earlier messages quoted in this reply" / "Ana verá los mensajes anteriores citados en esta respuesta" ("Cy and Dan will see …" / "verán"), since the folded quote sits above the line, not below.
   - The time is `Intl.RelativeTimeFormat` ("just now", "3 minutes ago", "yesterday"). It's worked out from a clock the line holds (the React Compiler reuses a render whose inputs didn't change, so `Date.now()` inside it would freeze), moved on once a minute only while a "replied" line under an hour old is on screen.
-- **Ink:** the sentence in `text-muted-foreground`, the action BoardUI's Link Button (`Button variant="link-secondary"`, `text-xs`), the × the existing `CloseButton` (`size="2xs"`, named "Dismiss" / "Ocultar este aviso"). No icon (the foot's lines have none), no box, no wash.
+- **Ink:** the sentence in `text-muted-foreground`, the action BoardUI's Link Button (`Button variant="link-secondary"`, `text-xs`), the × the existing `CloseButton` (`size="2xs"`, named "Dismiss" / "Ocultar este aviso"; after the UI rating "Don't show this again for this draft" / "No volver a mostrar en este borrador", with a tooltip in the same words). No icon (the foot's lines have none), no box, no wash.
 - **Live, never blocking.** The line follows the draft as it changes; Send is never stopped and nothing opens. Undo send (plan 182) stays the net. Not while sending, or in Review drafts' recovery. The words are said once by a polite live region as a line appears or changes kind, never per keystroke nor as its minutes move. A line that goes while one of its buttons has focus (a file came another way, the reply was read elsewhere) hands focus to the text (its ref lets go before it leaves the page).
 
 ### The fixes
@@ -137,3 +137,32 @@ Not taken: 2 (an image taken out of the text comes back as a chip after a reload
 
 `/private/tmp/claude-501/-Users-Luis-projects-emailclient/e1003130-9d03-444b-a165-e7e8915a5e7a/scratchpad/screens/433/`: the replied line, after Read it, the quote line, the attachment line and its hover, in light and dark, macOS and Atelier styles. Checked in them: the line's text starts on the body's content line (0 px off in both styles), its × centres over Discard's glyph, and its " · " spacing matches "Quoted text removed · Add it back" above it.
 
+
+## After the UI rating
+
+The council set's rating (`/tmp/terno-scratch/rating/council-r01`) and the owner's picks from it (2026-12-13). Each change has a test that fails without it.
+
+- **Copy.** "Cy will see the earlier messages quoted in this reply", plural "Cy and Dan will see …" (es "verá" / "verán"): the folded quote sits above the line, so "below" read wrong. "Read it" stays.
+- **One look with plan 434's file offer** (`composer/offer-line.tsx`): the action is BoardUI's Link Button in the ink and weight of "Read it" (`OfferAction`), and the × is the close button with a tooltip worded like its accessible name (`OfferClose`), at the line's end. Each action and × answers the pointer at least 24 px tall: a transparent box past the glyph, so neither the text's look nor its line moves (e2e `hits24`). This line's × reads "Don't show this again for this draft" (es "No volver a mostrar en este borrador"), not "Dismiss".
+- **⌘Z after Remove quoted text** took back the typing before it: the removal is a draft edit, invisible to ProseMirror's history. It now leaves a step outside the text (`composer/outside-step.ts`) that Undo in the text takes first while the document is as it was. Typing since, a newer step, the editor going and recipients changed since all end it.
+- **A live resize** (1440×900 down to 1100×700 with the reply open) left the composer's end off screen with the sticky Send foot over its To row. That was a real bug, not a capture artefact: the browser keeps the scroll offset as the reader shrinks. A window already at 1100×700 when the reply opens showed everything. `keepComposerOnResize` (`lib/reader-scroll.ts`) watches the reader's size and its column's. While the composer's end was in view, a shrink brings it back, never past the composer's own top. It uses no timer.
+
+### What Codex's code review changed (round 1)
+
+Eleven findings across 433–435. For this plan:
+
+1. **The quote's own Remove button** dropped focus as it went, so ⌘Z missed the text. It now gives the caret back to the text.
+2. **The format bar's Undo** ran ProseMirror's undo directly, and was disabled with no typing history. Both now go through one path: the controller's `run("undo")` takes the outside step first, and the bar reads it (`hasOutsideStep`).
+3. **A stale step** could bring the quote back after someone was added to Cc, or after the draft was left and reopened. The step checks the recipients are as they were, and the editor drops it as it goes (`dropOutsideStep`).
+4. **Typing on both sides of the removal** could group into one undo step. The step closes ProseMirror's history group (`stepBetween`).
+5. **The resize keeper** acted only on a shorter reader. A narrower one wraps lines too, and a reply already scrolled past its top kept nothing. Both are now handled: a reply scrolled past its top keeps its end.
+
+Tests: `outside-step.test.ts`, `lib/remove-quoted-text.test.ts` (recipients), before-send.spec (⌘Z from the line and from the quote's button, the format bar's Undo, the × named, tipped and 24 px), compose.spec (the resize, height and width).
+
+### What Codex's code review changed (round 2, the last)
+
+1. **A Cc added and then removed by hand** put the recipients back as they were, and the step came back to life. A subject edit left it alive too. The step now watches its draft, and any later change to the recipients, the subject or the quote ends it, even one put back by hand. Saves and UI changes leave those fields alone.
+2. **The format bar's Undo stayed enabled** for a step that could no longer act, after Add it back or a Cc edit. The step's end now tells the format bar (`stepBetween`), so the button reads what Undo would do.
+3. **A narrower reader could push a focused caret** under the reader's head. The correction now stops at the caret's clearance. There's no automated test for this: it needs a long reply laid out in a real browser, and the resize scenario covers the common case.
+
+Tests: `lib/remove-quoted-text.test.ts` (a Cc put back by hand, a subject edit, Add it back first).

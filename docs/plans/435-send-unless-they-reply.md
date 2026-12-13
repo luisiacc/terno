@@ -42,9 +42,9 @@ Spanish: **No enviar si responden**.
 
 One quiet addition, never a new element:
 
-- **Drafts strip**, the scheduled row and its dropdown item: the time reads "Fri 9:00 AM · unless they reply" (es "vie 9:00 · salvo que respondan"), in the same muted ink. Its accessible name says it too.
+- **Drafts strip**, the scheduled row and its dropdown item: the time reads "Fri 9:00 AM · unless they reply" (es "vie 9:00 · salvo que respondan") (*after the UI rating* in the snack's format: "Tomorrow at 8:00 AM · unless they reply"), in the same muted ink. Its accessible name says it too.
 - **Reader**, the "Reply scheduled · Fri 9:00 AM" line: "Reply scheduled · Fri 9:00 AM · unless they reply".
-- **The scheduled send's picker**, under "Sends Fri, Dec 18 at 9:00 AM": "Won't send if they reply first." (es "No se enviará si responden antes."). While it's held at its time for a check (§4): "Checking for a reply before it goes." (es "Comprobando si respondieron antes de enviarlo.").
+- **The scheduled send's picker**, under "Sends Fri, Dec 18 at 9:00 AM": "Won't send if they reply first." (es "No se enviará si responden antes.") *After the UI rating* that line is one: "Sends tomorrow at 8:00 AM unless they reply" (es "Se envía … salvo que respondan"), the one short phrase used everywhere. While it's held at its time for a check (§4): "Checking for a reply before it goes." (es "Comprobando si respondieron antes de enviarlo.").
 - **Another device's send** (`ElsewhereRow`/`ElsewhereItem`): the same "· unless they reply" after its time.
 
 ### 3. The cancel rule
@@ -184,3 +184,25 @@ Not changed:
 
 - **Send now skips the check** (owner, 2026-12-12: "'send now' should skip checks yes and send now"). `scheduled.reschedule` takes `now: true` from a scheduled send's Send now; the scheduler remembers it for that moment and sends without waiting for a mail check. A plain new time still waits. A reply that already cancelled it has cancelled it; Send now doesn't bring it back.
 - **The snack says the condition** ("Will send tomorrow at 8:00 AM unless they reply"), so the person knows it was taken.
+
+## After the UI rating
+
+The council set's rating (`/tmp/terno-scratch/rating/council-r01`) and the owner's picks from it (2026-12-13). Each change has a test that fails without it.
+
+- **One phrase, one time format.** The switch says "Don't send if they reply". Its state is "unless they reply", on the time's own line wherever a waiting reply is described: the strip, the reader's "Reply scheduled · Tomorrow at 8:00 AM · unless they reply" (its dots alike, one span each), the picker's "Sends tomorrow at 8:00 AM unless they reply" (no second note; only "Checking for a reply before it goes." while held), and other devices' rows and popover. The snack already said it this way. The time is `reminderAt` (`packages/client/src/when.ts`), the snack's "tomorrow at 8:00 AM" capitalised where it starts a line. `scheduledWhen`/`scheduledParts` (`lib/scheduled.ts`) build it once for every place.
+- **The strip's row** cut the time to "Tomorrow…" at 1440 and 1100 px while the subject kept its width. The subject now gives way first, and the time and its condition read whole (e2e at both widths).
+- **The switch's off track** was about 1.2–2:1 against the menu in light palettes. It is the shared `switch-off` token now (packages/ui; BOARDUI.md says so), at least 3:1 on the background, a card, the menu, the accent and the menu's highlight in every palette, custom ones too. It is the control edge where that already holds (Graphite's dark, and Atelier's dark, which is Graphite's). Elsewhere it is the menu stepped toward the ink to 3.1:1, which leaves room for sRGB rounding. Graphite's light track moves from its control edge to that ink, since its edge falls under 3:1 on a lit menu row.
+- **The switch's row showed no keyboard place** when the menu was opened with a shortcut, since it was gated on Tab (`has-focus-visible`). The times above light on any focus, as a menu's rows do, and the row now matches them in every style.
+
+### What Codex's code review changed (round 1)
+
+- **#6 The row's highlight** was the accent, which is the popover itself in Gruvbox's and Catppuccin's darks. The picker's rows now light in the menu's highlight, as a menu panel's do (`MENU_PANEL`'s remap). The e2e checks the lit row differs from the menu in Gruvbox Dark too.
+- **#7 Relief's rim** was translucent over its sunk track, about 2.75:1 on a lit row in Dracula. The token is opaque now, so what's under it can't pale it.
+- **#8 At the list's narrowest** with a cross-year date, the time could overflow. The subject now shrinks all the way first (`shrink-999`), and only then is the time cut. It isn't wrapped onto a second line (one row stays one line).
+- **#9 A custom palette's file** that set `switch-off` itself wasn't checked. The import's warnings now include it (`theme-file.test.tsx`).
+- **#11 A new time** for a waiting reply said "Will send …" without its condition. It now says "Will send … unless they reply".
+
+### What Codex's code review changed (round 2, the last)
+
+- **#5 The strip's dropdown items** kept the time unshrinkable. They now give way as the rows do: the subject first, the time last. This is layout only, so no new test: it needs the list at 300 px with a second draft and a cross-year date.
+- **#4 Not changed:** a custom palette that sets `switch-off` translucent, used in Relief, composites its rim over the sunk track to about 2.8:1, and the import's warning reads the pair flat. It needs a hand-written translucent track and Relief at once. The built-in tokens are opaque, and a later custom-palette pass can require opacity.

@@ -131,7 +131,7 @@ It sits in the quote row's aside, as "Add Ana to Cc" does: at the row's far end,
   - Draft work runs (`beginDraftWork`), and the draft shows "Adding attachments…" (`useAttachmentUploads`) while it does, so Send waits for it.
   - If the bytes aren't on this device, they're fetched from the user's own mail server first: `attachments.retry` for the message it came with, then `attachments.sentFiles` again with `only` (that one message) for its `assetId`, the part found again by what it is and its place among twins (`findPartAgain`).
   - Each part is confirmed with `attachments.info` (name, type, size and content id unchanged).
-  - It then joins through `attachStoredFiles` (in `withDraftFiles`, the shell `attachFiles` runs in: the budget re-checked against the draft as it is, the draft still a reply to the same message, to people who all had the file), and the draft is saved.
+  - It then joins through `attachStoredFiles` (in `withDraftFiles`, the shell `attachFiles` runs in: the budget re-checked against the draft as it is, the draft still a reply to the same message, whoever it goes to now: see After the UI rating), and the draft is saved.
   - Focus goes back to the body when it was on the line (or nowhere); someone who moved elsewhere keeps their place.
   - **Errors** (plain English):
     - "Couldn't get Proposal.pdf from your mail server. Try again." (es "No se pudo traer Proposal.pdf de tu servidor de correo. Inténtalo de nuevo.")
@@ -194,7 +194,7 @@ It sits in the quote row's aside, as "Add Ana to Cc" does: at the row's far end,
   - an error shows the snack;
   - dismiss hides the line;
   - removing the chip brings the line back;
-  - a recipient who never had the file hides the line;
+  - someone added to the reply keeps the line (after the UI rating);
   - focus returns to the text only from the line.
 - **attachments tests** stay green after the `withDraftFiles` extraction.
 - **e2e (`compose.spec.ts`, one scenario on the shared page):**
@@ -230,7 +230,7 @@ It sits in the quote row's aside, as "Add Ana to Cc" does: at the row's far end,
 
 Twelve points. Eleven are taken; they change the design above as follows.
 
-1. **Who may receive the file.** The offer shows only while every address on the draft (To, Cc and Bcc) was a recipient of the message that carried the file. This is checked live as the recipients change, and again when Attach lands. A reply-all to people who never had the file, or a Reply-To that goes elsewhere, offers nothing. That's why `SentFiles` carries each message's recipients.
+1. **Who may receive the file.** The offer shows only while every address on the draft (To, Cc and Bcc) was a recipient of the message that carried the file. This is checked live as the recipients change, and again when Attach lands. A reply-all to people who never had the file, or a Reply-To that goes elsewhere, offers nothing. That's why `SentFiles` carries each message's recipients. *After the UI rating the owner reversed this:* the line no longer disappears when someone is added ("it should not disappear"; earlier "no warn"), so neither the line nor Attach asks who had the file. The file is still one sent to the person asking (the candidates, section 3).
 2. **"You sent it" means sent.** Rows qualify on `is_sent = 1`, and not a draft, Spam or Trash. An unconfirmed local copy is excluded: a `local:` provider id without `sent_confirmed`, which covers a queued or failed send.
    - Not plan 204's `TRUSTED_SENT`: that rule leaves out IMAP mail sent from another client, and that file is still the user's own.
    - A forged message claiming my address would also have to name the asker as its recipient and carry a matching file. It lands in Spam, which is excluded.
@@ -300,3 +300,17 @@ The store method is `attachments.sentFiles({ accountId, replyTo, threadId, only?
 1. **Someone added after Attach** who never had the file: no warning ("no warn"). It's an ordinary attachment by then.
 2. **× sticks** ("it should stick if it wasn't closed"): the line shows until it's put away, and a × keeps it away for that draft through a restart. It's kept with the draft in plan 433's checks (`DraftChecks.sentFile`: the ids of the messages whose ask it answered, newest 50), so no schema change; a reply turned to answer another message asks again. The session-only map is gone.
 3. **Both offers, little room** (owner, with a screenshot of the pair wrapped under "Show quoted text"): the file offer stays on the quote's line and "Add … to Cc" wraps under it. The two are the quote row's own items (no group), the row `justify-end` with the toggle `mr-auto`, and the right edge (plan 353's 1.5 past the padding) is the row's, not each offer's. Where even the file's line can't sit beside the toggle (Spanish at 900 px), it wraps under it and Cc under that. e2e: a scenario narrows the window until Cc wraps and checks the file still on the toggle's line, both ending where Discard does.
+
+## After the UI rating
+
+The council set's rating (`/tmp/terno-scratch/rating/council-r01`) and the owner's picks from it (2026-12-13). Each change has a test that fails without it.
+
+- **The offer stays when someone is added** (the owner: "it should not disappear"; earlier "no warn"). Today the line showed only while everyone on the draft had received the file (`reachesOnlyThoseWhoHadIt`), so "Add Bob to Cc" made it vanish. That condition is gone from both the line and Attach's guard. The same account and the message it answers still decide (revision 1 above is reversed). Unit test: someone added keeps the line, and Attach still joins the file. e2e: "Add Bob to Cc" keeps the offer.
+- **One look with plan 433's line:** Attach is in the ink and weight of "Read it", and the × sits at the end of the file's offer with a tooltip in its name's words ("Don't suggest Proposal_v3.pdf"). Side by side with "Add … to Cc", a wider gap (12 px) with a hairline halfway across it parts the two, so the × is plainly the file's. The hairline is drawn outside the layout and only while the two share a line, so it never changes what wraps. Wrapped, Cc sits under the file as the owner asked, with no hairline. Every action and × hits at least 24 px tall.
+- **The chip read "Proposal_v3.pdf193 B"**: its two spans had no space between them, now one is there (as read and as read aloud).
+- **Clicking the offered file's name showed nothing**: not a bug. It opens the file outside the app, as the reader's attachments do (a new tab on the web, the system's app on the desktop), and the e2e "the name opens the file" holds.
+- **A live resize** left the offer under the sticky foot. See plan 433's After the UI rating (`keepComposerOnResize`).
+
+### What Codex's code review changed (round 1)
+
+- **#10 The hairline** measured the Cc button found at first. When "Add … to Cc" swapped elements (its tooltip gone as the people fell to two), a hairline could stay beside a Cc that had wrapped. `ReplyOffers` now keeps both elements in state through callback refs, so the measuring follows them (a unit test with laid-out boxes).
