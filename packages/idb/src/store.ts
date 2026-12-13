@@ -1,6 +1,7 @@
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
 import { decidedByPerson, mergedOutcome, ruleCanPlace, ruleNote, withoutJoinMessages, type SyncChange } from "@terno/store";
-import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentRefs, readPassages, readThreadContext, type SentRef } from "@terno/store";
+import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentFiles, rankSentRefs, readPassages, readThreadContext, SENT_FILES_MAX, type SentRef } from "@terno/store";
+import { sentFileIds, sentFilesAsker, sentFilesInSlice, sentFilesParts, type SentFilesFound } from "./sent-files";
 import { ClosedOrder } from "./closed-order";
 import { actOnItems, decidedItems, fromOf, itemIdentities, itemMembers, linkItems, liveAmong, restoreItems, needsCount, needsWalk, type NeedsWalk, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
 import { actOnWaiting, applySyncedWaiting, recentWaiting, restoreWaiting, waitingDonePage, waitingMoments, waitingRows } from "./waiting-acts";
@@ -1774,6 +1775,19 @@ export class IdbMailStore implements MailStore {
     info: async (accountId, id) => this.read(() => assetRef(assetRow(idbAssets(this.db), accountId, id))),
     read: async (accountId, id, index) => this.exclusive(async () => { assetRow(idbAssets(this.db), accountId, id); if (!Number.isSafeInteger(index) || index < 0) throw assetError(); const key = `${id}:${index}`; await readLazy(this.idb, this.db.table("attachment_bytes"), [key]); return idbAssets(this.db).chunk(key) ?? null; }),
     discard: async (accountId, id) => this.command(() => { const db = idbAssets(this.db); assetRow(db, accountId, id, false); if (db.pinned(id)) throw assetError(); db.remove(id); }),
+    // plan 434: the account's sent index walked whole, in slices (an unordered set: no newest page to stop at)
+    sentFiles: async (p) => {
+      const asker = await this.read(() => sentFilesAsker(this.c, p.replyTo, p.accountId));
+      if (!asker) return [];
+      const found: SentFilesFound = [];
+      const ids = p.only !== undefined ? [p.only] : await this.read(() => sentFileIds(this.c, p.accountId));
+      for (let i = 0; i < ids.length; i += WRITING_SLICE_ROWS) {
+        if (i) await this.o.platform.yield();
+        await this.read(() => sentFilesInSlice(this.c, ids.slice(i, i + WRITING_SLICE_ROWS), { accountId: p.accountId, asker }, found));
+      }
+      const ranked = rankSentFiles(found, p.threadId, Math.min(p.limit, SENT_FILES_MAX));
+      return this.read(() => sentFilesParts(this.c, ranked));
+    },
   };
 
   private copyOp(op: import("@terno/store").OpRow | null): import("@terno/store").OpRow | null {

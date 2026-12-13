@@ -40,6 +40,7 @@ import { mergeBefore, sameImapLocations, reaffirmSavedFlagIntent, acceptFlagObse
 import { bindSqlPromotedFlags, sqlFlags } from "./flag-intents";
 import { appendAsset, assetError, assetRef, assetRow, createAsset, ASSET_CLEANUP_STEPS, cleanupAssets, validateAssetCreation, linkAssets, sealAsset, stageAttachments, validateAssets } from "@terno/store";
 import { sqlAssets, replaceAttachments } from "./attachments";
+import { sentFiles } from "./sent-files";
 import { categoryOf, FORWARD_MAX_AGE_MS, ruleAwaitsBody, senderVetoed, sparesCorrespondents, type MessageTerm, type Address, type Filter, type FilterAction, type FilterRule, type ThreadAction, type ThreadSummary } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -1108,6 +1109,7 @@ export class SqlMailStore implements MailStore {
     info: async (accountId, id) => assetRef(assetRow(sqlAssets(this.db), accountId, id)),
     read: async (accountId, id, index) => Promise.resolve().then(() => { assetRow(sqlAssets(this.db), accountId, id); if (!Number.isSafeInteger(index) || index < 0) throw assetError(); return sqlAssets(this.db).chunk(`${id}:${index}`) ?? null; }),
     discard: async (accountId, id) => this.db.tx(() => { const db = sqlAssets(this.db); assetRow(db, accountId, id, false); if (db.pinned(id)) throw assetError(); db.remove(id); }),
+    sentFiles: (p) => sentFiles(this.db, p, this.yieldTo),
   };
 
   private copyOp(op: import("@terno/store").OpRow | null): import("@terno/store").OpRow | null {

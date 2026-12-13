@@ -1409,6 +1409,8 @@ export const contract = {
   /** plan 185, agents only: the same, plus a copy for the agent to read with its own tools */
   "attachments.agentFile": m<AgentAttachment & { path: string }>()(agentAttachmentRequest, { timeoutMs: 120_000 }),
   "attachments.discard": m<{ ok: true }>()(assetRequest),
+  /** plan 434, renderer-only (what the user sent whom is mail content): the files sent the person `replyTo` is from */
+  "attachments.sentFiles": m<{ sent: import("../file-ask").SentFiles[] }>()(z.object({ accountId: id, replyTo: id, threadId: id, only: id.optional(), limit: z.number().int().min(1).max(50) }).strict()),
 
   "drafts.save": m<Draft | null>()(
     z.object({

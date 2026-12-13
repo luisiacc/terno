@@ -622,6 +622,12 @@ export interface MailStore {
     read(accountId: number, assetId: string, index: number): Promise<string | null>;
     /** Only orphan assets; pinned draft/message/op assets cannot be removed. */
     discard(accountId: number, assetId: string): Promise<void>;
+    /**
+     * Plan 434: the messages this account sent the person `replyTo` is from (To, Cc or Bcc), with their files, newest
+     * first (sent-files.ts says which and how far). None when that message can't ask (mine, Spam, Trash, a list's, bulk).
+     * `only`: that one message (its files read again after a capture).
+     */
+    sentFiles(p: { accountId: number; replyTo: number; threadId: number; only?: number; limit: number }): Promise<import("@terno/core").SentFiles[]>;
   };
 
   compose: {

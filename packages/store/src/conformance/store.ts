@@ -13,6 +13,7 @@ import { defineSearchConformance } from "./search";
 import { defineSearchStateConformance } from "./search-state";
 import { defineDraftRecoveryConformance } from "./draft-recovery";
 import { defineAttachmentConformance } from "./attachments";
+import { defineSentFilesConformance } from "./sent-files";
 import { defineFactsConformance } from "./facts";
 import { defineReminderConformance } from "./reminders";
 import { definePinConformance } from "./pins";
@@ -94,6 +95,7 @@ function corpusOf(s: StoreSnapshot): SearchCorpus {
  */
 export function defineStoreConformance(name: string, harness: StoreHarness): void {
   defineAttachmentConformance(name, harness);
+  defineSentFilesConformance(name, harness);
   defineDraftRecoveryConformance(name, harness);
   defineFlagIntentConformance(name, harness);
   defineDurableFlagIntentConformance(name, harness);

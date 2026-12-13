@@ -11,6 +11,7 @@ export * from "./registry";
 export * from "./autocomplete-source";
 
 export * from "./attachments";
+export * from "./sent-files";
 export * from "./attachment-repo";
 export * from "./provider-cooldown";
 

@@ -147,6 +147,15 @@ export function createHandlers(b: Backend): Handlers {
     attachmentCalls++;
     try { return await work(); } finally { attachmentCalls--; }
   };
+  // plan 434: the composer's look for a file the user sent before, the renderer's alone, one at a time on its own count
+  // (it starts by itself when a reply opens: never in the slots the user's reads and uploads share)
+  let sentFileCalls = 0;
+  const sentFilesCall = async <T,>(origin: string, work: () => Promise<T>): Promise<T> => {
+    if (origin !== "renderer") throw new RpcError("FORBIDDEN", L("attachments.unavailable"));
+    if (sentFileCalls >= 1) throw new RpcError("UNAVAILABLE", L("attachments.busy"));
+    sentFileCalls++;
+    try { return await work(); } finally { sentFileCalls--; }
+  };
   // plan 185: agents read files on their own budget (two calls at once), never taking the user's
   let agentAttachmentCalls = 0;
   const agentAttachmentCall = async <T,>(origin: string, work: () => Promise<T>): Promise<T> => {
@@ -1510,6 +1519,7 @@ export function createHandlers(b: Backend): Handlers {
     "attachments.seal": (p, ctx) => attachmentCall(ctx.origin, async () => { await store.attachments.seal(p.accountId, p.assetId); return { ok: true as const }; }),
     "attachments.info": (p, ctx) => (ctx.origin === "mcp" ? agentAttachmentCall : attachmentCall)(ctx.origin, () => store.attachments.info(p.accountId, p.assetId)),
     "attachments.read": (p, ctx) => (ctx.origin === "mcp" ? agentAttachmentCall : attachmentCall)(ctx.origin, async () => ({ dataBase64: await store.attachments.read(p.accountId, p.assetId, p.index) })),
+    "attachments.sentFiles": (p, ctx) => sentFilesCall(ctx.origin, async () => ({ sent: await store.attachments.sentFiles(p) })),
     "attachments.agentLocate": (p, ctx) => agentAttachmentCall(ctx.origin, () => locateForAgent(b, p)),
     "attachments.agentFile": (p, ctx) => agentAttachmentCall(ctx.origin, async () => {
       const files = b.agents?.files;
