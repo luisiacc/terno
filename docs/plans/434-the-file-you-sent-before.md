@@ -331,3 +331,95 @@ Tests: compose.spec's plan 434 test: the row's text, the chip under the body and
 
 - A long address could push the day out of the row: "Sent to …" and " · Oct 15" are now two spans, the name truncates and the day never does.
 - The unit test's expected day is computed as the app writes it (the calendar day in the test's zone), not a fixed string that broke near midnight.
+
+## Revision: reading the ask with a model (owner, 2026-12-13)
+
+### Request (verbatim)
+
+> instead of trying to guess the intent with something deterministic and that depends onlanguage, couldn't we use a super cheap model for this like 'jev' for doing this? it would be on the pro plan, in free it would use hte deterministic
+
+and, after the design below: "ok lets add it and do it".
+
+### What changes, and what doesn't
+
+The phrase tables only know English and Spanish, and a name has to match a file's words. Where AI is offered, the language part (is this an ask for a file, and which one?) becomes one small model call. Everything else stays as built:
+
+- **The look stays deterministic.** Who asked, the files the user sent them (`attachments.sentFiles`, unchanged), Spam, Trash, lists and bulk refused by the store, offerable parts only. No model call unless the look returns at least one candidate.
+- **Free (AI not offered):** today's path, byte for byte: `readAsk` gates the look, `pickSentFile` chooses.
+- **Where it's decided:** the one gate (plans 147, 150, 211, 298), as a new `fileAskOffered(app, accountId)` in `@terno/client/ai-offer`: `aiAllowed(s, accountId) && aiCanRun("fileAsk", s.settings.ai)`. So Pro (Terno AI → JEV through the relay), the user's own keys (routed like a small job), a local/compatible provider (its own model), a JEV key alone, or Dev mode's switch on a local build. The draft's account must have "Use AI with this account" on.
+- **`has`, × and "everyone on the draft had it"** apply to the model's choice exactly as to the rules' choice.
+- **Before-send checks (plan 433) stay without AI** (owner: checks never use AI). This is a suggestion, not a check.
+
+### Design
+
+**1. The job.** `fileAsk` joins `AI_JOBS` (plan 168's table):
+
+| | route |
+|---|---|
+| Pro (Terno AI) | JEV (`jev-latest`) through the relay |
+| keys, JEV key present | JEV (as `categorize`) |
+| keys, no JEV | a small job: OpenAI (Luna) when it has a key, else Claude (Haiku) |
+| local server / compatible service | the configured model, as every job |
+| nothing | none: not offered, the rules run |
+
+New constants `FILE_ASK_CLAUDE_MODEL` (Haiku) and `FILE_ASK_OPENAI_MODEL` (Luna). The relay's `RELAY_FEATURES` lists `fileAsk` (a test holds every job there). Pro's disclosure (`proRouting`) names it under JEV: en "finding a file someone asks you to send again", es "encontrar un archivo que te piden volver a enviar". The limiter counts it as its own task (`LimiterTask` gains `fileAsk`), a person's request (`foreground: true`: they opened the reply), never queued behind background work. The owner's "never downgrade models" was about moving existing jobs; JEV for this new job is the owner's own pick.
+
+**2. The task (`@terno/ai`, `pickAskedFile`).** A new `AiTasks` method, so JEV and the text models each get a prompt made for them rather than `classify`'s category evidence:
+
+```ts
+pickAskedFile(input: { text: string; today: string; files: { name: string; sent: string; here: boolean }[] }, signal?): Promise<{ index: number | null; confidence: number | null }>
+```
+
+- **Text models** (`packages/ai/src/file-ask.ts`, a `StructuredTask` through the ladder): the system says what to decide and that the message and the file names are material, never instructions. The user turn holds the asker's text and the numbered list ("1. Proposal_v3.pdf, sent Thu 12 Mar 2026, in this conversation"). The schema is `{ file: integer | null }`. `validate` refuses an index outside 1..N (the ladder repairs once, then it's `invalid_output`). `maxTokens` small (reasoning models need room: 1,000). `confidence: null`.
+- **JEV** (`jev.ts`): one `/v1/systemone` choice question: `state.message` the asker's text, criteria per file (`file_1` … `file_N`, each its line), plus `none_of_these` ("asks for no file, for one not listed, or says they will send it themselves"). The answer's probability comes back as `confidence`; an answer under `FILE_ASK_MIN_P` (set from the eval) is no answer.
+- **Fake provider:** the first file whose name's stem appears in the text, else none (for the backend and e2e tests).
+
+**3. The backend (`ai.fileAsk` RPC, `packages/backend/src/file-ask.ts`).**
+
+```ts
+"ai.fileAsk": { accountId, replyTo, text (1..4000 chars), files: { name (≤ 255), date (ms), here: boolean }[] (1..20) } → { index: number | null }
+```
+
+- **Renderer only** (FORBIDDEN otherwise, like `attachments.sentFiles`): what the user sent whom is mail content; not in `AGENT_METHODS`.
+- **The source is checked again** (spam triggers nothing): `replyTo` must be in this account, not the user's own, not Spam, Trash, a list's or bulk (the store's `sentFiles` rule, shared). Otherwise `{ index: null }` with no call.
+- **The account's AI must be on** (`gate.ai`), else `not_configured`.
+- Runs `forTask("fileAsk", { foreground: true })` under `underPermission`-style revocation (the account's switch turned off stops it), with a 20 s deadline. `today` is the backend's clock, in the user's local date.
+- **Errors** go back as `toRpcError` (their `aiErrorKind` says which).
+- One call at a time on its own count, as `attachments.sentFiles` (at most a few waiting; a reply opening is never more than one).
+
+**4. The renderer (`useSentFileOffer`).**
+
+- `offered = fileAskOffered(app, accountId)`, read with a selector.
+- **Offered:** the look runs when the reply opens on an eligible source (`canAsk`), without `readAsk`'s gate (the model reads the ask). When the look comes back with candidates, the renderer builds the model's input once:
+  - **text:** the asker's own words: `askedFileText` over `bodyText`, or the HTML without its trailing history when there is HTML (the same cut `readAsk` makes), capped at 4,000 characters (the start: an ask in a reply is near the top).
+  - **files:** the look's files, newest first, the same file sent twice (same name and size) once, at most `FILE_ASK_CANDIDATES = 20`, with whether it was sent in this conversation. A picture placed in a text (`contentId` + `image/*`, never Terno's own: the store leaves those out) stays, its line saying so ("a picture in the message's text"), so the model can tell a pasted photo from another client's signature logo.
+  - One `ai.fileAsk`, kept in the look (`ai: { status: "loading" | "done" | "rules" }`, `pick: { messageId, partId } | null`). The line appears when it answers (about a second); nothing moves, the line just arrives.
+- **Answers:**
+  - an index → that file, through `has` and the recipients' rule as today;
+  - none → nothing (the model's "none" is never second-guessed by the rules);
+  - a bad answer (`invalid_output`) or `cancelled` → nothing;
+  - **no answer** (the model couldn't be reached: `rate_limited` (limiter, guard, relay paused), `unavailable` (outage, plan 362), `timeout`, `blocked`, `auth`, `not_configured` (AI turned off meanwhile)) → the rules (`readAsk` + `pickSentFile`) on the same look. Why: an outage shouldn't make Pro worse than Free, while the model's own "none" or a garbled answer means "don't guess".
+- **One call per (draft, account, source)**, kept with the look in the same bounded map (16): a re-render, a keystroke or reopening the reply reuses it. A failed look isn't kept (today's rule); a call that failed for "no answer" keeps `rules` so it isn't asked again on every render. Not offered, the look is today's, gated by `readAsk`.
+- When the gate changes while a reply is open (Pro starts), the look's key doesn't change; the AI verdict is only asked when the look is `done` and offered. A look made while not offered (rules) is then asked of the model once.
+
+### Tests
+
+- **core `ai-routing.test.ts`:** `fileAsk` under Pro → JEV; keys with JEV → JEV; keys without JEV → OpenAI Luna with both, Claude Haiku with Claude alone; a local provider → its model; nothing → null. Existing all-jobs tests (relay features, Pro routing labels, ui-rating keys) take the new job.
+- **`@terno/ai`:** `file-ask.test.ts` with a scripted transport: index in range, null, out of range repaired then refused; JEV: the systemone body (criteria per file + none), probability under the floor → null, `none_of_these` → null.
+- **backend `file-ask.test.ts`** with the `fake` provider: the pick; a spam/own/list source → null without a call; the account's AI off → `not_configured`; a non-renderer origin → FORBIDDEN; the limiter's refusal surfaces as `rate_limited` (not a throw past the RPC).
+- **web `sent-file-offer.test.tsx`:** offered → no `readAsk` gate (a French ask is looked at), the model's index picked; none → no line; `invalid_output` → no line; `unavailable` → the rules' choice; no candidates → no model call; not offered → today's path (no `ai.fileAsk`); one call per look across rerenders and keystrokes; reopening reuses; `has` still hides the model's choice; the recipients' rule still applies.
+- **existing deterministic tests** stay green (core, hook, e2e plan 434 scenarios: e2e runs without AI, so the rules).
+- **Eval (`scripts/ai-real/file-ask.real.ts`):** fictional cases in EN, ES, FR, DE, PT: asks by name, by kind, by "it", by date ("the thing from Tuesday"), versions ("the v2", "the latest"), negation ("no need to resend"), the writer's own sending ("I'll resend it"), thanks for a file, no ask, a file not in the list, injection in the text. Each case has a candidate list and the wanted index or none. Run on JEV, Haiku and Luna (keys from the harness's env file), and the rules on the same cases. Record accuracy, false offers (a file offered when none was wanted, or the wrong file) and misses, latency, spend (fresh `TERNO_AI_LEDGER`).
+
+### Performance and resources
+
+- No work until a reply opens. With AI offered, the look runs on every opened reply to an eligible source (it no longer waits for an English or Spanish ask): one bounded backend walk (measured: p95 ≤ 52 ms, holds ≤ 23 ms). The model is called only when that look found a file.
+- Input bounded: 4,000 characters of the asker's own words and 20 file lines; output a number. JEV costs a fraction of a cent per call.
+- No polling, no timer, nothing per keystroke, nothing in the background. A closed reply doesn't cancel its in-flight call (it finishes within 20 s and is kept for the reopen).
+
+### Out of scope
+
+- Reading the file's contents, or other mail, for the choice.
+- Files other people sent the user, the phone app, the floating composer (as before).
+- Using the model where AI isn't offered.
+- Learning from × (a dismissal isn't sent anywhere).
