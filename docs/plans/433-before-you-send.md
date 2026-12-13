@@ -200,3 +200,11 @@ Eight findings across 433–435. For this plan:
 - **Undo's tests didn't check the saved draft.** The e2e now waits for the save after Undo, reloads, and finds the line back. Both lines' Undo is the one `hideForDraft`.
 - **Not changed: a pointer press on Send that ends typing in To.** On the press, To's text becomes a chip and its problem line appears above Send, so Send moves down a row under the pointer and the click is lost. This was already so whenever the reply's end is in view; the forward test only passed because its foot sat stuck at the window's edge. The resize keeper isn't the cause: the release lands elsewhere before any scroll, a frame-by-frame probe shows. The forward test now makes the chip with Return before clicking Send, which is what it tests. Keeping Send still through a press is a separate fix for the owner to weigh.
 - **Not taken:** a quote that is a bare Outlook "-----Original Message-----" block reads as one message (singular wording only; the reader folds it the same way).
+
+### What Codex's code review of round 2's fixes changed (round 2, the last)
+
+- **The attachment check still read a check and a guess as sending:** "Could you please see if it is attached?" and "Supongo que el plan está adjunto." The "find/see … attached" filler doesn't cross if, whether, that or is, and Spanish hedges include supongo, creo, imagino, quizás, tal vez and a lo mejor. Unit tests.
+- **Undo's e2e trusted the "Saved" label.** It now reads the stored draft's checks: the dismissal saved, then gone after Undo, then a reload.
+- **Not taken:** with single-key shortcuts on, Undo's snack says "press Z" while focus is back in the reply, where Z types. That's the snack's shared rule for every Undo (`spokenOf`, plan 188), not this series'. A fix belongs there.
+
+Two rounds was the bound; round 2's fixes weren't reviewed again.

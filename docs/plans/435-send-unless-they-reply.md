@@ -254,3 +254,11 @@ Not changed and outside this plan: plan 433's "elsewhere" popover (a reply sent 
 - **⌫ or a letter could trash or archive the conversation** behind a scheduled send's menu, since the menu didn't hold the mail's keys. That was already so with Send now focused, and it stayed so with the picker focused. Both scheduled menus (`ScheduledPopover`, `ElsewherePopover`) now set `menuOpen` while open, as the app's other menus do. The e2e presses ⌫ and e with the menu open.
 - **The on track's lit gradient** (white at 16% from the top, plan 118) paled its top under 3:1 on a lit row in Relief's light, and the e2e read only the fill. The gradient goes, and the 1 px inner highlight stays. The source test and the e2e check that no gradient is drawn (BOARDUI.md).
 - **A custom palette's import listed one pair twice** ("primary / card" at 4.5 as text and at 3 as a switch's track). Each pair is now said once, at its stricter bar (`theme-file.test.tsx`).
+
+### What Codex's code review of round 2's fixes changed (round 2, the last)
+
+- **The composer's own Send later menu let ⌫ and e through to the conversation:** it's portaled out of the composer, whose hold on the keys didn't reach it. One hook, `useHoldsKeys` (`lib/holds-keys.ts`), now holds them for every Send later menu (the composer's, a scheduled reply's, another device's). The e2e presses both with Send now focused, and fails without the hold.
+- **Two places a switch sits weren't checked:** Settings' tint, and a row Settings' search found (the primary at 8% over the tint, where Lumen's light track was 2.88:1). Both are now among `switch-off`'s surfaces and in `SWITCH_OFF`/`SWITCH_ON`. Six light palettes' track darkens slightly (Lumen's 0.613 → 0.59 L).
+- **The off knob's lower half is the muted** (BoardUI's lit knob). A palette's file could set a muted under 3:1 on the track with no warning; `muted / switch-off` is now a pair. The built-in palettes hold it (`theme-file.test.tsx`).
+
+Two rounds was the bound; round 2's fixes weren't reviewed again.
