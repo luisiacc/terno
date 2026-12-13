@@ -30,7 +30,7 @@ const sort = (rows: Record<string, unknown>[]) => rows.map(digest).sort((a, b) =
 async function setup(adapter: "sql" | "idb", smtp?: number, owned = cleanup) {
   const dir = mkdtempSync(join(tmpdir(), "terno-size-reopen-"));
   const factory = new IDBFactory(), name = crypto.randomUUID();
-  const sends: string[] = [], unexpected: string[] = [];
+  const sends: string[] = [], lookups: string[] = [], unexpected: string[] = [];
   let loseResponse = true;
   const intercept: typeof fetch = async (input, init) => {
     const req = input instanceof Request ? input : new Request(input, init);
@@ -42,6 +42,12 @@ async function setup(adapter: "sql" | "idb", smtp?: number, owned = cleanup) {
       sends.push(await req.text());
       if (loseResponse) throw new TypeError("synthetic response lost after complete request");
       return Response.json({ id: "accepted-id", threadId: "accepted-thread" });
+    }
+    // plan 392: a retry of an unknown send asks Gmail for its Message-ID first; the lost send never reached a mailbox
+    const url = new URL(req.url);
+    if (req.method === "GET" && url.origin + url.pathname === "https://gmail.googleapis.com/gmail/v1/users/me/messages" && url.searchParams.get("q")?.startsWith("rfc822msgid:")) {
+      lookups.push(url.searchParams.get("q")!.slice("rfc822msgid:".length));
+      return Response.json({ resultSizeEstimate: 0 });
     }
     unexpected.push(route); throw new Error(`Unexpected route ${route}`);
   };
@@ -58,7 +64,7 @@ async function setup(adapter: "sql" | "idb", smtp?: number, owned = cleanup) {
   const accountId = (await backend.store.accounts.create({ kind: smtp ? "imap" : "gmail", email: "sender@example.test", displayName: "Synthetic", color: "brown", now: 1000, providerConfig: smtp ? { imap: { host: "127.0.0.1", port: 1, secure: false, user: "synthetic" }, smtp: { host: "127.0.0.1", port: smtp, secure: false, user: "synthetic" }, appendToSent: false } : {} })).account.id;
   await backend.setSecret(`account:${accountId}:${smtp ? "password" : "refreshToken"}`, "synthetic-secret");
   return {
-    accountId, sends, accept() { loseResponse = false; }, get backend() { return backend; }, get client() { return client; },
+    accountId, sends, lookups, accept() { loseResponse = false; }, get backend() { return backend; }, get client() { return client; },
     async reopen() { client.close(); await backend.stop(); await open(); },
     async rows(): Promise<Rows> {
       if (adapter === "sql") return Object.fromEntries(tables.map((table) => [table, sort(sqlDb(backend.store).all(`SELECT * FROM ${table}`))])) as Rows;
@@ -270,7 +276,9 @@ it.each(["sql", "idb"] as const)("%s: managed Gmail unknown survives reopen and 
   t.accept(); await t.reopen(); await t.backend.runWorker(); expect(t.sends).toHaveLength(1);
   expect((await t.backend.store.ops.get(opId))?.state).toBe("unknown"); unchanged(await captured(t, opId), queued); unchanged(await t.rows(), rows); unchanged(await publication(t, opId), message); await bytesIntact(t, refs, bytes);
   await inventory(t, expectedInventory);
+  expect(t.lookups).toEqual([]);
   await t.client.call("ops.resolveUnknown", { opId, resolution: "retry" }); await t.backend.runWorker();
+  expect(t.lookups).toEqual([JSON.parse(queued.payload).messageId]);
   expect((await t.backend.store.ops.get(opId))?.state).toBe("succeeded"); expect(t.sends).toHaveLength(2);
   for (const body of t.sends) await wire(Buffer.from(JSON.parse(body).raw, "base64url"), bytes, JSON.parse(queued.payload).messageId);
   acceptedIdentity(await captured(t, opId), queued); await inventory(t, expectedInventory); unchanged(await publication(t, opId, "accepted-id"), message);
