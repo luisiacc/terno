@@ -12,6 +12,7 @@ export * from "./twins-perf";
 export * from "./forwards-perf";
 export * from "./ai-summaries-perf";
 export * from "./writing-perf";
+export * from "./sent-files-perf";
 export * from "./ask-perf";
 export * from "./actions-perf";
 export * from "./action-targets-perf";

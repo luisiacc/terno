@@ -18,7 +18,7 @@ import "fake-indexeddb/auto";
 import { REMOVABLE_BUCKETS, storageCutoff } from "@terno/core";
 import { generateDataset } from "@terno/mock-data";
 import type { Platform } from "@terno/store";
-import { measureToday, measureReplies, measureActionWalk, measureFollowups, measurePutAway, measureDated, measureAsk, measureAiSummaries, measureCategoryEvidence, measureForwards, measureWriting, type WorkloadMailbox } from "@terno/store/conformance";
+import { measureToday, measureReplies, measureActionWalk, measureFollowups, measurePutAway, measureDated, measureAsk, measureAiSummaries, measureCategoryEvidence, measureForwards, measureWriting, measureSentFiles, type WorkloadMailbox } from "@terno/store/conformance";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { machineBusy, sampleAsync, settle, watchLoop } from "../../db/src/test/timing";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -174,6 +174,7 @@ describe("the workloads the stores share", () => {
   it("plan 143: a sentence's walk holds, sparse and dense, with a pattern and without", () => measureActionWalk(mailbox(), { stepMs: 1000, totalMs: 15_000 }), 600_000);
   it("plan 141: a question's search and passages hold, wherever the word is", () => measureAsk(mailbox(), { totalMs: 3 * scanBudget("factura"), passagesMs: 500, stallMs: 32 }), 600_000);
   it("plan 133: drafting's reads hold, with thousands of look-alikes in the way", () => measureWriting(mailbox()), 600_000);
+  it("plan 434: the composer's look for a file sent before holds, 20,000 sent messages in the way", () => measureSentFiles(mailbox(), { foundMs: 60, nowhereMs: 120, stallMs: 32 }), 600_000);
   it("plan 134: categories: what the AI is told and an AI filing hold", () => measureCategoryEvidence(mailbox()), 600_000);
   it("plan 116: forwards: a live slice's planning and the queue's reads hold", () => measureForwards(mailbox()), 600_000);
   // last: it leaves 1,000 open dated items and their (archived) mail behind
