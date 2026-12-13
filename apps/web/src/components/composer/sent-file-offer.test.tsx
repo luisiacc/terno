@@ -22,6 +22,7 @@ const { replyFields } = await import("~/lib/compose-fields");
 const { getApp, setApp } = await import("~/state/app");
 const { useThreads } = await import("~/state/threads");
 const { useAttachmentUploads } = await import("~/lib/attachments");
+const { calendarDay } = await import("~/lib/format");
 
 const me = { id: 1, email: "me@test.com", kind: "imap" } as Account;
 const A = (name: string, email: string): Address => ({ name, email });
@@ -90,10 +91,18 @@ const click = async (testId: string) => { await act(async () => { (host!.querySe
 
 it("a reply to “can you send me the proposal again?” offers the one file sent to the asker, from one look", async () => {
   const key = await open(thread("Hi! Could you send me the proposal again? Thanks"));
-  // the chip, then to whom and when, then Attach (the × is named, not worded)
-  expect(line()?.textContent).toMatch(/^Proposal_v3\.pdfSent to Ana · Mar 12·Attach$/);
+  // the chip, then to whom and when, then Attach (the × is named, not worded); the day as the app writes it, whatever
+  // the year and time zone the test runs in (Codex's code review)
+  const day = calendarDay(sentBefore().date);
+  const when = "date" in day ? day.date : day.day === "today" ? "Today" : "Yesterday";
+  expect(line()?.textContent).toBe(`Proposal_v3.pdfSent to Ana · ${when}·Attach`);
   expect(host!.querySelector("[data-testid=compose-sent-file-open] [data-slot=chip]")?.textContent).toBe("Proposal_v3.pdf");
-  expect(host!.querySelector("[data-testid=compose-sent-file-when]")?.textContent).toBe("Sent to Ana · Mar 12");
+  expect(host!.querySelector("[data-testid=compose-sent-file-when]")?.textContent).toBe(`Sent to Ana · ${when}`);
+  // a long address gives way, never the day: the name truncates in a box of its own (Codex's code review)
+  const [who, dayPart] = [...host!.querySelector("[data-testid=compose-sent-file-when]")!.children];
+  expect(who!.className).toContain("truncate");
+  expect(dayPart!.className).toContain("shrink-0");
+  expect(dayPart!.textContent).toContain(when);
   expect(line()?.getAttribute("aria-label")).toBe("A file you sent before");
   expect(host!.querySelector("[data-testid=compose-sent-file-attach]")?.getAttribute("aria-label")).toBe("Attach Proposal_v3.pdf");
   // typing starts nothing

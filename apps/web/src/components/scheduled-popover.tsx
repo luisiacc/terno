@@ -24,8 +24,9 @@ export function ScheduledPopover({ s, align, children, open: given, onOpenChange
           done={() => setOpen(false)}
           onPick={(at) => void (at === "now" ? rescheduleScheduled(s.draftId, Date.now(), true) : rescheduleScheduled(s.draftId, at))}
           onEdit={() => void editScheduled(s.draftId)}
-          // plan 435 (the owner's pick B1): a reply's condition, turned here; not while its cancel waits
-          onUnlessReply={(s.mode === "reply" || s.mode === "replyAll") && !s.cancelling ? (on) => void setScheduledUnlessReply(s.draftId, on) : undefined}
+          // plan 435 (the owner's pick B1): a reply's condition, turned here; not while its cancel waits, nor for one whose
+          // draft has no conversation to wait on (Codex's code review)
+          onUnlessReply={(s.mode === "reply" || s.mode === "replyAll") && s.threadId !== null && !s.cancelling ? (on) => void setScheduledUnlessReply(s.draftId, on) : undefined}
         />
       </PopoverContent>
     </Popover>

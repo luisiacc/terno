@@ -163,24 +163,32 @@ function replaceItem(next: ScheduledInfo): void {
   useScheduled.setState({ items, byDraft: new Map(items.map((s) => [s.draftId, s])) });
 }
 
+/** plan 435 (B1): each send's switch presses, one after another, so the last one pressed is the one that's kept */
+const turning = new Map<number, Promise<void>>();
+
 /**
  * Plan 435 (the owner's pick B1): a scheduled reply's Don't send if they reply, turned in its own menu. Shown at once
  * (the switch, the menu's header, the reader's line and the strip follow, as the backend will say it: turned off, nor
- * is it held for a check); put back as it was, with a word, if it's refused.
+ * is it held for a check). Presses go to the backend in order, each with what it asked for, so a quick on-then-off
+ * ends off (Codex's code review); one refused is put back, with a word, unless something newer has spoken since.
  */
-export async function setScheduledUnlessReply(draftId: number, on: boolean): Promise<void> {
+export function setScheduledUnlessReply(draftId: number, on: boolean): Promise<void> {
   const was = useScheduled.getState().byDraft.get(draftId);
-  if (!was || !!was.unlessReply === on) return;
+  if (!was || !!was.unlessReply === on) return turning.get(draftId) ?? Promise.resolve();
   const { unlessReply: _on, checking: _held, ...rest } = was;
   const next: ScheduledInfo = on ? { ...rest, unlessReply: true } : rest;
   replaceItem(next);
-  try {
-    await client.call("scheduled.unlessReply", { draftId, on });
-  } catch (error) {
-    // unless the backend's list has spoken since
-    if (useScheduled.getState().byDraft.get(draftId) === next) replaceItem(was);
-    snack.error(t("sendLater.unlessReplyFailed"), { description: errorText(error) });
-  }
+  const run = (turning.get(draftId) ?? Promise.resolve()).then(async () => {
+    try {
+      await client.call("scheduled.unlessReply", { draftId, on });
+    } catch (error) {
+      if (useScheduled.getState().byDraft.get(draftId) === next) replaceItem(was);
+      snack.error(t("sendLater.unlessReplyFailed"), { description: errorText(error) });
+    }
+  });
+  turning.set(draftId, run);
+  void run.finally(() => { if (turning.get(draftId) === run) turning.delete(draftId); });
+  return run;
 }
 
 /** A new moment (Send now: this one); a snack says when, with Undo back to the one before. */

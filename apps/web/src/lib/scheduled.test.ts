@@ -161,7 +161,7 @@ it("plan 435 (the owner's pick B1): the condition turned in a scheduled reply's 
   const off = setScheduledUnlessReply(51, false);
   expect(useScheduled.getState().byDraft.get(51)).not.toHaveProperty("unlessReply");
   expect(useScheduled.getState().byDraft.get(51)).not.toHaveProperty("checking");
-  expect(mocks.call).toHaveBeenLastCalledWith("scheduled.unlessReply", { draftId: 51, on: false });
+  await vi.waitFor(() => expect(mocks.call).toHaveBeenLastCalledWith("scheduled.unlessReply", { draftId: 51, on: false }));
   answer();
   await off;
   mocks.call.mockImplementation(async (method: string) => {
@@ -173,4 +173,28 @@ it("plan 435 (the owner's pick B1): the condition turned in a scheduled reply's 
   expect(useSnack.getState().current?.message).toBe("Couldn’t change whether it waits for a reply");
   applyScheduled({ items: [], failed: [] });
   resetSnacks();
+});
+
+it("plan 435 (B1, Codex's code review): quick presses reach the backend one after another, each as pressed, so a quick on-then-off ends off", async () => {
+  const { setScheduledUnlessReply } = await import("./scheduled");
+  const answers: (() => void)[] = [];
+  const asked: boolean[] = [];
+  mocks.call.mockImplementation((method: string, p: { on?: boolean }) => {
+    if (method !== "scheduled.unlessReply") return Promise.resolve({ ok: true });
+    asked.push(p.on!);
+    return new Promise<{ ok: true }>((r) => answers.push(() => r({ ok: true })));
+  });
+  applyScheduled({ items: [{ ...item(61), mode: "reply", threadId: 3 }], failed: [] });
+  const on = setScheduledUnlessReply(61, true);
+  const off = setScheduledUnlessReply(61, false);
+  expect(useScheduled.getState().byDraft.get(61)?.unlessReply).toBeUndefined();
+  await Promise.resolve();
+  // the second waits for the first's answer
+  expect(asked).toEqual([true]);
+  answers.shift()!();
+  await on;
+  await vi.waitFor(() => expect(asked).toEqual([true, false]));
+  answers.shift()!();
+  await off;
+  applyScheduled({ items: [], failed: [] });
 });

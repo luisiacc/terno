@@ -49,8 +49,12 @@ export function SentFileOfferRow({ draftKey, accountId, offer, className }: { dr
         </Chip>
       </button>
       <span className="flex max-w-full min-w-0 items-center gap-2">
-        <span className="min-w-0 truncate" data-testid="compose-sent-file-when">
-          {who} <span aria-hidden className="mx-0.5">·</span> {when}
+        {/* to whom gives way (a long address), never the day */}
+        <span className="flex min-w-0 items-center" data-testid="compose-sent-file-when">
+          <span className="min-w-0 truncate">{who}</span>
+          <span className="shrink-0 whitespace-pre">
+            {" "}<span aria-hidden className="mx-0.5">·</span>{" "}{when}
+          </span>
         </span>
         {/* spaced as the dot before it (a space and 2 px each side): the row's gap less 2 px */}
         <span aria-hidden className="-mx-0.5">·</span>
