@@ -1483,8 +1483,8 @@ export function createHandlers(b: Backend): Handlers {
       return { ok: true as const };
     },
     "scheduled.list": () => b.scheduled.refresh(),
-    "scheduled.reschedule": async ({ draftId, sendAt }) => {
-      if (!(await b.scheduled.reschedule(draftId, sendAt))) throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));
+    "scheduled.reschedule": async ({ draftId, sendAt, now }) => {
+      if (!(await b.scheduled.reschedule(draftId, sendAt, now === true))) throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));
       return { ok: true as const };
     },
     "scheduled.cancel": async ({ draftId }) => {

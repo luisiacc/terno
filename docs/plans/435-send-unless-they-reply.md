@@ -179,3 +179,8 @@ Not changed:
 
 - **#2 A reply with a skewed date synced by an awake peer.** The line isn't the moment the send was scheduled. It's the date of the newest message the conversation held then, so a reply would need a date earlier than the message before it. That's very rare. The scheduling device also has the row mark (`unless_id`). A portable "messages known at scheduling" list is a follow-up if it ever matters.
 - **#5 A restart while the unchecked cancel waits for Terno.** The draft still comes back once the cancel lands, but without the notice. That degrades to quiet, and nothing is lost or sent.
+
+## Owner's answers after the build
+
+- **Send now skips the check** (owner, 2026-12-12: "'send now' should skip checks yes and send now"). `scheduled.reschedule` takes `now: true` from a scheduled send's Send now; the scheduler remembers it for that moment and sends without waiting for a mail check. A plain new time still waits. A reply that already cancelled it has cancelled it; Send now doesn't bring it back.
+- **The snack says the condition** ("Will send tomorrow at 8:00 AM unless they reply"), so the person knows it was taken.

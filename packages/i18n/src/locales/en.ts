@@ -156,6 +156,7 @@ const en = {
   "sendLater.retrying": "Couldn’t send yet: {error} Trying again {when}.",
   "sendLater.edit": "Edit message",
   "sendLater.scheduled": "Will send {when}",
+  "sendLater.scheduledUnlessReply": "Will send {when} unless they reply",
   "sendLater.undo": "Undo scheduling",
   "sendLater.undoReschedule": "Undo the new time",
   "sendLater.failed": "Couldn’t send “{subject}” as scheduled. It’s back in your drafts.",

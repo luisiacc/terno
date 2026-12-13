@@ -1388,7 +1388,7 @@ export const contract = {
   /** a category's trigger: where its new mail is forwarded (null: nowhere) */
   "categories.setForward": m<Category>()(z.object({ categoryId: id, forward: z.object({ addresses: z.array(address).min(1), enabled: z.boolean() }).strict().nullable() }).strict()),
   "scheduled.list": m<ScheduledSnapshot>()(empty),
-  "scheduled.reschedule": m<{ ok: true }>()(z.object({ draftId: id, sendAt: z.number().int().nonnegative() }).strict()),
+  "scheduled.reschedule": m<{ ok: true }>()(z.object({ draftId: id, sendAt: z.number().int().nonnegative(), now: z.literal(true).optional() }).strict()),
   /** the draft is an ordinary draft again */
   "scheduled.cancel": m<{ ok: true; pending?: true }>()(z.object({ draftId: id }).strict()),
   /** plan 371: another device's send cancelled from here (false: it had gone already, or was being sent) */

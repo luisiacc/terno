@@ -1497,7 +1497,7 @@ async function send(key: string, later?: Later): Promise<boolean> {
       await client.call("compose.schedule", { ...params, draftId: d.id!, draftGeneration: d.generation!, draftRevision: d.revision, sendAt: later.at, ...(later.unlessReply === true && { unlessReply: true }) });
       forgetDraft(key);
       if (getApp().compose?.key === key) setApp({ compose: null });
-      scheduledSnack(d.id!, later.at);
+      scheduledSnack(d.id!, later.at, later.unlessReply === true);
       return true;
     }
     // plan 158: Send's Undo window is a schedule of a few seconds: the backend holds it, durably, and the draft stays until it goes

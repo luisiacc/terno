@@ -156,7 +156,7 @@ export async function rescheduleScheduled(draftId: number, sendAt: number, now =
   const before = useScheduled.getState().byDraft.get(draftId)?.sendAt;
   if (now) primeSendSound();
   try {
-    await client.call("scheduled.reschedule", { draftId, sendAt });
+    await client.call("scheduled.reschedule", { draftId, sendAt, ...(now && { now: true as const }) });
   } catch (error) {
     snack.error(t("sendLater.rescheduleFailed"), { description: errorText(error) });
     return;
@@ -205,7 +205,8 @@ export async function cancelHeldSend(draftId: number, pinned: boolean, cancelled
 }
 
 /** Scheduled from a composer (lib/compose's send): the snack, with Undo back to the draft. */
-export function scheduledSnack(draftId: number, sendAt: number): void {
+export function scheduledSnack(draftId: number, sendAt: number, unlessReply = false): void {
   const undo = registerUndo(() => editScheduled(draftId).then(() => undefined));
-  snack.success(t("sendLater.scheduled", { when: reminderWhen(sendAt) }), { action: { label: t("common.undo"), name: t("sendLater.undo"), undo } });
+  // plan 435: the condition is said where the time is, so the person knows it was taken
+  snack.success(t(unlessReply ? "sendLater.scheduledUnlessReply" : "sendLater.scheduled", { when: reminderWhen(sendAt) }), { action: { label: t("common.undo"), name: t("sendLater.undo"), undo } });
 }

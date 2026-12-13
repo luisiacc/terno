@@ -95,11 +95,15 @@ it("Undo send waiting on the backend: the draft comes back opened only if nothin
 it("plan 170 (Codex critique #4): a scheduled message's Send now is a send, so it sounds; a new time or a failure doesn't", async () => {
   const { rescheduleScheduled } = await import("./scheduled");
   mocks.call.mockImplementation(async () => ({ ok: true }));
+  mocks.call.mockClear();
   await rescheduleScheduled(5, 1000);
   expect(sound.playSendSound).not.toHaveBeenCalled();
   await rescheduleScheduled(5, 1, true);
   expect(sound.primeSendSound).toHaveBeenCalledOnce();
   expect(sound.playSendSound).toHaveBeenCalledOnce();
+  // plan 435 (owner): Send now says so, so a conditional send goes without waiting for a mail check; a new time doesn't
+  expect(mocks.call).toHaveBeenNthCalledWith(1, "scheduled.reschedule", { draftId: 5, sendAt: 1000 });
+  expect(mocks.call).toHaveBeenNthCalledWith(2, "scheduled.reschedule", { draftId: 5, sendAt: 1, now: true });
   mocks.call.mockImplementation(async () => { throw new Error("offline"); });
   await rescheduleScheduled(5, 1, true);
   expect(sound.playSendSound).toHaveBeenCalledOnce();

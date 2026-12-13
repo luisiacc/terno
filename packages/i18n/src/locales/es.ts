@@ -149,6 +149,7 @@ const es = {
   "sendLater.retrying": "Aún no se pudo enviar: {error} Se reintentará {when}.",
   "sendLater.edit": "Editar mensaje",
   "sendLater.scheduled": "Se enviará {when}",
+  "sendLater.scheduledUnlessReply": "Se enviará {when} salvo que respondan",
   "sendLater.undo": "Deshacer la programación",
   "sendLater.undoReschedule": "Deshacer la nueva hora",
   "sendLater.failed": "No se pudo enviar «{subject}» a la hora programada. Volvió a tus borradores.",

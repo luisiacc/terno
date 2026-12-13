@@ -142,6 +142,21 @@ describe("scheduled sends: only if they haven't replied (plan 435)", () => {
     expect(await backend.store.scheduled.list()).toEqual([]);
   });
 
+  it("Send now goes at once, without waiting for a check of its mail (the owner's call); a plain new time still waits", async () => {
+    const { backend, client, checks, advance, reply, sends } = await setup();
+    const d = await reply();
+    // a new time, due now, but not Send now: it still waits for a check
+    await client.call("scheduled.reschedule", { draftId: d.id, sendAt: NOW });
+    await advance(0);
+    expect(await sends()).toEqual([]);
+    expect(checks).toHaveLength(1);
+    await client.call("scheduled.reschedule", { draftId: d.id, sendAt: NOW, now: true });
+    await advance(0);
+    expect(await sends()).toHaveLength(1);
+    expect(await backend.store.scheduled.list()).toEqual([]);
+    expect(checks).toHaveLength(1);
+  });
+
   it("at its time, a reply the check brought in cancels it instead of sending it", async () => {
     const { backend, account, clock, advance, reply, sends, failed } = await setup();
     const d = await reply({ sendAt: NOW + HOUR });

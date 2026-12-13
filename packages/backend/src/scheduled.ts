@@ -182,6 +182,8 @@ export class ScheduledSends {
   private readonly ownCancels = new Set<number>();
   /** plan 435: conditional sends due and held for their account's mail to be checked: since when, the account, and the next look */
   private readonly unchecked = new Map<number, { since: number; accountId: number; next: number }>();
+  /** plan 435 (owner): conditional sends the person told to go now, by the moment asked: they go without waiting for a mail check */
+  private readonly sendNow = new Map<number, number>();
 
   constructor(private readonly host: ScheduledHost) {}
 
@@ -294,9 +296,12 @@ export class ScheduledSends {
     return held.length;
   }
 
-  async reschedule(draftId: number, sendAt: number): Promise<boolean> {
+  async reschedule(draftId: number, sendAt: number, now = false): Promise<boolean> {
     const ok = await this.host.store.scheduled.reschedule(draftId, sendAt);
     if (ok) {
+      // plan 435 (owner): Send now is the person's own call: it doesn't wait to learn whether they replied
+      if (now) this.sendNow.set(draftId, sendAt);
+      else this.sendNow.delete(draftId);
       // a shared one's revision rose with its time: the other devices hear it
       if ((await this.host.store.scheduled.get(draftId))?.syncId) this.shared(draftId);
       this.waits.delete(draftId);
@@ -408,6 +413,7 @@ export class ScheduledSends {
     this.ids = new Set(list.map((s) => s.draftId));
     this.conditional = new Map(list.flatMap((s) => (s.unlessAfter !== null && s.threadId !== null ? [[s.threadId, s.draftId] as const] : [])));
     for (const draftId of this.unchecked.keys()) if (!this.ids.has(draftId)) this.unchecked.delete(draftId);
+    for (const draftId of this.sendNow.keys()) if (!this.ids.has(draftId)) this.sendNow.delete(draftId);
     for (const draftId of heldAtStart) if (!this.ids.has(draftId)) this.holds.delete(draftId);
     const shown = list.filter((s) => !this.holds.has(s.draftId));
     let snapshot: ScheduledSnapshot = { items: shown.map((s) => (this.unchecked.has(s.draftId) ? { ...toInfo(s), checking: true as const } : toInfo(s))), failed };
@@ -434,7 +440,7 @@ export class ScheduledSends {
       return this.giveBack(s, error);
     }
     // plan 435: only if nobody replied, known from mail checked since its time
-    if (row.unlessAfter !== null && !(await this.mayGo(s, row))) return;
+    if (row.unlessAfter !== null && this.sendNow.get(s.draftId) !== row.sendAt && !(await this.mayGo(s, row))) return;
     // plan 371: a shared one goes from here only under this Mac's claim
     let shared: { sendId: string; messageId: string } | undefined;
     if (row.syncId && this.share) {
