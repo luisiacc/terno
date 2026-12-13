@@ -485,3 +485,16 @@ Twelve points. Nine are taken whole, three in part.
 7. **Not taken: Gmail's and Graph's dates are when mail arrived,** not when it was written. The two are minutes apart in practice.
 8. **Two parses** become one (`stripTrailingQuote` on the same body).
 9. **JEV's reply is checked before its usage is read** (a JSON `null` was a TypeError, so the rules ran). `file_01` isn't a label it was offered, so it's invalid.
+
+**Round 3, the last** (9 findings; 6 taken, 3 not):
+
+1. **A JEV key alone had no per-account switch.** Accounts showed "Use AI with this account" only where drafting AI was offered, but a JEV key alone already sends a reply's ask to JEV. The switch now shows wherever an account's mail can reach a model (`accountAiSwitchOffered`). "Show in What matters" keeps its own gate.
+2. **History in other languages.** An unmarked header rule ("-----Messaggio originale-----") or an introducing line with no `>` under it ("Em …, Ana escreveu:") now ends the asker's words, in text and HTML alike. It uses the reader's multilingual `HEADER_RULE` and `ATTRIBUTION_WORD`.
+3. **Not taken: text hidden by a stylesheet rule** (`.preheader { display: none }`). That's marketing mail's way, and list and bulk sources never reach this path. Inline styles are read.
+4. **The settings routing line** now says that JEV also reads a reply's ask for a file, when that happens, and what it gets (en, es; the Dev mode e2e pins it). The Pro list changed in round 2.
+5. **An introducing line sharing the ask's block** ("Could you resend the deck?<br>On Tuesday, Ana wrote:") took the ask with it. Only its own line goes now.
+6. and 7. **A stopped call was a "none".** A call stopped by a setting changing (another account's switch, sent-mail learning) or by a key saved while it was getting ready cached an empty verdict. `cancelled` is now no answer, so the rules read the ask. Scoping the stop to this account's switch alone wasn't needed after that.
+8. **The rules' HTML reading** (two parses) now runs only where the rules decide. The model's path parses once.
+9. **Not taken: a file sent twice keeps one date.** The two copies are the same file (same name, size and people), so offering it is right whatever day the asker names.
+
+Three rounds was the bound set for this revision. Round 3's fixes weren't reviewed again.
