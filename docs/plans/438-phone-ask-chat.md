@@ -96,3 +96,62 @@ Everything stays within the motion cap (≤ 100 ms) and does nothing with Reduce
 - Listing the emails an uncited answer read (the backend keeps only cited sources). That is the real fix for finding 2, and it changes the desktop too. It goes to its own plan.
 - The desktop's "no source" marks.
 - Suggested questions on the empty page.
+
+## Revisions after Astra's and Neon's review
+
+Astra (gpt-6.3) and Neon (gemini-4-neon) each read the plan and the code for details to polish, twelve points each. Where they differed, the choice and its reason are given.
+
+**The bar**
+
+- No ⋯ (Neon). Ask's ⋯ held one or two items, so they go in the bar as buttons of their own: Previous AI questions, and New Question once there's a conversation to leave. New Question goes to the left, so the past questions never move under the thumb. `HeaderActions` takes `actions` (icon, label, press) in place of `more`; nothing else used `more`.
+- `LargeBarTitle` is gone from both Ask pages; `barTitled` stays (Astra).
+
+**Your question**
+
+- 17 pt body in a `p.fill` bubble: 20 pt corners, 16 × 10 pt padding, at most 80% of the width. 12 pt over the first question, 28 pt over each later one, 16 pt between a question and its answer (Astra's spacing, Neon's 16 pt side padding).
+
+**The answer**
+
+- 17/25 on iOS with SF's −0.43 tracking; 17/24 on Android (Neon). 10 pt between paragraphs, 6 pt between list items, a 22 pt hanging indent (Astra).
+- Citations are a quiet accent "[1]" at 13 pt semibold, tied to the word before by a narrow no-break space (Neon: a pill was louder than the text).
+- While it streams, bold's `**` is taken out as well as the marks, so no stars flash before the answer is done (Neon).
+- One line under it: "Written with AI · 3 sources", in `p.snippet`. Under that, when claims aren't all linked, a single note in `ink2`: "Some details aren't linked to an email." or, with no sources at all, "No emails were linked to this answer." The design's longer footnote was cut to that (Astra).
+- An uncited `not_found` answer gets a scope line instead of the contradiction: "Searched the mail on this phone back to {date}." (Astra).
+- Working: no card. A spinner in `p.snippet` (hidden under Reduce Motion) and what it's doing, on the answer's first line (Astra, Neon).
+
+**Sources**
+
+- A 24 pt round tile with the number, in the citation's accent on `p.pill`, then the sender (15 pt semibold), the date in `p.snippet`, and the subject under it in `ink2`. Rows are at least 48 pt, with no dividers, as the Inbox since plan 427. Neon's number over Astra's face with a badge: the number is what ties a row to its "[1]", and a face per source made the list louder than the answer.
+- The "3 sources" header is gone: the count is in the provenance line.
+
+**The composer**
+
+- A 44 pt pill with 22 pt corners and a hairline rim in `p.hair`; the field takes 11 pt top and bottom and grows to 120 pt, then scrolls. The 32 pt button sits 6 pt inside the pill, at its foot, so the corners are concentric (Neon).
+- Send is the accent with an up arrow, quiet and disabled when there's nothing to send. Stop is an `ink` circle with a square in `bg` (Neon: it ends something, it sends nothing). Each has its own label.
+- 12 pt over the tab bar, 8 pt over the keyboard; no hairline above it (Astra). The placeholder is in `p.snippet`.
+- Sending puts the keyboard away, so the answer has the page (Neon).
+
+**Scrolling**
+
+- The scroll to the top leaves 12 pt under the bar (Astra).
+- The footer's room is zero when the last question is the first row: it already stands at the top (Neon). The measured heights are cleared when the conversation changes (Neon).
+- A conversation opened from the past ones goes to its last question at once, with no animation (Astra).
+- When an answer finishes, the scroll bar flashes, so an end below the fold is found (Astra).
+
+**Status and empty page**
+
+- Status lines are 13 pt; the Search older mail pill keeps its own width (Neon).
+- Empty page: the Ask icon at 32 pt in `ink3` with "Ask anything about your mail" in `ink2` callout, at most 280 pt wide (Astra), sitting a little above the middle: 48 pt of padding under it, 16 pt with the keyboard up (Neon).
+
+**Tests added**
+
+- `ask.test.ts`:
+  - the older offer only under `not_found` or `incomplete`;
+  - `lastQuestionAt`;
+  - `footerRoom`;
+  - the "Searched the mail on this phone" wording.
+- `routes.test.ts`:
+  - no `LargeBarTitle` on the Ask pages;
+  - the bar takes `actions` and no `more`;
+  - the composer keeps one field across conversations.
+- `header-actions.test.tsx`: a screen's own buttons on iOS and Android, in order and named, with no ⋯.
