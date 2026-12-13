@@ -144,10 +144,10 @@ export const ATTACH_PHRASES: Record<"en" | "es", readonly RegExp[]> = {
     /\b(?:i'm|i am|we're|we are) (?:also |now )?attaching\b/,
     /^(?:attached|attaching|enclosed)\b/,
     // "Please see the attached plan", "You can find the attached deck": at a sentence's start or after a please, never
-    // "Did you see the attached…?" (rating round 2)
-    /(?:^|\b(?:please|kindly|you can|you could|you(?:'ll| will)) )(?:find|see|review|check|open|look at|take a look at|have a look at) (?:the |my |our )?(?:attached|enclosed)\b/,
+    // "Did you see the attached…?" (rating round 2), nor "If you can see the attached plan, …" (Codex's code review)
+    /(?:^|\b(?:please|kindly) )(?:(?:you can|you could|you'll|you will) )?(?:find|see|review|check|open|look at|take a look at|have a look at) (?:the |my |our )?(?:attached|enclosed)\b/,
     // "You can find the plan attached", "Please see the signed contract enclosed"
-    /(?:^|\b(?:please|kindly|you can|you could|you(?:'ll| will)) )(?:find|see) (?:the |my |our )?(?:[a-z0-9-]+ ){1,3}(?:attached|enclosed)\b/,
+    /(?:^|\b(?:please|kindly) )(?:(?:you can|you could|you'll|you will) )?(?:find|see) (?:the |my |our )?(?:[a-z0-9-]+ ){1,3}(?:attached|enclosed)\b/,
     /\battached (?:please find|you(?:'ll| will) find|herewith)\b/,
     /\bhere(?:'s| is| are) (?:the |an |my |our )?attach(?:ment|ments|ed)\b/,
     /\b(?:i'm|i am|we're|we are) sending\b.{0,60}\b(?:attached|as an attachment)\b/,
@@ -161,8 +161,9 @@ export const ATTACH_PHRASES: Record<"en" | "es", readonly RegExp[]> = {
     new RegExp(`${NOT}\\b(?:he|hemos) adjuntado\\b`),
     new RegExp(`${NOT}\\bse adjunta(?:n)?\\b(?! (?:nada|ningun))`),
     /\b(?:encontraras|encontrara|encontraran|encuentras|encuentra|encuentran) adjunt[oa]s?\b/,
-    // "Mira el plan adjunto", "Revisa los archivos adjuntos": a sentence that opens on looking at it (rating round 2)
-    /^(?:por favor,? )?(?:ve|mira|revisa|consulta|abre|echa(?:le)? un (?:vistazo|ojo) a) (?:el |la |los |las |mi |mis |nuestro |nuestra |nuestros |nuestras )?(?:[a-z0-9-]+ ){0,3}adjunt[oa]s?\b/,
+    // "Mira el plan adjunto", "Revisa los archivos adjuntos": a sentence that opens on looking at it (rating round 2), not
+    // on checking whether it is ("Revisa si está adjunto", Codex's code review)
+    /^(?:por favor,? )?(?:ve|mira|revisa|consulta|abre|echa(?:le)? un (?:vistazo|ojo) a) (?:el |la |los |las |mi |mis |nuestro |nuestra |nuestros |nuestras )?(?:(?!(?:si|que|donde|como|cuando|esta|estan)\b)[a-z0-9-]+ ){0,3}adjunt[oa]s?\b/,
     new RegExp(`${NOT}\\b(?:te|le|les|os) (?:envio|enviamos|mando|mandamos|paso|pasamos|remito|remitimos|comparto|dejo)\\b.{0,60}\\b(?:adjunt[oa]s?|en (?:el )?adjunto)\\b`),
   ],
 };
@@ -175,7 +176,8 @@ const STATED = /\b(?:is|are) (?:also |now )?attached(?: (?:here|below|to this (?
 const HEDGED = /\b(?:not|no|if|whether|where|why|how|when|check|make sure|ensure|confirm|verify)\b|n't/;
 /** "El plan está adjunto.", the same in Spanish (accents gone: `normalizeText`) */
 const STATED_ES = /\b(?:esta|estan) (?:ya |tambien )?adjunt[oa]s?(?: (?:aqui|abajo|a este (?:correo|mensaje)))?$/;
-const HEDGED_ES = /\b(?:no|si|que|donde|por que|como|cuando|revisa|comprueba|confirma|asegurate|verifica)\b/;
+/** (not a bare "que": "El documento que pediste está adjunto." states it, Codex's code review) */
+const HEDGED_ES = /\b(?:no|si|donde|por que|como|cuando|revisa|comprueba|confirma|asegurate|verifica)\b/;
 /** "Hi Dana, …", "Hola Ana, …": a greeting's clause before the sentence proper, which then starts after it (rating round 2) */
 const GREETING = /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening)|thanks|thank you|hola|buenas|buenos dias|buenas tardes|estimad[oa]s?|querid[oa]s?|gracias)\b[^,.!?]{0,40},\s*/;
 /** a question that offers rather than sends: "¿Te lo adjunto?", "¿Quieres que te adjunte el contrato?" */

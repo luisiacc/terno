@@ -109,6 +109,8 @@ describe("mentionsAttachment: rating round 2's misses", () => {
     "Hola Ana, adjunto el plan.",
     "El plan está adjunto.",
     "Los contratos ya están adjuntos.",
+    // Codex's code review: a relative clause's "que" is no doubt
+    "El documento que pediste está adjunto.",
   ])("%s", (text) => expect(mentionsAttachment(text)).toBe(true));
   it.each([
     "Did you see the attached plan?",
@@ -119,6 +121,10 @@ describe("mentionsAttachment: rating round 2's misses", () => {
     "No sé si está adjunto.",
     "¿Está adjunto?",
     "Comprueba que el plan está adjunto.",
+    // Codex's code review: a condition, and checking whether it is
+    "If you can see the attached plan, please confirm.",
+    "Revisa si está adjunto.",
+    "Mira si el plan está adjunto.",
   ])("not: %s", (text) => expect(mentionsAttachment(text)).toBe(false));
 });
 
