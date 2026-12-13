@@ -224,6 +224,60 @@ describe("only if they haven't replied: after the Codex code review (plan 435)",
     expect((await client.call("scheduled.list", {})).items).toEqual([expect.objectContaining({ draftId: d.id })]);
     expect((await client.call("scheduled.list", {})).items[0]!.checking).toBeUndefined();
   });
+
+  describe("turned on or off in its own menu (the owner's pick B1)", () => {
+    it("turned on for a plain scheduled reply: what came before stays seen, a reply after it cancels; its time unchanged", async () => {
+      const { backend, client, events, clock, arrive, reply, failed } = await setup();
+      const d = await reply({ unlessReply: false });
+      // Ana answered after it was scheduled, before the condition was turned on: the person saw it then
+      clock.now += HOUR;
+      await arrive({ rfcMessageId: "seen@friends.com", inReplyTo: "q@friends.com", providerThreadId: "t1", from: ANA, to: [ME], subject: "Re: Contract", date: clock.now });
+      await client.call("scheduled.unlessReply", { draftId: d.id, on: true });
+      await settle();
+      expect(events.at(-1)!.items).toEqual([expect.objectContaining({ draftId: d.id, sendAt: NOW + 24 * HOUR, unlessReply: true })]);
+      expect((await backend.store.scheduled.get(d.id))!.unlessAfter).toBe(clock.now);
+      // again: nothing changes
+      await client.call("scheduled.unlessReply", { draftId: d.id, on: true });
+      expect((await backend.store.scheduled.list()).map((s) => s.draftId)).toEqual([d.id]);
+      clock.now += HOUR;
+      await arrive({ rfcMessageId: "after@friends.com", inReplyTo: "q@friends.com", providerThreadId: "t1", from: ANA, to: [ME], subject: "Re: Contract", date: clock.now });
+      expect(await backend.store.scheduled.list()).toEqual([]);
+      expect(await failed()).toEqual([expect.objectContaining({ draftId: d.id, kind: "replied" })]);
+    });
+
+    it("turned off: a reply no longer cancels it, and at its time it goes without waiting for a check, even one already waiting", async () => {
+      const { backend, client, events, checks, clock, advance, arrive, reply, sends } = await setup();
+      const d = await reply({ sendAt: NOW + HOUR });
+      await advance(HOUR);
+      // its time came: it waits for a check of the mail
+      expect(checks).toHaveLength(1);
+      expect(events.at(-1)!.items).toEqual([expect.objectContaining({ draftId: d.id, checking: true })]);
+      await client.call("scheduled.unlessReply", { draftId: d.id, on: false });
+      await advance(0);
+      expect(await sends()).toHaveLength(1);
+      expect(checks).toHaveLength(1);
+      // and one turned off before its time: a reply in its conversation leaves it scheduled
+      const later = await reply({ sendAt: NOW + 24 * HOUR });
+      await client.call("scheduled.unlessReply", { draftId: later.id, on: false });
+      await settle();
+      expect(events.at(-1)!.items.find((i) => i.draftId === later.id)?.unlessReply).toBeUndefined();
+      expect((await backend.store.scheduled.get(later.id))!.unlessAfter).toBeNull();
+      clock.now += HOUR;
+      await arrive({ rfcMessageId: "a@friends.com", inReplyTo: "q@friends.com", providerThreadId: "t1", from: ANA, to: [ME], subject: "Re: Contract", date: clock.now });
+      expect((await backend.store.scheduled.list()).map((s) => s.draftId)).toEqual([later.id]);
+    });
+
+    it("refused as scheduling with it is: a new message, a send that isn't scheduled", async () => {
+      const { client, account } = await setup();
+      const d = (await client.call("drafts.save", { accountId: account, threadId: null, mode: "new", to: [ANA], cc: [], subject: "Hello", bodyText: "Hi" }))!;
+      await client.call("compose.schedule", { accountId: account, to: [ANA], subject: "Hello", bodyText: "Hi", draftId: d.id, draftGeneration: d.generation!, draftRevision: d.revision, sendAt: NOW + HOUR });
+      await settle();
+      await expect(client.call("scheduled.unlessReply", { draftId: d.id, on: true })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      // turning off what isn't on is nothing to refuse
+      await client.call("scheduled.unlessReply", { draftId: d.id, on: false });
+      await expect(client.call("scheduled.unlessReply", { draftId: d.id + 100, on: true })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    });
+  });
 });
 
 it("Codex code review round 2 #3: a pass that leaves more of the mail for the next (a chunk, a resync) isn't a check of it", async () => {

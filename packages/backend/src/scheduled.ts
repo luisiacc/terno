@@ -313,6 +313,34 @@ export class ScheduledSends {
     return ok;
   }
 
+  /**
+   * Plan 435 (the owner's pick B1): its condition turned on or off in place, its time and params as they are. Put again
+   * through the store's own `put`, so the line is the one scheduling draws (turned on: the conversation's newest message
+   * now; off: none), and a shared send changes kind as scheduling again would (the old record's cancel kept, shared
+   * anew: an older device never holds a conditional send). `check` refuses what compose.schedule refuses, only for on.
+   * "gone": not scheduled (or its cancel waits); "stale": its draft isn't the one scheduled.
+   */
+  async setUnlessReply(draftId: number, on: boolean, check: (params: ComposeSendParams) => Promise<void>): Promise<"ok" | "gone" | "stale"> {
+    const row = await this.host.store.scheduled.get(draftId);
+    if (!row || row.cancelAt !== null || this.holds.has(draftId)) return "gone";
+    if ((row.unlessAfter !== null) === on) return "ok";
+    const params = JSON.parse(row.paramsJson) as ComposeSendParams & { draftGeneration: string; draftRevision: number };
+    if (on) await check(params);
+    // already counted: it replaces itself, so the cap it was put under holds it
+    const r = await this.host.store.scheduled.put(
+      { draftId, generation: params.draftGeneration, revision: params.draftRevision, sendAt: row.sendAt, setAt: row.setAt, paramsJson: row.paramsJson, ...(on && { unlessReply: true }) },
+      { count: SCHEDULED_MAX * 2, bytes: SCHEDULED_BYTES_MAX * 2 },
+    );
+    if (r === "stale") return "stale";
+    if (r === "full") return "gone";
+    // a check waiting on it is over (turned off, it goes at its next look; turned on, a new hold starts from now)
+    this.unchecked.delete(draftId);
+    this.waits.delete(draftId);
+    this.shared(draftId);
+    this.poke();
+    return "ok";
+  }
+
   /** Unscheduled: false if it wasn't; "pending" while a shared one's cancel waits for Terno (plan 371) */
   async cancel(draftId: number): Promise<"cancelled" | "pending" | false> {
     const row = await this.host.store.scheduled.get(draftId);

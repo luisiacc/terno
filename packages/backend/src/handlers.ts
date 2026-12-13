@@ -1499,6 +1499,18 @@ export function createHandlers(b: Backend): Handlers {
       if (!(await b.scheduled.reschedule(draftId, sendAt, now === true))) throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));
       return { ok: true as const };
     },
+    "scheduled.unlessReply": async ({ draftId, on }) => {
+      const r = await b.scheduled.setUnlessReply(draftId, on, async (params) => {
+        // plan 435: compose.schedule's refusals: only a reply waits, and only from its conversation's account
+        if (params.inReplyToMessageId === undefined) throw new RpcError("BAD_REQUEST", L("errors.scheduledUnlessReplyNeedsReply"));
+        if ((await store.drafts.sourceContext(params.inReplyToMessageId))?.accountId !== params.accountId) throw new RpcError("BAD_REQUEST", L("errors.scheduledUnlessReplyOtherAccount"));
+      });
+      if (r === "gone") throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));
+      if (r === "stale") throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
+      // plan 371: shared, it changed kind: the old record's cancel, kept by the put, goes now
+      b.scheduledSync.cancelsChanged();
+      return { ok: true as const };
+    },
     "scheduled.cancel": async ({ draftId }) => {
       const r = await b.scheduled.cancel(draftId);
       if (!r) throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));

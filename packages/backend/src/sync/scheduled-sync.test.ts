@@ -882,6 +882,25 @@ describe("plan 435: only if they haven't replied, across devices", () => {
     expect(waiting.size).toBe(0);
   });
 
+  it("the owner's pick B1: turned off in its menu, it's shared anew as a plain send (the conditional one cancelled on the object), listed so on the other Mac, and goes once; never said to be replied to", async () => {
+    const { share, clock, A, B, draftId, sendId } = await conditional();
+    expect(await A.client.call("scheduled.unlessReply", { draftId, on: false })).toEqual({ ok: true });
+    await vi.waitFor(() => expect(share.sends.get(sendId)).toMatchObject({ state: "cancelled" }));
+    await vi.waitFor(() => expect(share.sends.size).toBe(2));
+    const plain = [...share.sends.keys()].find((k) => k !== sendId)!;
+    await A.flush();
+    expect(share.ofKind(SCHED_KIND)).toHaveLength(1);
+    await B.engine.pull();
+    await vi.waitFor(async () => expect((await B.backend.scheduled.refresh()).elsewhere).toEqual([expect.objectContaining({ sendId: plain })]));
+    expect((await B.backend.scheduled.refresh()).elsewhere![0]!.unlessReply).toBeUndefined();
+    // its time: no mail check needed, and one Mac alone sends it
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    await B.backend.scheduledSync.wake();
+    await vi.waitFor(async () => expect([...(await A.sends()), ...(await B.sends())]).toHaveLength(1));
+    expect(await A.store.settings.get("scheduled:failed", [])).toEqual([]);
+  });
+
   it("Don't send on a conditional one never says someone replied", async () => {
     const { share, clock, A, draftId, sendId } = await conditional();
     // the reply is here but not looked at yet; the person cancels it themselves
