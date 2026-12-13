@@ -10,6 +10,7 @@ import { UNDO_SEND_DEFAULT } from "@terno/core";
 import { E2E_NOW } from "./constants";
 import { axeBothModes, addRecipients, chipsOf, expect, navTo, focusList, ingestConversation, openRow, recipientEmails, rows, selectThread, stabilize, test, scenario, freshNoDrafts, respond, stripItem } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
+import { msg } from "@terno/store/conformance";
 
 const composer = (page: Page) => page.getByTestId("reader").getByTestId("composer");
 const toast = (page: Page, text: string) => page.locator("[data-testid=snack]").filter({ hasText: text });
@@ -769,6 +770,88 @@ test.describe("the composer in List (plan 158)", () => {
     await page.keyboard.type("Hola, gracias por escribir", { delay: 0 });
     await expect(page.getByTestId("compose-body")).toContainText("Hola");
     await expect(page.getByTestId("compose-send")).toBeInViewport({ ratio: 1 });
+  });
+});
+
+test("plan 434: a reply to “can you send me the proposal again?” offers the file you sent them; it opens, attaches, comes back with the chip, goes for ×; never in Spam; Spanish beside the Cc offer at 900 px", async ({ app: page, server, context }) => {
+  const [account] = await server.backend.store.accounts.list();
+  const me = { name: "Me", email: account!.email }, ana = { name: "Ana Ruiz", email: "ana.ruiz@example.com" }, bob = { name: "Bob Lee", email: "bob.lee@example.com" };
+  const day = 86_400_000;
+  const pdf = Buffer.from("%PDF-1.4\n%%EOF\n");
+  const ask = (over: Partial<Parameters<typeof msg>[0]>) => msg({ accountId: account!.id, from: ana, to: [me, bob], subject: "Board meeting", bodyText: "Hi! Could you send me the proposal again? I can't find it.\n\nOn Mon, Me wrote:\n> the budget.xlsx is attached", date: E2E_NOW - day, ...over });
+  const { touched } = await server.backend.store.sync.ingest([
+    // a week ago, in another conversation: the file, to Ana alone
+    msg({ accountId: account!.id, from: me, to: [ana], isSent: true, inInbox: false, isRead: true, subject: "Q3 proposal", bodyText: "Here it is.", date: E2E_NOW - 7 * day, hasAttachments: true, attachments: [{ filename: "Proposal_v3.pdf", mime: "application/pdf", size: pdf.length, bytes: pdf }] }),
+    ask({ providerMsgId: "plan-434-ask", rfcMessageId: "plan-434-ask@example.com" }),
+  ], { applyFilters: false, now: E2E_NOW, classifier: null });
+  const askThread = touched[touched.length - 1]!;
+  const offer = page.getByTestId("compose-sent-file");
+  await scenario("the line names the file, when and to whom it went, on the quote's line at the right edge", async () => {
+    await selectThread(page, askThread, 'subject:"Board meeting"');
+    await focusList(page);
+    await page.keyboard.press("r");
+    await expect(offer).toHaveText(/^Proposal_v3\.pdf·You sent it to Ana on .+·Attach$/);
+    await expect(offer).toHaveAccessibleName("A file you sent before");
+    // the Cc offer (Bob) beside it: the pair ends where Discard does, as the Cc offer alone does
+    const [pair, quote, discard] = [await offer.locator("..").boundingBox(), await page.getByTestId("compose-quote").boundingBox(), await composer(page).getByTestId("compose-discard").boundingBox()];
+    await expect(page.getByTestId("compose-cc-others")).toBeVisible();
+    expect(Math.abs(pair!.x + pair!.width - (discard!.x + discard!.width - 8))).toBeLessThan(3);
+    const line = (await offer.boundingBox())!;
+    expect(Math.abs(quote!.y + quote!.height / 2 - (line.y + line.height / 2))).toBeLessThan(1);
+    await stabilize(page);
+    await axeBothModes(page, "[data-testid=compose-sent-file]");
+  });
+  await scenario("the name opens the file as the reader does (plan 212)", async () => {
+    const tab = context.waitForEvent("page");
+    await page.getByRole("button", { name: /^Open Proposal_v3\.pdf/ }).click();
+    await (await tab).close();
+  });
+  await scenario("Attach: the file joins as a chip and the line goes; focus back in the text; removing the chip brings it back; × puts it away", async () => {
+    await page.getByTestId("compose-sent-file-attach").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("draft-attachment")).toHaveText([/Proposal_v3\.pdf/]);
+    await expect(offer).toHaveCount(0);
+    await expect(page.getByTestId("compose-body")).toBeFocused();
+    await page.getByRole("button", { name: "Remove Proposal_v3.pdf" }).click();
+    await expect(page.getByTestId("draft-attachment")).toHaveCount(0);
+    await expect(offer).toBeVisible();
+    await page.getByTestId("compose-sent-file-dismiss").focus();
+    await expect(page.getByTestId("compose-sent-file-dismiss")).toHaveAccessibleName("Don’t suggest Proposal_v3.pdf");
+    await page.keyboard.press("Enter");
+    await expect(offer).toHaveCount(0);
+    await expect(page.getByTestId("compose-body")).toBeFocused();
+  });
+  await scenario("the same ask in Spam offers nothing", async () => {
+    await freshNoDrafts(page, server);
+    const spam = await server.backend.store.sync.ingest([ask({ providerMsgId: "plan-434-spam", rfcMessageId: "plan-434-spam@example.com", subject: "Board meeting spam", inInbox: false, isSpam: true })], { applyFilters: false, now: E2E_NOW, classifier: null });
+    await selectThread(page, spam.touched[0]!, 'subject:"Board meeting spam" in:spam');
+    await focusList(page);
+    await page.keyboard.press("r");
+    await expect(composer(page)).toBeVisible();
+    await expect(page.getByTestId("compose-cc-others")).toBeVisible();
+    await expect(offer).toHaveCount(0);
+  });
+  await scenario("in Spanish, at 900 px, both offers fit and wrap to the right", async () => {
+    await freshNoDrafts(page, server);
+    await server.backend.server.invoke("settings.update", { language: "es" }, { clientId: "setup", origin: "dev" });
+    await page.addInitScript(() => localStorage.setItem("terno:language", "es"));
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await page.setViewportSize({ width: 900, height: 760 });
+    await selectThread(page, askThread, 'subject:"Board meeting"');
+    await focusList(page);
+    await page.keyboard.press("r");
+    await expect(offer).toHaveText(/^Proposal_v3\.pdf·Se lo enviaste a Ana el .+·Adjuntar$/);
+    await expect(offer).toHaveAccessibleName("Un archivo que enviaste antes");
+    const card = (await composer(page).boundingBox())!;
+    expect(await composer(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    for (const id of ["compose-sent-file-attach", "compose-sent-file-dismiss", "compose-cc-others"]) {
+      const b = (await page.getByTestId(id).boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(card.x);
+      expect(b.x + b.width).toBeLessThanOrEqual(card.x + card.width);
+    }
+    await stabilize(page);
+    await axeBothModes(page, "[data-testid=compose-sent-file]");
   });
 });
 
