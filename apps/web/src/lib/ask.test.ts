@@ -190,7 +190,7 @@ describe("a task's landing while Ask isn't showing (plan 446, Codex review)", ()
       expect(rpc.calls.some((c) => c.method === "reminders.restore")).toBe(true);
       // a decline is the task's: Ask keeps it in the request's frame (`task`), as its question back
       await land({ status: "unsupported", reason: "several" });
-      expect(useAsk.getState().notice).toEqual({ question: "write to Sam saying hi", text: "I can write to one person at a time for now. Ask again with one name.", task: true, edit: true });
+      expect(useAsk.getState().notice).toEqual({ question: "write to Sam saying hi", text: "I can write to one person at a time for now. Ask again with one name.", task: true });
     } finally {
       setApp({ dialog: null });
     }
@@ -293,15 +293,17 @@ describe("a task's choices made stay with it (plan 446, ask446-r03)", () => {
     useAsk.setState({ running: null, notice: null, choice: { question: "write to isla saying hi", choice: { ...person, options: [...person.options] } } });
     rpc.answer.set("ai.askChoose", { status: "choice", choice: from });
     answerChoice({ optionId: "o1" });
-    expect(useAsk.getState().running?.picked).toEqual(["To Isla Shah · isla@acme.example"]);
+    expect(useAsk.getState().running?.done).toEqual([{ picked: "To Isla Shah · isla@acme.example" }]);
+    // a step it went through joins the trail the next question shows (r04: questions wiped the steps)
+    rpc.events.get("aiAsk")!({ requestId: useAsk.getState().running!.requestId, phase: "checkingAccount" });
     await vi.waitFor(() => expect(useAsk.getState().choice?.choice.kind).toBe("from"));
-    expect(useAsk.getState().choice?.picked).toEqual(["To Isla Shah · isla@acme.example"]);
+    expect(useAsk.getState().choice?.done).toEqual([{ picked: "To Isla Shah · isla@acme.example" }, { phase: "checkingAccount", words: null }]);
     rpc.answer.set("ai.askChoose", { status: "choice", choice: { ...person, token: "t3" } });
     answerChoice({ optionId: "o1" });
-    expect(useAsk.getState().running?.picked).toEqual(["To Isla Shah · isla@acme.example", "From Acme Studio"]);
+    expect(useAsk.getState().running?.done).toEqual([{ picked: "To Isla Shah · isla@acme.example" }, { phase: "checkingAccount", words: null }, { picked: "From Acme Studio" }]);
     await vi.waitFor(() => expect(useAsk.getState().choice?.choice.token).toBe("t3"));
     answerChoice({ email: " new@person.example " });
-    expect(useAsk.getState().running?.picked?.at(-1)).toBe("To new@person.example");
+    expect(useAsk.getState().running?.done?.at(-1)).toEqual({ picked: "To new@person.example" });
     useAsk.setState({ running: null, choice: null });
   });
 });

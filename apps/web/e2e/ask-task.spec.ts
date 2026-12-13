@@ -77,8 +77,10 @@ test.describe("Ask does tasks (plan 446)", () => {
     await expect(selected).toContainText("sam@northbridge.example");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    // the sidebar counts what waits in Ask, as its rows count theirs
-    await expect(page.getByTestId("ask-waiting-dot")).toHaveText("1");
+    // the sidebar says what waits in Ask, in a few words in its row's place (the name stays the button's)
+    await expect(page.getByTestId("ask-waiting-dot")).toBeVisible();
+    await expect(page.getByTestId("open-ask-label")).toHaveText("Needs your choice");
+    await expect(page.getByTestId("open-ask")).toHaveAccessibleName("Ask your mail");
     await page.keyboard.press("ControlOrMeta+Shift+k");
     await expect(box).toBeFocused();
     await expect(selected).toContainText("sam@northbridge.example");
@@ -95,6 +97,17 @@ test.describe("Ask does tasks (plan 446)", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect.poll(async () => JSON.stringify(await server.backend.store.drafts.list())).toContain("sam@elsewhere.example");
+    // r04: what Ask settled is said as the draft opens: the address, and the account
+    await expect(snackWith(page, /^Draft to sam@elsewhere\.example, from /)).toBeVisible();
+    await page.getByTestId("compose-discard").first().click();
+
+    // r04: nobody found: the box takes their address, as a row Return takes (it asked it as a new question)
+    await ask(page, "write to Sam Esterin and Ana Ruiz saying the flat is booked");
+    await expect(page.getByTestId("ask-choice-lead")).toContainText("Type their address below");
+    await expect(box).toHaveAttribute("placeholder", "Type a name or an address…");
+    await expect(page.getByTestId("ask-hints")).not.toContainText("Choose");
+    await box.pressSequentially("both@flat.example");
+    await expect(selected).toHaveAttribute("data-testid", "ask-choice-address");
   });
 
 

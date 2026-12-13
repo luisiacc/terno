@@ -407,14 +407,16 @@ function AskRow() {
   const offer = useAskOffer((s) => s.open);
   // plan 446: a task's draft or reminder that came while Ask was closed waits in Ask; ask446-r02: and a question it has, and
   // work still going on while Ask is closed, are seen from here too
-  const waiting = useAsk((s) => s.readyDraft !== null);
+  const waiting = useAsk((s) => (s.readyDraft === null ? null : "handoff" in s.readyDraft ? "draft" : "time"));
   const asking = useAsk((s) => s.choice !== null && s.running === null);
   const paletteOpen = useApp((s) => s.dialog === "palette");
   const askPage = usePalettePage((s) => s.page === "ask");
   const showing = paletteOpen && askPage;
   const working = useAsk((s) => s.running !== null) && !showing;
   const state = working ? t("sidebar.askWorking") : waiting ? t("sidebar.askWaiting") : asking ? t("sidebar.askQuestion") : undefined;
-  const flagged = !working && (waiting || asking);
+  const flagged = !working && !showing && (waiting !== null || asking);
+  // ask446-r04: what waits, said on the row in a few words (a dot and a count said nothing of what)
+  const said = working || showing ? null : waiting === "draft" ? t("sidebar.askReadyToWrite") : waiting === "time" ? t("sidebar.askPickTime") : asking ? t("sidebar.askChoose") : null;
   const row = useRef<HTMLButtonElement>(null);
   if (!shown) return <span className="flex-1" />;
   const keys = shortcutsFor("ask.open", undefined, isMac)[0];
@@ -424,29 +426,24 @@ function AskRow() {
       <Button
         ref={row}
         data-testid="open-ask"
-        data-waiting={waiting || undefined}
+        data-waiting={waiting !== null || undefined}
         aria-expanded={offer || undefined}
         variant="ghost"
         size="sm"
         aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
+        aria-label={said ? t("sidebar.ask") : undefined}
         aria-description={state}
         className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-muted/50"
         onClick={(e) => toggleAsk(e.currentTarget)}
       >
-        <AiMark className="text-sidebar-glyph" />
-        <span className="min-w-0 truncate text-left">{t("sidebar.ask")}</span>
-        {/* plan 446 (ask446-r01): what a task left waiting in Ask is seen from here, as unread mail is: its dot; r03: and
-            its count, in the key's place, as the rows above count theirs (a word cut the row's own name short) */}
-        <span className="flex min-w-0 flex-1 items-center">
-          {working && <Spinner aria-hidden className="size-3 shrink-0" />}
-        </span>
-        {flagged && (
-          <span aria-hidden data-testid="ask-waiting-dot" className="flex shrink-0 items-center gap-1.5 tabular">
-            <span className="size-2 rounded-full bg-unread" />1
-          </span>
-        )}
+        <Sparkles className="text-sidebar-glyph" />
+        {/* plan 446: what a task left waiting in Ask is seen from here: in its words in the row's place (ask446-r04), and,
+            as unread mail is, its dot where the key was; work still going on, a spinner there */}
+        <span className="min-w-0 flex-1 truncate text-left" data-testid="open-ask-label">{said ?? t("sidebar.ask")}</span>
+        {working && <Spinner aria-hidden className="size-3 shrink-0" />}
+        {flagged && <span aria-hidden data-testid="ask-waiting-dot" className="size-2 shrink-0 rounded-full bg-unread" />}
         {/* the key is said by aria-keyshortcuts, not read into the name */}
-        {keys && !flagged && (
+        {keys && !flagged && !working && (
           <span aria-hidden className="shrink-0">
             <Shortcut keys={keys} />
           </span>

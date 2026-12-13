@@ -154,12 +154,14 @@ export function SendLaterPicker({ current, asked, onPick, onEdit, onUnlessReply,
           <button type="button" data-send-later-choice data-testid="send-later-asked" className={choice} onClick={scheduleAsked}>
             <CalendarClock aria-hidden />
             <span className="min-w-0 flex-1 truncate">{t("sendLater.asked", { when: reminderWhen(askedAt) })}</span>
+            {/* the composer's send keys schedule it too, while it's ahead (ask446-r04: they were said on Send now) */}
+            {sendKeys && <Shortcut keys={sendKeys} />}
           </button>
         )}
         <button ref={nowRef} type="button" data-send-later-choice data-testid="send-later-now" data-ui-sound={nowTap} className={choice} onClick={() => pick("now")}>
           <Send aria-hidden />
           <span className="min-w-0 flex-1 truncate">{t("sendLater.now")}</span>
-          {sendKeys && <Shortcut keys={sendKeys} />}
+          {sendKeys && askedAt === null && <Shortcut keys={sendKeys} />}
         </button>
         <button type="button" data-send-later-choice data-testid="send-later-tomorrow" className={choice} onClick={() => pick(tomorrow)}>
           <Sunrise aria-hidden />

@@ -21,7 +21,7 @@ it("a focused Stop stays the one with the keys when the task's first step arrive
   const stop = host.querySelector<HTMLButtonElement>("[data-testid=ask-stop]")!;
   stop.focus();
   await act(async () => useAsk.setState({ running: { ...base, step: { phase: "understanding", words: null } } }));
-  await act(async () => useAsk.setState({ running: { ...base, step: { phase: "writing", words: null }, done: [{ phase: "understanding", words: null }], picked: ["To Caleb Reed · caleb@reed.example"] } }));
+  await act(async () => useAsk.setState({ running: { ...base, step: { phase: "writing", words: null }, done: [{ picked: "To Caleb Reed · caleb@reed.example" }, { phase: "understanding", words: null }] } }));
   // the same button, still focused: Return on it stops (it was swapped, and Return reached nothing)
   expect(host.querySelectorAll("[data-testid=ask-stop]")).toHaveLength(1);
   expect(host.querySelector("[data-testid=ask-stop]")).toBe(stop);
@@ -55,4 +55,24 @@ it("a choice's box narrows its rows by any word of a row, and a full address is 
   const emails = [{ id: "o1", title: "Sprint 6 retro notes", detail: "Isla Shah", at: 1, snippet: "Could you take a look" }, { id: "o2", title: "Sprint 2 planning", detail: "Isla Shah", at: 2, snippet: "The call is at 10am" }];
   expect(choiceRows({ ...person, kind: "source", allowEmail: false, options: emails }, "planning").options.map((o) => o.id)).toEqual(["o2"]);
   expect(choiceRows({ ...person, kind: "source", allowEmail: false, options: emails }, "10am").options.map((o) => o.id)).toEqual(["o2"]);
+});
+
+it("a task declined: its request once, in the header with the keys; Return there asks it again, the box stays empty (ask446-r04)", async () => {
+  const { Command } = await import("cmdk");
+  const { Conversation } = await import("./ask-page");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  rpc.calls.length = 0;
+  await act(async () => useAsk.setState({ running: null, choice: null, turns: [], conversationId: null, notice: { question: "write to Henry and Isla saying hi", text: "I can write to one person at a time for now.", task: true } }));
+  await act(async () => root.render(<Command><Conversation onBack={() => {}} onClose={() => {}} onNew={() => {}} /></Command>));
+  const title = host.querySelector<HTMLInputElement>("[data-testid=ask-title]")!;
+  expect(document.activeElement).toBe(title);
+  expect(title.value).toBe("write to Henry and Isla saying hi");
+  expect(host.querySelector<HTMLInputElement>("[data-testid=ask-follow-up]")!.value).toBe("");
+  expect(host.querySelector("[data-testid=ask-hints]")!.textContent).toContain("Ask again");
+  await act(async () => title.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  expect(rpc.calls).toContain("ai.ask");
+  await act(async () => root.unmount());
+  host.remove();
 });
