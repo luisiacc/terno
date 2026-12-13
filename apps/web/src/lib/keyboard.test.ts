@@ -142,7 +142,7 @@ describe("⌘Enter that no form took (plan 158)", () => {
     doc.removeEventListener = () => {};
     const uninstall = installKeyboard();
     const press = () => {
-      const e = { key: "Enter", metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+      const e = { key: "Enter", metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, getModifierState: () => false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
       onKey(e);
       return e.defaultPrevented;
     };
@@ -165,7 +165,7 @@ describe("Esc with a popover open (plan 210, iteration 4, merge)", () => {
     doc.removeEventListener = () => {};
     const uninstall = installKeyboard();
     const press = () => {
-      const e = { key: "Escape", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+      const e = { key: "Escape", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, getModifierState: () => false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
       onKey(e);
     };
     useAppearance.setState({ layout: "split" });
@@ -190,7 +190,7 @@ describe("o on a message's header with the digest's list beside (plan 251, Codex
     doc.addEventListener = (type: string, f: (e: unknown) => void) => { if (type === "keydown") onKey = f; };
     doc.removeEventListener = () => {};
     const uninstall = installKeyboard();
-    const press = () => onKey({ key: "o", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() {} });
+    const press = () => onKey({ key: "o", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, getModifierState: () => false, defaultPrevented: false, preventDefault() {} });
     const opened: string[] = [];
     digestKeys.current = { beside: true, has: () => true, step() {}, toggle() {}, open: () => opened.push("digest"), focus: () => true, leave() {} };
     setApp({ compose: null, dialog: null, menuOpen: false });
@@ -234,7 +234,7 @@ describe("⌘F and ⌘G (plan 317)", () => {
     doc.removeEventListener = () => {};
     const uninstall = installKeyboard();
     const press = (key: string, shift = false) => {
-      const e = { key, metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: shift, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+      const e = { key, metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: shift, repeat: false, isComposing: false, getModifierState: () => false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
       onKey(e);
       return e.defaultPrevented;
     };
@@ -277,7 +277,7 @@ describe("⌘F and ⌘G (plan 317)", () => {
     setApp({ compose: null, dialog: null, menuOpen: false, selectedId: 3 });
     useReaderFind.setState({ threadId: null, open: false, phrase: "", focus: 0 });
     findHost.current = { threadId: 3 };
-    const e = { key: "f", metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+    const e = { key: "f", metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, getModifierState: () => false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
     onKey(e);
     expect(e.defaultPrevented).toBe(false);
     expect(useReaderFind.getState().open).toBe(false);
@@ -330,7 +330,7 @@ describe("Help's commands (plan 333)", () => {
     const uninstall = installKeyboard();
     setApp({ compose: null, dialog: null, menuOpen: false });
     const press = () => {
-      const e = { key: "k", metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+      const e = { key: "k", metaKey: isMac, ctrlKey: !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, getModifierState: () => false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
       onKey(e);
       return e.defaultPrevented;
     };
@@ -391,7 +391,7 @@ describe("Help → Show Setup Again (plan 297, a local build's menu)", () => {
     (window as unknown as { ternoDesktop?: unknown }).ternoDesktop = { onCommand: (f: (c: string) => void) => ((menu = f), () => {}) };
     const uninstall = installKeyboard();
     const press = (key: string) => {
-      const e = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+      const e = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, getModifierState: () => false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
       onKey(e);
       return e.defaultPrevented;
     };
