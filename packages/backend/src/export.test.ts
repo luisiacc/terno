@@ -29,7 +29,7 @@ it("exports categories, filters, settings, drafts and unsent ops, and no secret"
   // plan 123: a Google client ID of the user's own, left from before, is neither returned nor exported; plan 258: nor are
   // the Photos from Google switches
   await backend.store.settings.set("app", { ...(await backend.store.settings.get<object>("app", {})), gmailClientId: "client-1.apps.googleusercontent.com", googlePhotos: { "1": { connections: true, otherContacts: true, apiDisabled: false } }, googlePhotosPending: [2] });
-  await client.call("settings.update", { density: "compact", previewLines: 0, phonePreviewLines: 1 });
+  await client.call("settings.update", { density: "compact", previewLines: 0, phonePreviewLines: 1, phoneSenderLine: "below" });
   for (const key of ["googlePhotos", "googlePhotosPending"]) expect((await client.call("app.bootstrap", {})).settings).not.toHaveProperty(key);
   const { accounts } = await client.call("app.bootstrap", {});
   const thread = (await client.call("threads.list", { view: "inbox", limit: 1 })).items[0]!;
@@ -44,6 +44,8 @@ it("exports categories, filters, settings, drafts and unsent ops, and no secret"
   expect(dump.settings).not.toHaveProperty("gmailClientId");
   // plan 423: the phone's preview lines are the phone's own
   expect(dump.settings).not.toHaveProperty("phonePreviewLines");
+  // plan 427: and so is its sender line
+  expect(dump.settings).not.toHaveProperty("phoneSenderLine");
   expect(dump.settings).not.toHaveProperty("googlePhotos"); expect(dump.settings).not.toHaveProperty("googlePhotosPending");
   expect(dump.accounts.map((a) => a.email)).toEqual(accounts.map((a) => a.email));
   expect(dump.drafts).toMatchObject([{ subject: "Borrador", mode: "new", bcc: [], quotedText: "", inReplyTo: null, forwardOf: null }]);
@@ -64,11 +66,13 @@ it("plan 123: an older export's Google client ID is ignored on import", async ()
   backend.connect(s, { clientId: "r", origin: "renderer" });
   const client = new RpcClient(c);
   // plan 423: this install's own choice, not the default, so a reset would show (Codex's code review, 3)
-  await client.call("settings.update", { phonePreviewLines: 1 });
-  await client.call("app.import", { data: { format: "terno-export", version: 1, settings: { gmailClientId: "client-1.apps.googleusercontent.com", density: "compact", previewLines: 2, phonePreviewLines: 0 } } as never });
+  await client.call("settings.update", { phonePreviewLines: 1, phoneSenderLine: "below" });
+  await client.call("app.import", { data: { format: "terno-export", version: 1, settings: { gmailClientId: "client-1.apps.googleusercontent.com", density: "compact", previewLines: 2, phonePreviewLines: 0, phoneSenderLine: "above" } } as never });
   const { settings } = await client.call("app.bootstrap", {});
   // plan 423: a file carrying the phone's preview lines neither sets nor resets them here
   expect(settings.phonePreviewLines).toBe(1);
+  // plan 427: nor its sender line
+  expect(settings.phoneSenderLine).toBe("below");
   expect(settings.density).toBe("compact");
   // plan 187: an export carries the preview's lines
   expect(settings.previewLines).toBe(2);

@@ -25,7 +25,7 @@ export const FAV_KIND = "favFolders";
  * morning notice (`today.notify`) is a notification, this Mac's own: its record leaves it out (the code review's A3).
  * The phone's preview lines are the phone's own (plan 423, owner 2026-12-12).
  */
-export const DEVICE_ONLY = ["devAi", "phonePreviewLines", "localMode", "remoteImages", "agents", "syncWindowDays", "errorReports", "senderIcons", "contactPhotos", "dockBadge", "notifications", "notificationPreview", "aiCategorizeWidened", "customThemes", "favoriteFolders"] as const satisfies readonly (keyof General)[];
+export const DEVICE_ONLY = ["devAi", "phonePreviewLines", "phoneSenderLine", "localMode", "remoteImages", "agents", "syncWindowDays", "errorReports", "senderIcons", "contactPhotos", "dockBadge", "notifications", "notificationPreview", "aiCategorizeWidened", "customThemes", "favoriteFolders"] as const satisfies readonly (keyof General)[];
 type DeviceOnly = (typeof DEVICE_ONLY)[number];
 export type SyncedName = Exclude<keyof General, DeviceOnly>;
 

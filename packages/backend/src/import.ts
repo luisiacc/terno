@@ -47,9 +47,9 @@ const GENERAL_KEYS = [
 const addresses = draftAddressSchema.array().max(MAX_RECIPIENTS);
 
 /** The settings an export carries, as a patch: each field only if valid on its own; secrets never travel. */
-/** Plan 146: what's the user's own, and nothing of a local build's switch; plan 328: nor this Mac's Contacts switch; plan 423: nor the phone's preview lines. */
+/** Plan 146: what's the user's own, and nothing of a local build's switch; plan 328: nor this Mac's Contacts switch; plan 423: nor the phone's preview lines; plan 427: nor its sender line. */
 async function exportedSettings(store: SettingsStore) {
-  const { devAi: _devAi, contactPhotos: _contactPhotos, phonePreviewLines: _phonePreviewLines, ...settings } = await readStoredSettings(store);
+  const { devAi: _devAi, contactPhotos: _contactPhotos, phonePreviewLines: _phonePreviewLines, phoneSenderLine: _phoneSenderLine, ...settings } = await readStoredSettings(store);
   return settings;
 }
 

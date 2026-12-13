@@ -80,6 +80,7 @@ const SERVER: AppSettings = {
   density: "comfortable",
   previewLines: 1,
   phonePreviewLines: 2,
+  phoneSenderLine: "above",
   layout: "split",
   remoteImages: "ask",
   agents: { enabled: false, access: "read" },

@@ -231,6 +231,9 @@ export interface AiUsageReport {
 /** Plan 187: none, one or two lines of preview under a three-line row's subject. */
 export const PREVIEW_LINES = [0, 1, 2] as const;
 export type PreviewLines = (typeof PREVIEW_LINES)[number];
+/** plan 427: where a phone row's sender line sits, over the subject or under the preview */
+export const PHONE_SENDER_LINES = ["above", "below"] as const;
+export type PhoneSenderLine = (typeof PHONE_SENDER_LINES)[number];
 
 export interface AppSettings {
   /** plan 146: Dev mode's Pro AI switch; always false outside a local build */
@@ -263,6 +266,8 @@ export interface AppSettings {
   previewLines: PreviewLines;
   /** plan 423: the phone's own (never synced or exported): how many lines its rows show under the subject */
   phonePreviewLines: PreviewLines;
+  /** plan 427: the phone's own too: its rows' sender line over the subject or under the preview */
+  phoneSenderLine: PhoneSenderLine;
   remoteImages: "ask" | "always";
   ai: AiSettings;
   /** plan 183: off until the user turns it on; what connected agents may do */
@@ -459,8 +464,8 @@ export interface MailboxExport {
   accounts: { id?: number; email: string; kind: Account["kind"]; displayName: string }[];
   categories: Category[];
   filters: Filter[];
-  /** plan 328: never this Mac's Contacts switch (per install); plan 423: nor the phone's preview lines */
-  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines">;
+  /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427: nor the phone's row settings */
+  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -609,6 +614,7 @@ const settingsPatch = z.object({
   layout: z.enum(["split", "list"]).optional(),
   previewLines: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
   phonePreviewLines: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
+  phoneSenderLine: z.enum(PHONE_SENDER_LINES).optional(),
   remoteImages: z.enum(["ask", "always"]).optional(),
   devAi: z.boolean().optional(),
   ai: z

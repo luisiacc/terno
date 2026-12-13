@@ -219,6 +219,8 @@ export const DEFAULT_SETTINGS: General = {
   previewLines: 1,
   // plan 423: the phone's own, two lines as its rows always had (owner 2026-12-12)
   phonePreviewLines: 2,
+  // plan 427: the sender's line over the subject (owner 2026-12-12)
+  phoneSenderLine: "above",
   remoteImages: "ask",
   // plan 183: on at read until the user turns agents off (owner, 2026-11-24)
   agents: DEFAULT_AGENTS,
