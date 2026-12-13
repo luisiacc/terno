@@ -140,6 +140,16 @@ describe("filters that move mail to a folder (plan 128)", () => {
       expect(rows.get(id)!.enabled).toBe(true);
     });
 
+    it("plan 426: a paused forward stays paused when its folder is renamed (a save without the pause would turn it on)", async () => {
+      const { store, rows, hooks, id } = await made();
+      const f = rows.get(id)!;
+      rows.set(id, { ...f, forwardPaused: true, rule: { ...f.rule, actions: [...f.rule.actions, { type: "forward", to: [{ name: "", email: "ana@books.test" }] }] } });
+      const saves: FilterSave[] = [];
+      hooks.beforeSave = (s) => void saves.push(s);
+      await followFolderFilters(store, 3, { renamed: [{ from: "A", to: "Z" }] }, 0, warn);
+      expect(saves.map((s) => s.forwardPaused)).toEqual([true]);
+    });
+
     it("deleted, or its account removed, turns it off", async () => {
       for (const deleted of [["A"], "all"] as const) {
         const { store, rows, id } = await made();

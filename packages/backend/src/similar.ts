@@ -90,7 +90,8 @@ export class SimilarFilters {
   private async write(f: Filter, next: Partial<FilterState>, keepApplications = false): Promise<{ filter: Filter; change: Change }> {
     const before = filterState(f);
     const state = { ...before, ...next };
-    const filter = await this.store.filters.save({ id: f.id, ...state, source: f.source, keepApplications, expect: before }, this.now());
+    // plan 426: a paused forward stays paused (a save without it resumes one: only the person's own save may)
+    const filter = await this.store.filters.save({ id: f.id, ...state, source: f.source, keepApplications, expect: before, ...(f.forwardPaused && { forwardPaused: true }) }, this.now());
     return { filter, change: { filterId: f.id, before, after: filterState(filter) } };
   }
 
@@ -215,7 +216,7 @@ export class SimilarFilters {
           }
         } else {
           try {
-            await this.store.filters.save({ id: c.filterId, ...c.before, source: current.source, keepApplications: true, expect: c.after }, this.now());
+            await this.store.filters.save({ id: c.filterId, ...c.before, source: current.source, keepApplications: true, expect: c.after, ...(current.forwardPaused && { forwardPaused: true }) }, this.now());
           } catch (error) {
             // edited between the read and the write: the edit wins, the rest still comes back
             if (!(error instanceof RpcError && error.code === "CANCELLED")) throw error;
@@ -245,7 +246,8 @@ export async function followFolderFilters(store: Pick<MailStore, "filters">, acc
     const before = filterState(f);
     const state: FilterState = deleted ? { ...before, enabled: false } : { ...before, rule: { ...f.rule, actions: f.rule.actions.map((a) => (a === action ? { ...action, folder: to! } : a)) } };
     try {
-      await store.filters.save({ id: f.id, ...state, source: f.source, keepApplications: true, expect: before }, now);
+      // plan 426: a paused forward stays paused (an imported one waits for the person, a folder rename doesn't turn it on)
+      await store.filters.save({ id: f.id, ...state, source: f.source, keepApplications: true, expect: before, ...(f.forwardPaused && { forwardPaused: true }) }, now);
     } catch (error) {
       if (!(error instanceof RpcError && error.code === "CANCELLED")) warn(`filter ${f.id} didn't follow its folder`, error instanceof Error ? error.message : error);
     }
