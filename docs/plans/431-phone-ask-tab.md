@@ -76,3 +76,7 @@ Astra (`gpt-6.3-astra`) found six; all fixed, each with a test that fails withou
 4. **Typed words followed you.** A half-typed follow-up stayed in the field when New Question or a past conversation was opened. The field is keyed by the session and conversation (`followUpKey`, `ask.test.ts`).
 5. **Android's Back only folded Search's bar** before leaving. The search bar no longer takes Back (`disableBackButtonOverride`; `routes.test.ts`).
 6. **Previous AI questions started Ask where it isn't offered**: its session and a history read ran before the gate sent it back. The page is now a gate over the list, and the list alone reads Ask (`test/ask-history.test.tsx`).
+
+## After landing
+
+- **Search is only search** (owner, 2026-12-12: "remove the 'ask your mail' inside the search ui"). The "Ask your mail" row over Search's results is gone; Ask is reached by its tab alone. `ui/ask-row.tsx` and the row's vector icon went with it, and so did review point 2's check (the row's hand-over to Ask). Design point 6 and review finding 2 above describe the row as it was.

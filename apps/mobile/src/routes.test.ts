@@ -124,12 +124,8 @@ describe("the router's folder", () => {
   });
 });
 
-describe("Search's ways out (plan 431, Astra's code review)", () => {
+describe("Search's way out (plan 431, Astra's code review)", () => {
   const search = readFileSync(join(APP, "mail", "search.tsx"), "utf8");
-  it("its Ask row pops the Ask tab back to its root, never pushes a second root over a reader or the past questions (2)", () => {
-    expect(search).toMatch(/router\.dismissTo\(ASK_ROUTE/);
-    expect(search).not.toMatch(/router\.(navigate|push)\(ASK_ROUTE/);
-  });
   it("Android's Back leaves the page rather than only folding its search bar (5)", () => {
     expect(search).toMatch(/disableBackButtonOverride: true/);
   });
