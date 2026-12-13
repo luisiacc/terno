@@ -2,23 +2,11 @@ import type { ScheduledElsewhere, ScheduledInfo } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { Ban, ChevronDown, Clock } from "@terno/ui/icons";
-import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useRef, useState, type RefObject } from "react";
 import { reminderWhen } from "~/lib/when";
 import { cancelElsewhere, editScheduled, rescheduleScheduled, scheduledLabel, scheduledParts, setScheduledUnlessReply, useScheduled } from "~/lib/scheduled";
-import { setApp } from "~/state/app";
+import { useHoldsKeys } from "~/lib/holds-keys";
 import { SendLaterPicker } from "./send-later-picker";
-
-/**
- * The mail's keys wait while a scheduled send's menu is open, as a menu's do (task-row's): ⌫ or a letter never trashes or
- * archives the conversation behind it, whatever in the menu has focus (Codex's code review, rating round 2).
- */
-function useHoldsKeys(open: boolean) {
-  useEffect(() => {
-    if (!open) return;
-    setApp({ menuOpen: true });
-    return () => setApp({ menuOpen: false });
-  }, [open]);
-}
 
 /**
  * Plan 94: Send later on a scheduled send (Send now, a new time, Edit message), around the trigger `children` renders.

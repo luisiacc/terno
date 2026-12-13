@@ -16,6 +16,7 @@ import { emptyMessage, validRecipients, type LocalDraft } from "~/lib/drafts";
 import { clearEmptySend, useEmptySend, type SendQuestion } from "~/lib/send-problem";
 import { firstInvalid } from "~/lib/recipient-field";
 import { shownInvalid, useRecipientTyping } from "~/lib/recipient-typing";
+import { useHoldsKeys } from "~/lib/holds-keys";
 import { SendLaterPicker } from "./send-later-picker";
 import { useSendTap } from "~/lib/sounds";
 import { canWaitForReply, type Later } from "~/lib/send-later";
@@ -45,6 +46,8 @@ const anyRecipient = (d: Pick<LocalDraft, "toText" | "ccText" | "bccText">): boo
 export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (later?: Later) => void; className?: string }) {
   const open = useSendLater((s) => s.open === d.key);
   const setOpen = (o: boolean) => useSendLater.setState({ open: o ? d.key : null });
+  // portaled out of the composer: its own hold on the mail's keys doesn't reach the menu (Codex's code review)
+  useHoldsKeys(open);
   const start = useRef<HTMLElement | null>(null);
   const disabled = d.sending || Boolean(d.recovery);
   const uploading = useFilesOnTheirWay(d.key);

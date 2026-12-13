@@ -173,6 +173,12 @@ test.describe("send later", () => {
       // reached with the arrows, as the choices are (the first of them: ↑ from Send now); Space turns it, the popover stays.
       // The menu still opens on Send now, as before
       await expect(popover.getByTestId("send-later-now")).toBeFocused();
+      // the mail's keys wait while it's open: ⌫ and e reach neither the conversation nor the draft (Codex's code review)
+      const subject = await page.getByTestId("reader-subject").textContent();
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("e");
+      await expect(popover.getByTestId("send-later-now")).toBeFocused();
+      await expect(page.getByTestId("reader-subject")).toHaveText(subject!);
       await page.keyboard.press("ArrowUp");
       await expect(unless).toBeFocused();
       await page.keyboard.press("ArrowUp");
