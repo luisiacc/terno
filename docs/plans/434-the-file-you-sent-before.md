@@ -1,0 +1,225 @@
+# Plan 434: the file you sent before
+
+## Request (verbatim)
+
+> ok lets do the 3 recommendations, i want to see how the new ui introduced here looks
+
+This is the council's second pick (GPT Astra's first, Gemini's in a broader form). Someone writes "Can you send me that proposal again?". You click Reply, and the composer quietly offers the exact file you already sent them:
+
+> Proposal.pdf · You sent it to Ana on 12 Mar · Attach
+
+One click attaches it. Nobody digs through Downloads or forwards an old thread. The council's shared rule: Terno already knows the history behind each email, so it surfaces one piece of it as one quiet line at the right moment. That means no new view, no new shortcut, and no new button beyond the line.
+
+## What exists
+
+- **The quote row's aside** (plan 353): `DraftTail` → `Quote({ aside })` in `components/inline-draft.tsx`, at the far end of the "Show quoted text" line. "Add Ana to Cc" (`composer/cc-others.tsx`) sits there as a `link-secondary` xs button in `text-foreground-soft`, with its right edge on the fields' line (`mr-1.5`).
+- **A sent message's files**: each `MessageDetail.attachments` entry has `id`, `assetId` (only once its bytes are on this device), `filename`, `mime`, `size` and `contentId`.
+- **Files joining a draft that already exist on the device**:
+  - `forward-files.ts` `adopt` confirms each part with `attachments.info`, and saves the draft's From first when these are its first files. It then checks the budget (`draftAttachmentBudget`), applies `editDraft({ attachments: mergeAttachmentRefs(…) })`, and finishes with `flushDraft`.
+  - Files not yet on the device are asked for with `attachments.retry` (`Backend.retryAttachments`: marks the message for capture and runs the account's sync, then answers).
+- **Opening a file from the reader** (plan 212): `runFileAction` in `components/attachments.tsx` opens what opens in place, downloads the rest, or asks for bytes that aren't cached.
+- **What someone wrote, without the quote or signature**: `writtenText` (`core/writing/extract.ts`) drops `>` quotes, attribution and Outlook header blocks, the `-- ` signature and device lines. The renderer reads a message's text as `bodyText ?? snippet` (`quoteFor`).
+- **Sent mail by recipient**:
+  - **SQLite:** `messages_sent_date` is a partial index on `(account_id, date DESC, id DESC) WHERE is_sent = 1 AND is_draft = 0`. Recipients are JSON columns (`to_json`, `cc_json`, `bcc_json`) with no per-address index. Plan 133's `exactSent` reaches recipients through `messages_fts`, which searches received mail too.
+  - **IndexedDB:** the in-memory `messages` table has a `sent` index by `account_id` (plan 133 walks it in slices).
+  - `recipientList(json)` (store) parses a recipients column exactly and refuses one too long to read.
+
+## Design
+
+### 1. When the offer is considered (renderer, once per opened reply)
+
+All of the following hold:
+- the draft is a Reply or Reply all (not a forward or a new message);
+- it is open in the reader's inline composer (`DraftSlot`);
+- it is not sending, not in recovery, and not in Review drafts;
+- its source message (`inReplyToMessageId`) is in the conversation on screen.
+
+The source message must also pass these checks:
+- **Not Spam:** the source isn't in Spam and the conversation isn't in Spam (spam triggers nothing).
+- **Not mine:** the source wasn't sent by me (`isSent`). Replying to my own message has no asker.
+- **Not a newsletter:** the source has no `listId`, so a newsletter or mailing list never asks.
+
+The ask is read from `writtenText(source.bodyText ?? source.snippet)`, so the quoted history and the signature are ignored. This is a pure function, memoized on the source message's id and text. It runs once when the reply opens, never per keystroke.
+
+### 2. Reading the ask (`packages/core/src/file-ask.ts`, no AI)
+
+`readFileAsk(text): FileAsk | null` uses per-locale phrase patterns, English and Spanish in one table, kept apart so another language is a new table. It looks at one sentence at a time. A sentence ends at `.`, `?`, `!` or a line break; a comma does not end one, so "The W-9 you sent, could you resend it?" is one sentence.
+
+The patterns match a request made of the reader:
+
+| | English | Spanish |
+|---|---|---|
+| Ask again | "send (me/us/it/that/over…) … again"; "resend", "re-send" | "me (lo/la) (re)envías"; "envíame/mándame/pásame … otra vez / de nuevo"; "vuelve a enviar/mandar"; "reenvíame" |
+| Request | "can/could/would/will you (please) (re)send/share/forward/email/send over …" | "¿(me) puedes/podrías (re)enviar/mandar/pasar/compartir…?", "puedes enviarme", "mándame", "mándamelo", "me mandas" |
+| Imperative | "please (re)send/share/forward …", and a sentence that starts "send me/us …" | the same verbs as above |
+
+A sentence is never an ask when its subject is first person before the verb: "I'll send you the file", "I will resend it", "we'll share it", "let me resend", "yo te lo envío", "te lo reenvío". The Spanish first-person forms (`envío`, `reenvío`, `mando`, `paso`) aren't in the patterns at all. "They sent the proposal" and "thanks for sending" never match, because `sent` and `sending` aren't the verb.
+
+The result names what was asked for:
+- `words`: the sentence's content words. They come from accent-folded, lower-cased tokens, with hyphens and dots inside a word removed ("W-9" → `w9`). These are taken out:
+  - the en/es stop words: articles, pronouns, the ask's own verbs, courtesy, time words ("again", "last week", "otra vez", "de nuevo"), and generic file words ("file", "attachment", "document", "copy", "archivo", "adjunto", "documento");
+  - the type words below;
+  - the greeting's name, when the greeting is the sentence's lead ("Hi Ana," / "Hola Ana,").
+- `kinds`: file-type words, which narrow but don't name: "pdf", "spreadsheet", "excel", "deck", "slides", "photo(s)", "picture(s)", "image(s)", "hoja de cálculo", "presentación", "foto(s)", "imagen(es)". Each maps to a set of extensions.
+
+### 3. Candidates (one bounded backend call)
+
+There is no schema change. A new store method in the `attachments` group returns the files I sent the asker:
+
+```ts
+attachments.sentTo(p: { accountId: number; address: string; limit: number }): Promise<SentFile[]>
+```
+
+- `SentFile` is `{ messageId, threadId, date, id, filename, mime, size, contentId, assetId? }`.
+- **Which messages:** the account's sent messages (not drafts, Spam or Trash) with files, where `address` is in To, Cc or Bcc. The match is exact, through `recipientList`, so case is ignored and a look-alike address never matches.
+- **Order and limit:** newest first by `(date, id)`, at most `limit` messages (20).
+- **Which files:** all of a message's files except pictures placed in its text (a `contentId` on an `image/*` part, such as a signature logo).
+
+**The bound.** It walks the account's newest sent messages, up to `SENT_FILES_SCAN = 5000`, newest first:
+- **SQLite:** `messages_sent_date` (account, date, id), in pages of 500. Each page:
+  - filters `has_attachments = 1`, not Spam, not Trash;
+  - runs a cheap `instr(lower(to_json || cc_json || bcc_json), ?)` check before the exact parse;
+  - yields between pages (the slicer's budget).
+  - Files for the matched messages come through `attachments_message`, in one query.
+- **IndexedDB:** the `sent` index by account, read in slices of `WRITING_SLICE_ROWS` with a yield between them, applying the same checks. Matches are then sorted by `(date, id)` and cut to `limit`. It is in memory, so it walks the whole sent index, as plan 133's `exactSent` does there. Within the bound, both stores give the same answer, and the conformance test holds them to it.
+
+**Why not an index.** There's no per-recipient index on messages, and adding one means a migration in both stores for a feature that reads at most once per reply. A file someone asks to be sent "again" is almost always among the newest sent mail. 5,000 sent messages is months of mail for a heavy sender, and at about 1–3 ms per page on SQLite it's well inside one slice. FTS (plan 133's route) is bounded by all mail to and from the asker, received mail included, so a frequent correspondent fills its cap with mail they sent. The sent index is the narrower walk. If the owner later wants files from further back, the follow-up is a `(account_id, recipient)` table.
+
+**RPC:** `attachments.sentTo` takes `{ accountId, address (≤ 320), limit (≤ 50) }`. It is renderer-only: it's not in `AGENT_METHODS`, because what I sent whom is mail content.
+
+**When it's called:** only once an ask is detected, once per draft (keyed by draft, account and asker). The answer is cached for that draft in a small bounded map (the last 16 drafts). Nothing runs in the background, nothing runs while typing, and nothing runs when there's no ask.
+
+### 4. Choosing the file (`pickSentFile(ask, files, threadId)`, core, pure)
+
+**A file's stem.** The stem is the filename without its extension, accent-folded and lower-cased. It is split on separators (space `_ - . ( ) + ,`) and on lower→Upper and letter↔digit boundaries. These tokens are then dropped:
+- versions: `v3`, `rev2`, `final`, `draft`, `copy`/`copia`;
+- numbers alone, and dates: `2024`, `03`, `(1)`.
+
+The rest is the file's **words**. Its **compact form** is the words joined with nothing between them (`w9form`, `proposal`). Two files with the same words are **one file**: "Proposal_v2.pdf" and "Proposal_v3.pdf" are the same proposal, and the newest one sent stands for it.
+
+**A word matches a file** when one of these holds:
+- it equals one of the file's words, either side's plural taken off (`-s`, `-es`);
+- it is 4 or more characters, or holds a digit, and appears inside the compact form (`w9` in `w9form`).
+
+**When the ask names something** (`words` isn't empty):
+- **Score:** a file's score is how many of the ask's words match it, and only files scoring 1 or more count.
+- **Winner:** the file with the highest score wins. A tie on score goes to the file whose own words the ask covers best ("the proposal" prefers "Proposal.pdf" to "Proposal budget.xlsx").
+- **No offer:** if the top two different files tie on both, nothing is offered: a tie between two different files is never offered.
+- **Narrowing by type:** `kinds`, when given, keeps only files of those types.
+
+**When the ask names nothing** ("send it again", "resend the PDF"):
+- only files I sent in this same conversation count, from my newest message there that has files;
+- `kinds` narrows them if given;
+- the offer shows only when exactly one file is left.
+
+**Never offered:**
+- a file already on the draft (the same `assetId`, or the same name and size);
+- a file dismissed on this draft.
+
+### 5. The line (`composer/sent-file-offer.tsx`)
+
+It sits in the quote row's aside, as "Add Ana to Cc" does: at the row's far end, its right edge on the fields' line. When both offers show, they share the aside, the file first, and wrap at narrow widths. Everything is quiet ink at the Cc offer's size (`text-xs`, `text-foreground-soft`, link-secondary buttons, `h-6`):
+
+> **Proposal.pdf** · You sent it to Ana on 12 Mar · **Attach** ×
+
+- **The file name** is a link button, truncated past 14 rem. A click opens the file the way plan 212 does (`openSentFile` = `runFileAction` with the click's own action): open in place what opens here, download the rest, or ask for the bytes while they aren't on this device ("We'll download it in the background…" snack, as in the reader). Its accessible name is the reader's file label ("Open Proposal.pdf 240 KB").
+- **The middle** is plain muted text:
+  - en: "You sent it to {name} on {date}", "You sent it to {name} today", "You sent it to {name} yesterday";
+  - es: "Se lo enviaste a {name} el {date}", "Se lo enviaste a {name} hoy", "Se lo enviaste a {name} ayer".
+  - `{name}` is the asker's first name, else their address. `{date}` is `dayDate` ("Mar 12" / "12 mar").
+- **Attach** is a link button, named "Attach Proposal.pdf". It adds the file to the draft:
+  - Draft work runs (`beginDraftWork`), and the draft shows "Adding attachments…" (`useAttachmentUploads`) while it does, so Send waits for it.
+  - If the bytes aren't on this device, they're fetched from the user's own mail server first: `attachments.retry` for the message it came with, then `attachments.sentTo` again for its `assetId`.
+  - Each part is confirmed with `attachments.info` (name, type, size and content id unchanged).
+  - It then joins through the same `adoptRefs` forward uses, and the draft is saved.
+  - Focus goes back to the body.
+  - **Errors** (plain English):
+    - "Couldn't get Proposal.pdf from your mail server. Try again." (es "No se pudo traer Proposal.pdf de tu servidor de correo. Inténtalo de nuevo.")
+    - too large: the existing `attachments.tooLarge`;
+    - account gone: `errors.accountGone`.
+- **×** is BoardUI's close button (`CloseButton size="2xs"`), named "Don't suggest Proposal.pdf". It hides the line for this draft, and focus goes back to the body. The dismissal is kept in memory per draft key, so it lasts the session.
+- **Once attached** the line goes, because the file is on the draft. Removing the attachment's chip takes it off the draft, so the line comes back: that's the undo.
+
+**Refactor (small):** forward-files' `adopt` becomes a thin wrapper over `adoptRefs(key, refs, { takes, blocked, adopted })` in `lib/adopt-refs.ts`, which keeps its every check. The sent-file offer calls the same function, so the two can't drift.
+
+## Copy (en / es)
+
+- `compose.sentFile.sent`: "You sent it to {name} on {date}" / "Se lo enviaste a {name} el {date}"
+- `compose.sentFile.sentToday`: "You sent it to {name} today" / "Se lo enviaste a {name} hoy"
+- `compose.sentFile.sentYesterday`: "You sent it to {name} yesterday" / "Se lo enviaste a {name} ayer"
+- `compose.sentFile.attach`: "Attach" / "Adjuntar"
+- `compose.sentFile.attachName`: "Attach {name}" / "Adjuntar {name}"
+- `compose.sentFile.dismiss`: "Don't suggest {name}" / "No sugerir {name}"
+- `compose.sentFile.offer`: "A file you sent before" / "Un archivo que enviaste antes" (the group's accessible name)
+- `compose.sentFile.fetchFailed`: "Couldn't get {name} from your mail server. Try again." / "No se pudo traer {name} de tu servidor de correo. Inténtalo de nuevo."
+
+## Tests
+
+- **Core unit (`file-ask.test.ts`), written first:**
+  - The false positives:
+    - "I'll send you the file", "I will resend it tomorrow", "Let me resend", "We'll share the deck";
+    - "They sent the proposal", "Thanks for sending the contract";
+    - "Did you get the file I sent?";
+    - "Te envío el contrato", "Te lo reenvío mañana";
+    - a newsletter-like "Send us your feedback!" sentence (an ask, but it names nothing and no file matches; the newsletter itself is excluded by `listId`, tested in the hook test);
+    - an ask only in the quoted history or the signature (through `writtenText`).
+  - The asks, en and es: "send me … again", "resend", "can you send over …", "could you share the …", "me reenvías …", "mándame …", "¿puedes enviarme …?".
+  - Words and kinds: "the W-9" → `w9`, "el contrato" → `contrato`, "send it again" → none, "resend the PDF" → kind pdf, and a greeting's name left out.
+- **Core unit (`pickSentFile`):**
+  - a named match across conversations;
+  - versions folded to the newest;
+  - a tie between two different files → nothing;
+  - coverage breaking a score tie;
+  - unnamed → only this conversation's newest message with files, exactly one file;
+  - a kind narrowing two files to one;
+  - an inline picture never offered;
+  - already on the draft → nothing;
+  - accents ("Contrato_firmado" ↔ "el contrato firmado").
+- **Store conformance (`attachments.sentTo`, both stores):**
+  - To, Cc and Bcc all count;
+  - a look-alike address doesn't;
+  - another account's, a draft, Spam and Trash never come back;
+  - a message without files never comes back;
+  - inline pictures are left out;
+  - newest first;
+  - `limit` holds.
+- **Store perf (`sent-files-perf`, both stores at 50k threads):**
+  - 5,000 sent messages from the account, a few hundred with files, 2,000 to look-alike addresses;
+  - p95 for one lookup ≤ 50 × budget;
+  - the bound is held: a match older than the newest 5,000 sent messages isn't found on SQLite.
+- **Renderer unit (`sent-file-offer.test.ts`):**
+  - the hook calls the RPC once per draft (not again on a keystroke or rerender);
+  - no call when there's no ask, or the source is spam, mine, or a list's;
+  - the attach path fetches missing bytes (retry, then a second lookup) and adopts the ref;
+  - an error shows the snack;
+  - dismiss hides the line;
+  - removing the chip brings the line back.
+- **forward-files tests** stay green after the `adoptRefs` extraction.
+- **e2e (`compose.spec.ts`, one scenario on the shared page):**
+  - Ingest a sent message to a person with "Proposal_v3.pdf", and their later "Could you send me the proposal again?".
+  - Press `r`: the line reads "Proposal_v3.pdf · You sent it to … · Attach", on the quote row, its right edge on the Cc offer's line.
+  - Attach: the chip appears and the line goes.
+  - Remove the chip: the line comes back.
+  - ×: the line goes.
+  - A spam copy of the ask shows nothing.
+  - axe in both modes.
+- **Screenshots:** light and dark, in Atelier and macOS, of the reader with the reply open and the line shown.
+
+## Performance
+
+- Ask detection is a regex pass over one message's own text (≤ 64 KB, `writtenText`'s cap), once per opened reply, memoized on the source.
+- The lookup is one RPC per draft, cached:
+  - on SQLite, at most 10 pages of 500 sent rows, each a few ms, with a yield between;
+  - on IndexedDB, one in-memory walk of the account's sent index, in slices.
+- Nothing per keystroke. Nothing while idle. No request when no ask is detected.
+- No new timer, subscription or background work.
+
+## Out of scope (follow-ups)
+
+- Pulling facts from earlier mail into AI drafts (Gemini's broader idea).
+- Files other people sent you.
+- Searching inside PDFs.
+- The phone app.
+- The pinned draft card and the floating composer.
+- Files older than the newest 5,000 sent messages: a per-recipient index, if wanted.
+- Remembering a dismissal across launches: it lives in memory per draft.
