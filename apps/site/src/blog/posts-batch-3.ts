@@ -367,7 +367,7 @@ export const POSTS_BATCH_3: readonly BlogPost[] = [
           {
             type: "table",
             caption: "Comparing centralized logo APIs against direct locally cached domain icons.",
-            headers: ["Behavior", "Third-party logo API", "Direct cached fetch (Terno)"],
+            headers: ["Behavior", "Third-party logo API", "Terno’s direct cached fetch"],
             rows: [
               ["Who sees all your sender domains", "One external logo broker sees every company emailing you", "No single party sees your list of senders"],
               ["Repeat emails from same company", "Often re-queried across sessions or devices", "Served from local cache on your computer"],
