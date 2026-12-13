@@ -1463,7 +1463,7 @@ const en = {
   "ai.summaries.title": "Summaries",
   "ai.categorize.title": "Categories",
   "ai.jev": "JEV API key",
-  "ai.jev.hint": "Runs Ask AI for help, in Settings → Categories, on JEV instead of the provider above. JEV files new mail when it's very sure and suggests a category otherwise. It sends each new mail's sender, subject and start of text, plus a few sender names and subjects from your categories, to TypeSafe AI. With Claude, OpenAI or no provider above, it also reads which file someone means when you open a reply to them asking for one you sent: it sends their message and the names of the files you sent them.",
+  "ai.jev.hint": "Runs Ask AI for help, in Settings → Categories, on JEV instead of the provider above. JEV files new mail when it's very sure and suggests a category otherwise. It sends each new mail's sender, subject and start of text, plus a few sender names and subjects from your categories, to TypeSafe AI. With Claude, OpenAI or no provider above, it also looks for a file someone asks you to send again: when you open a reply to someone you have sent files to, it sends their message and the names and dates of those files.",
   "ai.summaries.switch": "Summarize new mail",
   "ai.summaries.hint": "Sends the text of each new conversation to {provider} as it arrives.",
   "ai.summaries.lastError": "The last summary failed.",

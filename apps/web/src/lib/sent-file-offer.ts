@@ -2,7 +2,7 @@ import { askedFileText, fileAskCandidates, pickSentFile, readFileAsk, type AiErr
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
-import { QUOTES, SIGNATURE, withoutTrailingQuote } from "@terno/reader/quote-html";
+import { ATTRIBUTION_WORD, QUOTES, SIGNATURE, withoutTrailingQuote } from "@terno/reader/quote-html";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { useThreads } from "~/state/threads";
@@ -37,7 +37,7 @@ interface AiPick {
  * What the model said, for the text it read (a body arriving later asks again). `failed`: it couldn't answer (out of
  * reach, busy, paused, AI off meanwhile): the rules read the ask instead.
  */
-type AiVerdict = { status: "loading"; text: string } | { status: "done"; text: string; pick: AiPick | null } | { status: "failed"; text: string };
+type AiVerdict = { status: "loading"; text: string; token: number } | { status: "done"; text: string; pick: AiPick | null } | { status: "failed"; text: string };
 
 /** `gen`: which look this is, so an answer for a look evicted and made again is never kept (Codex critique 7) */
 type Look = { status: "loading"; gen: number } | { status: "done"; gen: number; sent: SentFiles[]; ai?: AiVerdict };
@@ -83,11 +83,18 @@ function look(draftKey: string, accountId: number, source: number, threadId: num
 /** The model couldn't answer (no verdict on the ask itself): the rules read it instead. */
 const NO_ANSWER: ReadonlySet<AiErrorKind | undefined> = new Set<AiErrorKind | undefined>(["rate_limited", "unavailable", "timeout", "blocked", "auth", "not_configured", "paused", undefined]);
 
-/** Sets the look's verdict, only on the look that asked. */
-function setVerdict(key: string, gen: number, ai: AiVerdict): void {
+let tokens = 0;
+
+/**
+ * Sets the look's verdict, only on the look that asked; an answer only on the call still awaited (`token`), so a late
+ * answer for words since replaced never overwrites the newer one (Codex code review 6).
+ */
+function setVerdict(key: string, gen: number, ai: AiVerdict, token?: number): void {
   useSentFileOffers.setState((s) => {
     const was = s.looks[key];
-    return was?.status === "done" && was.gen === gen ? { looks: { ...s.looks, [key]: { ...was, ai } } } : s;
+    if (was?.status !== "done" || was.gen !== gen) return s;
+    if (token !== undefined && (was.ai?.status !== "loading" || was.ai.token !== token)) return s;
+    return { looks: { ...s.looks, [key]: { ...was, ai } } };
   });
 }
 
@@ -95,22 +102,24 @@ function setVerdict(key: string, gen: number, ai: AiVerdict): void {
  * One `ai.fileAsk` for a look that found files: what the asker wrote and the files the model may choose among, by id.
  * Its "none", or an answer that isn't one, offers nothing; no answer at all lets the rules read the ask.
  */
-function askModel(key: string, accountId: number, source: number, threadId: number, text: string): void {
+function askModel(key: string, accountId: number, source: { id: number; date: number }, threadId: number, text: string): void {
   const found = useSentFileOffers.getState().looks[key];
   if (found?.status !== "done" || (found.ai && found.ai.text === text)) return;
   const { gen } = found;
-  const choices = fileAskCandidates(found.sent, threadId);
+  // what was sent after they wrote can't be what they ask for (Codex code review 10)
+  const choices = fileAskCandidates(found.sent, threadId, { before: source.date });
   if (!choices.length) return;
-  setVerdict(key, gen, { status: "loading", text });
+  const token = ++tokens;
+  setVerdict(key, gen, { status: "loading", text, token });
   const files = choices.map((c) => ({ messageId: c.message.messageId, partId: c.file.id }));
-  void client.call("ai.fileAsk", { accountId, replyTo: source, threadId, text, files }).then(
+  void client.call("ai.fileAsk", { accountId, replyTo: source.id, threadId, asked: source.date, text, files }).then(
     ({ index }) => {
       const c = index === null ? undefined : choices[index];
-      setVerdict(key, gen, { status: "done", text, pick: c ? { messageId: c.message.messageId, part: c.file, parts: c.message.files } : null });
+      setVerdict(key, gen, { status: "done", text, pick: c ? { messageId: c.message.messageId, part: c.file, parts: c.message.files } : null }, token);
     },
     (error: unknown) => {
       const kind = (error as { details?: { aiErrorKind?: AiErrorKind } } | null)?.details?.aiErrorKind;
-      setVerdict(key, gen, NO_ANSWER.has(kind) ? { status: "failed", text } : { status: "done", text, pick: null });
+      setVerdict(key, gen, NO_ANSWER.has(kind) ? { status: "failed", text } : { status: "done", text, pick: null }, token);
     },
   );
 }
@@ -149,31 +158,42 @@ export function readAsk(text: string | null, html: string | null): FileAsk | nul
   return own === null ? ask : readFileAsk(askedFileText(htmlLines(own)));
 }
 
+/** what the model never reads of an HTML message: hidden text (a preheader), and what isn't text */
+const UNSEEN = "head, style, script, template, [hidden], [aria-hidden=true], [style*='display:none' i], [style*='display: none' i]";
+/** Outlook's history starts here: it and all that follows it go */
+const OUTLOOK_HISTORY = "#appendonsend, #divRplyFwdMsg";
+
 /**
  * What the asker wrote, for the model: their own words without the history they quote or their signature, at most 4,000
- * characters; null when there's nothing. An HTML message the reader can't fold (quote-only, interleaved) has its quote
- * blocks taken out rather than flattened in (Codex critique 5).
+ * characters; null when there's nothing. Text is cut as the rules cut it. HTML (an HTML-only message included: Codex code
+ * review 8) is folded as the reader folds it, then harder (Codex critique 5, code review 2 and 7): hidden text out, every
+ * quote block out with the line that introduces it ("On Friday, Ana wrote:"), so a reply written between quotes keeps its
+ * words, and Outlook's history from its divider on.
  */
 export function askerText(text: string | null, html: string | null): string | null {
-  if (text === null) return null;
-  let own = text;
+  let own: string;
   if (html) {
-    const folded = withoutTrailingQuote(html);
-    if (folded !== null) own = htmlLines(folded);
-    else {
-      const { body } = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html");
-      for (const el of body.querySelectorAll(`${QUOTES}, ${SIGNATURE}`)) el.remove();
-      own = htmlLines(body.innerHTML);
-    }
-  }
+    const { body } = new DOMParser().parseFromString(`<!doctype html><body>${withoutTrailingQuote(html) ?? html}`, "text/html");
+    for (const el of body.querySelectorAll(`${UNSEEN}, ${QUOTES}, ${SIGNATURE}`)) el.remove();
+    const divider = body.querySelector(OUTLOOK_HISTORY);
+    for (let at: Element | null = divider; at && at !== body; at = at.parentElement) while (at.nextSibling) at.nextSibling.remove();
+    divider?.remove();
+    for (const el of body.querySelectorAll(BLOCKS)) el.after("\n");
+    own = (body.textContent ?? "").split("\n").filter((line) => !isAttribution(line)).join("\n");
+  } else if (text !== null) own = text;
+  else return null;
   const words = askedFileText(own).trim().slice(0, 4000);
   return words || null;
 }
 
+const BLOCKS = "br, p, div, li, tr, h1, h2, h3, h4, h5, h6, blockquote, pre";
+/** "On Friday, Ana <ana@…> wrote:" on a line of its own; "As Ana wrote: send it" is the asker's */
+const isAttribution = (line: string) => line.trim().endsWith(":") && line.length <= 400 && ATTRIBUTION_WORD.test(line);
+
 /** An HTML fragment's text, a line per block (sentences don't run into each other). */
 function htmlLines(html: string): string {
   const { body } = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html");
-  for (const el of body.querySelectorAll("br, p, div, li, tr, h1, h2, h3, h4, h5, h6, blockquote, pre")) el.after("\n");
+  for (const el of body.querySelectorAll(BLOCKS)) el.after("\n");
   return body.textContent ?? "";
 }
 
@@ -216,7 +236,7 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
   // plan 434's revision: where AI may run for this account, a model reads the ask (in any language), so every reply that
   // can ask looks; elsewhere only an ask the rules read. A dismissed source starts nothing (Codex critique 11)
   const offered = useApp((s) => asking && fileAskOffered(s, accountId));
-  const wanted = !dismissed && (offered ? text !== null : !!ask);
+  const wanted = !dismissed && (offered ? text !== null || html !== null : !!ask);
   // one look per draft, account and source: typing starts nothing
   useEffect(() => {
     if (wanted && draftKey !== null && accountId !== null && asked !== null && threadId !== null) look(draftKey, accountId, asked, threadId);
@@ -224,11 +244,13 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
   // the asker's own words for the model, read once the look found files (the HTML is parsed only then)
   const hasFiles = found?.status === "done" && found.sent.length > 0;
   const lookGen = found?.status === "done" ? found.gen : null;
-  const words = useMemo(() => (offered && hasFiles ? askerText(text, html) : null), [offered, hasFiles, text, html]);
+  // nothing of a source put away (×) goes to a model, though AI is turned on after it (Codex code review 5)
+  const words = useMemo(() => (offered && hasFiles && !dismissed ? askerText(text, html) : null), [offered, hasFiles, dismissed, text, html]);
+  const date = source?.date ?? null;
   // one model call per look and text: a rerender, a keystroke or the reply reopened reuses it
   useEffect(() => {
-    if (words !== null && key !== null && accountId !== null && asked !== null && threadId !== null) askModel(key, accountId, asked, threadId, words);
-  }, [words, key, accountId, asked, threadId, lookGen]);
+    if (words !== null && key !== null && accountId !== null && asked !== null && date !== null && threadId !== null) askModel(key, accountId, { id: asked, date }, threadId, words);
+  }, [words, key, accountId, asked, date, threadId, lookGen]);
   const attachments = d?.attachments;
   const choice = useMemo(() => {
     if (found?.status !== "done" || threadId === null) return null;
@@ -236,7 +258,8 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
     const verdict = offered ? found.ai : undefined;
     // the model's word, for the text it read; the rules only when it couldn't answer, or AI isn't offered. Nothing of
     // their own left once the quote is out: nothing asked
-    if (offered && verdict?.status !== "failed") {
+    // a failure for words since replaced isn't this text's (Codex code review 6)
+    if (offered && !(verdict?.status === "failed" && verdict.text === words)) {
       if (words === null || verdict?.status !== "done" || verdict.text !== words || !verdict.pick) return null;
       const picked = pickedNow(found.sent, verdict.pick);
       return picked && !has(picked.file) ? picked : null;

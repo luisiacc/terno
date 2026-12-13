@@ -30,12 +30,14 @@ const A = (name: string, email: string): Address => ({ name, email });
 const ana = A("Ana Ruiz", "ana@test.com");
 const ASSET = "00000000-0000-4000-8000-000000000001";
 const file = { id: 40, filename: "Proposal_v3.pdf", mime: "application/pdf", size: 1200, contentId: null, assetId: ASSET };
+/** when Ana wrote: after the file went to her */
+const ASKED = Date.UTC(2026, 3, 1, 9);
 const sentBefore = (over: Partial<SentFiles> = {}): SentFiles => ({ messageId: 30, threadId: 2, date: Date.UTC(2026, 2, 12, 10), recipients: [ana.email], files: [file], ...over });
 
 function thread(body: string, o: Partial<MessageDetail> = {}, spam = false): ThreadDetail {
   return {
     thread: { id: 7, accountId: 1, subject: "plans", inSpam: spam, inTrash: false, inInbox: true },
-    messages: [{ id: 3, accountId: 1, isSent: false, from: ana, replyTo: [], to: [A("Me", me.email)], cc: [], subject: "plans", date: 0, snippet: body, bodyText: body, attachments: [], listId: null, ...o }],
+    messages: [{ id: 3, accountId: 1, isSent: false, from: ana, replyTo: [], to: [A("Me", me.email)], cc: [], subject: "plans", date: ASKED, snippet: body, bodyText: body, attachments: [], listId: null, ...o }],
   } as unknown as ThreadDetail;
 }
 
@@ -284,7 +286,7 @@ describe("Codex code review", () => {
 });
 
 describe("plan 434's revision: where AI is offered, a model reads the ask", () => {
-  type Asked = { accountId: number; replyTo: number; threadId: number; text: string; files: { messageId: number; partId: number }[] };
+  type Asked = { accountId: number; replyTo: number; threadId: number; asked: number; text: string; files: { messageId: number; partId: number }[] };
   let asked: Asked[];
   let answer: (p: Asked) => Promise<{ index: number | null }>;
   const offerAi = () => setApp({ settings: { ai: { provider: "fake", model: "demo", keys: {}, keyUnreadable: false, baseURL: null, preset: null, hasKey: false, keyConfirmed: true } } as unknown as AppSettings });
@@ -305,7 +307,7 @@ describe("plan 434's revision: where AI is offered, a model reads the ask", () =
   it("an ask in French: one look, one call with the asker's words and the files by id, and the model's pick offered; typing asks nothing", async () => {
     const key = await open(thread("Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci"));
     await settle();
-    expect(asked).toEqual([{ accountId: 1, replyTo: 3, threadId: 7, text: "Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci", files: [{ messageId: 30, partId: 40 }] }]);
+    expect(asked).toEqual([{ accountId: 1, replyTo: 3, threadId: 7, asked: ASKED, text: "Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci", files: [{ messageId: 30, partId: 40 }] }]);
     expect(line()?.textContent).toMatch(/^Proposal_v3\.pdf · You sent it to Ana on .+ · Attach$/);
     await act(async () => { editDraft(key, { bodyText: "Voilà", bodyHtml: "<p>Voilà</p>" }); });
     expect(looks).toBe(1);
@@ -389,7 +391,66 @@ describe("plan 434's revision: where AI is offered, a model reads the ask", () =
     expect(askerText("Sure.\n\nOn Tue, Ana wrote:\n> Could you resend the proposal?", null)).toBe("Sure.");
     expect(askerText("flattened", "<div>Here you go, thanks!</div><blockquote>Could you resend the proposal?</blockquote><div>And the budget too?</div>")).toBe("Here you go, thanks!\nAnd the budget too?");
     expect(askerText("flattened", "<blockquote>Could you resend the proposal?</blockquote>")).toBeNull();
-    expect(askerText(null, "<div>Resend it?</div>")).toBeNull();
     expect(askerText("x".repeat(5000), null)).toHaveLength(4000);
+  });
+
+  it("Codex code review 2, 7, 8: Outlook's history, hidden text and the line introducing a quote never reach the model; an HTML-only message does", () => {
+    // Outlook: the divider and all after it go, however deep it sits
+    expect(askerText(null, `<div>Please resend the contract</div><div><div id="appendonsend"></div><hr><div id="divRplyFwdMsg"><b>From:</b> Me</div><div>The budget is attached.</div></div><p>old footer</p>`)).toBe("Please resend the contract");
+    // a preheader, hidden or display:none, and "On Tue, Ana wrote:" above a quote
+    expect(askerText(null, `<div style="display: none">Your weekly offers</div><span hidden>pre</span><div>Could you resend it?</div><div>On Tue, Mar 3, Ana &lt;ana@test.com&gt; wrote:</div><blockquote>The budget</blockquote>`)).toBe("Could you resend it?");
+    // the asker's own sentence with "wrote:" in it stays
+    expect(askerText(null, "<div>As Ana wrote: send the budget again</div>")).toBe("As Ana wrote: send the budget again");
+    // HTML only
+    expect(askerText(null, "<div>Resend it?</div>")).toBe("Resend it?");
+    expect(askerText(null, null)).toBeNull();
+  });
+
+  it("an HTML-only message asks the model (Codex code review 8)", async () => {
+    await open(thread("", { bodyText: null, bodyHtml: "<div>Pourriez-vous me renvoyer la proposition ?</div>" }));
+    await settle();
+    expect(asked.map((a) => a.text)).toEqual(["Pourriez-vous me renvoyer la proposition ?"]);
+    expect(line()).not.toBeNull();
+  });
+
+  it("a source put away (×) sends nothing to a model, though AI is turned on after it (Codex code review 5)", async () => {
+    setApp({ settings: null });
+    await open(thread("Could you send me the proposal again?"));
+    await click("compose-sent-file-dismiss");
+    expect(line()).toBeNull();
+    offerAi();
+    await settle();
+    expect(asked).toEqual([]);
+  });
+
+  it("only files sent before they wrote are offered to the model, and none starts no call (Codex code review 10)", async () => {
+    const later = { ...file, id: 41, filename: "Budget.xlsx" };
+    sent = [sentBefore({ messageId: 31, date: ASKED + 3_600_000, files: [later] }), sentBefore()];
+    await open(thread("Pourriez-vous me renvoyer la proposition ?"));
+    await settle();
+    expect(asked.map((a) => a.files)).toEqual([[{ messageId: 30, partId: 40 }]]);
+    act(() => root!.unmount());
+    resetSentFileOffers();
+    for (const k of Object.keys(useDrafts.getState().drafts)) forgetDraft(k);
+    asked = [];
+    sent = [sentBefore({ messageId: 31, date: ASKED + 3_600_000, files: [later] })];
+    await open(thread("Pourriez-vous me renvoyer la proposition ?"));
+    await settle();
+    expect(asked).toEqual([]);
+  });
+
+  it("a late answer for words since replaced never overwrites the newer one (Codex code review 6)", async () => {
+    const pending: ((v: { index: number | null }) => void)[] = [];
+    answer = () => new Promise((resolve) => pending.push(resolve));
+    await open(thread("Pourriez-vous me renvoyer la proposition ?"));
+    await settle();
+    // the body arrives again with other words: a second call
+    await act(async () => { useThreads.setState({ details: new Map([[7, thread("Pourriez-vous me renvoyer la proposition, s'il vous plaît ?")]]) }); });
+    await settle();
+    expect(asked).toHaveLength(2);
+    await act(async () => { pending[1]!({ index: 0 }); });
+    expect(line()).not.toBeNull();
+    await act(async () => { pending[0]!({ index: null }); });
+    expect(line()).not.toBeNull();
   });
 });

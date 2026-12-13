@@ -1448,7 +1448,7 @@ const es = {
   "ai.summaries.title": "Resúmenes",
   "ai.categorize.title": "Categorías",
   "ai.jev": "Clave de API de JEV",
-  "ai.jev.hint": "Hace que Pedir ayuda a la IA, en Ajustes → Categorías, funcione con JEV en lugar del proveedor de arriba. JEV coloca el correo nuevo en una categoría cuando está muy seguro y, si no, sugiere una. Envía a TypeSafe AI el remitente, el asunto y el inicio del texto de cada correo nuevo, además de algunos remitentes y asuntos de tus categorías. Con Claude, OpenAI o sin proveedor arriba, también lee qué archivo te piden cuando abres la respuesta a alguien que quiere uno que le enviaste: envía su mensaje y los nombres de los archivos que le enviaste.",
+  "ai.jev.hint": "Hace que Pedir ayuda a la IA, en Ajustes → Categorías, funcione con JEV en lugar del proveedor de arriba. JEV coloca el correo nuevo en una categoría cuando está muy seguro y, si no, sugiere una. Envía a TypeSafe AI el remitente, el asunto y el inicio del texto de cada correo nuevo, además de algunos remitentes y asuntos de tus categorías. Con Claude, OpenAI o sin proveedor arriba, también busca el archivo que te piden volver a enviar: cuando abres la respuesta a alguien a quien le enviaste archivos, envía su mensaje y los nombres y las fechas de esos archivos.",
   "ai.summaries.switch": "Resumir el correo nuevo",
   "ai.summaries.hint": "Envía el texto de cada conversación nueva a {provider} cuando llega.",
   "ai.summaries.lastError": "El último resumen falló.",

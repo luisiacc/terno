@@ -293,12 +293,15 @@ export const FILE_ASK_CANDIDATES = 20;
 /**
  * Plan 434 (revision): the files a model is asked to choose among, in order: this conversation's first (newest first),
  * then the newest from elsewhere, at most `limit`. A file sent twice is one only when its name, size and recipients all
- * match (Codex critique 6): the newest copy stands for it.
+ * match (Codex critique 6): the newest copy stands for it. `before`: when the asker wrote; what was sent after can't be
+ * what they ask for.
  */
-export function fileAskCandidates(sent: readonly SentFiles[], threadId: number, limit = FILE_ASK_CANDIDATES): SentFileChoice[] {
+export function fileAskCandidates(sent: readonly SentFiles[], threadId: number, o: { before?: number; limit?: number } = {}): SentFileChoice[] {
+  const limit = o.limit ?? FILE_ASK_CANDIDATES;
   const seen = new Set<string>();
   const out: SentFileChoice[] = [];
   const add = (message: SentFiles) => {
+    if (o.before !== undefined && message.date > o.before) return;
     for (const file of message.files) {
       if (out.length >= limit) return;
       const same = JSON.stringify([file.filename, file.size, [...message.recipients].sort()]);
