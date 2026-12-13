@@ -45,7 +45,7 @@ import type { ReaderLink } from "../lib/reader-protocol";
 import { notices } from "../host/phone-notices";
 import { type } from "../ui/type";
 import { haptic } from "../lib/haptics";
-import { backByHand, useConversationFeedback } from "../lib/nav-feedback";
+import { useBackByHand, useConversationFeedback } from "../lib/nav-feedback";
 import { readerExit } from "../lib/reader-exit";
 
 /**
@@ -112,8 +112,9 @@ export function Reader({ tab }: { tab: ListTab }) {
   // plan 436: Back in the bottom bar where it shows (iOS 18+, Android), never in a preview; it and an act's leaving are one
   // exit, taken once (`readerExit`)
   const below = backBelow();
+  const felt = useBackByHand();
   const [exit] = useState(() =>
-    readerExit({ focused: () => navigation.isFocused(), canGoBack: () => router.canGoBack(), back: () => router.back(), home: () => router.replace("/mail"), felt: backByHand }),
+    readerExit({ focused: () => navigation.isFocused(), canGoBack: () => router.canGoBack(), back: () => router.back(), home: () => router.replace("/mail"), felt }),
   );
   const back = useCallback(() => exit(true), [exit]);
   if (outside) {

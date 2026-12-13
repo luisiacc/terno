@@ -29,7 +29,7 @@ import { SwipeRow } from "../ui/swipe-row";
 import { ThreadRow } from "../ui/thread-row";
 import { whenBeside } from "../ui/row-layout";
 import { type } from "../ui/type";
-import { backByHand } from "../lib/nav-feedback";
+import { useBackByHand } from "../lib/nav-feedback";
 
 /**
  * Where a person's conversations are listed from: every place (All Mail), so an act in the reader goes back only when a
@@ -50,6 +50,7 @@ export function Person({ tab }: { tab: ListTab }) {
   const boot = useBoot();
   const space = useSpace();
   const router = useRouter();
+  const backByHand = useBackByHand();
   const person = personOfParams(useLocalSearchParams<{ email: string; name: string }>());
   const filter = usePeopleScope();
   const { data, error } = useRpc("people.person", person ? { email: person.email, conversations: PERSON_CONVERSATIONS_MAX, filter } : null, ["todayChanged", "changed", "personRules"]);

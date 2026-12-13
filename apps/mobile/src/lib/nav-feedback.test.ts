@@ -12,8 +12,13 @@ const h = vi.hoisted(() => ({
   focusEffects: [] as (() => void | (() => void))[],
   backKey: [] as (() => boolean)[],
 }));
-vi.mock("./haptics", () => ({ haptic: { open: () => void h.felt.push("open"), back: () => void h.felt.push("back") } }));
-vi.mock("../host/ui-sounds", () => ({ uiSounds: { open: () => void h.heard.push("open"), back: () => void h.heard.push("back") } }));
+vi.mock("./haptics", () => ({
+  haptic: { open: () => void h.felt.push("open"), back: () => void h.felt.push("back") },
+  readyHaptic: (name: string) => void h.felt.push(`ready:${name}`),
+}));
+vi.mock("../host/ui-sounds", () => ({
+  uiSounds: { open: () => void h.heard.push("open"), back: () => void h.heard.push("back"), warm: () => void h.heard.push("warm") },
+}));
 vi.mock("expo-router", () => ({ useRoute: () => ({ key: h.key }), useFocusEffect: (f: () => void) => void h.focusEffects.push(f) }));
 vi.mock("react-native", () => ({
   BackHandler: {
@@ -38,7 +43,7 @@ vi.mock("react", async (actual) => ({
   },
 }));
 
-const { screenLeft, ScreenFeedback, useConversationFeedback, backByHand } = await import("./nav-feedback");
+const { screenLeft, ScreenFeedback, useConversationFeedback, backByHand, OPEN_LATE } = await import("./nav-feedback");
 
 const POP = { type: "POP", source: "reader-1" };
 const DISMISS = { type: "POP" };
@@ -49,7 +54,10 @@ function navigation(focused: boolean) {
   const listeners = new Map<string, (e?: unknown) => void>();
   return {
     listeners,
-    isFocused: () => focused,
+    focused,
+    isFocused(): boolean {
+      return this.focused;
+    },
     addListener: (type: string, l: (e?: unknown) => void) => (listeners.set(type, l), () => listeners.delete(type)),
   };
 }
@@ -97,13 +105,24 @@ describe("plan 437 §7: leaving a screen", () => {
 
   it("a GO_BACK the person asked for (an in-app Back, Android's Back key) is theirs, once, and only just after", () => {
     vi.useFakeTimers();
-    backByHand();
+    backByHand("page");
     screenLeft("page", GO_BACK, true);
     screenLeft("page", GO_BACK, true);
     expect(h.felt).toEqual(["back"]);
-    backByHand();
+    backByHand("page");
     vi.advanceTimersByTime(700);
     screenLeft("page", GO_BACK, true);
+    expect(h.felt).toEqual(["back"]);
+  });
+
+  it("only for the screen it was asked for: another screen's GO_BACK just after is the app's own, and a POP only from the screen it took (Codex's review of §11, 8 and 9)", () => {
+    vi.useFakeTimers();
+    backByHand("reader-1");
+    screenLeft("page", GO_BACK, true);
+    expect(h.felt).toEqual([]);
+    screenLeft("reader-1", GO_BACK, true);
+    expect(h.felt).toEqual(["back"]);
+    screenLeft("page", { type: "POP", source: "another" }, true);
     expect(h.felt).toEqual(["back"]);
   });
 
@@ -116,7 +135,7 @@ describe("plan 437 §7: leaving a screen", () => {
   it("each screen listens through its own navigation, tracks being in front, hears Android's Back key while in front, and keeps listening to the end of the task", async () => {
     const nav = navigation(true);
     ScreenFeedback({ navigation: nav, route: { key: "page" }, children: null });
-    expect([...nav.listeners.keys()].sort()).toEqual(["blur", "focus", "removed"]);
+    expect([...nav.listeners.keys()].sort()).toEqual(["blur", "focus", "removed", "transitionStart"]);
     expect(h.backKey).toHaveLength(1);
     nav.listeners.get("blur")!();
     expect(h.backKey).toHaveLength(0);
@@ -131,6 +150,21 @@ describe("plan 437 §7: leaving a screen", () => {
     expect(h.felt).toEqual(["back"]);
     await Promise.resolve();
     expect([nav.listeners.size, h.backKey.length]).toEqual([0, 0]);
+  });
+
+  it("plan 437 §11: the stack starting to take away the screen in front (the native back button, a swipe begun) readies the back, never feels it; a push over it or a screen coming in doesn't; the chosen sounds are warmed as a screen mounts", () => {
+    const nav = navigation(true);
+    ScreenFeedback({ navigation: nav, route: { key: "page" }, children: null });
+    expect(h.heard).toEqual(["warm"]);
+    const start = nav.listeners.get("transitionStart")!;
+    start({ data: { closing: false } });
+    start({ data: { closing: true } });
+    // a swipe let go: nothing more
+    expect(h.felt).toEqual(["ready:back"]);
+    // pushed over: the router moved the focus first
+    nav.focused = false;
+    start({ data: { closing: true } });
+    expect(h.felt).toEqual(["ready:back"]);
   });
 });
 
@@ -151,6 +185,28 @@ describe("plan 437 §6: opening a conversation", () => {
     render(true);
     focus();
     expect(h.felt).toEqual(["open"]);
+  });
+
+  it("with the push or not at all: one that loaded later than OPEN_LATE after it came in opens quietly, and still sounds as it's left (Codex's review of §11, 10)", () => {
+    vi.useFakeTimers();
+    render(false);
+    focus();
+    vi.advanceTimersByTime(OPEN_LATE + 1);
+    render(true);
+    focus();
+    expect([h.felt, h.heard]).toEqual([[], []]);
+    screenLeft("reader-1", POP, true);
+    expect([h.felt, h.heard]).toEqual([["back"], ["back"]]);
+    // loaded within it: felt and heard
+    h.key = "reader-2";
+    h.refs.clear();
+    render(false);
+    focus();
+    vi.advanceTimersByTime(OPEN_LATE - 50);
+    render(true);
+    focus();
+    expect(h.felt).toEqual(["back", "open"]);
+     screenLeft("reader-2", undefined, false);
   });
 
   it("a conversation never shown for real leaves without its sound", () => {

@@ -3,9 +3,9 @@
 # recipe is the source). Opening rises or brightens; going back falls or settles, 2 dB quieter. WAV, not AAC: AAC's
 # encoder delay would put ~45 ms of silence before a sound meant to land with its screen. 44.1 kHz for the glass's partials.
 # Each is level-matched by its gain (measured once: -20 dB RMS opening, -22 going back, peaks under -3 dBFS).
-# Run from apps/mobile: sh scripts/ui-sounds.sh (needs ffmpeg). Writes assets/sounds/open-*.wav and back-*.wav.
+# Run from apps/mobile: sh scripts/ui-sounds.sh (needs ffmpeg). Writes modules/terno-feedback/sounds/open-*.wav and back-*.wav (the iOS module bundles them; Android imports them).
 set -eu
-out=assets/sounds
+out=modules/terno-feedback/sounds
 mkdir -p "$out"
 rate=44100
 enc="-ac 1 -ar $rate -c:a pcm_s16le -map_metadata -1 -fflags +bitexact -flags:a +bitexact"

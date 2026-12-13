@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The Inbox's pills, rendered by hand: what a press is felt as (plan 419; plan 437: soft down, crisp up) */
 const felt: string[] = [];
-const h = vi.hoisted(() => ({ reduced: false, scale: { value: 1 } as { value: unknown } }));
+const h = vi.hoisted(() => ({ reduced: false, scale: { value: 1 } as { value: unknown }, down: { current: false } }));
+// one pill's ref, kept across its renders (the tests press one pill at a time)
+vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useRef: () => h.down }));
 vi.mock("react-native", () => ({ Pressable: "Pressable", ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: "Animated.View" },
@@ -13,7 +15,10 @@ vi.mock("react-native-reanimated", () => ({
   withTiming: (to: number, config: { duration: number }) => ({ timing: to, duration: config.duration }),
   withSequence: (...steps: unknown[]) => ({ sequence: steps }),
 }));
-vi.mock("../lib/haptics", () => ({ haptic: { press: () => void felt.push("press"), pop: () => void felt.push("pop") } }));
+vi.mock("../lib/haptics", () => ({
+  haptic: { press: () => void felt.push("press"), pop: () => void felt.push("pop") },
+  readyHaptic: (name: string) => void felt.push(`ready:${name}`),
+}));
 vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 20 } }));
 vi.mock("./reduce-motion", () => ({ useReduceMotion: () => h.reduced }));
 vi.mock("./type", () => ({ type: {} }));
@@ -48,27 +53,46 @@ beforeEach(() => {
   felt.length = 0;
   h.reduced = false;
   h.scale.value = 1;
+  h.down.current = false;
 });
 
 describe("plan 419 §2, plan 437 §4: the pills", () => {
-  it("another pill: soft as the finger lands and it squishes, a pop as it's chosen, a spring back as it's let go; the one chosen does nothing", () => {
+  it("another pill: soft as the finger lands, the pop readied, and it squishes, a pop as it's chosen, a spring back as it's let go; the one chosen does nothing", () => {
     const onChoose = vi.fn();
     const [main, newsletters] = pressables("main", onChoose);
     (newsletters!.props.onPressIn as () => void)();
-    expect(felt).toEqual(["press"]);
+    expect(felt).toEqual(["press", "ready:pop"]);
     expect(h.scale.value).toEqual({ timing: 0.94, duration: 90 });
     (newsletters!.props.onPress as () => void)();
-    expect(felt).toEqual(["press", "pop"]);
+    expect(felt).toEqual(["press", "ready:pop", "pop"]);
     expect(onChoose).toHaveBeenCalledWith("newsletters");
-    (newsletters!.props.onPressOut as () => void)();
+    // the bounce with the pop, not after it
     expect(h.scale.value).toEqual({ sequence: [{ timing: 1.02, duration: 55 }, { timing: 1, duration: 45 }] });
     h.scale.value = 1;
+    (newsletters!.props.onPressOut as () => void)();
+    // once
+    expect(h.scale.value).toBe(1);
     (main!.props.onPressIn as () => void)();
     (main!.props.onPress as () => void)();
     (main!.props.onPressOut as () => void)();
-    expect(felt).toEqual(["press", "pop"]);
+    expect(felt).toEqual(["press", "ready:pop", "pop"]);
     expect(h.scale.value).toBe(1);
     expect(onChoose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a quick tap: its press-out comes after it's chosen, and it still comes home; a finger slid off without choosing comes home too (Codex's review of §11, 11)", () => {
+    const [, newsletters] = pressables("main");
+    (newsletters!.props.onPressIn as () => void)();
+    (newsletters!.props.onPress as () => void)();
+    // drawn again as the chosen one before React Native sends the press-out: home all the same, never left at 0.94
+    const [, chosen] = pressables("newsletters");
+    (chosen!.props.onPressOut as () => void)();
+    expect(h.scale.value).toEqual({ sequence: [{ timing: 1.02, duration: 55 }, { timing: 1, duration: 45 }] });
+    h.scale.value = 1;
+    const [, other] = pressables("main");
+    (other!.props.onPressIn as () => void)();
+    (other!.props.onPressOut as () => void)();
+    expect(h.scale.value).toEqual({ sequence: [{ timing: 1.02, duration: 55 }, { timing: 1, duration: 45 }] });
   });
 
   it("let go, it's home at full size within the 100 ms motion cap, a little past it on the way (Astra's code review, 4)", () => {
@@ -82,7 +106,7 @@ describe("plan 419 §2, plan 437 §4: the pills", () => {
     const [, newsletters] = pressables("main");
     (newsletters!.props.onPressIn as () => void)();
     (newsletters!.props.onPressOut as () => void)();
-    expect(felt).toEqual(["press"]);
+    expect(felt).toEqual(["press", "ready:pop"]);
     expect(h.scale.value).toBe(1);
     expect(drawn(newsletters!, true).props.style).toContainEqual(expect.objectContaining({ opacity: 0.7 }));
     expect(drawn(newsletters!, false).props.style).toContainEqual(expect.objectContaining({ opacity: 1 }));

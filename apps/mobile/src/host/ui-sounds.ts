@@ -1,21 +1,9 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
 import { AppState } from "react-native";
+import { feedbackNative } from "../../modules/terno-feedback";
 import type { BackSound, OpenSound } from "../lib/feedback";
 import { feedbackRecord } from "./feedback-record";
-import openBubble from "../../assets/sounds/open-bubble.wav";
-import openMarimba from "../../assets/sounds/open-marimba.wav";
-import openGlass from "../../assets/sounds/open-glass.wav";
-import openFelt from "../../assets/sounds/open-felt.wav";
-import openAir from "../../assets/sounds/open-air.wav";
-import backBubble from "../../assets/sounds/back-bubble.wav";
-import backMarimba from "../../assets/sounds/back-marimba.wav";
-import backWood from "../../assets/sounds/back-wood.wav";
-import backFelt from "../../assets/sounds/back-felt.wav";
-import backAir from "../../assets/sounds/back-air.wav";
-
-// plain imports, as all code is (no lazy loading): Metro bundles each file and gives its asset id (`scripts/ui-sounds.sh` makes them)
-const OPEN: Record<OpenSound, number> = { bubble: openBubble, marimba: openMarimba, glass: openGlass, felt: openFelt, air: openAir };
-const BACK: Record<BackSound, number> = { bubble: backBubble, marimba: backMarimba, wood: backWood, felt: backFelt, air: backAir };
+import { BACK_FILES, OPEN_FILES } from "./ui-sound-files";
 
 /** the longest sound is 0.55 s: a player that never says it finished is freed this long after it starts */
 const FREED_AFTER = 1200;
@@ -32,28 +20,64 @@ let generation = 0;
 let watching = false;
 
 /**
- * Plan 437 §8: the sounds for opening an email and going back. A player per sound, made as it plays and freed when it
- * finishes (or a moment after, if it never says), so none is open while the app is idle. The reel's session (plan 398):
- * it mixes with what's playing, a phone on silent stays silent. Nothing with Sounds off or the app not in front, and what's
- * sounding stops when the app goes behind or Sounds goes off (iOS and Android would otherwise resume it on return: Astra's
- * plan review, 11). A failure is silence. How late a cold player starts is checked on devices.
+ * Plan 437 §8 and §11: the sounds for opening an email and going back. Nothing with Sounds off or the app not in front,
+ * and what's sounding stops when the app goes behind or Sounds goes off (iOS and Android would otherwise resume an
+ * interrupted player on return: Astra's plan review, 11). A failure is silence.
+ *
+ * On iOS, the `terno-feedback` module: AVAudioPlayers in the ambient session (mixing with what's playing, silent on
+ * silent, wherever the phone's audio goes), the chosen pair loaded and readied ahead (`warm`), so a sound only starts.
+ *
+ * Elsewhere (Android until the module's step), expo-audio: a player per sound, made as it plays and freed when it finishes
+ * (or a moment after, if it never says), so none is open while the app is idle, in the reel's session (plan 398).
  */
 export const uiSounds = {
   /** a conversation opened, in the sound chosen, or `sound` (Settings playing a choice) */
   open(sound?: OpenSound): void {
-    void play(OPEN[sound ?? feedbackRecord.get().open]);
+    const chosen = sound ?? feedbackRecord.get().open;
+    sounded(`open-${chosen}`, OPEN_FILES[chosen]);
   },
   /** a conversation left by Back */
   back(sound?: BackSound): void {
-    void play(BACK[sound ?? feedbackRecord.get().back]);
+    const chosen = sound ?? feedbackRecord.get().back;
+    sounded(`back-${chosen}`, BACK_FILES[chosen]);
+  },
+  /**
+   * The chosen pair loaded and readied on iOS, so even the first opening only starts its sound: as the first screen
+   * mounts, and again as Sounds comes back on or a choice changes (nothing otherwise)
+   */
+  warm(): void {
+    if (!feedbackNative || !feedbackRecord.get().sounds) return;
+    watch();
+    const { open, back } = feedbackRecord.get();
+    const pair = `open-${open} back-${back}`;
+    if (pair === warmed) return;
+    warmed = pair;
+    feedbackNative.warm(`open-${open}`);
+    feedbackNative.warm(`back-${back}`);
   },
 };
 
+/** the pair last made ready (none once Sounds goes off: the module let go of them) */
+let warmed = "";
+
 const audible = () => AppState.currentState === "active" && feedbackRecord.get().sounds;
 
-async function play(source: number | undefined): Promise<void> {
-  if (source === undefined || !audible()) return;
+function sounded(name: string, source: number | undefined): void {
+  if (!audible()) return;
   watch();
+  if (!feedbackNative) {
+    void play(source);
+    return;
+  }
+  try {
+    feedbackNative.play(name, VOLUME);
+  } catch {
+    // silence
+  }
+}
+
+async function play(source: number | undefined): Promise<void> {
+  if (source === undefined) return;
   const mine = generation;
   session ??= setAudioModeAsync({ playsInSilentMode: false, interruptionMode: "mixWithOthers", shouldPlayInBackground: false, allowsRecording: false }).then(
     () => true,
@@ -96,16 +120,33 @@ function free(player: AudioPlayer): void {
   release();
 }
 
-/** once: the app going behind, or Sounds turned off, stops and frees whatever is sounding */
+/**
+ * Once, at the first sound or warming: the app going behind stops whatever is sounding; Sounds turned off stops it and
+ * lets the module's players go; Sounds back on, or another sound chosen, readies the pair again.
+ */
 function watch(): void {
   if (watching) return;
   watching = true;
   const stopAll = () => {
     generation++;
     for (const p of live.keys()) free(p);
+    quietly(() => feedbackNative?.stop());
   };
   AppState.addEventListener("change", (state) => state !== "active" && stopAll());
-  feedbackRecord.subscribe(() => !feedbackRecord.get().sounds && stopAll());
+  feedbackRecord.subscribe(() => {
+    if (feedbackRecord.get().sounds) return uiSounds.warm();
+    stopAll();
+    warmed = "";
+    quietly(() => feedbackNative?.forget());
+  });
+}
+
+function quietly(step: () => void): void {
+  try {
+    step();
+  } catch {
+    // the module gone: nothing sounding
+  }
 }
 
 /** paused, out of the module's registry, and its native player freed; each step on its own, so a throw never skips the release */

@@ -1,7 +1,8 @@
 import { formatNumber } from "@terno/i18n";
+import { useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
-import { haptic } from "../lib/haptics";
+import { haptic, readyHaptic } from "../lib/haptics";
 import { metrics, usePalette } from "../theme";
 import { useReduceMotion } from "./reduce-motion";
 import { type } from "./type";
@@ -48,11 +49,21 @@ export const RELEASE = [
  * finger landing on another pill gives the soft `press` and squishes it to 0.94 (dimmed too, as before); letting go
  * springs it back, and a press that chose it gives the `pop` (VoiceOver's activation too, which never presses in). The
  * pill already chosen does nothing. Reduce Motion: the dim without the squish, the haptics stay.
+ *
+ * What squished bounces back, once: on the press that chooses it, with its pop, or as the finger leaves without choosing.
+ * Never by whether it's chosen by then: a quick tap's press-out comes up to 130 ms after its press (React Native's
+ * shortest press), when the pill is already the chosen one (Codex's review of §11, 11).
  */
 export function Pill({ tab, on, onChoose }: { tab: PillTab<string>; on: boolean; onChoose: () => void }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const scale = useSharedValue(1);
+  const down = useRef(false);
+  const release = () => {
+    if (!down.current) return;
+    down.current = false;
+    scale.value = withSequence(...RELEASE.map(({ to, ...timing }) => withTiming(to, timing)));
+  };
   const squished = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   const said = tab.count > 0 ? `${tab.label}, ${formatNumber(tab.count)}` : tab.label;
   return (
@@ -64,15 +75,16 @@ export function Pill({ tab, on, onChoose }: { tab: PillTab<string>; on: boolean;
       onPressIn={() => {
         if (on) return;
         haptic.press();
-        if (!reduced) scale.value = withTiming(0.94, SQUISH);
+        // its release pops: the engine readied now, as the finger lands (plan 437 §11)
+        readyHaptic("pop");
+        if (reduced) return;
+        down.current = true;
+        scale.value = withTiming(0.94, SQUISH);
       }}
-      onPressOut={() => {
-        // only what squished bounces back
-        if (on || reduced) return;
-        scale.value = withSequence(...RELEASE.map(({ to, ...timing }) => withTiming(to, timing)));
-      }}
+      onPressOut={release}
       onPress={() => {
         if (on) return;
+        release();
         haptic.pop();
         onChoose();
       }}

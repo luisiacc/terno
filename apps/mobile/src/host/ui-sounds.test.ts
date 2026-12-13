@@ -23,6 +23,15 @@ const h = vi.hoisted(() => ({
   failRemove: false,
   modeArgs: [] as unknown[],
   session: null as Promise<void> | null,
+  // the iOS module, where it's built: what it was asked
+  open: "glass",
+  native: null as { warm: (name: string) => void; play: (name: string, volume: number) => void; stop: () => void; forget: () => void } | null,
+  asked: [] as string[],
+}));
+vi.mock("../../modules/terno-feedback", () => ({
+  get feedbackNative() {
+    return h.native;
+  },
 }));
 vi.mock("expo-audio", () => ({
   setAudioModeAsync: vi.fn(async (args: unknown) => {
@@ -67,21 +76,21 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("./feedback-record", () => ({
   feedbackRecord: {
-    get: () => ({ haptics: true, sounds: h.sounds, open: "glass", back: "wood" }),
+    get: () => ({ haptics: true, sounds: h.sounds, open: h.open, back: "wood" }),
     subscribe: (l: () => void) => (h.record.push(l), () => {}),
   },
 }));
 // Metro gives a bundled file its asset id; here, its name
-vi.mock("../../assets/sounds/open-bubble.wav", () => ({ default: "open-bubble" }));
-vi.mock("../../assets/sounds/open-marimba.wav", () => ({ default: "open-marimba" }));
-vi.mock("../../assets/sounds/open-glass.wav", () => ({ default: "open-glass" }));
-vi.mock("../../assets/sounds/open-felt.wav", () => ({ default: "open-felt" }));
-vi.mock("../../assets/sounds/open-air.wav", () => ({ default: "open-air" }));
-vi.mock("../../assets/sounds/back-bubble.wav", () => ({ default: "back-bubble" }));
-vi.mock("../../assets/sounds/back-marimba.wav", () => ({ default: "back-marimba" }));
-vi.mock("../../assets/sounds/back-wood.wav", () => ({ default: "back-wood" }));
-vi.mock("../../assets/sounds/back-felt.wav", () => ({ default: "back-felt" }));
-vi.mock("../../assets/sounds/back-air.wav", () => ({ default: "back-air" }));
+vi.mock("../../modules/terno-feedback/sounds/open-bubble.wav", () => ({ default: "open-bubble" }));
+vi.mock("../../modules/terno-feedback/sounds/open-marimba.wav", () => ({ default: "open-marimba" }));
+vi.mock("../../modules/terno-feedback/sounds/open-glass.wav", () => ({ default: "open-glass" }));
+vi.mock("../../modules/terno-feedback/sounds/open-felt.wav", () => ({ default: "open-felt" }));
+vi.mock("../../modules/terno-feedback/sounds/open-air.wav", () => ({ default: "open-air" }));
+vi.mock("../../modules/terno-feedback/sounds/back-bubble.wav", () => ({ default: "back-bubble" }));
+vi.mock("../../modules/terno-feedback/sounds/back-marimba.wav", () => ({ default: "back-marimba" }));
+vi.mock("../../modules/terno-feedback/sounds/back-wood.wav", () => ({ default: "back-wood" }));
+vi.mock("../../modules/terno-feedback/sounds/back-felt.wav", () => ({ default: "back-felt" }));
+vi.mock("../../modules/terno-feedback/sounds/back-air.wav", () => ({ default: "back-air" }));
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -96,11 +105,11 @@ async function sounds() {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(h, { made: [], modes: 0, state: "active", sounds: true, appState: [], record: [], failPlay: false, failRemove: false, modeArgs: [], session: null });
+  Object.assign(h, { made: [], modes: 0, state: "active", sounds: true, appState: [], record: [], failPlay: false, failRemove: false, modeArgs: [], session: null, open: "glass", native: null, asked: [] });
 });
 afterEach(() => vi.useRealTimers());
 
-describe("plan 437 §8: the sounds for opening an email and going back", () => {
+describe("plan 437 §8: the sounds for opening an email and going back, through expo-audio where the module isn't built", () => {
   it("plays the chosen sound (or the one asked for) once the session is set, once; a player that finishes is freed, even if pausing throws", async () => {
     const ui = await sounds();
     ui.open();
@@ -180,5 +189,68 @@ describe("plan 437 §8: the sounds for opening an email and going back", () => {
     h.record.forEach((l) => l());
     h.sounds = true;
     expect(freed(h.made[0]!)).toBe(true);
+  });
+});
+
+describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
+  const native = () => ({
+    warm: (name: string) => void h.asked.push(`warm:${name}`),
+    play: (name: string, volume: number) => void h.asked.push(`play:${name}@${volume}`),
+    stop: () => void h.asked.push("stop"),
+    forget: () => void h.asked.push("forget"),
+  });
+
+  it("plays the chosen sound (or the one asked for) at once, by name, at the same volume as before, with no session, player or timer of JS's", async () => {
+    h.native = native();
+    const ui = await sounds();
+    ui.open();
+    ui.back();
+    ui.open("bubble");
+    ui.back("air");
+    // synchronously, in the same turn
+    expect(h.asked).toEqual(["play:open-glass@0.6", "play:back-wood@0.6", "play:open-bubble@0.6", "play:back-air@0.6"]);
+    await flush();
+    expect([h.modes, h.made.length, vi.getTimerCount()]).toEqual([0, 0, 0]);
+  });
+
+  it("Sounds off, or the app not in front: nothing asked; a module that throws is silence", async () => {
+    h.native = native();
+    const ui = await sounds();
+    h.sounds = false;
+    ui.open();
+    ui.warm();
+    h.sounds = true;
+    h.state = "background";
+    ui.back();
+    expect(h.asked).toEqual([]);
+    h.state = "active";
+    h.native = { ...native(), play: () => { throw new Error("no sound"); } };
+    expect(() => ui.open()).not.toThrow();
+  });
+
+  it("the app going behind stops what's sounding; Sounds off stops it and lets the players go; back on, the pair is readied again (Codex's review of §11, 12)", async () => {
+    h.native = native();
+    const ui = await sounds();
+    ui.open();
+    h.appState.forEach((l) => l("background"));
+    expect(h.asked).toEqual(["play:open-glass@0.6", "stop"]);
+    h.asked.length = 0;
+    ui.warm();
+    h.sounds = false;
+    h.record.forEach((l) => l());
+    h.sounds = true;
+    h.record.forEach((l) => l());
+    expect(h.asked).toEqual(["warm:open-glass", "warm:back-wood", "stop", "forget", "warm:open-glass", "warm:back-wood"]);
+  });
+
+  it("warms the chosen pair once, and again only when a choice changes; nothing to warm without the module", async () => {
+    const ui = await sounds();
+    ui.warm();
+    h.native = native();
+    ui.warm();
+    ui.warm();
+    h.open = "felt";
+    h.record.forEach((l) => l());
+    expect(h.asked).toEqual(["warm:open-glass", "warm:back-wood", "warm:open-felt", "warm:back-wood"]);
   });
 });

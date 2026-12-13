@@ -38,13 +38,15 @@ export function feedbackOf(text: string | null): Feedback {
 }
 
 /**
- * Plan 437 §7: whether a screen went because the person went back. The native stack's own back button and its edge swipe
- * dispatch `POP` naming the screen they came from (`source`); Android's Back key and an in-app Back control dispatch
+ * Plan 437 §7: whether screen `key` went because the person went back. The native stack's own back button and its edge
+ * swipe dispatch `POP` naming the screen they took (`source`), and a tab tapped again pops its stack to the top the same
+ * way (the person's own going back too); Android's Back key and an in-app Back control dispatch
  * `GO_BACK`, which counts only when one of them said so (`byHand`). The app leaving on its own (`router.back()` after
  * an act, `router.dismiss()`, a notification clearing the stack, a replace) is never a back (Astra's reviews: plan, 5;
  * code, 2).
  */
-export function isBack(action: { type: string; source?: unknown } | undefined, byHand = false): boolean {
-  if (action?.type === "POP") return typeof action.source === "string";
+export function isBack(action: { type: string; source?: unknown } | undefined, key: string, byHand = false): boolean {
+  // the native pop of this very screen (Codex's review of §11, 8)
+  if (action?.type === "POP") return action.source === key;
   return action?.type === "GO_BACK" && byHand;
 }

@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ os: "ios", state: "active", haptics: true, calls: [] as string[] }));
+const h = vi.hoisted(() => ({ os: "ios", state: "active", haptics: true, calls: [] as string[], native: false }));
+// the iOS module, where it's built (plan 437 §11)
+vi.mock("../../modules/terno-feedback", () => ({
+  get feedbackNative() {
+    return h.native
+      ? { impact: async (k: string) => void h.calls.push(`native:${k}`), prepare: async (k: string) => void h.calls.push(`ready:${k}`) }
+      : null;
+  },
+}));
 vi.mock("../host/feedback-record", () => ({ feedbackRecord: { get: () => ({ haptics: h.haptics, sounds: true }) } }));
 vi.mock("react-native", () => ({
   Platform: { get OS() { return h.os; } },
@@ -23,6 +31,7 @@ describe("plan 399 §5: one haptic vocabulary", () => {
     h.calls = [];
     h.state = "active";
     h.haptics = true;
+    h.native = false;
   });
 
   it("plan 437: soft down and crisp up, an opening, a back; on Android constants every version has (Astra's plan review, 8)", async () => {
@@ -88,5 +97,40 @@ describe("plan 399 §5: one haptic vocabulary", () => {
     vi.advanceTimersByTime(100);
     haptic.act();
     expect(h.calls).toEqual(["impact:light", "impact:light"]);
+  });
+
+  it("plan 437 §11: on iOS through the module's held generators, each moment its kind; expo-haptics only where it isn't built", async () => {
+    h.os = "ios";
+    h.native = true;
+    const { haptic } = await import("./haptics");
+    haptic.press();
+    haptic.pop();
+    haptic.open();
+    haptic.back();
+    haptic.destructive();
+    haptic.selection();
+    haptic.success();
+    haptic.error();
+    expect(h.calls).toEqual(["native:soft", "native:light", "native:light", "native:soft", "native:medium", "native:selection", "native:success", "native:error"]);
+  });
+
+  it("plan 437 §11: readying a moment prepares its kind's generator, never feels it; nothing with Haptics off, behind, or without the module", async () => {
+    h.os = "ios";
+    h.native = true;
+    const { readyHaptic } = await import("./haptics");
+    readyHaptic("pop");
+    readyHaptic("back");
+    h.haptics = false;
+    readyHaptic("pop");
+    h.haptics = true;
+    h.state = "background";
+    readyHaptic("pop");
+    h.state = "active";
+    h.native = false;
+    readyHaptic("pop");
+    h.os = "android";
+    vi.resetModules();
+    (await import("./haptics")).readyHaptic("pop");
+    expect(h.calls).toEqual(["ready:light", "ready:soft"]);
   });
 });

@@ -39,6 +39,11 @@
 8. **The sounds** (`host/ui-sounds.ts`). A player per sound, made when it plays and freed when it says it finished, or 1.2 s after it starts if it never does (expo-audio's Android player wakes on its status timer for as long as it exists, so none stays open while idle), with a long status interval since nothing reads its status. The reel's session (mix with what's playing; silent mode stays silent), set once before the first sound. Nothing plays while the app isn't active or with Sounds off, and what's sounding stops and is freed when the app goes behind or Sounds goes off.
 9. **Five of each, kept as choices.** The owner asked for five proposals of each. All ten ship, and Settings lets you choose; a choice plays the sound. Opening: Bubble, Marimba, Glass, Felt, Air (they rise or brighten). Going back: Bubble, Marimba, Wood, Felt, Air (they fall or settle, 2 dB quieter). Defaults: Felt opening and Wood going back (the owner's picks, 2026-12-12, after hearing the five each). Synthesized by `scripts/ui-sounds.sh` (the recipe is the source, as plan 398's), 44.1 kHz mono WAV (no AAC encoder delay), level-matched.
 10. **Settings → Sounds & Haptics.** A row in Settings' App section opens a page: Haptics and Sounds switches, and while Sounds is on, an Opening an email section and a Going back section, five check rows each. A note says a phone on silent stays silent. The reel's sounds follow the Sounds switch too.
+11. **As native as it goes** (the owner, 2026-12-12: "lets make sure these haptic and sounds happen as natively as possible"). A local Expo module, `modules/terno-feedback` (iOS; Android at its step, as the other local modules), with no rules of its own:
+   - **Sounds through AVAudioPlayer in the ambient session**, Apple's player for short sounds an app plays itself. The ambient category mixes with what's playing and is silenced by the Ring/Silent switch (as the reel's expo-audio mode already asks); the sound goes where the phone's audio goes (AirPods too), at the volume it had (0.6). A player per chosen sound, loaded and readied (`prepareToPlay`) ahead, so a play only starts it; it keeps no timer, so nothing runs between sounds. The chosen pair is readied as the first screen mounts, as Sounds comes back on and as a choice changes; Sounds off lets them go, the app going behind stops what's sounding. Every player is touched on one queue of the module's own: never the main thread (a push animating there never holds a sound back), never JS's (`play` returns at once). The ambient category is set before anything readies the hardware, and only over the default (solo ambient, which would stop the person's music). The ten files move beside the module (`modules/terno-feedback/sounds/`, a resource bundle in its pod, found by an explicit `podspecPath`); Android's expo-audio path imports the same files from `ui-sound-files.ts`, and iOS's `ui-sound-files.ios.ts` imports none, so Metro doesn't ship them twice. (System Sound Services, the keyboard's API, was the first idea: it plays only from the phone's own speaker, one sound at a time, and can't be stopped: Codex's review, 1 and 4.)
+   - **Haptics through held generators.** One `UIImpactFeedbackGenerator` per style, one selection and one notification generator, made once and kept on the main thread (expo-haptics makes a new one per moment and fires it in the same breath). `prepare()` where Apple advises, as an interaction begins, with real lead time: a finger landing on an Inbox pill readies the pop its release gives; a finger landing on a list row (`RowSurface`) readies the opening; the stack starting to take away the screen in front (`transitionStart` closing while it's still focused: the native back button's tap, a swipe's start, perhaps a tab switch) readies the back. Readying never feels anything and lapses by itself after a few seconds, so a wrong guess costs nothing. Every moment of the vocabulary goes through the module on iOS (one path), expo-haptics where the module isn't built. Android's haptics are already its own (`View.performHapticFeedback`, which follows the system's touch-feedback setting).
+   - **On the moment, or not at all.** The pill's bounce starts on the press that chooses it, with its pop (a quick tap's press-out comes up to 130 ms later). Back in the reader's bottom bar (iOS 18+, Android) is heard as the router removes the screen, a frame or two after the tap. The native back button and the swipe are heard when the page has gone: the router only learns of a native pop then (`onDismissed`), and a swipe can be cancelled up to its end. An opening is felt and heard on the reader's first focus once its conversation has loaded; one that took longer than 450 ms after the screen came in (`OPEN_LATE`, about the push's length) opens quietly, since its feedback would no longer be with the tap.
+   - **Back by hand, per screen.** `backByHand(key)` marks the screen the person asked to leave (`useBackByHand()` in a screen; the Back key's handler knows its own), so another screen's `GO_BACK` just after isn't theirs; a `POP` counts only from the screen it took. A tab tapped again pops its stack to the top with the same `POP`: the person's own going back, felt.
 
 ## Tests
 
@@ -54,7 +59,7 @@
 
 ## Perf and resources
 
-No work until a sound plays; no timer, listener or player kept while idle. A haptic reads a held object. The pills' squish runs on the UI thread (Reanimated). Ten WAVs, about 300 KB in the bundle.
+No work until a sound plays; no timer, listener or player kept while idle. A haptic reads a held object. The pills' squish runs on the UI thread (Reanimated). Ten WAVs, about 300 KB, once in the app (the module's bundle on iOS, Metro's on Android). §11: two readied players held on iOS (the chosen pair, about 40 KB of samples each), no timer; a held generator idles by itself.
 
 ## Revisions after the Codex review (gpt-6.3-astra, 12 points)
 
@@ -81,9 +86,25 @@ No work until a sound plays; no timer, listener or player kept while idle. A hap
 7. The navigation tests now run focus effects only on focus, cover unmount then `removed`, and the by-hand rule.
 8. The audio tests check the event name, the session's settings and each dispose step, with `remove` throwing too.
 
+## Revisions after the Codex review of §11 (gpt-6.3-astra, 12 points)
+
+1. System Sound Services plays "locally on the device speakers; it does not use audio routing" (Apple): AirPods in, the sound would come from the phone. Replaced by AVAudioPlayer in the ambient session.
+2. Its silent-switch and mixing claims weren't Apple's for that API: the ambient category documents both.
+3. The volume: kept at 0.6 on the player (System Sound Services had none).
+4. One system sound at a time, never stoppable: players per sound now; a sound sounding again starts over (the newest wins), another plays over it, and they stop.
+5. Readying on JS's thread: `warm`, `play`, `stop` and `forget` go to the module's own queue; a player is kept only if it loaded.
+6. Readying needs lead time: the opening is readied as a finger lands on a row, the pop as it lands on a pill.
+7. `transitionStart` closing while focused isn't proof of a native Back (a tab switch, a presented screen): it only readies, never feels.
+8. A `POP` counts only from the screen it took; a tab tapped again (its stack popped to the top) is the person's own Back, felt.
+9. `backByHand` was global for 600 ms: now per screen (`useBackByHand`).
+10. A slow load put the opening after the push: one later than `OPEN_LATE` opens quietly.
+11. A quick tap's press-out comes up to 130 ms after its press, when the pill is already the chosen one: the release checked `on` and left it squished at 0.94. It now bounces what squished, once, on the choosing press with its pop, or on press-out.
+12. Packaging: explicit `podspecPath` kept; the iOS bundle no longer ships the files through Metro too (`ui-sound-files.ios.ts`); warming follows Sounds coming back on. Android's expo-audio path unchanged (per-play players, the watchdog).
+
 ## Still to do
 
-- Feel and hear it on a device (the simulator was in use by another session's reader work during this series): how late a cold player starts, the pills' bounce, the Settings page in light and dark.
+- Feel and hear it on a phone (the only simulator was another session's, and a simulator has neither haptics nor AirPods): opening and Back with music playing and with AirPods, the silent switch, a quick Open then Back, a swipe let go, a tab switch, a long press's preview, quick pill taps; the Settings page in light and dark. Needs a native build (the new module): the next TestFlight.
+- Android: the module's step (SoundPool on the sonification stream), in place of expo-audio.
 - ~~Plan 436's reader Back in the bottom bar should call `backByHand()`~~: done in plan 436's series (`readerExit`'s `felt`).
 - ~~The owner picks a default sound each way~~: Felt opening, Wood going back (2026-12-12).
 
