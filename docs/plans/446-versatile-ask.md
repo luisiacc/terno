@@ -401,3 +401,30 @@ Built on `t3/versatile-ai-drafting` in §9's order, with the store ports (step 2
 - the Codex code review of the series
 - the plan 158 UI rating of Ask
 - Codex's plan critique: this plan was critiqued by Astra and Neon in place of Codex
+
+## Codex code review, round 1 (2026-12-13)
+
+Codex reviewed `37f61ad30..860842f4a` (the writer's commits included) and returned 15 findings. 14 were fixed, each with a regression test. One was left as it was.
+
+**Fixed:**
+1. **Citations are rechecked before the planner hears of them.** One in Spam or Trash, out of the space, or on an account with AI off is dropped.
+2. **The people lookup is provenance-bound** (delegated, store):
+   - a name is matched only through an eligible account's evidence
+   - Trash-only people are left out
+   - each piece of an unnamed address's local part matches (`sam` in `sam.wu@`)
+3. *(with 2)*
+4. *(not fixed, below)*
+5. **A reply carries its person,** the pinned message's sender. When the composer's envelope differs (Reply-To, or more than one person), the reply opens unwritten and a snack says where replies go.
+6. **"Whoever sent it" in a conversation several people wrote in asks which of them.** The pick becomes the recipient, or the message replied to.
+7. **One sender check runs on every path:** the search's answer, ties, a source picked from a choice, and a citation. Someone else's conversation is never offered and never taken.
+8. **A span is whole words, and an address is whole.** "smith@x" is never taken out of "jo.smith@x", and "Sam" never out of "Samantha".
+9. **Stop holds right up to a reminder's write.**
+10. **A search cut short (capped) can't pick alone.** Every conversation it showed with that person is a tie.
+11. **The handoff keeps the space it was asked in** (`AskTaskHandoff.accounts`), not the window's space by the time it lands. A source picked later re-pins to the newest message from that person; that was taken as intended.
+12. **An Apply narrowed from an all-accounts preview** saves its rule for that one account, or saves none and says so (`filterFailed`).
+13. *(with 2)*
+14. **A landing while Ask isn't showing waits as a row in Ask:** a draft to open, or a reminder's time to choose. It never closes or covers another palette page or dialog, and the row shows in both of Ask's page states.
+15. **A choice offers at most 8 options.** Beyond that, an address is typed.
+
+**Not fixed:**
+- **#4, the writer accepting a conversation wholly in Trash.** Ask itself never lands on Trash: the pinned message must be live. What Codex describes is the user trashing the conversation after the draft opened and then continuing to write in it. That is today's writer behaviour for any reply, and it is the user's own choice. Spam is refused everywhere.
