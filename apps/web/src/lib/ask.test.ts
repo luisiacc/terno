@@ -190,7 +190,7 @@ describe("a task's landing while Ask isn't showing (plan 446, Codex review)", ()
       expect(rpc.calls.some((c) => c.method === "reminders.restore")).toBe(true);
       // a decline is the task's: Ask keeps it in the request's frame (`task`), as its question back
       await land({ status: "unsupported", reason: "several" });
-      expect(useAsk.getState().notice).toEqual({ question: "write to Sam saying hi", text: "I can write to one person at a time for now. Ask again with one name.", task: true });
+      expect(useAsk.getState().notice).toEqual({ question: "write to Sam saying hi", text: "I can write to one person at a time for now. Ask again with one name.", task: true, edit: true });
     } finally {
       setApp({ dialog: null });
     }
@@ -302,6 +302,13 @@ describe("a task's choices made stay with it (plan 446, ask446-r03)", () => {
     answerChoice({ optionId: "o1" });
     expect(useAsk.getState().running?.done).toEqual([{ picked: "To Isla Shah · isla@acme.example" }, { phase: "checkingAccount", words: null }, { picked: "From Acme Studio" }]);
     await vi.waitFor(() => expect(useAsk.getState().choice?.choice.token).toBe("t3"));
+    // r05: a step that found nobody isn't ticked as done under the question for their address
+    rpc.answer.set("ai.askChoose", { status: "choice", choice: { ...person, token: "t4", options: [] } });
+    useAsk.setState({ running: null, choice: { question: "write to isla saying hi", choice: { ...person, token: "t3a", options: [...person.options] } } });
+    answerChoice({ optionId: "o1" });
+    rpc.events.get("aiAsk")!({ requestId: useAsk.getState().running!.requestId, phase: "lookingUp" });
+    await vi.waitFor(() => expect(useAsk.getState().choice?.choice.token).toBe("t4"));
+    expect(useAsk.getState().choice?.done).toEqual([{ picked: "To Isla Shah · isla@acme.example" }]);
     answerChoice({ email: " new@person.example " });
     expect(useAsk.getState().running?.done?.at(-1)).toEqual({ picked: "To new@person.example" });
     useAsk.setState({ running: null, choice: null });

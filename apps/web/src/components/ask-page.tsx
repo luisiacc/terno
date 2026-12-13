@@ -302,11 +302,13 @@ function CommandNotice({ echo = true }: { /** plan 162: not under the field that
     <section className="space-y-1" data-testid="ask-command-notice">
       <h3 className={echo ? "text-xs font-medium text-muted-foreground" : "sr-only"} data-testid="ask-question">{notice.question}</h3>
       {notice.task ? (
-        // a task's: marked as an outcome, not an answer (ask446-r03); its request is the header's to change or ask again (r04)
+        // a task's: marked as an outcome, not an answer; a decline says where the request is to change (ask446-r03; r04 put
+        // it in the header with Return asking again, which read as a loop and a static title: ask446-r05)
         <>
           <p className="flex gap-2 text-sm font-medium" data-testid="ask-task-notice">
             <Info className="mt-[0.2em] size-[1.15em] shrink-0 text-muted-foreground" /> <span>{notice.text}</span>
           </p>
+          {notice.edit && <p className="ps-[calc(1.15em+0.5rem)] text-sm text-muted-foreground" data-testid="ask-declined-edit">{t("ask.task.declinedEdit")}</p>}
         </>
       ) : (
         <p className="text-sm">{notice.text}</p>
@@ -833,7 +835,7 @@ const titleChanged = (draft: string | null, title: string): draft is string => d
  * back. The words are the conversation's (`draft`, kept with its place), so a source read or the dialog closed loses none.
  * While a source is shown it's the question as text: the shown source has the keys.
  */
-function AskTitle({ title, draft, setDraft, onFocusChange, focused, peek, readOnly, followUp, retry, focusKey }: {
+function AskTitle({ title, draft, setDraft, onFocusChange, focused, peek, readOnly, followUp }: {
   title: string;
   draft: string | null;
   setDraft: (text: string | null) => void;
@@ -842,18 +844,8 @@ function AskTitle({ title, draft, setDraft, onFocusChange, focused, peek, readOn
   peek: boolean;
   readOnly: boolean;
   followUp: RefObject<HTMLInputElement | null>;
-  /** plan 446 (ask446-r04): a task declined or stopped: Return on its words, unchanged, asks them again */
-  retry: (() => void) | null;
-  /** a task's outcome come: the keys come here, at the words' end, to change them or ask again */
-  focusKey: string | null;
 }) {
   const ref = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (focusKey === null || !el) return;
-    el.focus({ preventScroll: true });
-    el.setSelectionRange(el.value.length, el.value.length);
-  }, [focusKey]);
   const described = useId();
   const changed = titleChanged(draft, title);
   useEffect(() => {
@@ -905,8 +897,7 @@ function AskTitle({ title, draft, setDraft, onFocusChange, focused, peek, readOn
           if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
           e.preventDefault();
           // Ask turned off while it had the keys: nothing is cleared or sent (Codex review)
-          if (readOnly) return;
-          if (!changed) return retry?.();
+          if (!changed || readOnly) return;
           // sent: the words are no longer this conversation's. The page starts again under it (`started`), its follow-up
           // box with the keys, empty
           setDraft(null);
@@ -917,7 +908,7 @@ function AskTitle({ title, draft, setDraft, onFocusChange, focused, peek, readOn
       {!readOnly && <span id={described} className="sr-only">{t("ask.title.description")}</span>}
       {/* what the field is for, once it has the keys; changed words left there say they're still to be asked (the keys'
           line says Return while it has the keys) */}
-      {!readOnly && (focused ? !changed && !retry : changed) && (
+      {!readOnly && (focused ? !changed : changed) && (
         <span aria-hidden className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground" data-testid="ask-title-hint">
           {changed ? <><Kbd>{keyLabel("enter")}</Kbd>{t("ask.new")}</> : t("ask.title.hint")}
         </span>
@@ -928,7 +919,7 @@ function AskTitle({ title, draft, setDraft, onFocusChange, focused, peek, readOn
 
 /** Plan 161, pass 3: what the keys do where you are, never a promise they don't keep. */
 type Where = "empty" | "asking" | "walking" | "peek" | "title" | "titleChanged";
-function AskHints({ where, sources, end, enter, closes = false, again = false }: {
+function AskHints({ where, sources, end, enter, closes = false }: {
   where: Where;
   /** how many the answer has: ↓ says it (plan 162, after ai162-r04) */
   sources: number;
@@ -937,8 +928,6 @@ function AskHints({ where, sources, end, enter, closes = false, again = false }:
   enter?: string | null;
   /** plan 446: no conversation behind the page (a task's frame): Esc closes, as on the empty page */
   closes?: boolean;
-  /** plan 446 (ask446-r04): the header's words, a task's declined or stopped, ask again on Return */
-  again?: boolean;
 }) {
   const running = useAsk((s) => s.running !== null);
   const back = usePalettePage((s) => s.entry !== "ask");
@@ -954,7 +943,7 @@ function AskHints({ where, sources, end, enter, closes = false, again = false }:
     where === "titleChanged"
       ? [{ keys: ["enter"], label: t("ask.new") }, { keys: ["escape"], label: t("common.cancel") }]
       : where === "title"
-        ? [...(again ? [{ keys: ["enter"], label: t("ask.keys.askAgain") }] : []), ...esc]
+        ? esc
         : where === "peek"
       ? [{ keys: ["enter"], label: t("ask.peek.open") }, { keys: ["escape"], label: t("ask.peek.back") }]
       : where === "walking"
@@ -1006,8 +995,8 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
   const running = useAsk((s) => s.running !== null);
   const armed = useRef(false);
   // plan 162 (Codex review): a follow-up that failed or found nothing keeps its words here too, selected, unless typed over.
-  // Plan 446 (ask446-r04): not a task's: its request is the header's, there to change or ask again (it showed twice)
-  const missed = useAsk((s) => s.error?.question ?? (s.notice && !s.notice.task ? s.notice.question : null));
+  // Plan 446 (ask446-r02): a task declined or stopped too: its words to change and send again
+  const missed = useAsk((s) => s.error?.question ?? s.notice?.question ?? null);
   const selectNext = useRef(false);
   useEffect(() => {
     if (missed === null || value !== "") return;
@@ -1028,11 +1017,7 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
   }, [choiceKey]);
   // plan 446 (ask446-r02): the row the arrows chose, said as the box's own (a combobox's active descendant)
   const chosenRow = useCommandState((state) => state.selectedItemId);
-  // the keys, as Ask opens: but a task's declined or stopped request has them, in the header (ask446-r04)
-  useLayoutEffect(() => {
-    const s = useAsk.getState();
-    if (!(s.notice?.task && !s.running)) ref.current?.focus();
-  }, []);
+  useLayoutEffect(() => ref.current?.focus(), []);
   const walk = (on: boolean) => {
     armed.current = on;
     onWalk(on);
@@ -1177,9 +1162,6 @@ export function Conversation({ onBack, onClose, onNew }: { onBack: () => void; o
   const choice = useAsk((s) => s.choice);
   const ready = useAsk((s) => s.readyDraft);
   const taskQuestion = useAsk((s) => s.choice?.question ?? (s.notice?.task ? s.notice.question : null) ?? s.readyDraft?.question ?? null);
-  // plan 446 (ask446-r04): a task declined or stopped: its words, in the header, take the keys to change or ask again
-  const taskNotice = useAsk((s) => (s.notice?.task && !s.running ? s.notice : null));
-  const retry = taskNotice ? () => askQuestion(taskNotice.question) : null;
   // plan 162 (after ai162-r01): the question being answered now, not the conversation's first (a follow-up kept the old one)
   const title = running?.question ?? taskQuestion ?? turns.at(-1)?.question ?? "";
   const last = turns.at(-1);
@@ -1307,7 +1289,7 @@ export function Conversation({ onBack, onClose, onNew }: { onBack: () => void; o
     <>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 ps-3 pe-2.5 text-sm" data-testid="ask-header">
         <Sparkles className="size-[1.15em] shrink-0 text-muted-foreground" />
-        <AskTitle title={title} draft={draft} setDraft={setDraft} focused={titleFocused} onFocusChange={setTitleFocused} peek={peek !== null} readOnly={!enabled} followUp={followUp} retry={retry} focusKey={taskNotice ? `${taskNotice.question}\u0000${taskNotice.text}` : null} />
+        <AskTitle title={title} draft={draft} setDraft={setDraft} focused={titleFocused} onFocusChange={setTitleFocused} peek={peek !== null} readOnly={!enabled} followUp={followUp} />
         <AskNav
           onBack={onBack}
           onClose={onClose}
@@ -1368,7 +1350,7 @@ export function Conversation({ onBack, onClose, onNew }: { onBack: () => void; o
           )}
           <FollowUp disabled={atLimit || !enabled} onWalk={setWalking} inputRef={followUp} placeholder={placeholder} rows={choiceShown} onTyped={setTypedWords} list={choiceShown ? listIds.choice : walking && chosen !== null ? listIds.sources : null} matches={matches} choiceKey={choice?.choice.token ?? null} />
       </div>
-      <AskHints where={where} sources={sourceCount} end={session} enter={enter} closes={alone} again={retry !== null} />
+      <AskHints where={where} sources={sourceCount} end={session} enter={enter} closes={alone} />
     </>
   );
 }

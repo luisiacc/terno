@@ -62,7 +62,7 @@ export interface AskState {
   error: { question: string; message: string; kind: AiErrorKind | undefined; key?: string | undefined } | null;
   /** plan 143: why a sentence didn't open a preview; the page stays, with the sentence. Plan 446: `task`, a task's (it
    * stays in the request's frame, as its progress and its question back do) */
-  notice: { question: string; text: string; task?: true } | null;
+  notice: { question: string; text: string; task?: true; /** a decline: its words are in the box to change */ edit?: true } | null;
   /** plan 446: a task's question back, in place of its status line; its sentence stays */
   choice: { question: string; choice: AskChoice; done?: AskTrailItem[] } | null;
   /** plan 446: a draft ready while Ask was closed: it waits as a row for the user's return, never opening on its own */
@@ -251,10 +251,11 @@ function settleTask(r: Extract<AiAskResult, { status: "choice" | "handoff" | "un
   if (r.status === "choice") {
     // the trail so far, its last step done too: the question back is read under it (ask446-r04: it was wiped)
     const running = useAsk.getState().running;
-    const done = [...(running?.done ?? []), ...(running?.step ? [running.step] : [])].slice(-STEPS_SHOWN);
+    // (a step that found nobody isn't done: ticked, it read as found, ask446-r05)
+    const done = [...(running?.done ?? []), ...(running?.step && r.choice.options.length ? [running.step] : [])].slice(-STEPS_SHOWN);
     return useAsk.setState({ running: null, choice: { question, choice: r.choice, ...(done.length ? { done } : {}) }, usedAt: Date.now() });
   }
-  if (r.status === "unsupported") return useAsk.setState({ running: null, notice: { question, text: t(REFUSED[r.reason]), task: true }, usedAt: Date.now() });
+  if (r.status === "unsupported") return useAsk.setState({ running: null, notice: { question, text: t(REFUSED[r.reason]), task: true, edit: true }, usedAt: Date.now() });
   if (r.status === "reminded") {
     useAsk.setState({ running: null, usedAt: Date.now() });
     // done: Ask steps aside, as for a draft, so the snack's Undo is in reach (only Ask: another page or dialog is the user's)

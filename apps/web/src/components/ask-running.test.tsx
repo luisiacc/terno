@@ -57,22 +57,19 @@ it("a choice's box narrows its rows by any word of a row, and a full address is 
   expect(choiceRows({ ...person, kind: "source", allowEmail: false, options: emails }, "10am").options.map((o) => o.id)).toEqual(["o2"]);
 });
 
-it("a task declined: its request once, in the header with the keys; Return there asks it again, the box stays empty (ask446-r04)", async () => {
+it("a task declined: its request back in the box, selected, to change and send; the decline says so (ask446-r05)", async () => {
   const { Command } = await import("cmdk");
   const { Conversation } = await import("./ask-page");
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  rpc.calls.length = 0;
-  await act(async () => useAsk.setState({ running: null, choice: null, turns: [], conversationId: null, notice: { question: "write to Henry and Isla saying hi", text: "I can write to one person at a time for now.", task: true } }));
+  await act(async () => useAsk.setState({ running: null, choice: null, turns: [], conversationId: null, notice: { question: "write to Henry and Isla saying hi", text: "I can write to one person at a time for now.", task: true, edit: true } }));
   await act(async () => root.render(<Command><Conversation onBack={() => {}} onClose={() => {}} onNew={() => {}} /></Command>));
-  const title = host.querySelector<HTMLInputElement>("[data-testid=ask-title]")!;
-  expect(document.activeElement).toBe(title);
-  expect(title.value).toBe("write to Henry and Isla saying hi");
-  expect(host.querySelector<HTMLInputElement>("[data-testid=ask-follow-up]")!.value).toBe("");
-  expect(host.querySelector("[data-testid=ask-hints]")!.textContent).toContain("Ask again");
-  await act(async () => title.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-  expect(rpc.calls).toContain("ai.ask");
+  const box = host.querySelector<HTMLInputElement>("[data-testid=ask-follow-up]")!;
+  expect(document.activeElement).toBe(box);
+  expect(box.value).toBe("write to Henry and Isla saying hi");
+  expect([box.selectionStart, box.selectionEnd]).toEqual([0, box.value.length]);
+  expect(host.querySelector("[data-testid=ask-declined-edit]")!.textContent).toContain("change it and press Return");
   await act(async () => root.unmount());
   host.remove();
 });

@@ -111,8 +111,8 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
         <TooltipTrigger
           render={
             <Button type="submit" size="sm" variant={variant} data-testid="compose-send" data-ui-sound={tap} aria-label={asked !== undefined ? t("sendLater.asked", { when: reminderWhen(asked) }) : undefined} aria-busy={d.sending} aria-disabled={!disabled && !ready ? true : undefined} aria-description={why && !disabled ? why : undefined} disabled={disabled} className={cn(half, "peer gap-2 rounded-r-none pr-2")}>
-              {/* a time asked for: the button schedules, and says so with its verb (ask446-r04) */}
-              <Send /> {asked !== undefined ? t("sendLater.scheduleShort") : t("common.send")}
+              {/* (ask446-r05: "Schedule" wrapped the composer's foot at 1100x700; the time on it says when) */}
+              <Send /> {t("common.send")}
               {/* plan 446 (ask446-r01): the time the sentence asked for is what Send does, said on it (the clock has the others) */}
               {asked !== undefined && (
                 <span className="text-xs tabular" data-testid="compose-send-asked">
