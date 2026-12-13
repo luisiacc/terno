@@ -208,6 +208,25 @@ describe("a search result's marks (plan 428)", () => {
     expect(marks("from:ana")).toEqual(["Ana"]);
   });
 
+  it("the live row: its question's marks reach the view, its excerpt the line and VoiceOver alike (Codex code review, 8)", () => {
+    const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
+    const match = rowMatchOf("budget")!;
+    const tree = render({ thread, tab: "search", match, excerpt: "We went over the budget." });
+    const view = [...elements(tree)].find((e) => e.type === ThreadRowView)!;
+    expect(view.props.match).toBe(match);
+    expect((view.props.text as { preview: { text: string } }).preview.text).toBe("We went over the budget.");
+    const label = [...elements(tree)].find((e) => e.type === "ContextRow")!.props.label as string;
+    expect(label).toContain("We went over the budget.");
+  });
+
+  it("a long subject starts near its match, so the match isn't cut off (Codex code review, 1); VoiceOver reads it whole", () => {
+    const long = { ...thread, subject: "Quarterly planning notes for the whole team, with the budget" };
+    const text = threadRowText(long, 2, { match: rowMatchOf("budget")! });
+    expect(text.subject.startsWith("…")).toBe(true);
+    expect(text.subject.indexOf("budget")).toBeLessThanOrEqual(21);
+    expect(text.label).toContain(long.subject);
+  });
+
   it("never marks the row's own No subject, and draws plain text with no search", () => {
     expect(marks("no", { subject: "", snippet: "" })).toEqual([]);
     const view = ThreadRowView({ thread, text: threadRowText(thread), match: null });

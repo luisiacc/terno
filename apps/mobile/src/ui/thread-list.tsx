@@ -11,6 +11,7 @@ import { searchOf } from "../lib/client-scope";
 import { useExcerpts } from "../lib/use-excerpts";
 import { usePaged } from "../lib/use-paged";
 import { checkForMail, usePull } from "../lib/use-pull";
+import { useShown } from "../lib/use-shown";
 import type { ListTab } from "../routes";
 import { usePalette } from "../theme";
 import { Empty } from "./empty";
@@ -35,9 +36,11 @@ import { ThreadRow, type RowActs } from "./thread-row";
  * under the list's `Sight`, so a timer in its header hears it too (Codex code review, 8). `inert`: the rows shown aren't
  * for the words typed now (Search before its new words are asked): seen, never opened or acted on (code review, 4).
  * Plan 428: a search's rows show why they're there, by the question they answer (kept rows by theirs): its words marked,
- * and for a row whose own words don't show it, the sentence it matched in, asked for the rows on screen.
+ * and for a row whose own words don't show it, the sentence it matched in, asked for the rows on screen. Only a list that
+ * shows search results (`searches`, fixed at mount) tracks its rows on screen: a mailbox's scroll pays nothing for it
+ * (Codex code review, 7). Nothing is asked while its rows are inert or stale, or it isn't in sight (review, 3).
  */
-export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header, active = true, inert = false }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null; active?: boolean; inert?: boolean }) {
+export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header, active = true, inert = false, searches = false }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null; active?: boolean; inert?: boolean; searches?: boolean }) {
   const p = usePalette();
   const [sight] = useState(listSight);
   useEffect(() => sight.set(active), [sight, active]);
@@ -45,7 +48,9 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
   const { items, loading, error, list, stale, of } = usePaged(source, keep, active);
   const still = stale || inert;
   // plan 428: one match per question the rows answer
-  const query = useMemo(() => searchOf(of), [of]);
+  const [tracks] = useState(searches);
+  const shown = useShown();
+  const query = useMemo(() => (tracks ? searchOf(of) : null), [tracks, of]);
   const match = useMemo(() => (query ? rowMatchOf(query) : null), [of, query]);
   const excerpts = useExcerpts(match ? of : null, query, match, ROW_WORDS);
   // the rows on screen, by index (FlashList reports none when rows change under the same indices): never React state
@@ -54,12 +59,13 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
   const wantSeen = useCallback(() => {
     const r = seen.current;
     const { items: rows, asking, want } = latest.current;
-    if (r && asking) want(rows.slice(r.first, r.last + 1));
+    // nothing to ask (out of sight, inert, nothing on screen): what was waiting goes too
+    want(r && asking ? rows.slice(r.first, r.last + 1) : []);
   }, []);
   useEffect(() => {
-    latest.current = { items, asking: match !== null && !still && active, want: excerpts.want };
+    latest.current = { items, asking: match !== null && !still && active && shown, want: excerpts.want };
     wantSeen();
-  }, [items, match, still, active, excerpts.want, wantSeen]);
+  }, [items, match, still, active, shown, excerpts.want, wantSeen]);
   const onViewable = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken<ThreadSummary>[] }) => {
       const at = viewableItems.flatMap((v) => (v.index === null || v.index === undefined ? [] : [v.index]));
@@ -93,8 +99,7 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
         contentContainerStyle={styles.content}
         data={items}
         extraData={extra}
-        onViewableItemsChanged={onViewable}
-        viewabilityConfig={VIEWABLE}
+        {...(tracks ? { onViewableItemsChanged: onViewable, viewabilityConfig: VIEWABLE } : {})}
         keyExtractor={(x) => String(x.id)}
         onEndReached={() => list?.more()}
         onEndReachedThreshold={1}
@@ -115,7 +120,7 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
           )
         }
         ListFooterComponent={items.length > 0 && failure ? <FailedLine text={failure} onRetry={pull.retry} /> : null}
-        renderItem={({ item }) => <ThreadRow thread={item} tab={tab} {...(acts ? { acts } : {})} inert={still} match={match} excerpt={excerpts.byThread.get(item.id)} />}
+        renderItem={({ item }) => <ThreadRow thread={item} tab={tab} {...(acts ? { acts } : {})} inert={still} match={match} excerpt={item.inSpam || item.inTrash ? undefined : excerpts.byThread.get(item.id)} />}
       />
     </Freeze>
     </SightContext.Provider>

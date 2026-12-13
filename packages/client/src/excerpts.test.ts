@@ -98,6 +98,18 @@ describe("excerptAsker (plans 158, 428)", () => {
     expect(r.asks.map((a) => a.threadIds)).toEqual([[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [30]]);
   });
 
+  it("one ask at a time: a scroll's batch waits for the ask in flight (Codex code review, 9)", async () => {
+    const r = rig();
+    r.asker.want([row(1)]);
+    r.fire();
+    r.asker.want([row(2)]);
+    r.fire(); // its window ends while the first ask runs
+    expect(r.asks).toHaveLength(1);
+    r.asks[0]!.answer({});
+    await settle();
+    expect(r.asks.map((a) => a.threadIds)).toEqual([[1], [2]]);
+  });
+
   it("what explains a row is what the app shows (plan 428's Codex review, 2)", () => {
     // the phone's sender line shows the address when there's no name
     const r = rig("ana", (t) => [t.fromName || t.fromEmail, t.subject]);

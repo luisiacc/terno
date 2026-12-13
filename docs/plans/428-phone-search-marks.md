@@ -50,3 +50,17 @@ Eleven points. What each became:
 9. **The focus cut applies to excerpts too**, with conservative leads (one line: 12 characters; two lines: 40). It can't guarantee a mark shows at every width and text size; it makes it likely.
 10. **Greek final sigma folds differently** in the query's needles and the display's offsets. This is in `@terno/core`'s matcher, shared with the desktop. Out of scope; noted for the matcher's owner.
 11. **The scheduler is shared; display policy stays with each app.** The desktop keeps its per-row selector, its virtualized rows and its e2e. The asker takes the app's fields.
+
+## Codex code review
+
+Run on `7689f853a`. Nine findings:
+
+1. **A match past the ellipsis.** A long subject is one line, so its only match could be cut off. A search's subject now starts near its first match (`matchFocus`, 20 characters in); VoiceOver still reads it whole (`thread-row.test.tsx`). Sender names stay as they are: they're short.
+2. **A pasted address isn't marked.** `rowMatchOf` ignores address terms. That's the shared matcher, the desktop's too. Not changed here.
+3. **Waiting asks outlived the rows.** New words typed, or an empty screen, left the window's timer armed, and a blurred Search tab still asked. The list now hands the asker no rows then (which drops what was waiting), and asks only while its screen is in front (`thread-list.test.tsx`).
+4. **An excerpt can repeat the word the preview shows.** The backend picks the first sentence with any of the query's words. Shared with the desktop since plan 158. Not changed here.
+5. **Trash and Spam.** A result moved there kept its excerpt. Its row now shows none (`thread-list.test.tsx`).
+6. **The mark on an unread subject is the tint alone**, since the subject is already semibold. Kept: it's Apple Mail's own way of marking a search's words. The palette test's second assertion didn't test what it said; it now checks that the tint stands apart from the page.
+7. **Mailbox lists tracked their rows on screen.** Only a list that shows search results (`searches`, fixed at mount: Search) does now.
+8. **Tests that couldn't catch a break.** The live row is now tested through to its view and its VoiceOver label, and the list test reports a part of the screen at a nonzero index.
+9. **One ask at a time** is now tested with the second window ending while the first ask runs.

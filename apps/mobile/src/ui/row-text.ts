@@ -28,7 +28,7 @@ export interface RowSearch {
 }
 
 /** how far into its line a search's first match may stand (characters: kept short, so it shows at large text sizes too) */
-const LEAD = { one: 12, two: 40 };
+const LEAD = { one: 12, two: 40, subject: 20 };
 
 /**
  * With `preview` 0 (the phone's setting, plan 423) the row shows no preview, so its name says none either. In a search
@@ -42,7 +42,10 @@ export function threadRowText(thread: ThreadSummary, preview: PreviewLines = 2, 
   // what the row shows is what it says: "No subject" for none, no preview for a blank one (Astra's plan 427 code review, 2)
   const subject = thread.subject.trim() === "" ? t("common.noSubject") : thread.subject;
   const line = previewLine(thread, preview, search ?? null);
-  return { from, date, subject, preview: line, label: threadLabel({ ...thread, from, date, subject, snippet: line?.text ?? "", starred: thread.starred, hasAttachments: thread.hasAttachments }) };
+  // a search's long subject (one line) from near its first match, so the match isn't past the ellipsis (Codex code
+  // review of plan 428, 1); VoiceOver reads it whole
+  const shownSubject = search && thread.subject.trim() !== "" ? matchFocus(subject, search.match.subject, LEAD.subject) : subject;
+  return { from, date, subject: shownSubject, preview: line, label: threadLabel({ ...thread, from, date, subject, snippet: line?.text ?? "", starred: thread.starred, hasAttachments: thread.hasAttachments }) };
 }
 
 function previewLine(thread: ThreadSummary, preview: PreviewLines, search: RowSearch | null): ThreadRowText["preview"] {

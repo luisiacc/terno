@@ -23,6 +23,7 @@ const h = vi.hoisted(() => {
     held,
     excerptAsks,
     excerpts: {} as Record<number, string>,
+    trashed: new Set<number>(),
     viewable: null as null | ((e: { viewableItems: { item: unknown; index: number }[] }) => void),
     rowProps: new Map<number, { match: unknown; excerpt: string | undefined }>(),
     rowRenders: new Map<number, number>(),
@@ -36,7 +37,7 @@ const h = vi.hoisted(() => {
           return Promise.resolve({ excerpts: threadIds.flatMap((id) => (h.excerpts[id] ? [{ threadId: id, text: h.excerpts[id] }] : [])) });
         }
         asked.push(1);
-        const answer = { items: ids.map((id) => ({ id, fromName: "Ana", fromEmail: "ana@example.com", subject: "Hello", snippet: "See you soon" })), nextCursor: null };
+        const answer = { items: ids.map((id) => ({ id, fromName: "Ana", fromEmail: "ana@example.com", subject: "Hello", snippet: "See you soon", inTrash: h.trashed.has(id) })), nextCursor: null };
         if (held.on) return new Promise((r) => held.go.push(() => r(answer)));
         return Promise.resolve(answer);
       },
@@ -102,6 +103,7 @@ beforeEach(() => {
   h.setIds([1, 2]);
   h.excerptAsks.length = 0;
   h.excerpts = {};
+  h.trashed = new Set();
   h.viewable = null;
   h.rowProps.clear();
   h.rowRenders.clear();
@@ -163,8 +165,9 @@ describe("a pill's list out of sight (plan 425)", () => {
 });
 
 describe("a search's rows show why they're there (plan 428)", () => {
-  const search = (query: string, keep = false) => createElement(ThreadList, { source: { search: { query } }, tab: "search", label: "Search", empty: "None", keep });
-  const onScreen = (ids: number[]) => act(() => h.viewable!({ viewableItems: ids.map((id, index) => ({ item: { id }, index })) }));
+  const search = (query: string, keep = false, inert = false) => createElement(ThreadList, { source: { search: { query } }, tab: "search", label: "Search", empty: "None", keep, inert, searches: true });
+  /** the rows on screen, by their place in the list */
+  const onScreen = (ids: number[], from = 0) => act(() => h.viewable!({ viewableItems: ids.map((id, i) => ({ item: { id }, index: from + i })) }));
   const window = () => act(async () => await new Promise((r) => setTimeout(r, 160)));
   const wordsOf = (id: number) => (h.rowProps.get(id)?.match as { subject: { words: string[] }[] } | null)?.subject[0]?.words;
 
@@ -212,13 +215,50 @@ describe("a search's rows show why they're there (plan 428)", () => {
     expect(h.excerptAsks).toEqual([]);
   });
 
-  it("a mailbox's rows: no marks, nothing asked", async () => {
+  it("a mailbox's rows: no marks, and its scroll isn't tracked at all (Codex code review, 7)", async () => {
     await act(async () => root.render(list(true)));
+    await settle();
+    expect(h.viewable).toBeNull();
+    expect(h.rowProps.get(1)!.match).toBeNull();
+    expect(h.excerptAsks).toEqual([]);
+  });
+
+  it("asks only for the rows on screen, wherever they are in the list (code review, 8)", async () => {
+    h.setIds([1, 2, 3, 4]);
+    await act(async () => root.render(search("invoice")));
+    await settle();
+    await onScreen([2, 3], 1);
+    await window();
+    expect(h.excerptAsks).toEqual([[2, 3]]);
+  });
+
+  it("what was waiting to be asked goes when the rows turn inert or leave the screen (code review, 3)", async () => {
+    await act(async () => root.render(search("invoice")));
+    await settle();
+    await onScreen([1, 2]);
+    // new words typed before the window ends
+    await act(async () => root.render(search("invoice", false, true)));
+    await window();
+    expect(h.excerptAsks).toEqual([]);
+    await act(async () => root.render(search("invoice")));
+    await onScreen([]);
+    await window();
+    expect(h.excerptAsks).toEqual([]);
+  });
+
+  it("a row moved to Trash or Spam shows no excerpt (code review, 5)", async () => {
+    h.excerpts = { 1: "The invoice is attached." };
+    await act(async () => root.render(search("invoice")));
     await settle();
     await onScreen([1, 2]);
     await window();
-    expect(h.rowProps.get(1)!.match).toBeNull();
-    expect(h.excerptAsks).toEqual([]);
+    await settle();
+    expect(h.rowProps.get(1)!.excerpt).toBe("The invoice is attached.");
+    h.setIds([1, 2]);
+    h.trashed = new Set([1]);
+    h.emit({ threadIds: [1], views: true });
+    await settle();
+    expect(h.rowProps.get(1)!.excerpt).toBeUndefined();
   });
 });
 

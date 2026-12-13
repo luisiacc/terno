@@ -71,7 +71,7 @@ export default function Search() {
       />
       {/* the account button, on every tab's root (Astra's step 6 review, 5) */}
       <HeaderActions settings more={more} />
-      <ThreadList source={source} tab="search" label={t("common.search")} empty={t("list.empty.searchTitle", { query: asked })} hint={<Empty inList text={t("mobile.search.hint")} />} keep inert={q !== asked} place={place} header={header} />
+      <ThreadList source={source} tab="search" label={t("common.search")} empty={t("list.empty.searchTitle", { query: asked })} hint={<Empty inList text={t("mobile.search.hint")} />} keep searches inert={q !== asked} place={place} header={header} />
     </>
   );
 }
