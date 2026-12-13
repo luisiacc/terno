@@ -12,7 +12,7 @@ for (const [surface, recovery] of [["worker", "missing"], ["render", "unknown"]]
     };
   }`);
   await page.goto("/?demo=200"); await page.getByTestId("thread-row").first().waitFor({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  await page.getByTestId("compose-button").click();
   const body = page.getByTestId("compose-body"); await body.fill("retained exact work");
   await body.press("Meta+a"); await body.press("Meta+b"); await body.press("ArrowRight");
   await page.getByTestId("compose-to").fill('"Pérez, Ana" <ana@example.test>, bob@');

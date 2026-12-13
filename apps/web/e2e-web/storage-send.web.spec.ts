@@ -47,7 +47,7 @@ test("actual pending Send refuses Settings storage switching before export and p
   await page.evaluate(() => window.__ternoWeb!.client.call("settings.update", { undoSend: false }));
   await page.reload();
   await page.getByTestId("thread-row").first().waitFor({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  await page.getByTestId("compose-button").click();
   const body = page.getByTestId("compose-body");
   await body.click(); await body.press("Meta+b"); await page.keyboard.type(authored.bodyText);
   await page.getByTestId("compose-to").fill('"Pérez, Ana" <ana@example.test>');

@@ -131,7 +131,7 @@ test("terminal recovery holds repeated deployments and persistent Reload survive
     if (!navigator.serviceWorker.controller) await new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }));
   });
   await page.reload(); await rows(page).first().waitFor();
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  await page.getByTestId("compose-button").click();
   const body = page.getByTestId("compose-body"); await body.fill("web recovery exact");
   await expect.poll(() => page.evaluate(async () => (await window.__ternoWeb!.client.call("drafts.list", {}))[0]?.bodyText)).toBe("web recovery exact");
   await page.evaluate(async () => { const c = window.__ternoWeb!.client; const d = (await c.call("drafts.list", {}))[0]!; await c.call("drafts.delete", { id: d.id, generation: d.generation }); });
@@ -191,7 +191,7 @@ test("recovery holds storage switching and mailbox handover while the current wo
 
 test("slow storage export cannot commit an earlier snapshot over later recovery", async ({ page }) => {
   serving = dirs.a; await page.goto(`${origin}${URL_}`); await rows(page).first().waitFor({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  await page.getByTestId("compose-button").click();
   const body = page.getByTestId("compose-body"); await body.fill("storage exact");
   await body.press("Meta+a"); await body.press("Meta+b"); await body.press("ArrowRight");
   await page.getByTestId("compose-to").fill('"Pérez, Ana" <ana@example.test>, bob@');
@@ -245,7 +245,7 @@ for (const accepted of ["upload", "composition"] as const) test(`accepted ${acce
   serving = dirs.a; await page.goto(`${origin}${URL_}`); await rows(page).first().waitFor({ timeout: 60_000 });
   await page.evaluate(async () => { await navigator.serviceWorker.ready; if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true })); });
   await page.reload(); await rows(page).first().waitFor();
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  await page.getByTestId("compose-button").click();
   const body = page.getByTestId("compose-body"); await body.fill("accepted exact work");
   await body.press("Meta+a"); await body.press("Meta+b"); await body.press("ArrowRight");
   await expect(page.getByTestId("draft-status")).toHaveAttribute("data-status", "saved");
