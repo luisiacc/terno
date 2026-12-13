@@ -795,7 +795,9 @@ function setDraftMeta(key: string, patch: Partial<Pick<LocalDraft, "uiState" | "
   const d = get(key);
   if (draftEditsHeld() || !d) return;
   changeVersion++;
-  const next = { ...d, ...patch, ...(d.id !== null ? { localRev: d.localRev + 1, status: d.status === "saving" ? "saving" as const : "dirty" as const } : {}) };
+  // plan 433 (Codex review): during the first insert a newer revision makes its answer save again, so a dismissal then isn't lost
+  const inserting = d.id === null && Boolean(writers.get(key)?.inflight);
+  const next = { ...d, ...patch, ...(d.id !== null || inserting ? { localRev: d.localRev + 1, status: d.status === "saving" ? "saving" as const : "dirty" as const } : {}) };
   if (d.id !== null) writer(key);
   advanceBodyAuthority(d, next);
   const before = useDrafts.getState(), after = { ...before, drafts: { ...before.drafts, [key]: next } };

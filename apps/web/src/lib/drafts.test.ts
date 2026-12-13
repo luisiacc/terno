@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~/rpc/connection", () => ({ client: { call: () => Promise.reject(new Error("not in tests")) } }));
 
-const { attachBody, bodyCheckpoint, copyDraft, createDraft, createDraftWithReceipt, draftsSaved, discardDraft, dropRemovedDrafts, draftForSend, draftSenderLocked, editDraft, fieldsOf, flushDraft, forgetDraft, fromServer, loadDrafts, markDraftMissing, materialize, recipients, restoreDiscarded, retainedBodyState, resumeDraft, retryDraft, setDraftUi, sendBody, sendHtml, setDraftTransport, threadDraftKey, useDrafts, validBodyCheckpoint, validRecipients } = await import("./drafts");
+const { attachBody, bodyCheckpoint, copyDraft, createDraft, createDraftWithReceipt, draftsSaved, discardDraft, dropRemovedDrafts, draftForSend, draftSenderLocked, editDraft, fieldsOf, flushDraft, forgetDraft, fromServer, loadDrafts, markDraftMissing, materialize, recipients, restoreDiscarded, retainedBodyState, resumeDraft, retryDraft, setDraftChecks, setDraftUi, sendBody, sendHtml, setDraftTransport, threadDraftKey, useDrafts, validBodyCheckpoint, validRecipients } = await import("./drafts");
 const { convertFields, newFields, replyFields } = await import("./compose-fields");
 
 interface Pending {
@@ -257,6 +257,18 @@ describe("the draft writer", () => {
     expect(await draftForSend(k)).toBeUndefined();
     expect(fieldsOf(state(k)).bodyText).toBe(text);
     body.dispose();
+  });
+
+  it("plan 433: a dismissal made while the first insert is out goes in the save after it", async () => {
+    const k = draft(); editDraft(k, { bodyText: "I’ve attached the deck" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls).toHaveLength(1); expect(calls[0]!.params.checks).toBeNull();
+    expect(setDraftChecks(k, { attachment: true })).toBe(true);
+    await answer();
+    expect(calls).toHaveLength(1); expect(calls[0]!.params).toMatchObject({ id: 10, checks: { attachment: true } });
+    await answer();
+    expect(state(k)).toMatchObject({ status: "saved", checks: { attachment: true } });
+    expect(stored.get(10)?.checks).toEqual({ attachment: true });
   });
 
   it("keeps a missing outcome and dirty editor when the terminal read fails", async () => {
