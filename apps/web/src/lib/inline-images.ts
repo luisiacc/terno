@@ -39,6 +39,10 @@ export const sentRefs = (refs: readonly AttachmentRef[], html: string | undefine
   return refs.filter((r) => (isSignaturePicture(r) ? shownBy(r, html) : !out.has(r)));
 };
 
+/** Plan 433: what a send attaches that you chose: what it carries, less the signature's pictures (in the text or as chips). */
+export const sentFiles = (refs: readonly AttachmentRef[], html: string | undefined): AttachmentRef[] =>
+  sentRefs(refs, html).filter((r) => !isSignaturePicture(r));
+
 /** A send's HTML without an image whose file isn't sent (one let go for room, then brought back by Undo). */
 export function withSentImages(html: string, refs: readonly AttachmentRef[]): string {
   const sent = new Set(refs.map((r) => r.contentId));

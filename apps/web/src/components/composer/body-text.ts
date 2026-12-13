@@ -68,6 +68,17 @@ export function bodyText(doc: PMNode, limit = Infinity): BodyText {
   return { text, images, truncated, runs, quoted };
 }
 
+/** Plan 433: the text without what's inside a quote (what you wrote yourself, for the attachment check). */
+export function unquotedText(b: BodyText): string {
+  let out = "";
+  let at = 0;
+  for (const q of b.quoted) {
+    out += b.text.slice(at, q.from);
+    at = q.to;
+  }
+  return out + b.text.slice(at);
+}
+
 /** A stretch of the text as a document range: only inside one run (never across a break, an image or a block), never in a quote. */
 export function docRange(b: BodyText, from: number, to: number): { from: number; to: number } | null {
   if (b.quoted.some((q) => from < q.to && to > q.from)) return null;

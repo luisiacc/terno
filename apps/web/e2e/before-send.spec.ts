@@ -5,7 +5,7 @@
 import type { Page } from "@playwright/test";
 import type { IncomingMessage } from "@terno/store";
 import { E2E_NOW } from "./constants";
-import { addRecipients, axeBothModes, expect, freshNoDrafts, scenario, test, type DevServerFixture } from "./fixtures";
+import { axeBothModes, expect, freshNoDrafts, scenario, test, type DevServerFixture } from "./fixtures";
 
 test.use({ backendOptions: { network: true } });
 
@@ -65,6 +65,12 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     expect(Math.abs(text!.x - para!.x)).toBeLessThan(1);
     expect(text!.y).toBeLessThan(send!.y);
     await axeBothModes(page, "[data-testid=composer]");
+    // its minutes move on; what was said for screen readers doesn't say it again
+    await page.clock.setFixedTime(new Date(E2E_NOW + 2 * 60_000));
+    await page.clock.fastForward(60_000);
+    await expect(line(page).getByTestId("before-send-text")).toHaveText("Ben replied 5 minutes ago");
+    await expect(page.getByTestId("before-send-said")).toHaveText("Ben replied 3 minutes ago");
+    await page.clock.setFixedTime(new Date(E2E_NOW));
     await line(page).getByTestId("before-send-fix").click();
     await expect(line(page)).toHaveCount(0);
     await expect(page.locator("[data-reader-scroller] article[data-message-id]").last()).toBeInViewport();
@@ -75,7 +81,11 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
 
   await scenario("someone new in Cc while the quote stays: the line says they weren't on it; Remove quoted text is the quote row's own, and Add it back brings both back", async () => {
     await page.getByTestId("compose-show-cc").click();
-    await addRecipients(page, "compose-cc", "Cy Park <cy@outside.example>");
+    // still being typed: nobody yet, saved or not
+    await page.getByTestId("compose-cc").fill("Cy Park <cy@outside.example>");
+    await expect(composer(page).getByTestId("draft-status")).toHaveText("Saved");
+    await expect(line(page)).toHaveCount(0);
+    await page.getByTestId("compose-cc").press("Enter");
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
     await expect(line(page).getByTestId("before-send-text")).toHaveText("Cy wasn’t on the earlier messages quoted below");
     await line(page).getByTestId("before-send-fix").click();
@@ -106,6 +116,13 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await page.keyboard.type(" I’ve attached the deck.");
     await expect(line(page)).toHaveAttribute("data-kind", "attachment");
     await expect(line(page).getByTestId("before-send-text")).toHaveText("You mention an attachment, but nothing is attached");
+    // a file arrives some other way while the line's × has focus: the line goes and focus goes back to the text
+    await line(page).getByTestId("before-send-dismiss").focus();
+    await composer(page).getByTestId("attachment-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") });
+    await expect(line(page)).toHaveCount(0);
+    await expect(body).toBeFocused();
+    await composer(page).getByTestId("draft-attachment").getByRole("button").click();
+    await expect(line(page)).toHaveAttribute("data-kind", "attachment");
     const chooser = page.waitForEvent("filechooser");
     await line(page).getByTestId("before-send-fix").click();
     await (await chooser).setFiles({ name: "deck.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 deck") });

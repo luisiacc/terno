@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipRefs, isInlineImage, isOwnImage, markInText, newImageCid, outOfText, sentRefs, withSentImages } from "./inline-images";
+import { chipRefs, isInlineImage, isOwnImage, markInText, newImageCid, outOfText, sentFiles, sentRefs, withSentImages } from "./inline-images";
 
 const ref = (assetId: string, contentId: string | null = null) => ({ assetId, filename: `${assetId}.png`, mime: "image/png", size: 1, contentId });
 const img = (cid: string) => `<img src="cid:${cid}" alt="x" style="max-width:100%;height:auto">`;
@@ -21,6 +21,15 @@ describe("inline images (plan 76)", () => {
     expect(chipRefs([placed, plain], "<div>gone</div>")).toEqual([plain]);
     expect(outOfText([placed, plain], "<div>gone</div>")).toEqual([placed]);
     expect(sentRefs([placed, plain], "<div>gone</div>")).toEqual([plain]);
+  });
+
+  it("plan 433: the files a send carries that you chose: an image in the text yes; one taken out of it, or a signature's picture, no", () => {
+    const placed = ref("e", newImageCid());
+    const sig = ref("s", `terno-sig-${"0".repeat(32)}@terno`);
+    markInText(placed.contentId!);
+    expect(sentFiles([placed], `<div>${img(placed.contentId!)}</div>`)).toEqual([placed]);
+    expect(sentFiles([placed], "<div>I've attached the screenshot</div>")).toEqual([]);
+    expect(sentFiles([sig], `<div>${img(sig.contentId!)}</div>`)).toEqual([]);
   });
 
   it("a forward of a mail Terno sent keeps that mail's images as files: chips, and sent (Codex review)", () => {
