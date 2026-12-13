@@ -32,7 +32,8 @@ import { ReaderAi, type ReaderAiHandle } from "../ui/reader-ai";
 import { backBelow, ReaderToolbar } from "../ui/reader-toolbar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { Subject } from "../ui/reader-subject";
+import { articleOf } from "../ui/reader-byline";
+import { ReaderTop } from "../ui/reader-top";
 import { useReduceMotion } from "../ui/reduce-motion";
 import { snack } from "../ui/snack-store";
 import { ThreadFollowups } from "../ui/thread-followups";
@@ -253,6 +254,8 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, ai
   const inset = bare ? insets.top : Platform.OS === "ios" ? header : 0;
   // plan 436: a conversation of one message opens like its row, its sender over the subject; of several, each keeps its own
   const lead = messages.length === 1 ? messages[0]! : null;
+  // plan 440: one message of a newsletter reads as an article (Byline); a reply to one makes it a conversation
+  const news = articleOf(data);
   // a sender's card is the conversation's: a reply arriving (the lead header gone) never closes it (Astra's code review, 7)
   const cards = useOwnedMenu(thread.id);
   const to = (y: number | null) => {
@@ -273,13 +276,7 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, ai
         // a tap on the status bar takes the reader to the top: the user's own move too (Astra's code review of plan 400, 7)
         onScrollToTop={anchor.release}
       >
-        {lead && (
-          // Ask's jump to the one message lands on its sender, at the top (Codex's critique, 5)
-          <View onLayout={lead.id === at ? (e) => reached(e.nativeEvent.layout.y) : undefined}>
-            <MessageHeader message={lead} open toggle={null} personTab={personTab} mine={mine} inert={inert} />
-          </View>
-        )}
-        <Subject subject={thread.subject} inert={inert} lead={lead !== null} />
+        <ReaderTop subject={thread.subject} lead={lead} article={news} placed={lead?.id === at ? reached : undefined} personTab={personTab} mine={mine} inert={inert} />
         {ai && <ReaderAi detail={data} drafts={draftsRead ? drafts : null} handle={ai} />}
         {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
         <ThreadFollowups thread={thread} messages={messages} />

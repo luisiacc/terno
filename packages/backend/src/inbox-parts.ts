@@ -31,6 +31,18 @@ async function notNewsletterKeys(b: BackendCore): Promise<string[]> {
 }
 
 /**
+ * Plan 440: a conversation of one message the phone reads as a newsletter (its Byline look): its newsletter fact holds and
+ * its sender isn't kept out of Newsletters (Not a newsletter, What matters' shown senders: the person's own say). What it
+ * is, not where it is: archived, starred or in Gmail's Social tab, it's the same issue (Codex's critique, 2: a tab
+ * changes with an archive). Of several messages it's a conversation, and nothing is read.
+ */
+export async function readsAsNewsletter(b: BackendCore, threadId: number, messages: number): Promise<boolean> {
+  if (messages !== 1) return false;
+  const [sender] = await b.store.threads.newsletterSenders([threadId]);
+  return !!sender && !(await notNewsletterKeys(b)).includes(addressKey(sender.email));
+}
+
+/**
  * A list's or a scope's where, as the store takes it: one account's tab checked as before (plan 275), every account's
  * resolved to their ids, and the senders out of Newsletters when a part tells newsletters apart.
  */

@@ -4864,6 +4864,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.reader.person": "More about {name}",
   "mobile.reader.copyAddress": "Copy address, {address}",
   "mobile.reader.unfoldSubject": "Show full subject",
+  "mobile.reader.readTime": { one: "# min read", other: "# min read" },
   "mobile.copied": "Copied",
   "mobile.copyFailed": "Couldn’t copy",
   "mobile.tab.mail": "Mail",

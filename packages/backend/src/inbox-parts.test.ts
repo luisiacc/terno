@@ -50,7 +50,7 @@ async function setup() {
     promo: await thread("promo", { from: { name: "", email: "deals@shop.com" }, gmailLabels: PROMO }),
     flatPromo: await thread("flatPromo", { accountId: flat, from: { name: "", email: "offers@mall.com" }, gmailLabels: PROMO, ...LIST }),
   };
-  return { backend, client, gmail, flat, imap, t };
+  return { backend, client, gmail, flat, imap, t, thread };
 }
 
 const ids = (r: { items: { id: number }[] }) => r.items.map((x) => x.id);
@@ -131,6 +131,40 @@ describe("the Inbox's parts on the backend (plan 419)", () => {
     expect(ids(await client.call("threads.list", { ...pill, limit: 10 }))).toEqual([]);
     expect(ids(await client.call("threads.list", { view: "inbox", part: "newsletters", limit: 10 }))).toContain(promoNews);
     expect(ids(await client.call("threads.list", { view: "inbox", part: "main", limit: 10 }))).toEqual([t.person]);
+  });
+
+  it("plan 440: one message reads as a newsletter by what it is (archived, starred, in Social), not once its sender is kept out or it has a reply", async () => {
+    const { backend, client, gmail, t, thread } = await setup();
+    const reads = async (id: number) => (await client.call("threads.get", { threadId: id })).newsletter;
+    expect(await reads(t.news)).toBe(true);
+    expect(await reads(t.other)).toBe(true);
+    expect(await reads(t.person)).toBe(false);
+    expect(await reads(t.promo)).toBe(false);
+    await client.call("threads.act", { threadIds: [t.other], action: "archive" });
+    await client.call("threads.act", { threadIds: [t.news], action: "star" });
+    expect(await reads(t.other)).toBe(true);
+    expect(await reads(t.news)).toBe(true);
+    // Gmail's Social tab is where it is, before an archive and after (Codex's critique, 2)
+    const social = await thread("social", { from: { name: "Club", email: "digest@club.com" }, gmailLabels: ["INBOX", "CATEGORY_SOCIAL"], ...LIST });
+    expect(await reads(social)).toBe(true);
+    await client.call("threads.act", { threadIds: [social], action: "archive" });
+    expect(await reads(social)).toBe(true);
+    // its sender kept out (Not a newsletter): not one, until the Undo
+    const r = await client.call("today.notNewsletterThreads", { threadIds: [t.news] });
+    expect(await reads(t.news)).toBe(false);
+    await client.call("today.notNewslettersUndo", { remove: r.added.map((e) => ({ email: e.email, id: e.id })), restore: r.evicted });
+    expect(await reads(t.news)).toBe(true);
+    // a sender always shown in What matters is kept out of Newsletters too, until they aren't (Astra's code review, 9)
+    await client.call("today.showSender", { email: "News+Weekly@Shop.com", name: "Shop" });
+    expect(await reads(t.news)).toBe(false);
+    await client.call("today.stopShowingSender", { email: "News+Weekly@Shop.com" });
+    expect(await reads(t.news)).toBe(true);
+    // a second message in it (your reply): a conversation, read as one
+    const first = (await backend.store.threads.get(t.news))!.messages[0]!;
+    await backend.store.sync.ingest([msg({ accountId: gmail, providerMsgId: "news-reply", date: NOW, inReplyTo: first.rfcMessageId, references: [first.rfcMessageId!], subject: `Re: ${first.subject}`, from: { name: "A", email: "a@terno.test" }, isSent: true, inInbox: false })], { applyFilters: true, now: NOW, classifier: null });
+    const after = await client.call("threads.get", { threadId: t.news });
+    expect(after.messages).toHaveLength(2);
+    expect(after.newsletter).toBe(false);
   });
 
   it("select all in Newsletters acts on them alone, the senders named left out", async () => {

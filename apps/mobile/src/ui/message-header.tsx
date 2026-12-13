@@ -119,7 +119,7 @@ export function MessageHeader({ message, open, toggle, personTab, mine, inert = 
 /** the face of the list row's sender line (thread-row.tsx) */
 const FACE = 20;
 /** the row's: iOS's first accessibility size (AX1) is ~1.65×, the largest ordinary one 1.35× */
-const STACK_SCALE = 1.5;
+export const STACK_SCALE = 1.5;
 /**
  * the name's reach and the address's, each to half the gap between them and never over it (Astra's code review, 9); the
  * rest above the name and below the address

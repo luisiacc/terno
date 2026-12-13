@@ -16,7 +16,7 @@ import { agentNeeds } from "./agent-needs";
 import { toRpcError } from "./ai-service";
 import { exportMailbox, importMailbox, restorePending } from "./import";
 import { countThreadScope, progressReporter, resolveThreadScope, SCOPE_CAP, UndoJournal } from "./scope";
-import { inboxPartCounts, inboxWhere, notNewsletterThreads } from "./inbox-parts";
+import { inboxPartCounts, inboxWhere, notNewsletterThreads, readsAsNewsletter } from "./inbox-parts";
 import { followFolderFilters, SimilarFilters } from "./similar";
 import { forwardingCategoryIds, UI_LOCALE_KEY } from "./forwarding";
 import { findUnsubscribe, runUnsubscribe } from "./unsubscribe";
@@ -769,6 +769,8 @@ export function createHandlers(b: Backend): Handlers {
         ...detail,
         // plan 282: why it's out of the Inbox, while that holds
         putAway: await withHolding(await store.putAway.of(threadId, b.now())),
+        // plan 440: the phone reads a newsletter's one message as an article
+        newsletter: await readsAsNewsletter(b, threadId, detail.messages.length),
         categorization: { auto: categorization.auto, suggestions: categorization.suggestions.map((s) => ({ categoryId: s.categoryId, p: s.p, reasons: s.reasons })) },
       };
     },

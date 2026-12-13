@@ -344,6 +344,8 @@ export interface ThreadDetail {
   messages: MessageDetail[];
   /** plan 282: put away (and why) while that still holds; absent when it isn't */
   putAway?: import("./placement").PutAwayDetail | null;
+  /** plan 440: one message that Newsletters would hold by what it is (where it is aside); absent from an older backend: not one */
+  newsletter?: boolean;
   /** what the categorization engine did or suggests here, with its reasons */
   categorization?: {
     auto: { categoryId: CategoryId; reasons: Reason[] }[];

@@ -4796,6 +4796,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.reader.person": "Más sobre {name}",
   "mobile.reader.copyAddress": "Copiar dirección, {address}",
   "mobile.reader.unfoldSubject": "Mostrar el asunto completo",
+  "mobile.reader.readTime": { one: "# min de lectura", other: "# min de lectura" },
   "mobile.copied": "Copiado",
   "mobile.copyFailed": "No se pudo copiar",
   "mobile.tab.mail": "Correo",

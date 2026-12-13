@@ -32,7 +32,7 @@ const { Subject } = await import("./reader-subject");
 const ORDER = "Your order (#PO-211-16227922289270331) is waiting for your review!";
 let root: Root;
 let host: HTMLElement;
-const render = (subject: string, inert = false) => act(async () => root.render(createElement(Subject, { subject, inert, lead: true })));
+const render = (subject: string, inert = false, serif = false) => act(async () => root.render(createElement(Subject, { subject, inert, lead: true, serif })));
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -93,5 +93,14 @@ describe("plan 436: the reader's subject", () => {
     expect(host.textContent).toContain("…0331");
     expect(h.words!.onPress).toBeUndefined();
     expect(h.words!.selectable).toBe(false);
+  });
+
+  it("plan 440: a newsletter's title is the serif, a step under the drawn 28 pt, and folds and reads as the row's does", async () => {
+    await render(ORDER, false, true);
+    expect(h.words!.style).toEqual([expect.objectContaining({ fontFamily: "ui-serif", fontSize: 24 }), expect.anything()]);
+    expect(host.textContent).toContain("…0331");
+    expect(h.outer!.accessibilityLabel).toBe(ORDER);
+    await act(async () => h.words!.onPress!());
+    expect(h.words!.selectable).toBe(true);
   });
 });
