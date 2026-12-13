@@ -1,0 +1,72 @@
+import { t } from "@terno/i18n";
+import { Button } from "@terno/ui/components/button";
+import { CloseButton } from "@terno/ui/components/close-button";
+import { cn } from "@terno/ui/lib/utils";
+import { useAttachmentUploads } from "~/lib/attachments";
+import { focusDraft } from "~/lib/compose";
+import { calendarDay } from "~/lib/format";
+import { attachSentFile, dismissSentFile, type SentFileOffer } from "~/lib/sent-file-offer";
+import { openFile, openFileLabel } from "../attachments";
+
+/** "You sent it to Ana on Mar 12", "…today", "…yesterday" */
+function sentWhen(name: string, date: number): string {
+  const day = calendarDay(date);
+  if ("day" in day) return t(day.day === "today" ? "compose.sentFile.sentToday" : "compose.sentFile.sentYesterday", { name });
+  return t("compose.sentFile.sent", { name, date: day.date });
+}
+
+const LINK = "h-6 min-w-0 font-normal text-foreground-soft hover:text-foreground hover:no-underline";
+
+/**
+ * Plan 434: "Proposal.pdf · You sent it to Ana on Mar 12 · Attach ×", on the quote's line at the far end, as plan 353's
+ * Cc offer sits. The name opens the file as the reader does; Attach adds it to the draft; × puts the line away for this
+ * draft. Focus goes back to the text only while it was on the line (or nowhere): someone who moved on keeps their place.
+ */
+export function SentFileOfferLine({ draftKey, accountId, offer, className }: { draftKey: string; accountId: number; offer: SentFileOffer; className?: string }) {
+  const busy = useAttachmentUploads((s) => s.keys.has(draftKey));
+  const { choice, name } = offer;
+  const filename = choice.file.filename;
+  const back = (line: Element | null) => {
+    const active = document.activeElement;
+    if (active && active !== document.body && !line?.contains(active)) return;
+    if (!document.querySelector(`form[data-testid=composer][data-draft-key="${CSS.escape(draftKey)}"]`)) return;
+    focusDraft(draftKey, "body");
+  };
+  return (
+    <div role="group" aria-label={t("compose.sentFile.offer")} data-testid="compose-sent-file" className={cn("mr-1.5 ml-auto flex max-w-full min-w-0 items-center gap-x-1 text-xs text-foreground-soft", className)}>
+      <Button type="button" variant="link-secondary" size="xs" aria-label={openFileLabel(choice.file)} onClick={() => void openFile({ accountId, messageId: choice.message.messageId, a: choice.file })} data-testid="compose-sent-file-open" className={cn(LINK, "max-w-56 shrink")}>
+        <span className="truncate">{filename}</span>
+      </Button>
+      <span aria-hidden>·</span>
+      <span className="min-w-0 shrink-[2] truncate text-muted-foreground">{sentWhen(name, choice.message.date)}</span>
+      <span aria-hidden>·</span>
+      <Button
+        type="button"
+        variant="link-secondary"
+        size="xs"
+        aria-label={t("compose.sentFile.attachName", { name: filename })}
+        aria-busy={busy}
+        disabled={busy}
+        data-testid="compose-sent-file-attach"
+        className={cn(LINK, "shrink-0")}
+        onClick={(e) => {
+          const line = e.currentTarget.closest("[data-testid=compose-sent-file]");
+          void attachSentFile(draftKey, offer).then((joined) => { if (joined) back(line); });
+        }}
+      >
+        {t("compose.sentFile.attach")}
+      </Button>
+      <CloseButton
+        size="2xs"
+        label={t("compose.sentFile.dismiss", { name: filename })}
+        data-testid="compose-sent-file-dismiss"
+        className="ml-0.5"
+        onClick={(e) => {
+          const line = e.currentTarget.closest("[data-testid=compose-sent-file]");
+          dismissSentFile(draftKey);
+          back(line);
+        }}
+      />
+    </div>
+  );
+}

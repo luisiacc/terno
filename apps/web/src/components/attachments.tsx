@@ -100,6 +100,11 @@ function runFileAction({ accountId, messageId, a }: FileTarget, how: FileAction,
 /** Plan 220: a picture a message's text shows, saved from its menu as a file's Download is. */
 export const saveFile = (f: FileTarget): Promise<void> => runFileAction(f, "download", () => {});
 
+/** Plan 434: a file the composer offers, chosen as the reader's are (plan 212): opened here, downloaded, or its bytes asked for. */
+export const openFile = (f: FileTarget): Promise<void> => runFileAction(f, clickAction(f.a), () => void runFileAction(f, "download", () => {}));
+/** …and named as the reader names it ("Open Proposal.pdf 240 KB"). */
+export const openFileLabel = (a: AttachmentInfo): string => fileLabel(a, clickAction(a));
+
 /**
  * What a file in the reader does when chosen, the message's tile and the conversation's strip alike (plan 177). One at
  * a time per list: the rest say they're unavailable meanwhile, but stay focusable, so a menu or a keypress never hands

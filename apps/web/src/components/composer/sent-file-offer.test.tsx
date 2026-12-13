@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+/**
+ * Plan 434: the reply's "Proposal.pdf · You sent it to Ana on … · Attach" line. One backend look per opened reply, none
+ * without an ask or for mail that can't ask; Attach joins the file (fetching it first when it isn't on the device), the
+ * chip's removal brings the line back, × puts it away, and focus goes back to the text only from the line itself.
+ */
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Account, Address, MessageDetail, SentFiles, ThreadDetail } from "@terno/core";
+
+const { call, snackError } = vi.hoisted(() => ({ call: vi.fn(), snackError: vi.fn() }));
+vi.mock("~/rpc/connection", () => ({ client: { call } }));
+vi.mock("~/lib/snack", async (importOriginal) => ({ ...await importOriginal<typeof import("~/lib/snack")>(), snack: Object.assign(vi.fn(), { error: snackError }) }));
+vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
+const { SentFileOfferLine } = await import("./sent-file-offer");
+const { useSentFileOffer, resetSentFileOffers, findPartAgain, reachesOnlyThoseWhoHadIt } = await import("~/lib/sent-file-offer");
+const { createDraft, editDraft, forgetDraft, setDraftTransport, useDrafts } = await import("~/lib/drafts");
+const { replyFields } = await import("~/lib/compose-fields");
+const { getApp, setApp } = await import("~/state/app");
+const { useThreads } = await import("~/state/threads");
+const { useAttachmentUploads } = await import("~/lib/attachments");
+
+const me = { id: 1, email: "me@test.com", kind: "imap" } as Account;
+const A = (name: string, email: string): Address => ({ name, email });
+const ana = A("Ana Ruiz", "ana@test.com");
+const ASSET = "00000000-0000-4000-8000-000000000001";
+const file = { id: 40, filename: "Proposal_v3.pdf", mime: "application/pdf", size: 1200, contentId: null, assetId: ASSET };
+const sentBefore = (over: Partial<SentFiles> = {}): SentFiles => ({ messageId: 30, threadId: 2, date: Date.UTC(2026, 2, 12, 10), recipients: [ana.email], files: [file], ...over });
+
+function thread(body: string, o: Partial<MessageDetail> = {}, spam = false): ThreadDetail {
+  return {
+    thread: { id: 7, accountId: 1, subject: "plans", inSpam: spam, inTrash: false, inInbox: true },
+    messages: [{ id: 3, accountId: 1, isSent: false, from: ana, replyTo: [], to: [A("Me", me.email)], cc: [], subject: "plans", date: 0, snippet: body, bodyText: body, attachments: [], listId: null, ...o }],
+  } as unknown as ThreadDetail;
+}
+
+let sent: SentFiles[];
+let looks = 0;
+beforeEach(() => {
+  sent = [sentBefore()];
+  looks = 0;
+  call.mockImplementation(async (method: string, p: { only?: number }) => {
+    if (method === "attachments.sentFiles") { if (!p.only) looks++; return { sent }; }
+    if (method === "attachments.info") return { ...file, assetId: ASSET };
+    return {};
+  });
+  setDraftTransport(async () => ({ id: 1, revision: 1 }));
+});
+
+let root: Root | null = null, host: HTMLElement | null = null;
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = null; host = null;
+  for (const key of Object.keys(useDrafts.getState().drafts)) forgetDraft(key);
+  resetSentFileOffers();
+  useThreads.setState({ details: new Map() });
+  call.mockReset();
+  snackError.mockReset();
+});
+
+function Harness({ draftKey }: { draftKey: string }): ReactNode {
+  const d = useDrafts((s) => s.drafts[draftKey]);
+  const offer = useSentFileOffer(d, 7);
+  return (
+    <form data-testid="composer" data-draft-key={draftKey}>
+      <div data-testid="body" tabIndex={-1} />
+      {offer && d ? <SentFileOfferLine draftKey={draftKey} accountId={d.accountId} offer={offer} /> : null}
+    </form>
+  );
+}
+
+async function open(detail: ThreadDetail): Promise<string> {
+  setApp({ accounts: [me], selectedId: 7, checked: new Set(), scope: null, draftFocus: null });
+  useThreads.setState({ details: new Map([[7, detail]]) });
+  const key = createDraft(replyFields("reply", detail, me));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => { root!.render(<Harness draftKey={key} />); });
+  await act(async () => { await Promise.resolve(); });
+  return key;
+}
+
+const line = () => host!.querySelector("[data-testid=compose-sent-file]");
+const click = async (testId: string) => { await act(async () => { (host!.querySelector(`[data-testid=${testId}]`) as HTMLElement).click(); }); };
+
+it("a reply to “can you send me the proposal again?” offers the one file sent to the asker, from one look", async () => {
+  const key = await open(thread("Hi! Could you send me the proposal again? Thanks"));
+  expect(line()?.textContent).toMatch(/^Proposal_v3\.pdf·You sent it to Ana on .+·Attach/);
+  expect(line()?.getAttribute("aria-label")).toBe("A file you sent before");
+  expect(host!.querySelector("[data-testid=compose-sent-file-attach]")?.getAttribute("aria-label")).toBe("Attach Proposal_v3.pdf");
+  // typing starts nothing
+  await act(async () => { editDraft(key, { bodyText: "Sure, here", bodyHtml: "<p>Sure, here</p>" }); });
+  await act(async () => { editDraft(key, { bodyText: "Sure, here it is", bodyHtml: "<p>Sure, here it is</p>" }); });
+  expect(looks).toBe(1);
+});
+
+it("nothing is asked of the backend without an ask, or for mail that can't ask (Spam, a list's)", async () => {
+  await open(thread("Thanks for the proposal, see you Tuesday"));
+  expect(line()).toBeNull();
+  act(() => root!.unmount());
+  await open(thread("Could you send me the proposal again?", {}, true));
+  act(() => root!.unmount());
+  await open(thread("Could you send me the proposal again?", { listId: "team.example.com" }));
+  expect(line()).toBeNull();
+  expect(looks).toBe(0);
+});
+
+it("the line asks nothing of people who never had the file: a reply that adds someone loses it", async () => {
+  const key = await open(thread("Could you send me the proposal again?"));
+  expect(line()).not.toBeNull();
+  await act(async () => { editDraft(key, { ccText: "bob@test.com" }); });
+  expect(line()).toBeNull();
+  expect(reachesOnlyThoseWhoHadIt({ toText: "Ana <ANA@test.com>", ccText: "", bccText: "" }, { message: sentBefore(), file })).toBe(true);
+  expect(reachesOnlyThoseWhoHadIt({ toText: "", ccText: "", bccText: "" }, { message: sentBefore(), file })).toBe(false);
+});
+
+it("Attach joins the file and goes; removing the chip brings the line back; focus returns to the text from the line", async () => {
+  const key = await open(thread("Could you send me the proposal again?"));
+  host!.querySelector<HTMLElement>("[data-testid=compose-sent-file-attach]")!.focus();
+  await click("compose-sent-file-attach");
+  await vi.waitFor(() => expect(useDrafts.getState().drafts[key]!.attachments?.map((a) => a.assetId)).toEqual([ASSET]));
+  await vi.waitFor(() => expect(getApp().draftFocus).toMatchObject({ key, target: "body" }));
+  expect(useAttachmentUploads.getState().keys.has(key)).toBe(false);
+  expect(line()).toBeNull();
+  await act(async () => { editDraft(key, { attachments: [] }); });
+  expect(line()).not.toBeNull();
+  expect(snackError).not.toHaveBeenCalled();
+});
+
+it("a file not on this device is asked of the mail server first; one that doesn't come says so in plain words", async () => {
+  sent = [sentBefore({ files: [{ ...file, assetId: undefined }] })];
+  const key = await open(thread("Could you resend the proposal? Mine got lost"));
+  expect(line()).not.toBeNull();
+  // the server never brings it: the part read again still has no bytes
+  await click("compose-sent-file-attach");
+  await vi.waitFor(() => expect(snackError).toHaveBeenCalledWith("Couldn’t get Proposal_v3.pdf from your mail server. Try again."));
+  expect(call).toHaveBeenCalledWith("attachments.retry", { accountId: 1, messageId: 30 });
+  expect(useDrafts.getState().drafts[key]!.attachments ?? []).toEqual([]);
+  // it came this time: the part is found again (its row id changed) and joins
+  sent = [sentBefore({ files: [{ ...file, id: 41 }] })];
+  await click("compose-sent-file-attach");
+  await vi.waitFor(() => expect(useDrafts.getState().drafts[key]!.attachments?.map((a) => a.assetId)).toEqual([ASSET]));
+});
+
+it("× puts the line away for this draft; someone who moved on keeps their place", async () => {
+  await open(thread("Can you resend the W-9?"));
+  sent = [];
+  expect(line()).toBeNull();
+  act(() => root!.unmount());
+  resetSentFileOffers();
+  sent = [sentBefore({ files: [{ ...file, filename: "W9 2026.pdf" }] })];
+  const key = await open(thread("Can you resend the W-9?"));
+  expect(line()).not.toBeNull();
+  expect(host!.querySelector("[data-testid=compose-sent-file-dismiss]")?.getAttribute("aria-label")).toBe("Don’t suggest W9 2026.pdf");
+  const elsewhere = document.createElement("input");
+  document.body.append(elsewhere);
+  elsewhere.focus();
+  await click("compose-sent-file-dismiss");
+  expect(line()).toBeNull();
+  expect(getApp().draftFocus).toBeNull();
+  expect(document.activeElement).toBe(elsewhere);
+  elsewhere.remove();
+  await act(async () => { editDraft(key, { bodyText: "x", bodyHtml: "<p>x</p>" }); });
+  expect(line()).toBeNull();
+});
+
+it("a part read again is found by what it is and its place among twins", () => {
+  const twin = (id: number) => ({ ...file, id, assetId: undefined });
+  expect(findPartAgain([{ ...twin(11), assetId: "b" }, { ...twin(12), assetId: "c" }], [twin(1), twin(2)], twin(2))?.assetId).toBe("c");
+  expect(findPartAgain([{ ...twin(11), filename: "Other.pdf" }], [twin(1)], twin(1))).toBeUndefined();
+});

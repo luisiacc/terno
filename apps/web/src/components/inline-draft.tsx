@@ -3,7 +3,7 @@ import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
 import { accountLabels } from "~/lib/account-labels";
 import { windowAccountList } from "~/state/space-scope";
-import type { Account } from "@terno/core";
+import type { Account, Address } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { CloseButton } from "@terno/ui/components/close-button";
@@ -18,6 +18,8 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import type { Later } from "~/lib/send-later";
 import { CcOthers, useReplyAllAdds } from "./composer/cc-others";
 import { BeforeSend } from "./composer/before-send";
+import { SentFileOfferLine } from "./composer/sent-file-offer";
+import { useSentFileOffer, type SentFileOffer } from "~/lib/sent-file-offer";
 import { closesEmpty, collapseInlineDraft, composeFocusPending, finishComposeFocus, openCompose, reopenInlineDraft, sendDraft, useDraftsReturning } from "~/lib/compose";
 import { attachmentUploading } from "~/lib/attachments";
 import { authored, copyDraft, discardDraft, discardIfEmpty, draftEditsHeld, draftSenderLocked, editDraft, editDraftRecipients, restoreDiscarded, retryDraft, useDrafts, type BodyCheckpoint, type DraftFields, type LocalDraft } from "~/lib/drafts";
@@ -379,6 +381,21 @@ export function SaveState({ d }: { d: LocalDraft }) {
  * The quoted original: kept apart from the text, shown on demand, removable. `aside` (plan 353, the reply's "Add … to Cc")
  * sits at the far end of the same line, and wraps under it, still at the far end, when the line is too narrow for both.
  */
+/** Plans 353 and 434: what a reply offers on the quote's line, at its far end; both wrap together, right-aligned, when there's no room. */
+function ReplyOffers({ draftKey, accountId, ccAdds, sentFile }: { draftKey: string; accountId: number; ccAdds: readonly Address[]; sentFile: SentFileOffer | null }) {
+  const cc = ccAdds.length ? <CcOthers draftKey={draftKey} adds={ccAdds} /> : null;
+  if (!sentFile) return cc;
+  const file = <SentFileOfferLine draftKey={draftKey} accountId={accountId} offer={sentFile} />;
+  if (!cc) return file;
+  return (
+    // the pair keeps the one right edge (mr-1.5) the lone offers keep
+    <div className="mr-1.5 ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-x-3 [&>*]:mr-0 [&>*]:ml-0">
+      {file}
+      {cc}
+    </div>
+  );
+}
+
 export function DraftTail({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center has-[[data-draft-actions]]:pb-3">
@@ -509,6 +526,8 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
   const recovering = useDraftRecovery((s) => s.open);
   // plan 353: a reply that leaves people out offers to Cc them
   const ccAdds = useReplyAllAdds(d, threadId);
+  // plan 434: a reply to "can you send me the proposal?" offers the one file the user sent them
+  const sentFile = useSentFileOffer(d, threadId);
   const focus = useApp((s) => (draftKey && !pinned && s.draftFocus?.key === draftKey ? s.draftFocus : null));
   const rootRef = useRef<HTMLDivElement>(null);
   const slotMove = useRef<InlineFocusMove | null>(null), slotGeneration = useRef(0);
@@ -707,7 +726,7 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
             <RichBody draftKey={d.key} checkpoint={checkpoint} placeholder={d.mode === "new" ? t("compose.bodyPlaceholder.new") : d.mode === "forward" ? t("compose.bodyPlaceholder.forward") : t("compose.bodyPlaceholder.reply")} className="rt-measure block min-h-24 w-full px-3.5 pt-3 pb-3" />
             <DraftAttachments d={d} />
             <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
-            <DraftTail d={d} aside={ccAdds.length && !recovering ? <CcOthers draftKey={d.key} adds={ccAdds} /> : undefined} />
+            <DraftTail d={d} aside={!recovering && (ccAdds.length || sentFile) ? <ReplyOffers draftKey={d.key} accountId={d.accountId} ccAdds={ccAdds} sentFile={sentFile} /> : undefined} />
             {/* Send stays on screen however long the draft or the conversation is (plan 158); what's written fades under it. Sticky stops at the scroller's padding: that's what clears a pinned card */}
             <div data-draft-foot className="sticky bottom-0 z-[1] rounded-b-xl bg-(--draft-bg) before:pointer-events-none before:absolute before:inset-x-0 before:-top-3 before:h-3 before:bg-linear-to-t before:from-(--draft-bg) before:to-transparent">
             <AiProgress draftKey={d.key} />
