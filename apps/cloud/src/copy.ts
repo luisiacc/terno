@@ -49,12 +49,14 @@ const RETURN_PAGE = {
       foot: "Receipts, changing plan and cancelling are in Terno, under Settings → My Account.",
     },
     waiting: {
+      // i18n-ignore: the Worker's own en/es table (above)
       title: "Confirming your payment",
       lead: "This usually takes a few seconds.",
       again: "Check again",
       foot: "Or go back to Terno: Pro starts there once the payment is confirmed.",
     },
     unknown: {
+      // i18n-ignore: the Worker's own en/es table (above)
       title: "Nothing to confirm here",
       lead: "This page can’t tell how this payment stands. Terno shows your plan under Settings → My Account.",
       foot: (support: string) => `Charged, but no Pro in Terno? Write to ${support}.`,
@@ -79,12 +81,14 @@ const RETURN_PAGE = {
       foot: "Los recibos, el cambio de plan y la cancelación están en Terno, en Ajustes → Mi cuenta.",
     },
     waiting: {
+      // i18n-ignore: the Worker's own en/es table (above)
       title: "Confirmando tu pago",
       lead: "Suele tardar unos segundos.",
       again: "Comprobar de nuevo",
       foot: "O vuelve a Terno: Pro empieza allí en cuanto se confirme el pago.",
     },
     unknown: {
+      // i18n-ignore: the Worker's own en/es table (above)
       title: "Nada que confirmar aquí",
       lead: "Esta página no puede saber cómo está este pago. Terno muestra tu plan en Ajustes → Mi cuenta.",
       foot: (support: string) => `¿Te han cobrado y no tienes Pro en Terno? Escribe a ${support}.`,
