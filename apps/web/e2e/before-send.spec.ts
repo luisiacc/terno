@@ -176,16 +176,19 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0);
     for (const [name, target] of [["×", x], ["Read it", line(page).getByTestId("before-send-fix")]] as const) expect(await hits24(target), name).toBe(true);
     expect((await x.boundingBox())!.width).toBeGreaterThanOrEqual(24);
+    // what the stored draft says it has put away (the quote's dismissal, or nothing)
+    const stored = async () => { const [draft] = await server.backend.store.drafts.list(); return draft?.checks_json ? Object.keys(JSON.parse(draft.checks_json)).sort().join() : ""; };
     // never silent: a snack says so, and its Undo brings the line back (rating round 2)
     await x.click();
     await expect(line(page)).toHaveCount(0);
     await expect(body).toBeFocused();
     const hidden = page.locator("[data-testid=snack]").filter({ hasText: "Hidden for this draft" });
     await expect(hidden).toBeVisible();
+    // saved put away, then undone in the stored draft too, not only on screen (Codex's code review, both rounds)
+    await expect.poll(stored).toContain("quote");
     await hidden.getByTestId("snack-action").click();
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
-    // undone in the saved draft too, not only on screen (Codex's code review)
-    await expect(composer(page).getByTestId("draft-status")).toHaveText("Saved");
+    await expect.poll(stored).not.toContain("quote");
     await page.reload();
     await page.locator("[data-ready]").waitFor();
     await openConversation(page);
