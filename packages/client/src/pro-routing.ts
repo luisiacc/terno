@@ -11,6 +11,7 @@ const JOB = {
   replyCheck: "pro.ai.job.replyCheck",
   ask: "pro.ai.job.ask",
   askPlan: "pro.ai.job.ask",
+  askTask: "pro.ai.job.askTask",
   followup: "pro.ai.job.followup",
   dated: "pro.ai.job.dated",
   digest: "pro.ai.job.digest",

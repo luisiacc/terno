@@ -2,6 +2,8 @@ import {
   ASK_CLAUDE_MODEL,
   ASK_PLAN_CLAUDE_MODEL,
   ASK_PLAN_OPENAI_MODEL,
+  ASK_TASK_CLAUDE_MODEL,
+  ASK_TASK_OPENAI_MODEL,
   DATED_CLAUDE_MODEL,
   DATED_OPENAI_MODEL,
   DIGEST_CLAUDE_MODEL,
@@ -26,9 +28,10 @@ import type { AiSettings } from "./rpc/contract";
 /**
  * Plan 168: every job `AiService.forTask` runs. `voice`, `intent` and `reply` are drafting's; `askPlan` is Ask's planner
  * (it also tells a question from an action); `ask` answers, and plans and checks actions (plan 365); `replyCheck` is
- * Reply ready's check. Plan 434 (revision): `fileAsk` reads which file a reply's asker wants sent again.
+ * Reply ready's check. `askTask` turns an Ask sentence into a draft, a reply, a
+ * forward or a reminder (plan 446). Plan 434 (revision): `fileAsk` reads which file a reply's asker wants sent again.
  */
-export const AI_JOBS = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "followup", "dated", "digest", "filter", "categorize", "fileAsk"] as const;
+export const AI_JOBS = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "askTask", "followup", "dated", "digest", "filter", "categorize", "fileAsk"] as const;
 export type AiJob = (typeof AI_JOBS)[number];
 
 export interface AiRoute {
@@ -51,6 +54,7 @@ const MODELS: Record<KeyedProvider, Record<AiJob, string>> = {
     replyCheck: REPLY_CHECK_CLAUDE_MODEL,
     ask: ASK_CLAUDE_MODEL,
     askPlan: ASK_PLAN_CLAUDE_MODEL,
+    askTask: ASK_TASK_CLAUDE_MODEL,
     followup: FOLLOWUP_CLAUDE_MODEL,
     dated: DATED_CLAUDE_MODEL,
     digest: DIGEST_CLAUDE_MODEL,
@@ -67,6 +71,7 @@ const MODELS: Record<KeyedProvider, Record<AiJob, string>> = {
     replyCheck: OPENAI_DEFAULT_MODEL,
     ask: OPENAI_DEFAULT_MODEL,
     askPlan: ASK_PLAN_OPENAI_MODEL,
+    askTask: ASK_TASK_OPENAI_MODEL,
     followup: FOLLOWUP_OPENAI_MODEL,
     dated: DATED_OPENAI_MODEL,
     digest: DIGEST_OPENAI_MODEL,
@@ -124,7 +129,8 @@ function keyedRoute(job: AiJob, claude: boolean, openai: boolean, jev: boolean):
 export function routeFor(job: AiJob, ai: RouteFields): AiRoute | null {
   // waiting for the user's word: Pro's yes, or (Pro over) their own provider's
   if (ai.managed?.state === "needsConsent" || ai.managed?.state === "ownNeedsConfirm") return null;
-  if (managedRuns(ai)) return keyedRoute(job, true, true, true);
+  // plan 446 (the owner, 2026-12-13): under Pro, Sol orchestrates tasks; own keys keep them on Claude when it has one
+  if (managedRuns(ai)) return job === "askTask" ? { provider: "openai", model: ASK_TASK_OPENAI_MODEL } : keyedRoute(job, true, true, true);
   const jev = usable(ai.keys?.jev);
   if (routedByKeys(ai.provider)) return keyedRoute(job, usable(ai.keys?.anthropic), usable(ai.keys?.openai), jev);
   // a local server or a service keeps its own model for everything but categorizing: a JEV key saved to sort mail never

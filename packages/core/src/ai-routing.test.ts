@@ -27,6 +27,8 @@ describe("on keys (Claude, OpenAI, Pro, Dev mode's Pro AI)", () => {
       replyCheck: LUNA,
       ask: SONNET,
       askPlan: HAIKU,
+      // plan 446: own keys keep tasks on Claude (only Pro sends them to Sol)
+      askTask: SONNET,
       followup: LUNA,
       dated: LUNA,
       digest: LUNA,
@@ -37,11 +39,11 @@ describe("on keys (Claude, OpenAI, Pro, Dev mode's Pro AI)", () => {
   });
 
   it("only Claude: everything there, summaries on Haiku (they run on every new mail), filters and categories on Opus", () => {
-    expect(table(ai({ provider: "anthropic", keys: { anthropic: key() } }))).toEqual({ summary: HAIKU, writing: SONNET, voice: SONNET, reply: SONNET, intent: HAIKU, replyCheck: HAIKU, ask: SONNET, askPlan: HAIKU, followup: HAIKU, dated: HAIKU, digest: HAIKU, filter: OPUS, categorize: OPUS, fileAsk: HAIKU });
+    expect(table(ai({ provider: "anthropic", keys: { anthropic: key() } }))).toEqual({ summary: HAIKU, writing: SONNET, voice: SONNET, reply: SONNET, intent: HAIKU, replyCheck: HAIKU, ask: SONNET, askPlan: HAIKU, askTask: SONNET, followup: HAIKU, dated: HAIKU, digest: HAIKU, filter: OPUS, categorize: OPUS, fileAsk: HAIKU });
   });
 
   it("only OpenAI: drafting on Sol, every other job on Luna (the owner)", () => {
-    for (const [job, route] of Object.entries(table(ai({ provider: "anthropic", keys: { openai: key() } })))) expect(route, job).toBe(["writing", "voice", "reply"].includes(job) ? SOL : LUNA);
+    for (const [job, route] of Object.entries(table(ai({ provider: "anthropic", keys: { openai: key() } })))) expect(route, job).toBe(["writing", "voice", "reply", "askTask"].includes(job) ? SOL : LUNA);
   });
 
   it("which of the two is stored decides nothing, and neither does a saved model", () => {
@@ -104,7 +106,8 @@ describe("none, or only JEV", () => {
 });
 
 describe("Terno AI (plan 298): the backend's readiness, never what's saved", () => {
-  const pro = table(ai({ provider: "anthropic", keys: { anthropic: key(), openai: key(), jev: key() } }));
+  // plan 446 (the owner, 2026-12-13): Pro's tasks on Sol, unlike both own keys'
+  const pro = { ...table(ai({ provider: "anthropic", keys: { anthropic: key(), openai: key(), jev: key() } })), askTask: SOL };
 
   it("on, or paused: Pro's routing for every job, whatever is set up here (a local model, no keys, nothing)", () => {
     for (const saved of [ai(), ai({ provider: "ollama", model: "" }), ai({ provider: "openai", keys: { openai: key() } })]) {

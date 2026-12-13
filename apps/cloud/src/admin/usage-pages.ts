@@ -69,6 +69,7 @@ const FEATURES: Record<string, { name: string; what: string }> = {
   voice: { name: "Your writing style", what: "Learns how you write, so drafts sound like you" },
   ask: { name: "Ask: answers and actions", what: "Answering a question about your mail, and acting on a sentence (archive, move…)" },
   askPlan: { name: "Ask: searching", what: "Plans the search behind an answer, and tells a question from a request" },
+  askTask: { name: "Ask: tasks", what: "Turns a sentence into a draft, a reply, a forward or a reminder" },
   other: { name: "Other", what: "Requests that didn't say which feature" },
 };
 const featureName = (f: string | undefined): Html => {

@@ -172,7 +172,7 @@ describe("Terno AI is chosen in AiService (revision 8)", () => {
     expect(ai.managed).toEqual({ state: "on", pausedUntil: null });
     for (const job of AI_JOBS) {
       await t.backend.aiService.forTask(job);
-      const route = routeFor(job, { provider: "anthropic", model: "", keys: { anthropic: { hasKey: true, keyHint: null }, openai: { hasKey: true, keyHint: null }, jev: { hasKey: true, keyHint: null } } })!;
+      const route = routeFor(job, { provider: "none", model: "", managed: { state: "on", pausedUntil: null } })!;
       expect(t.built.at(-1), job).toMatchObject({ id: route.provider, model: route.model, baseURL: `http://127.0.0.1:9${RELAY_PATHS[route.provider as keyof typeof RELAY_PATHS]}`, apiKey: "terno-relay", maxRetries: 0 });
       expect(aiCanRun(job, ai), job).toBe(true);
     }

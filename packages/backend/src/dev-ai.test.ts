@@ -197,7 +197,7 @@ describe("on a local build", () => {
     expect(aiOf(await openai.on())).toMatchObject({ provider: "openai", hasKey: true });
     for (const job of AI_JOBS) {
       await openai.backend.aiService.forTask(job);
-      expect(openai.built.at(-1), job).toMatchObject({ id: "openai", model: ["writing", "voice", "reply"].includes(job) ? "gpt-6-sol" : SUMMARY_DEFAULT_MODEL, apiKey: "env-openai" });
+      expect(openai.built.at(-1), job).toMatchObject({ id: "openai", model: ["writing", "voice", "reply", "askTask"].includes(job) ? "gpt-6-sol" : SUMMARY_DEFAULT_MODEL, apiKey: "env-openai" });
     }
   });
 

@@ -52,6 +52,9 @@ export const ASK_PLAN_OPENAI_MODEL = "gpt-6-luna";
 /** Plan 434 (revision): which file someone asks to have sent again, a small question: JEV where it has a key, else these. */
 export const FILE_ASK_CLAUDE_MODEL = "claude-haiku-5-5";
 export const FILE_ASK_OPENAI_MODEL = "gpt-6-luna";
+/** Plan 446: Ask's tasks (draft, reply, forward, remind) are orchestrated by Sonnet on Claude and Sol on OpenAI, both at low effort. */
+export const ASK_TASK_CLAUDE_MODEL = "claude-sonnet-5-5";
+export const ASK_TASK_OPENAI_MODEL = "gpt-6-sol";
 /** Plan 168: filters and categorizing on Claude, as they ran on its default profile (`@terno/ai`'s DEFAULT_ANTHROPIC_MODEL). */
 export const FILTER_CLAUDE_MODEL = "claude-opus-5-5";
 /** Plan 168: OpenAI's model for everything but drafting (the owner: "others on luna"). */

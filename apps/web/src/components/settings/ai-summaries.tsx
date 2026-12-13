@@ -5,7 +5,7 @@ import { NumberField } from "@terno/ui/components/number-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Switch } from "@terno/ui/components/switch";
 import { useEffect, useState } from "react";
-import { errorHelp, providerLabel, routeOf, summariesOffered, usd } from "~/lib/ai";
+import { errorHelp, helperElsewhere, providerLabel, routeOf, summariesOffered, usd } from "~/lib/ai";
 import { localized } from "~/lib/i18n";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
@@ -66,9 +66,12 @@ export function FollowupsGroup({ settings, update }: { settings: AppSettings; up
 export function AskGroup({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const { ai, ask } = settings;
   const target = routeOf("ask", ai);
+  // plan 446: under Pro, tasks go to another company than answers: the row names both
+  const tasksElsewhere = helperElsewhere("askTask", "ask", ai);
+  const tasks = tasksElsewhere ? t("settings.ask.tasksHintElsewhere", { provider: tasksElsewhere }) : t("settings.ask.tasksHint");
   return (
     <SettingsGroup title={t("ai.ask.title")} testId="ai-ask">
-      <SettingsRow find="ai.ask" label={t("ai.ask.switch")} hint={target.provider === "none" ? t("ai.ask.hintNoProvider") : `${t("ai.ask.hint", { provider: providerLabel(target.provider, ai) })} ${t("settings.ask.commandsHint")}`}>
+      <SettingsRow find="ai.ask" label={t("ai.ask.switch")} hint={target.provider === "none" ? t("ai.ask.hintNoProvider") : `${t("ai.ask.hint", { provider: providerLabel(target.provider, ai) })} ${t("settings.ask.commandsHint")} ${tasks}`}>
         {(a) => <Switch {...a} checked={ask.enabled} data-testid="ai-ask-switch" onCheckedChange={(enabled) => void update({ ask: { enabled } })} />}
       </SettingsRow>
     </SettingsGroup>

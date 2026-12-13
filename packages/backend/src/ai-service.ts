@@ -55,8 +55,8 @@ const MANAGED_BOOK = "ai:usage:managed";
 /** setTimeout's longest wait: a pause that ends later is looked at again then */
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
-/** The limiter's name for a job: Ask's planner is Ask's, Reply ready's check is the reply's. */
-const limiterTask = (task: AiJob): LimiterTask => (task === "askPlan" ? "ask" : task === "replyCheck" ? "reply" : task) as LimiterTask;
+/** The limiter's name for a job: Ask's planner and tasks are Ask's, Reply ready's check is the reply's. */
+const limiterTask = (task: AiJob): LimiterTask => (task === "askPlan" || task === "askTask" ? "ask" : task === "replyCheck" ? "reply" : task) as LimiterTask;
 
 /** Why Pro couldn't give the relay's credential, said as the AI's own error (the kind decides what a worker does). */
 function credentialError(error: ProAccessError): AiError {
