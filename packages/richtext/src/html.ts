@@ -2,7 +2,7 @@ import type { Mark, Node as PMNode } from "prosemirror-model";
 import { spelledLinks } from "./autolinks";
 import { FONT_CSS, HIGHLIGHT_HEX, HIGHLIGHT_INK, SIZE_CSS, TEXT_HEX, type Font, type Highlight, type Size, type TextColor } from "./palette";
 import { encodeSpaces, escapeHtml, IMAGE_STYLE, QUOTE_STYLE } from "./quote";
-import { blockStyle } from "./schema";
+import { alignOf, blockStyle, indentOf, startOf, widthOf } from "./schema";
 
 /**
  * A document as the text/html part of a mail (plan 16 §3): inline styles
@@ -16,7 +16,7 @@ import { blockStyle } from "./schema";
 
 export const LIST_STYLE = "margin:0 0 0 24px;padding:0";
 
-const styleAttr = (style: string) => (style ? ` style="${style}"` : "");
+const styleAttr = (style: string) => (style ? ` style="${escapeHtml(style)}"` : "");
 
 function openTag(mark: Mark): string {
   const v = mark.attrs.value as string;
@@ -61,7 +61,8 @@ function inlineHtml(textblock: PMNode): string {
     const isBreak = child.type.name === "hard_break";
     if (child.type.name === "image") {
       // plan 76: one of the mail's inline parts; the reader's own max-width scales a wide one down
-      const { cid, alt, width } = child.attrs as { cid: string; alt: string; width: number | null };
+      const { cid, alt } = child.attrs as { cid: string; alt: string };
+      const width = widthOf(child.attrs.width);
       while (open.length) out += closeTag(open.pop()!);
       const img = `<img src="cid:${escapeHtml(cid)}" alt="${escapeHtml(alt)}"${width ? ` width="${width}"` : ""} style="${IMAGE_STYLE}">`;
       // plan 351: a linked picture (a signature's logo, its social icons) keeps where it goes
@@ -99,7 +100,7 @@ function inlineHtml(textblock: PMNode): string {
   return out;
 }
 
-const isPlain = (p: PMNode) => p.type.name === "paragraph" && p.attrs.align === "left" && p.attrs.indent === 0;
+const isPlain = (p: PMNode) => p.type.name === "paragraph" && alignOf(p.attrs.align) === "left" && indentOf(p.attrs.indent) === 0;
 
 function blockHtml(node: PMNode): string {
   switch (node.type.name) {
@@ -113,7 +114,8 @@ function blockHtml(node: PMNode): string {
     case "bullet_list":
     case "ordered_list": {
       const tag = node.type.name === "ordered_list" ? "ol" : "ul";
-      const start = tag === "ol" && node.attrs.start !== 1 ? ` start="${node.attrs.start}"` : "";
+      const n = startOf(node.attrs.start);
+      const start = tag === "ol" && n !== 1 ? ` start="${n}"` : "";
       let items = "";
       node.forEach((item) => {
         let inner = "";

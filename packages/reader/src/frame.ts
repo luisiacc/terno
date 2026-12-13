@@ -8,8 +8,8 @@ import { QUIET_ATTR, WRAP_CSS } from "./mail";
 /** The most an HTML mail's frame shows (it clips past it, and never scrolls inside). */
 export const FRAME_MAX_HEIGHT = 20_000;
 
-/** The reader's DOMPurify options: no stylesheet links, no `srcset` (one source, the one consent governs), links keep `target`. */
-export const READER_SANITIZE = { WHOLE_DOCUMENT: false, FORCE_BODY: true, FORBID_TAGS: ["link"], FORBID_ATTR: ["srcset"], ADD_ATTR: ["target"], RETURN_DOM: true } satisfies Config;
+/** The reader's DOMPurify options: no stylesheet links, no `srcset` (one source, the one consent governs), no `data-pm-slice` (a sender's paste context, plan 426), links keep `target`. */
+export const READER_SANITIZE = { WHOLE_DOCUMENT: false, FORCE_BODY: true, FORBID_TAGS: ["link"], FORBID_ATTR: ["srcset", "data-pm-slice"], ADD_ATTR: ["target"], RETURN_DOM: true } satisfies Config;
 
 /** A mail's body as the reader takes it: sanitized into an element of `purify`'s own (inert) document. */
 export function sanitizeReaderBody(purify: DOMPurify, html: string): HTMLElement {

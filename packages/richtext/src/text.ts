@@ -1,7 +1,7 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import { spelledLinks } from "./autolinks";
 import { hrefLabel, spelledHref } from "./links";
-import { schema } from "./schema";
+import { indentOf, schema, startOf } from "./schema";
 
 /**
  * A document as the plain-text alternative of the mail (plan 16 §3), and a
@@ -42,7 +42,7 @@ function inlineText(block: PMNode): string {
 function blockLines(node: PMNode, prefix: string, out: string[]): void {
   switch (node.type.name) {
     case "paragraph": {
-      const indent = INDENT.repeat(node.attrs.indent as number);
+      const indent = INDENT.repeat(indentOf(node.attrs.indent));
       const text = inlineText(node);
       // a signature's line of pictures alone (a logo) is no line in its text
       let picture = false;
@@ -60,7 +60,7 @@ function blockLines(node: PMNode, prefix: string, out: string[]): void {
     }
     case "bullet_list":
     case "ordered_list": {
-      let n = node.type.name === "ordered_list" ? (node.attrs.start as number) : 0;
+      let n = node.type.name === "ordered_list" ? startOf(node.attrs.start) : 0;
       node.forEach((item) => {
         const marker = node.type.name === "ordered_list" ? `${n++}. ` : "• ";
         const pad = " ".repeat(marker.length);

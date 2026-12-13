@@ -25,10 +25,22 @@ export function blockAttrs(dom: HTMLElement): { align: Align; indent: number } {
   return { align, indent };
 }
 
+/**
+ * A node's attrs in their domain. ProseMirror takes any value for an attr: a pasted
+ * data-pm-slice context builds its wrappers from the clipboard's JSON, unparsed
+ * (plan 426), so what reaches the mail's HTML or text is read through these.
+ */
+export const alignOf = (v: unknown): Align => (ALIGNS.includes(v as Align) ? (v as Align) : "left");
+export const indentOf = (v: unknown): number => (Number.isInteger(v) ? Math.max(0, Math.min(MAX_INDENT, v as number)) : 0);
+export const startOf = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) >= 1 ? (v as number) : 1);
+export const widthOf = (v: unknown): number | null => (Number.isInteger(v) && (v as number) > 0 ? Math.min(v as number, IMAGE_MAX_WIDTH) : null);
+
 export function blockStyle(attrs: Attrs): string {
   const parts: string[] = [];
-  if (attrs.align && attrs.align !== "left") parts.push(`text-align:${attrs.align}`);
-  if (attrs.indent) parts.push(`margin-left:${attrs.indent * INDENT_PX}px`);
+  const align = alignOf(attrs.align);
+  const indent = indentOf(attrs.indent);
+  if (align !== "left") parts.push(`text-align:${align}`);
+  if (indent) parts.push(`margin-left:${indent * INDENT_PX}px`);
   return parts.join(";");
 }
 
@@ -67,7 +79,7 @@ export const schema = new Schema({
       group: "block",
       attrs: { start: { default: 1 } },
       parseDOM: [{ tag: "ol", getAttrs: (dom: HTMLElement) => ({ start: dom.hasAttribute("start") ? Math.max(1, Number(dom.getAttribute("start")) || 1) : 1 }) }],
-      toDOM: (node) => (node.attrs.start === 1 ? ["ol", 0] : ["ol", { start: String(node.attrs.start) }, 0]),
+      toDOM: (node) => (startOf(node.attrs.start) === 1 ? ["ol", 0] : ["ol", { start: String(startOf(node.attrs.start)) }, 0]),
     },
     bullet_list: {
       content: "list_item+",
@@ -97,7 +109,7 @@ export const schema = new Schema({
       draggable: true,
       attrs: { cid: {}, alt: { default: "" }, width: { default: null } },
       parseDOM: [{ tag: "img[src]", getAttrs: imageAttrs }],
-      toDOM: (node) => ["img", { src: `cid:${node.attrs.cid}`, alt: node.attrs.alt, ...(node.attrs.width ? { width: String(node.attrs.width) } : {}) }],
+      toDOM: (node) => ["img", { src: `cid:${node.attrs.cid}`, alt: node.attrs.alt, ...(widthOf(node.attrs.width) ? { width: String(widthOf(node.attrs.width)) } : {}) }],
     },
   },
   // nesting order, outermost first: a highlight's ink sits outside a chosen color, so the color wins

@@ -2,7 +2,7 @@ import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode } from "
 import { toEmailHtml } from "./html";
 import { isSafeHref } from "./links";
 import { SIGNATURE_PICTURE_WIDTH } from "./quote";
-import { imageCid, schema } from "./schema";
+import { alignOf, imageCid, indentOf, schema, startOf, widthOf } from "./schema";
 import { nearestTextColor, TEXT_HEX } from "./palette";
 
 /**
@@ -185,11 +185,23 @@ function restoreText(fragment: Fragment): Fragment {
       nodes.push(text === node.text ? node : schema.text(text, node.marks));
     } else {
       const content = restoreText(node.content);
-      if (content !== node.content) changed = true;
-      nodes.push(content === node.content ? node : node.copy(content));
+      const attrs = attrsInDomain(node);
+      if (content !== node.content || attrs) changed = true;
+      nodes.push(attrs ? node.type.create(attrs, content, node.marks) : content === node.content ? node : node.copy(content));
     }
   });
   return changed ? Fragment.from(nodes) : fragment;
+}
+
+/** A node's attrs brought into their domain, or null when they already are (a pasted context's wrappers aren't parsed, plan 426). */
+function attrsInDomain(node: PMNode): Record<string, unknown> | null {
+  const a = node.attrs;
+  const fixed: Record<string, unknown> = { ...a };
+  if ("align" in a) fixed.align = alignOf(a.align);
+  if ("indent" in a) fixed.indent = indentOf(a.indent);
+  if (node.type === schema.nodes.ordered_list) fixed.start = startOf(a.start);
+  if (node.type === schema.nodes.image) fixed.width = widthOf(a.width);
+  return Object.keys(fixed).some((k) => fixed[k] !== a[k]) ? fixed : null;
 }
 
 const parser = PMDOMParser.fromSchema(schema);
