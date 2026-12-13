@@ -422,7 +422,9 @@ test("plan 21: More's state and the panes' widths survive a real restart on app:
   await page.getByTestId("nav-more").click();
   await expect(page.getByTestId("nav-trash")).toBeVisible();
   // on disk before the quit: closePackaged stops the helpers right after main quits, and Chromium writes localStorage
-  // a moment after the page does (seconds, for the Intel app under Rosetta: plan 359)
+  // a moment after the page does (seconds, for the Intel app under Rosetta: plan 359). Asked to write now: its own commits
+  // are rate-limited, so after the suite's earlier writes in this session the next one can be a minute away
+  await app.evaluate(({ session }) => session.defaultSession.flushStorageData());
   await expect.poll(() => localStorageOnDisk().includes('"sidebar":360'), { timeout: translated ? 60_000 : 10_000 }).toBe(true);
   await closePackaged(app);
   const env = { ...process.env, TERNO_DEMO: "1", TERNO_TEST_LANGUAGES: "en-US", TERNO_USER_DATA: userData };
