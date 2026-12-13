@@ -264,3 +264,20 @@ The store method is `attachments.sentFiles({ accountId, replyTo, threadId, only?
 - **Files:** `packages/core/src/file-ask.ts` (reading and choosing), `packages/store/src/sent-files.ts` (shared rules), `packages/db/src/sent-files.ts` and `packages/idb/src/sent-files.ts` (the two stores), the `attachments.sentFiles` RPC (renderer only, one at a time on its own count), `apps/web/src/lib/sent-file-offer.ts` (hook, attach, dismiss), `apps/web/src/components/composer/sent-file-offer.tsx` (the line), wired into `DraftSlot`'s quote row beside plan 353's Cc offer (`ReplyOffers`).
 - **Measured** (`workloads.perf.test.ts`, 50k threads, 20,000 sent messages in the way, a quiet machine): SQLite p95 27 ms found and 27 ms nowhere, longest hold 2.4 ms; IndexedDB p95 22 ms found and 25 ms nowhere, longest hold 4.8 ms. Under a load average near 20 the IndexedDB run measured 244 ms found: the gate is meant for a machine to itself.
 - **Screenshots:** Atelier and macOS, light and dark, the line alone and beside the Cc offer.
+
+## What Codex's code review changed
+
+**Round 1** (12 findings; each fix has a regression test that fails without it):
+
+1. *Attach, then "Add Bob to Cc", sends the file to Bob.* **Not changed.** Once attached it's an ordinary attachment, shown as a chip, and adding someone is the user's own act; Terno doesn't police any other attachment. The offer's rule (everyone on the draft had the file) decides only what is *suggested*. Left as an open question for the owner.
+2. *Parsing long recipient lists blocks the loop.* A list is parsed only when its text mentions the asker (`mentions`, folded only when it has capitals). IndexedDB walks in the store's time-bounded scan slices (`SCAN_SLICE_MS`, `SCAN_CHUNK`) rather than 4,000 rows at a time. The perf fixture now has 150-address lists, read whole, on one row in ten.
+3. *"Proposal v2" offers Proposal_v3; "the invoice for March" offers April's.* A version, month or code with a number in the ask (`pins`) must be carried by the file. Months and versions past the end of the name are kept as pins ("la factura de marzo" → `factura`, `marzo`).
+4. *Attaching a picture Terno placed in a text reuses its content id, which hides it from the chips and the send.* Terno's own pictures (`isOwnImage`, `isSignaturePicture`) are never offered.
+5. *"Do not resend the proposal" and "We will let you know before we send it again" read as asks.* A negation in the verb's clause is a refusal. The clause now also breaks at subordinators (before, when, once, cuando …), so the first-person guard sees "we".
+6. *A flattened preview turns quoted history into an ask.* Only the body's text is read, never the snippet. A message with only an HTML part offers nothing (follow-up).
+7. *A clicked file not on the device stays not on the device.* After the click asks the mail server for it, the message's files are read again into the cached look (`refreshSentFile`), so the next click opens it. Attach's own fetch updates the look too.
+8. *A busy refusal is cached as "nothing sent".* The backend queues lookups, one running and up to four waiting, instead of refusing a second window. A failed look isn't kept, so the reply's next opening looks again.
+9. *Messages flagged with files that have none read yet take places under the limit.* Only messages whose files are known count, in both stores (`EXISTS` on `attachments_message`, the attachments index on IndexedDB).
+10. *The first file can join in the same save as a From change, which both stores refuse.* As forward does, the draft as it was is saved first, then the file joins in a save of its own.
+11. *Collapsed replies and Review Drafts start lookups.* Only an open reply outside recovery looks.
+12. *A failed keyboard Attach drops focus.* Attach stays focusable while busy (`focusableWhenDisabled`).
