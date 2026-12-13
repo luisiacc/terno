@@ -144,15 +144,19 @@ export interface ThreadContext {
   subject: string;
   /** changes with any source: compared before re-using what was assembled */
   stamp: string;
-  /** oldest first, without drafts; trashed and spam ones only when the thread itself is there */
+  /** oldest first, without drafts or spam; trashed ones only when the thread itself is there */
   messages: ThreadContextMessage[];
   /** the newest message not from the user, if any */
   newestInbound: number | null;
+  /** plan 446: the thread, or any message in it, is in Spam: no AI reads it, so no body was read */
+  spam: boolean;
 }
 
 export interface ThreadBudget {
   maxBodies: number;
   maxChars: number;
+  /** plan 446: the message being answered or forwarded (a pinned one, not always the newest inbound): its body comes first */
+  first?: number;
 }
 
 export interface WritingProfileRow {
@@ -271,16 +275,21 @@ export const recipientsMatch = (addresses: readonly string[]): string => address
 
 /**
  * Plan 133 §6.2: a thread's headers first, then the start of the bodies the budget chooses, never every body. The
- * message being answered comes first and takes up to half, the rest newest first, sharing what's left.
+ * message being answered (the budget's `first`, else the newest inbound) comes first and takes up to half, the rest
+ * newest first, sharing what's left. Plan 446: mail in Spam reaches no AI: a spam message is never listed, and a thread
+ * with any (or in Spam itself) has no body read at all, and says so.
  */
 export async function readThreadContext(sources: SummarySources, recipients: ReadonlyMap<number, { to: Address[]; cc: Address[] }>, budget: ThreadBudget, text: (requests: readonly { messageId: number; limit: number }[]) => Promise<Map<number, string | null>>): Promise<ThreadContext> {
-  const hidden = (m: SummarySourceMessage) => (m.trash && !sources.inTrash) || (m.spam && !sources.inSpam);
+  const hidden = (m: SummarySourceMessage) => (m.trash && !sources.inTrash) || m.spam;
+  const spam = sources.inSpam || sources.hasSpam;
   const messages = sources.messages.filter((m) => !hidden(m));
   const inbound = [...messages].reverse().find((m) => !m.own) ?? null;
-  const others = [...messages].reverse().filter((m) => m !== inbound).slice(0, Math.max(0, budget.maxBodies - (inbound ? 1 : 0)));
-  const inboundShare = others.length ? Math.floor(budget.maxChars / 2) : budget.maxChars;
-  const share = others.length ? Math.floor((budget.maxChars - (inbound ? inboundShare : 0)) / others.length) : 0;
-  const requests = [...(inbound && budget.maxBodies > 0 ? [{ messageId: inbound.id, limit: inboundShare }] : []), ...others.map((m) => ({ messageId: m.id, limit: share }))];
+  const lead = (budget.first !== undefined ? messages.find((m) => m.id === budget.first) : undefined) ?? inbound;
+  const room = spam ? 0 : budget.maxBodies;
+  const others = [...messages].reverse().filter((m) => m !== lead).slice(0, Math.max(0, room - (lead ? 1 : 0)));
+  const leadShare = others.length ? Math.floor(budget.maxChars / 2) : budget.maxChars;
+  const share = others.length ? Math.floor((budget.maxChars - (lead ? leadShare : 0)) / others.length) : 0;
+  const requests = [...(lead && room > 0 ? [{ messageId: lead.id, limit: leadShare }] : []), ...others.map((m) => ({ messageId: m.id, limit: share }))];
   const bodies = requests.length ? await text(requests) : new Map<number, string | null>();
   return {
     threadId: sources.threadId,
@@ -288,6 +297,7 @@ export async function readThreadContext(sources: SummarySources, recipients: Rea
     subject: sources.subject,
     stamp: sources.stamp,
     newestInbound: inbound?.id ?? null,
+    spam,
     messages: messages.map((m) => ({ ...m, to: recipients.get(m.id)?.to ?? [], cc: recipients.get(m.id)?.cc ?? [], text: bodies.get(m.id) ?? null })),
   };
 }
