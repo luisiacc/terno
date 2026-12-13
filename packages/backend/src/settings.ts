@@ -270,11 +270,11 @@ export const DEFAULT_SETTINGS: General = {
   accountCounts: false,
   notifications: true,
   notificationPreview: true,
-};
-
   // plan 443: the sidebar's Accounts open, none kept while collapsed
   sidebarAccountsFolded: false,
   sidebarPinnedAccounts: [],
+};
+
 const DEFAULT_PROVIDER: AiProviderId = "none";
 const DEFAULT_PROFILES: Partial<Record<AiProviderId, AiProfile>> = {
   anthropic: { model: DEFAULT_ANTHROPIC_MODEL },

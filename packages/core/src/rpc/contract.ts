@@ -337,12 +337,12 @@ export interface AppSettings {
   useSpaces: boolean;
   /** plan 326: the spaces, in their order (set through spaces.edit, never settings.update) */
   spaces: Space[];
-}
-
   /** plan 443: the sidebar's Accounts collapsed (this Mac's) */
   sidebarAccountsFolded: boolean;
   /** plan 443: the accounts shown even while Accounts is collapsed, by id (this Mac's) */
   sidebarPinnedAccounts: number[];
+}
+
 /** Plan 22: an icon the backend has for an address: `id` names its bytes (icons.data), `v` changes when they do. */
 export interface IconRef {
   id: string;
@@ -674,11 +674,11 @@ const settingsPatch = z.object({
   useSpaces: z.boolean().optional(),
   notifications: z.boolean().optional(),
   notificationPreview: z.boolean().optional(),
+  sidebarAccountsFolded: z.boolean().optional(),
+  sidebarPinnedAccounts: z.array(z.number().int().positive()).max(SIDEBAR_PINNED_MAX).optional(),
 });
 export type SettingsPatch = z.output<typeof settingsPatch>;
 export { settingsPatch as settingsPatchSchema, draftAddress as draftAddressSchema };
-  sidebarAccountsFolded: z.boolean().optional(),
-  sidebarPinnedAccounts: z.array(z.number().int().positive()).max(SIDEBAR_PINNED_MAX).optional(),
 
 /** A color as sent or imported: a retired one (an older backup, client or agent) as its successor (plan 194) */
 const categoryColorSchema = z.preprocess((v) => (typeof v === "string" && Object.hasOwn(RETIRED_COLORS, v) ? RETIRED_COLORS[v] : v), z.enum(CATEGORY_COLORS));
